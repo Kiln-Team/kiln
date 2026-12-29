@@ -162,8 +162,6 @@ struct ActiveCall {
     uintptr_t pose_store = 0;
     void* models = nullptr;
     BeforeToken token{};
-    KilnCharEditorState state{};
-    kpp::PartsMeta parts_meta{};
     uint32_t blend_mask = 0;
     uint32_t hair_color = 0;
     uint32_t beard_color = 0;
@@ -597,8 +595,6 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
     t_call.pose_store = pose_store;
     t_call.models = models;
     t_call.token = tok;
-    t_call.state = state;
-    t_call.parts_meta = meta;
     t_call.blend_mask = read_u32_buf(t_call.options + g_at.opt_blend);
     t_call.hair_color = read_u32_buf(t_call.options + g_at.opt_hair_color);
     t_call.beard_color = read_u32_buf(t_call.options + g_at.opt_beard_color);
@@ -639,16 +635,17 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
     ai.blend_mask = t_call.blend_mask;
     ai.turn_rad = t_call.turn_rad;
 
-    const kpp::PartsMeta now_meta = kpp::parts_meta(t_call.state);
-    ai.subject_still_current = (now_meta.active == t_call.parts_meta.active &&
-                                now_meta.revision == t_call.parts_meta.revision &&
-                                now_meta.list_sequence == t_call.parts_meta.list_sequence);
-
     const bool same_scene = (scene == t_call.scene && renderer == t_call.renderer && pose_store == t_call.pose_store &&
                              models == t_call.models && scene != nullptr && renderer != nullptr && pose_store != 0);
     ai.scene_changed = !same_scene;
     ai.live_models = models;
-    const bool read_figure = same_scene && !ai.unwinding && g_draw_on.load(std::memory_order_acquire);
+    KilnCharEditorState state{};
+    bool faulted = false;
+    ai.subject_still_current = same_scene && !ai.unwinding && g_draw_on.load(std::memory_order_acquire) &&
+                               kpw::shows(t_call.options, &state, &faulted) &&
+                               subject_of(state, kpp::parts_meta(state)) == ai.token.subject;
+    if (faulted) disable_figure(KILN_CAP_REASON_FAULTED, "reading the preview subject marker faulted");
+    const bool read_figure = ai.subject_still_current;
     const uintptr_t graph = read_figure ? read_ptr(preview_addr + g_at.graph) : 0;
     uint32_t base_pose = 0;
     if (read_figure) (void)read_mem(preview_addr + g_at.pose, &base_pose);
@@ -678,7 +675,8 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
             uint32_t handle = 0;
             if (!kvis::seh::copy_in(preview_addr + g_at.models + static_cast<size_t>(s) * g_at.stride, model_bytes, 16) ||
                 !read_mem(preview_addr + g_at.handles + static_cast<size_t>(s) * g_at.stride, &handle)) {
-                return;
+                ai.subject_still_current = false;
+                break;
             }
             const kpl::Guid model = kpl::Guid::of(model_bytes);
             const bool matched = has_routes && handle != 0 && !model.zero() && snap->find(model) != nullptr;

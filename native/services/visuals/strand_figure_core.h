@@ -268,11 +268,15 @@ public:
             entries_.erase(it);
             return;
         }
-        if (in.unwinding || !in.subject_still_current) return;
+        if (in.unwinding) {
+            // No renderer calls while the game itself unwinds. Revalidate the scene first.
+            e.runtime.request_cleanup();
+            return;
+        }
 
-        // Without a live graph and base pose, preview/Update skips the 24-slot loop (and does not rewrite original
-        // visibility): cleanly recover any live companions so originals are never left hidden.
-        if (!in.has_graph || !in.base_pose) {
+        // A stale update can already have shown the originals again. A missing graph can
+        // have skipped the slot loop entirely. Neither may retain the previous companion.
+        if (!in.subject_still_current || !in.has_graph || !in.base_pose) {
             if (e.runtime.has_live_resources()) {
                 e.runtime.emergency_recover(game, e.session_id, e.scene);
                 unpublish_all(game);

@@ -879,8 +879,10 @@ void run_tap(uint32_t func_id, uint32_t tap_index, KilnRegisters* regs, uintptr_
 }
 
 uint32_t editor_texture = 0;
+bool switch_slot_in_tap = false;
 void editor_gradient(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
     ev.texture = editor_texture;
+    if (switch_slot_in_tap) g_editor_state.slot = 1;
 }
 
 // Fake memory-laid-out engine Preview object + Selection slot wrapper + Graph pose stack.
@@ -1335,6 +1337,18 @@ int main(int argc, char** argv) {
 
     CHECK(kpp::figure(kModOwner, nullptr, nullptr) == KILN_OK);
     CHECK(kps::preview_set(kModOwner, 1.0f, nullptr, 0, 0) == KILN_OK);
+    // The editor switches away after BEFORE, while the game has already shown the original.
+    g_editor_state.slot = 0;
+    pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    switch_slot_in_tap = true;
+    pv.run_update(t += dt, dt, kGameCaller, 0x7788u);
+    switch_slot_in_tap = false;
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
+    CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
+    CHECK(g_scene1.poses.release_with_links == 0);
     // Losing the pose store between BEFORE and AFTER must never look like a missing graph
     // on the old scene. Only the still-live model manager can be called.
     pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
