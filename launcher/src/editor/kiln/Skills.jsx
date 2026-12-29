@@ -31,7 +31,6 @@ const byId = new Map(nodes.map((n) => [n.id, n]));
 const adj = new Map(nodes.map((n) => [n.id, new Set()]));
 for (const [a, b] of skills.links) { adj.get(a)?.add(b); adj.get(b)?.add(a); }
 const BASE_ATTR = 10;
-const hexId = (id) => '0x' + ((Number(id) || 0) >>> 0).toString(16).padStart(8, '0');
 
 // A server profile can supply its own point budget. Null means it depends on the player at login.
 export default function Skills({ model, setModel, profileBudget }) {
@@ -40,7 +39,7 @@ export default function Skills({ model, setModel, profileBudget }) {
   const [focused, setFocused] = useState(null);
   const levels = useMemo(() => new Map(model.skills.map((s) => [s.id, s.level])), [model.skills]);
   const modSkills = useMemo(() => model.skills.filter((s) => !byId.has(s.id)), [model.skills]);
-  const hasActiveModSkills = modSkills.some((s) => s.level > 0);
+  const namedMods = modSkills.map((s) => ({ ...s, name: gameName('skills', s.id, currentLocale()) })).filter((s) => s.name);
   const active = (id) => byId.get(id)?.type === 'Root' || (levels.get(id) || 0) > 0;
   const stateOf = (n) => (active(n.id) ? 'on' : [...adj.get(n.id)].some(active) ? 'reach' : 'off');
   const used = model.skills.reduce((s, x) => s + (byId.get(x.id)?.cost || 0) * x.level, 0);
@@ -229,26 +228,18 @@ export default function Skills({ model, setModel, profileBudget }) {
         {derived !== null && <span className="ke-note ke-tree-from-game">{t('editor.skills.totalFromGame', { total })}</span>}
         {modSkills.length > 0 && (
           <section className="ke-tree-mods" data-testid="mod-skills">
-            <details className="ke-tree-mods-details">
-              <summary className="ke-tree-mods-summary" data-deck-id="mod-skills" data-deck-focus={env.deck ? '' : undefined}>
-                <span className="k-label">{t('editor.skills.fromMods', { count: modSkills.length })}</span>
-              </summary>
-              <ul className="ke-tree-mods-list">
-                {modSkills.map((s) => {
-                  const name = gameName('skills', s.id, currentLocale());
-                  return (
-                    <li key={s.id}>
-                      <span className={name ? undefined : 'k-mono'}>{name ?? hexId(s.id)}</span>
-                      {' '}
-                      <span className="k-mono k-muted">{t('editor.common.levelN', { n: s.level })}</span>
-                    </li>
-                  );
-                })}
+            <span className="k-label">{t('editor.skills.fromMods', { count: modSkills.length })}</span>
+            <span className="ke-note">{t('editor.skills.fromModsNote')}</span>
+            {namedMods.length > 0 && (
+              <ul className="ke-tree-mods-list" data-deck-id="mod-skills" data-deck-focus={env.deck ? '' : undefined} tabIndex={0}>
+                {namedMods.map((s) => (
+                  <li key={s.id}>
+                    <span>{s.name}</span>{' '}
+                    <span className="k-mono k-muted">{t('editor.common.levelN', { n: s.level })}</span>
+                  </li>
+                ))}
               </ul>
-            </details>
-            <span className="ke-note">
-              {hasActiveModSkills ? t('editor.skills.fromModsPointsNote') : t('editor.skills.fromModsNote')}
-            </span>
+            )}
           </section>
         )}
         {editTotal && (

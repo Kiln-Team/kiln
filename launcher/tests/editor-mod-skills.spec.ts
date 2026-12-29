@@ -148,25 +148,24 @@ for (const deck of [false, true]) {
     await expect(say).toContainText("Level 25");
     await expect(say).not.toContainText("only be read");
 
-    // Skills tab shows the mod skills in one quiet group with levels, no orphan warnings, and no edit controls for them
+    // With no known names, show the count alone, never a list of IDs.
     if (deck) await page.locator('[data-deck-id="ed-tab-skills"]').click();
     else await page.getByRole("tab", { name: "Skills", exact: true }).click();
     await expect(page.locator(".ke-tree-warn")).toHaveCount(0);
     const modBox = page.getByTestId("mod-skills");
     await expect(modBox).toContainText("Skills from mods: 3");
-    await expect(modBox).toContainText("Points spent on them are not counted above");
-    await modBox.locator("summary").click();
-    await expect(modBox.locator(".ke-tree-mods-list li")).toHaveText([
-      "0x7f110001 level 1",
-      "0x9a220002 level 3",
-      "0xf0330003 level 2",
-    ]);
-    await expect(modBox.locator("button, input, select")).toHaveCount(0);
+    await expect(modBox).toContainText("The points shown exclude their costs");
+    await expect(modBox).not.toContainText("0x");
+    await expect(modBox.locator("button, input, select, ul, details")).toHaveCount(0);
 
     // Other tabs work as before
     if (deck) await page.locator('[data-deck-id="ed-tab-char"]').click();
     else await page.getByRole("tab", { name: "Equipment", exact: true }).click();
     await expect(page.locator(".ke-gear")).toContainText("Brazen Bull Helmet");
+    await page.locator('.ke-facts [aria-label="−1"]').first().click();
+    await expect(say).toContainText("Overspending resets all skills on load");
+    await page.locator(deck ? '[data-deck-id="ed-undo"]' : '[data-testid="editor-undo"]').click();
+    await expect(say).toContainText("Level 25");
 
     if (deck) await page.locator('[data-deck-id="ed-tab-inv"]').click();
     else await page.getByRole("tab", { name: "Backpack", exact: true }).click();
@@ -206,11 +205,14 @@ test("vanilla skill edits on a character with mod skills save cleanly and preser
   await apprentice.focus();
   await page.keyboard.press("Enter");
   await expect(apprentice).toHaveAccessibleName(/Mage Apprentice.*3.*3/);
+  await page.getByRole("tab", { name: "Backpack", exact: true }).click();
+  await expect(page.locator(".ke .k-page-sub")).toContainText("Overspending resets all skills on load");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".ke .k-page-sub")).toContainText("Level 25");
 
   const after = await readPlayerCharacterPayload(page, "character0.ksd");
   expect(after.length).toBe(before.length);
+  expect(after[0x46 + 5 * 4 + 4]).toBe(3);
   // First, middle (index 3) and last (index skillCount - 1) mod skill 5-byte slices are untouched
   for (const idx of [0, 3, skillCount - 1]) {
     const off = 0x46 + 5 * idx;
@@ -254,12 +256,9 @@ test("a mod skill name shows only when the launcher knows it from extracted name
   await installModifiedSkills(page, "character0.ksd", "character0.ksd", "threeModSkills");
   await page.getByRole("tab", { name: "Skills", exact: true }).click();
   const modBox = page.getByTestId("mod-skills");
-  await modBox.locator("summary").click();
-  await expect(modBox.locator(".ke-tree-mods-list li")).toHaveText([
-    "0x7f110001 level 1",
-    "Spellblade Surge level 3",
-    "0xf0330003 level 2",
-  ]);
+  await expect(modBox).toContainText("Skills from mods: 3");
+  await expect(modBox).not.toContainText("0x");
+  await expect(modBox.locator(".ke-tree-mods-list li")).toHaveText(["Spellblade Surge level 3"]);
 });
 
 test("a garbage skill list is still refused with the same message", async ({ page }) => {
