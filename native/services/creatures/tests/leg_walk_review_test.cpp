@@ -187,6 +187,24 @@ bool terrain(Terrain mode) {
     return s.last.output.active && a.land_valid && std::abs(a.land_world.y-expected) < 0.02;
 }
 
+// Once bent, a wide hinge can shorten on either side of straight. A negative
+// correction can be flexion when the signed clip bend is already negative.
+bool swing_side(float weight) {
+    Scene s;
+    auto& leg = s.rig.config.legs[0];
+    leg.hinges[1] = {axis,-120,120,weight};
+    if (!s.warm()) return false;
+    s.level = 0.18f;
+    s.flex(0,-60);
+    for (int k = 0; k <= 20; ++k) if (!s.tick()) return false;
+    for (int j = 1; j <= 3; ++j) s.post[j].rot = s.last.turns[s.rig.slot[j]-1];
+    const float sole = model(s.post,3).p.y - leg.rest_foot_height_m;
+    const auto& a = s.last.output.legs[0];
+    std::printf("swing weight %.0f, phase %.3f, sole %.4f, step %.4f\n",
+                weight,a.swing_phase,sole,s.level);
+    return !a.planted && a.land_valid && sole > s.level;
+}
+
 enum class Entry { baseline, refused, flicker, jump };
 
 // On level ground both the uncorrected walk and the game follow this clip.
@@ -211,7 +229,7 @@ bool entry(Entry mode, int fps) {
         s.flex(0, angle);
         const bool refuse = (mode == Entry::refused && n == 0) || (mode == Entry::flicker && n%2 == 0);
         const bool active = s.tick(refuse);
-        if (active != !refuse) return false;
+        if (active == refuse) return false;
         const auto q = s.last.committed ? s.last.turns[s.rig.slot[2]-1] : s.clip[2].rot;
         const float knee = -2*std::atan2(q.x,q.w)*kRadToDeg;
         const float rate = fps*std::abs(knee-previous);
@@ -239,6 +257,7 @@ int main() {
     failures += !all_missing();
     for (auto mode : {Terrain::bridge,Terrain::back,Terrain::side,Terrain::step,Terrain::roof})
         failures += !terrain(mode);
+    for (float weight : {-1.f,1.f}) failures += !swing_side(weight);
     for (int fps : {20,60,120,240})
         for (auto mode : {Entry::baseline,Entry::refused,Entry::flicker,Entry::jump})
             failures += !entry(mode,fps);
