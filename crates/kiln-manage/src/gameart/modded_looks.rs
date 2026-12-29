@@ -447,6 +447,9 @@ impl<'a> Models<'a> {
         // the cooked sidecars: the GUID the cook gave each model, its name as the block wrote it, where a rigid one sits
         // (what the mod's own files say of that comes first: an older cook may say another)
         for v in sidecars(&tree, mod_id, data) {
+            if v.get("strandCompanion").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
             let (Some(guid), Some(name)) = (v.get("guid").and_then(Value::as_str), v.get("name").and_then(Value::as_str)) else { continue };
             if own_looks.contains_key(&guid.to_ascii_lowercase()) && !guid.eq_ignore_ascii_case(&derive_guid(mod_id, "model", name)) {
                 continue;
@@ -1674,6 +1677,52 @@ mod tests {
             assert_eq!((&model(k)["materials"], &model(k)["attach"]), (&json!({ "*": m }), &json!(attach)), "{k}");
         }
         assert_eq!(model("a")["gltf"], model("b")["gltf"]);
+        assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// A strand bone set cooks a REST model (source GUID) and a companion model (`strandCompanion: true`):
+    /// the launcher's 3D preview shows the REST model and ignores companion sidecars without reporting strays.
+    #[test]
+    fn strand_companion_sidecar_is_ignored_and_rest_model_previews() {
+        let root = tmp("strand-preview");
+        let game = root.join("game");
+        let id = "strand-preview";
+        let dir = root.join("mods").join(id);
+        let mat = "00000000-0000-0000-0000-00000000b0d1";
+        put(&dir.join("models/mane.glb"), &glb(&json!({ "asset": { "version": "2.0" } })));
+        put(&dir.join("blocks/hair.json"), serde_json::to_vec(&json!({
+            "format": 1,
+            "boneSets": { "mane_set": { "model": "models/mane.glb", "strands": [{ "rootJoint": "m0", "tipJoint": "m2" }] } },
+            "hair": { "mane": { "name": "Mane", "look": { "model": "models/mane.glb", "bones": "mane_set", "materials": { "*": mat } } } }
+        })).unwrap().as_slice());
+        let src_guid = derive_guid(id, "model", "models/mane");
+        let comp_guid = derive_guid(id, "strand-model", &format!("{src_guid}:mane_set"));
+        let skel_guid = derive_guid(id, "bone-set", "mane_set");
+        put(&dir.join("assets/cooked/models_mane.model.json"), serde_json::to_vec(&json!({
+            "format": 1, "guid": src_guid, "name": "models/mane", "materials": [mat],
+            "boneSet": { "name": format!("{id}:mane_set"), "number": 42, "swingsOnly": false, "hasStrands": true, "companion": comp_guid }
+        })).unwrap().as_slice());
+        put(&dir.join(format!("assets/cooked/models_mane-strand-{}.model.json", &comp_guid[..8])), serde_json::to_vec(&json!({
+            "format": 1, "guid": comp_guid, "name": "models/mane_strand", "skeleton": skel_guid, "materials": [mat],
+            "strandCompanion": true,
+            "boneSet": { "name": format!("{id}:mane_set"), "number": 42, "swingsOnly": false, "hasStrands": true, "source": src_guid }
+        })).unwrap().as_slice());
+        let report = json!({
+            "format": 1, "mod": id,
+            "blocks": {
+                "mane": {
+                    "items": [{ "guid": "10000001-0000-4000-8000-000000000001", "name": "Kiln_Mane" }],
+                    "bodyLook": "hair",
+                    "worn": { "model": src_guid, "bones": format!("{id}:mane_set") }
+                }
+            }
+        });
+        put(&report_path(&game, id), serde_json::to_vec(&report).unwrap().as_slice());
+        let v = build(&[ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }], Some(&game), &root.join("out/modded"));
+        let item = v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:mane")).unwrap();
+        assert!(item["model"]["gltf"].as_str().unwrap().ends_with("models/mane.glb"), "{item}");
+        assert_eq!(item["model"]["bones"], json!(format!("{id}:mane_set")));
         assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
         let _ = std::fs::remove_dir_all(&root);
     }

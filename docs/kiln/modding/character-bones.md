@@ -100,14 +100,53 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 | `name` | The set's name as players read it. Default: the block's name |
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
 | `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain), and since 0.2.0-dev.33.43 `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`, `friction`, `restCurvatureScale`, `stretchLimit`, `compressionLimit`) |
+| `strands` | Strands of your bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8; cannot be set together with `swing`). Available in the next patch, not yet seen in a real game ([below](#strands-next-patch)) |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
 `"look": { "model": "models/braid.glb", "bones": "braid" }`. The set is one of the same mod: another mod's models can't be
 cooked on it. A set whose bones **all swing** works wherever the player's own models
-do: armour, cosmetics, hair, beards and body parts. A set with bones that don't swing is worn as a body part with a place of its
+do: armour, cosmetics, hair, beards and body parts. In the next patch, a set with **`strands`** should work in those same game
+slots too (not yet seen in a real game). Any other set with bones that don't swing is worn as a body part with a place of its
 own ([cosmetics.md](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334)); the game's own slots refuse it with an
 error. A glTF file is used with one set, or with none, everywhere it appears.
+
+### Strands (next patch)
+
+Available in the next patch (`KILNX037`), not yet seen in a real game; the full authoring guide comes later. A `boneSets` block
+(or `boneSet` step in `assets/cook.json`) should take `strands` beside `swing` (never both on one set) to drive chains of 2 to
+153 own bones with Kiln's own hair and strand solver. A strand may hang on a player bone, a static own bone, or a bone of an
+earlier strand in the same list (put the carrying strand first). Every bone along a strand must carry weight on the mesh.
+
+```jsonc
+// blocks/bones.json
+{
+  "boneSets": {
+    "wizard_beard": {
+      "model": "models/wizard_beard.glb",
+      "strands": [
+        { "rootJoint": "beard_l_0", "tipJoint": "beard_l_9", "preset": "beard" },
+        { "rootJoint": "beard_m_0", "tipJoint": "beard_m_14", "preset": "beard",
+          "bendStiffness": [14, 8, 3], "damping": [9, 6, 4], "gravityScale": 1, "wind": 0.5, "radius": 0.008 }
+      ]
+    }
+  }
+}
+```
+
+| Field | What |
+|---|---|
+| `rootJoint`, `tipJoint` | First and last own bone along one branch (2 to 153 bones; up to 76 strands per set). Required |
+| `preset` | Starting point: `hair` (default), `beard`, `braid`, `tail`, `ribbon`, or `chain`. Resolved to finished numbers at cook time (preliminary numbers; other fields override it) |
+| `bendStiffness` | Resistance to bending away from rest, `[0, 1000]` (preliminary working range `[0, 200]`). One number or `[root, middle, tip]` |
+| `damping` | Velocity damping, `[0, 100]` (preliminary working range `[0, 50]`). One number or `[root, middle, tip]` |
+| `lag` | Follow-through lag, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
+| `gravityScale` | Gravity multiplier, `[-10, 10]` (preliminary working range `[-4, 4]`; `0` floats, negative rises). One number or `[root, middle, tip]` |
+| `wind` | Response to wind, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
+| `inertia` | Motion carried over from the wearer, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
+| `radius` | Lock thickness in metres for collision, `[0, 1]` (preliminary working range `[0, 0.25]`). One number or `[root, middle, tip]` |
+| `cohesion` | How strongly neighbouring strands hold together, `[0, 1]` |
+| `colliders` | `"body"` (default: Kiln's built-in body capsules), `"none"`, or a list of spheres and capsules on any bone of the player or set (up to 32 distinct colliders across the set; both ends of a capsule share one `radius` in `(0, 100]`, preliminary working range up to `8` m) |
 
 ## Clips
 
@@ -243,7 +282,8 @@ private void Opened(BoneClipStartedEvent e)
 ```
 
 **Lists.** `CharacterBones.Sets` and `CharacterBones.Clips` are every loaded mod's, with their display names, so another mod can
-offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`.
+offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`;
+in the next patch, `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), not yet seen in a real game.
 Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
 

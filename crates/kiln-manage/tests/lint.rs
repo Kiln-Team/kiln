@@ -2133,3 +2133,52 @@ fn body_hit_shapes_match_the_authoring_contract() {
         assert_eq!(errors.is_empty(), expected, "{body} {errors:?}");
     }
 }
+
+#[test]
+fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
+    let dir = tmp("bone-set-strands");
+    let root = repo();
+    let cases = [
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"beard","bendStiffness":[14,8,3],"damping":[9,6,4],"gravityScale":1,"wind":0.5,"radius":0.008,"cohesion":0.2,"colliders":"body"}]"#, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}]"#, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"sphere","x":0,"y":0.1,"z":0,"radius":0.08,"joint":"j17_Head"},{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2"}]"#, true, false), // swing + strands conflict
+        (r#"[{"rootJoint":"a0","tipJoint":"a0"}]"#, false, false), // root == tip
+        (r#"[{"rootJoint":"a0","tipJoint":"a2"},{"rootJoint":"a0","tipJoint":"a2"}]"#, false, false), // duplicate pair
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"velvet"}]"#, false, false), // unknown preset
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","delay":0.14}]"#, false, false), // internal field refused
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","bendStiffness":[10,5]}]"#, false, false), // curve length 2
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","cohesion":[0.1,0.2,0.3]}]"#, false, false), // cohesion scalar only
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.2,"joint":"j17_Head"}}]}]"#, false, false), // capsule radius mismatch
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0.1,"z":0,"radius":0.1,"joint":"j17_Head"},"b":{"x":0,"y":0.1,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, false), // degenerate capsule
+    ];
+    let mut cook_files = Vec::new();
+    for (i, (strands, with_swing, expected)) in cases.iter().enumerate() {
+        let swing_part = if *with_swing { r#""swing":[{"rootJoint":"s0","tipJoint":"s1"}],"# } else { "" };
+        let block_text = format!(r#"{{"format":1,"boneSets":{{"hair":{{{swing_part}"model":"models/hair.glb","strands":{strands}}}}}}}"#);
+        let block_errors = refuses(&lint_as(&dir, &format!("b{i}/blocks/bones.json"), &block_text), &[]);
+        assert_eq!(block_errors.is_empty(), *expected, "blocks case {i}: {block_text} -> {block_errors:?}");
+
+        let cook_text = format!(r#"{{"format":1,"tool":"modelcook","steps":[{{"op":"boneSet","name":"hair",{swing_part}"model":"models/hair.glb","strands":{strands}}}]}}"#);
+        let cook_path = dir.join(format!("c{i}/assets/cook.json"));
+        std::fs::create_dir_all(cook_path.parent().unwrap()).unwrap();
+        std::fs::write(&cook_path, &cook_text).unwrap();
+        let cook_errors = refuses(&lint::lint_text(&cook_path, &cook_text, &opts()), &[]);
+        assert_eq!(cook_errors.is_empty(), *expected, "cook case {i}: {cook_text} -> {cook_errors:?}");
+        cook_files.push((cook_path, *expected));
+    }
+    // Cross-check every cook.json case against Python modelcook.load
+    let script = repo().join("crates/kiln-manage/tests/lint/py-check.py");
+    let mut cmd = std::process::Command::new(python());
+    cmd.arg(&script).arg(&root);
+    for (p, _) in &cook_files {
+        cmd.arg(p);
+    }
+    let out = cmd.output().expect("py-check.py");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let lines: Vec<Value> = String::from_utf8_lossy(&out.stdout).lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), cook_files.len());
+    for ((p, expected), row) in cook_files.iter().zip(lines) {
+        assert_eq!(row["ok"].as_bool(), Some(*expected), "Python modelcook.load disagreed on {}: {row}", p.display());
+    }
+}
