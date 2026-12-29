@@ -511,17 +511,17 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   signed headers, or multipart parts with their ETags), `POST /uploads/<id>/complete`. `<data>/crucible/shared.json`
   remembers the pack per profile (the "Pack changed" pill: mods added, updated or switched, removed); a share stopped
   midway is finished by the next press (`POST /uploads` for the same files).
-- **Sizes** (33.43): Save as file has only the pack's own limits. A share says what is too large before a file is sent, as
-  `refused` with `detail {shareLimit, bytes, limitBytes, fileLimitBytes?}`: `signIn` (without an account Crucible takes
-  packs up to 512 MiB with files up to 256 MiB; the panel offers the sign-in), `link` (a link made without an account keeps
-  those limits), `pack` (over 4 GiB, or over what the service answers) and `file` (the service's limit a file). The
-  service's 422 `bad-index` about a size is read into the same detail, and never leads to a new pack. A pack over
-  0.2.0-dev.33.42's limits (512 MiB a file, stored archive or packaged entry, 2 GiB packed, or 4 GiB unpacked) asks for
-  at least Kiln `>=0.2.0-dev.33.43`. A higher requirement from a mod or layer stays in place.
-- **Large files** (33.43): a file sent in parts is put together and read whole by the service before `complete` answers.
-  A timeout, 502, 504 or 409 `incomplete` there is asked again every 10 s for at most 10 minutes ("Crucible is checking
-  the file"; Cancel works); any 2xx is the end. After that: `busy` with `detail {uploadUnconfirmed: true}`, and the next
-  press sends only what is still missing.
+- **Share limits (33.43).** Before sending a file, the launcher reports a size refusal as `refused` with
+  `detail {shareLimit, bytes, limitBytes, fileLimitBytes?}`. A `shareLimit` of `signIn` offers sign-in to raise the
+  anonymous limit. A value of `link` means the link itself carries that limit. The service can also set limits on
+  the whole pack (`pack`) and on one file (`file`). A 422 `bad-index` response about size produces the same detail
+  and never starts another pack.
+- **Reader version (33.43).** A pack that exceeds any 33.42 limit (512 MiB per file, stored archive or packaged
+  entry, 2 GiB packed or 4 GiB unpacked) requires at least `>=0.2.0-dev.33.43`. A higher requirement from a mod or
+  layer stays in place.
+- **Multipart completion (33.43).** The service assembles and reads the whole file before `complete` answers.
+  The launcher retries on a timeout, 502, 504 or 409 `incomplete` and stops on any 2xx. If the ten minutes expire
+  without confirmation, it returns `busy` with `detail {uploadUnconfirmed: true}`.
 - **Updates**: `GET /packs/<id>/head` per Crucible instance (cached 5 minutes in the launcher). (0.2.0-dev.32.25) The
   update screen (`update_plan`) downloads the index, the layer and the overrides only (`fetch_update(.., mods: false)`:
   a thin `<vid>.<uuid>.plan.kilnpack`, removed after) and plans with `pack::plan_update_with` (mods may be absent); its
