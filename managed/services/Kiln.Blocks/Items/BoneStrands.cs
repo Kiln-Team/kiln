@@ -733,8 +733,11 @@ internal static class BoneStrands
                     {
                         idx = encodedColliders.Count;
                         colIndex[key] = idx;
-                        // glTF -> game bind model space: mirror X
-                        encodedColliders.Add((ja, jb, ((float)(-c.Ax), (float)c.Ay, (float)c.Az), ((float)(-c.Bx), (float)c.By, (float)c.Bz), (float)c.Radius));
+                        // glTF -> game bind model space: mirror X (canonical +0.0)
+                        encodedColliders.Add((ja, jb,
+                            ((float)Canon(-c.Ax), (float)Canon(c.Ay), (float)Canon(c.Az)),
+                            ((float)Canon(-c.Bx), (float)Canon(c.By), (float)Canon(c.Bz)),
+                            (float)Canon(c.Radius)));
                     }
                     mask |= 1u << idx;
                 }

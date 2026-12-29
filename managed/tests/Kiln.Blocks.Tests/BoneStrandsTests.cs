@@ -162,10 +162,11 @@ public sealed class BoneStrandsTests : IDisposable
                 },
             ],
         };
-        var (_, _, warnings) = Compiler.Lower(_mod, "warned", block);
-        Assert.Contains(warnings, w => w.Field == "strands[0].bendStiffness" && w.Note.Contains("200"));
-        Assert.Contains(warnings, w => w.Field == "strands[0].radius" && w.Note.Contains("0.25"));
-        Assert.Contains(warnings, w => w.Field == "strands[0].colliders[0].radius" && w.Note.Contains("8"));
+        var (_, low, _) = Compiler.Lower(_mod, "warned", block);
+        low.RunAfterCommitForTests();
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].bendStiffness", StringComparison.Ordinal) && w.Contains("200", StringComparison.Ordinal));
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].radius", StringComparison.Ordinal) && w.Contains("0.25", StringComparison.Ordinal));
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].colliders[0].radius", StringComparison.Ordinal) && w.Contains("8", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -365,12 +366,13 @@ public sealed class BoneStrandsTests : IDisposable
         WriteStrandGltf("mane.gltf");
         Compiler.BonesDrawnHere = () => true;
         File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "mane.kbones"), bytes);
-        var (_, _, okWarns) = Compiler.Lower(_mod, "mane", new BoneSetBlock
+        var (_, okLow, _) = Compiler.Lower(_mod, "mane", new BoneSetBlock
         {
             Model = "mane.gltf",
             Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2" }],
         });
-        Assert.Empty(okWarns);
+        okLow.RunAfterCommitForTests();
+        Assert.Empty(_mod.Warnings);
 
         var mismatchBytes = BoneStrands.EncodeKbones(
             skel,
@@ -379,11 +381,12 @@ public sealed class BoneStrandsTests : IDisposable
             [new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_1" }],
             []);
         File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "mane_mismatch.kbones"), mismatchBytes);
-        var (_, _, mismatchWarns) = Compiler.Lower(_mod, "mane_mismatch", new BoneSetBlock
+        var (_, mismatchLow, _) = Compiler.Lower(_mod, "mane_mismatch", new BoneSetBlock
         {
             Model = "mane.gltf",
             Strands = [],
         });
-        Assert.Contains(mismatchWarns, w => w.Note.Contains("strands"));
+        mismatchLow.RunAfterCommitForTests();
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands", StringComparison.Ordinal));
     }
 }

@@ -145,7 +145,7 @@ struct StrandDef {
     uint32_t collider_mask = 0;
     uint16_t flags = kst::kStrandFlagBodyCapsules;
     kst::Settings settings = default_hair_settings();
-    std::vector<float> extra_settings;
+    std::vector<float> extra_settings = {};
 };
 
 Bytes build_kst1_block(const std::vector<StrandDef>& strands, const std::vector<kst::Collider>& colliders,

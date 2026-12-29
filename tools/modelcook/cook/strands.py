@@ -344,7 +344,10 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes):
     for ja, jb, a_gltf, b_gltf, radius in colliders:
         ga = FB.to_game(a_gltf)
         gb = FB.to_game(b_gltf)
-        payload += struct.pack("<HH3f3ff", ja, jb, ga[0], ga[1], ga[2], gb[0], gb[1], gb[2], radius)
+        payload += struct.pack(
+            "<HH3f3ff", ja, jb, _canon(ga[0]), _canon(ga[1]), _canon(ga[2]),
+            _canon(gb[0]), _canon(gb[1]), _canon(gb[2]), _canon(radius),
+        )
     for src_b, comp_b in ordered_routes:
         payload += src_b
         payload += comp_b
