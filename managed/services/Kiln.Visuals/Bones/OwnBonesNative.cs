@@ -125,7 +125,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             if (_given != null) return _given;
             if (!_looked)
             {
-                var t = Services.Get<Table>(Service, Version);
+                // Get<T> itself checks sizeof(T). Only the original prefix is mandatory.
+                var t = (Table*)Services.Get<ServiceHeader>(Service, Version);
                 _found = t != null && t->Header.Version >= Version && t->Header.Size >= Table.V1BaseSize ? t : null;
                 _looked = true;
             }
