@@ -651,6 +651,9 @@ void test_gaps_teleports_mount_and_figure() {
         frame.seconds = 2.0;
         CHECK(motion.step(frame, out.data(), scratch));
         CHECK(vlen(tip_pos(out.data()) - rest_tip) < 1.0e-5f);
+        frame.seconds = std::numeric_limits<double>::max();
+        CHECK(motion.step(frame, out.data(), scratch));
+        CHECK(vlen(tip_pos(out.data()) - rest_tip) < 1.0e-5f);
 
         // Zero seconds returns last() without stepping; negative/NaN/Inf seconds fails cleanly with rest.
         frame.seconds = 1.0 / 60.0;
@@ -949,6 +952,13 @@ void test_limits_and_refusals() {
         check_refused(sf.file, sf.file.set, bad_rest);
     }
     {
+        // A truncated set must be refused before reading the missing parent.
+        SyntheticFile sf;
+        sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, -0.04f, 0.0f});
+        sf.file.set.parents.pop_back();
+        check_refused(sf.file, sf.file.set, player);
+    }
+    {
         // Zero-length link in bind: refused by solver check.
         SyntheticFile sf;
         sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, 0.0f, 0.0f});
@@ -981,6 +991,15 @@ void test_limits_and_refusals() {
 
         ksm::Scratch ok_scratch;
         CHECK(ok_scratch.reserve(*style));
+        CHECK(!ok_scratch.reserve(std::numeric_limits<size_t>::max()));
+        CHECK(ok_scratch.capacity() >= style->workspace_bytes());
+        CHECK(ok_scratch.reserve(*style));
+        CHECK(motion.step(frame, out.data(), ok_scratch));
+        CHECK(motion.has_last());
+        frame.jumped = true;
+        CHECK(!motion.step(frame, out.data(), empty_scratch));
+        CHECK(!motion.has_last());
+        frame.jumped = false;
         frame.count = ksm::kGameJoints + 3;  // wrong count
         CHECK(!motion.step(frame, out.data(), ok_scratch));
         CHECK(std::memcmp(out.data(), style->rest_own(), 4 * sizeof(kop::Joint)) == 0);
@@ -1021,6 +1040,12 @@ void test_budget() {
         CHECK(budget.tracked_count() == 0);
     }
 
+    {
+        ksm::Budget generous(std::numeric_limits<int64_t>::max());
+        const ksm::BudgetCandidate rows[] = {{1, true, false, 0.02}, {2, false, false, 0.02}};
+        auto summary = generous.run(rows, 2, [] { return int64_t{0}; }, [](uint64_t, double) {}, [](uint64_t) {});
+        CHECK(summary.stepped == 2);
+    }
     // Case A: 10 characters, 50 us per step (limit 400 us -> 8 step per frame, 2 wait).
     {
         ksm::Budget budget;

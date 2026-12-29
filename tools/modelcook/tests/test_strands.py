@@ -1750,6 +1750,36 @@ class StrandCookTests(unittest.TestCase):
         _rest_pose_gltf(mod2 / "models/f_rest.glb", world_pos_own=own_world, extra_rot={"h0": TB.quat((1, 0, 0), 20.0)})
         self.assertTrue(recipe.needs_cook(cp2))
 
+    def test_broken_or_foreign_rest_names_the_field_once(self):
+        mod = self.make_mod("foreign")
+        own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0))]
+        model = _strand_gltf(mod / "models/a.glb", own, ["a", "b"])
+        rest = _rest_pose_gltf(mod / "models/rest.gltf", [*own, ("extra", "a", (0.1, 0, 0))])
+
+        def read():
+            return BS.read(model, self.player, MOD, "a", strands=[{"rootJoint": "a", "tipJoint": "b"}],
+                           female={"rest": rest}, where="blocks/x.json: boneSets.a")
+
+        with self.subTest("extra"), self.assertRaisesRegex(BS.BoneSetError, "female.rest.*extra"):
+            read()
+        with self.subTest("cut"), mock.patch.object(G, "_load", side_effect=[G._load(model), G.GltfError(
+                "rest.gltf is cut off: copy or export the model again")]):
+            with self.assertRaisesRegex(BS.BoneSetError, "female.rest.*rest.gltf is cut off") as err:
+                read()
+            self.assertEqual(str(err.exception).count("rest.gltf"), 1)
+        rest.write_text(json.dumps({"nodes": [], "skins": [{"joints": None}]}))
+        with self.subTest("joints"), self.assertRaisesRegex(BS.BoneSetError, "female.rest.*rest.gltf.*joints"):
+            read()
+
+    def test_bad_route_cannot_reach_the_strand_file(self):
+        mod = self.make_mod("routes")
+        model = _strand_gltf(mod / "models/a.glb", [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0))], ["a", "b"])
+        s = BS.read(model, self.player, MOD, "a", strands=[{"rootJoint": "a", "tipJoint": "b"}], where="boneSets.a")
+        zero = "00000000-0000-0000-0000-000000000000"
+        for src, dest in ((zero, PLAYER), (PLAYER, zero), (PLAYER, PLAYER)):
+            with self.subTest(src=src, dest=dest), self.assertRaises(BS.BoneSetError):
+                s.add_route(src, dest)
+
     def test_rest_cannot_collapse_a_short_link_or_move_a_joint_out_of_range(self):
         mod = self.make_mod("short")
         own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.0005, 0))]

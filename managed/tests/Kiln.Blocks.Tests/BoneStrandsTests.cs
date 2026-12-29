@@ -89,6 +89,31 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
+    public void Refuse_extra_rest_bones()
+    {
+        WriteStrandGltf("hair.gltf");
+        var path = Path.Combine(_dir, "rest.gltf");
+        var doc = JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, "hair.gltf")))!;
+        var nodes = doc["nodes"]!.AsArray();
+        nodes[4]!["children"]!.AsArray().Add(nodes.Count);
+        nodes.Add(new JsonObject { ["name"] = "extra" });
+        File.WriteAllText(path, doc.ToJsonString());
+        Assert.Contains("extra", Refused(new BoneSetBlock { Model = "hair.gltf", Rest = "rest.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2" }] }, "rest"));
+    }
+
+    [Theory]
+    [InlineData("[null]")]
+    [InlineData("[1,1]")]
+    [InlineData("[0]")]
+    public void Broken_parent_lists_are_file_errors(string children)
+    {
+        var path = Path.Combine(_dir, "broken.gltf");
+        File.WriteAllText(path, "{\"nodes\":[{\"children\":" + children + "},{}]}");
+        Assert.Throws<InvalidDataException>(() => BoneGltf.Read(path));
+    }
+
+    [Fact]
     public void Json_deserializes_curves_presets_and_colliders_and_populates_BoneSetInfo_Strands()
     {
         WriteStrandGltf("hair.gltf");
