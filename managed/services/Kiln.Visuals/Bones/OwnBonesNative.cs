@@ -66,10 +66,21 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         public Vector3 LocalScale;
     }
 
-    /// <summary>KilnOwnBonesApi v1 (72 B).</summary>
+    /// <summary>KilnOwnBonesRestJoint (40 B).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RestJointRow
+    {
+        public Quaternion Orientation;
+        public Vector3 Position;
+        public Vector3 Scale;
+    }
+
+    /// <summary>KilnOwnBonesApi v1 (72 B base; 80 B with SetPlayerRest tail).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
+        // kiln-game-value: not a game value: KilnOwnBonesApi v1 initial table size (bytes)
+        public const uint V1BaseSize = 72;
         public ServiceHeader Header;
         public delegate* unmanaged[Cdecl]<ulong, FileRow*, uint, uint, int> SetSets;
         public delegate* unmanaged[Cdecl]<ulong, FileRow*, uint, uint, int> SetClips;
@@ -79,6 +90,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         public delegate* unmanaged[Cdecl]<uint, uint, uint, DrawnRow*, int> Drawn;
         public delegate* unmanaged[Cdecl]<ulong, int> ClearOwner;
         public delegate* unmanaged[Cdecl]<void*, int> Status;
+        // Appended after v1's initial 72-byte table: read only when Header.Size >= sizeof(Table).
+        public delegate* unmanaged[Cdecl]<ulong, RestJointRow*, uint, uint, int> SetPlayerRest;
     }
 
     private static readonly OwnBonesNative Instance = new(null);
@@ -90,6 +103,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     private IReadOnlyList<BoneSetFile> _sets = [];
     private IReadOnlyList<BoneClipFile> _clips = [];
     private bool _skeletonSent;
+    private bool _restSent;
+    private bool _restWarned;
 
     static OwnBonesNative() => ServiceCaps.WhenFound(Service, () => Instance.Found());
 
@@ -111,12 +126,15 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             if (!_looked)
             {
                 var t = Services.Get<Table>(Service, Version);
-                _found = t != null && t->Header.Version >= Version && t->Header.Size >= (uint)sizeof(Table) ? t : null;
+                _found = t != null && t->Header.Version >= Version && t->Header.Size >= Table.V1BaseSize ? t : null;
                 _looked = true;
             }
             return _found;
         }
     }
+
+    private static bool HasPlayerRest(Table* t) =>
+        t != null && t->Header.Size >= (uint)sizeof(Table) && t->SetPlayerRest != null;
 
     private ulong Owner => _owner != 0 ? _owner : _owner = Backend.Current.OwnerCreate("kiln.visuals.bones");
 
@@ -127,6 +145,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         {
             _looked = false;
             _skeletonSent = false;
+            _restSent = false;
+            _restWarned = false;
             SendSkeleton();
             SendSets();
             SendClips();
@@ -197,7 +217,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         bone = default;
         var t = T;
         if (t == null || entity == 0 || set == 0) return false;
-        if (!_skeletonSent)
+        if (!_skeletonSent || (!_restSent && !_restWarned && HasPlayerRest(t)))
             lock (_gate) SendSkeleton();
         var row = new DrawnRow { Size = (uint)sizeof(DrawnRow) };
         if (t->Drawn(entity, set, joint, &row) != Ok) return false;
@@ -206,31 +226,325 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         return true;
     }
 
-    // Where a bone is in the character needs the player skeleton's parents: read once the game's resources can be.
+    // Where a bone is in the character (and strand bind space) needs the player skeleton's parents and rest joints:
+    // read once the game's resources can be. Both sides can live with the rest pose missing (then: rest models show).
     private void SendSkeleton()
     {
-        if (_skeletonSent || T == null || !ReflectedResources.Available) return;
-        long[]? joints;
+        var t = T;
+        if (t == null || !ReflectedResources.Available) return;
+        var needParents = !_skeletonSent;
+        var needRest = !_restSent && !_restWarned && HasPlayerRest(t);
+        if (!needParents && !needRest) return;
+        ReflectedResource? hierarchy;
         try
         {
-            joints = ReflectedResources.Get(PlayerSkeleton, "keen::ModelHierarchyResource")?.GetAll<long>("jointParentIndices");
+            hierarchy = ReflectedResources.Get(PlayerSkeleton, "keen::ModelHierarchyResource");
         }
         catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException)
         {
             Warn($"the player skeleton can't be read, so where a mod's bone is stays unknown: {e.Message}");
             return;
         }
-        if (joints is not null) SendSkeleton(joints);
+        if (hierarchy is null) return;
+        if (needParents)
+        {
+            try
+            {
+                SendSkeleton(hierarchy.GetAll<long>("jointParentIndices"));
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException)
+            {
+                Warn($"the player skeleton can't be read, so where a mod's bone is stays unknown: {e.Message}");
+            }
+        }
+        if (needRest)
+        {
+            try
+            {
+                var parents = ReadParents(hierarchy);
+                var rest = parents is not null ? ReadPlayerRest(hierarchy, parents) : null;
+                if (rest is not null) SendPlayerRest(rest);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException or InvalidCastException)
+            {
+                _restWarned = true;
+                Warn($"the player skeleton's rest pose can't be read, so strands show at rest: {e.Message}");
+            }
+        }
     }
 
     internal void SendSkeleton(IReadOnlyList<long> joints)
     {
         var t = T;
         if (t == null || joints.Count != PlayerJoints) return;
+        var parents = ToParents(joints);
+        fixed (ushort* p = parents) _skeletonSent = t->SetPlayerSkeleton(Owner, p, (uint)parents.Length) == Ok;
+    }
+
+    private static ushort[]? ReadParents(ReflectedResource hierarchy)
+    {
+        var raw = hierarchy.GetAll<long>("jointParentIndices");
+        return raw.Length == PlayerJoints ? ToParents(raw) : null;
+    }
+
+    private static ushort[] ToParents(IReadOnlyList<long> joints)
+    {
         var parents = new ushort[PlayerJoints];
         for (var i = 0; i < parents.Length; i++)
             parents[i] = joints[i] >= 0 && joints[i] < PlayerJoints ? (ushort)joints[i] : ushort.MaxValue;
-        fixed (ushort* p = parents) _skeletonSent = t->SetPlayerSkeleton(Owner, p, (uint)parents.Length) == Ok;
+        return parents;
+    }
+
+    /// <summary>Reads the player skeleton's 102 parent-local bind joints for the strand solver. Uses
+    /// <c>defaultPoseJoints</c> when its chained matrices agree with the inverse of <c>skinToJointMatrices</c> within
+    /// 0.1 mm (and 1e-4 on linear terms); otherwise derives parent-local TRS directly from <c>skinToJointMatrices</c>
+    /// so the solver's bind always matches the matrices the skin was made with.</summary>
+    internal static RestJointRow[]? ReadPlayerRest(ReflectedResource hierarchy, IReadOnlyList<ushort> parents)
+    {
+        if (parents.Count != PlayerJoints) return null;
+        RestJointRow[]? fromDefault = null;
+        try
+        {
+            // defaultPoseJoints is padded to alignedJointCount (104 for the 102-joint player skeleton): take the first 102.
+            var ox = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.x");
+            var oy = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.y");
+            var oz = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.z");
+            var ow = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.w");
+            var px = hierarchy.GetAll<float>("defaultPoseJoints", "position.x");
+            var py = hierarchy.GetAll<float>("defaultPoseJoints", "position.y");
+            var pz = hierarchy.GetAll<float>("defaultPoseJoints", "position.z");
+            var sx = hierarchy.GetAll<float>("defaultPoseJoints", "scale.x");
+            var sy = hierarchy.GetAll<float>("defaultPoseJoints", "scale.y");
+            var sz = hierarchy.GetAll<float>("defaultPoseJoints", "scale.z");
+            if (ox.Length >= PlayerJoints && oy.Length >= PlayerJoints && oz.Length >= PlayerJoints && ow.Length >= PlayerJoints &&
+                px.Length >= PlayerJoints && py.Length >= PlayerJoints && pz.Length >= PlayerJoints &&
+                sx.Length >= PlayerJoints && sy.Length >= PlayerJoints && sz.Length >= PlayerJoints)
+            {
+                fromDefault = new RestJointRow[PlayerJoints];
+                for (var i = 0; i < PlayerJoints; i++)
+                {
+                    fromDefault[i] = new RestJointRow
+                    {
+                        Orientation = new Quaternion(ox[i], oy[i], oz[i], ow[i]),
+                        Position = new Vector3(px[i], py[i], pz[i]),
+                        Scale = new Vector3(sx[i], sy[i], sz[i]),
+                    };
+                }
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException or InvalidCastException)
+        {
+            fromDefault = null;
+        }
+
+        double[][]? invBinds = null;
+        try
+        {
+            var rxx = hierarchy.GetAll<float>("skinToJointMatrices", "rot.x.x");
+            var rxy = hierarchy.GetAll<float>("skinToJointMatrices", "rot.x.y");
+            var rxz = hierarchy.GetAll<float>("skinToJointMatrices", "rot.x.z");
+            var ryx = hierarchy.GetAll<float>("skinToJointMatrices", "rot.y.x");
+            var ryy = hierarchy.GetAll<float>("skinToJointMatrices", "rot.y.y");
+            var ryz = hierarchy.GetAll<float>("skinToJointMatrices", "rot.y.z");
+            var rzx = hierarchy.GetAll<float>("skinToJointMatrices", "rot.z.x");
+            var rzy = hierarchy.GetAll<float>("skinToJointMatrices", "rot.z.y");
+            var rzz = hierarchy.GetAll<float>("skinToJointMatrices", "rot.z.z");
+            var tx = hierarchy.GetAll<float>("skinToJointMatrices", "pos.x");
+            var ty = hierarchy.GetAll<float>("skinToJointMatrices", "pos.y");
+            var tz = hierarchy.GetAll<float>("skinToJointMatrices", "pos.z");
+            if (rxx.Length >= PlayerJoints && rxy.Length >= PlayerJoints && rxz.Length >= PlayerJoints &&
+                ryx.Length >= PlayerJoints && ryy.Length >= PlayerJoints && ryz.Length >= PlayerJoints &&
+                rzx.Length >= PlayerJoints && rzy.Length >= PlayerJoints && rzz.Length >= PlayerJoints &&
+                tx.Length >= PlayerJoints && ty.Length >= PlayerJoints && tz.Length >= PlayerJoints)
+            {
+                invBinds = new double[PlayerJoints][];
+                for (var i = 0; i < PlayerJoints; i++)
+                {
+                    // keen::Matrix43 stores columns rot.x, rot.y, rot.z and translation pos (row-major 3x4).
+                    invBinds[i] =
+                    [
+                        rxx[i], ryx[i], rzx[i], tx[i],
+                        rxy[i], ryy[i], rzy[i], ty[i],
+                        rxz[i], ryz[i], rzz[i], tz[i],
+                    ];
+                }
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException or InvalidCastException)
+        {
+            invBinds = null;
+        }
+
+        if (invBinds is null) return fromDefault;
+        var bindGlobals = new double[PlayerJoints][];
+        for (var i = 0; i < PlayerJoints; i++)
+        {
+            if (!TryInvertAffine34(invBinds[i], out var g)) return fromDefault;
+            bindGlobals[i] = g;
+        }
+
+        // Check whether defaultPoseJoints chains to the exact bind matrices within 0.1 mm (1e-4).
+        if (fromDefault is not null && DefaultMatchesBind(fromDefault, parents, bindGlobals, tolerance: 1e-4))
+            return fromDefault;
+
+        return DeriveLocalRestFromBinds(parents, invBinds, bindGlobals);
+    }
+
+    internal static bool DefaultMatchesBind(IReadOnlyList<RestJointRow> local, IReadOnlyList<ushort> parents,
+        IReadOnlyList<double[]> bindGlobals, double tolerance)
+    {
+        var globals = new double[PlayerJoints][];
+        for (var i = 0; i < PlayerJoints; i++)
+        {
+            var m = Trs34(local[i]);
+            var p = parents[i];
+            if (p != ushort.MaxValue && p >= i) return false;
+            globals[i] = p == ushort.MaxValue ? m : Mul34(globals[p], m);
+            for (var k = 0; k < 12; k++)
+                if (!double.IsFinite(globals[i][k]) || Math.Abs(globals[i][k] - bindGlobals[i][k]) > tolerance)
+                    return false;
+        }
+        return true;
+    }
+
+    internal static RestJointRow[]? DeriveLocalRestFromBinds(IReadOnlyList<ushort> parents,
+        IReadOnlyList<double[]> invBinds, IReadOnlyList<double[]> bindGlobals)
+    {
+        var rows = new RestJointRow[PlayerJoints];
+        for (var i = 0; i < PlayerJoints; i++)
+        {
+            var p = parents[i];
+            if (p != ushort.MaxValue && p >= i) return null;
+            var local = p == ushort.MaxValue ? bindGlobals[i] : Mul34(invBinds[p], bindGlobals[i]);
+            if (!TryDecomposeTrs34(local, out rows[i])) return null;
+        }
+        return rows;
+    }
+
+    private static double[] Trs34(RestJointRow j)
+    {
+        double qx = j.Orientation.X, qy = j.Orientation.Y, qz = j.Orientation.Z, qw = j.Orientation.W;
+        var qn = Math.Sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+        if (qn > 0) { qx /= qn; qy /= qn; qz /= qn; qw /= qn; }
+        double r00 = 1 - 2 * (qy * qy + qz * qz), r01 = 2 * (qx * qy - qz * qw), r02 = 2 * (qx * qz + qy * qw);
+        double r10 = 2 * (qx * qy + qz * qw), r11 = 1 - 2 * (qx * qx + qz * qz), r12 = 2 * (qy * qz - qx * qw);
+        double r20 = 2 * (qx * qz - qy * qw), r21 = 2 * (qy * qz + qx * qw), r22 = 1 - 2 * (qx * qx + qy * qy);
+        double sx = j.Scale.X, sy = j.Scale.Y, sz = j.Scale.Z;
+        return
+        [
+            r00 * sx, r01 * sy, r02 * sz, j.Position.X,
+            r10 * sx, r11 * sy, r12 * sz, j.Position.Y,
+            r20 * sx, r21 * sy, r22 * sz, j.Position.Z,
+        ];
+    }
+
+    private static double[] Mul34(double[] a, double[] b)
+    {
+        var c = new double[12];
+        for (var r = 0; r < 3; r++)
+        {
+            double a0 = a[r * 4], a1 = a[r * 4 + 1], a2 = a[r * 4 + 2], a3 = a[r * 4 + 3];
+            c[r * 4 + 0] = a0 * b[0] + a1 * b[4] + a2 * b[8];
+            c[r * 4 + 1] = a0 * b[1] + a1 * b[5] + a2 * b[9];
+            c[r * 4 + 2] = a0 * b[2] + a1 * b[6] + a2 * b[10];
+            c[r * 4 + 3] = a0 * b[3] + a1 * b[7] + a2 * b[11] + a3;
+        }
+        return c;
+    }
+
+    private static bool TryInvertAffine34(double[] m, out double[] inv)
+    {
+        double a00 = m[0], a01 = m[1], a02 = m[2], t0 = m[3];
+        double a10 = m[4], a11 = m[5], a12 = m[6], t1 = m[7];
+        double a20 = m[8], a21 = m[9], a22 = m[10], t2 = m[11];
+        double c00 = a11 * a22 - a12 * a21, c01 = a02 * a21 - a01 * a22, c02 = a01 * a12 - a02 * a11;
+        double c10 = a12 * a20 - a10 * a22, c11 = a00 * a22 - a02 * a20, c12 = a02 * a10 - a00 * a12;
+        double c20 = a10 * a21 - a11 * a20, c21 = a01 * a20 - a00 * a21, c22 = a00 * a11 - a01 * a10;
+        var det = a00 * c00 + a01 * c10 + a02 * c20;
+        if (!double.IsFinite(det) || Math.Abs(det) < 1e-12)
+        {
+            inv = [];
+            return false;
+        }
+        var d = 1.0 / det;
+        double i00 = c00 * d, i01 = c01 * d, i02 = c02 * d;
+        double i10 = c10 * d, i11 = c11 * d, i12 = c12 * d;
+        double i20 = c20 * d, i21 = c21 * d, i22 = c22 * d;
+        inv =
+        [
+            i00, i01, i02, -(i00 * t0 + i01 * t1 + i02 * t2),
+            i10, i11, i12, -(i10 * t0 + i11 * t1 + i12 * t2),
+            i20, i21, i22, -(i20 * t0 + i21 * t1 + i22 * t2),
+        ];
+        return true;
+    }
+
+    private static bool TryDecomposeTrs34(double[] m, out RestJointRow row)
+    {
+        row = default;
+        var sx = Math.Sqrt(m[0] * m[0] + m[4] * m[4] + m[8] * m[8]);
+        var sy = Math.Sqrt(m[1] * m[1] + m[5] * m[5] + m[9] * m[9]);
+        var sz = Math.Sqrt(m[2] * m[2] + m[6] * m[6] + m[10] * m[10]);
+        if (!(sx > 1e-4 && sy > 1e-4 && sz > 1e-4) || !double.IsFinite(sx + sy + sz)) return false;
+        double r00 = m[0] / sx, r10 = m[4] / sx, r20 = m[8] / sx;
+        double r01 = m[1] / sy, r11 = m[5] / sy, r21 = m[9] / sy;
+        double r02 = m[2] / sz, r12 = m[6] / sz, r22 = m[10] / sz;
+        var det = r00 * (r11 * r22 - r12 * r21) - r01 * (r10 * r22 - r12 * r20) + r02 * (r10 * r21 - r11 * r20);
+        if (!double.IsFinite(det) || det < 0.5) return false;
+        double qx, qy, qz, qw;
+        var trace = r00 + r11 + r22;
+        if (trace > 0)
+        {
+            var s = Math.Sqrt(trace + 1.0) * 2.0;
+            qw = 0.25 * s;
+            qx = (r21 - r12) / s;
+            qy = (r02 - r20) / s;
+            qz = (r10 - r01) / s;
+        }
+        else if (r00 > r11 && r00 > r22)
+        {
+            var s = Math.Sqrt(1.0 + r00 - r11 - r22) * 2.0;
+            qw = (r21 - r12) / s;
+            qx = 0.25 * s;
+            qy = (r01 + r10) / s;
+            qz = (r02 + r20) / s;
+        }
+        else if (r11 > r22)
+        {
+            var s = Math.Sqrt(1.0 + r11 - r00 - r22) * 2.0;
+            qw = (r02 - r20) / s;
+            qx = (r01 + r10) / s;
+            qy = 0.25 * s;
+            qz = (r12 + r21) / s;
+        }
+        else
+        {
+            var s = Math.Sqrt(1.0 + r22 - r00 - r11) * 2.0;
+            qw = (r10 - r01) / s;
+            qx = (r02 + r20) / s;
+            qy = (r12 + r21) / s;
+            qz = 0.25 * s;
+        }
+        var qn = Math.Sqrt(qx * qx + qy * qy + qz * qz + qw * qw);
+        if (!(qn > 0) || !double.IsFinite(qn)) return false;
+        row = new RestJointRow
+        {
+            Orientation = new Quaternion((float)(qx / qn), (float)(qy / qn), (float)(qz / qn), (float)(qw / qn)),
+            Position = new Vector3((float)m[3], (float)m[7], (float)m[11]),
+            Scale = new Vector3((float)sx, (float)sy, (float)sz),
+        };
+        return true;
+    }
+
+    internal bool SendPlayerRest(IReadOnlyList<RestJointRow> joints)
+    {
+        var t = T;
+        if (!HasPlayerRest(t) || joints.Count < PlayerJoints) return false;
+        var rows = new RestJointRow[PlayerJoints];
+        for (var i = 0; i < PlayerJoints; i++) rows[i] = joints[i];
+        fixed (RestJointRow* p = rows)
+            _restSent = t->SetPlayerRest(Owner, p, (uint)rows.Length, (uint)sizeof(RestJointRow)) == Ok;
+        return _restSent;
     }
 
     private void SendSets() => Send(_sets.Select(s => (s.Set, s.Path, BoneCatalog.FindSet(s.Set)?.Full)), T == null ? null : T->SetSets);

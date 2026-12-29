@@ -204,6 +204,32 @@ inline const char* solver_refusal_reason(const sv1::Check& c) noexcept {
 
 inline size_t align_up(size_t bytes) noexcept { return (bytes + kStateAlignment - 1) & ~(kStateAlignment - 1); }
 
+struct FileBodyView {
+    const std::vector<kop::Joint>* bind = nullptr;
+    const std::vector<kop::Joint>* rest = nullptr;
+    const std::vector<kst::Strand>* strands = nullptr;
+    const std::vector<kst::Collider>* colliders = nullptr;
+};
+
+// Bridge to kst::File: selects File::bind and File::body(female) once A2's reader layout is present,
+// and falls back to the single-body pre-A2 fields until then.
+template <class KstFile>
+inline bool select_file_body(const kop::Set& set, const KstFile& file, bool female, FileBodyView& out,
+                             const char** why) noexcept {
+    if constexpr (requires { file.bind; file.bodies; file.body(female); }) {
+        if (file.bodies.empty()) {
+            if (why) *why = "the KST1 strand file has no body definitions";
+            return false;
+        }
+        const auto& b = file.body(female);
+        out = {&file.bind, &b.rest, &b.strands, &b.colliders};
+        return true;
+    } else {
+        out = {&set.rest, &set.rest, &file.strands, &file.colliders};
+        return true;
+    }
+}
+
 struct PlayerRestStore {
     std::mutex mu;
     bool valid = false;
@@ -335,21 +361,45 @@ public:
         };
         if (!file.has_strands) return refuse("the bone set has no KST1 strand block");
         if (file.solver_version != kst::kSolverVersion) return refuse("the strand solver version is not supported");
-        if (set.own() < 2 || set.own() > kMaxOwn) return refuse("the strand set must have between 2 and 153 own bones");
         if (set.own() != file.set.own() || set.parents != file.set.parents)
             return refuse("the bone set does not match the parsed KST1 file");
+
+        detail::FileBodyView view{};
+        if (!detail::select_file_body(set, file, female, view, why)) return nullptr;
+        if (!view.bind || !view.rest || !view.strands || !view.colliders)
+            return refuse("the strand file body is incomplete");
+        if (view.bind->size() != set.own() || view.rest->size() != set.own())
+            return refuse("the strand file bind or rest joint count does not match the set");
+        return make_for_body(set, view.bind->data(), view.rest->data(), *view.strands, *view.colliders, rest, female,
+                             why);
+    }
+
+    // Builds a validated immutable Style from explicit own-bone bind and per-body rest/strands/colliders
+    // (the exact A2 split: bind = File::bind, rest/strands/colliders = File::body(female)).
+    static std::shared_ptr<const Style> make_for_body(const kop::Set& set, const kop::Joint* own_bind,
+                                                      const kop::Joint* own_rest,
+                                                      const std::vector<kst::Strand>& strands,
+                                                      const std::vector<kst::Collider>& colliders,
+                                                      const PlayerRest& rest, bool female,
+                                                      const char** why = nullptr) noexcept {
+        auto refuse = [&](const char* reason) -> std::shared_ptr<const Style> {
+            if (why) *why = reason;
+            return nullptr;
+        };
+        if (set.own() < 2 || set.own() > kMaxOwn) return refuse("the strand set must have between 2 and 153 own bones");
+        if (!own_bind || !own_rest) return refuse("own bind and rest joints are required");
         if (set.swings_only) return refuse("a strand set cannot also use legacy swing");
         for (uint8_t sw : set.swings)
             if (sw != 0) return refuse("a strand set cannot mark own bones as swinging");
-        if (file.strands.empty() || file.strands.size() > kst::kMaxStrands)
+        if (strands.empty() || strands.size() > kst::kMaxStrands)
             return refuse("the strand set has an invalid strand count");
         if (!valid_player_rest(rest)) return refuse("the player rest pose is invalid");
 
         bool any_body = false;
-        for (const kst::Strand& st : file.strands)
+        for (const kst::Strand& st : strands)
             if (st.uses_body()) any_body = true;
 
-        const uint32_t own_colliders = static_cast<uint32_t>(file.colliders.size());
+        const uint32_t own_colliders = static_cast<uint32_t>(colliders.size());
         if (any_body && own_colliders > kst::kMaxOwnCollidersWithBody)
             return refuse("a strand set using body shapes cannot have more than 16 own colliders");
         if (!any_body && own_colliders > kst::kMaxColliders)
@@ -363,12 +413,14 @@ public:
             style->set_number_ = set.number;
             style->own_ = set.own();
             style->female_ = female;
-            style->rest_own_ = set.rest;
+            style->rest_own_.assign(own_rest, own_rest + style->own_);
 
-            // Combined 102 + own parents and parent-local bind joints in game space.
+            // Combined 102 + own parents and parent-local bind joints (player bind + own File::bind),
+            // plus settled rest joints for the selected body (File::body(female).rest).
             const uint32_t total = kGameJoints + style->own_;
             style->parents_.resize(total);
             style->bind_.resize(total);
+            style->solver_rest_.resize(style->own_);
             for (uint32_t i = 0; i < kGameJoints; ++i) {
                 style->parents_[i] = rest.parents[i] == 0xffffu ? int16_t{-1} : static_cast<int16_t>(rest.parents[i]);
                 style->bind_[i] = detail::to_solver_joint(rest.bind[i]);
@@ -377,12 +429,13 @@ public:
                 if (set.parents[i] >= kGameJoints + i)
                     return refuse("an own bone parent does not precede it");
                 style->parents_[kGameJoints + i] = static_cast<int16_t>(set.parents[i]);
-                style->bind_[kGameJoints + i] = detail::to_solver_joint(set.rest[i]);
+                style->bind_[kGameJoints + i] = detail::to_solver_joint(own_bind[i]);
+                style->solver_rest_[i] = detail::to_solver_joint(own_rest[i]);
             }
 
             // Colliders: own colliders first, then Kiln's 14 body shapes (16 slots reserved in the 32-collider budget).
             style->colliders_.reserve(own_colliders + (any_body ? kBodyShapeCount : 0));
-            for (const kst::Collider& col : file.colliders) {
+            for (const kst::Collider& col : colliders) {
                 sv1::Collider sc{};
                 sc.jointA = col.joint_a;
                 sc.jointB = col.joint_b;
@@ -405,8 +458,8 @@ public:
 
             // Per strand: own collider mask + shifted "collides" body shapes in body_shapes + bit of its support.
             // Unknown body shape numbers (>= 14) are ignored; an unknown body support becomes none (-1).
-            style->strands_.reserve(file.strands.size());
-            for (const kst::Strand& st : file.strands) {
+            style->strands_.reserve(strands.size());
+            for (const kst::Strand& st : strands) {
                 if ((st.collider_mask & ~valid_own_mask) != 0)
                     return refuse("a strand collider mask references a collider past collider_count");
 
@@ -455,7 +508,7 @@ public:
             style->solver_set_.bind = style->bind_.data();
             style->solver_set_.strands = style->strands_.data();
             style->solver_set_.colliders = style->colliders_.empty() ? nullptr : style->colliders_.data();
-            style->solver_set_.rest = nullptr;
+            style->solver_set_.rest = style->solver_rest_.data();
             style->solver_set_.version = sv1::MotionVersion;
 
             const sv1::Check checked = sv1::check(style->solver_set_);
@@ -495,6 +548,8 @@ public:
     bool female() const noexcept { return female_; }
     size_t state_bytes() const noexcept { return state_bytes_; }
     size_t workspace_bytes() const noexcept { return workspace_bytes_; }
+    // The resting pose of the own joints for this Style's body (File::body(female).rest).
+    // Callers building Frame::pose should seed own joints from rest_own() before applying clips or turns.
     const kop::Joint* rest_own() const noexcept { return rest_own_.data(); }
 
 private:
@@ -512,6 +567,7 @@ private:
     size_t workspace_bytes_ = 0;
     std::vector<int16_t> parents_;
     std::vector<sv1::Joint> bind_;
+    std::vector<sv1::Joint> solver_rest_;
     std::vector<sv1::Strand> strands_;
     std::vector<sv1::Collider> colliders_;
     std::vector<kop::Joint> rest_own_;

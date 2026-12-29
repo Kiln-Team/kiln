@@ -30,6 +30,7 @@
 #include "own_pose_core.h"
 #include "seh.h"
 #include "services/kiln_own_bones.h"
+#include "strand_motion_core.h"
 
 namespace kop {
 namespace {
@@ -101,6 +102,12 @@ struct Transform {
     bool tried = false, ok = false;
     uint32_t hash = 0, size = 0, position = 0, orientation = 0, scale = 0;
 } g_transform;  // keen::ecs::RenderTransform, for where a bone is in the world; g_mu
+
+struct RestDraft {
+    std::mutex mu;
+    bool have_parents = false, have_joints = false;
+    ksm::PlayerRest rest{};
+} g_player_rest;
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -416,7 +423,12 @@ KilnResult KILN_CALL set_clips(KilnOwner owner, const KilnOwnBonesFile* files, u
 
 KilnResult KILN_CALL set_player_skeleton(KilnOwner, const uint16_t* parents, uint32_t count) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    return parents && g_table.set_player_parents(parents, count) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    if (!parents || !g_table.set_player_parents(parents, count)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_player_rest.mu);
+    std::memcpy(g_player_rest.rest.parents, parents, sizeof g_player_rest.rest.parents);
+    g_player_rest.have_parents = true;
+    if (g_player_rest.have_joints) (void)ksm::set_player_rest(g_player_rest.rest);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL set_playing(KilnOwner owner, KilnEntity entity, const KilnOwnBonesClip* rows, uint32_t count,
@@ -529,6 +541,27 @@ KilnResult KILN_CALL status(KilnOwnBonesStatus* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL set_player_rest(KilnOwner, const KilnOwnBonesRestJoint* joints, uint32_t count, uint32_t row_size) {
+    if (g_server) return KILN_ERR_UNAVAILABLE;
+    if (!joints || count != kGameJoints || row_size < sizeof(KilnOwnBonesRestJoint)) return KILN_ERR_INVALID_ARGUMENT;
+    Joint parsed[kGameJoints]{};
+    for (uint32_t i = 0; i < kGameJoints; ++i) {
+        const auto r = row_of<KilnOwnBonesRestJoint>(joints, i, row_size);
+        Joint j{{r.orientation[0], r.orientation[1], r.orientation[2], r.orientation[3]},
+                {r.position[0], r.position[1], r.position[2], 0.0f},
+                {r.scale[0], r.scale[1], r.scale[2], 0.0f}};
+        if (!ksm::detail::valid_joint(j)) return KILN_ERR_INVALID_ARGUMENT;
+        const kbc::Quat q = kbc::normalized({j.turn[0], j.turn[1], j.turn[2], j.turn[3]});
+        j.turn[0] = q.x, j.turn[1] = q.y, j.turn[2] = q.z, j.turn[3] = q.w;
+        parsed[i] = j;
+    }
+    std::lock_guard lock(g_player_rest.mu);
+    std::memcpy(g_player_rest.rest.bind, parsed, sizeof g_player_rest.rest.bind);
+    g_player_rest.have_joints = true;
+    if (g_player_rest.have_parents) (void)ksm::set_player_rest(g_player_rest.rest);
+    return KILN_OK;
+}
+
 const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION},
                                &set_sets,
                                &set_clips,
@@ -537,7 +570,8 @@ const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION}
                                &set_turns,
                                &drawn,
                                &clear_owner,
-                               &status};
+                               &status,
+                               &set_player_rest};
 
 bool world_stages() {
     return g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&
@@ -609,6 +643,13 @@ void unload() {
     remove_stage();
     // the handles are left to the render scene: nothing of ours runs in the program any more to release them there
     g_table.forget_all();
+    {
+        std::lock_guard rlock(g_player_rest.mu);
+        g_player_rest.have_parents = false;
+        g_player_rest.have_joints = false;
+        g_player_rest.rest = {};
+    }
+    ksm::clear_player_rest();
 }
 
 }  // namespace kop
