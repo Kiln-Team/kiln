@@ -1274,6 +1274,7 @@ Kiln.RenderFrameEvent.Draw.get -> Kiln.RenderDraw!
 Kiln.RenderFrameEvent.Fps.get -> float
 Kiln.RenderFrameEvent.Frame.get -> ulong
 Kiln.RenderFrameEvent.Height.get -> float
+Kiln.RenderFrameEvent.HudHidden.get -> bool
 Kiln.RenderFrameEvent.MenuOpen.get -> bool
 Kiln.RenderFrameEvent.PlayHud.get -> Kiln.RenderDraw!
 Kiln.RenderFrameEvent.PlayHudShown.get -> bool
