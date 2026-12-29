@@ -1087,7 +1087,7 @@ void figure_unload() {
     g_ever_enabled.store(false, std::memory_order_release);
     g_draw_on.store(false, std::memory_order_release);
     kss::set_figure_routes_hook(nullptr);
-    kpl::set_figure_strand_hooks(nullptr);
+    // Keep kpl::g_figure_strand_hooks immutable during shutdown (hook_preview_pose_for checks atomic g_ever_enabled).
     {
         std::lock_guard arm(g_arm_mu);
         disarm_all_locked();
