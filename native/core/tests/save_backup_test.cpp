@@ -1486,6 +1486,57 @@ static std::string make_tj_log(uint64_t gen) {
     return s;
 }
 
+// The list can flush between two saves of the same world revision. Only the live list belongs to that revision.
+static void test_removed_props_and_backup_reuse() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("props-reuse", &log);
+    const fs::path regions = m.data / "kiln.build" / "regions";
+    const std::string name = std::string(kWorldA) + ".removed-props.bin";
+    const std::string aside = name + ".before-restore-old";
+    const std::string other = std::string(kWorldB) + ".removed-props.bin";
+    const auto idle = [&]() {
+        g_now += 60;
+        return run_idle(m.env, "unverified", "test");
+    };
+    CHECK_MSG(idle().outcome == Outcome::Made, log.all());
+    put(regions / aside, "rescued");
+    put(regions / other, "world B");
+    CHECK_MSG(idle().outcome == Outcome::Done, log.all());
+    put(regions / name, "one");
+    const Result first = idle();
+    CHECK_MSG(first.outcome == Outcome::Made, log.all());
+    if (first.outcome != Outcome::Made) return;
+    CHECK(read(first.folder / "kiln-build-regions" / name) == "one");
+    CHECK(!fs::exists(first.folder / "kiln-build-regions" / aside));
+    CHECK(!fs::exists(first.folder / "kiln-build-regions" / other));
+    CHECK(json::parse(read(first.folder / "backup.json"))["worldFiles"].empty());
+    CHECK_MSG(idle().outcome == Outcome::Done, log.all());
+    put(regions / name, "two");  // same size, different bytes
+    CHECK_MSG(idle().outcome == Outcome::Made, log.all());
+
+    WorldCopy wc;
+    wc.world = kWorldA;
+    wc.revision = 40;
+    wc.unix_s = 1000;
+    wc.file = m.remote / "world0.ksd";
+    wc.missing = {"amod:chest"};
+    const auto missing = [&]() {
+        g_now += 60;
+        return run_world(m.env, wc);
+    };
+    const Result loaded = missing();
+    CHECK_MSG(loaded.outcome == Outcome::Made, log.all());
+    if (loaded.outcome != Outcome::Made) return;
+    CHECK(read(loaded.folder / "kiln-build-regions" / name) == "two");
+    CHECK(!fs::exists(loaded.folder / "kiln-build-regions" / aside));
+    CHECK(!fs::exists(loaded.folder / "kiln-build-regions" / other));
+    CHECK_MSG(missing().outcome == Outcome::Done, log.all());
+    fs::remove(regions / name);
+    CHECK_MSG(missing().outcome == Outcome::Made, log.all());
+    CHECK_MSG(missing().outcome == Outcome::Done, log.all());
+}
+
 static void test_world_files_dedup_and_torn_pair_headers() {
     reset_hooks();
     Log log;
@@ -1578,6 +1629,7 @@ int main() {
     test_each_mod_keeps_the_first_copy_of_its_loss();
     test_a_start_kiln_could_not_judge_has_a_copy_of_its_own();
     test_world_files_copied_filtered_and_checked();
+    test_removed_props_and_backup_reuse();
     test_world_files_dedup_and_torn_pair_headers();
 
     std::printf("save_backup_test: %d checks, %d failures\n", checks, failures);
