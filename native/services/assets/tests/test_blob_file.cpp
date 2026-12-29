@@ -109,6 +109,25 @@ int wmain(int argc, wchar_t** argv) {
         std::printf("%d failure(s)\n", failures);
         return failures ? 1 : 0;
     }
+    {
+        std::vector<std::shared_ptr<const ka::BlobFile>> held;
+        constexpr auto limit = ka::BlobBudget::limit(true);
+        for (unsigned i = 0; i < limit; ++i) {
+            auto f = open_file(at(L"busy.bin"), "mod: held", &why);
+            if (!f) break;
+            held.push_back(std::move(f));
+        }
+        why.clear();
+        check(held.size() == limit && !open_file(at(L"busy.bin"), "mod: excess", &why) &&
+                  why.find("additional blobs stay in memory") != std::string::npos,
+              "budget: holding the Wine limit refuses the next handle and explains the fallback");
+        why.clear();
+        check(!open_file(at(L"busy.bin"), "mod: excess", &why) && why.empty(), "budget: only one warning");
+        check(write_file(at(L"save.bin"), {1, 2, 3}), "budget: a separate file can still be created and written");
+        if (!held.empty()) held.pop_back();
+        auto last = open_file(at(L"busy.bin"), "mod: last", &why);
+        check(last && reads(*last, data, 25, 100), "budget: unloading a file makes its place available again");
+    }
     const std::vector<uint8_t> small = pattern(100000, 9);
     check(write_file(at(L"cut.bin"), small) && write_file(at(L"rewritten.bin"), small), "setup: two files to change from outside");
     auto cut = open_file(at(L"cut.bin"), "mod: cut", &why);
