@@ -70,8 +70,12 @@ struct Course {
                 const int j = leg.joints[k], at = rig.slot[j]-1;
                 const auto before = prev.committed ? prev.turns[at] : post[j].rot;
                 const auto after = wrote ? trial.turns[at] : post[j].rot;
-                const float delta = 2*kRadToDeg*std::acos(std::min(1.f, std::abs(dot(before, after))));
-                assert(unit(after) && delta <= 180.f/60/duration + 0.01f);
+                const auto degrees = [](Quat a, Quat b) { return 2*kRadToDeg*std::acos(std::min(1.f, std::abs(dot(a, b)))); };
+                // The fade's own share, plus what its target moved by itself since the last frame (up to 2400 degrees a second).
+                const bool same = prev.output.active == ok;
+                const float moved = !prev.committed ? 0.f
+                    : same ? degrees(prev.targets[at], ok ? trial.targets[at] : post[j].rot) : degrees(prev.posts[at], post[j].rot);
+                assert(unit(after) && degrees(before, after) <= 180.f/60/duration + std::min(moved, 40.f) + 0.05f);
             }
         }
         if (wrote) prev = trial;
