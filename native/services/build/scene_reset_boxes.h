@@ -42,6 +42,7 @@ struct alignas(16) AABB32 {
     float max[3]{};
     float pad1 = 0.0f;
 };
+// kiln-game-value: kept: keen AABB32 layout is two 16-byte SSE vectors (min+pad, max+pad = 32 bytes; movaps in S:0x853334 / S:0x8cd0a9, stride 0x20 in @build/VoxelStoreReset.span).
 static_assert(sizeof(AABB32) == 32 && alignof(AABB32) == 16);
 
 // Game Span<AABB32> (passed in r8 to VoxelWorldReset / WaterSceneReset and matching the {data, count} prefix of Array).
@@ -49,6 +50,7 @@ struct Span {
     const AABB32* data = nullptr;
     uint64_t count = 0;
 };
+// kiln-game-value: kept: keen Span<T> is {const T* data, u64 count} (16 bytes; loaded at [r8] and [r8+8] in @build/VoxelWorldReset.body).
 static_assert(sizeof(Span) == 16);
 
 // Inclusive 16 m Kiln chunk box.

@@ -1288,6 +1288,53 @@
       "confidence": "checked",
       "note": "Since 0.2.0-dev.33.44. On with no setting wherever this process runs a world's water (dedicated server or hosting player's game); a joined client creates no WaterSimulation and does nothing. Off with one line at start when build.water_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds (including 26430253/26430625). Written from disassembly and host-test models; not yet seen in a running game."
     },
+    "build.voxel_reset_keep": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.build",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "build.persist"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "build/VoxelWorldReset",
+          "mode": "steer",
+          "at": "native/services/build/voxel_reset.cpp#voxel_reset_install"
+        }
+      ],
+      "writes": [
+        {
+          "what": "When called from SceneChunkReset (matched strictly by build/RetVoxelWorldResetScene, leaving Fog and world-load callers untouched), replaces the Span<AABB32>* excludeBoxes in r8 with a thread-local span holding the game's boxes plus Kiln's merged kept 16 m chunks overlapping scene_aabb (inset by 0.0625 m, uncapped span verified by @build/VoxelStoreReset.span).",
+          "via": [
+            "build/VoxelWorldReset",
+            "build/RetVoxelWorldResetScene"
+          ],
+          "constants": [
+            "build/world.store"
+          ],
+          "literals": [
+            "native/services/build/voxel_reset.h#kInsetMetres 1/16 m (0.0625 m) inset spares all 64 4 m blocks inside kept 16 m chunks while leaving adjacent 4 m blocks outside untouched"
+          ],
+          "at": "native/services/build/voxel_reset.cpp#on_voxel_world_reset_before"
+        }
+      ],
+      "evidence": [
+        "native/services/build/scene_reset_boxes.h",
+        "native/services/build/voxel_reset.h",
+        "native/services/build/voxel_reset.cpp",
+        "native/services/build/regions.cpp#regions_kept_chunks_in_xz",
+        "sigdb/symbols/server.d/build.json#symbols",
+        "docs/re/build.md#20-the-30-minute-scenechunk-reset-of-terrain-and-building-blocks-since-020-dev3344"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.44. Independent of build.water_reset_keep so a game build missing one keeps the other. On with no setting on dedicated servers and hosting clients; a joined client runs no SceneChunk resets. Off with one line at start when build.voxel_reset_keep is missing; nothing else in kiln.build turns off with it. Resolves on all 11 pinned builds (and proves VoxelStoreReset's uncapped pointer+count loops on all 11). Written from disassembly and host-test models; not yet seen in a running game."
+    },
     "build.water_display_dynamic": {
       "kind": "sigdb-feature",
       "sides": [

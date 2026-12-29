@@ -9,6 +9,9 @@
     "docs/re/build.md#19-the-fog-voxelworlds-16-slot-job-queue-and-the-shroud-over-flame-altar-bases-past-the-16th-3312": [
       "## 19. The fog VoxelWorld"
     ],
+    "docs/re/build.md#20-the-30-minute-scenechunk-reset-of-terrain-and-building-blocks-since-020-dev3344": [
+      "## 20. The 30-minute"
+    ],
     "docs/re/world.md#a-players-water-display-memory-since-020-dev3317": [
       "### A player's water"
     ],
@@ -363,6 +366,15 @@
     "native/services/build/voxel.cpp#vox_write": [
       "KilnResult vox_write",
       "if (touches_base(lo,"
+    ],
+    "native/services/build/voxel_reset.cpp#on_voxel_world_reset_before": [
+      "void on_voxel_world_reset_before"
+    ],
+    "native/services/build/voxel_reset.cpp#voxel_reset_install": [
+      "void voxel_reset_install"
+    ],
+    "native/services/build/voxel_reset.h#kInsetMetres": [
+      "inline constexpr float"
     ],
     "native/services/build/voxel_save.cpp#Array::data": [
       "template<class T> struct"
