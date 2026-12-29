@@ -664,6 +664,20 @@ public:
         }
         if (cleanup_pending_) return;
 
+        // A new catalog invalidates only the retired styles. Keeping the others preserves
+        // solver history when an unrelated mod reloads or a new companion becomes ready.
+        if (!routes) {
+            styles_.clear();
+            style_generation_ = 0;
+        } else if (style_generation_ != routes->generation) {
+            style_generation_ = routes->generation;
+            std::set<std::pair<uint32_t, uint64_t>> revisions;
+            for (const auto& r : routes->routes) revisions.emplace(r.set_number, r.set_revision);
+            std::erase_if(styles_, [&](const auto& row) {
+                return !revisions.contains({row.first.set_number, row.first.set_revision});
+            });
+        }
+
         // 2. Release leftover model refs that belong to the still-live model manager.
         if (models_mgr && !leftover_models_.empty()) {
             for (const auto& [model, mgr] : leftover_models_) {
@@ -1339,6 +1353,7 @@ public:
         cleanup_pending_ = false;
         entities_.clear();
         poses_.clear();
+        styles_.clear();
         retiring_poses_.clear();
         seen_in_pass_.clear();
         pass_started_ = false;
@@ -1727,6 +1742,7 @@ private:
         retiring_poses_.clear();
         seen_in_pass_.clear();
         budget_.clear();
+        styles_.clear();
         pass_started_ = false;
         pass_step_ = 0;
         pass_start_ns_ = 0;
@@ -1792,6 +1808,7 @@ private:
     std::map<std::pair<uint32_t, uint32_t>, PoseEntry> poses_;
     std::vector<RetiringPose> retiring_poses_;
     std::vector<std::pair<const void*, const void*>> leftover_models_;
+    uint64_t style_generation_ = 0;
     std::map<StyleKey, std::shared_ptr<const ksm::Style>> styles_;
 
     std::set<uint32_t> told_pose_refused_;
