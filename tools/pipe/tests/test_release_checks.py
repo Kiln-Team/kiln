@@ -268,6 +268,26 @@ class TheScan(OneCheck):
     def test_the_home_folder_of_the_machine_that_built_it(self):
         self.assertIn("samples/a.zip!b: a home path", self.scan("a.zip", packed([("b", b"at /home/somebody/kiln/x.cpp")]), 1))
 
+    def test_a_home_folder_with_a_short_path(self):
+        """/root is in every container: what is looked for is what only this machine has in it."""
+        home = tempfile.mkdtemp(prefix="kiln-scan-", dir="/tmp")
+        self.addCleanup(shutil.rmtree, home, True)
+        for d in ("our-release", ".ssh", ".cargo"):
+            os.mkdir(f"{home}/{d}")
+        with open(f"{KILN}/pipeline/run/check-scan.sh") as f:
+            short = f.read().replace("$home != /*/* ]]", "$home != /*/*/* ]]")   # a folder under /tmp stands for one under /
+        os.makedirs(f"{self.home}/bin", exist_ok=True)
+        script = f"{self.home}/bin/check-scan.sh"
+        with open(script, "w") as f:
+            f.write(short)
+        os.chmod(script, 0o755)
+        for text, want in ((f"at {home}/our-release/x", 1), (f"{home}/.ssh/key", 1), (f"{home}/.cargo/registry", 0), (f"{home} and {home}/other", 0)):
+            with self.subTest(text):
+                shutil.rmtree(f"{self.rel}/samples", ignore_errors=True)
+                self.put("samples/a", text.encode())
+                said = self.check("../../../../../../../.." + script, "samples", want=want, KILN_BUILD_HOME=home)
+                self.assertIn("samples/a: a home path" if want else "scan: clean", said)
+
     def test_an_archive_that_nobody_can_look_into_is_not_clean(self):
         deep = b"nothing"
         for _ in range(11):

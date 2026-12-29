@@ -387,8 +387,8 @@ def pinned_fixture(where, data):
 
 
 BAD_BYTES = [
-    # the build machine's home folder (from the environment, so this file does not match itself)
-    (re.compile(re.escape(os.path.expanduser("~").encode()) + rb"(?![\w.-])"), "a home path"),
+    # the build machine's home folder, or the folders of KILN_SCAN_HOMES (from the environment, so this file does not match itself)
+    *((re.compile(re.escape(h.encode()) + rb"(?![\w.-])"), "a home path") for h in (os.environ.get("KILN_SCAN_HOMES") or os.path.expanduser("~")).split(":") if h),
     # a PEM key with its body (libraries that parse PEM carry the bare marker as text)
     (re.compile(rb"-----BEGIN (RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n:,-]{64,}"), "a private key"),
     # the minisign secret key's header, as text and in base64 (split, so this file does not match itself)
