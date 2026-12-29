@@ -2276,17 +2276,66 @@
             "camera": 40,
             "icon": 36,
             "icon_image_key": 48,
+            "mod_id": 72,
             "modes": 4,
             "order": 32,
+            "place_kind": 104,
+            "place_reserved": 108,
+            "place_target": 112,
             "reserved0": 44,
             "reserved1": 68,
             "row_count": 64,
             "rows": 56,
             "size": 0,
             "tab_id": 8,
+            "tab_name": 88,
             "title": 16
           },
-          "size": 72
+          "size": 176
+        },
+        "KilnCharEditorTabOrder": {
+          "align": 8,
+          "fields": {
+            "mod_id": 16,
+            "modes": 4,
+            "order_id": 8,
+            "reserved": 44,
+            "size": 0,
+            "tab_count": 40,
+            "tabs": 32
+          },
+          "size": 48
+        },
+        "KilnCharEditorTabOrderEntry": {
+          "align": 8,
+          "fields": {
+            "game_tab": 8,
+            "in_more": 16,
+            "kind": 4,
+            "mod_id": 40,
+            "mod_id_len": 20,
+            "owner": 24,
+            "size": 0,
+            "slot_index": 12,
+            "tab_id": 32,
+            "tab_name": 104,
+            "tab_name_len": 22
+          },
+          "size": 168
+        },
+        "KilnCharEditorTabRef": {
+          "align": 8,
+          "fields": {
+            "game_tab": 8,
+            "kind": 4,
+            "mod_id": 32,
+            "owner": 16,
+            "reserved": 12,
+            "size": 0,
+            "tab_id": 24,
+            "tab_name": 48
+          },
+          "size": 64
         },
         "KilnCharacterEditorApi": {
           "align": 8,
@@ -2294,25 +2343,28 @@
             "cancel_open": 96,
             "clear_owner": 40,
             "draft_preset": 120,
+            "get_tab_order": 152,
             "header": 0,
             "mark_preset": 112,
             "open": 88,
             "poll_events": 80,
             "release_image": 72,
             "remove_tab": 32,
+            "remove_tab_order": 144,
             "set_draft": 56,
             "set_presets": 104,
             "set_preview": 48,
             "set_tab": 24,
+            "set_tab_order": 136,
             "state": 16,
             "status": 8,
             "supply_image": 64,
             "supply_png": 128
           },
-          "size": 136
+          "size": 160
         }
       },
-      "sha256": "699f536f7db42d71a077e059eb6f79106ecd0858ad9c89499d53c3ab03c824bb"
+      "sha256": "50d7ec58dd0ab5547d82cdbfb353e4ca7f071c0092fb547854f1b3c746852601"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -18104,7 +18156,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "33411f70860b79ac38375d668bb8779bb2fc4a0745d2e88ba47af51c6bb28965",
+    "src/layout.rs": "52f913601562b09b8ff606cfd90208d1da62cc5fddae8e5c0eb448739edc6481",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18122,7 +18174,7 @@
     "src/services/kiln_camera.rs": "8af97302b7e427983ef469bca79e3bc026b8cf49eea82f26b3c028d59bca053a",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "020de7c88b02f25cd1e330b0e8ee5cf8802508b559bd029fc507a94664300f34",
+    "src/services/kiln_character_editor.rs": "32b850da7481c9c0a8ec4380abe050f79b47ea039f434205451c9edc2c39b269",
     "src/services/kiln_chat.rs": "c55095f560d982d043810b9d3c81720879944ee315b6960862356171bef57deb",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",

@@ -8,12 +8,12 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder` |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs`, `CharacterEditorOpenNet.cs` | `KeepsWholeDraft`; the optional channel `kiln:character_editor` v1 ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
-| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
+| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorTabRef`, `EditorTabPlace`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorDraftResetEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` (`open` and `cancel_open` answer "not available" in this release) |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` (`open` and `cancel_open` answer "not available" in this release); 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -27,7 +27,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | `ui.character_editor` | `CharacterEditor.Available` | Creator and barber lifecycle events, including the barber's Reset, and `SetDraft` |
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
-| `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles in the first tab of the game's creator and barber |
+| `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles on the Body tab in the creator and barber |
 | `visuals.body_preview` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
 | `visuals.preview_parts` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
 
@@ -75,15 +75,15 @@ ID to show those values. Your mod still owns its temporary preview. You can call
 `SetDraft` directly in the handler.
 
 The event never fires on opening, a tab or preset change, `SetDraft`, `ClearPreview`, Apply or Cancel.
-On the supported builds the creator has no built-in Reset or Random button. Returning to the first tab keeps the
+On the supported builds the creator has no built-in Reset or Random button. Returning to the Body tab keeps the
 draft. Leaving the creator with Back raises `CharacterEditorFinishedEvent` with `Applied == false`. A Random button
 that a mod implements with `SetDraft` counts as an edit.
 
 ## Adding native tabs and controls
 
-Mods add tabs with `CharacterEditor.SetTab`. When no mod registers a tab, the game's creator and barber UI are
-untouched. When tabs are registered, they appear in the game's own tab bar (up to 6 direct custom tab buttons; any
-additional tabs automatically fold into a native "More" pager slot so there is no fixed tab limit). Kiln uses the
+Add a tab with `CharacterEditor.SetTab`. To open on your tab, give it `Place = EditorTabPlace.First`
+([ordering tabs](#ordering-tabs-since-020-dev3343)). Up to six mod tabs have individual buttons. With more than
+six, the first five have buttons and the rest share **More**. Kiln uses the
 game's UI to draw labels, swatches, pictures, text tabs, sliders, switches, choices and buttons. A mod can supply
 its own RGBA8 images. Here is a tab with custom controls.
 
@@ -158,6 +158,54 @@ if (CharacterEditor.NativeTabsAvailable)
   refused images log once in plain words. When a tile draws both a picture and a caption, the caption sits on a dark
   semi-transparent strip up to 30 units high along the lower edge. While an image is uploading or absent, the tile falls back to
   `EditorTile.Color` (or `EditorTab.Icon` / the base preset's picture) with any tile caption centered and no strip.
+
+### Ordering tabs (since 0.2.0-dev.33.43)
+
+To put **Race** first, set `Place` when you register it. To move the game's tabs too, call
+`CharacterEditor.SetTabOrder`. Both are experimental (`KILNX037`, mod API 0.2.83) and need
+`"kiln": ">=0.2.0-dev.33.43"`. Register before the editor opens to choose the starting tab.
+
+```csharp
+if (CharacterEditor.NativeTabsAvailable)
+{
+    var race = CharacterEditor.SetTab(new EditorTab("race", "Race",
+        [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        CharacterEditorShow.Creation)
+    {
+        Place = EditorTabPlace.First,
+    });
+
+    // Optional. Put Voice just after Body. Replace my-race-mod with your manifest id.
+    var order = CharacterEditor.SetTabOrder(
+        [EditorTabRef.Mod("my-race-mod", "race"), EditorTabRef.Body, EditorTabRef.Voice,
+         EditorTabRef.Skin, EditorTabRef.Hair, EditorTabRef.HairColor, EditorTabRef.Beard,
+         EditorTabRef.BeardColor, EditorTabRef.Eyes, EditorTabRef.EyeBrows, EditorTabRef.Name],
+        CharacterEditorShow.Creation);
+}
+```
+
+- Use `EditorTabPlace.First`, `Last`, `Before(EditorTabRef.Name)` or
+  `After(EditorTabRef.Mod("my-race-mod", "race"))`. Mod ids ignore ASCII case. Tab ids are case-sensitive.
+- `SetTabOrder` accepts a full or partial list. For example, `[EditorTabRef.Hair, EditorTabRef.Skin]`
+  puts Hair before Skin and keeps other tabs near their neighbours. A list cannot hide a tab.
+  Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. The barber ignores Name.
+- Kiln starts with the game's tabs, then mod tabs by `Order`, mod id and numeric tab key. It applies
+  `Place` first, then the lists. **Later calls win conflicts.** The same calls in the same order give the
+  same result. If two mods submit conflicting lists in a different order on another PC, the winner can change.
+  Kiln logs a missing tab, duplicate or cycle once and skips the conflicting instruction.
+- Dispose the order handle to undo one list. `CharacterEditor.ClearTabOrder()` removes all your lists.
+  Neither removes your tabs. Unloading your mod removes its tabs and lists.
+- Read `CharacterEditor.TabOrder` while the editor is open. It is empty when closed. **More** stands where
+  its first tab would be. The getter lists all its tabs together there, in the order shown inside More.
+  Changes during a draw take effect on the next frame and keep the selected tab if it still exists.
+- **Next** follows the buttons. In the creator, **Name** always has the finish action, even in first place.
+  Use the mouse, Q/E or shoulders to visit tabs after Name. Next on the last non-Name button returns to Name
+  if Name is earlier. At the barber, Next wraps to the first button. Reset keeps the selected tab.
+- If the bar hooks needed for ordering are unavailable, mod tabs stay at the end. Without sizing or
+  heading support they share one More button.
+- Kiln accepts up to 256 registered mod tabs and 256 active lists across both editors. A list can name up to
+  266 tabs. Native `mod_id` and `tab_name` accept up to 64 UTF-8 bytes each. Kiln rejects longer native inputs.
+  Managed tab ids can be longer. Kiln matches the whole id and reads it back from the registration.
 
 ## 3D draft preview and live draft edits
 
@@ -333,9 +381,9 @@ Events.On<CharacterLookChangingEvent>(e =>
 
 [Tests only; not yet seen in the game]
 
-A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` is also a tile in the first tab of the game's
-character creator and barber, after the game's own. Nothing else is needed: no code, no tab of your own. An example with a head
-of its own is in [cosmetics.md](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
+A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` adds a tile after the game's presets on the
+**Body** tab in both editors, wherever that tab appears. You need no code or tab of your own. See the
+[example with a custom head](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
 
 - **Picking it** does what one of the game's tiles does, with the values of the preset's `base`, and the block's own fields over
   them: body type, voice, hair, beard, colours, `parts` and `places`. The figure shows it at once. The tile is marked as chosen, also
@@ -401,5 +449,7 @@ tests; it has not yet run in a live client. Until it has:
   between the creator's characters.
 - A whole draft on a joined server, with a real connection between the two.
 - Mods' presets as tiles: their pictures and names on screen, scrolling to the chosen one, and picking with a controller.
+- Reordered creator and barber tabs, opening on a custom first tab, `Next` across reordered tabs, and controller focus
+  after a reorder.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Host unit tests for kiln.character_editor's pure core (ASan/UBSan + TSan).
+#include <algorithm>
 #include <atomic>
 #include <cassert>
 #include <cmath>
@@ -270,9 +271,9 @@ void test_tab_bar_and_overflow_paging() {
     assert(out[14].tab_index == 14 && out[14].icon[0] == 0xa4);
     assert(out[15].tab_index == 15);  // overflow pager
     assert(std::string(out[15].label.ptr, out[15].label.len) == "More");
-    assert(core.slot_camera(KILN_CHAR_EDITOR_MODE_CREATOR, 10) == KILN_CHAR_EDITOR_CAM_HEAD);
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 16) == kVanillaTabName);
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_BARBER, 16) == kVanillaTabBody);
+    assert(core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR)[0].camera == KILN_CHAR_EDITOR_CAM_HEAD);
+    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_CREATOR, 16, core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR)) == kVanillaTabName);
+    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_BARBER, 16, core.compute_slots(KILN_CHAR_EDITOR_MODE_BARBER)) == kVanillaTabBody);
 
     // Clicking the second extra tab pill in slot 15 switches overflow selection to Tab6!
     FakeUi ui;
@@ -354,7 +355,7 @@ void test_bar_width_and_indices() {
     core.use_pager_only();
     const auto slots = core.compute_slots(KILN_CHAR_EDITOR_MODE_BARBER);
     assert(slots.size() == 1 && slots[0].title == "More" && slots[0].slot_index == 10);
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_BARBER, 11) == kVanillaTabBody);
+    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_BARBER, 11, core.compute_slots(KILN_CHAR_EDITOR_MODE_BARBER)) == kVanillaTabBody);
     FakeUi pager;
     pager.click_on_test_num = {8};
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, pager));
@@ -571,21 +572,21 @@ void test_controller_tab_retirement() {
             if (pager) core.use_pager_only();
             assert(core.set_tab(7, &tab) == KILN_OK && core.set_tab(8, &tab) == KILN_OK);
             core.on_customization_page(mode, nullptr, {}, 10, 1);
-            const auto slots = core.compute_slots(mode);
-            assert(slots.front().owner == 7 && core.clamp_tab_index(mode, 10) == 10);
+            auto slots = core.compute_slots(mode);
+            assert(slots.front().owner == 7 && core.reconcile_selected_tab(mode, 10, core.compute_slots(mode)) == 10);
             if (pager) core.mark_owner_revoked(7);
             else assert(core.remove_tab(7, tab.tab_id) == KILN_OK);
 
             // The list still has a slot 10, and both owners even use the same tab id.
             assert(core.compute_slots(mode).front().owner == 8);
-            assert(core.clamp_tab_index(mode, 10) == fallback_tab_index(mode));
+            assert(core.reconcile_selected_tab(mode, 10, core.compute_slots(mode)) == fallback_tab_index(mode));
             FakeUi stale;
             stale.pad = true;
             stale.action = 0;
             assert(!core.render_slot(mode, 10, stale, &slots.front()));
             assert(stale.action == 0 && !stale.scroll_begins && stale.registered.empty());
             core.on_customization_page(mode, nullptr, {}, fallback_tab_index(mode), 2);
-            assert(core.clamp_tab_index(mode, 10) == 10);  // an explicit visit works
+            assert(core.reconcile_selected_tab(mode, 10, core.compute_slots(mode)) == 10);  // an explicit visit works
         }
     }
 
@@ -1413,18 +1414,749 @@ void test_stale_tab_index() {
     assert(fallback_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabName);
     assert(fallback_tab_index(KILN_CHAR_EDITOR_MODE_BARBER) == kVanillaTabBody);
 
-    // The next-tab advance past the last mod tab lands on the same fallback.
+    // A slot past the remaining tabs falls back to a game page.
     Core core;
     KilnCharEditorTab t{};
     t.size = sizeof(t);
     t.tab_id = 1;
-    t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
     t.title = ks("One");
     assert(core.set_tab(7, &t) == KILN_OK);
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 10) == 10);
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 11) == fallback_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR));
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_BARBER, 11) == fallback_tab_index(KILN_CHAR_EDITOR_MODE_BARBER));
-    assert(core.clamp_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR, 8) == 8);
+    for (auto mode : {KILN_CHAR_EDITOR_MODE_CREATOR, KILN_CHAR_EDITOR_MODE_BARBER}) {
+        const auto slots = core.compute_slots(mode);
+        assert(core.reconcile_selected_tab(mode, 10, slots) == 10);
+        assert(core.reconcile_selected_tab(mode, 11, slots) == fallback_tab_index(mode));
+        assert(core.reconcile_selected_tab(mode, 8, slots) == 8);
+    }
+}
+
+void test_tab_order_permutation_and_places() {
+    Core core;
+    std::vector<std::string> logs;
+    core.set_logger([&](std::string_view m) { logs.emplace_back(m); });
+
+    TabBarEntryRaw vanilla[10]{};
+    static const char* kNames[10] = {"Body", "Skin", "Hair", "HairColor", "Beard", "BeardColor", "Eyes", "EyeBrows", "Voice", "Name"};
+    for (uint8_t i = 0; i < 10; ++i) {
+        vanilla[i].tab_index = i;
+        vanilla[i].icon[0] = static_cast<uint8_t>(0xa0 + i);
+        vanilla[i].label = {kNames[i], std::strlen(kNames[i]), fnv1a64(kNames[i])};
+    }
+
+    auto make_game_ref = [](uint32_t g) {
+        KilnCharEditorTabRef r{};
+        r.size = sizeof(r);
+        r.kind = KILN_CHAR_EDITOR_TAB_REF_GAME;
+        r.game_tab = g;
+        return r;
+    };
+    auto make_mod_ref = [](const char* mod_id, uint64_t tab_id, const char* tab_name) {
+        KilnCharEditorTabRef r{};
+        r.size = sizeof(r);
+        r.kind = KILN_CHAR_EDITOR_TAB_REF_MOD;
+        r.tab_id = tab_id;
+        r.mod_id = ks(mod_id);
+        r.tab_name = ks(tab_name);
+        return r;
+    };
+
+    // 1. Legacy v1/v2 caller passing 72-byte KilnCharEditorTab still succeeds.
+    KilnCharEditorTab legacy{};
+    legacy.size = static_cast<uint32_t>(offsetof(KilnCharEditorTab, mod_id));
+    legacy.tab_id = 1;
+    legacy.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    legacy.title = ks("Legacy");
+    assert(core.set_tab(10, &legacy) == KILN_OK);
+    assert(core.remove_tab(10, 1) == KILN_OK);
+
+    // 2. Reordering vanilla tabs alone (0 mod tabs): width stays 50, bar is permuted both ways.
+    {
+        KilnCharEditorTabRef seq[3] = {make_game_ref(kVanillaTabHair), make_game_ref(kVanillaTabSkin),
+                                       make_game_ref(kVanillaTabBody)};
+        KilnCharEditorTabOrder ord{};
+        ord.size = sizeof(ord);
+        ord.modes = KILN_CHAR_EDITOR_SHOW_CREATOR;
+        ord.order_id = 1;
+        ord.mod_id = ks("mod.pack");
+        ord.tabs = seq;
+        ord.tab_count = 3;
+        assert(core.set_tab_order(20, &ord) == KILN_OK);
+
+        std::vector<SlotAssignment> slots;
+        TabBarLayout layout{};
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        assert(slots.empty() && layout.vanilla == 10 && layout.count == 10 && !layout.is_identity());
+        assert(layout.icon_side() == 50.0f);
+        assert(layout.page_index(0) == kVanillaTabHair);
+        assert(layout.page_index(1) == kVanillaTabSkin);
+        assert(layout.page_index(2) == kVanillaTabBody);
+        for (size_t b = 0; b < layout.count; ++b) {
+            const uint64_t p = layout.page_index(b);
+            assert(layout.button_index(p) == b);
+            assert(!layout.is_mod_button(b));
+        }
+        std::vector<TabBarEntryRaw> out;
+        std::vector<std::string> labels;
+        assert(Core::build_tab_bar(layout, slots, vanilla, 10, &out, &labels));
+        assert(out.size() == 10);
+        assert(out[0].tab_index == 0 && out[0].icon[0] == 0xa2);  // Hair
+        assert(out[1].tab_index == 1 && out[1].icon[0] == 0xa1);  // Skin
+        assert(out[2].tab_index == 2 && out[2].icon[0] == 0xa0);  // Body
+        assert(layout.next_page(kVanillaTabHair, KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabSkin);
+        assert(layout.next_page(kVanillaTabSkin, KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabBody);
+        assert(core.remove_tab_order(20, 1) == KILN_OK);
+    }
+
+    // 3. Race first, Subrace after Race (case-insensitive mod_id), Extras before Name, Tail last.
+    KilnCharEditorTab race{};
+    race.size = sizeof(race);
+    race.tab_id = 101;
+    race.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    race.title = ks("Race");
+    race.icon = KILN_CHAR_EDITOR_ICON_BODY;
+    race.mod_id = ks("My-Race-Mod");
+    race.tab_name = ks("race");
+    race.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+    assert(core.set_tab(1, &race) == KILN_OK);
+
+    KilnCharEditorTab subrace{};
+    subrace.size = sizeof(subrace);
+    subrace.tab_id = 102;
+    subrace.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    subrace.title = ks("Subrace");
+    subrace.icon = KILN_CHAR_EDITOR_ICON_SKIN;
+    subrace.mod_id = ks("mod.subrace");
+    subrace.tab_name = ks("subrace");
+    subrace.place_kind = KILN_CHAR_EDITOR_PLACE_AFTER;
+    subrace.place_target = make_mod_ref("my-race-mod", 101, "race");  // different case matches
+    assert(core.set_tab(2, &subrace) == KILN_OK);
+
+    KilnCharEditorTab extras{};
+    extras.size = sizeof(extras);
+    extras.tab_id = 103;
+    extras.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    extras.title = ks("Extras");
+    extras.icon = KILN_CHAR_EDITOR_ICON_EYES;
+    extras.mod_id = ks("mod.extras");
+    extras.tab_name = ks("extras");
+    extras.place_kind = KILN_CHAR_EDITOR_PLACE_BEFORE;
+    extras.place_target = make_game_ref(kVanillaTabName);
+    assert(core.set_tab(3, &extras) == KILN_OK);
+
+    KilnCharEditorTab tail{};
+    tail.size = sizeof(tail);
+    tail.tab_id = 104;
+    tail.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    tail.title = ks("Tail");
+    tail.mod_id = ks("mod.tail");
+    tail.tab_name = ks("tail");
+    tail.place_kind = KILN_CHAR_EDITOR_PLACE_LAST;
+    assert(core.set_tab(4, &tail) == KILN_OK);
+
+    std::vector<SlotAssignment> slots;
+    TabBarLayout layout{};
+    core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+    assert(logs.empty());
+    assert(slots.size() == 4 && layout.count == 14);
+    // Expected Creator button order: Race(10), Subrace(11), Body(0)..Voice(8), Extras(12), Name(9), Tail(13).
+    assert(layout.page_index(0) == 10 && slots[0].title == "Race");
+    assert(layout.page_index(1) == 11 && slots[1].title == "Subrace");
+    assert(layout.page_index(2) == kVanillaTabBody);
+    assert(layout.page_index(10) == kVanillaTabVoice);
+    assert(layout.page_index(11) == 12 && slots[2].title == "Extras");
+    assert(layout.page_index(12) == kVanillaTabName);
+    assert(layout.page_index(13) == 13 && slots[3].title == "Tail");
+
+    // Bidirectional check, Next order, heading/icon classification, and identical width budget.
+    for (size_t b = 0; b < layout.count; ++b) {
+        const uint64_t p = layout.page_index(b);
+        assert(layout.button_index(p) == b);
+        assert(layout.is_mod_button(b) == (p >= kVanillaTabCount));
+    }
+    assert(layout.next_page(10, KILN_CHAR_EDITOR_MODE_CREATOR) == 11);
+    assert(layout.next_page(11, KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabBody);
+    assert(layout.next_page(kVanillaTabVoice, KILN_CHAR_EDITOR_MODE_CREATOR) == 12);
+    assert(layout.next_page(12, KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabName);
+    assert(layout.next_page(13, KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabName);  // past last -> Name in Creator
+    assert(layout.icon_side() == TabBarLayout::identity(10, 14).icon_side());
+
+    std::vector<TabBarEntryRaw> out;
+    std::vector<std::string> labels;
+    assert(Core::build_tab_bar(layout, slots, vanilla, 10, &out, &labels));
+    assert(out.size() == 14);
+    for (size_t b = 0; b < out.size(); ++b) assert(static_cast<size_t>(out[b].tab_index) == b);
+    assert(std::string(out[0].label.ptr, out[0].label.len) == "Race");
+    assert(std::string(out[1].label.ptr, out[1].label.len) == "Subrace");
+    assert(std::string(out[2].label.ptr, out[2].label.len) == "Body");
+    assert(std::string(out[11].label.ptr, out[11].label.len) == "Extras");
+    assert(std::string(out[12].label.ptr, out[12].label.len) == "Name");
+    assert(std::string(out[13].label.ptr, out[13].label.len) == "Tail");
+
+    // get_tab_order(NONE) returns 0 when closed, active editor's order when open.
+    KilnCharEditorTabOrderEntry entries[20]{};
+    uint32_t total = 99;
+    assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_NONE, entries, 20, &total) == KILN_OK && total == 0);
+    core.on_creator_begin(0, nullptr, nullptr, "Hero");
+    assert(core.take_opening_tab_pending(KILN_CHAR_EDITOR_MODE_CREATOR));
+    assert(!core.take_opening_tab_pending(KILN_CHAR_EDITOR_MODE_CREATOR));
+    assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_NONE, entries, 20, &total) == KILN_OK && total == 14);
+    assert(entries[0].kind == KILN_CHAR_EDITOR_TAB_REF_MOD && std::string(entries[0].mod_id) == "My-Race-Mod" &&
+           std::string(entries[0].tab_name) == "race" && entries[0].in_more == 0);
+    assert(entries[2].kind == KILN_CHAR_EDITOR_TAB_REF_GAME && entries[2].game_tab == kVanillaTabBody);
+    assert(entries[12].kind == KILN_CHAR_EDITOR_TAB_REF_GAME && entries[12].game_tab == kVanillaTabName);
+}
+
+void test_tab_order_partial_conflicts_cycles_unknown_and_barber() {
+    auto game = [](uint32_t g) {
+        KilnCharEditorTabRef r{};
+        r.size = sizeof(r);
+        r.kind = KILN_CHAR_EDITOR_TAB_REF_GAME;
+        r.game_tab = g;
+        return r;
+    };
+    auto mod_ref = [](const char* m, uint64_t id, const char* name) {
+        KilnCharEditorTabRef r{};
+        r.size = sizeof(r);
+        r.kind = KILN_CHAR_EDITOR_TAB_REF_MOD;
+        r.tab_id = id;
+        r.mod_id = ks(m);
+        r.tab_name = ks(name);
+        return r;
+    };
+
+    // 1. Partial list preserves neighbours; cannot hide any tab.
+    {
+        Core core;
+        KilnCharEditorTab cos{};
+        cos.size = sizeof(cos);
+        cos.tab_id = 1;
+        cos.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+        cos.title = ks("Cosmetics");
+        cos.mod_id = ks("mod.cos");
+        cos.tab_name = ks("cos");
+        cos.place_kind = KILN_CHAR_EDITOR_PLACE_AFTER;
+        cos.place_target = game(kVanillaTabHair);
+        assert(core.set_tab(1, &cos) == KILN_OK);
+
+        KilnCharEditorTabRef partial[4] = {game(kVanillaTabEye), game(kVanillaTabEyeBrow),
+                                           game(kVanillaTabHair), game(kVanillaTabHairColor)};
+        KilnCharEditorTabOrder ord{};
+        ord.size = sizeof(ord);
+        ord.modes = KILN_CHAR_EDITOR_SHOW_CREATOR;
+        ord.order_id = 1;
+        ord.mod_id = ks("mod.ord");
+        ord.tabs = partial;
+        ord.tab_count = 4;
+        assert(core.set_tab_order(2, &ord) == KILN_OK);
+
+        TabBarLayout l{};
+        std::vector<SlotAssignment> slots;
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &l);
+        // Body, Skin, Eyes, EyeBrows, Hair, Cosmetics(10), HairColor, Beard, BeardColor, Voice, Name.
+        const uint64_t want[11] = {0, 1, 6, 7, 2, 10, 3, 4, 5, 8, 9};
+        assert(l.count == 11);
+        for (size_t i = 0; i < 11; ++i) assert(l.page_index(i) == want[i]);
+    }
+
+    // 2. Conflicts: later caller wins; removing later caller restores earlier order.
+    {
+        Core core;
+        KilnCharEditorTabRef r1[2] = {game(kVanillaTabHair), game(kVanillaTabSkin)};
+        KilnCharEditorTabOrder o1{sizeof(o1), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("mod.a"), r1, 2, 0};
+        KilnCharEditorTabRef r2[2] = {game(kVanillaTabSkin), game(kVanillaTabHair)};
+        KilnCharEditorTabOrder o2{sizeof(o2), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("mod.b"), r2, 2, 0};
+        assert(core.set_tab_order(10, &o1) == KILN_OK);
+        assert(core.set_tab_order(20, &o2) == KILN_OK);
+
+        TabBarLayout l{};
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, nullptr, &l);
+        assert(l.button_index(kVanillaTabSkin) < l.button_index(kVanillaTabHair));
+
+        // Revoking mod.b drops its wish; mod.a's Hair < Skin takes effect.
+        core.mark_owner_revoked(20);
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, nullptr, &l);
+        assert(l.button_index(kVanillaTabHair) < l.button_index(kVanillaTabSkin));
+    }
+
+    // 3. Cycles in Place (2-cycle + self-cycle) and unknown targets: skipped, logged once with both names.
+    {
+        Core core;
+        std::vector<std::string> logs;
+        core.set_logger([&](std::string_view m) { logs.emplace_back(m); });
+
+        KilnCharEditorTab a{};
+        a.size = sizeof(a);
+        a.tab_id = 1;
+        a.order = 1;
+        a.title = ks("Alpha");
+        a.mod_id = ks("mod.a");
+        a.tab_name = ks("alpha");
+        a.place_kind = KILN_CHAR_EDITOR_PLACE_BEFORE;
+        a.place_target = mod_ref("mod.b", 2, "beta");
+        assert(core.set_tab(1, &a) == KILN_OK);
+
+        KilnCharEditorTab b{};
+        b.size = sizeof(b);
+        b.tab_id = 2;
+        b.order = 2;
+        b.title = ks("Beta");
+        b.mod_id = ks("mod.b");
+        b.tab_name = ks("beta");
+        b.place_kind = KILN_CHAR_EDITOR_PLACE_BEFORE;
+        b.place_target = mod_ref("mod.a", 1, "alpha");
+        assert(core.set_tab(2, &b) == KILN_OK);
+
+        KilnCharEditorTab c{};
+        c.size = sizeof(c);
+        c.tab_id = 3;
+        c.order = 3;
+        c.title = ks("Gamma");
+        c.mod_id = ks("mod.c");
+        c.tab_name = ks("gamma");
+        c.place_kind = KILN_CHAR_EDITOR_PLACE_AFTER;
+        c.place_target = mod_ref("mod.missing", 99, "ghost");
+        assert(core.set_tab(3, &c) == KILN_OK);
+
+        // Indirect 3-mod cycle across SetTabOrder lists + unknown tab + duplicate.
+        KilnCharEditorTabRef w1[4] = {game(kVanillaTabBody), game(kVanillaTabSkin),
+                                      mod_ref("mod.absent", 7, "nope"), game(kVanillaTabBody)};
+        KilnCharEditorTabRef w2[2] = {game(kVanillaTabSkin), game(kVanillaTabHair)};
+        KilnCharEditorTabRef w3[2] = {game(kVanillaTabHair), game(kVanillaTabBody)};
+        KilnCharEditorTabOrder o1{sizeof(o1), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("mod.o1"), w1, 4, 0};
+        KilnCharEditorTabOrder o2{sizeof(o2), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("mod.o2"), w2, 2, 0};
+        KilnCharEditorTabOrder o3{sizeof(o3), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("mod.o3"), w3, 2, 0};
+        assert(core.set_tab_order(11, &o1) == KILN_OK);
+        assert(core.set_tab_order(12, &o2) == KILN_OK);
+        assert(core.set_tab_order(13, &o3) == KILN_OK);
+
+        TabBarLayout l{};
+        std::vector<SlotAssignment> slots;
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &l);
+        assert(l.count == 13);
+        // Newer two lists win: Skin < Hair < Body.
+        assert(l.button_index(kVanillaTabSkin) < l.button_index(kVanillaTabHair));
+        assert(l.button_index(kVanillaTabHair) < l.button_index(kVanillaTabBody));
+
+        // Verify all 5 warnings appeared once with both names, and a second frame emits 0 new logs!
+        const size_t first_count = logs.size();
+        assert(first_count == 5);
+        auto has_log = [&](std::string_view n1, std::string_view n2) {
+            return std::any_of(logs.begin(), logs.end(), [&](const std::string& s) {
+                return s.find(n1) != std::string::npos && s.find(n2) != std::string::npos;
+            });
+        };
+        assert(has_log("mod.b/beta", "mod.a/alpha"));
+        assert(has_log("mod.c/gamma", "mod.missing/ghost"));
+        assert(has_log("mod.o1", "mod.absent/nope"));
+        assert(has_log("mod.o1", "Body"));
+        assert(has_log("Body", "Skin"));
+
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &l);
+        assert(logs.size() == first_count);  // logged once only
+    }
+
+    // 4. Barber omits Name: wishes naming Name are ignored quietly (0 logs).
+    {
+        Core core;
+        std::vector<std::string> logs;
+        core.set_logger([&](std::string_view m) { logs.emplace_back(m); });
+
+        KilnCharEditorTab t{};
+        t.size = sizeof(t);
+        t.tab_id = 1;
+        t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+        t.title = ks("BeforeName");
+        t.mod_id = ks("mod.bn");
+        t.tab_name = ks("bn");
+        t.place_kind = KILN_CHAR_EDITOR_PLACE_BEFORE;
+        t.place_target = game(kVanillaTabName);
+        assert(core.set_tab(1, &t) == KILN_OK);
+
+        KilnCharEditorTabRef refs[3] = {game(kVanillaTabHair), game(kVanillaTabName), game(kVanillaTabBody)};
+        KilnCharEditorTabOrder ord{sizeof(ord), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("mod.ord"), refs, 3, 0};
+        assert(core.set_tab_order(2, &ord) == KILN_OK);
+
+        TabBarLayout barber{};
+        std::vector<SlotAssignment> bslots;
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_BARBER, &bslots, &barber);
+        assert(logs.empty());  // completely quiet in Barber!
+        assert(barber.vanilla == 9 && barber.count == 10 && bslots.size() == 1);
+        assert(barber.button_index(kVanillaTabName) == barber.count);  // absent
+        assert(barber.button_index(kVanillaTabHair) < barber.button_index(kVanillaTabBody));
+        assert(barber.next_page(barber.page_index(9), KILN_CHAR_EDITOR_MODE_BARBER) == barber.page_index(0));
+
+        KilnCharEditorTabOrderEntry entries[16]{};
+        uint32_t total = 0;
+        assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_BARBER, entries, 16, &total) == KILN_OK && total == 10);
+        for (uint32_t i = 0; i < total; ++i)
+            assert(!(entries[i].kind == KILN_CHAR_EDITOR_TAB_REF_GAME && entries[i].game_tab == kVanillaTabName));
+    }
+}
+
+void test_tab_order_more_selection_kept_and_owner_lost() {
+    auto game = [](uint32_t g) {
+        KilnCharEditorTabRef r{};
+        r.size = sizeof(r);
+        r.kind = KILN_CHAR_EDITOR_TAB_REF_GAME;
+        r.game_tab = g;
+        return r;
+    };
+    auto mod_ref = [](const char* m, uint64_t id, const char* name) {
+        KilnCharEditorTabRef r{};
+        r.size = sizeof(r);
+        r.kind = KILN_CHAR_EDITOR_TAB_REF_MOD;
+        r.tab_id = id;
+        r.mod_id = ks(m);
+        r.tab_name = ks(name);
+        return r;
+    };
+
+    // 1. More with 8 mod tabs: Race(tab 8) is First -> inline slot 10 at button 0; tabs 5..7 fold into More standing
+    //    where its first tab stands; reordering More tabs moves More and reorders pills inside More.
+    {
+        Core core;
+        for (int i = 1; i <= 8; ++i) {
+            std::string title = "M" + std::to_string(i);
+            std::string tname = "m" + std::to_string(i);
+            KilnCharEditorTab t{};
+            t.size = sizeof(t);
+            t.tab_id = static_cast<uint64_t>(i);
+            t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+            t.order = i * 10;
+            t.title = ks(title.c_str());
+            t.mod_id = ks("mod.many");
+            t.tab_name = ks(tname.c_str());
+            if (i == 8) t.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+            if (i == 5) {
+                t.place_kind = KILN_CHAR_EDITOR_PLACE_BEFORE;
+                t.place_target = game(kVanillaTabName);
+            }
+            assert(core.set_tab(10, &t) == KILN_OK);
+        }
+
+        // Resolved: M8(inline 10), Body..Voice, M5(inline 11), Name, M1(12), M2(13), M3(14), More(15: M4, M6, M7).
+        std::vector<SlotAssignment> slots;
+        TabBarLayout layout{};
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        assert(slots.size() == 6 && layout.count == 16);
+        assert(layout.page_index(0) == 10 && slots[0].title == "M8");
+        assert(layout.page_index(10) == 11 && slots[1].title == "M5");
+        assert(layout.page_index(11) == kVanillaTabName);
+        assert(slots[5].is_overflow_pager && slots[5].tab_id == 4);
+        assert(layout.icon_side() == TabBarLayout::identity(10, 16).icon_side());
+
+        // Order list puts M7 before M4 before M6, AND puts M7 before Voice -> More moves before Voice holding [M7, M4, M6]!
+        KilnCharEditorTabRef refs[4] = {mod_ref("mod.many", 7, "m7"), game(kVanillaTabVoice),
+                                        mod_ref("mod.many", 4, "m4"), mod_ref("mod.many", 6, "m6")};
+        KilnCharEditorTabOrder ord{sizeof(ord), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("mod.ord"), refs, 4, 0};
+        assert(core.set_tab_order(11, &ord) == KILN_OK);
+
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        // First 5 mod tabs in resolved order are now M8(10), M7(11), M5(12), M1(13), M2(14); More(15) holds [M3, M4, M6].
+        assert(slots[1].tab_id == 7 && layout.button_index(11) < layout.button_index(kVanillaTabVoice));
+        assert(slots[5].is_overflow_pager && slots[5].tab_id == 3);
+
+        // Verify get_tab_order marks More tabs with in_more == 1 at More's slot_index.
+        KilnCharEditorTabOrderEntry entries[20]{};
+        uint32_t total = 0;
+        assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_CREATOR, entries, 20, &total) == KILN_OK && total == 18);
+        int in_more_count = 0;
+        for (uint32_t i = 0; i < total; ++i)
+            if (entries[i].in_more) ++in_more_count;
+        assert(in_more_count == 3);
+
+        // Pager-only fallback: all 8 tabs inside one More slot standing at M8's position (button 0).
+        core.use_pager_only();
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        assert(slots.size() == 1 && slots[0].is_overflow_pager && layout.page_index(0) == 10 && slots[0].tab_id == 8);
+
+        // Default-tab-order fallback (missing optional hook): mods' tabs return to the end in default order.
+        core.use_default_tab_order_only();
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        assert(slots.size() == 1 && layout.is_identity() && layout.page_index(0) == kVanillaTabBody &&
+               layout.page_index(10) == 10 && slots[0].tab_id == 1);
+    }
+
+    // 2. Selection kept on live reorder (inline slot shift, inline -> More, inside More) AND owner lost -> Name/Body!
+    {
+        for (auto mode : {KILN_CHAR_EDITOR_MODE_CREATOR, KILN_CHAR_EDITOR_MODE_BARBER}) {
+            Core core;
+            KilnCharEditorTab a{};
+            a.size = sizeof(a);
+            a.tab_id = 10;
+            a.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+            a.order = 10;
+            a.title = ks("A");
+            a.mod_id = ks("mod.a");
+            a.tab_name = ks("a");
+            assert(core.set_tab(1, &a) == KILN_OK);
+
+            // Open on A (slot 10).
+            core.on_customization_page(mode, nullptr, {}, 10, 1);
+
+            // Add B as First while open -> B takes slot 10, A shifts to slot 11!
+            KilnCharEditorTab b{};
+            b.size = sizeof(b);
+            b.tab_id = 20;
+            b.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+            b.title = ks("B");
+            b.mod_id = ks("mod.b");
+            b.tab_name = ks("b");
+            b.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+            assert(core.set_tab(2, &b) == KILN_OK);
+
+            std::vector<SlotAssignment> slots;
+            TabBarLayout layout{};
+            core.compute_bar_layout(mode, &slots, &layout);
+            assert(slots[0].owner == 2 && slots[1].owner == 1);
+            // Reconcile keeps A selected by moving page index from 10 -> 11!
+            const uint64_t kept = core.reconcile_selected_tab(mode, 10, slots);
+            assert(kept == 11);
+            FakeUi ui;
+            assert(core.render_slot(mode, 11, ui, &slots[1]) && ui.scroll_owner == 1 && ui.scroll_tab == 10);
+
+            core.on_customization_page(mode, nullptr, {}, 11, 2, &slots);
+
+            // Reorder so fallback (Name in Creator, Body in Barber) is NOT at its stock position, then revoke A's owner!
+            KilnCharEditorTabRef move_fb[2] = {
+                game(mode == KILN_CHAR_EDITOR_MODE_CREATOR ? kVanillaTabName : kVanillaTabHair),
+                game(kVanillaTabBody)};
+            KilnCharEditorTabOrder ord{sizeof(ord), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("mod.b"), move_fb, 2, 0};
+            assert(core.set_tab_order(2, &ord) == KILN_OK);
+            core.mark_owner_revoked(1);
+
+            core.compute_bar_layout(mode, &slots, &layout);
+            const uint64_t after_loss = core.reconcile_selected_tab(mode, 11, slots);
+            const uint32_t expected_fb = fallback_tab_index(mode);
+            assert(after_loss == expected_fb);
+            assert(layout.page_index(layout.button_index(expected_fb)) == expected_fb);
+            // Fallback moved from its stock button position (Name moved before Body in Creator; Body moved after Hair in Barber).
+            assert(layout.button_index(expected_fb) != expected_fb);
+        }
+
+        // Inline tab pushed into More at index 1 stays selected!
+        Core core;
+        for (int i = 1; i <= 6; ++i) {
+            std::string title = "T" + std::to_string(i);
+            KilnCharEditorTab t{};
+            t.size = sizeof(t);
+            t.tab_id = static_cast<uint64_t>(i);
+            t.order = i * 10;
+            t.title = ks(title.c_str());
+            t.mod_id = ks("mod.s");
+            t.tab_name = ks(title.c_str());
+            assert(core.set_tab(7, &t) == KILN_OK);
+        }
+        // Select T6 (slot 15).
+        core.on_customization_page(KILN_CHAR_EDITOR_MODE_CREATOR, nullptr, {}, 15, 1);
+        // Add T0 with order 5 -> T1..T4 + T0 are slots 10..14; More(15) holds [T5, T6] (T6 is at overflow index 1!).
+        KilnCharEditorTab t0{};
+        t0.size = sizeof(t0);
+        t0.tab_id = 99;
+        t0.order = 5;
+        t0.title = ks("T0");
+        t0.mod_id = ks("mod.s");
+        t0.tab_name = ks("T0");
+        assert(core.set_tab(7, &t0) == KILN_OK);
+
+        std::vector<SlotAssignment> slots;
+        TabBarLayout layout{};
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        const uint64_t kept = core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_CREATOR, 15, slots);
+        assert(kept == 15 && slots[5].is_overflow_pager && slots[5].tab_id == 6);
+        FakeUi ui;
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, ui, &slots[5]) && ui.scroll_tab == 6);
+    }
+}
+
+KilnCharEditorTabRef game_ref(uint32_t page) {
+    KilnCharEditorTabRef ref{};
+    ref.size = sizeof(ref);
+    ref.kind = KILN_CHAR_EDITOR_TAB_REF_GAME;
+    ref.game_tab = page;
+    return ref;
+}
+
+void test_navigation_and_reopening() {
+    Core core;
+    constexpr auto creator = KILN_CHAR_EDITOR_MODE_CREATOR;
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    // All 120 placements of five game tabs, including Name first and Voice last at the barber.
+    uint32_t pages[]{0, 1, 2, 8, 9};
+    do {
+        KilnCharEditorTabRef refs[5];
+        for (size_t i = 0; i < 5; ++i) refs[i] = game_ref(pages[i]);
+        KilnCharEditorTabOrder order{sizeof(order), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("pack"), refs, 5, 0};
+        assert(core.set_tab_order(1, &order) == KILN_OK);
+        for (auto mode : {creator, barber}) {
+            TabBarLayout bar;
+            core.compute_bar_layout(mode, nullptr, &bar);
+            assert(bar.count == (mode == creator ? 10 : 9));
+            size_t seen = 0;
+            for (size_t b = 0; b < bar.count; ++b) {
+                const auto p = bar.page_index(b);
+                assert(p < bar.count && bar.button_index(p) == b);
+                if (p <= 2 || p >= 8) {
+                    if (mode == barber && pages[seen] == 9) ++seen;
+                    assert(p == pages[seen++]);
+                }
+                // The bar can itself land on the previous page + 1. No second advance.
+                assert(bar.after_page(p, p, mode, false) == p);
+                if (p == kVanillaTabName) continue;  // Name finishes even in the first position
+                const auto next = b + 1 < bar.count ? bar.page_index(b + 1)
+                                  : mode == creator ? kVanillaTabName : bar.page_index(0);
+                assert(bar.after_page(p, p + 1, mode, false) == next);
+                assert(bar.after_page(p, p + 1, mode, true) == fallback_tab_index(mode));
+            }
+        }
+    } while (std::next_permutation(std::begin(pages), std::end(pages)));
+
+    TabBarLayout bar;
+    core.compute_bar_layout(creator, nullptr, &bar);
+    assert(bar.page_index(0) == kVanillaTabName);
+    core.on_creator_begin(1, nullptr, nullptr, "One");
+    assert(core.take_opening_tab_pending(creator));
+    core.on_customization_page(creator, nullptr, {}, kVanillaTabName, 1);
+    core.on_creator_cancel(1, nullptr, false);
+    core.on_creator_begin(2, nullptr, nullptr, "Two");
+    core.on_ui_frame_tick(1000);
+    assert(core.current_mode() == creator && core.take_opening_tab_pending(creator));
+    assert(!core.take_opening_tab_pending(creator));
+}
+
+void test_frame_identity() {
+    for (auto mode : {KILN_CHAR_EDITOR_MODE_CREATOR, KILN_CHAR_EDITOR_MODE_BARBER}) {
+        Core core;
+        KilnCharEditorTab tab{};
+        tab.size = sizeof(tab);
+        tab.tab_id = 1;
+        tab.title = ks("Race");
+        tab.mod_id = ks("races");
+        tab.camera = KILN_CHAR_EDITOR_CAM_EYES;
+        assert(core.set_tab(1, &tab) == KILN_OK);
+        tab.title = ks("Build");
+        tab.mod_id = ks("build");
+        tab.camera = KILN_CHAR_EDITOR_CAM_HEAD;
+        tab.order = 2;
+        assert(core.set_tab(2, &tab) == KILN_OK);
+        auto frame = core.compute_slots(mode);
+        assert(frame[0].owner == 1);
+        // Place changes on another thread after the bar, before the grid.
+        tab.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+        std::thread change([&] { assert(core.set_tab(2, &tab) == KILN_OK); });
+        change.join();
+        FakeUi ui;
+        assert(core.render_slot(mode, 10, ui, &frame[0]));
+        assert(ui.scroll_owner == 1 && frame[0].camera == KILN_CHAR_EDITOR_CAM_EYES);
+        assert(core.on_customization_page(mode, nullptr, {}, 10, 1, &frame) == 10);
+        KilnCharEditorState state{};
+        state.size = sizeof(state);
+        core.fill_state(0, &state);
+        assert(state.active_mod_tab_owner == 1);
+        frame = core.compute_slots(mode);
+        assert(core.reconcile_selected_tab(mode, 10, frame) == 11);
+        // The same tab in a new slot is not another player selection.
+        assert(core.on_customization_page(mode, nullptr, {}, 11, 2, &frame) == 11);
+        KilnCharEditorEvent events[4]{};
+        uint32_t count = 0;
+        assert(core.poll_events(events, 4, &count) == KILN_OK && count == 2);
+        assert(events[0].kind == KILN_CHAR_EDITOR_EV_OPENED && events[1].kind == KILN_CHAR_EDITOR_EV_TAB_CHANGED);
+        core.fill_state(0, &state);
+        assert(state.active_tab_index == 11 && state.active_mod_tab_owner == 1);
+        // The selected tab goes away during the draw. Its old slot never gets a new owner in this frame.
+        core.mark_owner_revoked(1);
+        assert(core.on_customization_page(mode, nullptr, {}, 11, 3, &frame) == fallback_tab_index(mode));
+        core.fill_state(0, &state);
+        assert(state.active_mod_tab_owner == 0);
+    }
+}
+
+void test_pill_identity() {
+    Core core;
+    constexpr auto creator = KILN_CHAR_EDITOR_MODE_CREATOR;
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    KilnCharEditorTab t{};
+    t.size = sizeof(t);
+    t.tab_id = 1;
+    for (int i = 1; i <= 8; ++i) {
+        t.order = i;
+        t.camera = i == 8 ? KILN_CHAR_EDITOR_CAM_EYES : KILN_CHAR_EDITOR_CAM_HEAD;
+        assert(core.set_tab(i, &t) == KILN_OK);
+    }
+    core.on_creator_begin(1, nullptr, nullptr, "Hero");
+    auto frame = core.compute_slots(creator);
+    assert(frame.back().owner == 6);
+    // While the bar is up, move the last pill to an inline button and retire
+    // the middle pill. The old third cell must still select owner 8.
+    t.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+    assert(core.set_tab(8, &t) == KILN_OK);
+    core.mark_owner_revoked(7);
+    FakeUi ui;
+    ui.click_on_test_num = {2};  // only the two live pills test clicks
+    assert(core.render_slot(creator, 15, ui, &frame.back()));
+    assert(ui.grids.front().direct_children == 3 && ui.click_calls == 2);
+    assert(frame.back().owner == 8 && frame.back().camera == KILN_CHAR_EDITOR_CAM_EYES);
+    assert(core.on_customization_page(creator, nullptr, {}, 15, 1, &frame) == 15);
+    frame = core.compute_slots(creator);
+    assert(core.reconcile_selected_tab(creator, 15, frame) == 10 && frame.front().owner == 8);
+    core.on_customization_page(creator, nullptr, {}, 10, 2, &frame);
+    t.place_kind = KILN_CHAR_EDITOR_PLACE_NONE;
+    assert(core.set_tab(8, &t) == KILN_OK);
+    frame = core.compute_slots(creator);
+    assert(core.reconcile_selected_tab(creator, 10, frame) == 15 && frame.back().owner == 8);
+    assert(core.compute_slots(barber).back().owner == 6);
+    core.mark_owner_revoked(8);
+    assert(core.on_customization_page(creator, nullptr, {}, 15, 3, &frame) == kVanillaTabName);
+}
+
+void test_order_limits_and_ownership() {
+    constexpr auto mode = KILN_CHAR_EDITOR_MODE_CREATOR;
+    Core core;
+    KilnCharEditorTab t{};
+    t.size = sizeof(t);
+    t.tab_id = 1;
+    std::string id(KILN_CHAR_EDITOR_ID_CAP, 'a');
+    t.tab_name = t.mod_id = ks(id.c_str());
+    assert(core.set_tab(5, &t) == KILN_OK);
+    id.back() = 'b';
+    t.tab_id = 2;
+    t.mod_id = ks(id.c_str());
+    t.tab_name = {nullptr, 1};
+    assert(core.set_tab(5, &t) == KILN_ERR_INVALID_ARGUMENT);
+    t.tab_name = {};
+    ++t.mod_id.len;
+    assert(core.set_tab(5, &t) == KILN_ERR_INVALID_ARGUMENT);
+    t.mod_id = ks("other");
+    for (size_t i = 2; i <= KILN_CHAR_EDITOR_MAX_REGISTERED_TABS; ++i) {
+        t.tab_id = i;
+        assert(core.set_tab(5, &t) == KILN_OK);
+    }
+    assert(core.set_tab(5, &t) == KILN_OK);  // replacement at capacity
+    ++t.tab_id;
+    assert(core.set_tab(5, &t) == KILN_ERR_BUFFER_TOO_SMALL);
+    KilnCharEditorTabOrderEntry entries[KILN_CHAR_EDITOR_MAX_ORDER_ENTRIES]{};
+    uint32_t total = 0;
+    assert(core.get_tab_order(mode, entries, 11, &total) == KILN_OK);
+    assert(total == std::size(entries) && entries[11].size == 0);
+    assert(entries[10].mod_id_len == 64 && entries[10].mod_id[63] == 'a');
+    assert(entries[10].tab_name_len == 64 && entries[10].tab_name[63] == 'a');
+
+    KilnCharEditorTabRef refs[]{game_ref(9), game_ref(0)};
+    KilnCharEditorTabOrder order{sizeof(order), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("pack"), refs, UINT32_MAX, 0};
+    assert(core.set_tab_order(6, &order) == KILN_ERR_INVALID_ARGUMENT);
+    order.tab_count = 2;
+    --refs[1].size;
+    assert(core.set_tab_order(6, &order) == KILN_ERR_INVALID_ARGUMENT);
+    ++refs[1].size;
+    assert(core.set_tab_order(6, &order) == KILN_OK);
+    refs[0] = game_ref(1);  // caller storage is no longer borrowed
+    assert(core.get_tab_order(mode, entries, total, &total) == KILN_OK && entries[0].game_tab == 9);
+    std::set<uint64_t> keys;
+    for (const auto& entry : entries)
+        if (entry.kind == KILN_CHAR_EDITOR_TAB_REF_MOD) keys.insert(entry.tab_id);
+    assert(keys.size() == KILN_CHAR_EDITOR_MAX_REGISTERED_TABS);
+    core.mark_owner_revoked(6);
+    assert(core.get_tab_order(mode, entries, total, &total) == KILN_OK && entries[0].game_tab == 0);
+    assert(core.set_tab_order(6, &order) == KILN_ERR_REVOKED);
 }
 
 void test_concurrent_stress() {
@@ -1437,7 +2169,12 @@ void test_concurrent_stress() {
             t.tab_id = static_cast<uint64_t>((i % 4) + 1);
             t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
             t.title = ks("Stress");
+            t.place_kind = i % 3 == 0 ? KILN_CHAR_EDITOR_PLACE_FIRST : KILN_CHAR_EDITOR_PLACE_LAST;
             core.set_tab(50, &t);
+            KilnCharEditorTabRef refs[]{game_ref(8), game_ref(0)};
+            KilnCharEditorTabOrder order{sizeof(order), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("pack"), refs, 2, 0};
+            if (i % 2) core.set_tab_order(51, &order);
+            else core.remove_tab_order(51, 0);
 
             KilnCharEditorPreview p{};
             p.size = sizeof(p);
@@ -1455,7 +2192,12 @@ void test_concurrent_stress() {
         PreviewRecordLayout pl{};
         while (!stop.load(std::memory_order_acquire)) {
             FakeUi ui;
-            core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui);
+            auto slots = core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR);
+            if (!slots.empty()) core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui, &slots[0]);
+            KilnCharEditorTabOrderEntry entries[14]{};
+            uint32_t total = 0;
+            assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_CREATOR, entries, 14, &total) == KILN_OK);
+            assert(total >= 10 && total <= 14);
             core.compose_preview_before(setup, out_s, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
             core.apply_preview_after(recs.data(), pl);
             KilnCharEditorEvent evs[8]{};
@@ -1473,6 +2215,9 @@ int main() {
     test_color_and_slider_math();
     test_tab_bar_and_overflow_paging();
     test_bar_width_and_indices();
+    test_tab_order_permutation_and_places();
+    test_tab_order_partial_conflicts_cycles_unknown_and_barber();
+    test_tab_order_more_selection_kept_and_owner_lost();
     test_stale_tab_index();
     test_all_row_widgets_and_actions();
     test_controller_rows();
@@ -1489,6 +2234,10 @@ int main() {
     test_evicted_image_retry();
     test_grid_columns_strip_title_scroll_and_height();
     test_preset_tile_caption_and_main_menu_picture();
+    test_navigation_and_reopening();
+    test_frame_identity();
+    test_pill_identity();
+    test_order_limits_and_ownership();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;

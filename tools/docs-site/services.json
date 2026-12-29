@@ -2363,7 +2363,7 @@
         },
         {
           "name": "ui.character_editor.native",
-          "members": 1
+          "members": 2
         },
         {
           "name": "ui.character_editor.preview",

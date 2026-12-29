@@ -6,11 +6,11 @@
  *
  * Layout & ABI rules:
  *  - Every struct starts with uint32_t size (set by caller to sizeof).
- *  - All strings and arrays passed to set_tab / supply_image are copied before returning.
- *  - Owner retirement removes all tabs, previews, and uploaded images belonging to that owner.
+ *  - All strings and arrays passed to set_tab / set_tab_order / supply_image are copied before returning.
+ *  - Owner retirement removes all tabs, orders, previews, and uploaded images belonging to that owner.
  *  - Threads: status, state, set_tab, remove_tab, clear_owner, set_preview, set_draft, supply_image, release_image,
- *    poll_events, set_presets, mark_preset, draft_preset, supply_png are safe from any thread. No caller callbacks run on
- *    the game's UI or render threads.
+ *    poll_events, set_presets, mark_preset, draft_preset, supply_png and the three tab order functions are safe from any
+ *    thread. No caller callbacks run on the game's UI or render threads.
  */
 #ifndef KILN_CHARACTER_EDITOR_H
 #define KILN_CHARACTER_EDITOR_H
@@ -26,6 +26,10 @@ extern "C" {
 
 #define KILN_CHAR_EDITOR_SETUP_BYTES 44u
 #define KILN_CHAR_EDITOR_NAME_CAP 128u
+#define KILN_CHAR_EDITOR_ID_CAP 64u /* mod_id and tab_name: counted UTF-8 bytes. Longer inputs are rejected. */
+#define KILN_CHAR_EDITOR_MAX_REGISTERED_TABS 256u /* including tabs inside More */
+#define KILN_CHAR_EDITOR_MAX_ORDERS 256u
+#define KILN_CHAR_EDITOR_MAX_ORDER_ENTRIES 266u /* all registered tabs plus the game's ten */
 #define KILN_CHAR_EDITOR_MAX_MOD_TABS 6u /* free inline slots 10..15 in CustomizationPage's 16-slot stack array */
 
 /* Active screen mode */
@@ -137,6 +141,22 @@ enum {
     KILN_CHAR_EDITOR_DRAFT_HAS_MORE = 1u, /* the draft has something the game's own fields don't show: the barber's Apply is on */
 };
 
+/* Tab placement wish on KilnCharEditorTab.place_kind (0.2.0-dev.33.43) */
+enum {
+    KILN_CHAR_EDITOR_PLACE_NONE = 0u,   /* default: after the game's tabs, sorted by order */
+    KILN_CHAR_EDITOR_PLACE_FIRST = 1u,  /* first in the tab bar */
+    KILN_CHAR_EDITOR_PLACE_LAST = 2u,   /* last in the tab bar */
+    KILN_CHAR_EDITOR_PLACE_BEFORE = 3u, /* immediately before place_target */
+    KILN_CHAR_EDITOR_PLACE_AFTER = 4u,  /* immediately after place_target */
+};
+
+/* Tab reference kind on KilnCharEditorTabRef.kind / KilnCharEditorTabOrderEntry.kind (0.2.0-dev.33.43) */
+enum {
+    KILN_CHAR_EDITOR_TAB_REF_NONE = 0u,
+    KILN_CHAR_EDITOR_TAB_REF_GAME = 1u, /* game_tab is KILN_CHAR_EDITOR_ICON_* (0..9) */
+    KILN_CHAR_EDITOR_TAB_REF_MOD = 2u,  /* mod_id + tab_id (or owner + tab_id when mod_id is empty) */
+};
+
 typedef struct KilnCharEditorStatus {
     uint32_t size;       /* sizeof(KilnCharEditorStatus) */
     uint32_t flags;      /* KILN_CHAR_EDITOR_AVAIL_* */
@@ -188,8 +208,46 @@ typedef struct KilnCharEditorRow {
     uint32_t reserved;
 } KilnCharEditorRow;                 /* 88 bytes */
 
+/* Identifies one tab (either a game tab 0..9 or a mod's tab) for placement anchors and set_tab_order (0.2.0-dev.33.43). */
+typedef struct KilnCharEditorTabRef {
+    uint32_t size;     /* sizeof(KilnCharEditorTabRef) */
+    uint32_t kind;     /* KILN_CHAR_EDITOR_TAB_REF_* */
+    uint32_t game_tab; /* KILN_CHAR_EDITOR_ICON_* (0..9) when kind == GAME */
+    uint32_t reserved;
+    KilnOwner owner;   /* optional owner fallback when kind == MOD and mod_id is empty */
+    uint64_t tab_id;   /* mod's tab_id hash when kind == MOD */
+    KilnStr mod_id;    /* owning mod id UTF-8 when kind == MOD (matched case-insensitively) */
+    KilnStr tab_name;  /* optional tab id string UTF-8 for logs */
+} KilnCharEditorTabRef; /* 64 bytes */
+
+/* Order wish submitted to set_tab_order (0.2.0-dev.33.43). */
+typedef struct KilnCharEditorTabOrder {
+    uint32_t size;                    /* sizeof(KilnCharEditorTabOrder) */
+    uint32_t modes;                   /* KILN_CHAR_EDITOR_SHOW_* */
+    uint64_t order_id;                /* caller-chosen non-zero id; same (owner, order_id) replaces */
+    KilnStr mod_id;                   /* owning mod id UTF-8 for logs */
+    const KilnCharEditorTabRef* tabs; /* wanted relative order (may be partial) */
+    uint32_t tab_count;
+    uint32_t reserved;
+} KilnCharEditorTabOrder; /* 48 bytes */
+
+/* One entry written by get_tab_order (caller-owned storage, fixed stride, size written by Kiln, 0.2.0-dev.33.43). */
+typedef struct KilnCharEditorTabOrderEntry {
+    uint32_t size;                           /* sizeof(KilnCharEditorTabOrderEntry) */
+    uint32_t kind;                           /* KILN_CHAR_EDITOR_TAB_REF_GAME or _MOD */
+    uint32_t game_tab;                       /* 0..9 when kind == GAME */
+    uint32_t slot_index;                     /* page record index: 0..9 game, 10..15 mod slot (or More slot) */
+    uint32_t in_more;                        /* 1 when held inside the More pager, 0 when inline */
+    uint16_t mod_id_len;                     /* byte length of mod_id */
+    uint16_t tab_name_len;                   /* byte length of tab_name */
+    KilnOwner owner;                         /* owning mod's handle when kind == MOD */
+    uint64_t tab_id;                         /* mod tab_id hash when kind == MOD */
+    char mod_id[KILN_CHAR_EDITOR_ID_CAP];    /* counted UTF-8, may fill the array */
+    char tab_name[KILN_CHAR_EDITOR_ID_CAP];  /* counted UTF-8, may fill the array */
+} KilnCharEditorTabOrderEntry;               /* 168 bytes */
+
 typedef struct KilnCharEditorTab {
-    uint32_t size;                  /* sizeof(KilnCharEditorTab) */
+    uint32_t size;                  /* sizeof(KilnCharEditorTab); base v1/v2 callers may pass 72 */
     uint32_t modes;                 /* KILN_CHAR_EDITOR_SHOW_* */
     uint64_t tab_id;                /* caller-chosen stable tab id */
     KilnStr title;                  /* UTF-8 tab title */
@@ -201,7 +259,13 @@ typedef struct KilnCharEditorTab {
     const KilnCharEditorRow* rows;
     uint32_t row_count;
     uint32_t reserved1;
-} KilnCharEditorTab;                /* 72 bytes */
+    /* Appended in 0.2.0-dev.33.43 (read only when size >= sizeof(KilnCharEditorTab)): */
+    KilnStr mod_id;                 /* owning mod id UTF-8 (for cross-mod placement, get_tab_order, and logs) */
+    KilnStr tab_name;               /* original tab id string UTF-8 (for get_tab_order and logs) */
+    uint32_t place_kind;            /* KILN_CHAR_EDITOR_PLACE_* */
+    uint32_t place_reserved;
+    KilnCharEditorTabRef place_target; /* anchor for PLACE_BEFORE / PLACE_AFTER */
+} KilnCharEditorTab;                /* 176 bytes (v1/v2 base: 72) */
 
 typedef struct KilnCharEditorPreview {
     uint32_t size;                                 /* sizeof(KilnCharEditorPreview) */
@@ -275,7 +339,15 @@ typedef struct KilnCharacterEditorApi {
      * opaque. Works in the call: use a worker. KILN_ERR_INVALID_ARGUMENT: no PNG that can be read, one over 16 MB or over
      * 1024 pixels on a side, or such a size asked for. KILN_ERR_BUFFER_TOO_SMALL: no room, as supply_image. */
     KilnResult(KILN_CALL* supply_png)(KilnOwner owner, uint64_t key, const void* png, uint64_t len, uint32_t width, uint32_t height);
-} KilnCharacterEditorApi; /* 136 bytes (v1: 88) */
+    /* 0.2.0-dev.33.43: tab order (check header.size >= sizeof(KilnCharacterEditorApi)).
+     * set_tab_order: register or replace (owner, order_id)'s tab order wish for modes; later calls win where two disagree.
+     * remove_tab_order: remove one order wish; order_id == 0 removes every order wish owned by owner.
+     * get_tab_order: writes the resolved tab order for mode (MODE_CREATOR, MODE_BARBER, or MODE_NONE for the currently open
+     * editor) into out[0..cap) and stores the total tab count in *out_count. */
+    KilnResult(KILN_CALL* set_tab_order)(KilnOwner owner, const KilnCharEditorTabOrder* order);
+    KilnResult(KILN_CALL* remove_tab_order)(KilnOwner owner, uint64_t order_id);
+    KilnResult(KILN_CALL* get_tab_order)(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
+} KilnCharacterEditorApi; /* 160 bytes (v1: 88, v2 base: 136) */
 
 #ifdef __cplusplus
 }
@@ -283,21 +355,29 @@ static_assert(sizeof(KilnCharEditorStatus) == 184, "KilnCharEditorStatus layout"
 static_assert(sizeof(KilnCharEditorState) == 232, "KilnCharEditorState layout");
 static_assert(sizeof(KilnCharEditorItem) == 32, "KilnCharEditorItem layout");
 static_assert(sizeof(KilnCharEditorRow) == 88, "KilnCharEditorRow layout");
-static_assert(sizeof(KilnCharEditorTab) == 72, "KilnCharEditorTab layout");
+static_assert(sizeof(KilnCharEditorTabRef) == 64, "KilnCharEditorTabRef layout");
+static_assert(sizeof(KilnCharEditorTabOrder) == 48, "KilnCharEditorTabOrder layout");
+static_assert(sizeof(KilnCharEditorTabOrderEntry) == 168, "KilnCharEditorTabOrderEntry layout");
+static_assert(sizeof(KilnCharEditorTab) == 176, "KilnCharEditorTab layout");
+static_assert(offsetof(KilnCharEditorTab, mod_id) == 72, "KilnCharEditorTab v1/v2 prefix");
 static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
-static_assert(sizeof(KilnCharacterEditorApi) == 136, "KilnCharacterEditorApi v2 layout");
+static_assert(sizeof(KilnCharacterEditorApi) == 160, "KilnCharacterEditorApi v2 layout");
 #else
 _Static_assert(sizeof(KilnCharEditorStatus) == 184, "KilnCharEditorStatus layout");
 _Static_assert(sizeof(KilnCharEditorState) == 232, "KilnCharEditorState layout");
 _Static_assert(sizeof(KilnCharEditorItem) == 32, "KilnCharEditorItem layout");
 _Static_assert(sizeof(KilnCharEditorRow) == 88, "KilnCharEditorRow layout");
-_Static_assert(sizeof(KilnCharEditorTab) == 72, "KilnCharEditorTab layout");
+_Static_assert(sizeof(KilnCharEditorTabRef) == 64, "KilnCharEditorTabRef layout");
+_Static_assert(sizeof(KilnCharEditorTabOrder) == 48, "KilnCharEditorTabOrder layout");
+_Static_assert(sizeof(KilnCharEditorTabOrderEntry) == 168, "KilnCharEditorTabOrderEntry layout");
+_Static_assert(sizeof(KilnCharEditorTab) == 176, "KilnCharEditorTab layout");
+_Static_assert(offsetof(KilnCharEditorTab, mod_id) == 72, "KilnCharEditorTab v1/v2 prefix");
 _Static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 _Static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 _Static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
-_Static_assert(sizeof(KilnCharacterEditorApi) == 136, "KilnCharacterEditorApi v2 layout");
+_Static_assert(sizeof(KilnCharacterEditorApi) == 160, "KilnCharacterEditorApi v2 layout");
 #endif
 
 #endif /* KILN_CHARACTER_EDITOR_H */

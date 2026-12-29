@@ -121,6 +121,29 @@ public static class CharacterEditor
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ClearTabs() => CharacterEditorRuntime.ClearTabs(Assembly.GetCallingAssembly());
 
+    /// <summary>Sets a preferred order for all tabs (the game's and mods') in the character creator and/or barber.
+    /// List up to 266 tabs in the relative order you want. Omitted tabs stay near their neighbours.
+    /// Later calls win conflicts. Dispose the handle to remove this order. Unloading the mod removes all its orders. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    /// <param name="order">The tabs in their wanted relative order.</param>
+    /// <param name="modes">Which editor screens this order applies to.</param>
+    /// <returns>A handle for removing this order.</returns>
+    [ClientOnly, AnyThread, RequiresCapability(NativeTabsCapability)]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static IDisposable SetTabOrder(IReadOnlyList<EditorTabRef> order, CharacterEditorShow modes = CharacterEditorShow.Both) =>
+        CharacterEditorRuntime.SetTabOrder(order, modes, Assembly.GetCallingAssembly());
+
+    /// <summary>Removes every tab order set by the calling mod with <see cref="SetTabOrder"/>.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [ClientOnly, AnyThread]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ClearTabOrder() => CharacterEditorRuntime.ClearTabOrder(Assembly.GetCallingAssembly());
+
+    /// <summary>The current tab order of the open editor (the game's tabs and registered mod tabs, with any tabs under
+    /// More listed in their order at More's position), or empty when neither editor is open.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    [AnyThread]
+    public static IReadOnlyList<EditorTabRef> TabOrder => CharacterEditorRuntime.GetTabOrder();
+
     /// <summary>Shows a body shape on the figure in the game's character previews without staging it: the creator, the barber,
     /// the inventory and character pages. It is drawn with the next picture, over the draft's shape and the character's own;
     /// of several mods the one that set it last shows. It goes with null, <see cref="ClearPreview"/>, the creator or barber
