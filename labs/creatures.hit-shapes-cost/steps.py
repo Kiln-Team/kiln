@@ -2,7 +2,7 @@
 """What creatures with hit shapes cost a server, measured by the lab mod step-clock.
 
 A machine that does other work too becomes slower and faster by more than the parts cost. So two states take turns every few seconds in one world, and
-each measurement is compared with the two beside it: what changes slowly falls out.
+we compare neighbouring measurements so that slow changes have little effect.
 """
 import statistics
 import struct
@@ -15,9 +15,9 @@ MANY = 30                              # parts of the creature `many`; one of th
 CREATURES = 10
 CONTENT, PART, ACK = "kiln:content", 0, 1  # managed/services/Kiln.Content/ContentSync.cs
 HEAD = struct.Struct("<HIQIIHHB")      # format, state, generation, length, fields, part, parts, codec
-MOST_MS = 0.5                          # what 30 parts may add to a step
+MOST_MS = 0.5                          # what 30 parts or 30 hung things may add to a step
 QUIET_KB, SENT_KB = 0.2, 2.5           # kB a second that one thing may add when its place is not sent, and when it is (1.8 was measured at 60 steps a second)
-SENT_LEAST_KB = 0.8                    # and what it adds at least when it is sent and moves, also on a slow machine
+SENT_LEAST_BYTES = 14                  # per moving thing per step, about 31 measured when its place is sent
 PROGRAM = "kiln_hit_shapes"
 
 
@@ -101,6 +101,31 @@ def costs(record, rounds, state, creatures):
     return j
 
 
+def hung_cost(record, *motions):
+    """Each turn pairs sent and quiet with one plain run each. Reversing the turn reverses both pairs."""
+    j = seen.Facts()
+    pairs = []
+    for rounds in motions:
+        rounds = rounds or []
+        start = len(pairs)
+        # Keep the original pairs even if one run failed. Never compare across a gap or a change of motion.
+        for a, b in zip(rounds[::2], rounds[1::2]):
+            if len(_good([a, b])) != 2:
+                continue
+            loaded, plain = (b, a) if a["state"].endswith(" plain") else (a, b)
+            if loaded["set"].get("hung", 0) >= MANY and plain["state"].endswith(" plain") and not plain["set"].get("hung"):
+                pairs.append((loaded, plain))
+        if len(pairs) - start < 4:
+            j.fact("too few comparisons with a plain creature of the same motion", None)
+            return j
+    # Lead has a constant offset within a boot. It cancels in each difference. Means add, medians do not.
+    for what, value in (("the step", lambda r: r["step_mean"] + r["lead_mean"]), ("from step to step", lambda r: r["whole"])):
+        more = [(value(a) - value(b)) * MANY / a["set"]["hung"] for a, b in pairs]
+        mean = statistics.mean(more)
+        j.fact(f"{what}: {mean:+.3f} ms for {MANY} hung things on average over {len(more)} pairs", mean <= MOST_MS)
+    return j
+
+
 def _things(r):
     """(the things on the creature, how many of them have their place sent)"""
     return (MANY, 0) if r["state"].endswith(" many") else (r["set"].get("hung", 0), r["set"].get("sending", 0))
@@ -144,7 +169,12 @@ def is_sent(record, rounds, state):
     j = seen.Facts()
     kb, on = _sent(j, rounds, state), _on(j, rounds, state)
     if kb is not None and on:
-        j.fact(f"that is {kb / on[0]:.2f} kB a second for each, at least {SENT_LEAST_KB}", True if on[0] == on[1] and kb >= on[0] * SENT_LEAST_KB else None)
+        # The clock reports kB/s and updates/s. Convert each sample with its own ms/step
+        # before subtracting the plain creature, which can run at a different rate.
+        size = _more(rounds, state, lambda r: r["sent"][0] * r["whole"])[0] / on[0]
+        updates = _more(rounds, state, lambda r: r["sent"][1] * r["whole"] / 1000)[0]
+        j.fact(f"{size:.2f} bytes per thing per step, at least {SENT_LEAST_BYTES}", True if size >= SENT_LEAST_BYTES else None)
+        j.fact(f"{updates:.2f} extra updates per step for {on[0]} things", True if on[0] == on[1] and round(updates) == on[0] else None)
     return j
 
 
@@ -168,10 +198,12 @@ def kilns_program(record, *all_rounds):
 
 
 def went(record, rounds, least, most):
-    """Whether the creature moved as its state says: metres in 60 steps."""
+    """Distance per second over the probe's own movement sample, before the clock runs."""
     j = seen.Facts()
-    ways = [r["set"].get("way") for r in _good(rounds)]
-    j.fact(f"metres in 60 steps: {ways}", True if ways and all(w is not None and least <= w <= most for w in ways) else None)
+    samples = [r["set"] for r in _good(rounds)]
+    speeds = [s["way"] / s["way_s"] if s.get("way") is not None and s.get("way_s", 0) > 0 else None for s in samples]
+    ok = speeds and all(v is not None and least <= v <= most for v in speeds)
+    j.fact(f"metres per second: {[round(v, 2) if v is not None else None for v in speeds]}", True if ok else None)
     return j
 
 

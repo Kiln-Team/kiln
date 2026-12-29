@@ -16,6 +16,7 @@
 //   keep               two creatures that outlive this mod, `many` and `aim`, and one that does not
 //   back MANY AIM GONE after the mod was loaded again: how they are. Then `aim` is the target for `aim PART METRES`
 //   end                all are taken away: what is left
+using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
 using System.Text.Json.Nodes;
@@ -500,6 +501,7 @@ public sealed partial class HitShapesProbeMod : Mod
         await Send([body, .. CreatureHitShapes.Get(body).Select(p => p.PartEntity), .. _hung]);
         await Steps(60);
         var (from, way) = (Where(body), 0.0);
+        var began = Stopwatch.GetTimestamp();
         for (var i = 0; i < 60; i++)
         {
             await Steps(1);
@@ -507,7 +509,8 @@ public sealed partial class HitShapesProbeMod : Mod
             way += now.DistanceTo(from);
             from = now;
         }
-        Say("GO", new() { ["how"] = how, ["creatures"] = _made.Count(World.Exists), ["active"] = CreatureHitShapes.Get(body).Count(p => p.Active), ["way"] = R(way), ["refused"] = _refused, ["sent"] = Creates() - _creates, ["hung"] = _hung.Count(World.Exists), ["sending"] = sending });
+        var seconds = Stopwatch.GetElapsedTime(began).TotalSeconds;
+        Say("GO", new() { ["how"] = how, ["way_s"] = seconds, ["creatures"] = _made.Count(World.Exists), ["active"] = CreatureHitShapes.Get(body).Count(p => p.Active), ["way"] = R(way), ["refused"] = _refused, ["sent"] = Creates() - _creates, ["hung"] = _hung.Count(World.Exists), ["sending"] = sending });
     }
 
     private static long Creates() => Replication.Stats().Where(r => r.Fake && r.Channel == ReplChannel.Client).Sum(r => r.Creates);
