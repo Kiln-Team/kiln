@@ -57,13 +57,26 @@ internal sealed class BoneGltf
             var node = nodes[i] as JsonObject ?? throw new InvalidDataException("a node is not an object");
             names[i] = (string?)node["name"] ?? "";
             things[i] = node["mesh"] != null || node["camera"] != null || node["extensions"]?["KHR_lights_punctual"] != null;
-            if (node["children"] is JsonArray kids)
+            if (node["children"] is { } children)
+            {
+                if (children is not JsonArray kids) throw new InvalidDataException("a node's children must be a list");
                 foreach (var k in kids)
                 {
-                    var child = (int)k!;
-                    if (child < 0 || child >= nodes.Count) throw new InvalidDataException("a child that is no node");
+                    if (k is not JsonValue v || !v.TryGetValue<int>(out var child) || child < 0 || child >= nodes.Count)
+                        throw new InvalidDataException("a child that is no node");
+                    if (parents[child] != -1) throw new InvalidDataException("a node is listed as a child twice");
                     parents[child] = i;
                 }
+            }
+        }
+        // Walk each parent edge at most twice, including in a file with no roots.
+        var visited = new byte[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var at = i;
+            while (at >= 0 && visited[at] == 0) { visited[at] = 1; at = parents[at]; }
+            if (at >= 0 && visited[at] == 1) throw new InvalidDataException("a node is its own ancestor");
+            for (at = i; at >= 0 && visited[at] == 1; at = parents[at]) visited[at] = 2;
         }
         var accessors = root["accessors"] as JsonArray;
         var animations = new List<(string, IReadOnlyList<int>, double, double)>();
