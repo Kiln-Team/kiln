@@ -1516,8 +1516,6 @@ static Kiln.UiDataPublication.operator ==(Kiln.UiDataPublication? left, Kiln.UiD
 static Kiln.UiKeyContext.operator !=(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
 static Kiln.UiKeyContext.operator ==(Kiln.UiKeyContext? left, Kiln.UiKeyContext? right) -> bool
 static readonly Kiln.ArmorSlot.Cloak -> Kiln.ArmorSlot!
-~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool
-~[KILNX037]override Kiln.StrandCurve.ToString() -> string
 ~override Kiln.GameFurnitureUse.Equals(object obj) -> bool
 ~override Kiln.GameFurnitureUse.ToString() -> string
 ~override Kiln.LookRef.Equals(object obj) -> bool
@@ -1527,3 +1525,5 @@ static readonly Kiln.ArmorSlot.Cloak -> Kiln.ArmorSlot!
 ~override Kiln.RoutineRoom.ToString() -> string
 ~override Kiln.RoutineStock.Equals(object obj) -> bool
 ~override Kiln.RoutineStock.ToString() -> string
+~override Kiln.StrandCurve.Equals(object obj) -> bool
+~override Kiln.StrandCurve.ToString() -> string
