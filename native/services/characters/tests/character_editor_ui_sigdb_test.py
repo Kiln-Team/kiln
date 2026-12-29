@@ -5,7 +5,7 @@
     python3 -I native/services/characters/tests/character_editor_ui_sigdb_test.py [--client <exe> ...]
 
 Offline (always): verifies fragment parsing, feature qualification builds, constant agreements, and pin coverage.
-With archived client exes (default: /mnt/Dongus/kiln-wave/sfi/out/binaries; never launched, read-only): verifies every
+With archived client exes (KILN_GAME_EXES or --client, read-only): verifies every
 symbol resolves uniquely at its pinned RVA on clients 27054636..27410447 (and features are off on 26430625), checks
 instruction boundaries and layout constants around the mid-hook taps, and
 verifies byte mutations disable ui.character_editor.native and ui.character_editor.preview. For ui.character_editor.open:
@@ -13,6 +13,7 @@ the barber's dialogue picks the screen Kiln asks for, the HUD menu draws the bar
 place in the UI frame lies where the UiApp pointer is set.
 """
 import argparse
+import os
 import copy
 import hashlib
 import json
@@ -27,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools" / "sigport"))
 
 FRAGMENT = "character-editor-ui.json"
-BIN = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
+BIN = Path(os.environ.get("KILN_GAME_EXES") or Path.home() / "kiln-runner/game-exes/sfi-binaries")
 SHA = {
     26430625: "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
     27054636: "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
