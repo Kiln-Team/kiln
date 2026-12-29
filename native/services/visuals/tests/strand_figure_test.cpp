@@ -1446,14 +1446,14 @@ void test_appearance_body_hat_turn_thickness() {
     const kop::Joint fem_root = preview.scene.live_pose(p1)->locals[102];
     CHECK(std::fabs(fem_root.turn[0] - male_root.turn[0]) > 0.05f);
 
-    // Turning the figure swings the hair!
-    const kop::Joint before_turn = preview.scene.live_pose(p1)->locals[105];
+    // Turning the figure swings the hair! (Joint 102..104 orient along segments; leaf tip 105 has no child segment.)
+    const kop::Joint before_turn = preview.scene.live_pose(p1)->locals[102];
     for (int i = 1; i <= 4; ++i) {
         opt.turn_rad = static_cast<float>(i) * 0.45f;
         t += dt;
         preview.update(mgr, game, routes.get(), opt, t, dt);
     }
-    const kop::Joint after_turn = preview.scene.live_pose(p1)->locals[105];
+    const kop::Joint after_turn = preview.scene.live_pose(p1)->locals[102];
     CHECK(std::memcmp(&before_turn, &after_turn, sizeof before_turn) != 0);
     const kpl::Transform want_tf = ksf::figure_transform(opt.turn_rad);
     const uint32_t c_now = mgr.companion_handle(preview.preview_id(), {kss::SlotKind::GameSlot, kHairSlot});
@@ -1806,9 +1806,10 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
 
     // 3. Fault in EVERY single game call: clean stop, zero calls after fault, zero crash!
     const char* fault_sites[] = {
-        "create_pose",   "read_pose_locals", "submit_pose",   "acquire_model",    "model_ready",
-        "create_instance", "set_visibility", "bind_pose",     "read_instance_pose", "place_instance",
-        "set_color",     "set_gradient",     "set_blends",    "remove_instance",  "release_pose",
+        "acquire_model",   "model_ready",     "release_model", "create_pose",   "read_pose_locals",
+        "submit_pose",     "create_instance", "set_visibility", "bind_pose",    "read_instance_pose",
+        "place_instance",  "set_color",       "set_gradient",  "set_blends",    "remove_instance",
+        "release_pose",
     };
     for (const char* site : fault_sites) {
         FakeModelManager fm;
@@ -1828,9 +1829,13 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         be.weight = 1.0f;
         fopt.regions = {be};
 
+        const bool is_warmup_fault = (std::strcmp(site, "acquire_model") == 0 || std::strcmp(site, "model_ready") == 0);
         const bool is_teardown_fault = (std::strcmp(site, "remove_instance") == 0 || std::strcmp(site, "release_pose") == 0);
         int64_t ft = 1'000'000'000LL;
-        if (is_teardown_fault) {
+        if (is_warmup_fault) {
+            fg.fault_on = site;
+            fp.update(fmgr, fg, snap_v2.get(), fopt, ft, dt);
+        } else if (is_teardown_fault) {
             fp.update(fmgr, fg, snap_v2.get(), fopt, ft, dt);
             ft += dt;
             fp.update(fmgr, fg, snap_v2.get(), fopt, ft, dt);
