@@ -853,12 +853,15 @@ struct RemovedLiveFile {
 /// `rollback_failed` is set when not everything could be put back: the caller keeps the journal then.
 /// `before_first_change` runs once everything is staged, right before the first live file is touched: an error from it
 /// changes nothing.
+/// `from_worlds` names the outgoing owner's worlds, and only when that owner's set holds the per-world files of them
+/// (or of having none): what no set holds stays live. `from_listed` says the same for a switch to an owner without a set.
 fn apply_set_to_live(
     install: &GameInstall,
     saves: &[SaveDir],
     to_stash_dir: Option<&Path>,
     to_manifest: Option<&SaveSetManifest>,
     from_worlds: Option<&BTreeSet<String>>,
+    from_listed: bool,
     rollback_failed: &mut bool,
     before_first_change: &dyn Fn() -> Result<()>,
 ) -> Result<()> {
@@ -920,7 +923,7 @@ fn apply_set_to_live(
     // profiles can have old copies of one name (the game names them by slot), and the one written over here is whole in
     // the set of the profile that is left.
     let has_items = to_manifest.is_some_and(|m| m.character_items);
-    let has_world_files = to_manifest.is_none() || to_manifest.is_some_and(|m| m.world_files.is_some());
+    let has_world_files = to_manifest.map_or(from_listed, |m| m.world_files.is_some());
     let live = collect_managed_files(install, saves)?;
     let old_copy = |label: &str, rel: &str| saves.iter().any(|d| d.label == label && super::is_old_copy(d, rel));
     let mut to_remove: Vec<PathBuf> = live
@@ -1294,6 +1297,9 @@ pub(super) fn recover_pending_locked_protect(
         .into_iter()
         .filter(|item| !set_held.contains(item))
         .collect();
+    // A switch begun by Kiln 33.x and cut short left the outgoing owner's temporary blocks and spawn lists where they
+    // were, in no set and in no backup: they stay live, and the next switch takes them along.
+    let from_listed = from_set.as_ref().map_or(true, |m| m.world_files.is_some());
     let played = if missing_live.is_empty() {
         find_verified_played_backup(&store, &[], journal.played_backup_id.as_deref(), &journal.started)
     } else if let Some(reused) =
@@ -1331,7 +1337,7 @@ pub(super) fn recover_pending_locked_protect(
             true
         }
         _ => {
-            let from_worlds_opt = if forward {
+            let from_worlds_opt = if forward && from_listed {
                 from_set.as_ref().ok().and_then(|fm| {
                     let (ids, unknown) = worlds_in_set(&from_path, &fm.entries);
                     (!unknown).then_some(ids)
@@ -1350,6 +1356,7 @@ pub(super) fn recover_pending_locked_protect(
                 dir.filter(|_| set.is_some()),
                 set,
                 from_worlds_opt.as_ref(),
+                from_listed,
                 &mut false,
                 &still_stopped,
             )?;
@@ -1647,6 +1654,7 @@ fn execute_swap_locked(
         to_manifest.as_ref().map(|_| to_stash.as_path()),
         to_manifest.as_ref(),
         from_worlds_opt.as_ref(),
+        true,
         &mut rollback_failed,
         &first_change,
     );

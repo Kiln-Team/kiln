@@ -789,6 +789,101 @@ fn profile_swap_to_older_stash_keeps_third_older_profiles_world_files() {
     assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_C}.json"))).unwrap(), br#"{"c":1}"#);
 }
 
+/// Makes an owner's stashed set look as Kiln 33.x wrote it: without the list of per-world files.
+fn as_33x_stash(fx: &Fx, owner: &profile_saves::SaveOwner) {
+    let set = profile_saves::stash_dir(&fx.dirs, &fx.install.id, owner).join("set.json");
+    let mut v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&set).unwrap()).unwrap();
+    assert_eq!(v["worldFiles"], serde_json::json!([]), "33.x stashed none of them");
+    v.as_object_mut().unwrap().remove("worldFiles");
+    v.as_object_mut().unwrap().remove("worldFilesSha256");
+    std::fs::write(&set, serde_json::to_vec_pretty(&v).unwrap()).unwrap();
+}
+
+/// 33.x is cut off while it switches a profile's saves, and this Kiln finishes the switch: the temporary blocks and the
+/// spawn list of the owner that is left are in no set and in no backup, so they must stay, and come back with their owner.
+#[test]
+fn a_switch_begun_by_33x_and_recovered_here_loses_no_world_files() {
+    let shared = profile_saves::SaveOwner::Shared;
+    let p1 = profile_saves::SaveOwner::Profile { profile_id: "p1".into() };
+    // No profile is active, so the recovery ends at Shared: forward from p1, back from Shared.
+    for (tag, forward, shared_has_set) in [("forward", true, true), ("forward-no-set", true, false), ("back", false, true)] {
+        let fx = Fx::new(&format!("old-switch-{tag}"));
+        let go = |to: &profile_saves::SaveOwner| {
+            profile_saves::sync_for_owner_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), to, &|| Ok(false))
+        };
+        fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"SHARED-A"));
+        go(&p1).unwrap();
+        fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_B_BYTES, b"P1-B"));
+        if !forward {
+            go(&shared).unwrap();
+        }
+        set_restore_fault(RestoreStep::EntryInstall(0), RestoreFaultKind::PowerCut);
+        assert!(go(if forward { &shared } else { &p1 }).is_err());
+        clear_restore_fault();
+        as_33x_stash(&fx, &p1);
+        as_33x_stash(&fx, &shared);
+        if !shared_has_set {
+            std::fs::remove_dir_all(profile_saves::stash_dir(&fx.dirs, &fx.install.id, &shared)).unwrap();
+        }
+        // 33.x left every world's files live
+        let live = [
+            (fx.transient(&format!("{WORLD_A}.bin")), b"A-bin".to_vec()),
+            (fx.transient(&format!("{WORLD_B}.bin")), b"B-bin".to_vec()),
+            (fx.transient(&format!("{WORLD_B}.log")), b"B-log".to_vec()),
+            (fx.spawn(&format!("{WORLD_B}.json")), br#"{"w":"b"}"#.to_vec()),
+        ];
+        for (path, bytes) in &live {
+            fx.put(path, bytes);
+        }
+
+        profile_saves::recover_pending_in(&fx.dirs, &fx.install, &fx.raw_save_dirs(), &|| Ok(false)).unwrap().unwrap();
+        let world = std::fs::read(fx.remote.join("world0.ksd")).ok();
+        assert_eq!(world, shared_has_set.then(|| sv2c_world(WORLD_A_BYTES, b"SHARED-A")), "{tag}");
+        for (path, bytes) in &live {
+            assert_eq!(std::fs::read(path).ok().as_ref(), Some(bytes), "{tag}: {} after the recovery", path.display());
+        }
+
+        // p1 has its world with its files again, and Shared's stay behind with Shared
+        go(&p1).unwrap();
+        assert_eq!(std::fs::read(fx.remote.join("world0.ksd")).unwrap(), sv2c_world(WORLD_B_BYTES, b"P1-B"), "{tag}");
+        for (path, bytes) in &live[1..] {
+            assert_eq!(std::fs::read(path).ok().as_ref(), Some(bytes), "{tag}: {} with p1", path.display());
+        }
+        if shared_has_set {
+            assert!(!live[0].0.exists(), "{tag}: Shared's file is live under p1");
+            go(&shared).unwrap();
+            assert_eq!(std::fs::read(&live[0].0).unwrap(), live[0].1, "{tag}: back with Shared");
+        }
+    }
+}
+
+/// A slot can hold a rolling copy of another world. Restoring the archived slot leaves that world's files alone: the
+/// archive has none of them to put back.
+#[test]
+fn restoring_an_archived_world_leaves_the_files_of_another_world_in_its_rolling_copies() {
+    let fx = Fx::new("archive-rolling");
+    fx.put(&fx.remote.join("3ad85aea"), &sv2c_world(WORLD_A_BYTES, b"A-T0"));
+    fx.put(&fx.remote.join("3ad85aea-1"), &sv2c_world(WORLD_B_BYTES, b"B-OLD"));
+    fx.put(&fx.transient(&format!("{WORLD_A}.bin")), b"A-T0-bin");
+    fx.put(&fx.transient(&format!("{WORLD_B}.bin")), b"B-bin");
+    let slot_path = fx.remote.join("3ad85aea").display().to_string();
+    let archived = archive::archive_slot_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), &slot_path, "World A", None, false, &|| Ok(false),
+    ).unwrap();
+    fx.put(&fx.transient(&format!("{WORLD_A}.bin")), b"A-T1-bin");
+    fx.put(&fx.transient(&format!("{WORLD_A}.log")), b"A-T1-log");
+    fx.put(&fx.spawn(&format!("{WORLD_B}.json")), br#"{"w":"b"}"#);
+
+    let out = archive::restore_archive_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), &archived.archive.id, Some("3ad85aea"), true, &|| Ok(false),
+    ).unwrap();
+    assert!(!out.world_files_omitted);
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.bin"))).unwrap(), b"A-T0-bin");
+    assert!(!fx.transient(&format!("{WORLD_A}.log")).exists(), "world A had no log in the archive");
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_B}.bin"))).unwrap(), b"B-bin");
+    assert_eq!(std::fs::read(fx.spawn(&format!("{WORLD_B}.json"))).unwrap(), br#"{"w":"b"}"#);
+}
+
 #[test]
 fn failed_rollback_retains_original_backup_files_in_restore_and_profile_swap() {
     // 1. restore_files_with_aside: file 0 installed, file 1 fails, and rolling back file 0 fails ->

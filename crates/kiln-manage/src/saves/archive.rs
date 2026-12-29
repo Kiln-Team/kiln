@@ -1769,15 +1769,8 @@ pub fn restore_archive_in(
                 {
                     world_ids.insert(id);
                 }
-                for e in &m.entries {
-                    if e.role == "slot"
-                        && let Ok(src) = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))
-                        && let Some(guid) = read_sv2c_guid(&src)
-                        && let Some(id) = normalize_world_id(&guid)
-                    {
-                        world_ids.insert(id);
-                    }
-                }
+                // Only the world the archive collected its files for (collect_world_files_for_slot). A rolling copy in the
+                // slot can still be of another world, and that one's files are not in here to be put back.
                 if m.archive.slot_format == SlotFormat::LegacyHex
                     && let Some(id) = normalize_world_id(&chosen_slot)
                 {
