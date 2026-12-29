@@ -74,35 +74,19 @@ namespace DocSnippets.docs_services_character_editor_3
 #line 169 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.NativeTabsAvailable)
 {
-    // Put a Race tab first in the creator (ahead of the game's Body tab)
-    var raceTab = CharacterEditor.SetTab(new EditorTab(
-        Id: "race",
-        Title: "Race",
-        Rows: [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
-        Modes: CharacterEditorShow.Creation)
+    var race = CharacterEditor.SetTab(new EditorTab("race", "Race",
+        [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        CharacterEditorShow.Creation)
     {
         Place = EditorTabPlace.First,
     });
 
-    // Or set the order of all tabs (game tabs and mod tabs) in the creator
-    var tabOrder = CharacterEditor.SetTabOrder(
-        [
-            EditorTabRef.Mod("my-race-mod", "race"),
-            EditorTabRef.Body,
-            EditorTabRef.Skin,
-            EditorTabRef.Hair,
-            EditorTabRef.HairColor,
-            EditorTabRef.Beard,
-            EditorTabRef.BeardColor,
-            EditorTabRef.Eyes,
-            EditorTabRef.EyeBrows,
-            EditorTabRef.Voice,
-            EditorTabRef.Name,
-        ],
+    // Optional. Put Voice just after Body. Replace my-race-mod with your manifest id.
+    var order = CharacterEditor.SetTabOrder(
+        [EditorTabRef.Mod("my-race-mod", "race"), EditorTabRef.Body, EditorTabRef.Voice,
+         EditorTabRef.Skin, EditorTabRef.Hair, EditorTabRef.HairColor, EditorTabRef.Beard,
+         EditorTabRef.BeardColor, EditorTabRef.Eyes, EditorTabRef.EyeBrows, EditorTabRef.Name],
         CharacterEditorShow.Creation);
-
-    foreach (var tab in CharacterEditor.TabOrder)
-        Log.Info($"Tab: {tab.DisplayName}");
 }
 #line default
         }
@@ -115,7 +99,7 @@ namespace DocSnippets.docs_services_character_editor_4
     {
         public async Task Run()
         {
-#line 233 "docs/kiln/services/character-editor.md"
+#line 216 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
@@ -135,7 +119,7 @@ namespace DocSnippets.docs_services_character_editor_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 291 "docs/kiln/services/character-editor.md"
+#line 274 "docs/kiln/services/character-editor.md"
 void SetLegs(float length)
 {
     if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
@@ -150,7 +134,7 @@ namespace DocSnippets.docs_services_character_editor_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 324 "docs/kiln/services/character-editor.md"
+#line 307 "docs/kiln/services/character-editor.md"
 void Hover(LookItemRef? chest)
 {
     if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
@@ -168,7 +152,7 @@ namespace DocSnippets.docs_services_character_editor_7
     {
         public async Task Run()
         {
-#line 357 "docs/kiln/services/character-editor.md"
+#line 340 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
 #line default
@@ -182,7 +166,7 @@ namespace DocSnippets.docs_services_character_editor_8
     {
         public async Task Run()
         {
-#line 388 "docs/kiln/services/character-editor.md"
+#line 371 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
@@ -199,7 +183,7 @@ namespace DocSnippets.docs_services_character_editor_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 442 "docs/kiln/services/character-editor.md"
+#line 425 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;
