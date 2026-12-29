@@ -167,7 +167,7 @@ enum: None, SymbolMissing, ServiceMissing, ServiceOlder, WrongSide, Offline, NoS
 - `static Redo(string? owner = null, TimeSpan? timeout = null) -> Task<UndoResult?>` `0.2.44` — Reapplies only changes an undo actually restored, and only where those values/prop identities still match.
 - `static RedoHistory(string? owner = null) -> IReadOnlyList<JournalInfo>` `0.2.44` — Redo history in application order, next first.
 - `static RedoWith(string? owner, TimeSpan? timeout, BuildHistoryOptions options) -> Task<UndoResult?>` `1.0.0` — `Build.Redo` as `options` say; see `Build.UndoWith`.
-- `static Release(CellBox box) -> long` — Removes every 16 m chunk this box touches from the world's kept list.
+- `static Release(CellBox box) -> long` — Releases every 16 m chunk this box touches and forgets removed world props whose positions are inside the box (high...
 - `static ReleaseWith(CellBox box, BuildOptions options) -> BuildReleaseResult` `1.0.0` — `Build.Release` that can ask protected zones first: with `BuildFlags.RespectZones` set, a zone that denies...
 - `static RemoveProp(EntityId entity, BuildOptions? options = null) -> bool` — Removes a prop (any static entity; never creatures, villagers or players).
 - `static Replace(BuildShape shape, byte from, byte to, BuildOptions? options = null) -> Task<BuildResult>` — Cells of material `from` inside become `to`.

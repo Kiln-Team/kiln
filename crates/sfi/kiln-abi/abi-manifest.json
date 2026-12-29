@@ -2417,7 +2417,7 @@
           "size": 136
         }
       },
-      "sha256": "bf238fae9fb251ade9a15afb0c0fd40170a5fb324dc7cc0c4510b3fb5b8bd03e"
+      "sha256": "452e8c2a15c577ee5b66aa4ae87e2beb1b9db6da9d6df1177d527a87fdd75eb4"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -9899,7 +9899,7 @@
           "size": 24
         }
       },
-      "sha256": "3a976147615e29027b9868ca7a403e9840fbb9c20ae68a4e8be22cdd664198f3"
+      "sha256": "9a4022d00f746e98f5bb14e2b304ab91a3e6143fd314d0d718f2dbf21de59c8d"
     },
     "native/core/abi/services/kiln_native_reload.h": {
       "function_macros": [],

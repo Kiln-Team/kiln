@@ -139,6 +139,7 @@ enum: Female, Male
 - `Lines { get; } -> IReadOnlyList<SwingingLine>` — The lines of its bones the game swings by itself, each with its wind (`Visuals.LineWindCapability` says whether this...
 - `Mod { get; } -> string` — The mod that made it.
 - `Name { get; } -> string` — The set's full name, `mod:set`.
+- `Strands { get; } -> IReadOnlyList<StrandInfo>` — The strands of its bones driven by Kiln's hair and strand solver.
 
 ## BoneSize `1.0.0` — The length and thickness of one part of the body or of one bone, as factors of the game's: 1 is the game's.
 - `BoneSize(float Length = 1, float Thickness = 1)`
@@ -522,12 +523,12 @@ enum: Own, Loading, Chosen, Refused
 - `Image { get; init; } -> EditorImage?` — The picture drawn on the tile once uploaded; null for none.
 - `Label { get; init; } -> string` — The caption under the tile; empty for none.
 
-## EditorTilesRow `1.0.0` — A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); `Columns` is clamped to 1..10 and `TileAspect` (tile height, 1 = 72 px) to 0.4..2.5.
+## EditorTilesRow `1.0.0` — A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); `Columns` is clamped to 1..10 and `TileAspect` (tile height, 1 = 72 px) to 0.4..6.0.
 - `EditorTilesRow(string Id, string Label, IReadOnlyList<EditorTile> Tiles, int SelectedIndex = -1, int Columns = 4, float TileAspect = 1, Action<int>? OnSelect = null, bool Disabled = false)`
 - `Columns { get; init; } -> int` — Tiles per line (1..10).
 - `OnSelect { get; init; } -> Action<int>?` — Called with the index of the tile the player clicks; null for none.
 - `SelectedIndex { get; init; } -> int` — The highlighted tile (zero-based), or -1 for none.
-- `TileAspect { get; init; } -> float` — The tile height, 1 = 72 px (0.4..2.5).
+- `TileAspect { get; init; } -> float` — The tile height, 1 = 72 px (0.4..6.0).
 - `Tiles { get; init; } -> IReadOnlyList<EditorTile>` — The tiles, in grid order.
 
 ## EditorToggleRow `1.0.0` — A native boolean toggle row (ON/OFF button beside its label).
@@ -755,6 +756,12 @@ enum: Unknown, Empty, OnBody, OwnEntity
 - `Flags { get; init; } -> VisualOverrideFlags` — How it is shown.
 - `Shown { get; init; } -> VisualSlot` — Where the item is shown.
 - `Slot { get; init; } -> ExtraEquipmentSlot` — The extra slot that holds the item.
+
+## StrandInfo `1.0.0` — A strand of own bones driven by Kiln's hair and strand solver (`BoneSetInfo.Strands`).
+- `StrandInfo(string RootBone, string TipBone, string? Preset = null)`
+- `Preset { get; init; } -> string?` — The preset name it started from (from `strand_presets.json`, e.g. `hair`, `frontLock`, `beard`, `braid`, `tail`...
+- `RootBone { get; init; } -> string` — The first bone of the strand, as the glTF file has it.
+- `TipBone { get; init; } -> string` — The last bone of the strand, below `RootBone` along one branch.
 
 ## SwingingLine `0.2.82` — A line of own bones the game swings (`BoneSetInfo.Lines`).
 - `SwingingLine(string RootBone, string TipBone, double Wind)`

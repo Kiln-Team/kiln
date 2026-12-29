@@ -302,7 +302,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_npcspeech.h `KilnNpcSpeechApi.topics` @88 `0.2.33` — The NPC's Kiln topics (0..KILN_SPEECH_MAX_TOPICS; replaces the last call's, n 0 clears): rows after the...
 
 ## services/kiln_own_bones.h — service `kiln.internal.own_bones`
-### KilnOwnBonesApi — 72 bytes
+### KilnOwnBonesApi — 80 bytes
 - kiln_own_bones.h `KilnOwnBonesApi.set_sets` @8 `0.2.79` — This owner's bone sets (count 0: none).
 - kiln_own_bones.h `KilnOwnBonesApi.set_clips` @16 `0.2.79` — This owner's clips, the same way.
 - kiln_own_bones.h `KilnOwnBonesApi.set_player_skeleton` @24 `0.2.79` — The parents of the player skeleton's 102 joints (0xffff: none), for where a bone is in the character.
@@ -311,6 +311,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_own_bones.h `KilnOwnBonesApi.drawn` @48 `0.2.79` — Where a bone of one character's set is.
 - kiln_own_bones.h `KilnOwnBonesApi.clear_owner` @56 `0.2.79` — Forgets everything 'owner' gave.
 - kiln_own_bones.h `KilnOwnBonesApi.status` @64 `0.2.79`
+- kiln_own_bones.h `KilnOwnBonesApi.set_player_rest` @72 `1.0.0` — The parent-local rest transforms of the player skeleton's 102 joints (orientation, position, scale)...
 
 ## services/kiln_pacing.h — service `kiln.pacing`
 ### KilnPacingApi — 48 bytes
