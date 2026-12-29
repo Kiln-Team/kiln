@@ -193,6 +193,9 @@ def choose_support(strand, root_gltf, tip_gltf):
     elif preset == "templeCurl":
         if abs(px) > 0.160:
             cand = side
+    elif preset == "braid":
+        if ry >= 1.470 and pz < -0.080 and dy < -0.260:
+            cand = 9
 
     if cand is not None and (strand.body_shapes & (1 << cand)) != 0:
         return StrandSupport(SUPPORT_BODY_SHAPE, cand, strand.outward)

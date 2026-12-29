@@ -148,6 +148,8 @@ earlier strand in the same list (put the carrying strand first). Every bone alon
 | `cohesion` | Fraction blended toward nearby strands, `[0, 1]`. One number or `[root, middle, tip]` |
 | `colliders` | Omitted: the preset's body-shape choice (`beard`, `frontLock`, and `frontCurl` leave out the shoulders and upper arms). `"body"`: all built-in body shapes. `"none"`: no colliders. List: custom spheres and capsules on any bone of the player or an earlier bone of the set (up to 32 distinct colliders across the set, or 16 when any strand uses the body; endpoints in `[-100, 100]` m, `radius` in `[0.01, 0.50]` m, both ends of a capsule share one `radius`) |
 
+A braid tassel may dip into the back during a sudden start or glide. Raise the tip `radius` or add a custom collider if it disappears.
+
 ## Clips
 
 A `boneClips` block (`BoneClipBlock`) is one animation of a glTF made from the same armature. Without a `set` it moves the player's

@@ -211,7 +211,7 @@ class StrandParserTests(unittest.TestCase):
         self.assertEqual(ST.SETTINGS_FLOATS, 32)
         self.assertEqual(len(ST.PRESETS), 16)
         arm_left_out = {"frontCurl", "beard", "frontLock"}
-        zero_outward = {"beard", "braid", "tail", "ribbon", "chain"}
+        zero_outward = {"beard", "tail", "ribbon", "chain"}
         for name in ST.PRESETS:
             parsed = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": name}], "strands")
             self.assertEqual(len(parsed), 1)
@@ -279,8 +279,9 @@ class StrandParserTests(unittest.TestCase):
             self.assertEqual((sup.kind, sup.index, sup.report_value), (2, 9, "body:9 (rear)"), p)
             # Rear 9 just outside P.z == -0.080 (strict <)
             self.assertEqual(pick(p, (0.05, 1.65, -0.05), (0.05, 1.389, -0.080)).kind, 0, p)
-            # Rear 9 just outside D.y == -0.260 (strict <)
-            self.assertEqual(pick(p, (0.05, 1.65, -0.05), (0.05, 1.390, -0.081)).kind, 0, p)
+            # Rear 9 just outside D.y == -0.260 (strict <) and just outside D.y = -0.259
+            self.assertEqual(pick(p, (0.05, 0.0, -0.05), (0.05, -0.260, -0.081)).kind, 0, p)
+            self.assertEqual(pick(p, (0.05, 1.65, -0.05), (0.05, 1.391, -0.081)).kind, 0, p)
             # Side 10 (root.x > 0) just inside
             sup_l = pick(p, (0.001, 1.65, 0.0), (0.05, 1.479, 0.051))
             self.assertEqual((sup_l.kind, sup_l.index, sup_l.report_value), (2, 10, "body:10 (side)"), p)
@@ -292,20 +293,25 @@ class StrandParserTests(unittest.TestCase):
             self.assertEqual((sup_0.kind, sup_0.index), (2, 11), p)
             # Side just outside D.z == 0.050 (strict >)
             self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.479, 0.050)).kind, 0, p)
-            # Side just outside D.y == -0.170 (strict <)
-            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.480, 0.051)).kind, 0, p)
+            # Side just outside D.y == -0.170 (strict <) and D.y = -0.169
+            self.assertEqual(pick(p, (0.05, 0.0, 0.0), (0.05, -0.170, 0.051)).kind, 0, p)
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.481, 0.051)).kind, 0, p)
 
         # 2. curl: 13 if D.y <= -0.330
-        sup_c = pick("curl", (0.0, 1.65, -0.05), (0.0, 1.320, -0.05))  # exact -0.330 inside
+        sup_c_exact = pick("curl", (0.0, 0.0, -0.05), (0.0, -0.330, -0.05))  # exact -0.330 inside
+        self.assertEqual((sup_c_exact.kind, sup_c_exact.index, sup_c_exact.report_value), (2, 13, "body:13 (curls)"))
+        sup_c = pick("curl", (0.0, 1.65, -0.05), (0.0, 1.319, -0.05))  # -0.331 just inside
         self.assertEqual((sup_c.kind, sup_c.index, sup_c.report_value), (2, 13, "body:13 (curls)"))
-        self.assertEqual(pick("curl", (0.0, 1.65, -0.05), (0.0, 1.321, -0.05)).kind, 0)  # -0.329 outside
+        self.assertEqual(pick("curl", (0.0, 1.65, -0.05), (0.0, 1.321, -0.05)).kind, 0)  # -0.329 just outside
 
         # 3. frontCurl, looseCurl: 12 if D.y <= -0.330 and P.z >= 0
         for p in ("frontCurl", "looseCurl"):
-            sup_f = pick(p, (0.05, 1.65, 0.0), (0.05, 1.320, 0.0))  # exact D.y=-0.330, P.z=0.0 inside
+            sup_f_exact = pick(p, (0.05, 0.0, 0.0), (0.05, -0.330, 0.0))  # exact D.y=-0.330, P.z=0.0 inside
+            self.assertEqual((sup_f_exact.kind, sup_f_exact.index, sup_f_exact.report_value), (2, 12, "body:12 (front)"), p)
+            sup_f = pick(p, (0.05, 1.65, 0.0), (0.05, 1.319, 0.0))  # D.y=-0.331, P.z=0.0 just inside
             self.assertEqual((sup_f.kind, sup_f.index, sup_f.report_value), (2, 12, "body:12 (front)"), p)
-            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.321, 0.0)).kind, 0, p)  # D.y=-0.329 outside
-            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.320, -0.001)).kind, 0, p)  # P.z=-0.001 outside
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.321, 0.0)).kind, 0, p)  # D.y=-0.329 just outside
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.319, -0.001)).kind, 0, p)  # P.z=-0.001 just outside
 
         # 4. templeCurl: side (10 if root.x > 0 else 11) if abs(P.x) > 0.160
         self.assertEqual((pick("templeCurl", (0.04, 1.65, 0.0), (0.161, 1.50, 0.0)).kind,
@@ -319,11 +325,26 @@ class StrandParserTests(unittest.TestCase):
         self.assertEqual(pick("templeCurl", (0.04, 1.65, 0.0), (0.160, 1.50, 0.0)).kind, 0)
         self.assertEqual(pick("templeCurl", (-0.04, 1.65, 0.0), (-0.160, 1.50, 0.0)).kind, 0)
 
-        # 5. All other presets: never select a support even with long geometry
-        for p in ("crownFront", "crownBack", "beard", "braid", "tail", "ribbon", "chain", "frontLock"):
+        # 5. braid: 9 if root.y >= 1.470, P.z < -0.080 and D.y < -0.260 (no side choice)
+        sup_b_exact = pick("braid", (0.0, 1.470, -0.04), (0.0, 1.209, -0.081))  # exact root.y=1.470, P.z=-0.081, D.y=-0.261 -> 9
+        self.assertEqual((sup_b_exact.kind, sup_b_exact.index, sup_b_exact.report_value), (2, 9, "body:9 (rear)"))
+        sup_b_high = pick("braid", (0.05, 1.66, -0.04), (0.05, 1.35, -0.10))
+        self.assertEqual((sup_b_high.kind, sup_b_high.index, sup_b_high.report_value), (2, 9, "body:9 (rear)"))
+        # Just outside root.y (< 1.470)
+        self.assertEqual(pick("braid", (0.0, 1.469, -0.04), (0.0, 1.208, -0.081)).kind, 0)
+        # Just outside P.z (== -0.080, strict <)
+        self.assertEqual(pick("braid", (0.0, 1.470, -0.04), (0.0, 1.209, -0.080)).kind, 0)
+        # Just outside D.y (-0.259 > -0.260)
+        self.assertEqual(pick("braid", (0.0, 1.470, -0.04), (0.0, 1.211, -0.081)).kind, 0)
+        self.assertEqual(pick("braid", (0.0, 1.500, -0.04), (0.0, 1.241, -0.081)).kind, 0)
+        # Forward/side geometry gets NO support (braid has no side choice)
+        self.assertEqual(pick("braid", (0.05, 1.65, 0.0), (0.08, 1.40, 0.08)).kind, 0)
+
+        # 6. All other presets: never select a support even with long geometry
+        for p in ("crownFront", "crownBack", "beard", "tail", "ribbon", "chain", "frontLock"):
             self.assertEqual(pick(p, (0.05, 1.65, -0.02), (0.20, 1.20, -0.15)).kind, 0, p)
 
-        # 6. Never select a body support when colliders is "none", custom list, or when mask leaves out that shape
+        # 7. Never select a body support when colliders is "none", custom list, or when mask leaves out that shape
         self.assertEqual(pick("hair", (0.05, 1.65, -0.05), (0.05, 1.30, -0.12), colliders="none").kind, 0)
         self.assertEqual(pick("hair", (0.05, 1.65, -0.05), (0.05, 1.30, -0.12), colliders=[
             {"type": "sphere", "x": 0, "y": 1.6, "z": 0, "radius": 0.08, "joint": "j17_Head"}
@@ -572,7 +593,7 @@ class StrandCookTests(unittest.TestCase):
         strands_json = []
         for i, pname in enumerate(preset_names):
             # Place each strand with geometry that triggers its preset's support rule where applicable:
-            if pname in ("hair", "bob", "layeredHair"):
+            if pname in ("hair", "bob", "layeredHair", "braid"):
                 r_pos, t_pos = (0.04, 1.66, -0.04), (0.04, 1.35, -0.10)  # rear 9
             elif pname == "sideLock":
                 r_pos, t_pos = (0.06, 1.66, -0.01), (0.08, 1.44, 0.06)  # glTF +X -> side 10
@@ -608,6 +629,7 @@ class StrandCookTests(unittest.TestCase):
             "hair": (2, 9, "body:9 (rear)"),
             "bob": (2, 9, "body:9 (rear)"),
             "layeredHair": (2, 9, "body:9 (rear)"),
+            "braid": (2, 9, "body:9 (rear)"),
             "sideLock": (2, 10, "body:10 (side)"),
             "templeCurl": (2, 11, "body:11 (side)"),
             "curl": (2, 13, "body:13 (curls)"),
@@ -790,7 +812,7 @@ class StrandCookTests(unittest.TestCase):
         kb = _decode_kst1((mod / "assets/cooked/long153.kbones").read_bytes())
         self.assertEqual(kb["own"], 153)
         self.assertEqual((kb["strands"][0]["root"], kb["strands"][0]["tip"]), (102, 254))
-        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, 0.0))
+        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, -1.0))
         # L = 1.52 m -> upper clamped delay 0.26 * 1.055 = 0.2743
         self.assertAlmostEqual(kb["strands"][0]["settings"][ST.DELAY_INDEX], _f32(0.26 * 1.055), places=6)
         comp_guid = kb["routes"][0][1]
