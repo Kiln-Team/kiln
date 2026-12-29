@@ -352,7 +352,7 @@ public static unsafe class UnlimitedFlightScenario
             if (channel)
             {
                 ((Dictionary<string, string>)typeof(NetPeer).GetField("Declared", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(p)!)[RulesApi.ChannelName] = RulesNet.ChannelVersion;
-                _engine.GetMethod("RemapServerChannels", PrivateStatic)!.Invoke(null, [p]);
+                _engine.GetMethod("RemapServerChannels", PrivateStatic)!.Invoke(null, [p, true]);
             }
             _engine.GetField("_serverSnapshot", PrivateStatic)!.SetValue(null, new[] { p });
             _peers.Add(p);
