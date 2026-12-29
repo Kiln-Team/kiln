@@ -206,6 +206,7 @@ internal static class BoneStrands
 {
     internal const string SpecPrefix = "kiln-strands-1;";
     internal const double WeldM = 1e-6;
+    // kiln-game-value: not a game value: KST1 16-bit body_shapes all-shapes mask
     internal const ushort AllBodyShapes = 0xFFFF;
     internal const byte SupportNone = 0, SupportOwnCollider = 1, SupportBodyShape = 2;
     internal const int DelayIndex = 24;
