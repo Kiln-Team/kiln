@@ -684,7 +684,7 @@ def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, p
             if jname not in own_idx:
                 near = _nearest_bones(jname, names, include_player=False)
                 hint = f" (nearest: {', '.join(repr(x) for x in near)})" if near else f" ({', '.join(names[:6])}{' ...' if len(names) > 6 else ''})"
-                raise BoneSetError(f"{s.where}.{field_name}: {jname!r} is no bone of your own in {bind_file}{hint}")
+                raise BoneSetError(f"{s.where}.{field_name}: {jname!r} is no bone of your own in {bind_file}{hint}, so use a name from that armature")
         root_j = GAME_JOINTS + own_idx[s.root_joint]
         tip_j = GAME_JOINTS + own_idx[s.tip_joint]
         chain = []
@@ -695,7 +695,7 @@ def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, p
                 break
             cur = parents[cur - GAME_JOINTS]
         else:
-            raise BoneSetError(f"{s.where}.tipJoint: {s.tip_joint!r} does not hang below {s.root_joint!r} along one branch")
+            raise BoneSetError(f"{s.where}.tipJoint: {s.tip_joint!r} does not hang below {s.root_joint!r} in {bind_file}, so choose a tip farther down the same branch")
         chain.reverse()
         if not ST.MIN_BONES <= len(chain) <= ST.MAX_BONES:
             raise BoneSetError(f"{s.where}: {len(chain)} bones from {s.root_joint!r} to {s.tip_joint!r}: a strand takes {ST.MIN_BONES} to {ST.MAX_BONES} bones")
@@ -713,7 +713,8 @@ def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, p
             prev = owner[j - GAME_JOINTS]
             if prev is not None:
                 ps = parsed_strands[prev]
-                raise BoneSetError(f"{s.where}: bone {names[j - GAME_JOINTS]!r} is already part of strand {prev} ({ps.root_joint!r} to {ps.tip_joint!r}): two strands cannot share a bone")
+                raise BoneSetError(f"{s.where}: bone {names[j - GAME_JOINTS]!r} is already part of strand {prev} ({ps.root_joint!r} to {ps.tip_joint!r}) in {bind_file}, "
+                                   "so shorten one of the paths because two strands cannot share a bone")
             owner[j - GAME_JOINTS] = si
         strand_joints.append((root_j, tip_j))
         strand_chains.append(tuple(chain))

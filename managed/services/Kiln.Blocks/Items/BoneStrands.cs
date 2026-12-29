@@ -638,7 +638,7 @@ internal static class BoneStrands
             var near = NearestBones(bone, gltf, includePlayer: false);
             var hint = near.Count > 0 ? $" (nearest: {string.Join(", ", near.Select(x => $"\"{x}\""))})" : "";
             throw new BlockError(ctx.Block, field,
-                $"\"{bone}\" is no bone of the set's own in {modelFile}{hint}{(BoneGltf.PlayerJoint(bone) != null ? ": the player's bones are moved by the game's animations" : "")}");
+                $"\"{bone}\" is no bone of the set's own in {modelFile}{hint}{(BoneGltf.PlayerJoint(bone) != null ? ": the player's bones are moved by the game's animations" : ", so use a name from that armature")}");
         }
 
         int? AnyJoint(string name)
@@ -664,7 +664,7 @@ internal static class BoneStrands
             for (var at = tip; ; at = gltf.Parents[at])
             {
                 if (at < 0 || !gltf.IsOwn(at) || chain.Count > gltf.Names.Length)
-                    throw new BlockError(ctx.Block, $"{path}.tipJoint", $"\"{st.TipJoint}\" does not hang below \"{st.RootJoint}\" along one branch");
+                    throw new BlockError(ctx.Block, $"{path}.tipJoint", $"\"{st.TipJoint}\" does not hang below \"{st.RootJoint}\" in {modelFile}, so choose a tip farther down the same branch");
                 chain.Add(at);
                 if (at == root) break;
             }
@@ -675,7 +675,8 @@ internal static class BoneStrands
             {
                 if (owner.TryGetValue(node, out var prev))
                     throw new BlockError(ctx.Block, path,
-                        $"bone \"{gltf.Names[node]}\" is already part of strand {prev} (\"{list[prev].RootJoint}\" to \"{list[prev].TipJoint}\"): two strands cannot share a bone");
+                        $"bone \"{gltf.Names[node]}\" is already part of strand {prev} (\"{list[prev].RootJoint}\" to \"{list[prev].TipJoint}\") in {modelFile}, " +
+                        "so shorten one of the paths because two strands cannot share a bone");
                 owner[node] = i;
             }
         }
