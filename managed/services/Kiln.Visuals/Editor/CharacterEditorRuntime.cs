@@ -52,7 +52,7 @@ internal interface ICharacterEditorHost
     int RemoveTab(ulong owner, ulong tabKey);
     int SetTabOrder(ulong owner, string modId, ulong orderId, CharacterEditorShow modes, IReadOnlyList<EditorTabRef> order);
     int RemoveTabOrder(ulong owner, ulong orderId);
-    IReadOnlyList<EditorTabRef> GetTabOrder(CharacterEditorMode mode);
+    IReadOnlyList<EditorTabRef> GetTabOrder();
     int ClearOwner(ulong owner);
     int SetPreview(ulong owner, uint layer, in CharacterEditorNative.PreviewStruct preview);
     int ClearPreview(ulong owner, uint layer);
@@ -201,49 +201,55 @@ internal static unsafe class CharacterEditorRuntime
                 return t->State(p);
         }
 
+        // All strings and arrays survive the synchronous call, including a placement's target.
+        private sealed class TabPins : IDisposable
+        {
+            private readonly List<GCHandle> _handles = [];
+
+            public CharacterEditorNative.KilnStr Text(string? s)
+            {
+                if (string.IsNullOrEmpty(s)) return default;
+                var bytes = Encoding.UTF8.GetBytes(s);
+                var handle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                _handles.Add(handle);
+                return new() { Ptr = (byte*)handle.AddrOfPinnedObject(), Len = (nuint)bytes.Length };
+            }
+
+            // The name is optional. Long tab ids still match on the full hash and are
+            // recovered from the managed registration when reading the order.
+            public CharacterEditorNative.KilnStr TabName(string id) =>
+                Encoding.UTF8.GetByteCount(id) <= CharacterEditorNative.IdCap ? Text(id) : default;
+
+            public CharacterEditorNative.TabRefStruct Reference(EditorTabRef target)
+            {
+                var result = new CharacterEditorNative.TabRefStruct { Size = (uint)sizeof(CharacterEditorNative.TabRefStruct) };
+                if (target.GameTab is { } game)
+                {
+                    result.Kind = CharacterEditorNative.TabRefGame;
+                    result.GameTab = (uint)game;
+                }
+                else
+                {
+                    result.Kind = CharacterEditorNative.TabRefMod;
+                    result.TabId = HashId(target.TabId!);
+                    result.ModId = Text(target.ModId);
+                    result.TabName = TabName(target.TabId!);
+                }
+                return result;
+            }
+
+            public void Dispose()
+            {
+                foreach (var handle in _handles) handle.Free();
+            }
+        }
+
         public int SetTab(ulong owner, string modId, ulong tabKey, EditorTab tab)
         {
             var t = CharacterEditorNative.T;
             if (t == null || t->SetTab == null) return ErrUnavailable;
-
-            // Marshal all UTF-8 strings into pinned byte[] handles kept alive for the single synchronous native call.
-            var pinned = new List<GCHandle>(8);
-            try
+            using (var pins = new TabPins())
             {
-                CharacterEditorNative.KilnStr PinUtf8(string? s)
-                {
-                    if (string.IsNullOrEmpty(s)) return default;
-                    var bytes = Encoding.UTF8.GetBytes(s);
-                    var h = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-                    pinned.Add(h);
-                    return new CharacterEditorNative.KilnStr
-                    {
-                        Ptr = (byte*)h.AddrOfPinnedObject(),
-                        Len = (nuint)bytes.Length,
-                    };
-                }
-
-                CharacterEditorNative.TabRefStruct BuildTabRef(EditorTabRef target)
-                {
-                    if (target.IsGame)
-                    {
-                        return new CharacterEditorNative.TabRefStruct
-                        {
-                            Size = (uint)sizeof(CharacterEditorNative.TabRefStruct),
-                            Kind = CharacterEditorNative.TabRefGame,
-                            GameTab = (uint)target.GameTab!.Value,
-                        };
-                    }
-                    return new CharacterEditorNative.TabRefStruct
-                    {
-                        Size = (uint)sizeof(CharacterEditorNative.TabRefStruct),
-                        Kind = CharacterEditorNative.TabRefMod,
-                        TabId = HashId(target.TabId!),
-                        ModId = PinUtf8(target.ModId),
-                        TabName = PinUtf8(target.TabId),
-                    };
-                }
-
                 var rowCount = tab.Rows.Count;
                 var nativeRows = rowCount > 0 ? new CharacterEditorNative.RowStruct[rowCount] : [];
                 var itemArrays = rowCount > 0 ? new CharacterEditorNative.ItemStruct[rowCount][] : [];
@@ -258,7 +264,7 @@ internal static unsafe class CharacterEditorRuntime
                         {
                             Size = (uint)sizeof(CharacterEditorNative.RowStruct),
                             RowId = HashId(row.Id),
-                            Label = PinUtf8(row.Label),
+                            Label = pins.Text(row.Label),
                             Flags = row.Disabled ? CharacterEditorNative.RowFlagDisabled : 0u,
                             SelectedIndex = -1,
                             TileAspect = 1.0f,
@@ -285,7 +291,7 @@ internal static unsafe class CharacterEditorRuntime
                                             Size = (uint)sizeof(CharacterEditorNative.ItemStruct),
                                             ColorRgba = sr.Swatches[j].Color.Rgba,
                                             ImageKey = 0,
-                                            Label = PinUtf8(sr.Swatches[j].Label),
+                                            Label = pins.Text(sr.Swatches[j].Label),
                                         };
                                     }
                                     itemArrays[i] = items;
@@ -311,7 +317,7 @@ internal static unsafe class CharacterEditorRuntime
                                             Size = (uint)sizeof(CharacterEditorNative.ItemStruct),
                                             ColorRgba = tr.Tiles[j].Color?.Rgba ?? 0u,
                                             ImageKey = tr.TextTabs ? 0ul : (tr.Tiles[j].Image?.ContentKey ?? 0ul),
-                                            Label = PinUtf8(tr.Tiles[j].Label),
+                                            Label = pins.Text(tr.Tiles[j].Label),
                                         };
                                     }
                                     itemArrays[i] = items;
@@ -330,7 +336,7 @@ internal static unsafe class CharacterEditorRuntime
                                 for (var j = 0; j < items.Length; ++j)
                                 {
                                     items[j].Size = (uint)sizeof(CharacterEditorNative.ItemStruct);
-                                    items[j].Label = PinUtf8(choice.Choices[j]);
+                                    items[j].Label = pins.Text(choice.Choices[j]);
                                 }
                                 itemArrays[i] = items;
                                 var ih = GCHandle.Alloc(items, GCHandleType.Pinned);
@@ -370,20 +376,21 @@ internal static unsafe class CharacterEditorRuntime
                         var place = tab.Place;
                         var nt = new CharacterEditorNative.TabStruct
                         {
-                            Size = (uint)sizeof(CharacterEditorNative.TabStruct),
+                            Size = CharacterEditorNative.TabOrderTable == null
+                                ? (uint)CharacterEditorNative.BaseTabSize : (uint)sizeof(CharacterEditorNative.TabStruct),
                             Modes = (uint)tab.Modes,
                             TabId = tabKey,
-                            Title = PinUtf8(tab.Title),
+                            Title = pins.Text(tab.Title),
                             Order = tab.Order,
                             Icon = (uint)tab.Icon,
                             Camera = (uint)tab.Camera,
                             IconImageKey = tab.IconImage?.ContentKey ?? 0ul,
                             Rows = rowCount > 0 ? pRows : null,
                             RowCount = (uint)rowCount,
-                            ModId = PinUtf8(modId),
-                            TabName = PinUtf8(tab.Id),
-                            PlaceKind = place is not null ? (uint)place.Kind : CharacterEditorNative.PlaceNone,
-                            PlaceTarget = place?.Target is { } target ? BuildTabRef(target) : default,
+                            ModId = pins.Text(modId),
+                            TabName = pins.TabName(tab.Id),
+                            PlaceKind = place is null ? 0u : (uint)place.Kind,
+                            PlaceTarget = place?.Target is { } target ? pins.Reference(target) : default,
                         };
                         return t->SetTab(owner, &nt);
                     }
@@ -392,10 +399,6 @@ internal static unsafe class CharacterEditorRuntime
                 {
                     foreach (var ih in itemHandles) ih.Free();
                 }
-            }
-            finally
-            {
-                foreach (var h in pinned) h.Free();
             }
         }
 
@@ -411,65 +414,21 @@ internal static unsafe class CharacterEditorRuntime
             var t = CharacterEditorNative.TabOrderTable;
             if (t == null) return ErrUnavailable;
 
-            var pinned = new List<GCHandle>(order.Count * 2 + 1);
-            try
+            using var pins = new TabPins();
+            var refs = new CharacterEditorNative.TabRefStruct[order.Count];
+            for (var i = 0; i < refs.Length; ++i) refs[i] = pins.Reference(order[i]);
+            fixed (CharacterEditorNative.TabRefStruct* pRefs = refs)
             {
-                CharacterEditorNative.KilnStr PinUtf8(string? s)
+                var native = new CharacterEditorNative.TabOrderStruct
                 {
-                    if (string.IsNullOrEmpty(s)) return default;
-                    var bytes = Encoding.UTF8.GetBytes(s);
-                    var h = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-                    pinned.Add(h);
-                    return new CharacterEditorNative.KilnStr
-                    {
-                        Ptr = (byte*)h.AddrOfPinnedObject(),
-                        Len = (nuint)bytes.Length,
-                    };
-                }
-
-                var refs = order.Count > 0 ? new CharacterEditorNative.TabRefStruct[order.Count] : [];
-                for (var i = 0; i < order.Count; i++)
-                {
-                    var item = order[i];
-                    if (item.IsGame)
-                    {
-                        refs[i] = new CharacterEditorNative.TabRefStruct
-                        {
-                            Size = (uint)sizeof(CharacterEditorNative.TabRefStruct),
-                            Kind = CharacterEditorNative.TabRefGame,
-                            GameTab = (uint)item.GameTab!.Value,
-                        };
-                    }
-                    else
-                    {
-                        refs[i] = new CharacterEditorNative.TabRefStruct
-                        {
-                            Size = (uint)sizeof(CharacterEditorNative.TabRefStruct),
-                            Kind = CharacterEditorNative.TabRefMod,
-                            TabId = HashId(item.TabId!),
-                            ModId = PinUtf8(item.ModId),
-                            TabName = PinUtf8(item.TabId),
-                        };
-                    }
-                }
-
-                fixed (CharacterEditorNative.TabRefStruct* pRefs = refs)
-                {
-                    var native = new CharacterEditorNative.TabOrderStruct
-                    {
-                        Size = (uint)sizeof(CharacterEditorNative.TabOrderStruct),
-                        Modes = (uint)modes,
-                        OrderId = orderId,
-                        ModId = PinUtf8(modId),
-                        Tabs = refs.Length > 0 ? pRefs : null,
-                        TabCount = (uint)refs.Length,
-                    };
-                    return t->SetTabOrder(owner, &native);
-                }
-            }
-            finally
-            {
-                foreach (var h in pinned) h.Free();
+                    Size = (uint)sizeof(CharacterEditorNative.TabOrderStruct),
+                    Modes = (uint)modes,
+                    OrderId = orderId,
+                    ModId = pins.Text(modId),
+                    Tabs = pRefs,
+                    TabCount = (uint)refs.Length,
+                };
+                return t->SetTabOrder(owner, &native);
             }
         }
 
@@ -480,64 +439,51 @@ internal static unsafe class CharacterEditorRuntime
             return t->RemoveTabOrder(owner, orderId);
         }
 
-        public IReadOnlyList<EditorTabRef> GetTabOrder(CharacterEditorMode mode)
+        public IReadOnlyList<EditorTabRef> GetTabOrder()
         {
             var t = CharacterEditorNative.TabOrderTable;
-            if (t == null || mode == CharacterEditorMode.None) return [];
-            var nativeMode = mode == CharacterEditorMode.Creation
-                ? CharacterEditorNative.ModeCreator
-                : CharacterEditorNative.ModeBarber;
-
+            if (t == null) return [];
+            // MODE_NONE resolves the current mode under the same lock as the order.
+            // A retry uses the hard maximum so concurrent additions cannot truncate it.
             var buf = new CharacterEditorNative.TabOrderEntryStruct[32];
             uint total = 0;
-            int rc;
-            fixed (CharacterEditorNative.TabOrderEntryStruct* p = buf)
-                rc = t->GetTabOrder(nativeMode, p, (uint)buf.Length, &total);
-            if (rc != Ok || total == 0) return [];
-            if (total > (uint)buf.Length)
+            while (true)
             {
-                buf = new CharacterEditorNative.TabOrderEntryStruct[total];
                 fixed (CharacterEditorNative.TabOrderEntryStruct* p = buf)
-                    rc = t->GetTabOrder(nativeMode, p, (uint)buf.Length, &total);
-                if (rc != Ok || total == 0) return [];
-            }
-
-            var count = (int)Math.Min(total, (uint)buf.Length);
-            var list = new List<EditorTabRef>(count);
-            fixed (CharacterEditorNative.TabOrderEntryStruct* pBuf = buf)
-            {
-                for (var i = 0; i < count; i++)
                 {
-                    var e = pBuf + i;
+                    if (t->GetTabOrder(CharacterEditorNative.ModeNone, p, (uint)buf.Length, &total) != Ok ||
+                        total == 0 || total > CharacterEditorNative.MaxOrderEntries) return [];
+                    if (total <= buf.Length) break;
+                }
+                buf = new CharacterEditorNative.TabOrderEntryStruct[CharacterEditorNative.MaxOrderEntries];
+            }
+            var list = new List<EditorTabRef>((int)total);
+            fixed (CharacterEditorNative.TabOrderEntryStruct* entries = buf)
+            {
+                for (var i = 0; i < total; ++i)
+                {
+                    var e = entries + i;
+                    if (e->Size < sizeof(CharacterEditorNative.TabOrderEntryStruct)) return [];
                     if (e->Kind == CharacterEditorNative.TabRefGame && e->GameTab <= (uint)CharacterEditorTabIcon.Name)
                     {
                         list.Add(EditorTabRef.Game((CharacterEditorTabIcon)e->GameTab));
+                        continue;
                     }
-                    else if (e->Kind == CharacterEditorNative.TabRefMod)
+                    if (e->Kind != CharacterEditorNative.TabRefMod || e->ModIdLen > CharacterEditorNative.IdCap ||
+                        e->TabNameLen > CharacterEditorNative.IdCap) return [];
+                    var modId = Encoding.UTF8.GetString(e->ModId, e->ModIdLen);
+                    var tabName = Encoding.UTF8.GetString(e->TabName, e->TabNameLen);
+                    if (tabName.Length == 0)
                     {
-                        var modId = ReadFixedIdString(e->ModId, e->ModIdLen);
-                        var tabName = ReadFixedIdString(e->TabName, e->TabNameLen);
-                        if (string.IsNullOrEmpty(tabName))
-                        {
-                            lock (Gate)
-                                if (Tabs.TryGetValue((e->Owner, e->TabId), out var entry)) tabName = entry.TabId;
-                        }
-                        if (string.IsNullOrEmpty(modId))
-                            modId = ModContext.ModOfOwner(e->Owner)?.Id ?? $"owner-{e->Owner}";
-                        if (string.IsNullOrEmpty(tabName))
-                            tabName = $"tab-{e->TabId}";
-                        list.Add(EditorTabRef.Mod(modId, tabName));
+                        lock (Gate)
+                            if (Tabs.TryGetValue((e->Owner, e->TabId), out var entry)) tabName = entry.TabId;
                     }
+                    if (string.IsNullOrWhiteSpace(modId)) modId = ModContext.ModOfOwner(e->Owner)?.Id ?? $"owner-{e->Owner}";
+                    if (string.IsNullOrWhiteSpace(tabName)) tabName = $"tab-{e->TabId}";
+                    list.Add(EditorTabRef.Mod(modId, tabName));
                 }
             }
             return list;
-        }
-
-        private static string ReadFixedIdString(byte* ptr, ushort len)
-        {
-            if (len == 0) return "";
-            var n = Math.Min((int)len, CharacterEditorNative.IdCap - 1);
-            return Encoding.UTF8.GetString(new ReadOnlySpan<byte>(ptr, n));
         }
 
         public int ClearOwner(ulong owner)
@@ -684,7 +630,7 @@ internal static unsafe class CharacterEditorRuntime
         public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
-            RemoveTabOrderCore(owner, orderId);
+            if (_host.NativeAvailable) _host.RemoveTabOrder(owner, orderId);
         }
     }
 
@@ -699,7 +645,6 @@ internal static unsafe class CharacterEditorRuntime
     private static ulong _draftOverlayOwner;
 
     private static readonly Dictionary<(ulong Owner, ulong TabKey), TabEntry> Tabs = new();
-    private static readonly HashSet<(ulong Owner, ulong OrderId)> TabOrders = new();
     private static readonly Dictionary<ulong, HashSet<ulong>> OwnerUploadedImages = new();
     private static readonly Dictionary<ulong, OwnerPreviewState> EditorPreviews = new();
     private static readonly Dictionary<ulong, Dictionary<VisualSlot, VisualOverride>> VisualsLocalPreviews = new();
@@ -783,7 +728,6 @@ internal static unsafe class CharacterEditorRuntime
             _startGeneration = -1;
             _draftOverlayOwner = 0;
             Tabs.Clear();
-            TabOrders.Clear();
             OwnerUploadedImages.Clear();
             EditorPreviews.Clear();
             VisualsLocalPreviews.Clear();
@@ -1366,13 +1310,13 @@ internal static unsafe class CharacterEditorRuntime
     {
         const string api = "CharacterEditor.SetTabOrder";
         ArgumentNullException.ThrowIfNull(order);
-        if ((modes & CharacterEditorShow.Both) == 0)
-            throw new ArgumentException($"{api}: modes must include Creation and/or Barber", nameof(modes));
-        for (var i = 0; i < order.Count; i++)
-        {
-            if (order[i] is null)
-                throw new ArgumentException($"{api}: order must not contain null entries", nameof(order));
-        }
+        if (modes == 0 || (modes & ~CharacterEditorShow.Both) != 0)
+            throw new ArgumentException($"{api}: modes must be Creation, Barber or Both", nameof(modes));
+        if ((uint)order.Count > CharacterEditorNative.MaxOrderEntries)
+            throw new ArgumentException($"{api}: a list can contain up to {CharacterEditorNative.MaxOrderEntries} tabs", nameof(order));
+        var copy = new EditorTabRef[order.Count];
+        for (var i = 0; i < copy.Length; ++i)
+            copy[i] = order[i] ?? throw new ArgumentException($"{api}: order must not contain null entries", nameof(order));
 
         RequireClientSide(api);
         EnsureStarted();
@@ -1383,22 +1327,10 @@ internal static unsafe class CharacterEditorRuntime
         WatchMod(mod);
         var orderId = (ulong)Interlocked.Increment(ref _nextToken);
         var modId = ResolveModId(owner, mod);
-        var copy = order.ToArray();
         var rc = _host.SetTabOrder(owner, modId, orderId, modes, copy);
         CheckNativeResult(rc, CharacterEditor.NativeTabsCapability, api);
 
-        lock (Gate)
-            TabOrders.Add((owner, orderId));
         return new TabOrderRegistration(owner, orderId);
-    }
-
-    private static void RemoveTabOrderCore(ulong owner, ulong orderId)
-    {
-        bool removed;
-        lock (Gate)
-            removed = TabOrders.Remove((owner, orderId));
-        if (removed && _host.NativeAvailable)
-            _host.RemoveTabOrder(owner, orderId);
     }
 
     internal static void ClearTabOrder(Assembly callerAssembly)
@@ -1406,33 +1338,15 @@ internal static unsafe class CharacterEditorRuntime
         const string api = "CharacterEditor.ClearTabOrder";
         RequireClientSide(api);
         EnsureStarted();
-        var owner = RequireOwner(api, callerAssembly, out var mod);
-        WatchMod(mod);
-
-        lock (Gate)
-        {
-            foreach (var key in TabOrders.ToArray())
-            {
-                if (key.Owner == owner) TabOrders.Remove(key);
-            }
-        }
-        if (_host.NativeAvailable)
-            _host.RemoveTabOrder(owner, 0);
+        var owner = RequireOwner(api, callerAssembly, out _);
+        if (_host.NativeAvailable) _host.RemoveTabOrder(owner, 0);
     }
 
     internal static IReadOnlyList<EditorTabRef> GetTabOrder()
     {
-        var mode = CurrentMode();
-        return mode == CharacterEditorMode.None ? [] : GetTabOrder(mode);
-    }
-
-    internal static IReadOnlyList<EditorTabRef> GetTabOrder(CharacterEditorMode mode)
-    {
         EnsureStarted();
-        if (_host.IsDedicatedServer || !_host.NativeAvailable || mode == CharacterEditorMode.None) return [];
-        if (mode is not (CharacterEditorMode.Creation or CharacterEditorMode.Barber))
-            throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown character editor mode");
-        return _host.GetTabOrder(mode);
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || !_host.NativeTabsAvailable) return [];
+        return _host.GetTabOrder();
     }
 
     // ---- 3D Draft Preview ----
@@ -2010,10 +1924,6 @@ internal static unsafe class CharacterEditorRuntime
             foreach (var key in Tabs.Keys.ToArray())
             {
                 if (key.Owner == owner) Tabs.Remove(key);
-            }
-            foreach (var key in TabOrders.ToArray())
-            {
-                if (key.Owner == owner) TabOrders.Remove(key);
             }
             OwnerUploadedImages.Remove(owner);
             EditorPreviews.Remove(owner);

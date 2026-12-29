@@ -63,13 +63,7 @@ internal static unsafe class CharacterEditorNative
     public const uint TileBaseKnown = 2;  // the running game's data has the base, though its creator doesn't list it
     public const uint DraftHasMore = 1;   // MarkPreset: the barber's Apply is on
 
-    public const uint PlaceNone = 0;
-    public const uint PlaceFirst = 1;
-    public const uint PlaceLast = 2;
-    public const uint PlaceBefore = 3;
-    public const uint PlaceAfter = 4;
-
-    public const uint TabRefNone = 0;
+    public const int MaxOrderEntries = 266;
     public const uint TabRefGame = 1;
     public const uint TabRefMod = 2;
 
@@ -287,6 +281,7 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<uint, TabOrderEntryStruct*, uint, uint*, int> GetTabOrder;
     }
 
+    internal static readonly int BaseTabSize = (int)Marshal.OffsetOf<TabStruct>(nameof(TabStruct.ModId));
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
     internal static readonly int V2Size = (int)Marshal.OffsetOf<Table>(nameof(Table.SetTabOrder));
 

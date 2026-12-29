@@ -80,27 +80,10 @@ public enum CharacterEditorTabIcon
     Name = 9,
 }
 
-/// <summary>How an <see cref="EditorTab"/> asks to stand in the creator or barber tab bar (<see cref="EditorTabPlace.Kind"/>).
+internal enum EditorTabPlaceKind : uint { First = 1, Last, Before, After }
+
+/// <summary>Identifies a game tab such as <see cref="Body"/> or a mod tab created with <see cref="Mod"/>.
 /// Since 0.2.0-dev.33.43 (mod API 0.2.83, experimental).</summary>
-[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
-public enum EditorTabPlaceKind
-{
-    /// <summary>Place at the start of the tab bar (the first tab).</summary>
-    First = 1,
-
-    /// <summary>Place at the end of the tab bar (the last tab).</summary>
-    Last = 2,
-
-    /// <summary>Place immediately before <see cref="EditorTabPlace.Target"/>.</summary>
-    Before = 3,
-
-    /// <summary>Place immediately after <see cref="EditorTabPlace.Target"/>.</summary>
-    After = 4,
-}
-
-/// <summary>Identifies one tab in the character creator or barber: either one of the game's built-in tabs
-/// (<see cref="Game"/>) or a mod's custom tab (<see cref="Mod"/>). Since 0.2.0-dev.33.43 (mod API 0.2.83,
-/// experimental).</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class EditorTabRef : IEquatable<EditorTabRef>
 {
@@ -111,16 +94,13 @@ public sealed class EditorTabRef : IEquatable<EditorTabRef>
         TabId = tabId;
     }
 
-    /// <summary>True when this refers to one of the game's built-in tabs.</summary>
-    public bool IsGame => GameTab.HasValue;
-
-    /// <summary>The built-in tab when <see cref="IsGame"/> is true; null for a mod's tab.</summary>
+    /// <summary>The built-in tab, or null for a mod tab.</summary>
     public CharacterEditorTabIcon? GameTab { get; }
 
-    /// <summary>The owning mod's id when <see cref="IsGame"/> is false; null for a game tab.</summary>
+    /// <summary>The owning mod's id, or null for a game tab.</summary>
     public string? ModId { get; }
 
-    /// <summary>The mod's <see cref="EditorTab.Id"/> when <see cref="IsGame"/> is false; null for a game tab.</summary>
+    /// <summary>The mod's <see cref="EditorTab.Id"/>, or null for a game tab.</summary>
     public string? TabId { get; }
 
     /// <summary>Short description, never empty.</summary>
@@ -148,7 +128,7 @@ public sealed class EditorTabRef : IEquatable<EditorTabRef>
     public static EditorTabRef Name { get; } = new(CharacterEditorTabIcon.Name, null, null);
 
     /// <summary>Refers to one of the game's built-in tabs.</summary>
-    public static EditorTabRef Game(CharacterEditorTabIcon tab) => tab switch
+    internal static EditorTabRef Game(CharacterEditorTabIcon tab) => tab switch
     {
         CharacterEditorTabIcon.Body => Body,
         CharacterEditorTabIcon.Skin => Skin,
@@ -168,6 +148,8 @@ public sealed class EditorTabRef : IEquatable<EditorTabRef>
     {
         if (string.IsNullOrWhiteSpace(modId))
             throw new ArgumentException("modId must not be empty", nameof(modId));
+        if (System.Text.Encoding.UTF8.GetByteCount(modId) > CharacterEditorNative.IdCap)
+            throw new ArgumentException("A mod id can use up to 64 UTF-8 bytes.", nameof(modId));
         if (string.IsNullOrWhiteSpace(tabId))
             throw new ArgumentException("tabId must not be empty", nameof(tabId));
         return new EditorTabRef(null, modId, tabId);
@@ -209,12 +191,8 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
         Target = target;
     }
 
-    /// <summary>Which placement rule applies.</summary>
-    public EditorTabPlaceKind Kind { get; }
-
-    /// <summary>The anchor tab for <see cref="EditorTabPlaceKind.Before"/> and <see cref="EditorTabPlaceKind.After"/>;
-    /// null for <see cref="EditorTabPlaceKind.First"/> and <see cref="EditorTabPlaceKind.Last"/>.</summary>
-    public EditorTabRef? Target { get; }
+    internal EditorTabPlaceKind Kind { get; }
+    internal EditorTabRef? Target { get; }
 
     /// <summary>Short description, never empty.</summary>
     public string DisplayName => Target is not null ? $"{Kind} {Target.DisplayName}" : Kind.ToString();
@@ -232,24 +210,12 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
         return new(EditorTabPlaceKind.Before, target);
     }
 
-    /// <summary>Place the tab immediately before one of the game's tabs.</summary>
-    public static EditorTabPlace Before(CharacterEditorTabIcon tab) => Before(EditorTabRef.Game(tab));
-
-    /// <summary>Place the tab immediately before another mod's tab.</summary>
-    public static EditorTabPlace Before(string modId, string tabId) => Before(EditorTabRef.Mod(modId, tabId));
-
     /// <summary>Place the tab immediately after <paramref name="target"/>.</summary>
     public static EditorTabPlace After(EditorTabRef target)
     {
         ArgumentNullException.ThrowIfNull(target);
         return new(EditorTabPlaceKind.After, target);
     }
-
-    /// <summary>Place the tab immediately after one of the game's tabs.</summary>
-    public static EditorTabPlace After(CharacterEditorTabIcon tab) => After(EditorTabRef.Game(tab));
-
-    /// <summary>Place the tab immediately after another mod's tab.</summary>
-    public static EditorTabPlace After(string modId, string tabId) => After(EditorTabRef.Mod(modId, tabId));
 
     /// <inheritdoc />
     public bool Equals(EditorTabPlace? other) =>
