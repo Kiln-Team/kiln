@@ -59,6 +59,9 @@ struct Course {
         }
         const bool wrote = finish(rig, key, frame, prev, trial, mixed, post, ok);
         for (int i = 0; i < rig.config.leg_count; ++i) {
+            const float weight = wrote ? trial.blend_weight[i] : 0;
+            assert(weight >= 0 && weight <= 1);
+            if (prev.committed) assert(ok ? weight >= prev.blend_weight[i] : weight <= prev.blend_weight[i]);
             if (prev.committed && prev.output.active == ok && prev.complete[i]) continue;
             const auto& t = rig.config.for_leg(i);
             const auto& leg = rig.config.legs[i];
@@ -122,11 +125,13 @@ void transient() {
         c.frame.body_pos.z += 0.16;
         assert(c.run() && c.commit(true));
     }
-    assert(c.prev.complete[0]);
+    assert(c.prev.complete[0] && c.prev.blend_weight[0] == 1);
     const auto held = c.prev.output.legs[0].land_world;
+    c.frame.body_pos.z += 0.16;
     c.status = GroundStatus::Unknown;
     assert(c.run() && c.trial.output.legs[0].land_world.z == held.z && c.commit(true));
     c.status = GroundStatus::Hit;
+    c.frame.body_pos.z += 0.16;
     // Corruption in one output frame must never reach either the pose or planner history.
     assert(!c.run([](const RigConfig& r, CreatureState& s, const FrameInput& f, Joint* j, int n, GroundQueryFn q, void* ctx) {
         auto o = step(r, s, f, j, n, q, ctx);
@@ -135,6 +140,8 @@ void transient() {
         return o;
     }));
     assert(c.commit(false) && unit(c.prev.turns[1]) && finite(c.prev.state.prev_body_pos));
+    assert(c.prev.blend_weight[0] > 0 && c.prev.blend_weight[0] < 1);
+    c.frame.body_pos.z += 0.16;
     assert(c.run() && c.commit(true));
     c.status = GroundStatus::Unknown;
     bool active = false;

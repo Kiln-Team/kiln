@@ -20,25 +20,28 @@ struct LegRow {
     float rest, minimum, maximum, hip, clearance, ahead, rate, enter, leave, pitch, roll, distal;
 };
 struct Link { int32_t index; HingeLimit hinge; };
-struct Target { Guid guid; Vec3d point; Vec3 normal; uint32_t state; };
+struct Target { Guid guid; Vec3d point; Vec3 normal; uint32_t state; float blend; };
 struct Table {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* set)(KilnOwner, const Guid*, uint32_t, uint32_t, const LegRow*, uint32_t, const Link*, uint32_t,
                               const Quat*, uint32_t, const uint32_t*, uint32_t);
-    KilnResult(KILN_CALL* get)(KilnEntity, uint32_t, Target*);
+    KilnResult(KILN_CALL* get)(KilnEntity, Target*, uint32_t, uint32_t*);
     void(KILN_CALL* forget)(KilnOwner);
 };
 // kiln-game-value: not a game value: private Kiln.Blocks interop structures.
-static_assert(sizeof(LegRow) == 68 && sizeof(Link) == 28 && sizeof(Target) == 56);
+static_assert(sizeof(LegRow) == 68 && sizeof(Link) == 28 && sizeof(Target) == 64);
 
 // One writer per track, from reservation to return. Only the identity, reservation
 // and publication fields are shared under mu. A racing retirement clears identity,
 // never reuses scratch storage until the worker gives it back.
 struct Track {
     KilnEntity entity{};
+    Guid guid{};
+    uint32_t leg_count{};
     uint64_t generation{}, sampled{}, consumed{}, published_at{}, touched{};
     bool busy{}, pending{};
     StepOutput published{};
+    float published_weight[kMaxLegs]{};
     Stamp hierarchy_key{};
     Work work{};
     Plan previous{}, candidate{};
@@ -105,6 +108,8 @@ struct Job {
             if (phase != Phase::Parents || !free) return false;
             track = free;
             track->entity = entity;
+            track->guid = guid;
+            track->leg_count = static_cast<uint32_t>(setup->rig.config.leg_count);
             track->generation = setup->generation;
             track->sampled = track->consumed = track->published_at = 0;
             track->pending = track->previous.committed = false;
@@ -285,8 +290,12 @@ void KILN_CALL post(const KilnTickInfo*, void*) {
             }
             t.pending = false;
             if (t.consumed != epoch) t.previous.committed = false;
-            t.published = t.previous.committed ? t.previous.output : StepOutput{};
-            t.published_at = epoch;
+            t.published_at = t.consumed == epoch ? epoch : 0;
+            if (t.published_at) {
+                t.published = t.previous.committed ? t.previous.output : StepOutput{};
+                for (uint32_t i = 0; i < t.leg_count; ++i)
+                    t.published_weight[i] = t.previous.committed ? t.previous.blend_weight[i] : 0;
+            }
             mask |= bit(t.entity);
         }
         entities.store(mask);
@@ -389,21 +398,22 @@ KilnResult KILN_CALL set(KilnOwner owner, const Guid* guid, uint32_t solver, uin
     refresh();
     return KILN_OK;
 }
-KilnResult KILN_CALL get(KilnEntity entity, uint32_t index, Target* out) {
-    if (!entity || !out || index >= kMaxLegs) return KILN_ERR_INVALID_ARGUMENT;
+// One locked snapshot for all feet. No caller can mix two client steps in a body correction.
+KilnResult KILN_CALL get(KilnEntity entity, Target* out, uint32_t room, uint32_t* count) {
+    if (!entity || !out || !count) return KILN_ERR_INVALID_ARGUMENT;
+    *count = 0;
     std::lock_guard lock(mu);
     if (failed.load() || !pool) return KILN_ERR_UNAVAILABLE;
     for (const auto& t : *pool) {
-        if (t.entity != entity || t.published_at + 1 != epoch) continue;
-        for (const auto& [guid, s] : requests) {
-            if (s->generation != t.generation || index >= static_cast<uint32_t>(s->rig.config.leg_count)) continue;
-            *out = {guid, {}, {}, 0};
-            if (t.published.active) {
-                const auto& leg = t.published.legs[index];
-                *out = {guid, leg.land_world, leg.land_normal, leg.planted ? 1u : 2u};
-            }
-            return KILN_OK;
+        if (t.entity != entity || !t.published_at || t.published_at + 1 != epoch) continue;
+        if (room < t.leg_count) return KILN_ERR_INVALID_ARGUMENT;
+        for (uint32_t i = 0; i < t.leg_count; ++i) {
+            const auto& leg = t.published.legs[i];
+            out[i] = {t.guid, leg.land_world, leg.land_normal,
+                      t.published.active ? (leg.planted ? 1u : 2u) : 0u, t.published_weight[i]};
         }
+        *count = t.leg_count;
+        return KILN_OK;
     }
     return KILN_ERR_NOT_FOUND;
 }

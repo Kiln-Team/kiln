@@ -60,7 +60,7 @@ struct Plan {
     CreatureState state{};
     Quat turns[max_turns]{};
     bool committed = false;
-    float elapsed[kMaxLegs]{};
+    float elapsed[kMaxLegs]{}, blend_weight[kMaxLegs]{};
     bool complete[kMaxLegs]{};
     StepOutput output{};
 };
@@ -192,7 +192,7 @@ bool propose(const Rig& r, const Stamp& key, FrameInput frame, Joint* mixed, Joi
 
 // Shortest arc to the current target. A moving destination can extend a fade:
 // never catch it by jumping farther than 180 degrees * dt / duration.
-inline Quat approach(Quat from, Quat to, float fraction, float max_deg, bool& reached) {
+inline Quat approach(Quat from, Quat to, float fraction, float max_deg, float& progress) {
     from = normalized(from);
     to = normalized(to);
     float cosine = dot(from, to);
@@ -204,7 +204,7 @@ inline Quat approach(Quat from, Quat to, float fraction, float max_deg, bool& re
     if (angle < 1.e-6f) return to;
     const float t = std::min(fraction, max_deg * (kDegToRad/2) / angle);
     if (t >= 1) return to;
-    reached = false;
+    progress = std::min(progress, t);
     const float a = std::sin((1-t)*angle), b = std::sin(t*angle);
     return normalized({a*from.x+b*to.x, a*from.y+b*to.y, a*from.z+b*to.z, a*from.w+b*to.w});
 }
@@ -253,18 +253,22 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
         const float dt = std::min(frame.dt_s, duration / 2);
         const float fraction = duration - elapsed <= dt + 1.e-6f ? 1 : dt / (duration - elapsed);
         const bool done = same && last.complete[i];
-        bool reached = true;
+        // The leg envelope follows the slowest joint if an angular limit extends the fade.
+        float progress = done ? 1.f : fraction;
         for (int k = 0; k < l.joint_count; ++k) {
             const int j = l.joints[k], at = r.slot[j]-1;
             const Quat game = post[j].rot;
             const Quat target = accepted ? p.turns[at] : game;
             const Quat start = previous ? last.turns[at] : game;
-            const Quat q = done ? target : approach(start, target, fraction, 180 * dt / duration, reached);
+            const Quat q = done ? target : approach(start, target, fraction, 180 * dt / duration, progress);
             if (!unit(q)) return false;
             p.turns[at] = q;
         }
         p.elapsed[i] = std::min(duration, elapsed + dt);
-        p.complete[i] = done || (reached && fraction == 1);
+        p.complete[i] = progress == 1;
+        const float start = previous ? last.blend_weight[i] : 0.f;
+        const float goal = accepted ? 1.f : 0.f;
+        p.blend_weight[i] = p.complete[i] ? goal : start + progress * (goal - start);
         p.committed |= accepted || !p.complete[i];
     }
     return p.committed;

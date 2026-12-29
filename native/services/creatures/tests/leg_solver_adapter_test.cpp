@@ -198,6 +198,12 @@ void adapter() {
     world_map = {&bits, 2, keys, values};
     Creature a(42), b(43);
     Target target{};
+    uint32_t count = 0;
+    auto read_foot = [&](KilnEntity entity) {
+        const auto result = get(entity, &target, 1, &count);
+        assert(count == (result == KILN_OK ? 1u : 0u));
+        return result;
+    };
     // Game mode, no registration. Neither tap changes any byte or asks for a cast.
     a.begin(); a.observe();
     assert(!a.finish_pose() && !a.calls && !pool);
@@ -233,16 +239,19 @@ void adapter() {
 
     std::thread first([&] { a.run(); }), second([&] { b.run(); });
     first.join(); second.join();
-    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    assert(read_foot(42) == KILN_OK && !target.state);
     a.pose = a.untouched;
     assert(!a.finish_pose()); // already consumed
     post(nullptr, nullptr);
-    assert(get(42, 0, &target) == KILN_OK && target.state == 1 && target.point.y == 0.25 && target.point.z == 42);
-    assert(get(43, 0, &target) == KILN_OK && target.point.z == 43);
+    assert(read_foot(42) == KILN_OK && target.state == 1 && target.point.y == 0.25 && target.point.z == 42);
+    assert(target.blend > 0 && target.blend < 1);
+    assert(read_foot(43) == KILN_OK && target.point.z == 43);
+    assert(get(43, &target, 0, &count) == KILN_ERR_INVALID_ARGUMENT && count == 0);
     a.unknown = true;
     a.run(); post(nullptr, nullptr);
-    assert(get(42, 0, &target) == KILN_OK && target.state == 1);
-    assert(get(43, 0, &target) == KILN_OK && !target.state);
+    assert(read_foot(42) == KILN_OK && target.state == 1);
+    const float before_release = target.blend;
+    assert(read_foot(43) == KILN_ERR_NOT_FOUND);  // absent at this Post
     a.unknown = false;
     a.begin();
     // Only the ray sample has the stale clock. The final pose is continuous.
@@ -251,15 +260,16 @@ void adapter() {
     a.observe();
     put(a.inst+0x1b8, now);
     assert(a.finish_pose()); post(nullptr, nullptr);
-    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    assert(read_foot(42) == KILN_OK && !target.state);
+    assert(target.blend > 0 && target.blend < before_release);
     a.run(); post(nullptr, nullptr);
     a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); // missing ray frame fades
-    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    assert(read_foot(42) == KILN_OK && !target.state);
     a.run(); post(nullptr, nullptr);
     a.begin(); a.observe();
     put(a.inst+0x1b8, int64_t{1000000000} + (a.counter-1)*int64_t{16666667} + 1);
     assert(a.finish_pose()); post(nullptr, nullptr);
-    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    assert(read_foot(42) == KILN_OK && !target.state);
     // The stack may never alias the mixed input, even during a release.
     a.begin(); a.observe(); a.attach();
     put(a.stack+0x18, Span{address(a.locals), sizeof a.pose});
@@ -274,7 +284,7 @@ void adapter() {
     KilnWorldEvent stop{};
     stop.kind = KILN_WORLD_CLIENT;
     world_event(&stop, nullptr);
-    assert(!a.finish_pose() && get(42, 0, &target) != KILN_OK);
+    assert(!a.finish_pose() && read_foot(42) != KILN_OK);
     a.replacing = true;
     a.begin(); a.observe();
     assert(!a.finish_pose()); post(nullptr, nullptr);
