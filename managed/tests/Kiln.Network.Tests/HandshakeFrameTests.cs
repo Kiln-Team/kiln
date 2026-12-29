@@ -128,6 +128,18 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(mods, Enumerable.Range(1, 400).TakeWhile(n => NetEngine.HelloFrame(Of(n), 8000).Length <= 8000).Last());  // docs/kiln/network.md "Limits"
     }
 
+    /// <summary>The same for a WELCOME to a player who shares Kiln's 64 channels and none of the mods' (six per mod).</summary>
+    [Fact]
+    public void So_many_mods_fit_a_welcome_to_a_player_without_their_channels()
+    {
+        var kiln = Enumerable.Range(0, 64).Select(i => new Wire.ChannelEntry(0, $"kiln:channel{i:D2}", "1", false)).ToList();
+        Wire.Welcome Of(int n) => new(Wire.Protocol, "0.2.0-dev.33.44", 7, "refuse", 262144, ModList(n),
+            [.. kiln, .. Enumerable.Range(0, n * 6).Select(i => new Wire.ChannelEntry(0, $"some-community-mod-{i / 6:D3}:part-{i:D3}", "1", true))], [],
+            new Dictionary<string, string> { ["kiln.rest"] = new string('r', 1100), [PlayerGraphGate.KeyStates] = new string('s', 2048) });
+        var has = kiln.ToDictionary(c => c.Name, c => c.Version);
+        Assert.Equal(180, Enumerable.Range(1, 400).TakeWhile(n => Wire.EncodeWelcome(HandshakeFit.Fit(Of(n), 8000, has)).Length <= 8000).Last());  // network.md "Limits"
+    }
+
     [Fact]
     public void A_hello_that_cannot_be_sent_is_said_once_and_the_server_is_not_called_vanilla()
     {
@@ -144,17 +156,134 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(0, Logged("vanilla server"));
     }
 
+    private static byte[] HelloOf(IEnumerable<NetChannel> has, int mods = 0) => Wire.EncodeHello(HelloWith(mods: ModList(mods),
+        channels: has.Select(ch => new Wire.ChannelEntry(0, ch.Name, ch.Version, false)).ToList()));
+
+    private static NetPeer Player(uint peer) => NetEngine.ServerPeers().Single(p => p.Id == peer);
+
     [Fact]
-    public void A_welcome_that_cannot_be_sent_is_said_once_per_player_on_the_server()
+    public void A_player_of_a_server_with_too_many_channels_is_told_of_the_ones_both_have()
     {
         ModsBackend.Current = Loaded(30);
-        for (var i = 0; i < 300; i++) Opened($"some-community-mod-{i % 30:D3}:part-{i:D3}");
-        var hello = Wire.EncodeHello(HelloWith(mods: ModList(30)));
+        var channels = Enumerable.Range(0, 300).Select(i => Opened($"some-community-mod-{i % 30:D3}:part-{i:D3}")).ToList();
+        Join(P, HelloOf(channels.Take(5), 30));
+        var welcome = Last(P, Wire.Type.Welcome)!;
+        Assert.InRange(welcome.Length, 1, 8000);
+        Assert.Equal(channels.Take(5).Select(ch => (ch.ServerId, ch.Name)), Dev28Wire.DecodeWelcome(welcome).Channels.Select(c => (c.Id, c.Name)));
+        Assert.Equal(NetPeerState.Ready, Player(P).State);
+        Assert.All(channels, ch => Assert.Equal(channels.IndexOf(ch) < 5, Player(P).HasChannel(ch.Name)));
+
+        // the player's game opens one more: its HELLO names it, and the answer has it
+        NetEngine.OnFrame(P, HelloOf(channels.Take(6), 30));
+        Assert.Equal(6, Dev28Wire.DecodeWelcome(Last(P, Wire.Type.Welcome)!).Channels.Count);
+        Assert.True(Player(P).HasChannel(channels[5].Name));
+
+        // the server opens one more: the table to this player is short too
+        var late = Opened("some-community-mod-000:late");
+        var table = Last(P, Wire.Type.Channels)!;
+        Assert.InRange(table.Length, 1, 8000);
+        var r = new NetReader(table.AsSpan(Wire.HeaderSize));
+        Assert.Equal(6, Wire.ReadChannels(ref r).Count);
+        Assert.False(Player(P).HasChannel(late.Name));
+        Assert.Equal(0, Logged("cannot be sent"));
+    }
+
+    [Fact]
+    public void A_channel_table_that_fits_is_sent_whole_as_ever()
+    {
+        var channels = Enumerable.Range(0, 20).Select(i => Opened($"some-community-mod-{i:D3}:part")).ToList();
+        Join(P, HelloOf(channels.Take(1)));
+        var sent = Dev28Wire.DecodeWelcome(Last(P, Wire.Type.Welcome)!).Channels.Select(c => c.Name).ToHashSet();
+        Assert.All(channels, ch => Assert.Contains(ch.Name, sent));
+    }
+
+    [Fact]
+    public void A_player_who_cannot_be_sent_the_mod_list_is_refused_at_once_where_Kiln_is_needed()
+    {
+        ModsBackend.Current = Loaded(300);
+        NetAdmission.UpdateGate(modListKnown: true, builtInRefuse: true, kilnTemplates: 0);
+        var ch = Opened("some-community-mod-000:part");
+        var ready = 0;
+        using var sub = Events.On<NetPeerReadyEvent>(_ => ready++);
+        var hello = HelloOf([ch], 300);
         Join(P, hello);
         NetEngine.OnFrame(P, hello);
         Join(Q, hello);
+        foreach (var peer in new[] { P, Q })
+        {
+            Assert.Null(Last(peer, Wire.Type.Welcome));
+            Assert.Equal(NetEngine.TooManyModsReason, Wire.DecodeReject(Last(peer, Wire.Type.Reject)!).Reason);
+            Assert.Single(_net.Sent, s => s.Peer == peer && Wire.TryHeader(s.Frame, out var t) && t == Wire.Type.Reject);
+            Assert.Equal(NetPeerState.Rejected, Player(peer).State);
+            Assert.Equal(1, Logged($"(0x{peer:x}): this server's answer to the Kiln handshake is "));
+        }
+        Assert.Equal(0, ready);
+    }
+
+    [Fact]
+    public void Where_players_without_Kiln_may_play_one_who_cannot_be_sent_the_mod_list_counts_as_such()
+    {
+        ModsBackend.Current = Loaded(300);
+        NetAdmission.UpdateGate(modListKnown: true, builtInRefuse: false, kilnTemplates: 0);
+        var ch = Opened("some-community-mod-000:part");
+        var ready = 0;
+        using var sub = Events.On<NetPeerReadyEvent>(_ => ready++);
+        var hello = HelloOf([ch], 300);
+        Join(P, hello);
+        NetEngine.OnFrame(P, hello);
+        Assert.Null(Last(P, Wire.Type.Welcome));
+        Assert.Null(Last(P, Wire.Type.Reject));
+        Assert.Equal(NetPeerState.Connecting, Player(P).State);  // decided like any player without Kiln, after their time
+        Assert.False(Player(P).HasChannel(ch.Name));
+        Assert.Equal(0, ready);
         Assert.Equal(1, Logged($"(0x{P:x}): this server's answer to the Kiln handshake is "));
-        Assert.Equal(1, Logged($"(0x{Q:x}): this server's answer to the Kiln handshake is "));
+
+        // the server has fewer mods when the next HELLO comes: a Kiln player as ever
+        ModsBackend.Current = Loaded(30);
+        NetEngine.OnFrame(P, HelloOf([ch], 30));
+        Assert.Equal(NetPeerState.Ready, Player(P).State);
+        Assert.True(Player(P).HasChannel(ch.Name));
+        Assert.Equal(1, ready);
+    }
+
+    [Fact]
+    public void A_mods_handler_for_players_without_Kiln_has_its_say_before_a_long_mod_list_refuses_one()
+    {
+        ModsBackend.Current = Loaded(300);
+        NetAdmission.UpdateGate(modListKnown: true, builtInRefuse: true, kilnTemplates: 0);
+        using var sub = Events.On<NetVanillaClientEvent>(e => e.Kick = false);
+        Join(P, HelloOf([], 300));
+        Assert.Null(Last(P, Wire.Type.Reject));
+        Assert.Equal(NetPeerState.Connecting, Player(P).State);
+    }
+
+    [Fact]
+    public void The_host_of_a_world_is_never_refused_for_its_long_mod_list()
+    {
+        NetEngine.TestHosting = true;
+        ModsBackend.Current = Loaded(300);
+        NetAdmission.UpdateGate(modListKnown: true, builtInRefuse: true, kilnTemplates: 0);
+        var ch = Opened("some-community-mod-000:part");
+        Join(HostsOwn, HelloOf([ch], 300));
+        Assert.Null(Last(HostsOwn, Wire.Type.Reject));
+        Assert.Equal(NetPeerState.Ready, Player(HostsOwn).State);
+        Assert.True(Player(HostsOwn).HasChannel(ch.Name));
+    }
+
+    [Fact]
+    public void A_player_in_the_game_keeps_their_channels_while_an_update_cannot_be_sent()
+    {
+        ModsBackend.Current = Loaded(30);
+        var channels = Enumerable.Range(0, 3).Select(i => Opened($"some-community-mod-{i:D3}:part")).ToList();
+        Join(P, HelloOf(channels.Take(2), 30));
+        ModsBackend.Current = Loaded(300);
+        NetEngine.OnFrame(P, HelloOf(channels.Skip(1), 30));  // one closed, one opened
+        Assert.Equal(NetPeerState.Ready, Player(P).State);
+        Assert.Equal([false, true, false], channels.Select(ch => Player(P).HasChannel(ch.Name)));
+        ModsBackend.Current = Loaded(30);
+        NetEngine.OnFrame(P, HelloOf(channels.Skip(1), 30));
+        Assert.Equal([false, true, true], channels.Select(ch => Player(P).HasChannel(ch.Name)));
+        Assert.Equal(1, Logged("this player keeps the channels they have"));
     }
 
     // ------------------------------------------------------------------------------------------------ a channel nobody can be told of

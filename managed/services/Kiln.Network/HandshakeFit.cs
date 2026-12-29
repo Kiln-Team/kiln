@@ -80,11 +80,19 @@ internal static class HandshakeFit
         return welcome;
     }
 
+    /// <summary>The channels of <paramref name="table"/> a client has too, by its last HELLO: the only ones it does anything with. When it
+    /// opens another, its next HELLO names it and the answer has it.</summary>
+    public static List<Wire.ChannelEntry> Shared(IReadOnlyList<Wire.ChannelEntry> table, IReadOnlyDictionary<string, string> declared) =>
+        table.Where(c => declared.TryGetValue(c.Name, out var version) && version == c.Version).ToList();
+
     /// <summary>A WELCOME the client reads and kiln.net sends: the reader's limits, then, while it is over
-    /// <paramref name="max"/> bytes, without name lists and with fewer warnings.</summary>
-    public static Wire.Welcome Fit(Wire.Welcome welcome, int max)
+    /// <paramref name="max"/> bytes, without the channels the client does not have (<paramref name="declared"/>, its HELLO's), without name
+    /// lists and with fewer warnings.</summary>
+    public static Wire.Welcome Fit(Wire.Welcome welcome, int max, IReadOnlyDictionary<string, string>? declared = null)
     {
-        welcome = WithoutNameLists(welcome with { Warnings = Lines(welcome.Warnings), Properties = WithinCount(welcome.Properties) }, max);
+        welcome = welcome with { Warnings = Lines(welcome.Warnings), Properties = WithinCount(welcome.Properties) };
+        if (declared is not null && Wire.EncodeWelcome(welcome).Length > max) welcome = welcome with { Channels = Shared(welcome.Channels, declared) };
+        welcome = WithoutNameLists(welcome, max);
         var all = welcome.Warnings;
         for (var keep = all.Count / 2; keep > 0 && Wire.EncodeWelcome(welcome).Length > max; keep /= 2)
         {
