@@ -26,10 +26,14 @@ int main() {
         std::puts("FAIL: the 33.x slots (coverage, water_lakes, water_lake_set) were not appended after placement_volume_by"); ++failed;
     }
     if (offsetof(KilnQueriesApi, ray_usage) != 216 || offsetof(KilnQueriesApi, colliders_by) != 224 ||
-        offsetof(KilnQueriesApi, entities_with_by) != 232 || sizeof(KilnQueriesApi) != 240 ||
+        offsetof(KilnQueriesApi, entities_with_by) != 232 ||
         sizeof(KilnQueryRayUse) != 32 || sizeof(KilnQueryRayUsage) != 64) {
         std::puts("FAIL: the 0.2.80 slots (ray_usage, 1.0's place for colliders_by, entities_with_by) were not appended after water_lake_set"); ++failed;
     }
-    std::printf("extended_abi_test: 6 checks, %d failures\n", failed);
+    if (offsetof(KilnQueriesApi, client_rays) != 240 || sizeof(KilnQueriesApi) != 248 ||
+        sizeof(KilnQueryClientRayResult) != 88 || offsetof(KilnQueryClientRayResult, distance) != 80) {
+        std::puts("FAIL: the client ray ABI changed"); ++failed;
+    }
+    std::printf("extended_abi_test: 7 checks, %d failures\n", failed);
     return failed ? 1 : 0;
 }

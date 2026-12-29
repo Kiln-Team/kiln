@@ -100,3 +100,69 @@ Profile and NPC component leaves come from `kiln.types` by name with exact size/
 no generated component record is compiled into these new services. The source-level schema is host-tested with
 fake engine leaves and shifted reflection; these additions have **not** yet been qualified by merged-branch
 realexe/fptool or a live game in this lane. No sigdb entries or build holds were changed here.
+
+## Client physics surfaces
+
+Since 0.2.0-dev.33.43 (mod API 0.2.83). Static inspection only. RVAs below refer to Steam client 27410447.
+`native/services/queries/tests/client_ray_sigdb_test.py` checks that file and the other five pinned clients.
+The table appends `client_rays` at byte 240. The server's voxel ray reads the realm's scratch between steps.
+`GroundHeight` and `ShapeCast` sample half-metre cells. The server placement overlap returns contacts for a box.
+None supplies this client surface read.
+
+### Where a call is safe
+
+- Client SimStep `0xa334b0` calls StepPrograms `0x9b4d20` at `0xa336ca`. A slice can run inline at
+  `0x9b55be` or on a worker via `0x9f5ce0`, which calls ProgramRunner `0x9b5e30` at `0x9f5d34`.
+  `0x9b54aa..0x9b54f7` selects world-thread work for flag `0x400` and, depending on the storage setting,
+  flags `0x200` and `0x4`. The join at `0x9b56d6` calls `0x8f7420`, the same wait as WaitWorldJobs
+  `0xa34620`. Client network application is outside this interval. See [world](world.md) for the slice
+  prerequisites, queue application and stability of the client entity map.
+- Program 603, `client_generic_feet_ik_raycast` (flags `0x201`, reads ColliderSystem), calls `0x38f220` at
+  `0x309656`. The mask loop at `0x38f30a..0x38f348` sets bits 3 and 0. At `0x38f605` it calls
+  `0x38f6e0`, then `0x38f8db` calls `0xa13c70` with the excluded entity. Program 600,
+  `client_update_animation_graph_2` (flags 1), can run on a worker and has no ColliderSystem dependency.
+  The scheduler alone therefore cannot exclude the writer from an animation wrap.
+- Kiln dispatches a stage in `world/wraps.cpp` through `run` and `call`. The managed
+  `ProgramWrap.cs` route through `Run`, `Iterate` and `OnEntity` stays on that stack. The private wrap
+  table checks the thread-local frame, active client stage, storage identity, admission and step. A Replace
+  can re-enter game code with its frame still installed, so only Before and After qualify. Prediction shares
+  the program table and has a different storage. No permission follows a task posted from a wrap.
+- The client Pre caches the voxel interface and ColliderSystem singleton with world pointer and session.
+  The query checks the live session, step, local player, matching storage and all streaming tiles touched by
+  the segment's X/Z bounds. It also holds a shared lease until the last read. STOPPING takes that lease
+  exclusively and forgets the binding before the original world destructor runs. The constructor stores
+  the physics pointer at `0x998a81` after `0x9848d0` initializes it. The destroy path from `0x9a8ce0`
+  via `0x9aa5e0` frees that object at `0x9aaea4..0x9aaeb9`. No physics or hit pointers escape the batch.
+
+### How the collector and lock work
+
+`0xa13c70` takes the physics pointer from ColliderSystem + `0x1a0`. Kiln refuses a missing pointer.
+The selected path at `0xa13d80` sets up an initially 64-entry growable list and calls `0x9797e0` at
+`0xa13ef2`. The latter spins on the reader at `0x8bf2c0`, builds the filter, enters the cast and optionally
+asks about water. Kiln uses only the two inner typed calls under the same lock, with one acquisition attempt.
+
+1. The client writer `collider_system_client` (flags `0x405`) goes from `0xa243a0` via `0xa29a70` to
+   `0xa24750`. It adds `0x10000` to the word at physics + `0x1c` at `0xa2477f`. The low half counts
+   readers. A nonzero high half, saturated low half or failed compare/exchange yields `NotNow`.
+   The reader releases with one atomic decrement as at `0x9799c2`. Tile checks precede this lock.
+2. `0x9b7270` gets a 72-byte filter, flags zero and mask `1`, `8` or `9`. It writes the body mask at
+   `+0x10` and broadphase layers at `+0x40`. `0x3c1d0` takes a list, the scene pointer at physics + `0x10`,
+   two aligned float4 endpoints, the filter and two excluded IDs. The predicate at `0x39650` rejects
+   either nonzero ID against body entity and owner (`+0x60` and `+0x64`). The second ID is the local player
+   in static mode. This narrow-phase entry calls `0x580480` with a segment. It offers no radius.
+3. AddHit `0x37b50` increments the number seen at `0x37d09` before checking capacity. With a null grow
+   function it drops excess hits safely. The cast returns the number seen at `0x3c36a`. More than 64
+   means unknown. A changed buffer or inconsistent count disables this row. The stride is 120 bytes,
+   flags start at 8, point at 80, normal at 92, fraction at 104 and entity at 108. Kiln picks the smallest
+   accepted fraction from unordered hits, as at `0xa14020`. It returns the collider point and unit normal.
+4. The game's optional player check at `0xa1406a` skips IDs 1 through 1023. In static mode Kiln also requires
+   `StaticClientCollider` on entity hits, which `static_collider_client` writes for static props. It skips
+   `ClientActor`, `MovementCollider` and `DespawnLink`. Only component presence is tested, via the unhooked
+   GetComponent entry. No component payload is read. A moving or linked prop can consequently be left out.
+
+Use `python3 -B -I native/services/queries/tests/client_ray_sigdb_test.py --binaries DIR` on the saved clients.
+The profiles measure the program descriptors, mask, writer and reader, collector, call targets and join.
+Each of four damaged probes must remove the feature. A verified build and a record qualification are both
+required at runtime. A tile being loaded does not prove every prop in it has finished registering.
+No runtime timings have been taken. Budget roughly 5–20 microseconds per short ray as an engineering
+estimate, with additional cost for dense scenes and entity checks. Measure in the actual wrap before scaling up.

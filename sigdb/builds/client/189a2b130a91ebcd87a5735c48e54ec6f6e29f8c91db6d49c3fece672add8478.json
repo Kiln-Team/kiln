@@ -42,6 +42,11 @@
       "date": "2026-12-19",
       "evidence": "DialogWindow, its NPC-layer call site and the game's leave, SayLine's entry copy and the end-action reads measured on this exe, every address derived from the code (the same derivation gives 26430625's row): test_npcdialog_close.py passes with its 27410447 row. UI queue +0x34320, voice event kind 0x59, saved flag in r15. No client run."
     },
+    "queries.client_ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "Client 27410447: feet ray call chain, try-reader, filter, hit layout and capacity check in client_ray_sigdb_test.py. Live behavior pending."
+    },
     "queries.collider_residency": {
       "level": "static",
       "date": "2026-12-15",
@@ -94,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 2872,
-    "constants": 3101,
-    "features": 597
+    "symbols": 2881,
+    "constants": 3104,
+    "features": 598
   },
   "features": {
     "abilities.attributes": true,
@@ -409,6 +414,7 @@
     "players.skill_knowledge": true,
     "players.skills": true,
     "players.xp_gained": true,
+    "queries.client_ray": true,
     "queries.collider_residency": true,
     "queries.collider_volume": true,
     "queries.path": true,
@@ -1557,6 +1563,8 @@
     "preview/VulkanBackendInit": "0xfe7960",
     "preview/VulkanBackendVtable": "0x1e04840",
     "preview/VulkanCreateTexture": "0x100a020",
+    "queries/ClientRayCast": "0x3c1d0",
+    "queries/ClientRayFilter": "0x9b7270",
     "queries/ColliderVolume": "0x9ac270",
     "queries/CreatePathQuery": "0x9665e0",
     "queries/DestroyPathQuery": "0x966ef0",
@@ -2074,8 +2082,8 @@
     "ui/DrawDamageNumber": "0xb93b30",
     "ui/DrawDamageNumberValue": "0xd24770",
     "ui/DrawImage": "0xa4e470",
-    "ui/DrawNine": "0xa4f6a0",
     "ui/DrawImageSubUv": "0x11d9650",
+    "ui/DrawNine": "0xa4f6a0",
     "ui/EnemyBarGate": "0xb7685f",
     "ui/EntityAltarGate": "0xbcf7a4",
     "ui/EntityAltarGateExit": "0xbd25ca",
@@ -4076,7 +4084,10 @@
     "queries/query.target": "0x1c",
     "queries/query.target_search_v": "0xfc",
     "queries/query.target_type": "0x36",
+    "queries/ray.lock": "0x1c",
     "queries/ray.min_length_bits": "0x1e3ce508",
+    "queries/ray.physics": "0x1a0",
+    "queries/ray.scene": "0x10",
     "queries/ray_grid.horizontal_count": "0x14",
     "queries/ray_grid.origin": "0x70",
     "queries/ray_grid.shift": "0x10",
@@ -10773,6 +10784,27 @@
         "players.skill_knowledge": "static",
         "players.skills": "static",
         "players.xp_gained": "static"
+      }
+    },
+    "queries-client-ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "symbols": {
+        "@queries/ClientRay.cast": "static",
+        "@queries/ClientRay.filter": "static",
+        "@queries/ClientRay.reader": "static",
+        "@queries/ClientRay.system": "static",
+        "queries/ClientRayCast": "static",
+        "queries/ClientRayFilter": "static"
+      },
+      "constants": {
+        "queries/ray.lock": "static",
+        "queries/ray.physics": "static",
+        "queries/ray.scene": "static"
+      },
+      "features": {
+        "queries.client_ray": "static"
       }
     },
     "queries-ground": {

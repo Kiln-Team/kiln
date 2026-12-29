@@ -8,7 +8,7 @@ namespace DocSnippets.docs_services_queries_3
     {
         public async Task Run()
         {
-#line 235 "docs/kiln/services/queries.md"
+#line 233 "docs/kiln/services/queries.md"
 if (Queries.RayUsage() is { Refused: > 0 } u)
     Log.Warn($"the ray budget ran out in step {u.Step}: {string.Join("; ", u.Users)}");
 #line default
@@ -32,7 +32,7 @@ namespace DocSnippets.docs_services_queries_5
     {
         public async Task Run()
         {
-#line 512 "docs/kiln/services/queries.md"
+#line 510 "docs/kiln/services/queries.md"
 // Where each hoof stands, on the player's own game.
 if (!Capabilities.Is("queries.cells")) return;
 foreach (var hoof in hooves)
@@ -62,7 +62,7 @@ namespace DocSnippets.docs_services_queries_6
     {
         public async Task Run()
         {
-#line 553 "docs/kiln/services/queries.md"
+#line 551 "docs/kiln/services/queries.md"
 // No herd in the shroud: asked when a herd's place is chosen, not every step.
 if (!Capabilities.Is("queries.shroud")) return;
 var shroud = Queries.ShroudAt(place);
@@ -85,12 +85,36 @@ namespace DocSnippets.docs_services_queries_8
     {
         public async Task Run()
         {
-#line 737 "docs/kiln/services/queries.md"
+#line 735 "docs/kiln/services/queries.md"
 if (!Capabilities.Is("queries.overlap_origins")) return;
 var near = Queries.EntitiesInSphereWith("Movement", center, radius: 30);
 if (near.Ok)
     foreach (var mover in near.Entities)   // whatever has a Movement, creatures among them, nearest first
         Log.Info($"near: {mover}");
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_queries_9
+{
+    using static DocSnippets.docs_services_queries_9.Stubs;
+    internal static class Stubs
+    {
+        public static WorldPosition above => default!;
+        public static EntityId mount => default!;
+        public static void Plant(double y, bool solid) { }
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 767 "docs/kiln/services/queries.md"
+if (!Queries.ClientRayAvailable) return;
+var hit = Queries.RaycastClient(above, new WorldPosition(0, -1, 0), 6,
+    exclude: mount, staticOnly: true);
+if (!hit.Ok) return; // Unknown. Keep the usual movement.
+if (hit.Hit) Plant(hit.Position.Y, hit.Layer == ClientRayMask.Solid);
 #line default
         }
     }

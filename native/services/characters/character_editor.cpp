@@ -186,7 +186,7 @@ uint64_t g_scroll_tab = 0;
 // Thread-local UI-thread context while inside CustomizationPage / BarberPage / Finish / Cancel / AppearancePrefix
 // Refuse a different reflected style size. Preserve the font and language of the current bundle.
 struct alignas(16) StyleCopy {
-    uint8_t bytes[88];  // kiln-game-value: keen::UiCharacterStyle, checked against reflection before copying
+    uint8_t bytes[88];  // kiln-game-value: kiln.types keen::UiCharacterStyle, its size is checked before each copy
 };
 struct PageTls {
     bool active = false;

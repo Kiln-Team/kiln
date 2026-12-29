@@ -127,7 +127,7 @@ public sealed class FakePathAnswer
 /// script. The time part of the budget and realm grids. A path request answers what <see cref="Paths"/>
 /// says, after <see cref="PathSteps"/> steps: there is no path grid offline.</para>
 /// </remarks>
-public sealed class HarnessQueries
+public sealed partial class HarnessQueries
 {
     private readonly KilnHarness _harness;
 

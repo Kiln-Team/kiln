@@ -208,6 +208,11 @@ public static unsafe partial class Queries
         return said.SequenceEqual("NotLoaded"u8) ? "NotLoaded"
             : said.SequenceEqual("WorldNotReady"u8) ? "WorldNotReady"
             : said.SequenceEqual("OutOfGrid"u8) ? "OutOfGrid"
+            : said.SequenceEqual("NotNow"u8) ? "NotNow"
+            : said.SequenceEqual("TooShort"u8) ? "TooShort"
+            : said.SequenceEqual("TooManyContacts"u8) ? "TooManyContacts"
+            : said.SequenceEqual("InvalidContact"u8) ? "InvalidContact"
+            : said.SequenceEqual("ColliderQueryFault"u8) ? "ColliderQueryFault"
             : reason.ToString();
     }
 }

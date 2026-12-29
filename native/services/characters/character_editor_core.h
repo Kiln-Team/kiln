@@ -204,7 +204,7 @@ struct NineSlice {
     float border[4];
     bool valid() const;
 };
-static_assert(sizeof(UiRect) == 16 && sizeof(UiTint) == 8 && sizeof(NineSlice) == 32);
+static_assert(sizeof(UiRect) == 16 && sizeof(UiTint) == 8 && sizeof(NineSlice) == 32);  // kiln-game-value: kiln.types keen::UiNineSliceTexture (image, border) and the UI call's own float4 and color
 struct EditorArt {
     float corner{};
     UiTint gold{};

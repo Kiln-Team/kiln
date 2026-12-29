@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.63, stable
+- Version: 0.1.64, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -709,6 +709,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.frameMousePos` | UI frame pointer position | client | clientMain | internal | call | `-` | `ui/FrameMousePos` | - |
 | `creatures.genericFeetRaycast` | Creature Foot Raycasts | client | jobWorker | internal | taps only | `creatures.foot_lead` | `anim/GenericFeetRaycast` | footResult |
 | `creatures.footRay` | Creature Foot Ray | client | jobWorker | internal | call | `creatures.foot_lead` | `anim/FootRay` | - |
+| `queries.clientRayFilter` | Client Ray Filter | client | any | internal | call | `queries.client_ray` | `queries/ClientRayFilter` | - |
+| `queries.clientRayCast` | Client Ray Cast | client | any | internal | call | `queries.client_ray` | `queries/ClientRayCast` | - |
 
 ## Signatures and taps
 
@@ -8360,4 +8362,24 @@ Casts one vertical ray for a foot using the game’s current physics world, coll
 - Stability: internal; capability: `creatures.foot_lead`
 - Parameters: hit: opaquePtr (rcx), ray: constOpaquePtr (rdx), radius: f32 (xmm2)
 - Returns: `void`
+
+### `queries.clientRayFilter`
+
+Builds the World and Solid ray filter in caller storage.
+
+- Stable id: `0x0036053e`
+- Symbol: `queries/ClientRayFilter` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: filter: opaquePtr (rcx), flags: u8 (rdx), mask: u32 (r8)
+- Returns: `void`
+
+### `queries.clientRayCast`
+
+Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.
+
+- Stable id: `0x0036053f`
+- Symbol: `queries/ClientRayCast` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: buffer: opaquePtr (rcx), scene: opaquePtr (rdx), segment: constOpaquePtr (r8), filter: constOpaquePtr (r9), exclude: entityId (stack0), second: entityId (stack1)
+- Returns: `u64`
 

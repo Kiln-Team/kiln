@@ -30,6 +30,16 @@ internal static unsafe class QueriesAbi
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct ClientRayResult
+    {
+        public uint Size, Ok;
+        public NativeStr Reason;
+        public uint Layer, Entity;
+        public Vec3 Position, Normal;
+        public double Distance;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct EntityRequest
     {
         public uint Size, Shape;
@@ -103,6 +113,7 @@ internal static unsafe class QueriesAbi
         public delegate* unmanaged[Cdecl]<RayUsageResult*, RayUse*, uint, int> RayUsage;  // since mod API 0.2.80, offset 216
         public nint CollidersBy;  // 1.0's, offset 224: not in this release
         public delegate* unmanaged[Cdecl]<ulong, NativeStr, EntityRequest*, uint*, uint, EntityResult*, int> EntitiesWithBy;  // since mod API 0.2.80, offset 232
+        public delegate* unmanaged[Cdecl]<ulong, RayRequest*, uint, uint, uint, uint, ClientRayResult*, int> ClientRays;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -148,6 +159,9 @@ internal sealed class QueriesFakeState
     public readonly object Lock = new();
     public Func<FakeVoxelRay, FakeVoxelAnswer>? Voxels;
     public int MaxRaysPerStep = 64;
+    public bool ClientRayReady;
+    public double? ClientGround;
+    public FakeClientProp[] ClientProps = [];
     public readonly List<FakeVoxelRay> Rays = [];
     public ulong BucketStep;
     public int Calls;
@@ -180,7 +194,7 @@ internal sealed class FakePath
 internal sealed record FakePathUpdate(ulong Token, uint Before, uint After, uint Anchor, bool Terminal, uint Status, bool Ok, uint GameResult, bool Reaches, double Length, string Reason,
     IReadOnlyList<(WorldPosition Position, byte Move)> Points, uint Steps);
 
-internal sealed unsafe class QueriesFake : IKitFake
+internal sealed unsafe partial class QueriesFake : IKitFake
 {
     public const string RayFeature = "queries.voxel_ray";
 
@@ -205,11 +219,12 @@ internal sealed unsafe class QueriesFake : IKitFake
             t->RayVoxelsBy = (nint)(delegate* unmanaged[Cdecl]<ulong, QueriesAbi.RayRequest*, QueriesAbi.RayResult*, int>)&RayVoxelsBy;
             t->RayUsage = &RayUsage;
             t->EntitiesWithBy = &EntitiesWithBy;
+            t->ClientRays = &ClientRays;
             _table = t;
         }
         KitBackend.Instance.RegisterTable(QueriesAbi.Service, (nint)_table);
         // The query fake uses the world fake's implemented origin/Find operations, so their feature rows are truthful too.
-        FakeTables.Features(["world.entities", "world.find", PathFake.Feature]);
+        FakeTables.Features(["world.entities", "world.find", PathFake.Feature, ClientRayFeature]);
         ReportRay(false);
     }
 
@@ -234,12 +249,13 @@ internal sealed unsafe class QueriesFake : IKitFake
     public void End(KilnHarness harness) => ReportRay(false);
 
     public void AddCoverage(List<CoverageRow> rows) =>
-        rows.Add(new CoverageRow("Queries", CoverageKind.RecordingFake, [QueriesAbi.Service, RayFeature, "queries.ground", "queries.line_of_sight", "queries.overlap_origins"],
+        rows.Add(new CoverageRow("Queries", CoverageKind.RecordingFake, [QueriesAbi.Service, RayFeature, ClientRayFeature, "queries.ground", "queries.line_of_sight", "queries.overlap_origins"],
             "Kiln.Queries' own code on the kit's kiln.queries. A voxel ray answers what the test scripts (KilnHarness.Queries.Voxels; without a script every ray is " +
             "unavailable): there are no voxels offline, so no test here says what the game's ray would hit. The rules around the ray are the service's: bad numbers " +
             "throw, the budget (KilnHarness.Queries.MaxRaysPerStep, 64) refuses with BudgetExceeded and starts again each step, refusals keep their reasons. " +
             "EntitiesInSphere and EntitiesInBox read the harness's fake world: entity origins, closed shapes, nearest first. " +
             "EntitiesInSphereWith (since mod API 0.2.80) does the same over the fake entities that have the component. " +
+            "Client rays meet the configured ground plane and prop boxes. ClientRayReady distinguishes unknown from empty space. " +
             "Body placement uses the ray script and a bounded scan of the fake entity origins (one scan per step). " +
             "RequestPath, FindPath, CancelPath and CanReach run on a fake queue with the service's rules (8 open per mod and 32 in all, counting results not yet delivered; " +
             "one terminal per request; an anchor that goes ends OwnerGone): a request answers after KilnHarness.Queries.PathSteps steps what the test scripts " +

@@ -1,15 +1,12 @@
-# kiln.queries: questions about the server world
+# kiln.queries: questions about the world
 
-`Kiln.Queries` (native service `kiln.queries`, `kiln-queries.dll`) answers read-only questions on the tick thread of
-the server world: a dedicated server, or the server world of a game that hosts. Nothing here reads a joined client's
-world.
+Most `Kiln.Queries` reads run on the server tick thread, including in a game that hosts. The player's own game also
+offers [client collider rays](#client-collider-rays) in client wraps, and [ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)
+from its terrain and building cells. These work on a joined client too.
 
-Two things to know before anything else:
-
-- The rays are **voxel rays**. They see terrain and building voxels. They do not see props, chests, creatures,
-  players or any collider: a clear voxel ray is not a clear path. Line of sight sees the game's **doors** too, by their
-  state, when the caller asks for it (`VoxelSightOptions.SeeDoors`, since 0.2.0-dev.32.12; see [Doors](#doors)); the
-  other rays never do.
+- The server's **voxel rays** see terrain and building voxels. They do not see props, chests, creatures,
+  players or other colliders. Line of sight sees the game's **doors** too, by their state, when the caller asks for it
+  (`VoxelSightOptions.SeeDoors`, since 0.2.0-dev.32.12, see [Doors](#doors)).
 - The overlaps look at **entity origins**: one point per entity, its position. A large thing whose origin is outside
   the shape is not found, however much of it reaches in.
 
@@ -26,6 +23,7 @@ Two things to know before anything else:
 | `Doors.State(door)` | `queries.doors` | whether a door is open, closed or unknown, with the door's `DisplayName` ([Doors](#doors)) |
 | `Crops.Of(entity)`, `Crops.IsPlanted(entity)`, `Crops.All(near, radius)` | `queries.crops` | whether an entity is a planted crop's growth stage or the crop itself, as against a wild plant of the same template; every planted crop, nearest first ([Crops](#crops)) |
 | `CropStageEvent` | `queries.crops` | a planted crop's stage appeared: planted, grown, set back, or there when the world loaded ([Crops](#crops)) |
+| `Queries.RaycastClient(from, direction, length, mask, exclude, staticOnly)`, `RaycastClientBatch` | `queries.client_ray` | [First client collider surface](#client-collider-rays) in a client Before or After, including workers |
 | `Queries.GroundHeight(world, from, maxDown = 4)` | `queries.cells` | since 0.2.0-dev.33.28: how high the ground is under a point, in the server's world or the player's own game, cheap enough for every frame ([Ground height and shape casts](#ground-height-and-shape-casts-since-020-dev3328)) |
 | `Queries.ShapeCast(world, from, to, shape)` | `queries.cells` | since 0.2.0-dev.33.28: how far a ball or a box is free on a straight way, against terrain and buildings |
 | `Queries.ShroudAt(at)` | `queries.shroud` | since 0.2.0-dev.33.28: whether a point is in the shroud, and whether a player can live there ([The playable area and the shroud](#the-playable-area-and-the-shroud-kiln142-g2)) |
@@ -36,9 +34,9 @@ Two things to know before anything else:
 | `Queries.WaterAt(at)`, `WaterDepth(at, maxRise = 4)`, `WaterArea(center, halfExtent, spacing, maxRise = 0)` | `queries.water` | whether a point is under the server's water and how far the water reaches above it ([Water](#water-since-020-dev3214)) |
 | `Queries.RayUsage()` | none | since mod API 0.2.80: what the shared ray budget gave each mod and Kiln in the last finished step ([Who used it](#who-used-it-since-mod-api-0280)) |
 
-All are `[ServerOnly]`, `[TickThreadOnly]`. They change nothing in the world, so there is no change event.
+The server reads are `[ServerOnly]`, `[TickThreadOnly]`. Client rays and client cell reads have their own timing below.
 
-**Not from inside a world program, a wrap or a system hook.** A ray (`RaycastVoxels`, `GroundBelow`,
+**Server voxel rays and paths.** A ray (`RaycastVoxels`, `GroundBelow`,
 `VoxelLineOfSight`) and a path request (`RequestPath`, `FindPath`, `CanReach`) are refused inside a world program's
 update (`EcsPrograms`), a wrap stage on a game program, or a game system hook's callback (`GameSystems.Hook`), also when
 that runs on the world's own thread, which is the tick thread: the world is in the middle of its step there, and the
@@ -752,9 +750,49 @@ if (near.Ok)
 - **Threads and callers** as for `EntitiesInSphere`: server, tick thread. A sphere only. Players need nothing new. A
   `kiln.queries` older than mod API 0.2.80 throws `KilnUnavailableException`.
 
+## Client collider rays
+
+Since 0.2.0-dev.33.43 (mod API 0.2.83).
+
+`Queries.RaycastClient` meets the game's actual collider surfaces, including the sloping faces of rocks, logs and placed
+props that have solid collision. The visible mesh can differ. Cast from above the highest surface you expect. A ray
+starting inside a collider can miss its top.
+
+Run this synchronously in a **Before or After on a client program**, for example the Before of
+`client_update_animation_graph_2`. Both the client thread and the game's workers can run these stages. Any thread
+can ask safely. A render callback, ordinary tick, prediction, Replace or a task you started gets `NotNow`. The read
+uses the client physics scene at that moment of the step, including when you play on someone else's server.
+
+```csharp
+if (!Queries.ClientRayAvailable) return;
+var hit = Queries.RaycastClient(above, new WorldPosition(0, -1, 0), 6,
+    exclude: mount, staticOnly: true);
+if (!hit.Ok) return; // Unknown. Keep the usual movement.
+if (hit.Hit) Plant(hit.Position.Y, hit.Layer == ClientRayMask.Solid);
+```
+
+- Use world metres, Y up. The direction is normalized. Length must be positive and at most 64 m.
+  `ClientRayMask.WorldAndSolid` is the default. Choose `World` for terrain or `Solid` for bodies such as natural and
+  placed props. Water is outside these layers.
+- `exclude` defaults to zero. The engine skips the named entity and bodies it owns. `staticOnly` defaults to false.
+  For ground under a mount, pass its ID and set `staticOnly: true`. This also leaves out the local player, other players
+  and creatures. Entity hits must have a static client collider. A moving log or a linked part can therefore be skipped.
+- On a hit, `Position`, `Height` (its Y), unit `Normal`, `Distance` along the ray, `Layer` and `Entity` describe the nearest
+  accepted surface. Entity zero means no entity ID. Layer identifies collision type, without distinguishing who placed a prop.
+- `Free` means a known miss. Position is the endpoint and distance is the full length. `!Ok` means unknown and
+  both `Free` and `Hit` are false. Height is null in either case. Reasons include `NotNow` (also a busy writer),
+  `WorldNotReady`, `NotLoaded`, `OutOfGrid`, `TooShort` at game precision, `TooManyContacts` (over 64), `InvalidContact`
+  and `ColliderQueryFault`. A missing capability throws `KilnUnavailableException`. Check `ClientRayAvailable` first.
+- For several probes, reuse a `ClientRay[]` and a `ClientRayReading[]`. Fill each segment with `ClientRay.Down(above, 6)`
+  or `new ClientRay(from, direction, length)`. Call `Queries.RaycastClientBatch(rays, answers, exclude: mount, staticOnly: true)`.
+  Read the answers in input order. Use 1 to `Queries.MaxClientRays` (16) per call. Start with four to eight short rays
+  per frame for the ridden body. A batch shares one physics read lock and uses stack storage. The server voxel budget is separate.
+- In TestKit, set `kiln.Queries.ClientRayReady = true`, `ClientGround` to a world Y and `ClientProps` to a list of
+  `FakeClientProp` boxes. The fake uses the boxes' faces and a horizontal plane. See [unit tests](../modding/unit-tests.md).
+
 ## What the hit does not say
 
-No surface normal, no cell coordinate, no entity. The position lies a hair before the voxel's face
+The server voxel hit gives no surface normal, cell coordinate or entity. The position lies a hair before the voxel's face
 (`3025.999` for a wall that starts at `3026.0`): do not derive the cell from it by rounding.
 
 ## Capabilities
@@ -764,6 +802,7 @@ No surface normal, no cell coordinate, no entity. The position lies a hair befor
 | `kiln.queries` | the service's table is here |
 | `queries.voxel_ray` | the game's voxel ray resolved on this build (a sigdb feature). Turned off for the process if the ray ever faults or the game's data does not look as this build's should |
 | `queries.ground`, `queries.line_of_sight` | built on the ray; off with it |
+| `queries.client_ray` | the client physics ray is available on this build. Each read still requires a live client Before or After stage |
 | `queries.cells` | the engine's voxel reader resolved (sigdb `build.read`): `GroundHeight` and `ShapeCast`. Turned off for the process if a read faults |
 | `queries.shroud`, `queries.playable_bounds` | the game's shroud sampler and reset-box setter resolved: `ShroudAt`, `PlayableBounds` |
 | `queries.overlap_origins` | entity origins, from `kiln.world` |
@@ -788,6 +827,7 @@ are no voxels offline: a test says what the game would answer, it does not find 
 ray capability is unavailable; use `ray => FakeVoxelAnswer.Clear` when a test needs a loaded, clear segment.
 `Queries.RayUsage()` reads the fake's counts per user (since mod API 0.2.80): its rays and refusals are real, its time is 0 (the
 fake has no ray time) and its time limit the service's default.
+The [client ray](#client-collider-rays) uses the separate TestKit ground plane and boxes, independently of `Voxels`.
 
 ## Native table
 
@@ -812,6 +852,9 @@ world's first step. `owners` is the count, `written` what fit in `capacity` (0 a
 Since mod API 0.2.80 also `entities_with_by(owner, component, &request, out, capacity, &result)` at offset 232 (table size 240):
 `entities_by` over the entities that have the per-entity component `component`
 ([Entities with a component](#entities-with-a-component-since-mod-api-0280)).
+Since 0.2.0-dev.33.43 (mod API 0.2.83), `client_rays(owner, rays, count, mask, exclude, static_only, results)`
+is at offset 240 (table size 248). Supply 1–16 `KilnQueryRayRequest` segments in realm zero and the same number of
+`KilnQueryClientRayResult` records, with each `size` initialized. See [client collider rays](#client-collider-rays).
 
 
 ### Extended native paths (0.2.0-dev.32.23, mod API 0.2.47)
