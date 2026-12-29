@@ -397,9 +397,12 @@ def _poses_differ(a, b):
     for ma, mb in zip(a, b):
         if math.dist(CH.pos(ma), CH.pos(mb)) >= SAME_POSE_POS_M:
             return True
+        # Near zero, acos(trace) amplifies float32 quaternion rounding into a visible turn.
+        # The skew part of A^T B cancels exactly when the exported rotations are identical.
         trace = sum(ma[r][c] * mb[r][c] for r in range(3) for c in range(3))
-        cos_t = max(-1.0, min(1.0, (trace - 1.0) * 0.5))
-        if math.degrees(math.acos(cos_t)) >= SAME_POSE_ANGLE_DEG:
+        skew = [sum(ma[r][i] * mb[r][j] - ma[r][j] * mb[r][i] for r in range(3))
+                for i, j in ((1, 2), (2, 0), (0, 1))]
+        if math.degrees(math.atan2(math.hypot(*skew), trace - 1.0)) >= SAME_POSE_ANGLE_DEG:
             return True
     return False
 
