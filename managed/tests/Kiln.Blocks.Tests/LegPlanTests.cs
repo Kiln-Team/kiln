@@ -136,7 +136,7 @@ public sealed unsafe class LegPlanTests
     public void Client_table_publishes_the_point_phase_and_resolved_settings_and_retires_with_its_owner()
     {
         using var scope = new NpcFixtureScope();
-        Assert.Equal(124, sizeof(Plans.LegRow));
+        Assert.Equal(168, sizeof(Plans.LegRow));
         Assert.Equal(48, sizeof(Plans.Table));
         Assert.Equal(28, sizeof(Plans.Link));
         Assert.Equal(64, sizeof(Plans.Target));

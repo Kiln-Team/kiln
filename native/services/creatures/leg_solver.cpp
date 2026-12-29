@@ -25,6 +25,10 @@ struct LegRow {
     float target_smooth_rate = omitted, lock_phase = omitted, max_fold_deg_per_s = omitted, max_foot_deg_per_s = omitted;
     float level_deadzone_m = omitted, max_target_up_m = omitted, max_target_down_m = omitted;
     float ray_start_above_m = omitted, ray_max_down_m = omitted, stance_xz_lock = omitted, max_stance_pull_m = omitted;
+    float foot_smooth_rate = omitted, stance_ground_rate = omitted, max_ground_delta_m = omitted;
+    float swing_arc_smooth = omitted, crest_lift_taper = omitted, stance_release_phase = omitted;
+    float foot_align_phase = omitted, foot_slope_weight = omitted, clip_fold_speed_share = omitted;
+    float min_fold_deg_per_s = omitted, max_fold_delta_deg = omitted;
 };
 struct Link { int32_t index; HingeLimit hinge; };
 struct Target { Guid guid; Vec3d point; Vec3 normal; uint32_t state; float blend, swing_phase; };
@@ -38,7 +42,7 @@ struct Table {
     float default_lift, default_land;  // validate a single supplied threshold against its native counterpart
 };
 // kiln-game-value: not a game value: private Kiln.Blocks interop structures.
-static_assert(sizeof(LegRow) == 124 && sizeof(Link) == 28 && sizeof(Target) == 64 && sizeof(Table) == 48);
+static_assert(sizeof(LegRow) == 168 && sizeof(Link) == 28 && sizeof(Target) == 64 && sizeof(Table) == 48);
 
 // One writer per track, from reservation to return. Only the identity, reservation
 // and publication fields are shared under mu. A racing retirement clears identity,
@@ -365,6 +369,17 @@ void tune_leg(LiveTuning& t, const LegRow& row_in) {
     apply(t.ray_max_down_m, row_in.ray_max_down_m);
     apply(t.stance_xz_lock, row_in.stance_xz_lock);
     apply(t.max_stance_pull_m, row_in.max_stance_pull_m);
+    apply(t.foot_smooth_rate, row_in.foot_smooth_rate);
+    apply(t.stance_ground_rate, row_in.stance_ground_rate);
+    apply(t.max_ground_delta_m, row_in.max_ground_delta_m);
+    apply(t.swing_arc_smooth, row_in.swing_arc_smooth);
+    apply(t.crest_lift_taper, row_in.crest_lift_taper);
+    apply(t.stance_release_phase, row_in.stance_release_phase);
+    apply(t.foot_align_phase, row_in.foot_align_phase);
+    apply(t.foot_slope_weight, row_in.foot_slope_weight);
+    apply(t.clip_fold_speed_share, row_in.clip_fold_speed_share);
+    apply(t.min_fold_deg_per_s, row_in.min_fold_deg_per_s);
+    apply(t.max_fold_delta_deg, row_in.max_fold_delta_deg);
 }
 
 KilnResult KILN_CALL set(KilnOwner owner, const Guid* guid, uint32_t solver, uint32_t strength, const LegRow* legs,

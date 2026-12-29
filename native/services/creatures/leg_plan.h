@@ -27,7 +27,13 @@ inline bool valid_tuning(const LiveTuning& t) {
            within(t.level_deadzone_m, 0, 2) && within(t.max_target_up_m, 0, 15) &&
            within(t.max_target_down_m, 0, 15) && within(t.ray_start_above_m, 0, 30) &&
            within(t.ray_max_down_m, 0.001f, 60) && within(t.stance_xz_lock, 0, 1) &&
-           within(t.max_stance_pull_m, 0, 15);
+           within(t.max_stance_pull_m, 0, 15) && within(t.foot_smooth_rate, 0.001f, 1000) &&
+           within(t.stance_ground_rate, 0.001f, 1000) && within(t.max_ground_delta_m, 0, 30) &&
+           within(t.swing_arc_smooth, 0, 1) && within(t.crest_lift_taper, 0, 0.8f) &&
+           t.stance_release_phase > 0 && t.stance_release_phase <= 0.5f &&
+           t.foot_align_phase > 0 && t.foot_align_phase <= 0.5f && within(t.foot_slope_weight, 0, 1) &&
+           within(t.clip_fold_speed_share, 0, 1) && within(t.min_fold_deg_per_s, 0, 3600) &&
+           within(t.max_fold_delta_deg, 0, 180);
 }
 
 inline bool valid_rig(Rig& r) {
