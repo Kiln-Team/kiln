@@ -1683,5 +1683,7 @@ The enemy state machine's state 26 (`Circling`) is what kiln.creatures' circle o
   `MoveContinuously` from a calm state (MoveIntoRange keeps a target it computed once), and holds fire by switching the
   creature's Combat feature off. With each state it writes, it also writes what SetState and Combat's exit leave (above),
   and it sends the take-off itself. The path walker's request needs no reset: the behaviour update clears it every step.
-  Not run in a game.
+- **Dedicated server 27410843.** A Young Dragon ordered left at radius 40 m and height 25 m stopped against
+  a cliff while still reporting Circling and Flying. A terrain ray along its path hit the cliff at the stop.
+  Above a plateau the dragon took off from Standing and flew through repeated turns from +X towards +Z.
 
