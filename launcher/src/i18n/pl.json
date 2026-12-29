@@ -6330,7 +6330,7 @@
         "logLevel": "Poziom szczegółowości kiln.log",
         "clr": "Uruchamiaj .NET i mody zarządzane",
         "plugins": "Wczytuj wtyczki Kiln",
-        "blobs": "W trybie auto Kiln czyta pliki modów w pakietach. Tryb disk obejmuje też mody w folderach. W trybie memory Kiln zachowuje kopie w pamięci, gdy sam obsługuje odczyt. Zmiana wymaga ponownego uruchomienia.",
+        "blobs": "W trybie auto Kiln czyta modele i dźwięki z pakietów modów. Oszczędza to pamięć. Tryb disk obejmuje też mody w folderach. Jeśli gra przycina się podczas wczytywania, wypróbuj memory. Po zmianie uruchom grę ponownie. W systemie Windows 11 to ustawienie nie działa, gdy Kiln używa własnego pliku zawartości.",
         "nativePolicy": "Kiedy wczytują się mody natywne",
         "faultLimit": "Błędy, po których mod jest wyłączany",
         "faultWindow": "Okno błędów w sekundach (0 = bez limitu)",

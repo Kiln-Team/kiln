@@ -6082,7 +6082,7 @@
         "logLevel": "Wie ausführlich kiln.log ist",
         "clr": ".NET und verwaltete Mods starten",
         "plugins": "Kiln-Plugins laden",
-        "blobs": "Mit auto liest Kiln die Dateien installierter Mod-Pakete. Mit disk gilt das auch für Ordner-Mods. Mit memory behält Kiln Kopien im Arbeitsspeicher, wenn es Leseanfragen selbst beantwortet. Die Änderung gilt nach einem Neustart.",
+        "blobs": "Mit auto liest Kiln Modelle und Klänge direkt aus Mod-Paketen. Das spart Arbeitsspeicher. Mit disk gilt das auch für Ordner-Mods. Wenn das Spiel beim Laden ruckelt, probiere memory. Starte das Spiel nach Änderungen neu. Unter Windows 11 hat diese Einstellung keine Wirkung, wenn Kiln seine Inhaltsdatei nutzt.",
         "nativePolicy": "Wann native Mods geladen werden",
         "faultLimit": "Fehler, bevor eine Mod abgeschaltet wird",
         "faultWindow": "Fehlerzeitraum in Sekunden (0 = ohne Begrenzung)",

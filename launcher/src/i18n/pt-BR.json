@@ -6082,7 +6082,7 @@
         "logLevel": "Nível de detalhe do kiln.log",
         "clr": "Iniciar o .NET e os mods gerenciados",
         "plugins": "Carregar os plugins do Kiln",
-        "blobs": "Com auto, o Kiln lê os arquivos de mods em pacotes. Com disk, isso também vale para mods em pastas. Com memory, o Kiln mantém cópias na memória quando atende aos pedidos de leitura. Reinicie para aplicar a alteração.",
+        "blobs": "Com auto, o Kiln lê modelos e sons dos pacotes de mods direto do disco. Isso economiza memória. Com disk, o mesmo vale para mods em pastas. Se o jogo engasgar ao carregar, tente memory. Reinicie o jogo após cada alteração. No Windows 11, essa opção não tem efeito quando o Kiln usa seu próprio arquivo de conteúdo.",
         "nativePolicy": "Quando os mods nativos carregam",
         "faultLimit": "Falhas até um mod ser desativado",
         "faultWindow": "Período das falhas em segundos (0 = sem limite)",

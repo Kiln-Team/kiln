@@ -5964,7 +5964,7 @@
         "logLevel": "kiln.log 记录的详细程度",
         "clr": "启动 .NET 与托管模组",
         "plugins": "加载 Kiln 插件",
-        "blobs": "auto 从已打包模组的文件中读取模型和声音。disk 也适用于文件夹形式的模组。选择 memory 后，Kiln 在自行处理读取请求时会在内存中保留副本。重启后生效。",
+        "blobs": "auto 从磁盘读取模组包中的模型和声音，节省内存。disk 也适用于文件夹形式的模组。如果加载时出现卡顿，请尝试 memory。更改后请重启游戏。在 Windows 11 上，如果 Kiln 使用自己的内容文件，此设置不会生效。",
         "nativePolicy": "原生模组在什么条件下加载",
         "faultLimit": "模组出错多少次后被停用",
         "faultWindow": "错误次数的统计时段（秒，0 = 不限时）",
