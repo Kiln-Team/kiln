@@ -22,8 +22,9 @@ NORM_DIV = {5120: 127.0, 5121: 255.0, 5122: 32767.0, 5123: 65535.0}
 REFERENCE = "reference_"
 
 
-class GltfError(Exception):
-    pass
+class GltfError(ValueError):
+    """A model file that cannot be used, in one sentence. A ValueError as JSON that does not read is one: what goes on without a broken file
+    (anicook/blocks.py `leaving_out`) goes on without this one too."""
 
 
 _LISTS = ("accessors", "animations", "buffers", "bufferViews", "meshes", "nodes", "skins")  # what every cook step reads
