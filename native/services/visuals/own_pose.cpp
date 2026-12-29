@@ -113,6 +113,7 @@ struct RestDraft {
 
 StrandHooks g_strand_hooks{};
 std::mutex g_strand_sets_mu;
+std::atomic<bool> g_has_strand_sets{false};
 std::map<KilnOwner, std::vector<uint32_t>>& g_strand_sets = *new std::map<KilnOwner, std::vector<uint32_t>>();
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
@@ -450,6 +451,7 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         std::lock_guard slock(g_strand_sets_mu);
         if (strand_nums.empty()) g_strand_sets.erase(owner);
         else g_strand_sets[owner] = std::move(strand_nums);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     }
     if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
     return KILN_OK;
@@ -586,6 +588,7 @@ KilnResult KILN_CALL clear_owner(KilnOwner owner) {
     {
         std::lock_guard slock(g_strand_sets_mu);
         g_strand_sets.erase(owner);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     }
     if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
     return KILN_OK;
@@ -698,7 +701,7 @@ bool stage_healthy() {
 bool available() { return g_supported.load(std::memory_order_acquire); }
 
 bool is_strand_set(uint32_t set) {
-    if (!set) return false;
+    if (!set || !g_has_strand_sets.load(std::memory_order_acquire)) return false;
     std::lock_guard slock(g_strand_sets_mu);
     for (const auto& [owner, nums] : g_strand_sets) {
         if (std::find(nums.begin(), nums.end(), set) != nums.end()) return true;
@@ -743,6 +746,7 @@ void retire(KilnOwner owner) {
     {
         std::lock_guard slock(g_strand_sets_mu);
         g_strand_sets.erase(owner);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     }
     if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
 }
