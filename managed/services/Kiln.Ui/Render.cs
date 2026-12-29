@@ -108,7 +108,7 @@ public sealed class RenderFrameEvent : KilnEvent
     /// <summary>True when the game's own "Hide HUD" toggle is on in play this frame (Esc menu): the game hides its play HUD,
     /// <see cref="PlayHudShown"/> is false, and <see cref="PlayHud"/> and <see cref="World"/> draw nothing; <see cref="Draw"/>
     /// and <see cref="WorldOverMenus"/> still draw. False when the toggle is off, outside play or on a game build where Kiln
-    /// does not read it. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    /// does not read it. Since 0.2.0-dev.33.43.</summary>
     public bool HudHidden { get; internal set; }
 
     /// <summary>Drawing at world positions with <see cref="Camera"/>. Draws nothing while a game menu (map, inventory, crafting,

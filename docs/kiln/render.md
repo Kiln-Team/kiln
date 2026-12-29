@@ -61,8 +61,8 @@ A separate preview can still draw while the editor captures input.
 | `Camera` | `RenderCamera` for this frame (below) |
 | `Draw` | `RenderDraw` in pixels, over the game's menus and under Kiln's windows (still draws when Hide HUD is on) |
 | `PlayHud` | `RenderDraw`: pixels like `Draw`, but nothing while a game menu covers the world or while the game's Hide HUD toggle is on (since 0.2.0-dev.32.2, below) |
-| `PlayHudShown` | the play HUD shows this frame: `PlayHud` and `World` draw (false over a game menu or when `HudHidden` is true; since 0.2.0-dev.32.2) |
-| `HudHidden` | true when the game's own Esc-menu "Hide HUD" toggle is on in play this frame (since 0.2.0-dev.33.43, mod API 0.2.83) |
+| `PlayHudShown` | the play HUD shows this frame: `PlayHud` and `World` draw (false over a game menu, while `HudHidden` is true or during a hold that hides Kiln overlays; since 0.2.0-dev.32.2) |
+| `HudHidden` | true when the game's own Esc-menu "Hide HUD" toggle is on in play this frame (since 0.2.0-dev.33.43) |
 | `World` | `WorldDraw`: world positions; draws nothing over the game's menus or when `HudHidden` is true (since 0.2.0-dev.31, below) |
 | `WorldOverMenus` | `WorldDraw` that also draws over the game's menus and when `HudHidden` is true (since 0.2.0-dev.31) |
 
@@ -95,7 +95,7 @@ are left out on the same screens and while the game's own Esc-menu "Hide HUD" to
 while playing with the HUD shown, not over the map, the inventory or a hidden HUD; `MeasureText` measures the same either
 way. Check `e.PlayHudShown` to skip work when nothing would show. A separate [play display hold](services/game-hud.md)
 with `HideKilnOverlay` hides all four drawing surfaces during play. Frame handlers keep running in both cases.
-`e.HudHidden` (since 0.2.0-dev.33.43, mod API 0.2.83) is true while the game's own
+`e.HudHidden` (since 0.2.0-dev.33.43) is true while the game's own
 "Hide HUD" toggle is on in play (and false when the toggle is off, outside play or on a build where Kiln cannot read it);
 `e.Draw` and `e.WorldOverMenus` still draw then so a photo mode can draw its own controls. `HudLine.PlayHudOnly` does the
 same for `Hud.Show` lines over menus, while the game's Hide HUD toggle hides all `Hud.Show` lines in play
