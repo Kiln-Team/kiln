@@ -109,15 +109,13 @@ float step_slider(float cur, int delta, float min_v, float max_v, float step) no
 }
 
 std::string format_slider_value(float v, float step) {
-    char buf[32];
+    char buf[64];
     if (!std::isfinite(v)) v = 0.0f;
-    if (std::isfinite(step) && step >= 1.0f && std::fabs(step - std::round(step)) < 1e-4f) {
-        std::snprintf(buf, sizeof(buf), "%.0f", static_cast<double>(std::round(v)));
-    } else if (std::isfinite(step) && step >= 0.099f) {
-        std::snprintf(buf, sizeof(buf), "%.1f", static_cast<double>(v));
-    } else {
+    // A quarter step, or an integer step starting at 0.5, must display the value we send to the mod.
+    if (std::isfinite(step) && step > 0.0f)
+        std::snprintf(buf, sizeof(buf), "%.7g", static_cast<double>(v));
+    else
         std::snprintf(buf, sizeof(buf), "%.2f", static_cast<double>(v));
-    }
     return std::string(buf);
 }
 

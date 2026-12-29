@@ -205,6 +205,8 @@ void test_color_and_slider_math() {
     assert(std::fabs(step_slider(0.0f, -1, 0.0f, 1.0f, 0.25f) - 0.0f) < 1e-5f);
     assert(format_slider_value(5.0f, 1.0f) == "5");
     assert(format_slider_value(0.5f, 0.1f) == "0.5");
+    assert(format_slider_value(0.25f, 0.25f) == "0.25");
+    assert(format_slider_value(2.5f, 1.0f) == "2.5");
 }
 
 void test_tab_bar_and_overflow_paging() {

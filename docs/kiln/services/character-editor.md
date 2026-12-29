@@ -61,9 +61,9 @@ void OnEditorFinished(CharacterEditorFinishedEvent e)
 
 Mods add tabs with `CharacterEditor.SetTab`. When no mod registers a tab, the game's creator and barber UI are
 untouched. When tabs are registered, they appear in the game's own tab bar (up to 6 direct custom tab buttons; any
-additional tabs automatically fold into a native "More" pager slot so there is no fixed tab limit). Every control is
-drawn with the game's own UI primitives and visual pickers (labels, colour swatches, visual tiles with optional custom
-RGBA8 images, stepped sliders, toggles and buttons — no free-text inputs):
+additional tabs automatically fold into a native "More" pager slot so there is no fixed tab limit). Kiln uses the
+game's UI to draw labels, swatches, pictures, text tabs, sliders, switches, choices and buttons. A mod can supply
+its own RGBA8 images. Here is a tab with custom controls.
 
 ```csharp
 if (CharacterEditor.NativeTabsAvailable)
@@ -123,13 +123,14 @@ if (CharacterEditor.NativeTabsAvailable)
   width is (available grid width − 8 × (columns − 1)) / columns. Selection keeps the picture the same size. Columns
   in swatch and tile grids stay equal width even on partial rows or with long tile captions. Long captions
   clip inside the tile, including fallback names on mod preset tiles in the Body type list.
-- Custom tabs scroll inside the space above `Next` and `Back` when their rows are taller than the panel (~780 usable UI
-  units at both 1080p and 1440p at UI scale 1.0, out of ~805 UI units between the tab bar and the bottom buttons; taller
-  UI scales leave proportionally less space before scrolling begins).
+- Tall tabs scroll above the bottom controls. In the creator, allow about 780 units at 1080p or 1440p at UI scale
+  1.0. The barber uses its own panel size. Larger UI scales leave less space before scrolling begins.
+- If the game version lacks a drawing function or texture, Kiln uses a plain control or border for that part. The
+  pictures, captions and clicks work independently of the decorative frame.
 - `EditorTile.Image`, `EditorTab.IconImage` and preset tile pictures upload RGBA8 pixels through the native UI image
-  pool at the main menu (no world) as well as at the in-game barber; deferred uploads retry with bounded backoff, and
+  pool at the main menu and at the barber. Deferred and evicted pictures retry with bounded backoff, and
   refused images log once in plain words. When a tile draws both a picture and a caption, the caption sits on a dark
-  semi-transparent 30-unit strip along the lower edge; while an image is uploading or absent, the tile falls back to
+  semi-transparent strip up to 30 units high along the lower edge. While an image is uploading or absent, the tile falls back to
   `EditorTile.Color` (or `EditorTab.Icon` / the base preset's picture) with any tile caption centered and no strip.
 
 ## 3D draft preview and live draft edits
