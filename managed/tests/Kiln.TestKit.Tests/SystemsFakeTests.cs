@@ -224,6 +224,71 @@ public sealed class SystemsFakeTests
     }
 
     [Fact]
+    public void WhenArchetype_rejects_an_entity_at_a_reused_archetype_address_whose_component_is_gone()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<WrapMod>(new ModManifest("reuse-gone"));
+        kiln.Step(1);
+        var lists = new FakeProgramLists { Read = ["CurrentTransform"], ReadOptional = ["SpawnTime"], Write = ["Fuel"] };
+        kiln.Programs.Add("fuel_setup", lists);
+        var withSpawn = kiln.Entities.Create(new WorldPosition(1, 2, 3));
+        kiln.Entities.Set(withSpawn, Water(10, 100)).SetBytes(withSpawn, "SpawnTime", BitConverter.GetBytes(42ul));
+        var layouts = new List<nint>();
+        var seen = new List<(EntityId, ulong)>();
+        var wrap = kiln.As(mod, () =>
+        {
+            Systems.Wrap("fuel_setup").Wrap!.When(info => { layouts.Add(info.Layout); return true; }).Before((ref Slice s) => { });
+            return Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["SpawnTime"])
+                .BeforeEach((ref EntityView e) => seen.Add((e.Entity, e.Read<ulong>("SpawnTime"))));
+        });
+        kiln.Step(1);
+        Assert.Equal([(withSpawn, 42ul)], seen);
+        // The last entity of {CurrentTransform, Fuel, SpawnTime} leaves: the fake frees its archetype onto the LIFO
+        // freelist, and the next new archetype ({CurrentTransform, Fuel}) gets the same address.
+        Assert.True(kiln.Entities.Destroy(withSpawn));
+        var withoutSpawn = kiln.Entities.Create(new WorldPosition(4, 5, 6));
+        kiln.Entities.Set(withoutSpawn, Water(20, 200));
+        kiln.Step(1);
+        Assert.Equal(2, layouts.Count);
+        Assert.NotEqual((nint)0, layouts[0]);
+        Assert.Equal(layouts[0], layouts[1]);
+        Assert.Equal([(withSpawn, 42ul)], seen);
+        Assert.Equal(0, kiln.Run(() => wrap.Stats).Faults);
+    }
+
+    [Fact]
+    public void WhenArchetype_accepts_an_entity_at_a_reused_archetype_address_whose_component_is_there_again()
+    {
+        using var kiln = new KilnHarness();
+        var mod = kiln.Load<WrapMod>(new ModManifest("reuse-back"));
+        kiln.Step(1);
+        var lists = new FakeProgramLists { Read = ["CurrentTransform"], ReadOptional = ["SpawnTime"], Write = ["Fuel"] };
+        kiln.Programs.Add("fuel_setup", lists);
+        var withoutSpawn = kiln.Entities.Create(new WorldPosition(1, 2, 3));
+        kiln.Entities.Set(withoutSpawn, Water(10, 100));
+        var layouts = new List<nint>();
+        var seen = new List<(EntityId, ulong)>();
+        var wrap = kiln.As(mod, () =>
+        {
+            Systems.Wrap("fuel_setup").Wrap!.When(info => { layouts.Add(info.Layout); return true; }).Before((ref Slice s) => { });
+            return Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["SpawnTime"])
+                .BeforeEach((ref EntityView e) => seen.Add((e.Entity, e.Read<ulong>("SpawnTime"))));
+        });
+        kiln.Step(1);
+        Assert.Empty(seen);
+        // The archetype without SpawnTime empties and frees its address; the new archetype with SpawnTime reuses it.
+        Assert.True(kiln.Entities.Destroy(withoutSpawn));
+        var withSpawn = kiln.Entities.Create(new WorldPosition(4, 5, 6));
+        kiln.Entities.Set(withSpawn, Water(20, 200)).SetBytes(withSpawn, "SpawnTime", BitConverter.GetBytes(99ul));
+        kiln.Step(1);
+        Assert.Equal(2, layouts.Count);
+        Assert.NotEqual((nint)0, layouts[0]);
+        Assert.Equal(layouts[0], layouts[1]);
+        Assert.Equal([(withSpawn, 99ul)], seen);
+        Assert.Equal(0, kiln.Run(() => wrap.Stats).Faults);
+    }
+
+    [Fact]
     public void A_typed_wrap_of_a_Kiln_Game_view_is_made_and_binds_on_the_view_s_program()
     {
         using var kiln = new KilnHarness();

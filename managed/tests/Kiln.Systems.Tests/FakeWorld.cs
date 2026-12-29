@@ -54,6 +54,8 @@ internal sealed unsafe class FakeWorld : IDisposable
     internal int ArchetypeResult = SystemsNative.Ok;  // what game_slice_archetype answers
     internal readonly Queue<int> ArchetypeResults = new();  // answered first, one per call (then ArchetypeResult)
     internal int ArchetypeCalls;
+    internal int ArchetypeHasCalls;
+    internal uint LastArchetypeHasKind;
     internal readonly HashSet<uint> UnknownComponents = new();  // game_archetype_has answers -1 for these
     // kiln.world's directory read inside a step gave up after its bound (another thread held the directory's lock):
     // game_program_list answers -1 and game_program_contract NOT_FOUND for an existing program
@@ -573,6 +575,10 @@ internal sealed unsafe class FakeWorld : IDisposable
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int Has(uint kind, nuint layout, uint hash) =>
-        layout != F.Layout || F.UnknownComponents.Contains(hash) ? -1 : F.LayoutHas.Contains(hash) ? 1 : 0;
+    private static int Has(uint kind, nuint layout, uint hash)
+    {
+        F.ArchetypeHasCalls++;
+        F.LastArchetypeHasKind = kind;
+        return layout != F.Layout || F.UnknownComponents.Contains(hash) ? -1 : F.LayoutHas.Contains(hash) ? 1 : 0;
+    }
 }

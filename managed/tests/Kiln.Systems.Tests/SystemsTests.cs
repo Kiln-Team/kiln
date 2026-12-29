@@ -125,7 +125,7 @@ public sealed unsafe class SystemsTests
     }
 
     [Fact]
-    public void A_prediction_wraps_WhenArchetype_answers_end_with_its_prediction_storage_not_only_its_client_world()
+    public void A_prediction_wraps_WhenArchetype_queries_the_prediction_storage_on_every_slice()
     {
         using var w = new FakeWorld(n => n is "systems.wraps" or "systems.wraps.client" or "systems.wraps.prediction");
         w.KindSession[1] = 5;  // the prediction storage's session
@@ -138,15 +138,19 @@ public sealed unsafe class SystemsTests
         w.Layout = 0x6000;
         w.LayoutHas.Add(Hash("Fuel"));
         w.Call(stage);
-        Assert.Equal(1, ran);  // decided for layout 0x6000: it has Fuel
+        Assert.Equal(1, ran);  // layout 0x6000 has Fuel
+        Assert.Equal((uint)WorldKind.Prediction, w.LastArchetypeHasKind);
+        // same address reused in the same prediction storage for an archetype without Fuel: rejected at once
         w.LayoutHas.Clear();
         w.Call(stage);
-        Assert.Equal(2, ran);  // cached for this prediction storage
-        // a new prediction storage under the same client world (the core starts a prediction session when its pointer
-        // changes): its layout 0x6000 is another archetype, decided again
+        Assert.Equal(1, ran);
+        Assert.Equal((uint)WorldKind.Prediction, w.LastArchetypeHasKind);
+        // a new prediction storage under the same client world with Fuel at 0x6000 again: accepted
         w.KindSession[1] = 6;
+        w.LayoutHas.Add(Hash("Fuel"));
         w.Call(stage);
         Assert.Equal(2, ran);
+        Assert.Equal(3, w.ArchetypeHasCalls);
         wrap.Dispose();
     }
 
@@ -858,37 +862,80 @@ public sealed unsafe class SystemsTests
     }
 
     [Fact]
-    public void WhenArchetype_decides_once_per_archetype()
+    public void WhenArchetype_filters_by_has_and_lacks_and_passes_SliceInfo()
     {
         using var w = new FakeWorld();
         var ran = 0;
-        var wrap = Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["Fuel"], ["Health"]).Before((ref Slice s) => ran++);
+        Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["Fuel"], ["Health"]).Before((ref Slice s) => ran++);
         w.Call(w.Wraps[0]);
         Assert.Equal(0, ran);  // layout 0x5000 lacks Fuel
         w.Layout = 0x6000;
         w.LayoutHas.Add(Hash("Fuel"));
         w.Call(w.Wraps[0]);
-        Assert.Equal(1, ran);  // a new layout, decided: it has Fuel and lacks Health
-        w.LayoutHas.Clear();
-        w.Call(w.Wraps[0]);
-        Assert.Equal(2, ran);  // cached for this layout: not asked again
-        w.Layout = 0x5000;
-        w.LayoutHas.Add(Hash("Fuel"));
-        w.Call(w.Wraps[0]);
-        Assert.Equal(2, ran);  // 0x5000 was decided (no) before
+        Assert.Equal(1, ran);  // has Fuel and lacks Health
         w.Layout = 0x7000;
         w.LayoutHas.Add(Hash("Health"));
         w.Call(w.Wraps[0]);
-        Assert.Equal(2, ran);  // has Fuel but also Health
+        Assert.Equal(1, ran);  // has Fuel, but also Health
         SliceInfo? info = null;
         Systems.Wrap("fuel_setup").Wrap!.When(i => { info = i; return true; }).After((ref Slice s) => { });
         w.Call(w.Wraps[^1], worldThread: 0);
         Assert.Equal(new SliceInfo("fuel_setup", WorldKind.Server, 3, 77, false, 0x7000), info);
     }
 
+    // The engine frees an EntityStorage as soon as its last entity leaves and hands the same address back from its LIFO
+    // freelist to the next new archetype (docs/re/world.md). Same world session, same layout address: a cached "yes"
+    // must not let through an archetype whose required component is gone (or whose forbidden component is now present).
+    [Fact]
+    public void WhenArchetype_rejects_a_reused_address_whose_component_is_gone()
+    {
+        using var w = new FakeWorld();
+        var ran = 0;
+        Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["Fuel"], ["Health"]).Before((ref Slice s) => ran++);
+        w.Layout = 0x6000;
+        w.LayoutHas.Add(Hash("Fuel"));
+        w.Call(w.Wraps[0]);
+        Assert.Equal(1, ran);
+        // Same session and layout address, now an archetype lacking Fuel: must not run.
+        w.LayoutHas.Clear();
+        w.Call(w.Wraps[0]);
+        Assert.Equal(1, ran);
+        // Same session and layout address, now an archetype with both Fuel and Health (forbidden): must not run.
+        w.LayoutHas.Add(Hash("Fuel"));
+        w.LayoutHas.Add(Hash("Health"));
+        w.Call(w.Wraps[0]);
+        Assert.Equal(1, ran);
+    }
+
+    // Opposite direction at a reused address in the same session: a cached "no" must not silently skip a new archetype
+    // that has the required component again (or no longer has the forbidden component).
+    [Fact]
+    public void WhenArchetype_accepts_a_reused_address_whose_component_is_there_again()
+    {
+        using var w = new FakeWorld();
+        var ran = 0;
+        Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["Fuel"], ["Health"]).Before((ref Slice s) => ran++);
+        w.Layout = 0x5000;
+        w.Call(w.Wraps[0]);
+        Assert.Equal(0, ran);  // lacks Fuel
+        // Same session and layout address, now an archetype with Fuel: must run.
+        w.LayoutHas.Add(Hash("Fuel"));
+        w.Call(w.Wraps[0]);
+        Assert.Equal(1, ran);
+        // Same session, another address first seen with forbidden Health, then reused without Health: must run.
+        w.Layout = 0x7000;
+        w.LayoutHas.Add(Hash("Health"));
+        w.Call(w.Wraps[0]);
+        Assert.Equal(1, ran);
+        w.LayoutHas.Remove(Hash("Health"));
+        w.Call(w.Wraps[0]);
+        Assert.Equal(2, ran);
+    }
+
     [Theory]
     [InlineData("unavailable")]
     [InlineData("unknown")]
+    [InlineData("unknown-after-miss")]
     public void WhenArchetype_that_cannot_decide_turns_its_stage_off_instead_of_skipping_every_slice(string why)
     {
         using var w = new FakeWorld();
@@ -896,7 +943,7 @@ public sealed unsafe class SystemsTests
         var disabled = new List<WrapDisabledEvent>();
         var wrap = Systems.Wrap("fuel_setup").Wrap!.WhenArchetype(["Fuel", "Fule"]).Before((ref Slice s) => ran++);
         wrap.Disabled += disabled.Add;
-        w.LayoutHas.Add(Hash("Fuel"));
+        if (why != "unknown-after-miss") w.LayoutHas.Add(Hash("Fuel"));
         if (why == "unavailable") w.ArchetypeResult = SystemsNative.Unavailable;  // a build whose entity map did not resolve
         else w.UnknownComponents.Add(Hash("Fule"));                             // a name this world has no component of
         w.Call(w.Wraps[0]);
@@ -958,7 +1005,7 @@ public sealed unsafe class SystemsTests
     }
 
     [Fact]
-    public void WhenArchetype_publishes_both_lists_and_its_cache_together()
+    public void WhenArchetype_publishes_both_lists_together()
     {
         using var w = new FakeWorld();
         var ran = 0;
