@@ -48,7 +48,8 @@ def run(tmp):
             d.check(name + " has no unsupported holds", re.search(r"WELCOME .*kiln:player-holds", text)
                     and not re.search(r"RX Data \d+ kiln:player-holds ", text))
         old, new = [p.read_text().splitlines()[0] for _, _, p in peers]
-        d.check("clients on different releases", old.startswith("CLIENT ") and new.startswith("CLIENT ") and old != new)
+        d.check("clients on different releases", old.startswith("CLIENT ") and new.startswith("CLIENT ")
+                and old.startswith("CLIENT 0.") and d.mixed(old.split()[1], new.split()[1]))
 
 
 if __name__ == "__main__":

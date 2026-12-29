@@ -82,6 +82,12 @@ def connect(cmd, name, seconds, *guids):
     return text
 
 
+def mixed(left, right):
+    # Metadata after "+" can differ even for a client and server from the same build.
+    return {left.split(".")[0], right.split(".")[0]} == {"0", "1"} and any(
+        v.startswith("0.2.0-dev.33.") for v in (left, right))
+
+
 def ready(text):
     return "END Ready" in text and "RX Welcome" in text and "REJECT " not in text
 
@@ -104,7 +110,7 @@ def run(tmp):
     cmd = build(tmp, SERVER / "client")
     a = connect(cmd, "bare", 122)
     pair = re.search(r"CLIENT (\S+).*?WELCOME (\S+)", a, re.S)
-    check("two different versions", pair and pair[1] != pair[2])
+    check("two different versions", pair and mixed(pair[1], pair[2]))
     check("joined and answered pings for two minutes", ready(a) and a.count("TX Pong ") >= 10
           and "passed the gate" in log() and re.search(r"END Ready ms=12[2-9]\d{3}", a))
     # UDP lab peers have no disconnect packet. Observe DOWN before using a new socket.
@@ -116,7 +122,8 @@ def run(tmp):
     control("start")
     b = connect(cmd, "content", 10)
     check("installed the buff, program, item and recipe", ready(b) and "installed=True" in b
-          and BUFF in b and "Mixed_Gem_Recipe" in b and "DEFINE Items " in b and "DEFINE Recipes " in b)
+          and BUFF in b and "Mixed_Gem_Recipe" in b and "DEFINE Items " in b and "DEFINE Recipes " in b
+          and "0639a2c3-178a-47d4-80f7-fc116023e115" in b and "f7c40d4f-c79c-4dc6-8ad3-218244091c70" in b)
     check("client ACK reached this server for the applied state", any(
         f"content state {int(sid):08x} applied:" in log() for sid in re.findall(r"StateId = (\d+), Result = 0", b)))
     stop("content")
@@ -142,7 +149,15 @@ def run(tmp):
             check("single welcome with 80 mods", ready(d) and "mods=80 " in d and "RX Offer" not in d)
         else:
             check("oversize list refused before admission", "END Rejected" in d and "update Kiln" in d
-                  and "joined with Kiln" not in log() and "RX Offer" not in d and wait_for("kicked", 5))
+                  and "RX Offer" not in d and wait_for("kicked", 5) and "joined with Kiln" not in log()
+                  and "passed the gate" not in log())
+            if pair and pair[2].startswith("1."):
+                # Same process and pack. A parts-capable client must still get all 210 entries.
+                current = build(tmp / "control", SERVER / "kiln/host")
+                whole = connect(current, "list-210-control", 6)
+                check("current client receives the same list in parts", "END Ready" in whole and "mods=210 " in whole
+                      and "RX Offer " in whole and "TX Pull " in whole and whole.count("RX Part ") >= 2
+                      and "joined with Kiln" in log() and "passed the gate" in log())
         stop(f"list-{count}")
 
 
