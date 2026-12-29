@@ -432,11 +432,16 @@ def parse_chain_colliders(v, where):
     return tuple(out)
 
 
+def _shown(v):
+    """Keep enough digits to tell the given value from a nearby limit."""
+    return str(v).removesuffix(".0")
+
+
 def _held(v, where, hi, why, lo=0.0):
     """A value of `lo` to `hi`, which is all its field holds or the solver takes safely."""
     v = _float(v, where)
     if not math.isfinite(v) or not lo <= v <= hi:
-        raise PhysicsError(f"{where}: {v:g} is outside [{lo:g}, {hi:g}]: {why}")
+        raise PhysicsError(f"{where}: {_shown(v)} is outside [{lo:g}, {hi:g}]: {why}")
     return v
 
 
@@ -552,7 +557,7 @@ def ignored(mp):
 def _check_range(said, where, v, rng, detail, open_low=False):
     lo, hi = rng
     if (v <= lo if open_low else v < lo) or v > hi:
-        said.append(f"{where}: {v:g} is outside {'(' if open_low else '['}{lo:g}, {hi:g}]: {detail}")
+        said.append(f"{where}: {_shown(v)} is outside {'(' if open_low else '['}{lo:g}, {hi:g}]: {detail}")
 
 
 def range_warnings(mp):

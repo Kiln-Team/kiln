@@ -576,6 +576,13 @@ class Chains(Game, unittest.TestCase):
         places = [raw.index(tok) for tok in order]
         self.assertEqual(places, sorted(places))
 
+    def test_values_just_outside_a_chain_range_are_not_printed_as_the_limit(self):
+        for name, value in (("friction", 0.7130001), ("stretchLimit", 1.300001), ("compressionLimit", 0.19999999)):
+            warning, = PH.warnings(physics("m.gltf", ("a", "b"), **{name: value}))
+            self.assertIn(f"{name}: {value} is outside", warning)
+        with self.assertRaisesRegex(PH.PhysicsError, r"angularInertia: 1\.0000001 is outside"):
+            physics("m.gltf", ("a", "b"), angularInertia=1.0000001)
+
     def test_the_docs_hair_example_cooks(self):
         page = (TOOLS.parent / "docs" / "kiln" / "modding" / "models.md").read_text(encoding="utf-8")
         example = page.split("### Hair that is stiff at the root and loose at the tip", 1)[1].split("```json", 1)[1].split("```", 1)[0]
