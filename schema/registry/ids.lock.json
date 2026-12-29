@@ -47162,7 +47162,7 @@
       "retired": {},
       "kind": "function",
       "stability": "stable",
-      "frozen": "0.1.61",
+      "frozen": "0.1.66",
       "contract": {
         "kind": "function",
         "typeName": "GameFunctions",
