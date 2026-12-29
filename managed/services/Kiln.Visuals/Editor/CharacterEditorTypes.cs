@@ -264,7 +264,7 @@ public sealed record EditorSliderRow(
     Action<float>? OnChange = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
-/// <summary>A native boolean toggle row (ON/OFF button beside its label). Since 0.2.0-dev.33.18 (experimental).</summary>
+/// <summary>A native switch. Click anywhere on the row to change its value. Since 0.2.0-dev.33.18 (experimental).</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the toggle.</param>
 /// <param name="Checked">Whether the toggle is drawn ON.</param>
@@ -276,7 +276,11 @@ public sealed record EditorToggleRow(
     string Label,
     bool Checked,
     Action<bool>? OnToggle = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row. Since 0.2.0-dev.33.43.</summary>
+    public bool Small { get; init; }
+}
 
 /// <summary>A clickable native action button row. Since 0.2.0-dev.33.18 (experimental).</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>

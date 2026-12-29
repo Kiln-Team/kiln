@@ -1,5 +1,7 @@
 #nullable enable
 [KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
+[KILNX037]Kiln.EditorToggleRow.Small.get -> bool
+[KILNX037]Kiln.EditorToggleRow.Small.init -> void
 [KILNX037]Kiln.StrandInfo
 [KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
 [KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void

@@ -207,6 +207,8 @@ struct EditorArt {
     float corner{};
     UiTint gold{};
     NineSlice tile{}, selected{}, shadow{};
+    NineSlice panel{}, outline{}, pattern{}, arrow{};
+    UiTint dark{}, lit{}, pattern_colour{};
 };
 
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
@@ -218,6 +220,8 @@ struct UiOps {
     // Every begin_* returns an opaque handle >= 1 on success (0 on failure), paired with end_frame(handle).
     virtual uintptr_t begin_vstack(float spacing) = 0;
     virtual uintptr_t begin_grid(uint32_t cols, float spacing_x, float spacing_y) = 0;
+    // One line of columns, stretched vertically inside a fixed-height row.
+    virtual uintptr_t begin_columns(uint32_t cols, float gap) { return begin_grid(cols, gap, 0); }
     virtual uintptr_t begin_child(uint64_t id, float fixed_height, float pad_l, float pad_t, float pad_r, float pad_b) = 0;
     // Bottom-aligned full-width strip inside the parent frame (label bar over a tile picture).
     virtual uintptr_t begin_bottom_strip(uint64_t id, float height) {
@@ -238,6 +242,11 @@ struct UiOps {
     virtual bool draw_text_fitted(std::string_view text, uint32_t abgr, bool small_text, uint16_t align) {
         return draw_text(text, abgr, small_text, (align & 0xffu) == 2u);
     }
+    virtual bool row_text(std::string_view text, uint32_t abgr, bool small, uint16_t align, bool /*bold*/) {
+        return draw_text_fitted(text, abgr, small, align);
+    }
+    virtual std::string toggle_text(bool on) { return on ? "On" : "Off"; }
+    virtual void toggle_sound() {}
     virtual bool click_test(uintptr_t handle) = 0;
     // Resolves (owner, image_key) for the current frame widget; returns ui_image_id or 0 if pending/missing.
     virtual uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) = 0;

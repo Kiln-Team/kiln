@@ -305,6 +305,7 @@ internal static unsafe class CharacterEditorRuntime
                                 nr.ColorRgba = sl.Color?.Rgba ?? 0u;
                                 break;
                             case EditorToggleRow tg:
+                                if (tg.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
                                 nr.Kind = CharacterEditorNative.RowToggle;
                                 nr.Checked = tg.Checked ? 1u : 0u;
                                 break;

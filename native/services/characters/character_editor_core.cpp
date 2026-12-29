@@ -991,6 +991,76 @@ uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
 
 namespace {
 
+constexpr uint32_t kRowLabel = 0xffd5cdc0u;  // light grey, ABGR
+constexpr float kRowInset = 28.0f;
+constexpr float kArrow = 30.0f;
+
+float panel_height(bool small) { return small ? 56.0f : 84.0f; }
+
+void draw_panel(UiOps& ops, uintptr_t h, bool disabled, uint32_t background = 0) {
+    const auto* a = ops.art();
+    UiRect r{};
+    if (a && a->corner > 0 && a->corner <= 256 && a->panel.valid() && a->outline.valid() &&
+        a->dark.valid() && a->lit.valid() && a->gold.valid()) {
+        if (ops.frame_rect(h, r)) {
+            const bool hot = !disabled && ops.hovered(h);
+            const auto rect = r.expanded(0.45f * a->corner);
+            const float edge = std::min(a->corner, rect.h * 0.5f);
+            UiTint fill = hot ? a->lit : a->dark;
+            UiTint line = a->gold;
+            if (background && !disabled) fill.abgr = background;
+            if (!hot) line.intensity = 0.4f;
+            if (disabled) {
+                fill.intensity *= 0.5f;
+                line.intensity *= 0.5f;
+            }
+            if (ops.draw_nine(h, rect, a->panel, edge, fill)) {
+                // The game's full widget tiles this pattern under a mask. Keep our single layer within the panel.
+                UiTint pattern = a->pattern_colour;
+                pattern.abgr = (pattern.abgr & 0xffffffu) | (hot ? 0x66000000u : 0x33000000u);
+                if (!disabled && (!a->pattern.valid() || !pattern.valid() ||
+                                  !ops.draw_nine(h, r, a->pattern, 0, pattern))) ops.plain("panel pattern unavailable");
+                if (ops.draw_nine(h, rect, a->outline, edge, line)) return;
+            }
+            ops.plain("panel draw unavailable");
+        }
+    } else {
+        ops.plain("panel art or native drawing unavailable");
+    }
+    ops.fill_rect(h, disabled ? kColorButtonDisabled : (background ? background : kColorButtonBg), 1.0f);
+}
+
+void draw_selector(UiOps& ops, uint64_t& id, uintptr_t h, const RowDef& row, std::string_view value,
+                   bool small, bool disabled) {
+    draw_panel(ops, h, disabled);
+    const uint32_t colour = disabled ? kColorTextMuted : kColorWhite;
+    const auto* a = ops.art();
+    UiRect r{};
+    bool arrow = false;
+    if (a && a->arrow.valid() && ops.frame_rect(h, r)) {
+        const UiRect dst{r.x + r.w - kRowInset - kArrow, r.y + (r.h - kArrow) * 0.5f, kArrow, kArrow};
+        arrow = ops.draw_nine(h, dst, a->arrow, 0, {colour, 1.0f});
+        if (!arrow) ops.plain("arrow draw unavailable");
+    } else if (!a || !a->arrow.valid()) {
+        ops.plain("arrow art unavailable");
+    }
+    const uint64_t arrow_id = ++id;
+    if (!arrow) {
+        FrameGuard glyph(ops, ops.begin_child(arrow_id, 0, 0, 0, kRowInset, 0));
+        if (glyph.h) ops.row_text(">", colour, small, 0x0203u, true);
+    }
+    FrameGuard inset(ops, ops.begin_child(++id, 0, kRowInset, 0, kRowInset + kArrow + 8, 0));
+    if (!inset.h) return;
+    FrameGuard parts(ops, ops.begin_columns(2, 12));
+    if (!parts.h) return;
+    {
+        FrameGuard label(ops, ops.begin_child(++id, 0, 0, 0, 0, 0));
+        if (label.h && !row.label.empty()) ops.row_text(row.label, disabled ? kColorTextMuted : kRowLabel, small, 0x0201u, false);
+    }
+    FrameGuard right(ops, ops.begin_child(++id, 0, 0, 0, 0, 0));
+    if (right.h) ops.row_text(value, colour, small, 0x0203u, true);
+}
+
 bool has_tile_art(const EditorArt* art, bool colour) {
     return art && art->tile.valid() && art->corner > 0 && art->corner <= 256 &&
            art->selected.valid() && art->gold.valid() && (!colour || art->shadow.valid());
@@ -1164,31 +1234,21 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_TOGGLE: {
-                FrameGuard grid(ops, ops.begin_grid(2u, 8.0f, 0.0f));
-                if (!grid.h) break;
-                {
-                    FrameGuard left(ops, ops.begin_child(++widget_id, 32.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (left.h && !row.label.empty()) ops.draw_text(row.label, disabled ? kColorTextMuted : kColorWhite, false, false);
-                }
-                {
-                    FrameGuard right(ops, ops.begin_child(++widget_id, 32.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (right.h) {
-                        const uint32_t bg = disabled ? kColorButtonDisabled : (row.checked ? kColorGold : kColorButtonBg);
-                        ops.fill_rect(right.h, bg, 1.0f);
-                        ops.draw_text(row.checked ? "ON" : "OFF", disabled ? kColorTextMuted : kColorWhite, true, true);
-                        if (!disabled && ops.click_test(right.h)) {
-                            KilnCharEditorEvent ev{};
-                            ev.size = sizeof(ev);
-                            ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
-                            ev.mode = mode;
-                            ev.owner = tab.owner;
-                            ev.tab_id = tab.tab_id;
-                            ev.row_id = row.row_id;
-                            ev.item_index = -1;
-                            ev.toggle_value = row.checked ? 0u : 1u;
-                            out_events.push_back(ev);
-                        }
-                    }
+                FrameGuard panel(ops, ops.begin_child(++widget_id, panel_height(small_text), 0, 0, 0, 0));
+                if (!panel.h) break;
+                draw_selector(ops, widget_id, panel.h, row, ops.toggle_text(row.checked != 0), small_text, disabled);
+                if (!disabled && ops.click_test(panel.h)) {
+                    ops.toggle_sound();
+                    KilnCharEditorEvent ev{};
+                    ev.size = sizeof(ev);
+                    ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
+                    ev.mode = mode;
+                    ev.owner = tab.owner;
+                    ev.tab_id = tab.tab_id;
+                    ev.row_id = row.row_id;
+                    ev.item_index = -1;
+                    ev.toggle_value = row.checked ? 0u : 1u;
+                    out_events.push_back(ev);
                 }
                 break;
             }
