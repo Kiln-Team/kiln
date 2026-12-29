@@ -162,7 +162,7 @@ public sealed partial class HandshakeLimitTests
     }
 
     [Fact]
-    public void A_welcome_that_cannot_be_sent_is_said_once_per_player_on_the_server()
+    public void A_client_that_cannot_take_the_welcome_is_refused_once_before_it_joins()
     {
         ModsBackend.Current = Loaded(30);
         for (var i = 0; i < 300; i++) Opened($"some-community-mod-{i % 30:D3}:part-{i:D3}");
@@ -170,6 +170,17 @@ public sealed partial class HandshakeLimitTests
         Join(P, hello);
         NetEngine.OnFrame(P, hello);
         Join(Q, hello);
+        foreach (var peer in new[] { P, Q })
+        {
+            var rejected = NetEngine.ServerPeers().Single(p => p.Id == peer);
+            Assert.Equal(NetPeerState.Rejected, rejected.State);
+            Assert.NotNull(rejected.KickAt);
+            Assert.Null(Last(peer, Wire.Type.Welcome));
+            Assert.Equal(1, Count(peer, Wire.Type.Reject));
+            var reject = Last(peer, Wire.Type.Reject)!;
+            Assert.InRange(reject.Length, 1, 8000);
+            Assert.Contains("update Kiln", Wire.DecodeRejectV1(reject).Item1);
+        }
         Assert.Equal(1, Logged($"(0x{P:x}): this server's answer to the Kiln handshake is "));
         Assert.Equal(1, Logged($"(0x{Q:x}): this server's answer to the Kiln handshake is "));
     }
