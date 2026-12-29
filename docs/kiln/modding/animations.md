@@ -707,7 +707,7 @@ Here is the `feet` part of an animation block for one straight leg. Add one entr
 }
 ```
 
-The same settings in C# and a way to read the first leg on this client follow.
+The same settings in C# and a way to read all the legs on this client follow.
 
 ```csharp
 #pragma warning disable KILNX039
@@ -727,11 +727,13 @@ public static FeetBlock PlannedLeg() => new()
     },
 };
 
+private readonly FootLanding[] _legs = new FootLanding[8];
+
 [ClientOnly]
-public static FootLanding FirstLanding(EntityId creature)
+public int ReadLandings(EntityId creature)
 {
-    if (!Capabilities.Is("creatures.leg_solver")) return default;
-    return CreatureFeet.Landing(creature, 0);
+    if (!Capabilities.Is("creatures.leg_solver")) return 0;
+    return CreatureFeet.Landings(creature, _legs);
 }
 #pragma warning restore KILNX039
 ```
@@ -764,10 +766,16 @@ and `ActorAnimations.GraphInputOf` as for other [graph numbers](#a-creatures-num
 an `off` state starts the return to the game's pose. A nonzero `leadSeconds` or `leadSecondsByFoot` gives one
 warning and is ignored. The planner already looks ahead.
 
-`CreatureFeet.Landing(creature, leg)` reads the last completed client step, starting at leg 0. `State` is
+`CreatureFeet.Landings(creature, destination)` reads all legs from one completed client step. Reuse an array
+as above. The returned count is zero on a server, without a matching final evaluation last step or when the
+buffer is too small. The call clears unused entries. For a single leg use `CreatureFeet.Landing(creature, leg)`,
+starting at leg 0. `State` is
 `FootPlanState.Stance`, `Swing` or `Fallback`. `Point` is the planned surface in world metres, `Height` its Y
 and `Normal` the world unit normal. All three are null during fallback, including the fade out, or without a fresh
-step. `Settings` gives the effective plan with rig defaults while the client tracks that leg.
+step. `Settings` gives the effective plan with rig defaults while the client tracks that leg. `BlendWeight`
+is Kiln's share of the fade, from 0 (game) to 1 (planner), separate from the graph strength. It falls to zero
+during release. For a body tilt, weight the support of each standing leg by that share. Ease the previous
+tilt away when support disappears.
 
 A brief unknown ray keeps the last landing for up to 0.25 s. Losing ground for longer, a stale sample or an
 invalid joint solution fades all the legs back from their last visible turns. A fresh solution eases back in.

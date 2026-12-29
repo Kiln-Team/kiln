@@ -78,7 +78,8 @@ No borrowed address survives the callback. One reserved track has one writer. Th
 reservation, publication, retirement and the guarded writes. It is released before queries and solver work.
 A retiring owner or world invalidates even a job currently in a cast. Its track stays reserved until that job
 returns. On client Post discard unconsumed candidates, publish only the completed step and expire missing
-landings. A hidden or unchanged graph can skip the slot callback. Do not reuse a prior landing as new data.
+landings. One native read copies every landing and per-leg fade weight under the same lock. A missed
+evaluation has no published count. A hidden or unchanged graph can skip the slot callback. Do not reuse a prior landing as new data.
 
 ## Planning and continuity
 
@@ -100,7 +101,8 @@ An unknown ray keeps a usable landing for up to 0.25 s of supplied dt. A known m
 ground beyond that interval, or with a missing, stale or rejected candidate, release the whole animal from
 the last actually committed rotations. Reversals start there too. Each joint follows the shortest arc to the
 current target, with a step limited to 180° × dt / that leg's fade time and at least two updates per fade.
-The target can move and extend the fade. The game end can lie outside author ranges. Once released there
+The target can move and extend the fade. The public per-leg weight follows the smallest interpolation
+fraction used by its joints on that step. The game end can lie outside author ranges. Once released there
 are no writes. A discontinuous instance, graph, rig, generation, world, counter or step resets history. So
 does a clock gap above 250 ms or movement beyond min(3 m, 0.25 m + 50 m/s × elapsed). Invalid memory
 layout, ownership or counts prevent writes immediately. No previous valid pose means there is nothing to fade.
