@@ -327,6 +327,8 @@ internal static class BoneCooked
                         throw new InvalidDataException("KST1 strand body support requires body_shapes != 0");
                     if (supportIndex >= table.BodyColliderSlots)
                         throw new InvalidDataException($"KST1 strand body support index must be below {table.BodyColliderSlots}");
+                    if (supportIndex < table.KnownBodyShapes && (bodyShapes & (1u << supportIndex)) == 0)
+                        throw new InvalidDataException("KST1 strand support is excluded by body_shapes");
                 }
                 foreach (var v in new[] { outX, outY, outZ })
                     if (!float.IsFinite(v) || MathF.Abs(v) > (float)table.MaxOutwardCoord)
@@ -415,6 +417,8 @@ internal static class BoneCooked
             for (var si = 0; si < strands.Count; si++)
             {
                 var mask = strands[si].ColliderMask;
+                if (strands[si].SupportKind == BoneStrands.SupportOwnCollider)
+                    mask |= 1u << strands[si].SupportIndex;
                 for (var ci = 0; ci < colliders.Count; ci++)
                 {
                     if ((mask & (1u << ci)) == 0) continue;

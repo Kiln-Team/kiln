@@ -41,6 +41,8 @@ constexpr uint32_t kMaxStrands = kMaxOwn / 2;
 constexpr uint32_t kMaxColliders = 32;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kBodyColliderSlots = 16;
+// kiln-game-value: not a game value: KST1 v1 shapes, slots 14 and 15 are reserved
+constexpr uint32_t kKnownBodyShapes = 14;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kMaxOwnCollidersWithBody = kMaxColliders - kBodyColliderSlots;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
@@ -491,6 +493,8 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
                 if (!st.uses_body()) return refuse("KST1 strand body support requires body_shapes != 0");
                 if (st.support_index >= kBodyColliderSlots)
                     return refuse("KST1 strand body support index must be below 16");
+                if (st.support_index < kKnownBodyShapes && !st.uses_body_shape(st.support_index))
+                    return refuse("KST1 strand support is excluded by body_shapes");
             }
             for (float v : {st.outward.x, st.outward.y, st.outward.z})
                 if (!detail::in_range(v, -kMaxOutwardCoord, kMaxOutwardCoord))
@@ -570,7 +574,9 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
 
         // Active custom colliders used by strand `si` must not attach to a bone owned by (or below) strand `si` or any later strand.
         for (size_t si = 0; si < body.strands.size(); ++si) {
-            const uint32_t mask = body.strands[si].collider_mask;
+            const auto& strand = body.strands[si];
+            uint32_t mask = strand.collider_mask;
+            if (strand.support_kind == kSupportOwnCollider) mask |= 1u << strand.support_index;
             for (size_t ci = 0; ci < body.colliders.size(); ++ci) {
                 if ((mask & (1u << ci)) == 0) continue;
                 for (uint16_t j : {body.colliders[ci].joint_a, body.colliders[ci].joint_b}) {

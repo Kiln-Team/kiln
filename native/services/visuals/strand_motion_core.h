@@ -58,7 +58,7 @@ namespace sv1 = kiln::strands::v1;
 inline constexpr uint32_t kGameJoints = kop::kGameJoints;
 inline constexpr uint32_t kMaxOwn = kop::kMaxOwn;
 // kiln-game-value: not a game value: Kiln's own body shape catalog size and reserved slots (FOR-KILN.md)
-inline constexpr uint32_t kBodyShapeCount = 14;
+inline constexpr uint32_t kBodyShapeCount = kst::kKnownBodyShapes;
 // kiln-game-value: not a game value: 16 of the solver's 32 collider slots reserved for body shapes (14..15 reserved)
 inline constexpr uint32_t kBodyShapeSlots = kst::kBodyColliderSlots;
 // kiln-game-value: not a game value: solver state and scratch alignment (kiln::strands::v1::state_alignment)

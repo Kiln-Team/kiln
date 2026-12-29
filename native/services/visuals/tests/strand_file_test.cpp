@@ -842,7 +842,7 @@ Bytes mutate(const Bytes& from, std::mt19937_64& rng) {
 void test_fuzz() {
     const std::vector<BoneDef> bones = {{"s0", 17}, {"s1", 102}, {"s2", 103}, {"d0", 103}, {"d1", 105}};
     const std::vector<PoseDef> bind = bind_from_bones(bones);
-    StrandDef f0{102, 104, 1u, 0xfffbu};
+    StrandDef f0{102, 104, 1u, 0xfffdu};
     f0.support_kind = kst::kSupportBodyShape;
     f0.support_index = 2;
     f0.outward = {0.0f, 0.2f, -1.0f};
