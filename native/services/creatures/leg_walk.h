@@ -679,19 +679,31 @@ inline StepOutput step(
         return s;
     };
 
-    // Expected ground height for a ray:
-    //   - Same-spot refresh (planted or close re-probe of current landing): last plan height.
-    //   - Legitimately new future landing: body height projected forward along vel_world.y.
-    auto expected_land_y = [&](int li, double qx, double qz, bool force_new) -> double {
+    // Expected ground height and ray start reference:
+    //   - Same-spot refresh (planted or close re-probe of current landing): last plan height, low start.
+    //   - Legitimately new future landing: expected height projected along current grade; for uphill
+    //     far predicted landings only, raise the ray start by the measured climb (capped at 0.8 m)
+    //     so steep climbs at gallop never start underground while flat/near rays stay below roofs/gates.
+    auto expected_land_y = [&](int li, double qx, double qz, bool force_new, double& out_ray_ref_y) -> double {
         const LegState& ls = state.legs[li];
         const LiveTuning& lt = rig.for_leg(li);
         const float max_gd = std::max(0.2f, lt.max_ground_delta_m);
+        out_ray_ref_y = f.body_pos.y;
         if (!force_new && ls.land_valid) {
             double dh = std::hypot(qx - ls.land_world.x, qz - ls.land_world.z);
             if (dh < 0.75) return ls.land_world.y;
         }
-        const float t_rem = ls.planted ? 0.0f : std::max(0.0f, ls.est_swing_dur_s - ls.swing_time_s);
-        const float proj_dy = std::clamp(state.vel_world.y * t_rem, -max_gd, max_gd);
+        float proj_dy = 0.0f;
+        if (horiz_speed > 0.5f) {
+            double dx = qx - f.body_pos.x;
+            double dz = qz - f.body_pos.z;
+            float d_along = static_cast<float>((dx * state.vel_world.x + dz * state.vel_world.z) / horiz_speed);
+            float grade = std::clamp(state.vel_world.y / horiz_speed, -1.0f, 1.0f);
+            proj_dy = std::clamp(grade * d_along, -max_gd, max_gd);
+            if (d_along > 0.75f && proj_dy > 0.0f) {
+                out_ray_ref_y = f.body_pos.y + static_cast<double>(std::min(proj_dy, 0.8f));
+            }
+        }
         return f.body_pos.y + static_cast<double>(proj_dy);
     };
 
@@ -718,8 +730,9 @@ inline StepOutput step(
     // Pass 2a: Just-lifted legs (immediate landing probe).
     for (int li = 0; li < nlegs && rays_used < budget; ++li) {
         if (!work[li].valid || !work[li].just_lifted) continue;
-        double exp_y = expected_land_y(li, work[li].pred_land_world.x, work[li].pred_land_world.z, true);
-        GroundSample gs = cast_ray(li, work[li].pred_land_world.x, f.body_pos.y, work[li].pred_land_world.z, exp_y);
+        double ray_ref_y = f.body_pos.y;
+        double exp_y = expected_land_y(li, work[li].pred_land_world.x, work[li].pred_land_world.z, true, ray_ref_y);
+        GroundSample gs = cast_ray(li, work[li].pred_land_world.x, ray_ref_y, work[li].pred_land_world.z, exp_y);
         apply_land_hit(li, gs, true);
         leg_queried_main[li] = true;
     }
@@ -730,8 +743,9 @@ inline StepOutput step(
         const LiveTuning& lt = rig.for_leg(li);
         if (!work[li].valid || leg_queried_main[li] || state.legs[li].planted) continue;
         if (work[li].swing_u >= lt.lock_phase && state.legs[li].land_valid) continue;
-        double exp_y = expected_land_y(li, work[li].pred_land_world.x, work[li].pred_land_world.z, false);
-        GroundSample gs = cast_ray(li, work[li].pred_land_world.x, f.body_pos.y, work[li].pred_land_world.z, exp_y);
+        double ray_ref_y = f.body_pos.y;
+        double exp_y = expected_land_y(li, work[li].pred_land_world.x, work[li].pred_land_world.z, false, ray_ref_y);
+        GroundSample gs = cast_ray(li, work[li].pred_land_world.x, ray_ref_y, work[li].pred_land_world.z, exp_y);
         apply_land_hit(li, gs, false);
         leg_queried_main[li] = true;
     }
@@ -776,7 +790,7 @@ inline StepOutput step(
             double px = ls.lift_world_x + (ls.land_world.x - ls.lift_world_x) * static_cast<double>(frac);
             double pz = ls.lift_world_z + (ls.land_world.z - ls.lift_world_z) * static_cast<double>(frac);
             double chord_y = static_cast<double>(ls.lift_world_y) + (ls.land_world.y - static_cast<double>(ls.lift_world_y)) * static_cast<double>(frac);
-            GroundSample gs = cast_ray(li, px, f.body_pos.y, pz, chord_y, true);
+            GroundSample gs = cast_ray(li, px, chord_y, pz, chord_y, true);
             if (gs.status == GroundStatus::Hit) {
                 if (!ls.has_mid_ground || gs.y > ls.max_mid_ground_y) {
                     ls.max_mid_ground_y = gs.y;
