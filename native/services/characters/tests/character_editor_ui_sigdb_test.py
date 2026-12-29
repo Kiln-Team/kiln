@@ -41,6 +41,9 @@ FEATURES = {
 
 PINNED = {
     26430625: {
+        "ui/FrameMousePos": 0x11b2f70,
+        "ui/FrameHovered": 0xa4dca0,
+        "ui/DrawNine": 0xa487e0,
         "ui/GridLayout": 0xa3cc80,
         "ui/FillRect": 0xa47740,
         "ui/DrawImage": 0xa475b0,
@@ -49,6 +52,9 @@ PINNED = {
         "preview/HairGradientTap": 0x244d14,
     },
     27054636: {
+        "ui/FrameMousePos": 0x11e1910,
+        "ui/FrameHovered": 0xa54360,
+        "ui/DrawNine": 0xa4eea0,
         "ui/GridLayout": 0xa432d0,
         "ui/FillRect": 0xa4de00,
         "ui/DrawImage": 0xa4dc70,
@@ -64,6 +70,9 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb2df,
     },
     27063612: {
+        "ui/FrameMousePos": 0x11e23f0,
+        "ui/FrameHovered": 0xa542d0,
+        "ui/DrawNine": 0xa4ee10,
         "ui/GridLayout": 0xa43240,
         "ui/FillRect": 0xa4dd70,
         "ui/DrawImage": 0xa4dbe0,
@@ -79,6 +88,9 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb27f,
     },
     27093864: {
+        "ui/FrameMousePos": 0x11e1970,
+        "ui/FrameHovered": 0xa54820,
+        "ui/DrawNine": 0xa4f360,
         "ui/GridLayout": 0xa43790,
         "ui/FillRect": 0xa4e2c0,
         "ui/DrawImage": 0xa4e130,
@@ -94,6 +106,9 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb7ef,
     },
     27234833: {
+        "ui/FrameMousePos": 0x11e1ea0,
+        "ui/FrameHovered": 0xa54a90,
+        "ui/DrawNine": 0xa4f5d0,
         "ui/GridLayout": 0xa43a00,
         "ui/FillRect": 0xa4e530,
         "ui/DrawImage": 0xa4e3a0,
@@ -109,6 +124,9 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfba6f,
     },
     27410447: {
+        "ui/FrameMousePos": 0x11e20f0,
+        "ui/FrameHovered": 0xa54b60,
+        "ui/DrawNine": 0xa4f6a0,
         "ui/GridLayout": 0xa43ad0,
         "ui/FillRect": 0xa4e600,
         "ui/DrawImage": 0xa4e470,
@@ -261,6 +279,19 @@ def exe_cases(build, path):
                     self.assertEqual(c["value"], cval, cname)
             print(f"RESOLVED client {build}: native={self.features.get('ui.character_editor.native')} "
                   f"preview={self.features.get('ui.character_editor.preview')}", flush=True)
+
+        def test_optional_drawing_and_pointer(self):
+            # All three are useful without the other two. None is required to open or interact with a tab.
+            pins = PINNED[build]
+            nine = pins["ui/DrawNine"]
+            self.assertEqual(self.image.img[nine + 0x31:nine + 0x3a], bytes.fromhex("4c8b442460 4c8d4b10"))
+            pointer = pins["ui/FrameMousePos"]
+            self.assertEqual(self.image.img[pointer + 49:pointer + 59], bytes.fromhex("f30f1102 f30f114a04 c3"))
+            edits = [(nine + 0x39, b"\x14"), (pointer, b"\x90"), (pins["ui/FrameHovered"], b"\x90")]
+            syms, _, features = self.Resolver(changed(self.image, edits), self.doc).run()
+            for name in ("ui/DrawNine", "ui/FrameMousePos", "ui/FrameHovered"):
+                self.assertFalse(syms.get(name, {}).get("ok"), name)
+            self.assertEqual(bool(features.get("ui.character_editor.native")), build in NEW_CLIENTS)
 
         def test_tap_instruction_boundaries(self):
             if build not in NEW_CLIENTS:

@@ -5,6 +5,11 @@
 
 #include "services/kiln_character_editor.h"
 
+_Static_assert(KILN_CHAR_EDITOR_ROW_BUTTON == 6 && KILN_CHAR_EDITOR_ROW_CHOICE == 7, "append row kinds");
+_Static_assert(sizeof(KilnCharEditorRow) == 88, "choice uses existing item fields");
+
+_Static_assert(KILN_CHAR_EDITOR_ROW_TEXT_TABS == 4 && KILN_CHAR_EDITOR_ROW_SMALL == 2, "append row flags");
+
 int main(void) {
     KilnCharEditorStatus st = {0};
     st.size = sizeof(st);

@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.61, stable
+- Version: 0.1.62, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -704,6 +704,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 | `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 | `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
+| `ui.drawNine` | Draw UI nine-slice | client | clientMain | internal | call | `-` | `ui/DrawNine` | - |
+| `ui.frameHovered` | UI frame pointer hover | client | clientMain | internal | call | `-` | `ui/FrameHovered` | - |
+| `ui.frameMousePos` | UI frame pointer position | client | clientMain | internal | call | `-` | `ui/FrameMousePos` | - |
 
 ## Signatures and taps
 
@@ -8301,4 +8304,34 @@ Loads up to *budget baked placements of a server SceneChunk from its SceneEntity
 - Stability: internal; capability: `build.prop_reset_keep`
 - Parameters: worldCtx: opaquePtr (rcx), sceneChunk: opaquePtr (rdx), sceneAsset: constOpaquePtr (r8), budget: opaquePtr (r9)
 - Returns: `u8`
+
+### `ui.drawNine`
+
+Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.
+
+- Stable id: `0x00360539`
+- Symbol: `ui/DrawNine` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), rect: constOpaquePtr (rdx), texture: constOpaquePtr (r8), borders: constOpaquePtr (r9), tint: u64 (stack0)
+- Returns: `void`
+
+### `ui.frameHovered`
+
+Test a native frame under the pointer in its input context with clipping, excluding controller mode.
+
+- Stable id: `0x0036053a`
+- Symbol: `ui/FrameHovered` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), include: u8 (rdx)
+- Returns: `u8`
+
+### `ui.frameMousePos`
+
+Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.
+
+- Stable id: `0x0036053b`
+- Symbol: `ui/FrameMousePos` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), position: opaquePtr (rdx)
+- Returns: `opaquePtr`
 

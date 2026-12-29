@@ -793,6 +793,8 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     {
         var swatchPick = -1;
         var tilePick = -1;
+        var choicePick = -1;
+        var textPick = -1;
         var sliderVal = -1f;
         var toggleVal = false;
         var clicks = 0;
@@ -812,6 +814,9 @@ public sealed unsafe class CharacterEditorTests : IDisposable
                 new EditorSwatchesRow("sw", "Tint", [new EditorSwatch(Color.Red, "Crimson"), new EditorSwatch(Color.Cyan, "Frost")],
                     SelectedIndex: 0, OnSelect: i => swatchPick = i),
                 new EditorTilesRow("tl", "Styles", [new EditorTile("Wave", Color.Gray, tileImg)], OnSelect: i => tilePick = i),
+                new EditorTilesRow("words", "", [new EditorTile("Face"), new EditorTile("Body", Image: EditorImage.FromSolid(8, 8, Color.Red))],
+                    OnSelect: i => textPick = i) { TextTabs = true },
+                new EditorChoiceRow("ch", "Build", ["Light", "Medium", "Heavy"], 1, i => choicePick = i) { Small = true },
                 new EditorSliderRow("sl", "Strength", 0f, 100f, 50f, Step: 5f, OnChange: v => sliderVal = v),
                 new EditorToggleRow("tg", "Enabled", false, OnToggle: b => toggleVal = b),
                 new EditorButtonRow("bt", "Reset", OnClick: () => clicks++),
@@ -837,6 +842,8 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         _host.EnqueueTabChanged(CharacterEditorNative.ModeCreator, 10, _owner, CharacterEditorRuntime.HashId("looks-tab"));
         _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "sw", itemIndex: 1);
         _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "tl", itemIndex: 0);
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "ch", itemIndex: 2);
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "words", itemIndex: 1);
         _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "sl", slider: 75f);
         _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "tg", toggle: true);
         _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "looks-tab", "bt");
@@ -847,6 +854,8 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         Assert.Equal(10, tabChanges[0].TabIndex);
         Assert.Equal(1, swatchPick);
         Assert.Equal(0, tilePick);
+        Assert.Equal(2, choicePick);
+        Assert.Equal(1, textPick);
         Assert.Equal(75f, sliderVal);
         Assert.True(toggleVal);
         Assert.Equal(1, clicks);

@@ -2070,6 +2070,7 @@
     "ui/DrawDamageNumber": "0xb93b30",
     "ui/DrawDamageNumberValue": "0xd24770",
     "ui/DrawImage": "0xa4e470",
+    "ui/DrawNine": "0xa4f6a0",
     "ui/DrawImageSubUv": "0x11d9650",
     "ui/EnemyBarGate": "0xb7685f",
     "ui/EntityAltarGate": "0xbcf7a4",
@@ -2172,6 +2173,8 @@
     "ui/EntityViewPermissions": "0x3bd770",
     "ui/EntityViewPermissionsCall": "0x3bd770",
     "ui/FillRect": "0xa4e600",
+    "ui/FrameHovered": "0xa54b60",
+    "ui/FrameMousePos": "0x11e20f0",
     "ui/FuelToCharges": "0xd62580",
     "ui/GameCommandDispatch": "0x863180",
     "ui/GameUiDataGet": "0xa52f00",
@@ -6806,7 +6809,10 @@
         "ui/CustomizationTileEndTap": "static",
         "ui/CustomizationTilePictureTap": "static",
         "ui/DrawImage": "static",
+        "ui/DrawNine": "static",
         "ui/FillRect": "static",
+        "ui/FrameHovered": "static",
+        "ui/FrameMousePos": "static",
         "ui/GridLayout": "static"
       },
       "constants": {

@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.61",
+  "version": "0.1.62",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26584,6 +26584,99 @@
       ],
       "returns": "u8",
       "notes": "Before-hook runs only at cursor 0 when Kiln has removed-prop records for this chunk: verifies each record's template GUID and position against sceneAsset and sets its destroyed bit before any placement spawns (deferring by one step with a zero budget on first load after boot so the game allocates the bitset first)."
+    },
+    {
+      "id": "ui.drawNine",
+      "displayName": "Draw UI nine-slice",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/DrawNine",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "rect",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "texture",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "borders",
+          "type": "constOpaquePtr",
+          "reg": "r9"
+        },
+        {
+          "name": "tint",
+          "type": "u64",
+          "reg": "stack0"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.frameHovered",
+      "displayName": "UI frame pointer hover",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameHovered",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Test a native frame under the pointer in its input context with clipping, excluding controller mode.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "include",
+          "type": "u8",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "ui.frameMousePos",
+      "displayName": "UI frame pointer position",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/FrameMousePos",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "doc": "Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.",
+      "params": [
+        {
+          "name": "frame",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "position",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

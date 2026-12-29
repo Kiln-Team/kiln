@@ -273,6 +273,7 @@ internal static unsafe class CharacterEditorRuntime
                                 break;
                             case EditorTilesRow tr:
                                 nr.Kind = CharacterEditorNative.RowTiles;
+                                if (tr.TextTabs) nr.Flags |= CharacterEditorNative.RowFlagTextTabs;
                                 nr.Columns = (uint)Math.Clamp(tr.Columns, 1, 10);  // native draws 1..10 tile columns
                                 nr.TileAspect = tr.TileAspect;
                                 nr.SelectedIndex = tr.SelectedIndex;
@@ -285,7 +286,7 @@ internal static unsafe class CharacterEditorRuntime
                                         {
                                             Size = (uint)sizeof(CharacterEditorNative.ItemStruct),
                                             ColorRgba = tr.Tiles[j].Color?.Rgba ?? 0u,
-                                            ImageKey = tr.Tiles[j].Image?.ContentKey ?? 0ul,
+                                            ImageKey = tr.TextTabs ? 0ul : (tr.Tiles[j].Image?.ContentKey ?? 0ul),
                                             Label = PinUtf8(tr.Tiles[j].Label),
                                         };
                                     }
@@ -296,7 +297,26 @@ internal static unsafe class CharacterEditorRuntime
                                     nr.ItemCount = (uint)items.Length;
                                 }
                                 break;
+                            case EditorChoiceRow choice:
+                            {
+                                nr.Kind = CharacterEditorNative.RowChoice;
+                                nr.SelectedIndex = choice.SelectedIndex;
+                                if (choice.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
+                                var items = new CharacterEditorNative.ItemStruct[choice.Choices.Count];
+                                for (var j = 0; j < items.Length; ++j)
+                                {
+                                    items[j].Size = (uint)sizeof(CharacterEditorNative.ItemStruct);
+                                    items[j].Label = PinUtf8(choice.Choices[j]);
+                                }
+                                itemArrays[i] = items;
+                                var ih = GCHandle.Alloc(items, GCHandleType.Pinned);
+                                itemHandles.Add(ih);
+                                nr.Items = (CharacterEditorNative.ItemStruct*)ih.AddrOfPinnedObject();
+                                nr.ItemCount = (uint)items.Length;
+                                break;
+                            }
                             case EditorSliderRow sl:
+                                if (sl.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
                                 nr.Kind = CharacterEditorNative.RowSlider;
                                 nr.MinValue = sl.Min;
                                 nr.MaxValue = sl.Max;
@@ -305,10 +325,12 @@ internal static unsafe class CharacterEditorRuntime
                                 nr.ColorRgba = sl.Color?.Rgba ?? 0u;
                                 break;
                             case EditorToggleRow tg:
+                                if (tg.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
                                 nr.Kind = CharacterEditorNative.RowToggle;
                                 nr.Checked = tg.Checked ? 1u : 0u;
                                 break;
                             case EditorButtonRow bt:
+                                if (bt.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
                                 nr.Kind = CharacterEditorNative.RowButton;
                                 nr.ColorRgba = bt.Color?.Rgba ?? 0u;
                                 break;
@@ -1006,11 +1028,15 @@ internal static unsafe class CharacterEditorRuntime
                     break;
                 case EditorTilesRow tr:
                     binding.OnSelect = tr.OnSelect;
+                    if (tr.TextTabs) break;
                     foreach (var tile in tr.Tiles)
                     {
                         if (tile.Image is { } tileImg)
                             neededImages[tileImg.ContentKey] = tileImg;
                     }
+                    break;
+                case EditorChoiceRow choice:
+                    binding.OnSelect = choice.OnSelect;
                     break;
                 case EditorSliderRow sl:
                     binding.OnChange = sl.OnChange;
@@ -1902,6 +1928,16 @@ internal static unsafe class CharacterEditorRuntime
                 case EditorTilesRow tr:
                     if (tr.Tiles is null)
                         throw new ArgumentException($"{api}: Tiles must not be null on row '{row.Id}'", nameof(tab));
+                    foreach (var tile in tr.Tiles)
+                        if (tile is null || (tr.TextTabs && string.IsNullOrWhiteSpace(tile.Label)))
+                            throw new ArgumentException($"{api}: missing tile or text tab label on row '{row.Id}'", nameof(tab));
+                    break;
+                case EditorChoiceRow choice:
+                    if (choice.Choices is null || choice.SelectedIndex < 0 || choice.SelectedIndex >= choice.Choices.Count)
+                        throw new ArgumentException($"{api}: select an existing choice on row '{row.Id}'", nameof(tab));
+                    foreach (var value in choice.Choices)
+                        if (string.IsNullOrWhiteSpace(value))
+                            throw new ArgumentException($"{api}: empty choice on row '{row.Id}'", nameof(tab));
                     break;
                 case EditorSliderRow sl:
                     if (!float.IsFinite(sl.Min) || !float.IsFinite(sl.Max) || !float.IsFinite(sl.Value) || !float.IsFinite(sl.Step))

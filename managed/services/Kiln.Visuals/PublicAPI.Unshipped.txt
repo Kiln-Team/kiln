@@ -1,5 +1,25 @@
 #nullable enable
 [KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
+[KILNX037]Kiln.EditorButtonRow.Small.get -> bool
+[KILNX037]Kiln.EditorButtonRow.Small.init -> void
+[KILNX037]Kiln.EditorChoiceRow
+[KILNX037]Kiln.EditorChoiceRow.Choices.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX037]Kiln.EditorChoiceRow.Choices.init -> void
+[KILNX037]Kiln.EditorChoiceRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! Choices, out int SelectedIndex, out System.Action<int>? OnSelect, out bool Disabled) -> void
+[KILNX037]Kiln.EditorChoiceRow.EditorChoiceRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<string!>! Choices, int SelectedIndex = 0, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorChoiceRow.Equals(Kiln.EditorChoiceRow? other) -> bool
+[KILNX037]Kiln.EditorChoiceRow.OnSelect.get -> System.Action<int>?
+[KILNX037]Kiln.EditorChoiceRow.OnSelect.init -> void
+[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.get -> int
+[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.init -> void
+[KILNX037]Kiln.EditorChoiceRow.Small.get -> bool
+[KILNX037]Kiln.EditorChoiceRow.Small.init -> void
+[KILNX037]Kiln.EditorSliderRow.Small.get -> bool
+[KILNX037]Kiln.EditorSliderRow.Small.init -> void
+[KILNX037]Kiln.EditorTilesRow.TextTabs.get -> bool
+[KILNX037]Kiln.EditorTilesRow.TextTabs.init -> void
+[KILNX037]Kiln.EditorToggleRow.Small.get -> bool
+[KILNX037]Kiln.EditorToggleRow.Small.init -> void
 [KILNX037]Kiln.StrandInfo
 [KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
 [KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
@@ -11,8 +31,15 @@
 [KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
 [KILNX037]Kiln.StrandInfo.TipBone.get -> string!
 [KILNX037]Kiln.StrandInfo.TipBone.init -> void
+[KILNX037]override Kiln.EditorChoiceRow.<Clone>$() -> Kiln.EditorChoiceRow!
+[KILNX037]override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorChoiceRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorChoiceRow.ToString() -> string!
 [KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
 [KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
 [KILNX037]override Kiln.StrandInfo.ToString() -> string!
+[KILNX037]override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+[KILNX037]static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
 [KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
 [KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool

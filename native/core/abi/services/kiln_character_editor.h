@@ -72,12 +72,14 @@ enum {
     KILN_CHAR_EDITOR_ROW_SLIDER = 4u,
     KILN_CHAR_EDITOR_ROW_TOGGLE = 5u,
     KILN_CHAR_EDITOR_ROW_BUTTON = 6u,
+    KILN_CHAR_EDITOR_ROW_CHOICE = 7u, /* click the row to select the next label, wrapping at the end (dev.33.43) */
 };
 
 /* Row flags */
 enum {
     KILN_CHAR_EDITOR_ROW_DISABLED = 1u,
     KILN_CHAR_EDITOR_ROW_SMALL = 2u,
+    KILN_CHAR_EDITOR_ROW_TEXT_TABS = 4u, /* TILES only, one 40-unit line of labels (dev.33.43) */
 };
 
 /* Preview override layers (higher layer wins) */
@@ -173,15 +175,15 @@ typedef struct KilnCharEditorRow {
     KilnStr label;                   /* UTF-8 label/header/button text */
     uint32_t color_rgba;             /* 0 = default; else 0xRRGGBBAA */
     uint32_t columns;                /* 0 = default (8 swatches, 4 tiles); drawn as 1..16 swatches, 1..10 tiles */
-    float tile_aspect;               /* tile height, 1.0f = 72 px; 0 = 1.0f; clamped to 0.4..6.0 */
+    float tile_aspect;               /* tile height, 1.0f = 72 UI units; 0 = 1.0f; clamped to 0.4..6.0 */
     int32_t selected_index;          /* -1 = none */
     float min_value;                 /* slider min */
     float max_value;                 /* slider max */
-    float step;                      /* slider step (0 = continuous / 10 steps) */
+    float step;                      /* slider step (0 = continuous drag, +/- move by a tenth) */
     float value;                     /* slider current value */
     uint32_t checked;                /* toggle state (0/1) */
     uint32_t flags;                  /* KILN_CHAR_EDITOR_ROW_* flags */
-    const KilnCharEditorItem* items; /* swatches/tiles items */
+    const KilnCharEditorItem* items; /* swatches/tiles, or the labels of a choice (at least one, selected_index in range) */
     uint32_t item_count;
     uint32_t reserved;
 } KilnCharEditorRow;                 /* 88 bytes */
@@ -223,7 +225,7 @@ typedef struct KilnCharEditorEvent {
     uint64_t tab_id;                               /* ROW_ACTION / TAB_CHANGED: mod tab id */
     uint64_t row_id;                               /* ROW_ACTION: mod row id */
     uint32_t tab_index;                            /* TAB_CHANGED: 0..15 */
-    int32_t item_index;                            /* ROW_ACTION (swatch/tile): clicked index */
+    int32_t item_index;                            /* ROW_ACTION: clicked swatch/tile or next choice index */
     uint32_t toggle_value;                         /* ROW_ACTION (toggle): new 0/1 state */
     float slider_value;                            /* ROW_ACTION (slider): new float value */
     uint16_t slot;                                 /* OPENED/FINISHED/CANCELLED: creator slot */

@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.61",
+      "version": "0.1.62",
       "since": "0.1.0",
       "history": [
         {
@@ -9140,6 +9140,9 @@
         },
         {
           "version": "0.1.61"
+        },
+        {
+          "version": "0.1.62"
         }
       ],
       "fields": {
@@ -27520,6 +27523,72 @@
             "budget:opaquePtr@r9"
           ],
           "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.drawNine": {
+          "id": 1337,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DrawNine",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "rect:constOpaquePtr@rdx",
+            "texture:constOpaquePtr@r8",
+            "borders:constOpaquePtr@r9",
+            "tint:u64@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.frameHovered": {
+          "id": 1338,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameHovered",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "include:u8@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.frameMousePos": {
+          "id": 1339,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameMousePos",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "position:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

@@ -28,7 +28,9 @@
 #include "game_functions/ui.g.h"
 #include "game_functions/visuals.g.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_content.h"
 #include "services/kiln_native_image.h"
+#include "services/kiln_types.h"
 
 namespace kiln::chareditor {
 namespace {
@@ -76,11 +78,6 @@ struct SmallArrayHeader {
     uint64_t cap;
     void* grow;
     void* alloc;
-};
-
-struct UiColorTint {
-    uint32_t abgr;
-    float intensity;
 };
 
 struct ScrollLayoutSpec {
@@ -183,9 +180,14 @@ alignas(16) uint8_t g_scroll_params[kScrollParamsRoom]{};
 alignas(16) uint8_t g_scroll_bar[kScrollBarRoom]{};
 float g_scroll_offset = 0.0f;
 uint32_t g_scroll_mode = KILN_CHAR_EDITOR_MODE_NONE;
-uint8_t g_scroll_tab_type = 0;
+KilnOwner g_scroll_owner = 0;
+uint64_t g_scroll_tab = 0;
 
 // Thread-local UI-thread context while inside CustomizationPage / BarberPage / Finish / Cancel / AppearancePrefix
+// Refuse a different reflected style size. Preserve the font and language of the current bundle.
+struct alignas(16) StyleCopy {
+    uint8_t bytes[88];  // kiln-game-value: keen::UiCharacterStyle, checked against reflection before copying
+};
 struct PageTls {
     bool active = false;
     uint32_t mode = KILN_CHAR_EDITOR_MODE_NONE;
@@ -207,6 +209,7 @@ struct PageTls {
     // string stays valid however many a tab draws and until the frame that used it has been rendered.
     std::deque<std::string> text_cur;
     std::deque<std::string> text_prev;
+    std::deque<StyleCopy> styles_cur, styles_prev;
 };
 thread_local PageTls t_page;
 
@@ -390,7 +393,13 @@ void pump_image_uploads() {
                 *why = 4u;  // not ready
                 return KILN_OK;
             }
-            return nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8.data(), a.width * 4u, status, why);
+            const auto rc = nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8->data(), a.width * 4u, status, why);
+            // A mod can replace or release a picture while the unlocked batch is in flight. Its old key
+            // must not be resurrected by an upload which finished after the release.
+            if (rc == KILN_OK && *status == kNativeImageSupplyAccepted && nimg->release &&
+                g_core.lookup_image_pool_key(a.owner, a.key) != a.pool_key)
+                nimg->release(pool, a.pool_key);
+            return rc;
         },
         [](const ImageAsset& a, uint32_t why) {
             logf(KILN_LOG_WARN, "character_editor: picture key %llu (%ux%u) could not be uploaded: %s",
@@ -423,6 +432,9 @@ uint32_t resolve_native_image_for_widget(KilnOwner owner, uint64_t image_key, co
     if (moved) {
         g_core.note_image_epoch_moved(use.epoch);
         pump_image_uploads();
+    } else if (use.state == KILN_NIMG_MISSING) {
+        // A single eviction or failed GPU upload does not change the pool epoch. Retry just this key.
+        g_core.defer_image_uploads(&pool_key, 1, g_ui_frame.load(std::memory_order_relaxed), false, use.epoch);
     }
     return use.state == KILN_NIMG_READY ? use.ui_id : 0u;
 }
@@ -493,6 +505,111 @@ bool style_scroll_params(uint8_t* params, uint8_t* bar, uintptr_t cfg, const Scr
     return true;
 }
 
+// Offsets only. Follow reflected base classes just like game_art.cpp. A size match alone
+// is insufficient here because these fields go straight to native drawing functions.
+size_t bundle_offset(const KilnTypesApi& types, std::string_view path, std::string_view leaf, size_t bytes) {
+    const KilnType* type = types.type_by_name(ks("keen::FbUiBundle"));
+    KilnTypeInfo root{};
+    root.size = sizeof(root);
+    if (!type || types.type_info(type, &root) != KILN_OK) return 0;
+    size_t at = 0;
+    while (!path.empty()) {
+        const auto dot = path.find('.');
+        const auto name = path.substr(0, dot);
+        const KilnType* next = nullptr;
+        for (unsigned depth = 0; type && !next && depth < 16; ++depth) {
+            KilnTypeInfo info{};
+            info.size = sizeof(info);
+            if (types.type_info(type, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT) return 0;
+            for (uint32_t i = 0; i < info.field_count; ++i) {
+                KilnTypeField f{};
+                if (types.type_field(type, i, &f) != KILN_OK || !f.name.ptr ||
+                    std::string_view(f.name.ptr, f.name.len) != name) continue;
+                if (f.offset >= root.type_size - at) return 0;
+                at += f.offset;
+                next = f.type;
+                break;
+            }
+            type = info.inner;
+        }
+        if (!next) return 0;
+        type = next;
+        if (dot == std::string_view::npos) break;
+        path.remove_prefix(dot + 1);
+    }
+    KilnTypeInfo info{};
+    info.size = sizeof(info);
+    if (types.type_info(type, &info) != KILN_OK || !info.qualified_name.ptr ||
+        std::string_view(info.qualified_name.ptr, info.qualified_name.len) != leaf ||
+        info.type_size != bytes || bytes > root.type_size - at) return 0;
+    return at;
+}
+
+struct ArtOffsets {
+    size_t corner, gold, tile, selected, shadow;
+    size_t panel, outline, pattern, arrow, dark, lit, pattern_colour;
+    size_t rail, knob;
+    size_t on, off, sound;
+    size_t regular, use_variant, bold, use_upper, upper, use_size, size, small;
+
+    explicit ArtOffsets(const KilnTypesApi& t)
+        : corner(bundle_offset(t, "menu.fancyBox.cornerSize", "keen::float32", sizeof(float))),
+          gold(bundle_offset(t, "menu.fancyBox.frameColor", "keen::UiColor", sizeof(UiTint))),
+          tile(bundle_offset(t, "menu.characterCreationOptionFrame", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          selected(bundle_offset(t, "menu.fancyBox.frameFullSimpleBold", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          shadow(bundle_offset(t, "primitives.boxInnerGlow", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          panel(bundle_offset(t, "menu.fancyBox.backgroundShapeFrameFullSimple", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          outline(bundle_offset(t, "menu.fancyBox.frameFullSimple", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          pattern(bundle_offset(t, "menu.fancyBox.backgroundPattern", "keen::UiTexture", 16)),
+          arrow(bundle_offset(t, "icons.genericIcons.arrowRight", "keen::UiTexture", 16)),
+          dark(bundle_offset(t, "menu.fancyBox.backgroundColorDark", "keen::UiColor", sizeof(UiTint))),
+          lit(bundle_offset(t, "menu.fancyBox.backgroundColor", "keen::UiColor", sizeof(UiTint))),
+          pattern_colour(bundle_offset(t, "menu.fancyBox.backgroundPatternColor", "keen::UiColor", sizeof(UiTint))),
+          rail(bundle_offset(t, "primitives.separatorLineHorizontalLeftHeavy", "keen::UiTexture", 16)),
+          knob(bundle_offset(t, "primitives.diamond", "keen::UiTexture", 16)),
+          on(bundle_offset(t, "locatags.menuStrings.settings.settingOn", "keen::UiLocaTagReference", 16)),
+          off(bundle_offset(t, "locatags.menuStrings.settings.settingOff", "keen::UiLocaTagReference", 16)),
+          sound(bundle_offset(t, "sounds.menu.settingWidgetToggle", "keen::SoundContainerReference", 16)),
+          regular(bundle_offset(t, "namedStyles.defaultStyle", "keen::UiCharacterStyle", sizeof(StyleCopy::bytes))),
+          use_variant(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.variant", "keen::bool", 1)),
+          bold(bundle_offset(t, "namedStyles.defaultStyle.bold", "keen::bool", 1)),
+          use_upper(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.uppercase", "keen::bool", 1)),
+          upper(bundle_offset(t, "namedStyles.defaultStyle.uppercase", "keen::bool", 1)),
+          use_size(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.size", "keen::bool", 1)),
+          size(bundle_offset(t, "namedStyles.defaultStyle.fontSize", "keen::float32", sizeof(float))),
+          small(bundle_offset(t, "fontSizes.small", "keen::float32", sizeof(float))) {}
+};
+
+const ArtOffsets* art_offsets() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* t = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
+    if (!t || t->header.size < offsetof(KilnTypesApi, type_field) + sizeof(t->type_field) ||
+        !t->type_by_name || !t->type_info || !t->type_field) return nullptr;
+    static const ArtOffsets fields(*t);
+    return &fields;
+}
+
+template <typename T>
+T read_field(uintptr_t cfg, size_t offset) {
+    T v{};
+    return cfg && offset && rd(cfg + offset, v) ? v : T{};
+}
+
+struct BundleRef {
+    uint8_t bytes[16];
+    bool valid() const {
+        for (auto b : bytes) if (b) return true;
+        return false;
+    }
+};
+
+// UiTexture has only an image reference. Zero source and destination edges select one unstretched UV region.
+NineSlice simple_texture(uintptr_t cfg, size_t offset) {
+    NineSlice texture{};
+    if (!cfg || !offset || !rd(cfg + offset, texture.image)) return {};
+    return texture;
+}
+
 class GameUiOps final : public UiOps {
 public:
     explicit GameUiOps(const KilnGateFunctionsApi* api) : api_(api) {
@@ -502,8 +619,18 @@ public:
 
     bool faulted() const noexcept { return faulted_; }
 
-    uintptr_t begin_scroll() override {
-        if (faulted_ || !g_l.has_scroll || scroll_open_) return 0;
+    uintptr_t begin_scroll(KilnOwner owner, uint64_t tab) override {
+        if (faulted_ || scroll_open_) return 0;
+        if (!g_l.has_scroll) {
+            plain("scroll layout unavailable");
+            return 0;
+        }
+        // A slot can change hands or show multiple tabs under More. Bind the offset to the actual page.
+        if (owner != g_scroll_owner || tab != g_scroll_tab) {
+            g_scroll_offset = 0;
+            g_scroll_owner = owner;
+            g_scroll_tab = tab;
+        }
         uintptr_t app = 0, cfg = 0;
         if (!rd(g_l.ui_app, app) || !app || !rd(app + static_cast<uintptr_t>(g_l.ui_config), cfg) || !cfg) return 0;
         std::memset(g_scroll_params, 0, sizeof(g_scroll_params));
@@ -521,11 +648,7 @@ public:
         scroll_open_ = true;
         void* outer = nullptr;
         std::memcpy(&outer, g_scroll_layout + g_l.scroll.frame_node, sizeof(outer));
-        if (outer) {
-            uint16_t align = 0x0102u;  // horizontal Center, vertical Top (matching CustomizationOptionGrid)
-            gf::ui::nodeAlign::call(api_, g_owner, outer, &align);
-            gf::ui::nodeSize::call(api_, g_owner, outer, pack_f2(1.0f, 1.0f));
-        }
+        if (outer) gf::ui::nodeSize::call(api_, g_owner, outer, pack_f2(1.0f, 1.0f));
         const auto sp = gf::ui::scrollLayoutSpeed::call(api_, g_owner, g_scroll_layout);
         if (sp.ok()) gf::ui::scrollLayoutSetSpeed::call(api_, g_owner, g_scroll_layout, sp.value);
         return 1u;
@@ -543,7 +666,14 @@ public:
         std::memset(f, 0, sizeof(FrameSlot));
         if (!gf::ui::vstack::call(api_, g_owner, f, spacing).ok()) return mark_fault(), 0;
         void* node = read_node(f);
-        if (node) gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+        if (node) {
+            // UiNodeAlign sets this node's alignment. The game's grid sets its parent's child alignment.
+            if (scroll_open_ && !top_) {
+                const uint16_t align = 0x0102u;
+                gf::ui::nodeAlign::call(api_, g_owner, node, &align);
+            }
+            gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
+        }
         return ++top_;
     }
 
@@ -555,6 +685,15 @@ public:
         void* node = read_node(f);
         if (node) gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 0.0f));
         return ++top_;
+    }
+
+    uintptr_t begin_columns(uint32_t cols, float gap) override {
+        const auto h = begin_grid(cols, gap, 0);
+        if (h) {
+            if (auto* node = read_node(frames_[h - 1].bytes))
+                gf::ui::nodeSize::call(api_, g_owner, node, pack_f2(1.0f, 1.0f));
+        }
+        return h;
     }
 
     uintptr_t begin_child(uint64_t id, float fixed_height, float pad_l, float pad_t, float pad_r, float pad_b) override {
@@ -602,16 +741,79 @@ public:
         top_ = static_cast<size_t>(handle - 1);
     }
 
+    void plain(const char* reason) override {
+        static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+        if (!logged.test_and_set(std::memory_order_relaxed))
+            logf(KILN_LOG_WARN, "character_editor: using a plain control (%s)", reason);
+    }
+
+    const EditorArt* art() override {
+        if (!art_read_) {
+            art_read_ = true;
+            const auto* a = offsets();
+            const uintptr_t cfg = config_;
+            if (a && gf::ui::drawNine::is_resolved(api_) && gf::ui::nodeRect::is_resolved(api_)) {
+                art_.corner = read_field<float>(cfg, a->corner);
+                art_.gold = read_field<UiTint>(cfg, a->gold);
+                art_.tile = read_field<NineSlice>(cfg, a->tile);
+                art_.selected = read_field<NineSlice>(cfg, a->selected);
+                art_.shadow = read_field<NineSlice>(cfg, a->shadow);
+                art_.panel = read_field<NineSlice>(cfg, a->panel);
+                art_.outline = read_field<NineSlice>(cfg, a->outline);
+                art_.pattern = simple_texture(cfg, a->pattern);
+                art_.arrow = simple_texture(cfg, a->arrow);
+                art_.rail = simple_texture(cfg, a->rail);
+                art_.knob = simple_texture(cfg, a->knob);
+                art_.dark = read_field<UiTint>(cfg, a->dark);
+                art_.lit = read_field<UiTint>(cfg, a->lit);
+                art_.pattern_colour = read_field<UiTint>(cfg, a->pattern_colour);
+            }
+        }
+        return art_.corner > 0 && art_.corner <= 256 ? &art_ : nullptr;
+    }
+
+    bool frame_rect(uintptr_t h, UiRect& rect) override {
+        if (faulted_ || !h || h > top_) return false;
+        void* node = read_node(frames_[h - 1].bytes);
+        if (!node) return false;
+        auto r = gf::ui::nodeRect::call(api_, g_owner, node);
+        if (!r.ok() || !r.value || !rd(reinterpret_cast<uintptr_t>(r.value), rect)) {
+            plain("UI layout unavailable");
+            return false;
+        }
+        // An empty first layout is normal. Never submit invalid geometry to the renderer.
+        return std::isfinite(rect.x) && std::isfinite(rect.y) && rect.w > 0 && rect.w <= 32768 &&
+               rect.h > 0 && rect.h <= 32768;
+    }
+
+    bool hovered(uintptr_t h) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes)) return false;
+        const auto result = gf::ui::frameHovered::call(api_, g_owner, frames_[h - 1].bytes, uint8_t{1});
+        if (!result.ok()) plain("hover unavailable");
+        return result.ok() && result.value != 0;
+    }
+
+    bool draw_nine(uintptr_t h, UiRect rect, const NineSlice& texture, float edge, UiTint tint) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes) || !texture.valid() ||
+            !tint.valid() || !(rect.w > 0 && rect.h > 0)) return false;
+        alignas(16) const float edges[] = {edge, edge, edge, edge};
+        alignas(16) const UiRect dst = rect;
+        alignas(16) const NineSlice src = texture;
+        uint64_t packed = 0;
+        std::memcpy(&packed, &tint, sizeof(packed));
+        return gf::ui::drawNine::call(api_, g_owner, frames_[h - 1].bytes, &dst, &src, edges, packed).ok();
+    }
+
     bool fill_rect(uintptr_t handle, uint32_t abgr, float intensity) override {
         if (faulted_ || handle == 0 || handle > top_) return false;
-        UiColorTint tint{abgr, intensity};
+        UiTint tint{abgr, intensity};
         if (!gf::ui::fillRect::call(api_, g_owner, frames_[handle - 1].bytes, &tint).ok()) return mark_fault(), false;
         return true;
     }
 
     bool draw_image(uintptr_t handle, uint32_t ui_image_id, uint32_t abgr, float intensity) override {
         if (faulted_ || handle == 0 || handle > top_ || ui_image_id == 0) return false;
-        UiColorTint tint{abgr, intensity};
+        UiTint tint{abgr, intensity};
         if (!gf::ui::drawImage::call(api_, g_owner, frames_[handle - 1].bytes, &ui_image_id, &tint).ok()) return mark_fault(), false;
         return true;
     }
@@ -624,11 +826,49 @@ public:
         return draw_text_at(text, abgr, small_text, align, true);
     }
 
-    // align: across in the low byte, down in the high one; 1 start, 2 middle, 3 end.
-    // clip_fit: mode 3 (single-line, pref_w = 0, clipped inside container) vs mode 1 (wrapped).
-    bool draw_text_at(std::string_view text, uint32_t abgr, bool small_text, uint16_t align, bool clip_fit = false) {
+    bool row_text(std::string_view text, uint32_t abgr, bool small, uint16_t align, bool bold) override {
+        const auto style = row_style(bold, small);
+        if (!style) plain("default text style unavailable");
+        return draw_text_at(text, abgr, false, align, true, style);
+    }
+
+    std::string toggle_text(bool on) override {
+        const auto* a = offsets();
+        const auto tag = read_field<BundleRef>(config_, a ? (on ? a->on : a->off) : 0);
+        if (tag.valid()) {
+            const auto* content = static_cast<const KilnContentApi*>(g_api->service(ks(KILN_CONTENT_SERVICE), 4));
+            if (content && content->header.size >= offsetof(KilnContentApi, text) + sizeof(content->text) && content->text) {
+                uint32_t id = 2166136261u;
+                for (uint8_t byte : tag.bytes) id = (id ^ byte) * 16777619u;
+                char text[kMaxTextLen + 1]{};
+                size_t len = 0;
+                if (content->text(id, text, sizeof(text), &len) == KILN_OK && len && len < sizeof(text))
+                    return std::string(text, len);
+            }
+        }
+        plain("localized switch value unavailable");
+        return UiOps::toggle_text(on);
+    }
+
+    void toggle_sound() override {
+        const auto* a = offsets();
+        alignas(16) const auto ref = read_field<BundleRef>(config_, a ? a->sound : 0);
+        if (!ref.valid() || !gf::ui::playSound::call(api_, g_owner, reinterpret_cast<void*>(app_), ref.bytes).ok())
+            plain("switch sound unavailable");
+    }
+
+    // Low byte horizontal, high byte vertical. Mode 3 clips without adding preferred width to a grid.
+    bool draw_text_at(std::string_view text, uint32_t abgr, bool small_text, uint16_t align, bool clip_fit = false,
+                      uintptr_t style = 0) {
         if (faulted_ || text.empty()) return false;
-        const uintptr_t style = text_style_ptr();
+        if (!g_l.has_text_recipe) {
+            plain("text layout unavailable");
+            return false;
+        }
+        // The bare size-override bit picks the text object's constructor value (12), not fontSizes.small.
+        // Use the reflected style for captions too, falling back to the normal description style.
+        if (!style && small_text) style = row_style(false, true);
+        if (!style) style = text_style_ptr();
         if (!style) return false;
         alignas(16) uint8_t obj[kTextBufCap]{};
         GameTextView tv{};
@@ -651,25 +891,36 @@ public:
         if (abgr != 0) {
             obj[g_l.color_bits] |= 1;
             flags |= 0x40;
-            UiColorTint tint{abgr, 1.0f};
+            UiTint tint{abgr, 1.0f};
             std::memcpy(obj + g_l.color_value, &tint, sizeof(tint));
             const uint16_t zero = 0;
             std::memcpy(obj + g_l.color_flags2, &zero, 2);
-        }
-        if (small_text) {
-            flags |= 8;
         }
         std::memcpy(obj + g_l.color_flags, &flags, 2);
         if (!gf::ui::nativeTextDraw::call(api_, g_owner, obj).ok()) return mark_fault(), false;
         return true;
     }
 
-    bool click_test(uintptr_t handle) override {
-        if (faulted_ || handle == 0 || handle > top_) return false;
-        uint32_t state = 0;
-        if (!gf::ui::clickTest::call(api_, g_owner, frames_[handle - 1].bytes, &state, 1u, 1u).ok()) return mark_fault(), false;
-        return (state & 0xffu) == 1u;
+    bool pointer_x(uintptr_t h, float& x) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes)) return false;
+        float xy[2]{};
+        auto pos = gf::ui::frameMousePos::call(api_, g_owner, frames_[h - 1].bytes, xy);
+        if (!pos.ok() || pos.value != xy || !std::isfinite(xy[0])) {
+            plain("slider drag unavailable");
+            return false;
+        }
+        x = xy[0];
+        return true;
     }
+
+    uint8_t press_state(uintptr_t handle) override {
+        if (faulted_ || !handle || handle > top_) return 0;
+        uint32_t state = 0;
+        if (!gf::ui::clickTest::call(api_, g_owner, frames_[handle - 1].bytes, &state, 1u, 1u).ok()) return mark_fault(), 0;
+        return static_cast<uint8_t>(state);
+    }
+
+    bool click_test(uintptr_t handle) override { return press_state(handle) == 1; }
 
     uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) override {
         if (faulted_ || handle == 0 || handle > top_) return 0;
@@ -677,6 +928,45 @@ public:
     }
 
 private:
+    const ArtOffsets* offsets() {
+        if (!offsets_read_) {
+            offsets_read_ = true;
+            if (rd(g_l.ui_app, app_) && app_ && rd(app_ + g_l.ui_config, config_) && config_)
+                offsets_ = art_offsets();
+        }
+        return offsets_;
+    }
+
+    uintptr_t row_style(bool bold, bool small) {
+        // Never patch the shared defaultStyle or guess offsets into NativeTextLine.
+        auto& cached = styles_[(bold ? 1 : 0) + (small ? 2 : 0)];
+        if (cached) return cached;
+        const auto* a = offsets();
+        if (!a || !a->regular) return 0;
+        const auto fits = [&](size_t field, size_t bytes = 1) {
+            return field >= a->regular && field - a->regular <= sizeof(StyleCopy::bytes) - bytes;
+        };
+        if (!fits(a->use_variant) || !fits(a->bold) || !fits(a->use_upper) || !fits(a->upper)) return 0;
+        StyleCopy copy{};
+        if (!rd(config_ + a->regular, copy.bytes)) return 0;
+        copy.bytes[a->use_variant - a->regular] = 1;
+        copy.bytes[a->bold - a->regular] = bold ? 1 : 0;
+        copy.bytes[a->use_upper - a->regular] = 1;
+        copy.bytes[a->upper - a->regular] = 0;
+        if (small) {
+            const float size = read_field<float>(config_, a->small);
+            if (size > 0 && size <= 128 && fits(a->use_size) && fits(a->size, sizeof(size))) {
+                copy.bytes[a->use_size - a->regular] = 1;
+                std::memcpy(copy.bytes + (a->size - a->regular), &size, sizeof(size));
+            } else {
+                plain("small font unavailable");
+            }
+        }
+        t_page.styles_cur.push_back(copy);
+        cached = reinterpret_cast<uintptr_t>(t_page.styles_cur.back().bytes);
+        return cached;
+    }
+
     static constexpr size_t kMaxOpenFrames = 32;
     struct alignas(16) FrameSlot {
         uint8_t bytes[kFrameBufCap];
@@ -691,6 +981,11 @@ private:
     const KilnGateFunctionsApi* api_;
     std::vector<FrameSlot> frames_;
     size_t top_ = 0;
+    const ArtOffsets* offsets_ = nullptr;
+    uintptr_t app_ = 0, config_ = 0, styles_[4]{};
+    bool offsets_read_ = false;
+    EditorArt art_{};
+    bool art_read_ = false;
     bool scroll_open_ = false;
     bool faulted_ = false;
 };
@@ -853,7 +1148,7 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.view_out = ev.viewOut;
     t_page.draft = ev.draft;
     t_page.reset = ev.reset;
-    if (ev.reset || t_page.mode != g_scroll_mode) {
+    if (ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
         g_scroll_offset = 0.0f;
         g_scroll_mode = t_page.mode;
     }
@@ -861,6 +1156,8 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.tab_count = kVanillaTabCount;
     t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
     t_page.text_cur.clear();
+    t_page.styles_prev.swap(t_page.styles_cur);
+    t_page.styles_cur.clear();
 
     // The barber's Reset: the draft is the setup it opened with again. The first frame of an opening asks for it too, and a
     // page just opened has no tiles yet: the character's own has to be known first.
@@ -1109,6 +1406,7 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
         return;
     }
     if (tab_type < kVanillaTabCount) {
+        g_scroll_owner = 0;
         uint64_t before = 0;
         if (tab_type != 0 || !g_tiles || !g_tiles->on || !g_tiles->page.index(before)) {
             ev.call_original();
@@ -1133,11 +1431,6 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
     }
 
     // Custom Kiln tab (type >= 10): draw rows with the game's own native UI primitives.
-    if (tab_type != g_scroll_tab_type || t_page.mode != g_scroll_mode) {
-        g_scroll_offset = 0.0f;
-        g_scroll_tab_type = tab_type;
-        g_scroll_mode = t_page.mode;
-    }
     GameUiOps ops(gf_api());
     g_core.render_slot(t_page.mode, tab_type, ops);
     if (ops.faulted()) disable_native_tabs("a native UI widget call faulted while rendering a custom tab");
