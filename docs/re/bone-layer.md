@@ -84,6 +84,37 @@ sequence sets (`setStateMask`), minus what it takes away (`unsetStateMask`), the
 102 joints, X runs along a bone. 1 pelvis, 2 to 5 and 6 to 9 the legs (hip, knee, ankle, toe), 17 head with 18 to 38
 under it, 39 and 69 the shoulders, 100 and 101 helpers. Sets of a mod's own bones put theirs after joint 101.
 
+## The `.kbones` set file (`KBN1` and optional `KST1` block)
+
+Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), read by `native/services/visuals/own_pose_core.h`
+(`kop::Set`), `native/services/visuals/strand_file_core.h` (`kst::File`) and `managed/services/Kiln.Blocks/Items/BoneFiles.cs`
+(`BoneCooked`). Little-endian throughout:
+
+- **Base `KBN1` header (48 bytes):** `char[4] "KBN1"`, `u16 version` (1), `u16 game_joints` (102), `u16 own` (1..153),
+  `u16 flags` (bit 0: every own bone swings), `u8 skeleton[16]`, `u8 cloth_collider[16]` (all zero), `u32 number` (FNV-1a 32 of
+  `"mod:name"`, non-zero).
+- **Own bone rows (`own * 48` bytes):** `u16 parent` (`< 102 + i`), `u16 flags` (bit 0: native swing), `f32 rot[4]` (xyzw),
+  `f32 pos[3]`, `f32 scale[3]`, `u32 name_offset` (from file start).
+- **Names:** `own` NUL-terminated UTF-8 strings starting at `48 + 48 * own`. Sets without strands end immediately after the last
+  NUL byte.
+- **Optional `KST1` tagged block (starts right after the last name's NUL byte):** present only for sets with `strands`. When
+  present, `KBN1.flags` bit 0 and every bone's swing bit stay `0`.
+  - **Block header (12 bytes):** `char[4] "KST1"`, `u16 version` (1), `u16 solver_version` (1), `u32 payload_length` (must reach
+    exact EOF).
+  - **Set header (12 bytes):** `u16 strand_count` (1..76), `u16 collider_count` (0..32), `u16 route_count` (0..4096),
+    `u16 reserved` (0), `u32 flags` (0).
+  - **Strands (`strand_count` entries):** `u16 root_joint`, `u16 tip_joint` (both own joints `102..102+own-1`, 2..153 bones along
+    one branch, disjoint; any strand anchored on a bone of another strand comes after its carrier), `u32 collider_mask` (bit `i`
+    enables collider `i`, bits `>= collider_count` zero), `u16 strand_flags` (bit 0: uses Kiln body capsules), `u16 settings_count`
+    (`>= 32`, `<= 256`), followed by `f32[settings_count]` in exact `kiln::strands::v1::Settings` order: 8 curves of 3 floats
+    (`bendStiffness`, `damping`, `lag`, `gravityScale`, `inertia`, `wind`, `radius`, `cohesion`), 5 scalars (`delay`, `drag`,
+    `angular`, `maxSlope`, `lift`), and 1 vector (`axisResponse` x, y, z). Trailing floats past 32 are checked finite and ignored
+    by v1.
+  - **Colliders (`collider_count * 32` bytes):** `u16 joint_a`, `u16 joint_b` (`< 102 + own`), `f32 a[3]`, `f32 b[3]` (upright
+    game bind model space, metres; sphere repeats joint and point), `f32 radius` (`(0, 100]` m).
+  - **Routes (`route_count * 32` bytes):** `u8 source_guid[16]` (REST model GUID, non-zero, unique), `u8 companion_guid[16]`
+    (derived companion GUID, non-zero, `!= source_guid`).
+
 ## Not done
 
 Clips, turned bones and a mod's own bones on the game's character previews: those are other instances of the graph, without an
