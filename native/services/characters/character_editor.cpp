@@ -1270,7 +1270,7 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.draft = ev.draft;
     const bool open = g_core.current_mode() == t_page.mode;
     t_page.is_opening_frame = !open || g_core.take_opening_tab_pending(t_page.mode);
-    if (!open || ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
+    if (t_page.is_opening_frame || ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
         g_scroll_offset = 0.0f;
         g_scroll_mode = t_page.mode;
         g_scroll_was_pad = false;
@@ -1451,39 +1451,29 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     }
 }
 
-// Reconciles the page's current tab before the tab bar or grid reads it:
-//  - On a fresh opening (after Body's first-preset initialisation and ResetSelections have already run), select the
-//    first tab of the active order.
-//  - If a live reorder shifted the selected mod tab to a different slot, follow it so the selected page stays selected.
-//  - If the selected Kiln tab lost its owner or went out of range, move focus back to Name (creator) or Body (barber).
-void move_stale_tab_back(void* state) {
-    if (!state) return;
+// Body's first preset and ResetSelections have already run. Choose the opening
+// page here, then follow the selected tab by identity on subsequent frames.
+void select_page_before_bar(void* state) {
     const auto st = reinterpret_cast<uintptr_t>(state);
     const uintptr_t at = st + static_cast<uintptr_t>(g_l.page_current_tab);
     uint64_t cur = 0;
     if (!rd(at, cur)) return;
 
-    const bool faulted = g_native_faulted.load(std::memory_order_relaxed);
-    if (t_page.is_opening_frame && !faulted && t_page.has_custom_layout && t_page.bar_layout.count > 0) {
-        const uint64_t first = t_page.bar_layout.page_index(0);
-        if (first != cur) {
-            g_scroll_was_pad = false;
-            wr(at, first);
-            if (first < kVanillaTabCount && g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
-        }
-        return;
-    }
-
     uint64_t next = cur;
-    if (faulted) {
+    if (g_native_faulted.load(std::memory_order_relaxed)) {
         if (cur >= kVanillaTabCount) next = fallback_tab_index(t_page.mode);
+    } else if (t_page.is_opening_frame && t_page.has_custom_layout) {
+        next = t_page.bar_layout.page_index(0);
     } else {
         next = g_core.reconcile_selected_tab(t_page.mode, cur, t_page.tab_slots);
     }
-    if (next != cur) {
+    if (next == cur) return;
+    wr(at, next);
+    // Moving a mod page between slots should keep its row focus. begin_scroll
+    // already resets navigation when the actual mod tab changes.
+    if (next < kVanillaTabCount) {
         g_scroll_was_pad = false;
-        wr(at, next);
-        if (next < kVanillaTabCount && g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
+        if (g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
     }
 }
 
@@ -1529,7 +1519,7 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
         Core::build_tab_bar(t_page.bar_layout, t_page.tab_slots, vanilla, in_list.count,
                             &t_page.tab_bar_entries, &t_page.tab_bar_labels);
     if (!t_page.has_custom_layout) t_page.tab_slots.clear();
-    move_stale_tab_back(ev.state);
+    select_page_before_bar(ev.state);
     sync_page_to_draft(ev.state);
     if (g_tiles && g_tiles->on)
         g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
