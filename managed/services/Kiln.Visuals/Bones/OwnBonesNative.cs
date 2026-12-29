@@ -105,6 +105,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     private bool _skeletonSent;
     private bool _restSent;
     private bool _restWarned;
+    private bool _usesStrands;
+    private long _retryRestAt = long.MaxValue;
 
     static OwnBonesNative() => ServiceCaps.WhenFound(Service, () => Instance.Found());
 
@@ -159,6 +161,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         lock (_gate)
         {
             _sets = sets;
+            _usesStrands = sets.Any(s => BoneCatalog.FindSet(s.Set)?.Strands is { Count: > 0 });
             SendSkeleton();
             SendSets();
         }
@@ -218,7 +221,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         bone = default;
         var t = T;
         if (t == null || entity == 0 || set == 0) return false;
-        if (!_skeletonSent || (!_restSent && !_restWarned && HasPlayerRest(t)))
+        if (!_skeletonSent)
             lock (_gate) SendSkeleton();
         var row = new DrawnRow { Size = (uint)sizeof(DrawnRow) };
         if (t->Drawn(entity, set, joint, &row) != Ok) return false;
@@ -227,50 +230,43 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         return true;
     }
 
-    // Where a bone is in the character (and strand bind space) needs the player skeleton's parents and rest joints:
-    // read once the game's resources can be. Both sides can live with the rest pose missing (then: rest models show).
+    // Hair can be the only consumer of the skeleton, with no calls to Drawn after the initial catalog load.
+    internal void RetryPlayerRest()
+    {
+        var due = Volatile.Read(ref _retryRestAt);
+        if (due == long.MaxValue || BoneRuntime.Host.TickMs < due) return;
+        lock (_gate)
+            if (BoneRuntime.Host.TickMs >= _retryRestAt) SendSkeleton();
+    }
+
+    // The player parents and both representations of the bind pose must come from one resource snapshot.
     private void SendSkeleton()
     {
         var t = T;
-        if (t == null || !ReflectedResources.Available) return;
-        var needParents = !_skeletonSent;
-        var needRest = !_restSent && !_restWarned && HasPlayerRest(t);
-        if (!needParents && !needRest) return;
-        ReflectedResource? hierarchy;
+        var needRest = _usesStrands && !_restSent && HasPlayerRest(t);
+        Volatile.Write(ref _retryRestAt, needRest ? BoneRuntime.Host.TickMs + 1000 : long.MaxValue);
+        if (t == null || (_skeletonSent && !needRest) || !ReflectedResources.Available) return;
         try
         {
-            hierarchy = ReflectedResources.Get(PlayerSkeleton, "keen::ModelHierarchyResource");
-        }
-        catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException)
-        {
-            Warn($"the player skeleton can't be read, so where a mod's bone is stays unknown: {e.Message}");
-            return;
-        }
-        if (hierarchy is null) return;
-        if (needParents)
-        {
-            try
-            {
-                SendSkeleton(hierarchy.GetAll<long>("jointParentIndices"));
-            }
-            catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException)
-            {
-                Warn($"the player skeleton can't be read, so where a mod's bone is stays unknown: {e.Message}");
-            }
-        }
-        if (needRest)
-        {
-            try
-            {
-                var parents = ReadParents(hierarchy);
-                var rest = parents is not null ? ReadPlayerRest(hierarchy, parents) : null;
-                if (rest is not null) SendPlayerRest(rest);
-            }
-            catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException or InvalidCastException)
+            var hierarchy = ReflectedResources.Get(PlayerSkeleton, "keen::ModelHierarchyResource");
+            if (hierarchy is null || ResourceStore.Read(hierarchy.Id) is not { } bytes) return;
+            var raw = ResourceLayout.GetAll<long>(bytes, hierarchy.Type, "jointParentIndices", null);
+            if (!_skeletonSent) SendSkeleton(raw);
+            if (!needRest || !_skeletonSent || raw.Length != PlayerJoints) return;
+            var rest = ReadPlayerRest(hierarchy, ToParents(raw), bytes);
+            if (rest is not null && SendPlayerRest(rest))
+                Volatile.Write(ref _retryRestAt, long.MaxValue);
+            else if (!_restWarned)
             {
                 _restWarned = true;
-                Warn($"the player skeleton's rest pose can't be read, so strands show at rest: {e.Message}");
+                Warn("the player's bind pose is unavailable, so strands show at rest until it can be read");
             }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidDataException or InvalidOperationException or InvalidCastException)
+        {
+            if (_restWarned) return;
+            _restWarned = true;
+            Warn($"the player skeleton can't be read, so where a mod's bone is stays unknown: {e.Message}");
         }
     }
 
@@ -280,12 +276,6 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         if (t == null || joints.Count != PlayerJoints) return;
         var parents = ToParents(joints);
         fixed (ushort* p = parents) _skeletonSent = t->SetPlayerSkeleton(Owner, p, (uint)parents.Length) == Ok;
-    }
-
-    private static ushort[]? ReadParents(ReflectedResource hierarchy)
-    {
-        var raw = hierarchy.GetAll<long>("jointParentIndices");
-        return raw.Length == PlayerJoints ? ToParents(raw) : null;
     }
 
     private static ushort[] ToParents(IReadOnlyList<long> joints)
@@ -300,23 +290,26 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
     /// <c>defaultPoseJoints</c> when its chained matrices agree with the inverse of <c>skinToJointMatrices</c> within
     /// 0.1 mm (and 1e-4 on linear terms); otherwise derives parent-local TRS directly from <c>skinToJointMatrices</c>
     /// so the solver's bind always matches the matrices the skin was made with.</summary>
-    internal static RestJointRow[]? ReadPlayerRest(ReflectedResource hierarchy, IReadOnlyList<ushort> parents)
+    internal static RestJointRow[]? ReadPlayerRest(ReflectedResource hierarchy, IReadOnlyList<ushort> parents, byte[]? snapshot = null)
     {
         if (parents.Count != PlayerJoints) return null;
+        snapshot ??= ResourceStore.Read(hierarchy.Id);
+        if (snapshot is null) return null;
+        float[] Read(string list, string field) => ResourceLayout.GetAll<float>(snapshot, hierarchy.Type, list, field);
         RestJointRow[]? fromDefault = null;
         try
         {
             // defaultPoseJoints is padded to alignedJointCount (104 for the 102-joint player skeleton): take the first 102.
-            var ox = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.x");
-            var oy = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.y");
-            var oz = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.z");
-            var ow = hierarchy.GetAll<float>("defaultPoseJoints", "orientation.w");
-            var px = hierarchy.GetAll<float>("defaultPoseJoints", "position.x");
-            var py = hierarchy.GetAll<float>("defaultPoseJoints", "position.y");
-            var pz = hierarchy.GetAll<float>("defaultPoseJoints", "position.z");
-            var sx = hierarchy.GetAll<float>("defaultPoseJoints", "scale.x");
-            var sy = hierarchy.GetAll<float>("defaultPoseJoints", "scale.y");
-            var sz = hierarchy.GetAll<float>("defaultPoseJoints", "scale.z");
+            var ox = Read("defaultPoseJoints", "orientation.x");
+            var oy = Read("defaultPoseJoints", "orientation.y");
+            var oz = Read("defaultPoseJoints", "orientation.z");
+            var ow = Read("defaultPoseJoints", "orientation.w");
+            var px = Read("defaultPoseJoints", "position.x");
+            var py = Read("defaultPoseJoints", "position.y");
+            var pz = Read("defaultPoseJoints", "position.z");
+            var sx = Read("defaultPoseJoints", "scale.x");
+            var sy = Read("defaultPoseJoints", "scale.y");
+            var sz = Read("defaultPoseJoints", "scale.z");
             if (ox.Length >= PlayerJoints && oy.Length >= PlayerJoints && oz.Length >= PlayerJoints && ow.Length >= PlayerJoints &&
                 px.Length >= PlayerJoints && py.Length >= PlayerJoints && pz.Length >= PlayerJoints &&
                 sx.Length >= PlayerJoints && sy.Length >= PlayerJoints && sz.Length >= PlayerJoints)
@@ -341,18 +334,18 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         double[][]? invBinds = null;
         try
         {
-            var rxx = hierarchy.GetAll<float>("skinToJointMatrices", "rot.x.x");
-            var rxy = hierarchy.GetAll<float>("skinToJointMatrices", "rot.x.y");
-            var rxz = hierarchy.GetAll<float>("skinToJointMatrices", "rot.x.z");
-            var ryx = hierarchy.GetAll<float>("skinToJointMatrices", "rot.y.x");
-            var ryy = hierarchy.GetAll<float>("skinToJointMatrices", "rot.y.y");
-            var ryz = hierarchy.GetAll<float>("skinToJointMatrices", "rot.y.z");
-            var rzx = hierarchy.GetAll<float>("skinToJointMatrices", "rot.z.x");
-            var rzy = hierarchy.GetAll<float>("skinToJointMatrices", "rot.z.y");
-            var rzz = hierarchy.GetAll<float>("skinToJointMatrices", "rot.z.z");
-            var tx = hierarchy.GetAll<float>("skinToJointMatrices", "pos.x");
-            var ty = hierarchy.GetAll<float>("skinToJointMatrices", "pos.y");
-            var tz = hierarchy.GetAll<float>("skinToJointMatrices", "pos.z");
+            var rxx = Read("skinToJointMatrices", "rot.x.x");
+            var rxy = Read("skinToJointMatrices", "rot.x.y");
+            var rxz = Read("skinToJointMatrices", "rot.x.z");
+            var ryx = Read("skinToJointMatrices", "rot.y.x");
+            var ryy = Read("skinToJointMatrices", "rot.y.y");
+            var ryz = Read("skinToJointMatrices", "rot.y.z");
+            var rzx = Read("skinToJointMatrices", "rot.z.x");
+            var rzy = Read("skinToJointMatrices", "rot.z.y");
+            var rzz = Read("skinToJointMatrices", "rot.z.z");
+            var tx = Read("skinToJointMatrices", "pos.x");
+            var ty = Read("skinToJointMatrices", "pos.y");
+            var tz = Read("skinToJointMatrices", "pos.z");
             if (rxx.Length >= PlayerJoints && rxy.Length >= PlayerJoints && rxz.Length >= PlayerJoints &&
                 ryx.Length >= PlayerJoints && ryy.Length >= PlayerJoints && ryz.Length >= PlayerJoints &&
                 rzx.Length >= PlayerJoints && rzy.Length >= PlayerJoints && rzz.Length >= PlayerJoints &&
