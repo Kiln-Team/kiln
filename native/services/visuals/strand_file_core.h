@@ -252,6 +252,11 @@ private:
 
 inline bool in_range(float v, float lo, float hi) noexcept { return std::isfinite(v) && v >= lo && v <= hi; }
 
+inline double local_length(const kop::Joint& joint) noexcept {
+    const double x = joint.place[0], y = joint.place[1], z = joint.place[2];
+    return std::sqrt(x * x + y * y + z * z);
+}
+
 inline bool read_pose_joints(Cursor& cur, uint32_t own, std::vector<kop::Joint>& out, const char* what,
                              const char** why) {
     auto refuse = [&](const char* reason) {
@@ -449,6 +454,15 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         } else {
             if (!detail::read_pose_joints(cur, own, body.rest, "KST1 female rest pose is truncated", why)) return false;
         }
+        for (uint32_t i = 0; i < own; ++i) {
+            for (int axis = 0; axis < 3; ++axis)
+                if (std::fabs(parsed.bind[i].place[axis]) > 100.f || std::fabs(body.rest[i].place[axis]) > 100.f)
+                    return refuse("KST1 local joint position exceeds 100 m");
+            const double bind = detail::local_length(parsed.bind[i]), rest = detail::local_length(body.rest[i]);
+            // The cook checks 1 mm before rounding both positions to float32.
+            if (std::fabs(rest - bind) > 0.001 + std::max(bind, rest) * 0x1p-23)
+                return refuse("KST1 rest link differs from bind by more than 1 mm");
+        }
 
         const uint32_t valid_mask =
             collider_count == 32 ? 0xffffffffu : (collider_count == 0 ? 0u : ((1u << collider_count) - 1u));
@@ -515,6 +529,13 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
             if (!reached_root) return refuse("KST1 strand tip is not a descendant of its root along one branch");
             if (chain.size() < kMinStrandBones || chain.size() > kMaxStrandBones)
                 return refuse("KST1 strand length must be between 2 and 153 bones");
+            for (uint16_t b : chain) {
+                if (b == st.root_joint) continue;
+                const auto i = b - kGameJoints;
+                for (double length : {detail::local_length(parsed.bind[i]), detail::local_length(body.rest[i])})
+                    if (static_cast<float>(length) < 1.e-6f || static_cast<float>(length) > 10.f)
+                        return refuse("KST1 strand link must measure between 0.000001 and 10 m");
+            }
 
             for (uint16_t b : chain) {
                 const uint32_t own_idx = b - kGameJoints;

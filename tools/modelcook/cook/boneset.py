@@ -394,6 +394,18 @@ def _poses_differ(a, b):
     return False
 
 
+def _check_strand_transforms(bones, where):
+    for node in [*bones.player.values(), *bones.own]:
+        if not all(math.isfinite(x) for row in bones.world[node] for x in row):
+            raise BoneSetError(f"{where}: {bones.file}: bone {bones.names[node]!r} has a non-finite transform, correct it and export again")
+
+
+def _check_strand_positions(names, local, where):
+    for name, (pos, _) in zip(names, local, strict=True):
+        if any(abs(x) > 100 for x in pos):
+            raise BoneSetError(f"{where}: move bone {name!r} within 100 m of its parent on every axis")
+
+
 def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, player, where):
     """Read and validate a resting-pose glTF file (no mesh needed) against the set's bind armature.
     Returns (rest_world_game, rest_local, warnings). Refuses missing own bones, changed parents, link-length
@@ -402,6 +414,7 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
     if not p.is_file():
         raise BoneSetError(f"{where}: {p.name} is not in the mod's folder: export the resting pose glTF there")
     rb = read_bones(p)
+    _check_strand_transforms(rb, where)
     moved = _check_players(rb, player)
     if moved:
         raise BoneSetError(f"{where}: {moved[0]}")
@@ -449,6 +462,7 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
                 f"{where}: {rb.file}: bone {rb.names[node]!r} is not at scale 1: {bad}. "
                 "Apply the armature's transforms without scaling bones (in Blender: Ctrl+A, All Transforms)")
     rest_local = [_local(player.bind[p] if p < GAME_JOINTS else rest_world[p - GAME_JOINTS], w) for p, w in zip(bind_parents, rest_world)]
+    _check_strand_positions(bind_names, rest_local, f"{where}: {rb.file}")
     warns = body_warning(rb.file, rb.bodies)
     if not _poses_differ(rest_world, bind_world):
         warns.append(f"{where}: {rb.file}: the rest file has the same pose as the model; was the pose exported?")
@@ -485,6 +499,8 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
                 raise BoneSetError(f"{where}.female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
 
     bones = read_bones(path)
+    if strands:
+        _check_strand_transforms(bones, f"{where}.model")
     warnings = _check_players(bones, player)
     _check_own(bones)
     for node in [*bones.player.values(), *bones.own]:
@@ -497,6 +513,8 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
     bind = [bones.world[node] for node in bones.own]
     bind_local = [_local(player.bind[p] if p < GAME_JOINTS else bind[p - GAME_JOINTS], b) for p, b in zip(parents, bind)]
     names = [bones.names[node] for node in bones.own]
+    if strands:
+        _check_strand_positions(names, bind_local, f"{where}.model: {bones.file}")
     full = f"{mod}:{name}"
     try:
         chains = tuple(replace(PH.parse_chain(c, f"{where}.swing[{i}]"), from_set=True) for i, c in enumerate(swing))
@@ -537,11 +555,13 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
         bind_local=bind_local, rest_world=rest_world,
     )
     if parsed_strands:
-        body0 = _build_strand_body(out, parsed_strands, rest_local, rest_world, bones.file, player, f"{where}.strands")
+        rest_field = f"{where}.rest: {Path(rest).name}" if rest is not None else None
+        body0 = _build_strand_body(out, parsed_strands, rest_local, rest_world, bones.file, player, f"{where}.strands", rest_field)
         bodies = [body0]
         if female is not None and (female.get("rest") is not None or parsed_female_strands is not None):
             fem_world, fem_local = rest_world, rest_local
             if female.get("rest") is not None:
+                rest_field = f"{where}.female.rest: {Path(female['rest']).name}"
                 fw, fl, fw_warn = _read_rest_pose(female["rest"], bones.file, names, parents, bind, player, f"{where}.female.rest")
                 out.warnings += [w for w in fw_warn if w not in out.warnings]
                 if _poses_differ(fw, bind):
@@ -550,7 +570,7 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
                     fem_world, fem_local = bind, bind_local
             fem_strands = parsed_female_strands if parsed_female_strands is not None else parsed_strands
             fem_where = f"{where}.female.strands" if parsed_female_strands is not None else f"{where}.strands"
-            body1 = _build_strand_body(out, fem_strands, fem_local, fem_world, bones.file, player, fem_where)
+            body1 = _build_strand_body(out, fem_strands, fem_local, fem_world, bones.file, player, fem_where, rest_field)
             bodies.append(body1)
         out.bodies = tuple(bodies)
         out.strands = body0.strands
@@ -607,7 +627,7 @@ def _strand_collider_joint(name, own_idx):
     return GAME_JOINTS + oi if oi is not None else None
 
 
-def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, player, where):
+def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, player, where, rest_field):
     """Validate one body's strand chains, carrier-before-dependant order, custom colliders, baked settings and supports (using that body's resting pose)."""
     names, parents, bind = out.names, out.parents, out.bind
     own_idx = {n: i for i, n in enumerate(names)}
@@ -640,10 +660,14 @@ def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, p
             raise BoneSetError(f"{s.where}: {len(chain)} bones from {s.root_joint!r} to {s.tip_joint!r}: a strand takes {ST.MIN_BONES} to {ST.MAX_BONES} bones")
         for a, b in zip(chain, chain[1:]):
             seg = math.dist(CH.pos(bind[a - GAME_JOINTS]), CH.pos(bind[b - GAME_JOINTS]))
-            if seg <= ST.WELD_M:
-                raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} sit at the same place: give every link along a strand a length above 0")
+            if seg < ST.WELD_M:
+                raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} sit at the same place: keep each link at least 0.000001 m long")
             if seg > ST.MAX_LINK_LENGTH:
                 raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} are {seg:g} m apart: a strand link takes at most {ST.MAX_LINK_LENGTH:g} m")
+            if rest_field:
+                length = math.dist(CH.pos(rest_world[a - GAME_JOINTS]), CH.pos(rest_world[b - GAME_JOINTS]))
+                if not ST.WELD_M <= length <= ST.MAX_LINK_LENGTH:
+                    raise BoneSetError(f"{rest_field}: keep the resting link from {names[a - GAME_JOINTS]!r} to {names[b - GAME_JOINTS]!r} between 0.000001 and 10 m")
         for j in chain:
             prev = owner[j - GAME_JOINTS]
             if prev is not None:

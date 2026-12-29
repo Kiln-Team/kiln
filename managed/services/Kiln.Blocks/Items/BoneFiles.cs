@@ -279,6 +279,14 @@ internal static class BoneCooked
             IReadOnlyList<CookedPoseJoint> bodyRest = bi == 0
                 ? kbnRest
                 : ReadPoseJoints(b, ref pos, own, maxPose, "KST1 female rest pose is truncated");
+            for (var i = 0; i < own; i++)
+            {
+                var bind = LocalLength(bindPose[i]);
+                var rest = LocalLength(bodyRest[i]);
+                // Allow for rounding both positions to float32 after the cook checks 1 mm.
+                if (Math.Abs(rest - bind) > 0.001 + Math.Max(bind, rest) / (1 << 23))
+                    throw new InvalidDataException("KST1 rest link differs from bind by more than 1 mm");
+            }
 
             var validMask = colliderCount == 32 ? 0xffffffffu : colliderCount == 0 ? 0u : (1u << colliderCount) - 1u;
             var boneOwner = new int[own];
@@ -350,6 +358,8 @@ internal static class BoneCooked
                 foreach (var j in chain)
                 {
                     var oi = j - BodyBoneNames.Joints;
+                    if (j != rootJoint && ((float)LocalLength(bindPose[oi]) is < 1e-6f or > 10 || (float)LocalLength(bodyRest[oi]) is < 1e-6f or > 10))
+                        throw new InvalidDataException("KST1 strand link must measure between 0.000001 and 10 m");
                     if (boneOwner[oi] != -1) throw new InvalidDataException("KST1 two strands share a bone");
                     boneOwner[oi] = si;
                 }
@@ -456,6 +466,14 @@ internal static class BoneCooked
         if (pos != b.Length) throw new InvalidDataException("KST1 payload has unread trailing bytes");
 
         return new CookedBoneSet(bones, swinging, number, HasStrands: true, bindPose, bodies, routes);
+    }
+
+    private static double LocalLength(CookedPoseJoint joint)
+    {
+        double x = joint.PosX, y = joint.PosY, z = joint.PosZ;
+        if (Math.Abs(x) > 100 || Math.Abs(y) > 100 || Math.Abs(z) > 100)
+            throw new InvalidDataException("KST1 local joint position exceeds 100 m");
+        return Math.Sqrt(x * x + y * y + z * z);
     }
 
     private static CookedPoseJoint NormalizePose(float rx, float ry, float rz, float rw, float px, float py, float pz, float maxPose)
