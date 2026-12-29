@@ -12,9 +12,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,18 +31,91 @@ inline constexpr uint32_t kMaxInlineTabs = 16u;
 inline constexpr uint32_t kMaxDirectModTabs = KILN_CHAR_EDITOR_MAX_MOD_TABS;  // 6 (slots 10..15)
 inline constexpr uint32_t kTabBarEntryStride = 0x30u;                         // 48 B: +0 u8 idx, +4 UiTexture(16), +0x18 GameText(24)
 inline constexpr uint32_t kMaxTabBarEntries = 16u;                            // 10 vanilla + up to 6 mod slots
+inline constexpr uint32_t kVanillaTabBody = 0u;
+inline constexpr uint32_t kVanillaTabSkin = 1u;
+inline constexpr uint32_t kVanillaTabHair = 2u;
+inline constexpr uint32_t kVanillaTabHairColor = 3u;
+inline constexpr uint32_t kVanillaTabBeard = 4u;
+inline constexpr uint32_t kVanillaTabBeardColor = 5u;
+inline constexpr uint32_t kVanillaTabEye = 6u;
+inline constexpr uint32_t kVanillaTabEyeBrow = 7u;
+inline constexpr uint32_t kVanillaTabVoice = 8u;
+inline constexpr uint32_t kVanillaTabName = 9u;
+
+// The tab the page moves to when its current tab is a Kiln tab that is gone (Name in the creator, Body in the barber).
+constexpr uint32_t fallback_tab_index(uint32_t mode) noexcept {
+    return mode == KILN_CHAR_EDITOR_MODE_CREATOR ? kVanillaTabName : kVanillaTabBody;
+}
+
 // The barber omits Name from the icon strip, but the page reserves record 9 in both modes.
-// The game indexes the heading by button position. Keep the dense bar indices local to its draw.
+// The game indexes the heading and Q/E/shoulder steps by button position, while page records keep
+// their fixed numbers (0..9 vanilla, 10..15 mod slots). Translate only across the bar call and Next.
 struct TabBarLayout {
-    size_t vanilla;
-    size_t count;
+    static constexpr uint8_t kAbsent = 0xffu;
+
+    size_t vanilla = 0;
+    size_t count = 0;
+    // button index (0..count-1) -> page record index (0..9 vanilla, 10..15 mod slot); kAbsent means identity.
+    std::array<uint8_t, kMaxTabBarEntries> button_to_page = {
+        kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent,
+        kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent};
+    // page record index (0..15) -> button index (0..count-1); kAbsent means absent or identity.
+    std::array<uint8_t, kMaxTabBarEntries> page_to_button = {
+        kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent,
+        kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent};
+
+    constexpr TabBarLayout() noexcept = default;
+    constexpr TabBarLayout(size_t v, size_t c) noexcept : vanilla(v), count(c) {}
+
+    static constexpr TabBarLayout identity(size_t vanilla_count, size_t total_count) noexcept {
+        TabBarLayout l(vanilla_count, total_count);
+        for (size_t b = 0; b < total_count && b < kMaxTabBarEntries; ++b) {
+            const uint8_t p = static_cast<uint8_t>(b < vanilla_count ? b : kVanillaTabCount + (b - vanilla_count));
+            l.button_to_page[b] = p;
+            if (static_cast<uint32_t>(p) < kMaxTabBarEntries) l.page_to_button[p] = static_cast<uint8_t>(b);
+        }
+        return l;
+    }
+
+    constexpr bool has_permutation() const noexcept {
+        return count > 0 && button_to_page[0] != kAbsent;
+    }
 
     constexpr uint64_t page_index(uint64_t button) const noexcept {
+        if (has_permutation() && button < count && button < kMaxTabBarEntries && button_to_page[button] != kAbsent)
+            return button_to_page[button];
         return button < vanilla ? button : kVanillaTabCount + (button - vanilla);
     }
+
     constexpr uint64_t button_index(uint64_t page) const noexcept {
+        if (has_permutation()) {
+            if (page < kMaxTabBarEntries && page_to_button[page] != kAbsent) return page_to_button[page];
+            return count;
+        }
         return page < kVanillaTabCount ? page : vanilla + (page - kVanillaTabCount);
     }
+
+    constexpr bool is_identity() const noexcept {
+        for (size_t b = 0; b < count && b < kMaxTabBarEntries; ++b) {
+            const uint64_t expected = b < vanilla ? b : kVanillaTabCount + (b - vanilla);
+            if (page_index(b) != expected) return false;
+        }
+        return true;
+    }
+
+    constexpr bool is_mod_button(uint64_t button) const noexcept {
+        return button < count && page_index(button) >= kVanillaTabCount;
+    }
+
+    constexpr uint64_t next_page(uint64_t current_page, uint32_t mode) const noexcept {
+        if (count == 0) return fallback_tab_index(mode);
+        const uint64_t b = button_index(current_page);
+        if (b >= count || page_index(b) != current_page) return fallback_tab_index(mode);
+        if (b + 1 < count) return page_index(b + 1);
+        if (mode == KILN_CHAR_EDITOR_MODE_CREATOR) return kVanillaTabName;
+        return page_index(0);
+    }
+
     constexpr float icon_side() const noexcept {
         constexpr size_t side = 50;  // kiln-game-value: sigdb ui/CustomizationTabBarSizeTap
         constexpr size_t gap = 10;   // kiln-game-value: sigdb ui/CustomizationTabBar (xmm9, test_bar_layout)
@@ -107,17 +182,6 @@ inline constexpr uint32_t kSetupEyeBrowColorOff = 0x20u;
 inline constexpr uint32_t kSetupEyeColorOff = 0x24u;
 inline constexpr uint32_t kSetupNewProportionsOff = 0x28u;
 
-inline constexpr uint32_t kVanillaTabBody = 0u;
-inline constexpr uint32_t kVanillaTabSkin = 1u;
-inline constexpr uint32_t kVanillaTabHair = 2u;
-inline constexpr uint32_t kVanillaTabHairColor = 3u;
-inline constexpr uint32_t kVanillaTabBeard = 4u;
-inline constexpr uint32_t kVanillaTabBeardColor = 5u;
-inline constexpr uint32_t kVanillaTabEye = 6u;
-inline constexpr uint32_t kVanillaTabEyeBrow = 7u;
-inline constexpr uint32_t kVanillaTabVoice = 8u;
-inline constexpr uint32_t kVanillaTabName = 9u;
-
 // Convert Kiln Color (0xRRGGBBAA) to game keen::Color (0xAABBGGRR).
 constexpr uint32_t rgba_to_abgr(uint32_t rgba) noexcept {
     const uint32_t r = (rgba >> 24) & 0xffu;
@@ -175,6 +239,25 @@ struct RowDef {
     std::vector<ItemDef> items;
 };
 
+struct TabRefDef {
+    uint32_t kind = KILN_CHAR_EDITOR_TAB_REF_NONE;
+    uint32_t game_tab = 0;
+    KilnOwner owner = 0;
+    uint64_t tab_id = 0;
+    std::string mod_id;
+    std::string mod_id_lower;
+    std::string tab_name;
+};
+
+struct TabOrderWish {
+    KilnOwner owner = 0;
+    uint64_t order_id = 0;
+    uint64_t seq = 0;
+    uint32_t modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    std::string mod_id;
+    std::vector<TabRefDef> tabs;
+};
+
 struct TabDef {
     KilnOwner owner = 0;
     uint64_t tab_id = 0;
@@ -184,6 +267,11 @@ struct TabDef {
     uint32_t camera = KILN_CHAR_EDITOR_CAM_DEFAULT;
     uint64_t icon_image_key = 0;
     std::string title;
+    std::string mod_id;
+    std::string mod_id_lower;
+    std::string tab_name;
+    uint32_t place_kind = KILN_CHAR_EDITOR_PLACE_NONE;
+    TabRefDef place_target{};
     std::vector<RowDef> rows;
 };
 
@@ -342,11 +430,6 @@ struct EffectivePreview {
     uint32_t beard_color_id = 0;
 };
 
-// The tab the page moves to when its current tab is a Kiln tab that is gone (Name in the creator, Body in the barber).
-constexpr uint32_t fallback_tab_index(uint32_t mode) noexcept {
-    return mode == KILN_CHAR_EDITOR_MODE_CREATOR ? kVanillaTabName : kVanillaTabBody;
-}
-
 // True when the page's current tab names a Kiln tab at or past the tabs this frame has. The game indexes its tab list
 // with the current tab without a bounds check, so such an index must be moved back before the page reads it. Never
 // true for the game's own tabs (0..9).
@@ -362,11 +445,18 @@ std::string format_slider_value(float v, float step);
 // Core state machine (thread-safe via internal mutex).
 class Core {
 public:
+    using LogFn = std::function<void(std::string_view)>;
+
     Core();
+
+    void set_logger(LogFn fn);
 
     // ---- API methods (any thread) ----
     KilnResult set_tab(KilnOwner owner, const KilnCharEditorTab* tab);
     KilnResult remove_tab(KilnOwner owner, uint64_t tab_id);
+    KilnResult set_tab_order(KilnOwner owner, const KilnCharEditorTabOrder* order);
+    KilnResult remove_tab_order(KilnOwner owner, uint64_t order_id);
+    KilnResult get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
     // Both drop the owner's images; their native image pool keys are appended to released_pool_keys (the bridge
     // releases them from the pool).
     KilnResult clear_owner(KilnOwner owner, std::vector<uint64_t>* released_pool_keys = nullptr);
@@ -454,11 +544,25 @@ public:
     // ---- Native UI tab & rendering helpers (UI thread) ----
     // A client without the optional bar layout hooks still offers every mod through one More entry.
     void use_pager_only();
+    // Fallback when an optional ordering hook is unavailable: keep mods' tabs at the end in default order.
+    void use_default_tab_order_only();
+    // True once on the first frame after on_creator_begin so the page can open on the first tab of the order.
+    bool take_opening_tab_pending(uint32_t mode);
+    // Computes active mod tab slots (10..15) and the permuted TabBarLayout for `mode` in one atomic snapshot.
+    void compute_bar_layout(uint32_t mode, std::vector<SlotAssignment>* out_slots, TabBarLayout* out_layout);
     // Computes active mod tab slots for `mode` (0..6 slots -> indices 10..15).
     std::vector<SlotAssignment> compute_slots(uint32_t mode);
-    // Builds combined TabBarEntryRaw vector (vanilla + mod tabs); returns false if no mod tabs apply.
+    // Builds combined TabBarEntryRaw vector in `layout` button order; returns false when vanilla stays untouched.
+    static bool build_tab_bar(const TabBarLayout& layout, const std::vector<SlotAssignment>& slots,
+                              const TabBarEntryRaw* vanilla, size_t vanilla_count,
+                              std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
+    // Legacy identity overload (appends slots after vanilla in default order).
     static bool build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
                               std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
+    // Keeps the selected mod tab selected across live reorders, or falls back to Name (creator) / Body (barber)
+    // when the tab loses its owner or goes out of bounds.
+    uint64_t reconcile_selected_tab(uint32_t mode, uint64_t current_tab, std::vector<SlotAssignment>* frame_slots,
+                                    uint64_t frame_tab_count);
     // Returns requested camera view for tab_index (10..15), or CAM_DEFAULT.
     uint32_t slot_camera(uint32_t mode, uint32_t tab_index);
     // Reject a slot that changed hands since the page built the tab bar.
@@ -485,33 +589,58 @@ private:
         KilnCharEditorPreview data{};
     };
 
+    struct ResolvedMode {
+        std::vector<SlotAssignment> slots;
+        std::vector<const TabDef*> more_tabs;
+        TabBarLayout layout{};
+        // Expanded order for get_tab_order: bar order with More expanded to its pills in resolved order.
+        struct OrderedItem {
+            bool is_game = false;
+            uint32_t game_tab = 0;
+            uint32_t slot_index = 0;
+            bool in_more = false;
+            const TabDef* mod_tab = nullptr;
+        };
+        std::vector<OrderedItem> ordered_items;
+    };
+
     void push_event_locked(const KilnCharEditorEvent& ev);
     KilnResult set_draft_locked(const uint8_t* setup44);
     void clear_editor_previews_locked(bool also_creator_visuals);
     // Pointers into tabs_: valid only while mu_ is held (per-frame callers copy what they keep, never every tab).
     std::vector<const TabDef*> sorted_tabs_for_mode_locked(uint32_t mode) const;
-    std::vector<SlotAssignment> compute_slots_locked(uint32_t mode) const;
+    size_t pick_overflow_index_locked(const std::vector<const TabDef*>& more_tabs) const;
+    ResolvedMode resolve_mode_locked(uint32_t mode, std::vector<std::string>* out_logs);
+    void flush_logs(const LogFn& fn, const std::vector<std::string>& logs) const;
     void render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events);
 
     void erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys);
 
     std::mutex mu_;
+    LogFn log_fn_;
+    std::set<std::string> logged_warnings_;
 
     std::vector<KilnOwner> revoked_;
     std::vector<TabDef> tabs_;
+    std::vector<TabOrderWish> tab_orders_;
     std::vector<PreviewEntry> previews_;
     std::vector<ImageAsset> images_;
+    uint64_t next_order_seq_ = 1;
     uint64_t next_preview_seq_ = 1;
     uint64_t next_pool_key_ = 1;
     uint32_t image_epoch_ = 0;
 
     bool pager_only_ = false;
+    bool default_order_only_ = false;
     size_t direct_count_locked(size_t visible) const;
-    // Overflow pager selection relative to the first tab under More.
+    // Overflow pager selection relative to the first tab under More (plus stable identity across reorders).
     uint32_t overflow_selected_ = 0;
+    KilnOwner overflow_selected_owner_ = 0;
+    uint64_t overflow_selected_tab_id_ = 0;
 
     // Lifecycle state
     uint32_t mode_ = KILN_CHAR_EDITOR_MODE_NONE;
+    bool opening_tab_pending_ = false;
     uint16_t slot_ = 0xffffu;
     bool has_guid_ = false;
     std::array<uint8_t, 16> guid_{};

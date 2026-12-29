@@ -138,7 +138,7 @@ struct Layout {
     ControllerLayout controller{};
 
     // CustomizationPage / Barber
-    int64_t page_draft = 0, page_modified = 0, page_current_tab = 0, tab_stride = 0;
+    int64_t page_draft = 0, page_modified = 0, page_current_tab = 0, tab_stride = 0, grid_resync = 0;
     int64_t draft_shown = 0;
     int64_t camera_bundle = 0, cam_creation_head = 0, cam_barber_head = 0, cam_creation_eyes = 0, cam_barber_eyes = 0,
             cam_barber_body = 0;
@@ -236,6 +236,11 @@ struct PageTls {
     bool in_barber = false;
     bool in_tab_bar = false;
     bool pad_control = false;
+    bool is_opening_frame = false;
+    bool has_custom_layout = false;
+    bool has_bar_layout = false;
+    bool slot_lost_in_grid = false;
+    uint64_t page_after_bar = 0;
     TabBarLayout bar_layout{};
     std::vector<SlotAssignment> tab_slots;
     std::vector<TabBarEntryRaw> tab_bar_entries;
@@ -1266,6 +1271,7 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.draft = ev.draft;
     t_page.reset = ev.reset;
     const bool open = g_core.current_mode() == t_page.mode;
+    t_page.is_opening_frame = !open || g_core.take_opening_tab_pending(t_page.mode);
     if (!open || ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
         g_scroll_offset = 0.0f;
         g_scroll_mode = t_page.mode;
@@ -1273,6 +1279,11 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     }
     t_page.tabs_data = 0;
     t_page.tab_count = kVanillaTabCount;
+    t_page.has_custom_layout = false;
+    t_page.has_bar_layout = false;
+    t_page.slot_lost_in_grid = false;
+    t_page.page_after_bar = 0;
+    t_page.bar_layout = TabBarLayout{};
     t_page.tab_slots.clear();
     t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
     t_page.text_cur.clear();
@@ -1343,13 +1354,24 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     if (state) {
         const auto st_addr = reinterpret_cast<uintptr_t>(state);
         if (rd(st_addr + static_cast<uintptr_t>(g_l.page_current_tab), cur_tab)) {
-            const uint64_t clamped = g_core.clamp_tab_index(mode, cur_tab);
-            if (clamped != cur_tab) {
-                wr(st_addr + static_cast<uintptr_t>(g_l.page_current_tab), clamped);
-                cur_tab = clamped;
+            if (t_page.has_bar_layout && !t_page.slot_lost_in_grid && t_page.page_after_bar != kVanillaTabName &&
+                cur_tab == t_page.page_after_bar + 1) {
+                // CustomizationPage handles Next by incrementing current_tab in page-record space.
+                // Follow the visual tab bar order instead.
+                const uint64_t next = t_page.bar_layout.next_page(t_page.page_after_bar, mode);
+                if (next != cur_tab) {
+                    wr(st_addr + static_cast<uintptr_t>(g_l.page_current_tab), next);
+                    cur_tab = next;
+                }
+            } else {
+                const uint64_t clamped = g_core.clamp_tab_index(mode, cur_tab);
+                if (clamped != cur_tab) {
+                    wr(st_addr + static_cast<uintptr_t>(g_l.page_current_tab), clamped);
+                    cur_tab = clamped;
+                }
             }
         }
-        if (cur_tab >= kVanillaTabCount && (cur_tab != t_page.prev_tab || reset)) {
+        if (cur_tab >= kVanillaTabCount && (cur_tab != t_page.prev_tab || reset || t_page.is_opening_frame)) {
             const uint32_t cam = g_core.slot_camera(mode, static_cast<uint32_t>(cur_tab));
             if (cam != KILN_CHAR_EDITOR_CAM_DEFAULT) apply_camera_preset(view_out, mode, cam);
         }
@@ -1381,9 +1403,15 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count != kVanillaTabCount || hdr.cap < kMaxInlineTabs)
         return;
 
-    // Bind the bar, its labels and icons to exactly the slots appended here, even if a mod changes tabs mid-frame.
-    auto slots = g_core.compute_slots(mode);
-    if (slots.empty()) return;
+    // Bind the bar, its labels, its order and its icons to one atomic snapshot for this frame.
+    std::vector<SlotAssignment> slots;
+    TabBarLayout layout{};
+    g_core.compute_bar_layout(mode, &slots, &layout);
+    t_page.bar_layout = layout;
+    if (slots.empty()) {
+        t_page.has_custom_layout = !layout.is_identity();
+        return;
+    }
     const size_t add_n = slots.size();
     const auto base = reinterpret_cast<uintptr_t>(hdr.data);
 
@@ -1426,20 +1454,44 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     if (wr(tabs_addr + 8, new_count)) {
         t_page.tab_count = new_count;
         t_page.tab_slots = std::move(slots);
+        t_page.has_custom_layout = true;
     }
 }
 
-// Moves the page's current tab back when it names a Kiln tab this frame does not have (a mod removed its tab or
-// unloaded while it was selected, or native tabs faulted). CustomizationPage reads tabs[current] right after the tab
-// bar returns, with no bounds check, so this runs before the bar reads it. The game's own tab indices are never touched.
+// Reconciles the page's current tab before the tab bar or grid reads it:
+//  - On a fresh opening (after Body's first-preset initialisation and ResetSelections have already run), select the
+//    first tab of the active order.
+//  - If a live reorder shifted the selected mod tab to a different slot, follow it so the selected page stays selected.
+//  - If the selected Kiln tab lost its owner or went out of range, move focus back to Name (creator) or Body (barber).
 void move_stale_tab_back(void* state) {
     if (!state) return;
-    const uintptr_t at = reinterpret_cast<uintptr_t>(state) + static_cast<uintptr_t>(g_l.page_current_tab);
+    const auto st = reinterpret_cast<uintptr_t>(state);
+    const uintptr_t at = st + static_cast<uintptr_t>(g_l.page_current_tab);
     uint64_t cur = 0;
-    if (!rd(at, cur) || cur < kVanillaTabCount) return;
-    if (!tab_index_stale(cur, t_page.tab_count) && g_core.clamp_tab_index(t_page.mode, cur) == cur) return;
-    g_scroll_was_pad = false;
-    wr(at, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+    if (!rd(at, cur)) return;
+
+    const bool faulted = g_native_faulted.load(std::memory_order_relaxed);
+    if (t_page.is_opening_frame && !faulted && t_page.has_custom_layout && t_page.bar_layout.count > 0) {
+        const uint64_t first = t_page.bar_layout.page_index(0);
+        if (first != cur) {
+            g_scroll_was_pad = false;
+            wr(at, first);
+            if (first < kVanillaTabCount && g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
+        }
+        return;
+    }
+
+    uint64_t next = cur;
+    if (faulted) {
+        if (cur >= kVanillaTabCount) next = fallback_tab_index(t_page.mode);
+    } else {
+        next = g_core.reconcile_selected_tab(t_page.mode, cur, &t_page.tab_slots, t_page.tab_count);
+    }
+    if (next != cur) {
+        g_scroll_was_pad = false;
+        wr(at, next);
+        if (next < kVanillaTabCount && g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
+    }
 }
 
 // After a mod's SetDraft the game's tabs still mark the old choices, and the next pick would write them back into the draft.
@@ -1473,7 +1525,7 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
             g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
                                       g_core.presets().marked());
     }
-    if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !ev.state || t_page.tab_slots.empty()) {
+    if (!t_page.active || g_native_faulted.load(std::memory_order_relaxed) || !ev.entries || !ev.state || !t_page.has_custom_layout) {
         ev.call_original();
         return;
     }
@@ -1484,7 +1536,8 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
     };
     TabBarListView in_list{};
     if (!rd(reinterpret_cast<uintptr_t>(ev.entries), in_list) || !in_list.data ||
-        in_list.count < kVanillaTabName || in_list.count > kVanillaTabCount) {
+        in_list.count < kVanillaTabName || in_list.count > kVanillaTabCount ||
+        in_list.count != t_page.bar_layout.vanilla) {
         ev.call_original();
         return;
     }
@@ -1495,28 +1548,36 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
         return;
     }
 
-    if (!Core::build_tab_bar(t_page.tab_slots, vanilla, static_cast<size_t>(in_list.count), &t_page.tab_bar_entries,
-                             &t_page.tab_bar_labels)) {
+    if (!Core::build_tab_bar(t_page.bar_layout, t_page.tab_slots, vanilla, static_cast<size_t>(in_list.count),
+                             &t_page.tab_bar_entries, &t_page.tab_bar_labels)) {
         ev.call_original();
         return;
     }
-    const TabBarLayout layout{static_cast<size_t>(in_list.count), t_page.tab_bar_entries.size()};
+    const TabBarLayout& layout = t_page.bar_layout;
     const auto current = reinterpret_cast<uintptr_t>(ev.state) + g_l.page_current_tab;
     uint64_t page = 0;
-    if (layout.vanilla != kVanillaTabCount && rd(current, page) && page >= kVanillaTabCount)
-        wr(current, layout.button_index(page));
+    if (rd(current, page)) {
+        const uint64_t btn = layout.button_index(page);
+        if (btn < layout.count && btn != page) wr(current, btn);
+    }
 
     TabBarListView kiln_list{t_page.tab_bar_entries.data(), layout.count};
-    t_page.bar_layout = layout;
     t_page.in_tab_bar = true;
     ev.entries = &kiln_list;
     ev.call_original();
     t_page.in_tab_bar = false;
 
-    // The original bar owns mouse and shoulder changes. Restore the page's record index before it draws the grid.
+    // The original bar owns mouse, Q/E and shoulder changes in visual order. Restore the page's record index
+    // before CustomizationPage draws the grid or Name input.
     uint64_t button = 0;
-    if (layout.vanilla != kVanillaTabCount && rd(current, button) && button >= layout.vanilla)
-        wr(current, layout.page_index(button));
+    if (rd(current, button) && button < layout.count) {
+        const uint64_t mapped = layout.page_index(button);
+        if (mapped != button) wr(current, mapped);
+        t_page.page_after_bar = mapped;
+    } else {
+        rd(current, t_page.page_after_bar);
+    }
+    t_page.has_bar_layout = true;
 }
 
 void hk_tab_bar_size(const gf::ui::customizationTabBar::tap_iconSize::Event& ev) {
@@ -1530,7 +1591,7 @@ void hk_tab_bar_heading(const gf::ui::customizationTabBar::tap_heading::Event& e
     if (!t_page.in_tab_bar || !ev.text || !t_page.state) return;
     uint64_t button = 0;
     if (!rd(reinterpret_cast<uintptr_t>(t_page.state) + g_l.page_current_tab, button) ||
-        button < t_page.bar_layout.vanilla || button >= t_page.bar_layout.count) return;
+        !t_page.bar_layout.is_mod_button(button)) return;
     // NativeTextSetup gives mode 0 and mode 3 the same line flags. Only mode 3 on a relative-width node
     // suppresses preferred width and clips the title. Leave the game's title style, font size and alignment alone.
     const auto text = reinterpret_cast<uintptr_t>(ev.text);
@@ -1542,8 +1603,11 @@ void hk_tab_bar_heading(const gf::ui::customizationTabBar::tap_heading::Event& e
 void hk_tab_bar_icon_tap(const gf::ui::customizationTabBar::tap_iconDraw::Event& ev) {
     if (!t_page.in_tab_bar || g_native_faulted.load(std::memory_order_relaxed) || !ev.imageIdPtr || !ev.frame || !ev.stack) return;
     uint8_t tab_index = 0;
-    if (!rd(reinterpret_cast<uintptr_t>(ev.stack) + kTabBarIdxFromRsp, tab_index) || tab_index < t_page.bar_layout.vanilla) return;
-    const auto index = tab_index - t_page.bar_layout.vanilla;
+    if (!rd(reinterpret_cast<uintptr_t>(ev.stack) + kTabBarIdxFromRsp, tab_index) ||
+        !t_page.bar_layout.is_mod_button(tab_index)) return;
+    const uint64_t page = t_page.bar_layout.page_index(tab_index);
+    if (page < kVanillaTabCount) return;
+    const size_t index = static_cast<size_t>(page - kVanillaTabCount);
     if (index >= t_page.tab_slots.size()) return;
     const auto& slot = t_page.tab_slots[index];
     if (!slot.icon_image_key) return;
@@ -1601,10 +1665,13 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
     const size_t index = tab_type - kVanillaTabCount;
     if (index >= t_page.tab_slots.size() || !g_core.render_slot(t_page.mode, tab_type, ops, &t_page.tab_slots[index])) {
         // A mod went away between the bar and the grid. Do not give another mod that frame's input.
+        t_page.slot_lost_in_grid = true;
         g_scroll_was_pad = false;
-        if (t_page.state)
-            wr(reinterpret_cast<uintptr_t>(t_page.state) + g_l.page_current_tab,
-               static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+        if (t_page.state) {
+            const auto st = reinterpret_cast<uintptr_t>(t_page.state);
+            wr(st + g_l.page_current_tab, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+            if (g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
+        }
     }
     if (ops.faulted()) disable_native_tabs("a native UI widget call faulted while rendering a custom tab");
     // Return false so CustomizationPage does not overwrite draft.B with vanilla tabs' CommitSelections.
@@ -1873,6 +1940,15 @@ KilnResult KILN_CALL api_mark_preset(uint64_t key, uint64_t pick, uint32_t flags
     return g_core.presets().mark(key, pick, flags);
 }
 KilnResult KILN_CALL api_draft_preset(const uint8_t* setup44, uint64_t pick) { return g_core.draft_preset(setup44, pick); }
+KilnResult KILN_CALL api_set_tab_order(KilnOwner owner, const KilnCharEditorTabOrder* order) {
+    return g_core.set_tab_order(owner, order);
+}
+KilnResult KILN_CALL api_remove_tab_order(KilnOwner owner, uint64_t order_id) {
+    return g_core.remove_tab_order(owner, order_id);
+}
+KilnResult KILN_CALL api_get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count) {
+    return g_core.get_tab_order(mode, out, cap, out_count);
+}
 
 const KilnCharacterEditorApi kTable = {
     {sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION},
@@ -1892,6 +1968,9 @@ const KilnCharacterEditorApi kTable = {
     &api_mark_preset,
     &api_draft_preset,
     &api_supply_png,
+    &api_set_tab_order,
+    &api_remove_tab_order,
+    &api_get_tab_order,
 };
 
 // ---- Sigdb resolution & hook installation ----
@@ -1927,6 +2006,8 @@ bool load_native_layout(std::string* why) {
     }
     g_l.frame_bytes = static_cast<int32_t>(frame_last + 1);
     g_l.text_bytes = static_cast<int32_t>(text_last + 4);
+    int64_t resync = 0;
+    if (cst("ui/customization_page.grid_resync", &resync) && resync > 0) g_l.grid_resync = resync;
 
     if (cst("ui/tt.descStyle", &g_l.desc_style) && cst("ui/tt.descText", &desc_text) && cst("ui/tt.descNode", &desc_node) &&
         cst("ui/tt.descShown", &desc_shown) && cst("ui/tt.descAlign", &desc_align) && cst("ui/tt.descWrap", &desc_wrap) &&
@@ -2098,6 +2179,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
     }
 
     kiln::retire::attach(api, owner, &on_owner_retiring);
+    g_core.set_logger([](std::string_view msg) { logf(KILN_LOG_WARN, "%.*s", static_cast<int>(msg.size()), msg.data()); });
     api->register_service(owner, KilnStr{KILN_CHARACTER_EDITOR_SERVICE, sizeof(KILN_CHARACTER_EDITOR_SERVICE) - 1}, &kTable);
 
     const KilnGateFunctionsApi* gf = gf_api();
@@ -2178,6 +2260,10 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             if (!g_subs.tab_bar_size.ok() || !g_subs.tab_bar_heading.ok()) {
                 g_core.use_pager_only();
                 logf(KILN_LOG_WARN, "character_editor: tab sizing or fitted heading unavailable, using More for all mod tabs");
+            }
+            if (g_l.grid_resync <= 0) {
+                g_core.use_default_tab_order_only();
+                logf(KILN_LOG_WARN, "character_editor: grid resync offset unavailable, keeping default tab order");
             }
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS, std::memory_order_relaxed);
             report_cap(kCapNative, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");

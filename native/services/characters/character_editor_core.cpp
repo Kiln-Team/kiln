@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <queue>
 
 namespace kiln::chareditor {
 
@@ -23,6 +24,119 @@ std::string copy_str(KilnStr s) {
     if (!s.ptr || s.len == 0) return {};
     const size_t n = std::min(s.len, kMaxTextLen);
     return std::string(s.ptr, n);
+}
+
+std::string copy_id_str(KilnStr s) {
+    if (!s.ptr || s.len == 0) return {};
+    const size_t n = std::min<size_t>(s.len, KILN_CHAR_EDITOR_ID_CAP - 1u);
+    return std::string(s.ptr, n);
+}
+
+std::string ascii_lower(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (unsigned char c : s) {
+        if (c >= 'A' && c <= 'Z') out.push_back(static_cast<char>(c - 'A' + 'a'));
+        else out.push_back(static_cast<char>(c));
+    }
+    return out;
+}
+
+const char* game_tab_name(uint32_t tab) noexcept {
+    switch (tab) {
+    case kVanillaTabBody: return "Body";
+    case kVanillaTabSkin: return "Skin";
+    case kVanillaTabHair: return "Hair";
+    case kVanillaTabHairColor: return "HairColor";
+    case kVanillaTabBeard: return "Beard";
+    case kVanillaTabBeardColor: return "BeardColor";
+    case kVanillaTabEye: return "Eyes";
+    case kVanillaTabEyeBrow: return "EyeBrows";
+    case kVanillaTabVoice: return "Voice";
+    case kVanillaTabName: return "Name";
+    default: return "Unknown";
+    }
+}
+
+bool parse_tab_ref(const KilnCharEditorTabRef& in, TabRefDef* out) {
+    if (!out || in.size < sizeof(KilnCharEditorTabRef)) return false;
+    TabRefDef ref{};
+    ref.kind = in.kind;
+    if (in.kind == KILN_CHAR_EDITOR_TAB_REF_GAME) {
+        if (in.game_tab >= kVanillaTabCount) return false;
+        ref.game_tab = in.game_tab;
+        *out = std::move(ref);
+        return true;
+    }
+    if (in.kind == KILN_CHAR_EDITOR_TAB_REF_MOD) {
+        if (in.tab_id == 0) return false;
+        ref.owner = in.owner;
+        ref.tab_id = in.tab_id;
+        ref.mod_id = copy_id_str(in.mod_id);
+        ref.mod_id_lower = ascii_lower(ref.mod_id);
+        ref.tab_name = copy_id_str(in.tab_name);
+        if (ref.mod_id.empty() && ref.owner == 0) return false;
+        *out = std::move(ref);
+        return true;
+    }
+    return false;
+}
+
+std::string describe_tab_def(const TabDef& t) {
+    const std::string& label = !t.tab_name.empty() ? t.tab_name : t.title;
+    if (!t.mod_id.empty()) {
+        if (!label.empty()) return t.mod_id + "/" + label;
+        return t.mod_id + "/#" + std::to_string(t.tab_id);
+    }
+    if (!label.empty()) return label;
+    return "tab #" + std::to_string(t.tab_id);
+}
+
+std::string describe_tab_ref(const TabRefDef& r) {
+    if (r.kind == KILN_CHAR_EDITOR_TAB_REF_GAME) return game_tab_name(r.game_tab);
+    if (!r.mod_id.empty()) {
+        if (!r.tab_name.empty()) return r.mod_id + "/" + r.tab_name;
+        return r.mod_id + "/#" + std::to_string(r.tab_id);
+    }
+    if (!r.tab_name.empty()) return r.tab_name;
+    return "owner #" + std::to_string(r.owner) + "/#" + std::to_string(r.tab_id);
+}
+
+std::string describe_order_caller(const TabOrderWish& w) {
+    if (!w.mod_id.empty()) return w.mod_id;
+    return "owner #" + std::to_string(w.owner);
+}
+
+bool ref_matches_tab(const TabRefDef& r, const TabDef& t) {
+    if (r.kind != KILN_CHAR_EDITOR_TAB_REF_MOD || r.tab_id != t.tab_id) return false;
+    if (!r.mod_id_lower.empty()) return !t.mod_id_lower.empty() && r.mod_id_lower == t.mod_id_lower;
+    return r.owner != 0 && r.owner == t.owner;
+}
+
+bool can_reach(const std::vector<std::vector<int>>& adj, int src, int dst) {
+    if (src == dst) return true;
+    const size_t n = adj.size();
+    std::vector<uint8_t> seen(n, 0);
+    std::vector<int> stack;
+    stack.push_back(src);
+    seen[static_cast<size_t>(src)] = 1;
+    while (!stack.empty()) {
+        const int u = stack.back();
+        stack.pop_back();
+        for (int v : adj[static_cast<size_t>(u)]) {
+            if (v == dst) return true;
+            if (!seen[static_cast<size_t>(v)]) {
+                seen[static_cast<size_t>(v)] = 1;
+                stack.push_back(v);
+            }
+        }
+    }
+    return false;
+}
+
+bool has_direct_edge(const std::vector<std::vector<int>>& adj, int u, int v) {
+    const auto& row = adj[static_cast<size_t>(u)];
+    return std::find(row.begin(), row.end(), v) != row.end();
 }
 
 void write_fixed_str(char* dst, size_t cap, std::string_view s, uint16_t* out_len = nullptr) {
@@ -121,8 +235,26 @@ std::string format_slider_value(float v, float step) {
 
 Core::Core() = default;
 
+void Core::set_logger(LogFn fn) {
+    std::lock_guard lk(mu_);
+    log_fn_ = std::move(fn);
+}
+
+void Core::flush_logs(const LogFn& fn, const std::vector<std::string>& logs) const {
+    if (!fn || logs.empty()) return;
+    for (const auto& msg : logs) fn(msg);
+}
+
 void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
     tabs_.erase(std::remove_if(tabs_.begin(), tabs_.end(), [owner](const TabDef& t) { return t.owner == owner; }), tabs_.end());
+    tab_orders_.erase(
+        std::remove_if(tab_orders_.begin(), tab_orders_.end(), [owner](const TabOrderWish& w) { return w.owner == owner; }),
+        tab_orders_.end());
+    if (overflow_selected_owner_ == owner) {
+        overflow_selected_owner_ = 0;
+        overflow_selected_tab_id_ = 0;
+        overflow_selected_ = 0;
+    }
     previews_.erase(std::remove_if(previews_.begin(), previews_.end(), [owner](const PreviewEntry& p) { return p.owner == owner; }),
                     previews_.end());
     if (released_pool_keys) {
@@ -143,7 +275,8 @@ void Core::mark_owner_revoked(KilnOwner owner, std::vector<uint64_t>* released_p
 }
 
 KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
-    if (!owner || !tab || tab->size < sizeof(KilnCharEditorTab)) return KILN_ERR_INVALID_ARGUMENT;
+    constexpr size_t kTabBaseSize = offsetof(KilnCharEditorTab, mod_id);
+    if (!owner || !tab || tab->size < kTabBaseSize) return KILN_ERR_INVALID_ARGUMENT;
     if (tab->tab_id == 0) return KILN_ERR_INVALID_ARGUMENT;
     if (tab->row_count > 0 && !tab->rows) return KILN_ERR_INVALID_ARGUMENT;
 
@@ -159,6 +292,17 @@ KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
     def.icon_image_key = tab->icon_image_key;
     def.title = copy_str(tab->title);
     if (def.title.empty()) def.title = "Custom";
+
+    if (tab->size >= sizeof(KilnCharEditorTab)) {
+        def.mod_id = copy_id_str(tab->mod_id);
+        def.mod_id_lower = ascii_lower(def.mod_id);
+        def.tab_name = copy_id_str(tab->tab_name);
+        if (tab->place_kind > KILN_CHAR_EDITOR_PLACE_AFTER) return KILN_ERR_INVALID_ARGUMENT;
+        def.place_kind = tab->place_kind;
+        if (def.place_kind == KILN_CHAR_EDITOR_PLACE_BEFORE || def.place_kind == KILN_CHAR_EDITOR_PLACE_AFTER) {
+            if (!parse_tab_ref(tab->place_target, &def.place_target)) return KILN_ERR_INVALID_ARGUMENT;
+        }
+    }
 
     def.rows.reserve(tab->row_count);
     for (uint32_t i = 0; i < tab->row_count; ++i) {
@@ -218,6 +362,105 @@ KilnResult Core::remove_tab(KilnOwner owner, uint64_t tab_id) {
                                  [owner, tab_id](const TabDef& t) { return t.owner == owner && t.tab_id == tab_id; });
     if (it == tabs_.end()) return KILN_ERR_NOT_FOUND;
     tabs_.erase(it);
+    if (overflow_selected_owner_ == owner && overflow_selected_tab_id_ == tab_id) {
+        overflow_selected_owner_ = 0;
+        overflow_selected_tab_id_ = 0;
+        overflow_selected_ = 0;
+    }
+    return KILN_OK;
+}
+
+KilnResult Core::set_tab_order(KilnOwner owner, const KilnCharEditorTabOrder* order) {
+    if (!owner || !order || order->size < sizeof(KilnCharEditorTabOrder)) return KILN_ERR_INVALID_ARGUMENT;
+    if (order->order_id == 0) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t modes = order->modes & static_cast<uint32_t>(KILN_CHAR_EDITOR_SHOW_BOTH);
+    if (modes == 0) return KILN_ERR_INVALID_ARGUMENT;
+    if (order->tab_count > 0 && !order->tabs) return KILN_ERR_INVALID_ARGUMENT;
+
+    TabOrderWish wish{};
+    wish.owner = owner;
+    wish.order_id = order->order_id;
+    wish.modes = modes;
+    wish.mod_id = copy_id_str(order->mod_id);
+    wish.tabs.reserve(order->tab_count);
+    for (uint32_t i = 0; i < order->tab_count; ++i) {
+        TabRefDef ref{};
+        if (!parse_tab_ref(order->tabs[i], &ref)) return KILN_ERR_INVALID_ARGUMENT;
+        wish.tabs.push_back(std::move(ref));
+    }
+
+    std::lock_guard lk(mu_);
+    if (std::find(revoked_.begin(), revoked_.end(), owner) != revoked_.end()) return KILN_ERR_REVOKED;
+    wish.seq = next_order_seq_++;
+    for (auto& existing : tab_orders_) {
+        if (existing.owner == owner && existing.order_id == wish.order_id) {
+            existing = std::move(wish);
+            return KILN_OK;
+        }
+    }
+    tab_orders_.push_back(std::move(wish));
+    return KILN_OK;
+}
+
+KilnResult Core::remove_tab_order(KilnOwner owner, uint64_t order_id) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(mu_);
+    if (order_id == 0) {
+        tab_orders_.erase(
+            std::remove_if(tab_orders_.begin(), tab_orders_.end(), [owner](const TabOrderWish& w) { return w.owner == owner; }),
+            tab_orders_.end());
+        return KILN_OK;
+    }
+    const auto it = std::find_if(tab_orders_.begin(), tab_orders_.end(), [owner, order_id](const TabOrderWish& w) {
+        return w.owner == owner && w.order_id == order_id;
+    });
+    if (it == tab_orders_.end()) return KILN_ERR_NOT_FOUND;
+    tab_orders_.erase(it);
+    return KILN_OK;
+}
+
+KilnResult Core::get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count) {
+    if (!out_count || (cap > 0 && !out)) return KILN_ERR_INVALID_ARGUMENT;
+    if (mode != KILN_CHAR_EDITOR_MODE_NONE && mode != KILN_CHAR_EDITOR_MODE_BARBER &&
+        mode != KILN_CHAR_EDITOR_MODE_CREATOR)
+        return KILN_ERR_INVALID_ARGUMENT;
+
+    std::vector<std::string> logs;
+    LogFn logger;
+    {
+        std::lock_guard lk(mu_);
+        const uint32_t eff_mode = (mode == KILN_CHAR_EDITOR_MODE_NONE) ? mode_ : mode;
+        if (eff_mode == KILN_CHAR_EDITOR_MODE_NONE) {
+            *out_count = 0;
+            return KILN_OK;
+        }
+        const ResolvedMode res = resolve_mode_locked(eff_mode, &logs);
+        logger = log_fn_;
+        const uint32_t total = static_cast<uint32_t>(res.ordered_items.size());
+        *out_count = total;
+        const uint32_t n = std::min(cap, total);
+        for (uint32_t i = 0; i < n; ++i) {
+            const auto& item = res.ordered_items[i];
+            KilnCharEditorTabOrderEntry e{};
+            e.size = sizeof(e);
+            e.slot_index = item.slot_index;
+            e.in_more = item.in_more ? 1u : 0u;
+            if (item.is_game) {
+                e.kind = KILN_CHAR_EDITOR_TAB_REF_GAME;
+                e.game_tab = item.game_tab;
+            } else if (item.mod_tab) {
+                e.kind = KILN_CHAR_EDITOR_TAB_REF_MOD;
+                e.owner = item.mod_tab->owner;
+                e.tab_id = item.mod_tab->tab_id;
+                write_fixed_str(e.mod_id, sizeof(e.mod_id), item.mod_tab->mod_id, &e.mod_id_len);
+                const std::string_view tname =
+                    !item.mod_tab->tab_name.empty() ? std::string_view(item.mod_tab->tab_name) : std::string_view(item.mod_tab->title);
+                write_fixed_str(e.tab_name, sizeof(e.tab_name), tname, &e.tab_name_len);
+            }
+            out[i] = e;
+        }
+    }
+    flush_logs(logger, logs);
     return KILN_OK;
 }
 
@@ -594,6 +837,7 @@ void Core::on_creator_begin(uint16_t slot, const uint8_t guid[16], const uint8_t
     std::lock_guard lk(mu_);
     clear_editor_previews_locked(true);
     mode_ = KILN_CHAR_EDITOR_MODE_CREATOR;
+    opening_tab_pending_ = true;
     slot_ = slot;
     has_guid_ = guid && !is_zero_guid(guid);
     if (guid) std::memcpy(guid_.data(), guid, 16);
@@ -643,6 +887,7 @@ void Core::on_creator_finish(uint16_t slot, const uint8_t guid[16], bool has_gui
 
     clear_editor_previews_locked(true);
     mode_ = KILN_CHAR_EDITOR_MODE_NONE;
+    opening_tab_pending_ = false;
     slot_ = 0xffffu;
     has_guid_ = false;
     guid_.fill(0);
@@ -675,6 +920,7 @@ void Core::on_creator_cancel(uint16_t slot, const uint8_t guid[16], bool has_gui
 
     clear_editor_previews_locked(true);
     mode_ = KILN_CHAR_EDITOR_MODE_NONE;
+    opening_tab_pending_ = false;
     slot_ = 0xffffu;
     has_guid_ = false;
     guid_.fill(0);
@@ -726,70 +972,76 @@ void Core::on_barber_apply(const uint8_t draft_b[44]) {
 
 void Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::string_view name, uint32_t current_tab,
                                  uint64_t ui_frame) {
-    std::lock_guard lk(mu_);
-    ++frames_;
-    last_frame_seen_ = ui_frame;
-    if (mode == KILN_CHAR_EDITOR_MODE_CREATOR && mode_ != KILN_CHAR_EDITOR_MODE_CREATOR) {
-        // Fallback open if BeginNewCharacter fired before the plugin attached
-        clear_editor_previews_locked(true);
-        mode_ = KILN_CHAR_EDITOR_MODE_CREATOR;
-        barber_applied_ = false;
+    std::vector<std::string> logs;
+    LogFn logger;
+    {
+        std::lock_guard lk(mu_);
+        ++frames_;
+        last_frame_seen_ = ui_frame;
+        if (mode == KILN_CHAR_EDITOR_MODE_CREATOR && mode_ != KILN_CHAR_EDITOR_MODE_CREATOR) {
+            // Fallback open if BeginNewCharacter fired before the plugin attached
+            clear_editor_previews_locked(true);
+            mode_ = KILN_CHAR_EDITOR_MODE_CREATOR;
+            barber_applied_ = false;
+            if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
+            if (!name.empty()) name_ = std::string(name.substr(0, kMaxTextLen));
+            KilnCharEditorEvent ev{};
+            ev.size = sizeof(ev);
+            ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
+            ev.row_id = presets_.picked(0);
+            ev.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
+            ev.slot = slot_;
+            ev.has_guid = has_guid_ ? 1u : 0u;
+            std::memcpy(ev.character_guid, guid_.data(), 16);
+            std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
+            write_fixed_str(ev.name, sizeof(ev.name), name_, &ev.name_len);
+            push_event_locked(ev);
+        } else if (mode == KILN_CHAR_EDITOR_MODE_BARBER && mode_ != KILN_CHAR_EDITOR_MODE_BARBER) {
+            clear_editor_previews_locked(false);
+            mode_ = KILN_CHAR_EDITOR_MODE_BARBER;
+            barber_applied_ = false;
+            if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
+            KilnCharEditorEvent ev{};
+            ev.size = sizeof(ev);
+            ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
+            ev.row_id = presets_.picked(0);
+            ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
+            ev.slot = 0xffffu;
+            std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
+            push_event_locked(ev);
+        }
+
         if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
         if (!name.empty()) name_ = std::string(name.substr(0, kMaxTextLen));
-        KilnCharEditorEvent ev{};
-        ev.size = sizeof(ev);
-        ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
-        ev.row_id = presets_.picked(0);
-        ev.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
-        ev.slot = slot_;
-        ev.has_guid = has_guid_ ? 1u : 0u;
-        std::memcpy(ev.character_guid, guid_.data(), 16);
-        std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
-        write_fixed_str(ev.name, sizeof(ev.name), name_, &ev.name_len);
-        push_event_locked(ev);
-    } else if (mode == KILN_CHAR_EDITOR_MODE_BARBER && mode_ != KILN_CHAR_EDITOR_MODE_BARBER) {
-        clear_editor_previews_locked(false);
-        mode_ = KILN_CHAR_EDITOR_MODE_BARBER;
-        barber_applied_ = false;
-        if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
-        KilnCharEditorEvent ev{};
-        ev.size = sizeof(ev);
-        ev.kind = KILN_CHAR_EDITOR_EV_OPENED;
-        ev.row_id = presets_.picked(0);
-        ev.mode = KILN_CHAR_EDITOR_MODE_BARBER;
-        ev.slot = 0xffffu;
-        std::memcpy(ev.setup, draft_.data(), KILN_CHAR_EDITOR_SETUP_BYTES);
-        push_event_locked(ev);
-    }
 
-    if (draft_b) std::memcpy(draft_.data(), draft_b, KILN_CHAR_EDITOR_SETUP_BYTES);
-    if (!name.empty()) name_ = std::string(name.substr(0, kMaxTextLen));
-
-    KilnOwner mod_owner = 0;
-    uint64_t mod_tab_id = 0;
-    if (current_tab >= kVanillaTabCount) {
-        const auto slots = compute_slots_locked(mode);
-        for (const auto& s : slots) {
-            if (s.slot_index == current_tab) {
-                mod_owner = s.owner;
-                mod_tab_id = s.tab_id;
-                break;
+        KilnOwner mod_owner = 0;
+        uint64_t mod_tab_id = 0;
+        if (current_tab >= kVanillaTabCount) {
+            const auto resolved = resolve_mode_locked(mode, &logs);
+            logger = log_fn_;
+            for (const auto& s : resolved.slots) {
+                if (s.slot_index == current_tab) {
+                    mod_owner = s.owner;
+                    mod_tab_id = s.tab_id;
+                    break;
+                }
             }
         }
+        if (current_tab != active_tab_ || mod_tab_id != active_mod_tab_id_ || mod_owner != active_mod_tab_owner_) {
+            active_tab_ = current_tab;
+            active_mod_tab_owner_ = mod_owner;
+            active_mod_tab_id_ = mod_tab_id;
+            KilnCharEditorEvent ev{};
+            ev.size = sizeof(ev);
+            ev.kind = KILN_CHAR_EDITOR_EV_TAB_CHANGED;
+            ev.mode = mode_;
+            ev.tab_index = current_tab;
+            ev.owner = mod_owner;
+            ev.tab_id = mod_tab_id;
+            push_event_locked(ev);
+        }
     }
-    if (current_tab != active_tab_ || mod_tab_id != active_mod_tab_id_ || mod_owner != active_mod_tab_owner_) {
-        active_tab_ = current_tab;
-        active_mod_tab_owner_ = mod_owner;
-        active_mod_tab_id_ = mod_tab_id;
-        KilnCharEditorEvent ev{};
-        ev.size = sizeof(ev);
-        ev.kind = KILN_CHAR_EDITOR_EV_TAB_CHANGED;
-        ev.mode = mode_;
-        ev.tab_index = current_tab;
-        ev.owner = mod_owner;
-        ev.tab_id = mod_tab_id;
-        push_event_locked(ev);
-    }
+    flush_logs(logger, logs);
 }
 
 void Core::on_ui_frame_tick(uint64_t ui_frame) {
@@ -806,6 +1058,7 @@ void Core::on_ui_frame_tick(uint64_t ui_frame) {
 
         clear_editor_previews_locked(false);
         mode_ = KILN_CHAR_EDITOR_MODE_NONE;
+        opening_tab_pending_ = false;
         barber_applied_ = false;
         active_tab_ = 0;
         active_mod_tab_id_ = 0;
@@ -826,6 +1079,7 @@ void Core::on_ui_frame_tick(uint64_t ui_frame) {
 
         clear_editor_previews_locked(true);
         mode_ = KILN_CHAR_EDITOR_MODE_NONE;
+        opening_tab_pending_ = false;
         slot_ = 0xffffu;
         has_guid_ = false;
         guid_.fill(0);
@@ -862,6 +1116,7 @@ std::vector<const TabDef*> Core::sorted_tabs_for_mode_locked(uint32_t mode) cons
     }
     std::sort(out.begin(), out.end(), [](const TabDef* a, const TabDef* b) {
         if (a->order != b->order) return a->order < b->order;
+        if (a->mod_id_lower != b->mod_id_lower) return a->mod_id_lower < b->mod_id_lower;
         if (a->owner != b->owner) return a->owner < b->owner;
         return a->tab_id < b->tab_id;
     });
@@ -873,74 +1128,411 @@ void Core::use_pager_only() {
     pager_only_ = true;
 }
 
+void Core::use_default_tab_order_only() {
+    std::lock_guard lk(mu_);
+    default_order_only_ = true;
+}
+
+bool Core::take_opening_tab_pending(uint32_t mode) {
+    std::lock_guard lk(mu_);
+    if (!opening_tab_pending_ || mode != mode_) return false;
+    opening_tab_pending_ = false;
+    return true;
+}
+
 size_t Core::direct_count_locked(size_t visible) const {
     if (pager_only_) return 0;
     return visible <= kMaxDirectModTabs ? visible : kMaxDirectModTabs - 1;
 }
 
-std::vector<SlotAssignment> Core::compute_slots_locked(uint32_t mode) const {
-    const auto visible = sorted_tabs_for_mode_locked(mode);
-    const size_t direct = direct_count_locked(visible.size());
-    const size_t extra = visible.size() - direct;
-    const size_t count = direct + (extra != 0);
-    std::vector<SlotAssignment> slots;
-    slots.reserve(count);
-    for (size_t i = 0; i < count; ++i) {
-        // Match render_slot if the selected tab was removed or this mode has fewer tabs.
-        const bool pager = i == direct;
-        const auto& tab = *visible[i + (pager && overflow_selected_ < extra ? overflow_selected_ : 0)];
-        SlotAssignment s;
-        s.slot_index = kVanillaTabCount + static_cast<uint32_t>(i);
-        s.is_overflow_pager = pager;
+size_t Core::pick_overflow_index_locked(const std::vector<const TabDef*>& more_tabs) const {
+    if (more_tabs.empty()) return 0;
+    if (overflow_selected_owner_ != 0) {
+        for (size_t i = 0; i < more_tabs.size(); ++i) {
+            if (more_tabs[i]->owner == overflow_selected_owner_ && more_tabs[i]->tab_id == overflow_selected_tab_id_)
+                return i;
+        }
+    }
+    if (active_mod_tab_owner_ != 0) {
+        for (size_t i = 0; i < more_tabs.size(); ++i) {
+            if (more_tabs[i]->owner == active_mod_tab_owner_ && more_tabs[i]->tab_id == active_mod_tab_id_)
+                return i;
+        }
+    }
+    return overflow_selected_ < more_tabs.size() ? overflow_selected_ : 0;
+}
+
+Core::ResolvedMode Core::resolve_mode_locked(uint32_t mode, std::vector<std::string>* out_logs) {
+    ResolvedMode res{};
+    const uint32_t mode_bit = mode == KILN_CHAR_EDITOR_MODE_CREATOR ? static_cast<uint32_t>(KILN_CHAR_EDITOR_SHOW_CREATOR)
+                              : mode == KILN_CHAR_EDITOR_MODE_BARBER ? static_cast<uint32_t>(KILN_CHAR_EDITOR_SHOW_BARBER)
+                                                                     : 0u;
+    if (!mode_bit) return res;
+
+    const size_t V = mode == KILN_CHAR_EDITOR_MODE_CREATOR ? kVanillaTabCount : kVanillaTabName;
+    const auto mod_tabs = sorted_tabs_for_mode_locked(mode);
+    const size_t M = mod_tabs.size();
+    const size_t N = V + M;
+
+    auto warn_once = [&](std::string msg) {
+        if (!out_logs) return;
+        if (logged_warnings_.size() < 256u && logged_warnings_.insert(msg).second) out_logs->push_back(std::move(msg));
+    };
+
+    auto node_name = [&](size_t idx) -> std::string {
+        if (idx < V) return game_tab_name(static_cast<uint32_t>(idx));
+        return describe_tab_def(*mod_tabs[idx - V]);
+    };
+
+    auto is_barber_name = [&](const TabRefDef& ref) -> bool {
+        return mode == KILN_CHAR_EDITOR_MODE_BARBER && ref.kind == KILN_CHAR_EDITOR_TAB_REF_GAME &&
+               ref.game_tab == kVanillaTabName;
+    };
+
+    auto find_node = [&](const TabRefDef& ref) -> int {
+        if (ref.kind == KILN_CHAR_EDITOR_TAB_REF_GAME) {
+            return ref.game_tab < V ? static_cast<int>(ref.game_tab) : -1;
+        }
+        if (ref.kind == KILN_CHAR_EDITOR_TAB_REF_MOD) {
+            for (size_t i = 0; i < M; ++i) {
+                if (ref_matches_tab(ref, *mod_tabs[i])) return static_cast<int>(V + i);
+            }
+        }
+        return -1;
+    };
+
+    // Collect active order lists for this mode, newest caller first.
+    std::vector<const TabOrderWish*> active_orders;
+    if (!default_order_only_) {
+        for (const auto& w : tab_orders_) {
+            if (w.modes & mode_bit) active_orders.push_back(&w);
+        }
+        std::sort(active_orders.begin(), active_orders.end(),
+                  [](const TabOrderWish* a, const TabOrderWish* b) { return a->seq > b->seq; });
+    }
+
+    bool any_place = false;
+    if (!default_order_only_) {
+        for (const auto* t : mod_tabs) {
+            if (t->place_kind != KILN_CHAR_EDITOR_PLACE_NONE) {
+                any_place = true;
+                break;
+            }
+        }
+    }
+
+    // Step 1 & 2: Baseline [0..V-1, V..V+M-1], then apply each tab's Place (First, Last, Before, After).
+    std::vector<int> l0;
+    l0.reserve(N);
+    if (!any_place) {
+        for (size_t i = 0; i < N; ++i) l0.push_back(static_cast<int>(i));
+    } else {
+        std::vector<uint32_t> eff_place(N, KILN_CHAR_EDITOR_PLACE_NONE);
+        std::vector<int> anchor(N, -1);
+
+        for (size_t i = 0; i < M; ++i) {
+            const size_t node = V + i;
+            const TabDef& t = *mod_tabs[i];
+            if (t.place_kind == KILN_CHAR_EDITOR_PLACE_FIRST || t.place_kind == KILN_CHAR_EDITOR_PLACE_LAST) {
+                eff_place[node] = t.place_kind;
+                continue;
+            }
+            if (t.place_kind != KILN_CHAR_EDITOR_PLACE_BEFORE && t.place_kind != KILN_CHAR_EDITOR_PLACE_AFTER) continue;
+            if (is_barber_name(t.place_target)) continue;  // ignored quietly in Barber
+            const int target = find_node(t.place_target);
+            if (target < 0) {
+                warn_once("character_editor: tab '" + node_name(node) + "' asked to stand " +
+                          (t.place_kind == KILN_CHAR_EDITOR_PLACE_BEFORE ? "before" : "after") + " '" +
+                          describe_tab_ref(t.place_target) + "', which is not present; using default position");
+                continue;
+            }
+            if (target == static_cast<int>(node)) {
+                warn_once("character_editor: tab '" + node_name(node) + "' asked to stand relative to '" +
+                          node_name(node) + "', forming a cycle; skipping that placement");
+                continue;
+            }
+            eff_place[node] = t.place_kind;
+            anchor[node] = target;
+        }
+
+        // Functional graph (out-degree <= 1): break any cycle at its highest baseline node so every remaining chain is a tree.
+        std::vector<uint8_t> color(N, 0);
+        std::vector<int> path;
+        for (size_t start = 0; start < N; ++start) {
+            if (color[start] != 0 || anchor[start] < 0) continue;
+            path.clear();
+            int cur = static_cast<int>(start);
+            while (cur >= 0 && color[static_cast<size_t>(cur)] == 0) {
+                color[static_cast<size_t>(cur)] = 1;
+                path.push_back(cur);
+                cur = anchor[static_cast<size_t>(cur)];
+            }
+            if (cur >= 0 && color[static_cast<size_t>(cur)] == 1) {
+                const auto cycle_begin = std::find(path.begin(), path.end(), cur);
+                int victim = *cycle_begin;
+                for (auto it = cycle_begin; it != path.end(); ++it) {
+                    if (*it > victim) victim = *it;
+                }
+                const int target = anchor[static_cast<size_t>(victim)];
+                warn_once("character_editor: tab '" + node_name(static_cast<size_t>(victim)) + "' asked to stand " +
+                          (eff_place[static_cast<size_t>(victim)] == KILN_CHAR_EDITOR_PLACE_BEFORE ? "before" : "after") +
+                          " '" + node_name(static_cast<size_t>(target)) + "', forming a cycle; skipping that placement");
+                anchor[static_cast<size_t>(victim)] = -1;
+                eff_place[static_cast<size_t>(victim)] = KILN_CHAR_EDITOR_PLACE_NONE;
+            }
+            for (int v : path) color[static_cast<size_t>(v)] = 2;
+        }
+
+        std::vector<std::vector<int>> before_children(N);
+        std::vector<std::vector<int>> after_children(N);
+        for (size_t node = V; node < N; ++node) {
+            if (anchor[node] < 0) continue;
+            if (eff_place[node] == KILN_CHAR_EDITOR_PLACE_BEFORE)
+                before_children[static_cast<size_t>(anchor[node])].push_back(static_cast<int>(node));
+            else if (eff_place[node] == KILN_CHAR_EDITOR_PLACE_AFTER)
+                after_children[static_cast<size_t>(anchor[node])].push_back(static_cast<int>(node));
+        }
+
+        std::vector<int> roots;
+        roots.reserve(N);
+        for (size_t node = V; node < N; ++node)
+            if (anchor[node] < 0 && eff_place[node] == KILN_CHAR_EDITOR_PLACE_FIRST) roots.push_back(static_cast<int>(node));
+        for (size_t node = 0; node < V; ++node) roots.push_back(static_cast<int>(node));
+        for (size_t node = V; node < N; ++node)
+            if (anchor[node] < 0 && eff_place[node] == KILN_CHAR_EDITOR_PLACE_NONE) roots.push_back(static_cast<int>(node));
+        for (size_t node = V; node < N; ++node)
+            if (anchor[node] < 0 && eff_place[node] == KILN_CHAR_EDITOR_PLACE_LAST) roots.push_back(static_cast<int>(node));
+
+        auto emit = [&](auto&& self, int u) -> void {
+            for (int b : before_children[static_cast<size_t>(u)]) self(self, b);
+            l0.push_back(u);
+            for (int a : after_children[static_cast<size_t>(u)]) self(self, a);
+        };
+        for (int r : roots) emit(emit, r);
+    }
+
+    // Step 3: Apply active SetTabOrder lists (newest caller first, partial lists preserve neighbours).
+    std::vector<int> resolved;
+    if (active_orders.empty()) {
+        resolved = std::move(l0);
+    } else {
+        std::vector<size_t> pos0(N, 0);
+        for (size_t i = 0; i < N; ++i) pos0[static_cast<size_t>(l0[i])] = i;
+
+        std::vector<std::vector<int>> adj(N);
+        enum class EdgeStatus { Added, AlreadyImplied, DirectConflict, IndirectCycle };
+        auto try_add = [&](int u, int v) -> EdgeStatus {
+            if (u == v || has_direct_edge(adj, u, v) || can_reach(adj, u, v)) return EdgeStatus::AlreadyImplied;
+            if (can_reach(adj, v, u)) {
+                return has_direct_edge(adj, v, u) ? EdgeStatus::DirectConflict : EdgeStatus::IndirectCycle;
+            }
+            adj[static_cast<size_t>(u)].push_back(v);
+            return EdgeStatus::Added;
+        };
+
+        for (const TabOrderWish* w : active_orders) {
+            const std::string caller = describe_order_caller(*w);
+            std::vector<int> present;
+            present.reserve(w->tabs.size());
+            std::vector<uint8_t> seen(N, 0);
+            for (const auto& ref : w->tabs) {
+                if (is_barber_name(ref)) continue;  // ignored quietly in Barber
+                const int idx = find_node(ref);
+                if (idx < 0) {
+                    warn_once("character_editor: tab order from '" + caller + "' named '" + describe_tab_ref(ref) +
+                              "', which is not present; skipping it");
+                    continue;
+                }
+                if (seen[static_cast<size_t>(idx)]) {
+                    warn_once("character_editor: tab order from '" + caller + "' named '" +
+                              node_name(static_cast<size_t>(idx)) + "' more than once; keeping its first position");
+                    continue;
+                }
+                seen[static_cast<size_t>(idx)] = 1;
+                present.push_back(idx);
+            }
+            for (size_t i = 0; i < present.size(); ++i) {
+                for (size_t j = i + 1; j < present.size(); ++j) {
+                    const int u = present[i];
+                    const int v = present[j];
+                    const EdgeStatus st = try_add(u, v);
+                    if (st == EdgeStatus::IndirectCycle && j == i + 1) {
+                        warn_once("character_editor: tab order from '" + caller + "' puts '" +
+                                  node_name(static_cast<size_t>(u)) + "' before '" +
+                                  node_name(static_cast<size_t>(v)) + "', forming a cycle with later orders; skipping it");
+                    }
+                }
+            }
+        }
+
+        // Preserve L0 adjacency wherever order lists do not override it so unlisted tabs stay next to their neighbour.
+        for (size_t i = 0; i + 1 < N; ++i) (void)try_add(l0[i], l0[i + 1]);
+
+        std::vector<size_t> indeg(N, 0);
+        for (size_t u = 0; u < N; ++u) {
+            for (int v : adj[u]) ++indeg[static_cast<size_t>(v)];
+        }
+        auto cmp = [&](int a, int b) { return pos0[static_cast<size_t>(a)] > pos0[static_cast<size_t>(b)]; };
+        std::priority_queue<int, std::vector<int>, decltype(cmp)> pq(cmp);
+        for (size_t u = 0; u < N; ++u) {
+            if (indeg[u] == 0) pq.push(static_cast<int>(u));
+        }
+        resolved.reserve(N);
+        while (!pq.empty()) {
+            const int u = pq.top();
+            pq.pop();
+            resolved.push_back(u);
+            for (int v : adj[static_cast<size_t>(u)]) {
+                if (--indeg[static_cast<size_t>(v)] == 0) pq.push(v);
+            }
+        }
+    }
+
+    // Step 4: Assign inline slots (10..10+direct-1), More pager (where its first tab stands), and TabBarLayout.
+    const size_t direct = direct_count_locked(M);
+    size_t mod_seen = 0;
+    bool more_placed = false;
+    std::vector<uint8_t> bar_pages;
+    bar_pages.reserve(V + direct + (direct < M ? 1u : 0u));
+    res.slots.reserve(direct + (direct < M ? 1u : 0u));
+
+    std::vector<const TabDef*> inline_tabs;
+    inline_tabs.reserve(direct);
+
+    for (int node : resolved) {
+        if (node < static_cast<int>(V)) {
+            bar_pages.push_back(static_cast<uint8_t>(node));
+            continue;
+        }
+        const TabDef* tab = mod_tabs[static_cast<size_t>(node) - V];
+        if (mod_seen < direct) {
+            const uint32_t slot_idx = kVanillaTabCount + static_cast<uint32_t>(mod_seen);
+            SlotAssignment s{};
+            s.slot_index = slot_idx;
+            s.is_overflow_pager = false;
+            s.icon = tab->icon;
+            s.camera = tab->camera;
+            s.owner = tab->owner;
+            s.tab_id = tab->tab_id;
+            s.icon_image_key = tab->icon_image_key;
+            s.title = tab->title;
+            res.slots.push_back(std::move(s));
+            inline_tabs.push_back(tab);
+            bar_pages.push_back(static_cast<uint8_t>(slot_idx));
+        } else {
+            res.more_tabs.push_back(tab);
+            if (!more_placed) {
+                more_placed = true;
+                bar_pages.push_back(static_cast<uint8_t>(kVanillaTabCount + direct));
+            }
+        }
+        ++mod_seen;
+    }
+
+    if (!res.more_tabs.empty()) {
+        const size_t sel = pick_overflow_index_locked(res.more_tabs);
+        const TabDef& tab = *res.more_tabs[sel];
+        SlotAssignment s{};
+        s.slot_index = kVanillaTabCount + static_cast<uint32_t>(direct);
+        s.is_overflow_pager = true;
         s.icon = tab.icon;
         s.camera = tab.camera;
         s.owner = tab.owner;
         s.tab_id = tab.tab_id;
         s.icon_image_key = tab.icon_image_key;
-        s.title = pager ? "More" : tab.title;
-        slots.push_back(std::move(s));
+        s.title = "More";
+        res.slots.push_back(std::move(s));
     }
-    return slots;
+
+    res.layout.vanilla = V;
+    res.layout.count = bar_pages.size();
+    for (size_t b = 0; b < bar_pages.size() && b < kMaxTabBarEntries; ++b) {
+        const uint8_t p = bar_pages[b];
+        res.layout.button_to_page[b] = p;
+        if (static_cast<uint32_t>(p) < kMaxTabBarEntries) res.layout.page_to_button[p] = static_cast<uint8_t>(b);
+    }
+
+    res.ordered_items.reserve(N);
+    for (uint8_t p : bar_pages) {
+        if (static_cast<size_t>(p) < V) {
+            res.ordered_items.push_back(ResolvedMode::OrderedItem{true, p, p, false, nullptr});
+            continue;
+        }
+        const size_t rel = static_cast<size_t>(p - kVanillaTabCount);
+        if (rel < inline_tabs.size()) {
+            res.ordered_items.push_back(ResolvedMode::OrderedItem{false, 0, p, false, inline_tabs[rel]});
+        } else {
+            for (const TabDef* mt : res.more_tabs) {
+                res.ordered_items.push_back(ResolvedMode::OrderedItem{false, 0, p, true, mt});
+            }
+        }
+    }
+    return res;
+}
+
+void Core::compute_bar_layout(uint32_t mode, std::vector<SlotAssignment>* out_slots, TabBarLayout* out_layout) {
+    std::vector<std::string> logs;
+    LogFn logger;
+    {
+        std::lock_guard lk(mu_);
+        ResolvedMode res = resolve_mode_locked(mode, &logs);
+        logger = log_fn_;
+        if (out_slots) *out_slots = std::move(res.slots);
+        if (out_layout) *out_layout = res.layout;
+    }
+    flush_logs(logger, logs);
 }
 
 std::vector<SlotAssignment> Core::compute_slots(uint32_t mode) {
-    std::lock_guard lk(mu_);
-    return compute_slots_locked(mode);
+    std::vector<SlotAssignment> slots;
+    compute_bar_layout(mode, &slots, nullptr);
+    return slots;
 }
 
-bool Core::build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
+bool Core::build_tab_bar(const TabBarLayout& layout, const std::vector<SlotAssignment>& slots,
+                         const TabBarEntryRaw* vanilla, size_t vanilla_count,
                          std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage) {
     if (!out_entries || !out_label_storage || !vanilla || vanilla_count < kVanillaTabCount - 1 ||
-        vanilla_count > kVanillaTabCount || slots.empty() || slots.size() > kMaxDirectModTabs) return false;
+        vanilla_count > kVanillaTabCount || slots.size() > kMaxDirectModTabs)
+        return false;
+    if (layout.vanilla != vanilla_count || layout.count != vanilla_count + slots.size() ||
+        layout.count > kMaxTabBarEntries)
+        return false;
+    if (slots.empty() && layout.is_identity()) return false;
 
     out_entries->clear();
     out_label_storage->clear();
-    const size_t vc = vanilla_count;
-    out_entries->reserve(vc + slots.size());
+    out_entries->reserve(layout.count);
     out_label_storage->reserve(slots.size());
 
-    for (size_t i = 0; i < vc; ++i) out_entries->push_back(vanilla[i]);
-
-    // Store all label strings first so pointers never invalidate on reallocation.
+    // Store all mod label strings first so pointers never invalidate on reallocation.
     for (const auto& s : slots) out_label_storage->push_back(s.title);
 
-    for (size_t i = 0; i < slots.size(); ++i) {
-        const SlotAssignment& s = slots[i];
-        TabBarEntryRaw entry{};
-        entry.tab_index = static_cast<uint8_t>(vc + i);
-        // Copy vanilla UiTexture matching requested icon index (fallback to entry 0).
-        if (vc > 0) {
-            const TabBarEntryRaw* src = &vanilla[0];
-            for (size_t j = 0; j < vc; ++j) {
-                if (vanilla[j].tab_index == s.icon) {
-                    src = &vanilla[j];
-                    break;
-                }
-            }
-            if (src == &vanilla[0] && s.icon < vc) src = &vanilla[s.icon];
-            std::memcpy(entry.icon, src->icon, sizeof(entry.icon));
+    for (size_t b = 0; b < layout.count; ++b) {
+        const uint64_t page = layout.page_index(b);
+        if (page < vanilla_count) {
+            TabBarEntryRaw entry = vanilla[page];
+            entry.tab_index = static_cast<uint8_t>(b);
+            out_entries->push_back(entry);
+            continue;
         }
-        const std::string& lbl = (*out_label_storage)[i];
+        if (page < kVanillaTabCount) return false;
+        const size_t rel = static_cast<size_t>(page - kVanillaTabCount);
+        if (rel >= slots.size()) return false;
+        const SlotAssignment& s = slots[rel];
+        TabBarEntryRaw entry{};
+        entry.tab_index = static_cast<uint8_t>(b);
+        // Copy vanilla UiTexture matching requested icon index (fallback to entry 0).
+        const TabBarEntryRaw* src = &vanilla[0];
+        for (size_t j = 0; j < vanilla_count; ++j) {
+            if (vanilla[j].tab_index == s.icon) {
+                src = &vanilla[j];
+                break;
+            }
+        }
+        if (src == &vanilla[0] && s.icon < vanilla_count) src = &vanilla[s.icon];
+        std::memcpy(entry.icon, src->icon, sizeof(entry.icon));
+        const std::string& lbl = (*out_label_storage)[rel];
         entry.label.ptr = lbl.c_str();
         entry.label.len = lbl.size();
         entry.label.hash = fnv1a64(lbl);
@@ -949,10 +1541,58 @@ bool Core::build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarE
     return true;
 }
 
+bool Core::build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
+                         std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage) {
+    if (slots.empty()) return false;
+    return build_tab_bar(TabBarLayout::identity(vanilla_count, vanilla_count + slots.size()), slots, vanilla,
+                         vanilla_count, out_entries, out_label_storage);
+}
+
+uint64_t Core::reconcile_selected_tab(uint32_t mode, uint64_t current_tab,
+                                      std::vector<SlotAssignment>* frame_slots, uint64_t frame_tab_count) {
+    if (current_tab < kVanillaTabCount) {
+        if (mode == KILN_CHAR_EDITOR_MODE_BARBER && current_tab == kVanillaTabName) return fallback_tab_index(mode);
+        return current_tab;
+    }
+    std::lock_guard lk(mu_);
+    if (!frame_slots || frame_slots->empty()) return fallback_tab_index(mode);
+    if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_ != 0) {
+        for (const auto& s : *frame_slots) {
+            if (!s.is_overflow_pager && s.owner == active_mod_tab_owner_ && s.tab_id == active_mod_tab_id_) {
+                active_tab_ = s.slot_index;
+                return s.slot_index;
+            }
+        }
+        const auto more_it = std::find_if(frame_slots->begin(), frame_slots->end(),
+                                          [](const SlotAssignment& s) { return s.is_overflow_pager; });
+        if (more_it != frame_slots->end()) {
+            const ResolvedMode res = resolve_mode_locked(mode, nullptr);
+            for (size_t i = 0; i < res.more_tabs.size(); ++i) {
+                if (res.more_tabs[i]->owner == active_mod_tab_owner_ &&
+                    res.more_tabs[i]->tab_id == active_mod_tab_id_) {
+                    overflow_selected_ = static_cast<uint32_t>(i);
+                    overflow_selected_owner_ = active_mod_tab_owner_;
+                    overflow_selected_tab_id_ = active_mod_tab_id_;
+                    more_it->owner = res.more_tabs[i]->owner;
+                    more_it->tab_id = res.more_tabs[i]->tab_id;
+                    more_it->icon = res.more_tabs[i]->icon;
+                    more_it->camera = res.more_tabs[i]->camera;
+                    more_it->icon_image_key = res.more_tabs[i]->icon_image_key;
+                    active_tab_ = more_it->slot_index;
+                    return more_it->slot_index;
+                }
+            }
+        }
+        return fallback_tab_index(mode);
+    }
+    if (current_tab >= frame_tab_count || current_tab - kVanillaTabCount >= frame_slots->size())
+        return fallback_tab_index(mode);
+    return current_tab;
+}
+
 uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
     if (tab_index < kVanillaTabCount) return KILN_CHAR_EDITOR_CAM_DEFAULT;
-    std::lock_guard lk(mu_);
-    const auto slots = compute_slots_locked(mode);
+    const auto slots = compute_slots(mode);
     for (const auto& s : slots) {
         if (s.slot_index == tab_index) return s.camera;
     }
@@ -960,17 +1600,29 @@ uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
 }
 
 uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
-    if (current_tab < kVanillaTabCount) return current_tab;
+    if (current_tab < kVanillaTabCount) {
+        if (mode == KILN_CHAR_EDITOR_MODE_BARBER && current_tab == kVanillaTabName) return fallback_tab_index(mode);
+        return current_tab;
+    }
     std::lock_guard lk(mu_);
-    const auto visible = sorted_tabs_for_mode_locked(mode);
+    const ResolvedMode res = resolve_mode_locked(mode, nullptr);
     // A tab to its right can inherit the same index when the selected tab closes. Return focus to the game
-    // before the replacement can see a press. Switching between live tabs under More keeps the same index.
-    if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_ &&
-        std::none_of(visible.begin(), visible.end(), [this](const TabDef* t) {
-            return t->owner == active_mod_tab_owner_ && t->tab_id == active_mod_tab_id_;
-        })) return fallback_tab_index(mode);
-    const size_t direct = direct_count_locked(visible.size());
-    const uint64_t max_tab = kVanillaTabCount + direct + (direct < visible.size());
+    // before the replacement can see a press. If the tab merely shifted slot under a reorder, follow it.
+    if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_ != 0) {
+        for (const auto& s : res.slots) {
+            if (!s.is_overflow_pager && s.owner == active_mod_tab_owner_ && s.tab_id == active_mod_tab_id_)
+                return s.slot_index;
+        }
+        for (const TabDef* mt : res.more_tabs) {
+            if (mt->owner == active_mod_tab_owner_ && mt->tab_id == active_mod_tab_id_) {
+                for (const auto& s : res.slots) {
+                    if (s.is_overflow_pager) return s.slot_index;
+                }
+            }
+        }
+        return fallback_tab_index(mode);
+    }
+    const uint64_t max_tab = kVanillaTabCount + res.slots.size();
     if (current_tab >= max_tab) return fallback_tab_index(mode);  // Name (9) in Creation, Body (0) in Barber
     return current_tab;
 }
@@ -1398,16 +2050,21 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, const Slot
     uint32_t overflow_sel = 0;
     {
         std::lock_guard lk(mu_);
-        const auto visible = sorted_tabs_for_mode_locked(mode);
-        if (visible.empty()) return false;
-        overflow_sel = overflow_selected_;
-        const size_t direct = direct_count_locked(visible.size());
-        if (rel < direct) {
-            drawn.push_back(*visible[rel]);
-        } else if (rel == direct && direct < visible.size()) {
+        const ResolvedMode res = resolve_mode_locked(mode, nullptr);
+        if (rel >= res.slots.size()) return false;
+        const SlotAssignment& slot = res.slots[rel];
+        if (!slot.is_overflow_pager) {
+            for (const auto& t : tabs_) {
+                if (t.owner == slot.owner && t.tab_id == slot.tab_id) {
+                    drawn.push_back(t);
+                    break;
+                }
+            }
+        } else {
             pager = true;
-            drawn.reserve(visible.size() - direct);
-            for (size_t i = direct; i < visible.size(); ++i) drawn.push_back(*visible[i]);
+            overflow_sel = static_cast<uint32_t>(pick_overflow_index_locked(res.more_tabs));
+            drawn.reserve(res.more_tabs.size());
+            for (const TabDef* mt : res.more_tabs) drawn.push_back(*mt);
         }
     }
 
@@ -1462,7 +2119,11 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, const Slot
 
     if (!generated.empty() || new_overflow_sel != overflow_sel) {
         std::lock_guard lk(mu_);
-        overflow_selected_ = new_overflow_sel;
+        if (pager && new_overflow_sel != overflow_sel && new_overflow_sel < drawn.size()) {
+            overflow_selected_ = new_overflow_sel;
+            overflow_selected_owner_ = drawn[new_overflow_sel].owner;
+            overflow_selected_tab_id_ = drawn[new_overflow_sel].tab_id;
+        }
         for (const auto& ev : generated) {
             // Update local row state immediately so toggles/sliders/selections feel responsive next frame
             for (auto& t : tabs_) {

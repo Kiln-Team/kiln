@@ -34,11 +34,17 @@ pub const KILN_CHAR_EDITOR_ICON_HAIR_COLOR: i32 = 3;
 pub const KILN_CHAR_EDITOR_ICON_NAME: i32 = 9;
 pub const KILN_CHAR_EDITOR_ICON_SKIN: i32 = 1;
 pub const KILN_CHAR_EDITOR_ICON_VOICE: i32 = 8;
+pub const KILN_CHAR_EDITOR_ID_CAP: u32 = 64;
 pub const KILN_CHAR_EDITOR_MAX_MOD_TABS: u32 = 6;
 pub const KILN_CHAR_EDITOR_MODE_BARBER: i32 = 1;
 pub const KILN_CHAR_EDITOR_MODE_CREATOR: i32 = 2;
 pub const KILN_CHAR_EDITOR_MODE_NONE: i32 = 0;
 pub const KILN_CHAR_EDITOR_NAME_CAP: u32 = 128;
+pub const KILN_CHAR_EDITOR_PLACE_AFTER: i32 = 4;
+pub const KILN_CHAR_EDITOR_PLACE_BEFORE: i32 = 3;
+pub const KILN_CHAR_EDITOR_PLACE_FIRST: i32 = 1;
+pub const KILN_CHAR_EDITOR_PLACE_LAST: i32 = 2;
+pub const KILN_CHAR_EDITOR_PLACE_NONE: i32 = 0;
 pub const KILN_CHAR_EDITOR_PREVIEW_BEARD_COLOR_ID: i32 = 512;
 pub const KILN_CHAR_EDITOR_PREVIEW_BEARD_HIDE: i32 = 256;
 pub const KILN_CHAR_EDITOR_PREVIEW_BEARD_ITEM: i32 = 128;
@@ -65,6 +71,9 @@ pub const KILN_CHAR_EDITOR_SETUP_BYTES: u32 = 44;
 pub const KILN_CHAR_EDITOR_SHOW_BARBER: i32 = 2;
 pub const KILN_CHAR_EDITOR_SHOW_BOTH: i32 = 3;
 pub const KILN_CHAR_EDITOR_SHOW_CREATOR: i32 = 1;
+pub const KILN_CHAR_EDITOR_TAB_REF_GAME: i32 = 1;
+pub const KILN_CHAR_EDITOR_TAB_REF_MOD: i32 = 2;
+pub const KILN_CHAR_EDITOR_TAB_REF_NONE: i32 = 0;
 pub const KILN_CHAR_EDITOR_TILE_BASE_KNOWN: i32 = 2;
 pub const KILN_CHAR_EDITOR_TILE_LOCKED: i32 = 1;
 
@@ -129,6 +138,47 @@ pub struct KilnCharEditorRow {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCharEditorTabRef {
+    pub size: u32,
+    pub kind: u32,
+    pub game_tab: u32,
+    pub reserved: u32,
+    pub owner: KilnOwner,
+    pub tab_id: u64,
+    pub mod_id: KilnStr,
+    pub tab_name: KilnStr,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCharEditorTabOrder {
+    pub size: u32,
+    pub modes: u32,
+    pub order_id: u64,
+    pub mod_id: KilnStr,
+    pub tabs: *const KilnCharEditorTabRef,
+    pub tab_count: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct KilnCharEditorTabOrderEntry {
+    pub size: u32,
+    pub kind: u32,
+    pub game_tab: u32,
+    pub slot_index: u32,
+    pub in_more: u32,
+    pub mod_id_len: u16,
+    pub tab_name_len: u16,
+    pub owner: KilnOwner,
+    pub tab_id: u64,
+    pub mod_id: [core::ffi::c_char; 64],
+    pub tab_name: [core::ffi::c_char; 64],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCharEditorTab {
     pub size: u32,
     pub modes: u32,
@@ -142,6 +192,11 @@ pub struct KilnCharEditorTab {
     pub rows: *const KilnCharEditorRow,
     pub row_count: u32,
     pub reserved1: u32,
+    pub mod_id: KilnStr,
+    pub tab_name: KilnStr,
+    pub place_kind: u32,
+    pub place_reserved: u32,
+    pub place_target: KilnCharEditorTabRef,
 }
 
 #[repr(C)]
@@ -213,4 +268,7 @@ pub struct KilnCharacterEditorApi {
     pub mark_preset: Option<unsafe extern "C" fn(u64, u64, u32) -> KilnResult>,
     pub draft_preset: Option<unsafe extern "C" fn(*const u8, u64) -> KilnResult>,
     pub supply_png: Option<unsafe extern "C" fn(KilnOwner, u64, *const core::ffi::c_void, u64, u32, u32) -> KilnResult>,
+    pub set_tab_order: Option<unsafe extern "C" fn(KilnOwner, *const KilnCharEditorTabOrder) -> KilnResult>,
+    pub remove_tab_order: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub get_tab_order: Option<unsafe extern "C" fn(u32, *mut KilnCharEditorTabOrderEntry, u32, *mut u32) -> KilnResult>,
 }
