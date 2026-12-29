@@ -661,7 +661,7 @@ internal static unsafe partial class UiEngine
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
         var hideKiln = GameHudPlayHide.ShouldHideKilnOverlay(screen, host);
         var hideGameHud = gameHudHidden && screen.State == GameUiState.Play && !screen.CoversWorld && !HudPanels.Arranging;
-        if (!hideKiln) RenderDispatch.Frame(ui, screen, gameHudHidden);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
+        RenderDispatch.Frame(ui, screen, gameHudHidden, hideKiln);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         HudPanels.DrawPreviews(ui);
         ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), screen.Kind, DateTime.UtcNow);
         // the world behind Kiln's menu and windows, before anything is drawn; the shell draws full-screen for every way in (its closing
@@ -733,7 +733,9 @@ internal static unsafe partial class UiEngine
         }
         DrawScreens(ui);
         ConfirmPanel.Frame(ui);  // which Kiln surface shows confirmations; the panel over a full-screen screen (ConfirmPanel.cs)
-        if (!hideKiln) RunFrameHandlers(ui, hideGameHud);
+        // Only an older kiln.ui lacks a safe place to lay out invisible widgets during a display hold.
+        if (!hideKiln || UiHudNativePanels.HiddenFrame != null)
+            RunFrameHandlers(ui, hideGameHud || hideKiln);
         var hudLooks = ui.LookDepth;
         ui.PushStyleRaw(UiStyle.Player);  // Kiln's HUD lines and toasts: the player's look and its font
         try

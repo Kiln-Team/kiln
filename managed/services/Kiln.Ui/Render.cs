@@ -19,7 +19,8 @@ namespace Kiln;
 /// projection (<see cref="WorldDraw.ToScreen"/>, <see cref="WorldDraw.Ready"/>) and return values stay as they were, so a
 /// mod's own logic does not change. On the open HUD, in the text chat, on a screen Kiln does not know and while the game's
 /// screen is not known it draws as before. <see cref="WorldOverMenus"/> draws over menus and when HUD is hidden, and
-/// <see cref="Draw"/> (pixels) is never hidden (so a photo mode can draw its own controls). <see cref="PlayHud"/> (since
+/// <see cref="Draw"/> (pixels) also stays visible for photo controls. A separate <see cref="PlayDisplayHoldOptions.HideKilnOverlay"/>
+/// hold hides all four drawing surfaces while these handlers keep running. <see cref="PlayHud"/> (since
 /// 0.2.0-dev.32.2) is pixel drawing with <see cref="World"/>'s rule; <see cref="PlayHudShown"/> says whether they draw this
 /// frame.</para>
 /// </remarks>
@@ -101,8 +102,8 @@ public sealed class RenderFrameEvent : KilnEvent
     /// <summary>True when the game's play HUD shows this frame: no known game menu covers the world and the game's own
     /// "Hide HUD" toggle is off (<see cref="HudHidden"/> is false), so <see cref="PlayHud"/> and <see cref="World"/> draw
     /// (also true in the text chat, on a screen Kiln does not know and while the game's screen is not known, unless the toggle
-    /// is on). Since 0.2.0-dev.32.2.</summary>
-    public bool PlayHudShown => !OverGameMenu && !HudHidden;
+    /// is on). Also false while a play display hold hides Kiln overlays. Since 0.2.0-dev.32.2.</summary>
+    public bool PlayHudShown => !OverGameMenu && !HudHidden && !Draw.Suppressed;
 
     /// <summary>True when the game's own "Hide HUD" toggle is on in play this frame (Esc menu): the game hides its play HUD,
     /// <see cref="PlayHudShown"/> is false, and <see cref="PlayHud"/> and <see cref="World"/> draw nothing; <see cref="Draw"/>
@@ -465,7 +466,8 @@ public sealed unsafe class RenderDraw
     internal void Begin() => Volatile.Write(ref _thread, Environment.CurrentManagedThreadId);
     internal void End() => Volatile.Write(ref _thread, 0);
     // drawing: nothing over a game menu for PlayHud; measuring (M) is the same either way
-    private RenderNative.Table* T => Active && (_playHudOf is null || _playHudOf.PlayHudShown) ? RenderNative.T : null;
+    internal bool Suppressed { get; set; }
+    private RenderNative.Table* T => Active && !Suppressed && (_playHudOf is null || _playHudOf.PlayHudShown) ? RenderNative.T : null;
     private RenderNative.Table* M => Active ? RenderNative.T : null;
 
     /// <summary>A line from (x0, y0) to (x1, y1) in pixels.</summary>
@@ -698,7 +700,7 @@ public sealed class WorldDraw
         ScreenKind.Storage or ScreenKind.Dialog;
 
     /// <summary>This view submits its primitives this frame (not hidden by a game menu or the game's Hide HUD toggle).</summary>
-    internal bool Submits => _overMenus || _frame.PlayHudShown;
+    internal bool Submits => _overMenus ? !_frame.Draw.Suppressed : _frame.PlayHudShown;
 
     private RenderDraw D => _frame.Draw;
     private RenderCamera Cam => _frame.Camera;

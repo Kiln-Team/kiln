@@ -88,13 +88,14 @@ left out for that frame; `Ready`, `ToScreen`, `ToScreenClamped`, `DistanceTo` an
 `Label` and `Icon` stay what they would be on the HUD, so a mod's own logic sees no difference. Kiln reads the game's screen
 once per frame (`e.Screen` is that reading). On the HUD, in the text chat, on a screen Kiln does not know
 (`ScreenKind.Other`) and while the screen is not known (no game-UI integration on this build, `ScreenKind.None`) it draws as
-before. A mod that means to draw over a menu uses `e.WorldOverMenus` (the same calls); `e.Draw` (pixels) is never hidden.
+before. A mod that means to draw over a menu uses `e.WorldOverMenus` (the same calls). `e.Draw` also draws over menus.
 
 **A HUD of your own** (since 0.2.0-dev.32.2): `e.PlayHud` is `e.Draw` with `e.World`'s rule. Its lines, shapes, text and images
 are left out on the same screens and while the game's own Esc-menu "Hide HUD" toggle is on, so a mod's HUD shows only
 while playing with the HUD shown, not over the map, the inventory or a hidden HUD; `MeasureText` measures the same either
-way. `e.PlayHudShown` is true on the frames it draws (`!e.Screen.CoversWorld && !e.HudHidden`), for a mod that skips its
-own work when nothing would show. `e.HudHidden` (since 0.2.0-dev.33.43, mod API 0.2.83) is true while the game's own
+way. Check `e.PlayHudShown` to skip work when nothing would show. A separate [play display hold](services/game-hud.md)
+with `HideKilnOverlay` hides all four drawing surfaces during play. Frame handlers keep running in both cases.
+`e.HudHidden` (since 0.2.0-dev.33.43, mod API 0.2.83) is true while the game's own
 "Hide HUD" toggle is on in play (and false when the toggle is off, outside play or on a build where Kiln cannot read it);
 `e.Draw` and `e.WorldOverMenus` still draw then so a photo mode can draw its own controls. `HudLine.PlayHudOnly` does the
 same for `Hud.Show` lines over menus, while the game's Hide HUD toggle hides all `Hud.Show` lines in play

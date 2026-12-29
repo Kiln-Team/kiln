@@ -100,6 +100,7 @@ public sealed unsafe class HideHudTests : IDisposable
 
     public void Dispose()
     {
+        UiHudNativePanels.HiddenFrame = null;
         HostAccess.Current = null;
         foreach (var m in _mods) m.Retire();
         UiEngine.ClearToasts();
@@ -510,6 +511,53 @@ public sealed unsafe class HideHudTests : IDisposable
         if (key != (uint)UiKey.Enter) return 0;
         _keyFlags = flags;
         return 1;
+    }
+
+    [Fact]
+    public void Overlay_hold_keeps_both_frame_handlers_running_but_hides_even_raw_draws_until_released()
+    {
+        GameHudPlayHide.ResetForTests();
+        GameHudPlayHide.SubscribeTick = static () => { };
+        FakeGameHud.Install(withParts: true, withPlayHide: true);
+        Capabilities.Reset();
+        RenderDispatch.SetStartedForTests(1);
+        Mod("movie", 50102);
+        using var panel = Hud.Panel("controls", new HudPanelOptions { Width = 80, Height = 24 });
+        UiHudNativePanels.HiddenFrame = &Scope;
+        FrameScopes.Clear();
+        var seen = new List<(bool Toggle, bool Shown, bool Measured)>();
+        using var sub = Events.On<RenderFrameEvent>(e =>
+        {
+            seen.Add((e.HudHidden, e.PlayHudShown, e.Draw.MeasureText("key").Width > 0));
+            e.Draw.Line(0, 0, 2, 2, Color.White);
+            e.PlayHud.Line(0, 0, 2, 2, Color.White);
+            e.WorldOverMenus.Marker(new WorldPosition(0, 0, 10), Color.White);
+        });
+        var frames = 0;
+        void Handler(UiDraw ui) { ++frames; ui.DrawText(0, 0, "prompt"); }
+        Ui.Frame += Handler;
+        try
+        {
+            using (Ui.GameHud.HidePlayDisplay(new() { HideKilnOverlay = true }))
+            {
+                for (var i = 0; i < 2; ++i)
+                {
+                    StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: false);
+                    Assert.False(panel.IsVisible);
+                    Assert.Equal(i + 1, frames);
+                    Assert.Equal(0, CountingRender.All);
+                    Assert.DoesNotContain("prompt", _drawnTexts);
+                }
+            }
+            StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: false);
+            Assert.Equal(3, frames);
+            Assert.Equal(new byte[] { 1, 0, 1, 0 }, FrameScopes);
+            Assert.Equal([(false, false, true), (false, false, true), (false, true, true)], seen);
+            Assert.True(panel.IsVisible);
+            Assert.True(CountingRender.All >= 2);
+            Assert.Contains("prompt", _drawnTexts);
+        }
+        finally { Ui.Frame -= Handler; }
     }
 
     [Fact]

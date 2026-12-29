@@ -167,9 +167,10 @@ public sealed class PlayDisplayHoldOptions
     public TimeSpan? Timeout { get; init; }
 
     /// <summary>Also hide Kiln's own play-time overlays (mod HUD lines, <see cref="RenderFrameEvent"/> overlays,
-    /// <see cref="Ui.Frame"/> callbacks, non-interactive <see cref="UiWindow"/>s, everyday toasts and native markers)
+    /// <see cref="Ui.Frame"/> drawing, non-interactive <see cref="UiWindow"/>s, everyday toasts and native markers)
     /// while playing. Default: <c>false</c>, so a mod's subtitles or skip prompt stay visible over the hidden game
-    /// display. Interactive windows, screens, confirmations, safety notices and the Kiln menu always stay visible.</summary>
+    /// display. Frame handlers keep running. Interactive windows, screens, confirmations, safety notices and the Kiln
+    /// menu always stay visible.</summary>
     public bool HideKilnOverlay { get; init; }
 
     /// <summary>Optional short diagnostic label shown in <see cref="Ui.GameHud.PlayDisplay"/> readback (for example,

@@ -268,6 +268,7 @@ internal static partial class HudPanels
             }
         Ui.Screens.TryRead(out var screen);
         var hudHidden = UiNative.HudHidden();
+        var hideOverlay = frame.MenuOpen == 0 && GameHudPlayHide.ShouldHideKilnOverlay(screen, MenuHost.None);
         lock (Gate)
         {
             if (_frame != frame.Number)
@@ -275,7 +276,7 @@ internal static partial class HudPanels
                 _screen = screen;
                 _gameHudHidden = hudHidden;
                 Plan(new(frame.Width, frame.Height, frame.DpiScale), frame.Number, screen.CoversWorld,
-                    hideByGameHud: hudHidden && screen.State == GameUiState.Play && !screen.CoversWorld);
+                    hideByGameHud: hideOverlay || (hudHidden && screen.State == GameUiState.Play && !screen.CoversWorld));
             }
             gameHudHidden = _gameHudHidden;
             return _screen;

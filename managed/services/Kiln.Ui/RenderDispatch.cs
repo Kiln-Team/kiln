@@ -112,7 +112,7 @@ internal static class RenderDispatch
     }
 
     /// <summary>Render thread, inside the overlay frame (UiEngine.Frame).</summary>
-    public static void Frame(UiDraw ui, GameScreen screen, bool gameHudHidden = false)
+    public static void Frame(UiDraw ui, GameScreen screen, bool gameHudHidden = false, bool hideOverlay = false)
     {
         if (_started == 0) return;
         var subs = Handlers();
@@ -136,6 +136,7 @@ internal static class RenderDispatch
         // The same sample that determined PlayHudOnly and Hide HUD. Keep GameScreen.None when the screen was unknown.
         ev.ScreenSnapshot = screen;
         ev.HudHidden = gameHudHidden && screen.State == GameUiState.Play;
+        ev.Draw.Suppressed = hideOverlay;
         Dispatch(ev, subs);
     }
 
