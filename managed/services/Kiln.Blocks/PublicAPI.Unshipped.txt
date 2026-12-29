@@ -23,7 +23,7 @@ Kiln.ModelChainBlock.StretchLimit.init -> void
 [KILNX037]Kiln.StrandBlock.<Clone>$() -> Kiln.StrandBlock!
 [KILNX037]Kiln.StrandBlock.BendStiffness.get -> Kiln.StrandCurve?
 [KILNX037]Kiln.StrandBlock.BendStiffness.init -> void
-[KILNX037]Kiln.StrandBlock.Cohesion.get -> double?
+[KILNX037]Kiln.StrandBlock.Cohesion.get -> Kiln.StrandCurve?
 [KILNX037]Kiln.StrandBlock.Cohesion.init -> void
 [KILNX037]Kiln.StrandBlock.Colliders.get -> Kiln.StrandColliders?
 [KILNX037]Kiln.StrandBlock.Colliders.init -> void

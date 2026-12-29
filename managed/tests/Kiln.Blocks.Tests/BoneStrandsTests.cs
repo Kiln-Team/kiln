@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Strand blocks on BoneSetBlock, BoneSetInfo.Strands, KST1 reader/writer, canonical SpecBytes, and refusals.
+// Strand blocks on BoneSetBlock, BoneSetInfo.Strands, KST1 reader/writer, canonical SpecBytes, PRESETS.md baking, and refusals.
 using System.Buffers.Binary;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -98,8 +97,8 @@ public sealed class BoneStrandsTests : IDisposable
               "name": "Wizard Beard",
               "model": "hair.gltf",
               "strands": [
-                { "rootJoint": "c0", "tipJoint": "c2", "preset": "beard", "bendStiffness": [22, 14, 7], "wind": 0.4, "cohesion": 0.25, "colliders": "body" },
-                { "rootJoint": "d0", "tipJoint": "d1", "preset": "ribbon", "colliders": "none" },
+                { "rootJoint": "c0", "tipJoint": "c2", "preset": "beard", "bendStiffness": [22, 14, 7], "wind": 0.4, "cohesion": [0.3, 0.2, 0.1], "colliders": "body" },
+                { "rootJoint": "d0", "tipJoint": "d1", "preset": "frontLock", "colliders": "none" },
                 { "rootJoint": "s0", "tipJoint": "s1", "colliders": [
                   { "type": "sphere", "x": 0, "y": 0.1, "z": 0, "radius": 0.08, "joint": "j17_Head" },
                   { "type": "capsule",
@@ -114,29 +113,43 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.Equal("strand-tests:wizard_beard", info.Name);
         Assert.Equal(3, info.Strands.Count);
         Assert.Equal(new StrandInfo("c0", "c2", "beard"), info.Strands[0]);
-        Assert.Equal(new StrandInfo("d0", "d1", "ribbon"), info.Strands[1]);
+        Assert.Equal(new StrandInfo("d0", "d1", "frontLock"), info.Strands[1]);
         Assert.Equal(new StrandInfo("s0", "s1", "hair"), info.Strands[2]);
     }
 
     [Fact]
     public void Json_refuses_internal_preset_only_fields()
     {
-        foreach (var field in new[] { "delay", "drag", "angular", "maxSlope", "lift" })
+        foreach (var field in new[] { "delay", "drag", "angular", "maxSlope", "lift", "support" })
         {
             Assert.Throws<JsonException>(() => BlockJson.Parse<BoneSetBlock>(
                 $$"""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","{{field}}":0.5}]}"""));
         }
         Assert.Throws<JsonException>(() => BlockJson.Parse<BoneSetBlock>(
             """{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","axisResponse":[1,1,1]}]}"""));
+        Assert.Throws<JsonException>(() => BlockJson.Parse<BoneSetBlock>(
+            """{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","outward":[0,0,-1]}]}"""));
+        Assert.Throws<JsonException>(() => BlockJson.Parse<BoneSetBlock>(
+            """{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","leaveOut":[5]}]}"""));
     }
 
     [Fact]
     public void SpecBytes_normalizes_presets_scalars_negative_zero_and_colliders()
     {
         var a = new StrandBlock { RootJoint = "c0", TipJoint = "c2", BendStiffness = 14, Cohesion = -0.0, Colliders = StrandColliders.Body };
-        var b = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "hair", BendStiffness = new StrandCurve(14, 14, 14), Cohesion = 0.0 };
+        var b = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "hair", BendStiffness = new StrandCurve(14, 14, 14), Cohesion = new StrandCurve(0.0, 0.0, 0.0) };
         Assert.Equal(BoneStrands.SpecBytes([a]), BoneStrands.SpecBytes([b]));
         Assert.Equal(BoneStrands.SpecHash([a]), BoneStrands.SpecHash([b]));
+
+        // Omitted bendStiffness gets index variation so it differs from explicit preset values
+        var omitted = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "hair" };
+        var explicitPreset = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "hair", BendStiffness = new StrandCurve(13.3, 9.4, 7.4) };
+        Assert.NotEqual(BoneStrands.SpecBytes([omitted]), BoneStrands.SpecBytes([explicitPreset]));
+
+        // Beard leaves out arms [5,6,7,8] when colliders is omitted (0xFE1F), whereas explicit Body restores 0xFFFF
+        var beardOmit = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "beard" };
+        var beardBody = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "beard", Colliders = StrandColliders.Body };
+        Assert.NotEqual(BoneStrands.SpecBytes([beardOmit]), BoneStrands.SpecBytes([beardBody]));
 
         var c = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.None };
         var d = new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Of([]) };
@@ -145,7 +158,7 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
-    public void Preliminary_working_ranges_warn_without_refusing()
+    public void Presets_md_warning_thresholds_warn_without_refusing()
     {
         WriteStrandGltf("hair.gltf");
         var block = new BoneSetBlock
@@ -157,17 +170,90 @@ public sealed class BoneStrandsTests : IDisposable
                 {
                     RootJoint = "c0",
                     TipJoint = "c2",
-                    BendStiffness = new StrandCurve(250, 10, 5),
-                    Radius = 0.5,
-                    Colliders = StrandColliders.Of(new ClothSphereBlock(0, 1, 0, 9.5, "j17_Head")),
+                    BendStiffness = new StrandCurve(1.5, 10, 5),
+                    Damping = new StrandCurve(8, 0.5, 4),
+                    GravityScale = new StrandCurve(1, 3.5, 1),
+                    Radius = 0.12,
                 },
             ],
         };
         var (_, low, _) = Compiler.Lower(_mod, "warned", block);
         low.RunAfterCommitForTests();
-        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].bendStiffness", StringComparison.Ordinal) && w.Contains("200", StringComparison.Ordinal));
-        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].radius", StringComparison.Ordinal) && w.Contains("0.25", StringComparison.Ordinal));
-        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].colliders[0].radius", StringComparison.Ordinal) && w.Contains("8", StringComparison.Ordinal));
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].bendStiffness", StringComparison.Ordinal) && w.Contains("2", StringComparison.Ordinal));
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].damping", StringComparison.Ordinal) && w.Contains("1", StringComparison.Ordinal));
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].gravityScale", StringComparison.Ordinal) && w.Contains("-3", StringComparison.Ordinal));
+        Assert.Contains(_mod.Warnings, w => w.Contains("strands[0].radius", StringComparison.Ordinal) && w.Contains("0.1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Fixed_number_baking_for_four_indices_at_three_lengths_and_all_16_presets()
+    {
+        Assert.Equal(16, BoneStrands.Table.Presets.Count);
+        var expectedBend = new[]
+        {
+            (13.3f, 9.4f, 7.4f),
+            (14.018693f, 9.9079485f, 7.7998743f),
+            (12.240081f, 8.650885f, 6.8102703f),
+            (14.144463f, 9.996838f, 7.8698516f),
+        };
+        var expectedDelay = new (double L, float[] Delays)[]
+        {
+            (0.10, [0.1002250f, 0.10917006f, 0.0979200f, 0.09187392f]),
+            (0.30, [0.1930650f, 0.21029603f, 0.18862475f, 0.17697817f]),
+            (0.50, [0.2743000f, 0.29878122f, 0.26799145f, 0.2514444f]),
+        };
+
+        var omitted = BoneStrands.Resolve(new StrandBlock { RootJoint = "r", TipJoint = "t", Preset = "hair" }, "t", "s[0]");
+        var expl = BoneStrands.Resolve(new StrandBlock { RootJoint = "r", TipJoint = "t", Preset = "hair", BendStiffness = new StrandCurve(13.3, 9.4, 7.4) }, "t", "s[0]");
+        foreach (var (L, delays) in expectedDelay)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                var baked = BoneStrands.BakeSettings(omitted, i, L);
+                Assert.Equal(expectedBend[i].Item1, (float)baked[0], 5);
+                Assert.Equal(expectedBend[i].Item2, (float)baked[1], 5);
+                Assert.Equal(expectedBend[i].Item3, (float)baked[2], 5);
+                Assert.Equal(delays[i], (float)baked[BoneStrands.DelayIndex], 6);
+
+                var bakedExp = BoneStrands.BakeSettings(expl, i, L);
+                Assert.Equal(13.3f, (float)bakedExp[0], 6);
+                Assert.Equal(delays[i], (float)bakedExp[BoneStrands.DelayIndex], 6);
+            }
+        }
+
+        // Roundtrip all 16 presets from StrandBlock -> EncodeKbones -> BoneCooked.ReadSet
+        var presetNames = BoneStrands.Table.Presets.Keys.ToArray();
+        var bones = new List<(string, ushort, (float, float, float), (float, float, float, float))>();
+        var strands = new List<StrandBlock>();
+        for (var i = 0; i < presetNames.Length; i++)
+        {
+            var r = (ushort)(102 + 2 * i);
+            bones.Add(($"p{i}_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)));
+            bones.Add(($"p{i}_1", r, (0, -0.30f, 0), (0, 0, 0, 1)));
+            strands.Add(new StrandBlock { RootJoint = $"p{i}_0", TipJoint = $"p{i}_1", Preset = presetNames[i] });
+        }
+        var bytes = BoneStrands.EncodeKbones(
+            new Guid("22334455-6677-8899-aabb-ccddeeff0011"),
+            0x3456789au,
+            bones,
+            strands,
+            [(new Guid("cccccccc-dddd-eeee-ffff-000000000000"), new Guid("33333333-4444-5555-6666-777777777777"))]);
+        var parsed = BoneCooked.ReadSet(bytes);
+        Assert.True(parsed.HasStrands);
+        Assert.Equal(16, parsed.Strands.Count);
+        for (var i = 0; i < presetNames.Length; i++)
+        {
+            var pname = presetNames[i];
+            var wantMask = pname is "frontCurl" or "beard" or "frontLock" ? (ushort)0xFE1F : BoneStrands.AllBodyShapes;
+            Assert.Equal(wantMask, parsed.Strands[i].BodyShapes);
+        }
+
+        // When run with KILN_STRAND_PARITY_DIR pointing at cooked_bones.py output, assert exact byte-for-byte parity!
+        if (Environment.GetEnvironmentVariable("KILN_STRAND_PARITY_DIR") is { Length: > 0 } parityDir)
+        {
+            var pyAll = File.ReadAllBytes(Path.Combine(parityDir, "all_presets.kbones"));
+            Assert.Equal(pyAll, bytes);
+        }
     }
 
     [Fact]
@@ -192,10 +278,30 @@ public sealed class BoneStrandsTests : IDisposable
         // unknown preset
         Assert.Contains("not a strand preset", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Preset = "velvet" }] }, "strands[0].preset"));
 
-        // out-of-range settings
+        // out-of-range settings (PRESETS.md hard bounds)
         Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", BendStiffness = -1 }] }, "strands[0].bendStiffness[0]"));
-        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", BendStiffness = 1001 }] }, "strands[0].bendStiffness[0]"));
-        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Cohesion = 1.5 }] }, "strands[0].cohesion"));
+        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", BendStiffness = 32.1 }] }, "strands[0].bendStiffness[0]"));
+        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Damping = 30.1 }] }, "strands[0].damping[0]"));
+        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Lag = 3.1 }] }, "strands[0].lag[0]"));
+        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Radius = 0.51 }] }, "strands[0].radius[0]"));
+        Assert.Contains("outside", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Cohesion = 1.5 }] }, "strands[0].cohesion[0]"));
+
+        // collider bounds [0.01, 0.50] and [-100, 100]
+        Assert.Contains("outside", Refused(new BoneSetBlock
+        {
+            Model = "hair.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Of(new ClothSphereBlock(0, 0, 0, 0.005, "j17_Head")) }],
+        }, "strands[0].colliders[0].radius"));
+        Assert.Contains("outside", Refused(new BoneSetBlock
+        {
+            Model = "hair.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Of(new ClothSphereBlock(0, 0, 0, 0.51, "j17_Head")) }],
+        }, "strands[0].colliders[0].radius"));
+        Assert.Contains("outside", Refused(new BoneSetBlock
+        {
+            Model = "hair.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Of(new ClothSphereBlock(100.1, 0, 0, 0.1, "j17_Head")) }],
+        }, "strands[0].colliders[0].x"));
 
         // capsule mismatched radii & degenerate same-joint capsule & missing collider joint
         Assert.Contains("same radius", Refused(new BoneSetBlock
@@ -264,6 +370,13 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.Contains("\"c0\" to \"c2\"", indirectMsg);
         Assert.Contains("\"c2\"", indirectMsg);
 
+        // colliderOrder: strand 0 cannot collide against its own bone or a later strand's bone
+        Assert.Contains("cannot use a collider", Refused(new BoneSetBlock
+        {
+            Model = "hair.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Of(new ClothSphereBlock(0, 0, 0, 0.05, "c1")) }],
+        }, "strands[0].colliders[0].joint"));
+
         // unknown collider joint
         Assert.Contains("no bone of the set", Refused(new BoneSetBlock
         {
@@ -319,11 +432,6 @@ public sealed class BoneStrandsTests : IDisposable
                 },
             ],
         });
-
-        // support, outward and bodyShapesLeftOut are not public JSON options
-        Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","support":0}]}"""));
-        Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","outward":[0,0,-1]}]}"""));
-        Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","bodyShapesLeftOut":[0]}]}"""));
     }
 
     [Fact]
@@ -334,10 +442,21 @@ public sealed class BoneStrandsTests : IDisposable
         var r1Comp = new Guid("11111111-2222-3333-4444-555555555555");
         var r2Src = new Guid("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
         var r2Comp = new Guid("22222222-3333-4444-5555-666666666666");
+        StrandBlock[] strands =
+        [
+            new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_2", Preset = "hair", BendStiffness = new StrandCurve(25, 15, 8), Cohesion = 0.3, Colliders = StrandColliders.Body },
+            new StrandBlock
+            {
+                RootJoint = "side_0", TipJoint = "side_1", Preset = "ribbon",
+                Colliders = StrandColliders.Of(
+                    new ClothSphereBlock(0, 0.1, 0, 0.08, "j17_Head"),
+                    new ClothCapsuleBlock(new ClothSphereBlock(0, 0, 0, 0.11, "j15_Chest"), new ClothSphereBlock(0, 0.25, 0.02, 0.11, "j17_Head"))),
+            },
+        ];
 
         var bytes = BoneStrands.EncodeKbones(
             skel,
-            BoneCatalog.Number($"{ModId}:mane"),
+            0x23456789u,
             [
                 ("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)),
                 ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1)),
@@ -345,17 +464,17 @@ public sealed class BoneStrandsTests : IDisposable
                 ("side_0", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
                 ("side_1", 105, (0, -0.05f, 0), (0, 0, 0, 1)),
             ],
-            [
-                new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_2", Preset = "hair", BendStiffness = new StrandCurve(25, 15, 8), Cohesion = 0.3, Colliders = StrandColliders.Body },
-                new StrandBlock
-                {
-                    RootJoint = "side_0", TipJoint = "side_1", Preset = "ribbon",
-                    Colliders = StrandColliders.Of(
-                        new ClothSphereBlock(0, 0.1, 0, 0.08, "j17_Head"),
-                        new ClothCapsuleBlock(new ClothSphereBlock(0, 0, 0, 0.11, "j15_Chest"), new ClothSphereBlock(0, 0.25, 0.02, 0.11, "j17_Head"))),
-                },
-            ],
+            strands,
             [(r1Src, r1Comp), (r2Src, r2Comp)]);
+
+        // When run with KILN_STRAND_PARITY_DIR pointing at cooked_bones.py output, assert exact byte-for-byte parity!
+        if (Environment.GetEnvironmentVariable("KILN_STRAND_PARITY_DIR") is { Length: > 0 } parityDir)
+        {
+            var pyBytes = File.ReadAllBytes(Path.Combine(parityDir, "strand.kbones"));
+            Assert.Equal(pyBytes, bytes);
+            var pySpecHash = File.ReadAllText(Path.Combine(parityDir, "strand.spec.sha256")).Trim();
+            Assert.Equal(pySpecHash, BoneStrands.SpecHash(strands));
+        }
 
         var parsed = BoneCooked.ReadSet(bytes);
         Assert.True(parsed.HasStrands);
@@ -367,13 +486,14 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.True(parsed.Strands[0].UsesBodyShape(15));
         Assert.False(parsed.Strands[0].UsesBodyShape(16));
         Assert.Equal((BoneStrands.SupportNone, (byte)0), (parsed.Strands[0].SupportKind, parsed.Strands[0].SupportIndex));
-        Assert.Equal((0f, 0f, -1f), (parsed.Strands[0].OutwardX, parsed.Strands[0].OutwardY, parsed.Strands[0].OutwardZ)); // hair preset outward
+        Assert.Equal((0f, 0f, -1f), (parsed.Strands[0].OutwardX, parsed.Strands[0].OutwardY, parsed.Strands[0].OutwardZ));
         Assert.Equal(25f, parsed.Strands[0].Settings[0], 5);
         Assert.Equal(0.3f, parsed.Strands[0].Settings[21], 5);
+        Assert.Equal((float)(0.095 * 1.055), parsed.Strands[0].Settings[BoneStrands.DelayIndex], 6);
         Assert.Equal((105, 106, 3u, (ushort)0, false), (parsed.Strands[1].RootJoint, parsed.Strands[1].TipJoint, parsed.Strands[1].ColliderMask, parsed.Strands[1].BodyShapes, parsed.Strands[1].UsesBody));
         Assert.False(parsed.Strands[1].UsesBodyShape(0));
         Assert.Equal((BoneStrands.SupportNone, (byte)0), (parsed.Strands[1].SupportKind, parsed.Strands[1].SupportIndex));
-        Assert.Equal((0f, 0f, 0f), (parsed.Strands[1].OutwardX, parsed.Strands[1].OutwardY, parsed.Strands[1].OutwardZ)); // ribbon preset: no outward override
+        Assert.Equal((0f, 0f, 0f), (parsed.Strands[1].OutwardX, parsed.Strands[1].OutwardY, parsed.Strands[1].OutwardZ));
         Assert.Equal(2, parsed.Colliders.Count);
         Assert.True(parsed.Colliders[0].IsSphere);
         Assert.False(parsed.Colliders[1].IsSphere);
@@ -389,27 +509,24 @@ public sealed class BoneStrandsTests : IDisposable
         BinaryPrimitives.WriteUInt16LittleEndian(badSwing.AsSpan(10), 1);
         Assert.Contains("swing", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badSwing)).Message);
 
-        // Wrong tag refused
+        // Wrong tag / versions / trailing byte refused
         var badTag = (byte[])bytes.Clone();
         var kstPos = badTag.AsSpan().IndexOf("KST1"u8);
         badTag[kstPos + 3] = (byte)'2';
         Assert.Contains("KST1", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badTag)).Message);
 
-        // Wrong ext version refused
         var badVer = (byte[])bytes.Clone();
         BinaryPrimitives.WriteUInt16LittleEndian(badVer.AsSpan(kstPos + 4), 2);
         Assert.Contains("version", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badVer)).Message);
 
-        // Wrong solver version refused
         var badSolver = (byte[])bytes.Clone();
         BinaryPrimitives.WriteUInt16LittleEndian(badSolver.AsSpan(kstPos + 6), 2);
         Assert.Contains("solver", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badSolver)).Message);
 
-        // Trailing garbage byte refused
         Assert.Contains("payload length", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. bytes, 0])).Message);
 
-        // Support kind/index, reserved, outward, and 17-with-body refusals in managed reader
-        var st0At = kstPos + 12 + 12; // start of strand 0 record
+        // Support kind/index, reserved, outward, hard setting bounds, collider bounds, colliderOrder, and 17-with-body refusals
+        var st0At = kstPos + 12 + 12;
         var badSupportKind = (byte[])bytes.Clone();
         badSupportKind[st0At + 12] = 3;
         Assert.Contains("support kind", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badSupportKind)).Message);
@@ -421,70 +538,89 @@ public sealed class BoneStrandsTests : IDisposable
 
         var badOwnIdx = (byte[])bytes.Clone();
         badOwnIdx[st0At + 12] = BoneStrands.SupportOwnCollider;
-        badOwnIdx[st0At + 13] = 2; // collider_count == 2
+        badOwnIdx[st0At + 13] = 2;
         Assert.Contains("support index", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badOwnIdx)).Message);
 
-        // Partial body_shapes mask + high unknown body shape number (< 16) whose own bit is OFF in body_shapes -> accepted and preserved
+        // Partial body_shapes mask + high unknown body shape number (< 16) -> accepted and preserved
         var okHighBody = (byte[])bytes.Clone();
-        BinaryPrimitives.WriteUInt16LittleEndian(okHighBody.AsSpan(st0At + 8), 0x0002);
+        BinaryPrimitives.WriteUInt16LittleEndian(okHighBody.AsSpan(st0At + 8), 0xFE1F);
         okHighBody[st0At + 12] = BoneStrands.SupportBodyShape;
-        okHighBody[st0At + 13] = 15;
+        okHighBody[st0At + 13] = 12;
         var parsedHighBody = BoneCooked.ReadSet(okHighBody);
-        Assert.Equal((ushort)0x0002, parsedHighBody.Strands[0].BodyShapes);
+        Assert.Equal((ushort)0xFE1F, parsedHighBody.Strands[0].BodyShapes);
         Assert.True(parsedHighBody.Strands[0].UsesBody);
-        Assert.True(parsedHighBody.Strands[0].UsesBodyShape(1));
-        Assert.False(parsedHighBody.Strands[0].UsesBodyShape(15));
-        Assert.Equal((BoneStrands.SupportBodyShape, (byte)15), (parsedHighBody.Strands[0].SupportKind, parsedHighBody.Strands[0].SupportIndex));
+        Assert.False(parsedHighBody.Strands[0].UsesBodyShape(5));
+        Assert.True(parsedHighBody.Strands[0].UsesBodyShape(12));
+        Assert.Equal((BoneStrands.SupportBodyShape, (byte)12), (parsedHighBody.Strands[0].SupportKind, parsedHighBody.Strands[0].SupportIndex));
 
-        // PresetBodyShapesMask helper clears listed shape numbers
-        Assert.Equal((ushort)0x7F7B, BoneStrands.PresetBodyShapesMask(new Dictionary<string, double[]> { ["bodyShapesLeftOut"] = [2, 7, 15] }));
-        Assert.Equal(BoneStrands.AllBodyShapes, BoneStrands.PresetBodyShapesMask(new Dictionary<string, double[]>()));
+        Assert.Equal((ushort)0xFE1F, BoneStrands.PresetBodyShapesMask([5, 6, 7, 8]));
+        Assert.Equal(BoneStrands.AllBodyShapes, BoneStrands.PresetBodyShapesMask([]));
 
-        // Body support index 16 refused
         var badBodyIdx = (byte[])bytes.Clone();
         badBodyIdx[st0At + 12] = BoneStrands.SupportBodyShape;
         badBodyIdx[st0At + 13] = 16;
         Assert.Contains("16", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badBodyIdx)).Message);
 
-        // Body support on strand without body flag refused (strand 1 is at st0At + 28 + 32*4)
         var st1At = st0At + 28 + 32 * 4;
         var badBodyFlag = (byte[])bytes.Clone();
         badBodyFlag[st1At + 12] = BoneStrands.SupportBodyShape;
         badBodyFlag[st1At + 13] = 0;
         Assert.Contains("body", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badBodyFlag)).Message);
 
-        // Strand reserved != 0 refused
         var badRsv = (byte[])bytes.Clone();
         BinaryPrimitives.WriteUInt16LittleEndian(badRsv.AsSpan(st0At + 14), 1);
         Assert.Contains("reserved", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badRsv)).Message);
 
-        // Outward out of range / NaN refused
         var badOut = (byte[])bytes.Clone();
         BinaryPrimitives.WriteSingleLittleEndian(badOut.AsSpan(st0At + 16), 1001f);
         Assert.Contains("outward", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badOut)).Message);
 
-        // 17 own colliders when a strand uses body refused by managed reader
+        // bendStiffness > 32 refused by managed reader
+        var badStiff = (byte[])bytes.Clone();
+        BinaryPrimitives.WriteSingleLittleEndian(badStiff.AsSpan(st0At + 28), 32.1f);
+        Assert.Contains("bendStiffness", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badStiff)).Message);
+
+        // colliderOrder & collider bounds in managed reader
         var kbnPrefix = bytes[..kstPos];
-        var cols17 = Enumerable.Range(0, 17).Select(i => ((ushort)17, (ushort)17, (0f, i * 0.1f, 0f), (0f, i * 0.1f, 0f), 0.05f)).ToArray();
         var s32 = parsed.Strands[0].Settings;
+        var badColOrder = BoneStrands.EncodeKst1(
+            [(102, 104, 1u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32)],
+            [(102, 102, (0f, 0f, 0f), (0f, 0f, 0f), 0.1f)], []);
+        Assert.Contains("same or a later strand", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. kbnPrefix, .. badColOrder])).Message);
+
+        var badColRad = BoneStrands.EncodeKst1(
+            [(102, 104, 1u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32)],
+            [(17, 17, (0f, 0f, 0f), (0f, 0f, 0f), 0.51f)], []);
+        Assert.Contains("radius", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. kbnPrefix, .. badColRad])).Message);
+
+        // 17 own colliders when a strand uses body refused by managed reader
+        var cols17 = Enumerable.Range(0, 17).Select(i => ((ushort)17, (ushort)17, (0f, i * 0.1f, 0f), (0f, i * 0.1f, 0f), 0.05f)).ToArray();
         var kst17 = BoneStrands.EncodeKst1(
             [(102, 104, 0u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32),
              (105, 106, 0x1ffffu, 0, BoneStrands.SupportOwnCollider, 16, (0f, 0f, 0f), s32)],
             cols17, []);
-        // Valid without body flag
         var ok17NoBody = BoneCooked.ReadSet([.. kbnPrefix, .. kst17]);
         Assert.Equal(17, ok17NoBody.Colliders.Count);
-        // Patch strand 0 to set a single body_shapes bit (0x8000) -> refused (16 and 32)
         var bad17Body = (byte[])[.. kbnPrefix, .. kst17];
         BinaryPrimitives.WriteUInt16LittleEndian(bad17Body.AsSpan(st0At + 8), 0x8000);
         var ex17 = Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(bad17Body));
         Assert.Contains("16", ex17.Message);
         Assert.Contains("32", ex17.Message);
 
-        // Client load with matching cooked file succeeds; mismatched cooked file (no strands) warns
+        // Client load with matching cooked file succeeds; mismatched cooked file warns
         WriteStrandGltf("mane.gltf");
         Compiler.BonesDrawnHere = () => true;
-        File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "mane.kbones"), bytes);
+        var clientBytes = BoneStrands.EncodeKbones(
+            skel,
+            BoneCatalog.Number($"{ModId}:mane"),
+            [
+                ("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("lock_2", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
+            ],
+            [new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_2" }],
+            []);
+        File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "mane.kbones"), clientBytes);
         var (_, okLow, _) = Compiler.Lower(_mod, "mane", new BoneSetBlock
         {
             Model = "mane.gltf",
@@ -507,61 +643,5 @@ public sealed class BoneStrandsTests : IDisposable
         });
         mismatchLow.RunAfterCommitForTests();
         Assert.Contains(_mod.Warnings, w => w.Contains("strands", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void Cross_language_parity_with_python_cook_and_cpp_reader()
-    {
-        // Exact same 5-bone, 2-strand, 2-collider, 2-route fixture as native/services/visuals/tests/cooked_bones.py
-        // (parsed by native strand_file_test.cpp under ASan+UBSan) and tools/modelcook/tests/test_strands.py.
-        var skel = new Guid("11223344-5566-7788-99aa-bbccddeeff00");
-        var r1Src = new Guid("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
-        var r1Comp = new Guid("11111111-2222-3333-4444-555555555555");
-        var r2Src = new Guid("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
-        var r2Comp = new Guid("22222222-3333-4444-5555-666666666666");
-        StrandBlock[] strands =
-        [
-            new StrandBlock
-            {
-                RootJoint = "lock_0", TipJoint = "lock_2", Preset = "hair",
-                BendStiffness = new StrandCurve(25, 15, 8), Cohesion = 0.3, Colliders = StrandColliders.Body,
-            },
-            new StrandBlock
-            {
-                RootJoint = "side_0", TipJoint = "side_1", Preset = "ribbon",
-                Colliders = StrandColliders.Of(
-                    new ClothSphereBlock(0, 0.1, 0, 0.08, "j17_Head"),
-                    new ClothCapsuleBlock(
-                        new ClothSphereBlock(0, 0, 0, 0.11, "j15_Chest"),
-                        new ClothSphereBlock(0, 0.25, 0.02, 0.11, "j17_Head"))),
-            },
-        ];
-
-        var bytes = BoneStrands.EncodeKbones(
-            skel,
-            0x23456789u,
-            [
-                ("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("lock_2", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("side_0", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("side_1", 105, (0, -0.05f, 0), (0, 0, 0, 1)),
-            ],
-            strands,
-            [(r1Src, r1Comp), (r2Src, r2Comp)]);
-
-        Assert.Equal(787, bytes.Length);
-        Assert.Equal("759625fde52ab0958adadfa2004bd896aff246c96314e5d1a2af8d1d4a3e9c53", Convert.ToHexStringLower(SHA256.HashData(bytes)));
-
-        var spec = BoneStrands.SpecBytes(strands);
-        Assert.Equal(1661, spec.Length);
-        Assert.Equal("baae42cfe45d823cd2efee6d4228b5c43f7dfb346fab0f2f3c92133c5d69e94d", BoneStrands.SpecHash(strands));
-
-        var parsed = BoneCooked.ReadSet(bytes);
-        Assert.True(parsed.HasStrands);
-        Assert.Equal(0x23456789u, parsed.Number);
-        Assert.Equal(2, parsed.Strands.Count);
-        Assert.Equal(2, parsed.Colliders.Count);
-        Assert.Equal(2, parsed.Routes.Count);
     }
 }

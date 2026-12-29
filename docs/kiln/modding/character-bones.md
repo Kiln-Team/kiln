@@ -137,16 +137,16 @@ earlier strand in the same list (put the carrying strand first). Every bone alon
 | Field | What |
 |---|---|
 | `rootJoint`, `tipJoint` | First and last own bone along one branch (2 to 153 bones; up to 76 strands per set). Required |
-| `preset` | Starting point: `hair` (default), `beard`, `braid`, `tail`, `ribbon`, or `chain`. Resolved to finished numbers at cook time (preliminary numbers; other fields override it) |
-| `bendStiffness` | Resistance to bending away from rest, `[0, 1000]` (preliminary working range `[0, 200]`). One number or `[root, middle, tip]` |
-| `damping` | Velocity damping, `[0, 100]` (preliminary working range `[0, 50]`). One number or `[root, middle, tip]` |
-| `lag` | Follow-through lag, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
-| `gravityScale` | Gravity multiplier, `[-10, 10]` (preliminary working range `[-4, 4]`; `0` floats, negative rises). One number or `[root, middle, tip]` |
-| `wind` | Response to wind, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
-| `inertia` | Motion carried over from the wearer, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
-| `radius` | Lock thickness in metres for collision, `[0, 1]` (preliminary working range `[0, 0.25]`). One number or `[root, middle, tip]` |
-| `cohesion` | How strongly neighbouring strands hold together, `[0, 1]` |
-| `colliders` | `"body"` (default: Kiln's built-in body shapes), `"none"`, or a list of spheres and capsules on any bone of the player or set (up to 32 distinct colliders across the set, or 16 when any strand uses `"body"`; both ends of a capsule share one `radius` in `(0, 100]`, preliminary working range up to `8` m) |
+| `preset` | Starting point from `strand_presets.json`: `hair` (default), `sideLock`, `layeredHair`, `crownFront`, `crownBack`, `bob`, `frontCurl`, `templeCurl`, `curl`, `looseCurl`, `beard`, `braid`, `tail`, `ribbon`, `chain`, or `frontLock`. Resolved to finished numbers at cook time (other fields override it) |
+| `bendStiffness` | Restoring angular frequency in rad/s, `[0, 32]` (warns below `2`). One number or `[root, middle, tip]`. When omitted, the cook varies the preset curve slightly per strand index |
+| `damping` | Angular velocity decay in 1/s, `[0, 30]` (warns below `1`). One number or `[root, middle, tip]` |
+| `lag` | Response gain, `[0, 3]`. One number or `[root, middle, tip]` |
+| `gravityScale` | Gravity multiplier, `[-10, 10]` (warns outside `[-3, 3]`; `0` floats, negative rises). One number or `[root, middle, tip]` |
+| `wind` | Ambient wind multiplier, `[0, 10]`. One number or `[root, middle, tip]` |
+| `inertia` | Acceleration response multiplier, `[0, 10]`. One number or `[root, middle, tip]` |
+| `radius` | Lock thickness in metres added to contact surfaces, `[0, 0.5]` (warns above `0.1` m). One number or `[root, middle, tip]` |
+| `cohesion` | Fraction blended toward nearby strands, `[0, 1]`. One number or `[root, middle, tip]` |
+| `colliders` | Omitted: the preset's body-shape choice (`beard`, `frontLock`, and `frontCurl` leave out the shoulders and upper arms). `"body"`: all built-in body shapes. `"none"`: no colliders. List: custom spheres and capsules on any bone of the player or an earlier bone of the set (up to 32 distinct colliders across the set, or 16 when any strand uses the body; endpoints in `[-100, 100]` m, `radius` in `[0.01, 0.50]` m, both ends of a capsule share one `radius`) |
 
 ## Clips
 

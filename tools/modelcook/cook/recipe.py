@@ -1130,8 +1130,9 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     {
                         "rootJoint": st_s.root_joint,
                         "tipJoint": st_s.tip_joint,
+                        "preset": st_s.preset,
                         "support": sup.report_value,
-                        "bodyShapesLeftOut": list(st_s.body_shapes_left_out),
+                        "leaveOut": list(st_s.leave_out),
                     }
                     for st_s, sup in zip(s.strands, s.strand_supports)
                 ]

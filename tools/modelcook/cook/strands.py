@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Kiln's own hair and strand physics settings, validation, spec bytes, and KST1 binary encoder.
+"""Kiln's own hair and strand physics settings, preset expansion, support selection, spec bytes, and KST1 binary encoder.
 
-Single source of truth for preliminary presets, bounds, and flat Settings float ordering:
-tools/modelcook/cook/strand_presets.json (also embedded by managed/services/Kiln.Blocks).
-Matches kiln::strands::v1 (solver draft 2, 7e6638f4) and native/services/visuals/strand_file_core.h.
+Single source of truth for presets: tools/modelcook/cook/strand_presets.json (exact copy of core/strand_presets.json,
+also embedded by managed/services/Kiln.Blocks).
+Matches kiln::strands::v1 (core/strand_types.h, strand_pose.h, PRESETS.md, FOR-KILN.md) and
+native/services/visuals/strand_file_core.h.
 """
 import hashlib
 import json
@@ -18,28 +19,46 @@ from kfc.util import guid_bytes, guid_text
 from . import fabric as FB
 
 _TABLE_PATH = Path(__file__).resolve().parent / "strand_presets.json"
-_TABLE = json.loads(_TABLE_PATH.read_text(encoding="utf-8"))
+PRESETS = json.loads(_TABLE_PATH.read_text(encoding="utf-8"))
 
-FORMAT = int(_TABLE["format"])
-SOLVER_VERSION = int(_TABLE["solverVersion"])
-LIMITS = _TABLE["limits"]
-MIN_BONES = int(LIMITS["minBones"])
-MAX_BONES = int(LIMITS["maxBones"])
-MAX_STRANDS = int(LIMITS["maxStrands"])
-MAX_COLLIDERS = int(LIMITS["maxColliders"])
-BODY_COLLIDER_SLOTS = int(LIMITS["bodyColliderSlots"])
-MAX_OWN_COLLIDERS_WITH_BODY = MAX_COLLIDERS - BODY_COLLIDER_SLOTS
-MAX_ROUTES = int(LIMITS["maxRoutes"])
-MAX_COLLIDER_RADIUS = float(LIMITS["maxColliderRadius"])
-WARN_COLLIDER_RADIUS = float(LIMITS["warnColliderRadius"])
-MAX_COLLIDER_COORD = float(LIMITS["maxColliderCoord"])
+FORMAT = 1
+SOLVER_VERSION = 1
+MIN_BONES = 2
+MAX_BONES = 153
+MAX_STRANDS = MAX_BONES // 2  # 76
+MAX_COLLIDERS = 32
+BODY_COLLIDER_SLOTS = 16
+MAX_OWN_COLLIDERS_WITH_BODY = MAX_COLLIDERS - BODY_COLLIDER_SLOTS  # 16
+MAX_ROUTES = 4096
+MIN_COLLIDER_RADIUS = 0.01
+MAX_COLLIDER_RADIUS = 0.50
+MAX_COLLIDER_COORD = 100.0
+MAX_OUTWARD_COORD = 1000.0
+MAX_LINK_LENGTH = 10.0
 
-SETTINGS_ORDER = tuple(_TABLE["settingsOrder"])
+DEFAULT_PRESET = "hair"
+
+# Flat kiln::strands::v1::Settings order (32 floats) with exact PRESETS.md / strand_pose.h accepted ranges and warning thresholds.
+SETTINGS_ORDER = (
+    {"name": "bendStiffness", "kind": "curve",  "public": True,  "min": 0.0,   "max": 32.0,  "warnMin": 2.0,  "warnMax": 32.0},
+    {"name": "damping",       "kind": "curve",  "public": True,  "min": 0.0,   "max": 30.0,  "warnMin": 1.0,  "warnMax": 30.0},
+    {"name": "lag",           "kind": "curve",  "public": True,  "min": 0.0,   "max": 3.0},
+    {"name": "gravityScale",  "kind": "curve",  "public": True,  "min": -10.0, "max": 10.0,  "warnMin": -3.0, "warnMax": 3.0},
+    {"name": "inertia",       "kind": "curve",  "public": True,  "min": 0.0,   "max": 10.0},
+    {"name": "wind",          "kind": "curve",  "public": True,  "min": 0.0,   "max": 10.0},
+    {"name": "radius",        "kind": "curve",  "public": True,  "min": 0.0,   "max": 0.5,   "warnMin": 0.0,  "warnMax": 0.1},
+    {"name": "cohesion",      "kind": "curve",  "public": True,  "min": 0.0,   "max": 1.0},
+    {"name": "delay",         "kind": "scalar", "public": False, "min": 0.0,   "max": 0.5},
+    {"name": "drag",          "kind": "scalar", "public": False, "min": 0.0,   "max": 10.0},
+    {"name": "angular",       "kind": "scalar", "public": False, "min": 0.0,   "max": 10.0},
+    {"name": "maxSlope",      "kind": "scalar", "public": False, "min": 0.01,  "max": 4.0},
+    {"name": "lift",          "kind": "scalar", "public": False, "min": -4.0,  "max": 4.0},
+    {"name": "axisResponse",  "kind": "vec3",   "public": False, "min": 0.0,   "max": 32.0},
+)
 SETTINGS_BY_NAME = {entry["name"]: entry for entry in SETTINGS_ORDER}
 SETTINGS_FLOATS = sum(3 if entry["kind"] in ("curve", "vec3") else 1 for entry in SETTINGS_ORDER)
 PUBLIC_FIELDS = tuple(entry["name"] for entry in SETTINGS_ORDER if entry["public"])
-DEFAULT_PRESET = str(_TABLE["defaultPreset"])
-PRESETS = _TABLE["presets"]
+DELAY_INDEX = 24  # 8 curves * 3 floats
 
 ALL_BODY_SHAPES = 0xFFFF
 SUPPORT_NONE = 0
@@ -47,6 +66,23 @@ SUPPORT_OWN_COLLIDER = 1
 SUPPORT_BODY_SHAPE = 2
 WELD_M = 1e-6
 SPEC = "kiln-strands-1;"
+
+BODY_SHAPE_NAMES = {
+    0: "scalp",
+    1: "face",
+    2: "neck",
+    3: "back",
+    4: "chest",
+    5: "shoulder",
+    6: "upper arm",
+    7: "shoulder",
+    8: "upper arm",
+    9: "rear",
+    10: "side",
+    11: "side",
+    12: "front",
+    13: "curls",
+}
 
 _ALLOWED_STRAND_KEYS = ("rootJoint", "tipJoint", "preset", *PUBLIC_FIELDS, "colliders")
 
@@ -68,15 +104,17 @@ class StrandCollider:
 
 @dataclass(frozen=True)
 class StrandSpec:
-    """One parsed and resolved strand from boneSets.*.strands or a boneSet cook step."""
+    """One parsed strand from boneSets.*.strands or a boneSet cook step (before index/length baking)."""
     root_joint: str
     tip_joint: str
     preset: str
-    settings: tuple[float, ...]  # length SETTINGS_FLOATS (32), canonical doubles in kiln::strands::v1::Settings order
+    settings: tuple[float, ...]  # length SETTINGS_FLOATS (32); delay slot is 0.0 placeholder when delay_from_length
     body_shapes: int  # 16-bit mask of Kiln body shape indices (0 = no body shapes, 0xFFFF = all)
     colliders: tuple[StrandCollider, ...]
-    outward: tuple[float, float, float] = (0.0, 0.0, 0.0)  # glTF axes, from preset table only
-    body_shapes_left_out: tuple[int, ...] = ()  # sorted shape indices omitted from 0xFFFF by preset choice
+    outward: tuple[float, float, float] = (0.0, 0.0, 0.0)  # glTF upright rest axes, from preset table only
+    leave_out: tuple[int, ...] = ()  # sorted shape indices omitted from 0xFFFF by preset choice
+    bend_stiffness_explicit: bool = False  # True if recipe explicitly set bendStiffness (no index variation)
+    delay_from_length: bool = True  # True if preset has delay: "length"
     where: str = field(default="", compare=False)
 
     @property
@@ -97,11 +135,67 @@ class StrandSupport:
             return "none"
         if self.kind == SUPPORT_OWN_COLLIDER:
             return f"collider:{self.index}"
-        return f"body:{self.index}"
+        name = BODY_SHAPE_NAMES.get(self.index)
+        return f"body:{self.index} ({name})" if name else f"body:{self.index}"
 
 
-def choose_support(strand, chain, own_colliders, own_mask):
-    """Choose a strand's broad support collider and outward direction (support defaults to none until FOR-KILN.md defines the rule; outward comes from the preset table)."""
+def from_game(v):
+    """Game bind model space -> glTF upright rest space before X mirror (involution of fabric.to_game)."""
+    return (_canon(-v[0]), _canon(v[1]), _canon(v[2]))
+
+
+def bake_settings(strand, index, rest_length_m):
+    """Expand a parsed StrandSpec into 32 final float64 settings per PRESETS.md (round to float32 last on KST1 pack).
+
+    - index: 0-based strand index in the file's strand list (after carriers precede dependants).
+    - rest_length_m: sum L of rest link lengths along the strand in metres.
+    """
+    vals = list(strand.settings)
+    if not strand.bend_stiffness_explicit:
+        factor = 1.0 + 0.08 * math.sin(2.4 * index)
+        vals[0] = _canon(vals[0] * factor)
+        vals[1] = _canon(vals[1] * factor)
+        vals[2] = _canon(vals[2] * factor)
+    if strand.delay_from_length:
+        base = min(max(0.61 * rest_length_m, 0.095), 0.26)
+        vals[DELAY_INDEX] = _canon(base * 1.055 * (1.0 + 0.09 * math.sin(1.7 * index)))
+    return tuple(vals)
+
+
+def choose_support(strand, root_gltf, tip_gltf):
+    """Choose a strand's body support shape per PRESETS.md (upright rest space before X mirror, model midline X = 0).
+
+    Selects at most one eligible body shape (kind 2 + shape number) only when the strand uses the body and the shape's
+    bit is enabled in strand.body_shapes. Otherwise returns SUPPORT_NONE.
+    """
+    if strand.body_shapes == 0:
+        return StrandSupport(SUPPORT_NONE, 0, strand.outward)
+
+    rx, ry, rz = root_gltf
+    px, py, pz = tip_gltf
+    dy = py - ry
+    dz = pz - rz
+    side = 10 if rx > 0.0 else 11
+
+    cand = None
+    preset = strand.preset
+    if preset in ("hair", "sideLock", "bob", "layeredHair"):
+        if pz < -0.080 and dy < -0.260:
+            cand = 9
+        elif dz > 0.050 and dy < -0.170:
+            cand = side
+    elif preset == "curl":
+        if dy <= -0.330:
+            cand = 13
+    elif preset in ("frontCurl", "looseCurl"):
+        if dy <= -0.330 and pz >= 0.0:
+            cand = 12
+    elif preset == "templeCurl":
+        if abs(px) > 0.160:
+            cand = side
+
+    if cand is not None and (strand.body_shapes & (1 << cand)) != 0:
+        return StrandSupport(SUPPORT_BODY_SHAPE, cand, strand.outward)
     return StrandSupport(SUPPORT_NONE, 0, strand.outward)
 
 
@@ -163,7 +257,7 @@ def _parse_end(v, where, typed=False):
     x = _num(v["x"], _at(where, "x"), -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD)
     y = _num(v["y"], _at(where, "y"), -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD)
     z = _num(v["z"], _at(where, "z"), -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD)
-    r = _num(v["radius"], _at(where, "radius"), 0.0, MAX_COLLIDER_RADIUS, open_low=True)
+    r = _num(v["radius"], _at(where, "radius"), MIN_COLLIDER_RADIUS, MAX_COLLIDER_RADIUS)
     j = _joint_name(v["joint"], _at(where, "joint"))
     return (x, y, z), r, j
 
@@ -188,15 +282,15 @@ def _parse_collider(v, where):
 
 
 def _preset_body_shapes(base, preset):
-    raw = base.get("bodyShapesLeftOut")
+    raw = base.get("leaveOut")
     if raw is None:
         return ALL_BODY_SHAPES, ()
     if not isinstance(raw, (list, tuple)):
-        raise AssertionError(f"preset {preset!r}: bodyShapesLeftOut must be a list of integers in [0, {BODY_COLLIDER_SLOTS - 1}]")
+        raise AssertionError(f"preset {preset!r}: leaveOut must be a list of integers in [0, {BODY_COLLIDER_SLOTS - 1}]")
     left_out = []
     for i, x in enumerate(raw):
         if isinstance(x, bool) or not isinstance(x, int) or not (0 <= x < BODY_COLLIDER_SLOTS):
-            raise AssertionError(f"preset {preset!r}.bodyShapesLeftOut[{i}]: {x!r} is outside [0, {BODY_COLLIDER_SLOTS - 1}]")
+            raise AssertionError(f"preset {preset!r}.leaveOut[{i}]: {x!r} is outside [0, {BODY_COLLIDER_SLOTS - 1}]")
         left_out.append(x)
     left_out = tuple(sorted(set(left_out)))
     mask = ALL_BODY_SHAPES
@@ -217,10 +311,7 @@ def _parse_colliders(v, where, preset_mask, preset_left_out):
     raise StrandError(f'{where}: expected "body", "none", or a list of spheres and capsules')
 
 
-def _parse_curve(v, where, lo, hi, scalar_only=False):
-    if scalar_only:
-        val = _num(v, where, lo, hi)
-        return (val, val, val)
+def _parse_curve(v, where, lo, hi):
     if isinstance(v, list):
         if len(v) != 3:
             raise StrandError(f"{where}: expected a number or a [root, middle, tip] list of 3 numbers in [{lo:g}, {hi:g}]")
@@ -229,8 +320,17 @@ def _parse_curve(v, where, lo, hi, scalar_only=False):
     return (val, val, val)
 
 
+def _preset_curve(raw, where):
+    if isinstance(raw, list):
+        if len(raw) != 3:
+            raise AssertionError(f"{where}: preset curve must have 3 numbers")
+        return tuple(_canon(x) for x in raw)
+    val = _canon(raw)
+    return (val, val, val)
+
+
 def parse_strand(v, where):
-    """Parse one strand entry and resolve its preset + overrides to SETTINGS_FLOATS canonical floats."""
+    """Parse one strand entry and resolve its preset + overrides (before index/length baking)."""
     _keys(v, where, _ALLOWED_STRAND_KEYS, ("rootJoint", "tipJoint"))
     root = _joint_name(v["rootJoint"], _at(where, "rootJoint"))
     tip = _joint_name(v["tipJoint"], _at(where, "tipJoint"))
@@ -246,20 +346,29 @@ def parse_strand(v, where):
         raise StrandError(f"{_at(where, 'preset')}: {preset_raw!r} is not a strand preset (known: {', '.join(PRESETS)})")
 
     base = PRESETS[preset]
+    bend_explicit = v.get("bendStiffness") is not None
+    delay_from_length = False
     flat = []
     for entry in SETTINGS_ORDER:
         name = entry["name"]
         kind = entry["kind"]
         lo, hi = float(entry["min"]), float(entry["max"])
         if entry["public"] and v.get(name) is not None:
-            vals = _parse_curve(v[name], _at(where, name), lo, hi, scalar_only=bool(entry.get("scalarInput")))
-            flat.extend(vals)
+            flat.extend(_parse_curve(v[name], _at(where, name), lo, hi))
         elif kind == "curve":
-            flat.extend(_canon(x) for x in base[name])
+            flat.extend(_preset_curve(base[name], f"preset {preset!r}.{name}"))
         elif kind == "scalar":
-            flat.append(_canon(base[name]))
+            raw_scalar = base[name]
+            if name == "delay" and raw_scalar == "length":
+                delay_from_length = True
+                flat.append(0.0)
+            else:
+                flat.append(_canon(raw_scalar))
         elif kind == "vec3":
-            flat.extend(_canon(x) for x in base[name])
+            raw_vec = base[name]
+            if not isinstance(raw_vec, list) or len(raw_vec) != 3:
+                raise AssertionError(f"preset {preset!r}.{name}: expected 3 numbers")
+            flat.extend(_canon(x) for x in raw_vec)
         else:
             raise AssertionError(f"unknown setting kind {kind!r}")
 
@@ -269,13 +378,16 @@ def parse_strand(v, where):
     else:
         if not isinstance(raw_out, list) or len(raw_out) != 3:
             raise AssertionError(f"preset {preset!r}: outward must be a list of 3 numbers")
-        outward = tuple(_num(x, f"preset {preset!r}.outward[{i}]", -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD) for i, x in enumerate(raw_out))
+        outward = tuple(_num(x, f"preset {preset!r}.outward[{i}]", -MAX_OUTWARD_COORD, MAX_OUTWARD_COORD) for i, x in enumerate(raw_out))
 
     preset_mask, preset_left_out = _preset_body_shapes(base, preset)
     body_shapes, left_out, cols = _parse_colliders(v.get("colliders"), _at(where, "colliders"), preset_mask, preset_left_out)
-    return StrandSpec(root_joint=root, tip_joint=tip, preset=preset, settings=tuple(flat),
-                      body_shapes=body_shapes, colliders=cols, outward=outward,
-                      body_shapes_left_out=left_out, where=where)
+    return StrandSpec(
+        root_joint=root, tip_joint=tip, preset=preset, settings=tuple(flat),
+        body_shapes=body_shapes, colliders=cols, outward=outward,
+        leave_out=left_out, bend_stiffness_explicit=bend_explicit,
+        delay_from_length=delay_from_length, where=where,
+    )
 
 
 def parse_strands(raw, where):
@@ -306,7 +418,10 @@ def parse_strands(raw, where):
 
 
 def warnings(strands):
-    """Preliminary working-range warnings (matching Kiln.Blocks' BoneStrands.Check)."""
+    """PRESETS.md warning thresholds (matching Kiln.Blocks' BoneStrands.Check and strand_pose.h's check()).
+
+    Warns below 2 bendStiffness, below 1 damping, above 0.1 m radius, or outside [-3, 3] gravityScale.
+    """
     said = []
     for s in strands:
         idx = 0
@@ -321,19 +436,24 @@ def warnings(strands):
             wlo, whi = float(entry["warnMin"]), float(entry["warnMax"])
             for v in vals:
                 if v < wlo or v > whi:
-                    said.append(f"{_at(s.where, name)}: {_shown(v)} is outside the preliminary working range [{wlo:g}, {whi:g}]")
+                    field_at = _at(s.where, name)
+                    if name == "bendStiffness":
+                        said.append(f"{field_at}: {_shown(v)} is below {wlo:g} (very low bendStiffness can prevent settling)")
+                    elif name == "damping":
+                        said.append(f"{field_at}: {_shown(v)} is below {wlo:g} (very low damping can prevent settling)")
+                    elif name == "radius":
+                        said.append(f"{field_at}: {_shown(v)} is above {whi:g} m")
+                    else:
+                        said.append(f"{field_at}: {_shown(v)} is outside [{wlo:g}, {whi:g}]")
                     break
-        for i, c in enumerate(s.colliders):
-            if c.radius > WARN_COLLIDER_RADIUS:
-                said.append(f"{_at(s.where, 'colliders')}[{i}].radius: {_shown(c.radius)} is above {WARN_COLLIDER_RADIUS:g} m; larger collider radii are untested")
     return said
 
 
 # ------------------------------------------------------------------------------------------------ spec bytes ----
 #
 # Canonical request bytes identical between tools/modelcook/cook/strands.py and managed/services/Kiln.Blocks/Items/BoneStrands.cs.
-# Uses the same typed framing as physics.py / NpcPhysics.cs:
-#   kiln-strands-1; + l<N>[ l5[ rootJoint, tipJoint, l32[settings...], l3[outward...], l2[body_shapes, l<M>[colliders...]] ], ... ]
+# Uses no transcendental functions so Python and C# agree bit-for-bit on every platform:
+#   kiln-strands-1; + l<N>[ l7[ rootJoint, tipJoint, preset, bendExplicit, l32[settings|"length"...], l3[outward...], l2[body_shapes, l<M>[colliders...]] ], ... ]
 
 def _spec(v, out):
     if v is None:
@@ -363,9 +483,21 @@ def _collider_spec(c):
 
 def spec_bytes(strands):
     """Canonical request bytes of a bone set's strands list, matching Kiln.Blocks BoneStrands.SpecBytes byte-for-byte."""
-    rows = [[s.root_joint, s.tip_joint, list(s.settings), list(s.outward),
-             [s.body_shapes, [_collider_spec(c) for c in s.colliders]]]
-            for s in strands]
+    rows = []
+    for s in strands:
+        spec_settings = [
+            "length" if (k == DELAY_INDEX and s.delay_from_length) else v
+            for k, v in enumerate(s.settings)
+        ]
+        rows.append([
+            s.root_joint,
+            s.tip_joint,
+            s.preset,
+            1 if s.bend_stiffness_explicit else 0,
+            spec_settings,
+            list(s.outward),
+            [s.body_shapes, [_collider_spec(c) for c in s.colliders]],
+        ])
     out = bytearray(SPEC.encode("ascii"))
     _spec(rows, out)
     return bytes(out)
@@ -391,7 +523,21 @@ def companion_stem(stem, comp_guid):
     return f"{stem}-strand-{_norm_guid(comp_guid)[:8]}"
 
 
-def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, strand_supports=None):
+def _check_baked_settings(vals, where):
+    if len(vals) != SETTINGS_FLOATS:
+        raise StrandError(f"{where}: expected {SETTINGS_FLOATS} settings floats, got {len(vals)}")
+    pos = 0
+    for entry in SETTINGS_ORDER:
+        n = 3 if entry["kind"] in ("curve", "vec3") else 1
+        lo, hi = float(entry["min"]), float(entry["max"])
+        for v in vals[pos:pos + n]:
+            f = struct.unpack("<f", struct.pack("<f", _canon(v)))[0]
+            if not math.isfinite(f) or f < lo or f > hi:
+                raise StrandError(f"{where}.{entry['name']}: baked value {f:g} is outside [{lo:g}, {hi:g}]")
+        pos += n
+
+
+def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, strand_supports=None, baked_settings=None):
     """Encode the KST1 tagged extension block appended after KBN1 bone names (FORMAT.md section 2).
 
     strands:         sequence of StrandSpec (1..76)
@@ -399,7 +545,8 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
     colliders:       sequence of (joint_a_idx, joint_b_idx, a_gltf, b_gltf, radius) (0..32, or 0..16 when any strand uses body)
     collider_masks:  sequence of u32 bitmasks per strand
     routes:          sequence of (source_guid_str, companion_guid_str), sorted by source GUID bytes ascending
-    strand_supports: optional sequence of StrandSupport per strand (defaults to StrandSupport() = none/0/zero outward)
+    strand_supports: optional sequence of StrandSupport per strand (defaults to StrandSupport(none, 0, s.outward))
+    baked_settings:  optional sequence of 32-float tuples per strand (post bendStiffness/delay expansion; float32 rounded here)
     """
     if not 1 <= len(strands) <= MAX_STRANDS:
         raise StrandError(f"KST1 strand count {len(strands)} outside [1, {MAX_STRANDS}]")
@@ -413,11 +560,18 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
         strand_supports = tuple(StrandSupport(SUPPORT_NONE, 0, s.outward) for s in strands)
     if len(strand_supports) != len(strands):
         raise StrandError(f"KST1 strand_supports count {len(strand_supports)} != strand count {len(strands)}")
+    if baked_settings is None:
+        baked_settings = tuple(s.settings for s in strands)
+    if len(baked_settings) != len(strands):
+        raise StrandError(f"KST1 baked_settings count {len(baked_settings)} != strand count {len(strands)}")
 
     ordered_routes = sorted(((guid_bytes(src), guid_bytes(comp)) for src, comp in routes), key=lambda r: r[0])
 
     payload = bytearray(struct.pack("<HHHHI", len(strands), len(colliders), len(ordered_routes), 0, 0))
-    for s, (root_j, tip_j), mask, sup in zip(strands, strand_joints, collider_masks, strand_supports, strict=True):
+    for si, (s, (root_j, tip_j), mask, sup, vals) in enumerate(
+        zip(strands, strand_joints, collider_masks, strand_supports, baked_settings, strict=True)
+    ):
+        _check_baked_settings(vals, f"KST1.strands[{si}]")
         body_shapes = int(s.body_shapes)
         if not (0 <= body_shapes <= ALL_BODY_SHAPES):
             raise StrandError(f"KST1 strand body_shapes mask {body_shapes:#x} outside [0, 0xffff]")
@@ -432,16 +586,19 @@ def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, stran
                 raise StrandError("KST1 strand body support requires body_shapes != 0")
             if not (0 <= sup.index < BODY_COLLIDER_SLOTS):
                 raise StrandError(f"KST1 strand body support index {sup.index} must be below {BODY_COLLIDER_SLOTS}")
+            if (body_shapes & (1 << sup.index)) == 0:
+                raise StrandError(f"KST1 strand body support {sup.index} is excluded by body_shapes {body_shapes:#06x}")
         gout = FB.to_game(sup.outward)
-        if any(not math.isfinite(c) or abs(c) > MAX_COLLIDER_COORD for c in gout):
+        if any(not math.isfinite(c) or abs(c) > MAX_OUTWARD_COORD for c in gout):
             raise StrandError("KST1 strand outward vector is out of range")
         payload += struct.pack(
             "<HHIHHBBH3f",
-            root_j, tip_j, mask, body_shapes, len(s.settings),
+            root_j, tip_j, mask, body_shapes, len(vals),
             sup.kind, sup.index, 0,
             _canon(gout[0]), _canon(gout[1]), _canon(gout[2]),
         )
-        payload += struct.pack(f"<{len(s.settings)}f", *s.settings)
+        # Round to IEEE-754 float32 last (PRESETS.md).
+        payload += struct.pack(f"<{len(vals)}f", *(_canon(v) for v in vals))
     for ja, jb, a_gltf, b_gltf, radius in colliders:
         ga = FB.to_game(a_gltf)
         gb = FB.to_game(b_gltf)

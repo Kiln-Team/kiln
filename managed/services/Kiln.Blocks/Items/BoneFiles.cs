@@ -267,7 +267,7 @@ internal static class BoneCooked
                     throw new InvalidDataException($"KST1 strand body support index must be below {table.BodyColliderSlots}");
             }
             foreach (var v in new[] { outX, outY, outZ })
-                if (!float.IsFinite(v) || MathF.Abs(v) > (float)table.MaxColliderCoord)
+                if (!float.IsFinite(v) || MathF.Abs(v) > (float)table.MaxOutwardCoord)
                     throw new InvalidDataException("KST1 strand outward vector is out of range");
 
             var chain = new List<ushort>();
@@ -344,9 +344,30 @@ internal static class BoneCooked
             foreach (var v in new[] { ax, ay, az, bx, by, bz })
                 if (!float.IsFinite(v) || MathF.Abs(v) > (float)table.MaxColliderCoord)
                     throw new InvalidDataException("KST1 collider endpoint is out of range");
-            if (!float.IsFinite(radius) || !(radius > 0f) || radius > (float)table.MaxColliderRadius)
+            if (!float.IsFinite(radius) || radius < (float)table.MinColliderRadius || radius > (float)table.MaxColliderRadius)
                 throw new InvalidDataException("KST1 collider radius is out of range");
             colliders.Add(new CookedStrandCollider(ja, jb, ax, ay, az, bx, by, bz, radius));
+        }
+
+        // Active custom colliders used by strand si must not attach to a bone owned by (or below) strand si or any later strand.
+        for (var si = 0; si < strands.Count; si++)
+        {
+            var mask = strands[si].ColliderMask;
+            for (var ci = 0; ci < colliders.Count; ci++)
+            {
+                if ((mask & (1u << ci)) == 0) continue;
+                foreach (var j in new[] { colliders[ci].JointA, colliders[ci].JointB })
+                {
+                    var anc = j;
+                    while (anc >= BodyBoneNames.Joints)
+                    {
+                        var carrier = boneOwner[anc - BodyBoneNames.Joints];
+                        if (carrier >= si)
+                            throw new InvalidDataException("KST1 strand collider attaches to a bone of the same or a later strand");
+                        anc = parents[anc - BodyBoneNames.Joints];
+                    }
+                }
+            }
         }
 
         if (b.Length - pos < routeCount * RouteSize) throw new InvalidDataException("KST1 routes are truncated");

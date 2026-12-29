@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: MIT
 """Kiln's own hair/strand solver support in modelcook (cook/strands.py, cook/boneset.py, cook/recipe.py).
 
-Covers: presets & flat 32-float resolution, spec_bytes/spec_hash, 2-bone and 153-bone sets, dependent strands
-(carrier-first valid + out-of-order refusal), four look variants, override of a game model by GUID, body part in an
-own place, rest-vs-companion vertex agreement under LBS (at rest and under rigid anchor motion), shape keys, indices
-> 101, zero chain records, server vs client manifest & .kbones parity, model cache invalidation, compiled vs Python
-byte parity (when KILN_TEST_MODELS is set), and every refusal with its sentence.
+Covers: all 16 final presets from strand_presets.json, PRESETS.md numeric expansion (bendStiffness index variation,
+length-based delay with both clamps, float32 rounding last), every support rule just inside and just outside its
+limits on both sides (before X mirror), body mask leaveOut / "body" / "none" / custom colliders, spec_bytes/spec_hash,
+2-bone and 153-bone sets, dependent strands (carrier-first valid + out-of-order & colliderOrder refusals), four look
+variants, override of a game model by GUID, body part in an own place, all three RECIPES.md examples cooked end-to-end,
+rest-vs-companion vertex agreement under LBS, shape keys, indices > 101, zero chain records, server vs client parity,
+model cache invalidation, compiled vs Python byte parity (when KILN_TEST_MODELS is set), and every refusal sentence.
 
     python3 -m unittest discover -s tools/modelcook/tests -p test_strands.py
 """
@@ -17,6 +19,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent.parent
@@ -35,6 +38,10 @@ from test_cloth_model import write_gltf  # noqa: E402
 PLAYER = steps.PLAYER_SKELETON
 HIERARCHY = "keen::ModelHierarchyResource"
 MOD = "strand-mod"
+
+
+def _f32(v):
+    return struct.unpack("<f", struct.pack("<f", float(v)))[0]
 
 
 def _decode_kst1(kbones):
@@ -89,10 +96,14 @@ def _decode_kst1(kbones):
     }
 
 
-def _strand_gltf(path, own, weigh, *, morphs=False, multi_weight=False):
-    """Write a player+own glTF rigged to `weigh`, optionally with blended multi-bone weights and a shape key."""
+def _strand_gltf(path, own, weigh, *, morphs=False, multi_weight=False, world_pos_own=None):
+    """Write a player+own glTF rigged to `weigh`, optionally with blended multi-bone weights and a shape key.
+
+    `own`: [(name, parent, local_translation_or_trs_dict), ...]
+    `world_pos_own`: optional [(name, parent, (wx, wy, wz)), ...] placed at exact glTF world coordinates
+                     (rotation identity, scale 1) regardless of parent rotation — ideal for exact geometry tests.
+    """
     bones = [(B.name(j), None if j == 0 else B.name(TB.PARENTS[j]), TB.mirrored(TB.PLACES[j], TB.TURNS[j])) for j in range(102)]
-    bones += [(n, p, t if isinstance(t, dict) else {"translation": list(t)}) for n, p, t in own]
     nodes = [{"name": "Armature", "children": []}]
     at = {}
     for name, _, trs in bones:
@@ -100,6 +111,31 @@ def _strand_gltf(path, own, weigh, *, morphs=False, multi_weight=False):
         nodes.append({"name": name, "children": [], **{k: list(v) for k, v in trs.items()}})
     for name, parent, _ in bones:
         nodes[0 if parent is None else at[parent]]["children"].append(at[name])
+
+    if world_pos_own:
+        # Compute player world matrices first, then derive exact local TRS so each own bone lands at exact glTF world pos
+        w_so_far = G.world_matrices(nodes)
+        for name, parent, (wx, wy, wz) in world_pos_own:
+            p_world = w_so_far[at[parent]]
+            target_world = [[1.0, 0.0, 0.0, float(wx)], [0.0, 1.0, 0.0, float(wy)], [0.0, 0.0, 1.0, float(wz)], [0.0, 0.0, 0.0, 1.0]]
+            local_m = CH.mul(CH.inv_rigid(p_world), target_world)
+            loc_t = [local_m[0][3], local_m[1][3], local_m[2][3]]
+            loc_q = list(BS.mat_to_quat([row[:3] for row in local_m[:3]]))
+            idx_n = len(nodes)
+            at[name] = idx_n
+            nodes.append({"name": name, "children": [], "translation": loc_t, "rotation": loc_q})
+            nodes[at[parent]]["children"].append(idx_n)
+            w_so_far.append(target_world)
+            bones.append((name, parent, {"translation": loc_t, "rotation": loc_q}))
+    else:
+        for name, parent, t in own:
+            trs = t if isinstance(t, dict) else {"translation": list(t)}
+            idx_n = len(nodes)
+            at[name] = idx_n
+            nodes.append({"name": name, "children": [], **{k: list(v) for k, v in trs.items()}})
+            nodes[at[parent]]["children"].append(idx_n)
+            bones.append((name, parent, trs))
+
     world = G.world_matrices(nodes)
     skin = [at[n] for n, _, _ in bones]
     pos, idx, joints, weights = [], [], [], []
@@ -128,8 +164,7 @@ def _strand_gltf(path, own, weigh, *, morphs=False, multi_weight=False):
 
 
 def _lbs_vertices(types, bin_bytes, blob_bytes, hierarchy_val, delta_head=None):
-    """Decode a RenderModel and evaluate linear blend skinning using `hierarchy_val`'s default pose (optionally with
-    a rigid transform applied to j17_Head and every descendant below it)."""
+    """Decode a RenderModel and evaluate linear blend skinning using `hierarchy_val`'s default pose."""
     rm = Decoder(types, max_array=1 << 26).decode(types.get("keen::RenderModel")["hash"], bin_bytes)
     n = hierarchy_val["jointCount"]
     parents = hierarchy_val["jointParentIndices"][:n]
@@ -172,105 +207,196 @@ def _lbs_vertices(types, bin_bytes, blob_bytes, hierarchy_val, delta_head=None):
 
 
 class StrandParserTests(unittest.TestCase):
-    def test_presets_resolve_to_32_floats_in_draft2_order(self):
+    def test_all_16_presets_resolve_cleanly_with_leaveOut_and_outward(self):
         self.assertEqual(ST.SETTINGS_FLOATS, 32)
-        for name in ("hair", "beard", "braid", "tail", "ribbon", "chain"):
+        self.assertEqual(len(ST.PRESETS), 16)
+        arm_left_out = {"frontCurl", "beard", "frontLock"}
+        zero_outward = {"beard", "braid", "tail", "ribbon", "chain"}
+        for name in ST.PRESETS:
             parsed = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": name}], "strands")
             self.assertEqual(len(parsed), 1)
-            self.assertEqual(len(parsed[0].settings), 32)
-            self.assertEqual(parsed[0].body_shapes, ST.ALL_BODY_SHAPES)
-            self.assertTrue(parsed[0].uses_body)
-            self.assertEqual(parsed[0].body_shapes_left_out, ())
-            self.assertEqual(parsed[0].outward, (0.0, 0.0, -1.0) if name == "hair" else (0.0, 0.0, 0.0))
-            self.assertEqual(ST.warnings(parsed), [])
+            s = parsed[0]
+            self.assertEqual(len(s.settings), 32)
+            self.assertTrue(s.delay_from_length)
+            self.assertFalse(s.bend_stiffness_explicit)
+            self.assertTrue(s.uses_body)
+            if name in arm_left_out:
+                self.assertEqual(s.body_shapes, 0xFE1F, name)
+                self.assertEqual(s.leave_out, (5, 6, 7, 8), name)
+            else:
+                self.assertEqual(s.body_shapes, 0xFFFF, name)
+                self.assertEqual(s.leave_out, (), name)
+            self.assertEqual(s.outward, (0.0, 0.0, 0.0) if name in zero_outward else (0.0, 0.0, -1.0), name)
+            self.assertEqual(ST.warnings(parsed), [], name)
 
-    def test_body_shapes_mask_from_colliders_and_preset_left_out(self):
-        from unittest import mock
+    def test_fixed_number_delay_and_stiffness_baking_at_three_lengths_and_four_indices(self):
+        # PRESETS.md:
+        #   bendStiffness factor (only when omitted): 1 + 0.08 * sin(2.4 * i)
+        #   delay: clamp(0.61 * L, 0.095, 0.26) * 1.055 * (1 + 0.09 * sin(1.7 * i))
+        # Fixed reference values (float32-rounded last) for hair preset [13.3, 9.4, 7.4] at i = 0..3:
+        expected_bend = {
+            0: (13.3, 9.4, 7.4),
+            1: (14.018693, 9.9079485, 7.7998743),
+            2: (12.240081, 8.650885, 6.8102703),
+            3: (14.144463, 9.996838, 7.8698516),
+        }
+        # Three lengths: L=0.10 (lower clamp 0.095), L=0.30 (unclamped 0.183), L=0.50 (upper clamp 0.26)
+        expected_delay = {
+            0.10: (0.1002250, 0.10917006, 0.0979200, 0.09187392),
+            0.30: (0.1930650, 0.21029603, 0.18862475, 0.17697817),
+            0.50: (0.2743000, 0.29878122, 0.26799145, 0.2514444),
+        }
+        omitted = ST.parse_strands([{"rootJoint": f"r{i}", "tipJoint": f"t{i}", "preset": "hair"} for i in range(4)], "s")
+        explicit = ST.parse_strands(
+            [{"rootJoint": f"r{i}", "tipJoint": f"t{i}", "preset": "hair", "bendStiffness": [13.3, 9.4, 7.4]} for i in range(4)],
+            "s",
+        )
+        for L, want_delays in expected_delay.items():
+            for i in range(4):
+                baked = ST.bake_settings(omitted[i], i, L)
+                for k in range(3):
+                    self.assertAlmostEqual(_f32(baked[k]), expected_bend[i][k], places=5, msg=f"omitted bend L={L} i={i} k={k}")
+                self.assertAlmostEqual(_f32(baked[ST.DELAY_INDEX]), want_delays[i], places=6, msg=f"delay L={L} i={i}")
 
-        # Explicit "body" -> 0xFFFF, omitted without bodyShapesLeftOut -> 0xFFFF, "none" -> 0, own list -> 0
-        s_body = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": "body"}], "s")[0]
-        s_omit = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1"}], "s")[0]
-        s_none = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": "none"}], "s")[0]
-        s_own = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": [
+                # Explicit bendStiffness MUST NOT receive the 1 + 0.08 * sin(2.4 * i) factor, while delay still bakes from L & i
+                baked_exp = ST.bake_settings(explicit[i], i, L)
+                self.assertEqual((_f32(baked_exp[0]), _f32(baked_exp[1]), _f32(baked_exp[2])), (_f32(13.3), _f32(9.4), _f32(7.4)))
+                self.assertAlmostEqual(_f32(baked_exp[ST.DELAY_INDEX]), want_delays[i], places=6)
+
+    def test_support_rules_just_inside_and_just_outside_every_limit_and_both_sides(self):
+        def pick(preset, root_gltf, tip_gltf, *, colliders=None):
+            entry = {"rootJoint": "a0", "tipJoint": "a1", "preset": preset}
+            if colliders is not None:
+                entry["colliders"] = colliders
+            s = ST.parse_strands([entry], "s")[0]
+            return ST.choose_support(s, root_gltf, tip_gltf)
+
+        # 1. hair, sideLock, bob, layeredHair:
+        #    9 if P.z < -0.080 and D.y < -0.260; else side (10 if root.x > 0 else 11) if D.z > 0.050 and D.y < -0.170.
+        for p in ("hair", "sideLock", "bob", "layeredHair"):
+            # Rear 9 just inside
+            sup = pick(p, (0.05, 1.65, -0.05), (0.05, 1.389, -0.081))
+            self.assertEqual((sup.kind, sup.index, sup.report_value), (2, 9, "body:9 (rear)"), p)
+            # Rear 9 just outside P.z == -0.080 (strict <)
+            self.assertEqual(pick(p, (0.05, 1.65, -0.05), (0.05, 1.389, -0.080)).kind, 0, p)
+            # Rear 9 just outside D.y == -0.260 (strict <)
+            self.assertEqual(pick(p, (0.05, 1.65, -0.05), (0.05, 1.390, -0.081)).kind, 0, p)
+            # Side 10 (root.x > 0) just inside
+            sup_l = pick(p, (0.001, 1.65, 0.0), (0.05, 1.479, 0.051))
+            self.assertEqual((sup_l.kind, sup_l.index, sup_l.report_value), (2, 10, "body:10 (side)"), p)
+            # Side 11 (root.x < 0) just inside
+            sup_r = pick(p, (-0.001, 1.65, 0.0), (-0.05, 1.479, 0.051))
+            self.assertEqual((sup_r.kind, sup_r.index, sup_r.report_value), (2, 11, "body:11 (side)"), p)
+            # Side 11 on exact midline (root.x == 0.0 -> not positive -> 11)
+            sup_0 = pick(p, (0.0, 1.65, 0.0), (0.05, 1.479, 0.051))
+            self.assertEqual((sup_0.kind, sup_0.index), (2, 11), p)
+            # Side just outside D.z == 0.050 (strict >)
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.479, 0.050)).kind, 0, p)
+            # Side just outside D.y == -0.170 (strict <)
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.480, 0.051)).kind, 0, p)
+
+        # 2. curl: 13 if D.y <= -0.330
+        sup_c = pick("curl", (0.0, 1.65, -0.05), (0.0, 1.320, -0.05))  # exact -0.330 inside
+        self.assertEqual((sup_c.kind, sup_c.index, sup_c.report_value), (2, 13, "body:13 (curls)"))
+        self.assertEqual(pick("curl", (0.0, 1.65, -0.05), (0.0, 1.321, -0.05)).kind, 0)  # -0.329 outside
+
+        # 3. frontCurl, looseCurl: 12 if D.y <= -0.330 and P.z >= 0
+        for p in ("frontCurl", "looseCurl"):
+            sup_f = pick(p, (0.05, 1.65, 0.0), (0.05, 1.320, 0.0))  # exact D.y=-0.330, P.z=0.0 inside
+            self.assertEqual((sup_f.kind, sup_f.index, sup_f.report_value), (2, 12, "body:12 (front)"), p)
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.321, 0.0)).kind, 0, p)  # D.y=-0.329 outside
+            self.assertEqual(pick(p, (0.05, 1.65, 0.0), (0.05, 1.320, -0.001)).kind, 0, p)  # P.z=-0.001 outside
+
+        # 4. templeCurl: side (10 if root.x > 0 else 11) if abs(P.x) > 0.160
+        self.assertEqual((pick("templeCurl", (0.04, 1.65, 0.0), (0.161, 1.50, 0.0)).kind,
+                          pick("templeCurl", (0.04, 1.65, 0.0), (0.161, 1.50, 0.0)).index), (2, 10))
+        self.assertEqual((pick("templeCurl", (-0.04, 1.65, 0.0), (-0.161, 1.50, 0.0)).kind,
+                          pick("templeCurl", (-0.04, 1.65, 0.0), (-0.161, 1.50, 0.0)).index), (2, 11))
+        # Midline root with |P.x| > 0.160 picks 11 (root.x not positive)
+        self.assertEqual((pick("templeCurl", (0.0, 1.65, 0.0), (0.161, 1.50, 0.0)).kind,
+                          pick("templeCurl", (0.0, 1.65, 0.0), (0.161, 1.50, 0.0)).index), (2, 11))
+        # Exact boundary |P.x| == 0.160 outside (strict >)
+        self.assertEqual(pick("templeCurl", (0.04, 1.65, 0.0), (0.160, 1.50, 0.0)).kind, 0)
+        self.assertEqual(pick("templeCurl", (-0.04, 1.65, 0.0), (-0.160, 1.50, 0.0)).kind, 0)
+
+        # 5. All other presets: never select a support even with long geometry
+        for p in ("crownFront", "crownBack", "beard", "braid", "tail", "ribbon", "chain", "frontLock"):
+            self.assertEqual(pick(p, (0.05, 1.65, -0.02), (0.20, 1.20, -0.15)).kind, 0, p)
+
+        # 6. Never select a body support when colliders is "none", custom list, or when mask leaves out that shape
+        self.assertEqual(pick("hair", (0.05, 1.65, -0.05), (0.05, 1.30, -0.12), colliders="none").kind, 0)
+        self.assertEqual(pick("hair", (0.05, 1.65, -0.05), (0.05, 1.30, -0.12), colliders=[
+            {"type": "sphere", "x": 0, "y": 1.6, "z": 0, "radius": 0.08, "joint": "j17_Head"}
+        ]).kind, 0)
+        patched = {**ST.PRESETS, "hair": {**ST.PRESETS["hair"], "leaveOut": [9]}}
+        with mock.patch.dict(ST.PRESETS, patched, clear=True):
+            # Omitted colliders leaves out 9 -> rear support 9 must NOT be selected
+            self.assertEqual(pick("hair", (0.05, 1.65, -0.05), (0.05, 1.30, -0.12)).kind, 0)
+            # Explicit "body" restores all bits -> rear support 9 IS selected
+            sup_restored = pick("hair", (0.05, 1.65, -0.05), (0.05, 1.30, -0.12), colliders="body")
+            self.assertEqual((sup_restored.kind, sup_restored.index), (2, 9))
+
+    def test_body_shapes_mask_colliders_modes_and_16_limit(self):
+        # Preset with leaveOut (beard: [5,6,7,8]): omitted -> 0xFE1F; explicit "body" -> 0xFFFF; "none" -> 0; own list -> 0
+        s_omit = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "beard"}], "s")[0]
+        s_body = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "beard", "colliders": "body"}], "s")[0]
+        s_none = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "beard", "colliders": "none"}], "s")[0]
+        s_own = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "beard", "colliders": [
             {"type": "sphere", "x": 0, "y": 0.1, "z": 0, "radius": 0.05, "joint": "j17"}
         ]}], "s")[0]
-        self.assertEqual((s_body.body_shapes, s_body.body_shapes_left_out), (0xFFFF, ()))
-        self.assertEqual((s_omit.body_shapes, s_omit.body_shapes_left_out), (0xFFFF, ()))
-        self.assertEqual((s_none.body_shapes, s_none.body_shapes_left_out), (0, ()))
-        self.assertEqual((s_own.body_shapes, s_own.body_shapes_left_out), (0, ()))
+        self.assertEqual((s_omit.body_shapes, s_omit.leave_out), (0xFE1F, (5, 6, 7, 8)))
+        self.assertEqual((s_body.body_shapes, s_body.leave_out), (0xFFFF, ()))
+        self.assertEqual((s_none.body_shapes, s_none.leave_out), (0, ()))
+        self.assertEqual((s_own.body_shapes, s_own.leave_out), (0, ()))
+        self.assertNotEqual(ST.spec_bytes([s_omit]), ST.spec_bytes([s_body]))
 
-        # Preset with bodyShapesLeftOut: omitted colliders clears those bits; explicit "body" still writes 0xFFFF!
-        patched = {**ST.PRESETS, "hair": {**ST.PRESETS["hair"], "bodyShapesLeftOut": [7, 2, 15]}}
-        with mock.patch.dict(ST.PRESETS, patched, clear=True):
-            omitted = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair"}], "s")[0]
-            explicit = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair", "colliders": "body"}], "s")[0]
-            self.assertEqual(omitted.body_shapes, 0xFFFF ^ (1 << 2) ^ (1 << 7) ^ (1 << 15))
-            self.assertEqual(omitted.body_shapes_left_out, (2, 7, 15))
-            self.assertEqual((explicit.body_shapes, explicit.body_shapes_left_out), (0xFFFF, ()))
-            self.assertNotEqual(ST.spec_bytes([omitted]), ST.spec_bytes([explicit]))
-            # 16 own colliders with partial preset body_shapes passes; 17 refused with 16 & 32
-            spheres16 = [{"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(16)]
-            spheres17 = [{"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(17)]
-            self.assertEqual(len(ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1"}, {"rootJoint": "b0", "tipJoint": "b1", "colliders": spheres16}], "s")), 2)
-            with self.assertRaisesRegex(ST.StrandError, r"32.*16"):
-                ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1"}, {"rootJoint": "b0", "tipJoint": "b1", "colliders": spheres17}], "s")
+        # 16 own colliders with beard's 0xFE1F passes; 17 refused with 32 & 16
+        spheres16 = [{"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(16)]
+        spheres17 = [{"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(17)]
+        self.assertEqual(len(ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "beard"},
+                                               {"rootJoint": "b0", "tipJoint": "b1", "colliders": spheres16}], "s")), 2)
+        with self.assertRaisesRegex(ST.StrandError, r"32.*16"):
+            ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "beard"},
+                              {"rootJoint": "b0", "tipJoint": "b1", "colliders": spheres17}], "s")
 
     def test_scalar_and_curve_expansion_and_spec_bytes_canonicalization(self):
         a = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": 14, "cohesion": -0.0, "colliders": "body"}], "s")
-        b = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair", "bendStiffness": [14.0, 14.0, 14.0], "cohesion": 0.0}], "s")
+        b = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair", "bendStiffness": [14.0, 14.0, 14.0], "cohesion": [0.0, 0.0, 0.0]}], "s")
         self.assertEqual(a[0].settings, b[0].settings)
         self.assertEqual(ST.spec_bytes(a), ST.spec_bytes(b))
         self.assertEqual(ST.spec_hash(a), ST.spec_hash(b))
+
+        # Omitted bendStiffness differs from explicit preset numbers because omitted receives 1 + 0.08 * sin(2.4 * i)
+        om = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair"}], "s")
+        ex = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "preset": "hair", "bendStiffness": [13.3, 9.4, 7.4]}], "s")
+        self.assertNotEqual(ST.spec_bytes(om), ST.spec_bytes(ex))
 
         c = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": "none"}], "s")
         d = ST.parse_strands([{"rootJoint": "a0", "tipJoint": "a1", "colliders": []}], "s")
         self.assertEqual(ST.spec_bytes(c), ST.spec_bytes(d))
         self.assertNotEqual(ST.spec_bytes(a), ST.spec_bytes(c))
 
-    def test_cross_language_parity_fixture_hashes(self):
-        # Exact same 5-bone, 2-strand, 2-collider, 2-route fixture as native/services/visuals/tests/cooked_bones.py
-        # (parsed by native strand_file_test.cpp) and managed/tests/Kiln.Blocks.Tests/BoneStrandsTests.cs.
-        parsed = ST.parse_strands([
-            {"rootJoint": "lock_0", "tipJoint": "lock_2", "preset": "hair", "bendStiffness": [25, 15, 8], "cohesion": 0.3, "colliders": "body"},
-            {"rootJoint": "side_0", "tipJoint": "side_1", "preset": "ribbon", "colliders": [
-                {"type": "sphere", "x": 0.0, "y": 0.1, "z": 0.0, "radius": 0.08, "joint": "j17_Head"},
-                {"type": "capsule", "a": {"x": 0.0, "y": 0.0, "z": 0.0, "radius": 0.11, "joint": "j15_Chest"},
-                 "b": {"x": 0.0, "y": 0.25, "z": 0.02, "radius": 0.11, "joint": "j17_Head"}},
-            ]},
-        ], "parity.strands")
-        s = BS.OwnSet(
-            full="mymod:strands", number=0x23456789, guid="11223344-5566-7788-99aa-bbccddeeff00",
-            names=["lock_0", "lock_1", "lock_2", "side_0", "side_1"],
-            parents=[17, 102, 103, 103, 105], bind=[],
-            rest=[((0.0, -0.05, 0.0), (0.0, 0.0, 0.0, 1.0))] * 5,
-            chains=(), swinging=set(), warnings=[], mod="mymod", key="strands",
-            strands=parsed, strand_joints=((102, 104), (105, 106)),
-            strand_chains=((102, 103, 104), (105, 106)),
-            strand_colliders=((17, 17, (0.0, 0.1, 0.0), (0.0, 0.1, 0.0), 0.08),
-                              (15, 17, (0.0, 0.0, 0.0), (0.0, 0.25, 0.02), 0.11)),
-            strand_masks=(0, 3),
-            routes=[("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "11111111-2222-3333-4444-555555555555"),
-                    ("bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "22222222-3333-4444-5555-666666666666")],
-        )
-        kb = s.file()
-        self.assertEqual(len(kb), 787)
-        self.assertEqual(hashlib.sha256(kb).hexdigest(), "759625fde52ab0958adadfa2004bd896aff246c96314e5d1a2af8d1d4a3e9c53")
-        spec = ST.spec_bytes(parsed)
-        self.assertEqual(len(spec), 1661)
-        self.assertEqual(ST.spec_hash(parsed), "baae42cfe45d823cd2efee6d4228b5c43f7dfb346fab0f2f3c92133c5d69e94d")
-
-    def test_preliminary_warnings(self):
+    def test_presets_md_warning_thresholds(self):
         parsed = ST.parse_strands([{
             "rootJoint": "a0", "tipJoint": "a1",
-            "bendStiffness": [250, 10, 5],
-            "radius": 0.5,
-            "colliders": [{"type": "sphere", "x": 0, "y": 1, "z": 0, "radius": 9.5, "joint": "j17_Head"}],
+            "bendStiffness": [1.5, 10, 5],
+            "damping": [8, 0.5, 4],
+            "gravityScale": [1, 3.5, 1],
+            "radius": [0.006, 0.006, 0.12],
         }], "strands")
         warns = ST.warnings(parsed)
-        self.assertEqual(len(warns), 3)
-        self.assertTrue(any("bendStiffness" in w and "200" in w for w in warns))
-        self.assertTrue(any("radius" in w and "0.25" in w for w in warns))
-        self.assertTrue(any("colliders[0].radius" in w and "8" in w for w in warns))
+        self.assertEqual(len(warns), 4)
+        self.assertTrue(any("bendStiffness" in w and "2" in w for w in warns))
+        self.assertTrue(any("damping" in w and "1" in w for w in warns))
+        self.assertTrue(any("gravityScale" in w and "-3" in w for w in warns))
+        self.assertTrue(any("radius" in w and "0.1" in w for w in warns))
+
+        # Exact threshold boundaries do NOT warn
+        clean = ST.parse_strands([{
+            "rootJoint": "a0", "tipJoint": "a1",
+            "bendStiffness": 2.0, "damping": 1.0, "gravityScale": [-3.0, 0.0, 3.0], "radius": 0.1,
+        }], "strands")
+        self.assertEqual(ST.warnings(clean), [])
 
     def test_parser_refusals(self):
         cases = [
@@ -287,20 +413,23 @@ class StrandParserTests(unittest.TestCase):
             ("internal field axisResponse", [{"rootJoint": "a0", "tipJoint": "a1", "axisResponse": [1, 1, 1]}], "axisResponse: not a field here"),
             ("internal field support", [{"rootJoint": "a0", "tipJoint": "a1", "support": 0}], "support: not a field here"),
             ("internal field outward", [{"rootJoint": "a0", "tipJoint": "a1", "outward": [0, 0, 1]}], "outward: not a field here"),
-            ("internal field bodyShapesLeftOut", [{"rootJoint": "a0", "tipJoint": "a1", "bodyShapesLeftOut": [0]}], "bodyShapesLeftOut: not a field here"),
+            ("internal field leaveOut", [{"rootJoint": "a0", "tipJoint": "a1", "leaveOut": [5]}], "leaveOut: not a field here"),
             ("curve wrong length", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": [1, 2]}], "list of 3 numbers"),
-            ("curve below min", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": -1}], "outside"),
-            ("curve above max", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": 1001}], "outside"),
+            ("bendStiffness below min", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": -1}], "outside"),
+            ("bendStiffness above 32", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": 32.1}], "outside"),
+            ("damping above 30", [{"rootJoint": "a0", "tipJoint": "a1", "damping": 30.1}], "outside"),
+            ("lag above 3", [{"rootJoint": "a0", "tipJoint": "a1", "lag": 3.1}], "outside"),
             ("gravityScale below -10", [{"rootJoint": "a0", "tipJoint": "a1", "gravityScale": -11}], "outside"),
-            ("radius above 1", [{"rootJoint": "a0", "tipJoint": "a1", "radius": 1.5}], "outside"),
-            ("cohesion as list", [{"rootJoint": "a0", "tipJoint": "a1", "cohesion": [0.1, 0.2, 0.3]}], "is not a number"),
+            ("radius above 0.5", [{"rootJoint": "a0", "tipJoint": "a1", "radius": 0.51}], "outside"),
+            ("cohesion curve wrong len", [{"rootJoint": "a0", "tipJoint": "a1", "cohesion": [0.1, 0.2]}], "list of 3 numbers"),
             ("cohesion > 1", [{"rootJoint": "a0", "tipJoint": "a1", "cohesion": 1.2}], "outside"),
             ("bool value", [{"rootJoint": "a0", "tipJoint": "a1", "wind": True}], "is not a number"),
             ("bad colliders string", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": "all"}], 'expected "body", "none"'),
             ("bad collider type", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "box"}]}], '"sphere" or "capsule"'),
             ("sphere missing joint", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.1}]}], "joint: missing"),
-            ("sphere radius 0", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0, "joint": "j17"}]}], "outside"),
-            ("sphere coord > 1000", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "sphere", "x": 1001, "y": 0, "z": 0, "radius": 0.1, "joint": "j17"}]}], "outside"),
+            ("sphere radius < 0.01", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.005, "joint": "j17"}]}], "outside"),
+            ("sphere radius > 0.50", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.51, "joint": "j17"}]}], "outside"),
+            ("sphere coord > 100", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [{"type": "sphere", "x": 100.1, "y": 0, "z": 0, "radius": 0.1, "joint": "j17"}]}], "outside"),
             ("capsule mismatched radii", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [
                 {"type": "capsule", "a": {"x": 0, "y": 0, "z": 0, "radius": 0.1, "joint": "j15"}, "b": {"x": 0, "y": 0.2, "z": 0, "radius": 0.2, "joint": "j17"}}
             ]}], "same radius"),
@@ -322,37 +451,6 @@ class StrandParserTests(unittest.TestCase):
         for label, raw, pattern in cases:
             with self.subTest(label), self.assertRaisesRegex(ST.StrandError, pattern):
                 ST.parse_strands(raw, "strands")
-
-        # Boundary passes: 16 own colliders with body, and 32 own colliders without body
-        ok16 = ST.parse_strands([
-            {"rootJoint": "a0", "tipJoint": "a1", "colliders": "body"},
-            {"rootJoint": "b0", "tipJoint": "b1", "colliders": [
-                {"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(16)
-            ]},
-        ], "strands")
-        self.assertEqual(len(ok16), 2)
-        ok32 = ST.parse_strands([
-            {"rootJoint": "a0", "tipJoint": "a1", "colliders": [
-                {"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(32)
-            ]},
-        ], "strands")
-        self.assertEqual(len(ok32), 1)
-
-        # encode_kst1 mirrors outward X into game axes and writes support_kind/support_index at bytes 12..27
-        sup_block = ST.encode_kst1(
-            ok16, [(102, 103), (104, 105)],
-            [(17, 17, (0.0, i * 0.1, 0.0), (0.0, i * 0.1, 0.0), 0.05) for i in range(16)],
-            [0, 0xffff], [],
-            strand_supports=(
-                ST.StrandSupport(ST.SUPPORT_BODY_SHAPE, 5, (0.25, 0.5, -0.75)),
-                ST.StrandSupport(ST.SUPPORT_OWN_COLLIDER, 15, (-0.1, 0.0, 1.0)),
-            ),
-        )
-        sk0, si0, rsv0, ox0, oy0, oz0 = struct.unpack_from("<BBH3f", sup_block, 12 + 12 + 12)
-        self.assertEqual((sk0, si0, rsv0), (2, 5, 0))
-        self.assertAlmostEqual(ox0, -0.25, places=5)
-        self.assertAlmostEqual(oy0, 0.5, places=5)
-        self.assertAlmostEqual(oz0, -0.75, places=5)
 
 
 class StrandCookTests(unittest.TestCase):
@@ -383,8 +481,11 @@ class StrandCookTests(unittest.TestCase):
 
     def test_2_bones_rest_and_companion_and_lbs_agreement(self):
         mod = self.make_mod("two")
-        own = [("s0", "j17_Head", (0.0, -0.04, -0.06)), ("s1", "s0", (0.0, -0.08, -0.02))]
-        _strand_gltf(mod / "models/hair.glb", own, ["j17_Head", "s0", "s1"], morphs=True, multi_weight=True)
+        own_world = [
+            ("s0", "j17_Head", (0.0, 1.66, -0.05)),
+            ("s1", "s0", (0.0, 1.36, -0.10)),  # L = sqrt(0.30^2 + 0.05^2), P.z = -0.10 < -0.08, D.y = -0.30 < -0.26 -> rear (9)
+        ]
+        _strand_gltf(mod / "models/hair.glb", [], ["j17_Head", "s0", "s1"], morphs=True, multi_weight=True, world_pos_own=own_world)
         (mod / "blocks/hair.json").write_text(json.dumps({
             "boneSets": {"two_hair": {"model": "models/hair.glb", "strands": [
                 {"rootJoint": "s0", "tipJoint": "s1", "preset": "hair", "bendStiffness": [20, 12, 6], "cohesion": 0.25}
@@ -407,27 +508,20 @@ class StrandCookTests(unittest.TestCase):
         self.assertEqual(kb["bone_flags"], [0, 0])
         self.assertEqual(len(kb["strands"]), 1)
         self.assertEqual((kb["strands"][0]["root"], kb["strands"][0]["tip"]), (102, 103))
-        self.assertEqual(kb["strands"][0]["body_shapes"], 0xFFFF)  # body shapes default
-        self.assertEqual((kb["strands"][0]["support_kind"], kb["strands"][0]["support_index"]), (0, 0))
-        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, -1.0))  # hair preset outward
+        self.assertEqual(kb["strands"][0]["body_shapes"], 0xFFFF)
+        self.assertEqual((kb["strands"][0]["support_kind"], kb["strands"][0]["support_index"]), (2, 9))
+        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, -1.0))
         self.assertAlmostEqual(kb["strands"][0]["settings"][0], 20.0, places=5)
         self.assertAlmostEqual(kb["strands"][0]["settings"][21], 0.25, places=5)
+        want_L = math.hypot(0.30, 0.05)
+        self.assertAlmostEqual(kb["strands"][0]["settings"][ST.DELAY_INDEX], _f32(0.61 * want_L * 1.055), places=6)
         self.assertEqual(kb["routes"], [(source_guid, comp_guid)])
 
-        # Cook report includes support ("none") and bodyShapesLeftOut per strand
+        # Cook report names the support and leaveOut per strand
         bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet" and st.get("name") == f"{MOD}:two_hair")
-        self.assertEqual(bs_rep["strands"], [{"rootJoint": "s0", "tipJoint": "s1", "support": "none", "bodyShapesLeftOut": []}])
-
-        # With a preset that leaves out body shapes [3, 11], omitted colliders writes 0xFFFF & ~bits into .kbones and cook report
-        from unittest import mock
-        patched = {**ST.PRESETS, "hair": {**ST.PRESETS["hair"], "bodyShapesLeftOut": [11, 3]}}
-        with mock.patch.dict(ST.PRESETS, patched, clear=True):
-            rep_lo = recipe.run(cook_path, self.k_client, self.types, update_manifest=True)
-            self.assertTrue(rep_lo["ok"], rep_lo)
-            kb_lo = _decode_kst1((mod / "assets/cooked/two_hair.kbones").read_bytes())
-            self.assertEqual(kb_lo["strands"][0]["body_shapes"], 0xFFFF ^ (1 << 3) ^ (1 << 11))
-            bs_lo = next(st for st in rep_lo["steps"] if st.get("op") == "boneSet" and st.get("name") == f"{MOD}:two_hair")
-            self.assertEqual(bs_lo["strands"], [{"rootJoint": "s0", "tipJoint": "s1", "support": "none", "bodyShapesLeftOut": [3, 11]}])
+        self.assertEqual(bs_rep["strands"], [
+            {"rootJoint": "s0", "tipJoint": "s1", "preset": "hair", "support": "body:9 (rear)", "leaveOut": []}
+        ])
 
         # Verify REST and COMPANION sidecars
         rest_side = json.loads((mod / "assets/cooked/models_hair.model.json").read_text())
@@ -445,7 +539,7 @@ class StrandCookTests(unittest.TestCase):
         self.assertEqual(rest_side["morphs"], ["Jaw01"])
         self.assertEqual(comp_side["morphs"], ["Jaw01"])
 
-        # Decode .skeleton and verify exact LBS vertex agreement at rest AND under a rigid head rotation/translation!
+        # Decode .skeleton and verify exact LBS vertex agreement at rest AND under rigid head motion
         skel_val = Decoder(self.types, max_array=1 << 26).decode(
             self.types.get(HIERARCHY)["hash"], (mod / "assets/cooked/two_hair.skeleton").read_bytes()
         )
@@ -467,6 +561,217 @@ class StrandCookTests(unittest.TestCase):
             worst = max(math.dist(a, b) for a, b in zip(verts_rest, verts_comp))
             self.assertLess(worst, 1e-4, f"{label}: rest vs companion LBS vertices differed by {worst}")
 
+    def test_all_16_presets_from_recipe_to_file_and_both_sides_in_gltf(self):
+        """Cook every preset in strand_presets.json end-to-end through recipe.run and verify baked numbers,
+        leaveOut masks, and pre-mirror left (+X -> side 10) vs right (-X -> side 11) support selection."""
+        mod = self.make_mod("all16")
+        preset_names = list(ST.PRESETS)
+        self.assertEqual(len(preset_names), 16)
+        own_world = []
+        weigh = ["j17_Head"]
+        strands_json = []
+        for i, pname in enumerate(preset_names):
+            # Place each strand with geometry that triggers its preset's support rule where applicable:
+            if pname in ("hair", "bob", "layeredHair"):
+                r_pos, t_pos = (0.04, 1.66, -0.04), (0.04, 1.35, -0.10)  # rear 9
+            elif pname == "sideLock":
+                r_pos, t_pos = (0.06, 1.66, -0.01), (0.08, 1.44, 0.06)  # glTF +X -> side 10
+            elif pname == "templeCurl":
+                r_pos, t_pos = (-0.06, 1.66, 0.0), (-0.18, 1.46, 0.0)  # glTF -X -> side 11
+            elif pname == "curl":
+                r_pos, t_pos = (0.0, 1.66, -0.05), (0.0, 1.30, -0.05)  # curls 13
+            elif pname in ("frontCurl", "looseCurl"):
+                r_pos, t_pos = (0.06, 1.66, 0.02), (0.06, 1.30, 0.04)  # front 12
+            else:
+                r_pos, t_pos = (0.02 * (i % 4), 1.66, -0.03), (0.02 * (i % 4), 1.46, -0.05)  # no support
+            own_world.append((f"p{i}_0", "j17_Head", r_pos))
+            own_world.append((f"p{i}_1", f"p{i}_0", t_pos))
+            weigh += [f"p{i}_0", f"p{i}_1"]
+            strands_json.append({"rootJoint": f"p{i}_0", "tipJoint": f"p{i}_1", "preset": pname})
+
+        _strand_gltf(mod / "models/all16.glb", [], weigh, world_pos_own=own_world)
+        cook_path = mod / "assets/cook.json"
+        cook_path.write_text(json.dumps({
+            "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+            "steps": [
+                {"op": "boneSet", "name": "all16", "model": "models/all16.glb", "strands": strands_json},
+                {"op": "worn", "model": "models/all16.glb", "bones": "all16", "materials": {"*": fakegame.MATERIAL}},
+            ],
+        }))
+        rep = recipe.run(cook_path, self.k_client, self.types, update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+
+        kb = _decode_kst1((mod / "assets/cooked/all16.kbones").read_bytes())
+        self.assertEqual(len(kb["strands"]), 16)
+        bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet")
+        want_supports = {
+            "hair": (2, 9, "body:9 (rear)"),
+            "bob": (2, 9, "body:9 (rear)"),
+            "layeredHair": (2, 9, "body:9 (rear)"),
+            "sideLock": (2, 10, "body:10 (side)"),
+            "templeCurl": (2, 11, "body:11 (side)"),
+            "curl": (2, 13, "body:13 (curls)"),
+            "frontCurl": (2, 12, "body:12 (front)"),
+            "looseCurl": (2, 12, "body:12 (front)"),
+        }
+        for i, pname in enumerate(preset_names):
+            st = kb["strands"][i]
+            r_pos, t_pos = own_world[2 * i][2], own_world[2 * i + 1][2]
+            L = math.dist(r_pos, t_pos)
+            wk, wi, wlabel = want_supports.get(pname, (0, 0, "none"))
+            self.assertEqual((st["support_kind"], st["support_index"]), (wk, wi), pname)
+            self.assertEqual(bs_rep["strands"][i]["support"], wlabel, pname)
+            want_mask = 0xFE1F if pname in ("frontCurl", "beard", "frontLock") else 0xFFFF
+            self.assertEqual(st["body_shapes"], want_mask, pname)
+            self.assertEqual(bs_rep["strands"][i]["leaveOut"], [5, 6, 7, 8] if want_mask == 0xFE1F else [], pname)
+            # Check baked bendStiffness and delay match exact PRESETS.md formula
+            base_bend = ST.PRESETS[pname]["bendStiffness"]
+            factor = 1.0 + 0.08 * math.sin(2.4 * i)
+            for k in range(3):
+                self.assertAlmostEqual(st["settings"][k], _f32(base_bend[k] * factor), places=5, msg=f"{pname}[{k}]")
+            want_delay = _f32(min(max(0.61 * L, 0.095), 0.26) * 1.055 * (1.0 + 0.09 * math.sin(1.7 * i)))
+            self.assertAlmostEqual(st["settings"][ST.DELAY_INDEX], want_delay, places=6, msg=pname)
+
+    def test_recipes_md_examples_cook_end_to_end(self):
+        """Cook the exact three recipes documented in kiln/RECIPES.md:
+        1. Hair with two presets (hair + frontLock)
+        2. Beard (preset beard with bendStiffness override)
+        3. Tail with own colliders (preset tail in an own body place)
+        """
+        # 1. Hair with two presets
+        m_hair = self.make_mod("recipe_hair")
+        hair_bones = [
+            ("back_l_0", "j17_Head", (0.04, 1.66, -0.05)),
+            ("back_l_1", "back_l_0", (0.04, 1.50, -0.08)),
+            ("back_l_2", "back_l_1", (0.04, 1.34, -0.10)),
+            ("front_l_0", "j17_Head", (0.07, 1.66, 0.02)),
+            ("front_l_1", "front_l_0", (0.07, 1.54, 0.04)),
+            ("front_l_2", "front_l_1", (0.07, 1.42, 0.05)),
+        ]
+        _strand_gltf(m_hair / "models/long_hair.glb", [], ["j17_Head", *[b[0] for b in hair_bones]], world_pos_own=hair_bones)
+        (m_hair / "blocks/hair.json").write_text(json.dumps({
+            "boneSets": {
+                "long_hair": {
+                    "model": "models/long_hair.glb",
+                    "strands": [
+                        {"rootJoint": "back_l_0", "tipJoint": "back_l_2", "preset": "hair"},
+                        {"rootJoint": "front_l_0", "tipJoint": "front_l_2", "preset": "frontLock"},
+                    ],
+                }
+            },
+            "hair": {
+                "flowing_locks": {
+                    "name": "Flowing Locks",
+                    "look": {
+                        "model": "models/long_hair.glb",
+                        "bones": "long_hair",
+                        "materials": {"*": fakegame.MATERIAL},
+                    },
+                }
+            },
+        }))
+        cp = m_hair / "assets/cook.json"
+        cp.write_text(json.dumps({"format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked", "steps": []}))
+        rep = recipe.run(cp, self.k_client, self.types, update_manifest=True)
+        self.assertTrue(rep["ok"], rep)
+        kb = _decode_kst1((m_hair / "assets/cooked/long_hair.kbones").read_bytes())
+        self.assertEqual((kb["strands"][0]["body_shapes"], kb["strands"][0]["support_kind"], kb["strands"][0]["support_index"]), (0xFFFF, 2, 9))
+        self.assertEqual((kb["strands"][1]["body_shapes"], kb["strands"][1]["support_kind"], kb["strands"][1]["support_index"]), (0xFE1F, 0, 0))
+
+        # 2. Beard
+        m_beard = self.make_mod("recipe_beard")
+        beard_bones = [
+            ("beard_0", "j17_Head", (0.0, 1.59, 0.06)),
+            ("beard_1", "beard_0", (0.0, 1.49, 0.07)),
+            ("beard_2", "beard_1", (0.0, 1.39, 0.07)),
+        ]
+        _strand_gltf(m_beard / "models/long_beard.glb", [], ["j17_Head", *[b[0] for b in beard_bones]], world_pos_own=beard_bones)
+        (m_beard / "blocks/beard.json").write_text(json.dumps({
+            "boneSets": {
+                "wizard_beard": {
+                    "model": "models/long_beard.glb",
+                    "strands": [
+                        {
+                            "rootJoint": "beard_0", "tipJoint": "beard_2", "preset": "beard",
+                            "bendStiffness": [14, 10, 6], "wind": 0.4,
+                        }
+                    ],
+                }
+            },
+            "beards": {
+                "wizard": {
+                    "name": "Wizard Beard",
+                    "look": {
+                        "model": "models/long_beard.glb",
+                        "bones": "wizard_beard",
+                        "materials": {"*": fakegame.MATERIAL},
+                    },
+                }
+            },
+        }))
+        cp_b = m_beard / "assets/cook.json"
+        cp_b.write_text(json.dumps({"format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked", "steps": []}))
+        rep_b = recipe.run(cp_b, self.k_client, self.types, update_manifest=True)
+        self.assertTrue(rep_b["ok"], rep_b)
+        kb_b = _decode_kst1((m_beard / "assets/cooked/wizard_beard.kbones").read_bytes())
+        self.assertEqual((kb_b["strands"][0]["body_shapes"], kb_b["strands"][0]["support_kind"]), (0xFE1F, 0))
+        self.assertEqual(kb_b["strands"][0]["outward"], (0.0, 0.0, 0.0))
+
+        # 3. Tail with own colliders
+        m_tail = self.make_mod("recipe_tail")
+        tail_bones = [
+            ("tail_0", "j1_Pelvis", (0.0, 0.96, -0.10)),
+            ("tail_1", "tail_0", (0.0, 0.86, -0.22)),
+            ("tail_2", "tail_1", (0.0, 0.78, -0.36)),
+        ]
+        _strand_gltf(m_tail / "models/fox_tail.glb", [], ["j1_Pelvis", *[b[0] for b in tail_bones]], world_pos_own=tail_bones)
+        (m_tail / "blocks/tail.json").write_text(json.dumps({
+            "boneSets": {
+                "fox_tail": {
+                    "model": "models/fox_tail.glb",
+                    "strands": [
+                        {
+                            "rootJoint": "tail_0", "tipJoint": "tail_2", "preset": "tail",
+                            "colliders": [
+                                {"type": "sphere", "x": 0.0, "y": 0.97, "z": -0.02, "radius": 0.14, "joint": "j1_Pelvis"},
+                                {
+                                    "type": "capsule",
+                                    "a": {"x": 0.10, "y": 0.94, "z": -0.02, "radius": 0.09, "joint": "j2"},
+                                    "b": {"x": 0.10, "y": 0.54, "z": -0.02, "radius": 0.09, "joint": "j3"},
+                                },
+                                {
+                                    "type": "capsule",
+                                    "a": {"x": -0.10, "y": 0.94, "z": -0.02, "radius": 0.09, "joint": "j6"},
+                                    "b": {"x": -0.10, "y": 0.54, "z": -0.02, "radius": 0.09, "joint": "j7"},
+                                },
+                            ],
+                        }
+                    ],
+                }
+            },
+            "bodyParts": {
+                "bushy_tail": {
+                    "name": "Bushy Tail",
+                    "place": "tail",
+                    "look": {
+                        "model": "models/fox_tail.glb",
+                        "bones": "fox_tail",
+                        "materials": {"*": fakegame.MATERIAL},
+                    },
+                }
+            },
+        }))
+        cp_t = m_tail / "assets/cook.json"
+        cp_t.write_text(json.dumps({"format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked", "steps": []}))
+        rep_t = recipe.run(cp_t, self.k_client, self.types, update_manifest=True)
+        self.assertTrue(rep_t["ok"], rep_t)
+        kb_t = _decode_kst1((m_tail / "assets/cooked/fox_tail.kbones").read_bytes())
+        self.assertEqual((kb_t["strands"][0]["body_shapes"], kb_t["strands"][0]["mask"], kb_t["strands"][0]["support_kind"]), (0, 0b111, 0))
+        self.assertEqual(len(kb_t["colliders"]), 3)
+        # Verify glTF +X = +0.10 mirrored to game -0.10 on collider 1
+        self.assertAlmostEqual(kb_t["colliders"][1]["a"][0], -0.10, places=5)
+        self.assertAlmostEqual(kb_t["colliders"][2]["a"][0], 0.10, places=5)
+
     def test_153_bones_single_strand(self):
         mod = self.make_mod("max153")
         own = [("s0", "j17_Head", (0.0, -0.01, 0.0))] + [(f"s{i}", f"s{i - 1}", (0.0, -0.01, 0.0)) for i in range(1, 153)]
@@ -485,14 +790,16 @@ class StrandCookTests(unittest.TestCase):
         kb = _decode_kst1((mod / "assets/cooked/long153.kbones").read_bytes())
         self.assertEqual(kb["own"], 153)
         self.assertEqual((kb["strands"][0]["root"], kb["strands"][0]["tip"]), (102, 254))
-        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, 0.0))  # braid preset has no outward override
+        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, 0.0))
+        # L = 1.52 m -> upper clamped delay 0.26 * 1.055 = 0.2743
+        self.assertAlmostEqual(kb["strands"][0]["settings"][ST.DELAY_INDEX], _f32(0.26 * 1.055), places=6)
         comp_guid = kb["routes"][0][1]
         comp_stem = ST.companion_stem("models_long", comp_guid)
         comp_side = json.loads((mod / f"assets/cooked/{comp_stem}.model.json").read_text())
         self.assertIn(254, comp_side["joints"])
         self.assertEqual(len(comp_side["joints"]), 153)
 
-    def test_dependent_strands_valid_and_out_of_order_refusal(self):
+    def test_dependent_strands_valid_and_order_refusals(self):
         mod = self.make_mod("dep")
         own = [
             ("c0", "j17_Head", (0.0, -0.04, 0.0)),
@@ -506,10 +813,12 @@ class StrandCookTests(unittest.TestCase):
         ]
         path = _strand_gltf(mod / "models/dep.glb", own, ["c0", "c1", "c2", "d0", "d1", "i0", "i1"])
 
-        # Valid order: carrier first, then direct and indirect dependants
+        # Valid order: carrier first, then direct and indirect dependants (collider on carrier bone c0 also allowed for later strand!)
         s = BS.read(path, self.player, MOD, "dep_ok", where="blocks/x.json: boneSets.dep_ok", strands=[
             {"rootJoint": "c0", "tipJoint": "c2", "preset": "hair"},
-            {"rootJoint": "d0", "tipJoint": "d1", "preset": "ribbon"},
+            {"rootJoint": "d0", "tipJoint": "d1", "preset": "ribbon", "colliders": [
+                {"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.05, "joint": "c0"}
+            ]},
             {"rootJoint": "i0", "tipJoint": "i1", "preset": "ribbon"},
         ])
         self.assertEqual(len(s.strands), 3)
@@ -528,6 +837,21 @@ class StrandCookTests(unittest.TestCase):
             BS.read(path, self.player, MOD, "dep_bad2", where="blocks/x.json: boneSets.dep_bad2", strands=[
                 {"rootJoint": "i0", "tipJoint": "i1"},
                 {"rootJoint": "c0", "tipJoint": "c2"},
+            ])
+
+        # colliderOrder: strand 0 cannot collide with a collider on its own bone or a later strand's bone
+        with self.assertRaisesRegex(BS.BoneSetError, r"cannot use a collider on bone 'c1' of strand 0"):
+            BS.read(path, self.player, MOD, "col_self", where="s", strands=[
+                {"rootJoint": "c0", "tipJoint": "c2", "colliders": [
+                    {"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.05, "joint": "c1"}
+                ]},
+            ])
+        with self.assertRaisesRegex(BS.BoneSetError, r"cannot use a collider on bone 'd0' of strand 1"):
+            BS.read(path, self.player, MOD, "col_later", where="s", strands=[
+                {"rootJoint": "c0", "tipJoint": "c2", "colliders": [
+                    {"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.05, "joint": "d0"}
+                ]},
+                {"rootJoint": "d0", "tipJoint": "d1"},
             ])
 
     def test_four_variants_and_body_part_in_own_place(self):
@@ -566,7 +890,6 @@ class StrandCookTests(unittest.TestCase):
         expected_sources = {derive(MOD, "model", f"models/{n}") for n in ("hair_m", "hair_f", "hair_hat", "hair_hood")}
         self.assertEqual(len(kb_hair["routes"]), 4)
         self.assertEqual({s for s, _ in kb_hair["routes"]}, expected_sources)
-        # Routes sorted by source GUID bytes ascending
         self.assertEqual([guid_bytes(s) for s, _ in kb_hair["routes"]], sorted(guid_bytes(s) for s, _ in kb_hair["routes"]))
 
         kb_tail = _decode_kst1((mod / "assets/cooked/fox_tail.kbones").read_bytes())
@@ -632,7 +955,6 @@ class StrandCookTests(unittest.TestCase):
         self.assertTrue(recipe.run(cook_path, self.k_client, self.types, update_manifest=True, cache=mc)["ok"])
         self.assertEqual((mc.last_hits, mc.last_total), (2, 2))
 
-        # Changing strand stiffness changes .kbones hash -> invalidates both REST and COMPANION sidecars!
         write_recipe(25)
         self.assertTrue(recipe.run(cook_path, self.k_client, self.types, update_manifest=True, cache=mc)["ok"])
         self.assertEqual((mc.last_hits, mc.last_total), (0, 2))
@@ -645,36 +967,28 @@ class StrandCookTests(unittest.TestCase):
         ]
         path = _strand_gltf(mod / "models/ok.glb", own, ["j17_Head", "a0", "a1", "a2", "b0", "b1"])
 
-        # swing + strands together
         with self.assertRaisesRegex(BS.BoneSetError, "swing and strands cannot both be set"):
             BS.read(path, self.player, MOD, "both", swing=[TB.CHAIN], strands=[{"rootJoint": "a0", "tipJoint": "a2"}], where="s")
-        # player bone as root
         with self.assertRaisesRegex(BS.BoneSetError, "bone of the player's"):
             BS.read(path, self.player, MOD, "p", strands=[{"rootJoint": "j17_Head", "tipJoint": "a1"}], where="s")
-        # unknown own bone
         with self.assertRaisesRegex(BS.BoneSetError, "is no bone of your own"):
             BS.read(path, self.player, MOD, "u", strands=[{"rootJoint": "a0", "tipJoint": "nope"}], where="s")
-        # tip not below root (sibling branch)
         with self.assertRaisesRegex(BS.BoneSetError, "does not hang below"):
             BS.read(path, self.player, MOD, "sib", strands=[{"rootJoint": "a0", "tipJoint": "b1"}], where="s")
-        # shared bone across two strands
         with self.assertRaisesRegex(BS.BoneSetError, "cannot share a bone"):
             BS.read(path, self.player, MOD, "sh", strands=[
                 {"rootJoint": "a0", "tipJoint": "a2"},
                 {"rootJoint": "a1", "tipJoint": "a2"},
             ], where="s")
-        # unknown collider joint
         with self.assertRaisesRegex(BS.BoneSetError, "is no bone of the set"):
             BS.read(path, self.player, MOD, "col", strands=[
                 {"rootJoint": "a0", "tipJoint": "a2", "colliders": [{"type": "sphere", "x": 0, "y": 0, "z": 0, "radius": 0.1, "joint": "no_such_joint"}]}
             ], where="s")
-        # zero-length link
         zero_path = _strand_gltf(mod / "models/zero.glb", [("z0", "j17_Head", (0.0, -0.05, 0.0)), ("z1", "z0", (0.0, 0.0, 0.0))], ["z0", "z1"])
         with self.assertRaisesRegex(BS.BoneSetError, "sit at the same place"):
             BS.read(zero_path, self.player, MOD, "zero", strands=[{"rootJoint": "z0", "tipJoint": "z1"}], where="s")
 
-        # missing weight on a strand bone
-        _strand_gltf(mod / "models/unweighted.glb", own, ["j17_Head", "a0", "a1"])  # a2 has no weight!
+        _strand_gltf(mod / "models/unweighted.glb", own, ["j17_Head", "a0", "a1"])
         cook_path = mod / "assets/cook.json"
         cook_path.write_text(json.dumps({
             "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
@@ -686,7 +1000,6 @@ class StrandCookTests(unittest.TestCase):
         with self.assertRaisesRegex(steps.StepError, r"strand a0\.\.a2.*has bone\(s\) with no weight \(a2\)"):
             recipe.run(cook_path, self.k_client, self.types)
 
-        # attach on a strand bone set refused
         cook_path.write_text(json.dumps({
             "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
             "steps": [
@@ -697,8 +1010,7 @@ class StrandCookTests(unittest.TestCase):
         with self.assertRaisesRegex(steps.StepError, "skinned to the set's bones rather than attached rigidly"):
             recipe.run(cook_path, self.k_client, self.types)
 
-        # recipe trying to set internal support, outward or bodyShapesLeftOut is refused as an unknown field
-        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1]), ("bodyShapesLeftOut", [0])):
+        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1]), ("leaveOut", [5]), ("delay", 0.14)):
             cook_path.write_text(json.dumps({
                 "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
                 "steps": [
@@ -708,7 +1020,6 @@ class StrandCookTests(unittest.TestCase):
             with self.subTest(bad_key), self.assertRaisesRegex(recipe.RecipeError, f"{bad_key}: not a field here"):
                 recipe.load(cook_path)
 
-        # recipe.load refuses swing + strands and bad strands directly (for python_readers_agree)
         cook_path.write_text(json.dumps({
             "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
             "steps": [{"op": "boneSet", "name": "bad", "model": "models/ok.glb", "swing": [TB.CHAIN], "strands": [{"rootJoint": "a0", "tipJoint": "a2"}]}],

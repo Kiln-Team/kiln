@@ -2395,16 +2395,16 @@
       "properties": {
         "rootJoint": { "type": "string", "minLength": 1, "description": "The first bone of the strand, as the glTF file names it." },
         "tipJoint": { "type": "string", "minLength": 1, "description": "The last bone of the strand, below rootJoint along one branch (2 to 153 bones)." },
-        "preset": { "type": "string", "enum": ["hair", "beard", "braid", "tail", "ribbon", "chain"], "default": "hair", "description": "Starting preset resolved to finished numbers at cook time. Other fields override it." },
-        "bendStiffness": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1000 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1000 }, "minItems": 3, "maxItems": 3 }], "description": "Resistance to bending away from the rest curve, [0, 1000] (preliminary working range [0, 200]). One number or [root, middle, tip]." },
-        "damping": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 100 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 100 }, "minItems": 3, "maxItems": 3 }], "description": "Velocity damping along the strand, [0, 100] (preliminary working range [0, 50]). One number or [root, middle, tip]." },
-        "lag": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Follow-through lag along the strand, [0, 10] (preliminary working range [0, 4]). One number or [root, middle, tip]." },
-        "gravityScale": { "anyOf": [{ "type": "number", "minimum": -10, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": -10, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Gravity multiplier, [-10, 10] (preliminary working range [-4, 4]): 0 floats, negative rises. One number or [root, middle, tip]." },
-        "inertia": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "How much of the wearer's motion the strand carries over, [0, 10] (preliminary working range [0, 4]). One number or [root, middle, tip]." },
-        "wind": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "How much wind pushes the strand, [0, 10] (preliminary working range [0, 4]). One number or [root, middle, tip]." },
-        "radius": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 }], "description": "Lock thickness in metres for collision, [0, 1] (preliminary working range [0, 0.25]). One number or [root, middle, tip]." },
-        "cohesion": { "type": "number", "minimum": 0, "maximum": 1, "description": "How strongly neighbouring strands of the set hold together, [0, 1]." },
-        "colliders": { "oneOf": [{ "enum": ["body", "none"] }, { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/strandCollider" } }], "default": "body", "description": "\"body\" (default: Kiln's built-in body shapes), \"none\", or a list of custom spheres and capsules on any bone (up to 32 distinct colliders across the set, or 16 when any strand uses \"body\")." }
+        "preset": { "type": "string", "enum": ["hair", "sideLock", "layeredHair", "crownFront", "crownBack", "bob", "frontCurl", "templeCurl", "curl", "looseCurl", "beard", "braid", "tail", "ribbon", "chain", "frontLock"], "default": "hair", "description": "Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it." },
+        "bendStiffness": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 32 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 32 }, "minItems": 3, "maxItems": 3 }], "description": "Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]." },
+        "damping": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 30 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 30 }, "minItems": 3, "maxItems": 3 }], "description": "Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]." },
+        "lag": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 3 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3 }, "minItems": 3, "maxItems": 3 }], "description": "Response gain along the strand, [0, 3]. One number or [root, middle, tip]." },
+        "gravityScale": { "anyOf": [{ "type": "number", "minimum": -10, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": -10, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]." },
+        "inertia": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]." },
+        "wind": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]." },
+        "radius": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 0.5 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.5 }, "minItems": 3, "maxItems": 3 }], "description": "Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]." },
+        "cohesion": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 }], "description": "Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]." },
+        "colliders": { "oneOf": [{ "enum": ["body", "none"] }, { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/strandCollider" } }], "description": "Omitted: the preset's body-shape choice. \"body\": all body shapes. \"none\": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body)." }
       }
     },
     "strandCollider": {
@@ -2430,11 +2430,11 @@
       "description": "A sphere collider for a strand, in glTF bind model space (metres).",
       "properties": {
         "type": { "const": "sphere" },
-        "x": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "Centre X in glTF bind model space (metres)." },
-        "y": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "Centre Y in glTF bind model space (metres)." },
-        "z": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "Centre Z in glTF bind model space (metres)." },
-        "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Metres, above 0 up to 100 (preliminary working range up to 8 m; larger radii warn)." },
-        "joint": { "type": "string", "minLength": 1, "description": "The joint it follows: any bone of the player (j17_Head, ...) or of this bone set." }
+        "x": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre X in glTF bind model space (metres)." },
+        "y": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre Y in glTF bind model space (metres)." },
+        "z": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre Z in glTF bind model space (metres)." },
+        "radius": { "type": "number", "minimum": 0.01, "maximum": 0.5, "description": "Metres, [0.01, 0.5]." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set." }
       }
     },
     "strandCapsuleEnd": {
@@ -2443,11 +2443,11 @@
       "additionalProperties": false,
       "description": "One end of a strand capsule collider, in glTF bind model space (metres).",
       "properties": {
-        "x": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "End X in glTF bind model space (metres)." },
-        "y": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "End Y in glTF bind model space (metres)." },
-        "z": { "type": "number", "minimum": -1000, "maximum": 1000, "description": "End Z in glTF bind model space (metres)." },
-        "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Metres, above 0 up to 100 (both ends of a strand capsule must use the same radius)." },
-        "joint": { "type": "string", "minLength": 1, "description": "The joint this end follows: any bone of the player or of this bone set." }
+        "x": { "type": "number", "minimum": -100, "maximum": 100, "description": "End X in glTF bind model space (metres)." },
+        "y": { "type": "number", "minimum": -100, "maximum": 100, "description": "End Y in glTF bind model space (metres)." },
+        "z": { "type": "number", "minimum": -100, "maximum": 100, "description": "End Z in glTF bind model space (metres)." },
+        "radius": { "type": "number", "minimum": 0.01, "maximum": 0.5, "description": "Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius)." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint this end follows: any bone of the player or an earlier bone of this bone set." }
       }
     },
     "ai": {

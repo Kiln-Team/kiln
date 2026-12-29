@@ -166,6 +166,7 @@ class OwnSet:
     strand_colliders: tuple = ()  # deduplicated (joint_a, joint_b, a_gltf, b_gltf, radius)
     strand_masks: tuple = ()  # u32 collider bitmask per strand
     strand_supports: tuple = ()  # strands.StrandSupport per strand
+    strand_baked: tuple = ()  # expanded 32-float tuples per strand (post bendStiffness/delay baking)
     routes: list = field(default_factory=list)  # [(source_guid, companion_guid)]
 
     @property
@@ -200,9 +201,20 @@ class OwnSet:
         base = bytes(out + blob)
         if not self.has_strands:
             return base
+        baked = self.strand_baked
+        if not baked:
+            # Synthetic OwnSet (e.g. cooked_bones.py): compute rest link lengths from bind or parent-local rest translations.
+            computed = []
+            for si, (st_s, chain) in enumerate(zip(self.strands, self.strand_chains, strict=True)):
+                if self.bind:
+                    length = sum(math.dist(CH.pos(self.bind[a - GAME_JOINTS]), CH.pos(self.bind[b - GAME_JOINTS])) for a, b in zip(chain, chain[1:]))
+                else:
+                    length = sum(math.hypot(*self.rest[b - GAME_JOINTS][0]) for b in chain[1:])
+                computed.append(ST.bake_settings(st_s, si, length))
+            baked = tuple(computed)
         return base + ST.encode_kst1(
             self.strands, self.strand_joints, self.strand_colliders, self.strand_masks, self.sorted_routes(),
-            self.strand_supports or None,
+            self.strand_supports or None, baked,
         )
 
     def fold_map(self):
@@ -434,8 +446,11 @@ def _apply_strands(out, parsed_strands, bones, player):
         if not ST.MIN_BONES <= len(chain) <= ST.MAX_BONES:
             raise BoneSetError(f"{s.where}: {len(chain)} bones from {s.root_joint!r} to {s.tip_joint!r}: a strand takes {ST.MIN_BONES} to {ST.MAX_BONES} bones")
         for a, b in zip(chain, chain[1:]):
-            if math.dist(CH.pos(bind[a - GAME_JOINTS]), CH.pos(bind[b - GAME_JOINTS])) <= ST.WELD_M:
+            seg = math.dist(CH.pos(bind[a - GAME_JOINTS]), CH.pos(bind[b - GAME_JOINTS]))
+            if seg <= ST.WELD_M:
                 raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} sit at the same place: give every link along a strand a length above 0")
+            if seg > ST.MAX_LINK_LENGTH:
+                raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} are {seg:g} m apart: a strand link takes at most {ST.MAX_LINK_LENGTH:g} m")
         for j in chain:
             prev = owner[j - GAME_JOINTS]
             if prev is not None:
@@ -464,16 +479,30 @@ def _apply_strands(out, parsed_strands, bones, player):
     colliders = []
     col_index = {}
     masks = []
-    for s in parsed_strands:
+    def _check_collider_order(si, s, joint_idx, field_path):
+        anc = joint_idx
+        while anc >= GAME_JOINTS:
+            carrier = owner[anc - GAME_JOINTS]
+            if carrier is not None and carrier >= si:
+                cs = parsed_strands[carrier]
+                raise BoneSetError(
+                    f"{field_path}: strand {si} ({s.root_joint!r} to {s.tip_joint!r}) cannot use a collider on bone {names[anc - GAME_JOINTS]!r} "
+                    f"of strand {carrier} ({cs.root_joint!r} to {cs.tip_joint!r}): put the carrying strand first or attach the collider to an earlier bone")
+            anc = parents[anc - GAME_JOINTS]
+
+    for si, s in enumerate(parsed_strands):
         mask = 0
         for ci, col in enumerate(s.colliders):
+            at_a = f"{s.where}.colliders[{ci}].{'a.' if col.kind == 'capsule' else ''}joint"
             ja = S.joint_index(whole, col.joint_a)
             if ja is None:
-                at = f"{s.where}.colliders[{ci}].{'a.' if col.kind == 'capsule' else ''}joint"
-                raise BoneSetError(f"{at}: {col.joint_a!r} is no bone of the set ({bones.file}): name a bone of the player or of this set")
+                raise BoneSetError(f"{at_a}: {col.joint_a!r} is no bone of the set ({bones.file}): name a bone of the player or of this set")
+            _check_collider_order(si, s, ja, at_a)
             jb = ja if col.kind == "sphere" else S.joint_index(whole, col.joint_b)
             if jb is None:
                 raise BoneSetError(f"{s.where}.colliders[{ci}].b.joint: {col.joint_b!r} is no bone of the set ({bones.file}): name a bone of the player or of this set")
+            if col.kind == "capsule":
+                _check_collider_order(si, s, jb, f"{s.where}.colliders[{ci}].b.joint")
             if col.kind == "capsule" and ja == jb and math.dist(col.a, col.b) <= ST.WELD_M:
                 raise BoneSetError(f"{s.where}.colliders[{ci}]: both ends of the capsule are at one point on the same joint: make it a sphere")
             rec = (ja, jb, col.a, col.b, col.radius)
@@ -487,16 +516,21 @@ def _apply_strands(out, parsed_strands, bones, player):
             mask |= 1 << idx
         masks.append(mask)
 
-    supports = tuple(
-        ST.choose_support(s, chain, colliders, mask)
-        for s, chain, mask in zip(parsed_strands, strand_chains, masks, strict=True)
-    )
+    baked_list = []
+    supports = []
+    for si, (s, chain) in enumerate(zip(parsed_strands, strand_chains, strict=True)):
+        length = sum(math.dist(CH.pos(bind[a - GAME_JOINTS]), CH.pos(bind[b - GAME_JOINTS])) for a, b in zip(chain, chain[1:]))
+        baked_list.append(ST.bake_settings(s, si, length))
+        root_gltf = ST.from_game(CH.pos(bind[chain[0] - GAME_JOINTS]))
+        tip_gltf = ST.from_game(CH.pos(bind[chain[-1] - GAME_JOINTS]))
+        supports.append(ST.choose_support(s, root_gltf, tip_gltf))
     out.strands = parsed_strands
     out.strand_joints = tuple(strand_joints)
     out.strand_chains = tuple(strand_chains)
     out.strand_colliders = tuple(colliders)
     out.strand_masks = tuple(masks)
-    out.strand_supports = supports
+    out.strand_supports = tuple(supports)
+    out.strand_baked = tuple(baked_list)
     out.warnings += [w for w in ST.warnings(parsed_strands) if w not in out.warnings]
 
 

@@ -2143,8 +2143,40 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
     let ok_16_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"body"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s16}]}}]"#);
     let bad_17_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"body"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s17}]}}]"#);
     let ok_17_no_body = format!(r#"[{{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}},{{"rootJoint":"b0","tipJoint":"b2","colliders":[{s17}]}}]"#);
-    let cases: [(&str, bool, bool); 18] = [
+    // Preset names in schemas and docs come from tools/modelcook/cook/strand_presets.json.
+    let presets_val: Value = serde_json::from_str(&std::fs::read_to_string(root.join("tools/modelcook/cook/strand_presets.json")).unwrap()).unwrap();
+    let mut preset_names: Vec<String> = presets_val.as_object().unwrap().keys().cloned().collect();
+    preset_names.sort();
+    assert_eq!(preset_names.len(), 16, "expected 16 presets in strand_presets.json");
+    for schema_rel in ["schema/kiln-blocks.schema.json", "schema/cook.schema.json"] {
+        let sv: Value = serde_json::from_str(&std::fs::read_to_string(root.join(schema_rel)).unwrap()).unwrap();
+        let mut enum_names: Vec<String> = sv["$defs"]["strand"]["properties"]["preset"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap().to_string())
+            .collect();
+        enum_names.sort();
+        assert_eq!(enum_names, preset_names, "{schema_rel} preset enum must match tools/modelcook/cook/strand_presets.json");
+    }
+    let char_bones_doc = std::fs::read_to_string(root.join("docs/kiln/modding/character-bones.md")).unwrap();
+    for p in &preset_names {
+        assert!(char_bones_doc.contains(&format!("`{p}`")), "character-bones.md must mention strand preset `{p}`");
+    }
+
+    let all_presets_strands = format!(
+        "[{}]",
+        preset_names
+            .iter()
+            .enumerate()
+            .map(|(idx, p)| format!(r#"{{"rootJoint":"r{idx}","tipJoint":"t{idx}","preset":"{p}"}}"#))
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let cases: [(&str, bool, bool); 21] = [
         (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"beard","bendStiffness":[14,8,3],"damping":[9,6,4],"gravityScale":1,"wind":0.5,"radius":0.008,"cohesion":0.2,"colliders":"body"}]"#, false, true),
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","preset":"frontLock","cohesion":[0.3,0.2,0.1]}]"#, false, true),
+        (&all_presets_strands, false, true),
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":"none"}]"#, false, true),
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"sphere","x":0,"y":0.1,"z":0,"radius":0.08,"joint":"j17_Head"},{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, true),
         (&ok_16_body, false, true),
@@ -2157,9 +2189,10 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         (r#"[{"rootJoint":"a0","tipJoint":"a2","delay":0.14}]"#, false, false), // internal field refused
         (r#"[{"rootJoint":"a0","tipJoint":"a2","support":0}]"#, false, false), // support not a public option
         (r#"[{"rootJoint":"a0","tipJoint":"a2","outward":[0,0,-1]}]"#, false, false), // outward not a public option
-        (r#"[{"rootJoint":"a0","tipJoint":"a2","bodyShapesLeftOut":[0]}]"#, false, false), // bodyShapesLeftOut not a public option
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","leaveOut":[5]}]"#, false, false), // leaveOut not a public option
         (r#"[{"rootJoint":"a0","tipJoint":"a2","bendStiffness":[10,5]}]"#, false, false), // curve length 2
-        (r#"[{"rootJoint":"a0","tipJoint":"a2","cohesion":[0.1,0.2,0.3]}]"#, false, false), // cohesion scalar only
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","bendStiffness":33}]"#, false, false), // bendStiffness > 32
+        (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"sphere","x":0,"y":0.1,"z":0,"radius":0.6,"joint":"j17_Head"}]}]"#, false, false), // collider radius > 0.5
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0,"z":0,"radius":0.1,"joint":"j15_Chest"},"b":{"x":0,"y":0.2,"z":0,"radius":0.2,"joint":"j17_Head"}}]}]"#, false, false), // capsule radius mismatch
         (r#"[{"rootJoint":"a0","tipJoint":"a2","colliders":[{"type":"capsule","a":{"x":0,"y":0.1,"z":0,"radius":0.1,"joint":"j17_Head"},"b":{"x":0,"y":0.1,"z":0,"radius":0.1,"joint":"j17_Head"}}]}]"#, false, false), // degenerate capsule
     ];
