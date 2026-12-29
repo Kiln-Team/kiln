@@ -195,7 +195,7 @@ void disable_strands(uint32_t reason, const char* why) {
 
 void emit_logs(const std::vector<LogMessage>& logs) {
     for (const LogMessage& m : logs) {
-        logf(m.warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", m.text.c_str());
+        logf(m.is_warn ? KILN_LOG_WARN : KILN_LOG_INFO, "%s", m.text.c_str());
     }
 }
 
@@ -282,7 +282,7 @@ void rebuild_routes_now() {
     (void)g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
     for (const RouteConflict& c : conflicts) {
         logf(KILN_LOG_WARN, "strands: model %s is claimed by both %.120s and %.120s (%s); showing rest model",
-             guid_hex(c.source).c_str(), c.first_mod.c_str(), c.second_mod.c_str(), c.why.c_str());
+             guid_hex(c.source).c_str(), c.first_mod.c_str(), c.second_mod.c_str(), c.detail.c_str());
     }
     if (g_enabled.load(std::memory_order_acquire) && g_routes.has_routes()) {
         kpl::wake_stage();
@@ -541,7 +541,7 @@ struct LiveEquipGame {
         (void)call("InstanceSetVisibility", [&] { g_calls.inst_visible(renderer, &one, views, visible); });
     }
 
-    bool player_rest(ksm::PlayerRest* out) { return ksm::copy_player_rest(out); }
+    bool player_rest(ksm::PlayerRest* out) { return ksm::player_rest(out); }
     int64_t clock_ns() const { return steady_now_ns(); }
     int64_t clock_ms() const { return kbr::clock_ms(); }
 
@@ -815,7 +815,7 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
     if (!g_enabled.load(std::memory_order_acquire) || !raw.entity || !raw.equipment || !raw.transform || !raw.renderer)
         return;
     const auto snap = g_routes.snapshot();
-    const bool has_routes = snap && !snap->empty();
+    const bool has_routes = snap && !snap->routes.empty();
     const bool tracked = g_runtime.has_entity(raw.entity);
     if (!has_routes && !tracked) return;
 
@@ -1113,7 +1113,7 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
     }
     if (g_assets && g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
         g_assets->when_resources_ready) {
-        (void)g_assets->when_resources_ready(g_owner, &on_resources_ready, nullptr);
+        (void)g_assets->when_resources_ready(&on_resources_ready, nullptr);
     }
 
     g_enabled.store(true, std::memory_order_release);

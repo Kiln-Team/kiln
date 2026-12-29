@@ -1138,13 +1138,11 @@ const KilnVisualsFigureApi kVisualsTable = {{{
 uint32_t hair_gradient_color_override(uint32_t entity, bool beard) {
     if (!entity || !g_layout.hair_colors_valid || g_store.hair_color_entities() == 0) return 0;
     const uint32_t s = beard ? KILN_VISUAL_BEARD : KILN_VISUAL_HAIR;
-    kvis::Store::ReadGuard rg(&g_store);
-    const kvis::Snapshot* snap = rg.get();
-    const kvis::EntityEffective* e = snap ? snap->find(entity) : nullptr;
-    if (!e || !e->has_hair_colors || !e->has_slot[s]) return 0;
-    const KilnVisualOverride& o = e->slots[s];
-    if (o.mode == KILN_VISUAL_HIDE || (o.flags & KILN_VISUAL_FLAG_COLORS) == 0) return 0;
-    return e->colors[s].color1;
+    KilnVisualOverride ov{};
+    KilnVisualColors col{};
+    if (g_store.get_effective_ex(entity, s, &ov, &col) != KILN_OK) return 0;
+    if (ov.mode == KILN_VISUAL_HIDE || (ov.flags & KILN_VISUAL_FLAG_COLORS) == 0) return 0;
+    return col.color1;
 }
 
 void KILN_CALL on_unload(void*) {
