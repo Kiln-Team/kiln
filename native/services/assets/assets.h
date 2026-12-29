@@ -597,6 +597,7 @@ void op_revert_owner(KilnOwner owner);
 std::string store_status_json();
 // What Kiln keeps of what it serves, for the host's memory line (kiln_assets_internal.h memory, model_mods).
 std::string store_memory_json();
+void store_blob_report(const char* setting);
 std::string store_model_mods(std::string_view debug_name);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on

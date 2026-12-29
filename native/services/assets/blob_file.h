@@ -18,6 +18,7 @@ struct BlobFile {
     virtual bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const = 0;
     const std::string name;
     const Drive drive;
+    mutable std::atomic<bool> reported{false};  // first successful game read
 };
 
 // Includes files in old snapshots and in-flight reads, even across reload. At the limit keep the checked

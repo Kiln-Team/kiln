@@ -2135,6 +2135,9 @@ void file_blob_cases(KilnOwner o) {
     const uint64_t counted_before = counted();
     check(op_blob_add(o, A.data(), A.size(), &a, fa) == KILN_OK && !extent_of(hk(a)).data && extent_of(hk(a)).file == fa,
           "file.kept: a blob a file holds keeps no copy in memory");
+    const auto report_at = g_log.size();
+    store_blob_report("auto");
+    check(lines_with(report_at, "blobs (auto): 1 mod files", "4 workers (drive type unknown)") == 1, "file.report: decision and workers");
     check(counted() == counted_before, "file.counted: a blob only its file holds counts nothing in the memory line");
     check(fa->reads == 0 && read_back(a) == A && fa->reads == 1, "file.read: no second read at load, one on demand");
     fa->bytes[0] = 'x';

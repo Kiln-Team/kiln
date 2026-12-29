@@ -105,6 +105,7 @@ void log_line(const char* fmt, ...) {
     logged.emplace_back(b);
 }
 #define LOGI(...) ::ka::log_line(__VA_ARGS__)
+#define LOGD(...) ::ka::log_line(__VA_ARGS__)
 #define LOGW(...) ::ka::log_line(__VA_ARGS__)
 std::mutex unreadable_mu;
 std::vector<std::string> unreadable;

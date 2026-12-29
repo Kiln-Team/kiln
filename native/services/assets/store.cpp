@@ -3192,6 +3192,40 @@ void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash
         if (g_blobs[i].owner == owner && g_blobs[i].hash == h) return void(g_blobs[i].for_mod.assign(mod));
 }
 
+// After the I/O ring decision, count each backing only once (including a sound's second key).
+void store_blob_report(const char* setting) {
+    uint64_t files = 0, memory = 0, published = 0;
+    std::unordered_set<const void*> kept, copies;
+    std::unordered_set<uint64_t> extents;
+    bool rotating = false, solid = false, wine = false, unknown = false;
+    {
+        std::lock_guard lock(g_mu);
+        for (const auto& b : g_blobs) {
+            if (!b.size) continue;
+            if (b.file) {
+                if (!kept.insert(b.file.get()).second) continue;
+                files += b.size;
+                switch (b.file->drive) {
+                    case Drive::Rotating: rotating = true; break;
+                    case Drive::Solid: solid = true; break;
+                    case Drive::Wine: wine = true; break;
+                    case Drive::Unknown: unknown = true; break;
+                }
+            } else if (b.bytes) {
+                if (copies.insert(b.bytes).second) memory += b.size;
+            } else if (extents.insert(b.offset).second) {
+                published += b.size;
+            }
+        }
+    }
+    const bool ordinary = solid || unknown || wine;
+    LOGI("assets: blobs (%s): %zu mod files (%.1f MB), %zu in memory (%.1f MB), %zu in Kiln's content file (%.1f MB), %s%s%s",
+         setting, kept.size(), files / 1e6, copies.size(), memory / 1e6, extents.size(), published / 1e6,
+         rotating ? "1 sorted worker (hard disk)" : ordinary ? "" : "0 workers (no mod file reads)",
+         rotating && ordinary ? " and " : "",
+         wine ? "4 workers (Wine)" : unknown ? "4 workers (drive type unknown)" : solid ? "4 workers (no seek penalty)" : "");
+}
+
 // The copies Kiln keeps of what it serves, by kind and by mod. kiln.vfx's are effect files, everything else cooked files. A
 // copy that two entries share counts once. A copy a later registration replaced is still allocated (the game may hold its
 // pointer) and is not in this account.

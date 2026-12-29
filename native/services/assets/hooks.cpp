@@ -1017,11 +1017,16 @@ __declspec(noinline) bool pending(LPOVERLAPPED ov) {
 __declspec(noinline) bool deliver(const FileRead& r, const uint8_t* staged, DWORD n, LPDWORD done) {
     __try {
         if (staged && n) std::memcpy(r.dst, staged, n);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (!r.ov || !r.port) return false;
+        n = 0;  // retain the completion for a bad destination when the OVERLAPPED is still usable
+    }
+    __try {
         if (done) *done = n;
         if (r.ov) {
             r.ov->InternalHigh = n;
             r.ov->Internal = 0;
-            if (r.port) return PostQueuedCompletionStatus(r.port, n, r.key, r.ov) != FALSE;
+            if (r.port) return PostQueuedCompletionStatus(r.port, n, r.key, r.ov) != FALSE && n == r.n;
             if (r.ov->hEvent) SetEvent(r.ov->hEvent);
         }
         return true;
@@ -1033,8 +1038,12 @@ __declspec(noinline) bool deliver(const FileRead& r, const uint8_t* staged, DWOR
 void note_read(const FileRead& r, const BlobFile* file) {
     try {
         for (const auto& p : r.parts) if (p.note) sound_note_read(*p.note, p.n);
-        if (file && !answers().delivered++)
-            LOGI("assets: answered a game read from a mod file: %s (%lu bytes)", file->name.c_str(), static_cast<unsigned long>(r.n));
+        if (file && !file->reported.exchange(true)) {
+            if (!answers().delivered++)
+                LOGI("assets: answered a game read from a mod file: %s (%lu bytes)", file->name.c_str(), static_cast<unsigned long>(r.n));
+            else
+                LOGD("assets: answered a game read from a mod file: %s (%lu bytes)", file->name.c_str(), static_cast<unsigned long>(r.n));
+        }
     } catch (const std::exception&) {
     }
 }

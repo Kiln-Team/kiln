@@ -1708,6 +1708,7 @@ void ioring_decide_now() {
             break;
     }
     disk_report_decision(d, setting, no_ring, disk_why);
+    store_blob_report(g_blob_setting.mode == BlobMode::Memory ? "memory" : g_blob_setting.mode == BlobMode::Disk ? "disk" : "auto");
 }
 
 // Once, on the game's thread making its async IO (inside a hook): nothing may escape. A failure keeps Kiln's container in
