@@ -240,6 +240,7 @@ done
 for job in "${sf_jobs[@]}"; do wait "$job"; done
 "$cxx" "${sf_flags[@]}" "${sf_objs[@]}" -o "$out/strand-figure-service-asan"
 "$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones"
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones" --rest-only
 
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"

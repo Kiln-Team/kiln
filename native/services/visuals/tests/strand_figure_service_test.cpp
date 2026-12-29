@@ -1117,6 +1117,8 @@ int main(int argc, char** argv) {
 
     // 1. Initialize all real visuals subsystems (main-menu creator: no world running!).
     setup_core();
+    const bool rest_only = argc > 2 && std::string_view(argv[2]) == "--rest-only";
+    if (rest_only) g_api.feature = [](KilnStr n) -> bool { return sv(n) != "qualified/visuals.strands_figure"; };
     gf::bind_from(&g_api);
     g_scene1.init(&g_models_mgr);
     g_scenes_by_scene[g_scene1.scene_mem] = &g_scene1;
@@ -1165,8 +1167,8 @@ int main(int argc, char** argv) {
                       [](uint32_t, const void*) { return 0u; }, [](uint32_t, const void*) { return true; }},
                      nullptr);
 
-    CHECK(ksf::figure_available());
-    CHECK(g_cap_states["visuals.strands_figure"] == KILN_CAP_AVAILABLE);
+    CHECK(ksf::figure_available() == !rest_only);
+    CHECK(g_cap_states["visuals.strands_figure"] == (rest_only ? KILN_CAP_UNAVAILABLE : KILN_CAP_AVAILABLE));
     // Zero cost before any strand set is loaded: zero preview/Update or AppearancePrefix subscriptions!
     CHECK(g_func_subs.empty() && g_tap_subs.empty());
 
@@ -1204,6 +1206,44 @@ int main(int argc, char** argv) {
     bf.name = {parsed.set.name.data(), parsed.set.name.size()};
     CHECK(g_own_api->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
     if (g_res_ready_fn) g_res_ready_fn(g_res_ready_user);
+    if (rest_only) {
+        CHECK(g_func_subs.empty() && g_tap_subs.empty());
+        KilnVisualsPlacedModel model{};
+        std::memcpy(model.model, src_bytes, 16);
+        model.bone_set = parsed.set.number;
+        KilnVisualsPlacedPartDef def{};
+        def.item_id = 7001;
+        def.place_id = 99;
+        def.models = &model;
+        def.model_count = 1;
+        CHECK(kpl::placed_part_defs(kModOwner, &def, 1, sizeof def) == KILN_OK);
+        KilnVisualsPlacedPart part{};
+        part.place_id = 99;
+        part.item_id = 7001;
+        CHECK(kpl::placed_parts(kModOwner, 500, &part, 1, sizeof part, nullptr, 0) == KILN_OK);
+        kpl::PreviewFigure figure{};
+        figure.list = 500;
+        figure.scene = g_scene1.scene_mem;
+        figure.pose = pv.base_pose;
+        alignas(16) const auto tf = ksf::figure_transform(0);
+        figure.transform = &tf;
+        kpp::Loads loads;
+        kpl::PreviewMasks masks{};
+        for (int i = 0; i < 3; ++i) CHECK(kpl::preview_step(figure, loads, &masks));
+        const auto* rest = g_scene1.lookup(g_scene1.find_inst_with_model(src_bytes));
+        CHECK(rest && rest->pose() == pv.base_pose && rest->views() == kAllViews);
+        CHECK(!g_scene1.find_inst_with_model(comp_bytes));
+        CHECK(kpl::preview_drop(figure.scene, loads));
+        CHECK(g_models_mgr.total_refs() == 0);
+        kpp::parts_unload();
+        ksf::figure_unload();
+        kss::strands_unload();
+        kbr::regions_unload();
+        kpl::places_unload();
+        kps::preview_unload();
+        kop::unload();
+        return g_fails == 0 ? 0 : 1;
+    }
     // Hooks armed automatically on set load even in main-menu creator!
     CHECK(!g_func_subs.empty());
     auto editor = gf::preview::update::tap_hairGradient::modify<&editor_gradient>(

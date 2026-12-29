@@ -71,7 +71,6 @@ const KilnCapsApi* g_caps = nullptr;
 uintptr_t g_game_from = 0, g_game_to = 0;
 
 std::atomic<bool> g_enabled{false};
-std::atomic<bool> g_ever_enabled{false};
 std::atomic<bool> g_draw_on{false};
 std::atomic<bool> g_unloaded{false};
 std::atomic<bool> g_has_live{false};
@@ -910,7 +909,9 @@ void on_routes_changed() {
 // Replaces the preview zero at body_places.cpp::Live::pose_for: returns the figure's base pose for strand-set REST
 // placed parts so body_places draws the REST model and strand_figure swaps in the companion on the shared strand pose.
 uint32_t hook_preview_pose_for(const void*, uint32_t set, uint32_t base_pose) {
-    if (!g_ever_enabled.load(std::memory_order_acquire) || !base_pose || !set) return 0;
+    // preview_parts has its own qualification. Its REST model needs only the
+    // existing base pose, including when the finished-joints probe is absent.
+    if (g_unloaded.load(std::memory_order_acquire) || !base_pose || !set) return 0;
     return kss::is_strand_set_any(set) ? base_pose : 0u;
 }
 
@@ -1065,7 +1066,6 @@ void figure_init(const KilnApi* api, KilnOwner owner) {
     g_owner = owner;
     g_unloaded.store(false, std::memory_order_release);
     g_enabled.store(false, std::memory_order_release);
-    g_ever_enabled.store(false, std::memory_order_release);
     g_draw_on.store(false, std::memory_order_release);
     g_grad_tap_faulted.store(false, std::memory_order_release);
     kss::set_figure_routes_hook(&on_routes_changed);
@@ -1108,7 +1108,6 @@ void figure_ready(const KilnCapsApi* caps) {
 #endif
 
     g_enabled.store(true, std::memory_order_release);
-    g_ever_enabled.store(true, std::memory_order_release);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
            "strand-solved companion models on inventory, tinting, barber and character creator figures");
 
@@ -1120,10 +1119,9 @@ void figure_ready(const KilnCapsApi* caps) {
 void figure_unload() {
     g_unloaded.store(true, std::memory_order_release);
     g_enabled.store(false, std::memory_order_release);
-    g_ever_enabled.store(false, std::memory_order_release);
     g_draw_on.store(false, std::memory_order_release);
     kss::set_figure_routes_hook(nullptr);
-    // Keep kpl::g_figure_strand_hooks immutable during shutdown (hook_preview_pose_for checks atomic g_ever_enabled).
+    // Keep kpl::g_figure_strand_hooks immutable during shutdown (the hook checks g_unloaded).
     {
         std::lock_guard arm(g_arm_mu);
         disarm_all_locked();
