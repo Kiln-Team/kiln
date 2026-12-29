@@ -15,6 +15,21 @@ struct Rig {
     int16_t slot[max_joints]{};       // 0 unowned, otherwise compact rotation index + 1
 };
 
+// Validate the effective per-leg values, including pairs with just one override.
+inline bool valid_tuning(const LiveTuning& t) {
+    const auto within = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
+    return within(t.plan_ahead_s, 0.15f, 1) && within(t.swing_clearance_m, 0, 2) &&
+           t.max_aim_deg_per_s > 0 && t.max_aim_deg_per_s <= 3600 && within(t.blend_in_s, 0.04f, 5) &&
+           within(t.blend_out_s, 0.04f, 5) && within(t.max_extra_lift_m, 0, 15) &&
+           within(t.lift_threshold_m, 0, 15) && within(t.land_threshold_m, 0, t.lift_threshold_m) &&
+           within(t.target_smooth_rate, 0.001f, 1000) && within(t.lock_phase, 0, 1) &&
+           within(t.max_fold_deg_per_s, 0.001f, 3600) && within(t.max_foot_deg_per_s, 0.001f, 3600) &&
+           within(t.level_deadzone_m, 0, 2) && within(t.max_target_up_m, 0, 15) &&
+           within(t.max_target_down_m, 0, 15) && within(t.ray_start_above_m, 0, 30) &&
+           within(t.ray_max_down_m, 0.001f, 60) && within(t.stance_xz_lock, 0, 1) &&
+           within(t.max_stance_pull_m, 0, 15);
+}
+
 inline bool valid_rig(Rig& r) {
     const auto& c = r.config;
     if (r.count < 3 || r.count > max_joints || c.leg_count < 1 || c.leg_count > kMaxLegs ||
@@ -31,9 +46,7 @@ inline bool valid_rig(Rig& r) {
             leg.ankle_index >= leg.joint_count || !(leg.min_reach_m >= 0 && leg.max_reach_m > 0 &&
             leg.min_reach_m <= leg.max_reach_m && leg.max_reach_m <= 100 && leg.max_hip_swing_deg >= 0 &&
             leg.max_hip_swing_deg <= 180 && std::abs(leg.rest_foot_height_m) <= 100 &&
-            t.plan_ahead_s >= 0.15f && t.plan_ahead_s <= 1 && t.swing_clearance_m >= 0 && t.swing_clearance_m <= 2 &&
-            t.max_aim_deg_per_s > 0 && t.max_aim_deg_per_s <= 3600 && t.blend_in_s >= 0.04f && t.blend_in_s <= 5 &&
-            t.blend_out_s >= 0.04f && t.blend_out_s <= 5)) return false;
+            valid_tuning(t))) return false;
         for (int k = 0; k < leg.joint_count; ++k) {
             const int j = leg.joints[k];
             if (j < 0 || j >= r.count || r.slot[j]) return false;

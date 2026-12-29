@@ -136,10 +136,15 @@ public sealed unsafe class LegPlanTests
     public void Client_table_publishes_the_point_phase_and_resolved_settings_and_retires_with_its_owner()
     {
         using var scope = new NpcFixtureScope();
-        Assert.Equal(68, sizeof(Plans.LegRow));
+        Assert.Equal(124, sizeof(Plans.LegRow));
+        Assert.Equal(48, sizeof(Plans.Table));
         Assert.Equal(28, sizeof(Plans.Link));
         Assert.Equal(64, sizeof(Plans.Target));
-        var table = new Plans.Table { Size = (uint)sizeof(Plans.Table), Version = 1, Set = &Set, Get = &Get, Forget = &Forget };
+        var table = new Plans.Table
+        {
+            Size = (uint)sizeof(Plans.Table), Version = 2, Set = &Set, Get = &Get, Forget = &Forget,
+            RowSize = (uint)sizeof(Plans.LegRow), DefaultLift = 0.05f, DefaultLand = 0.025f,
+        };
         var prefix = new Prefix { Lead = new() { Size = (uint)sizeof(Prefix), Version = 1 }, Planned = &table };
         Lead.TableForTests = (nint)(&prefix);
         var mod = new ModBlocks("test", 7);

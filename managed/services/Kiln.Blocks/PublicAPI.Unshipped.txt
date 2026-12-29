@@ -148,23 +148,49 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX039]Kiln.LegPlanBlock.Equals(Kiln.LegPlanBlock? other) -> bool
 [KILNX039]Kiln.LegPlanBlock.Hinges.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.LegHingeBlock!>?
 [KILNX039]Kiln.LegPlanBlock.Hinges.init -> void
+[KILNX039]Kiln.LegPlanBlock.LandThresholdMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.LandThresholdMetres.init -> void
 [KILNX039]Kiln.LegPlanBlock.LegPlanBlock() -> void
+[KILNX039]Kiln.LegPlanBlock.LevelDeadZoneMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.LevelDeadZoneMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.LiftThresholdMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.LiftThresholdMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.LockPhase.get -> double?
+[KILNX039]Kiln.LegPlanBlock.LockPhase.init -> void
 [KILNX039]Kiln.LegPlanBlock.MaxAimDegreesPerSecond.get -> double
 [KILNX039]Kiln.LegPlanBlock.MaxAimDegreesPerSecond.init -> void
+[KILNX039]Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.get -> double?
+[KILNX039]Kiln.LegPlanBlock.MaxFoldDegreesPerSecond.init -> void
+[KILNX039]Kiln.LegPlanBlock.MaxFootDegreesPerSecond.get -> double?
+[KILNX039]Kiln.LegPlanBlock.MaxFootDegreesPerSecond.init -> void
 [KILNX039]Kiln.LegPlanBlock.MaxFootPitchDegrees.get -> double
 [KILNX039]Kiln.LegPlanBlock.MaxFootPitchDegrees.init -> void
 [KILNX039]Kiln.LegPlanBlock.MaxFootRollDegrees.get -> double
 [KILNX039]Kiln.LegPlanBlock.MaxFootRollDegrees.init -> void
 [KILNX039]Kiln.LegPlanBlock.MaxHipSwingDegrees.get -> double
 [KILNX039]Kiln.LegPlanBlock.MaxHipSwingDegrees.init -> void
+[KILNX039]Kiln.LegPlanBlock.MaxLiftMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.MaxLiftMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.MaxPlantPullMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.MaxPlantPullMetres.init -> void
 [KILNX039]Kiln.LegPlanBlock.MaxReachMetres.get -> double?
 [KILNX039]Kiln.LegPlanBlock.MaxReachMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.MaxStepDownMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.MaxStepDownMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.MaxStepUpMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.MaxStepUpMetres.init -> void
 [KILNX039]Kiln.LegPlanBlock.MinReachMetres.get -> double?
 [KILNX039]Kiln.LegPlanBlock.MinReachMetres.init -> void
 [KILNX039]Kiln.LegPlanBlock.PairGroup.get -> int?
 [KILNX039]Kiln.LegPlanBlock.PairGroup.init -> void
 [KILNX039]Kiln.LegPlanBlock.PlanAheadSeconds.get -> double
 [KILNX039]Kiln.LegPlanBlock.PlanAheadSeconds.init -> void
+[KILNX039]Kiln.LegPlanBlock.PlantLock.get -> double?
+[KILNX039]Kiln.LegPlanBlock.PlantLock.init -> void
+[KILNX039]Kiln.LegPlanBlock.RayMaxDownMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.RayMaxDownMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.RayStartAboveMetres.get -> double?
+[KILNX039]Kiln.LegPlanBlock.RayStartAboveMetres.init -> void
 [KILNX039]Kiln.LegPlanBlock.RestFootHeightMetres.get -> double?
 [KILNX039]Kiln.LegPlanBlock.RestFootHeightMetres.init -> void
 [KILNX039]Kiln.LegPlanBlock.Side.get -> int?
@@ -175,6 +201,8 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX039]Kiln.LegPlanBlock.StanceDistalFoldScale.init -> void
 [KILNX039]Kiln.LegPlanBlock.SwingHeightMetres.get -> double
 [KILNX039]Kiln.LegPlanBlock.SwingHeightMetres.init -> void
+[KILNX039]Kiln.LegPlanBlock.TargetSmoothingPerSecond.get -> double?
+[KILNX039]Kiln.LegPlanBlock.TargetSmoothingPerSecond.init -> void
 [KILNX039]override Kiln.LegHingeBlock.Equals(object? obj) -> bool
 [KILNX039]override Kiln.LegHingeBlock.GetHashCode() -> int
 [KILNX039]override Kiln.LegHingeBlock.ToString() -> string!

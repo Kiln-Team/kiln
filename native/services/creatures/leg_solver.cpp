@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder creatureState (client planned feet, docs/re/leg-solver.md)
+#include <limits>
 #include "leg_frame.h"
 #include "leg_reference.h"  // replace just this include with "leg_walk.h"
 #include "../owner_retire.h"
@@ -18,6 +19,12 @@ constexpr char row[] = "creatures.leg_solver";
 struct LegRow {
     uint32_t count, ankle, group, side, sprawling;
     float rest, minimum, maximum, hip, clearance, ahead, rate, enter, leave, pitch, roll, distal;
+    // The managed side reserves NaN for omission. Zero is an explicit value.
+    static constexpr float omitted = std::numeric_limits<float>::quiet_NaN();
+    float max_extra_lift_m = omitted, lift_threshold_m = omitted, land_threshold_m = omitted;
+    float target_smooth_rate = omitted, lock_phase = omitted, max_fold_deg_per_s = omitted, max_foot_deg_per_s = omitted;
+    float level_deadzone_m = omitted, max_target_up_m = omitted, max_target_down_m = omitted;
+    float ray_start_above_m = omitted, ray_max_down_m = omitted, stance_xz_lock = omitted, max_stance_pull_m = omitted;
 };
 struct Link { int32_t index; HingeLimit hinge; };
 struct Target { Guid guid; Vec3d point; Vec3 normal; uint32_t state; float blend, swing_phase; };
@@ -27,9 +34,11 @@ struct Table {
                               const Quat*, uint32_t, const uint32_t*, uint32_t);
     KilnResult(KILN_CALL* get)(KilnEntity, Target*, uint32_t, uint32_t*);
     void(KILN_CALL* forget)(KilnOwner);
+    uint32_t row_size;
+    float default_lift, default_land;  // validate a single supplied threshold against its native counterpart
 };
 // kiln-game-value: not a game value: private Kiln.Blocks interop structures.
-static_assert(sizeof(LegRow) == 68 && sizeof(Link) == 28 && sizeof(Target) == 64);
+static_assert(sizeof(LegRow) == 124 && sizeof(Link) == 28 && sizeof(Target) == 64 && sizeof(Table) == 48);
 
 // One writer per track, from reservation to return. Only the identity, reservation
 // and publication fields are shared under mu. A racing retirement clears identity,
@@ -332,6 +341,32 @@ bool arm() {
     return sample_hook && commit_hook;
 }
 
+// Each row starts from LiveTuning's own initializers, including after a re-registration.
+void tune_leg(LiveTuning& t, const LegRow& row_in) {
+    t.plan_ahead_s = row_in.ahead;
+    t.swing_clearance_m = row_in.clearance;
+    t.max_aim_deg_per_s = row_in.rate;
+    t.blend_in_s = row_in.enter;
+    t.blend_out_s = row_in.leave;
+    const auto apply = [](float& field, float value) {
+        if (!std::isnan(value)) field = value;
+    };
+    apply(t.max_extra_lift_m, row_in.max_extra_lift_m);
+    apply(t.lift_threshold_m, row_in.lift_threshold_m);
+    apply(t.land_threshold_m, row_in.land_threshold_m);
+    apply(t.target_smooth_rate, row_in.target_smooth_rate);
+    apply(t.lock_phase, row_in.lock_phase);
+    apply(t.max_fold_deg_per_s, row_in.max_fold_deg_per_s);
+    apply(t.max_foot_deg_per_s, row_in.max_foot_deg_per_s);
+    apply(t.level_deadzone_m, row_in.level_deadzone_m);
+    apply(t.max_target_up_m, row_in.max_target_up_m);
+    apply(t.max_target_down_m, row_in.max_target_down_m);
+    apply(t.ray_start_above_m, row_in.ray_start_above_m);
+    apply(t.ray_max_down_m, row_in.ray_max_down_m);
+    apply(t.stance_xz_lock, row_in.stance_xz_lock);
+    apply(t.max_stance_pull_m, row_in.max_stance_pull_m);
+}
+
 KilnResult KILN_CALL set(KilnOwner owner, const Guid* guid, uint32_t solver, uint32_t strength, const LegRow* legs,
                          uint32_t count, const Link* links, uint32_t nlinks, const Quat* rest, uint32_t joints,
                          const uint32_t* off, uint32_t noff) {
@@ -369,12 +404,7 @@ KilnResult KILN_CALL set(KilnOwner owner, const Guid* guid, uint32_t solver, uin
         l.max_foot_pitch_deg = row_in.pitch;
         l.max_foot_roll_deg = row_in.roll;
         l.stance_distal_fold_scale = row_in.distal;
-        auto& t = c.leg_tuning[i];
-        t.plan_ahead_s = row_in.ahead;
-        t.swing_clearance_m = row_in.clearance;
-        t.max_aim_deg_per_s = row_in.rate;
-        t.blend_in_s = row_in.enter;
-        t.blend_out_s = row_in.leave;
+        tune_leg(c.leg_tuning[i], row_in);
         for (uint32_t k = 0; k < row_in.count; ++k, ++at) {
             if (links[at].index < 0 || links[at].index >= s->rig.count) return KILN_ERR_INVALID_ARGUMENT;
             l.joints[k] = static_cast<int16_t>(links[at].index);
@@ -436,7 +466,9 @@ void KILN_CALL forget(KilnOwner owner) {
 
 namespace kcr {
 const void* leg_solver_table() {
-    static const legs::Table table{{sizeof(legs::Table), 1}, &legs::set, &legs::get, &legs::forget};
+    constexpr kiln::leg_walk::LiveTuning defaults{};
+    static const legs::Table table{{sizeof(legs::Table), 2}, &legs::set, &legs::get, &legs::forget,
+                                   sizeof(legs::LegRow), defaults.lift_threshold_m, defaults.land_threshold_m};
     return &table;
 }
 void leg_solver_release_owner(KilnOwner owner) { legs::forget(owner); }
