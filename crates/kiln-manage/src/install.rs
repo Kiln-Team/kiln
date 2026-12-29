@@ -1336,6 +1336,17 @@ fn chain_word(kind: ProxyKind) -> &'static str {
 fn proxy_chain_slot(game_dir: &Path, class: &ProxyClass) -> Result<Option<(String, bool)>> {
     match class.kind {
         ProxyKind::NotDll => return Err(Error::new(ErrorCode::Refused, format!("{PROXY} is not a 64-bit DLL ({}); move it away first", class.detail.as_deref().unwrap_or_default()))),
+        ProxyKind::ShroudForge if matches!(find_proxy_on_disk(game_dir),
+            ProxyOnDisk::Single(ref path, _) if crate::pe::is_chainable_shroudforge(path)) => {
+            let slot = "shroudforge-loader.dll";
+            refuse_symlinks(game_dir, slot)?;
+            refuse_symlinks(game_dir, "dinput8-chain.ini")?;
+            if occupied(&game_dir.join(slot))? {
+                return Err(Error::new(ErrorCode::Refused, "shroudforge-loader.dll is occupied; no loader was moved"));
+            }
+            crate::chain::check_shared_entry(game_dir, slot)?;
+            return Ok(Some((slot.into(), false)));
+        }
         ProxyKind::None | ProxyKind::Kiln | ProxyKind::ShroudForge | ProxyKind::Emf => return Ok(None),
         _ if class.detail.as_deref() == Some("Wine builtin DLL") => return Ok(None),
         _ => {}
@@ -1396,7 +1407,7 @@ fn disable_emf_chain(install: &GameInstall, steps: &mut Vec<Step>, warnings: &mu
             if let Some(name) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
                 section = name.trim_matches([' ', '\t']).to_ascii_lowercase();
             } else {
-                let used = section == "chain" || if shared { section == "emf" } else { section == "profile" || section == "late" };
+                let used = section == "chain" || if shared { section == "kiln" } else { section == "profile" || section == "late" };
                 if used && is_emf_chain_line(install, &base, shared, line) {
                     for &ch in prefix { after.push(ch); if utf16 { after.push(0); } }
                 }
@@ -1974,7 +1985,7 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     engine: Some(ProxyKind::Kiln),
                 });
             }
-            ProxyKind::ShroudForge => {
+            ProxyKind::ShroudForge if chain.is_none() => {
                 if !options.switch_from_shroudforge {
                     return Err(Error::new(
                         ErrorCode::Refused,
@@ -2006,7 +2017,8 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
             _ if chain.is_some() => {
                 let (chain_rel, _) = chain.expect("checked");
                 let sha = class.sha256.clone().unwrap_or_default();
-                let chain_path = game_dir.join(crate::paths::game::CHAIN);
+                let shared = class.kind == ProxyKind::ShroudForge;
+                let chain_path = game_dir.join(if shared { "dinput8-chain.ini" } else { crate::paths::game::CHAIN });
                 let backup = copy_into_backup(game_dir, &backup_rel, &proxy_name, Some(&mirror))?;
                 let dst = game_dir.join(&chain_rel);
                 if let Some(p) = dst.parent() {
@@ -2026,15 +2038,17 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
                     Err(e) => return Err(io_at(&chain_path, "reading")(e)),
                 };
                 steps.push(Step::Edited { target: chain_path, previous });
-                crate::chain::add_chain_entry(game_dir, &line)?;
-                if std::fs::metadata(game_dir.join(crate::paths::game::CHAIN)).map_err(io_at(game_dir, "reading chain.ini"))?.len() > MAX_CHAIN_BYTES {
+                if shared { crate::chain::add_shared_entry(game_dir, &chain_rel)?; }
+                else { crate::chain::add_chain_entry(game_dir, &line)?; }
+                if std::fs::metadata(game_dir.join(if shared { "dinput8-chain.ini" } else { crate::paths::game::CHAIN })).map_err(io_at(game_dir, "reading chain INI"))?.len() > MAX_CHAIN_BYTES {
                     return Err(Error::new(ErrorCode::Refused, "adding this loader would exceed the proxy's chain.ini size limit"));
                 }
                 replaced.push(ReplacedFile {
                     path: PROXY.into(),
                     sha256: sha,
                     size: class.size,
-                    class: Some(if class.kind == ProxyKind::Emf { ReplacedClass::Emf } else { ReplacedClass::Unknown }),
+                    class: Some(match class.kind { ProxyKind::Emf => ReplacedClass::Emf,
+                        ProxyKind::ShroudForge => ReplacedClass::ShroudForge, _ => ReplacedClass::Unknown }),
                     action: ReplacedAction::Chained,
                     chain_path: Some(chain_rel),
                     backup: Some(backup),
@@ -2351,9 +2365,32 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     }
     refuse_symlinks(game_dir, "kiln/.install.lock")?;
     let lock = InstallLock::take(game_dir)?;
-    let receipt = read_receipt(game_dir)?
+    let mut receipt = read_receipt(game_dir)?
         .ok_or_else(|| Error::not_found(format!("Kiln is not installed in {} (no kiln/.install.json)", game_dir.display())))?;
-    for p in receipt_paths(&receipt).chain(["kiln/chain.ini", "kiln/backups"]) {
+    // ShroudForge updates its own alias. Verify its current release digest before restoring that version.
+    let sf_manifest = std::fs::read(game_dir.join("shroudforge/version.json")).ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
+    // A ShroudForge uninstall removed its alias and manifest intentionally. Do not resurrect its old backup.
+    receipt.replaced.retain(|replaced| !(sf_manifest.is_none()
+        && replaced.class == Some(ReplacedClass::ShroudForge)
+        && replaced.chain_path.as_deref() == Some("shroudforge-loader.dll")
+        && !game_dir.join("shroudforge-loader.dll").exists()));
+    for replaced in &mut receipt.replaced {
+        if replaced.class == Some(ReplacedClass::ShroudForge)
+            && replaced.chain_path.as_deref() == Some("shroudforge-loader.dll") {
+            let alias = game_dir.join("shroudforge-loader.dll");
+            if crate::pe::is_chainable_shroudforge(&alias)
+                && let Some((digest, size)) = file_sha(&alias)
+                && sf_manifest.as_ref().and_then(|m| m["files"]["dinput8.dll"].as_str()) == Some(digest.as_str()) {
+                replaced.sha256 = digest;
+                replaced.size = Some(size);
+            } else if sf_manifest.is_some() && file_sha(&alias).is_none_or(|(digest, _)| digest != replaced.sha256) {
+                return Err(Error::new(ErrorCode::HashMismatch,
+                    "ShroudForge's alias is missing or changed without a matching release digest. Repair ShroudForge before uninstalling Kiln; no files were removed"));
+            }
+        }
+    }
+    for p in receipt_paths(&receipt).chain(["kiln/chain.ini", "kiln/backups", "dinput8-chain.ini"]) {
         refuse_symlinks(game_dir, p)?;
     }
     // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.15)
@@ -2445,7 +2482,11 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     }
     for r in &receipt.replaced {
         if let Some(c) = &r.chain_path {
-            let _ = crate::chain::remove_chain_entry(game_dir, &chain_line(c));
+            if c == "shroudforge-loader.dll" && r.class == Some(ReplacedClass::ShroudForge) {
+                crate::chain::remove_shared_entry(game_dir, c)?;
+            } else {
+                let _ = crate::chain::remove_chain_entry(game_dir, &chain_line(c));
+            }
         }
     }
     for r in originals {

@@ -42,7 +42,9 @@ pub struct SfInstall {
 
 /// Is ShroudForge installed in `game_dir`?
 pub fn detect(game_dir: &Path) -> Option<SfInstall> {
-    if !game_dir.join(RUNTIME_DLL).is_file() {
+    let merged = ["dinput8.dll", "shroudforge-loader.dll"].iter()
+        .any(|name| crate::pe::is_chainable_shroudforge(&game_dir.join(name)));
+    if !merged && !game_dir.join(RUNTIME_DLL).is_file() {
         return None;
     }
     let version = std::fs::read(game_dir.join("shroudforge/version.json"))
@@ -53,7 +55,7 @@ pub fn detect(game_dir: &Path) -> Option<SfInstall> {
         version,
         mods_dir: mods_dir(game_dir),
         bootstrap: crate::pe::classify_proxy(&game_dir.join("winmm.dll")).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge),
-        dbghelp: crate::pe::classify_proxy(&game_dir.join("dbghelp.dll")).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge),
+        dbghelp: merged || crate::pe::classify_proxy(&game_dir.join("dbghelp.dll")).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge),
         native_runtime: game_dir.join("shroudforge/kfc-runtime.dll").is_file(),
     })
 }

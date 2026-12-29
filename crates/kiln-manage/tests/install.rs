@@ -3036,3 +3036,38 @@ fn detects_dinput8_moved_to_shroudforge_recycle_bin_and_ignores_unrelated_entrie
     write_manifest("system-update-2", install::SF_SYSTEM_UPDATE_REASON, installed_ts + 180, "dinput8.dll", &dinput8_sha);
     assert!(install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
 }
+
+#[test]
+fn shared_chain_shroudforge_install_update_and_restore() {
+    let t = tmp("sf-shared-chain");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("Enshrouded");
+    put(&game, "enshrouded.exe", b"MZ");
+    let exports = ["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"];
+    let original = build_test_dll(&exports, b"1.8.6");
+    put(&game, "dinput8.dll", &original);
+    put(&game, "dinput8-chain.ini", b"[Other]\r\nsetting = keep\r\n");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let inst = client(&game);
+    let receipt = install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(receipt.replaced.iter().any(|r| r.action == install::ReplacedAction::Chained
+        && r.chain_path.as_deref() == Some("shroudforge-loader.dll")));
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), original);
+    assert!(std::fs::read_to_string(game.join("dinput8-chain.ini")).unwrap()
+        .ends_with("[Kiln]\r\nshroudforge-loader.dll\r\n"));
+    assert!(chain::read(&game).unwrap().chain.is_empty());
+    // SF's own updater replaces its alias. Kiln's upgrade keeps it, and uninstall restores that version.
+    let updated = build_test_dll(&exports, b"1.9.0");
+    put(&game, "shroudforge-loader.dll", &updated);
+    put(&game, "shroudforge/version.json", &serde_json::to_vec(&serde_json::json!({
+        "version":"1.9.0", "files":{"dinput8.dll":hash::sha256_hex(&updated)}
+    })).unwrap());
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), updated);
+    install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), updated);
+    assert!(!game.join("shroudforge-loader.dll").exists());
+    let ini = std::fs::read_to_string(game.join("dinput8-chain.ini")).unwrap();
+    assert!(ini.starts_with("[Other]\r\nsetting = keep\r\n"));
+    assert!(!ini.contains("shroudforge-loader.dll"));
+}
