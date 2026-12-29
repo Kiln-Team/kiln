@@ -14,6 +14,7 @@ import { offered, useCatalogInstall, useNexusAccount, useReportToast } from "../
 import { checkModUpdates, openUpdatePage, useModUpdates } from "../shell/modUpdates";
 import { hasUpdate, pageOf } from "../api/updates";
 import { t, useT } from "../i18n";
+import { nexusName } from "../modInstall";
 import { Badge, Banner, Button, EmptyState, KeyValue, Modal, Page, PageHeader, Segmented, Select, Skeleton, WellInput, errorText, fmtAgo, toast, type Tone } from "../ui";
 import "./catalog.css";
 
@@ -82,7 +83,7 @@ export default function CatalogPage() {
 
   return (
     <Page fill>
-      <PageHeader title={t("catalog.title")} sub={say} actions={<>
+      <PageHeader title={nexusName() ?? t("catalog.title")} sub={say} actions={<>
         <Button icon={<RefreshCw />} loading={list.isFetching && !list.isLoading} onClick={refresh}>{t("common.refresh")}</Button>
         <Button variant="ghost" icon={<ExternalLink />} data-menu-link="https://www.nexusmods.com/games/enshrouded/mods" onClick={() => void api.appOpenUrl("https://www.nexusmods.com/games/enshrouded/mods").catch((e) => toast.error(e))}>Nexus Mods</Button>
       </>} />

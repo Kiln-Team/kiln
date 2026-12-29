@@ -1,0 +1,81 @@
+{
+  "id": "mv_7uayz3hjut7wk4ndf5cekrmt5i",
+  "project": {
+    "id": "prj_qy2jnln2uelrgnv7l4aajb4n63",
+    "slug": "steady-lanterns",
+    "title": "Steady Lanterns"
+  },
+  "version": "1.4.0",
+  "channel": "release",
+  "state": "published",
+  "stateAt": "2026-12-18T09:30:00.000Z",
+  "published": "2026-12-18T09:30:00.000Z",
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "client",
+  "changelog": "- Lanterns no longer go out when you dive.\n- German and French texts.",
+  "files": [
+    {
+      "role": "primary",
+      "name": "steady-lanterns-1.4.0.kiln",
+      "sha256": "c38e9e1e393fb2fa83b18f92939c74211402676b733c3e58633f06a1b4d1b16b",
+      "size": 153755
+    }
+  ],
+  "parts": [],
+  "deps": [
+    {
+      "type": "required",
+      "kind": "kiln",
+      "mod": "cinder-library",
+      "range": ">=4.0",
+      "name": "Cinder Library",
+      "project": {
+        "id": "prj_fqac5g4kxoz3bvgz6hf636ulor",
+        "slug": "cinder-library",
+        "title": "Cinder Library"
+      },
+      "external": null,
+      "note": null
+    },
+    {
+      "type": "optional",
+      "kind": "kiln",
+      "mod": "tallow-core",
+      "range": "*",
+      "name": "Tallow Core",
+      "project": null,
+      "external": {
+        "name": "Tallow Core",
+        "url": "https://example.org/tallow-core"
+      },
+      "note": "Only needed for the coloured flames."
+    }
+  ],
+  "downloads": 9117,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 3,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "verified",
+    "kiln": "0.2.0-dev.33.18",
+    "api": "0.2.67",
+    "at": "2026-12-18T09:31:10.000Z"
+  },
+  "review": {
+    "state": "pending-after-publish",
+    "scannedAt": "2026-12-18T09:29:20.000Z",
+    "reviewedAt": null,
+    "facts": []
+  },
+  "record": "https://cdn.frostdev.io/m/mv/mv_7uayz3hjut7wk4ndf5cekrmt5i.json"
+}

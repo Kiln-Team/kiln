@@ -107,7 +107,7 @@ fn changes(dirs: &DataDirs, host: &dyn Host, entry: u64, mods: &[String], others
     // Apply today's ownership rule to replacements as well as removals.
     let restore = owned(before.iter().map(|(rel, _)| rel.clone()).collect(), mods, &others);
     for (rel, file) in before.iter().filter(|(rel, _)| restore.contains(rel)) {
-        let data = std::fs::read(file).map_err(io_at(file, "reading"))?;
+        let data = crate::quick::read_in_memory(file)?;
         // (one that has grown too large to copy is left alone)
         if now(host, rel)?.is_none_or(|is| is != data && is.len() <= MAX_CONFIG) {
             out.push((rel.clone(), Some(data)));

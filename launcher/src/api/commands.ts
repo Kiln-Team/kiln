@@ -4182,7 +4182,9 @@ export const COMMANDS = [
   "mod_updates_manage",
   "mod_updates_auto",
   "mod_updates_news",
-  "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
+  "mod_updates_match",
+  "mod_install_links", "mod_install_look", "mod_install_picture", "mod_install_view", "mod_install_start", "mod_install_added", "mod_install_close", "mod_install_restart",
+  "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_check", "mod_updates_server_written", "mod_updates_server_went_back",
   "app_desktop_set",
   "app_locales",
   "app_usage_last",
@@ -4196,7 +4198,7 @@ export const COMMANDS = [
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
-  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_server_pack", "studio_server_pack_plan",
+  "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_links", "studio_link_set", "studio_server_pack", "studio_server_pack_plan",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
   // the tray icon and desktop notifications
@@ -4230,6 +4232,7 @@ export interface KilnEvents {
   "kiln://mod-updates": import("./updates").CheckReport;
   /** Something happened to a mod update without a click: `mod_updates_news` has it (../modInstall). */
   "kiln://mod-updates-news": null;
+  "kiln://mod-install": { count: number };
   /** A profile was written again without profile_activate and its notices wait: take them with activation_notices. */
   "kiln://activation": { gameId: GameId };
   /** The Discord features (community_*): something the Community page shows changed (`changed`: a sign-in, a post's
@@ -4539,17 +4542,32 @@ export type PackNeed = "required" | "optional" | "unsupported";
 export interface PackEnv { client: PackNeed; server: PackNeed }
 export interface PackStoredFile { sha256: string; size: number; url?: string }
 export interface PackCredit { author: string; source: string; match?: string }
+/** A mod the pack links to instead of carrying its file (format 3): which version of which project, and its file. */
+export interface PackModSource { type: string; project: string; version: string; sha256: string; size: number }
 export interface PackMod {
-  kind: ModKind; id: string; version: string; name?: string; path: string; hash: string;
-  dep: "required" | "optional"; default?: boolean; env?: PackEnv; file?: PackStoredFile; credit?: PackCredit;
+  kind: ModKind; id: string; version: string; name?: string; path: string; hash: string; contentHash?: string;
+  dep: "required" | "optional"; default?: boolean; env?: PackEnv; file?: PackStoredFile; credit?: PackCredit; source?: PackModSource;
 }
+/** A linked mod that can't be had (kiln_manage::modpack::linked::CantHave). `why`: a word, or empty when nothing here
+ *  can get linked mods; `have`: other versions of it the Library has. */
+export interface PackCantHave { kind: ModKind; id: string; name: string; version: string; why: string; optional: boolean; have?: string[]; same?: boolean }
+/** What a window says of a pack's linked mods before anything is installed (linked::Survey). `download`: what comes for
+ *  them with the switches as they stand; `problem`: "offline", "update-kiln" or "unchecked"; `fetches`: this build can
+ *  get them. */
+export interface PackLinked {
+  count: number; download: number; missing: number; cant?: PackCantHave[]; problem?: string; fetches: boolean;
+  /** `adult`: its page has the Adult label. */
+  pages?: { kind: ModKind; id: string; maker: string | null; page: string; adult?: boolean }[];
+}
+/** Why something that waited did not go in: the engine's sentence and the parts a window says in its own words. */
+export interface PackHeld { message: string; detail?: unknown }
 export interface PackLayer { id: string; version: string; path: string; hash: string; file?: PackStoredFile }
 export type PackSide = "both" | "client" | "server";
 export type PackMergeMode = "merge-patch" | "ini" | "replace";
 export interface PackOverride { path: string; mode: PackMergeMode; side: PackSide; sha256: string; size?: number }
 export interface CrucibleRef { pack?: string; version?: string; slug?: string; code?: string }
 export interface PackIndex {
-  format: 2; kind: "pack"; id: string; name: string; version: string; created?: string; authors?: string[];
+  format: 2 | 3; kind: "pack"; id: string; name: string; version: string; created?: string; authors?: string[];
   description?: string; game?: { builds: number[] }; kiln?: string; api?: string; crucible?: CrucibleRef; mods: PackMod[];
   layer?: PackLayer; order: { kiln: string[]; late: string[] }; dropins?: ModKind[]; overrides?: PackOverride[];
   server?: { settings?: unknown; notes?: string }; changes?: string;
@@ -4580,6 +4598,7 @@ export interface PackUpdatePlan {
   mods: { added: PackPlanMod[]; updated: PackPlanUpdate[]; removed: PackPlanMod[]; yours: PackPlanMod[]; keptSwitches: string[] };
   layer: { from?: string; to?: string; changed: boolean }; files: PackFileMerge[]; conflicts: number;
   local?: PackLocalPlan | null;
+  linked?: PackLinked | null;
   /** Not ok: the version needs a newer Kiln, and Update is refused. */
   kiln: PackKilnFit;
 }
@@ -4602,6 +4621,8 @@ export interface PackPreview {
   installed?: string | null;
   /** The player made this pack here (absent otherwise): see OwnPack. */
   own?: OwnPack | null;
+  /** The pack links to mods (absent: it carries them all). */
+  linked?: PackLinked | null;
   /** Red, blocks the install and the update, when !ok. */
   kiln: PackKilnFit;
 }
@@ -4640,6 +4661,8 @@ export interface PackLacking {
   names: string[];
   /** Bytes to download (from Crucible). */
   download: number;
+  /** How many of `missing` the pack links to: with all of them, no pack file is needed. */
+  linked?: number;
 }
 /** What "Download missing mods" did (crucible_repair's task result). The profile, the instance and its version stay. */
 export interface PackRepairResult {
@@ -4720,6 +4743,7 @@ export interface CruciblePreview {
   trusted: boolean;
   /** The player made this pack here (absent otherwise). */
   own?: OwnPack | null;
+  linked?: PackLinked | null;
 }
 /** crucible_open's `busy` error detail while the creator's upload is not finished (no preview yet): "still uploading"
  *  + Wait (crucible_open again every ~10 s). */
@@ -4767,6 +4791,8 @@ export interface PackUpdateOutcome {
   updated?: CrucibleUpdateResult | null;
   waiting?: { game: GameId; version: string; imported: LibraryRef[] } | null;
   activated: Activation[]; notActivated: string[];
+  /** The waiting update stays waiting: the profile is as it was. */
+  held?: PackHeld | null;
   /** Bytes downloaded; how long it took (ms). */
   downloaded: number; tookMs: number;
 }
@@ -4774,6 +4800,8 @@ export interface PackUpdateOutcome {
 export interface PackQueued {
   version: string; source: PackSource; versionId?: string | null; optional?: Record<string, boolean>;
   resolve?: Record<string, PackChoice>; all?: PackChoice | null; drop?: string[]; queued: string;
+  /** Why it did not go in when it was last tried: it keeps waiting. */
+  why?: PackHeld | null;
 }
 /** A pack update from a file (a dropped .kilnpack of an installed pack): the same request as Crucible's with the file. */
 export interface PackUpdateRequest {
@@ -4785,7 +4813,7 @@ export interface PackUpdateRequest {
  *  packWaiting (a Get Kiln download whose name lost its code, at the first start) lets the start read the clipboard. */
 export interface CrucibleResume { firstStart: boolean; code: string | null; packWaiting: boolean }
 /** Same profile again = a new version of its pack. */
-export interface CrucibleShareRequest { profile: string; title?: string }
+export interface CrucibleShareRequest { profile: string; title?: string; /** Mods (kind/id) to link to instead of carrying; left out: those of the last share. */ link?: string[] }
 export interface CrucibleShareResult {
   pack: CruciblePack; version: CrucibleVersion; files: number;
   /** Bytes sent. */
@@ -4803,6 +4831,8 @@ export interface CrucibleShared {
   pending?: boolean;
   /** Account-owned shares still require sign-in to update; native owner capabilities never cross IPC. */
   requiresSignIn: boolean;
+  /** The mods (kind/id) the next share links to instead of carrying, as the last one was asked to. */
+  link?: string[];
 }
 export interface CrucibleTrust { id: string; name: string; since: string }
 
@@ -4863,7 +4893,7 @@ export interface RentedSettingsRead { dir: string; files: number; gameSettings: 
 export const rentedPlayersSettings = (serverId: ServerId) => call<TaskId>("rented_players_settings", { serverId });
 export const rentedPlayersSettingsLast = (serverId: ServerId) => call<RentedSettingsRead | null>("rented_players_settings_last", { serverId });
 /** A task; result CrucibleShareResult. The next share of the same server is the next version under the same code. */
-export const crucibleShareServer = (serverId: ServerId, title?: string | null) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null });
+export const crucibleShareServer = (serverId: ServerId, title?: string | null, link?: string[]) => call<TaskId>("crucible_share_server", { serverId, title: title ?? null, link: link ?? null });
 export const crucibleServerShared = (serverId: ServerId) => call<CrucibleShared | null>("crucible_server_shared", { serverId });
 /** A task; result CrucibleServerPreview (downloads what the Library lacks of the pack's server part; the server does not change). */
 export const crucibleServerPreview = (serverId: ServerId, target: string) => call<TaskId>("crucible_server_preview", { serverId, target });
@@ -4975,14 +5005,23 @@ export interface PackSourceDoc {
   summary?: string | null; description?: string | null; authors?: string[]; tags?: string[]; changes?: string | null;
   mods: Record<string, StudioModChoice>; overrides: StudioOverrideSpec[]; serverSettings?: { gameSettings?: Record<string, Json> } | null;
   visibility: StudioVisibility; gameBuilds?: number[]; published?: StudioPublished | null; testProfile?: ProfileId | null; testStarted?: string | null;
+  /** "Link to its page" by kind/id (only studio_link_set changes it). */
+  links?: Record<string, { hash: string; source?: PackModSource }>;
   created: string; updated: string;
 }
 export interface StudioMod {
   kind: ModKind; id: string; name: string; version: string; hash: string; enabled: boolean; side?: "client" | "server" | "both";
   dep: "required" | "optional"; default?: boolean; env: PackEnv; credit?: PackCredit;
+  /** "Link to its page" is chosen; `linked`: what the pack points to. Chosen without it, the mod goes into the pack. */
+  link?: boolean; linked?: PackModSource;
 }
+/** What the Mods tab offers (studio::StudioLinks). `can`: the mods that could be linked, by kind/id; `leave`: those whose
+ *  authors ask modpacks to leave them out. */
+export interface StudioLinks { studio: Studio; offered: boolean; can: string[]; leave: string[] }
 export interface Studio {
   dir: string; source: PackSourceDoc; mods: StudioMod[]; credits: Record<string, PackCredit>; profileName?: string; layerFiles: number;
+  /** With a linked mod: the Kiln version players need at least. */
+  needsKiln?: string;
   /** Changes with anything a build reads (source, credits, layer files, profile): the analysis is made again. */
   revision: string;
 }
@@ -5053,6 +5092,8 @@ export interface StudioPublishResult {
   file: string;
 }
 export interface PackServerInstallResult { mods: unknown[]; imported: LibraryRef[]; overrides: string[]; settings: boolean; leftOut: string[]; modpack?: BuiltModpack | null;
+  /** Optional mods the pack links to that can't be had, left out. */
+  gone?: PackCantHave[];
   /** (0.2.0-dev.32.25) The launcher's mods the pack left out, taken off into the backups (`backup`: Undo, serverModsUndo); `kept`: the ones the player kept. */
   removed?: RemovedMod[]; backup?: string | null; kept?: string[]; notes?: string[] }
 /** (0.2.0-dev.32.25) What the player said yes to when a list becomes the server's whole set of launcher mods (a pack on
@@ -5066,6 +5107,8 @@ export interface PackServerInstallPlan {
   /** the launcher's mods the pack leaves out: they come off into the backups (`effects.skillCosts`: warned) */
   remove: MatchRemoval[];
   notNeeded: ServerAddItem[]; refused: ServerAddItem[]; running: boolean; leftOut: string[];
+  /** Optional mods the pack links to that can't be had: the server gets the pack without them. */
+  gone?: PackCantHave[];
   /** The pack's Kiln range against the server's own Kiln (pack::ServerKilnFit). `has` null: no Kiln there; "unknown": its
    *  version cannot be told. `ok` null: not known, the pack may go on; false: refused until the server's Kiln is updated. */
   kiln: { needs: string | null; has: string | null; ok: boolean | null };
@@ -5122,6 +5165,8 @@ export const studioPublish = (packId: string, request: StudioPublishRequest, gam
 /** "Make public" / "Link only" for a published pack (no new version); Crucible's refusal comes back as needs. */
 export const studioSetVisibility = (packId: string, visibility: StudioVisibility, attest: boolean) =>
   call<StudioVisibilityResult>("studio_set_visibility", { packId, visibility, attest });
+export const studioLinks = (packId: string) => call<StudioLinks>("studio_links", { packId });
+export const studioLinkSet = (packId: string, mods: string[], on: boolean) => call<Studio>("studio_link_set", { packId, mods, on });
 /** A server pack from a published version, on one of the launcher's servers (a task; result PackServerInstallResult). */
 export const studioServerPack = (packId: string, version: string, serverId: ServerId, answers?: ServerExactOptions) =>
   call<TaskId>("studio_server_pack", { packId, version, serverId, answers: answers ?? null });

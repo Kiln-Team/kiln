@@ -928,6 +928,31 @@ pub fn copy_tree(from: &Path, to: &Path) -> Result<u64> {
     Ok(n)
 }
 
+/// A character that is not text to read: a control character, a mark that turns the direction of the words around it, or
+/// one that shows nothing. (Not the two joiners: words in some languages, and emoji, need them.)
+#[doc(hidden)]
+pub fn unreadable(c: char) -> bool {
+    crate::manifest::is_join_text_bad(c)
+        || matches!(c, '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{ad}' | '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{180e}' | '\u{200b}'
+            | '\u{2028}' | '\u{2029}' | '\u{2060}'..='\u{2064}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}' | '\u{e0000}'..='\u{e007f}')
+}
+
+/// `text`, cut after `max` characters.
+#[doc(hidden)]
+pub fn capped(text: String, max: usize) -> String {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", text[..at].trim_end()),
+        None => text,
+    }
+}
+
+/// Text somebody else wrote, as one line of at most `max` characters that cannot change the words around it.
+#[doc(hidden)]
+pub fn one_line(text: &str, max: usize) -> String {
+    let line: String = text.chars().take(16 * max).filter(|c| !unreadable(*c)).collect();
+    capped(line.split_whitespace().collect::<Vec<_>>().join(" "), max)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

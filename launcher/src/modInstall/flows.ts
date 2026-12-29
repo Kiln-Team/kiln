@@ -3,7 +3,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { create } from "zustand";
 import * as commands from "../api/commands";
-import type { GameId, KilnError, ProfileId, TaskId } from "../api/commands";
+import type { GameId, KilnError, ModKind, ProfileId, TaskId } from "../api/commands";
 import { qk } from "../api/hooks";
 import { t } from "../i18n";
 import { sk } from "../pages/servers/serverApi";
@@ -12,7 +12,9 @@ import { runTask, toast, undoAction } from "../ui";
 import * as api from "./api";
 import { keyOf, serverOf, type Outcome, type Plan, type Ready, type ServerPreview, type Switched, type UndoPreview, type UpdateResult } from "./api";
 import { handOver, sayStaged, serverGoBack } from "./onServer";
-import { serverError } from "./words";
+import { sayRecalled } from "./site/server";
+import { needsYes, type Question } from "./site/types";
+import { serverError, undoError } from "./words";
 
 /** The profile on screen. `flush` saves what the list still holds back, before anything reads the profile (false: that
  *  failed, and was said). */
@@ -27,9 +29,14 @@ export type Win =
   /** A mod that needs a newer Kiln. */
   | { kind: "kiln"; at: Target; blocked: api.Blocked }
   | { kind: "undo"; at: Target; history: number; preview: UndoPreview }
+  | { kind: "history"; at: Target }
+  /** The mods that may be kiln.nexus's, asked about in one list. */
+  | { kind: "match"; at: Target; questions: Question[] }
   /** Going back on a server whose settings changed since, or with more mods than the one it was asked for. */
-  | { kind: "server-back"; at: Target; history: number; preview: ServerPreview }
-  | { kind: "history"; at: Target };
+  | { kind: "server-back"; at: Target; history: number; preview: ServerPreview };
+
+/** A button of a mod's kiln.nexus warning that the mods screen carries out. */
+export type SiteAsk = { kind: ModKind; id: string } & ({ do: "remove" } | { do: "version"; version: string; hash: string });
 
 /** An Update all that is going on: its window shows it, and may be closed meanwhile. */
 export interface Work { at: Target; plan: Plan; task: TaskId | null; canceling: boolean }
@@ -43,6 +50,7 @@ interface Store {
   work: Work | null;
   /** The mod whose page a window on the Deck asked for (DeckUpdates.tsx useAskedPage). */
   page: string | null;
+  asked: SiteAsk | null;
   show: (win: Win | null) => void;
   /** Changes the result in the open window `seq`. False: that window is closed. */
   patch: (seq: number, change: (was: Ended) => Ended) => boolean;
@@ -55,6 +63,7 @@ export const useModInstallStore = create<Store>((set, get) => ({
   busy: {},
   work: null,
   page: null,
+  asked: null,
   show: (win) => set((s) => ({ win, seq: s.seq + 1 })),
   patch: (seq, change) => {
     const { win, seq: now } = get();
@@ -73,6 +82,7 @@ export const openWindow = (win: Win) => store().show(win);
 export const closeWindow = () => store().show(null);
 /** From a window to a mod's page (the Deck). */
 export const askPage = (mod: string) => { closeWindow(); useModInstallStore.setState({ page: mod }); };
+export const askSite = (asked: SiteAsk) => useModInstallStore.setState({ asked });
 
 /** The Deck's bar shows a message's title alone, and not for long: what the player has to read opens as a dialog there
  *  (`ms: 0`), and a message with nothing more to say has no buttons to keep it up. */
@@ -82,7 +92,7 @@ export const ROWS_KEY = "mod_updates_rows";
 
 /** After anything that changed a profile, the Library or the choices. */
 export function refresh(qc: QueryClient, profile?: ProfileId) {
-  const keys: (readonly unknown[])[] = [[ROWS_KEY], ["mod_updates_history"], ["library_list"], qk.profiles, ["profile_resolve"], ["found_scan"], ["cook_plan"], ["mod_updates_settings"]];
+  const keys: (readonly unknown[])[] = [[ROWS_KEY], ["mod_browse_marks"], ["mod_updates_history"], ["library_list"], qk.profiles, ["profile_resolve"], ["found_scan"], ["cook_plan"], ["mod_updates_settings"]];
   const server = profile ? serverOf(profile) : null;
   if (server) keys.push(sk.mods(server));
   else if (profile) keys.push(qk.profile(profile));
@@ -96,17 +106,18 @@ export function refresh(qc: QueryClient, profile?: ProfileId) {
 export function needsAnswer(plan: Plan, key: string): boolean {
   const group = plan.groups.find((g) => g.mods.some((m) => keyOf(m) === key));
   return !group || plan.groups.length > 1 || group.mods.length > 1 || plan.serverBound || plan.keepsNone
-    || group.mods.some((m) => m.fit !== "compatible" || m.sharedWithServer || m.dataTooBig);
+    || !!group.brings?.length || !!group.leaves?.length
+    || group.mods.some((m) => m.fit !== "compatible" || m.sharedWithServer || m.dataTooBig || needsYes(m));
 }
 
 const notesOf = (s: Switched) => [...s.notes, ...s.notActivated].join(" ");
 
-/** The message after updates went in, with Undo. */
-function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false) {
+/** The message after updates went in, with Undo. `said`: its title, for what was no update. */
+export function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = false, said?: string) {
   const mods = done.flatMap((s) => s.mods);
   if (!mods.length) return;
-  const title = mods.length === 1 ? t("modInstall.toast.updatedOne", { name: mods[0].name, version: mods[0].to.version })
-    : t("modInstall.toast.updatedMany", { count: mods.length });
+  const title = said ?? (mods.length === 1 ? t("modInstall.toast.updatedOne", { name: mods[0].name, version: mods[0].to.version })
+    : t("modInstall.toast.updatedMany", { count: mods.length }));
   const last = done.filter((s) => s.history > 0);
   // one update can be taken back from here; several are listed in "What changed", each with its own Undo
   const actions = keepsNone || !last.length ? undefined
@@ -117,7 +128,7 @@ function sayUpdated(qc: QueryClient, at: Target, done: Switched[], keepsNone = f
 }
 
 /** "Ready. It goes in when you close the game.", with Cancel. */
-function sayWaiting(qc: QueryClient, waiting: Ready[]) {
+export function sayWaiting(qc: QueryClient, waiting: Ready[]) {
   for (const r of waiting) {
     const names = r.mods.map((m) => `${m.name} ${m.to.version}`).join(", ");
     // (there the mod's page and its row have the Cancel)
@@ -265,7 +276,7 @@ export async function goBack(qc: QueryClient, at: Target, history: number, list 
   try {
     if (!(await at.flush())) return false;
     const preview = await api.undoPreview(history);
-    const others = list && preview.mods.length + preview.leaves.length > 1;
+    const others = list && preview.mods.length + preview.leaves.length + (preview.returns?.length ?? 0) > 1;
     if (!preview.possible || others || preview.mods.some((m) => m.data === "changed" || m.data === "noCopy")) {
       openWindow({ kind: "undo", at, history, preview });
       return false;
@@ -289,7 +300,7 @@ export async function undoNow(qc: QueryClient, at: Target, history: number, data
     await refresh(qc, at.profile).catch(() => {});
     return true;
   } catch (e) {
-    toast.error(e, t("modInstall.undo.failed"));
+    toast.error(undoError(e), t("modInstall.undo.failed"));
     await refresh(qc, at.profile).catch(() => {});
     return false;
   }
@@ -362,6 +373,8 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
     // (also without a profile: the servers on this PC that update by themselves)
     const report = await runTask<api.AutoReport>(() => api.automatic(gameId, profile ?? ""), { quiet: true });
     const servers = report.servers ?? [];
+    const recalled = report.recalled ?? [];
+    sayRecalled(recalled, onDeck());
     // (one message, however many servers; the Deck's bar draws only a title, so there the names are in it)
     const opts = onDeck() ? { ms: 8000 } : undefined;
     if (servers.length === 1) toast.info(t("modInstall.server.autoUpdated", { server: servers[0].name, count: servers[0].count }), undefined, opts);
@@ -371,7 +384,7 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
       if (onDeck()) toast.info(`${said} ${names}`, undefined, opts);
       else toast.info(said, names);
     }
-    for (const s of servers) await refresh(qc, api.serverProfile(s.id));
+    for (const s of [...servers, ...recalled]) await refresh(qc, api.serverProfile(s.id));
     if (report.updated.length && profile) await refresh(qc, profile);
     else await qc.invalidateQueries({ queryKey: [ROWS_KEY] }); // why each one waits
   } catch { /* canceled by Play, or said by the list: the rows show what waits and why */ }

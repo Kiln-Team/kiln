@@ -38,7 +38,7 @@ dev-eval = ["kiln-launcher-lib/dev-eval"]
 update-test-feeds = ["self-update", "kiln-launcher-update/update-test-feeds"]
 # QA builds only: KILN_CRUCIBLE_DEV may point Crucible at a local service and add its signing key (always on in debug
 # builds; commands/crucible.rs). Never in shipped bundles.
-crucible-dev = ["kiln-launcher-lib/crucible-dev"]
+crucible-dev = ["kiln-launcher-lib/crucible-dev", "kiln-launcher-update?/crucible-dev"]
 # Kiln mode (Kiln's interpreter for ShroudForge-format mods), in the direct and the Nexus Mods builds: src/Cargo.toml
 sfi = ["kiln-launcher-lib/sfi"]
 

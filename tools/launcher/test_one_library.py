@@ -100,6 +100,8 @@ class OneLibrary(unittest.TestCase):
                 direct, nexus = programs(target)
                 library = graph("kiln-launcher-lib", target, "--all-features")
                 self.assertLessEqual(UPDATE_ONLY, names(direct))
+                [updates] = [c for c in direct if c.startswith("kiln-mod-updates ")]
+                self.assertIn("catalog", updates.split("[")[1].rstrip("]").split(","))
                 self.assertFalse(UPDATE_ONLY & names(nexus), "the Nexus Mods program links the self-update")
                 self.assertFalse(UPDATE_ONLY & names(library), "the launcher's library links the self-update: every program would have it")
 

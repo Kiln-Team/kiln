@@ -327,7 +327,7 @@ const CLOSED: fn(&GameInstall) -> kiln_manage::Result<bool> = |_| Ok(false);
 const RUNNING: fn(&GameInstall) -> kiln_manage::Result<bool> = |_| Ok(true);
 
 fn ctx<'a>(w: &'a World, hub: &'a Hub, running: &'a dyn Fn(&GameInstall) -> kiln_manage::Result<bool>) -> Ctx<'a> {
-    Ctx { dirs: &w.dirs, game: Some(&w.game), github: hub, nexus: None, crucible: None, running }
+    Ctx { dirs: &w.dirs, game: Some(&w.game), github: hub, nexus: None, crucible: None, running, #[cfg(feature = "catalog")] site: None }
 }
 
 /// (the ids updated, the errors of the groups that failed)
@@ -1507,7 +1507,7 @@ fn an_update_from_a_pack_goes_into_the_profile() {
     use kiln_mod_updates::apply::Source;
     kiln_mod_updates::register();
     kiln_manage::crucible::with_pack_update(|b, main, fake, cb, status| {
-        let ctx = Ctx { dirs: b, game: None, github: fake, nexus: None, crucible: Some(cb), running: &|_| Ok(false) };
+        let ctx = Ctx { dirs: b, game: None, github: fake, nexus: None, crucible: Some(cb), running: &|_| Ok(false), #[cfg(feature = "catalog")] site: None };
         let wanted = [Wanted { status, confirmed: false }];
         let has_version = |version: &str| library::list(b, Some(ModKind::Kiln)).unwrap().iter()
             .any(|e| e.id == "alpha" && e.versions.iter().any(|v| v.version == version));

@@ -6223,7 +6223,7 @@
       "mcpToken": "Trzymany w pliku, który tylko ty możesz czytać. Odnów: stary token od razu przestaje działać.",
       "mcpConnect": "Kopiuje konfigurację do wklejenia. Asystent uruchamia Kiln Launcher z --mcp, który łączy się z tym otwartym launcherem.",
       "tabs": "Wybierz, które strony mają kartę. Ukryta strona nadal otwiera się z linków.",
-      "tabsMore": "Profile, Katalog, Środowisko, Konflikty i Społeczność są na początku ukryte. Karta ukrytej strony pokazuje się, gdy ta strona jest otwarta, a karta Społeczności wraca, gdy wsparcie Kiln ma dla Ciebie nową odpowiedź. Aktualizacje launchera zachowują wybrane karty."
+      "tabsMore": "Tutaj możesz pokazywać i ukrywać karty. Ukryte karty pojawiają się, gdy z nich korzystasz. Karta Społeczność pojawia się też, gdy wsparcie Kiln odpowiada. Aktualizacje launchera zachowują wybrane karty."
     },
     "tag": {
       "nextStart": "następny start",
@@ -7695,7 +7695,7 @@
       "modPage": "Numer strony moda",
       "modPageHint": "Liczba w nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "Id pliku",
-      "fileIdHint": "Id pliku, którego wersje są śledzone. Sprawdzane z twoim logowaniem do Nexus Mods, dla modów zainstalowanych z Katalogu."
+      "fileIdHint": "Wpisz id pliku, który ma być śledzony na Nexus Mods. Kiln sprawdza aktualizacje przy użyciu twojego logowania do Nexus Mods."
     },
     "notFound": {
       "title": "Tu nic nie ma",
@@ -9491,6 +9491,41 @@
       "updated": "{name} ma teraz mody paczki",
       "updatedDetail": "Kopia profilu sprzed zmiany jest w {path}.",
       "updateFailed": "Nie udało się zaktualizować {name}"
+    },
+    "linked": {
+      "notCarried.one": "Ta paczka nie zawiera {count} swojego moda: {names}. Dodaj go do Biblioteki i zainstaluj paczkę ponownie.",
+      "notCarried.other": "Ta paczka nie zawiera {count} swoich modów: {names}. Dodaj je do Biblioteki i zainstaluj paczkę ponownie.",
+      "notCarried.few": "Ta paczka nie zawiera {count} swoich modów: {names}. Dodaj je do Biblioteki i zainstaluj paczkę ponownie.",
+      "notCarried.many": "Ta paczka nie zawiera {count} swoich modów: {names}. Dodaj je do Biblioteki i zainstaluj paczkę ponownie.",
+      "libraryHas": "{name} {version} (w Bibliotece masz {have})",
+      "librarySame": "{name} {version} (w Bibliotece masz tę wersję z inną zawartością)",
+      "notInLibrary": "Brak w Bibliotece",
+      "notAvailable": "Niedostępny",
+      "addFirst": "Najpierw dodaj brakujące mody",
+      "cantInstall": "Mody niedostępne",
+      "cantUpdate": "Nie można zaktualizować: mody niedostępne",
+      "goOnline": "Najpierw połącz się z siecią",
+      "updateKiln": "Najpierw zaktualizuj Kiln",
+      "unchecked": "Nie sprawdzono modów",
+      "installWithout.one": "Zainstaluj bez niego",
+      "installWithout.other": "Zainstaluj bez nich",
+      "installWithout.few": "Zainstaluj bez nich",
+      "installWithout.many": "Zainstaluj bez nich",
+      "playWithout.one": "Zainstaluj i graj bez niego",
+      "playWithout.other": "Zainstaluj i graj bez nich",
+      "playWithout.few": "Zainstaluj i graj bez nich",
+      "playWithout.many": "Zainstaluj i graj bez nich",
+      "updateWithout.one": "Aktualizuj bez niego",
+      "updateWithout.other": "Aktualizuj bez nich",
+      "updateWithout.few": "Aktualizuj bez nich",
+      "updateWithout.many": "Aktualizuj bez nich",
+      "leftOut.one": "{names} jest niedostępny i zostanie pominięty.",
+      "leftOut.other": "{names} są niedostępne i zostaną pominięte.",
+      "leftOut.few": "{names} są niedostępne i zostaną pominięte.",
+      "leftOut.many": "{names} są niedostępne i zostaną pominięte.",
+      "waiting": "Aktualizacja do {version} nadal czeka. {why}",
+      "heldTitle": "Aktualizacja paczki nadal czeka",
+      "serverLeftOut": "Niedostępne, więc pominięte: {names}"
     }
   },
   "studio": {

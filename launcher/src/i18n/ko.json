@@ -5884,7 +5884,7 @@
       "mcpToken": "나만 읽을 수 있는 파일에 보관됩니다. 재발급하면 이전 토큰은 즉시 작동하지 않습니다.",
       "mcpConnect": "붙여 넣을 설정을 복사합니다. 어시스턴트가 Kiln Launcher를 --mcp로 시작하면 열려 있는 이 런처에 연결됩니다.",
       "tabs": "탭을 표시할 페이지를 고릅니다. 숨긴 페이지도 링크로는 열립니다.",
-      "tabsMore": "프로필, 카탈로그, 런타임, 충돌, 커뮤니티는 처음에 숨겨져 있습니다. 숨긴 페이지의 탭은 그 페이지가 열려 있는 동안 보입니다. 커뮤니티 탭은 Kiln 지원팀의 새 답변이 있는 동안 다시 보입니다. 런처를 업데이트해도 고른 탭은 그대로입니다."
+      "tabsMore": "여기에서 탭을 보이거나 숨길 수 있습니다. 숨긴 탭은 사용하는 동안 보입니다. Kiln 지원팀의 답변이 오면 커뮤니티 탭도 보입니다. 런처를 업데이트해도 고른 탭은 그대로입니다."
     },
     "tag": {
       "nextStart": "다음 시작",
@@ -7242,7 +7242,7 @@
       "modPage": "모드 페이지 번호",
       "modPageHint": "nexusmods.com/enshrouded/mods/<번호>의 번호입니다.",
       "fileId": "파일 ID",
-      "fileIdHint": "버전을 따라갈 파일의 ID입니다. 카탈로그에서 설치한 모드는 Nexus Mods 로그인으로 확인합니다."
+      "fileIdHint": "Nexus Mods에서 따라갈 파일의 ID를 입력하세요. Kiln은 Nexus Mods 로그인으로 업데이트를 확인합니다."
     },
     "notFound": {
       "title": "아무것도 없음",
@@ -8855,6 +8855,31 @@
       "updated": "{name}에 이제 팩의 모드가 있습니다",
       "updatedDetail": "업데이트 전 프로필의 사본은 {path}에 있습니다.",
       "updateFailed": "{name}을(를) 업데이트하지 못했습니다"
+    },
+    "linked": {
+      "notCarried.one": "이 팩에는 모드 {count}개가 들어 있지 않아요: {names}. 라이브러리에 추가한 다음 다시 설치하세요.",
+      "notCarried.other": "이 팩에는 모드 {count}개가 들어 있지 않아요: {names}. 라이브러리에 추가한 다음 다시 설치하세요.",
+      "libraryHas": "{name} {version} (라이브러리에는 {have}이(가) 있음)",
+      "librarySame": "{name} {version} (라이브러리에는 내용이 다른 같은 버전이 있음)",
+      "notInLibrary": "라이브러리에 없음",
+      "notAvailable": "구할 수 없음",
+      "addFirst": "빠진 모드를 먼저 추가하세요",
+      "cantInstall": "구할 수 없는 모드",
+      "cantUpdate": "업데이트 불가: 구할 수 없는 모드",
+      "goOnline": "먼저 온라인에 연결하세요",
+      "updateKiln": "먼저 Kiln을 업데이트하세요",
+      "unchecked": "모드를 확인하지 못함",
+      "installWithout.one": "빼고 설치",
+      "installWithout.other": "빼고 설치",
+      "playWithout.one": "빼고 설치하고 플레이",
+      "playWithout.other": "빼고 설치하고 플레이",
+      "updateWithout.one": "빼고 업데이트",
+      "updateWithout.other": "빼고 업데이트",
+      "leftOut.one": "{names}은(는) 구할 수 없어 제외돼요.",
+      "leftOut.other": "{names}은(는) 구할 수 없어 제외돼요.",
+      "waiting": "{version} 업데이트가 아직 대기 중이에요. {why}",
+      "heldTitle": "팩 업데이트가 아직 대기 중이에요",
+      "serverLeftOut": "구할 수 없어 제외: {names}"
     }
   },
   "studio": {

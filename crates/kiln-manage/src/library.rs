@@ -307,7 +307,7 @@ fn detect_dll_with_game(
     standalone: bool,
 ) -> Detected {
     let p = path.display().to_string();
-    let stem_id = id_from_name(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str());
+    let stem_id = file_id(path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default().as_str());
     let bytes = match crate::quick::read_in_memory(path) {
         Ok(b) => b,
         Err(e) => return Detected { kind: DetectKind::Unknown, path: p, id: None, version: None, name: None, reason: e.to_string(), items: vec![], asi_omit: vec![], engine: None, inventory: None },
@@ -360,7 +360,7 @@ fn detect_dll_with_game(
     let plain = |mut x: Detected| {
         if is_xhl_core(&bytes) {
             x.id = Some(XHL_CORE_ID.into());
-        } else if crate::engines::is_proxy_name(&file_name(path)) {
+        } else if crate::engines::is_proxy_name(&file_name(path)) && given_id().is_none() {
             x.id = Some(format!("{stem_id}-{}", &crate::hash::sha256_hex(&bytes)[..6]));
         }
         x
@@ -576,7 +576,8 @@ const KILN_RUNTIME_ONLY_SUBDIRS: &[&str] = &[
 ];
 
 /// Bundled runtime components that may appear under `kiln/mods/` in a Kiln server pack or unpacked runtime bundle.
-pub(crate) const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
+#[doc(hidden)]
+pub const KILN_BUNDLED_MOD_DIRS: &[&str] = &["kiln-admin", "hello"];
 
 /// Bundled engine helper subfolders inside `kiln/plugins/`.
 const KILN_BUNDLED_PLUGIN_SUBDIRS: &[&str] = &["shroudforge", "emf-lua", "enshwick"];
@@ -1115,7 +1116,8 @@ pub(crate) fn is_xhl_core(bytes: &[u8]) -> bool {
         && ["XHL-Native-Plugin-Host.log", "native-plugin.ini"].iter().all(|s| crate::pe::contains_text(bytes, s))
 }
 
-pub(crate) const XHL_CORE_ID: &str = "xhl-core";
+#[doc(hidden)]
+pub const XHL_CORE_ID: &str = "xhl-core";
 
 /// The id and name of a package's own DLL under a proxy name (Auto Loot Plus's dinput8.dll, an XHL-Core bundled with an
 /// XHL mod): what stays the same across versions and downloads, so that a new version or a second copy replaces the
@@ -1741,8 +1743,8 @@ fn named_after_archive(mut d: Detected, dir: &Path, depth: usize, top_name: Opti
     if name == folder || Path::new(&d.path) != dir {
         return d;
     }
-    if d.id.as_deref() == Some(id_from_name(&folder).as_str()) {
-        d.id = Some(id_from_name(&name));
+    if d.id.as_deref() == Some(file_id(&folder).as_str()) {
+        d.id = Some(file_id(&name));
     }
     if d.name.as_deref() == Some(folder.as_str()) {
         d.name = Some(name.clone());
@@ -1854,7 +1856,8 @@ fn detect_folder_at(
             .and_then(|t| crate::jsonc::parse(t.trim_start_matches('\u{feff}')).ok());
         let s = |k: &str| v.as_ref().and_then(|v| v.get(k)).and_then(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty());
         let shown = s("name").unwrap_or_else(|| own_name(dir, depth, top_name));
-        let id = s("id").filter(|i| crate::manifest::is_mod_id(i)).unwrap_or_else(|| id_from_name(&s("id").unwrap_or_else(|| own_name(dir, depth, top_name))));
+        let id = s("id").filter(|i| crate::manifest::is_mod_id(i))
+            .unwrap_or_else(|| s("id").map_or_else(|| file_id(&own_name(dir, depth, top_name)), |i| id_from_name(&i)));
         let version = s("version").filter(|v| semverish(v)).unwrap_or_else(|| "0.0.0".into());
         let list = dlls.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
         return mk(DetectKind::BareDll, Some(id), Some(version), Some(shown), format!("{list}: a DLL mod made for CharosDX's dinput8.dll \
@@ -1900,9 +1903,10 @@ fn detect_folder_at(
             // under a proxy name the DLL says nothing about the mod: the same identity as a bundle's proxy, so the next
             // version replaces this one (Auto Loot Plus Lite: dinput8.dll + mods/auto-loot-plus/config.txt)
             let (id, shown) = if crate::engines::is_proxy_name(&file_name(&dll)) {
-                package_dll_identity(&dll, dir, &shown)
+                let (id, shown) = package_dll_identity(&dll, dir, &shown);
+                (given_id().unwrap_or(id), shown)
             } else {
-                (id_from_name(&shown), shown)
+                (file_id(&shown), shown)
             };
             let mut d = mk(DetectKind::BareDll, Some(id), Some("0.0.0".into()), Some(shown), reason);
             if !inv.components.is_empty() || !inv.issues.is_empty() {
@@ -3646,7 +3650,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
             }
             let dlls = package_chain(&work, &file, report, &d.path);
             // the DLL's own file version when it carries one, so the Library and quick::merge can tell builds apart
-            let version = crate::quick::read_in_memory(&work.join(&file)).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into());
+            let version = crate::quick::read_in_memory(&work.join(&file)).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| hinted_dll_version(&id));
             let manifest = serde_json::json!({
                 "format": 1, "id": id, "name": name, "version": version,
                 "description": format!("Generated by Kiln from {file} and the files next to it{}", if proxy { " (a dinput8 proxy, chain-loaded in DllMain)" } else { "" }),
@@ -3740,7 +3744,7 @@ fn import_item(dirs: &DataDirs, d: &Detected, src: &Path, root: &ImportRoot<'_>,
             let shown = d.name.clone().unwrap_or_else(|| file.clone());
             let primary_in_work = work.join(primary_rel.replace('/', std::path::MAIN_SEPARATOR_STR));
             let version = if d.kind == DetectKind::Emf { "0.0.0".to_string() } else {
-                crate::quick::read_in_memory(&primary_in_work).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| "0.0.0".into())
+                crate::quick::read_in_memory(&primary_in_work).ok().and_then(|b| dll_file_version(&b)).unwrap_or_else(|| hinted_dll_version(&id))
             };
             let (kind, manifest_name, text) = if d.kind == DetectKind::Emf {
                 (ModKind::Emf, EMF_MANIFEST, serde_json::json!({
@@ -3840,29 +3844,52 @@ fn import_detected(dirs: &DataDirs, d: &Detected, root: &ImportRoot<'_>, from: &
 }
 
 thread_local! {
-    static EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static IMPORT_MODE: std::cell::Cell<ImportMode> = const { std::cell::Cell::new(ImportMode::Drop) };
 }
 
 /// [`import`] of mods a pack or modpack names by kdh1 (an install, a server's mods): each folder goes in exactly as it
 /// came. An engine mod's logs, which a plain import leaves out (`engine_mods::import_engine_mod`), stay: a pack made from
 /// an entry that holds its log (imported by an older Kiln, or taken over) names the kdh1 that counted it.
 pub(crate) fn import_exact(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -> Result<ImportReport> {
-    import_scoped(dirs, paths, progress, true, PackageSizes::new())
+    import_scoped(dirs, paths, progress, ImportMode::Pack, PackageSizes::new())
 }
+
+/// A verified download must supply the entire selection. The transfer reserved its own bytes,
+/// not the Library copies. Keep the download for retry if the destination runs out of space.
+#[doc(hidden)]
+pub fn import_download(dirs: &DataDirs, file: &Path, progress: &mut dyn Progress) -> Result<ImportReport> {
+    import_scoped(dirs, &[file.to_path_buf()], progress, ImportMode::Download, PackageSizes::new())
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ImportMode { Drop, Pack, Download }
 
 // A plain import nested in a progress callback must not inherit the caller's exact mode.
-fn import_scoped(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, exact: bool, reserved: PackageSizes) -> Result<ImportReport> {
-    struct Reset(bool);
+fn import_scoped(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, mode: ImportMode, reserved: PackageSizes) -> Result<ImportReport> {
+    struct Reset(ImportMode);
     impl Drop for Reset {
-        fn drop(&mut self) { EXACT.with(|e| e.set(self.0)); }
+        fn drop(&mut self) { IMPORT_MODE.with(|e| e.set(self.0)); }
     }
-    let _reset = Reset(EXACT.with(|e| e.replace(exact)));
-    import_inner(dirs, paths, progress, reserved)
+    let _reset = Reset(IMPORT_MODE.with(|e| e.replace(mode)));
+    let mut report = ImportReport::default();
+    let result = import_inner(dirs, paths, progress, reserved, &mut report);
+    if mode == ImportMode::Download && result.is_err() {
+        // A late refusal can follow a successful sibling. Never remove a pre-existing copy.
+        for r in &report.imported {
+            let _ = remove(dirs, r, false);
+        }
+    }
+    result.map(|()| report)
 }
 
-/// Inside [`import_exact`].
+/// A pack or a checked download must match the named entries.
 pub(crate) fn importing_exact() -> bool {
-    EXACT.with(std::cell::Cell::get)
+    IMPORT_MODE.get() != ImportMode::Drop
+}
+
+/// Only carried pack entries lack an individual release receipt.
+pub(crate) fn importing_pack() -> bool {
+    IMPORT_MODE.get() == ImportMode::Pack
 }
 
 /// What the caller of an import knows that the imported files do not say ([`with_import_hints`]). An add-on's folder
@@ -3870,13 +3897,16 @@ pub(crate) fn importing_exact() -> bool {
 #[doc(hidden)]
 #[derive(Debug, Clone, Default)]
 pub struct ImportHints {
-    /// A Nexus Mods install: the mod page's title.
+    /// The title of the page a download is from (Nexus Mods and the like).
     pub title: Option<String>,
-    /// A Nexus Mods install: the file's version.
+    /// The version that page gives the file.
     pub version: Option<String>,
     /// A pack or modpack ([`import_exact`]): the version (in the ref) and name it recorded for each entry, by kind, id
     /// and hash, so the entry is the one its profile names.
     pub entries: Vec<(LibraryRef, Option<String>)>,
+    /// The id of the one mod of a download whose files state none ([`file_id`]): without it, Kiln names such a mod
+    /// after its file or folder.
+    pub unnamed_id: Option<String>,
 }
 
 thread_local! {
@@ -3894,6 +3924,28 @@ pub fn with_import_hints<T>(hints: ImportHints, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// The id of a mod that states none, so it is named after its file or folder `name`: the caller's
+/// ([`ImportHints::unnamed_id`]) when it knows the mod's id, else [`id_from_name`].
+pub(crate) fn file_id(name: &str) -> String {
+    given_id().unwrap_or_else(|| id_from_name(name))
+}
+
+fn given_id() -> Option<String> {
+    HINTS.with(|x| x.borrow().unnamed_id.clone())
+}
+
+/// The version of a DLL mod whose file states none: what a pack recorded for this entry (so it is the entry the pack
+/// names, also when that says 0.0.0), else the site's for its own download of one mod (only the site names the id of
+/// such a mod), else 0.0.0.
+fn hinted_dll_version(id: &str) -> String {
+    let hints = import_hints();
+    if let Some((r, _)) = hints.entries.iter().find(|(r, _)| r.kind == ModKind::Native && r.id == id) {
+        return r.version.clone();
+    }
+    let site = hints.unnamed_id.is_some().then_some(hints.version).flatten();
+    crate::engine_mods::engine_version(site.as_deref().map(str::trim).unwrap_or_default())
+}
+
 /// The hints of the import running on this thread ([`with_import_hints`]).
 pub(crate) fn import_hints() -> ImportHints {
     HINTS.with(|x| x.borrow().clone())
@@ -3904,7 +3956,7 @@ pub fn import(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress) -
 }
 
 pub(crate) fn import_reserved(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes) -> Result<ImportReport> {
-    import_scoped(dirs, paths, progress, false, reserved)
+    import_scoped(dirs, paths, progress, ImportMode::Drop, reserved)
 }
 
 fn note_user_data(d: &Detected, report: &mut ImportReport) {
@@ -3922,8 +3974,7 @@ fn note_user_data(d: &Detected, report: &mut ImportReport) {
     }
 }
 
-fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes) -> Result<ImportReport> {
-    let mut report = ImportReport::default();
+fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress, reserved: PackageSizes, report: &mut ImportReport) -> Result<()> {
     // A bad item must not hide completed imports or keep a smaller sibling from fitting.
     // Preserve the structured refusal when nothing went in, and keep exact installs strict.
     let mut refusal = None;
@@ -3960,7 +4011,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress,
             };
             let mut d = detect_folder_at(tmp.path(), 0, archive_name(p).as_deref(), None);
             relabel(&mut d, tmp.path(), p);
-            note_user_data(&d, &mut report);
+            note_user_data(&d, report);
             let from = source_of(p, if d.kind == DetectKind::Modpack { "modpack" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
@@ -3968,7 +4019,7 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress,
             }
             let (imported, existing) = (report.imported.len(), report.existing.len());
             let root = ImportRoot { label: p, real: tmp.path(), package_size: None, before_unpack: initial };
-            import_detected(dirs, &d, &root, &from, &mut report, progress, &mut refusal)?;
+            import_detected(dirs, &d, &root, &from, report, progress, &mut refusal)?;
             // Update checks: every entry this archive gave is bound to the archive's digest (updates::receipt). A
             // modpack is not the archive a mod was released as. The import stands whether or not this can be written.
             if d.kind != DetectKind::Modpack
@@ -3989,21 +4040,21 @@ fn import_inner(dirs: &DataDirs, paths: &[PathBuf], progress: &mut dyn Progress,
                 }
                 Err(e) => return Err(e),
             };
-            note_user_data(&d, &mut report);
+            note_user_data(&d, report);
             let from = source_of(p, if p.is_dir() { "folder" } else { "file" });
             if d.kind == DetectKind::Unknown && d.items.is_empty() {
                 report.skipped.push(Skipped { path: d.path.clone(), reason: d.reason.clone() });
                 continue;
             }
             let root = ImportRoot { label: p, real: p, package_size: reserved.get(p).copied(), before_unpack: None };
-            import_detected(dirs, &d, &root, &from, &mut report, progress, &mut refusal)?;
+            import_detected(dirs, &d, &root, &from, report, progress, &mut refusal)?;
         }
     }
     if report.imported.is_empty() && report.existing.is_empty() && let Some(e) = refusal { return Err(e); }
     let taken: Vec<LibraryRef> = report.imported.iter().chain(&report.existing).cloned().collect();
     report.outside = crate::outside_mods::among(dirs, &taken);
     progress.report(Some(1.0), &format!("{} imported, {} already there, {} skipped", report.imported.len(), report.existing.len(), report.skipped.len()));
-    Ok(report)
+    Ok(())
 }
 
 #[doc(hidden)]
@@ -4321,13 +4372,14 @@ pub fn replace_dll(dirs: &DataDirs, profile_id: &str, from: &LibraryRef, file: &
     Ok(ReplacedDll { entry: next, notices })
 }
 
-/// The versions that updates waiting for a game to close bring (`kiln_mod_updates::apply`), as `<profile> (waiting update)`.
+/// The versions that updates waiting for a game to close bring (`kiln_mod_updates::apply`), as `<profile> (waiting update)`, and
+/// the mods an update took out that Undo puts back, as `<profile> (undo)`.
 fn waiting_updates(dirs: &DataDirs) -> Result<Vec<(String, crate::profile::ProfileMods)>> {
     let Some(hook) = crate::updates::before_hook() else { return Ok(Vec::new()) };
-    Ok(hook.needed(dirs)?.into_iter().map(|(profile, r)| {
+    Ok(hook.needed(dirs)?.into_iter().map(|(by, r)| {
         let mut mods = crate::profile::ProfileMods::default();
         mods.list_mut(r.kind).push(crate::profile::ProfileMod { id: r.id, version: r.version, hash: r.hash, enabled: true });
-        (format!("{profile} (waiting update)"), mods)
+        (by, mods)
     }).collect())
 }
 
@@ -5560,5 +5612,54 @@ mod unpack_folder_name_tests {
             .expect("must refuse on low disk space");
         assert!(crate::quick::is_disk_space_error(&e), "{e:?}");
         assert!(std::fs::read_dir(&parent).unwrap().next().is_none(), "no leftover temp dir on refusal");
+    }
+}
+
+#[cfg(test)]
+mod hinted_dll_version_tests {
+    use super::*;
+
+    struct Tmp(PathBuf);
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Imports a mod folder holding a DLL that states no version (and `extra` files) with `hints`, into an empty Library.
+    fn import_dll(tag: &str, extra: &[&str], hints: ImportHints) -> LibraryRef {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let p = std::env::temp_dir().join(format!("km-lib-dllver-{tag}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(&p).unwrap();
+        let tmp = Tmp(p.canonicalize().unwrap());
+        let src = tmp.0.join("src/BrightNights");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("BrightNights.dll"), crate::pe::build_test_dll(&[], b"bright")).unwrap();
+        for f in extra {
+            std::fs::write(src.join(f), b"setting=1").unwrap();
+        }
+        let dirs = DataDirs::at(tmp.0.join("data"));
+        let report = with_import_hints(hints, || import(&dirs, std::slice::from_ref(&src), &mut crate::task::NoProgress)).unwrap();
+        report.imported.into_iter().next().expect("imported")
+    }
+
+    #[test]
+    fn a_dll_without_a_version_takes_the_packs_or_the_sites() {
+        for extra in [&[][..], &["brightnights.cfg"][..]] {
+            let site = |version: &str| ImportHints { version: Some(version.into()), unnamed_id: Some("brightnights".into()), ..Default::default() };
+            let plain = import_dll("plain", extra, ImportHints::default());
+            assert_eq!((plain.kind, plain.version.as_str()), (ModKind::Native, "0.0.0"));
+            let from_site = import_dll("site", extra, site("1.2.0"));
+            assert_eq!((from_site.id.as_str(), from_site.version.as_str()), ("brightnights", "1.2.0"));
+            // a version no site named the mod's id for is not taken (a Nexus Mods install, as before)
+            let other = import_dll("nexus", extra, ImportHints { version: Some("3.0.0".into()), ..Default::default() });
+            assert_eq!(other, plain);
+            // a pack made from a hand-imported copy says 0.0.0, and that is the entry its profile names
+            let mut packed = site("1.2.0");
+            packed.entries = vec![(plain.clone(), None)];
+            assert_eq!(import_dll("pack", extra, packed), plain);
+        }
     }
 }

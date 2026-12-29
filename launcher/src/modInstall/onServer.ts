@@ -65,6 +65,8 @@ export async function serverGoBack(qc: QueryClient, at: Target, history: number,
   try {
     const entry = (await api.history(at.profile)).find((e) => e.id === history)?.server;
     if (entry?.state === "waiting") return takeBack(qc, at, history);
+    // (also for a rented server: a version its site took down since is not put back)
+    const preview = await api.serverPreview(at.gameId, server, history);
     if (entry?.how === "rented") {
       // (its own page puts the backup back, as a plan the player reads first)
       if (entry.backup) {
@@ -73,7 +75,6 @@ export async function serverGoBack(qc: QueryClient, at: Target, history: number,
       } else toast.info(t("modInstall.undo.no"));
       return false;
     }
-    const preview = await api.serverPreview(at.gameId, server, history);
     if (preview.settingsDiffer || (list && preview.entry.mods.length > 1)) {
       openWindow({ kind: "server-back", at, history, preview });
       return false;

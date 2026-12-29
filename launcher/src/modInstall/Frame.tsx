@@ -1,10 +1,10 @@
-// The frame of the windows here: the desktop's Modal, or on the Deck a layer of its own that the controller drives (as
-// deck/ui.tsx's dialogs): the first useful button has the focus, B closes, the body scrolls with the right stick, and
-// the focus goes back where it was.
+// The frame of the windows here, and of the ones a link opens (shell/ModLinkHost.tsx, shell/DatapackHost.tsx): the
+// desktop's Modal, or on the Deck a layer of its own that the controller drives (as deck/ui.tsx's dialogs): the first
+// useful button has the focus, B closes, the body scrolls with the right stick, and the focus goes back where it was.
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
 import { candidates, focusEl, focusable } from "../deck/focus";
-import { topLayer, useLayer, type DeckAction } from "../deck/layers";
+import { topLayer, useLayer, useLayers, type DeckAction } from "../deck/layers";
 import { isDeckPath } from "../deck/mode";
 import { whenSettled } from "../deck/settle";
 import { Overlay, useReturnFocus } from "../deck/ui";
@@ -12,18 +12,27 @@ import { useT } from "../i18n";
 import { Modal, type ModalProps } from "../ui";
 import "./deck.css";
 
-export type FrameProps = Omit<ModalProps, "open" | "arch" | "locked"> & {
+export type FrameProps = Omit<ModalProps, "open" | "arch"> & {
   /** The hint bar's word for B (default "Close"). */
   backLabel?: string;
   /** What X and the like do in this window on the Deck. */
   actions?: DeckAction[];
+  /** On the Deck: the whole screen. */
+  full?: boolean;
 };
 
 export const useOnDeck = () => isDeckPath(useLocation().pathname);
 
 export function Frame(props: FrameProps) {
-  const { backLabel, actions, ...modal } = props;
-  return useOnDeck() ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} /> : <Modal open {...modal} />;
+  const { backLabel, actions, full, ...modal } = props;
+  const deck = useOnDeck();
+  // a window at the launcher's start waits for the Deck's own screen: it is drawn into that, and moved there later it
+  // would have lost its focus, and with it what A presses
+  const screen = useLayers((s) => s.stack.some((l) => !l.modal));
+  const up = useRef(false);
+  up.current ||= screen;
+  if (!deck) return <Modal open {...modal} />;
+  return up.current ? <DeckWindow {...modal} backLabel={backLabel} actions={actions} full={full} /> : null;
 }
 
 /** The button a window starts on: one marked for it, the chosen one of a choice, the primary one, else the first in the
@@ -39,16 +48,16 @@ export function firstUseful(box: HTMLElement): HTMLElement | undefined {
     ?? all[0];
 }
 
-function DeckWindow({ title, children, footer, onClose, backLabel, actions, width }: FrameProps) {
+function DeckWindow({ title, children, footer, onClose, backLabel, actions, width, full, locked }: FrameProps) {
   const t = useT();
   const box = useRef<HTMLDivElement>(null);
   const from = useRef(document.activeElement as HTMLElement | null);
-  useLayer(box, { actions: actions?.map((a) => ({ ...a, run: () => whenSettled(a.run) })), back: onClose, backLabel: backLabel ?? t("common.close"), modal: true });
+  useLayer(box, { actions: actions?.map((a) => ({ ...a, run: () => whenSettled(a.run) })), back: locked ? undefined : onClose, backLabel: locked ? undefined : backLabel ?? t("common.close"), modal: true });
   useStartFocus(box);
   useReturnFocus(from, box);
   return (
     <Overlay name="mod-updates">
-      <div ref={box} className={"deck-dialog k-mi-deck" + ((width ?? 520) >= 560 ? " wide" : "")} role="dialog" aria-modal="true"
+      <div ref={box} className={"deck-dialog k-mi-deck" + ((width ?? 520) >= 560 ? " wide" : "") + (full ? " full" : "")} role="dialog" aria-modal="true"
         aria-label={typeof title === "string" ? title : undefined} data-mi-window="" data-deck-settle="">
         <h2 className="deck-dialog-title">{title}</h2>
         <div className="deck-dialog-body deck-scroll">{children}</div>

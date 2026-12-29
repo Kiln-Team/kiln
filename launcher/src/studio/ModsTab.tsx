@@ -8,6 +8,7 @@ import * as api from "../api/commands";
 import type { GameId, ImportReport, LibraryRef, Studio, StudioMod } from "../api/commands";
 import { useLibrary, useProfile } from "../api/hooks";
 import { useT } from "../i18n";
+import { PackLinkAll, PackLinkCell, PackLinkColumn, PackLinkSource, usePackLinks } from "../modInstall";
 import { defaultVersion, setCompanionOptOut } from "../shell/mods";
 import { withoutRows } from "../shell/removeMod";
 import { Badge, Button, Modal, Select, Spinner, WellInput, pickPaths, runTask, toast } from "../ui";
@@ -20,6 +21,7 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
   const save = useSaveSource(st.source.id);
   const an = useAnalysisOf(st);
   const [adding, setAdding] = useState(false);
+  const links = usePackLinks(st);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   // which two entries are one mod is in the Library's manifests and the pack's profile
   const lib = useLibrary(null);
@@ -92,9 +94,10 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
           <Button onClick={() => void addFile()} disabled={!gameId} data-testid="studio-add-file">{t("studio.mods.addFile")}</Button>
         </div>
       </div>
+      <PackLinkAll studio={st} links={links} />
       {st.mods.length === 0 ? <p className="kst-p kst-dim" data-testid="studio-mods-empty">{t("studio.mods.empty")}</p> : lib.isLoading || profile.isLoading ? <Spinner /> : (
         <table className="kst-table">
-          <thead><tr><th>{t("studio.mods.mod")}</th><th>{t("studio.mods.version")}</th><th>{t("studio.mods.need")}</th><th>{t("studio.mods.sides")}</th><th>{t("studio.mods.source")}</th><th /></tr></thead>
+          <thead><tr><th>{t("studio.mods.mod")}</th><th>{t("studio.mods.version")}</th><th>{t("studio.mods.need")}</th><th>{t("studio.mods.sides")}</th><th>{t("studio.mods.source")}</th>{links.show && <th><PackLinkColumn /></th>}<th /></tr></thead>
           <tbody>
             {rows.map((row) => {
               const m = row.mod, s = row.settings;
@@ -121,7 +124,8 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
                     <td className="kst-mono">{m.version}</td>
                     <td>{need(parts, m)}</td>
                     <td>{side(parts, m)}</td>
-                    <td className="kst-source">{source(m)}</td>
+                    <td className="kst-source"><PackLinkSource mod={m}>{source(m)}</PackLinkSource></td>
+                    {links.show && <td data-testid={"studio-travel-" + m.id}><PackLinkCell studio={st} mod={m} links={links} /></td>}
                     <td><Button size="s" variant="ghost" onClick={() => void remove(parts)} data-testid={"studio-remove-" + m.id}>{t("common.remove")}</Button></td>
                   </tr>
                   {shown && s && (
@@ -130,7 +134,8 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
                       <td className="kst-mono">{s.version}</td>
                       <td>{need([s], s, t("companions.label", { name: s.name }))}</td>
                       <td>{side([s], s, t("companions.label", { name: s.name }))}</td>
-                      <td className="kst-source">{source(s)}</td>
+                      <td className="kst-source"><PackLinkSource mod={s}>{source(s)}</PackLinkSource></td>
+                      {links.show && <td data-testid={"studio-travel-" + s.id}><PackLinkCell studio={st} mod={s} links={links} /></td>}
                       <td><Button size="s" variant="ghost" onClick={() => void remove([s])} data-testid={"studio-remove-" + s.id}>{t("companions.detailRemoveOnly")}</Button></td>
                     </tr>
                   )}
@@ -138,7 +143,7 @@ export default function ModsTab({ studio: st, gameId }: { studio: Studio; gameId
                     <tr data-testid={"studio-part-" + row.offer.id} className="kst-part">
                       <td><span className="kst-mod-name">{t("companions.label", { name: row.offer.name })}</span> <Badge>{row.offer.kind ?? "kiln"}</Badge></td>
                       <td className="kst-mono">{row.offer.version}</td>
-                      <td colSpan={3} />
+                      <td colSpan={links.show ? 4 : 3} />
                       <td><Button size="s" variant="ghost" onClick={() => void include(row)} data-testid={"studio-include-" + row.offer.id}>{t("companions.detailInclude")}</Button></td>
                     </tr>
                   )}

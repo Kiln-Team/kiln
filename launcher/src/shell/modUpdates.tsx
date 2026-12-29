@@ -15,7 +15,7 @@ import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
-import { afterDailyCheck, foundDetail, useAutomaticSettings, whereHint } from "../modInstall";
+import { afterDailyCheck, foundDetail, siteName, useAutomaticSettings, whereHint } from "../modInstall";
 import { COOK_AHEAD } from "./cookAhead";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
@@ -94,7 +94,7 @@ export async function checkNow(qc: QueryClient, again?: string[]) {
     const n = r.mods.filter((m) => up.hasUpdate(m) && !m.stale).length;
     const unknown = uncheckedCount(r) + r.mods.filter((m) => up.hasUpdate(m) && m.stale).length;
     const unchecked = t("shell.modUpdates.unchecked", { count: unknown });
-    if (n) toast.info(t("shell.modUpdates.found", { count: n }), foundDetail());
+    if (n) toast.info(t("shell.modUpdates.found", { count: n }), unknown ? `${foundDetail()} ${unchecked}` : foundDetail());
     // nobody answered: "No updates found" would be a guess
     else if (unknown && unknown === r.mods.filter((m) => m.source && m.state !== "disabled").length) toast.info(t("shell.modUpdates.checkFailed"), unchecked);
     else toast.ok(t("shell.modUpdates.none"), unknown ? unchecked : undefined);
@@ -271,12 +271,12 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
             [t("shell.modUpdates.state"), <span key="s"><Badge tone={words.tone}>{words.word}</Badge> <span className="k-hint">{words.detail}</span></span>],
             [t("shell.modUpdates.installed"), status.installedVersion],
             status.candidateVersion && [t("shell.modUpdates.published"), status.candidateVersion],
-            [t("shell.modUpdates.source"), status.source?.provider === "crucible" ? (status.source.crucible ? up.crucibleFromWords(status.source.crucible) : status.source.destination) : status.source ? t("shell.modUpdates.sourceValue", {
+            [t("shell.modUpdates.source"), (status.source && siteName(status.source)) ?? (status.source?.provider === "crucible" ? (status.source.crucible ? up.crucibleFromWords(status.source.crucible) : status.source.destination) : status.source ? t("shell.modUpdates.sourceValue", {
               provider: status.source.provider === "github" ? "GitHub" : "Nexus Mods",
               destination: status.source.destination,
               origin: status.source.origin === "manual" ? t("shell.modUpdates.originManual") : status.source.origin === "receipt" ? t("shell.modUpdates.originReceipt") : t("shell.modUpdates.originManifest"),
               auth: status.source.authenticated ? t("shell.modUpdates.withAccount") : t("shell.modUpdates.anonymous"),
-            }) : t("shell.modUpdates.noSource")],
+            }) : t("shell.modUpdates.noSource"))],
             status.checkedAt && [t("shell.modUpdates.lastAnswer"), fmtAgo(status.checkedAt)],
           ]} />
         )}

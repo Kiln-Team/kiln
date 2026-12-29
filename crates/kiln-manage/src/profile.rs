@@ -1802,7 +1802,11 @@ pub(crate) fn render_routed(dirs: &DataDirs, profile: &Profile, install: &GameIn
         }
     }
     for m in &profile.mods.plugin {
-        let dll = crate::library::path_of(dirs, &lref(ModKind::Plugin, m))?;
+        let dll = match crate::library::path_of(dirs, &lref(ModKind::Plugin, m)) {
+            // a switched-off plugin the Library doesn't have (a pack's optional mod nobody downloaded): not written
+            Err(e) if !m.enabled && e.code == ErrorCode::NotFound => continue,
+            dll => dll?,
+        };
         let file = dll.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
         let path = game_or_copy(&dll, install, mode, || format!("{}/{file}", copy_rel(pid, ModKind::Plugin, &m.id)))?;
         mods.plugin.push(PluginMod { id: Some(m.id.clone()), version: Some(m.version.clone()), path, hash: Some(m.hash.clone()), enabled: m.enabled });

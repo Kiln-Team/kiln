@@ -1,0 +1,53 @@
+{
+  "id": "mv_o34ccae6l6xnnnzbnzta7svoed",
+  "project": {
+    "id": "prj_fqac5g4kxoz3bvgz6hf636ulor",
+    "slug": "cinder-library",
+    "title": "Cinder Library"
+  },
+  "version": "4.2.1",
+  "channel": "release",
+  "state": "published",
+  "stateAt": "2026-12-16T15:10:00.000Z",
+  "published": "2026-12-16T15:10:00.000Z",
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "both",
+  "changelog": "- Timers keep running while the game is paused.",
+  "files": [
+    {
+      "role": "primary",
+      "name": "cinder-library-4.2.1.kiln",
+      "sha256": "b5ab0b7e79992612f978fe738e35bfb50e9208067caf1be3ec3a4c5331fe2878",
+      "size": 341079
+    }
+  ],
+  "parts": [],
+  "deps": [],
+  "downloads": 10772,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 3,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "verified",
+    "kiln": "0.2.0-dev.33.18",
+    "api": "0.2.67",
+    "at": "2026-12-16T15:11:10.000Z"
+  },
+  "review": {
+    "state": "pending-after-publish",
+    "scannedAt": "2026-12-16T15:09:40.000Z",
+    "reviewedAt": null,
+    "facts": []
+  },
+  "record": "https://cdn.frostdev.io/m/mv/mv_o34ccae6l6xnnnzbnzta7svoed.json"
+}

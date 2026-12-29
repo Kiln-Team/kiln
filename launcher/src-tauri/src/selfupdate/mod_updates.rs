@@ -10,6 +10,7 @@
 //! - a game that runs *or is being started* counts as running for everything else, so nothing is written under a start;
 //! - the automatic pass is a task of its own that Play cancels ([`stop_automatic`]).
 
+use crate::mod_install;
 use kiln_launcher_lib::commands::TaskId;
 use kiln_manage::Error;
 use serde_json::Value;
@@ -18,6 +19,9 @@ use tauri::AppHandle;
 /// The task of the pass that updates by itself: Play cancels it, and it never counts as "Kiln is busy".
 pub(crate) const AUTO_TASK: &str = "mod_updates_auto";
 
+pub(super) use imp::{bring, for_preview, install_linked, kiln_for, running_or_starting, say_kiln, with_ctx};
+#[cfg(test)]
+pub(super) use imp::by_itself;
 /// Tauri command names implemented by this module.
 pub(crate) const COMMANDS: &[&str] = &[
     "mod_updates_rows",
@@ -35,9 +39,19 @@ pub(crate) const COMMANDS: &[&str] = &[
     "mod_updates_manage",
     "mod_updates_auto",
     "mod_updates_news",
+    "mod_updates_match",
+    "mod_install_links",
+    "mod_install_look",
+    "mod_install_picture",
+    "mod_install_view",
+    "mod_install_start",
+    "mod_install_added",
+    "mod_install_close",
+    "mod_install_restart",
     "mod_updates_server_told",
     "mod_updates_server_preview",
     "mod_updates_server_back",
+    "mod_updates_server_check",
     "mod_updates_server_written",
     "mod_updates_server_went_back",
 ];
@@ -63,9 +77,19 @@ pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         mod_updates_manage,
         mod_updates_auto,
         mod_updates_news,
+        mod_updates_match,
+        mod_install::mod_install_links,
+        mod_install::mod_install_look,
+        mod_install::mod_install_picture,
+        mod_install::mod_install_view,
+        mod_install::mod_install_start,
+        mod_install::mod_install_added,
+        mod_install::mod_install_close,
+        mod_install::mod_install_restart,
         mod_updates_server_told,
         mod_updates_server_preview,
         mod_updates_server_back,
+        mod_updates_server_check,
         mod_updates_server_written,
         mod_updates_server_went_back,
     ], invoke)
@@ -112,7 +136,7 @@ mod imp {
 
     // Reading the update list or a plan grants no permission to change files.
     // An unknown state is checked again when putting the update in or undoing it.
-    fn for_preview(g: &GameInstall) -> kiln_manage::Result<bool> {
+    pub(crate) fn for_preview(g: &GameInstall) -> kiln_manage::Result<bool> {
         match kiln_manage::proc::find_game(g) {
             Err(e) if kiln_manage::proc::table_unavailable(&e) => Ok(true),
             result => Ok(result?.is_some() || kiln_launcher_lib::commands::launch::busy_starting(&g.id)),
@@ -120,7 +144,7 @@ mod imp {
     }
 
     /// The game runs, or this launcher is starting it: its mods are read before its process can be seen.
-    fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
+    pub(crate) fn running_or_starting(g: &GameInstall) -> kiln_manage::Result<bool> {
         Ok(kiln_manage::proc::check_game(g)?.is_some() || kiln_launcher_lib::commands::launch::busy_starting(&g.id))
     }
 
@@ -130,8 +154,23 @@ mod imp {
     }
 
     /// Calls `f` with everything the engine cannot find out by itself. `game_id`: the game on screen.
-    fn with_ctx<T>(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
+    pub(crate) fn with_ctx<T>(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
                    f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
+        with_ctx_at(Pace::Work, dirs, game_id, running, f)
+    }
+
+    /// What waits for the work.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Pace {
+        Work,
+        /// A start: no long read.
+        Quick,
+        /// Nobody: nothing is asked that only a window shows.
+        Unattended,
+    }
+
+    fn with_ctx_at<T>(pace: Pace, dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>,
+                      f: impl FnOnce(&Ctx) -> Result<T, Error>) -> Result<T, Error> {
         let game = game_id.and_then(|id| game(id).ok());
         // (not the check's connection: that one has a deadline for the whole request, and a download takes longer)
         let github = net::UreqTransport::new();
@@ -139,7 +178,15 @@ mod imp {
         let service = kiln_launcher_lib::commands::crucible::service().ok();
         let version = kiln_launcher_lib::commands::crucible::launcher_version();
         let crucible = service.as_ref().map(|(endpoints, t)| Crucible::new(endpoints, t.as_ref() as &dyn Transport, &version));
-        f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running })
+        let connections = crate::site::Connections::new(pace == Pace::Quick);
+        let site = connections.as_ref().map(|c| c.site(dirs)).map(|s| if pace == Pace::Unattended { s.unattended() } else { s });
+        let out = f(&Ctx { dirs, game: game.as_ref(), github: &github, nexus: catalog.as_deref(), crucible: crucible.as_ref(), running,
+            site: site.as_ref().map(|s| s as &dyn apply::SiteSteps) });
+        // (also after a failure: what did go in is counted)
+        if let Some(s) = &site {
+            crate::site::count(dirs, s.take_installed());
+        }
+        out
     }
 
     /// A Kiln that can be had: its version, and its mod API where that is known.
@@ -162,13 +209,18 @@ mod imp {
         newer.is_some_and(enough).then_some("launcher")
     }
 
-    /// `kiln` beside every entry of `list` that needs a newer Kiln, by its mod API (`api`) or by its `kiln` range
-    /// (`needsKiln`; of a group that failed: its error's detail): where that Kiln can be had (null: nowhere yet).
-    pub(super) fn say_kiln(list: &mut Value) {
+    /// `kiln` beside every entry of `list` (or of the one entry `list` is) that needs a newer Kiln, by its mod API (`api`)
+    /// or by its `kiln` range (`needsKiln`; of a group that failed: its error's detail): where that Kiln can be had (null:
+    /// nowhere yet).
+    pub(crate) fn say_kiln(list: &mut Value) {
         let offered = crate::launcher().self_update.and_then(|u| u.offered());
         let newer = offered.as_ref().map(|a| Brought { version: &a.version, api: a.api.as_deref() });
         let own = Brought { version: kiln_manage::version(), api: Some(kiln_manage::profile::KILN_API) };
-        for item in list.as_array_mut().into_iter().flatten() {
+        let items = match list {
+            Value::Array(items) => items.as_mut_slice(),
+            one => std::slice::from_mut(one),
+        };
+        for item in items {
             let api = item.get("api").and_then(Value::as_str);
             let range = item.get("needsKiln").or_else(|| item.pointer("/error/detail/needsKiln")).and_then(Value::as_str);
             if api.is_none() && range.is_none() {
@@ -177,6 +229,13 @@ mod imp {
             let from = kiln_from(api, range, &own, newer.as_ref());
             item["kiln"] = from.map_or(Value::Null, Value::from);
         }
+    }
+
+    /// Where a Kiln with the mod API `api` can be had, as [`say_kiln`] says it.
+    pub(crate) fn kiln_for(api: &str) -> Option<&'static str> {
+        let offered = crate::launcher().self_update.and_then(|u| u.offered());
+        let newer = offered.as_ref().map(|a| Brought { version: &a.version, api: a.api.as_deref() });
+        kiln_from(Some(api), None, &Brought { version: kiln_manage::version(), api: Some(kiln_manage::profile::KILN_API) }, newer.as_ref())
     }
 
     /// The statuses of the last check, without a request to any source.
@@ -266,6 +325,8 @@ mod imp {
             "trouble": loaded.trouble,
             "updates": mine.len(),
             "news": news,
+            // what kiln.nexus says of installed mods besides an update, and the mods it may know
+            "site": crate::site::said(dirs, profile),
         }))
     }
 
@@ -314,7 +375,7 @@ mod imp {
     /// A downloaded group that waits for a yes: it would change a mod the player did not agree to.
     #[derive(Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
-    struct Ask {
+    pub(super) struct Ask {
         #[serde(flatten)]
         ready: Ready,
         /// `<kind>/<id>` of those mods: added, switched on, or updated along although the player left them out.
@@ -323,10 +384,14 @@ mod imp {
 
     /// The downloads of the plan's groups go in, except a group that would change a mod beside the ones the player saw
     /// and chose: that one comes back in `asks`, and [`switch`] takes the answer.
-    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ask>), Error> {
+    fn run(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, stay: Option<&str>, progress: &mut dyn Progress) -> Result<(Vec<Outcome>, Vec<Ask>), Error> {
         let fetched = apply::fetch(ctx, plan, groups, progress)?;
         let (mut agreed, mut asks) = (Vec::new(), Vec::new());
-        for ready in fetched.ready {
+        for mut ready in fetched.ready {
+            // Keep the choice with the signed version through both a question and the on-disk queue.
+            for v in &mut ready.from_site {
+                v.stay = Some(v.version_id.as_str()) == stay;
+            }
             let brings = brought(plan, groups, &ready);
             if brings.is_empty() { agreed.push(ready) } else { asks.push(Ask { ready, brings }) }
         }
@@ -338,8 +403,11 @@ mod imp {
     /// The mods of `ready` that no chosen group of the plan shows. (Groups that turn out to need each other are one after
     /// the download: each of them was shown.)
     fn brought(plan: &Plan, groups: Option<&[String]>, ready: &Ready) -> Vec<String> {
-        let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).flat_map(|g| &g.mods).collect();
-        ready.mods.iter().filter(|m| !chosen.iter().any(|p| p.kind == m.kind && p.id == m.id)).map(|m| choice::key(m.kind, &m.id)).collect()
+        let chosen: Vec<_> = plan.groups.iter().filter(|g| groups.is_none_or(|ids| ids.contains(&g.id))).collect();
+        // what the plan said comes along was shown with the group
+        let shown = |m: &apply::ReadyMod| chosen.iter().any(|g| g.mods.iter().any(|p| p.kind == m.kind && p.id == m.id)
+            || g.brings.iter().any(|a| a.kind == m.kind && a.id.eq_ignore_ascii_case(&m.id)));
+        ready.mods.iter().filter(|m| !shown(m)).map(|m| choice::key(m.kind, &m.id)).collect()
     }
 
     pub(super) async fn update(app: AppHandle, game_id: Option<String>, plan: Value, groups: Option<Vec<String>>) -> Result<TaskId, Error> {
@@ -351,22 +419,38 @@ mod imp {
             [one] => format!("Updating {one}"),
             many => format!("Updating {} mods", many.len()),
         };
-        Ok(spawn_task(&app, "mod_updates_update", title, move |p| {
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                // (a server's answer carries `asks` and what else its page needs)
-                let (outcomes, mut answer) = match server_of(&plan.profile) {
-                    Some(_) => servers::run(ctx, &plan, groups.as_deref(), |ready| brought(&plan, groups.as_deref(), ready), p)?,
-                    None => {
-                        let (outcomes, asks) = run(ctx, &plan, groups.as_deref(), p)?;
-                        (outcomes, serde_json::json!({ "asks": asks }))
-                    }
-                };
-                log_outcomes(&outcomes);
-                answer["outcomes"] = to_value(outcomes)?;
-                say_kiln(&mut answer["outcomes"]);
-                Ok(answer)
-            })
-        }))
+        Ok(start(&app, "mod_updates_update", title, dirs, game_id, groups, None, move |_| Ok(plan)))
+    }
+
+    /// A plan's downloads go in, as a task; its result is `{outcomes, asks}`.
+    fn start(app: &AppHandle, task: &str, title: String, dirs: DataDirs, game_id: Option<String>, groups: Option<Vec<String>>, stay: Option<String>,
+             plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> TaskId {
+        spawn_task(app, task, title, move |p| {
+            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| bring(ctx, &plan(ctx)?, groups.as_deref(), stay.as_deref(), p))
+        })
+    }
+
+    /// The task's work: the plan's downloads go in; `{outcomes, asks}`.
+    pub(crate) fn bring(ctx: &Ctx, plan: &Plan, groups: Option<&[String]>, stay: Option<&str>, p: &mut dyn Progress) -> Result<Value, Error> {
+        // (a server's answer carries `asks` and what else its page needs)
+        let (outcomes, mut answer) = match server_of(&plan.profile) {
+            Some(_) => servers::run(ctx, plan, groups, |ready| brought(plan, groups, ready), p)?,
+            None => {
+                let (outcomes, asks) = run(ctx, plan, groups, stay, p)?;
+                (outcomes, serde_json::json!({ "asks": asks }))
+            }
+        };
+        log_outcomes(&outcomes);
+        answer["outcomes"] = to_value(outcomes)?;
+        say_kiln(&mut answer["outcomes"]);
+        Ok(answer)
+    }
+
+    /// The install a mod's link asked for: the same way in as an update (commands/mod_install.rs), planned in the task.
+    pub(crate) async fn install_linked(app: AppHandle, game_id: Option<String>, title: String, stay: Option<String>,
+                                                    plan: impl FnOnce(&Ctx) -> Result<Plan, Error> + Send + 'static) -> Result<TaskId, Error> {
+        let dirs = blocking(dirs).await?;
+        Ok(start(&app, "mod_install", title, dirs, game_id, None, stay, plan))
     }
 
     /// The player said yes to what a new version brings along (an entry of `asks`).
@@ -385,12 +469,12 @@ mod imp {
         .await
     }
 
-    /// What waits for a closed game goes in, for every profile. No network.
+    /// What waits for a closed game goes in, for every profile. No network but for one look at the site's list.
     fn apply_queued(dirs: &DataDirs, game_id: Option<&str>, running: &dyn Fn(&GameInstall) -> kiln_manage::Result<bool>) -> Result<Vec<Outcome>, Error> {
         if apply::queued(dirs)?.is_empty() {
             return Ok(Vec::new());
         }
-        with_ctx(dirs, game_id, running, |ctx| {
+        with_ctx_at(Pace::Quick, dirs, game_id, running, |ctx| {
             let outcomes = apply::apply_queued(ctx, None)?;
             log_outcomes(&outcomes);
             Ok(outcomes)
@@ -449,7 +533,7 @@ mod imp {
         blocking(move || {
             let dirs = dirs()?;
             if let Some(server) = server_of(&profile) {
-                return servers::changes(&dirs, server);
+                return with_ctx(&dirs, None, &running_or_starting, |ctx| servers::changes(ctx, server));
             }
             let p = kiln_manage::profile::get(&dirs, &profile)?;
             let entries: Vec<history::Entry> = history::list(&dirs)?.into_iter().filter(|e| e.profile == p.id && e.created == p.created)
@@ -460,14 +544,20 @@ mod imp {
     }
 
     pub(super) async fn undo_preview(history: u64) -> Result<Value, Error> {
-        blocking(move || to_value(before::preview(&dirs()?, history)?)).await
+        blocking(move || {
+            let dirs = dirs()?;
+            to_value(crate::site::with_down(&dirs, |down| before::preview_unless(&dirs, history, down))?)
+        })
+        .await
     }
 
     pub(super) async fn undo(game_id: Option<String>, history: u64, data_from_before: Vec<String>) -> Result<Value, Error> {
         blocking(move || {
             let dirs = dirs()?;
             let game = game_id.as_deref().and_then(|id| game(id).ok());
-            let undone = before::undo(&dirs, game.as_ref(), &running_or_starting, history, &data_from_before)?;
+            let undone = crate::site::with_down(&dirs, |down| {
+                before::undo_unless(&dirs, game.as_ref(), &running_or_starting, history, &data_from_before, down)
+            })?;
             let mods: Vec<String> = undone.mods.iter().map(|m| format!("{} {}", m.id, m.version.as_deref().unwrap_or("removed"))).collect();
             launcher_log("updates", &format!("{}: went back: {}", undone.profile, mods.join(", ")));
             to_value(undone)
@@ -485,8 +575,14 @@ mod imp {
         Server { id: String, on: bool },
     }
 
+    /// The choices, and `site`: whether the site is asked anything, which decides what "installs are counted" says.
     pub(super) async fn settings() -> Result<Value, Error> {
-        blocking(|| to_value(choice::load(&dirs()?))).await
+        blocking(|| {
+            let mut out = to_value(choice::load(&dirs()?))?;
+            out["site"] = crate::site::in_build().into();
+            Ok(out)
+        })
+        .await
     }
 
     pub(super) async fn set(change: Value) -> Result<Value, Error> {
@@ -496,7 +592,7 @@ mod imp {
             to_value(match change {
                 Change::Automatic { on } => choice::set_automatic(&dirs, on)?,
                 Change::SharedToo { on } => choice::set_shared_too(&dirs, on)?,
-                Change::Mod { kind, id, choice } => choice::set_mod(&dirs, kind, &id, choice)?,
+                Change::Mod { kind, id, choice } => choice::set_mods(&dirs, &crate::site::chosen_with(&dirs, kind, &id), choice)?,
                 Change::Server { id, on } => choice::set_server(&dirs, &id, on)?,
             })
         })
@@ -514,27 +610,33 @@ mod imp {
     pub(super) async fn automatic(app: AppHandle, game_id: Option<String>, profile: String) -> Result<TaskId, Error> {
         let dirs = blocking(dirs).await?;
         Ok(spawn_task(&app, AUTO_TASK, "Updating mods by themselves".into(), move |p| {
-            let statuses = statuses()?;
-            let game = game_id.as_deref().and_then(|id| kiln_launcher_lib::state::game(id).ok());
-            let busy = || {
-                kiln_launcher_lib::commands::app::busy_besides(AUTO_TASK)
-                    || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
-            };
-            with_ctx(&dirs, game_id.as_deref(), &running_or_starting, |ctx| {
-                // (no profile is on screen: only the servers)
-                let report = match profile.is_empty() {
-                    false => auto::run(ctx, &statuses, &auto::Pass { profile: &profile, busy: &busy, now: kiln_manage::util::now_unix() }, p),
-                    true => auto::Report::default(),
-                };
-                for s in &report.updated {
-                    let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
-                    launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
-                }
-                let mut report = to_value(report)?;
-                report["servers"] = servers::automatic(ctx, &statuses, &busy, p).into();
-                Ok(report)
-            })
+            by_itself(&dirs, game_id.as_deref(), &profile, kiln_manage::util::now_unix(), p)
         }))
+    }
+
+    /// The task's work: what goes in by itself at `now`, for the profile on screen and the servers that asked for it.
+    pub(crate) fn by_itself(dirs: &DataDirs, game_id: Option<&str>, profile: &str, now: i64, p: &mut dyn Progress) -> Result<Value, Error> {
+        let statuses = statuses()?;
+        let game = game_id.and_then(|id| kiln_launcher_lib::state::game(id).ok());
+        let busy = || {
+            kiln_launcher_lib::commands::app::busy_besides(AUTO_TASK)
+                || game.as_ref().is_some_and(|g| running_or_starting(g).unwrap_or(true))
+        };
+        with_ctx_at(Pace::Unattended, dirs, game_id, &running_or_starting, |ctx| {
+            // (no profile is on screen: only the servers)
+            let report = match profile.is_empty() {
+                false => auto::run(ctx, &statuses, &auto::Pass { profile, busy: &busy, now }, p),
+                true => auto::Report::default(),
+            };
+            for s in &report.updated {
+                let mods: Vec<String> = s.mods.iter().map(|m| format!("{} {}", m.id, m.to.version)).collect();
+                launcher_log("updates", &format!("{}: updated by itself: {}", s.profile, mods.join(", ")));
+            }
+            let mut report = to_value(report)?;
+            report["recalled"] = servers::recalled(ctx, p).into();
+            report["servers"] = servers::automatic(ctx, &statuses, &busy, p).into();
+            Ok(report)
+        })
     }
 
     pub(super) async fn server_told(server: String, ids: Vec<u64>) -> Result<(), Error> {
@@ -550,9 +652,18 @@ mod imp {
         blocking(move || with_ctx(&dirs()?, game_id.as_deref(), &running_or_starting, |ctx| servers::back(ctx, &server, history, settings))).await
     }
 
+    fn downloaded(ready: Value) -> Result<Vec<Ready>, Error> {
+        serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a downloaded update: {e}")))
+    }
+
+    pub(super) async fn server_check(ready: Value) -> Result<(), Error> {
+        let ready = downloaded(ready)?;
+        blocking(move || with_ctx(&dirs()?, None, &running_or_starting, |ctx| servers::still_offered(ctx, &ready))).await
+    }
+
     pub(super) async fn server_written(server: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
-        let ready: Vec<Ready> = serde_json::from_value(ready).map_err(|e| Error::invalid(format!("That is not a downloaded update: {e}")))?;
-        blocking(move || servers::written(&dirs()?, &server, &ready, backup)).await
+        let ready = downloaded(ready)?;
+        blocking(move || with_ctx(&dirs()?, None, &running_or_starting, |ctx| servers::written(ctx, &server, &ready, backup))).await
     }
 
     pub(super) async fn server_went_back(server: String, history: u64) -> Result<(), Error> {
@@ -620,9 +731,9 @@ mod imp {
             };
             let plan = Plan {
                 profile: "main".into(), blocked: Vec::new(), running: None, server_bound: false, keeps_none: false, download_bytes: 0,
-                groups: ["tool", "lib"].map(|id| apply::Group { id: format!("kiln/{id}"), mods: vec![planned(id)] }).into(),
+                groups: ["tool", "lib"].map(|id| apply::Group { id: format!("kiln/{id}"), mods: vec![planned(id)], brings: Vec::new(), leaves: Vec::new() }).into(),
             };
-            let ready = |ids: &[&str]| Ready { profile: "main".into(), created: String::new(), group: "kiln/tool".into(), notes: Vec::new(),
+            let ready = |ids: &[&str]| Ready { profile: "main".into(), created: String::new(), group: "kiln/tool".into(), notes: Vec::new(), leaving: Vec::new(), from_site: Vec::new(),
                 mods: ids.iter().map(|id| apply::ReadyMod { kind: ModKind::Kiln, id: id.to_string(), name: id.to_string(), from: None, to: of(id), switch_on: false }).collect() };
             let none: [String; 0] = [];
             assert_eq!(brought(&plan, None, &ready(&["tool", "lib"])), none);
@@ -639,7 +750,7 @@ mod imp {
             let entry = |id: u64, from: &str, to: &str, created: &str, undone: bool| history::Entry {
                 id, at: String::new(), profile: "main".into(), created: created.into(), names: vec!["Lamp".into()],
                 changes: vec![before::Change { kind: ModKind::Kiln, id: "lamp".into(), from: at(from), to: at(to) }],
-                added: Vec::new(), switched_on: Vec::new(), taken: Default::default(), notes: Vec::new(), undone,
+                added: Vec::new(), switched_on: Vec::new(), removed: Vec::new(), taken: Default::default(), notes: Vec::new(), undone,
             };
             let root = std::env::temp_dir().join(format!("kiln-launcher-go-back-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
@@ -753,6 +864,12 @@ pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: 
     imp::automatic(app, game_id, profile).await
 }
 
+/// The player's answer to "is this your mod?" about a mod that has no update source.
+#[tauri::command]
+pub async fn mod_updates_match(kind: kiln_manage::manifest::ModKind, id: String, yes: bool) -> Result<bool, Error> {
+    crate::site::answer(kind, id, yes).await
+}
+
 /// What happened without a click and was not told yet: `{notes: string[], applied: apply::Outcome[]}`, each once. Asked
 /// when the window opens and at every `kiln://mod-updates-news`.
 #[tauri::command]
@@ -780,7 +897,14 @@ pub async fn mod_updates_server_back(game_id: Option<String>, server_id: String,
     imp::server_back(game_id, server_id, history, settings).await
 }
 
-/// A rented server's own plan wrote what `mod_updates_update` handed over (`apply::Ready[]`), with its backup.
+/// Right before a rented server's page writes what `mod_updates_update` handed over (`apply::Ready[]`): an error when a
+/// mod's site no longer offers it.
+#[tauri::command]
+pub async fn mod_updates_server_check(ready: Value) -> Result<(), Error> {
+    imp::server_check(ready).await
+}
+
+/// A rented server's own plan wrote what `mod_updates_update` handed over, with its backup.
 #[tauri::command]
 pub async fn mod_updates_server_written(server_id: String, ready: Value, backup: Option<String>) -> Result<(), Error> {
     imp::server_written(server_id, ready, backup).await

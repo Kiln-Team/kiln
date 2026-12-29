@@ -1,0 +1,234 @@
+{
+  "mods": [
+    {
+      "id": "prj_q7hy3kmyqlxlyvqcppjvehibxs",
+      "slug": "packmule",
+      "url": "https://kiln.nexus/mods/packmule",
+      "title": "Packmule",
+      "summary": "Your pack animal carries twice as much.",
+      "icon": "https://cdn.frostdev.io/im/009fdcc86d82383db49b396e5fc226a944b8162eff286b4514b7d16fed133eb0",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client",
+        "server"
+      ],
+      "categories": [
+        "items"
+      ],
+      "adult": false,
+      "downloads": 2400,
+      "published": "2026-11-16T12:00:00.000Z",
+      "updated": "2026-12-02T12:00:00.000Z",
+      "latest": {
+        "id": "mv_zgfndhgpck67zj7zzhupzw6tsg",
+        "version": "1.3.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 3,
+      "comments": 6
+    },
+    {
+      "id": "prj_lysgub6bml6pegju2rwfwd6lam",
+      "slug": "ashfall-nights",
+      "url": "https://kiln.nexus/mods/ashfall-nights",
+      "title": "Ashfall Nights",
+      "summary": "Darker nights with ash in the air after a fire.",
+      "icon": "https://cdn.frostdev.io/im/b1d94b47a1917778a642ac017ac738a1ab15c029e21523e4245e3dde59e35fca",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client",
+        "server"
+      ],
+      "categories": [
+        "world"
+      ],
+      "adult": false,
+      "downloads": 1980,
+      "published": "2026-11-17T12:00:00.000Z",
+      "updated": "2026-11-29T12:00:00.000Z",
+      "latest": {
+        "id": "mv_2wu5kybz5crjpeleslwjcmgfvx",
+        "version": "0.2.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "client-21469873",
+          "client-21311402"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 2,
+      "comments": 6
+    },
+    {
+      "id": "prj_inhpwmylgokltussjf52melvzy",
+      "slug": "bellows",
+      "url": "https://kiln.nexus/mods/bellows",
+      "title": "Bellows",
+      "summary": "Furnaces and kilns work faster when you stand next to them.",
+      "icon": "https://cdn.frostdev.io/im/b75e33f20aed020776f836b7b7fd3617910a2d5673e15ada7000b688087419c9",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "plugin",
+          "label": "Kiln plugin"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "qol"
+      ],
+      "adult": false,
+      "downloads": 1500,
+      "published": "2026-11-18T12:00:00.000Z",
+      "updated": "2026-11-28T12:00:00.000Z",
+      "latest": {
+        "id": "mv_gtvyv7vtlhd6g66i2yxuwnmi5b",
+        "version": "1.0.1",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 2,
+      "comments": 2
+    },
+    {
+      "id": "prj_rwqmdls56djlyfz5pmihalcbf5",
+      "slug": "marker-paint",
+      "url": "https://kiln.nexus/mods/marker-paint",
+      "title": "Marker Paint",
+      "summary": "Paint coloured marks on walls to find your way back.",
+      "icon": "https://cdn.frostdev.io/im/0c7cd12fed51e2fd6ac94da9486cb6d91a03f8c74f39ab3f13e3cf1951e87357",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "ui"
+      ],
+      "adult": false,
+      "downloads": 1210,
+      "published": "2026-11-19T12:00:00.000Z",
+      "updated": "2026-11-27T12:00:00.000Z",
+      "latest": {
+        "id": "mv_qldi6viet7oqi4f3yt4u2q4cf5",
+        "version": "0.5.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 1,
+      "comments": 6
+    },
+    {
+      "id": "prj_snlqbfp73jrw22j6yivhghju55",
+      "slug": "gravel-roads",
+      "url": "https://kiln.nexus/mods/gravel-roads",
+      "title": "Gravel Roads",
+      "summary": "Gravel paths you can lay down with the shovel.",
+      "icon": "https://cdn.frostdev.io/im/f3fca5ff9a3699fb5677a95b155fb17ee2a26efa63f7836239f2a3b747bc4de9",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client",
+        "server"
+      ],
+      "categories": [
+        "building"
+      ],
+      "adult": false,
+      "downloads": 900,
+      "published": "2026-11-20T12:00:00.000Z",
+      "updated": "2026-11-26T12:00:00.000Z",
+      "latest": {
+        "id": "mv_xbq6eor2yqbqtk2lt6fopsyls2",
+        "version": "1.0.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 1,
+      "comments": 4
+    }
+  ],
+  "next": null
+}

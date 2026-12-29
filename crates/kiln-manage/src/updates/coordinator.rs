@@ -93,6 +93,12 @@ pub trait UpdateProvider {
         let _ = (opts, progress);
         Ok(vec![None; targets.len()])
     }
+    /// The mods this provider knows as its own, whatever their manifests say (what was installed from it). Asked of
+    /// every mod before sources are resolved: a claimed one is not handed to another provider. None for the others.
+    fn claim(&self, targets: &[Target], opts: &CheckOptions, progress: &mut dyn Progress) -> Result<Vec<Option<ModUpdateStatus>>> {
+        let _ = (opts, progress);
+        Ok(vec![None; targets.len()])
+    }
 }
 
 /// The result set of one check: the value behind `kiln updates check --json` and the launcher's list.
@@ -163,7 +169,8 @@ pub fn authored(kind: ModKind, folder: &std::path::Path) -> Option<UpdatesSpec> 
     crate::manifest::parse_updates(&root).0
 }
 
-fn package_sha256(dirs: &DataDirs, r: &LibraryRef, folder: &std::path::Path) -> Option<String> {
+#[doc(hidden)]
+pub fn package_sha256(dirs: &DataDirs, r: &LibraryRef, folder: &std::path::Path) -> Option<String> {
     if r.kind != ModKind::Kiln {
         return None;
     }
@@ -275,10 +282,28 @@ pub fn check_targets(dirs: &DataDirs, targets: Vec<Target>, providers: &[&dyn Up
     // Installs made before receipts existed. A catalog file that cannot be read costs those mods their receipt, not
     // the check.
     let _ = receipt::migrate_nexus_installs(dirs);
+    let mut claimed: Vec<Option<ModUpdateStatus>> = vec![None; targets.len()];
+    for provider in providers {
+        let got = provider.claim(&targets, opts, progress)?;
+        if got.len() != targets.len() {
+            return Err(Error::new(ErrorCode::Internal, format!("the {} provider answered for {} of {} mods", provider.provider().as_str(), got.len(), targets.len())));
+        }
+        for ((slot, t), s) in claimed.iter_mut().zip(&targets).zip(got) {
+            let ok = |s: &ModUpdateStatus| s.is_consistent() && s.library_ref == t.library_ref
+                && s.source.as_ref().is_some_and(|x| x.provider == provider.provider());
+            if slot.is_none() {
+                *slot = s.filter(ok);
+            }
+        }
+    }
     // (resolution, whether the mod has never had a source accepted either): only those are handed to check_unsourced
     let resolved: Vec<(Resolution, bool)> = receipt::update(dirs, |file| {
         let mut changed = false;
-        let all = targets.iter().map(|t| {
+        let all = targets.iter().zip(&claimed).map(|(t, claim)| {
+            // a claimed mod's source is its claimant's: no other is accepted for it
+            if claim.is_some() {
+                return (Resolution::Unsupported, false);
+            }
             let r = resolve(file, t, opts.now, &mut changed);
             let sourceless = matches!(r, Resolution::Unsupported) && file.source(t.library_ref.kind, &t.library_ref.id).is_none();
             (r, sourceless)
@@ -289,7 +314,11 @@ pub fn check_targets(dirs: &DataDirs, targets: Vec<Target>, providers: &[&dyn Up
     let mut statuses: Vec<Option<ModUpdateStatus>> = Vec::with_capacity(resolved.len());
     let mut items: Vec<(usize, CheckItem)> = Vec::new();
     let mut sourceless: Vec<usize> = Vec::new();
-    for (i, (t, (r, none))) in targets.iter().zip(resolved).enumerate() {
+    for (i, ((t, (r, none)), claim)) in targets.iter().zip(resolved).zip(claimed).enumerate() {
+        if claim.is_some() {
+            statuses.push(claim);
+            continue;
+        }
         if none {
             sourceless.push(i);
         }

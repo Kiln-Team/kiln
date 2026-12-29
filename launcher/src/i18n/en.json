@@ -5944,7 +5944,7 @@
       "memoryNotice": "Shows a note beside Play when your PC has less free memory than Enshrouded and your mods may need.",
       "memoryNoticeMore": "Kiln compares what your PC has free with your last session's peak plus what your enabled mods hold. Only a low Windows memory limit asks you to confirm before starting; nothing ever refuses a start. The profile page always shows what your mods use.",
       "tabs": "Pick which pages have a tab. A hidden page still opens from its links.",
-      "tabsMore": "Profiles, Catalog, Runtime, Conflicts and Community start hidden. A hidden page's tab shows while that page is open, and Community's comes back while Kiln support has a new reply for you. Launcher updates keep the tabs you chose.",
+      "tabsMore": "You can show or hide tabs here. Hidden tabs appear while you use them. Community also appears when Kiln support replies. Launcher updates keep your tab choices.",
       "removeReplaced": "After an update, remove unused versions from the Library except those kept for Roll back.",
       "removeReplacedMore": "Only when no profile uses that version and it is not kept for Roll back. This update also removes older roll-back copies pushed past the number to keep. Off: old versions stay until Clean up.",
       "languageLauncher": "The launcher's own texts. Applies at once.",
@@ -7351,7 +7351,7 @@
       "modPage": "Mod page number",
       "modPageHint": "The number in nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "File id",
-      "fileIdHint": "The id of the file whose versions are followed. Checked with your Nexus Mods sign-in, for mods installed from the Catalog."
+      "fileIdHint": "Enter the file ID to follow on Nexus Mods. Kiln uses your Nexus Mods sign-in to check for updates."
     },
     "notFound": {
       "title": "Nothing here",
@@ -9021,6 +9021,31 @@
       "updated": "{name} has the pack's mods now",
       "updatedDetail": "A copy of the profile as it was is in {path}.",
       "updateFailed": "Couldn't update {name}"
+    },
+    "linked": {
+      "notCarried.one": "This pack doesn't carry {count} of its mods: {names}. Add it to your Library, then install it again.",
+      "notCarried.other": "This pack doesn't carry {count} of its mods: {names}. Add them to your Library, then install it again.",
+      "libraryHas": "{name} {version} (your Library has {have})",
+      "librarySame": "{name} {version} (your Library has this version with other contents)",
+      "notInLibrary": "Not in your Library",
+      "notAvailable": "Not available",
+      "addFirst": "Add the missing mods first",
+      "cantInstall": "Mods not available",
+      "cantUpdate": "Can't update: mods not available",
+      "goOnline": "Go online first",
+      "updateKiln": "Update Kiln first",
+      "unchecked": "Mods not checked",
+      "installWithout.one": "Install without it",
+      "installWithout.other": "Install without them",
+      "playWithout.one": "Install and play without it",
+      "playWithout.other": "Install and play without them",
+      "updateWithout.one": "Update without it",
+      "updateWithout.other": "Update without them",
+      "leftOut.one": "{names} can't be had and is left out.",
+      "leftOut.other": "{names} can't be had and are left out.",
+      "waiting": "The update to {version} is still waiting. {why}",
+      "heldTitle": "The pack update is still waiting",
+      "serverLeftOut": "Not available, so left out: {names}"
     }
   },
   "studio": {

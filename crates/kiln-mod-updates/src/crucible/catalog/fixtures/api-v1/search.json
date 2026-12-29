@@ -1,0 +1,571 @@
+{
+  "mods": [
+    {
+      "id": "prj_fqac5g4kxoz3bvgz6hf636ulor",
+      "slug": "cinder-library",
+      "url": "https://kiln.nexus/mods/cinder-library",
+      "title": "Cinder Library",
+      "summary": "Shared helpers other mods build on: settings pages, timers and save slots.",
+      "icon": "https://cdn.frostdev.io/im/9263485d4493fae17acf4339ee64219ec1455d67d042cc38184ee4535fe3b966",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client",
+        "server"
+      ],
+      "categories": [
+        "library"
+      ],
+      "adult": false,
+      "downloads": 24310,
+      "published": "2026-10-21T12:00:00.000Z",
+      "updated": "2026-12-16T15:10:00.000Z",
+      "latest": {
+        "id": "mv_o34ccae6l6xnnnzbnzta7svoed",
+        "version": "4.2.1",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 34,
+      "comments": 6
+    },
+    {
+      "id": "prj_qy2jnln2uelrgnv7l4aajb4n63",
+      "slug": "steady-lanterns",
+      "url": "https://kiln.nexus/mods/steady-lanterns",
+      "title": "Steady Lanterns",
+      "summary": "Lanterns keep burning while you glide and swim.",
+      "icon": "https://cdn.frostdev.io/im/8c58bc3aed03d01c66b6a8d1371d494d77852bae044f2bb5d7c07fd7631cadf4",
+      "cover": {
+        "thumb": "https://cdn.frostdev.io/im/cb36edf97b305bb0c307f429cc8293f14c8fbade5dc2e32882468b108f9e3a68",
+        "width": 1920,
+        "height": 1080
+      },
+      "owner": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "qol"
+      ],
+      "adult": false,
+      "downloads": 18234,
+      "published": "2026-11-02T12:00:00.000Z",
+      "updated": "2026-12-18T09:30:00.000Z",
+      "latest": {
+        "id": "mv_7uayz3hjut7wk4ndf5cekrmt5i",
+        "version": "1.4.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 3,
+      "comments": 4
+    },
+    {
+      "id": "prj_ypdko37asisb3tqhla6bvprjxt",
+      "slug": "roofline-tools",
+      "url": "https://kiln.nexus/mods/roofline-tools",
+      "title": "Roofline Tools",
+      "summary": "Snap roof pieces to a ridge line and fill the gaps for you.",
+      "icon": "https://cdn.frostdev.io/im/d60ffa3070d7a08e5064192bc2218506df414713f62d267f7d5263dd12f2d48d",
+      "cover": {
+        "thumb": "https://cdn.frostdev.io/im/9b75f15dc7c07fefc22ccc195edcc3bf40abfc235209de7875d871c22c1e107a",
+        "width": 1920,
+        "height": 1080
+      },
+      "owner": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "building"
+      ],
+      "adult": false,
+      "downloads": 15120,
+      "published": "2026-10-29T12:00:00.000Z",
+      "updated": "2026-12-17T20:00:00.000Z",
+      "latest": {
+        "id": "mv_uxosbkkjr2npl7he2xecf6lhke",
+        "version": "2.1.3",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 21,
+      "comments": 0
+    },
+    {
+      "id": "prj_ipveuec6kkdykeljtkhqddd3ab",
+      "slug": "quiet-workshop",
+      "url": "https://kiln.nexus/mods/quiet-workshop",
+      "title": "Quiet Workshop",
+      "summary": "Turns down the crafting stations while you build.",
+      "icon": "https://cdn.frostdev.io/im/ddf585263b9e9871653db97db985c2964ee9f27a50e23f24aad385a487d9870d",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "building",
+        "qol"
+      ],
+      "adult": false,
+      "downloads": 11980,
+      "published": "2026-11-04T12:00:00.000Z",
+      "updated": "2026-12-12T08:00:00.000Z",
+      "latest": {
+        "id": "mv_iin4aabo3ykjkz6zm75mhryb73",
+        "version": "0.9.2",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 17,
+      "comments": 3
+    },
+    {
+      "id": "prj_w6yyewgmqyflhjflbmbkk6e3co",
+      "slug": "stack-tally",
+      "url": "https://kiln.nexus/mods/stack-tally",
+      "title": "Stack Tally",
+      "summary": "Shows how many of each item your chests hold.",
+      "icon": "https://cdn.frostdev.io/im/ab55f87b3a9bb6155fcaa74ea6c148e79a0af7507ddb813b527c2eceaef13aaf",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client",
+        "server"
+      ],
+      "categories": [
+        "items",
+        "ui"
+      ],
+      "adult": false,
+      "downloads": 9340,
+      "published": "2026-11-06T12:00:00.000Z",
+      "updated": "2026-12-09T10:00:00.000Z",
+      "latest": {
+        "id": "mv_fwzdf63crrlj7rh2cka7ycitez",
+        "version": "1.1.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 13,
+      "comments": 2
+    },
+    {
+      "id": "prj_gr5bvi4cie34piolcjdxeowmw6",
+      "slug": "hearthside-portraits",
+      "url": "https://kiln.nexus/mods/hearthside-portraits",
+      "title": "Hearthside Portraits",
+      "summary": "Painted portraits for the hall walls, some of them nudes.",
+      "icon": "https://cdn.frostdev.io/im/f71b6f1452719ee2093beddb32b7b29482a4464d129d91f5c3571ec93adc3aa6",
+      "cover": {
+        "thumb": "https://cdn.frostdev.io/im/5963b418297984d45dbdeaf6456c4b49d4b3c92201fa213f6a303f72ccdae34b",
+        "width": 1920,
+        "height": 1080
+      },
+      "owner": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "building"
+      ],
+      "adult": true,
+      "downloads": 8120,
+      "published": "2026-11-08T12:00:00.000Z",
+      "updated": "2026-12-08T18:00:00.000Z",
+      "latest": {
+        "id": "mv_ug352b5mbwsvv7o2iyrukwinjc",
+        "version": "1.0.2",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 11,
+      "comments": 0
+    },
+    {
+      "id": "prj_qtkjdncrhfbo3smxigyl4czu7h",
+      "slug": "fogline-compass",
+      "url": "https://kiln.nexus/mods/fogline-compass",
+      "title": "Fogline Compass",
+      "summary": "A compass strip with markers for your own pins.",
+      "icon": "https://cdn.frostdev.io/im/051c27b8b33332e1889a3865b9a6951c8cb6f89ea36c81484172ea8c6afcbcea",
+      "cover": {
+        "thumb": "https://cdn.frostdev.io/im/c1b7f97d87c79ebf948fcce40ce7d10d29e643d05a38f7d0be03ca27c4ad10ad",
+        "width": 1920,
+        "height": 1080
+      },
+      "owner": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "native",
+          "label": "Native mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "ui"
+      ],
+      "adult": false,
+      "downloads": 5933,
+      "published": "2026-11-07T12:00:00.000Z",
+      "updated": "2026-12-13T09:30:00.000Z",
+      "latest": {
+        "id": "mv_23qlmslj4yimep4f3rnn4t5xeo",
+        "version": "1.2.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 8,
+      "comments": 4
+    },
+    {
+      "id": "prj_taip3ptucdialc2vpekm5pnhqx",
+      "slug": "mirebrook-wildlife",
+      "url": "https://kiln.nexus/mods/mirebrook-wildlife",
+      "title": "Mirebrook Wildlife",
+      "summary": "More birds and fish in the swamps and along the rivers.",
+      "icon": "https://cdn.frostdev.io/im/a45a77682eca1be56746875c35b940d874479f1e8a82972024c855f10be8ae56",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "emf",
+          "label": "EMF mod"
+        }
+      ],
+      "sides": [
+        "client",
+        "server"
+      ],
+      "categories": [
+        "world"
+      ],
+      "adult": false,
+      "downloads": 5210,
+      "published": "2026-11-10T12:00:00.000Z",
+      "updated": "2026-12-11T14:00:00.000Z",
+      "latest": {
+        "id": "mv_bmfuk5duygpgex76a5lqzspggr",
+        "version": "2.0.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 7,
+      "comments": 2
+    },
+    {
+      "id": "prj_mjwxxhyauqmmeawj6ba5jpkxtj",
+      "slug": "server-bell",
+      "url": "https://kiln.nexus/mods/server-bell",
+      "title": "Server Bell",
+      "summary": "Rings a bell in chat before the server restarts.",
+      "icon": null,
+      "cover": {
+        "thumb": "https://cdn.frostdev.io/im/12eb6d85b4953a8e9c5b8e3bd52f00682ed70578aa9788e5b078eeb5f30e9408",
+        "width": 1920,
+        "height": 1080
+      },
+      "owner": null,
+      "team": {
+        "slug": "hearth-crew",
+        "name": "Hearth Crew",
+        "icon": null
+      },
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "server"
+      ],
+      "categories": [
+        "server"
+      ],
+      "adult": false,
+      "downloads": 4400,
+      "published": "2026-11-11T12:00:00.000Z",
+      "updated": "2026-12-01T12:00:00.000Z",
+      "latest": {
+        "id": "mv_ebpdededega2rj3q3nqclmji4v",
+        "version": "1.0.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 6,
+      "comments": 4
+    },
+    {
+      "id": "prj_f2be5tmfhs4abu3vpzjvctkulv",
+      "slug": "whetstone",
+      "url": "https://kiln.nexus/mods/whetstone",
+      "title": "Whetstone",
+      "summary": "Weapons lose their edge slowly and a whetstone brings it back.",
+      "icon": "https://cdn.frostdev.io/im/e96b400e6b9fa1bb1fac133b2a8576b39be9b7d854223f5893011ff4b986367f",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000003",
+        "name": "Mossgate",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "xhl",
+          "label": "XHL mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "combat"
+      ],
+      "adult": false,
+      "downloads": 3550,
+      "published": "2026-11-13T12:00:00.000Z",
+      "updated": "2026-12-05T12:00:00.000Z",
+      "latest": {
+        "id": "mv_jue444nyy55taoo2pkt6pe7ulw",
+        "version": "0.4.1",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 5,
+      "comments": 1
+    },
+    {
+      "id": "prj_ebwrc4dpac7lroudamcnxkr2m2",
+      "slug": "tidewatch",
+      "url": "https://kiln.nexus/mods/tidewatch",
+      "title": "Tidewatch",
+      "summary": "The rivers rise and fall with the time of day.",
+      "icon": "https://cdn.frostdev.io/im/6a7e4d68390845e0a126a2595276c81dca3b73058c6e859f5f7b77853f4152f2",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "world"
+      ],
+      "adult": false,
+      "downloads": 3120,
+      "published": "2026-11-14T12:00:00.000Z",
+      "updated": "2026-12-04T12:00:00.000Z",
+      "latest": {
+        "id": "mv_ihg5heq4iqkk2qf3cgf675ckbu",
+        "version": "0.3.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "client-21469873"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 4,
+      "comments": 5
+    },
+    {
+      "id": "prj_kxpdhnndotnq2jm4xui372zxco",
+      "slug": "velvet-hours",
+      "url": "https://kiln.nexus/mods/velvet-hours",
+      "title": "Velvet Hours",
+      "summary": "A bathhouse building set with nude statues.",
+      "icon": "https://cdn.frostdev.io/im/4bf3c1039799acb31ac943c7e8a8ee699647f884504cc621df22a4a403ea3eb6",
+      "cover": null,
+      "owner": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "team": null,
+      "kinds": [
+        {
+          "id": "kiln",
+          "label": "Kiln mod"
+        }
+      ],
+      "sides": [
+        "client"
+      ],
+      "categories": [
+        "world",
+        "building"
+      ],
+      "adult": true,
+      "downloads": 2890,
+      "published": "2026-11-15T12:00:00.000Z",
+      "updated": "2026-12-03T12:00:00.000Z",
+      "latest": {
+        "id": "mv_2v7h5voukahvbbds36psgljp2m",
+        "version": "1.0.0",
+        "channel": "release",
+        "api": ">=0.2.60",
+        "builds": [
+          "any"
+        ],
+        "compat": {
+          "state": "verified"
+        }
+      },
+      "upvotes": 4,
+      "comments": 6
+    }
+  ],
+  "next": "c1_eyJzIjoiZG93bmxvYWRzIiwiayI6WzI4OTAsInByal9reHBkaG5uZG90bnEyam00eHVpMzcyenhjbyJdLCJxIjoiOGMxODBlOTkifQ"
+}

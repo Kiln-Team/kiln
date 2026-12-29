@@ -122,20 +122,24 @@ test.describe("the focus ring", () => {
     await expect.poll(() => focused(page)).not.toBe(id);
     await ringFits(page);
 
-    // R1 to Mods: the ring does not fly across from Home's control; it appears on the Mods screen's
+    // R1 to Browse: the ring does not fly across from Home's control; it appears on that screen's
     const home = await page.evaluate(() => document.querySelector<HTMLElement>(".deck-focus-ring")!.getBoundingClientRect().toJSON());
     const mark = await page.evaluate(() => performance.now());
     await pad(page, "rb");
-    await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-deck-screen="mods"]'))).toBe(true);
+    await expect(page.locator('[data-deck-screen="browse"]')).toBeVisible();
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-deck-screen="browse"]'))).toBe(true);
     await ringFits(page);
     const across = (await anims(page, "deck-ring")).filter((a) => a.at > mark)
       .map((a) => /translate3d\(([-\d.]+)px, ([-\d.]+)px/.exec(a.kf)).filter((m): m is RegExpExecArray => !!m)
       .filter((m) => Math.abs(Number(m[1]) - home.left) < 2 && Math.abs(Number(m[2]) - home.top) < 2);
     expect(across).toEqual([]);
 
-    // within Mods it travels again, and follows a right-stick scroll at once
+    // within Mods (the next tab) it travels again, and follows a right-stick scroll at once
+    await pad(page, "rb");
+    await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
     await expect(page.locator('[data-deck-id^="mod-"]').first()).toBeEnabled(); // there is a list to travel in
+    await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[data-deck-screen="mods"]'))).toBe(true);
+    await ringFits(page); // the ring is on this screen before it travels
     const n = (await anims(page, "deck-ring")).length;
     await pad(page, "down");
     await ringFits(page);
@@ -185,7 +189,7 @@ test.describe("L1 / R1", () => {
     }));
     await pad(page, "rb");
     expect((await shifts).every((v) => Math.abs(v) < .5)).toBe(true);
-    await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
+    await expect(page.locator('[data-deck-screen="browse"]')).toBeVisible();
     await expect(page.locator(".deck-main")).toHaveAttribute("data-slide", "next");
     await expect(page.locator(".deck-screen")).toHaveCSS("animation-name", "deck-slide-next");
     await expect(page.locator(".deck-screen")).toHaveCSS("animation-duration", "0.2s");
@@ -202,7 +206,7 @@ test.describe("L1 / R1", () => {
 
     // B (not a shoulder): no slide
     await pad(page, "rb");
-    await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
+    await expect(page.locator('[data-deck-screen="browse"]')).toBeVisible();
     await pad(page, "b");
     await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
     await expect(page.locator(".deck-main")).not.toHaveAttribute("data-slide", /.*/);
@@ -326,7 +330,7 @@ test.describe("the envelope", () => {
     await ringFits(page);
     expect(await anims(page, "deck-ring")).toEqual([]);
     await pad(page, "rb");
-    await expect(page.locator('[data-deck-screen="mods"]')).toBeVisible();
+    await expect(page.locator('[data-deck-screen="browse"]')).toBeVisible();
     await expect(page.locator(".deck-screen")).toHaveCSS("animation-name", "none");
     await expect(page.locator(".deck-tab-pill")).toHaveCSS("transition-duration", "0s");
     expect(await anims(page, "deck-ring")).toEqual([]);

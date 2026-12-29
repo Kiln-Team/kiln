@@ -17,7 +17,7 @@ import { ElapsedClock, PlayControlProvider, clock, usePlayControl, usePlayContro
 import { useFireEnabled, useNewLook } from "../shell/newLook";
 import { flatDrawing } from "../shell/Stage";
 import { useGameActive } from "../shell/gameActive";
-import { DeckUpdatesWatcher } from "../modInstall";
+import { deckRoutes, DeckUpdatesWatcher, moreDeckTabs, nexusName, usePageHere } from "../modInstall";
 import { startWords } from "../shell/startProgress";
 import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
 import { QuitDialog } from "./dialogs";
@@ -69,14 +69,16 @@ export const TABS = [
   { to: "/deck/settings" },
 ] as const;
 
-type Tab = typeof TABS[number];
+/** One of ours, or one that not every build has (../modInstall), with its own word. */
+type Tab = typeof TABS[number] | { to: `/deck/${string}` & {}; readonly label: string };
 /** A tab's word, in the current language. */
 export function tabLabel(tab: Tab, newLook = false): string {
+  if ("label" in tab) return tab.label;
   switch (tab.to) {
     case "/deck": return t(newLook ? "newLook.deck.tabPlay" : "deck.app.tabs.home");
     case "/deck/mods": return t("deck.app.tabs.mods");
     case "/deck/add": return t("deck.app.tabs.addMods");
-    case "/deck/catalog": return t("deck.app.tabs.catalog");
+    case "/deck/catalog": return nexusName() ?? t("deck.app.tabs.catalog");
     case "/deck/kiln": return t(newLook ? "newLook.deck.tabRuntime" : "deck.app.tabs.kiln");
     case "/deck/editor": return t("deck.app.tabs.editor");
     case "/deck/community": return t("community.deck.tab");
@@ -85,19 +87,24 @@ export function tabLabel(tab: Tab, newLook = false): string {
   }
 }
 /** Routes hidden from the streamlined New Look top tab bar (still routable; reachable via Mods, Select/View and Start Menu). */
-const NEW_LOOK_HIDDEN = new Set<Tab["to"]>(["/deck/add", "/deck/catalog", "/deck/help"]);
+const NEW_LOOK_HIDDEN = new Set<string>(["/deck/add", "/deck/catalog", "/deck/help"]);
 const normPath = (path: string) => path.replace(/\/+$/, "");
 
 /** The tabs this launcher shows: Catalog only with Nexus, Community only while it is shown.
  *  When `newLook` is active, Add mods, Catalog and Help leave the top LB/RB bar for a crisp 5-6 tab strip. */
-const tabsFor = (nexus: boolean, community: boolean, newLook = false): readonly Tab[] =>
-  TABS.filter((x) =>
+const tabsFor = (nexus: boolean, community: boolean, newLook = false, more: readonly Tab[] = []): readonly Tab[] =>
+  [TABS[0], ...more, ...TABS.slice(1)].filter((x) =>
     (nexus || x.to !== "/deck/catalog")
     && (community || x.to !== "/deck/community")
     && (!newLook || !NEW_LOOK_HIDDEN.has(x.to)));
+/** The tabs of this launcher now, with the ones of this build. */
+function useTabs(newLook: boolean): readonly Tab[] {
+  const here = usePageHere();
+  return tabsFor(useNexusEnabled(), useShown(), newLook, moreDeckTabs().filter((x) => here(x.to.slice("/deck/".length))));
+}
 const activeTabOf = (path: string, tabs: readonly Tab[], newLook: boolean) => {
   const p = normPath(path);
-  const direct = tabs.findIndex((x) => x.to === p);
+  const direct = tabs.findIndex((x) => x.to === p || ("label" in x && p.startsWith(`${x.to}/`)));
   if (direct >= 0) return direct;
   if (newLook && (p === "/deck/add" || p === "/deck/catalog")) return tabs.findIndex((x) => x.to === "/deck/mods");
   return newLook ? -1 : 0;
@@ -259,7 +266,7 @@ export default function DeckApp() {
   // the new look's ember glimmers and entrances stop with the fire (ui/motion.ts; its CSS: theme/newLook.css)
   // (33.12 Round 4) the forge eggs stop with them, in the same frame (shell/forgeEggs.ts)
   useLayoutEffect(() => { if (gameActive) { stopMotion(); cancelForgeEggs(); } }, [gameActive]);
-  const tabs = tabsFor(useNexusEnabled(), useShown(), newLook);
+  const tabs = useTabs(newLook);
   const tab = activeTabOf(loc.pathname, tabs, newLook);
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -272,7 +279,7 @@ export default function DeckApp() {
   // route that sends the player elsewhere).
   const asked = useRef<{ tab: number; at: number } | null>(null);
   if (asked.current?.tab === tab) asked.current = null;
-  const routeTab = TABS.find((x) => x.to === normPath(loc.pathname)) ?? tabs[Math.max(0, tab)] ?? TABS[0];
+  const routeTab: Tab = TABS.find((x) => x.to === normPath(loc.pathname)) ?? tabs[Math.max(0, tab)] ?? TABS[0];
   useEffect(() => { document.title = t("deck.app.docTitle", { tab: tabLabel(routeTab, newLook) }); }, [routeTab, newLook, t]);
   // (33.12 Round 3) L1/R1 slide the next screen in from the side of the shoulder pressed (deckMotion.ts slideFor): the
   // slide lasts while that screen is up, and any other way there (B, the Start menu) gets none
@@ -412,6 +419,7 @@ export default function DeckApp() {
           <Route path="add" element={<AddMods />} />
           <Route path="catalog" element={<NexusRoute home="/deck"><Catalog /></NexusRoute>} />
           <Route path="kiln" element={<Kiln />} />
+          {deckRoutes()}
           <Route path="editor" element={<Suspense fallback={<p className="deck-note">{t("deck.app.openingEditor")}</p>}><DeckEditor /></Suspense>} />
           <Route path="community" element={<DeckCommunity />} />
           <Route path="help" element={<Help />} />
@@ -563,7 +571,7 @@ function MenuDialog({ onClose }: { onClose: () => void }) {
   // Start Menu always lists every available Deck screen (including Help, Add mods, Catalog) in both Classic and New Look.
   // Hearth Dusk took Help off the LB/RB bar: "Help & support" heads the menu instead (33.12; the Deck tester's and every
   // player's path to support)
-  const tabs = tabsFor(useNexusEnabled(), useShown(), false).filter((x) => !newLook || x.to !== "/deck/help");
+  const tabs = useTabs(false).filter((x) => !newLook || x.to !== "/deck/help");
   const path = normPath(loc.pathname);
   const cur = tabs.findIndex((x) => x.to === path);
   if (quit) return <QuitDialog onClose={() => { setQuit(false); onClose(); }} />;

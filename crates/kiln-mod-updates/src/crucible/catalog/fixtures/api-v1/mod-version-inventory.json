@@ -1,0 +1,59 @@
+{
+  "id": "mv_y27sxhonng7a6nb2rxyjlbjxga",
+  "project": {
+    "id": "prj_qy2jnln2uelrgnv7l4aajb4n63",
+    "slug": "steady-lanterns",
+    "title": "Steady Lanterns"
+  },
+  "version": "1.5.0",
+  "channel": "release",
+  "state": "held",
+  "stateAt": "2026-12-19T11:30:00.000Z",
+  "stateReason": "inventory",
+  "published": null,
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "client",
+  "changelog": "- Lantern light follows you under water (a native hook).",
+  "files": [
+    {
+      "role": "primary",
+      "name": "steady-lanterns-1.5.0.kiln",
+      "sha256": "150776cacdcea3782fe92e95538e93090a7db50ade19bad70949259f809320fa",
+      "size": 319692
+    }
+  ],
+  "parts": [],
+  "deps": [],
+  "downloads": 0,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 3,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "verified",
+    "kiln": "0.2.0-dev.33.19",
+    "api": "0.2.68",
+    "at": "2026-12-19T11:29:00.000Z"
+  },
+  "review": {
+    "state": "pending-after-publish",
+    "scannedAt": null,
+    "reviewedAt": null,
+    "facts": [
+      {
+        "id": "native-code",
+        "label": "Contains native code"
+      }
+    ]
+  },
+  "record": null
+}

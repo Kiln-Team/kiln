@@ -82,6 +82,10 @@ function runtimeFileText(detail: unknown): string | null {
   }
 }
 
+const moreWords: ((e: KilnError) => string | null)[] = [];
+/** A part of the launcher that has words of its own for some errors (null: not one of them) adds them here. */
+export const addErrorWords = (f: (e: KilnError) => string | null) => void moreWords.push(f);
+
 // A mixed drop keeps only each skipped item's reason. Translate the same Kiln messages as
 // structured refusals, leaving arbitrary diagnostics and filenames untouched.
 export function importReason(message: string): string {
@@ -134,7 +138,7 @@ function importText(k: KilnError): string {
 
 /** `e` as the player reads it: its message, or the same in their language where the backend says what it is. */
 export function inWords(e: KilnError): KilnError {
-  const message = runtimeFileText(e.detail) ?? importText(e);
+  const message = runtimeFileText(e.detail) ?? moreWords.map((f) => f(e)).find((m) => m !== null) ?? importText(e);
   return message === e.message ? e : { ...e, message };
 }
 

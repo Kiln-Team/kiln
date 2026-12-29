@@ -89,8 +89,12 @@ pub fn path_of(dirs: &DataDirs) -> PathBuf {
 /// The player's choices. No file: the defaults (everything off).
 pub fn load(dirs: &DataDirs) -> Loaded {
     let off = |trouble| Loaded { choices: Choices::default(), trouble };
-    let raw = match std::fs::read(path_of(dirs)) {
-        Ok(raw) => raw,
+    let path = path_of(dirs);
+    let raw = match std::fs::symlink_metadata(&path) {
+        Ok(_) => match crate::quick::read_in_memory(&path) {
+            Ok(raw) => raw,
+            Err(_) => return off(Some(Trouble::Unreadable)),
+        },
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return off(None),
         Err(_) => return off(Some(Trouble::Unreadable)),
     };
@@ -151,13 +155,16 @@ pub fn set_server(dirs: &DataDirs, server: &str, on: bool) -> Result<Choices> {
 
 /// One mod's choice.
 pub fn set_mod(dirs: &DataDirs, kind: ModKind, id: &str, choice: Choice) -> Result<Choices> {
-    change(dirs, |c| match choice {
-        Choice::Ask => {
-            c.mods.remove(&key(kind, id));
-        }
-        _ => {
-            c.mods.insert(key(kind, id), choice);
-        }
+    set_mods(dirs, &[(kind, id.to_string())], choice)
+}
+
+/// One choice for several mods.
+pub fn set_mods(dirs: &DataDirs, mods: &[(ModKind, String)], choice: Choice) -> Result<Choices> {
+    change(dirs, |c| for (kind, id) in mods {
+        match choice {
+            Choice::Ask => c.mods.remove(&key(*kind, id)),
+            _ => c.mods.insert(key(*kind, id), choice),
+        };
     })
 }
 

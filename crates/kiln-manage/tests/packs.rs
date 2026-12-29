@@ -3,15 +3,22 @@
 #![cfg(feature = "zip")]
 
 use kiln_manage::library::{self, LibraryRef};
+use kiln_manage::manifest::ModKind;
+use kiln_manage::modpack::linked::{self, LinkedSource};
 use kiln_manage::modpack::merge::Pick;
 use kiln_manage::modpack::pack::{self, BuildRequest, InstallRequest, OverrideSpec, PartSide, UpdateRequest};
 use kiln_manage::modpack::{self, ModpackSource};
 use kiln_manage::paths::DataDirs;
 use kiln_manage::profile::{self, ProfileMod};
-use kiln_manage::task::NoProgress;
+use kiln_manage::task::{NoProgress, Progress};
 use kiln_manage::{ErrorCode, jsonc};
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+#[path = "../src/quick/deadline.rs"]
+mod deadline;
 
 struct Tmp(PathBuf);
 impl Drop for Tmp {
@@ -125,6 +132,56 @@ fn a_pack_is_built_deterministically_from_a_profile_and_verifies() {
     assert_eq!(e.code, ErrorCode::Unsupported);
     assert!(e.message.contains("Crucible pack"), "{}", e.message);
     assert_eq!(pack::peek_format(&a.file).unwrap(), 2);
+}
+
+/// A pack with no linked mod is written as format 2, as before there were linked mods: this index, byte for byte.
+#[test]
+fn a_pack_without_a_link_is_written_byte_for_byte_as_before() {
+    let t = tmp("format2");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let alpha = find(&import(&dirs, &[kiln_mod(&t.0, "alpha", "1.0.0")]), "alpha");
+    let mut p = profile::create(&dirs, "Fixed", None).unwrap();
+    p.mods.kiln = vec![pm(&alpha, true)];
+    profile::save(&dirs, &p).unwrap();
+    let req = BuildRequest { profile: p.id.clone(), version: "1.0.0".into(), ..Default::default() };
+    let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
+    let mut index = String::new();
+    std::io::Read::read_to_string(&mut zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().by_name("kiln-modpack.json").unwrap(), &mut index).unwrap();
+    // from 1.0 on a pack takes every build of the release it was made for, its betas too
+    let tree = env!("CARGO_PKG_VERSION");
+    let kiln = if tree.starts_with("0.") { tree.to_string() } else { tree.replace("-dev", "-beta") };
+    let want = r#"{
+  "format": 2,
+  "kind": "pack",
+  "id": "fixed",
+  "name": "Fixed",
+  "version": "1.0.0",
+  "created": "CREATED",
+  "kiln": ">=KILN",
+  "api": ">=API",
+  "mods": [
+    {
+      "kind": "kiln",
+      "id": "alpha",
+      "version": "1.0.0",
+      "path": "mods/kiln/alpha",
+      "hash": "HASH",
+      "dep": "required"
+    }
+  ],
+  "order": {
+    "kiln": [
+      "alpha"
+    ],
+    "late": []
+  }
+}
+"#
+    .replace("CREATED", built.index.created.as_deref().unwrap())
+    .replace("KILN", &kiln)
+    .replace("API", kiln_manage::profile::KILN_API)
+    .replace("HASH", &alpha.hash);
+    assert_eq!(index, want);
 }
 
 /// A copy of `file` with one more entry, or one entry's bytes changed.
@@ -266,8 +323,19 @@ fn install_update_undo_uninstall_an_instance() {
     let inst = pack::instance(&dirs, &ip).unwrap().unwrap();
     assert_eq!((inst.version.as_str(), inst.previous.as_deref()), ("1.1.0", Some("1.0.0")));
 
-    // undo: the instance as it was before the update
-    let back = pack::undo(&dirs, &ip).unwrap();
+    // a version taken down since is not put back, and then nothing changes (a build without the update engine takes
+    // nothing as taken down: it has nothing that could say so)
+    {
+        let e = pack::undo_unless(&dirs, &ip, &|r| r.id == "pack.ember-run" && r.version == "1.0.0").unwrap_err();
+        assert_eq!((e.code, &e.detail.as_ref().unwrap()["reason"]), (ErrorCode::Refused, &serde_json::json!("pulled")), "{e:?}");
+        assert!(e.message.contains("1.0.0") && e.message.contains("Nothing was changed"), "{}", e.message);
+        assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.1.0");
+        assert!(profile::get(&dirs, &ip).unwrap().mods.kiln.iter().any(|m| m.id == "gamma"));
+        assert_eq!(json_of(&cfg.join("alpha.json")), serde_json::json!({ "range": 30, "smash": true }));
+    }
+
+    // undo: the instance as it was before the update (alpha stays as it is, so what is said of it doesn't count)
+    let back = pack::undo_unless(&dirs, &ip, &|r| r.id == "alpha").unwrap();
     assert!(!back.mods.kiln.iter().any(|m| m.id == "gamma"));
     assert_eq!(json_of(&cfg.join("alpha.json")), serde_json::json!({ "range": 30, "smash": false }));
     assert_eq!(pack::instance(&dirs, &ip).unwrap().unwrap().version, "1.0.0");
@@ -1199,6 +1267,548 @@ fn a_client_only_mod_a_pack_lists_for_the_server_is_named_as_left_out() {
     assert_eq!(r.left_out, ["hud-tweaks"], "{r:?}");
 }
 
+// ------------------------------------------------------------------------- format 3: mods the pack points to
+
+/// The format-2 example of the schema (today's fixture).
+fn example() -> (Vec<u8>, pack::PackIndex) {
+    let raw = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schema/examples/kiln-pack.json")).unwrap();
+    let ix = serde_json::from_slice(&raw).unwrap();
+    (raw, ix)
+}
+
+/// The pack's mod `id` points to a version on kiln.nexus instead of being carried: format 3.
+fn point(ix: &mut pack::PackIndex, id: &str) {
+    ix.format = 3;
+    let m = ix.mods.iter_mut().find(|m| m.id == id).unwrap();
+    m.file = None;
+    m.source = Some(pack::ModSource { kind: "kiln.nexus".into(), project: id.into(), version: "mv_aaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+        sha256: "a".repeat(64), size: 100 });
+}
+
+#[test]
+fn a_format_2_pack_is_read_and_written_byte_for_byte() {
+    let (raw, ix) = example();
+    pack::check_index(&ix).unwrap();
+    assert_eq!(pack::format_of(&ix.mods), 2);
+    let mut out = serde_json::to_vec_pretty(&ix).unwrap();
+    out.push(b'\n');
+    assert_eq!(String::from_utf8(out).unwrap(), String::from_utf8(raw).unwrap());
+}
+
+#[test]
+fn format_3_is_for_packs_that_point_to_kiln_nexus_and_only_those() {
+    let mut p = example().1;
+    point(&mut p, "kiln-auto-loot");
+    pack::check_index(&p).unwrap();
+    assert_eq!(pack::format_of(&p.mods), 3);
+    // written with the entry's source and no file, and read back the same
+    let v = serde_json::to_value(&p).unwrap();
+    assert_eq!(v["format"], 3);
+    assert_eq!(v["mods"][0]["source"], serde_json::json!({ "type": "kiln.nexus", "project": "kiln-auto-loot",
+        "version": "mv_aaaaaaaaaaaaaaaaaaaaaaaaaa", "sha256": "a".repeat(64), "size": 100 }));
+    assert!(v["mods"][0].get("file").is_none() && v["mods"][1].get("source").is_none());
+    assert_eq!(serde_json::from_value::<pack::PackIndex>(v).unwrap(), p);
+
+    let wrong = |change: &dyn Fn(&mut pack::PackIndex), says: &str| {
+        let mut bad = p.clone();
+        change(&mut bad);
+        let e = pack::check_index(&bad).unwrap_err();
+        assert!(e.message.contains(says), "{says:?}: {}", e.message);
+    };
+    fn src(p: &mut pack::PackIndex) -> &mut pack::ModSource {
+        p.mods[0].source.as_mut().unwrap()
+    }
+    wrong(&|p| p.format = 2, "needs format 3");
+    wrong(&|p| p.mods[0].source = None, "without a mods[].source");
+    wrong(&|p| p.format = 4, "format 4");
+    wrong(&|p| p.mods[0].file = Some(pack::StoredFile { sha256: "b".repeat(64), size: 1, url: None }), "never stand together");
+    wrong(&|p| src(p).project = "Not A Word".into(), "address word");
+    wrong(&|p| src(p).version = "1.0.0".into(), "version id");
+    wrong(&|p| src(p).sha256 = "zz".into(), "source.sha256");
+    wrong(&|p| src(p).size = 0, "source.size");
+    wrong(&|p| src(p).size = pack::MAX_FILE + 1, "source.size");
+    // a kind of source from a later Kiln, whatever else it says
+    let mut later = serde_json::to_value(&p).unwrap();
+    later["mods"][0]["source"] = serde_json::json!({ "type": "elsewhere" });
+    let e = pack::check_index(&serde_json::from_value(later).unwrap()).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Unsupported);
+    assert!(e.message.contains("needs a newer Kiln"), "{}", e.message);
+    // several mods of one version name one file
+    let mut two = p.clone();
+    point(&mut two, "minimap");
+    pack::check_index(&two).unwrap();
+    two.mods[2].source.as_mut().unwrap().size = 101;
+    let e = pack::check_index(&two).unwrap_err();
+    assert!(e.message.contains("differ from another mod's"), "{}", e.message);
+    // two mods in one place, as Windows compares names
+    wrong(&|p| {
+        let mut twin = p.mods[0].clone();
+        twin.id = twin.id.to_uppercase();
+        twin.path = format!("mods/kiln/{}", twin.id);
+        p.mods.push(twin);
+    }, "is another mod's too");
+    // an index may hold megabytes of text: a message repeats the start of it
+    let long = "x".repeat(1 << 20);
+    for change in [&(|p: &mut pack::PackIndex, s: &str| src(p).project = s.into()) as &dyn Fn(&mut pack::PackIndex, &str), &|p, s| src(p).version = s.into(), &|p, s| src(p).kind = s.into()] {
+        let mut bad = p.clone();
+        change(&mut bad, &long);
+        let e = pack::check_index(&bad).unwrap_err();
+        assert!(e.message.len() < 400 && serde_json::to_string(&e.detail).unwrap().len() < 1000, "{} bytes", e.message.len());
+    }
+}
+
+/// `built` with its mods `ids` pointed to kiln.nexus: format 3, and no file of them in the zip.
+fn pointed_copy(built: &Path, to: &Path, ids: &[&str]) {
+    use std::io::{Read, Write};
+    let mut src = zip::ZipArchive::new(std::fs::File::open(built).unwrap()).unwrap();
+    let mut w = zip::ZipWriter::new(std::fs::File::create(to).unwrap());
+    let gone: Vec<String> = ids.iter().map(|id| format!("mods/kiln/{id}/")).collect();
+    for i in 0..src.len() {
+        let mut e = src.by_index(i).unwrap();
+        let name = e.name().unwrap().to_string();
+        if gone.iter().any(|g| name.starts_with(g)) {
+            continue;
+        }
+        let mut data = Vec::new();
+        e.read_to_end(&mut data).unwrap();
+        if name == "kiln-modpack.json" {
+            let mut ix: pack::PackIndex = serde_json::from_slice(&data).unwrap();
+            for (k, id) in ids.iter().enumerate() {
+                point(&mut ix, id);
+                // each its own file
+                let m = ix.mods.iter_mut().find(|m| m.id == *id).unwrap();
+                m.source.as_mut().unwrap().version = format!("mv_{}", char::from(b'a' + k as u8).to_string().repeat(26));
+            }
+            data = serde_json::to_vec_pretty(&ix).unwrap();
+        }
+        w.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(&data).unwrap();
+    }
+    w.finish().unwrap();
+}
+
+/// Where linked mods come from in these tests: the creator's folders, with what it is told to say, and a note of each ask.
+#[derive(Default)]
+struct Shelf {
+    files: BTreeMap<String, PathBuf>,
+    gone: Vec<&'static str>,
+    /// Taken down between the look and the switch.
+    pulled: Cell<bool>,
+    asked: RefCell<Vec<String>>,
+    /// This provider takes the lock itself when told that an update is complete.
+    on_installed: Option<DataDirs>,
+}
+
+impl Shelf {
+    fn note(&self, what: &str, needs: impl Iterator<Item = String>) {
+        self.asked.borrow_mut().push(format!("{what} {}", needs.collect::<Vec<_>>().join(",")));
+    }
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut self.asked.borrow_mut())
+    }
+}
+
+impl LinkedSource for Shelf {
+    fn look(&self, _: &str, needs: &[linked::Need], canceled: &dyn Fn() -> bool) -> kiln_manage::Result<Vec<(ModKind, String, String)>> {
+        if canceled() {
+            return Err(kiln_manage::Error::new(ErrorCode::Canceled, "Canceled."));
+        }
+        self.note("look", needs.iter().map(|n| n.m.id.clone()));
+        Ok(needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "taken-down".into())).collect())
+    }
+    fn fetch(&self, dirs: &DataDirs, _: &str, needs: &[linked::Need], _: u64, _: &mut dyn Progress) -> kiln_manage::Result<()> {
+        self.note("fetch", needs.iter().map(|n| n.m.id.clone()));
+        for n in needs {
+            library::import(dirs, &[self.files[&n.m.id].clone()], &mut NoProgress)?;
+        }
+        Ok(())
+    }
+    fn taken_back(&self, needs: &[linked::Need]) -> Vec<(ModKind, String, String)> {
+        needs.iter().filter(|n| self.gone.contains(&n.m.id.as_str())).map(|n| (n.m.kind, n.m.id.clone(), "taken-down".into())).collect()
+    }
+    fn check_again(&self, _: &str, needs: &[linked::Need]) -> kiln_manage::Result<()> {
+        self.note("again", needs.iter().map(|n| format!("{}{}", n.m.id, if n.had { " (had)" } else { "" })));
+        if self.pulled.get() {
+            return Err(kiln_manage::Error::new(ErrorCode::Refused, "alpha was taken down just now."));
+        }
+        Ok(())
+    }
+    fn installed(&self, mods: &[&pack::PackMod]) {
+        if let Some(dirs) = &self.on_installed {
+            let _held = kiln_manage::quick::hold(dirs).unwrap();
+        }
+        self.note("installed", mods.iter().map(|m| m.id.clone()));
+    }
+    fn check_entries(&self, _: &[LibraryRef]) -> kiln_manage::Result<()> {
+        Ok(())
+    }
+}
+
+fn with<T>(shelf: &Rc<Shelf>, f: impl FnOnce() -> T) -> T {
+    linked::with_linked(Some(shelf.clone()), f)
+}
+
+/// A creator's pack 1.0.0 (alpha on; beta optional, off) and the same pack with alpha linked, and with both linked.
+struct Linked {
+    t: Tmp,
+    creator: DataDirs,
+    pid: String,
+    built: PathBuf,
+    one: PathBuf,
+    both: PathBuf,
+}
+
+fn linked_packs(tag: &str) -> Linked {
+    let t = tmp(tag);
+    let creator_dirs = DataDirs::at(t.0.join("creator"));
+    let pid = creator(&creator_dirs, &t.0);
+    let built = pack::build(&creator_dirs, &request(&pid, &t.0, "1.0.0"), &t.0.join("out"), &mut NoProgress).unwrap().file;
+    let one = t.0.join("one.kilnpack");
+    pointed_copy(&built, &one, &["alpha"]);
+    let both = t.0.join("both.kilnpack");
+    pointed_copy(&built, &both, &["alpha", "beta"]);
+    Linked { creator: creator_dirs, pid, built, one, both, t }
+}
+
+impl Linked {
+    fn shelf(&self) -> Shelf {
+        Shelf { files: ["alpha", "beta"].map(|id| (id.to_string(), self.t.0.join(format!("src/{id}-1.0.0")))).into(), ..Default::default() }
+    }
+    fn friend(&self, name: &str) -> DataDirs {
+        DataDirs::at(self.t.0.join(name))
+    }
+}
+
+fn from_file(file: &Path) -> ModpackSource {
+    ModpackSource::Path { path: file.to_path_buf(), sha256: None }
+}
+
+fn ask(file: &Path, beta: Option<bool>) -> InstallRequest {
+    InstallRequest { source: from_file(file), consent: true, allow_http: false, name: None,
+        optional: beta.map(|b| ("beta".to_string(), b)).into_iter().collect(), activate: None }
+}
+
+fn server_at(t: &Path, tag: &str) -> (PathBuf, kiln_manage::server::instance::ServerInstance) {
+    let server = t.join(tag);
+    put(&server, "enshrouded_server.json", br#"{ "name": "Isles", "queryPort": 15637, "gameSettings": {} }"#);
+    let inst = kiln_manage::server::instance::steam_instance(tag, &server, None);
+    (server, inst)
+}
+
+fn server_ask(file: &Path) -> pack::ServerInstallRequest {
+    pack::ServerInstallRequest { source: from_file(file), consent: true, allow_http: false, optional: BTreeMap::new(), settings: true,
+        modpack_out: None, answers: Default::default() }
+}
+
+fn enabled(p: &profile::Profile, id: &str) -> Option<bool> {
+    p.mods.kiln.iter().find(|m| m.id == id).map(|m| m.enabled)
+}
+
+#[test]
+fn a_linked_mod_the_library_has_installs_and_one_it_lacks_is_the_players_to_add() {
+    let l = linked_packs("linked-hand");
+    // reading the pack says which mod is not in the file
+    let read = pack::read(&l.one, None, None).unwrap();
+    assert_eq!(read.index.format, 3);
+    assert_eq!(read.absent.iter().collect::<Vec<_>>(), ["alpha"]);
+    assert_eq!(pack::peek_format(&l.one).unwrap(), 3);
+    let e = modpack::verify(&l.one, None).unwrap_err();
+    assert!(e.message.contains("Crucible pack (format 3)") && e.message.contains("install it as a pack"), "{}", e.message);
+
+    let dirs = l.friend("friend");
+    let seen = pack::inspect(&dirs, &l.one, None).unwrap().linked.unwrap();
+    assert_eq!((seen.count, seen.missing, seen.fetches, seen.cant.len()), (1, 1, false, 1));
+    assert!(seen.cant[0].why.is_empty() && !seen.cant[0].optional);
+    let refused = |e: kiln_manage::Error, have: &str| {
+        assert_eq!(e.code, ErrorCode::NotFound, "{e:?}");
+        assert_eq!(e.message, format!("This pack doesn't carry 1 of its mods: alpha 1.0.0{have}. Add it to your Library, then install it again."));
+        assert!(linked::is_about(&e), "{e:?}");
+        assert!(!e.message.contains("kiln.nexus"));
+    };
+    refused(pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap_err(), "");
+    // the server part, a plan for a server and the maker's own update say the same, and nothing was written
+    let (server, inst) = server_at(&l.t.0, "server");
+    refused(pack::install_server(&dirs, &inst, &server_ask(&l.one), &mut NoProgress).unwrap_err(), "");
+    refused(pack::plan_server(&dirs, &inst, &server_ask(&l.one), &mut NoProgress).unwrap_err(), "");
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+    assert!(pack::instances(&dirs).unwrap().is_empty());
+    assert!(!server.join("kiln").exists());
+
+    // another version of it is not it
+    let old = kiln_mod(&l.t.0, "alpha", "0.9.0");
+    import(&dirs, std::slice::from_ref(&old));
+    refused(pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap_err(), " (your Library has 0.9.0)");
+    // the same number with other contents is not it either, and the message says so
+    let other = l.t.0.join("src/alpha-other");
+    put(&other, "kiln.mod.json", br#"{ "id": "alpha", "version": "1.0.0", "apiVersion": "0.2", "entryAssembly": "M.dll", "side": "both" }"#);
+    put(&other, "M.dll", b"another alpha 1.0.0");
+    import(&dirs, std::slice::from_ref(&other));
+    refused(pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap_err(), " (your Library has a 1.0.0 with other contents)");
+    let seen = pack::inspect(&dirs, &l.one, None).unwrap().linked.unwrap();
+    assert!(seen.cant[0].same, "{:?}", seen.cant);
+    // exactly that one, added by hand: it installs, here and on the server
+    import(&dirs, &[l.t.0.join("src/alpha-1.0.0")]);
+    let done = pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress).unwrap();
+    assert_eq!(enabled(&done.profile, "alpha"), Some(true));
+    assert!(pack::lacking_of(&dirs, &done.profile.id).unwrap().is_empty());
+    pack::install_server(&dirs, &inst, &server_ask(&l.one), &mut NoProgress).unwrap();
+    assert!(server.join("kiln/mods/alpha").is_dir());
+    // the creator has it already: their own profile takes their pack
+    pack::update_own(&l.creator, &l.pid, &l.one, None, &mut NoProgress).unwrap();
+    // nothing of a linked mod is a stored file, and none goes into a file put together from parts
+    let mut stored = read.index.clone();
+    let file = pack::StoredFile { sha256: "c".repeat(64), size: 7, url: None };
+    stored.mods.iter_mut().filter(|m| m.source.is_none()).for_each(|m| m.file = Some(file.clone()));
+    stored.layer.as_mut().unwrap().file = Some(file);
+    let ids = |found: Vec<(String, pack::StoredFile)>| found.into_iter().map(|(id, _)| id).collect::<Vec<_>>();
+    assert_eq!(ids(pack::lacking(&l.friend("empty"), &stored).unwrap()), ["beta", "pack.ember-run"]);
+    assert_eq!(ids(pack::lacking_cheap(&l.friend("empty"), &stored, &|_| false).unwrap()), ["beta", "pack.ember-run"]);
+    let out = l.t.0.join("assembled.kilnpack");
+    let blobs = read.overrides.values().map(|b| (kiln_manage::hash::sha256_hex(b), b.clone())).collect();
+    pack::assemble(&dirs, &read.index, &BTreeMap::new(), &blobs, &out).unwrap();
+    assert_eq!(pack::read(&out, None, None).unwrap().absent.iter().collect::<Vec<_>>(), ["alpha"]);
+}
+
+#[test]
+fn a_taken_down_mod_the_library_has_is_marked_before_the_install_and_a_look_stops_when_canceled() {
+    let l = linked_packs("linked-marked");
+    let dirs = l.friend("has-it");
+    import(&dirs, &[l.t.0.join("src/alpha-1.0.0")]);
+    let shelf = Rc::new(Shelf { gone: vec!["alpha"], ..l.shelf() });
+    let seen = with(&shelf, || pack::inspect(&dirs, &l.one, None)).unwrap().linked.unwrap();
+    assert_eq!((seen.missing, seen.cant.iter().map(|c| (c.id.as_str(), c.why.as_str())).collect::<Vec<_>>()), (0, vec![("alpha", "taken-down")]));
+    // nothing is marked while the site takes it
+    let seen = with(&Rc::new(l.shelf()), || pack::inspect(&dirs, &l.one, None)).unwrap().linked.unwrap();
+    assert!(seen.cant.is_empty(), "{:?}", seen.cant);
+
+    // canceled: nothing is looked up, nothing is fetched, nothing is written
+    struct Canceled;
+    impl Progress for Canceled {
+        fn report(&mut self, _: Option<f32>, _: &str) {}
+        fn canceled(&self) -> bool {
+            true
+        }
+    }
+    let shelf = Rc::new(l.shelf());
+    let empty = l.friend("empty");
+    let e = with(&shelf, || pack::install(&empty, None, &ask(&l.one, None), &mut Canceled)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
+    assert_eq!(shelf.asked(), Vec::<String>::new());
+    assert!(library::list(&empty, None).unwrap().is_empty());
+}
+
+#[test]
+fn linked_mods_are_all_looked_up_first_and_asked_about_again_before_the_switch() {
+    let l = linked_packs("linked-fetch");
+    // healthy: looked up, fetched, asked again, told
+    let dirs = l.friend("healthy");
+    let shelf = Rc::new(l.shelf());
+    let seen = with(&shelf, || pack::inspect(&dirs, &l.one, None)).unwrap().linked.unwrap();
+    assert_eq!((seen.download, seen.fetches, seen.cant.len()), (100, true, 0));
+    assert_eq!(shelf.asked(), ["look alpha"]);
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress)).unwrap();
+    assert_eq!(shelf.asked(), ["look alpha", "fetch alpha", "again alpha", "installed alpha"]);
+    assert_eq!(enabled(&done.profile, "alpha"), Some(true));
+    assert!(done.imported.iter().any(|r| r.id == "alpha"));
+    // the Library has it now: nothing is looked up or fetched again
+    with(&shelf, || pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress)).unwrap();
+    assert_eq!(shelf.asked(), ["again alpha", "installed alpha"]);
+
+    // one that can't be had stops everything before anything is written, all of them named at once
+    let dirs = l.friend("gone");
+    let shelf = Rc::new(Shelf { gone: vec!["alpha", "beta"], ..l.shelf() });
+    let e = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap_err();
+    let why = linked::plain("taken-down");
+    assert_eq!(e.message, format!("Ember run needs mods that can't be had: alpha 1.0.0: {why}, beta 1.0.0: {why}. Nothing was changed."));
+    assert_eq!(e.detail.as_ref().unwrap()["optionalOnly"], false);
+    assert_eq!(shelf.asked(), ["look alpha,beta"]);
+    assert!(library::list(&dirs, None).unwrap().is_empty());
+    assert!(pack::instances(&dirs).unwrap().is_empty());
+
+    // taken down between the look and the switch: no profile
+    let dirs = l.friend("pulled");
+    let shelf = Rc::new(l.shelf());
+    shelf.pulled.set(true);
+    let e = with(&shelf, || pack::install(&dirs, None, &ask(&l.one, None), &mut NoProgress)).unwrap_err();
+    assert!(e.message.contains("taken down just now"), "{}", e.message);
+    assert!(linked::is_about(&e));
+    assert!(pack::instances(&dirs).unwrap().is_empty());
+    assert_eq!(profile::list(&dirs).unwrap().len(), 0);
+}
+
+#[test]
+fn an_optional_linked_mod_that_is_off_is_not_fetched_and_one_that_is_gone_can_be_left_out() {
+    let l = linked_packs("linked-optional");
+    let dirs = l.friend("off");
+    let shelf = Rc::new(Shelf { gone: vec!["beta"], ..l.shelf() });
+    // beta is off by default: it is neither looked up nor fetched, and the profile lists it switched off
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, None), &mut NoProgress)).unwrap();
+    assert_eq!(shelf.asked(), ["look alpha", "fetch alpha", "again alpha", "installed alpha"]);
+    assert_eq!((enabled(&done.profile, "alpha"), enabled(&done.profile, "beta")), (Some(true), Some(false)));
+    let pid = done.profile.id.clone();
+    assert!(pack::lacking_of(&dirs, &pid).unwrap().is_empty(), "a switched-off mod is not missing");
+    // switched on by hand: it is missing, with its size, and "Download missing mods" gets it without a pack file
+    let mut p = profile::get(&dirs, &pid).unwrap();
+    p.mods.kiln.iter_mut().find(|m| m.id == "beta").unwrap().enabled = true;
+    profile::save(&dirs, &p).unwrap();
+    let lacking = pack::lacking_of(&dirs, &pid).unwrap();
+    assert_eq!((lacking.ids().into_iter().collect::<Vec<_>>(), lacking.download), (vec!["beta".to_string()], 100));
+    let repair = pack::RepairRequest { profile: pid.clone(), source: None, allow_http: false };
+    let e = with(&shelf, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap_err();
+    assert!(e.message.contains(&format!("beta 1.0.0: {}", linked::plain("taken-down"))), "{}", e.message);
+    let shelf = Rc::new(l.shelf());
+    let r = with(&shelf, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap();
+    assert_eq!((r.imported.len(), r.downloaded, r.left.len()), (1, 100, 0));
+    assert_eq!(shelf.asked(), ["look beta", "fetch beta"]);
+
+    // asked for and gone: refused as optional only; without it the pack installs
+    let dirs = l.friend("on");
+    let shelf = Rc::new(Shelf { gone: vec!["beta"], ..l.shelf() });
+    let e = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap_err();
+    assert_eq!(e.detail.as_ref().unwrap()["optionalOnly"], true);
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(false)), &mut NoProgress)).unwrap();
+    assert_eq!(enabled(&done.profile, "beta"), Some(false));
+    assert!(!done.instance.optional["beta"]);
+}
+
+fn linked_update(l: &Linked) -> (PathBuf, PathBuf) {
+    // version 2.0.0 of the pack has a new alpha, linked
+    let v2 = kiln_mod(&l.t.0, "alpha", "1.1.0");
+    let refs = import(&l.creator, std::slice::from_ref(&v2));
+    let mut p = profile::get(&l.creator, &l.pid).unwrap();
+    p.mods.kiln[0] = pm(&find(&refs, "alpha"), true);
+    profile::save(&l.creator, &p).unwrap();
+    let two_full = pack::build(&l.creator, &request(&l.pid, &l.t.0, "2.0.0"), &l.t.0.join("out2"), &mut NoProgress).unwrap().file;
+    let two = l.t.0.join("two.kilnpack");
+    pointed_copy(&two_full, &two, &["alpha"]);
+    (v2, two)
+}
+
+#[test]
+fn a_linked_update_releases_the_lock_before_notifying_and_undo_checks_the_locked_copy() {
+    deadline::run(|| {
+        let l = linked_packs("linked-lock");
+        let (v2, two) = linked_update(&l);
+        let dirs = l.friend("friend");
+        let pid = pack::install(&dirs, None, &ask(&l.built, None), &mut NoProgress).unwrap().profile.id;
+        let shelf = Rc::new(Shelf {
+            files: [("alpha".to_string(), v2)].into(), on_installed: Some(dirs.clone()), ..Default::default()
+        });
+        let result = with(&shelf, || pack::update_now(&dirs, &update_of(&pid, &two), &mut |_| Ok(false), &mut NoProgress)).unwrap();
+        assert_eq!(result.updated.unwrap().instance.version, "2.0.0");
+        assert_eq!(shelf.asked(), ["look alpha", "fetch alpha", "again alpha", "installed alpha"]);
+        let checked = Cell::new(false);
+        let refused = pack::undo_unless(&dirs, &pid, &|r| {
+            assert!(kiln_manage::quick::try_hold(&dirs).unwrap().is_none());
+            checked.set(true);
+            r.id == "alpha"
+        });
+        assert!(checked.get() && refused.is_err());
+        assert_eq!(pack::instance(&dirs, &pid).unwrap().unwrap().version, "2.0.0");
+        pack::undo_unless(&dirs, &pid, &|_| false).unwrap();
+        assert_eq!(pack::instance(&dirs, &pid).unwrap().unwrap().version, "1.0.0");
+        assert!(kiln_manage::quick::try_hold(&dirs).unwrap().is_some());
+    });
+}
+
+#[test]
+fn an_update_to_linked_mods_is_all_or_nothing_and_one_that_waits_says_why() {
+    deadline::run(queued_linked_update);
+}
+
+fn queued_linked_update() {
+    let l = linked_packs("linked-update");
+    let (v2, two) = linked_update(&l);
+    let dirs = l.friend("friend");
+    let ip = pack::install(&dirs, None, &ask(&l.built, None), &mut NoProgress).unwrap().profile.id;
+    let version = |dirs: &DataDirs| pack::instance(dirs, &ip).unwrap().unwrap().version;
+    let up = UpdateRequest { profile: ip.clone(), source: from_file(&two), consent: true, allow_http: false, optional: BTreeMap::new(),
+        resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: vec![] };
+    let e = pack::update(&dirs, &up, &mut NoProgress).unwrap_err();
+    assert!(e.message.contains("alpha 1.1.0 (your Library has 1.0.0)"), "{}", e.message);
+    assert_eq!(version(&dirs), "1.0.0");
+    let gone = Rc::new(Shelf { files: [("alpha".to_string(), v2.clone())].into(), gone: vec!["alpha"], ..Default::default() });
+    assert!(with(&gone, || pack::update(&dirs, &up, &mut NoProgress)).is_err());
+    assert_eq!(version(&dirs), "1.0.0");
+    let shelf = Rc::new(Shelf { files: [("alpha".to_string(), v2.clone())].into(), ..Default::default() });
+    let plan = with(&shelf, || pack::plan_update(&dirs, &ip, &two, None, &BTreeMap::new())).unwrap();
+    assert_eq!(plan.linked.as_ref().map(|s| (s.count, s.download)), Some((1, 100)));
+    assert_eq!(shelf.asked(), ["look alpha"]);
+
+    // the safe part while the game runs brings it; the switch is asked about again, and a refusal keeps it waiting
+    with(&shelf, || pack::stage_update(&dirs, &ip, &two, None, &|_| false, &BTreeMap::new(), &mut NoProgress)).unwrap();
+    assert_eq!(shelf.asked(), ["look alpha", "fetch alpha"]);
+    assert_eq!(version(&dirs), "1.0.0");
+    let queued = pack::Queued { version: "2.0.0".into(), source: from_file(&two), version_id: None, optional: BTreeMap::new(), resolve: BTreeMap::new(),
+        all: Some(Pick::Pack), drop: vec![], queued: "2026-01-01T00:00:00Z".into(), why: None };
+    pack::queue(&dirs, &ip, &queued).unwrap();
+    shelf.pulled.set(true);
+    let r = with(&shelf, || pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress)).unwrap();
+    assert!(r.updated.is_none());
+    assert_eq!(r.held.as_ref().map(|h| (h.message.as_str(), h.detail.as_ref().map(|d| d["reason"].clone()))),
+        Some(("alpha was taken down just now.", Some("linked-failed".into()))));
+    assert_eq!(pack::queued_of(&dirs, &ip).unwrap().why, r.held);
+    assert_eq!(version(&dirs), "1.0.0");
+    shelf.asked();
+    shelf.pulled.set(false);
+    let r = with(&shelf, || pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress)).unwrap();
+    assert_eq!(r.updated.unwrap().instance.version, "2.0.0");
+    assert!(pack::queued_of(&dirs, &ip).is_none());
+    assert_eq!(shelf.asked(), ["again alpha", "installed alpha"]);
+}
+
+#[test]
+fn an_optional_linked_mod_that_cant_be_had_is_left_off_a_server_and_a_repair() {
+    deadline::run(linked_server_install_and_repair);
+}
+
+fn linked_server_install_and_repair() {
+    let l = linked_packs("linked-gone");
+    let gone = Rc::new(Shelf { gone: vec!["beta"], ..l.shelf() });
+    let mut req = server_ask(&l.both);
+    req.optional.insert("beta".into(), true);
+
+    // a server: planned and put on without it, and both say which
+    let dirs = l.friend("host");
+    let (_, inst) = server_at(&l.t.0, "srv");
+    let plan = with(&gone, || pack::plan_server(&dirs, &inst, &req, &mut NoProgress)).unwrap();
+    assert_eq!(plan.gone.iter().map(|m| (m.id.as_str(), m.why.as_str(), m.optional)).collect::<Vec<_>>(), [("beta", "taken-down", true)]);
+    let done = with(&gone, || pack::install_server(&dirs, &inst, &req, &mut NoProgress)).unwrap();
+    assert_eq!(done.gone, plan.gone);
+    assert!(done.mods.iter().any(|m| m.id == "alpha") && !done.mods.iter().any(|m| m.id == "beta"), "{:?}", done.mods);
+    // a needed one stops it
+    let needed = Rc::new(Shelf { gone: vec!["alpha"], ..l.shelf() });
+    let (_, other) = server_at(&l.t.0, "srv2");
+    assert!(with(&needed, || pack::install_server(&l.friend("host2"), &other, &req, &mut NoProgress)).is_err());
+
+    // a repair brings the others back and leaves it missing
+    let dirs = l.friend("friend");
+    let shelf = Rc::new(l.shelf());
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap();
+    for m in &done.profile.mods.kiln {
+        let r = LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+        if m.id == "alpha" || m.id == "beta" {
+            library::remove(&dirs, &r, true).unwrap();
+        }
+    }
+    let r = with(&gone, || pack::repair_linked(&dirs, &done.profile.id, &mut NoProgress)).unwrap();
+    assert_eq!(r.imported.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["alpha"]);
+    assert_eq!(r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["beta"]);
+    assert_eq!(pack::lacking_of(&dirs, &done.profile.id).unwrap().linked, 1);
+
+    // also when mods the pack carries are missing with it: its file brings those back, beta stays missing
+    let dirs = l.friend("friend2");
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.both, Some(true)), &mut NoProgress)).unwrap();
+    for m in &done.profile.mods.kiln {
+        library::remove(&dirs, &LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }, true).unwrap();
+    }
+    let all = pack::lacking_of(&dirs, &done.profile.id).unwrap().missing.len();
+    assert!(all > 2, "the pack carries something too");
+    let repair = pack::RepairRequest { profile: done.profile.id.clone(), source: Some(from_file(&l.both)), allow_http: false };
+    let r = with(&gone, || pack::repair(&dirs, &repair, &mut NoProgress)).unwrap();
+    assert_eq!((r.left.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), r.imported.len(), r.downloaded), (vec!["beta"], all - 1, 100));
+}
+
 // ------------------------------------------------------------------------------------------------ the Kiln a pack needs
 
 /// The pack `file` with this `kiln` range instead of its own (None: it names none).
@@ -1217,10 +1827,6 @@ const TOO_OLD: &str = "This pack needs Kiln >=999. Update Kiln first.";
 fn refused_for_kiln(what: &str, e: kiln_manage::Error) {
     assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported, TOO_OLD), "{what}");
     assert_eq!(e.detail.unwrap()["kiln"], serde_json::json!({ "needs": ">=999", "ok": false }), "{what}");
-}
-
-fn from_file(file: &Path) -> ModpackSource {
-    ModpackSource::Path { path: file.to_path_buf(), sha256: None }
 }
 
 fn install_of(file: &Path) -> InstallRequest {
@@ -1250,7 +1856,7 @@ fn a_pack_file_that_needs_a_newer_kiln_goes_in_nowhere() {
     assert_eq!(serde_json::to_value(pack::plan_update(&dirs, &ip, &newer, None, &BTreeMap::new()).unwrap()).unwrap()["kiln"], fit);
     refused_for_kiln("update", pack::update(&dirs, &update_of(&ip, &newer), &mut NoProgress).unwrap_err());
     refused_for_kiln("update_now", pack::update_now(&dirs, &update_of(&ip, &newer), &mut |_| Ok(false), &mut NoProgress).unwrap_err());
-    refused_for_kiln("stage_update", pack::stage_update(&dirs, &ip, &newer, None, &|_| false, &mut NoProgress).unwrap_err());
+    refused_for_kiln("stage_update", pack::stage_update(&dirs, &ip, &newer, None, &|_| false, &BTreeMap::new(), &mut NoProgress).unwrap_err());
     assert_still_v1(&dirs, &ip, &alpha);
     assert!(!library::list(&dirs, None).unwrap().iter().any(|e| e.id == "gamma"), "its new mod stayed out");
 
@@ -1258,6 +1864,74 @@ fn a_pack_file_that_needs_a_newer_kiln_goes_in_nowhere() {
     let any = with_kiln(&v2.file, t.0.join("any.kilnpack"), None);
     pack::install(&new, None, &install_of(&any), &mut NoProgress).unwrap();
     assert_eq!(pack::update(&dirs, &update_of(&ip, &any), &mut NoProgress).unwrap().instance.version, "1.1.0");
+}
+
+/// A pack that points to its mods is refused for its range before one of them is asked for, whichever way it comes in.
+#[test]
+fn a_pack_that_needs_a_newer_kiln_asks_for_none_of_its_linked_mods() {
+    use kiln_manage::modpack::studio;
+    let l = linked_packs("kiln-linked");
+    let shelf = Rc::new(l.shelf());
+    let newer = with_kiln(&l.both, l.t.0.join("newer.kilnpack"), Some(">=999"));
+    let nothing = |what: &str, dirs: &DataDirs| {
+        assert_eq!(shelf.asked(), Vec::<String>::new(), "{what}");
+        assert!(!library::list(dirs, None).unwrap().iter().any(|e| e.id == "alpha" || e.id == "beta"), "{what}");
+    };
+
+    let new = l.friend("new");
+    refused_for_kiln("install", with(&shelf, || pack::install(&new, None, &ask(&newer, Some(true)), &mut NoProgress)).unwrap_err());
+    nothing("install", &new);
+    assert!(profile::list(&new).unwrap().is_empty());
+
+    // the same pack as it was first shared, installed; its linked mods are not in the Library any more
+    let dirs = l.friend("friend");
+    let done = with(&shelf, || pack::install(&dirs, None, &ask(&l.built, Some(true)), &mut NoProgress)).unwrap();
+    let ip = done.profile.id.clone();
+    for m in done.profile.mods.kiln.iter().filter(|m| m.id == "alpha" || m.id == "beta") {
+        library::remove(&dirs, &LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }, true).unwrap();
+    }
+    let update = update_of(&ip, &newer);
+    refused_for_kiln("update", with(&shelf, || pack::update(&dirs, &update, &mut NoProgress)).unwrap_err());
+    nothing("update", &dirs);
+    for running in [false, true] {
+        refused_for_kiln("update_now", with(&shelf, || pack::update_now(&dirs, &update, &mut |_| Ok(running), &mut NoProgress)).unwrap_err());
+        nothing("update_now", &dirs);
+    }
+    refused_for_kiln("stage_update", with(&shelf, || pack::stage_update(&dirs, &ip, &newer, None, &|_| false, &BTreeMap::new(), &mut NoProgress)).unwrap_err());
+    nothing("stage_update", &dirs);
+    // one that waited for the game to close, under a launcher that is older by then
+    pack::queue(&dirs, &ip, &waiting(&newer)).unwrap();
+    refused_for_kiln("apply_queued", with(&shelf, || pack::apply_queued(&dirs, &ip, &mut |_| Ok(false), &mut NoProgress)).unwrap_err());
+    nothing("apply_queued", &dirs);
+    assert!(pack::queued(&dirs).unwrap().is_empty() && newer.exists());
+
+    // the maker's own pack from a file
+    let maker = l.friend("maker");
+    let pid = creator(&maker, &l.t.0.join("again"));
+    let own = studio::create(&maker, &studio::NewPack { name: "Ember run".into(), from: Some(pid), id: None }).unwrap();
+    refused_for_kiln("own", with(&shelf, || studio::update_own_from(&maker, &own.source.id, &newer, None, &mut NoProgress)).unwrap_err());
+    assert_eq!(shelf.asked(), Vec::<String>::new(), "own");
+
+    // a server with an older Kiln: its preview says both versions and still asks for nothing
+    let (server, inst) = server_at(&l.t.0, "srv");
+    put(&server, "kiln/kiln-core.dll", b"core");
+    put(&server, "kiln/.install.json", serde_json::json!({
+        "format": 1, "installId": "4b8e2c1a-0000-4000-8000-000000000001", "installed": "2026-12-20T12:00:00Z", "side": "server",
+        "runtime": { "version": "0.2.0-dev.33.20", "components": ["core"] },
+        "files": [{ "path": "kiln/kiln-core.dll", "sha256": kiln_manage::hash::sha256_hex(b"core") }],
+    }).to_string().as_bytes());
+    let host = l.friend("host");
+    let both = with_kiln(&l.both, l.t.0.join("one-oh.kilnpack"), Some(">=1.0.0"));
+    let mut req = server_ask(&both);
+    req.optional.insert("beta".into(), true);
+    let plan = with(&shelf, || pack::plan_server(&host, &inst, &req, &mut NoProgress)).unwrap();
+    assert_eq!(serde_json::to_value(&plan).unwrap()["kiln"], serde_json::json!({ "needs": ">=1.0.0", "has": "0.2.0-dev.33.20", "ok": false }));
+    nothing("plan_server", &host);
+    let e = with(&shelf, || pack::install_server(&host, &inst, &req, &mut NoProgress)).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (ErrorCode::Unsupported,
+        "This pack needs Kiln >=1.0.0, and this server has Kiln 0.2.0-dev.33.20. Update Kiln on the server first."));
+    nothing("install_server", &host);
+    assert!(!server.join("kiln/mods").exists());
 }
 
 #[test]
@@ -1403,5 +2077,5 @@ fn a_waiting_update_that_needs_a_newer_kiln_stops_waiting_and_leaves_the_pack() 
 
 fn waiting(file: &Path) -> pack::Queued {
     pack::Queued { version: "1.1.0".into(), source: ModpackSource::Path { path: file.to_path_buf(), sha256: Some(kiln_manage::hash::sha256_file(file).unwrap().0) },
-        version_id: None, optional: BTreeMap::new(), resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: Vec::new(), queued: "2026-12-23T10:00:00Z".into() }
+        version_id: None, optional: BTreeMap::new(), resolve: BTreeMap::new(), all: Some(Pick::Pack), drop: Vec::new(), queued: "2026-12-23T10:00:00Z".into(), why: None }
 }

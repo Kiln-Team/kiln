@@ -575,6 +575,8 @@ pub fn run(program: &'static program::Program) {
             commands::studio::studio_publish_check,
             commands::studio::studio_publish,
             commands::studio::studio_set_visibility,
+            commands::studio::studio_links,
+            commands::studio::studio_link_set,
             commands::studio::studio_server_pack,
             commands::studio::studio_server_pack_plan,
             // the check before Play

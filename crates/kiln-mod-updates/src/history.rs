@@ -39,6 +39,9 @@ pub struct Entry {
     /// Mods (`<kind>/<id>`) that were off and were switched on: Undo switches them off.
     #[serde(default)]
     pub switched_on: Vec<String>,
+    /// Mods the update took out of the profile (their new version no longer has them): Undo puts them back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<super::apply::LeavingMod>,
     /// What [`super::before::take`] copied before the switch.
     pub taken: Taken,
     /// What the player has to know about it beside the versions: a setting not carried over, a game Kiln could not write
@@ -105,6 +108,20 @@ pub fn list(dirs: &DataDirs) -> Result<Vec<Entry>> {
     let mut entries = load(dirs)?.entries;
     entries.reverse();
     Ok(entries)
+}
+
+/// The mods that updates took out of a profile and that are still out of it, as they were: what Undo needs. Changes
+/// nothing, and fails on a list it cannot read.
+pub(crate) fn kept_out(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
+    let entries = crate::util::read_json::<File>(&path(dirs))?.map(|f| f.entries).unwrap_or_default();
+    let mut out = Vec::new();
+    for e in entries.into_iter().filter(|e| !e.undone && !e.removed.is_empty()) {
+        let Ok(p) = crate::profile::get(dirs, &e.profile) else { continue };
+        if e.is_of(&p) {
+            out.extend(e.removed.into_iter().filter(|gone| !p.mods.list(gone.kind).iter().any(|m| m.id == gone.id)).map(|gone| (e.profile.clone(), gone.from)));
+        }
+    }
+    Ok(out)
 }
 
 /// Marks an entry as taken back (Undo). -> false: there is no such entry.
@@ -176,7 +193,7 @@ mod tests {
             let id = next_id(&dirs).unwrap();
             let change = Change { kind: ModKind::Kiln, id: mod_id.into(), from: at(mod_id, "1.0.0"), to: at(mod_id, version) };
             record(&dirs, Entry { id, at: String::new(), profile: p.id.clone(), created: p.created.clone(), names: Vec::new(), changes: vec![change],
-                added: Vec::new(), switched_on: Vec::new(), taken: Taken::default(), notes: Vec::new(), undone: false }).unwrap();
+                added: Vec::new(), switched_on: Vec::new(), removed: Vec::new(), taken: Taken::default(), notes: Vec::new(), undone: false }).unwrap();
             id
         };
         let undone = add("undone", "1.1.0");

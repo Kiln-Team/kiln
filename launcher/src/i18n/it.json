@@ -6003,7 +6003,7 @@
       "mcpToken": "Tenuto in un file che solo tu puoi leggere. Rinnova: il vecchio token smette subito di funzionare.",
       "mcpConnect": "Copia la configurazione da incollare. L'assistente avvia Kiln Launcher con --mcp, che raggiunge questo launcher aperto.",
       "tabs": "Scegli quali pagine hanno una scheda. Una pagina nascosta si apre ancora dai suoi link.",
-      "tabsMore": "Profili, Catalogo, Runtime, Conflitti e Community all'inizio sono nascoste. La scheda di una pagina nascosta compare finché quella pagina è aperta, e quella di Community torna finché il supporto Kiln ha una nuova risposta per te. Gli aggiornamenti del launcher mantengono le schede scelte."
+      "tabsMore": "Qui puoi mostrare o nascondere le schede. Le schede nascoste compaiono mentre le usi. Community compare anche quando il supporto Kiln risponde. Gli aggiornamenti del launcher mantengono le schede scelte."
     },
     "tag": {
       "nextStart": "prossimo avvio",
@@ -7375,7 +7375,7 @@
       "modPage": "Numero della pagina mod",
       "modPageHint": "Il numero in nexusmods.com/enshrouded/mods/<number>.",
       "fileId": "Id del file",
-      "fileIdHint": "L'id del file di cui si seguono le versioni. Controllato con il tuo accesso a Nexus Mods, per le mod installate dal Catalogo."
+      "fileIdHint": "Inserisci l'id del file da seguire su Nexus Mods. Kiln usa il tuo accesso a Nexus Mods per cercare gli aggiornamenti."
     },
     "notFound": {
       "title": "Qui non c'è niente",
@@ -9045,6 +9045,31 @@
       "updated": "{name} ora ha le mod del pack",
       "updatedDetail": "Una copia del profilo com'era si trova in {path}.",
       "updateFailed": "Impossibile aggiornare {name}"
+    },
+    "linked": {
+      "notCarried.one": "Questo pacchetto non contiene {count} delle sue mod: {names}. Aggiungila alla tua libreria, poi installalo di nuovo.",
+      "notCarried.other": "Questo pacchetto non contiene {count} delle sue mod: {names}. Aggiungile alla tua libreria, poi installalo di nuovo.",
+      "libraryHas": "{name} {version} (nella tua libreria c’è {have})",
+      "librarySame": "{name} {version} (nella tua libreria c’è questa versione con un altro contenuto)",
+      "notInLibrary": "Non è nella tua libreria",
+      "notAvailable": "Non disponibile",
+      "addFirst": "Prima aggiungi le mod mancanti",
+      "cantInstall": "Mod non disponibili",
+      "cantUpdate": "Impossibile aggiornare: mod non disponibili",
+      "goOnline": "Prima vai online",
+      "updateKiln": "Prima aggiorna Kiln",
+      "unchecked": "Mod non controllate",
+      "installWithout.one": "Installa senza",
+      "installWithout.other": "Installa senza",
+      "playWithout.one": "Installa e gioca senza",
+      "playWithout.other": "Installa e gioca senza",
+      "updateWithout.one": "Aggiorna senza",
+      "updateWithout.other": "Aggiorna senza",
+      "leftOut.one": "{names} non si può avere e viene lasciata fuori.",
+      "leftOut.other": "{names} non si possono avere e vengono lasciate fuori.",
+      "waiting": "L’aggiornamento alla {version} è ancora in attesa. {why}",
+      "heldTitle": "L’aggiornamento del pacchetto è ancora in attesa",
+      "serverLeftOut": "Non disponibili, quindi lasciate fuori: {names}"
     }
   },
   "studio": {

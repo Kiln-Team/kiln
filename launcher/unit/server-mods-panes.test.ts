@@ -139,6 +139,9 @@ test("a removal asks for the mods that change skill costs and the ones put there
   expect(P.addAsk([kf, item("plain"), item("old", { action: "update", byHand: true })])).toEqual({
     byHand: ["old"], skillCosts: [], changesCharacters: [{ id: "kiln-kindred-flame", name: "Kindred Flame", what: "Merges progression." }],
   });
+  // a window that asked for one of them already: the other is still asked for
+  const hands = [item("lamp", { action: "update", byHand: true }), item("core", { action: "update", byHand: true })];
+  expect(P.addAsk(hands, [hands[0].entry]).byHand).toEqual(["core"]);
   // one that is there already changes nothing: no ask
   expect(P.askEmpty(P.addAsk([same]))).toBe(true);
 });

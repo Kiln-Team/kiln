@@ -144,7 +144,7 @@ pub enum PackCmd {
         /// kiln-modpack.json of the stored form
         #[arg(long, requires = "files", conflicts_with = "file")]
         index: Option<PathBuf>,
-        /// The folder with each file the index names, called by its sha256
+        /// The folder with each file the index names, called by its sha256 (for a mod on kiln.nexus: that version's file)
         #[arg(long, requires = "index")]
         files: Option<PathBuf>,
         /// Kiln's own mods (Crucible's data/kiln-own-mods.json)
@@ -308,7 +308,8 @@ fn show_index(ix: &pack::PackIndex) {
     println!("pack {} {} ({}), {} mod(s)", ix.name, ix.version, ix.id, ix.mods.len());
     for m in &ix.mods {
         let dep = match m.dep { pack::Dep::Required => "required".to_string(), pack::Dep::Optional => format!("optional, {}", if m.default.unwrap_or(true) { "on" } else { "off" }) };
-        println!("  {:<7} {:<24} {:<10} {dep}", m.kind.as_str(), m.id, m.version);
+        let from = m.source.as_ref().map_or_else(String::new, |s| format!(", linked ({})", s.project));
+        println!("  {:<7} {:<24} {:<10} {dep}{from}", m.kind.as_str(), m.id, m.version);
     }
     if let Some(l) = &ix.layer {
         println!("  layer   {:<24} {:<10} {}", l.id, l.version, l.hash);
@@ -536,6 +537,9 @@ pub fn run(cmd: PackCmd) -> Result<i32> {
                 for f in &r.findings {
                     let l = match f.level { Level::Error => "error", Level::Warning => "warning", Level::Note => "note" };
                     println!("  {l} {}: {}", f.code, f.message);
+                }
+                for (m, s) in r.mods.iter().filter_map(|m| Some((m, m.source.as_ref()?))) {
+                    println!("  linked {:<16} {} (project {})", m.id, m.version, s.project);
                 }
                 for c in &r.credits {
                     println!("  credit {:<24} {} {} ({}, {})", c.id, c.author.as_deref().unwrap_or("?"), c.source.as_deref().unwrap_or("-"), c.match_kind, c.confidence);

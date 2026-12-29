@@ -575,3 +575,22 @@ fn the_library_asks_by_the_channels_name() {
     assert_eq!(update.selftest().unwrap(), "sources frostdev.io, GitHub (https)");
     assert!(kiln_launcher_lib::distribution::current().self_updates());
 }
+
+#[test]
+fn pack_commands_enter_the_engine_without_holding_the_quick_lock() {
+    kiln_manage::quick::deadline::run(|| {
+        let t = kiln_manage::library::TempDir::new(&std::env::temp_dir(), "pack-commands").unwrap();
+        let dirs = kiln_manage::paths::DataDirs::at(t.path().join("data"));
+        for at_play in [false, true] {
+            let mut entered = false;
+            DirectUpdate.with_sources(&dirs, at_play, &mut || {
+                let _held = kiln_manage::quick::hold(&dirs).unwrap();
+                entered = true;
+            });
+            assert!(entered);
+        }
+        // Even without a snapshot, Undo takes the lock before it reads the profile.
+        let pid = kiln_manage::util::uuid_v4().unwrap();
+        assert_eq!(DirectUpdate.undo_pack(&dirs, &pid).unwrap_err().code, kiln_manage::ErrorCode::NotFound);
+    });
+}

@@ -274,7 +274,7 @@ pub use buildinfo::version;
 /// Internal helpers re-exported for `kiln-mod-updates` (the direct launcher's mod-update installer crate).
 #[doc(hidden)]
 pub mod for_updates {
-    pub use crate::mod_size::{file_size, room};
+    pub use crate::mod_size::{file_size, room, SITE_FILE};
     pub use crate::durable::{flush_contents, rename_dir};
     pub use crate::hash::{dir_records, sha256_file_with};
     pub use crate::kept::{copies_of, library_space, not_settings, prepare_undo, PlacedCopy};

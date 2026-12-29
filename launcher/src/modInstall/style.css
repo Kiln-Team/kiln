@@ -65,6 +65,8 @@
 .k-mi-item p { margin: 0; }
 .k-mi-item.choose { flex-direction: row; align-items: flex-start; gap: 12px; }
 .k-mi-item.row { flex-direction: row; align-items: center; justify-content: space-between; gap: 12px; }
+/* (the word or button beside the text keeps its width: `overflow-wrap: anywhere` below would break it up) */
+.k-mi-item.row > :is(button, span) { flex: none; }
 .k-mi-item.off .k-mi-mods { opacity: .55; }
 .k-mi-mods { display: flex; flex-direction: column; gap: 10px; min-width: 0; flex: 1; }
 .k-mi-mod { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }

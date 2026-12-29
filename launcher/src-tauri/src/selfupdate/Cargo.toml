@@ -18,6 +18,8 @@ doctest = false
 # Update tests only: KILN_UPDATE_FEEDS may point the self-update at loopback feeds (always on in debug builds). Never in
 # shipped bundles.
 update-test-feeds = []
+# The same loopback-only development service as the launcher library.
+crucible-dev = ["kiln-launcher-lib/crucible-dev"]
 
 [build-dependencies]
 # ../../windows/manifest.rs: the Windows application manifest in the test binary, as in ../Cargo.toml
@@ -26,7 +28,7 @@ embed-resource = "3"
 [dependencies]
 kiln-launcher-lib = { path = ".." }
 kiln-manage = { path = "../../../../crates/kiln-manage" }
-kiln-mod-updates = { path = "../../../../crates/kiln-mod-updates" }
+kiln-mod-updates = { path = "../../../../crates/kiln-mod-updates", features = ["catalog"] }
 tauri = "2.12"
 # signed (minisign) updates of the AppImage and the NSIS install
 tauri-plugin-updater = { version = "2.14", default-features = false, features = ["rustls-tls", "system-proxy"] }

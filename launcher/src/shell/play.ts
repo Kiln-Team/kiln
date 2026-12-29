@@ -27,6 +27,7 @@ import { useApplying, type Applying } from "./applying";
 import { gameState, playState, runStarted, type GameStateView } from "./gameState";
 import { featureRead } from "./partialMode";
 import { notifyActivation, notifyActivationOf, notifyInstall, notifyOnceWarnings } from "./notices";
+import { heldWhy } from "../crucible/linked";
 import { blockedLine } from "./RuntimeFailure";
 import { asHalfInstalled, halfInstalled } from "./runtimeFiles";
 import { displayStepLabel, isAlreadyStarting, isVanillaStart, quietIsKiln, quietText, seededLaunch, showsProgress, STEAM_WAIT_MS } from "./startProgress";
@@ -512,7 +513,10 @@ export async function applyQueuedBeforePlay(gameId: string, qc?: QueryClient): P
   if (!waiting.length) return;
   try {
     const done = await runTask<api.PackUpdateOutcome[]>(() => api.packApplyQueued(gameId), { quiet: true });
-    for (const o of done) for (const a of o.activated) void notifyActivation(a);
+    for (const o of done) {
+      for (const a of o.activated) void notifyActivation(a);
+      if (o.held) toast.info(t("crucible.linked.heldTitle"), heldWhy(o.held));
+    }
   } catch (e) {
     const old = kilnOldIn(e);
     toast.error(old ? { ...api.toKilnError(e), message: old } : e, t("shell.play.queuedFailed"));

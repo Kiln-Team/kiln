@@ -16,6 +16,7 @@ import { askOf, joinAsk } from "./serverModsModel";
 import { undoRemoval } from "./serverModsFlows";
 import { runFlow } from "./serverActions";
 import { stepStart, stepStop } from "./serverFlows";
+import { linkedNames } from "../../crucible/linked";
 
 /** The pack needs a newer Kiln than the server is known to have: the backend refuses it, so Put on the server stays off. */
 export const serverKilnOld = (p: PackServerInstallPlan | null | undefined): boolean => p?.kiln.ok === false;
@@ -71,6 +72,7 @@ export function PackPlanPreview({ plan: p, kilnBlocked, server, onLeave, testid 
       )}
       <LeftOutBanner title={t("studio.serverPack.leftOutTitle", { count: leftOut.length })} parts={leftOut} testid={testid + "-left-out"} />
       {warned.length > 0 && <Banner tone="warn" title={t("servers.mods.ask.costsTitle", { name: warned.map((m) => m.name || m.id).join(", ") })}>{t("servers.mods.ask.costsText")}</Banner>}
+      {p.gone && p.gone.length > 0 && <p className="k-hint" data-testid={testid + "-gone"}>{t("crucible.linked.serverLeftOut", { names: linkedNames(p.gone) })}</p>}
       {p.running && <Banner tone="info" title={t("studio.serverPack.runningTitle")}>{t("studio.serverPack.running")}</Banner>}
     </div>
   );

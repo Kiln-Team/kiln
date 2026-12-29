@@ -49,7 +49,7 @@ test.describe("desktop", () => {
 
   test("Kiln mods by default; all, installed and search; an update is shown, never applied by itself", async ({ page }) => {
     await open(page);
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Catalog" })).toHaveClass(/active|on/);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Nexus Mods" })).toHaveClass(/active|on/);
     await expect(card(page, "Lantern Glow")).toBeVisible();
     for (const n of ["Night Sky", "Ember Core", "Weather Plus", "Cozy Camp"]) await expect(card(page, n)).toBeVisible();
     // not Kiln mods: left out by default, Kiln's own page too
@@ -242,7 +242,7 @@ test.describe("Deck mode", () => {
   test("the Catalog tab with the pad: rows, X and Y, a mod's page, Add (premium), the added dialog", async ({ page }) => {
     await page.goto("/?deck=steamdeck&nexus=premium#/");
     await expect.poll(() => focused(page)).toBe("mouth");
-    for (let i = 0; i < 3; i++) await pad(page, "rb");
+    for (let i = 0; i < 4; i++) await pad(page, "rb");
     await expect.poll(() => screen(page)).toBe("catalog");
     await expect.poll(() => focused(page)).toBe("cat-310");
     await expect(page.locator('[data-deck-id="cat-316"]')).toContainText("Update");
@@ -344,7 +344,7 @@ test.describe("disabled Nexus build", () => {
     // every tab shown by the player (Settings > General > Tabs hides Catalog by default): without Nexus it still has none
     await open(page, "?nexus=disabled&tabs=all", "/");
     await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Logs" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Catalog" })).toHaveCount(0);
+    await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Nexus Mods" })).toHaveCount(0);
     await page.getByRole("link", { name: "Settings", exact: true }).click();
     await expect(page.locator("#nexus")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Sign in to Nexus Mods|Reconnect/ })).toHaveCount(0);
@@ -359,12 +359,12 @@ test.describe("disabled Nexus build", () => {
   test("Deck hides catalog and settings, skips its tab and blocks its route", async ({ page }) => {
     await page.goto("/?deck=steamdeck&nexus=disabled#/deck");
     await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Deck tabs" }).getByRole("button", { name: "Catalog", exact: true })).toHaveCount(0);
-    for (let i = 0; i < 3; i++) await page.getByRole("button", { name: "Next tab", exact: true }).click();
+    await expect(page.getByRole("navigation", { name: "Deck tabs" }).getByRole("button", { name: "Nexus Mods", exact: true })).toHaveCount(0);
+    for (let i = 0; i < 4; i++) await page.getByRole("button", { name: "Next tab", exact: true }).click();
     await expect(page.locator('[data-deck-screen="kiln"]')).toBeVisible();
     await page.locator('[data-hint="start"]').click();
     await expect(page.locator('[data-deck-dialog="menu"]')).toBeVisible();
-    await expect(page.locator('[data-deck-dialog="menu"]').getByText("Catalog", { exact: true })).toHaveCount(0);
+    await expect(page.locator('[data-deck-dialog="menu"]').getByText("Nexus Mods", { exact: true })).toHaveCount(0);
     await page.keyboard.press("Escape");
     await page.getByRole("navigation", { name: "Deck tabs" }).getByRole("button", { name: "Settings", exact: true }).click();
     await expect(page.locator('[data-deck-id="set-nexus"]')).toHaveCount(0);

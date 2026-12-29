@@ -63,7 +63,7 @@ test.describe("choosing the UI", () => {
   test("the setting wins over detection, and both UIs switch to each other", async ({ page }) => {
     await openDeck(page);
     // Deck Settings: Start in Auto -> Deck mode -> Desktop
-    for (let i = 0; i < 8; i++) await pad(page, "rb");
+    for (let i = 0; i < 9; i++) await pad(page, "rb");
     await expect.poll(() => screen(page)).toBe("settings");
     await expect.poll(() => focused(page)).toBe("set-desktop");
     await page.keyboard.press("ArrowDown");
@@ -95,7 +95,7 @@ test.describe("choosing the UI", () => {
     await expect(page.locator(".deck")).toBeVisible();
     // and Deck Settings' first row goes to the desktop UI now (the screen remembers its last focus: "Start in")
     // one tab at a time: the Editor tab draws a whole inventory on the way (the session from the first visit)
-    for (const n of ["mods", "add", "catalog", "kiln", "editor", "community", "help", "settings"]) { await pad(page, "rb"); await expect.poll(() => screen(page)).toBe(n); }
+    for (const n of ["browse", "mods", "add", "catalog", "kiln", "editor", "community", "help", "settings"]) { await pad(page, "rb"); await expect.poll(() => screen(page)).toBe(n); }
     await expect.poll(() => focused(page)).toBe("set-start");
     await pad(page, "up");
     expect(await focused(page)).toBe("set-desktop");
@@ -119,6 +119,7 @@ test.describe("controls", () => {
     expect(await focused(page)).toBe("mouth");
     // a list moves row by row, both ways, with the pad's D-pad too (every kind, by name)
     await pad(page, "rb");
+    await pad(page, "rb");
     await expect.poll(() => focused(page)).toBe("mod-emf-beastmaster");
     const order: (string | null)[] = [];
     for (let i = 0; i < 4; i++) { await pad(page, "down"); order.push(await focused(page)); }
@@ -134,7 +135,7 @@ test.describe("controls", () => {
 
   test("every screen is reachable with L1/R1 and the menu, and B goes back to Home", async ({ page }) => {
     await openDeck(page);
-    const names = ["home", "mods", "add", "catalog", "kiln", "editor", "community", "help", "settings"];
+    const names = ["home", "browse", "mods", "add", "catalog", "kiln", "editor", "community", "help", "settings"];
     for (const n of names.slice(1)) {
       await pad(page, "rb");
       await expect.poll(() => screen(page)).toBe(n);
@@ -149,9 +150,9 @@ test.describe("controls", () => {
       const emit = (window as unknown as { __kilnMock: { emit: (n: string, v: unknown) => void } }).__kilnMock.emit;
       for (let i = 0; i < n; i++) for (const pressed of [true, false]) emit("kiln://gamepad", { kind: "button", button: b, pressed, repeat: false, device: "event9" });
     }, [button, times] as const);
-    await burst("lb", 8);
+    await burst("lb", 9);
     await expect.poll(() => screen(page)).toBe("home");
-    await burst("rb", 5);
+    await burst("rb", 6);
     await expect.poll(() => screen(page)).toBe("editor");
     await burst("lb", 2);
     await expect.poll(() => screen(page)).toBe("catalog");
@@ -170,7 +171,7 @@ test.describe("controls", () => {
     await pad(page, "b");
     await expect(page.locator('[data-deck-dialog="menu"]')).toHaveCount(0);
     await pad(page, "start");
-    for (let i = 0; i < 7; i++) await pad(page, "down");
+    for (let i = 0; i < 8; i++) await pad(page, "down");
     await pad(page, "a");
     await expect.poll(() => screen(page)).toBe("help");
     // View opens Help from anywhere
@@ -181,6 +182,8 @@ test.describe("controls", () => {
 
   test("keyboard (Steam Input templates): Q/E switch tabs, Escape is B, Enter is A", async ({ page }) => {
     await openDeck(page);
+    await page.keyboard.press("e");
+    await expect.poll(() => screen(page)).toBe("browse");
     await page.keyboard.press("e");
     await expect.poll(() => screen(page)).toBe("mods");
     await page.keyboard.press("PageDown");
@@ -208,6 +211,8 @@ test.describe("controls", () => {
     };
     await page.evaluate(() => window.dispatchEvent(new Event("gamepadconnected")));
     await hold(5); // RB
+    await expect.poll(() => screen(page)).toBe("browse");
+    await hold(5);
     await expect.poll(() => screen(page)).toBe("mods");
     // the stick held down repeats: several rows
     await page.evaluate(() => { (window as unknown as { __pad: { axes: number[] } }).__pad.axes[1] = 0.95; });
@@ -251,8 +256,7 @@ test.describe("what a player does", () => {
 
   test("add a mod from Downloads with A; it is on in the Mods list", async ({ page }) => {
     await openDeck(page);
-    await pad(page, "rb");
-    await pad(page, "rb");
+    for (let i = 0; i < 3; i++) await pad(page, "rb");
     await expect.poll(() => screen(page)).toBe("add");
     await expect(page.locator(".deck-title")).toHaveText("Downloads");
     await expect.poll(() => focused(page)).toBe("file-lantern-glow-1.2.0.zip");
@@ -326,6 +330,7 @@ test.describe("what a player does", () => {
 
   test("Mods: A turns a mod off, X removes it after a confirm; the profile is switched in Settings", async ({ page }) => {
     await openDeck(page);
+    await pad(page, "rb");
     await pad(page, "rb");
     await expect.poll(() => focused(page)).toBe("mod-emf-beastmaster");
     // no profile switch on the Mods screen

@@ -602,7 +602,7 @@ impl World {
     }
 
     fn ctx(&self) -> Ctx<'_> {
-        Ctx { dirs: &self.dirs, game: None, github: &self.hub, nexus: None, crucible: None, running: &CLOSED }
+        Ctx { dirs: &self.dirs, game: None, github: &self.hub, nexus: None, crucible: None, running: &CLOSED, #[cfg(feature = "catalog")] site: None }
     }
 
     fn statuses(&self) -> Vec<ModUpdateStatus> {

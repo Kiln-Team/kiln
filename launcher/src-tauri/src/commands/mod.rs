@@ -375,7 +375,16 @@ pub const NAMES: &[&str] = &[
     "mod_updates_manage",
     "mod_updates_auto",
     "mod_updates_news",
-    "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_written", "mod_updates_server_went_back",
+    "mod_updates_match",
+    "mod_install_links",
+    "mod_install_look",
+    "mod_install_picture",
+    "mod_install_view",
+    "mod_install_start",
+    "mod_install_added",
+    "mod_install_close",
+    "mod_install_restart",
+    "mod_updates_server_told", "mod_updates_server_preview", "mod_updates_server_back", "mod_updates_server_check", "mod_updates_server_written", "mod_updates_server_went_back",
     "app_desktop_set",
     "app_locales",
     "app_usage_last",
@@ -494,6 +503,8 @@ pub const NAMES: &[&str] = &[
     "studio_publish_check",
     "studio_publish",
     "studio_set_visibility",
+    "studio_links",
+    "studio_link_set",
     "studio_server_pack",
     "studio_server_pack_plan",
     "launch_prepare",
@@ -532,18 +543,18 @@ mod tests {
         let block = &lib[start..start + lib[start..].find("])").unwrap()];
         let registered: Vec<&str> = block.split("commands::").skip(1).filter_map(|s| s.split("::").nth(1))
             .map(|s| s.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap()).collect();
-        let lib_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| !n.starts_with("mod_updates_")).collect();
+        let lib_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| !n.starts_with("mod_updates_") && !n.starts_with("mod_install_")).collect();
         assert_eq!(registered, lib_names);
 
         let mu = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/selfupdate/mod_updates.rs")).unwrap();
-        let mu_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| n.starts_with("mod_updates_")).collect();
+        let mu_names: Vec<&str> = super::NAMES.iter().copied().filter(|n| n.starts_with("mod_updates_") || n.starts_with("mod_install_")).collect();
         let c_start = mu.find("const COMMANDS: &[&str] = &[").expect("COMMANDS in selfupdate/mod_updates.rs");
         let c_block = &mu[c_start..c_start + mu[c_start..].find("];").unwrap()];
         let listed: Vec<&str> = c_block.split('"').skip(1).step_by(2).collect();
         assert_eq!(listed, mu_names);
         let h_start = mu.find("generate_handler![").expect("generate_handler! in selfupdate/mod_updates.rs");
         let h_block = &mu[h_start + "generate_handler![".len()..h_start + mu[h_start..].find("],").unwrap()];
-        let handled: Vec<&str> = h_block.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+        let handled: Vec<&str> = h_block.split(',').map(|s| s.trim().trim_start_matches("mod_install::")).filter(|s| !s.is_empty()).collect();
         assert_eq!(handled, mu_names);
     }
 }

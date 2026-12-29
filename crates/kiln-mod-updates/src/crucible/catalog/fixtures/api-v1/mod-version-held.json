@@ -1,0 +1,63 @@
+{
+  "id": "mv_23qlmslj4yimep4f3rnn4t5xeo",
+  "project": {
+    "id": "prj_qtkjdncrhfbo3smxigyl4czu7h",
+    "slug": "fogline-compass",
+    "title": "Fogline Compass"
+  },
+  "version": "1.2.0",
+  "channel": "release",
+  "state": "held",
+  "stateAt": "2026-12-12T21:14:00.000Z",
+  "stateReason": "native",
+  "published": null,
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "client",
+  "changelog": "- First release on the catalog.",
+  "files": [
+    {
+      "role": "primary",
+      "name": "fogline-compass-1.2.0.zip",
+      "sha256": "aea5e7ce8fa01d56b94c30b1161ace17aba199fa9fe37115b84bdf0996a7faeb",
+      "size": 376233
+    }
+  ],
+  "parts": [],
+  "deps": [],
+  "downloads": 0,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 4,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "verified",
+    "kiln": "0.2.0-dev.33.18",
+    "api": "0.2.67",
+    "at": "2026-12-12T21:12:30.000Z"
+  },
+  "review": {
+    "state": "done",
+    "scannedAt": "2026-12-12T21:12:50.000Z",
+    "reviewedAt": "2026-12-12T21:14:00.000Z",
+    "facts": [
+      {
+        "id": "network",
+        "label": "Can use the network"
+      },
+      {
+        "id": "native-code",
+        "label": "Contains native code"
+      }
+    ]
+  },
+  "record": null
+}

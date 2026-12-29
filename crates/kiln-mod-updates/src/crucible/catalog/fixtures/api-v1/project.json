@@ -1,0 +1,127 @@
+{
+  "id": "prj_qy2jnln2uelrgnv7l4aajb4n63",
+  "slug": "steady-lanterns",
+  "url": "https://kiln.nexus/mods/steady-lanterns",
+  "title": "Steady Lanterns",
+  "summary": "Lanterns keep burning while you glide and swim.",
+  "icon": "https://cdn.frostdev.io/im/8c58bc3aed03d01c66b6a8d1371d494d77852bae044f2bb5d7c07fd7631cadf4",
+  "cover": {
+    "thumb": "https://cdn.frostdev.io/im/cb36edf97b305bb0c307f429cc8293f14c8fbade5dc2e32882468b108f9e3a68",
+    "width": 1920,
+    "height": 1080
+  },
+  "owner": {
+    "id": "10000000000000001",
+    "name": "Emberline",
+    "avatarUrl": null
+  },
+  "team": null,
+  "kinds": [
+    {
+      "id": "kiln",
+      "label": "Kiln mod",
+      "needs": null
+    }
+  ],
+  "sides": [
+    "client"
+  ],
+  "categories": [
+    "qol"
+  ],
+  "adult": false,
+  "downloads": 18234,
+  "published": "2026-11-02T12:00:00.000Z",
+  "updated": "2026-12-18T09:30:00.000Z",
+  "latest": {
+    "id": "mv_7uayz3hjut7wk4ndf5cekrmt5i",
+    "version": "1.4.0",
+    "channel": "release",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "compat": {
+      "state": "verified"
+    }
+  },
+  "upvotes": 3,
+  "comments": 4,
+  "lang": "en",
+  "body": "## Steady Lanterns\n\nLanterns keep burning while you glide and swim.\n\n- Works in single player and on servers.\n- Settings in the Kiln menu.\n\n**Thanks** to everyone who tested.",
+  "images": [
+    {
+      "id": "img_vajphj4py62yrf535hhsp77ikg",
+      "url": "https://cdn.frostdev.io/im/374cf6a2f12e90d4297a506361d1400b20e6a991eed8bcb59aa97c1bbffdd0c6",
+      "thumb": "https://cdn.frostdev.io/im/cb36edf97b305bb0c307f429cc8293f14c8fbade5dc2e32882468b108f9e3a68",
+      "width": 1920,
+      "height": 1080,
+      "caption": "In the hall at night"
+    },
+    {
+      "id": "img_2vyfja65hvbhlosav4rdksvdz6",
+      "url": "https://cdn.frostdev.io/im/66f9f2253ea24881530313982f2cf1db9d36ff8ba1ea01e2e8748b8636e49720",
+      "thumb": "https://cdn.frostdev.io/im/a7339c12ee1613709907ac77f25c34e6a8219f74fa92b0329f6173c0539e19df",
+      "width": 1920,
+      "height": 1080,
+      "caption": null
+    }
+  ],
+  "banner": {
+    "url": "https://cdn.frostdev.io/im/66f9f2253ea24881530313982f2cf1db9d36ff8ba1ea01e2e8748b8636e49720",
+    "width": 1920,
+    "height": 1080
+  },
+  "links": {
+    "source": "https://example.org/source",
+    "issues": "https://example.org/issues",
+    "wiki": null,
+    "discord": null,
+    "donate": null,
+    "homepage": null
+  },
+  "licence": {
+    "spdx": "MIT",
+    "name": "MIT",
+    "url": null
+  },
+  "members": [
+    {
+      "user": {
+        "id": "10000000000000001",
+        "name": "Emberline",
+        "avatarUrl": null
+      },
+      "role": "owner",
+      "credit": "code"
+    },
+    {
+      "user": {
+        "id": "10000000000000002",
+        "name": "Tallow & Wick",
+        "avatarUrl": null
+      },
+      "role": "maintainer",
+      "credit": "art"
+    }
+  ],
+  "latestRelease": {
+    "id": "mv_7uayz3hjut7wk4ndf5cekrmt5i",
+    "version": "1.4.0",
+    "channel": "release",
+    "published": "2026-12-18T09:30:00.000Z",
+    "api": ">=0.2.60",
+    "builds": [
+      "any"
+    ],
+    "side": "client",
+    "compat": {
+      "state": "verified",
+      "kiln": "0.2.0-dev.33.18",
+      "api": "0.2.67",
+      "at": "2026-12-18T09:31:10.000Z"
+    }
+  },
+  "latestBeta": null,
+  "created": "2026-11-01T12:00:00.000Z"
+}

@@ -53,7 +53,8 @@ pub(crate) fn check_memory_limit(path: &Path, len: u64) -> Result<()> {
 }
 
 /// Some engine companions are identified only when a mod is placed. Bound those reads too.
-pub(crate) fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
+#[doc(hidden)]
+pub fn read_in_memory(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     let io = |e| crate::util::io_at(path, "reading")(e);
     let file = std::fs::File::open(path).map_err(io)?;
@@ -328,6 +329,10 @@ pub(crate) fn lock(dirs: &DataDirs) -> Result<QuickLock> {
     f.lock()?;
     Ok(QuickLock(crate::util::LockedFile(f), asked))
 }
+
+#[cfg(any(test, feature = "test-version"))]
+#[doc(hidden)]
+pub mod deadline;
 
 /// The quick flow's lock ([`hold`], [`try_hold`]), released when dropped.
 #[derive(Debug)]

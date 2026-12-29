@@ -512,7 +512,8 @@ pub fn validate(_: &Path) -> Result<()> { Err(Error::new(ErrorCode::Unsupported,
 
 /// Read the same manifest (including its encoding) that the host reads. No extraction for an inventory scan.
 #[cfg(feature = "zip")]
-pub(crate) fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
+#[doc(hidden)]
+pub fn manifest(path: &Path) -> Result<crate::manifest::KilnManifest> {
     manifest_until(path, &|| false)
 }
 
@@ -1397,7 +1398,7 @@ pub(crate) fn import(dirs: &crate::paths::DataDirs, path: &Path, source: &crate:
     // Update checks: bind every imported/re-imported package to its .kiln SHA-256 (an enclosing release
     // .zip imported via library::import_inner overwrites this with the outer archive's digest).
     // Modpack installs (`import_exact`) do not write per-mod release receipts, matching folder imports.
-    if !crate::library::importing_exact() && let Some(sha256) = sha256 {
+    if !crate::library::importing_pack() && let Some(sha256) = sha256 {
         let refs = &report.order[before..];
         let _ = crate::updates::receipt::capture_archive(dirs, refs, &sha256);
     }
@@ -1715,6 +1716,36 @@ mod reader_tests {
         assert_eq!(report.skipped.len(), 2);
         assert!(report.skipped.iter().all(|s| s.reason.contains("free disk space")));
         assert!(std::fs::read_dir(dirs.library()).unwrap().flatten().all(|e| !e.file_name().to_string_lossy().starts_with('.')));
+    }
+
+    #[test]
+    fn an_exact_download_on_a_full_drive_rolls_back_only_its_new_entries() {
+        use crate::{library, paths::DataDirs, fetch::with_free_space_for_tests, task::NoProgress};
+        let t = library::TempDir::new(&std::env::temp_dir(), "km-exact-download").unwrap();
+        let dirs = DataDirs::at(t.path().join("data"));
+        let files = t.path().join("download");
+        std::fs::create_dir(&files).unwrap();
+        for (id, n) in [("alpha", 1), ("beta", 1), ("gamma", 1 << 20)] {
+            let manifest = format!(r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","entryAssembly":"M.dll"}}"#);
+            let bytes: Vec<u8> = (0..n).map(|i| (i as u32).wrapping_mul(2654435761).rotate_left(i as u32 % 31) as u8).collect();
+            pack(&files.join(format!("{id}.kiln")), &[("kiln.mod.json", manifest.as_bytes()), ("M.dll", &bytes)]);
+        }
+        let old = library::import(&dirs, &[files.join("alpha.kiln")], &mut NoProgress).unwrap().imported;
+        assert_eq!(old.len(), 1);
+        let free = crate::data_folder::needed_bytes(65536, 5, 4096);
+        let mut seen = false;
+        let err = with_free_space_for_tests(Some(free), || library::import_download(&dirs, &files, &mut |_, msg: &str| {
+            if msg.starts_with("importing ") && msg.ends_with("gamma.kiln") {
+                seen = library::list(&dirs, None).unwrap().iter().any(|m| m.id == "beta");
+            }
+        })).unwrap_err();
+        assert!(seen, "the second mod entered the Library before the third failed");
+        assert!(crate::quick::is_disk_space_error(&err), "{err:?}");
+        assert_eq!(library::list(&dirs, None).unwrap().len(), 1);
+        assert!(library::path_of(&dirs, &old[0]).unwrap().exists());
+        assert!(!library::importing_exact());
+        let retry = library::import_download(&dirs, &files, &mut NoProgress).unwrap();
+        assert_eq!((retry.imported.len(), retry.existing), (2, old));
     }
 
     #[test]

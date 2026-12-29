@@ -7,9 +7,11 @@ import { Button } from "../ui";
 import { keyOf, type PreviewMod } from "./api";
 import { closeWindow, undoNow, type Win } from "./flows";
 import { Frame } from "./Frame";
+import { useSiteT } from "./site/words";
 
 export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
   const t = useT();
+  const site = useSiteT();
   const qc = useQueryClient();
   const { at, history, preview } = win;
   const [old, setOld] = useState<ReadonlySet<string>>(new Set());
@@ -21,7 +23,8 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
       <Frame onClose={closeWindow} title={t("modInstall.undo.title")} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
         <div className="k-mi" data-testid="undo-window">
           <p>{t("modInstall.undo.no")}</p>
-          {preview.whyNot && <p className="k-hint">{preview.whyNot}</p>}
+          {preview.takenDown ? <p className="k-mi-note warn">{site("undo.takenDown", preview.takenDown)}</p>
+            : preview.whyNot && <p className="k-hint">{preview.whyNot}</p>}
         </div>
       </Frame>
     );
@@ -71,6 +74,7 @@ export function UndoWindow({ win }: { win: Extract<Win, { kind: "undo" }> }) {
           ))}
         </ul>
         {preview.leaves.length > 0 && <p className="k-mi-note">{t("modInstall.undo.leaves", { names: list.format(preview.leaves) })}</p>}
+        {!!preview.returns?.length && <p className="k-mi-note">{site("undo.returns", { names: list.format(preview.returns) })}</p>}
       </div>
     </Frame>
   );

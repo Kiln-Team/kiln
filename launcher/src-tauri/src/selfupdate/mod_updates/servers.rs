@@ -33,6 +33,11 @@ fn pending(entries: &[Entry]) -> Vec<(ModKind, String, String)> {
         .map(|m| (m.kind, m.id.clone(), m.to.version.clone())).collect()
 }
 
+/// Its site took it down before the server started with it: Kiln took it back, or the server did not answer when it was to.
+fn is_pulled(ctx: &Ctx, e: &Entry) -> bool {
+    e.pulled || (e.state == State::Waiting && e.how == Reach::Staged && server::pulled(ctx, e))
+}
+
 /// The server's mod rows: what each may do, what waits for a start, what can be taken back. Also looks at what waited,
 /// if the server has started since.
 pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpdateStatus]) -> Result<Value, Error> {
@@ -73,14 +78,16 @@ pub(super) fn rows(dirs: &DataDirs, ctx: &Ctx, server: &str, statuses: &[ModUpda
         "trouble": loaded.trouble,
         "updates": entries.len(),
         "news": [],
+        // what kiln.nexus says of its mods: one it pulled is marked as in a profile. (A server that doesn't answer: nothing.)
+        "site": server::listed(ctx.dirs, &host).ok().map(|mods| crate::site::said_of(dirs, &mods)),
         "server": {
             "id": instance.id,
             "reach": reach.ok(),
             "problem": trouble,
             "canAuto": local,
             "auto": local && choice::load(dirs).choices.server_on(&instance.id),
-            "pending": entries.iter().filter(|e| e.state == State::Waiting).collect::<Vec<_>>(),
-            "report": entries.iter().filter(|e| !e.told && matches!(e.state, State::Done | State::Half)).collect::<Vec<_>>(),
+            "pending": entries.iter().filter(|e| e.state == State::Waiting).map(|e| Entry { pulled: is_pulled(ctx, e), ..e.clone() }).collect::<Vec<_>>(),
+            "report": entries.iter().filter(|e| !e.told && (e.pulled || matches!(e.state, State::Done | State::Half))).collect::<Vec<_>>(),
         },
     }))
 }
@@ -136,10 +143,10 @@ pub(super) fn switch(ctx: &Ctx, ready: &Ready) -> Result<Outcome, Error> {
 }
 
 /// "What changed" for a server, newest first, in the shape of a profile's list and `server` beside it.
-pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
+pub(super) fn changes(ctx: &Ctx, server: &str) -> Result<Value, Error> {
     let host = live(server)?;
     let profile = server::profile_id(server);
-    let list = server::entries(dirs, host.instance())?.into_iter().map(|e| {
+    let list = server::entries(ctx.dirs, host.instance())?.into_iter().map(|e| {
         // (`names` are the changes' own, in their order)
         let changed: Vec<_> = e.mods.iter().filter(|m| !m.removed).filter_map(|m| Some((m, m.from.clone()?))).collect();
         let entry = history::Entry {
@@ -151,17 +158,42 @@ pub(super) fn changes(dirs: &DataDirs, server: &str) -> Result<Value, Error> {
             changes: changed.into_iter().map(|(m, from)| before::Change { kind: m.kind, id: m.id.clone(), from, to: m.to.clone() }).collect(),
             added: e.mods.iter().filter(|m| m.from.is_none()).map(|m| m.to.clone()).collect(),
             switched_on: Vec::new(),
+            removed: e.mods.iter().filter(|m| m.removed).filter_map(|m| Some(apply::LeavingMod {
+                kind: m.kind, id: m.id.clone(), name: m.name.clone(), from: m.from.clone()?, enabled: true })).collect(),
             taken: Default::default(),
             notes: e.notes.clone(),
             undone: matches!(e.state, State::TakenBack | State::WentBack),
         };
         let mut entry = value(entry)?;
         entry["server"] = json!({ "state": e.state, "how": e.how, "problems": e.problems, "automatic": e.automatic, "backOf": e.back_of,
-            "backup": e.backup, "part": e.part, "quiet": e.quiet,
+            "backup": e.backup, "part": e.part, "quiet": e.quiet, "pulled": is_pulled(ctx, &e),
             "removed": e.mods.iter().filter(|m| m.removed).map(|m| m.name.clone()).collect::<Vec<_>>() });
         Ok(entry)
     }).collect::<Result<Vec<_>, Error>>()?;
     Ok(list.into())
+}
+
+/// Before the automatic pass, on every server: what waits for a restart and was pulled by its site since is taken back. Only
+/// a server that has such an update is asked anything. -> those where something was.
+pub(super) fn recalled(ctx: &Ctx, progress: &mut dyn Progress) -> Vec<Value> {
+    let mut out = Vec::new();
+    for s in instance::list().unwrap_or_default() {
+        if progress.canceled() {
+            break;
+        }
+        let host = Live::new(s);
+        let (id, name) = (&host.instance().id, &host.instance().name);
+        match server::recall(ctx, &host) {
+            Ok(entries) if !entries.is_empty() => {
+                let mods: Vec<String> = entries.iter().flat_map(|e| &e.mods).filter(|m| !m.removed).map(|m| format!("{} {}", m.name, m.to.version)).collect();
+                kiln_launcher_lib::commands::app::launcher_log("updates", &format!("{name}: pulled before its restart, taken back: {}", mods.join(", ")));
+                out.push(json!({ "id": id, "name": name, "mods": mods }));
+            }
+            Ok(_) => {}
+            Err(e) => kiln_launcher_lib::commands::app::launcher_log("updates", &format!("{name}: an update that was pulled still waits there: {}", e.message)),
+        }
+    }
+    out
 }
 
 /// The automatic pass over every server on this PC whose switch is on. -> those where something went in.
@@ -209,10 +241,14 @@ pub(super) fn back(ctx: &Ctx, server: &str, history: u64, settings: Option<Setti
     value(entry)
 }
 
+/// Right before a rented server's page writes: a version its site pulled since the download does not go in.
+pub(super) fn still_offered(ctx: &Ctx, ready: &[Ready]) -> Result<(), Error> {
+    server::still_offered(ctx, ready)
+}
+
 /// A rented server got these through its own page's plan.
-pub(super) fn written(dirs: &DataDirs, server: &str, ready: &[Ready], backup: Option<String>) -> Result<(), Error> {
-    let mods: Vec<apply::ReadyMod> = ready.iter().flat_map(|r| r.mods.clone()).collect();
-    server::record_written(dirs, &live(server)?, &mods, backup).map(|_| ())
+pub(super) fn written(ctx: &Ctx, server: &str, ready: &[Ready], backup: Option<String>) -> Result<(), Error> {
+    server::record_written(ctx, &live(server)?, ready, backup).map(|_| ())
 }
 
 pub(super) fn went_back(dirs: &DataDirs, server: &str, history: u64) -> Result<(), Error> {

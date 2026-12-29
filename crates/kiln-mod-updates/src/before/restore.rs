@@ -430,7 +430,7 @@ fn take_away(root: &Path, target: &Path, seen: &BTreeSet<String>, out: &mut Outc
 }
 
 fn shared_value(file: &Path, id: &str) -> Option<(serde_json::Value, serde_json::Value)> {
-    let doc: serde_json::Value = serde_json::from_str(&crate::manifest::decode_text(&std::fs::read(file).ok()?)).ok()?;
+    let doc: serde_json::Value = serde_json::from_str(&crate::manifest::decode_text(&crate::quick::read_in_memory(file).ok()?)).ok()?;
     let value = doc.get("mods")?.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(id))?.1.clone();
     Some((doc, value))
 }
@@ -439,8 +439,8 @@ fn put_entry(root: &ConfigRoot, entry: &store::SharedEntry, seen: Option<&BTreeS
     let file = root.path.join(SHARED);
     let written = (|| -> Result<()> {
         crate::engine_mods::refuse_symlink_path(&root.root, &file)?;
-        let mut doc: serde_json::Value = match std::fs::read(&file) {
-            Ok(b) => serde_json::from_str(&crate::manifest::decode_text(&b))
+        let mut doc: serde_json::Value = match std::fs::symlink_metadata(&file) {
+            Ok(_) => serde_json::from_str(&crate::manifest::decode_text(&crate::quick::read_in_memory(&file)?))
                 .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", file.display())))?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
             Err(e) => return Err(store::io_error(&file, e)),

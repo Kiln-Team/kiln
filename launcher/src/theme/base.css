@@ -102,7 +102,7 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
 /* Scaled/small viewports below 1024x640 (e.g. 200% scaling on 1080p = 960x540 or 200% zoom on 1280x800 = 640x400):
    keep every page, header control and the Play mouth inside the viewport instead of clipping at 1024x640. */
 @media (max-width: 1023px), (max-height: 639px) {
-  .k-head { height: 60px; padding: 0 56px 0 14px; gap: 8px; }
+  .k-head { height: 60px; padding: 0 80px 0 14px; gap: 8px; }
   .k-nav, .k-navb { height: 60px; }
   .k-navb { padding: 0 6px; font-size: 15px; }
   .k-nav-dia { bottom: 8px; }
