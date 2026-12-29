@@ -85,6 +85,13 @@ int main() {
     const auto before = bytes("A");
     check(before == expected("A", "0,0,0"), "known identity start retains the existing file format");
     bind("");  // A closed; no identity for B yet
+    {
+        std::vector<std::array<int32_t, 3>> slice;
+        const size_t reads = kb::identity_reads;
+        kb::regions_kept_chunks_in_xz(0, 15, 0, 15, slice);
+        check(slice.empty() && slice.capacity() == 0 && kb::identity_reads == reads,
+              "empty reset does not allocate or call saves");
+    }
     keep(64); kb::regions_flush();
     check(bytes("A") == before, "B's pending kept chunk must not change A's file");
     check(kb::g_world.empty() && kb::g_file.empty(), "unknown identity unbinds both world and path");
@@ -97,6 +104,13 @@ int main() {
     check(kb::g_chunks == std::set<std::array<int32_t, 3>>{{0,0,0}}, "reopened A loads only A's chunk");
     bind(""); bind("A");
     check(kb::g_chunks.count({0,0,0}) == 1, "closing and reopening the same world retains its chunks");
+    {
+        std::vector<std::array<int32_t, 3>> slice;
+        const size_t reads = kb::identity_reads;
+        kb::regions_kept_chunks_in_xz(0, 15, 0, 15, slice);
+        check(slice.size() == 1 && slice.front()[0] == 0 && kb::identity_reads == reads,
+              "reset reads the rebound world without asking saves again");
+    }
     // Direct known-identity switch must flush dirty A, then load B without importing A.
     keep(32); bind("B");
     check(bytes("A") == expected("A", "0,0,0,1,0,0"), "changed identity flushes dirty earlier world");
