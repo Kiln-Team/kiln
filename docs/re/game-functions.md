@@ -992,6 +992,13 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 | `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 | `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
+| `ui.drawNine` | Draw UI nine-slice | client | clientMain | internal | call | `-` | `ui/DrawNine` | - |
+| `ui.frameHovered` | UI frame pointer hover | client | clientMain | internal | call | `-` | `ui/FrameHovered` | - |
+| `ui.frameMousePos` | UI frame pointer position | client | clientMain | internal | call | `-` | `ui/FrameMousePos` | - |
+| `creatures.genericFeetRaycast` | Creature Foot Raycasts | client | jobWorker | internal | taps only | `creatures.foot_lead` | `anim/GenericFeetRaycast` | footResult |
+| `creatures.footRay` | Creature Foot Ray | client | jobWorker | internal | call | `creatures.foot_lead` | `anim/FootRay` | - |
+| `queries.clientRayFilter` | Client Ray Filter | client | any | internal | call | `queries.client_ray` | `queries/ClientRayFilter` | - |
+| `queries.clientRayCast` | Client Ray Cast | client | any | internal | call | `queries.client_ray` | `queries/ClientRayCast` | - |
 
 ## Signatures and taps
 
@@ -11897,4 +11904,78 @@ Loads up to *budget baked placements of a server SceneChunk from its SceneEntity
 - Stability: internal; capability: `build.prop_reset_keep`
 - Parameters: worldCtx: opaquePtr (rcx), sceneChunk: opaquePtr (rdx), sceneAsset: constOpaquePtr (r8), budget: opaquePtr (r9)
 - Returns: `u8`
+
+### `ui.drawNine`
+
+Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.
+
+- Stable id: `0x00360539`
+- Symbol: `ui/DrawNine` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), rect: constOpaquePtr (rdx), texture: constOpaquePtr (r8), borders: constOpaquePtr (r9), tint: u64 (stack0)
+- Returns: `void`
+
+### `ui.frameHovered`
+
+Test a native frame under the pointer in its input context with clipping, excluding controller mode.
+
+- Stable id: `0x0036053a`
+- Symbol: `ui/FrameHovered` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), include: u8 (rdx)
+- Returns: `u8`
+
+### `ui.frameMousePos`
+
+Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer.
+
+- Stable id: `0x0036053b`
+- Symbol: `ui/FrameMousePos` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), position: opaquePtr (rdx)
+- Returns: `opaquePtr`
+
+### `creatures.genericFeetRaycast`
+
+Collects the ground samples for a creature’s foot solver. The client program and a hosted server share it.
+
+- Stable id: `0x0036053c`
+- Symbol: `anim/GenericFeetRaycast` (client, jobWorker, win64)
+- Stability: internal; capability: `creatures.foot_lead`
+- Parameters: entity: entityId (ecx), instance: opaquePtr (rdx), physics: opaquePtr (r8), solver: u32 (r9d)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `footResult` | `anim/FootResult` | observe (mutates memory) | no | `creatures.foot_lead` | frame:opaquePtr (rbp), instance:constOpaquePtr (r14), definition:constOpaquePtr (r13), index:u64 (rdi), count:u64 (rsi) | - |
+
+### `creatures.footRay`
+
+Casts one vertical ray for a foot using the game’s current physics world, collision mask and excluded entity.
+
+- Stable id: `0x0036053d`
+- Symbol: `anim/FootRay` (client, jobWorker, win64)
+- Stability: internal; capability: `creatures.foot_lead`
+- Parameters: hit: opaquePtr (rcx), ray: constOpaquePtr (rdx), radius: f32 (xmm2)
+- Returns: `void`
+
+### `queries.clientRayFilter`
+
+Builds the World and Solid ray filter in caller storage.
+
+- Stable id: `0x0036053e`
+- Symbol: `queries/ClientRayFilter` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: filter: opaquePtr (rcx), flags: u8 (rdx), mask: u32 (r8)
+- Returns: `void`
+
+### `queries.clientRayCast`
+
+Casts a segment under the client physics reader lock. Returns the count seen, including contacts beyond the fixed buffer.
+
+- Stable id: `0x0036053f`
+- Symbol: `queries/ClientRayCast` (client, any, win64)
+- Stability: internal; capability: `queries.client_ray`
+- Parameters: buffer: opaquePtr (rcx), scene: opaquePtr (rdx), segment: constOpaquePtr (r8), filter: constOpaquePtr (r9), exclude: entityId (stack0), second: entityId (stack1)
+- Returns: `u64`
 

@@ -495,6 +495,20 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.EditorButtonRow.Equals(Kiln.EditorButtonRow? other) -> bool
 [KILNX037]Kiln.EditorButtonRow.OnClick.get -> System.Action?
 [KILNX037]Kiln.EditorButtonRow.OnClick.init -> void
+[KILNX037]Kiln.EditorButtonRow.Small.get -> bool
+[KILNX037]Kiln.EditorButtonRow.Small.init -> void
+[KILNX037]Kiln.EditorChoiceRow
+[KILNX037]Kiln.EditorChoiceRow.Choices.get -> System.Collections.Generic.IReadOnlyList<string!>!
+[KILNX037]Kiln.EditorChoiceRow.Choices.init -> void
+[KILNX037]Kiln.EditorChoiceRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! Choices, out int SelectedIndex, out System.Action<int>? OnSelect, out bool Disabled) -> void
+[KILNX037]Kiln.EditorChoiceRow.EditorChoiceRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<string!>! Choices, int SelectedIndex = 0, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+[KILNX037]Kiln.EditorChoiceRow.Equals(Kiln.EditorChoiceRow? other) -> bool
+[KILNX037]Kiln.EditorChoiceRow.OnSelect.get -> System.Action<int>?
+[KILNX037]Kiln.EditorChoiceRow.OnSelect.init -> void
+[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.get -> int
+[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.init -> void
+[KILNX037]Kiln.EditorChoiceRow.Small.get -> bool
+[KILNX037]Kiln.EditorChoiceRow.Small.init -> void
 [KILNX037]Kiln.EditorImage
 [KILNX037]Kiln.EditorImage.DisplayName.get -> string!
 [KILNX037]Kiln.EditorImage.Height.get -> int
@@ -533,6 +547,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.EditorSliderRow.Min.init -> void
 [KILNX037]Kiln.EditorSliderRow.OnChange.get -> System.Action<float>?
 [KILNX037]Kiln.EditorSliderRow.OnChange.init -> void
+[KILNX037]Kiln.EditorSliderRow.Small.get -> bool
+[KILNX037]Kiln.EditorSliderRow.Small.init -> void
 [KILNX037]Kiln.EditorSliderRow.Step.get -> float
 [KILNX037]Kiln.EditorSliderRow.Step.init -> void
 [KILNX037]Kiln.EditorSliderRow.Value.get -> float
@@ -603,6 +619,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.EditorTilesRow.OnSelect.init -> void
 [KILNX037]Kiln.EditorTilesRow.SelectedIndex.get -> int
 [KILNX037]Kiln.EditorTilesRow.SelectedIndex.init -> void
+[KILNX037]Kiln.EditorTilesRow.TextTabs.get -> bool
+[KILNX037]Kiln.EditorTilesRow.TextTabs.init -> void
 [KILNX037]Kiln.EditorTilesRow.TileAspect.get -> float
 [KILNX037]Kiln.EditorTilesRow.TileAspect.init -> void
 [KILNX037]Kiln.EditorTilesRow.Tiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>!
@@ -615,6 +633,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]Kiln.EditorToggleRow.Equals(Kiln.EditorToggleRow? other) -> bool
 [KILNX037]Kiln.EditorToggleRow.OnToggle.get -> System.Action<bool>?
 [KILNX037]Kiln.EditorToggleRow.OnToggle.init -> void
+[KILNX037]Kiln.EditorToggleRow.Small.get -> bool
+[KILNX037]Kiln.EditorToggleRow.Small.init -> void
 [KILNX037]Kiln.HiddenRegion
 [KILNX037]Kiln.HiddenRegion.By.get -> string!
 [KILNX037]Kiln.HiddenRegion.By.init -> void
@@ -816,6 +836,10 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.EditorButtonRow.Equals(object? obj) -> bool
 [KILNX037]override Kiln.EditorButtonRow.GetHashCode() -> int
 [KILNX037]override Kiln.EditorButtonRow.ToString() -> string!
+[KILNX037]override Kiln.EditorChoiceRow.<Clone>$() -> Kiln.EditorChoiceRow!
+[KILNX037]override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
+[KILNX037]override Kiln.EditorChoiceRow.GetHashCode() -> int
+[KILNX037]override Kiln.EditorChoiceRow.ToString() -> string!
 [KILNX037]override Kiln.EditorImage.ToString() -> string!
 [KILNX037]override Kiln.EditorLabelRow.<Clone>$() -> Kiln.EditorLabelRow!
 [KILNX037]override Kiln.EditorLabelRow.Equals(object? obj) -> bool
@@ -871,6 +895,7 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int
 [KILNX037]override Kiln.VoicePackRef.ToString() -> string!
 [KILNX037]override sealed Kiln.EditorButtonRow.Equals(Kiln.EditorRow? other) -> bool
+[KILNX037]override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
 [KILNX037]override sealed Kiln.EditorLabelRow.Equals(Kiln.EditorRow? other) -> bool
 [KILNX037]override sealed Kiln.EditorSliderRow.Equals(Kiln.EditorRow? other) -> bool
 [KILNX037]override sealed Kiln.EditorSwatchesRow.Equals(Kiln.EditorRow? other) -> bool
@@ -992,6 +1017,8 @@ Kiln.WeaponGlow.WeaponGlow(Kiln.Color Color, float Intensity = 1.5, float PulseS
 [KILNX037]static Kiln.DrawnBone.operator ==(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
 [KILNX037]static Kiln.EditorButtonRow.operator !=(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
 [KILNX037]static Kiln.EditorButtonRow.operator ==(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+[KILNX037]static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+[KILNX037]static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
 [KILNX037]static Kiln.EditorImage.FromRgba(int width, int height, System.ReadOnlySpan<byte> rgba8) -> Kiln.EditorImage!
 [KILNX037]static Kiln.EditorImage.FromSolid(int width, int height, Kiln.Color color) -> Kiln.EditorImage!
 [KILNX037]static Kiln.EditorLabelRow.operator !=(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool

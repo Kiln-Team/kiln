@@ -324,6 +324,10 @@
           "members": 1
         },
         {
+          "name": "creatures.foot_lead",
+          "members": 1
+        },
+        {
           "name": "items.inventory_kinds",
           "members": 1
         },
@@ -1612,6 +1616,10 @@
         {
           "name": "queries.cells",
           "members": 3
+        },
+        {
+          "name": "queries.client_ray",
+          "members": 2
         },
         {
           "name": "queries.collider_volume",

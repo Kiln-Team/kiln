@@ -15271,6 +15271,15 @@
           "version": "0.1.61"
         },
         {
+          "version": "0.1.62"
+        },
+        {
+          "version": "0.1.63"
+        },
+        {
+          "version": "0.1.64"
+        },
+        {
           "version": "1.0.0",
           "freeze": true
         }
@@ -46796,6 +46805,215 @@
           "stackArgs": 0,
           "tapMasks": [],
           "capability": "build.prop_reset_keep",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.drawNine": {
+          "id": 1337,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/DrawNine",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "rect:constOpaquePtr@rdx",
+            "texture:constOpaquePtr@r8",
+            "borders:constOpaquePtr@r9",
+            "tint:u64@stack0"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameHovered": {
+          "id": 1338,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameHovered",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "include:u8@rdx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "ui.frameMousePos": {
+          "id": 1339,
+          "since": "0.1.62",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/FrameMousePos",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "frame:opaquePtr@rcx",
+            "position:opaquePtr@rdx"
+          ],
+          "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "creatures.genericFeetRaycast": {
+          "id": 1340,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "anim/GenericFeetRaycast",
+          "modes": [],
+          "taps": [
+            "footResult"
+          ],
+          "thread": "jobWorker",
+          "params": [
+            "entity:entityId@ecx",
+            "instance:opaquePtr@rdx",
+            "physics:opaquePtr@r8",
+            "solver:u32@r9d"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [
+            {
+              "name": "footResult",
+              "mode": "observe",
+              "checked": false,
+              "reads": [
+                "frame:opaquePtr@rbp",
+                "instance:constOpaquePtr@r14",
+                "definition:constOpaquePtr@r13",
+                "index:u64@rdi",
+                "count:u64@rsi"
+              ],
+              "writes": []
+            }
+          ],
+          "capability": "creatures.foot_lead",
+          "tapCapabilities": [
+            "creatures.foot_lead"
+          ],
+          "callingConvention": "win64",
+          "sret": false,
+          "tapOptions": [
+            {
+              "symbol": "anim/FootResult",
+              "mutatesMemory": true,
+              "order": null
+            }
+          ]
+        },
+        "creatures.footRay": {
+          "id": 1341,
+          "since": "0.1.63",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "anim/FootRay",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "jobWorker",
+          "params": [
+            "hit:opaquePtr@rcx",
+            "ray:constOpaquePtr@rdx",
+            "radius:f32@xmm2"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "creatures.foot_lead",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "queries.clientRayFilter": {
+          "id": 1342,
+          "since": "0.1.64",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "queries/ClientRayFilter",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "filter:opaquePtr@rcx",
+            "flags:u8@rdx",
+            "mask:u32@r8"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "queries.client_ray",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
+        },
+        "queries.clientRayCast": {
+          "id": 1343,
+          "since": "0.1.64",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "queries/ClientRayCast",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "buffer:opaquePtr@rcx",
+            "scene:opaquePtr@rdx",
+            "segment:constOpaquePtr@r8",
+            "filter:constOpaquePtr@r9",
+            "exclude:entityId@stack0",
+            "second:entityId@stack1"
+          ],
+          "returns": "u64",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": [],
+          "capability": "queries.client_ray",
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false

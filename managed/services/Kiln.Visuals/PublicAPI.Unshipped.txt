@@ -357,6 +357,20 @@
 *REMOVED*[KILNX037]Kiln.EditorButtonRow.Equals(Kiln.EditorButtonRow? other) -> bool
 *REMOVED*[KILNX037]Kiln.EditorButtonRow.OnClick.get -> System.Action?
 *REMOVED*[KILNX037]Kiln.EditorButtonRow.OnClick.init -> void
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorButtonRow.Small.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Choices.get -> System.Collections.Generic.IReadOnlyList<string!>!
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Choices.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Deconstruct(out string! Id, out string! Label, out System.Collections.Generic.IReadOnlyList<string!>! Choices, out int SelectedIndex, out System.Action<int>? OnSelect, out bool Disabled) -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.EditorChoiceRow(string! Id, string! Label, System.Collections.Generic.IReadOnlyList<string!>! Choices, int SelectedIndex = 0, System.Action<int>? OnSelect = null, bool Disabled = false) -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Equals(Kiln.EditorChoiceRow? other) -> bool
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.OnSelect.get -> System.Action<int>?
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.OnSelect.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.get -> int
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.SelectedIndex.init -> void
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorChoiceRow.Small.init -> void
 *REMOVED*[KILNX037]Kiln.EditorImage
 *REMOVED*[KILNX037]Kiln.EditorImage.DisplayName.get -> string!
 *REMOVED*[KILNX037]Kiln.EditorImage.Height.get -> int
@@ -395,6 +409,8 @@
 *REMOVED*[KILNX037]Kiln.EditorSliderRow.Min.init -> void
 *REMOVED*[KILNX037]Kiln.EditorSliderRow.OnChange.get -> System.Action<float>?
 *REMOVED*[KILNX037]Kiln.EditorSliderRow.OnChange.init -> void
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorSliderRow.Small.init -> void
 *REMOVED*[KILNX037]Kiln.EditorSliderRow.Step.get -> float
 *REMOVED*[KILNX037]Kiln.EditorSliderRow.Step.init -> void
 *REMOVED*[KILNX037]Kiln.EditorSliderRow.Value.get -> float
@@ -465,6 +481,8 @@
 *REMOVED*[KILNX037]Kiln.EditorTilesRow.OnSelect.init -> void
 *REMOVED*[KILNX037]Kiln.EditorTilesRow.SelectedIndex.get -> int
 *REMOVED*[KILNX037]Kiln.EditorTilesRow.SelectedIndex.init -> void
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.TextTabs.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorTilesRow.TextTabs.init -> void
 *REMOVED*[KILNX037]Kiln.EditorTilesRow.TileAspect.get -> float
 *REMOVED*[KILNX037]Kiln.EditorTilesRow.TileAspect.init -> void
 *REMOVED*[KILNX037]Kiln.EditorTilesRow.Tiles.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTile!>!
@@ -477,6 +495,8 @@
 *REMOVED*[KILNX037]Kiln.EditorToggleRow.Equals(Kiln.EditorToggleRow? other) -> bool
 *REMOVED*[KILNX037]Kiln.EditorToggleRow.OnToggle.get -> System.Action<bool>?
 *REMOVED*[KILNX037]Kiln.EditorToggleRow.OnToggle.init -> void
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Small.get -> bool
+*REMOVED*[KILNX037]Kiln.EditorToggleRow.Small.init -> void
 *REMOVED*[KILNX037]Kiln.HiddenRegion
 *REMOVED*[KILNX037]Kiln.HiddenRegion.By.get -> string!
 *REMOVED*[KILNX037]Kiln.HiddenRegion.By.init -> void
@@ -678,6 +698,10 @@
 *REMOVED*[KILNX037]override Kiln.EditorButtonRow.Equals(object? obj) -> bool
 *REMOVED*[KILNX037]override Kiln.EditorButtonRow.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.EditorButtonRow.ToString() -> string!
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.<Clone>$() -> Kiln.EditorChoiceRow!
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.Equals(object? obj) -> bool
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.GetHashCode() -> int
+*REMOVED*[KILNX037]override Kiln.EditorChoiceRow.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.EditorImage.ToString() -> string!
 *REMOVED*[KILNX037]override Kiln.EditorLabelRow.<Clone>$() -> Kiln.EditorLabelRow!
 *REMOVED*[KILNX037]override Kiln.EditorLabelRow.Equals(object? obj) -> bool
@@ -733,6 +757,7 @@
 *REMOVED*[KILNX037]override Kiln.VoicePackRef.GetHashCode() -> int
 *REMOVED*[KILNX037]override Kiln.VoicePackRef.ToString() -> string!
 *REMOVED*[KILNX037]override sealed Kiln.EditorButtonRow.Equals(Kiln.EditorRow? other) -> bool
+*REMOVED*[KILNX037]override sealed Kiln.EditorChoiceRow.Equals(Kiln.EditorRow? other) -> bool
 *REMOVED*[KILNX037]override sealed Kiln.EditorLabelRow.Equals(Kiln.EditorRow? other) -> bool
 *REMOVED*[KILNX037]override sealed Kiln.EditorSliderRow.Equals(Kiln.EditorRow? other) -> bool
 *REMOVED*[KILNX037]override sealed Kiln.EditorSwatchesRow.Equals(Kiln.EditorRow? other) -> bool
@@ -854,6 +879,8 @@
 *REMOVED*[KILNX037]static Kiln.DrawnBone.operator ==(Kiln.DrawnBone left, Kiln.DrawnBone right) -> bool
 *REMOVED*[KILNX037]static Kiln.EditorButtonRow.operator !=(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
 *REMOVED*[KILNX037]static Kiln.EditorButtonRow.operator ==(Kiln.EditorButtonRow? left, Kiln.EditorButtonRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorChoiceRow.operator !=(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
+*REMOVED*[KILNX037]static Kiln.EditorChoiceRow.operator ==(Kiln.EditorChoiceRow? left, Kiln.EditorChoiceRow? right) -> bool
 *REMOVED*[KILNX037]static Kiln.EditorImage.FromRgba(int width, int height, System.ReadOnlySpan<byte> rgba8) -> Kiln.EditorImage!
 *REMOVED*[KILNX037]static Kiln.EditorImage.FromSolid(int width, int height, Kiln.Color color) -> Kiln.EditorImage!
 *REMOVED*[KILNX037]static Kiln.EditorLabelRow.operator !=(Kiln.EditorLabelRow? left, Kiln.EditorLabelRow? right) -> bool

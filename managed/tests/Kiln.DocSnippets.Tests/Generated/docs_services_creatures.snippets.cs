@@ -24,7 +24,7 @@ namespace DocSnippets.docs_services_creatures_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 164 "docs/kiln/services/creatures.md"
+#line 168 "docs/kiln/services/creatures.md"
 [ServerOnly]
 public static void Urge(CreatureRef horse, float wanted)
 {
@@ -43,7 +43,7 @@ namespace DocSnippets.docs_services_creatures_5
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 435 "docs/kiln/services/creatures.md"
+#line 439 "docs/kiln/services/creatures.md"
 async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
 {
     var order = Creatures.Of(enemy).MoveAlong([side, behind], new MoveAlongOptions { Fights = MoveFights.Resume });
@@ -61,7 +61,7 @@ namespace DocSnippets.docs_services_creatures_6
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 483 "docs/kiln/services/creatures.md"
+#line 487 "docs/kiln/services/creatures.md"
 async Task Wake(EntityId enemy, EntityId player)
 {
     var body = EntityRef.Of(enemy);
@@ -92,7 +92,7 @@ namespace DocSnippets.docs_services_creatures_7
     public sealed partial class Snippet : Mod
     {
 #pragma warning disable KILN121
-#line 526 "docs/kiln/services/creatures.md"
+#line 530 "docs/kiln/services/creatures.md"
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
     Creatures.Of(dragon).Circle(CircleOrder.Of(altar) with { Radius = 40, Height = 25, HoldFire = true });
 

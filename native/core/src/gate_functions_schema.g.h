@@ -5866,6 +5866,56 @@ inline constexpr KilnSigArg kParams_Build_SceneChunkLoadStep[] = {
     {{"budget", 6}, KILN_SIG_PTR, 8u},
 };
 
+inline constexpr KilnSigArg kParams_Ui_DrawNine[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"rect", 4}, KILN_SIG_PTR, 8u},
+    {{"texture", 7}, KILN_SIG_PTR, 8u},
+    {{"borders", 7}, KILN_SIG_PTR, 8u},
+    {{"tint", 4}, KILN_SIG_U64, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FrameHovered[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"include", 7}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_FrameMousePos[] = {
+    {{"frame", 5}, KILN_SIG_PTR, 8u},
+    {{"position", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr TapDesc kTaps_Creatures_GenericFeetRaycast[] = {
+    {"footResult", "anim/FootResult", "creatures.foot_lead", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RBP | KILN_GF_REG_R14 | KILN_GF_REG_R13 | KILN_GF_REG_RDI | KILN_GF_REG_RSI, 0ull},
+};
+
+inline constexpr KilnSigArg kParams_Creatures_GenericFeetRaycast[] = {
+    {{"entity", 6}, KILN_SIG_U32, 4u},
+    {{"instance", 8}, KILN_SIG_PTR, 8u},
+    {{"physics", 7}, KILN_SIG_PTR, 8u},
+    {{"solver", 6}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Creatures_FootRay[] = {
+    {{"hit", 3}, KILN_SIG_PTR, 8u},
+    {{"ray", 3}, KILN_SIG_PTR, 8u},
+    {{"radius", 6}, KILN_SIG_F32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Queries_ClientRayFilter[] = {
+    {{"filter", 6}, KILN_SIG_PTR, 8u},
+    {{"flags", 5}, KILN_SIG_U8, 1u},
+    {{"mask", 4}, KILN_SIG_U32, 4u},
+};
+
+inline constexpr KilnSigArg kParams_Queries_ClientRayCast[] = {
+    {{"buffer", 6}, KILN_SIG_PTR, 8u},
+    {{"scene", 5}, KILN_SIG_PTR, 8u},
+    {{"segment", 7}, KILN_SIG_PTR, 8u},
+    {{"filter", 6}, KILN_SIG_PTR, 8u},
+    {{"exclude", 7}, KILN_SIG_U32, 4u},
+    {{"second", 6}, KILN_SIG_U32, 4u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -6845,6 +6895,13 @@ inline constexpr FuncDesc kFunctions[] = {
     {"build.waterReloadChunk", "Reload Static Water Chunk", "build/WaterReloadChunk", "build.water_reset_keep", 0x00360536u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 6u, 2u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"build.voxelWorldReset", "Reset Voxel World Box", "build/VoxelWorldReset", "build.voxel_reset_keep", 0x00360537u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"build.sceneChunkLoadStep", "Load Scene Chunk Placements Step", "build/SceneChunkLoadStep", "build.prop_reset_keep", 0x00360538u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"ui.drawNine", "Draw UI nine-slice", "ui/DrawNine", "", 0x00360539u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.frameHovered", "UI frame pointer hover", "ui/FrameHovered", "", 0x0036053au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"ui.frameMousePos", "UI frame pointer position", "ui/FrameMousePos", "", 0x0036053bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"creatures.genericFeetRaycast", "Creature Foot Raycasts", "anim/GenericFeetRaycast", "creatures.foot_lead", 0x0036053cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 4u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Creatures_GenericFeetRaycast, 1u},
+    {"creatures.footRay", "Creature Foot Ray", "anim/FootRay", "creatures.foot_lead", 0x0036053du, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"queries.clientRayFilter", "Client Ray Filter", "queries/ClientRayFilter", "queries.client_ray", 0x0036053eu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"queries.clientRayCast", "Client Ray Cast", "queries/ClientRayCast", "queries.client_ray", 0x0036053fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 6u, 2u, KILN_SIG_U64, 8u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7828,6 +7885,13 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 6u, kParams_Build_WaterReloadChunk, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Build_VoxelWorldReset, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Build_SceneChunkLoadStep, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 5u, kParams_Ui_DrawNine, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_FrameHovered, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Ui_FrameMousePos, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Creatures_GenericFeetRaycast, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Creatures_FootRay, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Queries_ClientRayFilter, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 6u, kParams_Queries_ClientRayCast, KILN_SIG_U64, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

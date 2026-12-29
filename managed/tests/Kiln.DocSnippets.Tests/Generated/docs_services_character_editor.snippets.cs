@@ -100,7 +100,7 @@ namespace DocSnippets.docs_services_character_editor_5
     {
         public async Task Run()
         {
-#line 196 "docs/kiln/services/character-editor.md"
+#line 218 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
@@ -120,7 +120,7 @@ namespace DocSnippets.docs_services_character_editor_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 254 "docs/kiln/services/character-editor.md"
+#line 276 "docs/kiln/services/character-editor.md"
 void SetLegs(float length)
 {
     if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
@@ -135,7 +135,7 @@ namespace DocSnippets.docs_services_character_editor_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 287 "docs/kiln/services/character-editor.md"
+#line 309 "docs/kiln/services/character-editor.md"
 void Hover(LookItemRef? chest)
 {
     if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
@@ -153,7 +153,7 @@ namespace DocSnippets.docs_services_character_editor_8
     {
         public async Task Run()
         {
-#line 317 "docs/kiln/services/character-editor.md"
+#line 339 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
 #line default
@@ -167,7 +167,7 @@ namespace DocSnippets.docs_services_character_editor_9
     {
         public async Task Run()
         {
-#line 344 "docs/kiln/services/character-editor.md"
+#line 366 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
@@ -184,7 +184,7 @@ namespace DocSnippets.docs_services_character_editor_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 398 "docs/kiln/services/character-editor.md"
+#line 420 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;

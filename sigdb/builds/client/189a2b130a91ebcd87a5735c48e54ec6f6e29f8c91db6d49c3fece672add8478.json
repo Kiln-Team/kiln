@@ -42,6 +42,11 @@
       "date": "2026-12-19",
       "evidence": "DialogWindow, its NPC-layer call site and the game's leave, SayLine's entry copy and the end-action reads measured on this exe, every address derived from the code (the same derivation gives 26430625's row): test_npcdialog_close.py passes with its 27410447 row. UI queue +0x34320, voice event kind 0x59, saved flag in r15. No client run."
     },
+    "queries.client_ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "Client 27410447: feet ray call chain, try-reader, filter, hit layout and capacity check in client_ray_sigdb_test.py. Live behavior pending."
+    },
     "queries.collider_residency": {
       "level": "static",
       "date": "2026-12-15",
@@ -99,9 +104,9 @@
     }
   },
   "declared": {
-    "symbols": 3653,
-    "constants": 3495,
-    "features": 685
+    "symbols": 3674,
+    "constants": 3503,
+    "features": 687
   },
   "features": {
     "abilities.attributes": true,
@@ -252,6 +257,7 @@
     "creatures.arsenals": true,
     "creatures.attacks": true,
     "creatures.commands": true,
+    "creatures.foot_lead": true,
     "creatures.hit_shapes": true,
     "creatures.ready": true,
     "creatures.reflection": true,
@@ -455,6 +461,7 @@
     "players.step_holds": true,
     "players.step_zone": true,
     "players.xp_gained": true,
+    "queries.client_ray": true,
     "queries.collider_residency": true,
     "queries.collider_volume": true,
     "queries.path": true,
@@ -821,6 +828,9 @@
     "anim/ExportJoints": "0x92b3f0",
     "anim/FeetPlanes": "0x91bff0",
     "anim/FeetSides": "0x91c470",
+    "anim/FootRay": "0x38f6e0",
+    "anim/FootResult": "0x38f614",
+    "anim/GenericFeetRaycast": "0x38f220",
     "anim/GraphInstance": "0x941920",
     "anim/GraphPoseReady": "0x935c61",
     "anim/NodeFind": "0x936c40",
@@ -1833,6 +1843,8 @@
     "preview/VulkanBackendInit": "0xfe7960",
     "preview/VulkanBackendVtable": "0x1e04840",
     "preview/VulkanCreateTexture": "0x100a020",
+    "queries/ClientRayCast": "0x3c1d0",
+    "queries/ClientRayFilter": "0x9b7270",
     "queries/ColliderVolume": "0x9ac270",
     "queries/CreatePathQuery": "0x9665e0",
     "queries/DestroyPathQuery": "0x966ef0",
@@ -2502,6 +2514,7 @@
     "ui/DrawImageRef": "0xa4fbb0",
     "ui/DrawImageSubUv": "0x11d9650",
     "ui/DrawListNineSlice": "0x11d60d0",
+    "ui/DrawNine": "0xa4f6a0",
     "ui/EditTextSet": "0x11fd480",
     "ui/EnemyBarGate": "0xb7685f",
     "ui/EntityAltarGate": "0xbcf7a4",
@@ -2611,6 +2624,8 @@
     "ui/FillRect": "0xa4e600",
     "ui/FillWidget": "0xa509d0",
     "ui/FocusGroupBegin": "0xa46480",
+    "ui/FrameHovered": "0xa54b60",
+    "ui/FrameMousePos": "0x11e20f0",
     "ui/FrameSetSize": "0x11fe1e0",
     "ui/FuelToCharges": "0xd62580",
     "ui/GameCommandDispatch": "0x863180",
@@ -3085,6 +3100,11 @@
     "anim/feet.ground": "0x68",
     "anim/feet.left": "0x90",
     "anim/feet.right": "0xb8",
+    "anim/foot.cosine": "0x58",
+    "anim/foot.enabled": "0x54",
+    "anim/foot.ids": "0x318",
+    "anim/foot.state": "0x5d2bfb0a",
+    "anim/foot.time": "0x1b8",
     "anim/graph.node_count": "0xa0",
     "anim/graph.nodes": "0x9c",
     "anim/graph.root": "0x88",
@@ -4936,7 +4956,10 @@
     "queries/query.target": "0x1c",
     "queries/query.target_search_v": "0xfc",
     "queries/query.target_type": "0x36",
+    "queries/ray.lock": "0x1c",
     "queries/ray.min_length_bits": "0x1e3ce508",
+    "queries/ray.physics": "0x1a0",
+    "queries/ray.scene": "0x10",
     "queries/ray_grid.horizontal_count": "0x14",
     "queries/ray_grid.origin": "0x70",
     "queries/ray_grid.shift": "0x10",
@@ -8098,7 +8121,10 @@
         "ui/CustomizationTileEndTap": "static",
         "ui/CustomizationTilePictureTap": "static",
         "ui/DrawImage": "static",
+        "ui/DrawNine": "static",
         "ui/FillRect": "static",
+        "ui/FrameHovered": "static",
+        "ui/FrameMousePos": "static",
         "ui/GridLayout": "static"
       },
       "constants": {
@@ -10074,6 +10100,35 @@
         "render.fog_height": "static",
         "render.fog_live": "static",
         "render.fog_noise": "static"
+      }
+    },
+    "foot-lead": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@anim/FootLead.angle": "static",
+        "@anim/FootLead.enabled": "static",
+        "@anim/FootLead.state": "static",
+        "@anim/FootLead.time": "static",
+        "@anim/FootRay.frame": "static",
+        "@anim/FootRay.hit": "static",
+        "@anim/GenericFeetRaycast.joint": "static",
+        "@anim/GenericFeetRaycast.node": "static",
+        "@anim/GenericFeetRaycast.transform": "static",
+        "anim/FootRay": "static",
+        "anim/FootResult": "static",
+        "anim/GenericFeetRaycast": "static"
+      },
+      "constants": {
+        "anim/foot.cosine": "static",
+        "anim/foot.enabled": "static",
+        "anim/foot.ids": "static",
+        "anim/foot.state": "static",
+        "anim/foot.time": "static"
+      },
+      "features": {
+        "creatures.foot_lead": "static"
       }
     },
     "frame-stages": {
@@ -12883,6 +12938,27 @@
         "players.skill_knowledge": "static",
         "players.skills": "static",
         "players.xp_gained": "static"
+      }
+    },
+    "queries-client-ray": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "client_ray_sigdb_test.py (feet ray, reader lock and fixed collector)",
+      "symbols": {
+        "@queries/ClientRay.cast": "static",
+        "@queries/ClientRay.filter": "static",
+        "@queries/ClientRay.reader": "static",
+        "@queries/ClientRay.system": "static",
+        "queries/ClientRayCast": "static",
+        "queries/ClientRayFilter": "static"
+      },
+      "constants": {
+        "queries/ray.lock": "static",
+        "queries/ray.physics": "static",
+        "queries/ray.scene": "static"
+      },
+      "features": {
+        "queries.client_ray": "static"
       }
     },
     "queries-ground": {

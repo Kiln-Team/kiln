@@ -2417,7 +2417,7 @@
           "size": 136
         }
       },
-      "sha256": "452e8c2a15c577ee5b66aa4ae87e2beb1b9db6da9d6df1177d527a87fdd75eb4"
+      "sha256": "9b7d9c3c6733a351e3eccb0c2a233dbaf91b8a374e73e1fe1ae33413caca6189"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -11340,6 +11340,7 @@
         "KilnQueriesApi": {
           "align": 8,
           "fields": {
+            "client_rays": 240,
             "colliders_by": 224,
             "coverage": 192,
             "door_bind": 120,
@@ -11363,7 +11364,7 @@
             "ray_usage": 216,
             "ray_voxels": 8,
             "ray_voxels_by": 56,
-            "shroud_patches": 240,
+            "shroud_patches": 248,
             "shroud_sample": 168,
             "water": 72,
             "water_add": 80,
@@ -11372,7 +11373,7 @@
             "water_lakes": 200,
             "water_remove": 88
           },
-          "size": 248
+          "size": 256
         },
         "KilnQueriesCellsApi": {
           "align": 8,
@@ -11433,6 +11434,20 @@
             "stop": 48
           },
           "size": 72
+        },
+        "KilnQueryClientRayResult": {
+          "align": 8,
+          "fields": {
+            "distance": 80,
+            "entity": 28,
+            "layer": 24,
+            "normal": 56,
+            "ok": 4,
+            "position": 32,
+            "reason": 8,
+            "size": 0
+          },
+          "size": 88
         },
         "KilnQueryCoverage": {
           "align": 8,
@@ -11818,7 +11833,7 @@
           "size": 80
         }
       },
-      "sha256": "1cc4aa4dda65d4d5ee90b37153d4e99a9235b00e86cf8e44aebf725b7ca1fa3f"
+      "sha256": "23005b959f9b3f92d71e913e3279a45a12a3118206bd38015d7d1ae4aa0ee023"
     },
     "native/core/abi/services/kiln_registry.h": {
       "function_macros": [],
@@ -20254,7 +20269,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "301cc847b7a5a702e2a58d3565fca9ec6cb4c2c138b5d768667517d9054da03f",
+    "src/layout.rs": "d0517f16e32964083befcdbc9aed234689bdd9b616b4368207197eacb1955957",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -20273,7 +20288,7 @@
     "src/services/kiln_camera.rs": "786609e578f3439536af91e5e1d2548bc0ac77b6808ac457576e2b8b3dd061a5",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "5f759fbba65518ad742935d6bba3745ff5039d4a897e46b0d7f3cd4d6ee63e27",
+    "src/services/kiln_character_editor.rs": "032eb59d63e8d7d2591c3fb79f3ff1113a168b47e1d146365839b739d0462b3b",
     "src/services/kiln_chat.rs": "cb485d3d078969e186e55fb98e7ec6e824bc42da858336b2fcb8fdf39cc8f628",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
@@ -20353,7 +20368,7 @@
     "src/services/kiln_preview.rs": "f3129fcc31e06666a3f8e4563d3f02b8f32081fc870b42d600a00b78ae3b3f7c",
     "src/services/kiln_profile.rs": "cc064c64b92eb0ee536e4bc0dffc975af1b5dc898d738e16b8c12ae552e0be6c",
     "src/services/kiln_progress.rs": "c998158ce04361ac9ab67651855cb45c6386cfbcec6a28c57140710d14a50bc1",
-    "src/services/kiln_queries.rs": "d88578c36047ada5e8af6c6b1c54d99c28bf5b1103acd73890a4e46aea54b3db",
+    "src/services/kiln_queries.rs": "5f71710158aab31165b03ce9dc678333379cdbf85a925b74e241b910c9044d9f",
     "src/services/kiln_registry.rs": "8ea85075bbc3d9a6d1ffc1386fd9d30fe30d65dba3030329a7aa42e8acb14ae6",
     "src/services/kiln_registry_declared.rs": "e043c4188ccbc558878ad6e7448f0d352a402cd99392ced9618897e5467f5d0b",
     "src/services/kiln_registry_live.rs": "da9a69836002b7be3e9ae74260cc342c848da7ff6a71b1c6ca9ef8424f079805",
