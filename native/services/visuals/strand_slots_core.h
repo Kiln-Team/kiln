@@ -1145,7 +1145,7 @@ public:
 
             // Create companion instance once the companion model is loaded and creation budget allows.
             if (sr.comp_handle == 0) {
-                if (!sr.model_is_ready) {
+                if (!sr.model_is_ready || pass_id_ < sr.load_again_pass) {
                     restore_placed_if_needed(game, si, sr);
                     sr.state = sr.load_failed ? SlotState::Fallback : SlotState::Loading;
                     continue;
@@ -1159,8 +1159,7 @@ public:
                 const uint32_t h = game.create_instance(ws.route.companion, &ei.transform);
                 if (game.faulted()) return;
                 if (!h) {
-                    sr.load_again_pass = pass_id_ + kLoadRetrySteps;
-                    sr.state = SlotState::Fallback;
+                    fail_companion_load(sr, ws.route, logs, "was refused by the renderer");
                     restore_placed_if_needed(game, si, sr);
                     continue;
                 }
@@ -1180,7 +1179,7 @@ public:
                 if (game.faulted()) return;
                 if (!bound_ok) {
                     if (!unbind_and_remove_companion(game, sr)) return;
-                    sr.state = SlotState::Fallback;
+                    fail_companion_load(sr, ws.route, logs, "did not bind to the requested pose");
                     restore_placed_if_needed(game, si, sr);
                     continue;
                 }
@@ -1188,6 +1187,8 @@ public:
                 release_held_model(game, sr);  // the live instance now owns its reference
                 if (game.faulted()) return;
                 sr.companion_model = ws.route.companion;
+                sr.load_retry = sr.load_again_pass = 0;
+                sr.load_failed = false;
                 sr.set_number = ws.route.set_number;
                 sr.set_revision = ws.route.set_revision;
                 sr.female = female;
@@ -1642,14 +1643,15 @@ private:
         }
     }
 
-    void fail_companion_load(SlotRecord& sr, const ResolvedRoute& route, std::vector<LogMessage>* logs) {
+    void fail_companion_load(SlotRecord& sr, const ResolvedRoute& route, std::vector<LogMessage>* logs,
+                             const char* why = "is missing or failed to load") {
         sr.load_retry = sr.load_retry ? std::min(sr.load_retry * 2, kMaxLoadRetrySteps) : kLoadRetrySteps;
         sr.load_again_pass = pass_id_ + sr.load_retry;
         sr.load_failed = true;
         sr.state = SlotState::Fallback;
         if (told_load_failed_.size() < kMaxLogEntries && told_load_failed_.insert(guid_hex(route.companion)).second && logs) {
             logs->push_back({true, "strands: companion model " + guid_hex(route.companion) + " of " + route.set_name +
-                                       " is missing or failed to load: showing rest model; Kiln keeps trying"});
+                                       ".kbones " + why + " while loading. Showing the rest model and retrying."});
         }
     }
 

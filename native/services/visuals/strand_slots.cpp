@@ -572,7 +572,7 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
     const uint32_t off = is_hair ? raw.hair_color_off : raw.beard_color_off;
     if (raw.setup_size < off + sizeof(uint32_t)) return 0;
     uint32_t color_id = 0;
-    if (!read_mem(raw.setup + off, &color_id) || color_id == 0) return 0;
+    if (!read_mem(raw.setup + off, &color_id)) return 0;
     if (g_gradient_override) {
         const uint32_t override_id = g_gradient_override(raw.entity, is_beard);
         if (override_id != 0) {
@@ -580,6 +580,7 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
             if (ov.ok() && ov.value != 0) return ov.value;
         }
     }
+    if (!color_id) return 0;
     const auto base = gf::visuals::gradientLookup::call(g_owner, raw.gradients, color_id);
     return base.ok() ? base.value : 0u;
 }
@@ -926,17 +927,15 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
             }
             const auto inst = reinterpret_cast<uintptr_t>(inst_raw);
             if (inst >= kMinUser) {
-                uint32_t views = 0;
-                if (read_mem(inst + g_cst.inst_views, &views)) {
-                    si.intended_views = views;
-                    si.views_valid = true;
-                }
+                uint32_t pose = 0;
                 uint8_t bcount = 0;
-                if (read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kMaxBlends) {
-                    if (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
-                                                      static_cast<size_t>(bcount) * sizeof(BlendEntry))) {
-                        si.blend_count = bcount;
-                    }
+                if (read_mem(inst + g_cst.inst_pose, &pose) && pose == ei.base_pose &&
+                    read_mem(inst + g_cst.inst_views, &si.intended_views) &&
+                    read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kMaxBlends &&
+                    (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
+                                                   static_cast<size_t>(bcount) * sizeof(BlendEntry)))) {
+                    si.blend_count = bcount;
+                    si.views_valid = true;
                 }
             }
         }
