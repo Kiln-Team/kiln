@@ -566,7 +566,9 @@ the game asks for them. On a Windows 11 client using the I/O ring, Kiln still co
 - **An update or removal** can replace, rename or delete a file while Kiln keeps reading the original until unload.
   Windows blocks writing it in place and may block renaming its parent folder. Under Wine, avoid editing a live
   file in place. Kiln checks size and write time, so a same-size write within one clock tick can escape detection.
-- **An unreadable or visibly changed range** gives the game zeros and a warning naming the file once in `kiln.log`.
+- **If a read fails**, Kiln tries the same range once more on the same open file. If both attempts fail, the
+  game gets zeros there. The model or sound may be missing, or the game may stop. Restart with `"blobs": "memory"`
+  if this happens. Kiln logs the file and reason once in `kiln.log`.
   `blob_read` returns `KILN_ERR_INTERNAL`. Kiln keeps served resource blocks alive because the game holds pointers
   into them.
 

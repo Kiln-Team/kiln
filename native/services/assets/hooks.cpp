@@ -1003,13 +1003,17 @@ __declspec(noinline) bool fill_read(const std::vector<ReadPart>& parts, uint8_t*
         if (p.src) {
             std::memcpy(dst + p.at, p.src, p.n);
         } else {
-            if (generation != g_read_generation.load() || !disk_close_hook_on()) return false;
+            // Retry a transient error once on the same checked file, from the beginning of this
+            // range. A short first attempt may have written a prefix. Never cache a failed read.
             bool got = false;
-            try {
-                std::string why;
-                got = p.file->read(p.from, dst + p.at, p.n, &why);
-                if (!got && generation == g_read_generation.load()) report_unreadable(*p.file, why);
-            } catch (const std::exception&) {
+            for (int attempt = 0; attempt < 2 && !got; ++attempt) {
+                if (generation != g_read_generation.load()) return false;
+                try {
+                    std::string why;
+                    got = p.file->read(p.from, dst + p.at, p.n, &why);
+                    if (!got && attempt && generation == g_read_generation.load()) report_unreadable(*p.file, why);
+                } catch (const std::exception&) {
+                }
             }
             if (!got) {
                 std::memset(dst + p.at, 0, p.n);

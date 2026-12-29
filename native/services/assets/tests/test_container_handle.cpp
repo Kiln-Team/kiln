@@ -229,6 +229,7 @@ struct GateFile final : ka::BlobFile {
     mutable std::mutex mu;
     mutable std::condition_variable cv;
     bool shut = false, throws = false;
+    mutable int failures_left = 0;
     mutable std::atomic<int> waiting{0};
     GateFile(std::string what, size_t n, uint8_t seed) : BlobFile(std::move(what)), bytes(n) {
         for (size_t i = 0; i < n; ++i) bytes[i] = static_cast<uint8_t>(seed + i * 7 + (i >> 8));
@@ -245,6 +246,11 @@ struct GateFile final : ka::BlobFile {
     bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const override {
         std::unique_lock lock(mu);
         if (throws) throw std::bad_alloc();
+        if (failures_left) {
+            --failures_left;
+            std::memset(dst, 0xAB, n / 2);
+            return *why = "transient read error", false;
+        }
         if (shut) {
             ++waiting;
             cv.wait_for(lock, std::chrono::seconds(10), [this] { return !shut; });  // bounded: a read on the game thread fails, not hangs
@@ -354,6 +360,11 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         ka::unreadable.clear();
         std::vector<uint8_t> buf(600, 0xEE);
         OVERLAPPED ov{};
+        a->failures_left = 1;
+        check(pends(kiln, 16384 + 111, buf.data(), 600, &ov) && eventually([&] { return completed(&ov, 600); }) &&
+              equal(buf.data(), *a, 111, 600) && posted.size() == 1 && ka::unreadable.empty(),
+              "file.retry: recover the entire range after a partial failure with one completion");
+        posted.clear();
         const std::vector<uint8_t> whole = a->bytes;
         a->bytes.resize(100);
         check(pends(kiln, 16384, buf.data(), 600, &ov) && eventually([&] { return completed(&ov, 600); }) && ov.Internal == 0 &&
