@@ -61,7 +61,9 @@ struct alignas(16) Ray {
     uint8_t pad[12];
     float transform[16];
 };
+// kiln-game-value: sigdb @anim/GenericFeetRaycast.transform and @anim/FootRay.frame pin the entire private ray frame.
 static_assert(sizeof(Ray) == 128 && offsetof(Ray, foot) == 20 && offsetof(Ray, above) == 48 && offsetof(Ray, transform) == 64);
+// kiln-game-value: sigdb anim/FootResult pins the stride and @anim/FootRay.hit pins the fields of this temporary entry.
 static_assert(sizeof(Hit) == 40 && offsetof(Hit, updated) == 37);
 
 std::mutex admin, mu;
@@ -146,6 +148,7 @@ void apply_sample(const Tap::Event& ev, Cast&& cast) {
     if (!read(instance + build.kind, kind)) return fault("cannot identify the animation world");
     if (kind != build.client_kind) return;
     Ray ray;
+    // kiln-game-value: sigdb anim/FootResult pins lea rdx,[rbp-0x20] for this exact call.
     if (!read(frame - 0x20, ray)) return fault("cannot read the foot ray");
     Guid guid;
     if (!ray.entity || !ray.physics || !template_of(ray.entity, guid)) return;
@@ -167,7 +170,9 @@ void apply_sample(const Tap::Event& ev, Cast&& cast) {
     uint8_t enabled = 0;
     Hit here;
     Frame f{};
+    // kiln-game-value: sigdb anim/GenericFeetRaycast pins rbp=rsp+0x100 and @anim/GenericFeetRaycast.joint the array at rsp+0x50.
     if (!read(frame - 0xb0, results) || !results || !read(results + sizeof(Hit) * ev.index, here) ||
+        // kiln-game-value: sigdb @anim/GenericFeetRaycast.node pins the node state local at rbp-0x58.
         !read(frame - 0x58, node) || !node || !read(node + build.enabled, enabled) || !read(node + build.cosine, f.cosine) ||
         !read(instance + build.time, f.ns))
         return fault("cannot read the foot solver frame");

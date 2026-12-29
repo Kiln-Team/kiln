@@ -94,7 +94,7 @@
     }
   },
   "declared": {
-    "symbols": 2871,
+    "symbols": 2872,
     "constants": 3101,
     "features": 597
   },
@@ -8572,6 +8572,7 @@
         "@anim/FootRay.hit": "static",
         "@anim/GenericFeetRaycast.joint": "static",
         "@anim/GenericFeetRaycast.node": "static",
+        "@anim/GenericFeetRaycast.transform": "static",
         "anim/FootRay": "static",
         "anim/FootResult": "static",
         "anim/GenericFeetRaycast": "static"

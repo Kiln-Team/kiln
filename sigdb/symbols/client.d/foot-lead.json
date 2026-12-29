@@ -20,6 +20,15 @@
         }
       ]
     },
+    "@anim/GenericFeetRaycast.transform": {
+      "comment": "Pin the ray's below and above at rbp+0xc and +0x10, count at definition+0xc, the transform's four columns at rbp+0x20..+0x5f.",
+      "find": [
+        {
+          "scope": {"symbol": "anim/GenericFeetRaycast", "size": 416},
+          "pattern": "F3 0F 11 45 0C 49 8B CE F3 41 0F 10 44 24 04 F3 0F 11 45 10 89 45 F0 E8 ?? ?? ?? ?? 0F 57 C0 4C 89 7C 24 38 4C 8D 44 24 28 48 8B C8 48 8D 55 60 F3 0F 7F 44 24 28 E8 ?? ?? ?? ?? 41 8B 75 0C 48 8D 3D ?? ?? ?? ?? 0F 28 45 60 48 8D 4C 24 78 0F 28 4D 70 0F 29 45 20 0F 28 85 80 00 00 00 0F 29 4D 30 0F 28 8D 90 00 00 00 0F 29 45 40 0F 29 4D 50"
+        }
+      ]
+    },
     "@anim/GenericFeetRaycast.joint": {
       "comment": "The hit vector at rsp+0x50, indexed by r12, then the animated joint's world position at rbp-0xc in the ray frame.",
       "find": [
@@ -87,7 +96,7 @@
   "features": {
     "creatures.foot_lead": {
       "symbols": [
-        "anim/GenericFeetRaycast", "@anim/GenericFeetRaycast.node", "@anim/GenericFeetRaycast.joint",
+        "anim/GenericFeetRaycast", "@anim/GenericFeetRaycast.node", "@anim/GenericFeetRaycast.transform", "@anim/GenericFeetRaycast.joint",
         "anim/FootResult", "anim/FootRay", "@anim/FootRay.frame", "@anim/FootRay.hit",
         "@anim/FootLead.enabled", "@anim/FootLead.angle", "@anim/FootLead.time", "@anim/FootLead.state"
       ],

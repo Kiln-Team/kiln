@@ -311,6 +311,67 @@
       "confidence": "checked",
       "note": "the actor's ready bit read from its state word"
     },
+    "creatures.foot_lead": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "anim/FootResult",
+          "mode": "steer",
+          "at": "native/services/creatures/foot_lead.cpp#set"
+        }
+      ],
+      "writes": [
+        {
+          "what": "one temporary screen foot contact before the generic solver consumes it, for an opted-in creature template",
+          "via": [
+            "anim/GenericFeetRaycast",
+            "anim/FootResult",
+            "anim/FootRay"
+          ],
+          "constants": [
+            "anim/foot.enabled",
+            "anim/foot.cosine",
+            "anim/foot.time",
+            "anim/foot.ids",
+            "anim/foot.state",
+            "anim/instance.kind",
+            "anim/instance.client_kind",
+            "anim/map.bits",
+            "anim/map.keys",
+            "creatures/map.cap",
+            "creatures/map.values",
+            "creatures/storage.entity_map",
+            "spawn/record.template",
+            "world.storage"
+          ],
+          "at": "native/services/creatures/foot_lead.cpp#apply_sample"
+        }
+      ],
+      "api": [
+        "FeetBlock.LeadSeconds",
+        "FeetBlock.LeadSecondsByFoot",
+        "FeetBlock.LeadFromBody",
+        "CreatureFeet.TargetHeight"
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/foot-lead.json#creatures.foot_lead",
+        "native/services/creatures/foot_lead.cpp#apply_sample",
+        "native/services/creatures/foot_lead.cpp#on_result",
+        "native/services/creatures/foot_lead.h#sample"
+      ],
+      "confidence": "checked",
+      "note": "The typed tap preserves registers. It can replace one contact in the per-job array, never graph assets or the server pose. See docs/re/foot-lead.md."
+    },
     "creatures.hit_shapes": {
       "kind": "sigdb-feature",
       "sides": [
