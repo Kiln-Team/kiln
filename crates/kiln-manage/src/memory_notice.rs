@@ -791,7 +791,7 @@ fn client_only_blobs(entries: &[serde_json::Value], client: bool) -> HashSet<Str
             let refs = if is_client_only_resource_type(e["type"].as_str().unwrap_or("")) { &mut only } else { &mut shared };
             if let Some(patches) = e["patch"].as_array() {
                 for file in patches.iter().filter_map(|p| p["blob"].as_str()) {
-                    refs.insert(file.replace('\', "/"));
+                    refs.insert(file.replace('\\', "/"));
                 }
             }
         }
@@ -823,7 +823,7 @@ fn scan_assets_json_in_dir(mod_dir: &Path, text: &str, client: bool, out: &mut M
         };
         match kind {
             "blob" => {
-                if !client && !obj.contains_key("hash") && skipped.contains(&file.replace('\', "/")) {
+                if !client && !obj.contains_key("hash") && skipped.contains(&file.replace('\\', "/")) {
                     continue;
                 }
                 if let Some((p, len)) = resolve(file) {
@@ -1000,7 +1000,7 @@ fn scan_kiln_package_zip(pkg_path: &Path, client: bool, skip: u32) -> ModFileSca
                     let file = obj.get("file").and_then(|v| v.as_str()).unwrap_or("");
                     match kind {
                         "blob" => {
-                            if !client && !obj.contains_key("hash") && skipped.contains(&file.replace('\', "/")) {
+                            if !client && !obj.contains_key("hash") && skipped.contains(&file.replace('\\', "/")) {
                                 continue;
                             }
                             if let Some((k, sz)) = resolve(file) {
