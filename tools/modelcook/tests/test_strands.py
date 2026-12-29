@@ -60,11 +60,16 @@ def _decode_kst1(kbones):
     pos += 12
     strands = []
     for _ in range(sc):
-        rj, tj, cmask, stf, nfloats = struct.unpack_from("<HHIHH", kbones, pos)
-        pos += 12
+        rj, tj, cmask, stf, nfloats, skind, sidx, srsv, ox, oy, oz = struct.unpack_from("<HHIHHBBH3f", kbones, pos)
+        assert srsv == 0
+        pos += 28
         vals = struct.unpack_from(f"<{nfloats}f", kbones, pos)
         pos += 4 * nfloats
-        strands.append({"root": rj, "tip": tj, "mask": cmask, "flags": stf, "settings": vals})
+        strands.append({
+            "root": rj, "tip": tj, "mask": cmask, "flags": stf,
+            "support_kind": skind, "support_index": sidx, "outward": (ox, oy, oz),
+            "settings": vals,
+        })
     colliders = []
     for _ in range(cc):
         ja, jb, ax, ay, az, bx, by, bz, rad = struct.unpack_from("<HH3f3ff", kbones, pos)
@@ -173,6 +178,7 @@ class StrandParserTests(unittest.TestCase):
             self.assertEqual(len(parsed), 1)
             self.assertEqual(len(parsed[0].settings), 32)
             self.assertTrue(parsed[0].uses_body_capsules)
+            self.assertEqual(parsed[0].outward, (0.0, 0.0, -1.0) if name == "hair" else (0.0, 0.0, 0.0))
             self.assertEqual(ST.warnings(parsed), [])
 
     def test_scalar_and_curve_expansion_and_spec_bytes_canonicalization(self):
@@ -213,6 +219,8 @@ class StrandParserTests(unittest.TestCase):
             ("internal field maxSlope", [{"rootJoint": "a0", "tipJoint": "a1", "maxSlope": 0.8}], "maxSlope: not a field here"),
             ("internal field lift", [{"rootJoint": "a0", "tipJoint": "a1", "lift": 0.0}], "lift: not a field here"),
             ("internal field axisResponse", [{"rootJoint": "a0", "tipJoint": "a1", "axisResponse": [1, 1, 1]}], "axisResponse: not a field here"),
+            ("internal field support", [{"rootJoint": "a0", "tipJoint": "a1", "support": 0}], "support: not a field here"),
+            ("internal field outward", [{"rootJoint": "a0", "tipJoint": "a1", "outward": [0, 0, 1]}], "outward: not a field here"),
             ("curve wrong length", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": [1, 2]}], "list of 3 numbers"),
             ("curve below min", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": -1}], "outside"),
             ("curve above max", [{"rootJoint": "a0", "tipJoint": "a1", "bendStiffness": 1001}], "outside"),
@@ -237,10 +245,47 @@ class StrandParserTests(unittest.TestCase):
             ("too many colliders", [{"rootJoint": "a0", "tipJoint": "a1", "colliders": [
                 {"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(33)
             ]}], "at most 32"),
+            ("too many own colliders with body", [
+                {"rootJoint": "a0", "tipJoint": "a1", "colliders": "body"},
+                {"rootJoint": "b0", "tipJoint": "b1", "colliders": [
+                    {"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(17)
+                ]},
+            ], r"32.*16"),
         ]
         for label, raw, pattern in cases:
             with self.subTest(label), self.assertRaisesRegex(ST.StrandError, pattern):
                 ST.parse_strands(raw, "strands")
+
+        # Boundary passes: 16 own colliders with body, and 32 own colliders without body
+        ok16 = ST.parse_strands([
+            {"rootJoint": "a0", "tipJoint": "a1", "colliders": "body"},
+            {"rootJoint": "b0", "tipJoint": "b1", "colliders": [
+                {"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(16)
+            ]},
+        ], "strands")
+        self.assertEqual(len(ok16), 2)
+        ok32 = ST.parse_strands([
+            {"rootJoint": "a0", "tipJoint": "a1", "colliders": [
+                {"type": "sphere", "x": 0, "y": i * 0.1, "z": 0, "radius": 0.05, "joint": "j17"} for i in range(32)
+            ]},
+        ], "strands")
+        self.assertEqual(len(ok32), 1)
+
+        # encode_kst1 mirrors outward X into game axes and writes support_kind/support_index at bytes 12..27
+        sup_block = ST.encode_kst1(
+            ok16, [(102, 103), (104, 105)],
+            [(17, 17, (0.0, i * 0.1, 0.0), (0.0, i * 0.1, 0.0), 0.05) for i in range(16)],
+            [0, 0xffff], [],
+            strand_supports=(
+                ST.StrandSupport(ST.SUPPORT_BODY_SHAPE, 5, (0.25, 0.5, -0.75)),
+                ST.StrandSupport(ST.SUPPORT_OWN_COLLIDER, 15, (-0.1, 0.0, 1.0)),
+            ),
+        )
+        sk0, si0, rsv0, ox0, oy0, oz0 = struct.unpack_from("<BBH3f", sup_block, 12 + 12 + 12)
+        self.assertEqual((sk0, si0, rsv0), (2, 5, 0))
+        self.assertAlmostEqual(ox0, -0.25, places=5)
+        self.assertAlmostEqual(oy0, 0.5, places=5)
+        self.assertAlmostEqual(oz0, -0.75, places=5)
 
 
 class StrandCookTests(unittest.TestCase):
@@ -296,9 +341,15 @@ class StrandCookTests(unittest.TestCase):
         self.assertEqual(len(kb["strands"]), 1)
         self.assertEqual((kb["strands"][0]["root"], kb["strands"][0]["tip"]), (102, 103))
         self.assertEqual(kb["strands"][0]["flags"], 1)  # body capsules default
+        self.assertEqual((kb["strands"][0]["support_kind"], kb["strands"][0]["support_index"]), (0, 0))
+        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, -1.0))  # hair preset outward
         self.assertAlmostEqual(kb["strands"][0]["settings"][0], 20.0, places=5)
         self.assertAlmostEqual(kb["strands"][0]["settings"][21], 0.25, places=5)
         self.assertEqual(kb["routes"], [(source_guid, comp_guid)])
+
+        # Cook report includes a support entry ("none") per strand
+        bs_rep = next(st for st in rep["steps"] if st.get("op") == "boneSet" and st.get("name") == f"{MOD}:two_hair")
+        self.assertEqual(bs_rep["strands"], [{"rootJoint": "s0", "tipJoint": "s1", "support": "none"}])
 
         # Verify REST and COMPANION sidecars
         rest_side = json.loads((mod / "assets/cooked/models_hair.model.json").read_text())
@@ -356,6 +407,7 @@ class StrandCookTests(unittest.TestCase):
         kb = _decode_kst1((mod / "assets/cooked/long153.kbones").read_bytes())
         self.assertEqual(kb["own"], 153)
         self.assertEqual((kb["strands"][0]["root"], kb["strands"][0]["tip"]), (102, 254))
+        self.assertEqual(kb["strands"][0]["outward"], (0.0, 0.0, 0.0))  # braid preset has no outward override
         comp_guid = kb["routes"][0][1]
         comp_stem = ST.companion_stem("models_long", comp_guid)
         comp_side = json.loads((mod / f"assets/cooked/{comp_stem}.model.json").read_text())
@@ -566,6 +618,17 @@ class StrandCookTests(unittest.TestCase):
         }))
         with self.assertRaisesRegex(steps.StepError, "skinned to the set's bones rather than attached rigidly"):
             recipe.run(cook_path, self.k_client, self.types)
+
+        # recipe trying to set internal support or outward is refused as an unknown field
+        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1])):
+            cook_path.write_text(json.dumps({
+                "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+                "steps": [
+                    {"op": "boneSet", "name": "s3", "model": "models/ok.glb", "strands": [{"rootJoint": "a0", "tipJoint": "a2", bad_key: bad_val}]},
+                ],
+            }))
+            with self.subTest(bad_key), self.assertRaisesRegex(recipe.RecipeError, f"{bad_key}: not a field here"):
+                recipe.load(cook_path)
 
         # recipe.load refuses swing + strands and bad strands directly (for python_readers_agree)
         cook_path.write_text(json.dumps({

@@ -146,6 +146,10 @@ struct StrandDef {
     uint16_t flags = kst::kStrandFlagBodyCapsules;
     kst::Settings settings = default_hair_settings();
     std::vector<float> extra_settings = {};
+    uint8_t support_kind = kst::kSupportNone;
+    uint8_t support_index = 0;
+    uint16_t strand_reserved = 0;
+    kst::Vec3 outward = {};
 };
 
 Bytes build_kst1_block(const std::vector<StrandDef>& strands, const std::vector<kst::Collider>& colliders,
@@ -167,6 +171,12 @@ Bytes build_kst1_block(const std::vector<StrandDef>& strands, const std::vector<
         push_u32(payload, s.collider_mask);
         push_u16(payload, s.flags);
         push_u16(payload, count);
+        payload.push_back(s.support_kind);
+        payload.push_back(s.support_index);
+        push_u16(payload, s.strand_reserved);
+        push_f32(payload, s.outward.x);
+        push_f32(payload, s.outward.y);
+        push_f32(payload, s.outward.z);
         for (float f : flat) push_f32(payload, f);
         for (float f : s.extra_settings) push_f32(payload, f);
     }
@@ -275,7 +285,7 @@ void test_max_strands_colliders_and_routes() {
         sd.root = root;
         sd.tip = tip;
         sd.collider_mask = (i == 0) ? 0xffffffffu : (i == kst::kMaxStrands - 1 ? 0x80000000u : (1u << (i % 32)));
-        sd.flags = (i % 2 == 0) ? kst::kStrandFlagBodyCapsules : 0;
+        sd.flags = 0;  // 32 own colliders requires no strand using body shapes
         strands.push_back(sd);
     }
     std::vector<kst::Collider> colliders;
@@ -309,6 +319,41 @@ void test_max_strands_colliders_and_routes() {
     const kst::Route* found = f.find_route(make_uuid(2));
     check(found != nullptr && found->companion == make_uuid(102), "find_route hit");
     check(f.find_route(make_uuid(99)) == nullptr, "find_route miss");
+
+    // Support fields (none, own collider, body shape including unknown shape number < 16) + 16 own colliders with body
+    {
+        const std::vector<BoneDef> b6 = {{"a0", 17}, {"a1", 102}, {"b0", 17}, {"b1", 104}, {"c0", 17}, {"c1", 106}};
+        std::vector<kst::Collider> c16(colliders.begin(), colliders.begin() + 16);
+        StrandDef s0{102, 103, 0u, kst::kStrandFlagBodyCapsules};
+        s0.support_kind = kst::kSupportNone;
+        s0.support_index = 0;
+        s0.outward = {0.0f, 0.0f, 0.0f};
+        StrandDef s1{104, 105, 0xffffu, 0u};
+        s1.support_kind = kst::kSupportOwnCollider;
+        s1.support_index = 15;
+        s1.outward = {-0.5f, 0.25f, 0.8f};
+        StrandDef s2{106, 107, 0u, kst::kStrandFlagBodyCapsules};
+        s2.support_kind = kst::kSupportBodyShape;
+        s2.support_index = 15;  // high body shape index (< 16) kept by reader even if unknown to runtime
+        s2.outward = {0.0f, 0.0f, -1.0f};
+
+        const Bytes ok16 = append_bytes(build_kbn1(b6), build_kst1_block({s0, s1, s2}, c16, {}));
+        kst::File f16;
+        check(kst::parse(ok16.data(), ok16.size(), f16, &why), why ? why : "16 own colliders with body + supports parse");
+        check(f16.strands.size() == 3 && f16.colliders.size() == 16, "16-with-body counts");
+        check(f16.strands[0].support_kind == kst::kSupportNone && f16.strands[0].support_index == 0, "support kind 0");
+        check(f16.strands[1].support_kind == kst::kSupportOwnCollider && f16.strands[1].support_index == 15, "support kind 1");
+        check(near(f16.strands[1].outward.x, -0.5f) && near(f16.strands[1].outward.y, 0.25f) && near(f16.strands[1].outward.z, 0.8f),
+              "support outward vector");
+        check(f16.strands[2].support_kind == kst::kSupportBodyShape && f16.strands[2].support_index == 15,
+              "support kind 2 high body index kept");
+
+        // 17 own colliders when any strand uses body shapes -> refused (reason mentions 16 and 32)
+        std::vector<kst::Collider> c17(colliders.begin(), colliders.begin() + 17);
+        const Bytes bad17 = append_bytes(build_kbn1(b6), build_kst1_block({s0, s1}, c17, {}));
+        expect_refuse(bad17, "17 own colliders with body refused", "16");
+        expect_refuse(bad17, "17 own colliders with body names 32 too", "32");
+    }
 }
 
 void test_dependent_strands() {
@@ -464,10 +509,53 @@ void test_refusals() {
         expect_refuse(bad, "settings_count 257 refused", "settings count");
     }
 
+    // Support kind, support index, strand reserved, and outward vector validation
+    {
+        StrandDef bad_kind{102, 103};
+        bad_kind.support_kind = 3;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_kind}, {}, {})), "support_kind 3 refused", "support kind");
+
+        StrandDef bad_none_idx{102, 103};
+        bad_none_idx.support_kind = kst::kSupportNone;
+        bad_none_idx.support_index = 1;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_none_idx}, one_col, {})), "support_kind 0 with index 1 refused", "support index");
+
+        StrandDef bad_own_idx{102, 103, 0u, 0u};
+        bad_own_idx.support_kind = kst::kSupportOwnCollider;
+        bad_own_idx.support_index = 1;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_own_idx}, one_col, {})), "support_kind 1 past collider_count refused", "support index");
+
+        StrandDef bad_body_flag{102, 103, 0u, 0u};
+        bad_body_flag.support_kind = kst::kSupportBodyShape;
+        bad_body_flag.support_index = 0;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_body_flag}, {}, {})), "support_kind 2 without body flag refused", "body");
+
+        StrandDef bad_body_idx{102, 103, 0u, kst::kStrandFlagBodyCapsules};
+        bad_body_idx.support_kind = kst::kSupportBodyShape;
+        bad_body_idx.support_index = 16;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_body_idx}, {}, {})), "support_kind 2 index 16 refused", "16");
+
+        StrandDef bad_rsv{102, 103};
+        bad_rsv.strand_reserved = 1;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_rsv}, {}, {})), "strand reserved != 0 refused", "reserved");
+
+        StrandDef bad_out_nan{102, 103};
+        bad_out_nan.outward = {0.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f};
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_out_nan}, {}, {})), "outward NaN refused", "outward");
+
+        StrandDef bad_out_hi{102, 103};
+        bad_out_hi.outward = {0.0f, 0.0f, 1001.0f};
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_out_hi}, {}, {})), "outward > 1000 refused", "outward");
+
+        StrandDef bad_out_lo{102, 103};
+        bad_out_lo.outward = {-1001.0f, 0.0f, 0.0f};
+        expect_refuse(append_bytes(base_kbn, build_kst1_block({bad_out_lo}, {}, {})), "outward < -1000 refused", "outward");
+    }
+
     // Out-of-range and NaN for every single setting slot (all 32 floats)
     {
         const Bytes base_one = append_bytes(base_kbn, build_kst1_block({{102, 103}}, {}, {}));
-        const size_t floats_at = names_end + 12 + 12 + 12;
+        const size_t floats_at = names_end + kst::kExtHeaderBytes + kst::kSetBodyHeaderBytes + kst::kStrandHeaderBytes;
         struct Bounds {
             float lo, hi;
         };
@@ -535,11 +623,20 @@ void verify_invariants(const kst::File& f) {
     check(f.strands.size() >= 1 && f.strands.size() <= kst::kMaxStrands, "fuzz: strand count");
     check(f.colliders.size() <= kst::kMaxColliders, "fuzz: collider count");
     check(f.routes.size() <= kst::kMaxRoutes, "fuzz: route count");
+    bool any_body = false;
     for (size_t i = 0; i < f.strands.size(); ++i) {
+        const auto& st = f.strands[i];
+        if (st.uses_body_capsules()) any_body = true;
+        check(st.support_kind <= kst::kSupportBodyShape, "fuzz: support_kind <= 2");
+        if (st.support_kind == kst::kSupportNone) check(st.support_index == 0, "fuzz: kind 0 index 0");
+        if (st.support_kind == kst::kSupportOwnCollider) check(st.support_index < f.colliders.size(), "fuzz: kind 1 index");
+        if (st.support_kind == kst::kSupportBodyShape)
+            check(st.uses_body_capsules() && st.support_index < kst::kBodyColliderSlots, "fuzz: kind 2");
         const auto chain = f.strand_bones(i);
         check(chain.size() >= 2 && chain.size() <= kst::kMaxOwn, "fuzz: strand chain length");
-        check(chain.front() == f.strands[i].root_joint && chain.back() == f.strands[i].tip_joint, "fuzz: strand endpoints");
+        check(chain.front() == st.root_joint && chain.back() == st.tip_joint, "fuzz: strand endpoints");
     }
+    if (any_body) check(f.colliders.size() <= kst::kMaxOwnCollidersWithBody, "fuzz: <= 16 own colliders when body used");
 }
 
 Bytes mutate(const Bytes& from, std::mt19937_64& rng) {
@@ -564,9 +661,17 @@ Bytes mutate(const Bytes& from, std::mt19937_64& rng) {
 
 void test_fuzz() {
     const std::vector<BoneDef> bones = {{"s0", 17}, {"s1", 102}, {"s2", 103}, {"d0", 103}, {"d1", 105}};
+    StrandDef f0{102, 104, 1u, kst::kStrandFlagBodyCapsules};
+    f0.support_kind = kst::kSupportBodyShape;
+    f0.support_index = 2;
+    f0.outward = {0.0f, 0.2f, -1.0f};
+    StrandDef f1{105, 106, 2u, 0u};
+    f1.support_kind = kst::kSupportOwnCollider;
+    f1.support_index = 1;
+    f1.outward = {1.0f, 0.0f, 0.0f};
     const Bytes seed_file = append_bytes(
         build_kbn1(bones),
-        build_kst1_block({{102, 104, 1u, kst::kStrandFlagBodyCapsules}, {105, 106, 2u, 0u}},
+        build_kst1_block({f0, f1},
                          {{17, 17, {0, 0.1f, 0}, {0, 0.1f, 0}, 0.08f}, {15, 17, {0, 0, 0}, {0, 0.2f, 0}, 0.12f}},
                          {{make_uuid(1), make_uuid(2)}, {make_uuid(3), make_uuid(4)}}));
 
@@ -604,6 +709,9 @@ void test_cooked_file(const char* path) {
     if (f.strands.size() == 2) {
         check(f.strands[0].root_joint == 102 && f.strands[0].tip_joint == 104, "cooked strand 0 joints");
         check(f.strands[0].uses_body_capsules() && f.strands[0].collider_mask == 0u, "cooked strand 0 body colliders");
+        check(f.strands[0].support_kind == kst::kSupportNone && f.strands[0].support_index == 0 &&
+                  near(f.strands[0].outward.x, 0.0f) && near(f.strands[0].outward.y, 0.0f) && near(f.strands[0].outward.z, -1.0f),
+              "cooked strand 0 hair preset outward (0, 0, -1) and default support");
         check(near(f.strands[0].settings.bend_stiffness.root, 25.0f) && near(f.strands[0].settings.bend_stiffness.middle, 15.0f) &&
                   near(f.strands[0].settings.bend_stiffness.tip, 8.0f),
               "cooked strand 0 bendStiffness override");
@@ -611,6 +719,9 @@ void test_cooked_file(const char* path) {
               "cooked strand 0 cohesion scalar expanded");
         check(f.strands[1].root_joint == 105 && f.strands[1].tip_joint == 106, "cooked dependent strand 1 joints");
         check(!f.strands[1].uses_body_capsules() && f.strands[1].collider_mask == 3u, "cooked strand 1 custom collider mask");
+        check(f.strands[1].support_kind == kst::kSupportNone && f.strands[1].support_index == 0 &&
+                  near(f.strands[1].outward.x, 0.0f) && near(f.strands[1].outward.y, 0.0f) && near(f.strands[1].outward.z, 0.0f),
+              "cooked strand 1 default support and outward");
         check(near(f.strands[1].settings.delay, 0.2f) && near(f.strands[1].settings.lift, 0.1f),
               "cooked strand 1 ribbon preset internal settings");
     }

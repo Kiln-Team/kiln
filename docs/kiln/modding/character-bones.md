@@ -146,7 +146,7 @@ earlier strand in the same list (put the carrying strand first). Every bone alon
 | `inertia` | Motion carried over from the wearer, `[0, 10]` (preliminary working range `[0, 4]`). One number or `[root, middle, tip]` |
 | `radius` | Lock thickness in metres for collision, `[0, 1]` (preliminary working range `[0, 0.25]`). One number or `[root, middle, tip]` |
 | `cohesion` | How strongly neighbouring strands hold together, `[0, 1]` |
-| `colliders` | `"body"` (default: Kiln's built-in body capsules), `"none"`, or a list of spheres and capsules on any bone of the player or set (up to 32 distinct colliders across the set; both ends of a capsule share one `radius` in `(0, 100]`, preliminary working range up to `8` m) |
+| `colliders` | `"body"` (default: Kiln's built-in body shapes), `"none"`, or a list of spheres and capsules on any bone of the player or set (up to 32 distinct colliders across the set, or 16 when any strand uses `"body"`; both ends of a capsule share one `radius` in `(0, 100]`, preliminary working range up to `8` m) |
 
 ## Clips
 

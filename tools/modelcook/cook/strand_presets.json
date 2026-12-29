@@ -2,12 +2,13 @@
   "format": 1,
   "solverVersion": 1,
   "preliminary": true,
-  "comment": "Preliminary strand presets and bounds for kiln::strands::v1 (draft 2, 7e6638f4). Final preset numbers and working ranges come from the armor session.",
+  "comment": "Preliminary strand presets and bounds for kiln::strands::v1 (draft header 30d937d1, README b2e49ff8). Final preset numbers and working ranges come from the armor session.",
   "limits": {
     "minBones": 2,
     "maxBones": 153,
     "maxStrands": 76,
     "maxColliders": 32,
+    "bodyColliderSlots": 16,
     "maxRoutes": 4096,
     "maxColliderRadius": 100.0,
     "warnColliderRadius": 8.0,
@@ -45,7 +46,8 @@
       "angular": 1.0,
       "maxSlope": 0.8,
       "lift": 0.0,
-      "axisResponse": [1.0, 1.0, 1.0]
+      "axisResponse": [1.0, 1.0, 1.0],
+      "outward": [0.0, 0.0, -1.0]
     },
     "beard": {
       "bendStiffness": [20.0, 14.0, 8.0],

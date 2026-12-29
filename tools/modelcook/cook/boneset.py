@@ -165,6 +165,7 @@ class OwnSet:
     strand_chains: tuple = ()  # tuple of joint indices [root, ..., tip] per strand
     strand_colliders: tuple = ()  # deduplicated (joint_a, joint_b, a_gltf, b_gltf, radius)
     strand_masks: tuple = ()  # u32 collider bitmask per strand
+    strand_supports: tuple = ()  # strands.StrandSupport per strand
     routes: list = field(default_factory=list)  # [(source_guid, companion_guid)]
 
     @property
@@ -199,7 +200,10 @@ class OwnSet:
         base = bytes(out + blob)
         if not self.has_strands:
             return base
-        return base + ST.encode_kst1(self.strands, self.strand_joints, self.strand_colliders, self.strand_masks, self.sorted_routes())
+        return base + ST.encode_kst1(
+            self.strands, self.strand_joints, self.strand_colliders, self.strand_masks, self.sorted_routes(),
+            self.strand_supports or None,
+        )
 
     def fold_map(self):
         """Maps each own bone name to its nearest player ancestor joint (< 102) for the REST model."""
@@ -454,6 +458,9 @@ def _apply_strands(out, parsed_strands, bones, player):
             anc = parents[anc - GAME_JOINTS]
 
     # Deduplicate custom colliders across the set and compute 32-bit masks.
+    # Sets where any strand uses "body" reserve 16 of the solver's 32 slots for Kiln's body shapes.
+    any_body = any(s.uses_body_capsules for s in parsed_strands)
+    col_limit = ST.MAX_OWN_COLLIDERS_WITH_BODY if any_body else ST.MAX_COLLIDERS
     colliders = []
     col_index = {}
     masks = []
@@ -473,18 +480,23 @@ def _apply_strands(out, parsed_strands, bones, player):
             idx = col_index.get(rec)
             if idx is None:
                 idx = len(colliders)
-                if idx >= ST.MAX_COLLIDERS:
-                    raise BoneSetError(f"{out.where}.strands: more than {ST.MAX_COLLIDERS} distinct custom colliders across the set")
+                if idx >= col_limit:
+                    raise BoneSetError(ST.collider_limit_message(f"{out.where}.strands", idx + 1, any_body))
                 col_index[rec] = idx
                 colliders.append(rec)
             mask |= 1 << idx
         masks.append(mask)
 
+    supports = tuple(
+        ST.choose_support(s, chain, colliders, mask)
+        for s, chain, mask in zip(parsed_strands, strand_chains, masks, strict=True)
+    )
     out.strands = parsed_strands
     out.strand_joints = tuple(strand_joints)
     out.strand_chains = tuple(strand_chains)
     out.strand_colliders = tuple(colliders)
     out.strand_masks = tuple(masks)
+    out.strand_supports = supports
     out.warnings += [w for w in ST.warnings(parsed_strands) if w not in out.warnings]
 
 

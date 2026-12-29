@@ -286,6 +286,42 @@ public sealed class BoneStrandsTests : IDisposable
                 Colliders = StrandColliders.Of(Enumerable.Range(0, 33).Select(i => (ClothColliderBlock)new ClothSphereBlock(0, i * 0.1, 0, 0.05, "j17_Head")).ToArray()),
             }],
         }, "strands"));
+
+        // 17 own colliders when another strand uses "body" refused with both 16 and 32
+        var bodyLimitMsg = Refused(new BoneSetBlock
+        {
+            Model = "hair.gltf",
+            Strands =
+            [
+                new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Body },
+                new StrandBlock
+                {
+                    RootJoint = "s0", TipJoint = "s1",
+                    Colliders = StrandColliders.Of(Enumerable.Range(0, 17).Select(i => (ClothColliderBlock)new ClothSphereBlock(0, i * 0.1, 0, 0.05, "j17_Head")).ToArray()),
+                },
+            ],
+        }, "strands");
+        Assert.Contains("16", bodyLimitMsg);
+        Assert.Contains("32", bodyLimitMsg);
+
+        // 16 own colliders with "body" passes
+        Add("body_and_16", new BoneSetBlock
+        {
+            Model = "hair.gltf",
+            Strands =
+            [
+                new StrandBlock { RootJoint = "c0", TipJoint = "c2", Colliders = StrandColliders.Body },
+                new StrandBlock
+                {
+                    RootJoint = "s0", TipJoint = "s1",
+                    Colliders = StrandColliders.Of(Enumerable.Range(0, 16).Select(i => (ClothColliderBlock)new ClothSphereBlock(0, i * 0.1, 0, 0.05, "j17_Head")).ToArray()),
+                },
+            ],
+        });
+
+        // support and outward are not public JSON options
+        Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","support":0}]}"""));
+        Assert.ThrowsAny<JsonException>(() => BlockJson.Parse<BoneSetBlock>("""{"model":"hair.gltf","strands":[{"rootJoint":"c0","tipJoint":"c2","outward":[0,0,-1]}]}"""));
     }
 
     [Fact]
@@ -325,9 +361,13 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.Empty(parsed.Swinging);
         Assert.Equal(2, parsed.Strands.Count);
         Assert.Equal((102, 104, 0u, true), (parsed.Strands[0].RootJoint, parsed.Strands[0].TipJoint, parsed.Strands[0].ColliderMask, parsed.Strands[0].UsesBodyCapsules));
+        Assert.Equal((BoneStrands.SupportNone, (byte)0), (parsed.Strands[0].SupportKind, parsed.Strands[0].SupportIndex));
+        Assert.Equal((0f, 0f, -1f), (parsed.Strands[0].OutwardX, parsed.Strands[0].OutwardY, parsed.Strands[0].OutwardZ)); // hair preset outward
         Assert.Equal(25f, parsed.Strands[0].Settings[0], 5);
         Assert.Equal(0.3f, parsed.Strands[0].Settings[21], 5);
         Assert.Equal((105, 106, 3u, false), (parsed.Strands[1].RootJoint, parsed.Strands[1].TipJoint, parsed.Strands[1].ColliderMask, parsed.Strands[1].UsesBodyCapsules));
+        Assert.Equal((BoneStrands.SupportNone, (byte)0), (parsed.Strands[1].SupportKind, parsed.Strands[1].SupportIndex));
+        Assert.Equal((0f, 0f, 0f), (parsed.Strands[1].OutwardX, parsed.Strands[1].OutwardY, parsed.Strands[1].OutwardZ)); // ribbon preset: no outward override
         Assert.Equal(2, parsed.Colliders.Count);
         Assert.True(parsed.Colliders[0].IsSphere);
         Assert.False(parsed.Colliders[1].IsSphere);
@@ -361,6 +401,70 @@ public sealed class BoneStrandsTests : IDisposable
 
         // Trailing garbage byte refused
         Assert.Contains("payload length", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. bytes, 0])).Message);
+
+        // Support kind/index, reserved, outward, and 17-with-body refusals in managed reader
+        var st0At = kstPos + 12 + 12; // start of strand 0 record
+        var badSupportKind = (byte[])bytes.Clone();
+        badSupportKind[st0At + 12] = 3;
+        Assert.Contains("support kind", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badSupportKind)).Message);
+
+        var badNoneIdx = (byte[])bytes.Clone();
+        badNoneIdx[st0At + 12] = BoneStrands.SupportNone;
+        badNoneIdx[st0At + 13] = 1;
+        Assert.Contains("support index", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badNoneIdx)).Message);
+
+        var badOwnIdx = (byte[])bytes.Clone();
+        badOwnIdx[st0At + 12] = BoneStrands.SupportOwnCollider;
+        badOwnIdx[st0At + 13] = 2; // collider_count == 2
+        Assert.Contains("support index", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badOwnIdx)).Message);
+
+        // High unknown body shape number (< 16) is accepted and preserved when strand uses body
+        var okHighBody = (byte[])bytes.Clone();
+        okHighBody[st0At + 12] = BoneStrands.SupportBodyShape;
+        okHighBody[st0At + 13] = 15;
+        var parsedHighBody = BoneCooked.ReadSet(okHighBody);
+        Assert.Equal((BoneStrands.SupportBodyShape, (byte)15), (parsedHighBody.Strands[0].SupportKind, parsedHighBody.Strands[0].SupportIndex));
+
+        // Body support index 16 refused
+        var badBodyIdx = (byte[])bytes.Clone();
+        badBodyIdx[st0At + 12] = BoneStrands.SupportBodyShape;
+        badBodyIdx[st0At + 13] = 16;
+        Assert.Contains("16", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badBodyIdx)).Message);
+
+        // Body support on strand without body flag refused (strand 1 is at st0At + 28 + 32*4)
+        var st1At = st0At + 28 + 32 * 4;
+        var badBodyFlag = (byte[])bytes.Clone();
+        badBodyFlag[st1At + 12] = BoneStrands.SupportBodyShape;
+        badBodyFlag[st1At + 13] = 0;
+        Assert.Contains("body", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badBodyFlag)).Message);
+
+        // Strand reserved != 0 refused
+        var badRsv = (byte[])bytes.Clone();
+        BinaryPrimitives.WriteUInt16LittleEndian(badRsv.AsSpan(st0At + 14), 1);
+        Assert.Contains("reserved", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badRsv)).Message);
+
+        // Outward out of range / NaN refused
+        var badOut = (byte[])bytes.Clone();
+        BinaryPrimitives.WriteSingleLittleEndian(badOut.AsSpan(st0At + 16), 1001f);
+        Assert.Contains("outward", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badOut)).Message);
+
+        // 17 own colliders when a strand uses body refused by managed reader
+        var kbnPrefix = bytes[..kstPos];
+        var cols17 = Enumerable.Range(0, 17).Select(i => ((ushort)17, (ushort)17, (0f, i * 0.1f, 0f), (0f, i * 0.1f, 0f), 0.05f)).ToArray();
+        var s32 = parsed.Strands[0].Settings;
+        var kst17 = BoneStrands.EncodeKst1(
+            [(102, 104, 0u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32),
+             (105, 106, 0x1ffffu, 0, BoneStrands.SupportOwnCollider, 16, (0f, 0f, 0f), s32)],
+            cols17, []);
+        // Valid without body flag
+        var ok17NoBody = BoneCooked.ReadSet([.. kbnPrefix, .. kst17]);
+        Assert.Equal(17, ok17NoBody.Colliders.Count);
+        // Patch strand 0 to set body flag -> refused (16 and 32)
+        var bad17Body = (byte[])[.. kbnPrefix, .. kst17];
+        BinaryPrimitives.WriteUInt16LittleEndian(bad17Body.AsSpan(st0At + 8), BoneStrands.StrandFlagBodyCapsules);
+        var ex17 = Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(bad17Body));
+        Assert.Contains("16", ex17.Message);
+        Assert.Contains("32", ex17.Message);
 
         // Client load with matching cooked file succeeds; mismatched cooked file (no strands) warns
         WriteStrandGltf("mane.gltf");

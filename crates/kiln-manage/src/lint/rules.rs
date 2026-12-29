@@ -3475,14 +3475,18 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
 
 /// Semantic rules for a bone set's `strands` list (shared by blocks/*.json `boneSets` and assets/cook.json `boneSet` steps):
 /// root != tip, no duplicate (root, tip) pair, capsule ends share radius and don't collapse on the same joint, and at most 32
-/// distinct custom colliders across the set.
+/// distinct custom colliders across the set (or 16 when any strand uses "body").
 fn check_strand_list(out: &mut Out, file: &str, strands: &Node, ptr: &str) {
     let Some(items) = strands.as_array() else { return };
     let canon_bits = |v: f64| -> u64 { (if v == 0.0 { 0.0 } else { v }).to_bits() };
     let mut pairs: HashMap<(String, String), usize> = HashMap::new();
     let mut distinct_cols: HashSet<(u8, String, String, u64, u64, u64, u64, u64, u64, u64)> = HashSet::new();
+    let mut any_body = false;
     for (i, st) in items.iter().enumerate() {
         let sptr = format!("{ptr}/{i}");
+        if st.get("colliders").is_none_or(|c| c.as_str() == Some("body")) {
+            any_body = true;
+        }
         if let (Some(root), Some(tip)) = (st.str_of("rootJoint"), st.str_of("tipJoint"))
             && !root.is_empty()
             && !tip.is_empty()
@@ -3548,9 +3552,17 @@ fn check_strand_list(out: &mut Out, file: &str, strands: &Node, ptr: &str) {
             }
         }
     }
-    if distinct_cols.len() > 32 {
-        out.push(Diagnostic::new(file, codes::SCHEMA_RULE, strands.span, &format!("{} distinct custom colliders across the set: at most 32 are supported", distinct_cols.len()))
-            .pointer(ptr));
+    let col_limit = if any_body { 16 } else { 32 };
+    if distinct_cols.len() > col_limit {
+        let msg = if any_body {
+            format!(
+                "{} distinct custom colliders across the set: when any strand uses \"body\", the solver's 32 collider slots leave at most 16 for a set's own colliders",
+                distinct_cols.len()
+            )
+        } else {
+            format!("{} distinct custom colliders across the set: at most 32 are supported", distinct_cols.len())
+        };
+        out.push(Diagnostic::new(file, codes::SCHEMA_RULE, strands.span, &msg).pointer(ptr));
     }
 }
 

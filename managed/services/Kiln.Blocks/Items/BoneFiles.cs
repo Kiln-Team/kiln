@@ -99,7 +99,18 @@ internal sealed class BoneGltf
 }
 
 /// <summary>Parsed <c>KST1</c> strand record.</summary>
-internal sealed record CookedStrand(ushort RootJoint, ushort TipJoint, uint ColliderMask, ushort Flags, ushort SettingsCount, float[] Settings)
+internal sealed record CookedStrand(
+    ushort RootJoint,
+    ushort TipJoint,
+    uint ColliderMask,
+    ushort Flags,
+    ushort SettingsCount,
+    byte SupportKind,
+    byte SupportIndex,
+    float OutwardX,
+    float OutwardY,
+    float OutwardZ,
+    float[] Settings)
 {
     public bool UsesBodyCapsules => (Flags & BoneStrands.StrandFlagBodyCapsules) != 0;
 }
@@ -128,8 +139,8 @@ internal static class BoneCooked
 {
     // kiln-game-value: not a game value: Kiln's own .kbones (KBN1+KST1) and .kbclip (KBC1) binary record sizes
     private const int SetHeader = 48, SetBone = 48, ClipHeader = 36, ClipTrack = 12;
-    // kiln-game-value: not a game value: KST1 block header, set header, strand header, collider and route byte sizes
-    private const int ExtHeader = 12, SetBodyHeader = 12, StrandHeader = 12, ColliderSize = 32, RouteSize = 32, MaxSettingsFloats = 256;
+    // kiln-game-value: not a game value: KST1 block header, set header, strand header (28 bytes before floats), collider and route byte sizes
+    private const int ExtHeader = 12, SetBodyHeader = 12, StrandHeader = 28, ColliderSize = 32, RouteSize = 32, MaxSettingsFloats = 256;
 
     /// <summary><c>KBN1</c> (+ optional <c>KST1</c>): the own bones in order (their joint numbers are 102 on), which of them swing, and the set's number.</summary>
     public static (IReadOnlyList<string> Bones, IReadOnlySet<string> Swinging, uint Number) Set(byte[] b)
@@ -211,6 +222,7 @@ internal static class BoneCooked
         Array.Fill(boneOwner, -1);
 
         var strands = new List<CookedStrand>(strandCount);
+        var anyBody = false;
         for (var si = 0; si < strandCount; si++)
         {
             if (b.Length - pos < StrandHeader) throw new InvalidDataException("KST1 strand record header is truncated");
@@ -219,6 +231,12 @@ internal static class BoneCooked
             var mask = TakeU32(b, ref pos);
             var stFlags = TakeU16(b, ref pos);
             var settingsCount = TakeU16(b, ref pos);
+            var supportKind = b[pos++];
+            var supportIndex = b[pos++];
+            var strandReserved = TakeU16(b, ref pos);
+            var outX = TakeF32(b, ref pos);
+            var outY = TakeF32(b, ref pos);
+            var outZ = TakeF32(b, ref pos);
 
             if (rootJoint < BodyBoneNames.Joints || rootJoint >= totalJoints)
                 throw new InvalidDataException("KST1 strand root joint is not an own bone of this set");
@@ -230,8 +248,28 @@ internal static class BoneCooked
                 throw new InvalidDataException("KST1 strand collider mask references a collider past collider_count");
             if ((stFlags & ~BoneStrands.StrandFlagBodyCapsules) != 0)
                 throw new InvalidDataException("KST1 strand has unknown flags");
+            var usesBody = (stFlags & BoneStrands.StrandFlagBodyCapsules) != 0;
+            if (usesBody) anyBody = true;
             if (settingsCount < table.SettingsFloats || settingsCount > MaxSettingsFloats)
                 throw new InvalidDataException("KST1 strand settings count is out of range");
+            if (strandReserved != 0)
+                throw new InvalidDataException("KST1 strand reserved field must be 0");
+            if (supportKind > BoneStrands.SupportBodyShape)
+                throw new InvalidDataException("KST1 strand support kind must be 0, 1 or 2");
+            if (supportKind == BoneStrands.SupportNone && supportIndex != 0)
+                throw new InvalidDataException("KST1 strand support index must be 0 when support kind is none");
+            if (supportKind == BoneStrands.SupportOwnCollider && supportIndex >= colliderCount)
+                throw new InvalidDataException("KST1 strand support index references a collider past collider_count");
+            if (supportKind == BoneStrands.SupportBodyShape)
+            {
+                if (!usesBody)
+                    throw new InvalidDataException("KST1 strand body support requires body capsules flag");
+                if (supportIndex >= table.BodyColliderSlots)
+                    throw new InvalidDataException($"KST1 strand body support index must be below {table.BodyColliderSlots}");
+            }
+            foreach (var v in new[] { outX, outY, outZ })
+                if (!float.IsFinite(v) || MathF.Abs(v) > (float)table.MaxColliderCoord)
+                    throw new InvalidDataException("KST1 strand outward vector is out of range");
 
             var chain = new List<ushort>();
             var cur = tipJoint;
@@ -271,8 +309,11 @@ internal static class BoneCooked
                 if (!float.IsFinite(raw[fi]))
                     throw new InvalidDataException("KST1 extra strand setting is not a finite number");
 
-            strands.Add(new CookedStrand(rootJoint, tipJoint, mask, stFlags, settingsCount, raw));
+            strands.Add(new CookedStrand(rootJoint, tipJoint, mask, stFlags, settingsCount, supportKind, supportIndex, outX, outY, outZ, raw));
         }
+
+        if (anyBody && colliderCount > table.MaxOwnCollidersWithBody)
+            throw new InvalidDataException($"KST1 set uses body shapes and has more than {table.MaxOwnCollidersWithBody} own colliders (the solver's {table.MaxColliders} slots leave {table.BodyColliderSlots} for body shapes)");
 
         // Carrying strands must precede any strand hanging on one of their bones.
         for (var si = 0; si < strands.Count; si++)

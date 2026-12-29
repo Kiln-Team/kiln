@@ -27,6 +27,8 @@ MIN_BONES = int(LIMITS["minBones"])
 MAX_BONES = int(LIMITS["maxBones"])
 MAX_STRANDS = int(LIMITS["maxStrands"])
 MAX_COLLIDERS = int(LIMITS["maxColliders"])
+BODY_COLLIDER_SLOTS = int(LIMITS["bodyColliderSlots"])
+MAX_OWN_COLLIDERS_WITH_BODY = MAX_COLLIDERS - BODY_COLLIDER_SLOTS
 MAX_ROUTES = int(LIMITS["maxRoutes"])
 MAX_COLLIDER_RADIUS = float(LIMITS["maxColliderRadius"])
 WARN_COLLIDER_RADIUS = float(LIMITS["warnColliderRadius"])
@@ -40,6 +42,9 @@ DEFAULT_PRESET = str(_TABLE["defaultPreset"])
 PRESETS = _TABLE["presets"]
 
 STRAND_FLAG_BODY_CAPSULES = 1
+SUPPORT_NONE = 0
+SUPPORT_OWN_COLLIDER = 1
+SUPPORT_BODY_SHAPE = 2
 WELD_M = 1e-6
 SPEC = "kiln-strands-1;"
 
@@ -70,7 +75,38 @@ class StrandSpec:
     settings: tuple[float, ...]  # length SETTINGS_FLOATS (32), canonical doubles in kiln::strands::v1::Settings order
     uses_body_capsules: bool
     colliders: tuple[StrandCollider, ...]
+    outward: tuple[float, float, float] = (0.0, 0.0, 0.0)  # glTF axes, from preset table only
     where: str = field(default="", compare=False)
+
+
+@dataclass(frozen=True)
+class StrandSupport:
+    """Cook-chosen support surface and outward direction (glTF axes; mirrored to game space on KST1 encode)."""
+    kind: int = SUPPORT_NONE
+    index: int = 0
+    outward: tuple[float, float, float] = (0.0, 0.0, 0.0)
+
+    @property
+    def report_value(self):
+        if self.kind == SUPPORT_NONE:
+            return "none"
+        if self.kind == SUPPORT_OWN_COLLIDER:
+            return f"collider:{self.index}"
+        return f"body:{self.index}"
+
+
+def choose_support(strand, chain, own_colliders, own_mask):
+    """Choose a strand's broad support collider and outward direction (support defaults to none until FOR-KILN.md defines the rule; outward comes from the preset table)."""
+    return StrandSupport(SUPPORT_NONE, 0, strand.outward)
+
+
+def collider_limit_message(where, count, any_body):
+    if any_body:
+        return (
+            f"{where}: {count} distinct custom colliders across the set: when any strand uses \"body\", "
+            f"the solver's {MAX_COLLIDERS} collider slots leave at most {MAX_OWN_COLLIDERS_WITH_BODY} for a set's own colliders"
+        )
+    return f"{where}: {count} distinct custom colliders across the set: at most {MAX_COLLIDERS} are supported"
 
 
 def _at(where, key):
@@ -202,9 +238,17 @@ def parse_strand(v, where):
         else:
             raise AssertionError(f"unknown setting kind {kind!r}")
 
+    raw_out = base.get("outward")
+    if raw_out is None:
+        outward = (0.0, 0.0, 0.0)
+    else:
+        if not isinstance(raw_out, list) or len(raw_out) != 3:
+            raise AssertionError(f"preset {preset!r}: outward must be a list of 3 numbers")
+        outward = tuple(_num(x, f"preset {preset!r}.outward[{i}]", -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD) for i, x in enumerate(raw_out))
+
     uses_body, cols = _parse_colliders(v.get("colliders"), _at(where, "colliders"))
     return StrandSpec(root_joint=root, tip_joint=tip, preset=preset, settings=tuple(flat),
-                      uses_body_capsules=uses_body, colliders=cols, where=where)
+                      uses_body_capsules=uses_body, colliders=cols, outward=outward, where=where)
 
 
 def parse_strands(raw, where):
@@ -227,8 +271,10 @@ def parse_strands(raw, where):
         for c in s.colliders:
             if c not in distinct:
                 distinct.append(c)
-    if len(distinct) > MAX_COLLIDERS:
-        raise StrandError(f"{where}: {len(distinct)} distinct custom colliders across the set: at most {MAX_COLLIDERS} are supported")
+    any_body = any(s.uses_body_capsules for s in out)
+    col_limit = MAX_OWN_COLLIDERS_WITH_BODY if any_body else MAX_COLLIDERS
+    if len(distinct) > col_limit:
+        raise StrandError(collider_limit_message(where, len(distinct), any_body))
     return out
 
 
@@ -290,7 +336,7 @@ def _collider_spec(c):
 
 def spec_bytes(strands):
     """Canonical request bytes of a bone set's strands list, matching Kiln.Blocks BoneStrands.SpecBytes byte-for-byte."""
-    rows = [[s.root_joint, s.tip_joint, list(s.settings),
+    rows = [[s.root_joint, s.tip_joint, list(s.settings), list(s.outward),
              [1 if s.uses_body_capsules else 0, [_collider_spec(c) for c in s.colliders]]]
             for s in strands]
     out = bytearray(SPEC.encode("ascii"))
@@ -318,28 +364,54 @@ def companion_stem(stem, comp_guid):
     return f"{stem}-strand-{_norm_guid(comp_guid)[:8]}"
 
 
-def encode_kst1(strands, strand_joints, colliders, collider_masks, routes):
+def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, strand_supports=None):
     """Encode the KST1 tagged extension block appended after KBN1 bone names (FORMAT.md section 2).
 
-    strands:        sequence of StrandSpec (1..76)
-    strand_joints:  sequence of (root_joint_idx, tip_joint_idx) per strand
-    colliders:      sequence of (joint_a_idx, joint_b_idx, a_gltf, b_gltf, radius) (0..32)
-    collider_masks: sequence of u32 bitmasks per strand
-    routes:         sequence of (source_guid_str, companion_guid_str), sorted by source GUID bytes ascending
+    strands:         sequence of StrandSpec (1..76)
+    strand_joints:   sequence of (root_joint_idx, tip_joint_idx) per strand
+    colliders:       sequence of (joint_a_idx, joint_b_idx, a_gltf, b_gltf, radius) (0..32, or 0..16 when any strand uses body)
+    collider_masks:  sequence of u32 bitmasks per strand
+    routes:          sequence of (source_guid_str, companion_guid_str), sorted by source GUID bytes ascending
+    strand_supports: optional sequence of StrandSupport per strand (defaults to StrandSupport() = none/0/zero outward)
     """
     if not 1 <= len(strands) <= MAX_STRANDS:
         raise StrandError(f"KST1 strand count {len(strands)} outside [1, {MAX_STRANDS}]")
-    if len(colliders) > MAX_COLLIDERS:
-        raise StrandError(f"KST1 collider count {len(colliders)} exceeds {MAX_COLLIDERS}")
+    any_body = any(s.uses_body_capsules for s in strands)
+    col_limit = MAX_OWN_COLLIDERS_WITH_BODY if any_body else MAX_COLLIDERS
+    if len(colliders) > col_limit:
+        raise StrandError(collider_limit_message("KST1", len(colliders), any_body))
     if len(routes) > MAX_ROUTES:
         raise StrandError(f"KST1 route count {len(routes)} exceeds {MAX_ROUTES}")
+    if strand_supports is None:
+        strand_supports = tuple(StrandSupport(SUPPORT_NONE, 0, s.outward) for s in strands)
+    if len(strand_supports) != len(strands):
+        raise StrandError(f"KST1 strand_supports count {len(strand_supports)} != strand count {len(strands)}")
 
     ordered_routes = sorted(((guid_bytes(src), guid_bytes(comp)) for src, comp in routes), key=lambda r: r[0])
 
     payload = bytearray(struct.pack("<HHHHI", len(strands), len(colliders), len(ordered_routes), 0, 0))
-    for s, (root_j, tip_j), mask in zip(strands, strand_joints, collider_masks, strict=True):
+    for s, (root_j, tip_j), mask, sup in zip(strands, strand_joints, collider_masks, strand_supports, strict=True):
         flags = STRAND_FLAG_BODY_CAPSULES if s.uses_body_capsules else 0
-        payload += struct.pack("<HHIHH", root_j, tip_j, mask, flags, len(s.settings))
+        if sup.kind not in (SUPPORT_NONE, SUPPORT_OWN_COLLIDER, SUPPORT_BODY_SHAPE):
+            raise StrandError(f"KST1 strand support kind {sup.kind!r} must be 0, 1 or 2")
+        if sup.kind == SUPPORT_NONE and sup.index != 0:
+            raise StrandError("KST1 strand support index must be 0 when support kind is none")
+        if sup.kind == SUPPORT_OWN_COLLIDER and not (0 <= sup.index < len(colliders)):
+            raise StrandError("KST1 strand support index references a collider past collider_count")
+        if sup.kind == SUPPORT_BODY_SHAPE:
+            if not s.uses_body_capsules:
+                raise StrandError("KST1 strand body support requires body capsules flag")
+            if not (0 <= sup.index < BODY_COLLIDER_SLOTS):
+                raise StrandError(f"KST1 strand body support index {sup.index} must be below {BODY_COLLIDER_SLOTS}")
+        gout = FB.to_game(sup.outward)
+        if any(not math.isfinite(c) or abs(c) > MAX_COLLIDER_COORD for c in gout):
+            raise StrandError("KST1 strand outward vector is out of range")
+        payload += struct.pack(
+            "<HHIHHBBH3f",
+            root_j, tip_j, mask, flags, len(s.settings),
+            sup.kind, sup.index, 0,
+            _canon(gout[0]), _canon(gout[1]), _canon(gout[2]),
+        )
         payload += struct.pack(f"<{len(s.settings)}f", *s.settings)
     for ja, jb, a_gltf, b_gltf, radius in colliders:
         ga = FB.to_game(a_gltf)

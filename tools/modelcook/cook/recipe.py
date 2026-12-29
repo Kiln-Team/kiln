@@ -1124,7 +1124,10 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             st = step["st"]
             said = {"op": "boneSet", "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}
             if s.has_strands:
-                said["strands"] = len(s.strands)
+                said["strands"] = [
+                    {"rootJoint": st_s.root_joint, "tipJoint": st_s.tip_joint, "support": sup.report_value}
+                    for st_s, sup in zip(s.strands, s.strand_supports)
+                ]
                 said["routes"] = len(s.routes)
             made_files, made_entries = {f"{out}/{st['name']}.kbones": s.file()}, []
             if not s.swings_only:  # a pose of its own, and so a skeleton: a copy of the player's, made here from the game's data
