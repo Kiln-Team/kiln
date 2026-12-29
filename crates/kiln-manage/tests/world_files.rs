@@ -217,6 +217,45 @@ fn empty_world_files_sets_aside_t1_files_while_missing_field_leaves_them_alone()
 }
 
 #[test]
+fn older_manifests_restore_listed_props_without_inferring_a_missing_list() {
+    let fx = Fx::new("old-props");
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"T0"));
+    let regions = fx.install.path.join("kiln/data/kiln.build/regions");
+    let name = format!("{WORLD_A}.removed-props.bin");
+    let list = regions.join(&name);
+    let old_backup = || {
+        let b = saves::backup_from(&fx.dirs, &fx.install, &fx.save_dirs(), BackupReason::Manual, None, None).unwrap();
+        let path = saves::backup_root(&fx.dirs, &fx.install, None).join(&b.id).join(saves::BACKUP_JSON);
+        let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(m.as_object_mut().unwrap().remove("worldFiles"), Some(serde_json::json!([])));
+        std::fs::write(path, serde_json::to_vec(&m).unwrap()).unwrap();
+        b.id
+    };
+    let absent = old_backup();
+    fx.put(&list, b"earlier");
+    let listed = old_backup();
+    fx.put(&list, b"later");
+    fx.put(&fx.transient(&format!("{WORLD_A}.log")), b"live journal");
+    let restore = |id: &str| saves::restore_to_outcome(&fx.dirs, &fx.install, &fx.raw_save_dirs(), id).unwrap();
+    let unchanged = restore(&absent);
+    assert!(unchanged.world_files_omitted && unchanged.world_files_aside.is_empty());
+    assert_eq!(std::fs::read(&list).unwrap(), b"later");
+
+    // A 33.43 list is an ordinary regions entry. Its rescue copy stays beside it, named by content.
+    let restored = restore(&listed);
+    let rescue = regions.join(format!("{name}.before-restore-{}", kiln_manage::hash::sha256_hex(b"later")));
+    assert!(restored.world_files_omitted);
+    assert_eq!(restored.world_files_aside, [rescue.display().to_string()]);
+    assert_eq!(std::fs::read(&rescue).unwrap(), b"later");
+    assert_eq!(std::fs::read(&list).unwrap(), b"earlier");
+    fx.put(&list, b"later");
+    assert!(restore(&listed).world_files_aside.is_empty());
+    assert_eq!(fx.aside_files(&regions, &name), [rescue]);
+    assert_eq!(std::fs::read(&list).unwrap(), b"earlier");
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.log"))).unwrap(), b"live journal");
+}
+
+#[test]
 fn single_world_backup_only_sets_aside_that_worlds_files() {
     let fx = Fx::new("single-world");
     // Put world A ONLY in a core new-build / missing-content style backup with empty worldFiles.
