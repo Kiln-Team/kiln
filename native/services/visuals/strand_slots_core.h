@@ -476,6 +476,7 @@ struct Stats {
     size_t live_companions = 0;
     size_t live_poses = 0;
     size_t retiring_poses = 0;
+    size_t cached_styles = 0;
 };
 
 // ---- Runtime (two-stage world strand handoff engine, completely game-free) ----
@@ -1394,6 +1395,7 @@ public:
         s.live_poses = 0;
         for (const auto& [k, pe] : poses_) s.live_poses += (pe.pose_handle != 0);
         s.retiring_poses = retiring_poses_.size();
+        s.cached_styles = styles_.size();
         return s;
     }
 

@@ -212,7 +212,9 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
     "$here/strand_slots_service_test.cpp" "$here/../strand_slots.cpp" "$here/../own_pose.cpp" \
     "$here/../body_places.cpp" "$here/../body_regions.cpp" -o "$out/strand-slots-service-asan"
-"$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones"
+for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload; do
+    "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
+done
 
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"
