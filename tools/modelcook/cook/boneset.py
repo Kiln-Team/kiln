@@ -406,7 +406,22 @@ def _check_strand_positions(names, local, where):
             raise BoneSetError(f"{where}: move bone {name!r} within 100 m of its parent on every axis")
 
 
-def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, player, where):
+def _check_rest_colliders(strands, names, bind, rest, where):
+    # configure() scales a capsule by the mean change in maximum axis length at its two ends.
+    # A player joint keeps its bind pose. Check before the general unit-scale error hides the field.
+    def width(m):
+        return max(math.hypot(*(m[r][c] for r in range(3))) for c in range(3))
+
+    ratios = {n: width(r) / width(b) for n, b, r in zip(names, bind, rest, strict=True)}
+    for strand in strands:
+        for i, col in enumerate(strand.colliders):
+            scale = (ratios.get(col.joint_a, 1.0) + ratios.get(col.joint_b, 1.0)) * 0.5
+            if scale >= 10 / ST.MIN_COLLIDER_RADIUS or CH.f32(CH.f32(col.radius) * CH.f32(scale)) >= 10:
+                raise BoneSetError(f"{strand.where}.colliders[{i}].radius: the scaled radius in {where} reaches 10 m or more, "
+                                   "so apply the armature's scale and keep the radius below 10 m at rest")
+
+
+def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, player, where, strands):
     """Read and validate a resting-pose glTF file (no mesh needed) against the set's bind armature.
     Returns (rest_world_game, rest_local, warnings). Refuses missing own bones, changed parents, link-length
     changes > 1 mm (scale included), non-unit scale, or any player bone moved > 2 mm."""
@@ -433,6 +448,7 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
     joint = {node: j for j, node in rb.player.items()}
     joint.update((by_name[n], GAME_JOINTS + i) for i, n in enumerate(bind_names))
     rest_world = [rb.world[by_name[n]] for n in bind_names]
+    _check_rest_colliders(strands, bind_names, bind_world, rest_world, f"{where} ({rb.file})")
     for i, n in enumerate(bind_names):
         node = by_name[n]
         up = rb.above[node]
@@ -544,7 +560,10 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
 
     rest_world, rest_local = bind, bind_local
     if rest is not None:
-        rw, rl, rw_warn = _read_rest_pose(rest, bones.file, names, parents, bind, player, f"{where}.rest")
+        using_rest = parsed_strands
+        if parsed_female_strands and female.get("rest") is None:
+            using_rest += parsed_female_strands
+        rw, rl, rw_warn = _read_rest_pose(rest, bones.file, names, parents, bind, player, f"{where}.rest", using_rest)
         warnings += [w for w in rw_warn if w not in warnings]
         if _poses_differ(rw, bind):
             rest_world, rest_local = rw, rl
@@ -562,7 +581,8 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
             fem_world, fem_local = rest_world, rest_local
             if female.get("rest") is not None:
                 rest_field = f"{where}.female.rest: {Path(female['rest']).name}"
-                fw, fl, fw_warn = _read_rest_pose(female["rest"], bones.file, names, parents, bind, player, f"{where}.female.rest")
+                fw, fl, fw_warn = _read_rest_pose(female["rest"], bones.file, names, parents, bind, player, f"{where}.female.rest",
+                                                 parsed_female_strands or parsed_strands)
                 out.warnings += [w for w in fw_warn if w not in out.warnings]
                 if _poses_differ(fw, bind):
                     fem_world, fem_local = fw, fl
