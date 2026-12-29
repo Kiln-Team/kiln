@@ -2175,6 +2175,106 @@
       ],
       "confidence": "checked",
       "note": "Kiln-internal table of the bone layer. Its other members check their own row (visuals.bone_layer or visuals.body_proportions) and refuse while it is off; on a server they always do."
+    },
+    "visuals.strands": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.visuals",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.visuals",
+          "kiln.world",
+          "kiln.types",
+          "visuals.own_bones",
+          "visuals.body_places",
+          "visuals.creature_model_loading",
+          "systems.wraps.client",
+          "world.lifecycle"
+        ],
+        "constants": [
+          "body/instance.pose",
+          "body/instance.views",
+          "body/instance.blend_count",
+          "body/instance.blend_entries",
+          "body/render.instances",
+          "body/slot.hair",
+          "body/slot.beard",
+          "visuals/scene.models",
+          "visuals/model.ready",
+          "visuals/model.mesh",
+          "visuals/models.meshes",
+          "visuals/meshes.stride",
+          "visuals/meshes.entries",
+          "visuals/meshes.generation",
+          "visuals/meshes.loads",
+          "visuals/meshes.waiting",
+          "visuals/meshes.error",
+          "anim/render_scene.poses",
+          "anim/scene.shard_shift",
+          "anim/scene.slot_mask",
+          "anim/scene.shard_count",
+          "anim/scene.shards",
+          "anim/scene.shard_size_shift",
+          "anim/scene.shard_slots",
+          "anim/scene.shard_entries",
+          "anim/scene.entry_stride",
+          "anim/scene.entry_pose",
+          "anim/pose.count",
+          "anim/pose.start",
+          "anim/scene.locals"
+        ],
+        "layouts": [
+          "keen::ecs::RenderEquipment.modelHandles",
+          "keen::ecs::RenderEquipment.lastModels",
+          "keen::ecs::RenderEquipment.colors",
+          "keen::ecs::RenderEquipment.blendShapeMask",
+          "keen::ecs::RenderEquipment.renderPoseHandle",
+          "keen::ecs::RenderTransform.transform",
+          "keen::ecs::RenderTeleportCount.wasTeleported",
+          "keen::ecs::CharacterSetup.hairColorId",
+          "keen::ecs::CharacterSetup.beardColorId"
+        ]
+      },
+      "writes": [
+        {
+          "what": "Kiln's own companion render instances and strand poses in the client's RenderScene, shown in place of the game's resting-model instances (by toggling visibility in the same visit) once the companion model, its extended pose, and a first solved step are ready; no game slot array or ECS component is written",
+          "via": [
+            "ownpose/Create",
+            "ownpose/Submit",
+            "ownpose/Release",
+            "visuals/CreateInstance",
+            "visuals/RemoveInstances",
+            "visuals/AcquireModel",
+            "visuals/ReleaseModel",
+            "body/InstanceBindPose",
+            "body/InstanceSetTransforms",
+            "body/InstanceTeleport",
+            "body/InstanceSetColor",
+            "body/InstanceSetGradient",
+            "body/InstanceSetBlendShapes",
+            "body/InstanceSetVisibility",
+            "body/InstanceLookup"
+          ],
+          "constants": [
+            "body/instance.pose",
+            "body/instance.views",
+            "body/render.instances"
+          ],
+          "at": "native/services/visuals/strand_slots.cpp#hook_equip_finish"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "sigdb/symbols/client.d/strands.json",
+        "native/services/visuals/strand_slots.cpp#strands_ready",
+        "native/services/visuals/strand_slots.cpp#on_client_pre",
+        "native/services/visuals/strand_slots_core.h#Runtime::finish_slice"
+      ],
+      "confidence": "checked",
+      "note": "World strand-solved companion models (Option C): two stages after update_animation_graph_pose_2 (prepare/create pose without Submit) and render_equipment_models_ag2 (solve once per character and set, submit once, verify, copy appearance, switch visibility in the same visit), plus an independent Client Pre watchdog that restores resting models and removes companions if a stage faults or stops. Zero cost when no bone set with strands is loaded. Qualified (static) on clients 26430625..27410447 (strand_slots_sigdb_test.py) and tested against a strict fake game (strand_slots_test.cpp, ASan/UBSan and TSan); not seen in a real client."
     }
   }
 }

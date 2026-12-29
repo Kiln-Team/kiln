@@ -3,6 +3,7 @@
 // are in body_places_core.h.
 #pragma once
 #include <memory>
+#include <vector>
 #include "kiln_api.h"
 #include "services/kiln_visuals.h"
 
@@ -10,6 +11,7 @@ namespace kpp {
 class Loads;
 }
 struct KilnCapsApi;
+struct KilnGameSlice;
 struct KilnWorldApi;
 
 namespace kpl {
@@ -66,5 +68,44 @@ bool preview_step(const PreviewFigure& figure, kpp::Loads& loads, PreviewMasks* 
 bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing = false);
 bool preview_has();
 uint32_t preview_gradient(const void* registry, uint32_t color);
+
+// ---- strand handoff hooks (registered by strand_slots.cpp; zero link dependency from body_places.cpp) ----
+struct PlacedDrawnRef {
+    uint32_t place = 0;
+    uint32_t handle = 0;
+    uint8_t model[16]{};
+    uint32_t color[3]{};
+    uint32_t gradient = 0;
+    int visible = -1;
+};
+struct StrandEntityRaw {
+    uint32_t entity = 0;
+    uintptr_t equipment = 0;
+    uint32_t equipment_size = 0;
+    const void* transform = nullptr;  // 56-byte RenderTransform.transform
+    bool teleport = false;
+    uintptr_t setup = 0;
+    uint32_t setup_size = 0;
+    void* renderer = nullptr;
+    const void* gradients = nullptr;
+    uint32_t handles_off = 0, last_models_off = 0, colors_off = 0, blend_off = 0, pose_off = 0;
+    uint32_t hair_color_off = 0, beard_color_off = 0;
+    const PlacedDrawnRef* placed_drawn = nullptr;
+    size_t placed_drawn_count = 0;
+};
+struct StrandHooks {
+    bool (*is_strand_set)(uint32_t set) = nullptr;
+    bool (*stage_wanted)() = nullptr;
+    void (*begin_slice)(KilnGameSlice* slice) = nullptr;
+    void (*collect_entity)(const StrandEntityRaw& raw) = nullptr;
+    void (*finish_slice)(KilnGameSlice* slice, void* scene, void* renderer, void* models, int* makes_budget,
+                         int max_makes) = nullptr;
+    void (*on_stage_unhealthy)() = nullptr;
+};
+void set_strand_hooks(const StrandHooks* hooks);
+void wake_stage();
+bool stage_healthy();
+bool layout_resolved();
+bool has_last_models();
 
 }  // namespace kpl
