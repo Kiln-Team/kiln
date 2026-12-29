@@ -316,6 +316,16 @@ def exe_cases(build, path):
             def target(disp):
                 return disp + 4 + struct.unpack_from("<i", raw, disp)[0]
 
+            # Both record arrays contain Name (9). Only the creator shows that button.
+            page = self.symbols["ui/CustomizationPage"]["rva"]
+            tabs = self.symbols["ui/BuildCustomizationTabs"]["rva"]
+            self.assertIn(bytes.fromhex("c6 85 08 39 00 00 09 c6 85 50 47 00 00 01 e8"), raw[tabs:tabs+0xb00])
+            call = raw.index(bytes.fromhex("41 0f b6 d6 48 89 85 58 04 00 00 48 c7 85 50 04 00 00 0a 00 00 00 e8"),
+                             page, page + 0x400)
+            bar_list = target(call + 23)
+            self.assertEqual(raw[bar_list+0x2d:bar_list+0x37], bytes.fromhex("0f b6 f2 48 8b d9 48 83 c6 09"))
+            self.assertEqual(raw[bar_list+0x331:bar_list+0x339], bytes.fromhex("48 ff c7 48 3b fe 0f 82"))
+
             # The inner horizontal stack gets 10 from xmm9. The icon loop reuses xmm6 for both dimensions.
             gap = size - 0x191
             self.assertEqual(raw[gap:gap+5], bytes.fromhex("f3 44 0f 10 0d"))

@@ -115,6 +115,8 @@ if (CharacterEditor.NativeTabsAvailable)
   `new EditorTilesRow("group", "", [new EditorTile("Face"), new EditorTile("Body")], 0, OnSelect: Pick) { TextTabs = true }`.
   This draws one 40-unit line in the capitalization you supply. The selected word is white and bold. The tabs
   divide the available width evenly and ignore images, colours, `Columns` and `TileAspect`.
+- The tab icons share the space of the game's original row. Long titles and labels clip inside the page.
+  On a game version without the layout hooks, all mod tabs share one "More" button.
 - The game draws the tab title once. A nonempty label above swatches, tiles or text tabs uses the game's regular
   font in light grey. Leave the label empty to start immediately with the grid.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)

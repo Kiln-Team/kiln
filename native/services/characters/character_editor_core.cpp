@@ -868,50 +868,38 @@ std::vector<const TabDef*> Core::sorted_tabs_for_mode_locked(uint32_t mode) cons
     return out;
 }
 
+void Core::use_pager_only() {
+    std::lock_guard lk(mu_);
+    pager_only_ = true;
+}
+
+size_t Core::direct_count_locked(size_t visible) const {
+    if (pager_only_) return 0;
+    return visible <= kMaxDirectModTabs ? visible : kMaxDirectModTabs - 1;
+}
+
 std::vector<SlotAssignment> Core::compute_slots_locked(uint32_t mode) const {
     const auto visible = sorted_tabs_for_mode_locked(mode);
+    const size_t direct = direct_count_locked(visible.size());
+    const size_t extra = visible.size() - direct;
+    const size_t count = direct + (extra != 0);
     std::vector<SlotAssignment> slots;
-    if (visible.empty()) return slots;
-    if (visible.size() <= kMaxDirectModTabs) {
-        slots.reserve(visible.size());
-        for (size_t i = 0; i < visible.size(); ++i) {
-            SlotAssignment s;
-            s.slot_index = kVanillaTabCount + static_cast<uint32_t>(i);
-            s.icon = visible[i]->icon;
-            s.camera = visible[i]->camera;
-            s.owner = visible[i]->owner;
-            s.tab_id = visible[i]->tab_id;
-            s.icon_image_key = visible[i]->icon_image_key;
-            s.title = visible[i]->title;
-            slots.push_back(std::move(s));
-        }
-        return slots;
-    }
-    // > 6 mod tabs: first 5 direct in slots 10..14, slot 15 is the overflow pager holding visible[5..]
-    slots.reserve(kMaxDirectModTabs);
-    for (size_t i = 0; i < kMaxDirectModTabs - 1; ++i) {
+    slots.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        // Match render_slot if the selected tab was removed or this mode has fewer tabs.
+        const bool pager = i == direct;
+        const auto& tab = *visible[i + (pager && overflow_selected_ < extra ? overflow_selected_ : 0)];
         SlotAssignment s;
         s.slot_index = kVanillaTabCount + static_cast<uint32_t>(i);
-        s.icon = visible[i]->icon;
-        s.camera = visible[i]->camera;
-        s.owner = visible[i]->owner;
-        s.tab_id = visible[i]->tab_id;
-        s.icon_image_key = visible[i]->icon_image_key;
-        s.title = visible[i]->title;
+        s.is_overflow_pager = pager;
+        s.icon = tab.icon;
+        s.camera = tab.camera;
+        s.owner = tab.owner;
+        s.tab_id = tab.tab_id;
+        s.icon_image_key = tab.icon_image_key;
+        s.title = pager ? "More" : tab.title;
         slots.push_back(std::move(s));
     }
-    const size_t extra_idx = std::min<size_t>(overflow_selected_, visible.size() - (kMaxDirectModTabs - 1));
-    const TabDef& active_extra = *visible[(kMaxDirectModTabs - 1) + extra_idx];
-    SlotAssignment pager;
-    pager.is_overflow_pager = true;
-    pager.slot_index = kVanillaTabCount + (kMaxDirectModTabs - 1);  // 15
-    pager.icon = active_extra.icon;
-    pager.camera = active_extra.camera;
-    pager.owner = active_extra.owner;
-    pager.tab_id = active_extra.tab_id;
-    pager.icon_image_key = active_extra.icon_image_key;
-    pager.title = "More";
-    slots.push_back(std::move(pager));
     return slots;
 }
 
@@ -920,15 +908,14 @@ std::vector<SlotAssignment> Core::compute_slots(uint32_t mode) {
     return compute_slots_locked(mode);
 }
 
-bool Core::build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t vanilla_count,
+bool Core::build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
                          std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage) {
-    if (!out_entries || !out_label_storage) return false;
-    const auto slots = compute_slots(mode);
-    if (slots.empty()) return false;
+    if (!out_entries || !out_label_storage || !vanilla || vanilla_count < kVanillaTabCount - 1 ||
+        vanilla_count > kVanillaTabCount || slots.empty() || slots.size() > kMaxDirectModTabs) return false;
 
     out_entries->clear();
     out_label_storage->clear();
-    const size_t vc = std::min<size_t>(vanilla_count, kVanillaTabCount);
+    const size_t vc = vanilla_count;
     out_entries->reserve(vc + slots.size());
     out_label_storage->reserve(slots.size());
 
@@ -940,7 +927,7 @@ bool Core::build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t va
     for (size_t i = 0; i < slots.size(); ++i) {
         const SlotAssignment& s = slots[i];
         TabBarEntryRaw entry{};
-        entry.tab_index = static_cast<uint8_t>(s.slot_index);
+        entry.tab_index = static_cast<uint8_t>(vc + i);
         // Copy vanilla UiTexture matching requested icon index (fallback to entry 0).
         if (vc > 0) {
             const TabBarEntryRaw* src = &vanilla[0];
@@ -962,20 +949,6 @@ bool Core::build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t va
     return true;
 }
 
-bool Core::slot_icon_image(uint32_t mode, uint32_t tab_index, KilnOwner* out_owner, uint64_t* out_image_key) {
-    if (tab_index < kVanillaTabCount) return false;
-    std::lock_guard lk(mu_);
-    const auto slots = compute_slots_locked(mode);
-    for (const auto& s : slots) {
-        if (s.slot_index == tab_index && s.icon_image_key != 0) {
-            if (out_owner) *out_owner = s.owner;
-            if (out_image_key) *out_image_key = s.icon_image_key;
-            return true;
-        }
-    }
-    return false;
-}
-
 uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
     if (tab_index < kVanillaTabCount) return KILN_CHAR_EDITOR_CAM_DEFAULT;
     std::lock_guard lk(mu_);
@@ -989,7 +962,9 @@ uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
 uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
     if (current_tab < kVanillaTabCount) return current_tab;
     std::lock_guard lk(mu_);
-    const uint64_t max_tab = kVanillaTabCount + std::min<size_t>(sorted_tabs_for_mode_locked(mode).size(), kMaxDirectModTabs);
+    const size_t visible = sorted_tabs_for_mode_locked(mode).size();
+    const size_t direct = direct_count_locked(visible);
+    const uint64_t max_tab = kVanillaTabCount + direct + (direct < visible);
     if (current_tab >= max_tab) return fallback_tab_index(mode);  // Name (9) in Creation, Body (0) in Barber
     return current_tab;
 }
@@ -1236,7 +1211,7 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
 
         switch (row.kind) {
             case KILN_CHAR_EDITOR_ROW_LABEL: {
-                if (!row.label.empty()) ops.draw_text(row.label, row_abgr, small_text, false);
+                if (!row.label.empty()) ops.draw_text_fitted(row.label, row_abgr, small_text, 0x0101u);
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_SWATCHES:
@@ -1373,14 +1348,13 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
         const auto visible = sorted_tabs_for_mode_locked(mode);
         if (visible.empty()) return false;
         overflow_sel = overflow_selected_;
-        if (visible.size() <= kMaxDirectModTabs) {
-            if (rel < visible.size()) drawn.push_back(*visible[rel]);
-        } else if (rel < kMaxDirectModTabs - 1) {
+        const size_t direct = direct_count_locked(visible.size());
+        if (rel < direct) {
             drawn.push_back(*visible[rel]);
-        } else {
+        } else if (rel == direct && direct < visible.size()) {
             pager = true;
-            drawn.reserve(visible.size() - (kMaxDirectModTabs - 1));
-            for (size_t i = kMaxDirectModTabs - 1; i < visible.size(); ++i) drawn.push_back(*visible[i]);
+            drawn.reserve(visible.size() - direct);
+            for (size_t i = direct; i < visible.size(); ++i) drawn.push_back(*visible[i]);
         }
     }
 
@@ -1397,7 +1371,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
     if (!pager) {
         render_tab_body(drawn[0], mode, ops, generated);
     } else {
-        // Slot 15 overflow pager: render tab selector pills for visible[5..] then the selected tab's body.
+        // Draw the tabs under More, then the selected tab's body.
         const size_t extra_count = drawn.size();
         {
             const uint32_t cols = static_cast<uint32_t>(std::min<size_t>(extra_count, 4u));
