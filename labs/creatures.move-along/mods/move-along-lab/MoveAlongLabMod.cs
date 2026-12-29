@@ -137,21 +137,28 @@ public sealed class MoveAlongLabMod : Mod
         var p = Here(player);
         var side = await Ground(p, -5, 14);
         var behind = await Ground(p, 12);
-        var c = await Make(Enemy, await Ground(p, -15));
-        // Even with the player selected, the AI can go straight back to ReturnHome after every Rouse.
-        // Keep it here for the opening fight only. Restore all switches and holds before the move.
-        var initial = c.State.ToString();
-        c.Features.Disable(EnemyFeatures.ReturnHome);
-        c.PreferTarget(player, 15);
-        for (var i = 0; i < 300 && !Fights(c, player); i++)
+        var start = await Ground(p, -15);
+        // A roaming Scavenger can go straight back to ReturnHome after every Rouse, even with the bot
+        // selected. Find a live fight before giving any move order. Report each start and never retry a move.
+        CreatureRef c;
+        for (var attempt = 1; ; attempt++)
         {
-            c.HoldThreat(player);
-            if (c.Target == player) c.Rouse();
+            c = await Make(Enemy, start);
+            var initial = c.State.ToString();
+            c.PreferTarget(player, 15);
+            for (var i = 0; i < 300 && !Fights(c, player); i++)
+            {
+                c.HoldThreat(player);
+                if (c.Target == player) c.Rouse();
+                await Wait(1);
+            }
+            c.ReleaseThreat(player);
+            c.ReleaseTarget();
+            Tell("OPPONENT", new { attempt, initial, state = c.State.ToString(), target = c.Target.Value, player = player.Value });
+            if (Fights(c, player) || attempt == 4) break;
+            Spawn.Destroy(c.Entity);
             await Wait(1);
         }
-        c.ReleaseThreat(player);
-        c.ReleaseTarget();
-        c.Features.Reset();
         var started = Fights(c, player);
         var distance = Here(c.Entity).DistanceTo(Here(player));
         var m = c.MoveAlong([side, behind], new() { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(60) }).Move!;
@@ -168,7 +175,7 @@ public sealed class MoveAlongLabMod : Mod
         }
         var end = (await m.Completion).ToString();
         var resumed = Fights(c, player);
-        Tell("WALK", new { initial, started, distance, near = distance < 25, first, last, dropped, end, resumed });
+        Tell("WALK", new { started, distance, near = distance < 25, first, last, dropped, end, resumed });
         Spawn.Destroy(c.Entity);
     }
 
