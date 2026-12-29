@@ -45,10 +45,17 @@ agreement, mutation isolation, and program/reflection layouts on all six measure
   once, reads back the submitted locals to confirm acceptance, publishes `Drawn` with that same placement, publishes
   matrix thickness into `bone_layer` before first visible use, then creates/binds/places/colours/blends/switches every
   matching companion.
-- **Time and passes:** uses `gf::rules::stepDelta` when available, else steady-clock delta between passes, passed
-  uncapped to `ksm::Motion`. Multi-slice frames never sweep absent entities on a partial slice and never step the same
-  `(character, set)` twice in one pass; repeated `slice->step` numbers at >60 Hz still advance once per frame when the
-  steady clock advances and a previously seen entity reappears.
+- **Time and passes.** The client frame calls `0x9dc1a0` at `0x880fca`. It takes the nonnegative difference of the
+  frame timestamp and the previous one at `world+0x15feeb8` (`0x9dc401..0x9dc42e`, helper `0x141670`) and stores it
+  at `world+0xe19a88` (`0x9dc505`), or `storage+0x4c8`. The fixed clock period is next to it at `storage+0x4c0`.
+  `SimStep` copies both to the worker record at +0x50 (`0xa335f2`), then `types/ProgramRunner` copies them to the
+  job at +0x50 (`0x9b5f24`, job at `rsp+0x40` at `0x9b6385`). `rules/StepDelta` (`0x9cbad0`) returns the second
+  value, `[job+0x58]`, in nanoseconds even on frames without a new tick.
+- Kiln's `slice->step` counts client Pre calls. A repeated number still starts a new pass when the steady clock
+  advances and an entity already seen in this pass reappears. Use the client's frame delta on both kinds of frame.
+  Measuring between equipment callbacks only on repeats loses time spent on prediction before the previous callback
+  (`0xa26fe9..0xa2703e`). Only a missing delta or a gap in Pre numbers needs the steady-clock interval. Pass it
+  uncapped to `ksm::Motion`. Slices in one pass share the same interval and never sweep absent entities mid-pass.
 
 ## 3. Clean-up order and independent Client Pre way out
 
