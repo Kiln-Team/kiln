@@ -73,17 +73,17 @@ struct Scene {
         return {GroundStatus::Hit, y, {0,ny,-slope*ny}};
     }
 
-    bool tick() {
+    bool tick(bool refuse = false) {
         if (!number && !valid_rig(rig)) std::abort();
         const auto n = static_cast<uint32_t>(++number);
         Stamp key{1,1,n,42,1,1,n,1000000000 + std::llround(1.e9*n/fps)};
         Plan p{};
         casts = 0;
-        const bool ok = propose(rig, key, frame, clip, solved, last, p, cast, this, &kiln::leg_walk::step);
+        const bool ok = !frame.state_id && propose(rig, key, frame, clip, solved, last, p, cast, this, &kiln::leg_walk::step);
         if (casts != p.output.rays_used || casts > kMaxRaysPerFrame) std::abort();
         std::copy_n(clip, rig.count, post);
-        const bool wrote = finish(rig, key, frame, last, p, clip, post, ok);
-        last = p;
+        const bool wrote = finish(rig, key, frame, last, p, clip, post, ok && !refuse);
+        last = wrote ? p : Plan{};
         return wrote && last.output.active;
     }
 
@@ -186,6 +186,48 @@ bool terrain(Terrain mode) {
                 name,s.last.output.active,s.first_z,s.first_bottom,s.first_top,expected,a.land_world.y);
     return s.last.output.active && a.land_valid && std::abs(a.land_world.y-expected) < 0.02;
 }
+
+enum class Entry { baseline, refused, flicker, jump };
+
+// On level ground both the uncorrected walk and the game follow this clip.
+// A reversal of the fade can therefore preserve its motion exactly.
+bool entry(Entry mode, int fps) {
+    Scene s;
+    s.fps = fps;
+    s.rig.config.off_state_count = 1;
+    s.rig.config.off_states[0] = 11;
+    s.rig.config.leg_tuning[0].swing_clearance_m = 0;
+    s.flex(0, -80);
+    if (!s.warm()) return false;
+    if (mode == Entry::jump) {
+        s.frame.state_id = 11;
+        for (int k = 0; k < fps; ++k) if (s.tick() || s.casts) return false;
+        s.frame.state_id = 0;
+    }
+    float previous = -80, error = 0, speed = 0;
+    int peak = 0;
+    for (int n = 0; n <= fps/2; ++n) {
+        const float angle = -80 + std::min(30.f, 120.f*n/fps);
+        s.flex(0, angle);
+        const bool refuse = (mode == Entry::refused && n == 0) || (mode == Entry::flicker && n%2 == 0);
+        const bool active = s.tick(refuse);
+        if (active != !refuse) return false;
+        const auto q = s.last.committed ? s.last.turns[s.rig.slot[2]-1] : s.clip[2].rot;
+        const float knee = -2*std::atan2(q.x,q.w)*kRadToDeg;
+        const float rate = fps*std::abs(knee-previous);
+        if (rate > speed) {
+            speed = rate;
+            peak = n;
+        }
+        previous = knee;
+        error = std::max(error, std::abs(knee-angle));
+    }
+    const char* name = mode == Entry::baseline ? "baseline" : mode == Entry::refused ? "one" :
+                       mode == Entry::flicker ? "alternating" : "jump";
+    std::printf("flat %s %d Hz, max error %.4f, knee peak %.2f deg/s at %d, clip 120 deg/s\n",
+                name,fps,error,speed,peak);
+    return error < 0.1f && speed < 121;
+}
 } // namespace
 
 int main() {
@@ -197,6 +239,9 @@ int main() {
     failures += !all_missing();
     for (auto mode : {Terrain::bridge,Terrain::back,Terrain::side,Terrain::step,Terrain::roof})
         failures += !terrain(mode);
+    for (int fps : {20,60,120,240})
+        for (auto mode : {Entry::baseline,Entry::refused,Entry::flicker,Entry::jump})
+            failures += !entry(mode,fps);
     std::printf("walker review failures %d\n",failures);
     return failures ? 1 : 0;
 }
