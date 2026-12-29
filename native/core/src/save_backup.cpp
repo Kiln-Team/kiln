@@ -187,6 +187,8 @@ bool walk(const fs::path& dir, const std::string& prefix, bool recursive, const 
         const auto st = fs::symlink_status(p, ec);
         if (ec) return *why = native8(p) + " cannot be read (" + ec.message() + ")", false;
         if (fs::is_regular_file(st)) {
+            if (name.find(".removed-props.bin.before-restore-") != std::string::npos &&
+                dir.filename() == "regions" && dir.parent_path().filename() == "kiln.build") continue;
             if (!ends_with(name, ".kiln-tmp") && !ends_with(name, ".kiln-editor-lock")) out.emplace_back(rel, p);
         } else if (fs::is_directory(st) && recursive && !same_place(p, skip)) {
             if (!walk(p, rel, true, skip, most, out, why)) return false;

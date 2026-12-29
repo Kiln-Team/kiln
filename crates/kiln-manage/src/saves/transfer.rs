@@ -341,6 +341,9 @@ fn classify_transfer_path(norm: &str, is_dir: bool) -> Result<TransferPathKind> 
     for &(category, root_rel, recursive) in &KILN_DATA_ROOTS {
         let prefix = format!("{root_rel}/");
         if let Some(rel) = norm.strip_prefix(&prefix) {
+            if category == super::props::LABEL && super::props::is_aside(rel) {
+                return Err(Error::new(ErrorCode::Refused, "a saved original cannot be a transfer target"));
+            }
             if !recursive && rel.contains('/') {
                 return Err(Error::new(
                     ErrorCode::Refused,
@@ -692,6 +695,7 @@ fn collect_export_candidates(
                 let mut files = Vec::new();
                 walk_export_dir(&root, "", recursive, &mut files)?;
                 for (rel, abs_path, size) in files {
+                    if category == super::props::LABEL && super::props::is_aside(&rel) { continue; }
                     let archive_path = format!("{rel_root}/{rel}");
                     push_candidate(ExportCandidate {
                         category: category.to_string(),
@@ -1188,6 +1192,7 @@ fn discover_target_save_dirs(
 #[cfg(feature = "zip")]
 struct VerifiedArchive {
     manifest: TransferManifest,
+    worlds: super::props::Worlds,
     /// `(entry, zip_index, staged_path)`
     files: Vec<(TransferEntry, usize, Option<PathBuf>)>,
 }
@@ -1510,6 +1515,7 @@ fn read_and_verify_zip(
 
     // Stream every file entry (decompressing + verifying CRC32 + SHA256 + strict decompression bomb cap)
     let mut verified_files = Vec::with_capacity(file_entries.len());
+    let mut worlds = super::props::Worlds::default();
     let mut seen_manifest_paths = BTreeSet::new();
     let mut total_actual: u64 = 0;
     let mut buf = vec![0u8; 64 * 1024];
@@ -1548,6 +1554,8 @@ fn read_and_verify_zip(
         let mut reader = entry.by_ref().take(cap.saturating_add(1));
         let mut hasher = sha2::Sha256::new();
         let mut actual_size: u64 = 0;
+        // Inspection has no staging folder. Keep the same header for both inspection and import.
+        let mut header = [0u8; 48];
 
         loop {
             let n = reader
@@ -1555,6 +1563,11 @@ fn read_and_verify_zip(
                 .map_err(|e| Error::new(ErrorCode::Parse, format!("reading {}: {e}", scanned.norm)))?;
             if n == 0 {
                 break;
+            }
+            if actual_size < 48 {
+                let start = actual_size as usize;
+                let take = n.min(48 - start);
+                header[start..start + take].copy_from_slice(&buf[..take]);
             }
             actual_size = actual_size.saturating_add(n as u64);
             if actual_size > allowance || actual_size > scanned.declared_size {
@@ -1590,6 +1603,9 @@ fn read_and_verify_zip(
 
         total_actual = total_actual.saturating_add(actual_size);
         seen_manifest_paths.insert(scanned.norm);
+        worlds.add(&m_entry.category, &m_entry.rel, || {
+            if actual_size < 48 { None } else { super::archive::sv2c_guid(&header) }
+        });
         verified_files.push((m_entry.clone(), scanned.index, staged_path));
     }
 
@@ -1602,6 +1618,7 @@ fn read_and_verify_zip(
 
     Ok(VerifiedArchive {
         manifest,
+        worlds,
         files: verified_files,
     })
 }
@@ -1609,6 +1626,7 @@ fn read_and_verify_zip(
 #[cfg(feature = "zip")]
 struct PlannedImport {
     manifest: TransferManifest,
+    omitted: Vec<PathBuf>,
     /// `(staged_or_dummy_src, target_path, entry)`
     items: Vec<(Option<PathBuf>, PathBuf, TransferEntry)>,
     overwrite_files: Vec<String>,
@@ -1702,9 +1720,14 @@ fn build_import_plan(
         items.push((staged, target, entry));
     }
 
+    let omitted = verified.worlds.omitted(Some(&install.path), saves)?;
+    for path in &omitted {
+        overwrite_files.push(format!("{}/{}", kiln_restore_folder(super::props::LABEL).unwrap(), path.file_name().unwrap().to_string_lossy()));
+    }
     overwrite_files.sort();
     Ok(PlannedImport {
         manifest: verified.manifest,
+        omitted,
         items,
         overwrite_files,
         steam_cloud_warning,
@@ -1944,7 +1967,7 @@ fn import_transfer_core(
         restore_plan.push((src.clone(), target.clone(), entry.sha256.clone(), entry.size));
     }
 
-    restore_files(&restore_plan).map_err(|e| match &backup_id {
+    restore_files(&restore_plan, &plan.omitted).map_err(|e| match &backup_id {
         Some(bid) => Error::new(e.code, format!("{}; pre-import safety backup: {bid}", e.message)),
         None => e,
     })?;
