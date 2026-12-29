@@ -283,7 +283,6 @@ struct LiveFigureGame {
     const void* preview = nullptr;
     void* scene = nullptr;
     void* renderer = nullptr;
-    uintptr_t pose_store = 0;
     void* models = nullptr;
     int makes = 0;
     const char* fault_name = nullptr;
@@ -745,9 +744,9 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
         }
 
         // Placed parts drawn on this preview by body_places::preview_step (shares the same scene-local strand pose).
-        std::vector<kpl::PlacedDrawnRef> placed;
+        std::vector<kpl::PreviewPlacedRef> placed;
         kpl::preview_placed_drawn(renderer, placed);
-        for (const kpl::PlacedDrawnRef& d : placed) {
+        for (const kpl::PreviewPlacedRef& d : placed) {
             if (!d.handle) continue;
             const kpl::Guid model = kpl::Guid::of(d.model);
             const bool matched = has_routes && !model.zero() && snap->find(model) != nullptr;

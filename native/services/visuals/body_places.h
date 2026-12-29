@@ -100,11 +100,19 @@ struct StrandHooks {
 };
 void set_strand_hooks(const StrandHooks* hooks);
 // Separate figure-preview strand hooks (registered by strand_figure.cpp; kept disjoint from StrandHooks for clean merges).
+struct PreviewPlacedRef {
+    uint32_t place = 0;
+    uint32_t handle = 0;
+    uint8_t model[16]{};
+    uint32_t color[3]{};
+    uint32_t gradient = 0;
+    int visible = -1;
+};
 struct FigureStrandHooks {
     uint32_t (*preview_pose_for)(const void* scene, uint32_t set, uint32_t base_pose) = nullptr;
 };
 void set_figure_strand_hooks(const FigureStrandHooks* hooks);
-void preview_placed_drawn(const void* renderer, std::vector<PlacedDrawnRef>& out);
+void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out);
 void wake_stage();
 bool stage_healthy();
 bool layout_resolved();

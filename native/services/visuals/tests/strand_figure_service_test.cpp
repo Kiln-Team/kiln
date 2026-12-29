@@ -962,7 +962,6 @@ struct EnginePreview {
         frame.gpr[2] = reinterpret_cast<uintptr_t>(g_char_setup);
         frame.gpr[3] = reinterpret_cast<uintptr_t>(g_selections);
         frame.stack = stack_args;
-        frame.stack_count = 2;
         frame.rax = 1;
         KilnGameFuncCall call{};
         call.size = sizeof call;

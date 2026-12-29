@@ -1257,7 +1257,7 @@ void set_figure_strand_hooks(const FigureStrandHooks* hooks) {
     g_figure_strand_hooks = hooks ? *hooks : FigureStrandHooks{};
 }
 
-void preview_placed_drawn(const void* renderer, std::vector<PlacedDrawnRef>& out) {
+void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out) {
     out.clear();
     if (!renderer) return;
     std::lock_guard lock(g_stage_mu);
@@ -1268,7 +1268,7 @@ void preview_placed_drawn(const void* renderer, std::vector<PlacedDrawnRef>& out
     out.reserve(drawn->size());
     for (const Runner::Drawn& d : *drawn) {
         if (!d.handle || d.model.zero()) continue;
-        PlacedDrawnRef ref{};
+        PreviewPlacedRef ref{};
         ref.place = d.place;
         ref.handle = d.handle;
         d.model.put(ref.model);
