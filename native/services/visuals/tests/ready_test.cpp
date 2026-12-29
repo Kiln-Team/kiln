@@ -79,8 +79,14 @@ constexpr uint8_t kTemplate[16] = {0xaa, 1}, kOwnModel[16] = {0x11, 2}, kChosenM
 constexpr uintptr_t kModelChanged = 0x30cbf3;
 const std::string kRow = "visuals.creature_model", kDrawRow = "visuals.attachment_draw";
 const std::string kMasksRow = "visuals.body_masks";
+const std::string kStrandsRow = "visuals.strands";
 constexpr uintptr_t kSelectModelAddr = 0xeb0d50, kSlotMaskAddr = 0xeacd00;
 bool g_body_masks = false;
+bool g_strands_test = false;
+bool g_strands_feat = true;
+bool g_strands_lifecycle = true;
+bool g_strands_loading = true;
+bool g_strands_blend = true;
 bool g_masks_feature = true;            // false: a game build whose sigdb feature is off
 int64_t g_masks_item_slot = 0x104;      // another value: a build whose ItemInfo moved away from what sigdb read
 std::atomic<std::thread::id> g_worker_tid{};
@@ -315,6 +321,7 @@ void fake_world() {
         return KILN_ERR_UNAVAILABLE;
     };
     g_world.unbind_program_world = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    if (g_strands_test) g_world.component_hash = [](KilnStr) { return uint32_t{1}; };
     fake_wraps();
 }
 // kiln-world's own on_ready (ecs_prod_ready): the bits first, then the row, on the boot thread.
@@ -566,6 +573,14 @@ void start() {
     };
     g_api.feature = [](KilnStr name) {
         const std::string n = text_of(name);
+        if (g_strands_test) {
+            if (n == "qualified/visuals.strands") return g_strands_feat;
+            if (n == "world.lifecycle") return g_strands_lifecycle;
+            if (n == "qualified/visuals.body_places") return true;
+            if (n == "qualified/visuals.body_places_blend") return g_strands_blend;
+            if (n == "qualified/visuals.creature_model_loading") return g_strands_loading;
+            if (n == "visuals.own_bones") return true;
+        }
         return (n == "qualified/visuals.creature_model" && g_qualified) || n == "qualified/visuals.attachment_draw" ||
                (n == "qualified/visuals.creature_model_loading" && g_model_calls) ||
                (n == "qualified/visuals.creature_model_static" && g_once_calls) ||
@@ -589,6 +604,24 @@ void start() {
                 return KILN_OK;
             }
         }
+        if (g_strands_test) {
+            static const std::map<std::string, int64_t> strand_csts = {
+                {"body/render.instances", 160},    {"body/instance.pose", 304},        {"body/instance.views", 276},
+                {"body/instance.blend_count", 412},{"body/instance.blend_entries", 332},{"body/slot.hair", 1},
+                {"body/slot.beard", 3},            {"visuals/scene.models", 24},       {"visuals/model.ready", 16},
+                {"visuals/model.mesh", 20},        {"visuals/models.meshes", 32},      {"visuals/meshes.stride", 0xd0},
+                {"visuals/meshes.entries", 8},     {"visuals/meshes.generation", 4},   {"visuals/meshes.loads", 8},
+                {"visuals/meshes.waiting", 24},    {"visuals/meshes.error", 12},       {"anim/render_scene.poses", 160},
+                {"anim/scene.shard_shift", 8},     {"anim/scene.slot_mask", 16},       {"anim/scene.shard_count", 24},
+                {"anim/scene.shards", 32},         {"anim/scene.shard_size_shift", 6}, {"anim/scene.shard_slots", 16},
+                {"anim/scene.shard_entries", 8},   {"anim/scene.entry_stride", 0x98},  {"anim/scene.entry_pose", 8},
+                {"anim/pose.start", 16},           {"anim/pose.count", 20},            {"anim/scene.locals", 64},
+            };
+            if (const auto sit = strand_csts.find(text_of(name)); sit != strand_csts.end()) {
+                *out = sit->second;
+                return KILN_OK;
+            }
+        }
         const auto& from = g_model_calls ? kOffsets : values;
         const auto it = from.find(text_of(name));
         if (it == from.end()) return KILN_ERR_NOT_FOUND;
@@ -609,6 +642,20 @@ void start() {
             *out = kSlotMaskAddr;
             return KILN_OK;
         }
+        if (g_strands_test) {
+            static const std::set<std::string> strand_syms = {
+                "ownpose/Create",          "ownpose/Submit",             "ownpose/Release",
+                "ownpose/GraphInstance",   "ownpose/GraphJoints",        "ownpose/GraphReady",
+                "visuals/CreateInstance",  "visuals/RemoveInstances",    "visuals/AcquireModel",
+                "visuals/ReleaseModel",    "body/InstanceBindPose",      "body/InstanceSetTransforms",
+                "body/InstanceTeleport",   "body/InstanceSetColor",      "body/InstanceSetGradient",
+                "body/InstanceSetBlendShapes", "body/InstanceSetVisibility", "body/InstanceLookup",
+            };
+            if (strand_syms.count(n)) {
+                *out = 0x200000;
+                return KILN_OK;
+            }
+        }
         return KILN_ERR_NOT_FOUND;
     };
     g_api.server_world = [] { return g_server_world ? uintptr_t{0x5000} : uintptr_t{0}; };
@@ -617,7 +664,7 @@ void start() {
     g_api.subscribe_world = [](KilnOwner, KilnWorldEventFn, void*, KilnHandle*) -> KilnResult { return KILN_OK; };
     g_api.subscribe_world_tick = [](KilnOwner, uint32_t kind, int32_t phase, KilnTickFn fn, void* user,
                                     KilnHandle* out) -> KilnResult {
-        if (g_body_masks && kind == KILN_WORLD_CLIENT && phase == KILN_TICK_PRE && fn) {
+        if ((g_body_masks || g_strands_test) && kind == KILN_WORLD_CLIENT && phase == KILN_TICK_PRE && fn) {
             const KilnHandle h = g_next_pre_sub++;
             g_client_pre_subs.push_back({h, fn, user});
             if (out) *out = h;
@@ -1744,6 +1791,61 @@ void body_masks() {
     stop();
 }
 
+void strands() {
+    g_strands_test = true;
+    // 1. Server side -> WRONG_SIDE
+    g_side = KILN_SIDE_SERVER;
+    start();
+    assert(is(kStrandsRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
+    stop();
+    g_side = KILN_SIDE_CLIENT;
+
+    // 2. Held by client gate -> POLICY; siblings stay AVAILABLE!
+    g_held.insert(kStrandsRow);
+    g_rows.clear();
+    start();
+    assert(on("visuals.own_bones") && on("visuals.body_places"));
+    assert(!g_rows.count(kStrandsRow));  // gate holds it
+    stop();
+    g_held.erase(kStrandsRow);
+
+    // 3. Missing world.lifecycle -> ONLY visuals.strands off (reason mentions world.lifecycle), siblings stay ON!
+    g_strands_lifecycle = false;
+    g_rows.clear();
+    start();
+    assert(is(kStrandsRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(row(kStrandsRow).text.find("world.lifecycle") != std::string::npos);
+    assert(on("visuals.own_bones") && on("visuals.body_places"));
+    stop();
+    g_strands_lifecycle = true;
+
+    // 4. Missing qualified/visuals.strands -> ONLY visuals.strands off, siblings stay ON!
+    g_strands_feat = false;
+    g_rows.clear();
+    start();
+    const size_t baseline_pre_subs = g_client_pre_subs.size();
+    assert(is(kStrandsRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on("visuals.own_bones") && on("visuals.body_places"));
+    stop();
+    g_strands_feat = true;
+
+    // 5. Missing creature_model_loading -> ONLY visuals.strands off, siblings stay ON!
+    g_strands_loading = false;
+    g_rows.clear();
+    start();
+    assert(is(kStrandsRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on("visuals.own_bones") && on("visuals.body_places"));
+    stop();
+    g_strands_loading = true;
+
+    // 6. All dependencies present -> AVAILABLE, zero wraps & zero extra Pre subs/posts while no strand set loaded!
+    g_rows.clear();
+    start();
+    assert(on(kStrandsRow) && on("visuals.own_bones") && on("visuals.body_places"));
+    assert(g_wraps.empty() && g_client_pre_subs.size() == baseline_pre_subs && g_posted.empty());
+    stop();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1758,7 +1860,8 @@ int main(int argc, char** argv) {
                                                          {"once_early", &once_early}, {"once_full", &once_full},
                                                          {"once_returns", &once_returns}, {"once_bones", &once_bones},
                                                          {"once_crowd", &once_crowd}, {"once_slow", &once_slow},
-                                                         {"once_blind", &once_blind}, {"body_masks", &body_masks}};
+                                                         {"once_blind", &once_blind}, {"body_masks", &body_masks},
+                                                         {"strands", &strands}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);

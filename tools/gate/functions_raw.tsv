@@ -112,6 +112,7 @@ native/services/visuals/line_wind.cpp	fn_cast 2
 native/services/visuals/own_pose.cpp	symbol_lookup 1
 native/services/visuals/preview_shape.cpp	raw_hook 1
 native/services/visuals/preview_subject.cpp	symbol_lookup 1
+native/services/visuals/strand_slots.cpp	symbol_lookup 17
 native/services/world/area.cpp	symbol_lookup 2
 native/services/world/relevance_range.cpp	fn_cast 2, raw_hook 1
 native/services/world/teleport.cpp	symbol_lookup 1

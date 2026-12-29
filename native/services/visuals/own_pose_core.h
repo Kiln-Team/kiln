@@ -58,6 +58,7 @@ struct Set {
     uint32_t number = 0;
     std::string name;  // "mod:set" from the managed side, for the log; empty: unknown
     bool swings_only = false;
+    bool has_strands = false;
     Uuid skeleton{}, cloth{};
     std::vector<uint16_t> parents;  // one per own joint, numbers in the set's skeleton
     std::vector<uint8_t> swings;    // one per own joint
@@ -149,13 +150,15 @@ struct Counts {
 // The clip a row names, when it moves this set's bones.
 using Clips = std::map<uint32_t, std::shared_ptr<const kbc::Clip>>;
 
-// The pose of one set for one character: the game's finished joints, then the set's own at rest, its clips by order and the
-// turns by code, where for one bone and channel the last by order wins. `clips` and `turns` are in order already.
+// The pose of one set for one character: the game's finished joints, then the set's own at rest (or `own_rest` when a
+// body-specific resting pose is supplied, e.g. kst::File::body(female).rest), its clips by order and the turns by code,
+// where for one bone and channel the last by order wins. `clips` and `turns` are in order already.
 inline void build(const Joint* game, const Set& set, const Clips& all, const std::vector<ClipRow>& clips,
-                  const std::vector<TurnRow>& turns, int64_t now_ms, std::vector<Joint>& out) {
+                  const std::vector<TurnRow>& turns, int64_t now_ms, std::vector<Joint>& out,
+                  const Joint* own_rest = nullptr) {
     out.resize(kGameJoints + set.own());
     std::memcpy(out.data(), game, kGameJoints * sizeof(Joint));
-    std::memcpy(out.data() + kGameJoints, set.rest.data(), set.own() * sizeof(Joint));
+    std::memcpy(out.data() + kGameJoints, own_rest ? own_rest : set.rest.data(), set.own() * sizeof(Joint));
     // an own joint that moves by a clip or a turn (a swinging one is the game's chain's)
     auto moves = [&](uint32_t joint) { return joint >= kGameJoints && joint < out.size() && !set.swings[joint - kGameJoints]; };
     for (const ClipRow& r : clips) {
@@ -249,7 +252,7 @@ public:
         if (!s) return 0;
         Entry& e = entries_[{entity, set}];
         e.asked = true;
-        if (s->swings_only) return e.normal;
+        if (s->swings_only || s->has_strands) return e.normal;
         // one the game has no joints for yet would draw its skeleton's rest, far from the character
         return e.drawn.empty() ? 0 : e.pose;
     }
@@ -355,7 +358,7 @@ public:
             if (!e.set) e.set = find_set(it->first.second);
             if (!e.set) continue;
             e.normal = game.normal_pose();
-            if (e.set->swings_only) continue;
+            if (e.set->swings_only || e.set->has_strands) continue;
             if (!e.pose) {
                 if (step_ < e.retry_at) continue;
                 e.pose = game.create(e.set->skeleton, e.set->cloth);
@@ -390,6 +393,22 @@ public:
         world_ = 0;
         scene_ = 0;
         step_ = 0;
+    }
+
+    // Builds 102 finished joints + own rest/clips/turns for one entity and set, starting from `own_rest` when non-null.
+    void build_for_entity(uint32_t entity, const Set& set, const Joint* game_102, const Joint* own_rest, int64_t now_ms,
+                          std::vector<Joint>& out) {
+        std::lock_guard lock(mu_);
+        std::vector<ClipRow> clips;
+        std::vector<TurnRow> turns;
+        rows(entity, &clips, &turns);
+        build(game_102, set, clips_, clips, turns, now_ms, out, own_rest);
+    }
+    bool copy_player_parents(uint16_t out[kGameJoints]) {
+        std::lock_guard lock(mu_);
+        if (player_.size() != kGameJoints) return false;
+        std::memcpy(out, player_.data(), kGameJoints * sizeof(uint16_t));
+        return true;
     }
 
     // ---- reading ----

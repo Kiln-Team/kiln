@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2844,
-    "constants": 3077,
-    "features": 591
+    "symbols": 2846,
+    "constants": 3079,
+    "features": 592
   },
   "features": {
     "abilities.attributes": true,
@@ -660,6 +660,7 @@
     "visuals.line_wind": true,
     "visuals.own_bones": true,
     "visuals.preview_parts": true,
+    "visuals.strands": true,
     "weather.sample": true,
     "world.component_bits": true,
     "world.dead_check": true,
@@ -2598,6 +2599,8 @@
     "body/instance.blend_entries": "0x14c",
     "body/instance.colors": "0x1a4",
     "body/instance.gradient": "0x1a0",
+    "body/instance.pose": "0x130",
+    "body/instance.views": "0x114",
     "body/preset.eye_color": "0x1c4",
     "body/preset.eyebrow_color": "0x1c0",
     "body/preset.skin_color": "0x1bc",
@@ -12297,6 +12300,22 @@
       "constants": {},
       "features": {
         "items.storage.ammo_lookup": "static"
+      }
+    },
+    "strands": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/InstanceBindPose.pose": "static",
+        "@body/InstanceSetVisibility.views": "static"
+      },
+      "constants": {
+        "body/instance.pose": "static",
+        "body/instance.views": "static"
+      },
+      "features": {
+        "visuals.strands": "static"
       }
     },
     "survivors": {

@@ -460,6 +460,11 @@ public:
         const auto i = hides_.find(entity);
         return i == hides_.end() ? 0 : i->second;
     }
+    // Current drawn instances of one character (stage thread only, read-only for strand handoff).
+    const std::vector<Drawn>* drawn_of(uint32_t entity) const {
+        const auto i = entities_.find(entity);
+        return i == entities_.end() ? nullptr : &i->second.drawn;
+    }
 
 private:
     struct Met {
