@@ -506,6 +506,17 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             unproven_names += (unproven_names.empty() ? "" : ", ") + narrow(fp.lexically_normal().lexically_relative(base.lexically_normal()).generic_wstring());
         return true;
     };
+    // A package's files are never written while the game runs (its folder is named by their hash), so Kiln reads a cooked
+    // blob from its file instead of keeping the bytes in memory (blob_file.h). A folder mod's files may change under the
+    // game: its blobs stay in memory.
+    auto backing = [&](const fs::path& fp) -> std::shared_ptr<const BlobFile> {
+        if (follow_links) return nullptr;
+        const std::string what = manifest_mod + ": " + narrow(fp.lexically_normal().lexically_relative(mod_root.lexically_normal()).generic_wstring());
+        std::string why_not;
+        auto file = open_blob_file(fp.wstring(), what, &why_not);
+        if (!file) LOGW("assets: %s is kept in memory: %s", what.c_str(), why_not.c_str());
+        return file;
+    };
     auto fail = [&](const std::string& m) {
         ++errs;
         problems += (problems.empty() ? "" : "; ") + m;
@@ -630,9 +641,9 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             KilnResult r;
             if (has_hash) {
                 KilnContentHash ch{fixed.size, fixed.h0, fixed.h1, fixed.h2};
-                r = op_blob_override(owner, &ch, bytes.data(), bytes.size());
+                r = op_blob_override(owner, &ch, bytes.data(), bytes.size(), backing(fp));
             } else {
-                r = op_blob_add(owner, bytes.data(), bytes.size(), nullptr);
+                r = op_blob_add(owner, bytes.data(), bytes.size(), nullptr, backing(fp));
             }
             if (r == KILN_OK) ++blobs; else fail("blob " + file + ": failed");
         } else if (kind == "resource") {
