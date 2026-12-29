@@ -137,10 +137,11 @@ public sealed class MoveAlongLabMod : Mod
         var p = Here(player);
         var side = await Ground(p, -5, 14);
         var behind = await Ground(p, 12);
-        // At 15 m the enemy sometimes returned home even with the bot selected. Start in sight of the bot.
-        var c = await Make(Enemy, await Ground(p, -9));
-        // Release both holds before the detour so only the move can bring it back into combat.
+        var c = await Make(Enemy, await Ground(p, -15));
+        // Even with the player selected, the AI can go straight back to ReturnHome after every Rouse.
+        // Keep it here for the opening fight only. Restore all switches and holds before the move.
         var initial = c.State.ToString();
+        c.Features.Disable(EnemyFeatures.ReturnHome);
         c.PreferTarget(player, 15);
         for (var i = 0; i < 300 && !Fights(c, player); i++)
         {
@@ -150,6 +151,7 @@ public sealed class MoveAlongLabMod : Mod
         }
         c.ReleaseThreat(player);
         c.ReleaseTarget();
+        c.Features.Reset();
         var started = Fights(c, player);
         var distance = Here(c.Entity).DistanceTo(Here(player));
         var m = c.MoveAlong([side, behind], new() { Fights = MoveFights.Resume, TimeLimit = TimeSpan.FromSeconds(60) }).Move!;
