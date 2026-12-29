@@ -1,0 +1,10 @@
+{
+  "id": "autocook-broken",
+  "name": "Autocook Broken Model",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Lab only: broken glTF model for testing kilnctl server autocook warning and startup continuation."
+}

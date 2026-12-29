@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "materials": {
+    "pendant_metal": {
+      "kind": "metal",
+      "tint": "#c0b38c",
+      "metallic": 0.9,
+      "roughness": 0.35
+    }
+  }
+}

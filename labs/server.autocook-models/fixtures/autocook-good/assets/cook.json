@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "tool": "modelcook",
+  "out": "cooked",
+  "mod": "autocook-good",
+  "steps": [
+    {
+      "tool": "animcook",
+      "op": "skeleton",
+      "name": "pendant_skel",
+      "gltf": "../models/pendant.gltf"
+    },
+    {
+      "op": "model",
+      "gltf": "../models/pendant.gltf",
+      "skeleton": "pendant_skel",
+      "material": "pendant_metal",
+      "guid": "8c5f3b91-4d2e-4a1f-9c83-2b7e6a0d5101",
+      "mode": "new",
+      "name": "pendant_body",
+      "stem": "pendant_body"
+    }
+  ]
+}

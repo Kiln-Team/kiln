@@ -1,0 +1,25 @@
+schema  = 1
+id      = "content.sync-off-buffs"
+about   = "Joining with content sync off: matching added buffs (either definition order) stay connected past 120 s, a missing buff is refused naming the right setting, removing the mod lets players without it in, and both switches on join as before"
+level   = "server"
+touches = [
+  "managed/services/Kiln.Content/ContentSync.cs",
+  "managed/services/Kiln.Network/Admission.cs",
+  "labs/content.sync-off-buffs/**",
+]
+limit_s = 720
+
+[server]
+new    = true
+mods   = []
+rows   = ["kiln.content", "content.new", "gamedata.template_clones", "abilities.programs"]
+config = { "kiln/config/sync.json" = { sendContent = false } }
+
+[[step]]
+do       = "old_driver"
+run      = ["python3", "-I", "{here}/driver.py"]
+within_s = 660
+
+[[fact]]
+id     = "sync-off added-buff admission checks pass on a real server"
+expect = "driver()"

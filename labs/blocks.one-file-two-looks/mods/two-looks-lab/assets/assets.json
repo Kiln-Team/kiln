@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "entries": [
+    {
+      "kind": "blob",
+      "file": "cooked/models_hat.blob"
+    },
+    {
+      "kind": "resource",
+      "guid": "c5baa981-ead0-55d5-ad74-a13d3873738d",
+      "type": "keen::RenderModel",
+      "part": 0,
+      "file": "cooked/models_hat.bin",
+      "mode": "new",
+      "patch": [
+        {
+          "offset": 272,
+          "blob": "cooked/models_hat.blob"
+        }
+      ]
+    }
+  ]
+}

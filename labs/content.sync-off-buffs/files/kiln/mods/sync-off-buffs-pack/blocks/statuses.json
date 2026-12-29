@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "statuses": {
+    "essai-rage": {
+      "name": "Rage",
+      "kind": "buff",
+      "seconds": 60,
+      "modifies": {
+        "melee-damage": 0.5
+      }
+    },
+    "essai-traque": {
+      "name": "Hunted",
+      "kind": "debuff",
+      "seconds": 60,
+      "modifies": {
+        "move-speed": -0.4
+      }
+    }
+  }
+}
