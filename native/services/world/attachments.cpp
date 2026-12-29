@@ -2,6 +2,7 @@
 // gate: binder frame (server-world attachment component writes via the world program and command buffer)
 #include <algorithm>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "../../core/src/owners_internal.h"
 #include "../engine/include/kiln_engine_native.h"
 #include "creature_visual.h"
+#include "ecs_reads.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
 #include "attachment_rider.h"
@@ -90,15 +92,29 @@ KilnResult open_entity(KilnEntity entity, uint64_t world, KilnObjectRef* out) {
     return t_entity_open(g_owner, g_owner, kServer, world, entity, out);
 }
 
-Component read(const KilnObjectRef& ref, uint32_t hash, void* out = nullptr, uint32_t capacity = 0,
-               uint32_t* actual = nullptr) {
-    uint32_t n = 0;
-    const auto rc = t_ecs_snapshot(g_owner, &ref, hash, out, capacity, &n);
-    if (actual) *actual = n;
-    if (rc == KILN_ERR_NOT_FOUND) return Component::Absent;
-    if (rc == KILN_OK || (!out && rc == KILN_ERR_BUFFER_TOO_SMALL)) return Component::Present;
-    return Component::Unknown;
-}
+bool tick() { return g_api->on_tick_thread() && !t_in_program; }
+
+// Only the server Pre pass can request a single sample. Pre runs before SimStep, after
+// the previous step's jobs have joined (core/src/tick.h). A program can run on the tick
+// thread too. It and reentrant API calls must keep the verified any-thread reads.
+struct Inspection {
+    KilnObjectRef ref{};
+    std::optional<ecs::PreEntity> pre;
+
+    KilnResult open(Key key, ReadPhase phase = ReadPhase::Any) {
+        if (phase == ReadPhase::Pre && tick())
+            return pre.emplace().open(g_owner, g_owner, key.world, key.entity, &ref);
+        return open_entity(key.entity, key.world, &ref);
+    }
+
+    Component read(uint32_t hash, void* out = nullptr, uint32_t capacity = 0, uint32_t* actual = nullptr) const {
+        const auto rc = pre ? pre->read(hash, out, capacity, actual)
+                            : t_ecs_snapshot(g_owner, &ref, hash, out, capacity, actual);
+        if (rc == KILN_ERR_NOT_FOUND) return Component::Absent;
+        if (rc == KILN_OK || (!out && rc == KILN_ERR_BUFFER_TOO_SMALL)) return Component::Present;
+        return Component::Unknown;
+    }
+};
 
 Identity player_session(KilnEntity entity, uint64_t& session) {
     if (!players || !players->status || !players->get) return Identity::Unknown;
@@ -126,17 +142,17 @@ public:
                g_api->feature(ks("world.programs")) && g_api->feature(ks("world.queue"));
     }
 
-    bool point_ready(Key key, uint32_t index) override {
-        if (!point_contract_present || key.world != world() || index >= kSlotCount) return false;
-        KilnObjectRef ref{};
-        if (open_entity(key.entity, key.world, &ref) != KILN_OK || ref.generation != key.generation) return false;
+    uint64_t initialized_slots(Key key, ReadPhase phase) override {
+        if (!point_contract_present || key.world != world()) return 0;
+        Inspection entity;
+        if (entity.open(key, phase) != KILN_OK || entity.ref.generation != key.generation) return 0;
         std::array<uint8_t, 4096> slots;
         uint32_t size = 0;
-        if (read(ref, graph_slots_hash, slots.data(), graph_slots_size, &size) != Component::Present ||
-            size != graph_slots_size) return false;
+        if (entity.read(graph_slots_hash, slots.data(), graph_slots_size, &size) != Component::Present ||
+            size != graph_slots_size) return 0;
         uint64_t initialized = 0;
         std::memcpy(&initialized, slots.data() + graph_initialized, sizeof initialized);
-        return (initialized & (uint64_t{1} << index)) != 0;
+        return initialized;
     }
 
     // The exact admitted rider (attachment_rider.h): a real player or, on a marked lab, a kiln.labbot bot. Admission
@@ -171,32 +187,32 @@ public:
     // teleport asked for through kiln.world can be told from these.
     Call call(Key key) override {
         Call out;
-        KilnObjectRef ref{};
-        if (!teleport_size || key.world != world() || open_entity(key.entity, key.world, &ref) != KILN_OK ||
-            ref.generation != key.generation) return out;
+        Inspection entity;
+        if (!teleport_size || key.world != world() || entity.open(key, ReadPhase::Pre) != KILN_OK ||
+            entity.ref.generation != key.generation) return out;
         std::array<uint8_t, 4096> bytes;
         uint32_t size = 0;
         int64_t countdown = 0;  // ns left; the game sets it back to its full time inside the playable area
         if (player_state_size &&
-            read(ref, player_state_hash, bytes.data(), player_state_size, &size) == Component::Present &&
+            entity.read(player_state_hash, bytes.data(), player_state_size, &size) == Component::Present &&
             size == player_state_size)
             std::memcpy(&countdown, bytes.data() + countdown_at, sizeof countdown);
         out.returning = countdown <= 0 || !rock_check::holds();
-        out.teleport = read(ref, teleport_hash, bytes.data(), teleport_size, &size) == Component::Present &&
+        out.teleport = entity.read(teleport_hash, bytes.data(), teleport_size, &size) == Component::Present &&
                        size == teleport_size && !bytes[L.tp_applied];
         out.kiln = out.teleport && teleport_pushed(key.entity);
         return out;
     }
 
-    Body inspect(Key key) override {
+    Body inspect(Key key, ReadPhase phase) override {
         Body body;
         if (key.world != world()) {
             body.identity = Identity::Gone;
             return body;
         }
-        KilnObjectRef ref{};
-        const auto opened = open_entity(key.entity, key.world, &ref);
-        if (entity_replaced(opened, ref, key.generation)) {
+        Inspection entity;
+        const auto opened = entity.open(key, phase);
+        if (entity_replaced(opened, entity.ref, key.generation)) {
             body.identity = Identity::Gone;
             return body;
         }
@@ -216,28 +232,28 @@ public:
         body.identity = Identity::Alive;
 
         uint32_t size = 0;
-        body.root = read(ref, root_hash, &body.bytes, sizeof(body.bytes), &size);
+        body.root = entity.read(root_hash, &body.bytes, sizeof(body.bytes), &size);
         if (body.root == Component::Present && size != sizeof(body.bytes)) body.root = Component::Unknown;
 
-        const auto player = read(ref, player_hash);
-        const auto transform = read(ref, transform_hash, nullptr, 0, &size);
+        const auto player = entity.read(player_hash);
+        const auto transform = entity.read(transform_hash, nullptr, 0, &size);
         body.has_transform = transform == Component::Present && size == 56;
-        const auto slot = read(ref, slot_hash);
+        const auto slot = entity.read(slot_hash);
         body.slot_link = slot == Component::Present;
         if (point_slot >= 0) {
             SlotComponent component{};
-            body.point = read(ref, server_slot_hash, &component, sizeof component, &size);
+            body.point = entity.read(server_slot_hash, &component, sizeof component, &size);
             if (body.point == Component::Present && size == sizeof component) body.slot = component.recipe;
             else if (body.point == Component::Present) body.point = Component::Unknown;
             // Unreadable exclusion state also disables this child for point admission.
-            body.moving_platform = read(ref, moving_platform_hash) != Component::Absent;
+            body.moving_platform = entity.read(moving_platform_hash) != Component::Absent;
         } else {
-            const auto status = read(ref, server_slot_hash);
+            const auto status = entity.read(server_slot_hash);
             body.slot_link |= status == Component::Present;
             if (status == Component::Unknown) body.point = Component::Unknown;
         }
         std::array<uint8_t, 4096> actor;
-        const auto has_actor = read(ref, actor_hash, actor.data(), actor_size, &size);
+        const auto has_actor = entity.read(actor_hash, actor.data(), actor_size, &size);
         if (has_actor == Component::Present) {
             if (size != actor_size) return body;
             uint64_t flags = 0;
@@ -272,22 +288,22 @@ struct VisualHost {
     Identity rig(Key key, VisualRig& result) const {
         if (!visual_ready || !game.available() || key.player_session || !key.generation ||
             key.entity <= kiln::entitystamp::kMaxPlayerId || key.world != game.world()) return Identity::Gone;
-        KilnObjectRef ref{};
-        const auto opened = open_entity(key.entity, key.world, &ref);
-        if (entity_replaced(opened, ref, key.generation)) return Identity::Gone;
+        Inspection entity;
+        const auto opened = entity.open(key);
+        if (entity_replaced(opened, entity.ref, key.generation)) return Identity::Gone;
         if (opened != KILN_OK) return Identity::Unknown;
         std::array<uint8_t, 4096> data;
         uint32_t size = 0;
-        const auto actor = read(ref, actor_hash, data.data(), actor_size, &size);
+        const auto actor = entity.read(actor_hash, data.data(), actor_size, &size);
         if (actor == Component::Unknown) return Identity::Unknown;
         if (actor != Component::Present || size != actor_size) return Identity::Gone;
-        const auto player = read(ref, player_hash);
+        const auto player = entity.read(player_hash);
         if (player == Component::Unknown) return Identity::Unknown;
         if (player != Component::Absent) return Identity::Gone;
         uint64_t flags = 0;
         std::memcpy(&flags, data.data() + actor_state, sizeof flags);
         if (flags & dead_bit) return Identity::Gone;
-        const auto initialized = read(ref, graph_slots_hash, data.data(), graph_slots_size, &size);
+        const auto initialized = entity.read(graph_slots_hash, data.data(), graph_slots_size, &size);
         if (initialized == Component::Unknown) return Identity::Unknown;
         if (initialized != Component::Present || size != graph_slots_size) return Identity::Gone;
         std::memcpy(&result.slots, data.data() + graph_initialized, sizeof result.slots);
@@ -321,19 +337,19 @@ struct VisualHost {
 
     Identity identify(Key& key, Key parent, const VisualGuid& model) const {
         if (key.world != game.world() || key.entity <= kiln::entitystamp::kMaxPlayerId) return Identity::Gone;
-        KilnObjectRef ref{};
-        const auto rc = open_entity(key.entity, key.world, &ref);
-        const auto identity = visual_identity(rc, ref.generation, key.generation);
+        Inspection entity;
+        const auto rc = entity.open(key);
+        const auto identity = visual_identity(rc, entity.ref.generation, key.generation);
         if (identity != Identity::Alive) return identity;
         if (!key.generation) {
             VisualGuid guid{};
             DeathLink link{};
             uint32_t size = 0;
-            if (t_ecs_template_uuid(g_owner, &ref, guid.data()) != KILN_OK) return Identity::Unknown;
-            const auto found = read(ref, link_hash, &link, sizeof link, &size);
+            if (t_ecs_template_uuid(g_owner, &entity.ref, guid.data()) != KILN_OK) return Identity::Unknown;
+            const auto found = entity.read(link_hash, &link, sizeof link, &size);
             if (found == Component::Unknown) return Identity::Unknown;
             if (found != Component::Present || !matches_create(parent, model, guid, link, size)) return Identity::Gone;
-            key.generation = ref.generation;
+            key.generation = entity.ref.generation;
         }
         return Identity::Alive;
     }
@@ -713,8 +729,6 @@ bool point_layout(const KilnTypesApi& types) {
         enum_is(types, "keen::AttachmentSlot", "Generic19", kSlotCount - 1) &&
         types.type_by_name(ks("keen::ecs::MovingPlatform"));
 }
-
-bool tick() { return g_api->on_tick_thread() && !t_in_program; }
 
 KilnResult KILN_CALL open(KilnOwner owner, KilnEntity entity, Key* out) {
     if (!tick()) return KILN_ERR_WRONG_THREAD;
