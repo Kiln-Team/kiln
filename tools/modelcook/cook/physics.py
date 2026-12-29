@@ -459,7 +459,7 @@ def _angle_limits(v, where):
         raise PhysicsError(f"{where}: expected a list of 1 to {REACH_LINKS} angles in [0, 180] (use angleLimit for one angle)")
     if not 1 <= len(v) <= REACH_LINKS:
         raise PhysicsError(f"{where}: {len(v)} values: a list of 1 to {REACH_LINKS} angles (one per bend from the root)")
-    return tuple(_held(x, f"{where}[{i}]", 180.0, "degrees a bend may deviate from straight") for i, x in enumerate(v))
+    return tuple(_held(x, f"{where}[{i}]", 180.0, "degrees a bend may deviate from straight") or 0.0 for i, x in enumerate(v))
 
 
 def parse_chain(v, where):
@@ -472,6 +472,14 @@ def parse_chain(v, where):
         raise PhysicsError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a chain has {CHAIN_JOINTS[0]} to {CHAIN_JOINTS[1]} joints")
     if v.get("angleLimit") is not None and v.get("angleLimits") is not None:
         raise PhysicsError(f"{_at(where, 'angleLimits')}: angleLimit and angleLimits cannot both be set on one chain: keep one")
+
+    # JSON -0 loses its sign as an integer here, but reaches Kiln.Blocks as a negative double.
+    # Use positive zero for the new settings (including angleLimits), leaving older requests unchanged.
+    def setting(key, hi, why, lo=0.0):
+        if v.get(key) is None:
+            return None
+        return _held(v[key], _at(where, key), hi, why, lo) or 0.0
+
     return Chain(root, tip,
                  particle_mass_kg=_f32(v.get("particleMassKg", CHAIN_DEFAULTS["particleMassKg"]), _at(where, "particleMassKg"), positive=True, reciprocal=True),
                  damping=_f32(v.get("damping", CHAIN_DEFAULTS["damping"]), _at(where, "damping")),
@@ -489,24 +497,16 @@ def parse_chain(v, where):
                  inertia=None if v.get("inertia") is None else _held(v["inertia"], _at(where, "inertia"), MAX_INERTIA,
                                                                      "how much of the body's own motion the joints take over"),
                  wind=None if v.get("wind") is None else _f32(v["wind"], _at(where, "wind"), nonneg=True) or None,
-                 bend_stiffness_tip_scale=None if v.get("bendStiffnessTipScale") is None else _held(v["bendStiffnessTipScale"], _at(where, "bendStiffnessTipScale"), MAX_TIP_SCALE,
-                                                                                                    "share of bendStiffness at the tip (stored as a byte)"),
+                 bend_stiffness_tip_scale=setting("bendStiffnessTipScale", MAX_TIP_SCALE, "share of bendStiffness at the tip (stored as a byte)"),
                  angle_limits=None if v.get("angleLimits") is None else _angle_limits(v["angleLimits"], _at(where, "angleLimits")),
-                 inertia_vertical=None if v.get("inertiaVertical") is None else _held(v["inertiaVertical"], _at(where, "inertiaVertical"), MAX_INERTIA,
-                                                                                      "how much of the body's up-and-down motion the joints take over"),
-                 angular_inertia=None if v.get("angularInertia") is None else _held(v["angularInertia"], _at(where, "angularInertia"), MAX_ANGULAR_INERTIA,
-                                                                                    "values above 1 break the solver's rotation quaternion on sharp turns"),
-                 centrifugal_inertia=None if v.get("centrifugalInertia") is None else _held(v["centrifugalInertia"], _at(where, "centrifugalInertia"), MAX_CENTRIFUGAL_INERTIA,
-                                                                                            "how much spinning the body flings the joints outward"),
-                 friction=None if v.get("friction") is None else _held(v["friction"], _at(where, "friction"), MAX_FRICTION,
-                                                                       "collider surface friction"),
-                 rest_curvature_scale=None if v.get("restCurvatureScale") is None else _held(v["restCurvatureScale"], _at(where, "restCurvatureScale"), MAX_REST_CURVATURE_SCALE,
-                                                                                             "share of the bind pose's curve kept at rest"),
-                 stretch_limit=None if v.get("stretchLimit") is None else _held(v["stretchLimit"], _at(where, "stretchLimit"), STRETCH_LIMIT_RANGE[1],
-                                                                                "ratio of rest length a link may stretch to (the solver clamps hard past 2)",
-                                                                                lo=STRETCH_LIMIT_RANGE[0]),
-                 compression_limit=None if v.get("compressionLimit") is None else _held(v["compressionLimit"], _at(where, "compressionLimit"), MAX_COMPRESSION_LIMIT,
-                                                                                        "ratio of rest length a link may compress to"))
+                 inertia_vertical=setting("inertiaVertical", MAX_INERTIA, "how much of the body's up-and-down motion the joints take over"),
+                 angular_inertia=setting("angularInertia", MAX_ANGULAR_INERTIA, "values above 1 break the solver's rotation quaternion on sharp turns"),
+                 centrifugal_inertia=setting("centrifugalInertia", MAX_CENTRIFUGAL_INERTIA, "how much spinning the body flings the joints outward"),
+                 friction=setting("friction", MAX_FRICTION, "collider surface friction"),
+                 rest_curvature_scale=setting("restCurvatureScale", MAX_REST_CURVATURE_SCALE, "share of the bind pose's curve kept at rest"),
+                 stretch_limit=setting("stretchLimit", STRETCH_LIMIT_RANGE[1], "ratio of rest length a link may stretch to (the solver clamps hard past 2)",
+                                       lo=STRETCH_LIMIT_RANGE[0]),
+                 compression_limit=setting("compressionLimit", MAX_COMPRESSION_LIMIT, "ratio of rest length a link may compress to"))
 
 
 def parse_model(key, v, source, where=None):

@@ -463,20 +463,24 @@ internal static class NpcPhysics
 
     private static void ChainSpec(SpecWriter w, ModelChainBlock c)
     {
+        // Python reads JSON -0 as integer zero. Give the new settings one zero sign on both sides, preserving older hashes.
+        static double Canonical(double value) => value == 0 ? 0 : value;
+        static double[]? Setting(double? value) => value is { } v ? [Canonical(v)] : null;
+
         var spheres = c.Colliders ?? [];
         var tuning = new (string Name, IReadOnlyList<double>? Values, bool IsList)[]
         {
             ("gravityScale", c.GravityScale is { } g ? [g] : null, false), ("angleLimit", c.AngleLimit is { } a ? [a] : null, false),
             ("reach", c.Reach, true), ("inertia", c.Inertia is { } i ? [i] : null, false), ("wind", c.Wind is { } wind and not 0 ? [wind] : null, false),
-            ("bendStiffnessTipScale", c.BendStiffnessTipScale is { } tip ? [tip] : null, false),
-            ("angleLimits", c.AngleLimits, true),
-            ("inertiaVertical", c.InertiaVertical is { } iv ? [iv] : null, false),
-            ("angularInertia", c.AngularInertia is { } ai ? [ai] : null, false),
-            ("centrifugalInertia", c.CentrifugalInertia is { } ci ? [ci] : null, false),
-            ("friction", c.Friction is { } fr ? [fr] : null, false),
-            ("restCurvatureScale", c.RestCurvatureScale is { } rc ? [rc] : null, false),
-            ("stretchLimit", c.StretchLimit is { } sl ? [sl] : null, false),
-            ("compressionLimit", c.CompressionLimit is { } cl ? [cl] : null, false),
+            ("bendStiffnessTipScale", Setting(c.BendStiffnessTipScale), false),
+            ("angleLimits", c.AngleLimits?.Select(Canonical).ToArray(), true),
+            ("inertiaVertical", Setting(c.InertiaVertical), false),
+            ("angularInertia", Setting(c.AngularInertia), false),
+            ("centrifugalInertia", Setting(c.CentrifugalInertia), false),
+            ("friction", Setting(c.Friction), false),
+            ("restCurvatureScale", Setting(c.RestCurvatureScale), false),
+            ("stretchLimit", Setting(c.StretchLimit), false),
+            ("compressionLimit", Setting(c.CompressionLimit), false),
         }.Where(t => t.Values != null).ToArray();
         // a chain without any of them, spheres or the optional fields, is written as before there were any
         w.List(tuning.Length > 0 ? 9 : spheres.Count > 0 ? 8 : 7);

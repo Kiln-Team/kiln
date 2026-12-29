@@ -576,6 +576,23 @@ class Chains(Game, unittest.TestCase):
         places = [raw.index(tok) for tok in order]
         self.assertEqual(places, sorted(places))
 
+    def test_signed_zero_in_new_fields_has_one_request_and_one_config(self):
+        # JSON -0 is read as the integer 0 here, but as a negative double in Kiln.Blocks.
+        def of(zero):
+            fields = """{"bendStiffnessTipScale": ZERO, "angleLimits": [ZERO, 1e-7, 180], "inertiaVertical": ZERO,
+                         "angularInertia": ZERO, "centrifugalInertia": ZERO, "friction": ZERO,
+                         "restCurvatureScale": ZERO, "stretchLimit": 1, "compressionLimit": ZERO}"""
+            mp = physics("m.gltf", ("a", "b"), **json.loads(fields.replace("ZERO", zero)))
+            cfg = dict(CH.CONFIG)
+            CH._tune(cfg, mp.chains[0])
+            return PH.spec_hash(mp), json.dumps(cfg)
+
+        self.assertEqual(of("0")[0], "ae8705952e0301117432fa3d04521f95ef0abbd23f405f00ccc26ed3ef327ebf")
+        self.assertEqual(of("0"), of("-0"))
+        self.assertEqual(of("0"), of("-0.0"))
+        old = physics("m.gltf", ("a", "b"), gravityScale=-0.0, reach=[-0.0], inertia=-0.0)
+        self.assertEqual(PH.spec_hash(old), "48c36f0a3681c9982f93281ceed493f6dbdd1b6cc41d393dbcb8b4224f9ca8af")
+
     def test_values_just_outside_a_chain_range_are_not_printed_as_the_limit(self):
         for name, value in (("friction", 0.7130001), ("stretchLimit", 1.300001), ("compressionLimit", 0.19999999)):
             warning, = PH.warnings(physics("m.gltf", ("a", "b"), **{name: value}))

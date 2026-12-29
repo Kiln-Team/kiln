@@ -246,6 +246,24 @@ public sealed class ModelPhysicsTests : IDisposable
 #pragma warning restore KILNX037
 
     [Fact]
+    public void Signed_zero_in_new_chain_fields_matches_the_cooks_json_request()
+    {
+        static BodyBlock Body(string zero) => BlockJson.Parse<BodyBlock>($$"""
+            { "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b",
+              "bendStiffnessTipScale": {{zero}}, "angleLimits": [{{zero}}, 1e-7, 180], "inertiaVertical": {{zero}},
+              "angularInertia": {{zero}}, "centrifugalInertia": {{zero}}, "friction": {{zero}},
+              "restCurvatureScale": {{zero}}, "stretchLimit": 1, "compressionLimit": {{zero}} } ] }
+            """);
+        Assert.Equal("ae8705952e0301117432fa3d04521f95ef0abbd23f405f00ccc26ed3ef327ebf", NpcPhysics.SpecHash(Body("0")));
+        Assert.Equal(NpcPhysics.SpecBytes(Body("0")), NpcPhysics.SpecBytes(Body("-0")));
+        Assert.Equal(NpcPhysics.SpecBytes(Body("0")), NpcPhysics.SpecBytes(Body("-0.0")));
+        var old = BlockJson.Parse<BodyBlock>("""
+            { "model": "m.gltf", "chains": [ { "rootJoint": "a", "tipJoint": "b", "gravityScale": -0.0, "reach": [-0.0], "inertia": -0.0 } ] }
+            """);
+        Assert.Equal("48c36f0a3681c9982f93281ceed493f6dbdd1b6cc41d393dbcb8b4224f9ca8af", NpcPhysics.SpecHash(old));
+    }
+
+    [Fact]
     public void The_json_form_round_trips_and_names_each_collider_by_type()
     {
         var text = JsonSerializer.Serialize(Typed(), BlockJson.SharedOptions);
