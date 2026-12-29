@@ -139,7 +139,7 @@ fn profile_chained(game_dir: &Path) -> Vec<PathBuf> {
     }).collect()
 }
 
-/// `dinput8-chain.ini` `[Chain]` and `[EMF]` entries and the lines before any section, read as the proxy reads them
+/// `dinput8-chain.ini` `[Chain]` and `[Kiln]` entries and the lines before any section, read as the proxy reads them
 /// (relative to the game folder, EMF's rule; `chain::shared_chain_value`).
 fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
     let p = game_dir.join(crate::paths::game::EMF_CHAIN);
@@ -149,7 +149,7 @@ fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     for line in crate::chain::lines(&text) {
         let crate::chain::IniLine::Text(section, text) = line else { continue };
-        if section.is_some_and(|s| s != "chain" && s != "emf") { continue; }
+        if section.is_some_and(|s| s != "chain" && s != "kiln") { continue; }
         let value = crate::chain::shared_chain_value(text);
         if !value.to_ascii_lowercase().ends_with(".dll") { continue; }
         let (path, relative) = crate::chain::game_path(value);
@@ -986,7 +986,7 @@ mod tests {
         std::fs::write(g.join("dinput8-chain.ini"), "[Chain]\nemf\\emf-loader.dll\n..\\x.dll\n").unwrap();
         assert!(of_kind(&find(&g, None), ModKind::Emf).is_none(), "Kiln never hands EMF mods to its loader");
         // the shared spec's forms, as the proxy reads them: a quoted name, a comment after it, a line before any section
-        for ini in ["[Chain]\n\"emf\\emf-loader.dll\"\n", "[EMF]\nemf\\emf-loader.dll ; EMF\n", "emf/emf-loader.dll\t# EMF\n"] {
+        for ini in ["[Chain]\n\"emf\\emf-loader.dll\"\n", "[Kiln]\nemf\\emf-loader.dll ; legacy name\n", "emf/emf-loader.dll\t# EMF\n"] {
             std::fs::write(g.join("dinput8-chain.ini"), ini).unwrap();
             let emf = of_kind(&find(&g, None), ModKind::Emf).cloned();
             assert!(emf.is_none(), "{ini:?}");

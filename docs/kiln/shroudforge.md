@@ -9,6 +9,30 @@ are, and with one switch Kiln can run your own ShroudForge copy instead of the b
 Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
 [kiln mode](shroudforge-kiln-mode.md) and the launcher's [ShroudForge card](launcher/shroudforge-backend.md).
 
+## Standalone ShroudForge 1.8.6 and 1.9.0
+
+The shared protocol originates in [EMF's dinput8-chain specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md).
+See also the [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard)
+and [Kiln's existing contract, section 5.3](launcher/contracts.md#53-chainini-chainonceini-dinput8-chainini).
+Related ShroudForge tracking: [bonsaibauer/shroudforge#180](https://github.com/bonsaibauer/shroudforge/issues/180).
+
+A merged ShroudForge DLL exporting `ShroudforgeChainInfo`, `ShroudforgeStop`, `KfcRuntimeAbi` and
+`DirectInput8Create` can initialize itself before the game starts. Kiln can chain that artifact without hosting
+another ShroudForge runtime. Old helper DLLs keep the previous refusal/switch behavior described below.
+
+With Kiln at the root, install ShroudForge's same DLL as `shroudforge-loader.dll`. Kiln's installer moves a
+recognized capable ShroudForge root there and records it in `dinput8-chain.ini [Kiln]`. With ShroudForge at the
+root, rename Kiln's proxy to `kiln-loader.dll` and put that name in `[Chain]` of the same INI. Both products keep
+their companion folders unchanged. Shared `[Chain]` entries also work in either layout. Only one file has the
+root name `dinput8.dll`, and DirectInput calls go to Windows, not the chained proxy.
+
+The existing Kiln adapter and interpreter detect ShroudForge's loaded `ShroudforgeStop` export and stand aside.
+A capable standalone bootstrap is never deferred by `[late]`: it must be visible before plugins choose a runtime.
+Kiln's uninstall verifies a changed ShroudForge alias against its current release digest before restoring it.
+When Kiln itself is chained, its server start-time runtime update remains staged to protect the other root loader.
+Apply that update through Kiln's installer with the game closed. That transaction may promote Kiln to the root and
+chain ShroudForge. This change establishes the loader contract, not compatibility of every pair of native hooks.
+
 ## For players
 
 1. Install Kiln. Its `shroudforge` component (on by default) puts ShroudForge's runtime in `kiln/plugins/shroudforge/`.

@@ -7,7 +7,8 @@
 //!   `ShroudforgeSetDinput8Provider` (EMF's loader can host ShroudForge's chain).
 //! - ShroudForge: `shroudforge/shroudforge-runtime.dll` or `shroudforge/config/modloader-config.json` (ASCII or
 //!   UTF-16LE, case ignored), or the exports `ShroudforgeSetDinput8Provider`, `ShroudforgeStop`, `shroudforge_create`,
-//!   `KfcRuntimeInitialize`. The word alone is no marker. Refused by the installer unless the user switches; never chained.
+//!   `KfcRuntimeInitialize`. The word alone is no marker. Legacy helpers require an explicit switch. A merged bootstrap with
+//!   ShroudforgeChainInfo, ShroudforgeStop, KfcRuntimeAbi and DirectInput8Create can be chained.
 //! - Every other engine Kiln knows (EML, SET, Enshwick, Greeneye, Shroudtopia, Flame, shroudlink, Ember, ModLoader
 //!   Proxy, Ultimate ASI Loader, Embervale Toolkit, ...): its own kind, from `engines::classify_markers`. Chained when it
 //!   holds `dinput8.dll`; left in place under any other name.
@@ -106,6 +107,12 @@ pub struct ProxyClass {
     /// EML: a modified EML loader, with what its own code does (`engines::EmlExtras::what`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
+}
+
+/// Standalone ShroudForge bootstrap implementing the shared INI and nestable entry gate.
+pub fn is_chainable_shroudforge(path: &Path) -> bool {
+    exports(path).is_ok_and(|names| ["ShroudforgeChainInfo", "ShroudforgeStop", "KfcRuntimeAbi", DINPUT8_EXPORT]
+        .iter().all(|name| names.iter().any(|entry| entry == name)))
 }
 
 /// Facts from a PE header.

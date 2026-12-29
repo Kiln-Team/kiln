@@ -47,7 +47,7 @@ Machine-readable copies:
 | `<game>/kiln/unverified-start.json` | launcher (0.2.0-dev.32.7), for a start whose unverified-build question the player answered with Continue; any other start removes it | kiln-core (client; reads and deletes it at every start) | `{"build": "<exe sha256, lower case>", "created": <unix seconds>, "nonce": "<32 random hex>"}`; counts for that exe only when `--kiln-unverified-start=<nonce>` is also in this process's command line (Steam's per-launch `steam://run` args or the direct command, never saved launch options), at most 10 minutes old (60 s ahead), and only where the core would ask (policy `ask`, no play-once no-mods): the game then does not ask again. A file left after a failed handoff or early boot error cannot answer a later Steam Play start, which has no nonce (`kiln_manage::launch::write_unverified_answer`, `native/core/src/config.h` `launcher_allowed_unverified`) |
 | `<game>/kiln/chain.ini` | installer ([chain]), activation ([profile]) | proxy | section 5.3, `fixtures/ini/chain/`, `examples/chain.ini` |
 | `<game>/kiln/chain/once.ini` | launcher (launch mode once) | proxy | section 5.3, `examples/once.ini` |
-| `<game>/dinput8-chain.ini` | EMF's installer | proxy (EMF rules) | `docs/modding/other_mods.md` in matenm/emf-enshrouded |
+| `<game>/dinput8-chain.ini` | cooperating installers, Kiln owns `[Kiln]` | proxy (shared standard) | [original EMF specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md), [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard), section 5.3 |
 | `native.json` (mod folder) | mod author | native loader, launcher | `native.schema.json`, `examples/native.json`, `native-plain.json` |
 | `<configDir>/native.json` | launcher | native loader | `native-state.schema.json`, `examples/native-state.json` |
 | `<configDir>/.schema/<file>.json` | Kiln.Api `Config.Register`, kiln-emf | launcher | `config-schema.schema.json`, `examples/config-schema*.json` |
@@ -717,8 +717,11 @@ Grammar (same dialect as 5.2):
 
 The proxy loads the chain at the entry gate, after Kiln's build decision and before the game starts. Load order:
 1. `kiln/chain.ini [chain]`;
-2. `<game>/dinput8-chain.ini` with EMF's rules (`[Chain]`, lines before any section, and `[EMF]` (the DLLs EMF 0.5's
-   installer renamed), in file order; `;`/`#`/`//` comments, a `key=value` counts by its value, only DLLs inside the
+2. `<game>/dinput8-chain.ini` with the shared rules (`[Chain]`, lines before any section, and Kiln's own `[Kiln]`,
+   in file order. Other tools' sections, including `[EMF]`, are ignored; move an intended shared entry to `[Chain]`.
+   The original source is [EMF's specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md),
+   followed by the [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard).
+   This list supports `;`/`#`/`//` comments, a `key=value` counts by its value, only DLLs inside the
    game folder: an entry outside is REFUSED `outside`; at most 256 entries across both sections, with the same
    overflow rule as above);
 3. `kiln/chain.ini [profile]`, or `kiln/chain/once.ini` for play-once mode=profile (whose `[chain]` and `[late]`, when it
@@ -726,7 +729,7 @@ The proxy loads the chain at the entry gate, after Kiln's build decision and bef
 
 Decisions per entry (`KilnChainEntry`, `state/boot.json` `chain[]`): dedupe by canonical path (`duplicate`, loaded
 once); refuse (`refused` + detail): `self` (the proxy itself), `system` (the system dinput8 or Wine's builtin), `kiln`
-(a Kiln proxy or kiln-core.dll), `shroudforge`, `not-dll` (not a 64-bit PE DLL), `outside`, `too-many`; `missing`;
+(a Kiln proxy or kiln-core.dll), `shroudforge` (old helpers or bootstraps without the shared-chain capability), `not-dll` (not a 64-bit PE DLL), `outside`, `too-many`; `missing`;
 `failed` (LoadLibrary error, `error` = Win32 code); `skipped` (idle, play-once no-mods or a refused profile entry); `late` (dev.21, in `KilnChainEntry`
 only: deferred to the core, see `[late]`); else `loaded`. The proxy never calls FreeLibrary on a chained DLL. One line per decision goes to `kiln/logs/proxy.log` (rewritten at each start).
 

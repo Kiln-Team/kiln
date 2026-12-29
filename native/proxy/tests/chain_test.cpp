@@ -79,6 +79,11 @@ int main(int argc, char** argv) {
             fixture({"DirectInput8Create"}, wide);
             CHECK(classify(file.c_str()) == kShroudForge);
         }
+        fixture({"DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"});
+        bool standalone = false;
+        CHECK(classify(file.c_str(), &standalone) == kAccept && standalone);
+        fixture({"DirectInput8Create", "ShroudforgeChainInfo"}, "shroudforge/config/modloader-config.json");
+        CHECK(classify(file.c_str()) == kShroudForge); // marker alone never makes a helper safe
         fixture({"DirectInput8Create"}, "use the ShroudForge package; Loot Rarity Leveler loaded (ShroudForge)");
         CHECK(classify(file.c_str()) == kAccept);
         fixture({"DirectInput8Create"}, "ShroudforgeSetDinput8Provider ShroudforgeStop shroudforge_create KfcRuntimeInitialize");
@@ -243,7 +248,7 @@ int main(int argc, char** argv) {
             std::ofstream out(game / L"dinput8-chain.ini");
             out << std::string(8000, 'x') << "TAIL\n";
             for (uint32_t i = 1; i < kMaxPerList + 3; ++i)
-                out << (i == 128 ? "[EMF]\n" : "") << "bad-" << i << '\n';
+                out << (i == 128 ? "[Kiln]\n" : "") << "bad-" << i << '\n';
         }
         log = start();
         CHECK(count(log, reason) == kMaxPerList);
