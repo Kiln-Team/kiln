@@ -352,8 +352,9 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         check(!pends(kiln, 16384, buf.data(), 256, &ov) && ov.Internal == 0 && posted.empty(),
               "file.hook: an unguarded queue cannot submit file reads");
         ka::g_close_hook = true;
+        const int before = a->waiting.load();
         a->shutter(true);
-        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return a->waiting.load() > 0; }),
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return a->waiting.load() > before; }),
               "file.hook: a read started while the close hook was installed");
         ka::g_close_hook = false;
         a->shutter(false);
