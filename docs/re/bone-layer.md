@@ -110,11 +110,13 @@ Cooked by `tools/modelcook/cook/boneset.py` (`cook/strands.py` for strands), rea
     (`>= 32`, `<= 256`), `u8 support_kind` (`0` none, `1` own collider `< collider_count`, `2` body shape `< 16` requiring `body_shapes != 0`, bit need not be set),
     `u8 support_index` (`0` when kind `0`), `u16 reserved` (`0`), `f32 outward[3]` (upright game bind model space, `|c| <= 1000`,
     zero = solver derives it), followed at byte 28 by `f32[settings_count]` in exact `kiln::strands::v1::Settings` order: 8 curves of 3 floats
-    (`bendStiffness`, `damping`, `lag`, `gravityScale`, `inertia`, `wind`, `radius`, `cohesion`), 5 scalars (`delay`, `drag`,
-    `angular`, `maxSlope`, `lift`), and 1 vector (`axisResponse` x, y, z). Trailing floats past 32 are checked finite and ignored
+    (`bendStiffness` `[0, 32]`, `damping` `[0, 30]`, `lag` `[0, 3]`, `gravityScale` `[-10, 10]`, `inertia` `[0, 10]`, `wind` `[0, 10]`,
+    `radius` `[0, 0.5]`, `cohesion` `[0, 1]`), 5 scalars (`delay` `[0, 0.5]`, `drag` `[0, 10]`, `angular` `[0, 10]`,
+    `maxSlope` `[0.01, 4]`, `lift` `[-4, 4]`), and 1 vector (`axisResponse` `[0, 32]` each). Trailing floats past 32 are checked finite and ignored
     by v1.
-  - **Colliders (`collider_count * 32` bytes):** `u16 joint_a`, `u16 joint_b` (`< 102 + own`), `f32 a[3]`, `f32 b[3]` (upright
-    game bind model space, metres; sphere repeats joint and point), `f32 radius` (`(0, 100]` m). At runtime the file's own
+  - **Colliders (`collider_count * 32` bytes):** `u16 joint_a`, `u16 joint_b` (`< 102 + own`; an active collider used by strand `i`
+    must not attach to a bone owned by or below strand `>= i`), `f32 a[3]`, `f32 b[3]` (upright game bind model space, `|c| <= 100` m;
+    sphere repeats joint and point), `f32 radius` (`[0.01, 0.50]` m). At runtime the file's own
     colliders come first (keeping their `collider_mask` bits) and Kiln's body shapes follow.
   - **Routes (`route_count * 32` bytes):** `u8 source_guid[16]` (REST model GUID, non-zero, unique), `u8 companion_guid[16]`
     (derived companion GUID, non-zero, `!= source_guid`).

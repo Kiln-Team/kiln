@@ -63,8 +63,9 @@ internal sealed class StrandCurveConverter : JsonConverter<StrandCurve>
     }
 }
 
-/// <summary>What a strand collides against: Kiln's built-in body capsules (<see cref="Body"/>, the default), nothing
+/// <summary>What a strand collides against: all of Kiln's built-in body shapes (<see cref="Body"/>), nothing
 /// (<see cref="None"/>), or a custom list of spheres and capsules on any bone of the player or bone set (<see cref="Of(IReadOnlyList{ClothColliderBlock})"/>).
+/// Leaving <see cref="StrandBlock.Colliders"/> null uses the preset's body-shape selection.
 /// In <c>blocks/*.json</c> written as <c>"body"</c>, <c>"none"</c>, or an array of sphere/capsule objects.
 /// Not yet seen in a real game.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
@@ -77,24 +78,24 @@ public sealed record StrandColliders
         Custom = custom;
     }
 
-    /// <summary>True when the strand uses Kiln's built-in body capsules (head, neck, shoulders, arms, chest, back, hips).</summary>
+    /// <summary>True when the strand explicitly requests all of Kiln's built-in body shapes.</summary>
     public bool UsesBodyCapsules { get; }
 
     /// <summary>Custom spheres and capsules on any bone of the player or the bone set. Empty when <see cref="UsesBodyCapsules"/> is true or <see cref="None"/>.</summary>
     public IReadOnlyList<ClothColliderBlock> Custom { get; }
 
-    /// <summary>Kiln's built-in body capsules (the default when <see cref="StrandBlock.Colliders"/> is null).</summary>
+    /// <summary>All of Kiln's built-in body shapes (restores any shapes a preset leaves out).</summary>
     public static StrandColliders Body { get; } = new(true, []);
 
     /// <summary>No collision shapes.</summary>
     public static StrandColliders None { get; } = new(false, []);
 
-    /// <summary>A custom list of spheres and capsules (up to 32 distinct colliders across a bone set).</summary>
-    /// <param name="colliders">Spheres and capsules in glTF bind model space.</param>
+    /// <summary>A custom list of spheres and capsules (up to 32 distinct colliders across a bone set, or 16 when any strand uses the body).</summary>
+    /// <param name="colliders">Spheres and capsules in glTF bind model space (radius 0.01 to 0.50 m).</param>
     public static StrandColliders Of(params ClothColliderBlock[] colliders) => Of((IReadOnlyList<ClothColliderBlock>)colliders);
 
-    /// <summary>A custom list of spheres and capsules (up to 32 distinct colliders across a bone set).</summary>
-    /// <param name="colliders">Spheres and capsules in glTF bind model space.</param>
+    /// <summary>A custom list of spheres and capsules (up to 32 distinct colliders across a bone set, or 16 when any strand uses the body).</summary>
+    /// <param name="colliders">Spheres and capsules in glTF bind model space (radius 0.01 to 0.50 m).</param>
     public static StrandColliders Of(IReadOnlyList<ClothColliderBlock> colliders)
     {
         ArgumentNullException.ThrowIfNull(colliders);
@@ -166,35 +167,37 @@ public sealed record StrandBlock
     /// <summary>The last bone of the strand, below <see cref="RootJoint"/> along one branch. Required.</summary>
     public string TipJoint { get; init; } = "";
 
-    /// <summary>Starting preset (<c>hair</c>, <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>).
-    /// Null: <c>hair</c>. Resolved to finished numbers at cook time; other fields override it.</summary>
+    /// <summary>Starting preset from <c>strand_presets.json</c> (<c>hair</c>, <c>sideLock</c>, <c>layeredHair</c>,
+    /// <c>crownFront</c>, <c>crownBack</c>, <c>bob</c>, <c>frontCurl</c>, <c>templeCurl</c>, <c>curl</c>, <c>looseCurl</c>,
+    /// <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>, <c>frontLock</c>). Null: <c>hair</c>.
+    /// Resolved to finished numbers at cook time; other fields override it.</summary>
     public string? Preset { get; init; }
 
-    /// <summary>Resistance to bending away from the rest curve, [0, 1000] (preliminary working range [0, 200]). One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]. Null: preset value with index variation.</summary>
     public StrandCurve? BendStiffness { get; init; }
 
-    /// <summary>Velocity damping along the strand, [0, 100] (preliminary working range [0, 50]). One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Angular velocity decay in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]. Null: preset value.</summary>
     public StrandCurve? Damping { get; init; }
 
-    /// <summary>Follow-through lag along the strand, [0, 10] (preliminary working range [0, 4]). One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Response gain, [0, 3]. One number or [root, middle, tip]. Null: preset value.</summary>
     public StrandCurve? Lag { get; init; }
 
-    /// <summary>Gravity multiplier, [-10, 10] (preliminary working range [-4, 4]): 0 floats, negative rises. One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]. Null: preset value.</summary>
     public StrandCurve? GravityScale { get; init; }
 
-    /// <summary>How much of the wearer's motion the strand carries over, [0, 10] (preliminary working range [0, 4]). One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]. Null: preset value.</summary>
     public StrandCurve? Inertia { get; init; }
 
-    /// <summary>How much wind pushes the strand, [0, 10] (preliminary working range [0, 4]). One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]. Null: preset value.</summary>
     public StrandCurve? Wind { get; init; }
 
-    /// <summary>Lock thickness in metres for collision, [0, 1] (preliminary working range [0, 0.25]). One number or [root, middle, tip]. Null: preset value.</summary>
+    /// <summary>Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]. Null: preset value.</summary>
     public StrandCurve? Radius { get; init; }
 
-    /// <summary>How strongly neighbouring strands of the set hold together, [0, 1]. Null: preset value.</summary>
-    public double? Cohesion { get; init; }
+    /// <summary>Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]. Null: preset value.</summary>
+    public StrandCurve? Cohesion { get; init; }
 
-    /// <summary>Collision mode: <see cref="StrandColliders.Body"/> (default when null), <see cref="StrandColliders.None"/>, or custom spheres and capsules on any bone.</summary>
+    /// <summary>Collision mode: null (preset's body-shape choice), <see cref="StrandColliders.Body"/> (all body shapes), <see cref="StrandColliders.None"/>, or custom spheres and capsules on any earlier bone.</summary>
     public StrandColliders? Colliders { get; init; }
 }
 
@@ -205,31 +208,59 @@ internal static class BoneStrands
     internal const double WeldM = 1e-6;
     internal const ushort AllBodyShapes = 0xFFFF;
     internal const byte SupportNone = 0, SupportOwnCollider = 1, SupportBodyShape = 2;
+    internal const int DelayIndex = 24;
 
-    internal sealed record SettingSpec(string Name, string Kind, bool IsPublic, bool ScalarInput, double Min, double Max, double? WarnMin, double? WarnMax)
+    internal sealed record SettingSpec(string Name, string Kind, bool IsPublic, double Min, double Max, double? WarnMin = null, double? WarnMax = null)
     {
         public int FloatCount => Kind is "curve" or "vec3" ? 3 : 1;
     }
 
+    internal sealed class PresetDef
+    {
+        public required IReadOnlyDictionary<string, double[]> Values { get; init; }
+        public required bool DelayFromLength { get; init; }
+        public required (double X, double Y, double Z) Outward { get; init; }
+        public required int[] LeaveOut { get; init; }
+    }
+
     internal sealed class PresetTable
     {
-        public required int Format { get; init; }
-        public required int SolverVersion { get; init; }
-        public required int MinBones { get; init; }
-        public required int MaxBones { get; init; }
-        public required int MaxStrands { get; init; }
-        public required int MaxColliders { get; init; }
-        public required int BodyColliderSlots { get; init; }
+        public int Format => 1;
+        public int SolverVersion => 1;
+        public int MinBones => 2;
+        public int MaxBones => 153;
+        public int MaxStrands => MaxBones / 2;
+        public int MaxColliders => 32;
+        public int BodyColliderSlots => 16;
         public int MaxOwnCollidersWithBody => MaxColliders - BodyColliderSlots;
-        public required int MaxRoutes { get; init; }
-        public required double MaxColliderRadius { get; init; }
-        public required double WarnColliderRadius { get; init; }
-        public required double MaxColliderCoord { get; init; }
-        public required string DefaultPreset { get; init; }
+        public int MaxRoutes => 4096;
+        public double MinColliderRadius => 0.01;
+        public double MaxColliderRadius => 0.50;
+        public double MaxColliderCoord => 100.0;
+        public double MaxOutwardCoord => 1000.0;
+        public string DefaultPreset => "hair";
         public required IReadOnlyList<SettingSpec> SettingsOrder { get; init; }
         public required int SettingsFloats { get; init; }
-        public required IReadOnlyDictionary<string, IReadOnlyDictionary<string, double[]>> Presets { get; init; }
+        public required IReadOnlyDictionary<string, PresetDef> Presets { get; init; }
     }
+
+    private static readonly SettingSpec[] Order =
+    [
+        new("bendStiffness", "curve",  true,  0.0,   32.0,  2.0,  32.0),
+        new("damping",       "curve",  true,  0.0,   30.0,  1.0,  30.0),
+        new("lag",           "curve",  true,  0.0,   3.0),
+        new("gravityScale",  "curve",  true, -10.0,  10.0, -3.0,  3.0),
+        new("inertia",       "curve",  true,  0.0,   10.0),
+        new("wind",          "curve",  true,  0.0,   10.0),
+        new("radius",        "curve",  true,  0.0,   0.5,   0.0,  0.1),
+        new("cohesion",      "curve",  true,  0.0,   1.0),
+        new("delay",         "scalar", false, 0.0,   0.5),
+        new("drag",          "scalar", false, 0.0,   10.0),
+        new("angular",       "scalar", false, 0.0,   10.0),
+        new("maxSlope",      "scalar", false, 0.01,  4.0),
+        new("lift",          "scalar", false, -4.0,  4.0),
+        new("axisResponse",  "vec3",   false, 0.0,   32.0),
+    ];
 
     private static readonly Lazy<PresetTable> LazyTable = new(LoadTable);
     internal static PresetTable Table => LazyTable.Value;
@@ -243,52 +274,64 @@ internal static class BoneStrands
                            ?? throw new InvalidOperationException("embedded resource Kiln.strand_presets.json is missing");
         using var doc = JsonDocument.Parse(stream);
         var root = doc.RootElement;
-        var lim = root.GetProperty("limits");
-        var order = new List<SettingSpec>();
-        var floats = 0;
-        foreach (var e in root.GetProperty("settingsOrder").EnumerateArray())
+        var presets = new Dictionary<string, PresetDef>(StringComparer.Ordinal);
+        foreach (var prop in root.EnumerateObject())
         {
-            var spec = new SettingSpec(
-                e.GetProperty("name").GetString()!,
-                e.GetProperty("kind").GetString()!,
-                e.GetProperty("public").GetBoolean(),
-                e.TryGetProperty("scalarInput", out var si) && si.GetBoolean(),
-                e.GetProperty("min").GetDouble(),
-                e.GetProperty("max").GetDouble(),
-                e.TryGetProperty("warnMin", out var wmin) ? wmin.GetDouble() : null,
-                e.TryGetProperty("warnMax", out var wmax) ? wmax.GetDouble() : null);
-            order.Add(spec);
-            floats += spec.FloatCount;
-        }
-        var presets = new Dictionary<string, IReadOnlyDictionary<string, double[]>>(StringComparer.Ordinal);
-        foreach (var prop in root.GetProperty("presets").EnumerateObject())
-        {
+            var obj = prop.Value;
             var map = new Dictionary<string, double[]>(StringComparer.Ordinal);
-            foreach (var f in prop.Value.EnumerateObject())
+            var delayFromLength = false;
+            foreach (var spec in Order)
             {
-                if (f.Value.ValueKind == JsonValueKind.Array)
-                    map[f.Name] = [.. f.Value.EnumerateArray().Select(x => Canon(x.GetDouble()))];
+                var el = obj.GetProperty(spec.Name);
+                if (spec.Kind == "curve")
+                {
+                    if (el.ValueKind == JsonValueKind.Array)
+                    {
+                        var arr = el.EnumerateArray().Select(x => Canon(x.GetDouble())).ToArray();
+                        if (arr.Length != 3) throw new InvalidOperationException($"preset {prop.Name}.{spec.Name} must have 3 numbers");
+                        map[spec.Name] = arr;
+                    }
+                    else
+                    {
+                        var v = Canon(el.GetDouble());
+                        map[spec.Name] = [v, v, v];
+                    }
+                }
+                else if (spec.Kind == "scalar")
+                {
+                    if (spec.Name == "delay" && el.ValueKind == JsonValueKind.String && el.GetString() == "length")
+                    {
+                        delayFromLength = true;
+                        map[spec.Name] = [0.0];
+                    }
+                    else
+                    {
+                        map[spec.Name] = [Canon(el.GetDouble())];
+                    }
+                }
                 else
-                    map[f.Name] = [Canon(f.Value.GetDouble())];
+                {
+                    var arr = el.EnumerateArray().Select(x => Canon(x.GetDouble())).ToArray();
+                    if (arr.Length != 3) throw new InvalidOperationException($"preset {prop.Name}.{spec.Name} must have 3 numbers");
+                    map[spec.Name] = arr;
+                }
             }
-            presets[prop.Name] = map;
+            var outward = (0.0, 0.0, 0.0);
+            if (obj.TryGetProperty("outward", out var owEl))
+            {
+                var ow = owEl.EnumerateArray().Select(x => Canon(x.GetDouble())).ToArray();
+                if (ow.Length != 3) throw new InvalidOperationException($"preset {prop.Name}.outward must have 3 numbers");
+                outward = (ow[0], ow[1], ow[2]);
+            }
+            int[] leaveOut = [];
+            if (obj.TryGetProperty("leaveOut", out var loEl))
+                leaveOut = [.. loEl.EnumerateArray().Select(x => x.GetInt32()).Distinct().OrderBy(x => x)];
+            presets[prop.Name] = new PresetDef { Values = map, DelayFromLength = delayFromLength, Outward = outward, LeaveOut = leaveOut };
         }
         return new PresetTable
         {
-            Format = root.GetProperty("format").GetInt32(),
-            SolverVersion = root.GetProperty("solverVersion").GetInt32(),
-            MinBones = lim.GetProperty("minBones").GetInt32(),
-            MaxBones = lim.GetProperty("maxBones").GetInt32(),
-            MaxStrands = lim.GetProperty("maxStrands").GetInt32(),
-            MaxColliders = lim.GetProperty("maxColliders").GetInt32(),
-            BodyColliderSlots = lim.GetProperty("bodyColliderSlots").GetInt32(),
-            MaxRoutes = lim.GetProperty("maxRoutes").GetInt32(),
-            MaxColliderRadius = lim.GetProperty("maxColliderRadius").GetDouble(),
-            WarnColliderRadius = lim.GetProperty("warnColliderRadius").GetDouble(),
-            MaxColliderCoord = lim.GetProperty("maxColliderCoord").GetDouble(),
-            DefaultPreset = root.GetProperty("defaultPreset").GetString()!,
-            SettingsOrder = order,
-            SettingsFloats = floats,
+            SettingsOrder = Order,
+            SettingsFloats = Order.Sum(s => s.FloatCount),
             Presets = presets,
         };
     }
@@ -306,7 +349,7 @@ internal static class BoneStrands
         "inertia" => s.Inertia,
         "wind" => s.Wind,
         "radius" => s.Radius,
-        "cohesion" => s.Cohesion is { } c ? new StrandCurve(c) : null,
+        "cohesion" => s.Cohesion,
         _ => null,
     };
 
@@ -319,22 +362,46 @@ internal static class BoneStrands
 
     internal readonly record struct NormalizedCollider(string Kind, string JointA, string JointB, double Ax, double Ay, double Az, double Bx, double By, double Bz, double Radius);
 
-    internal static ushort PresetBodyShapesMask(IReadOnlyDictionary<string, double[]> baseVals)
+    internal readonly record struct ResolvedStrand(
+        string Preset,
+        double[] Settings,
+        bool BendStiffnessExplicit,
+        bool DelayFromLength,
+        (double X, double Y, double Z) Outward,
+        ushort BodyShapes,
+        IReadOnlyList<NormalizedCollider> Colliders);
+
+    internal static ushort PresetBodyShapesMask(IReadOnlyList<int> leaveOut)
     {
-        if (!baseVals.TryGetValue("bodyShapesLeftOut", out var leftOut)) return AllBodyShapes;
         ushort mask = AllBodyShapes;
-        foreach (var raw in leftOut)
+        foreach (var n in leaveOut)
         {
-            var n = (int)raw;
-            if (raw != n || n < 0 || n >= Table.BodyColliderSlots)
-                throw new InvalidOperationException($"preset bodyShapesLeftOut entry {raw} is outside [0, {Table.BodyColliderSlots - 1}]");
+            if (n < 0 || n >= Table.BodyColliderSlots)
+                throw new InvalidOperationException($"preset leaveOut entry {n} is outside [0, {Table.BodyColliderSlots - 1}]");
             mask = (ushort)(mask & ~(1 << n));
         }
         return mask;
     }
 
-    internal static (double[] Settings, (double X, double Y, double Z) Outward, ushort BodyShapes, IReadOnlyList<NormalizedCollider> Colliders) Resolve(
-        StrandBlock s, string block, string path, Action<string, string>? warn = null)
+    internal static double[] BakeSettings(ResolvedStrand r, int index, double restLengthM)
+    {
+        var vals = (double[])r.Settings.Clone();
+        if (!r.BendStiffnessExplicit)
+        {
+            var factor = 1.0 + 0.08 * Math.Sin(2.4 * index);
+            vals[0] = Canon(vals[0] * factor);
+            vals[1] = Canon(vals[1] * factor);
+            vals[2] = Canon(vals[2] * factor);
+        }
+        if (r.DelayFromLength)
+        {
+            var clamped = Math.Clamp(0.61 * restLengthM, 0.095, 0.26);
+            vals[DelayIndex] = Canon(clamped * 1.055 * (1.0 + 0.09 * Math.Sin(1.7 * index)));
+        }
+        return vals;
+    }
+
+    internal static ResolvedStrand Resolve(StrandBlock s, string block, string path, Action<string, string>? warn = null)
     {
         var t = Table;
         if (string.IsNullOrEmpty(s.RootJoint))
@@ -345,9 +412,10 @@ internal static class BoneStrands
             throw new BlockError(block, $"{path}.tipJoint", $"\"{s.TipJoint}\" is the root too: a strand has {t.MinBones} to {t.MaxBones} bones");
 
         var presetName = s.Preset ?? t.DefaultPreset;
-        if (!t.Presets.TryGetValue(presetName, out var baseVals))
+        if (!t.Presets.TryGetValue(presetName, out var preset))
             throw new BlockError(block, $"{path}.preset", $"\"{presetName}\" is not a strand preset (known: {string.Join(", ", t.Presets.Keys)})");
 
+        var bendExplicit = s.BendStiffness is not null;
         var flat = new double[t.SettingsFloats];
         var pos = 0;
         foreach (var spec in t.SettingsOrder)
@@ -355,9 +423,9 @@ internal static class BoneStrands
             var fieldPath = $"{path}.{spec.Name}";
             if (spec.IsPublic && PublicCurve(s, spec.Name) is { } curve)
             {
-                var r = CheckNum(curve.Root, block, spec.ScalarInput ? fieldPath : $"{fieldPath}[0]", spec.Min, spec.Max);
-                var m = CheckNum(curve.Middle, block, spec.ScalarInput ? fieldPath : $"{fieldPath}[1]", spec.Min, spec.Max);
-                var tip = CheckNum(curve.Tip, block, spec.ScalarInput ? fieldPath : $"{fieldPath}[2]", spec.Min, spec.Max);
+                var r = CheckNum(curve.Root, block, $"{fieldPath}[0]", spec.Min, spec.Max);
+                var m = CheckNum(curve.Middle, block, $"{fieldPath}[1]", spec.Min, spec.Max);
+                var tip = CheckNum(curve.Tip, block, $"{fieldPath}[2]", spec.Min, spec.Max);
                 flat[pos++] = r;
                 flat[pos++] = m;
                 flat[pos++] = tip;
@@ -367,7 +435,14 @@ internal static class BoneStrands
                     {
                         if (v < wlo || v > whi)
                         {
-                            warn?.Invoke(fieldPath, $"{Shown(v)} is outside the preliminary working range [{Shown(wlo)}, {Shown(whi)}]");
+                            var msg = spec.Name switch
+                            {
+                                "bendStiffness" => $"{Shown(v)} is below {Shown(wlo)} (very low bendStiffness can prevent settling)",
+                                "damping" => $"{Shown(v)} is below {Shown(wlo)} (very low damping can prevent settling)",
+                                "radius" => $"{Shown(v)} is above {Shown(whi)} m",
+                                _ => $"{Shown(v)} is outside [{Shown(wlo)}, {Shown(whi)}]",
+                            };
+                            warn?.Invoke(fieldPath, msg);
                             break;
                         }
                     }
@@ -375,21 +450,20 @@ internal static class BoneStrands
             }
             else
             {
-                var presetArr = baseVals[spec.Name];
+                var presetArr = preset.Values[spec.Name];
                 foreach (var v in presetArr) flat[pos++] = v;
             }
         }
 
-        var outward = baseVals.TryGetValue("outward", out var ow) && ow.Length == 3
-            ? (CheckNum(ow[0], block, $"{path}.outward[0]", -t.MaxColliderCoord, t.MaxColliderCoord),
-               CheckNum(ow[1], block, $"{path}.outward[1]", -t.MaxColliderCoord, t.MaxColliderCoord),
-               CheckNum(ow[2], block, $"{path}.outward[2]", -t.MaxColliderCoord, t.MaxColliderCoord))
-            : (0.0, 0.0, 0.0);
+        var outward = (
+            CheckNum(preset.Outward.X, block, $"{path}.outward[0]", -t.MaxOutwardCoord, t.MaxOutwardCoord),
+            CheckNum(preset.Outward.Y, block, $"{path}.outward[1]", -t.MaxOutwardCoord, t.MaxOutwardCoord),
+            CheckNum(preset.Outward.Z, block, $"{path}.outward[2]", -t.MaxOutwardCoord, t.MaxOutwardCoord));
 
         if (s.Colliders is null)
-            return (flat, outward, PresetBodyShapesMask(baseVals), []);
+            return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, PresetBodyShapesMask(preset.LeaveOut), []);
         if (s.Colliders.UsesBodyCapsules)
-            return (flat, outward, AllBodyShapes, []);
+            return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, AllBodyShapes, []);
         var cols = s.Colliders;
         var normalized = new List<NormalizedCollider>(cols.Custom.Count);
         for (var i = 0; i < cols.Custom.Count; i++)
@@ -402,11 +476,9 @@ internal static class BoneStrands
                     var x = CheckNum(sp.X, block, $"{cw}.x", -t.MaxColliderCoord, t.MaxColliderCoord);
                     var y = CheckNum(sp.Y, block, $"{cw}.y", -t.MaxColliderCoord, t.MaxColliderCoord);
                     var z = CheckNum(sp.Z, block, $"{cw}.z", -t.MaxColliderCoord, t.MaxColliderCoord);
-                    var rad = CheckNum(sp.Radius, block, $"{cw}.radius", 0.0, t.MaxColliderRadius, openLow: true);
+                    var rad = CheckNum(sp.Radius, block, $"{cw}.radius", t.MinColliderRadius, t.MaxColliderRadius);
                     if (string.IsNullOrEmpty(sp.Joint))
                         throw new BlockError(block, $"{cw}.joint", "missing: name the joint the collider follows");
-                    if (rad > t.WarnColliderRadius)
-                        warn?.Invoke($"{cw}.radius", $"{Shown(rad)} is above {Shown(t.WarnColliderRadius)} m; larger collider radii are untested");
                     normalized.Add(new NormalizedCollider("sphere", sp.Joint, sp.Joint, x, y, z, x, y, z, rad));
                     break;
                 }
@@ -417,13 +489,13 @@ internal static class BoneStrands
                     var ax = CheckNum(cap.A.X, block, $"{cw}.a.x", -t.MaxColliderCoord, t.MaxColliderCoord);
                     var ay = CheckNum(cap.A.Y, block, $"{cw}.a.y", -t.MaxColliderCoord, t.MaxColliderCoord);
                     var az = CheckNum(cap.A.Z, block, $"{cw}.a.z", -t.MaxColliderCoord, t.MaxColliderCoord);
-                    var ar = CheckNum(cap.A.Radius, block, $"{cw}.a.radius", 0.0, t.MaxColliderRadius, openLow: true);
+                    var ar = CheckNum(cap.A.Radius, block, $"{cw}.a.radius", t.MinColliderRadius, t.MaxColliderRadius);
                     if (string.IsNullOrEmpty(cap.A.Joint))
                         throw new BlockError(block, $"{cw}.a.joint", "missing: name the joint the collider follows");
                     var bx = CheckNum(cap.B.X, block, $"{cw}.b.x", -t.MaxColliderCoord, t.MaxColliderCoord);
                     var by = CheckNum(cap.B.Y, block, $"{cw}.b.y", -t.MaxColliderCoord, t.MaxColliderCoord);
                     var bz = CheckNum(cap.B.Z, block, $"{cw}.b.z", -t.MaxColliderCoord, t.MaxColliderCoord);
-                    var br = CheckNum(cap.B.Radius, block, $"{cw}.b.radius", 0.0, t.MaxColliderRadius, openLow: true);
+                    var br = CheckNum(cap.B.Radius, block, $"{cw}.b.radius", t.MinColliderRadius, t.MaxColliderRadius);
                     if (string.IsNullOrEmpty(cap.B.Joint))
                         throw new BlockError(block, $"{cw}.b.joint", "missing: name the joint the collider follows");
                     if (ar != br)
@@ -433,8 +505,6 @@ internal static class BoneStrands
                     var dz = az - bz;
                     if (cap.A.Joint == cap.B.Joint && Math.Sqrt(dx * dx + dy * dy + dz * dz) <= WeldM)
                         throw new BlockError(block, cw, "both ends of the capsule are at one point on the same joint: make it a sphere");
-                    if (ar > t.WarnColliderRadius)
-                        warn?.Invoke($"{cw}.radius", $"{Shown(ar)} is above {Shown(t.WarnColliderRadius)} m; larger collider radii are untested");
                     normalized.Add(new NormalizedCollider("capsule", cap.A.Joint, cap.B.Joint, ax, ay, az, bx, by, bz, ar));
                     break;
                 }
@@ -442,7 +512,7 @@ internal static class BoneStrands
                     throw new BlockError(block, cw, "a collider is \"sphere\" or \"capsule\"");
             }
         }
-        return (flat, outward, 0, normalized);
+        return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, 0, normalized);
     }
 
     internal static string ColliderLimitMessage(int count, bool anyBody)
@@ -473,12 +543,12 @@ internal static class BoneStrands
         {
             var path = $"strands[{i}]";
             var st = s.Strands[i] ?? throw new BlockError(ctx.Block, path, "expected a strand object");
-            var (_, _, bodyShapes, cols) = Resolve(st, ctx.Block, path, ctx.Warn);
-            if (bodyShapes != 0) anyBody = true;
+            var res = Resolve(st, ctx.Block, path, ctx.Warn);
+            if (res.BodyShapes != 0) anyBody = true;
             if (!pairs.TryAdd((st.RootJoint, st.TipJoint), path))
                 throw new BlockError(ctx.Block, path, $"the strand \"{st.RootJoint}\" to \"{st.TipJoint}\" is already declared in {pairs[(st.RootJoint, st.TipJoint)]}");
-            foreach (var c in cols) distinct.Add(c);
-            resolvedCols.Add(cols);
+            foreach (var c in res.Colliders) distinct.Add(c);
+            resolvedCols.Add(res.Colliders);
         }
         var colLimit = anyBody ? t.MaxOwnCollidersWithBody : t.MaxColliders;
         if (distinct.Count > colLimit)
@@ -545,6 +615,17 @@ internal static class BoneStrands
             }
         }
 
+        void CheckColliderOrder(int si, int joint, string field)
+        {
+            if (joint < BodyBoneNames.Joints) return;
+            for (int anc = joint - BodyBoneNames.Joints, steps = 0; anc >= 0 && gltf.IsOwn(anc) && steps < gltf.Names.Length; anc = gltf.Parents[anc], steps++)
+            {
+                if (owner.TryGetValue(anc, out var carrier) && carrier >= si)
+                    throw new BlockError(ctx.Block, field,
+                        $"strand {si} (\"{s.Strands[si].RootJoint}\" to \"{s.Strands[si].TipJoint}\") cannot use a collider on bone \"{gltf.Names[anc]}\" of strand {carrier} (\"{s.Strands[carrier].RootJoint}\" to \"{s.Strands[carrier].TipJoint}\"): put the carrying strand first or attach the collider to an earlier bone");
+            }
+        }
+
         // Validate custom collider joints on the set and deduplicate after joint resolution.
         var resolvedDistinct = new HashSet<(int, int, double, double, double, double, double, double, double)>();
         for (var i = 0; i < s.Strands.Count; i++)
@@ -553,14 +634,18 @@ internal static class BoneStrands
             for (var ci = 0; ci < cols.Count; ci++)
             {
                 var c = cols[ci];
+                var fieldA = $"strands[{i}].colliders[{ci}].{(c.Kind == "capsule" ? "a." : "")}joint";
                 var ja = AnyJoint(c.JointA);
                 if (ja is null)
-                    throw new BlockError(ctx.Block, $"strands[{i}].colliders[{ci}].{(c.Kind == "capsule" ? "a." : "")}joint",
+                    throw new BlockError(ctx.Block, fieldA,
                         $"\"{c.JointA}\" is no bone of the set ({s.Model}): name a bone of the player or of this set");
+                CheckColliderOrder(i, ja.Value, fieldA);
                 var jb = c.Kind == "sphere" ? ja : AnyJoint(c.JointB);
                 if (jb is null)
                     throw new BlockError(ctx.Block, $"strands[{i}].colliders[{ci}].b.joint",
                         $"\"{c.JointB}\" is no bone of the set ({s.Model}): name a bone of the player or of this set");
+                if (c.Kind == "capsule")
+                    CheckColliderOrder(i, jb.Value, $"strands[{i}].colliders[{ci}].b.joint");
                 if (c.Kind == "capsule" && ja.Value == jb.Value)
                 {
                     var dx = c.Ax - c.Bx;
@@ -585,21 +670,27 @@ internal static class BoneStrands
         for (var i = 0; i < strands.Count; i++)
         {
             var s = strands[i];
-            var (settings, outward, bodyShapes, cols) = Resolve(s, "strands", $"strands[{i}]");
-            sb.Append("l5[");
+            var res = Resolve(s, "strands", $"strands[{i}]");
+            sb.Append("l7[");
             WriteString(sb, s.RootJoint);
             WriteString(sb, s.TipJoint);
-            sb.Append('l').Append(settings.Length).Append('[');
-            foreach (var v in settings) WriteDouble(sb, v);
+            WriteString(sb, res.Preset);
+            sb.Append('i').Append(res.BendStiffnessExplicit ? '1' : '0').Append(';');
+            sb.Append('l').Append(res.Settings.Length).Append('[');
+            for (var k = 0; k < res.Settings.Length; k++)
+            {
+                if (k == DelayIndex && res.DelayFromLength) WriteString(sb, "length");
+                else WriteDouble(sb, res.Settings[k]);
+            }
             sb.Append(']');
             sb.Append("l3[");
-            WriteDouble(sb, outward.X);
-            WriteDouble(sb, outward.Y);
-            WriteDouble(sb, outward.Z);
+            WriteDouble(sb, res.Outward.X);
+            WriteDouble(sb, res.Outward.Y);
+            WriteDouble(sb, res.Outward.Z);
             sb.Append(']');
-            sb.Append("l2[i").Append(bodyShapes.ToString(CultureInfo.InvariantCulture)).Append(';');
-            sb.Append('l').Append(cols.Count).Append('[');
-            foreach (var c in cols)
+            sb.Append("l2[i").Append(res.BodyShapes.ToString(CultureInfo.InvariantCulture)).Append(';');
+            sb.Append('l').Append(res.Colliders.Count).Append('[');
+            foreach (var c in res.Colliders)
             {
                 if (c.Kind == "sphere")
                 {
@@ -723,7 +814,8 @@ internal static class BoneStrands
         uint number,
         IReadOnlyList<(string Name, ushort Parent, (float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> bones,
         IReadOnlyList<StrandBlock> strands,
-        IReadOnlyList<(Guid Source, Guid Companion)> routes)
+        IReadOnlyList<(Guid Source, Guid Companion)> routes,
+        IReadOnlyList<(byte Kind, byte Index)>? supports = null)
     {
         var names = bones.Select(b => Encoding.UTF8.GetBytes(b.Name + "\0")).ToArray();
         // kiln-game-value: not a game value: KBN1 header and bone row byte sizes
@@ -776,9 +868,21 @@ internal static class BoneStrands
             for (var i = 0; i < strands.Count; i++)
             {
                 var st = strands[i];
-                var (settings, outward, bodyShapes, cols) = Resolve(st, "encode", $"strands[{i}]");
+                var res = Resolve(st, "encode", $"strands[{i}]");
+                var rj = ResolveJoint(st.RootJoint);
+                var tj = ResolveJoint(st.TipJoint);
+
+                // Measure rest length L (metres) as sum of link translations from root to tip (matching Python boneset.py).
+                var length = 0.0;
+                for (var cur = tj; cur != rj; cur = bones[cur - BodyBoneNames.Joints].Parent)
+                {
+                    var p = bones[cur - BodyBoneNames.Joints].Pos;
+                    length += Math.Sqrt((double)p.X * p.X + (double)p.Y * p.Y + (double)p.Z * p.Z);
+                }
+                var baked = BakeSettings(res, i, length);
+
                 uint mask = 0;
-                foreach (var c in cols)
+                foreach (var c in res.Colliders)
                 {
                     var ja = ResolveJoint(c.JointA);
                     var jb = ResolveJoint(c.JointB);
@@ -795,9 +899,9 @@ internal static class BoneStrands
                     }
                     mask |= 1u << idx;
                 }
-                var outGame = ((float)Canon(-outward.X), (float)Canon(outward.Y), (float)Canon(outward.Z));
-                encodedStrands.Add((ResolveJoint(st.RootJoint), ResolveJoint(st.TipJoint), mask,
-                    bodyShapes, SupportNone, 0, outGame, [.. settings.Select(v => (float)v)]));
+                var outGame = ((float)Canon(-res.Outward.X), (float)Canon(res.Outward.Y), (float)Canon(res.Outward.Z));
+                var (sk, si) = supports is not null ? supports[i] : (SupportNone, (byte)0);
+                encodedStrands.Add((rj, tj, mask, res.BodyShapes, sk, si, outGame, [.. baked.Select(v => (float)v)]));
             }
             ms.Write(EncodeKst1(encodedStrands, encodedColliders, routes));
         }

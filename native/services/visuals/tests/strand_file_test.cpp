@@ -295,7 +295,7 @@ void test_max_strands_colliders_and_routes() {
     for (uint32_t ci = 0; ci < kst::kMaxColliders; ++ci) {
         kst::Collider c{};
         if (ci % 2 == 0) {
-            c.joint_a = c.joint_b = static_cast<uint16_t>(ci < 16 ? 17 : 102);
+            c.joint_a = c.joint_b = static_cast<uint16_t>(ci < 16 ? 17 : 15);
             c.a = c.b = {0.0f, 0.1f * static_cast<float>(ci), 0.0f};
         } else {
             c.joint_a = 15;
@@ -603,22 +603,36 @@ void test_refusals() {
         }
     }
 
-    // Bad colliders
+    // Bad colliders (bounds from core/strand_pose.h: coords [-100, 100], radius [0.01, 0.50], colliderOrder)
     expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{106, 17, {}, {}, 0.1f}}, {})), "collider joint_a past own refused",
                   "joint");
     expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 106, {}, {}, 0.1f}}, {})), "collider joint_b past own refused",
                   "joint");
-    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {1001.0f, 0, 0}, {}, 0.1f}}, {})),
-                  "collider coord > 1000 refused", "endpoint");
+    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {100.1f, 0, 0}, {}, 0.1f}}, {})),
+                  "collider coord > 100 refused", "endpoint");
     expect_refuse(
         append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {}, {0, std::numeric_limits<float>::quiet_NaN(), 0}, 0.1f}}, {})),
         "collider NaN endpoint refused", "endpoint");
     expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {}, {}, 0.0f}}, {})), "collider zero radius refused",
                   "radius");
+    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {}, {}, 0.009f}}, {})), "collider radius < 0.01 refused",
+                  "radius");
     expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {}, {}, -0.1f}}, {})), "collider negative radius refused",
                   "radius");
-    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {}, {}, 100.1f}}, {})), "collider radius > 100 refused",
+    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {{17, 17, {}, {}, 0.51f}}, {})), "collider radius > 0.50 refused",
                   "radius");
+    // colliderOrder: strand 0 cannot use a collider on its own bone (102) or on strand 1's bone (104)
+    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103, 1u, 0u}}, {{102, 102, {}, {}, 0.1f}}, {})),
+                  "collider on own strand bone refused", "same or a later strand");
+    expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103, 1u, 0u}, {104, 105, 0u, 0u}}, {{104, 104, {}, {}, 0.1f}}, {})),
+                  "collider on later strand bone refused", "same or a later strand");
+    // collider on an earlier strand's bone IS allowed
+    {
+        const Bytes ok_earlier = append_bytes(base_kbn, build_kst1_block({{102, 103, 0u, 0u}, {104, 105, 1u, 0u}}, {{102, 102, {}, {}, 0.1f}}, {}));
+        kst::File fe;
+        const char* why_e = nullptr;
+        check(kst::parse(ok_earlier.data(), ok_earlier.size(), fe, &why_e), why_e ? why_e : "collider on earlier strand bone accepted");
+    }
 
     // Bad routes
     expect_refuse(append_bytes(base_kbn, build_kst1_block({{102, 103}}, {}, {{kop::Uuid{}, make_uuid(2)}})), "zero route source refused",
@@ -731,7 +745,12 @@ void test_cooked_file(const char* path) {
               "cooked strand 0 hair preset outward (0, 0, -1) and default support");
         check(near(f.strands[0].settings.bend_stiffness.root, 25.0f) && near(f.strands[0].settings.bend_stiffness.middle, 15.0f) &&
                   near(f.strands[0].settings.bend_stiffness.tip, 8.0f),
-              "cooked strand 0 bendStiffness override");
+              "cooked strand 0 explicit bendStiffness unvaried");
+        check(near(f.strands[0].settings.delay, static_cast<float>(0.095 * 1.055)),
+              "cooked strand 0 length-clamped delay at i=0");
+        check(near(f.strands[0].settings.drag, 0.86f) && near(f.strands[0].settings.lift, 0.64f) &&
+                  near(f.strands[0].settings.axis_response.x, 11.4f),
+              "cooked strand 0 final hair preset internals");
         check(near(f.strands[0].settings.cohesion.root, 0.3f) && near(f.strands[0].settings.cohesion.tip, 0.3f),
               "cooked strand 0 cohesion scalar expanded");
         check(f.strands[1].root_joint == 105 && f.strands[1].tip_joint == 106, "cooked dependent strand 1 joints");
@@ -740,7 +759,14 @@ void test_cooked_file(const char* path) {
         check(f.strands[1].support_kind == kst::kSupportNone && f.strands[1].support_index == 0 &&
                   near(f.strands[1].outward.x, 0.0f) && near(f.strands[1].outward.y, 0.0f) && near(f.strands[1].outward.z, 0.0f),
               "cooked strand 1 default support and outward");
-        check(near(f.strands[1].settings.delay, 0.2f) && near(f.strands[1].settings.lift, 0.1f),
+        const double bend_f1 = 1.0 + 0.08 * std::sin(2.4 * 1.0);
+        const float delay_f1 = static_cast<float>(0.095 * 1.055 * (1.0 + 0.09 * std::sin(1.7 * 1.0)));
+        check(near(f.strands[1].settings.bend_stiffness.root, static_cast<float>(10.0 * bend_f1)) &&
+                  near(f.strands[1].settings.bend_stiffness.middle, static_cast<float>(8.0 * bend_f1)) &&
+                  near(f.strands[1].settings.bend_stiffness.tip, static_cast<float>(5.0 * bend_f1)),
+              "cooked strand 1 ribbon omitted bendStiffness varied at i=1");
+        check(near(f.strands[1].settings.delay, delay_f1) && near(f.strands[1].settings.drag, 1.25f) &&
+                  near(f.strands[1].settings.lift, 0.0f),
               "cooked strand 1 ribbon preset internal settings");
     }
     if (f.colliders.size() == 2) {
@@ -749,6 +775,25 @@ void test_cooked_file(const char* path) {
         check(!f.colliders[1].is_sphere() && f.colliders[1].joint_a == 15 && f.colliders[1].joint_b == 17 &&
                   near(f.colliders[1].radius, 0.11f),
               "cooked collider 1 capsule");
+    }
+}
+
+void test_all_presets_file(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    const Bytes raw{std::istreambuf_iterator<char>(in), {}};
+    check(!raw.empty(), "cooked all_presets .kbones read");
+    kst::File f;
+    const char* why = nullptr;
+    check(kst::parse(raw.data(), raw.size(), f, &why), why ? why : "cooked all_presets .kbones parses");
+    check(f.has_strands && f.strands.size() == 16 && f.own() == 32, "all 16 presets parsed");
+    // frontCurl (6), beard (10), frontLock (15) omit arms 5,6,7,8 -> 0xFE1F; all others 0xFFFF
+    if (f.strands.size() == 16) {
+        for (size_t i = 0; i < 16; ++i) {
+            const uint16_t expected_mask = (i == 6 || i == 10 || i == 15) ? 0xFE1Fu : 0xFFFFu;
+            check(f.strands[i].body_shapes == expected_mask, "preset body_shapes mask matches leaveOut");
+            const float expected_delay = static_cast<float>(0.61 * 0.30 * 1.055 * (1.0 + 0.09 * std::sin(1.7 * static_cast<double>(i))));
+            check(near(f.strands[i].settings.delay, expected_delay), "preset baked delay at L=0.30");
+        }
     }
 }
 
@@ -763,6 +808,7 @@ int main(int argc, char** argv) {
     test_refusals();
     test_fuzz();
     if (argc > 1) test_cooked_file(argv[1]);
+    if (argc > 2) test_all_presets_file(argv[2]);
     if (g_fail) {
         std::fprintf(stderr, "strand_file_test: FAIL (%d failures)\n", g_fail);
         return 1;

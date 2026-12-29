@@ -43,6 +43,30 @@ strand_set = boneset.OwnSet(
             ("bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "22222222-3333-4444-5555-666666666666")],
 )
 (out / "strand.kbones").write_bytes(strand_set.file())
+
+# Every preset from strand_presets.json once in a single cooked .kbones (for C++ strand_file_test verification)
+preset_names = list(strands.PRESETS)
+preset_specs = strands.parse_strands(
+    [{"rootJoint": f"p{i}_0", "tipJoint": f"p{i}_1", "preset": name} for i, name in enumerate(preset_names)],
+    "cooked_bones.all_presets",
+)
+preset_names_list, preset_parents, preset_rest, preset_joints, preset_chains = [], [], [], [], []
+for i in range(len(preset_names)):
+    r = 102 + 2 * i
+    preset_names_list += [f"p{i}_0", f"p{i}_1"]
+    preset_parents += [17, r]
+    preset_rest += [((0.0, -0.05, 0.0), (0.0, 0.0, 0.0, 1.0)), ((0.0, -0.30, 0.0), (0.0, 0.0, 0.0, 1.0))]
+    preset_joints.append((r, r + 1))
+    preset_chains.append((r, r + 1))
+all_presets_set = boneset.OwnSet(
+    full="mymod:all_presets", number=0x3456789a, guid="22334455-6677-8899-aabb-ccddeeff0011",
+    names=preset_names_list, parents=preset_parents, bind=[], rest=preset_rest,
+    chains=(), swinging=set(), warnings=[], mod="mymod", key="all_presets",
+    strands=preset_specs, strand_joints=tuple(preset_joints), strand_chains=tuple(preset_chains),
+    strand_colliders=(), strand_masks=(0,) * len(preset_names),
+    routes=[("cccccccc-dddd-eeee-ffff-000000000000", "33333333-4444-5555-6666-777777777777")],
+)
+(out / "all_presets.kbones").write_bytes(all_presets_set.file())
 # 31 frames, one second: the head turns 90 degrees about z and stays where it is; the first own bone moves up a metre and doubles
 turn, place, size = boneclip.TURN, boneclip.PLACE, boneclip.SIZE
 import math  # noqa: E402

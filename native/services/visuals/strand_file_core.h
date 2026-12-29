@@ -50,22 +50,22 @@ constexpr uint16_t kAllBodyShapes = 0xffffu;
 constexpr uint8_t kSupportNone = 0u, kSupportOwnCollider = 1u, kSupportBodyShape = 2u;
 // kiln-game-value: not a game value: KST1 block header, set header, strand header (28 bytes before floats), collider and route sizes
 constexpr size_t kExtHeaderBytes = 12, kSetBodyHeaderBytes = 12, kStrandHeaderBytes = 28, kColliderBytes = 32, kRouteBytes = 32;
-// kiln-game-value: not a game value: KST1 collider coordinate and radius bounds in metres
-constexpr float kMaxColliderCoord = 1000.0f, kMaxColliderRadius = 100.0f;
+// kiln-game-value: not a game value: KST1 collider coordinate, radius and outward bounds in metres (matching core/strand_pose.h)
+constexpr float kMaxColliderCoord = 100.0f, kMinColliderRadius = 0.01f, kMaxColliderRadius = 0.50f, kMaxOutwardCoord = 1000.0f;
 
-// Single source of truth for flat Settings layout (kiln::strands::v1::Settings order, draft 2 / 7e6638f4).
+// Single source of truth for flat Settings layout (kiln::strands::v1::Settings order, core/strand_types.h + PRESETS.md).
 // Adding, removing or reordering a setting is a change in this table alone.
 //   CURVE(field, low, high)  -> 3 floats (root, middle, tip)
 //   SCALAR(field, low, high) -> 1 float
 //   VEC3(field, low, high)   -> 3 floats (x, y, z)
 #define KST_SETTINGS_FIELDS(CURVE, SCALAR, VEC3) \
-    CURVE(bend_stiffness, 0.0f, 1000.0f)         \
-    CURVE(damping, 0.0f, 100.0f)                 \
-    CURVE(lag, 0.0f, 10.0f)                      \
+    CURVE(bend_stiffness, 0.0f, 32.0f)           \
+    CURVE(damping, 0.0f, 30.0f)                  \
+    CURVE(lag, 0.0f, 3.0f)                       \
     CURVE(gravity_scale, -10.0f, 10.0f)          \
     CURVE(inertia, 0.0f, 10.0f)                  \
     CURVE(wind, 0.0f, 10.0f)                     \
-    CURVE(radius, 0.0f, 1.0f)                    \
+    CURVE(radius, 0.0f, 0.5f)                    \
     CURVE(cohesion, 0.0f, 1.0f)                  \
     SCALAR(delay, 0.0f, 0.5f)                    \
     SCALAR(drag, 0.0f, 10.0f)                    \
@@ -415,7 +415,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
                 return refuse("KST1 strand body support index must be below 16");
         }
         for (float v : {st.outward.x, st.outward.y, st.outward.z})
-            if (!detail::in_range(v, -kMaxColliderCoord, kMaxColliderCoord))
+            if (!detail::in_range(v, -kMaxOutwardCoord, kMaxOutwardCoord))
                 return refuse("KST1 strand outward vector is out of range");
 
         // Walk from tip back to root along parent links (parents are strictly decreasing, so this always terminates).
@@ -485,9 +485,26 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         for (float v : {col.a.x, col.a.y, col.a.z, col.b.x, col.b.y, col.b.z})
             if (!detail::in_range(v, -kMaxColliderCoord, kMaxColliderCoord))
                 return refuse("KST1 collider endpoint is out of range");
-        if (!std::isfinite(col.radius) || !(col.radius > 0.0f) || col.radius > kMaxColliderRadius)
+        if (!detail::in_range(col.radius, kMinColliderRadius, kMaxColliderRadius))
             return refuse("KST1 collider radius is out of range");
         parsed.colliders.push_back(col);
+    }
+
+    // Active custom colliders used by strand `si` must not attach to a bone owned by (or below) strand `si` or any later strand.
+    for (size_t si = 0; si < parsed.strands.size(); ++si) {
+        const uint32_t mask = parsed.strands[si].collider_mask;
+        for (size_t ci = 0; ci < parsed.colliders.size(); ++ci) {
+            if ((mask & (1u << ci)) == 0) continue;
+            for (uint16_t j : {parsed.colliders[ci].joint_a, parsed.colliders[ci].joint_b}) {
+                uint16_t anc = j;
+                while (anc >= kGameJoints) {
+                    const int carrier = bone_owner[anc - kGameJoints];
+                    if (carrier >= static_cast<int>(si))
+                        return refuse("KST1 strand collider attaches to a bone of the same or a later strand");
+                    anc = parsed.set.parents[anc - kGameJoints];
+                }
+            }
+        }
     }
 
     // Routes.
