@@ -115,7 +115,8 @@ function publicModel(path, modified, s) {
   const c = s.character;
   return {
     path, name: sv2c.characterName(s.save), modified, error: s.error, readOnly: !c,
-    level: c?.level, xp: c?.xp, skills: c?.skills ?? [], equipment: c?.equipment ?? [], main: c?.main ?? [], extra: c?.extra ?? [],
+    // checkModel compares with the session's original rows even if an editor control mutates a row in place.
+    level: c?.level, xp: c?.xp, skills: c?.skills.map((s) => ({ ...s })) ?? [], equipment: c?.equipment ?? [], main: c?.main ?? [], extra: c?.extra ?? [],
     knowledge: s.knowledge?.entries ?? null,
     mainPages: c?.mainPages, backpackPages: c?.backpackPages,
     equipMask: c?._equipMask ?? 0, // posiciona cada peça no espaço certo do boneco

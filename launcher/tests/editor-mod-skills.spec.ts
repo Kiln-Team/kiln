@@ -218,6 +218,21 @@ test("vanilla skill edits on a character with mod skills save cleanly and preser
   }
 });
 
+test("the writer rejects even an in-place change to an original mod skill", async ({ page }) => {
+  await open(page);
+  const { path, payload } = await installModifiedSkills(page, "character0.ksd", "character0.ksd", "threeModSkills");
+  const error = await page.evaluate(async (path) => {
+    const platform = "/src/editor/src/platform.js";
+    const { api } = await import(platform);
+    const model = await api.openSave(path);
+    model.skills[0].level++;
+    try { await api.writeSave(path, model); } catch (e) { return (e as Error).message; }
+    return null;
+  }, path);
+  expect(error).toBe("Invalid skill");
+  expect(await readPlayerCharacterPayload(page, "character0.ksd")).toEqual(payload);
+});
+
 test("unknown items and mod skills together stays read-only while still showing the mod skills", async ({ page }) => {
   await open(page);
   await installModifiedSkills(page, "character2.ksd", "character2.ksd", "threeModSkills");
