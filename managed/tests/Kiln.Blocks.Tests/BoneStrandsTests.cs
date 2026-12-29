@@ -684,7 +684,7 @@ public sealed class BoneStrandsTests : IDisposable
         // A support is active even when its bit was omitted from collider_mask.
         var excluded = (byte[])okHighBody.Clone();
         excluded[st0At + 13] = 5;
-        Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(excluded));
+        Assert.Equal(5, BoneCooked.ReadSet(excluded).Strands[0].SupportIndex);
 
         // colliderOrder & collider bounds in managed reader
         var kbnPrefix = bytes[..kstPos];

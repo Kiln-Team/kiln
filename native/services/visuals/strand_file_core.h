@@ -41,8 +41,6 @@ constexpr uint32_t kMaxStrands = kMaxOwn / 2;
 constexpr uint32_t kMaxColliders = 32;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kBodyColliderSlots = 16;
-// kiln-game-value: not a game value: KST1 v1 shapes, slots 14 and 15 are reserved
-constexpr uint32_t kKnownBodyShapes = 14;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
 constexpr uint32_t kMaxOwnCollidersWithBody = kMaxColliders - kBodyColliderSlots;
 // kiln-game-value: not a game value: KST1 binary format versions, limits and record sizes
@@ -507,8 +505,6 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
                 if (!st.uses_body()) return refuse("KST1 strand body support requires body_shapes != 0");
                 if (st.support_index >= kBodyColliderSlots)
                     return refuse("KST1 strand body support index must be below 16");
-                if (st.support_index < kKnownBodyShapes && !st.uses_body_shape(st.support_index))
-                    return refuse("KST1 strand support is excluded by body_shapes");
             }
             for (float v : {st.outward.x, st.outward.y, st.outward.z})
                 if (!detail::in_range(v, -kMaxOutwardCoord, kMaxOutwardCoord))

@@ -557,8 +557,10 @@ void test_refusals() {
                       "own support activates self collider", "same or a later strand");
         supported.support_kind = kst::kSupportBodyShape;
         supported.body_shapes = 2;
-        expect_refuse(append_bytes(base_kbn, build_kst1_block(bones, {supported}, {}, {})),
-                      "excluded body support refused");
+        auto separate = append_bytes(base_kbn, build_kst1_block(bones, {supported}, {}, {}));
+        kst::File parsed;
+        check(kst::parse(separate.data(), separate.size(), parsed, nullptr),
+              "the support bit need not appear in the file's collision mask");
     }
     {
         Bytes no_nul = base_kbn;
@@ -842,7 +844,7 @@ Bytes mutate(const Bytes& from, std::mt19937_64& rng) {
 void test_fuzz() {
     const std::vector<BoneDef> bones = {{"s0", 17}, {"s1", 102}, {"s2", 103}, {"d0", 103}, {"d1", 105}};
     const std::vector<PoseDef> bind = bind_from_bones(bones);
-    StrandDef f0{102, 104, 1u, 0xfffdu};
+    StrandDef f0{102, 104, 1u, 0xfffbu};
     f0.support_kind = kst::kSupportBodyShape;
     f0.support_index = 2;
     f0.outward = {0.0f, 0.2f, -1.0f};

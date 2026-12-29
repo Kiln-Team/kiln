@@ -235,7 +235,6 @@ internal static class BoneStrands
         public int MaxStrands => MaxBones / 2;
         public int MaxColliders => 32;
         public int BodyColliderSlots => 16;
-        public int KnownBodyShapes => 14;
         public int MaxOwnCollidersWithBody => MaxColliders - BodyColliderSlots;
         public int MaxRoutes => 4096;
         public double MinColliderRadius => 0.01;
