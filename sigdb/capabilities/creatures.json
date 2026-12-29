@@ -566,6 +566,27 @@
       "confidence": "checked",
       "note": "the FSM transition table's address is kept in fn.transition_table and only logged (creatures.cpp:167); no code in native/services reads or writes through it"
     },
+    "kiln.internal.foot_lead": {
+      "kind": "service",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.creatures",
+      "class": 1,
+      "inputs": {
+        "capabilities": [
+          "kiln.creatures"
+        ]
+      },
+      "api": [],
+      "evidence": [
+        "native/services/creatures/foot_lead.cpp#foot_lead_publish",
+        "native/services/creatures/foot_lead.cpp#resolve",
+        "native/core/src/api.cpp#kFootLeadService"
+      ],
+      "confidence": "checked",
+      "note": "Private managed host table for settings, cached targets and cleanup. Registration checks creatures.foot_lead before installing the tap. That feature carries the class 4 contact write."
+    },
     "kiln.creatures": {
       "kind": "service",
       "sides": [
