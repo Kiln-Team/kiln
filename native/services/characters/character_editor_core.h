@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <limits>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -33,6 +34,27 @@ inline constexpr size_t kMaxEvents = 256u;
 inline constexpr size_t kMaxTextLen = 256u;
 inline constexpr uint32_t kMaxImageDim = 1024u;
 inline constexpr uint64_t kMaxImageBytesPerOwner = 16ull << 20;
+
+// kiln.ui.native_image supply() status/why numbers (kiln_native_image.h / kiln_map.h v4).
+inline constexpr uint32_t kNativeImageSupplyAccepted = 1u;
+inline constexpr uint32_t kNativeImageSupplyDeferred = 2u;
+inline constexpr uint32_t kNativeImageSupplyRefused = 3u;
+inline constexpr uint64_t kImageDeferMinFrames = 15u;
+inline constexpr uint64_t kImageDeferMaxFrames = 120u;
+
+constexpr const char* native_image_refusal_reason(uint32_t why) noexcept {
+    switch (why) {
+    case 1u: return "invalid image size";
+    case 2u: return "invalid row stride";
+    case 3u: return "image is too large for the game's upload memory";
+    case 4u: return "native images are not ready";
+    case 5u: return "out of memory";
+    case 6u: return "image pool was removed";
+    case 7u: return "invalid image key";
+    case 10u: return "upload queue is busy";
+    default: return "rejected by native images";
+    }
+}
 
 // Game's keen::CharacterSetup byte offsets (44 bytes; validated by sigdb + reflection tests)
 inline constexpr uint32_t kSetupGenderOff = 0x00u;
@@ -146,6 +168,9 @@ struct ImageAsset {
     uint32_t height = 0;
     std::vector<uint8_t> rgba8;
     bool needs_supply = true;
+    bool refused = false;
+    uint32_t defer_count = 0;
+    uint64_t retry_after_frame = 0;
 };
 
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
@@ -230,9 +255,40 @@ public:
     KilnResult supply_image(KilnOwner owner, uint64_t key, uint32_t width, uint32_t height, const uint8_t* rgba8,
                             uint32_t stride, uint64_t* out_pool_key = nullptr, uint64_t* out_replaced_pool_key = nullptr);
     KilnResult release_image(KilnOwner owner, uint64_t key, uint64_t* out_pool_key = nullptr);
-    // True when take_pending_image_uploads(current_epoch) would return something (cheap per-frame check).
-    bool has_pending_image_uploads(uint32_t current_epoch);
-    std::vector<ImageAsset> take_pending_image_uploads(uint32_t current_epoch);
+    // True when take_pending_image_uploads(current_epoch, ui_frame) would return something (cheap per-frame check).
+    bool has_pending_image_uploads(uint32_t current_epoch, uint64_t ui_frame = std::numeric_limits<uint64_t>::max());
+    std::vector<ImageAsset> take_pending_image_uploads(uint32_t current_epoch,
+                                                       uint64_t ui_frame = std::numeric_limits<uint64_t>::max(),
+                                                       uint32_t* out_epoch = nullptr);
+    void defer_image_uploads(const uint64_t* pool_keys, size_t count, uint64_t ui_frame, bool made_progress,
+                             uint32_t batch_epoch);
+    // Marks pool_key refused so it is not retried until replaced; returns true once on the first refusal.
+    bool refuse_image_upload(uint64_t pool_key);
+    template <class SupplyFn, class RefusedFn>
+    void pump_image_uploads(uint32_t current_epoch, uint64_t ui_frame, SupplyFn&& supply_fn, RefusedFn&& refused_fn) {
+        uint32_t batch_epoch = current_epoch;
+        const auto pending = take_pending_image_uploads(current_epoch, ui_frame, &batch_epoch);
+        if (pending.empty()) return;
+        bool made_progress = false;
+        for (size_t i = 0; i < pending.size(); ++i) {
+            const ImageAsset& a = pending[i];
+            uint32_t status = 0, why = 0;
+            const KilnResult rc = supply_fn(a, &status, &why);
+            if (rc == KILN_OK && status == kNativeImageSupplyAccepted) {
+                made_progress = true;
+                continue;
+            }
+            if (rc == KILN_OK && status == kNativeImageSupplyRefused) {
+                if (refuse_image_upload(a.pool_key)) refused_fn(a, why);
+                continue;
+            }
+            std::vector<uint64_t> deferred_keys;
+            deferred_keys.reserve(pending.size() - i);
+            for (size_t j = i; j < pending.size(); ++j) deferred_keys.push_back(pending[j].pool_key);
+            defer_image_uploads(deferred_keys.data(), deferred_keys.size(), ui_frame, made_progress, batch_epoch);
+            break;
+        }
+    }
     uint64_t lookup_image_pool_key(KilnOwner owner, uint64_t key);
     void note_image_epoch_moved(uint32_t new_epoch);
 

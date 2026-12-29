@@ -317,6 +317,143 @@ void test_owner_retirement_and_images() {
     assert(core.supply_image(10, 2, 2, 2, px, 8) == KILN_ERR_REVOKED);
 }
 
+void test_image_upload_retry_and_refusal() {
+    Core core;
+    uint8_t px[16]{};
+    // 50 pending pictures: a Deferred reply stops the batch after the first call and backs off cheaply.
+    for (uint64_t k = 1; k <= 50; ++k) assert(core.supply_image(10, k, 2, 2, px, 8) == KILN_OK);
+
+    int supply_calls = 0;
+    int refused_logs = 0;
+    auto defer_all = [&](const ImageAsset&, uint32_t* st, uint32_t* why) -> KilnResult {
+        ++supply_calls;
+        *st = kNativeImageSupplyDeferred;
+        *why = 4u;  // not ready
+        return KILN_OK;
+    };
+    auto count_refused = [&](const ImageAsset&, uint32_t) { ++refused_logs; };
+
+    core.pump_image_uploads(0, 1, defer_all, count_refused);
+    assert(supply_calls == 1 && refused_logs == 0);
+    for (uint64_t f = 2; f < 1 + kImageDeferMinFrames; ++f) assert(!core.has_pending_image_uploads(0, f));
+    assert(core.has_pending_image_uploads(0, 1 + kImageDeferMinFrames));
+
+    // Repeated deferrals with no progress double up to kImageDeferMaxFrames (15 -> 30 -> 60 -> 120 -> 120).
+    uint64_t f = 1 + kImageDeferMinFrames;  // 16
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 2 && !core.has_pending_image_uploads(0, f + 29) && core.has_pending_image_uploads(0, f + 30));
+    f += 30;  // 46
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 3 && !core.has_pending_image_uploads(0, f + 59) && core.has_pending_image_uploads(0, f + 60));
+    f += 60;  // 106
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 4 && !core.has_pending_image_uploads(0, f + 119) && core.has_pending_image_uploads(0, f + 120));
+    f += 120;  // 226
+    core.pump_image_uploads(0, f, defer_all, count_refused);
+    assert(supply_calls == 5 && !core.has_pending_image_uploads(0, f + 119) && core.has_pending_image_uploads(0, f + 120));
+    f += 120;  // 346
+
+    // Partial progress (Busy after 10 accepted): remaining 40 retry after kImageDeferMinFrames, not 120.
+    int accepted = 0;
+    int wave_calls = 0;
+    core.pump_image_uploads(
+        0, f,
+        [&](const ImageAsset&, uint32_t* st, uint32_t* why) -> KilnResult {
+            ++wave_calls;
+            if (accepted < 10) {
+                ++accepted;
+                *st = kNativeImageSupplyAccepted;
+                *why = 0u;
+            } else {
+                *st = kNativeImageSupplyDeferred;
+                *why = 10u;  // busy
+            }
+            return KILN_OK;
+        },
+        count_refused);
+    assert(accepted == 10 && wave_calls == 11);
+    assert(!core.has_pending_image_uploads(0, f + kImageDeferMinFrames - 1));
+    assert(core.has_pending_image_uploads(0, f + kImageDeferMinFrames));
+    f += kImageDeferMinFrames;
+    core.pump_image_uploads(
+        0, f,
+        [&](const ImageAsset&, uint32_t* st, uint32_t* why) -> KilnResult {
+            ++accepted;
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        count_refused);
+    assert(accepted == 50 && !core.has_pending_image_uploads(0, f));
+
+    // Refused picture: logged once in plain words, does not block siblings, stays quiet across epoch moves until replaced.
+    assert(core.supply_image(10, 200, 2, 2, px, 8) == KILN_OK);
+    assert(core.supply_image(10, 201, 2, 2, px, 8) == KILN_OK);
+    uint64_t refused_key = 0;
+    uint32_t refused_why = 0;
+    int good_accepted = 0;
+    core.pump_image_uploads(
+        0, f + 1,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            if (a.key == 200) {
+                *st = kNativeImageSupplyRefused;
+                *why = 3u;  // too large
+            } else {
+                ++good_accepted;
+                *st = kNativeImageSupplyAccepted;
+                *why = 0u;
+            }
+            return KILN_OK;
+        },
+        [&](const ImageAsset& a, uint32_t why) {
+            ++refused_logs;
+            refused_key = a.key;
+            refused_why = why;
+        });
+    assert(refused_logs == 1 && refused_key == 200 && refused_why == 3u && good_accepted == 1);
+    assert(std::string_view(native_image_refusal_reason(refused_why)).find("too large") != std::string_view::npos);
+    assert(!core.has_pending_image_uploads(0, f + 1000));
+
+    // Epoch move re-uploads the 51 good images immediately, skips the refused one, and clears any pending backoff.
+    int reuploaded = 0;
+    core.note_image_epoch_moved(1);
+    assert(core.has_pending_image_uploads(1, f + 2));
+    core.pump_image_uploads(
+        1, f + 2,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            assert(a.key != 200);
+            ++reuploaded;
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        count_refused);
+    assert(reuploaded == 51 && refused_logs == 1 && !core.has_pending_image_uploads(1, f + 2));
+
+    // Replacing the refused image clears its refusal and uploads the new copy.
+    assert(core.supply_image(10, 200, 2, 2, px, 8) == KILN_OK);
+    assert(core.has_pending_image_uploads(1, f + 3));
+    int replaced_accepted = 0;
+    core.pump_image_uploads(
+        1, f + 3,
+        [&](const ImageAsset& a, uint32_t* st, uint32_t* why) -> KilnResult {
+            assert(a.key == 200);
+            ++replaced_accepted;
+            *st = kNativeImageSupplyAccepted;
+            *why = 0u;
+            return KILN_OK;
+        },
+        count_refused);
+    assert(replaced_accepted == 1 && !core.has_pending_image_uploads(1, f + 3));
+
+    // A deferred image is retried immediately (without waiting for backoff) when an epoch transition happens.
+    assert(core.supply_image(10, 300, 2, 2, px, 8) == KILN_OK);
+    core.pump_image_uploads(1, f + 10, defer_all, count_refused);
+    assert(!core.has_pending_image_uploads(1, f + 11));
+    core.note_image_epoch_moved(2);
+    assert(core.has_pending_image_uploads(2, f + 11));
+}
+
 // The page indexes its tab list with the current tab and no bounds check: a Kiln index past this frame's list must be
 // moved back (to Name in the creator, Body in the barber); the game's own indices never are.
 void test_stale_tab_index() {
@@ -394,6 +531,7 @@ int main() {
     test_all_row_widgets_and_actions();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
+    test_image_upload_retry_and_refusal();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;

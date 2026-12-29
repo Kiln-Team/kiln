@@ -289,6 +289,9 @@ KilnResult Core::supply_image(KilnOwner owner, uint64_t key, uint32_t width, uin
         existing->height = height;
         existing->rgba8 = std::move(pixels);
         existing->needs_supply = true;
+        existing->refused = false;
+        existing->defer_count = 0u;
+        existing->retry_after_frame = 0u;
         if (out_replaced_pool_key) *out_replaced_pool_key = existing->pool_key;
         existing->pool_key = next_pool_key_++;  // fresh pool key because native_image keys are immutable
         if (out_pool_key) *out_pool_key = existing->pool_key;
@@ -322,27 +325,76 @@ KilnResult Core::release_image(KilnOwner owner, uint64_t key, uint64_t* out_pool
     return KILN_OK;
 }
 
-bool Core::has_pending_image_uploads(uint32_t current_epoch) {
+bool Core::has_pending_image_uploads(uint32_t current_epoch, uint64_t ui_frame) {
     std::lock_guard lk(mu_);
     if (images_.empty()) return false;
-    if (current_epoch != image_epoch_) return true;
-    return std::any_of(images_.begin(), images_.end(), [](const ImageAsset& a) { return a.needs_supply; });
+    if (current_epoch != image_epoch_) {
+        return std::any_of(images_.begin(), images_.end(), [](const ImageAsset& a) { return !a.refused; });
+    }
+    return std::any_of(images_.begin(), images_.end(), [ui_frame](const ImageAsset& a) {
+        return a.needs_supply && !a.refused && ui_frame >= a.retry_after_frame;
+    });
 }
 
-std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch) {
+std::vector<ImageAsset> Core::take_pending_image_uploads(uint32_t current_epoch, uint64_t ui_frame, uint32_t* out_epoch) {
     std::lock_guard lk(mu_);
     std::vector<ImageAsset> out;
     if (current_epoch != image_epoch_) {
         image_epoch_ = current_epoch;
-        for (auto& a : images_) a.needs_supply = true;
+        for (auto& a : images_) {
+            if (a.refused) continue;
+            a.needs_supply = true;
+            a.defer_count = 0u;
+            a.retry_after_frame = 0u;
+        }
     }
+    if (out_epoch) *out_epoch = image_epoch_;
     for (auto& a : images_) {
-        if (a.needs_supply) {
+        if (a.needs_supply && !a.refused && ui_frame >= a.retry_after_frame) {
             a.needs_supply = false;
             out.push_back(a);
         }
     }
     return out;
+}
+
+void Core::defer_image_uploads(const uint64_t* pool_keys, size_t count, uint64_t ui_frame, bool made_progress,
+                               uint32_t batch_epoch) {
+    if (!pool_keys || count == 0) return;
+    std::lock_guard lk(mu_);
+    if (batch_epoch != image_epoch_) return;  // epoch moved meanwhile; already re-queued immediately
+    for (size_t i = 0; i < count; ++i) {
+        const uint64_t pk = pool_keys[i];
+        if (!pk) continue;
+        for (auto& a : images_) {
+            if (a.pool_key != pk || a.refused) continue;
+            a.needs_supply = true;
+            if (made_progress) {
+                a.defer_count = 1u;
+            } else if (a.defer_count < 4u) {
+                ++a.defer_count;
+            }
+            const uint32_t shift = a.defer_count > 0u ? (a.defer_count - 1u) : 0u;
+            const uint64_t delay = std::min<uint64_t>(kImageDeferMaxFrames, kImageDeferMinFrames << shift);
+            a.retry_after_frame = ui_frame > std::numeric_limits<uint64_t>::max() - delay
+                                      ? std::numeric_limits<uint64_t>::max()
+                                      : ui_frame + delay;
+            break;
+        }
+    }
+}
+
+bool Core::refuse_image_upload(uint64_t pool_key) {
+    if (!pool_key) return false;
+    std::lock_guard lk(mu_);
+    for (auto& a : images_) {
+        if (a.pool_key != pool_key) continue;
+        if (a.refused) return false;
+        a.refused = true;
+        a.needs_supply = false;
+        return true;
+    }
+    return false;
 }
 
 uint64_t Core::lookup_image_pool_key(KilnOwner owner, uint64_t key) {
@@ -358,7 +410,12 @@ void Core::note_image_epoch_moved(uint32_t new_epoch) {
     std::lock_guard lk(mu_);
     if (new_epoch == image_epoch_) return;
     image_epoch_ = new_epoch;
-    for (auto& a : images_) a.needs_supply = true;
+    for (auto& a : images_) {
+        if (a.refused) continue;
+        a.needs_supply = true;
+        a.defer_count = 0u;
+        a.retry_after_frame = 0u;
+    }
 }
 
 void Core::push_event_locked(const KilnCharEditorEvent& ev) {

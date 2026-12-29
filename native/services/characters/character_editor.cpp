@@ -339,25 +339,34 @@ void release_pool_keys(const uint64_t* keys, size_t n) {
 }
 
 void pump_image_uploads() {
+    const uint64_t frame = g_ui_frame.load(std::memory_order_relaxed);
     uint32_t cur_epoch = 0;
     {
         std::lock_guard lk(g_img_mu);
         cur_epoch = g_img_epoch;
     }
-    if (!g_core.has_pending_image_uploads(cur_epoch)) return;  // every UI frame: no pool is made before an image is
+    if (!g_core.has_pending_image_uploads(cur_epoch, frame)) return;  // every UI frame: no pool is made before an image is
     const KilnNativeImageApi* nimg = ensure_image_pool();
-    if (!nimg || !nimg->supply) return;
     KilnHandle pool = 0;
     {
         std::lock_guard lk(g_img_mu);
         cur_epoch = g_img_epoch;
         pool = g_img_pool;
     }
-    const auto pending = g_core.take_pending_image_uploads(cur_epoch);
-    for (const auto& a : pending) {
-        uint32_t status = 0, why = 0;
-        nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8.data(), a.width * 4u, &status, &why);
-    }
+    g_core.pump_image_uploads(
+        cur_epoch, frame,
+        [nimg, pool](const ImageAsset& a, uint32_t* status, uint32_t* why) -> KilnResult {
+            if (!nimg || !nimg->supply || !pool) {
+                *status = kNativeImageSupplyDeferred;
+                *why = 4u;  // not ready
+                return KILN_OK;
+            }
+            return nimg->supply(pool, a.pool_key, a.width, a.height, a.rgba8.data(), a.width * 4u, status, why);
+        },
+        [](const ImageAsset& a, uint32_t why) {
+            logf(KILN_LOG_WARN, "character_editor: picture key %llu (%ux%u) could not be uploaded: %s",
+                 static_cast<unsigned long long>(a.key), a.width, a.height, native_image_refusal_reason(why));
+        });
 }
 
 uint32_t resolve_native_image_for_widget(KilnOwner owner, uint64_t image_key, const void* widget) {
