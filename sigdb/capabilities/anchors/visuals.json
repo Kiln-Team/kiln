@@ -413,6 +413,18 @@
     "native/services/visuals/preview_subject.cpp#use": [
       "KilnResult use(User user"
     ],
+    "native/services/visuals/strand_slots.cpp#hook_equip_finish": [
+      "void hook_equip_finish"
+    ],
+    "native/services/visuals/strand_slots.cpp#on_client_pre": [
+      "void KILN_CALL on_client_pre"
+    ],
+    "native/services/visuals/strand_slots.cpp#strands_ready": [
+      "void strands_ready(const"
+    ],
+    "native/services/visuals/strand_slots_core.h#Runtime::finish_slice": [
+      "void finish_slice(Game"
+    ],
     "native/services/visuals/visuals.cpp#api_hide_attachments": [
       "g_draw.hook = AttachmentDraw"
     ],

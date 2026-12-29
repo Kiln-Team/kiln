@@ -414,22 +414,29 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         if (!bad_file(f) && Set::parse(f.bytes, f.size, *set, &why)) {
             if (set->number == f.number) {
                 set->name = name_of(f);
-                auto sf = std::make_shared<kst::File>();
-                const char* strand_why = nullptr;
-                if (kst::parse(f.bytes, f.size, *sf, &strand_why)) {
-                    if (sf->has_strands) {
-                        set->has_strands = true;
-                        sf->set.has_strands = true;
-                        sf->set.name = set->name;
-                        strand_nums.push_back(set->number);
-                        strand_files.push_back(std::move(sf));
-                    }
-                } else {
-                    logf(KILN_LOG_WARN, "own bones: ignoring strand data in bone set %.200s: %s (showing rest model)",
-                         set->name.c_str(), strand_why ? strand_why : "invalid extension");
-                    if (strand_why && std::strstr(strand_why, "KST1") != nullptr) {
-                        set->has_strands = true;
-                        strand_nums.push_back(set->number);
+                const size_t table_end = kSetHeaderBytes + static_cast<size_t>(set->own()) * kSetBoneBytes;
+                if (f.size >= table_end + kst::kExtHeaderBytes) {
+                    auto sf = std::make_shared<kst::File>();
+                    const char* strand_why = nullptr;
+                    if (kst::parse(f.bytes, f.size, *sf, &strand_why)) {
+                        if (sf->has_strands) {
+                            set->has_strands = true;
+                            sf->set.has_strands = true;
+                            sf->set.name = set->name;
+                            strand_nums.push_back(set->number);
+                            strand_files.push_back(std::move(sf));
+                        }
+                    } else {
+                        const std::string_view tail(reinterpret_cast<const char*>(f.bytes + table_end), f.size - table_end);
+                        const bool has_kst_hint = tail.find("KST1") != std::string_view::npos ||
+                                                  (strand_why && (std::strstr(strand_why, "KST1") != nullptr ||
+                                                                  std::strstr(strand_why, "strand") != nullptr));
+                        if (has_kst_hint) {
+                            logf(KILN_LOG_WARN, "own bones: ignoring strand data in bone set %.200s: %s (showing rest model)",
+                                 set->name.c_str(), strand_why ? strand_why : "invalid extension");
+                            set->has_strands = true;
+                            strand_nums.push_back(set->number);
+                        }
                     }
                 }
                 sets.push_back(std::move(set));
