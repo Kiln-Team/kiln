@@ -857,6 +857,7 @@ internal static unsafe partial class UiEngine
         var host = MenuHosts.Choose(f.MenuOpen != 0, page);
         var hideKiln = GameHudPlayHide.ShouldHideKilnOverlay(screen, host);
         var hideGameHud = gameHudHidden && screen.State == GameUiState.Play && !screen.CoversWorld && !HudPanels.Arranging;
+        HudMouseKey.SetHidden(hideKiln || hideGameHud);
         RenderDispatch.Frame(ui, screen, gameHudHidden, hideKiln);  // RenderFrameEvent handlers (they draw on the background list, under everything below)
         HudPanels.DrawPreviews(ui);
         ToastFrame(host != MenuHost.None, ui.ButtonHeld(UiMouseButton.Left), screen.Kind, DateTime.UtcNow);

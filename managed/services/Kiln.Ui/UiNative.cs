@@ -1828,6 +1828,7 @@ internal static unsafe class UiNative
         TextStrikeOverride = null;
         OuterRectOverride = null;
         HudHiddenOverride = null;
+        HudMouseKey.SetHidden(false);
         UiHudNativePanels.HiddenFrame = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();

@@ -455,9 +455,9 @@ public sealed unsafe partial class WorldOutlineTests : IDisposable
     }
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void SilhouettePolyline(float* xy, uint count, uint color, float width, int closed, int filled) => _silhouettePolylines++;
-    private static void DrawSilhouettes() => typeof(ThroughWalls).GetMethod("Draw",
+    private static void DrawSilhouettes(bool hidden = false) => typeof(ThroughWalls).GetMethod("Draw",
         System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.Invoke(null,
-        [new UiDraw { Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 1 } }]);
+        [new UiDraw { HiddenFrame = hidden, Frame = new UiNative.Frame { Width = 1920, Height = 1080, DpiScale = 1 } }]);
     private static void PrepareSilhouettes(HashSet<string> rows)
     {
         FakeUiTable.Install();
@@ -503,6 +503,9 @@ public sealed unsafe partial class WorldOutlineTests : IDisposable
         using var high = Ui.World.Outline(Chest, new OutlineOptions { ThroughWalls = true, Priority = 5 });
         Position(low.Handle, RenderNative.OutlineWaiting, (uint)OutlineReason.Outshone);
         Position(high.Handle, RenderNative.OutlineShown, 0);
+        DrawSilhouettes(hidden: true);
+        Assert.Equal(0, _silhouettePolylines);
+        Assert.Null(high.SilhouetteShown);
         DrawSilhouettes();
         Assert.Equal(3, _silhouettePolylines); // one halo, one fill and one edge (0.2.0-dev.32.13), not two requests
         Position(high.Handle, RenderNative.OutlineWaiting, (uint)OutlineReason.SwitchedOff);

@@ -64,6 +64,32 @@ public sealed class HudMouseKitTests : IDisposable
         Assert.Equal(1u, UiEngine.CaptureWanted());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HiddenPanelsGiveTheMouseBackAndPassTheKeyThrough(bool toggle)
+    {
+        using var panel = Panel(_first, "Notes");
+        KeyBindings.HudMouseToggle = toggle;
+        Assert.True(Key());
+        Assert.True(Hud.MouseActive);
+        try
+        {
+            _kiln.Run(() => HudMouseKey.SetHidden(true));
+            Assert.False(Hud.MouseActive);
+            Assert.Empty(Shares);
+            Assert.True(panel.Open);
+            Key(false);
+            Assert.False(Key());
+            Key(false);
+            Assert.Empty(Shares);
+        }
+        finally { _kiln.Run(() => HudMouseKey.SetHidden(false)); }
+        Assert.False(Hud.MouseActive);
+        Assert.True(Key());
+        Assert.True(Hud.MouseActive);
+    }
+
     [Fact]
     public void TwoModsNeedOnlyOneMouseShareAndCanStillWalk()
     {
