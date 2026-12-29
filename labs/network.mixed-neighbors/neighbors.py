@@ -18,6 +18,11 @@ import labbot
 def run(tmp):
     clients = [("older", d.build(tmp / "older", d.SERVER / "client")),
                ("current", d.build(tmp / "current", d.SERVER / "kiln/host"))]
+    for (role, sender), (_, receiver) in (clients, clients[::-1]):
+        path = tmp / (role + ".bin")
+        for cmd, operation in [(sender, role), (receiver, "respond"), (sender, "confirm")]:
+            subprocess.run([*cmd[:2], "hold", operation, path], check=True, timeout=10)
+        d.check(role + " hold snapshot and padded reply cross releases offline", path.stat().st_size == 57)
     with labbot.Lab(int(d.PORT), timeout=18) as lab, ExitStack() as stack:
         bots = [lab.spawn(name, timeout=75) for name, _ in clients]
         peers = []

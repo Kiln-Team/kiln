@@ -125,6 +125,7 @@ sealed class Peer(int port) : INetTransport
 
     static void Main(string[] args)
     {
+        if (args[0] == "hold") { HoldCodec.Run(args[1], args[2]); return; }
         var backend = new Registry();
         Backend.Current = backend;
         ServiceTick.AutoStartEnabled = false;
