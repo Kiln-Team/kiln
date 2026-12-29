@@ -1,4 +1,11 @@
 #nullable enable
+Kiln.CreatureFeet
+Kiln.FeetBlock.LeadFromBody.get -> bool
+Kiln.FeetBlock.LeadFromBody.init -> void
+Kiln.FeetBlock.LeadSeconds.get -> double
+Kiln.FeetBlock.LeadSeconds.init -> void
+Kiln.FeetBlock.LeadSecondsByFoot.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>?
+Kiln.FeetBlock.LeadSecondsByFoot.init -> void
 Kiln.ModelChainBlock.AngleLimits.get -> System.Collections.Generic.IReadOnlyList<double>?
 Kiln.ModelChainBlock.AngleLimits.init -> void
 Kiln.ModelChainBlock.AngularInertia.get -> double?
@@ -87,19 +94,20 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX037]override Kiln.StrandColliders.Equals(object? obj) -> bool
 [KILNX037]override Kiln.StrandColliders.GetHashCode() -> int
 [KILNX037]override Kiln.StrandColliders.ToString() -> string!
-~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool
 [KILNX037]override Kiln.StrandCurve.GetHashCode() -> int
-~[KILNX037]override Kiln.StrandCurve.ToString() -> string
 [KILNX037]static Kiln.BoneSetFemaleBlock.operator !=(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
 [KILNX037]static Kiln.BoneSetFemaleBlock.operator ==(Kiln.BoneSetFemaleBlock? left, Kiln.BoneSetFemaleBlock? right) -> bool
 [KILNX037]static Kiln.StrandBlock.operator !=(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
 [KILNX037]static Kiln.StrandBlock.operator ==(Kiln.StrandBlock? left, Kiln.StrandBlock? right) -> bool
 [KILNX037]static Kiln.StrandColliders.Body.get -> Kiln.StrandColliders!
 [KILNX037]static Kiln.StrandColliders.None.get -> Kiln.StrandColliders!
-[KILNX037]static Kiln.StrandColliders.Of(params Kiln.ClothColliderBlock![]! colliders) -> Kiln.StrandColliders!
 [KILNX037]static Kiln.StrandColliders.Of(System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>! colliders) -> Kiln.StrandColliders!
+[KILNX037]static Kiln.StrandColliders.Of(params Kiln.ClothColliderBlock![]! colliders) -> Kiln.StrandColliders!
 [KILNX037]static Kiln.StrandColliders.operator !=(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool
 [KILNX037]static Kiln.StrandColliders.operator ==(Kiln.StrandColliders? left, Kiln.StrandColliders? right) -> bool
 [KILNX037]static Kiln.StrandCurve.implicit operator Kiln.StrandCurve(double all) -> Kiln.StrandCurve
 [KILNX037]static Kiln.StrandCurve.operator !=(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool
 [KILNX037]static Kiln.StrandCurve.operator ==(Kiln.StrandCurve left, Kiln.StrandCurve right) -> bool
+static Kiln.CreatureFeet.TargetHeight(Kiln.EntityId creature, int leg) -> float?
+~[KILNX037]override Kiln.StrandCurve.Equals(object obj) -> bool
+~[KILNX037]override Kiln.StrandCurve.ToString() -> string

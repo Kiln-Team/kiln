@@ -2312,7 +2312,7 @@
           "size": 136
         }
       },
-      "sha256": "499993e9eea960d04c1a4720212ac2cfcc4109d6c579ab85fd941c7c5d57c250"
+      "sha256": "699f536f7db42d71a077e059eb6f79106ecd0858ad9c89499d53c3ab03c824bb"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -9001,7 +9001,7 @@
           "size": 24
         }
       },
-      "sha256": "3a976147615e29027b9868ca7a403e9840fbb9c20ae68a4e8be22cdd664198f3"
+      "sha256": "9a4022d00f746e98f5bb14e2b304ab91a3e6143fd314d0d718f2dbf21de59c8d"
     },
     "native/core/abi/services/kiln_net.h": {
       "function_macros": [],
@@ -18122,7 +18122,7 @@
     "src/services/kiln_camera.rs": "8af97302b7e427983ef469bca79e3bc026b8cf49eea82f26b3c028d59bca053a",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "98295dd15ee1f8234584ff11117daef3799723be587f8b3d4e355d93acbc6014",
+    "src/services/kiln_character_editor.rs": "020de7c88b02f25cd1e330b0e8ee5cf8802508b559bd029fc507a94664300f34",
     "src/services/kiln_chat.rs": "c55095f560d982d043810b9d3c81720879944ee315b6960862356171bef57deb",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",

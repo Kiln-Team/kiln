@@ -1,1 +1,56 @@
 #nullable enable
+Kiln.ClientRay
+Kiln.ClientRay.ClientRay() -> void
+Kiln.ClientRay.ClientRay(Kiln.WorldPosition From, Kiln.WorldPosition Direction, double Length) -> void
+Kiln.ClientRay.Deconstruct(out Kiln.WorldPosition From, out Kiln.WorldPosition Direction, out double Length) -> void
+Kiln.ClientRay.Direction.get -> Kiln.WorldPosition
+Kiln.ClientRay.Direction.init -> void
+Kiln.ClientRay.Equals(Kiln.ClientRay other) -> bool
+Kiln.ClientRay.From.get -> Kiln.WorldPosition
+Kiln.ClientRay.From.init -> void
+Kiln.ClientRay.Length.get -> double
+Kiln.ClientRay.Length.init -> void
+Kiln.ClientRayMask
+Kiln.ClientRayMask.None = 0 -> Kiln.ClientRayMask
+Kiln.ClientRayMask.Solid = 8 -> Kiln.ClientRayMask
+Kiln.ClientRayMask.World = 1 -> Kiln.ClientRayMask
+Kiln.ClientRayMask.WorldAndSolid = Kiln.ClientRayMask.World | Kiln.ClientRayMask.Solid -> Kiln.ClientRayMask
+Kiln.ClientRayReading
+Kiln.ClientRayReading.ClientRayReading() -> void
+Kiln.ClientRayReading.ClientRayReading(bool Ok, string? Reason, Kiln.ClientRayMask Layer, Kiln.WorldPosition Position, Kiln.WorldPosition Normal, double Distance, double Length, Kiln.EntityId Entity) -> void
+Kiln.ClientRayReading.Deconstruct(out bool Ok, out string? Reason, out Kiln.ClientRayMask Layer, out Kiln.WorldPosition Position, out Kiln.WorldPosition Normal, out double Distance, out double Length, out Kiln.EntityId Entity) -> void
+Kiln.ClientRayReading.Distance.get -> double
+Kiln.ClientRayReading.Distance.init -> void
+Kiln.ClientRayReading.Entity.get -> Kiln.EntityId
+Kiln.ClientRayReading.Entity.init -> void
+Kiln.ClientRayReading.Equals(Kiln.ClientRayReading other) -> bool
+Kiln.ClientRayReading.Free.get -> bool
+Kiln.ClientRayReading.Height.get -> double?
+Kiln.ClientRayReading.Hit.get -> bool
+Kiln.ClientRayReading.Layer.get -> Kiln.ClientRayMask
+Kiln.ClientRayReading.Layer.init -> void
+Kiln.ClientRayReading.Length.get -> double
+Kiln.ClientRayReading.Length.init -> void
+Kiln.ClientRayReading.Normal.get -> Kiln.WorldPosition
+Kiln.ClientRayReading.Normal.init -> void
+Kiln.ClientRayReading.Ok.get -> bool
+Kiln.ClientRayReading.Ok.init -> void
+Kiln.ClientRayReading.Position.get -> Kiln.WorldPosition
+Kiln.ClientRayReading.Position.init -> void
+Kiln.ClientRayReading.Reason.get -> string?
+Kiln.ClientRayReading.Reason.init -> void
+const Kiln.Queries.MaxClientRays = 16 -> int
+override Kiln.ClientRay.GetHashCode() -> int
+override Kiln.ClientRayReading.GetHashCode() -> int
+static Kiln.ClientRay.Down(Kiln.WorldPosition from, double length) -> Kiln.ClientRay
+static Kiln.ClientRay.operator !=(Kiln.ClientRay left, Kiln.ClientRay right) -> bool
+static Kiln.ClientRay.operator ==(Kiln.ClientRay left, Kiln.ClientRay right) -> bool
+static Kiln.ClientRayReading.operator !=(Kiln.ClientRayReading left, Kiln.ClientRayReading right) -> bool
+static Kiln.ClientRayReading.operator ==(Kiln.ClientRayReading left, Kiln.ClientRayReading right) -> bool
+static Kiln.Queries.ClientRayAvailable.get -> bool
+static Kiln.Queries.RaycastClient(Kiln.WorldPosition from, Kiln.WorldPosition direction, double length, Kiln.ClientRayMask mask = Kiln.ClientRayMask.WorldAndSolid, Kiln.EntityId exclude = default(Kiln.EntityId), bool staticOnly = false) -> Kiln.ClientRayReading
+static Kiln.Queries.RaycastClientBatch(System.ReadOnlySpan<Kiln.ClientRay> rays, System.Span<Kiln.ClientRayReading> results, Kiln.ClientRayMask mask = Kiln.ClientRayMask.WorldAndSolid, Kiln.EntityId exclude = default(Kiln.EntityId), bool staticOnly = false) -> void
+~override Kiln.ClientRay.Equals(object obj) -> bool
+~override Kiln.ClientRay.ToString() -> string
+~override Kiln.ClientRayReading.Equals(object obj) -> bool
+~override Kiln.ClientRayReading.ToString() -> string

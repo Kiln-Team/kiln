@@ -8317,7 +8317,6 @@ managed	Kiln.Blocks	Kiln.CreatureBlock.VisibilityRange.get -> double?	0.2.0-dev.
 managed	Kiln.Blocks	Kiln.CreatureBlock.VisibilityRange.init -> void	0.2.0-dev.33.37	0.2.80
 managed	Kiln.Blocks	Kiln.CreatureBlock.Was.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.CreatureBlock.Was.init -> void	<=0.2.0-dev.26	<=0.2.1
-managed	Kiln.Blocks	Kiln.CreatureFeet	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.CreatureFlightStates	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	Kiln.CreatureFlightStates.CreatureFlightStates() -> void	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	Kiln.CreatureFlightStates.CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown) -> void	0.2.0-dev.33	0.2.58
@@ -8841,12 +8840,6 @@ managed	Kiln.Blocks	Kiln.FeetBlock.Along.get -> System.Collections.Generic.IRead
 managed	Kiln.Blocks	Kiln.FeetBlock.Along.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.Equals(Kiln.FeetBlock? other) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.FeetBlock() -> void	0.2.0-dev.33.28	0.2.74
-managed	Kiln.Blocks	Kiln.FeetBlock.LeadFromBody.get -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Blocks	Kiln.FeetBlock.LeadFromBody.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Blocks	Kiln.FeetBlock.LeadSeconds.get -> double	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Blocks	Kiln.FeetBlock.LeadSeconds.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Blocks	Kiln.FeetBlock.LeadSecondsByFoot.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>?	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Blocks	Kiln.FeetBlock.LeadSecondsByFoot.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.FeetBlock.Legs.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.Legs.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.Off.get -> System.Collections.Generic.IReadOnlyList<string!>?	0.2.0-dev.33.28	0.2.74
@@ -15838,7 +15831,6 @@ managed	Kiln.Blocks	static Kiln.CraftGoal.operator ==(Kiln.CraftGoal? left, Kiln
 managed	Kiln.Blocks	static Kiln.Crafting.AddSource(Kiln.EntityId player, Kiln.EntityId container, Kiln.CraftSourceOptions? options = null) -> Kiln.CraftSourceHandle!	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Blocks	static Kiln.CreatureBlock.operator !=(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.CreatureBlock.operator ==(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
-managed	Kiln.Blocks	static Kiln.CreatureFeet.TargetHeight(Kiln.EntityId creature, int leg) -> float?	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	static Kiln.CreatureHitShapes.Get(Kiln.EntityId creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!	0.2.0-dev.33.37	0.2.80
@@ -35477,46 +35469,6 @@ managed	Kiln.Queries	Kiln.CastShape.HalfY.get -> double	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	Kiln.CastShape.HalfZ.get -> double	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	Kiln.CastShape.IsBox.get -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	Kiln.CastShape.YawDegrees.get -> double	0.2.0-dev.33.28	0.2.74
-managed	Kiln.Queries	Kiln.ClientRay	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.ClientRay() -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.ClientRay(Kiln.WorldPosition From, Kiln.WorldPosition Direction, double Length) -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.Deconstruct(out Kiln.WorldPosition From, out Kiln.WorldPosition Direction, out double Length) -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.Direction.get -> Kiln.WorldPosition	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.Direction.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.Equals(Kiln.ClientRay other) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.From.get -> Kiln.WorldPosition	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.From.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.Length.get -> double	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRay.Length.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayMask.None = 0 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayMask.Solid = 8 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayMask.World = 1 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayMask.WorldAndSolid = 9 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.ClientRayReading() -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.ClientRayReading(bool Ok, string? Reason, Kiln.ClientRayMask Layer, Kiln.WorldPosition Position, Kiln.WorldPosition Normal, double Distance, double Length, Kiln.EntityId Entity) -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Deconstruct(out bool Ok, out string? Reason, out Kiln.ClientRayMask Layer, out Kiln.WorldPosition Position, out Kiln.WorldPosition Normal, out double Distance, out double Length, out Kiln.EntityId Entity) -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Distance.get -> double	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Distance.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Entity.get -> Kiln.EntityId	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Entity.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Equals(Kiln.ClientRayReading other) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Free.get -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Height.get -> double?	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Hit.get -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Layer.get -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Layer.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Length.get -> double	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Length.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Normal.get -> Kiln.WorldPosition	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Normal.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Ok.get -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Ok.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Position.get -> Kiln.WorldPosition	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Position.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Reason.get -> string?	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	Kiln.ClientRayReading.Reason.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.CropPart	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Queries	Kiln.CropPart.Crop = 3 -> Kiln.CropPart	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Queries	Kiln.CropPart.None = 1 -> Kiln.CropPart	0.2.0-dev.32.28	0.2.50
@@ -35953,7 +35905,6 @@ managed	Kiln.Queries	const Kiln.Queries.MaxBodyPlacementExclusions = 8 -> int	0.
 managed	Kiln.Queries	const Kiln.Queries.MaxBodyPlacementRays = 10 -> int	0.2.0-dev.33	0.2.58
 managed	Kiln.Queries	const Kiln.Queries.MaxCastLength = 64 -> double	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	const Kiln.Queries.MaxCastSize = 4 -> double	0.2.0-dev.33.28	0.2.74
-managed	Kiln.Queries	const Kiln.Queries.MaxClientRays = 16 -> int	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	const Kiln.Queries.MaxEntities = 4096 -> int	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	const Kiln.Queries.MaxPathDistance = 200 -> double	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	const Kiln.Queries.MaxRayLength = 256 -> double	0.2.0-dev.28	0.2.3
@@ -35969,8 +35920,6 @@ managed	Kiln.Queries	override Kiln.BodyPlacementRequest.Equals(object? obj) -> b
 managed	Kiln.Queries	override Kiln.BodyPlacementRequest.GetHashCode() -> int	0.2.0-dev.33	0.2.58
 managed	Kiln.Queries	override Kiln.BodyPlacementRequest.ToString() -> string!	0.2.0-dev.33	0.2.58
 managed	Kiln.Queries	override Kiln.CastShape.GetHashCode() -> int	0.2.0-dev.33.28	0.2.74
-managed	Kiln.Queries	override Kiln.ClientRay.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	override Kiln.ClientRayReading.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	override Kiln.CropResult.Equals(object? obj) -> bool	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Queries	override Kiln.CropResult.GetHashCode() -> int	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Queries	override Kiln.CropResult.ToString() -> string!	0.2.0-dev.32.28	0.2.50
@@ -36039,11 +35988,6 @@ managed	Kiln.Queries	static Kiln.CastShape.Ball(double radius) -> Kiln.CastShape
 managed	Kiln.Queries	static Kiln.CastShape.Box(double halfX, double halfY, double halfZ, double yawDegrees = 0) -> Kiln.CastShape	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	static Kiln.CastShape.operator !=(Kiln.CastShape left, Kiln.CastShape right) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	static Kiln.CastShape.operator ==(Kiln.CastShape left, Kiln.CastShape right) -> bool	0.2.0-dev.33.28	0.2.74
-managed	Kiln.Queries	static Kiln.ClientRay.Down(Kiln.WorldPosition from, double length) -> Kiln.ClientRay	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	static Kiln.ClientRay.operator !=(Kiln.ClientRay left, Kiln.ClientRay right) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	static Kiln.ClientRay.operator ==(Kiln.ClientRay left, Kiln.ClientRay right) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	static Kiln.ClientRayReading.operator !=(Kiln.ClientRayReading left, Kiln.ClientRayReading right) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	static Kiln.ClientRayReading.operator ==(Kiln.ClientRayReading left, Kiln.ClientRayReading right) -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	static Kiln.CropResult.operator !=(Kiln.CropResult? left, Kiln.CropResult? right) -> bool	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Queries	static Kiln.CropResult.operator ==(Kiln.CropResult? left, Kiln.CropResult? right) -> bool	0.2.0-dev.32.28	0.2.50
 managed	Kiln.Queries	static Kiln.Crops.All(Kiln.WorldPosition? near = null, double radius = 0) -> System.Collections.Generic.IReadOnlyList<Kiln.CropResult!>!	0.2.0-dev.32.28	0.2.50
@@ -36062,7 +36006,6 @@ managed	Kiln.Queries	static Kiln.Queries.CanReach(Kiln.QueryPathRequest! request
 managed	Kiln.Queries	static Kiln.Queries.CancelPath(ulong request) -> Kiln.QueryCancelResult!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.CellsAvailable.get -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	static Kiln.Queries.CheckBodyPlacement(Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult	0.2.0-dev.33	0.2.58
-managed	Kiln.Queries	static Kiln.Queries.ClientRayAvailable.get -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	static Kiln.Queries.EntitiesInBox(Kiln.WorldPosition center, Kiln.WorldPosition halfExtents, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.EntitiesInSphere(Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.EntitiesInSphereWith(string! component, Kiln.WorldPosition center, double radius, Kiln.EntityId exclude = default(Kiln.EntityId), int max = 4096) -> Kiln.EntityQueryResult!	0.2.0-dev.33.37	0.2.80
@@ -36072,8 +36015,6 @@ managed	Kiln.Queries	static Kiln.Queries.GroundHeight(Kiln.WorldKind world, Kiln
 managed	Kiln.Queries	static Kiln.Queries.LineOfSightBetween(Kiln.WorldPosition from, Kiln.WorldPosition to, Kiln.LineOfSight sight = Kiln.LineOfSight.Voxels, byte realm = 0) -> Kiln.VoxelSightResult!	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Queries	static Kiln.Queries.PlayableBounds() -> Kiln.PlayableBoundsReading!	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	static Kiln.Queries.RayUsage() -> Kiln.RayBudgetUsage?	0.2.0-dev.33.37	0.2.80
-managed	Kiln.Queries	static Kiln.Queries.RaycastClient(Kiln.WorldPosition from, Kiln.WorldPosition direction, double length, Kiln.ClientRayMask mask = Kiln.ClientRayMask.WorldAndSolid, Kiln.EntityId exclude = default(Kiln.EntityId), bool staticOnly = false) -> Kiln.ClientRayReading	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	static Kiln.Queries.RaycastClientBatch(System.ReadOnlySpan<Kiln.ClientRay> rays, System.Span<Kiln.ClientRayReading> results, Kiln.ClientRayMask mask = Kiln.ClientRayMask.WorldAndSolid, Kiln.EntityId exclude = default(Kiln.EntityId), bool staticOnly = false) -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	static Kiln.Queries.RaycastVoxels(Kiln.WorldPosition from, Kiln.WorldPosition to, byte realm = 0) -> Kiln.VoxelRayResult!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.RequestPath(Kiln.QueryPathRequest! request) -> Kiln.QueryPathTicket!	0.2.0-dev.28	0.2.3
 managed	Kiln.Queries	static Kiln.Queries.RevalidateBodyPlacement(Kiln.BodyPlacementCandidate! candidate, Kiln.BodyPlacementRequest! request) -> Kiln.BodyPlacementResult	0.2.0-dev.33	0.2.58
@@ -36116,10 +36057,6 @@ managed	Kiln.Queries	static Kiln.WaterReading.operator ==(Kiln.WaterReading? lef
 managed	Kiln.Queries	static readonly Kiln.BlinkOptions.Default -> Kiln.BlinkOptions!	0.2.0-dev.32.37	0.2.56
 managed	Kiln.Queries	~override Kiln.CastShape.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	~override Kiln.CastShape.ToString() -> string	0.2.0-dev.33.28	0.2.74
-managed	Kiln.Queries	~override Kiln.ClientRay.Equals(object obj) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	~override Kiln.ClientRay.ToString() -> string	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	~override Kiln.ClientRayReading.Equals(object obj) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.Queries	~override Kiln.ClientRayReading.ToString() -> string	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	~override Kiln.GroundHeightReading.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	~override Kiln.GroundHeightReading.ToString() -> string	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Queries	~override Kiln.ShapeCastReading.Equals(object obj) -> bool	0.2.0-dev.33.28	0.2.74
@@ -46486,19 +46423,6 @@ managed	Kiln.TestKit	Kiln.TestKit.FakeChatMessage.Consumed.get -> bool	0.2.0-dev
 managed	Kiln.TestKit	Kiln.TestKit.FakeChatMessage.Player.get -> Kiln.TestKit.FakePlayer?	0.2.0-dev.27	0.2.2
 managed	Kiln.TestKit	Kiln.TestKit.FakeChatMessage.Step.get -> ulong	0.2.0-dev.27	0.2.2
 managed	Kiln.TestKit	Kiln.TestKit.FakeChatMessage.Text.get -> string!	0.2.0-dev.27	0.2.2
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Deconstruct(out Kiln.WorldPosition Min, out Kiln.WorldPosition Max, out Kiln.EntityId Entity, out bool Moving) -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Entity.get -> Kiln.EntityId	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Entity.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Equals(Kiln.TestKit.FakeClientProp other) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.FakeClientProp() -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.FakeClientProp(Kiln.WorldPosition Min, Kiln.WorldPosition Max, Kiln.EntityId Entity = default(Kiln.EntityId), bool Moving = false) -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Max.get -> Kiln.WorldPosition	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Max.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Min.get -> Kiln.WorldPosition	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Min.init -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Moving.get -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.FakeClientProp.Moving.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.TestKit	Kiln.TestKit.FakeClientSkillNode	0.2.0-dev.31.13	0.2.22
 managed	Kiln.TestKit	Kiln.TestKit.FakeClientSkillNode.ClassAlignment.get -> int	0.2.0-dev.31.13	0.2.22
 managed	Kiln.TestKit	Kiln.TestKit.FakeClientSkillNode.ClassAlignment.set -> void	0.2.0-dev.31.13	0.2.22
@@ -47733,12 +47657,6 @@ managed	Kiln.TestKit	Kiln.TestKit.HarnessPrograms.Marks.get -> System.Collection
 managed	Kiln.TestKit	Kiln.TestKit.HarnessPrograms.Names.get -> System.Collections.Generic.IReadOnlyList<string!>!	0.2.0-dev.29	0.2.4
 managed	Kiln.TestKit	Kiln.TestKit.HarnessPrograms.Updates(string! program) -> int	0.2.0-dev.29	0.2.4
 managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries	0.2.0-dev.28	0.2.3
-managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.ClientGround.get -> double?	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.ClientGround.set -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.ClientProps.get -> System.Collections.Generic.IReadOnlyList<Kiln.TestKit.FakeClientProp>!	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.ClientProps.set -> void	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.ClientRayReady.get -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.ClientRayReady.set -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.MaxRaysPerStep.get -> int	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.MaxRaysPerStep.set -> void	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	Kiln.TestKit.HarnessQueries.OpenPaths.get -> int	0.2.0-dev.28	0.2.3
@@ -48348,7 +48266,6 @@ managed	Kiln.TestKit	override Kiln.TestKit.FakeBlobRegistration.GetHashCode() ->
 managed	Kiln.TestKit	override Kiln.TestKit.FakeCameraCall.GetHashCode() -> int	0.2.0-dev.31	0.2.17
 managed	Kiln.TestKit	override Kiln.TestKit.FakeChatLine.ToString() -> string!	0.2.0-dev.27	0.2.2
 managed	Kiln.TestKit	override Kiln.TestKit.FakeChatMessage.ToString() -> string!	0.2.0-dev.27	0.2.2
-managed	Kiln.TestKit	override Kiln.TestKit.FakeClientProp.GetHashCode() -> int	0.2.0-dev.33.43	0.2.83
 managed	Kiln.TestKit	override Kiln.TestKit.FakeControlCall.Equals(object? obj) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	override Kiln.TestKit.FakeControlCall.GetHashCode() -> int	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	override Kiln.TestKit.FakeControlCall.ToString() -> string!	0.2.0-dev.28	0.2.3
@@ -48462,8 +48379,6 @@ managed	Kiln.TestKit	static Kiln.TestKit.FakeBlobRegistration.operator !=(Kiln.T
 managed	Kiln.TestKit	static Kiln.TestKit.FakeBlobRegistration.operator ==(Kiln.TestKit.FakeBlobRegistration left, Kiln.TestKit.FakeBlobRegistration right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	static Kiln.TestKit.FakeCameraCall.operator !=(Kiln.TestKit.FakeCameraCall left, Kiln.TestKit.FakeCameraCall right) -> bool	0.2.0-dev.31	0.2.17
 managed	Kiln.TestKit	static Kiln.TestKit.FakeCameraCall.operator ==(Kiln.TestKit.FakeCameraCall left, Kiln.TestKit.FakeCameraCall right) -> bool	0.2.0-dev.31	0.2.17
-managed	Kiln.TestKit	static Kiln.TestKit.FakeClientProp.operator !=(Kiln.TestKit.FakeClientProp left, Kiln.TestKit.FakeClientProp right) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	static Kiln.TestKit.FakeClientProp.operator ==(Kiln.TestKit.FakeClientProp left, Kiln.TestKit.FakeClientProp right) -> bool	0.2.0-dev.33.43	0.2.83
 managed	Kiln.TestKit	static Kiln.TestKit.FakeControlCall.operator !=(Kiln.TestKit.FakeControlCall? left, Kiln.TestKit.FakeControlCall? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	static Kiln.TestKit.FakeControlCall.operator ==(Kiln.TestKit.FakeControlCall? left, Kiln.TestKit.FakeControlCall? right) -> bool	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	static Kiln.TestKit.FakeCraftSourceRegistration.operator !=(Kiln.TestKit.FakeCraftSourceRegistration? left, Kiln.TestKit.FakeCraftSourceRegistration? right) -> bool	0.2.0-dev.30.6	0.2.15
@@ -48590,8 +48505,6 @@ managed	Kiln.TestKit	~override Kiln.TestKit.FakeBlobRegistration.Equals(object o
 managed	Kiln.TestKit	~override Kiln.TestKit.FakeBlobRegistration.ToString() -> string	0.2.0-dev.28	0.2.3
 managed	Kiln.TestKit	~override Kiln.TestKit.FakeCameraCall.Equals(object obj) -> bool	0.2.0-dev.31	0.2.17
 managed	Kiln.TestKit	~override Kiln.TestKit.FakeCameraCall.ToString() -> string	0.2.0-dev.31	0.2.17
-managed	Kiln.TestKit	~override Kiln.TestKit.FakeClientProp.Equals(object obj) -> bool	0.2.0-dev.33.43	0.2.83
-managed	Kiln.TestKit	~override Kiln.TestKit.FakeClientProp.ToString() -> string	0.2.0-dev.33.43	0.2.83
 managed	Kiln.TestKit	~override Kiln.TestKit.FakeEcall.Equals(object obj) -> bool	0.2.0-dev.29	0.2.4
 managed	Kiln.TestKit	~override Kiln.TestKit.FakeEcall.ToString() -> string	0.2.0-dev.29	0.2.4
 managed	Kiln.TestKit	~override Kiln.TestKit.FakeExplosion.Equals(object obj) -> bool	0.2.0-dev.33.3	0.2.61
@@ -57793,7 +57706,6 @@ native	services/kiln_progress.h	services/kiln_progress.h:KilnProgressApi:end	0.2
 native	services/kiln_progress.h	services/kiln_progress.h:KilnProgressApi:mark	0.2.0-dev.27	0.2.2
 native	services/kiln_progress.h	services/kiln_progress.h:KilnProgressApi:step	0.2.0-dev.27	0.2.2
 native	services/kiln_progress.h	services/kiln_progress.h:KilnProgressApi:update	0.2.0-dev.22	0.2.0
-native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:client_rays	0.2.0-dev.33.43	0.2.83
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:colliders_by	0.2.0-dev.33.37	0.2.80
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:coverage	0.2.0-dev.33.3	0.2.61
 native	services/kiln_queries.h	services/kiln_queries.h:KilnQueriesApi:door_bind	0.2.0-dev.32.23	0.2.47
