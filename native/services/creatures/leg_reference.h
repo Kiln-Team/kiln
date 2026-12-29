@@ -25,7 +25,7 @@ inline bool aim(const LegConfig& leg, const LiveTuning& tune, const FrameInput& 
         const float l = length(projected(a, hinge)), r = length(projected(b, hinge));
         const float d = std::clamp(length(want), leg.min_reach_m, leg.max_reach_m), z = dot(chord, hinge);
         float start, joint;
-        if (!bend(a, b, hinge, start) || !hinge_bend(leg, joints, 1, local, joint)) return false;
+        if (!bend(a, b, hinge, start) || !hinge_bend(leg, joints, pose, 1, local, joint)) return false;
         const float cosine = (d*d - z*z - l*l - r*r) / (2*l*r);
         const float angle = std::acos(std::clamp(cosine, -1.f, 1.f)) * kRadToDeg;
         const float target = std::copysign(angle, std::abs(start) > 0.01f ? start : h.fold_weight);
@@ -63,7 +63,7 @@ inline bool aim(const LegConfig& leg, const LiveTuning& tune, const FrameInput& 
         const auto& h = leg.hinges[k];
         const Vec3 local = carried(rest_turn(joints, leg.joints[k-1]), h.axis);
         float current;
-        if (!hinge_bend(leg, joints, k, local, current)) return false;
+        if (!hinge_bend(leg, joints, pose, k, local, current)) return false;
         const float correction = std::clamp(current, h.min_deg, h.max_deg) - current;
         if (correction != 0) j.rot = normalized(product(turn(local, correction), j.rot));
     }

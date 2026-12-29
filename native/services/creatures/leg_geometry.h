@@ -9,6 +9,7 @@ using namespace kiln::leg_walk;
 inline Vec3 add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline Vec3 mul(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline Vec3 mul(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline Vec3 cross(Vec3 a, Vec3 b) {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
@@ -47,11 +48,12 @@ inline bool bend(Vec3 a, Vec3 b, Vec3 axis, float& deg) {
 struct Transform {
     Vec3 p{};
     Quat q{};
-    float scale = 1;
+    Vec3 scale{1, 1, 1};
 };
+// Scales go per axis, as the planner composes them: compressed clips leave each axis a little apart.
 inline Transform child(Transform parent, const Joint& j) {
     return {add(parent.p, rotate(parent.q, mul(j.pos, parent.scale))), normalized(product(parent.q, j.rot)),
-            parent.scale * j.scale.x};
+            mul(parent.scale, j.scale)};
 }
 // Parents and traversal length have already been checked by the adapter.
 inline Transform model(const Joint* joints, int index) {
@@ -71,27 +73,33 @@ inline Quat rest_turn(const Joint* joints, int index) {
 // The hinge axis belongs to the rest pose and is carried by the joint above, so in that joint's own
 // frame it never moves. A bend then depends on the joint's own turn alone, whatever the base does.
 inline Vec3 carried(Quat above_rest, Vec3 axis) { return rotate(inverse(above_rest), axis); }
-inline bool hinge_bend(const LegConfig& leg, const Joint* joints, int k, Vec3 local_axis, float& deg) {
+// pose: this chain's chain_pose, for the scale each segment has there.
+inline bool hinge_bend(const LegConfig& leg, const Joint* joints, const Transform* pose, int k, Vec3 local_axis, float& deg) {
     const Joint& j = joints[leg.joints[k]];
-    return bend(j.pos, rotate(j.rot, joints[leg.joints[k+1]].pos), local_axis, deg);
+    return bend(mul(j.pos, pose[k-1].scale), rotate(normalized(j.rot), mul(joints[leg.joints[k+1]].pos, pose[k].scale)),
+                local_axis, deg);
 }
 inline void chain_pose(const LegConfig& leg, const Joint* joints, Transform* out) {
     out[0] = model(joints, leg.joints[0]);
     for (int k = 1; k < leg.joint_count; ++k) out[k] = child(out[k-1], joints[leg.joints[k]]);
 }
+// Room for the last check. The planner sees the pose before the other nodes, the check the one after them, and
+// compression moves lengths and scales by up to 0.1 % in between. Nobody sees a tenth of a degree.
+constexpr float kAngleSlackDeg = 0.1f, kReachSlack = 0.003f;
 // rest: every joint's rest rotation in rig space, the host's own copy.
 inline bool legal(const LegConfig& leg, const Quat* rest, const Joint* joints, Quat mixed_base) {
     Transform pose[kMaxChainJoints];
     chain_pose(leg, joints, pose);
     const float cosine = std::abs(dot(normalized(mixed_base), pose[0].q)); // mixed_base is in rig space
-    if (!(cosine + 1.e-6f >= std::cos(leg.max_hip_swing_deg * (kDegToRad / 2)))) return false;
+    if (!(cosine + 1.e-6f >= std::cos((leg.max_hip_swing_deg + kAngleSlackDeg) * (kDegToRad / 2)))) return false;
     const float reach = length(sub(pose[leg.ankle_index].p, pose[0].p));
-    if (!(reach > 0 && reach + 0.001f >= leg.min_reach_m && reach <= leg.max_reach_m + 0.001f)) return false;
+    const float room = 0.001f + kReachSlack * reach;
+    if (!(reach > 0 && reach + room >= leg.min_reach_m && reach <= leg.max_reach_m + room)) return false;
     for (int k = 1; k + 1 < leg.joint_count; ++k) {
         const auto& h = leg.hinges[k];
         float deg;
-        if (!hinge_bend(leg, joints, k, carried(rest[leg.joints[k-1]], h.axis), deg) ||
-            deg < h.min_deg - 0.001f || deg > h.max_deg + 0.001f) return false;
+        if (!hinge_bend(leg, joints, pose, k, carried(rest[leg.joints[k-1]], h.axis), deg) ||
+            deg < h.min_deg - kAngleSlackDeg || deg > h.max_deg + kAngleSlackDeg) return false;
     }
     return true;
 }

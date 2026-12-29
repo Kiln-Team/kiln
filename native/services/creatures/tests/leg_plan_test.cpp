@@ -145,12 +145,64 @@ void carried_axis() {
         c.mixed[2].rot = turn({-1, 0, 0}, -60);
         assert(c.run());
         float solved;
-        assert(hinge_bend(leg, c.scratch, 1, {-1, 0, 0}, solved) && solved >= -120.01f && solved <= -29.99f);
+        assert(hinge_bend(leg, c.scratch, pose, 1, {-1, 0, 0}, solved) && solved >= -120.01f && solved <= -29.99f);
         // A clip beyond its own limit comes back to the edge, about the same carried axis.
         c.mixed[2].rot = turn({-1, 0, 0}, -10);
         assert(c.run());
-        assert(hinge_bend(leg, c.scratch, 1, {-1, 0, 0}, solved) && solved >= -120.01f && solved <= -29.99f);
+        assert(hinge_bend(leg, c.scratch, pose, 1, {-1, 0, 0}, solved) && solved >= -120.01f && solved <= -29.99f);
     }
+}
+// Real clips: compression leaves every joint's scale a little uneven. Such a frame must pass, and a knee
+// that the planner put exactly on its limit, in the scaled pose, must pass the check afterwards.
+void uneven_scales() {
+    for (const float size : {1.f, 1.2f, 0.5f, 1.5f}) {
+        Course c;
+        auto& leg = c.rig.config.legs[0];
+        leg.max_reach_m = 4;
+        c.rig.config.leg_tuning[0].ray_max_down_m = 20;
+        c.mixed[1].pos.y = 2 * size;
+        for (int j = 0; j < c.rig.count; ++j) {
+            const Vec3 noise[]{{1.0002263f, 0.9997488f, 0.9999764f}, {0.999f, 1.001f, 1}, {1.001f, 1, 0.999f}};
+            c.mixed[j].scale = mul(noise[j % 3], j == 1 ? size : 1.f);
+        }
+        for (float bend_deg : {-60.f, -119.9999f, -150.f}) {
+            c.mixed[2].rot = turn({-1, 0, 0}, bend_deg);
+            c.mixed[3].pos = {0, -0.8f, 0.6f};
+            assert(c.run([&](const RigConfig& r, CreatureState& s, const FrameInput& f, Joint* j, int n, GroundQueryFn q, void* ctx) {
+                auto o = step(r, s, f, j, n, q, ctx);
+                Transform pose[kMaxChainJoints];
+                chain_pose(leg, j, pose);
+                float now;
+                assert(hinge_bend(leg, j, pose, 1, {-1, 0, 0}, now));
+                j[2].rot = normalized(product(turn({-1, 0, 0}, -120 - now), j[2].rot));
+                assert(hinge_bend(leg, j, pose, 1, {-1, 0, 0}, now) && std::abs(now + 120) < 0.001f);
+                return o;
+            }));
+            assert(c.commit(true));
+            // The final pose has noise of its own. The planned knee stands on its limit and is still taken.
+            std::copy_n(c.mixed, c.rig.count, c.post);
+            c.post[2].scale = {size > 1 ? 1.001f : 0.999f, 1, 1};
+            c.post[3].pos.z *= 1.001f;
+            assert(c.run() && finish(c.rig, c.key, c.frame, c.prev, c.trial, c.mixed, c.post, true) && c.trial.output.active);
+        }
+        c.mixed[2].scale.y *= 1.01f;
+        assert(!c.run() && !c.casts);
+    }
+}
+// A turn whose length is only just accepted is measured like the unit turn it stands for.
+void loose_turns() {
+    Course c;
+    auto& leg = c.rig.config.legs[0];
+    leg.hinges[1] = {{1, 0, 0}, 0, 90, 1};
+    const auto q = turn({1, 0, 0}, 90.2f);
+    const float length = std::sqrt(0.9981f);
+    c.mixed[2].rot = {q.x * length, q.y * length, q.z * length, q.w * length};
+    assert(unit(c.mixed[2].rot));
+    Transform pose[kMaxChainJoints];
+    chain_pose(leg, c.mixed, pose);
+    float bend_deg;
+    assert(hinge_bend(leg, c.mixed, pose, 1, {1, 0, 0}, bend_deg) && std::abs(bend_deg - 90.2f) < 0.001f);
+    assert(!legal(leg, c.rig.rest, c.mixed, pose[0].q));
 }
 void cold_start() {
     Course c;
@@ -231,6 +283,8 @@ void transient() {
 int main() {
     checks();
     carried_axis();
+    uneven_scales();
+    loose_turns();
     cold_start();
     std::thread a(transient), b(transient);
     a.join();

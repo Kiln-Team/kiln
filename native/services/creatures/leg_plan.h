@@ -96,8 +96,10 @@ inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
     const double limit = std::min(3., 0.25 + 50.e-9 * static_cast<double>(now.ns - p.ns));
     return x*x + y*y + z*z <= limit*limit;
 }
+// Compressed clips move each axis of a joint's scale on its own: 0.0005 in one clip, twice that in a blend of two.
 inline bool uniform(Vec3 s) {
-    return s.x > 0.0001f && s.x <= 100 && std::abs(s.x-s.y) < 0.0001f && std::abs(s.x-s.z) < 0.0001f;
+    const float slack = 0.005f * std::max(1.f, s.x);
+    return std::min({s.x, s.y, s.z}) > 0.0001f && s.x <= 100 && std::abs(s.x-s.y) <= slack && std::abs(s.x-s.z) <= slack;
 }
 inline bool valid_input(const Rig& r, const FrameInput& f, const Joint* in) {
     if (!finite(f.body_pos) || !unit(f.body_rot) || !uniform(f.body_scale) || !(f.weight > 0 && f.weight <= 1)) return false;
