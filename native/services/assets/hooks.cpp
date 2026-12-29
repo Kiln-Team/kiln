@@ -804,15 +804,17 @@ std::atomic<HANDLE> g_opened[kOpenSlots] = {};
 // import went past Kiln's hook (on_io_create_override says so).
 std::atomic<uint32_t> g_container_opens{0};
 
-// hk_CloseHandle runs this for every handle the game closes, on any thread: a plain read first, so a handle that is no
-// candidate costs no locked write to the slots' shared cache line (a failed compare-exchange still takes the line).
-bool take_opened(HANDLE h) {
-    for (auto& s : g_opened) {
-        if (s.load(std::memory_order_relaxed) != h) continue;
-        HANDLE cur = h;
-        if (s.compare_exchange_strong(cur, nullptr)) return true;
-    }
+// Keep a candidate visible until both handles are published. During that short interval a close
+// (which can be of the as-yet unknown port) must also go through the gate.
+bool opened(HANDLE file = nullptr) {
+    for (auto& s : g_opened)
+        if (HANDLE h = s.load(); h && (!file || h == file)) return true;
     return false;
+}
+
+void forget_opened(HANDLE file) {
+    for (auto& s : g_opened)
+        if (s.load() == file) s.store(nullptr);  // only the gate removes a candidate
 }
 
 HANDLE WINAPI hk_CreateFileW(LPCWSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disp,
@@ -876,16 +878,17 @@ Answers& answers() {
 
 // Only an open of Kiln's container that joins a completion port is answered (the game's ReadFile + IOCP queue).
 HANDLE WINAPI hk_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR key, DWORD threads) {
+    if (!file || file == INVALID_HANDLE_VALUE || !opened(file)) return g_CreateIoCompletionPort(file, port, key, threads);
+    std::lock_guard lock(answers().gate);
     HANDLE r = g_CreateIoCompletionPort(file, port, key, threads);
-    if (file && file != INVALID_HANDLE_VALUE && r && take_opened(file)) {
-        auto& a = answers();
-        std::lock_guard lock(a.gate);
-        if (g_file.load()) return r;  // never replace an active pair underneath its pending reads
+    if (!r || !opened(file)) return r;
+    if (!g_file.load()) {  // never replace an active pair underneath its pending reads
         g_port.store(r, std::memory_order_release);
         g_port_key.store(key, std::memory_order_release);
         g_file.store(file, std::memory_order_release);
         LOGI("assets: Kiln's container joined the IO completion port %p (key %llu)", r, static_cast<unsigned long long>(key));
     }
+    forget_opened(file);
     return r;
 }
 
@@ -893,25 +896,22 @@ HANDLE WINAPI hk_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR key,
 // gets the same value is the game's, never Kiln's.
 BOOL WINAPI hk_CloseHandle(HANDLE h) {
     if (h && h != INVALID_HANDLE_VALUE) {
-        (void)take_opened(h);
-        if (h == g_file.load() || h == g_port.load()) {
+        if (opened() || h == g_file.load() || h == g_port.load()) {
             auto& a = answers();
-            ReadQueue::Dropped dropped;
+            size_t skipped = 0;
             uint64_t retiring = 0;
             {
                 std::lock_guard lock(a.gate);
+                forget_opened(h);
                 if (h == g_file.load() || h == g_port.load()) {
                     retiring = g_read_generation.fetch_add(1);
                     g_file.store(nullptr);
                     g_port.store(nullptr);
-                    a.ordinary.discard(dropped);
-                    a.rotating.discard(dropped);
+                    skipped = a.ordinary.discard() + a.rotating.discard();
                 }
             }
             if (retiring) {
                 const auto until = std::chrono::steady_clock::now() + a.limit;
-                const size_t skipped = dropped.size();
-                dropped.clear();
                 const bool idle = a.ordinary.finished(retiring, until) && a.rotating.finished(retiring, until);
                 LOGI("assets: the game closed Kiln's container (handle %p, %zu queued reads dropped)", h, skipped);
                 if (!idle) LOGW("assets: a mod file read is still running at close, its result will be discarded");

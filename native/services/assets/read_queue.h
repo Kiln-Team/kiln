@@ -21,7 +21,7 @@ class ReadQueue {
     };
     std::mutex mu_;
     std::condition_variable changed_;
-    std::list<Job> jobs_;
+    std::list<Job> jobs_, discarded_;
     unsigned workers_ = 0;
     struct Running {
         uint64_t generation = 0;
@@ -52,6 +52,16 @@ class ReadQueue {
     void run(unsigned slot) {
         std::unique_lock lock(mu_);
         for (;;) {
+            if (!discarded_.empty()) {
+                // Releasing the final reference can itself close a file on a stuck drive. Keep that
+                // off the game's closing thread and outside both locks. Never invoke a retired job.
+                auto drop = std::move(discarded_.front().run);
+                discarded_.pop_front();
+                lock.unlock();
+                drop = nullptr;
+                lock.lock();
+                continue;
+            }
             if (jobs_.empty()) {
                 changed_.wait(lock);
                 continue;
@@ -114,11 +124,13 @@ public:
         return true;
     }
 
-    using Dropped = std::list<Job>;
-    void discard(Dropped& dropped) {
+    size_t discard() {
         std::lock_guard lock(mu_);
-        dropped.splice(dropped.end(), jobs_);
+        const auto count = jobs_.size();
+        discarded_.splice(discarded_.end(), jobs_);
         last_ = 0;
+        changed_.notify_all();
+        return count;
     }
 
     bool finished(uint64_t generation, Clock::time_point until) {
