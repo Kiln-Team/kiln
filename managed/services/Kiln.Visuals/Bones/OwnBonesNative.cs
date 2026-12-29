@@ -373,7 +373,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         var bindGlobals = new double[PlayerJoints][];
         for (var i = 0; i < PlayerJoints; i++)
         {
-            if (!TryInvertAffine34(invBinds[i], out var g)) return fromDefault;
+            if (!TryInvertAffine34(invBinds[i], out var g)) return null;
             bindGlobals[i] = g;
         }
 
@@ -395,7 +395,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             if (p != ushort.MaxValue && p >= i) return false;
             globals[i] = p == ushort.MaxValue ? m : Mul34(globals[p], m);
             for (var k = 0; k < 12; k++)
-                if (!double.IsFinite(globals[i][k]) || Math.Abs(globals[i][k] - bindGlobals[i][k]) > tolerance)
+                if (!double.IsFinite(globals[i][k]) || !double.IsFinite(bindGlobals[i][k]) ||
+                    Math.Abs(globals[i][k] - bindGlobals[i][k]) > tolerance)
                     return false;
         }
         return true;
@@ -412,7 +413,8 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             var local = p == ushort.MaxValue ? bindGlobals[i] : Mul34(invBinds[p], bindGlobals[i]);
             if (!TryDecomposeTrs34(local, out rows[i])) return null;
         }
-        return rows;
+        // A sheared matrix can yield a quaternion but cannot be represented by this joint layout.
+        return DefaultMatchesBind(rows, parents, bindGlobals, tolerance: 1e-4) ? rows : null;
     }
 
     private static double[] Trs34(RestJointRow j)
