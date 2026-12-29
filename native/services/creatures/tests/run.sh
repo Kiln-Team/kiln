@@ -92,6 +92,11 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 "$KILN_OUT/creatures-tests/anim-screen-test"
 "$KILN_OUT/creatures-tests/anim-state-test"
 
+# One foot in world space, with a callback for the forward ray.
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all \
+    "$here/foot_lead_test.cpp" -o "$KILN_OUT/creatures-tests/foot-lead-test"
+"$KILN_OUT/creatures-tests/foot-lead-test"
+
 # Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37)): the walk and both calls over made-up graphs, instances and worlds
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_time_test.cpp" -o "$KILN_OUT/creatures-tests/anim-time-test"
