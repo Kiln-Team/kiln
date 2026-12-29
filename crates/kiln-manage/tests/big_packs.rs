@@ -52,8 +52,7 @@ fn creator(dirs: &DataDirs, t: &Path, version: &str, mib: usize) -> profile::Pro
     assert!(r.skipped.is_empty(), "{:?}", r.skipped);
     let m = &r.imported[0];
     p.mods.kiln = vec![ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), enabled: true }];
-    profile::save(dirs, &p).unwrap();
-    p
+    profile::save(dirs, &p).unwrap()
 }
 
 fn request(p: &profile::Profile, version: &str) -> BuildRequest {
