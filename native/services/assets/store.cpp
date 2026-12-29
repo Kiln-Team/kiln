@@ -3192,6 +3192,44 @@ void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash
         if (g_blobs[i].owner == owner && g_blobs[i].hash == h) return void(g_blobs[i].for_mod.assign(mod));
 }
 
+// The close hook was replaced between manifest load and queue creation. Read only the original
+// handles, once per backing (sounds can have two keys), outside the lock and any reader guard.
+void store_restore_blob_memory() {
+    auto discard = [](uint8_t* p) { ::operator delete(p); };
+    struct Copy {
+        size_t size;
+        std::unique_ptr<uint8_t, decltype(discard)> bytes;
+        const uint8_t* published = nullptr;
+    };
+    std::unordered_map<std::shared_ptr<const BlobFile>, Copy> copies;
+    {
+        std::lock_guard lock(g_mu);
+        for (const auto& b : g_blobs) if (b.file) copies.try_emplace(b.file, Copy{b.size, {}});
+    }
+    if (copies.empty()) return;
+    LOGW("assets: another DLL replaced the close hook before the game opened its queue. Keeping mod files in memory");
+    for (auto& [file, copy] : copies) {
+        copy.bytes.reset(keep_alloc(copy.size));
+        std::string why;
+        if (!copy.bytes || !file->read(0, copy.bytes.get(), copy.size, &why)) {
+            LOGW("assets: cannot keep %s in memory: %s", file->name.c_str(), copy.bytes ? why.c_str() : "out of memory");
+            copy.bytes.reset();
+        }
+    }
+    std::lock_guard lock(g_mu);
+    for (auto& b : g_blobs) {
+        if (!b.file) continue;
+        const auto it = copies.find(b.file);
+        if (it == copies.end()) continue;  // replaced while reading
+        auto& copy = it->second;
+        if (copy.bytes) copy.published = copy.bytes.release();
+        if (!copy.published) continue;
+        b.bytes = copy.published;
+        b.file.reset();
+    }
+    rebuild_content_locked();
+}
+
 // After the I/O ring decision, count each backing only once (including a sound's second key).
 void store_blob_report(const char* setting) {
     uint64_t files = 0, memory = 0, published = 0;

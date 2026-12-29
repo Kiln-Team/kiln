@@ -2191,6 +2191,11 @@ void file_blob_cases(KilnOwner o) {
                   served_hash(k) == game_hash(take) && extent_of(game_hash(take)).file == f && !extent_of(game_hash(take)).data &&
                   FakeFile::open == 1 && f->reads == 0,
               "file.sound: the copy under the game's hash reads the blob's own file");
+        store_restore_blob_memory();
+        const auto restored = extent_of(hk(h));
+        check(f->reads == 1 && !restored.file && restored.data && restored.data == extent_of(game_hash(take)).data &&
+              !std::memcmp(restored.data, take.data(), take.size()) && f.use_count() == 1,
+              "file.restore: losing the close hook recovers both sound keys from one held file and one copy");
         op_revert_owner(o);
         f.reset();
         const std::string lost = take_bytes(70'033, 32);

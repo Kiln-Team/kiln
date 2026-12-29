@@ -179,7 +179,7 @@ std::atomic<ULONG_PTR> g_port_key{0};
 std::atomic<uint64_t> g_reads{0}, g_read_bytes{0}, g_read_misses{0};
 
 std::atomic<bool> g_close_hook{true};
-bool disk_close_hook_on() { return g_close_hook.load(); }
+bool blob_close_hook_on() { return g_close_hook.load(); }
 #include "container_handle.inc"
 }  // namespace ka
 

@@ -168,6 +168,7 @@ std::vector<std::string> blob_owners_now();
 std::string owner_mod(KilnOwner owner, std::string* label = nullptr);
 bool resources_on();
 bool content_hooks_on();  // blobs may be registered (served once the container opens)
+bool blob_close_hook_on();  // live slot required for pending file reads
 bool disk_close_hook_on();  // a disk queue must also be withdrawn when its handle closes
 bool content_on();        // the container is live too
 bool ui_on();
@@ -598,6 +599,7 @@ std::string store_status_json();
 // What Kiln keeps of what it serves, for the host's memory line (kiln_assets_internal.h memory, model_mods).
 std::string store_memory_json();
 void store_blob_report(const char* setting);
+void store_restore_blob_memory();
 std::string store_model_mods(std::string_view debug_name);
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash);
 // An owner the core revoked (the owner-retiring observer, which must not wait): marks it without waiting. From the mark on

@@ -617,6 +617,9 @@ void on_io_create_override(gf::assets::asyncIoCreate::OverrideEvent& ev) {
     // on the I/O ring where Windows has one. Kiln's container stays out (g_container_index 0xFFFF): no content map lists a
     // blob of Kiln's, so the game never asks for one.
     const bool hidden = ioring_hidden();
+    // An overlay can have taken the slot since the manifest pass. Recheck after reassertion,
+    // before the game sees our path. No worker may borrow a buffer without observing close.
+    if (hidden && !blob_close_hook_on()) store_restore_blob_memory();
     // The disk container (assets.disk_container, "auto" or "disk"): the game keeps its ring and opens Kiln's own
     // file, which holds every blob the content map lists (store.cpp writes and reads each back first). hk_CreateFileW lets
     // the game's open share writing for that path only, so Kiln keeps adding blobs registered later.
@@ -1091,13 +1094,13 @@ __declspec(noinline) bool stage_read(const FileRead& r, uint8_t* dst, bool* good
 
 void answer_file_read(const FileRead& r, const BlobFile* file) {
     auto& a = answers();
-    if (r.generation != g_read_generation.load() || !disk_close_hook_on()) return;
+    if (r.generation != g_read_generation.load() || !blob_close_hook_on()) return;
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[r.n]);
     bool good = false;
     const DWORD n = bytes && stage_read(r, bytes.get(), &good) ? r.n : 0;
     {
         std::lock_guard lock(a.gate);
-        if (r.generation != g_read_generation.load() || !disk_close_hook_on()) return;
+        if (r.generation != g_read_generation.load() || !blob_close_hook_on()) return;
         if (!deliver(r, bytes.get(), n, nullptr)) return;
     }
     if (good) note_read(r, file);
@@ -1118,7 +1121,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
     if (plan_read(off, n, &r.parts) && r.parts.empty()) g_read_misses.fetch_add(1, std::memory_order_relaxed);
     const auto part = std::find_if(r.parts.begin(), r.parts.end(), [](const ReadPart& p) { return p.file != nullptr; });
     const BlobFile* file = part == r.parts.end() ? nullptr : part->file.get();
-    if (file && !disk_close_hook_on()) return Answer::Failed;
+    if (file && !blob_close_hook_on()) return Answer::Failed;
     if (file && ov && r.port) {
         const auto from = part->from;
         auto& q = file->drive == Drive::Rotating ? a.rotating : a.ordinary;
@@ -1127,7 +1130,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
         if (!q.start()) return Answer::Failed;
         const auto job = [queued, file] { answer_file_read(*queued, file); };
         lock.lock();
-        if (generation != g_read_generation.load() || !disk_close_hook_on()) return Answer::Failed;
+        if (generation != g_read_generation.load() || !blob_close_hook_on()) return Answer::Failed;
         return q.post(generation, reinterpret_cast<uintptr_t>(file), from, job, [ov] { return pending(ov); })
             ? Answer::Pending : Answer::Failed;
     }
@@ -1138,7 +1141,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
         bytes.reset(new uint8_t[n]);
         good = fill_read(r.parts, bytes.get(), n, generation);
         lock.lock();
-        if (generation != g_read_generation.load() || !disk_close_hook_on()) return Answer::Failed;
+        if (generation != g_read_generation.load() || !blob_close_hook_on()) return Answer::Failed;
     } else {
         fill_read(r.parts, dst, n, generation);
     }
@@ -1573,7 +1576,10 @@ bool resources_on() { return g_res_on; }
 // content_hooks_on: the content reader and IO queue are hooked; blobs may be registered now and are served once the
 // game opens Kiln's container (during resource-system init, after on_ready). content_on: the container is live too.
 bool content_hooks_on() { return g_content_on; }
-bool disk_close_hook_on() {
+// A ring client reads the published content file itself. Keep its existing installation check
+// independent of the stricter guard for workers writing into the game's buffers.
+bool disk_close_hook_on() { return g_close_hook; }
+bool blob_close_hook_on() {
     // A later DLL can remove a hook that installed successfully. A foreign slot may chain to ours,
     // but we cannot rely on that for access to a caller's buffer after ReadFile returns.
     return g_close_slot && read_iat_slot(g_close_slot) == reinterpret_cast<const void*>(&hk_CloseHandle);

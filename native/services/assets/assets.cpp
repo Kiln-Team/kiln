@@ -513,7 +513,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     // a file outside its own assets/cooked that a cut scan could not clear: loaded under "warn" and said once (below)
     int unproven = 0;
     std::string unproven_names;
-    const bool keep = keep_blob_file(g_blob_setting.mode, follow_links, disk_close_hook_on(),
+    const bool keep = keep_blob_file(g_blob_setting.mode, follow_links, blob_close_hook_on(),
                                      ioring_wants_disk(g_ring_setting.mode, g_client, g_ring_available));
     auto read = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w, std::shared_ptr<const BlobFile>* file = nullptr) {
         bool u = false;
