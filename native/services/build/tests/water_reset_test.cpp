@@ -282,6 +282,11 @@ void test_nested_spans() {
 
 // 1. Box conversion: units, rounding, negative coordinates, chunk edges, unaligned origins, zero leakage.
 void test_box_conversion_and_edges() {
+    // A native box spanning the entire scene must count towards the cap even for out-of-int endpoints.
+    constexpr float huge = std::numeric_limits<float>::max();
+    int x0, x1, z0, z1;
+    scene_candidate_chunk_span(AABB32{{-huge, 0, -huge}, 0, {huge, 1, huge}, 0}, 1, 1, x0, x1, z0, z1);
+    check(x0 == 0 && x1 == 31 && z0 == 0 && z1 == 31, "clip before narrowing native chunk ranges");
     // Zero origin, positive chunk (kx=1, ky=2, kz=3) -> world metres [16,32]x[32,48]x[48,64], cells [32,64)x[64,96)x[96,128).
     const int32_t origin0[3] = {0, 0, 0};
     const int64_t scene_lo[3] = {0, 0, 0};
@@ -626,8 +631,12 @@ void test_missing_pattern_and_layout() {
     check(!bad.valid(), "zero reload_box_limit rejected");
 
     bad = good;
-    bad.reset_box_limit = 5000;
-    check(!bad.valid(), "implausible reset_box_limit > 4096 rejected");
+    bad.reset_box_limit = 256;
+    check(!bad.valid(), "reset limit above the verified stack capacity rejected");
+
+    bad = good;
+    bad.reload_box_limit = 33;
+    check(!bad.valid(), "reload limit above the verified stack capacity rejected");
 
     bad = good;
     bad.base_boxes = -1;
