@@ -317,9 +317,9 @@ public readonly unsafe partial struct CreatureRef
     /// <remarks>
     /// <para>Pairs with <see cref="Creatures.MakeNoise"/>: when an enemy hears a noise (from <see cref="Creatures.MakeNoise"/>
     /// or from the game), <c>enemy01</c> updates <see cref="CreatureNoiseInfo.Position"/> and raises awareness; when the
-    /// enemy also turns to react, it records <see cref="CreatureNoiseInfo.Source"/> and transitions via
-    /// <see cref="StateCondition.NoiseHeard"/> (observable through <see cref="CreatureStateEvent"/>). Wildlife does not
-    /// keep a separate heard-noise record in the engine and reads null here.</para>
+    /// enemy also turns to react, it records <see cref="CreatureNoiseInfo.Source"/>. Subscribe to
+    /// <see cref="CreatureStateEvent"/> at least a tick before making the noise to observe
+    /// <see cref="StateCondition.NoiseHeard"/>. Wildlife keeps no separate record and reads null here.</para>
     /// </remarks>
     /// <exception cref="KilnUnavailableException">kiln.creatures is missing or older than 1.0, or this game build's
     /// reflection lacks the <c>DynamicEnemy01BehaviorState</c> noise fields.</exception>
