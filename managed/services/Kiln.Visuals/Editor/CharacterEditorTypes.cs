@@ -278,7 +278,7 @@ public sealed record EditorSliderRow(
 /// <param name="Label">Text on the left of the selector.</param>
 /// <param name="Choices">One or more nonempty labels in selection order. A single value is read-only.</param>
 /// <param name="SelectedIndex">Zero-based index of the displayed value.</param>
-/// <param name="OnSelect">Receives the next index. Set the tab again to display that selection.</param>
+/// <param name="OnSelect">Receives the next index. Keep it when setting the tab again.</param>
 /// <param name="Disabled">Dim the row and ignore clicks.</param>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed record EditorChoiceRow(

@@ -454,12 +454,6 @@ private:
     void erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys);
 
     std::mutex mu_;
-    struct Drag {
-        KilnOwner owner{};
-        uint64_t tab{}, row{};
-        uint32_t mode{};
-        float last{};
-    } drag_;  // suppress repeats while a mod is still processing the last snapped value
 
     std::vector<KilnOwner> revoked_;
     std::vector<TabDef> tabs_;

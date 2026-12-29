@@ -375,6 +375,7 @@ void test_switch_panel() {
     tab.row_count = 1;
     assert(core.set_tab(7, &tab) == KILN_OK);
     for (int missing = 0; missing <= 12; ++missing) {
+        assert(core.set_tab(7, &tab) == KILN_OK);
         FakeUi ui;
         ui.enable_art();
         ui.hot = missing == 0;
@@ -478,9 +479,9 @@ void test_choice_cycle() {
     tab.tab_id = 9;
     tab.rows = &row;
     tab.row_count = 1;
+    assert(core.set_tab(7, &tab) == KILN_OK);
+    // No resubmission between clicks. Each render sees the previous click's new selection.
     for (int i = 0; i < 3; ++i) {
-        row.selected_index = i;
-        assert(core.set_tab(7, &tab) == KILN_OK);
         FakeUi ui;
         if (i != 1) ui.enable_art();
         ui.click_on_test_num = {1, 2};
@@ -539,10 +540,11 @@ void test_slider_track() {
         ui.cursor = i < 2 ? 451 : (i == 2 ? 310 : (i == 3 ? 900 : -100));
         frame(ui, i == 1 ? 0 : 1, i < 2 ? 2.5f : (i == 2 ? 0.0f : (i == 3 ? 5.0f : -5.0f)));
         assert(ui.track_tests == 1 && ui.click_calls == 2 && ui.child_heights.front() == 84);
-        assert(ui.slices.size() == 6 && ui.slices[3].texture == 8 && ui.slices[3].rect.h == 3);
-        assert(ui.slices[3].tint.abgr == 0xff563412u && ui.slices[5].texture == 9 && ui.slices[5].rect.w == 20);
+        assert(ui.slices.size() == (i == 4 ? 5u : 6u) && ui.slices[3].texture == 8 && ui.slices[3].rect.h == 3);
+        assert(ui.slices[3].tint.abgr == 0xff563412u && ui.slices.back().texture == 9 && ui.slices.back().rect.w == 20);
     }
     for (int missing = 0; missing < 6; ++missing) {
+        assert(core.set_tab(7, &tab) == KILN_OK);
         FakeUi ui;
         ui.enable_art();
         if (missing == 1) ui.skin.rail = {};
@@ -566,7 +568,7 @@ void test_slider_track() {
     assert(free.child_heights.front() == 56);
     FakeUi minus;
     minus.click_on_test_num = {1};
-    frame(minus, 1, -1);
+    frame(minus, 1, -2.7f);
     row.flags = KILN_CHAR_EDITOR_ROW_DISABLED;
     assert(core.set_tab(7, &tab) == KILN_OK);
     FakeUi off;

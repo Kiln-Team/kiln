@@ -105,7 +105,7 @@ if (CharacterEditor.NativeTabsAvailable)
 - Since 0.2.0-dev.33.43 (mod API 0.2.83), `EditorChoiceRow` shows one value in the same 84- or 56-unit panel.
   For example, `new EditorChoiceRow("build", "Build", ["Light", "Medium", "Heavy"], selected, OnSelect: Pick)`.
   Supply nonempty labels and an in-range zero-based index. A click calls `Pick` once with the next index, wrapping
-  from the last to zero. Update your selection and call `SetTab` again to display it. A single value is read-only.
+  from the last to zero. The displayed choice updates immediately. Save that index for your next `SetTab` call. A single value is read-only.
   Native callers use `KILN_CHAR_EDITOR_ROW_CHOICE`, `items[].label`, `selected_index` and the returned `item_index`.
 - `EditorSliderRow` also uses 84 units, or 56 with `Small = true`. Click the line or drag the diamond. When pointer
   coordinates are unavailable, 21 positions along the line still accept clicks. A positive `Step` snaps the result.

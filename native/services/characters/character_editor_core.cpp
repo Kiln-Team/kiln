@@ -1294,15 +1294,8 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 FrameGuard panel(ops, ops.begin_child(++widget_id, panel_height(small_text), 0, 0, 0, 0));
                 if (!panel.h) break;
                 const auto input = draw_slider(ops, panel.h, widget_id, row, small_text, disabled || row.max_value <= row.min_value);
-                if (!input.state) break;
-                {
-                    std::lock_guard lk(mu_);
-                    const bool continuing = input.state == 2 && drag_.owner == tab.owner && drag_.tab == tab.tab_id &&
-                                            drag_.row == row.row_id && drag_.mode == mode;
-                    const float last = continuing ? drag_.last : row.value;
-                    drag_ = {tab.owner, tab.tab_id, row.row_id, mode, input.value};
-                    if (input.value == last) break;
-                }
+                // render_slot applies each emitted value before the next frame, including during a held drag.
+                if (!input.state || input.value == row.value) break;
                 KilnCharEditorEvent ev{};
                 ev.size = sizeof(ev);
                 ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
@@ -1433,8 +1426,11 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
                 if (t.owner != ev.owner || t.tab_id != ev.tab_id) continue;
                 for (auto& r : t.rows) {
                     if (r.row_id != ev.row_id) continue;
-                    if (r.kind == KILN_CHAR_EDITOR_ROW_SWATCHES || r.kind == KILN_CHAR_EDITOR_ROW_TILES) {
-                        r.selected_index = ev.item_index;
+                    if (r.kind == KILN_CHAR_EDITOR_ROW_SWATCHES || r.kind == KILN_CHAR_EDITOR_ROW_TILES ||
+                        r.kind == KILN_CHAR_EDITOR_ROW_CHOICE) {
+                        // A concurrent SetTab may have shortened or replaced the list while drawing unlocked.
+                        if (ev.item_index >= 0 && static_cast<size_t>(ev.item_index) < r.items.size())
+                            r.selected_index = ev.item_index;
                     } else if (r.kind == KILN_CHAR_EDITOR_ROW_TOGGLE) {
                         r.checked = ev.toggle_value ? 1u : 0u;
                     } else if (r.kind == KILN_CHAR_EDITOR_ROW_SLIDER) {
