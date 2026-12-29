@@ -75,6 +75,23 @@ public sealed class FurnitureKindTests : IDisposable
     }
 
     [Fact]
+    public void A_custom_prop_supplies_both_the_model_and_the_box_to_a_chest_and_a_second_prop()
+    {
+        const string model = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c11";
+        var shelf = Lower("shelf", new PropBlock
+        {
+            Name = "Shelf", Visual = new VisualBlock { Model = model },
+            Collider = new BoxCollider { Size = new System.Numerics.Vector3(2, 1, 1) },
+        });
+        Assert.Equal(model, (string?)Fields(shelf)["ModelResource.model"]);
+        Assert.NotNull(Fields(shelf)["ColliderResourceComponent.colliders[0].joltObjects[0].hash"]);
+        var chest = Lower("full", new ContainerBlock { Name = "Full", Visual = Like("shelf") });
+        Assert.Equal("kinds.shelf.prop", Copied(chest, "ModelResource"));
+        Assert.Equal("kinds.shelf.prop", Copied(chest, "ColliderResourceComponent"));
+        Assert.Equal("kinds.shelf.prop", Base(Lower("spare", new PropBlock { Name = "Spare", Visual = Like("shelf") })));
+    }
+
+    [Fact]
     public void An_effect_of_the_look_plays_whether_the_chest_is_open_or_shut()
     {
         var lamp = Lower("lamp", new PropBlock { Name = "Lamp", Visual = Like(Vase), Light = "8f3c0f0e-3f9e-4f0a-9d55-0a6a3a1f7c11" });
