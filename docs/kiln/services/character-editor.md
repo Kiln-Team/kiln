@@ -8,12 +8,12 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder` / `GetTabOrder` |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs`, `CharacterEditorOpenNet.cs` | `KeepsWholeDraft`; the optional channel `kiln:character_editor` v1 ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
-| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
+| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorTabRef`, `EditorTabPlace`, `EditorTabPlaceKind`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorDraftResetEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` (`open` and `cancel_open` answer "not available" in this release) |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` (`open` and `cancel_open` answer "not available" in this release); 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -158,6 +158,71 @@ if (CharacterEditor.NativeTabsAvailable)
   refused images log once in plain words. When a tile draws both a picture and a caption, the caption sits on a dark
   semi-transparent strip up to 30 units high along the lower edge. While an image is uploading or absent, the tile falls back to
   `EditorTile.Color` (or `EditorTab.Icon` / the base preset's picture) with any tile caption centered and no strip.
+
+### Ordering tabs (since 0.2.0-dev.33.43)
+
+Mods can place one of their own tabs anywhere in the tab bar (`EditorTab.Place`), or set the order of all tabs (the
+game's and mods') with `CharacterEditor.SetTabOrder`. Both are experimental (`KILNX037`, mod API 0.2.83) and need
+`"kiln": ">=0.2.0-dev.33.43"`.
+
+```csharp
+if (CharacterEditor.NativeTabsAvailable)
+{
+    // Put a Race tab first in the creator (ahead of the game's Body tab)
+    var raceTab = CharacterEditor.SetTab(new EditorTab(
+        Id: "race",
+        Title: "Race",
+        Rows: [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        Modes: CharacterEditorShow.Creation)
+    {
+        Place = EditorTabPlace.First,
+    });
+
+    // Or set the order of all tabs (game tabs and mod tabs) in the creator
+    var tabOrder = CharacterEditor.SetTabOrder(
+        [
+            EditorTabRef.Mod("my-race-mod", "race"),
+            EditorTabRef.Body,
+            EditorTabRef.Skin,
+            EditorTabRef.Hair,
+            EditorTabRef.HairColor,
+            EditorTabRef.Beard,
+            EditorTabRef.BeardColor,
+            EditorTabRef.Eyes,
+            EditorTabRef.EyeBrows,
+            EditorTabRef.Voice,
+            EditorTabRef.Name,
+        ],
+        CharacterEditorShow.Creation);
+
+    foreach (var tab in CharacterEditor.TabOrder)
+        Log.Info($"Tab: {tab.DisplayName}");
+}
+```
+
+- **Placing one tab (`EditorTab.Place`):** set `Place` to `EditorTabPlace.First`, `EditorTabPlace.Last`,
+  `EditorTabPlace.Before(...)`, or `EditorTabPlace.After(...)`. The target can be a game tab (`EditorTabRef.Body`..`Name`
+  or `CharacterEditorTabIcon`) or another mod's tab (`modId, tabId`). Leave `Place` null to keep the default position
+  behind the game's tabs sorted by `EditorTab.Order`.
+- **Setting the order (`CharacterEditor.SetTabOrder`):** pass a full or partial list of `EditorTabRef` values for
+  `CharacterEditorShow.Creation`, `Barber`, or `Both`. What a partial list names gets that relative order; what it leaves
+  out stays next to its neighbour. A list cannot hide any tab, so every game tab and registered mod tab stays reachable.
+  Dispose the returned handle or call `CharacterEditor.ClearTabOrder()` to take the wish back.
+- **Reading the order:** `CharacterEditor.TabOrder` returns the resolved order for the currently open editor (empty when
+  closed). `CharacterEditor.GetTabOrder(mode)` returns the resolved order for `Creation` or `Barber` at any time.
+- **Several mods:** Kiln starts from the game's default order followed by mod tabs sorted by `Order`. Next it applies
+  each tab's `Place`. Finally it applies active `SetTabOrder` lists, where a later caller wins when two lists disagree.
+  A cycle, duplicate, or unknown/absent tab is never an error for the player: Kiln skips that wish and logs it once with
+  both names. Unloading a mod removes its tabs and order wishes automatically.
+- **Barber and opening tab:** the barber leaves out `Name` (9 game buttons); wishes naming `EditorTabRef.Name` for the
+  barber are ignored quietly. Both the creator and the barber open on the first tab of the resolved order while keeping
+  the game's Body preset initialisation and reset intact. Shoulder buttons, Q/E, mouse clicks, Next, headings, selection
+  highlight, icon width and controller focus all follow the new order, and changing the order while the editor is open
+  keeps the selected tab selected.
+- **More pager:** when more than 6 mod tabs are active (or when the optional tab-bar layout hooks are missing), the first
+  inline mod tabs in the resolved order take buttons on the bar and the rest fold into "More" in that same order. "More"
+  stands where the first tab it holds would stand. `TabOrder` and `GetTabOrder` list the tabs inside "More" in order at
+  More's position.
 
 ## 3D draft preview and live draft edits
 
@@ -401,5 +466,7 @@ tests; it has not yet run in a live client. Until it has:
   between the creator's characters.
 - A whole draft on a joined server, with a real connection between the two.
 - Mods' presets as tiles: their pictures and names on screen, scrolling to the chosen one, and picking with a controller.
+- Reordered creator and barber tabs, opening on a custom first tab, `Next` across reordered tabs, and controller focus
+  after a reorder.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).

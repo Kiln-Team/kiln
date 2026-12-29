@@ -71,7 +71,51 @@ namespace DocSnippets.docs_services_character_editor_3
     {
         public async Task Run()
         {
-#line 168 "docs/kiln/services/character-editor.md"
+#line 169 "docs/kiln/services/character-editor.md"
+if (CharacterEditor.NativeTabsAvailable)
+{
+    // Put a Race tab first in the creator (ahead of the game's Body tab)
+    var raceTab = CharacterEditor.SetTab(new EditorTab(
+        Id: "race",
+        Title: "Race",
+        Rows: [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        Modes: CharacterEditorShow.Creation)
+    {
+        Place = EditorTabPlace.First,
+    });
+
+    // Or set the order of all tabs (game tabs and mod tabs) in the creator
+    var tabOrder = CharacterEditor.SetTabOrder(
+        [
+            EditorTabRef.Mod("my-race-mod", "race"),
+            EditorTabRef.Body,
+            EditorTabRef.Skin,
+            EditorTabRef.Hair,
+            EditorTabRef.HairColor,
+            EditorTabRef.Beard,
+            EditorTabRef.BeardColor,
+            EditorTabRef.Eyes,
+            EditorTabRef.EyeBrows,
+            EditorTabRef.Voice,
+            EditorTabRef.Name,
+        ],
+        CharacterEditorShow.Creation);
+
+    foreach (var tab in CharacterEditor.TabOrder)
+        Log.Info($"Tab: {tab.DisplayName}");
+}
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_4
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 233 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
@@ -87,11 +131,11 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_4
+namespace DocSnippets.docs_services_character_editor_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 226 "docs/kiln/services/character-editor.md"
+#line 291 "docs/kiln/services/character-editor.md"
 void SetLegs(float length)
 {
     if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
@@ -102,11 +146,11 @@ void SetLegs(float length)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_5
+namespace DocSnippets.docs_services_character_editor_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 259 "docs/kiln/services/character-editor.md"
+#line 324 "docs/kiln/services/character-editor.md"
 void Hover(LookItemRef? chest)
 {
     if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
@@ -118,13 +162,13 @@ void Hover(LookItemRef? chest)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_6
+namespace DocSnippets.docs_services_character_editor_7
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 292 "docs/kiln/services/character-editor.md"
+#line 357 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
 #line default
@@ -132,13 +176,13 @@ if (!CharacterEditor.KeepsWholeDraft)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_7
+namespace DocSnippets.docs_services_character_editor_8
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 323 "docs/kiln/services/character-editor.md"
+#line 388 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
@@ -151,11 +195,11 @@ Events.On<CharacterLookChangingEvent>(e =>
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_8
+namespace DocSnippets.docs_services_character_editor_9
 {
     public sealed partial class Snippet : Mod
     {
-#line 377 "docs/kiln/services/character-editor.md"
+#line 442 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;

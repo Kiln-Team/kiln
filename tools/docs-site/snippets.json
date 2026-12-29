@@ -476,11 +476,12 @@
       "1": { "wrap": "members" },
       "2": { "wrap": "method" },
       "3": { "wrap": "method" },
-      "4": { "wrap": "members" },
+      "4": { "wrap": "method" },
       "5": { "wrap": "members" },
-      "6": { "wrap": "method" },
+      "6": { "wrap": "members" },
       "7": { "wrap": "method" },
-      "8": { "wrap": "members" }
+      "8": { "wrap": "method" },
+      "9": { "wrap": "members" }
     } },
     "docs/kiln/modding/prop-geometry-and-attachments.md": { "cover": "all", "fences": {
       "1": { "wrap": "file" },
