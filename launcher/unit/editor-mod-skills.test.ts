@@ -195,6 +195,32 @@ describe("mod skills in character parser and exact codec", () => {
     expect(Buffer.compare(buildCharacter(r.character), bytes)).toBe(0);
   });
 
+  test("an unknown worn item after known gear cannot disappear into the bytes before the bag", () => {
+    const exact = readExactCharacter(exactBlock({ skillList: MIXED_SKILLS }), 5);
+    exact.equipment[15].itemId = UNKNOWN_ITEM;
+    const bytes = writeExactCharacter(exact);
+    const r = readCharacter(bytes, isItem, isSkill, wearable);
+    expect(r.unknownItems).toBe(true);
+    expect(r.character.equipment.at(-1).itemId).toBe(UNKNOWN_ITEM);
+  });
+
+  test("taking off gear preserves references and page counts even when the last piece comes off", () => {
+    for (const skillList of [VANILLA_SKILLS, MIXED_SKILLS]) {
+      const original = readExactCharacter(exactBlock({ skillList }), 5);
+      for (const references of [original.references, Array(4).fill(null)]) {
+        const bytes = writeExactCharacter({ ...original, references });
+        const c = parseCharacter(bytes, isItem, isSkill, wearable);
+        const after = buildCharacter({ ...c, equipment: skillList === MIXED_SKILLS ? [] : c.equipment.slice(1) });
+        const saved = readExactCharacter(after, 5);
+        expect(saved.references).toEqual(references);
+        expect(saved.mainPages).toBe(5);
+        const back = parseCharacter(after, isItem, isSkill, wearable);
+        expect(back.skills).toEqual(c.skills);
+        expect(characterMatches(after, 5, back)).toBe(true);
+      }
+    }
+  });
+
   test("garbage skill lists are refused with the same error", () => {
     const base = exactBlock({ skillList: MIXED_SKILLS });
     const err = "Lista de habilidades não reconhecida";

@@ -9,13 +9,12 @@ import { readExactCharacter, writeExactCharacter } from './character-exact.mjs';
 // u32 máscara dos espaços de equipamento ocupados (4 bytes antes da lista)
 // equipamento: lista densa, uma entrada por bit aceso da máscara, em ordem crescente;
 //   o campo slot da entrada é o índice nessa lista (0, 1, 2...), não o espaço do boneco
-// u16 espaços de equipamento livres (logo depois da lista)
+// u16 por referência marcada nos bits altos da máscara (arma à distância, flecha, feitiço, isca)
 // trecho opaco que termina em [05][qtd principal][04][qtd extra]
 // entradas do inventário principal, depois as do contêiner extra, depois o resto (opaco)
 //
 // Medido em três saves do mesmo personagem (16, 15 e 14 peças): tirar a peça de índice k apaga
-// o k-ésimo bit aceso da máscara e soma 1 aos espaços livres. A máscara tem 2 bits acesos a mais
-// que a lista (as armas, guardadas em outra parte do bloco), e livres + peças deu 27 nos três.
+// o k-ésimo bit aceso da máscara. Os bits a partir do 16 são referências, não peças.
 //
 // Entrada: u8 slot, u32 itemId, u16 quantidade, u8 flags e então, na ordem dos bits:
 //   0x01 u8 nível | 0x02 u32 durabilidade, u32 durabilidade máx | 0x04 u32 líquido, u32 líquido máx
@@ -126,7 +125,8 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
   const findInventory = (from) => {
     const fits = [];
     const broken = []; // where headers that read some entries but not all start
-    for (let s = from + 4; s < p.length; s++) {
+    // For a mixed skill list the mask gives the exact header location. Never skip an unknown row.
+    for (let s = from + 4; s < p.length && (!hasUnknownSkills || s === from + 4); s++) {
       const pages = p[s - 4], mc = p[s - 3], groups = p[s - 2], ec = p[s - 1];
       if (pages < 1 || pages > 16 || groups > 16 || (ec && !groups)) continue;
       let q = s, read = 0;
@@ -149,7 +149,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
   };
 
   // Equipamento: lista densa com os índices em ordem crescente (0, 1, 2…), precedida pela máscara
-  // e seguida pelos espaços livres. A busca é por tentativa, então só aceitamos um candidato que
+  // e seguida pelas referências. A busca é por tentativa, então só aceitamos um candidato que
   // feche TODOS os confereres abaixo e que seja único: adivinhar aqui grava um save corrompido.
   // Kiln: a new character wears fewer than MIN_EQUIP pieces; only when nothing else fits, accept a shorter list (the
   // inventory header and the mask must still close, and saving reads the new block back before writing)
@@ -158,32 +158,34 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
   const start = hasUnknownSkills ? expectedMask + 4 : skillsEnd + 4;
   const limit = hasUnknownSkills ? Math.min(expectedMask + 5, p.length - 8) : p.length - 8;
   for (let s = start; s < limit; s++) {
+    const mask = p.readUInt32LE(s - 4);
+    const worn = hasUnknownSkills ? popcount(mask & 0xffff) : null;
+    if (hasUnknownSkills && mask >>> (version < 3 ? 24 : 20)) continue;
     const list = []; let q = s;
-    while (true) {
+    while (!hasUnknownSkills || list.length < worn) {
       const e = readEntry(p, q, isItem);
       if (!e || e.slot >= EQUIP_MAX || e.slot !== list.length) break;
       list.push(e); q = e._end;
     }
-    if (list.length < minimo) continue;
+    if (hasUnknownSkills ? list.length !== worn : list.length < minimo) continue;
     // só peças vestíveis: a mochila também é uma lista densa começando no 0, e sem isso o
     // editor pode confundir as duas e gravar um save corrompido
     if (ehEquipavel && !list.every((e) => ehEquipavel(e.itemId))) continue;
-    const found = findInventory(q);
+    // Bits 0..15 are worn items. Each higher bit contributes a two-byte reference before the header.
+    const found = findInventory(hasUnknownSkills ? q + 2 * popcount(mask >>> 16) : q);
     if (!found) continue;
-    const mask = p.readUInt32LE(s - 4);
-    const free = p.readUInt16LE(q);
     // a máscara precisa ter um bit aceso para cada peça (mais os das armas, fora desta lista)
     const bits = popcount(mask);
-    if (bits < list.length || bits > list.length + EQUIP_EXTRA_BITS) continue;
-    candidatos.push({ equipStart: s, equipment: list, inv: found, mask, free, equipEnd: q });
+    if (!hasUnknownSkills && (bits < list.length || bits > list.length + EQUIP_EXTRA_BITS)) continue;
+    candidatos.push({ equipStart: s, equipment: list, inv: found, mask, equipEnd: q });
   }
   return candidatos;
   };
   let candidatos = buscar(MIN_EQUIP);
-  if (!candidatos.length) candidatos = buscar(1);
+  if (!hasUnknownSkills && !candidatos.length) candidatos = buscar(1);
   if (!candidatos.length) throw new Error(hasUnknownSkills ? 'Lista de habilidades não reconhecida' : 'Equipamento/inventário não encontrado no save');
   // o equipamento vem antes do inventário no bloco, então o primeiro candidato é o certo
-  const { equipStart, equipment, inv, mask, free, equipEnd } = candidatos[0];
+  const { equipStart, equipment, inv, mask, equipEnd } = candidatos[0];
   const { invStart, mainCount, extraCount } = inv;
   const main = [], extra = [];
   let q = invStart;
@@ -203,7 +205,6 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
     extra: clean(extra),
     _equipCount: equipment.length,
     _equipMask: mask,
-    _equipFree: free,
     _invStart: invStart,
     /** where the inventory starts is a guess (findInventory): the editor opens the character read-only, and an empty
      *  inventory read this way takes no items */
@@ -211,7 +212,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
     _raw: {
       head: Buffer.from(p.subarray(0, headSize)),
       mid: Buffer.from(p.subarray(skillsEnd, equipStart)), // os 4 últimos bytes são a máscara
-      between: Buffer.from(p.subarray(equipEnd, invStart)), // os 2 primeiros são os espaços livres
+      between: Buffer.from(p.subarray(equipEnd, invStart)), // referências e cabeçalho do inventário
       tail: Buffer.from(p.subarray(q)),
     },
   };
@@ -224,15 +225,15 @@ function bitsAcesos(mask) {
   return out;
 }
 
-/** Máscara e espaços livres depois de tirar as peças cujos índices estão em `tirados`. */
-function ajustaEquipamento(mask, free, tirados) {
+/** Máscara depois de tirar as peças cujos índices estão em `tirados`. */
+function ajustaEquipamento(mask, tirados) {
   const bits = bitsAcesos(mask);
   let nova = mask;
   for (const k of tirados) {
     if (bits[k] === undefined) throw new Error(`Não sei qual espaço de equipamento corresponde à peça ${k}`);
     nova &= ~(1 << bits[k]);
   }
-  return { mask: nova >>> 0, free: free + tirados.length };
+  return nova >>> 0;
 }
 
 // A second scan can find the same false header inside a stack. Follow the actual wire
@@ -284,7 +285,7 @@ function buildCharacter(c) {
   if (c._invUnsure && (c.main.length || c.extra.length)) throw new Error('Inventário não encontrado com certeza: nenhum item pode ser gravado nele');
 
   // peças tiradas: os índices da lista original que não vieram de volta. A lista é densa,
-  // então as que ficam são renumeradas de 0 em diante, e a máscara e os espaços livres acompanham.
+  // então as que ficam são renumeradas de 0 em diante e a máscara acompanha.
   const mid = Buffer.from(r.mid);
   const between = Buffer.from(r.between);
   const ficam = [...c.equipment].sort((a, b) => a.slot - b.slot);
@@ -292,9 +293,8 @@ function buildCharacter(c) {
   for (let k = 0; k < c._equipCount; k++) if (!ficam.some((e) => e.slot === k)) tirados.push(k);
   if (tirados.length) {
     if (mid.length < 4 || between.length < 2) throw new Error('Não achei a máscara de equipamento neste save');
-    const { mask, free } = ajustaEquipamento(c._equipMask, c._equipFree, tirados);
-    mid.writeUInt32LE(mask, mid.length - 4);
-    between.writeUInt16LE(free, 0);
+    // The first u16 after the last piece is a saved item reference, or the inventory header if none are set.
+    mid.writeUInt32LE(ajustaEquipamento(c._equipMask, tirados), mid.length - 4);
   }
   const equip = ficam.map((e, i) => writeEntry({ ...e, slot: i }));
 
