@@ -131,3 +131,9 @@ test("a mod's own settings show every help line whole, in English and in other s
   for (const x of texts) expect(html).toContain(`>${x}</span>`);
   expect(html).not.toContain("k-sform-more");
 });
+
+test("the file loading setting offers the runtime modes and requires a restart", () => {
+  expect(kilnSchema(schema, "kilnjson").entries.find((e) => e.path === "assets.blobs")).toMatchObject({
+    type: "enum", default: "auto", options: ["auto", "disk", "memory"], requiresRestart: true,
+  });
+});

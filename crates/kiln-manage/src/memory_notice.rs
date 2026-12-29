@@ -2,9 +2,7 @@
 //! Pre-Play memory estimate and notice (Kiln 1.0).
 //!
 //! Where the mod-memory formula lives: [`HoldPolicy::for_kiln_v1`] and [`estimate_profile`] in this file.
-//! When Kiln changes what stays in RAM (for example, serving cooked blobs from disk on Windows 10, Proton/Wine or
-//! dedicated servers, not only on Windows 11's disk container), update [`HoldPolicy::for_kiln_v1`] here so the launcher's
-//! estimate stays true to what Kiln holds.
+//! Keep the content file policy and the fallback queue's per-mod file budget in step with kiln.assets.
 //!
 //! Rules:
 //! - Nothing here ever refuses a game start.
@@ -55,14 +53,13 @@ const VFX_SMALL_CARD_CUTOFF: u64 = 4596 * VFX_MIB;
 
 /// What this Kiln version holds in RAM during play.
 ///
-/// **Maintainer note:** update [`HoldPolicy::for_kiln_v1`] whenever Kiln moves another class of mod data out of RAM
-/// (for instance, when cooked blobs move off RAM on Windows 10, Wine/Proton, or dedicated servers).
+/// The fallback queue can additionally serve manifest blobs from their original files (BlobFiles below).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HoldPolicy {
     /// Whole `.kiln` packages held in RAM. `false` in Kiln 1.0 (`ModPackage.ReadFrom` frees `PackageMemory` once unpacked).
     pub packages_in_ram: bool,
-    /// Cooked blobs (`assets.json` `kind: "blob"` and resource patch blobs) held in RAM.
+    /// Blobs that have no retained mod file are held in RAM.
     /// `false` on Windows 11 clients using `assets.disk_container` (`ioRing` `"auto"` or `"disk"`);
     /// `true` on Windows 10, Proton/Wine, Linux, dedicated servers, or `ioRing: "off"`.
     pub blobs_in_ram: bool,
@@ -79,7 +76,7 @@ pub struct HoldPolicy {
 }
 
 impl HoldPolicy {
-    /// Exact RAM-holding behavior of Kiln 1.0 for this install.
+    /// Base policy before applying the per-profile budget for open mod files.
     pub fn for_kiln_v1(kind: GameKind, disk_container_active: bool) -> Self {
         let client = kind == GameKind::Client;
         let blobs_in_ram = !(client && disk_container_active);
@@ -743,7 +740,7 @@ pub fn effect_pool_added_bytes(vram_total: Option<u64>, mod_texture_bytes: u64, 
 /// effect textures.
 #[derive(Debug, Default)]
 struct ModFileScan {
-    blobs_bytes: u64,
+    blob_sizes: Vec<u64>,
     resources_bytes: u64,
     icons_bytes: u64,
     effect_bytes: u64,
@@ -772,11 +769,13 @@ fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
 fn is_client_only_resource_type(ty: &str) -> bool {
     matches!(
         ty,
-        "keen::RenderModelResource"
+        "keen::RenderModel"
+            | "keen::RenderModelResource"
             | "keen::RenderMaterialResource"
             | "keen::RenderTextureResource"
             | "keen::UiTextureResource"
             | "keen::SoundResource"
+            | "keen::SoundContainerResource"
             | "keen::SoundCueResource"
             | "keen::VfxResource"
     )
@@ -809,7 +808,7 @@ fn scan_assets_json_in_dir(mod_dir: &Path, text: &str, client: bool, out: &mut M
                         out.has_cooked_output = true;
                     }
                     if seen_blobs.insert(p) {
-                        out.blobs_bytes = out.blobs_bytes.saturating_add(len);
+                        out.blob_sizes.push(len);
                     }
                 }
             }
@@ -834,7 +833,7 @@ fn scan_assets_json_in_dir(mod_dir: &Path, text: &str, client: bool, out: &mut M
                                     out.has_cooked_output = true;
                                 }
                                 if seen_blobs.insert(p) {
-                                    out.blobs_bytes = out.blobs_bytes.saturating_add(len);
+                                    out.blob_sizes.push(len);
                                 }
                             }
                         }
@@ -982,7 +981,7 @@ fn scan_kiln_package_zip(pkg_path: &Path, client: bool, skip: u32) -> ModFileSca
                                     scan.has_cooked_output = true;
                                 }
                                 if seen_blobs.insert(k) {
-                                    scan.blobs_bytes = scan.blobs_bytes.saturating_add(sz);
+                                    scan.blob_sizes.push(sz);
                                 }
                             }
                         }
@@ -1007,7 +1006,7 @@ fn scan_kiln_package_zip(pkg_path: &Path, client: bool, skip: u32) -> ModFileSca
                                                 scan.has_cooked_output = true;
                                             }
                                             if seen_blobs.insert(k) {
-                                                scan.blobs_bytes = scan.blobs_bytes.saturating_add(sz);
+                                                scan.blob_sizes.push(sz);
                                             }
                                         }
                                     }
@@ -1081,11 +1080,48 @@ fn unpacked_content_dir(game_data: &Path, mod_id: &str, pkg_path: &Path) -> Opti
     exact.is_dir().then_some(exact)
 }
 
+// Native BlobBudget and keep_blob_file. One allowance across the profile. The actual count can
+// differ after deduplication, driver failures or reloads. The Windows 11 content file has its own policy.
+struct BlobFiles {
+    mode: &'static str,
+    left: usize,
+}
+
+impl BlobFiles {
+    fn new(text: &str) -> Self {
+        let doc = crate::jsonc::parse(text).ok();
+        let value = doc.as_ref().and_then(|v| v.get("assets")?.get("blobs")?.as_str()).unwrap_or("");
+        let mode = match value.to_ascii_lowercase().as_str() {
+            "memory" => "memory",
+            "disk" => "disk",
+            _ => "auto",
+        };
+        Self { mode, left: if cfg!(windows) { 4096 } else { 256 } }
+    }
+
+    fn eligible(&self, package: bool) -> bool {
+        self.mode == "disk" || (package && self.mode == "auto")
+    }
+
+    fn retained_bytes(&mut self, package: bool, sizes: &[u64]) -> u64 {
+        let mut held = 0u64;
+        for &size in sizes {
+            if size > 0 && self.eligible(package) && self.left > 0 {
+                self.left -= 1;
+            } else {
+                held = held.saturating_add(size);
+            }
+        }
+        held
+    }
+}
+
 fn kiln_mod_estimate(
     dirs: &DataDirs,
     game_data: Option<&Path>,
     m: &ProfileMod,
     policy: HoldPolicy,
+    files: &mut BlobFiles,
     skip: u32,
 ) -> (ModMemoryEntry, u32) {
     let lref = LibraryRef { kind: ModKind::Kiln, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
@@ -1132,19 +1168,17 @@ fn kiln_mod_estimate(
     if policy.packages_in_ram {
         ram = ram.saturating_add(pkg_size);
     }
-    if scan.blobs_bytes > 0 || scan.resources_bytes > 0 || scan.has_cooked_output {
+    if !scan.blob_sizes.is_empty() || scan.resources_bytes > 0 || scan.has_cooked_output {
         if policy.blobs_in_ram {
-            ram = ram.saturating_add(scan.blobs_bytes);
+            ram = ram.saturating_add(files.retained_bytes(is_pkg, &scan.blob_sizes));
         }
         if policy.resources_in_ram {
             ram = ram.saturating_add(scan.resources_bytes);
         }
     } else if scan.has_cook_source && pkg_size > 0 {
-        // Before the first cook: in 33.3x FD used 2.1x package size (1.0x package + 1.1x cooked).
-        // In 1.0 packages leave RAM after unpack, so only the cooked share remains (1.1x on memory queue;
-        // ~0.15x small resources on Windows 11 disk container).
+        // Before the first cook, estimate the small resources alone if files can hold the large blobs.
         uncooked_estimate = true;
-        let est = if policy.blobs_in_ram {
+        let est = if policy.blobs_in_ram && (!files.eligible(is_pkg) || files.left == 0) {
             pkg_size.saturating_mul(11) / 10
         } else {
             pkg_size.saturating_mul(15) / 100
@@ -1190,6 +1224,8 @@ pub fn estimate_profile(
     };
 
     let mut mods = Vec::new();
+    let settings = game_dir.and_then(|dir| std::fs::read_to_string(dir.join("kiln/kiln.json")).ok());
+    let mut files = BlobFiles::new(settings.as_deref().unwrap_or_default());
     let mut hash_entries = Vec::<String>::new();
     let mut effect_texture_bytes = 0u64;
     let mut effect_texture_count = 0u32;
@@ -1202,7 +1238,7 @@ pub fn estimate_profile(
                 }
                 hash_entries.push(format!("{}:{}:{}:{}", kind.as_str(), m.id, m.version, m.hash));
                 if kind == ModKind::Kiln {
-                    let (entry, tex_count) = kiln_mod_estimate(dirs, game_data.as_deref(), m, policy, skip);
+                    let (entry, tex_count) = kiln_mod_estimate(dirs, game_data.as_deref(), m, policy, &mut files, skip);
                     effect_texture_bytes = effect_texture_bytes.saturating_add(entry.video_bytes);
                     effect_texture_count = effect_texture_count.saturating_add(tex_count);
                     mods.push(entry);
@@ -1227,6 +1263,9 @@ pub fn estimate_profile(
 
     let mut hasher = Sha256::new();
     hasher.update(if policy.blobs_in_ram { b"blobs:ram;".as_slice() } else { b"blobs:disk;".as_slice() });
+    if policy.blobs_in_ram {
+        hasher.update(files.mode.as_bytes());
+    }
     hasher.update(if policy.client { b"side:client;".as_slice() } else { b"side:server;".as_slice() });
     for item in &hash_entries {
         hasher.update(item.as_bytes());
@@ -2049,6 +2088,19 @@ mod tests {
     }
 
     #[test]
+    fn manifest_files_share_one_budget_and_respect_the_setting() {
+        let mut auto = BlobFiles::new(r#"{"assets":{"blobs":false}}"#);
+        auto.left = 2;
+        assert_eq!(auto.retained_bytes(false, &[100]), 100);
+        assert_eq!(auto.retained_bytes(true, &[0, 123]), 0);
+        assert_eq!(auto.retained_bytes(true, &[20, 30]), 30);
+        let mut disk = BlobFiles::new(r#"{/* folder */ "assets":{"blobs":"Disk"}}"#);
+        assert_eq!(disk.retained_bytes(false, &[12]), 0);
+        let mut memory = BlobFiles::new(r#"{"assets":{"blobs":"memory"}}"#);
+        assert_eq!(memory.retained_bytes(true, &[12]), 12);
+    }
+
+    #[test]
     fn estimate_sums_mod_files_and_follows_disk_container_policy() {
         let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "mem-est").unwrap();
         let dirs = DataDirs::at(tmp.path().join("data"));
@@ -2108,7 +2160,7 @@ mod tests {
         let expected_vfx = vfx_texture_bytes(1024, 1024, 0);
         assert!(expected_vfx > MIB, "1024x1024 BC7 mip chain is ~1.375 MiB: {expected_vfx}");
 
-        // Memory queue (Windows 10 / Proton): blobs + resources + effects stay in RAM
+        // Folder mod on the fallback queue: blobs, resources and effects stay in RAM
         let memq = estimate_profile(&dirs, Some(&prof), None, HoldPolicy::for_kiln_v1(GameKind::Client, false), Some(12 * GIB));
         assert_eq!(memq.mods.len(), 1);
         assert_eq!(memq.mods[0].name, "Big Mod");
