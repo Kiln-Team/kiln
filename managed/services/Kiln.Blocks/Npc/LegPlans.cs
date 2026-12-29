@@ -116,7 +116,8 @@ public sealed record LegPlanBlock
 [Experimental("KILNX039")]
 public enum FootPlanState
 {
-    /// <summary>No plan holds this leg: the game's own pose shows, or Kiln is easing back to it.</summary>
+    /// <summary>No landing is known for this leg: the game's own pose shows, Kiln is easing back to it, or this foot has
+    /// lost its ground while the others go on.</summary>
     Fallback,
     /// <summary>The foot stands on the ground.</summary>
     Stance,

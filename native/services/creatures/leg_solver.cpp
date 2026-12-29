@@ -484,9 +484,10 @@ KilnResult KILN_CALL get(KilnEntity entity, Target* out, uint32_t room, uint32_t
         if (room < t.leg_count) return KILN_ERR_INVALID_ARGUMENT;
         for (uint32_t i = 0; i < t.leg_count; ++i) {
             const auto& leg = t.published.legs[i];
-            out[i] = {t.guid, leg.land_world, leg.land_normal,
-                      t.published.active ? (leg.planted ? 1u : 2u) : 0u, t.published_weight[i],
-                      t.published.active && !leg.planted ? leg.swing_phase : 0.f};
+            out[i] = {t.guid, {}, {}, 0, t.published_weight[i], 0};
+            if (!t.published.active || !leg.land_valid) continue;  // no plan, or this foot has no ground
+            out[i] = {t.guid, leg.land_world, leg.land_normal, leg.planted ? 1u : 2u, t.published_weight[i],
+                      leg.planted ? 0.f : leg.swing_phase};
         }
         *count = t.leg_count;
         return KILN_OK;
