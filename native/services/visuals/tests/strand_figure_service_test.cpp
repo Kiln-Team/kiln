@@ -51,8 +51,10 @@
 #include "services/kiln_types.h"
 #include "services/kiln_world.h"
 #include "strand_figure.h"
+#include "strand_figure_core.h"
 #include "strand_file_core.h"
 #include "strand_slots.h"
+#include "strand_slots_core.h"
 
 namespace gf = kiln::gate::functions;
 
@@ -543,8 +545,9 @@ KilnTypesApi g_types{};
 
 const KilnOwnBonesApi* g_own_api = nullptr;
 std::map<std::string, uint32_t> g_cap_states;
-KilnCharEditorState g_editor_state{sizeof(KilnCharEditorState), KILN_CHAR_EDITOR_MODE_CREATOR, 0, 0};
-KilnResourcesReadyFn g_res_ready_fn = nullptr;
+KilnCharEditorState g_editor_state{};
+using ResourcesReadyFn = void (*)(void*);
+ResourcesReadyFn g_res_ready_fn = nullptr;
 void* g_res_ready_user = nullptr;
 uint64_t g_reg_gen = 1;
 std::map<std::string, std::string> g_reg_entries;
@@ -591,6 +594,10 @@ void setup_core() {
     };
     g_caps.find = [](KilnStr, KilnCapRow*) -> KilnResult { return KILN_ERR_NOT_FOUND; };
 
+    g_editor_state = {};
+    g_editor_state.size = sizeof g_editor_state;
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
+    g_editor_state.slot = 0;
     g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
     g_editor.state = [](KilnCharEditorState* out) -> KilnResult {
         *out = g_editor_state;
@@ -623,7 +630,7 @@ void setup_core() {
     g_world.game_slice_slot = [](KilnGameSlice*, const uint64_t*, int32_t, int32_t, uint32_t*, uint8_t*) -> void* { return nullptr; };
 
     g_assets.header = {sizeof g_assets, KILN_ASSETS_VERSION};
-    g_assets.when_resources_ready = [](KilnResourcesReadyFn fn, void* user) -> KilnResult {
+    g_assets.when_resources_ready = [](ResourcesReadyFn fn, void* user) -> KilnResult {
         g_res_ready_fn = fn;
         g_res_ready_user = user;
         return KILN_OK;
@@ -712,7 +719,7 @@ void setup_core() {
     g_api.feature = [](KilnStr) -> bool { return true; };
     g_api.log = [](KilnOwner, int, KilnStr) {};
     g_api.on_world_thread = [](uint32_t) -> bool { return false; };
-    g_api.subscribe_world_tick = [](KilnOwner, uint32_t, uint32_t, KilnTickFn, void*, KilnHandle* out) -> KilnResult {
+    g_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle* out) -> KilnResult {
         *out = 1;
         return KILN_OK;
     };
@@ -866,15 +873,10 @@ struct EnginePreview {
     alignas(16) uint8_t wrapper[0x20 + 0x900]{};
     alignas(16) uint8_t graph_mem[0x200]{};
     alignas(16) uint8_t pose_stack_mem[0x100]{};
-    alignas(16) uint8_t pose_frame_mem[0x100]{};
-    alignas(16) uint8_t hierarchy_mem[0x400]{};
-    alignas(16) uint8_t player_hier[0x400]{};
-    alignas(16) uint8_t strand_hier[0x400]{};
+    alignas(16) uint8_t stack_buf[104 * 3 * 16]{};
+    alignas(16) uint8_t player_hier[0x200]{};
+    alignas(16) uint8_t strand_hier[0x100]{};
     kop::Joint finished_102[102]{};
-    float stack_turns[102 * 4]{};
-    float stack_places[102 * 4]{};
-    float stack_sizes[102 * 4]{};
-    uint16_t stack_parents[102]{};
     uint32_t base_pose = 0;
     uint32_t slot_handles[24]{};
     uint8_t slot_models[24][16]{};
@@ -900,32 +902,33 @@ struct EnginePreview {
 
         for (uint32_t j = 0; j < 102; ++j) {
             finished_102[j] = {{0, 0, 0, 1}, {0, 0, 0, 0}, {1, 1, 1, 0}};
-            stack_turns[j * 4 + 3] = 1.0f;
-            stack_sizes[j * 4 + 0] = stack_sizes[j * 4 + 1] = stack_sizes[j * 4 + 2] = 1.0f;
-            stack_parents[j] = j == 0 ? 0xffffu : static_cast<uint16_t>(j - 1);
+            auto* turns = reinterpret_cast<float*>(stack_buf);
+            auto* sizes = reinterpret_cast<float*>(stack_buf + 104 * 2 * 16);
+            turns[j * 4 + 3] = 1.0f;
+            sizes[j * 4 + 0] = sizes[j * 4 + 1] = sizes[j * 4 + 2] = 1.0f;
         }
-        // Wire fake graph pose stack for preview_shape::on_pose_ready (kbl::Layout).
-        // Graph: two_pass(+0x10)=0, pass(+0x14)=0; stack: frames(+0x08)=pose_frame_mem, count(+0x10)=1.
-        // Frame: turns(+0x00), places(+0x08), sizes(+0x10), hierarchy(+0x18), count(+0x20)=102.
-        // Hierarchy: parents(+0x08)=stack_parents, count(+0x10)=102.
-        void* fptr = pose_frame_mem;
-        const uint64_t one = 1;
-        std::memcpy(pose_stack_mem + 0x08, &fptr, 8);
-        std::memcpy(pose_stack_mem + 0x10, &one, 8);
-        void* tptr = stack_turns;
-        void* pptr = stack_places;
-        void* zptr = stack_sizes;
-        void* hptr = player_hier;
+        // Wire fake graph pose stack matching kbl::top_frame:
+        // stack+0: hierarchy*, +8: depth=1, +16: stride=104, +24: frame_bytes, +32: {buf*, buf_bytes}.
+        // player_hier+0: count=102, +4: rel=+4 -> parents[102] at +8.
         const uint32_t j102 = 102;
-        std::memcpy(pose_frame_mem + 0x00, &tptr, 8);
-        std::memcpy(pose_frame_mem + 0x08, &pptr, 8);
-        std::memcpy(pose_frame_mem + 0x10, &zptr, 8);
-        std::memcpy(pose_frame_mem + 0x18, &hptr, 8);
-        std::memcpy(pose_frame_mem + 0x20, &j102, 4);
-        void* parptr = stack_parents;
-        std::memcpy(player_hier + 0x08, &parptr, 8);
-        std::memcpy(player_hier + 0x10, &j102, 4);
-        std::memcpy(strand_hier + 0x10, &strand_total_joints, 4);
+        const int32_t par_rel = 4;
+        std::memcpy(player_hier + 0, &j102, 4);
+        std::memcpy(player_hier + 4, &par_rel, 4);
+        for (uint32_t j = 0; j < 102; ++j) {
+            const uint16_t p = j == 0 ? 0xffffu : static_cast<uint16_t>(j - 1);
+            std::memcpy(player_hier + 8 + j * 2, &p, 2);
+        }
+        std::memcpy(strand_hier + 0, &strand_total_joints, 4);
+
+        const uint8_t* hptr = player_hier;
+        const uint64_t depth = 1, stride = 104, fbytes = sizeof(stack_buf), room = sizeof(stack_buf);
+        void* bptr = stack_buf;
+        std::memcpy(pose_stack_mem + 0, &hptr, 8);
+        std::memcpy(pose_stack_mem + 8, &depth, 8);
+        std::memcpy(pose_stack_mem + 16, &stride, 8);
+        std::memcpy(pose_stack_mem + 24, &fbytes, 8);
+        std::memcpy(pose_stack_mem + 32, &bptr, 8);
+        std::memcpy(pose_stack_mem + 40, &room, 8);
     }
 
     // Runs AppearancePrefix so preview_subject.cpp marks (or clears) options records.
@@ -1003,9 +1006,10 @@ struct EnginePreview {
             }
             // Fire combat.graphEval.poseReady so preview_shape applies lengths & publishes base pose thickness!
             KilnRegisters gregs{};
-            gregs.rcx = reinterpret_cast<uintptr_t>(graph_mem);
-            gregs.rdx = reinterpret_cast<uintptr_t>(pose_stack_mem);
-            gregs.r8 = 0;
+            gregs.rdi = reinterpret_cast<uintptr_t>(graph_mem);
+            gregs.rcx = reinterpret_cast<uintptr_t>(pose_stack_mem);
+            gregs.r14 = reinterpret_cast<uintptr_t>(graph_mem);
+            gregs.r15 = 0;
             run_tap(gf::combat::graphEval::kStableId, gf::combat::graphEval::tap_poseReady::kTapIndex, &gregs, caller);
 
             // Submit finished 102 joints to base_pose.
@@ -1068,15 +1072,15 @@ int main(int argc, char** argv) {
     const std::vector<uint8_t> kbones = read_file_bytes(argv[1]);
     CHECK(!kbones.empty());
     kst::File parsed{};
-    std::string perr;
-    CHECK(kst::parse(kbones.data(), kbones.size(), &parsed, &perr));
-    CHECK(parsed.has_strands && !parsed.model_routes.empty());
+    const char* perr = nullptr;
+    CHECK(kst::parse(kbones.data(), kbones.size(), parsed, &perr));
+    CHECK(parsed.has_strands && !parsed.routes.empty());
     const uint32_t strand_total_joints = kop::kGameJoints + parsed.own();
     g_pose_create_joints = strand_total_joints;
     g_comp_skel = parsed.set.skeleton;
     g_comp_joints = static_cast<int32_t>(strand_total_joints);
-    const kpl::Guid src_guid = kpl::Guid::of(parsed.model_routes[0].source.data());
-    const kpl::Guid comp_guid = kpl::Guid::of(parsed.model_routes[0].companion.data());
+    const kpl::Guid src_guid = kpl::Guid::of(parsed.routes[0].source.data());
+    const kpl::Guid comp_guid = kpl::Guid::of(parsed.routes[0].companion.data());
     uint8_t src_bytes[16]{}, comp_bytes[16]{}, plain_bytes[16]{};
     src_guid.put(src_bytes);
     comp_guid.put(comp_bytes);
@@ -1089,20 +1093,16 @@ int main(int argc, char** argv) {
     g_scenes_by_scene[g_scene1.scene_mem] = &g_scene1;
     g_scenes_by_renderer[g_scene1.renderer_mem] = &g_scene1;
 
-    // Prepare preview_shape Shared layout matching EnginePreview's fake pose stack.
+    // Prepare preview_shape Shared layout matching EnginePreview's fake pose stack (kbl::Layout).
     kbl::Layout bl_layout{};
+    bl_layout.stack_depth = 8;
+    bl_layout.stack_joints = 16;
+    bl_layout.stack_frame = 24;
+    bl_layout.stack_buffer = 32;
+    bl_layout.hierarchy_count = 0;
+    bl_layout.hierarchy_parents = 4;
     bl_layout.two_pass = 0x10;
-    bl_layout.pass = 0x14;
-    bl_layout.frames = 0x08;
-    bl_layout.frame_count = 0x10;
-    bl_layout.frame_stride = 0x40;
-    bl_layout.turns = 0x00;
-    bl_layout.places = 0x08;
-    bl_layout.sizes = 0x10;
-    bl_layout.hierarchy = 0x18;
-    bl_layout.joints = 0x20;
-    bl_layout.parents = 0x08;
-    bl_layout.hierarchy_count = 0x10;
+    bl_layout.force = 0x14;
     kbl::StoreLayout bl_store{};
     bl_store.shard_shift = 8;
     bl_store.slot_mask = 16;
@@ -1218,7 +1218,7 @@ int main(int argc, char** argv) {
 
     // 6. Preview placed part bound to the same strand set via real body_places + preview_parts:
     //    shares the SAME single scene-local strand pose!
-    KilnVisualsPlacedPartModel pm{};
+    KilnVisualsPlacedModel pm{};
     pm.fits = 0;
     std::memcpy(pm.model, src_bytes, 16);
     pm.bone_set = parsed.set.number;

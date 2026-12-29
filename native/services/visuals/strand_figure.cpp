@@ -576,7 +576,7 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
         disable_figure(KILN_CAP_REASON_FAULTED, msg);
         return;
     }
-    if (!tok.proceed) return;
+    if (!tok.accept) return;
 
     t_call.active = true;
     t_call.preview = ev.preview;
