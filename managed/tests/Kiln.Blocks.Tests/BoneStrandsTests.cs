@@ -89,6 +89,64 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
+    public void Skip_unnamed_transform_nodes_in_strand_and_carrier_paths()
+    {
+        WriteStrandGltf("hair.gltf");
+        var path = Path.Combine(_dir, "hair.gltf");
+        var doc = JsonNode.Parse(File.ReadAllText(path))!;
+        var nodes = doc["nodes"]!.AsArray();
+        nodes[6]!["children"] = new JsonArray(nodes.Count);
+        nodes.Add(new JsonObject { ["children"] = new JsonArray(7, 8) });
+        File.WriteAllText(path, doc.ToJsonString());
+        var carrier = new StrandBlock { RootJoint = "c0", TipJoint = "c2" };
+        var child = new StrandBlock { RootJoint = "d0", TipJoint = "d1" };
+        Add("good", new BoneSetBlock { Model = "hair.gltf", Strands = [carrier, child] });
+        Assert.Contains("carrying strand first", Refused(new BoneSetBlock { Model = "hair.gltf", Strands = [child, carrier] }, "strands[0]"));
+    }
+
+    [Fact]
+    public void Damaged_set_is_left_out_with_one_warning_naming_the_file()
+    {
+        WriteStrandGltf("hair.gltf");
+        Compiler.BonesDrawnHere = () => true;
+        File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "damaged.kbones"), "KBN1"u8.ToArray());
+        Add("damaged", new BoneSetBlock { Model = "hair.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2" }] });
+        var entry = BoneCatalog.FindSet($"{ModId}:damaged");
+        Assert.NotNull(entry);
+        Assert.Empty(entry.Cooked);
+        Assert.Empty(entry.Joints);
+        var warning = Assert.Single(_mod.Warnings);
+        Assert.Contains("assets/cooked/damaged.kbones", warning);
+        Assert.Contains("kiln cook", warning);
+    }
+
+    [Fact]
+    public void Refuse_extra_rest_bones()
+    {
+        WriteStrandGltf("hair.gltf");
+        var path = Path.Combine(_dir, "rest.gltf");
+        var doc = JsonNode.Parse(File.ReadAllText(Path.Combine(_dir, "hair.gltf")))!;
+        var nodes = doc["nodes"]!.AsArray();
+        nodes[4]!["children"]!.AsArray().Add(nodes.Count);
+        nodes.Add(new JsonObject { ["name"] = "extra" });
+        File.WriteAllText(path, doc.ToJsonString());
+        Assert.Contains("extra", Refused(new BoneSetBlock { Model = "hair.gltf", Rest = "rest.gltf",
+            Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2" }] }, "rest"));
+    }
+
+    [Theory]
+    [InlineData("[null]")]
+    [InlineData("[1,1]")]
+    [InlineData("[0]")]
+    public void Broken_parent_lists_are_file_errors(string children)
+    {
+        var path = Path.Combine(_dir, "broken.gltf");
+        File.WriteAllText(path, "{\"nodes\":[{\"children\":" + children + "},{}]}");
+        Assert.Throws<InvalidDataException>(() => BoneGltf.Read(path));
+    }
+
+    [Fact]
     public void Json_deserializes_curves_presets_and_colliders_and_populates_BoneSetInfo_Strands()
     {
         WriteStrandGltf("hair.gltf");
@@ -109,6 +167,9 @@ public sealed class BoneStrandsTests : IDisposable
             }
             """);
         Add("wizard_beard", block);
+        Assert.True(block.Strands[0].Colliders!.UsesBody);
+        Assert.False(block.Strands[1].Colliders!.UsesBody);
+        Assert.False(block.Strands[2].Colliders!.UsesBody);
         var info = Assert.Single(CharacterBones.Sets);
         Assert.Equal("strand-tests:wizard_beard", info.Name);
         Assert.Equal(3, info.Strands.Count);
@@ -435,6 +496,30 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
+    public void Bad_bone_rows_are_refused_before_registering_a_set()
+    {
+        var bytes = BoneStrands.EncodeKbones(Guid.NewGuid(), 1,
+            [("a0", 17, (0, 0, 0), (0, 0, 0, 1)), ("a1", 102, (0, -0.05, 0), (0, 0, 0, 1))],
+            [new StrandBlock { RootJoint = "a0", TipJoint = "a1" }], []);
+        var bad = new Action<byte[]>[]
+        {
+            b => b.AsSpan(12, 16).Clear(),
+            b => b[96 + 44] = 144,
+            b => b[144 + 4] = (byte)'0',
+            b => b[144] = 0xff,
+            b => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(48 + 32), float.NaN),
+            b => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(48 + 32), 2),
+            b => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(96 + 24), -0.06f),
+        };
+        foreach (var corrupt in bad)
+        {
+            var copy = (byte[])bytes.Clone();
+            corrupt(copy);
+            Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(copy));
+        }
+    }
+
+    [Fact]
     public void Managed_reader_roundtrips_KST1_and_refuses_corrupt_files()
     {
         var skel = new Guid("11223344-5566-7788-99aa-bbccddeeff00");
@@ -596,6 +681,11 @@ public sealed class BoneStrandsTests : IDisposable
         BinaryPrimitives.WriteSingleLittleEndian(badBindQuat.AsSpan(kstPos + 24 + 12), 0f);
         Assert.Contains("direction", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badBindQuat)).Message);
 
+        // A support is active even when its bit was omitted from collider_mask.
+        var excluded = (byte[])okHighBody.Clone();
+        excluded[st0At + 13] = 5;
+        Assert.Equal(5, BoneCooked.ReadSet(excluded).Strands[0].SupportIndex);
+
         // colliderOrder & collider bounds in managed reader
         var kbnPrefix = bytes[..kstPos];
         var s32 = parsed.Strands[0].Settings;
@@ -604,6 +694,9 @@ public sealed class BoneStrandsTests : IDisposable
             bind5,
             [new BoneStrands.Kst1BodyInput(null, [(102, 104, 1u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32)],
                 [(102, 102, (0f, 0f, 0f), (0f, 0f, 0f), 0.1f)])], []);
+        Assert.Contains("same or a later strand", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. kbnPrefix, .. badColOrder])).Message);
+        badColOrder[st0At - kstPos + 4] = 0;
+        badColOrder[st0At - kstPos + 12] = BoneStrands.SupportOwnCollider;
         Assert.Contains("same or a later strand", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. kbnPrefix, .. badColOrder])).Message);
 
         var badColRad = BoneStrands.EncodeKst1(

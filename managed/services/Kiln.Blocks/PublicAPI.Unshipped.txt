@@ -65,7 +65,7 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX037]Kiln.StrandColliders.<Clone>$() -> Kiln.StrandColliders!
 [KILNX037]Kiln.StrandColliders.Custom.get -> System.Collections.Generic.IReadOnlyList<Kiln.ClothColliderBlock!>!
 [KILNX037]Kiln.StrandColliders.Equals(Kiln.StrandColliders? other) -> bool
-[KILNX037]Kiln.StrandColliders.UsesBodyCapsules.get -> bool
+[KILNX037]Kiln.StrandColliders.UsesBody.get -> bool
 [KILNX037]Kiln.StrandCurve
 [KILNX037]Kiln.StrandCurve.Deconstruct(out double Root, out double Middle, out double Tip) -> void
 [KILNX037]Kiln.StrandCurve.Equals(Kiln.StrandCurve other) -> bool

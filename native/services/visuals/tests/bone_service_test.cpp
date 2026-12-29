@@ -32,6 +32,7 @@
 #include "game_functions/preview.g.h"
 #include "own_pose.h"
 #include "own_pose_service.h"
+#include "strand_motion_core.h"
 #include "seh.h"
 #include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
@@ -940,7 +941,35 @@ void drawn() {
     kbl::layer_retire(kMod), kop::retire(kMod);
     steps(4);
     assert(!own_pose(1001) && as_the_game_has_it(a) && std::fabs(axis_length(g_game->matrices_of(g_game->find(1000)->pose) + 40 * 16, 1) - 3) < 1e-3f);
+
+    // Player rest pose over kiln.internal.own_bones's appended set_player_rest tail -> ksm::player_rest.
+    ksm::PlayerRest rest_out{};
+    assert(!ksm::player_rest(&rest_out));  // missing until both parents and rest joints arrive
+    assert(g_own->header.size >= sizeof(KilnOwnBonesApi) && g_own->set_player_rest != nullptr);
+    KilnOwnBonesRestJoint rest_joints[kJ]{};
+    for (uint32_t j = 0; j < kJ; ++j) {
+        rest_joints[j] = {{a.game.turns[j * 4], a.game.turns[j * 4 + 1], a.game.turns[j * 4 + 2], a.game.turns[j * 4 + 3]},
+                          {a.game.places[j * 4], a.game.places[j * 4 + 1], a.game.places[j * 4 + 2]},
+                          {a.game.sizes[j * 4], a.game.sizes[j * 4 + 1], a.game.sizes[j * 4 + 2]}};
+    }
+    // Bad count / row_size / non-finite values are refused without publishing a pose.
+    assert(g_own->set_player_rest(kMod, rest_joints, kJ - 1, sizeof rest_joints[0]) == KILN_ERR_INVALID_ARGUMENT);
+    assert(g_own->set_player_rest(kMod, rest_joints, kJ, sizeof rest_joints[0] - 4) == KILN_ERR_INVALID_ARGUMENT);
+    assert(!ksm::player_rest(&rest_out));
+    // Valid rest joints before parents: still unavailable until parents arrive too.
+    assert(g_own->set_player_rest(kMod, rest_joints, kJ, sizeof rest_joints[0]) == KILN_OK);
+    assert(!ksm::player_rest(&rest_out));
+    assert(g_own->set_player_skeleton(kMod, a.game.parents, kJ) == KILN_OK);
+    assert(ksm::player_rest(&rest_out));
+    assert(rest_out.parents[0] == 0xffffu && rest_out.parents[17] == 16u);
+    assert(std::fabs(rest_out.bind[1].place[1] - a.game.places[1 * 4 + 1]) < 1e-6f);
+    // A subsequent invalid rest call is refused and leaves the good pose intact.
+    rest_joints[17].scale[0] = 0.0f;
+    assert(g_own->set_player_rest(kMod, rest_joints, kJ, sizeof rest_joints[0]) == KILN_ERR_INVALID_ARGUMENT);
+    assert(ksm::player_rest(&rest_out) && std::fabs(rest_out.bind[17].size[0] - 1.0f) < 1e-6f);
+
     stop();
+    assert(!ksm::player_rest(&rest_out));  // unload clears the stored rest pose
 }
 
 // Longer legs lift the hips, but not off what the game has put them on. What the game says of a character is read out of

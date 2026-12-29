@@ -102,9 +102,15 @@ def read_bones(path):
         if len(order) != len(nodes):
             raise BoneSetError(f"{fname}: its nodes are not a tree")
         world = [SK._mirror(m) for m in gltf.world_matrices(nodes)]
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, struct.error, gltf.GltfError) as e:
-        raise BoneSetError(f"{fname}: not a glTF file the cook can read ({e})") from e
-    thing = [any(k in n for k in ("mesh", "camera")) or "KHR_lights_punctual" in (n.get("extensions") or {}) for n in nodes]
+        thing = [any(k in n for k in ("mesh", "camera")) or "KHR_lights_punctual" in (n.get("extensions") or {}) for n in nodes]
+        for skin in doc.get("skins", []):
+            joints = skin.get("joints")
+            if not isinstance(joints, list) or any(type(i) is not int or not 0 <= i < len(nodes) for i in joints):
+                raise BoneSetError(f"{fname}: a skin has invalid joints, so export the armature again")
+    except gltf.GltfError as e:  # Also a ValueError on newer cooks, which include the file and the remedy.
+        raise BoneSetError(str(e) if str(e).startswith(fname) else f"{fname}: {e}, so export the model again") from e
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, ArithmeticError, RecursionError, struct.error) as e:
+        raise BoneSetError(f"{fname}: not a glTF file the cook can read ({e}), so export the model again") from e
     joint = [player_bone(n) for n in names]
     player, own, bone, above = {}, [], [False] * len(nodes), [None] * len(nodes)
     stack = [(i, None, False) for i in reversed([i for i in range(len(nodes)) if parent[i] is None])]
@@ -192,11 +198,15 @@ class OwnSet:
 
     def add_route(self, source_guid, companion_guid):
         src, comp = S._norm_guid(source_guid), S._norm_guid(companion_guid)
+        if not any(guid_bytes(src)) or not any(guid_bytes(comp)) or src == comp:
+            raise BoneSetError(f"{self.full}: give the model and its strand companion distinct, nonzero GUIDs")
         for existing_src, existing_comp in self.routes:
             if existing_src == src:
                 if existing_comp != comp:
                     raise BoneSetError(f"{self.full}: model {src} already routes to {existing_comp}, cannot also route to {comp}")
                 return
+        if len(self.routes) >= ST.MAX_ROUTES:
+            raise BoneSetError(f"{self.full}: split the models across sets with at most {ST.MAX_ROUTES} routes each")
         self.routes.append((src, comp))
 
     def sorted_routes(self):
@@ -389,22 +399,56 @@ def _poses_differ(a, b):
     for ma, mb in zip(a, b):
         if math.dist(CH.pos(ma), CH.pos(mb)) >= SAME_POSE_POS_M:
             return True
+        # Near zero, acos(trace) amplifies float32 quaternion rounding into a visible turn.
+        # The skew part of A^T B cancels exactly when the exported rotations are identical.
         trace = sum(ma[r][c] * mb[r][c] for r in range(3) for c in range(3))
-        cos_t = max(-1.0, min(1.0, (trace - 1.0) * 0.5))
-        if math.degrees(math.acos(cos_t)) >= SAME_POSE_ANGLE_DEG:
+        skew = [sum(ma[r][i] * mb[r][j] - ma[r][j] * mb[r][i] for r in range(3))
+                for i, j in ((1, 2), (2, 0), (0, 1))]
+        if math.degrees(math.atan2(math.hypot(*skew), trace - 1.0)) >= SAME_POSE_ANGLE_DEG:
             return True
     return False
 
 
-def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, player, where):
+def _check_strand_transforms(bones, where):
+    for node in [*bones.player.values(), *bones.own]:
+        if not all(math.isfinite(x) for row in bones.world[node] for x in row):
+            raise BoneSetError(f"{where}: {bones.file}: bone {bones.names[node]!r} has a non-finite transform, correct it and export again")
+
+
+def _check_strand_positions(names, local, where):
+    for name, (pos, _) in zip(names, local, strict=True):
+        if any(abs(x) > 100 for x in pos):
+            raise BoneSetError(f"{where}: move bone {name!r} within 100 m of its parent on every axis")
+
+
+def _check_rest_colliders(strands, names, bind, rest, where):
+    # configure() scales a capsule by the mean change in maximum axis length at its two ends.
+    # A player joint keeps its bind pose. Check before the general unit-scale error hides the field.
+    def width(m):
+        return max(math.hypot(*(m[r][c] for r in range(3))) for c in range(3))
+
+    ratios = {n: width(r) / width(b) for n, b, r in zip(names, bind, rest, strict=True)}
+    for strand in strands:
+        for i, col in enumerate(strand.colliders):
+            scale = (ratios.get(col.joint_a, 1.0) + ratios.get(col.joint_b, 1.0)) * 0.5
+            if scale >= 10 / ST.MIN_COLLIDER_RADIUS or CH.f32(CH.f32(col.radius) * CH.f32(scale)) >= 10:
+                raise BoneSetError(f"{strand.where}.colliders[{i}].radius: the scaled radius in {where} reaches 10 m or more, "
+                                   "so apply the armature's scale and keep the radius below 10 m at rest")
+
+
+def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, player, where, strands):
     """Read and validate a resting-pose glTF file (no mesh needed) against the set's bind armature.
     Returns (rest_world_game, rest_local, warnings). Refuses missing own bones, changed parents, link-length
     changes > 1 mm (scale included), non-unit scale, or any player bone moved > 2 mm."""
     p = Path(rest_path)
     if not p.is_file():
         raise BoneSetError(f"{where}: {p.name} is not in the mod's folder: export the resting pose glTF there")
-    rb = read_bones(p)
-    moved = _check_players(rb, player)
+    try:
+        rb = read_bones(p)
+        moved = _check_players(rb, player)
+    except BoneSetError as e:
+        raise BoneSetError(f"{where}: {e}") from e
+    _check_strand_transforms(rb, where)
     if moved:
         raise BoneSetError(f"{where}: {moved[0]}")
     by_name = {}
@@ -419,9 +463,13 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
         raise BoneSetError(
             f"{where}: {rb.file} is missing own bone(s) {', '.join(repr(n) for n in missing[:6])}{more} from {bind_file}: "
             f"export the resting pose from the same armature as {bind_file}")
+    for n in by_name:
+        if n not in bind_names:
+            raise BoneSetError(f"{where}: {rb.file} has an extra bone {n!r}, so export the resting pose from the same armature as {bind_file}")
     joint = {node: j for j, node in rb.player.items()}
     joint.update((by_name[n], GAME_JOINTS + i) for i, n in enumerate(bind_names))
     rest_world = [rb.world[by_name[n]] for n in bind_names]
+    _check_rest_colliders(strands, bind_names, bind_world, rest_world, f"{where} ({rb.file})")
     for i, n in enumerate(bind_names):
         node = by_name[n]
         up = rb.above[node]
@@ -451,6 +499,7 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
                 f"{where}: {rb.file}: bone {rb.names[node]!r} is not at scale 1: {bad}. "
                 "Apply the armature's transforms without scaling bones (in Blender: Ctrl+A, All Transforms)")
     rest_local = [_local(player.bind[p] if p < GAME_JOINTS else rest_world[p - GAME_JOINTS], w) for p, w in zip(bind_parents, rest_world)]
+    _check_strand_positions(bind_names, rest_local, f"{where}: {rb.file}")
     warns = body_warning(rb.file, rb.bodies)
     if not _poses_differ(rest_world, bind_world):
         warns.append(f"{where}: {rb.file}: the rest file has the same pose as the model; was the pose exported?")
@@ -486,7 +535,14 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
             if not isinstance(female["strands"], list | tuple) or not female["strands"]:
                 raise BoneSetError(f"{where}.female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
 
-    bones = read_bones(path)
+    try:
+        bones = read_bones(path)
+    except BoneSetError as e:
+        if not strands:
+            raise
+        raise BoneSetError(f"{where}.model: {e}") from e
+    if strands:
+        _check_strand_transforms(bones, f"{where}.model")
     warnings = _check_players(bones, player)
     _check_own(bones)
     for node in [*bones.player.values(), *bones.own]:
@@ -499,6 +555,8 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
     bind = [bones.world[node] for node in bones.own]
     bind_local = [_local(player.bind[p] if p < GAME_JOINTS else bind[p - GAME_JOINTS], b) for p, b in zip(parents, bind)]
     names = [bones.names[node] for node in bones.own]
+    if strands:
+        _check_strand_positions(names, bind_local, f"{where}.model: {bones.file}")
     full = f"{mod}:{name}"
     try:
         chains = tuple(replace(PH.parse_chain(c, f"{where}.swing[{i}]"), from_set=True) for i, c in enumerate(swing))
@@ -528,7 +586,10 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
 
     rest_world, rest_local = bind, bind_local
     if rest is not None:
-        rw, rl, rw_warn = _read_rest_pose(rest, bones.file, names, parents, bind, player, f"{where}.rest")
+        using_rest = parsed_strands
+        if parsed_female_strands and female.get("rest") is None:
+            using_rest += parsed_female_strands
+        rw, rl, rw_warn = _read_rest_pose(rest, bones.file, names, parents, bind, player, f"{where}.rest", using_rest)
         warnings += [w for w in rw_warn if w not in warnings]
         if _poses_differ(rw, bind):
             rest_world, rest_local = rw, rl
@@ -539,12 +600,15 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
         bind_local=bind_local, rest_world=rest_world,
     )
     if parsed_strands:
-        body0 = _build_strand_body(out, parsed_strands, rest_local, rest_world, bones.file, player, f"{where}.strands")
+        rest_field = f"{where}.rest: {Path(rest).name}" if rest is not None else None
+        body0 = _build_strand_body(out, parsed_strands, rest_local, rest_world, bones.file, player, f"{where}.strands", rest_field)
         bodies = [body0]
         if female is not None and (female.get("rest") is not None or parsed_female_strands is not None):
             fem_world, fem_local = rest_world, rest_local
             if female.get("rest") is not None:
-                fw, fl, fw_warn = _read_rest_pose(female["rest"], bones.file, names, parents, bind, player, f"{where}.female.rest")
+                rest_field = f"{where}.female.rest: {Path(female['rest']).name}"
+                fw, fl, fw_warn = _read_rest_pose(female["rest"], bones.file, names, parents, bind, player, f"{where}.female.rest",
+                                                 parsed_female_strands or parsed_strands)
                 out.warnings += [w for w in fw_warn if w not in out.warnings]
                 if _poses_differ(fw, bind):
                     fem_world, fem_local = fw, fl
@@ -552,7 +616,7 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
                     fem_world, fem_local = bind, bind_local
             fem_strands = parsed_female_strands if parsed_female_strands is not None else parsed_strands
             fem_where = f"{where}.female.strands" if parsed_female_strands is not None else f"{where}.strands"
-            body1 = _build_strand_body(out, fem_strands, fem_local, fem_world, bones.file, player, fem_where)
+            body1 = _build_strand_body(out, fem_strands, fem_local, fem_world, bones.file, player, fem_where, rest_field)
             bodies.append(body1)
         out.bodies = tuple(bodies)
         out.strands = body0.strands
@@ -609,7 +673,7 @@ def _strand_collider_joint(name, own_idx):
     return GAME_JOINTS + oi if oi is not None else None
 
 
-def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, player, where):
+def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, player, where, rest_field):
     """Validate one body's strand chains, carrier-before-dependant order, custom colliders, baked settings and supports (using that body's resting pose)."""
     names, parents, bind = out.names, out.parents, out.bind
     own_idx = {n: i for i, n in enumerate(names)}
@@ -625,7 +689,7 @@ def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, p
             if jname not in own_idx:
                 near = _nearest_bones(jname, names, include_player=False)
                 hint = f" (nearest: {', '.join(repr(x) for x in near)})" if near else f" ({', '.join(names[:6])}{' ...' if len(names) > 6 else ''})"
-                raise BoneSetError(f"{s.where}.{field_name}: {jname!r} is no bone of your own in {bind_file}{hint}")
+                raise BoneSetError(f"{s.where}.{field_name}: {jname!r} is no bone of your own in {bind_file}{hint}, so use a name from that armature")
         root_j = GAME_JOINTS + own_idx[s.root_joint]
         tip_j = GAME_JOINTS + own_idx[s.tip_joint]
         chain = []
@@ -636,21 +700,26 @@ def _build_strand_body(out, parsed_strands, rest_local, rest_world, bind_file, p
                 break
             cur = parents[cur - GAME_JOINTS]
         else:
-            raise BoneSetError(f"{s.where}.tipJoint: {s.tip_joint!r} does not hang below {s.root_joint!r} along one branch")
+            raise BoneSetError(f"{s.where}.tipJoint: {s.tip_joint!r} does not hang below {s.root_joint!r} in {bind_file}, so choose a tip farther down the same branch")
         chain.reverse()
         if not ST.MIN_BONES <= len(chain) <= ST.MAX_BONES:
             raise BoneSetError(f"{s.where}: {len(chain)} bones from {s.root_joint!r} to {s.tip_joint!r}: a strand takes {ST.MIN_BONES} to {ST.MAX_BONES} bones")
         for a, b in zip(chain, chain[1:]):
             seg = math.dist(CH.pos(bind[a - GAME_JOINTS]), CH.pos(bind[b - GAME_JOINTS]))
-            if seg <= ST.WELD_M:
-                raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} sit at the same place: give every link along a strand a length above 0")
+            if seg < ST.WELD_M:
+                raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} sit at the same place: keep each link at least 0.000001 m long")
             if seg > ST.MAX_LINK_LENGTH:
                 raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} are {seg:g} m apart: a strand link takes at most {ST.MAX_LINK_LENGTH:g} m")
+            if rest_field:
+                length = math.dist(CH.pos(rest_world[a - GAME_JOINTS]), CH.pos(rest_world[b - GAME_JOINTS]))
+                if not ST.WELD_M <= length <= ST.MAX_LINK_LENGTH:
+                    raise BoneSetError(f"{rest_field}: keep the resting link from {names[a - GAME_JOINTS]!r} to {names[b - GAME_JOINTS]!r} between 0.000001 and 10 m")
         for j in chain:
             prev = owner[j - GAME_JOINTS]
             if prev is not None:
                 ps = parsed_strands[prev]
-                raise BoneSetError(f"{s.where}: bone {names[j - GAME_JOINTS]!r} is already part of strand {prev} ({ps.root_joint!r} to {ps.tip_joint!r}): two strands cannot share a bone")
+                raise BoneSetError(f"{s.where}: bone {names[j - GAME_JOINTS]!r} is already part of strand {prev} ({ps.root_joint!r} to {ps.tip_joint!r}) in {bind_file}, "
+                                   "so shorten one of the paths because two strands cannot share a bone")
             owner[j - GAME_JOINTS] = si
         strand_joints.append((root_j, tip_j))
         strand_chains.append(tuple(chain))

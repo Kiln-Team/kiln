@@ -130,7 +130,7 @@ def tool_fingerprint():
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS)
             for fn in sorted(filenames):
-                if fn.endswith((".py", ".json")) and not fn.startswith("."):
+                if fn.endswith(".py") and not fn.startswith("."):
                     files.append(Path(dirpath) / fn)
         for f in sorted(files):
             rel = f.relative_to(root).as_posix()
@@ -348,6 +348,7 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
             "game_joints": target.game_joints,
         }
         if target.bone_set is not None:  # a mod's bone set: the model's sidecar says which, its hash included
+            # The hash covers the baked settings, so a preset edit only affects models using those settings.
             target_info["boneSet"] = target.bone_set
         if target.fold_to is not None:
             target_info["fold_to"] = sorted(target.fold_to.items())

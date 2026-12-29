@@ -57,13 +57,26 @@ internal sealed class BoneGltf
             var node = nodes[i] as JsonObject ?? throw new InvalidDataException("a node is not an object");
             names[i] = (string?)node["name"] ?? "";
             things[i] = node["mesh"] != null || node["camera"] != null || node["extensions"]?["KHR_lights_punctual"] != null;
-            if (node["children"] is JsonArray kids)
+            if (node["children"] is { } children)
+            {
+                if (children is not JsonArray kids) throw new InvalidDataException("a node's children must be a list");
                 foreach (var k in kids)
                 {
-                    var child = (int)k!;
-                    if (child < 0 || child >= nodes.Count) throw new InvalidDataException("a child that is no node");
+                    if (k is not JsonValue v || !v.TryGetValue<int>(out var child) || child < 0 || child >= nodes.Count)
+                        throw new InvalidDataException("a child that is no node");
+                    if (parents[child] != -1) throw new InvalidDataException("a node is listed as a child twice");
                     parents[child] = i;
                 }
+            }
+        }
+        // Walk each parent edge at most twice, including in a file with no roots.
+        var visited = new byte[nodes.Count];
+        for (var i = 0; i < nodes.Count; i++)
+        {
+            var at = i;
+            while (at >= 0 && visited[at] == 0) { visited[at] = 1; at = parents[at]; }
+            if (at >= 0 && visited[at] == 1) throw new InvalidDataException("a node is its own ancestor");
+            for (at = i; at >= 0 && visited[at] == 1; at = parents[at]) visited[at] = 2;
         }
         var accessors = root["accessors"] as JsonArray;
         var animations = new List<(string, IReadOnlyList<int>, double, double)>();
@@ -171,6 +184,7 @@ internal static class BoneCooked
     /// <summary>Parses and validates a <c>KBN1</c> file including any optional trailing <c>KST1</c> strand block.</summary>
     public static CookedBoneSet ReadSet(byte[] b)
     {
+        if (b.Length > OwnBonesNative.MaxFileBytes) throw new InvalidDataException("the bone set is larger than 32 MiB");
         if (b.Length < SetHeader || !b.AsSpan(0, 4).SequenceEqual("KBN1"u8) || U16(b, 4) != 1 || U16(b, 6) != BodyBoneNames.Joints)
             throw new InvalidDataException("not a bone set of this version");
         int own = U16(b, 8), setFlags = U16(b, 10), namesStart = SetHeader + own * SetBone;
@@ -178,8 +192,10 @@ internal static class BoneCooked
         if ((setFlags & ~1) != 0) throw new InvalidDataException("unknown bone set flags");
         var number = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(44));
         if (number == 0) throw new InvalidDataException("set number is 0");
+        if (new Guid(b.AsSpan(12, 16)) == Guid.Empty) throw new InvalidDataException("the bone set names no skeleton");
 
         var bones = new List<string>(own);
+        var seenNames = new HashSet<string>(StringComparer.Ordinal);
         var parents = new ushort[own];
         var swinging = new HashSet<string>(StringComparer.Ordinal);
         var namesEnd = namesStart;
@@ -193,20 +209,21 @@ internal static class BoneCooked
             parents[i] = parent;
             // kiln-game-value: not a game value: KBN1 bone record's final 4 bytes hold name_offset
             var at = (long)BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(rowAt + SetBone - 4));
-            var end = at >= namesStart && at < b.Length ? Array.IndexOf(b, (byte)0, (int)at) : -1;
+            if (at != namesEnd) throw new InvalidDataException("bone names are not packed in joint order");
+            var end = Array.IndexOf(b, (byte)0, namesEnd);
             if (end < 0) throw new InvalidDataException("a name outside the file");
             if (end == at) throw new InvalidDataException("a bone's name is empty");
             var name = Encoding.UTF8.GetString(b, (int)at, end - (int)at);
+            if (!name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') || name.Length > 1 && name[0] == 'j' && char.IsAsciiDigit(name[1]))
+                throw new InvalidDataException("invalid own bone name");
+            if (!seenNames.Add(name)) throw new InvalidDataException("two bones have the same name");
             bones.Add(name);
             if ((boneFlags & 1) != 0) swinging.Add(name);
-            if (end + 1 > namesEnd) namesEnd = end + 1;
+            namesEnd = end + 1;
         }
 
-        if (namesEnd == b.Length)
-            return new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
-
-        // Optional KST1 strand block starts immediately at namesEnd.
-        if ((setFlags & 1) != 0 || swinging.Count > 0)
+        var hasStrands = namesEnd != b.Length;
+        if (hasStrands && ((setFlags & 1) != 0 || swinging.Count > 0))
             throw new InvalidDataException("a bone set cannot use both swing and strands");
 
         var table = BoneStrands.Table;
@@ -223,7 +240,16 @@ internal static class BoneCooked
             var py = TakeF32(b, ref posePos);
             var pz = TakeF32(b, ref posePos);
             kbnRest.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose));
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var scale = TakeF32(b, ref posePos);
+                if (!float.IsFinite(scale) || MathF.Abs(scale) > maxPose || (hasStrands && scale != 1))
+                    throw new InvalidDataException("invalid bone rest scale");
+            }
         }
+
+        if (!hasStrands)
+            return new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
 
         var pos = namesEnd;
         if (b.Length - pos < ExtHeader) throw new InvalidDataException("KST1 strand block header is truncated");
@@ -266,6 +292,14 @@ internal static class BoneCooked
             IReadOnlyList<CookedPoseJoint> bodyRest = bi == 0
                 ? kbnRest
                 : ReadPoseJoints(b, ref pos, own, maxPose, "KST1 female rest pose is truncated");
+            for (var i = 0; i < own; i++)
+            {
+                var bind = LocalLength(bindPose[i]);
+                var rest = LocalLength(bodyRest[i]);
+                // Allow for rounding both positions to float32 after the cook checks 1 mm.
+                if (Math.Abs(rest - bind) > 0.001 + Math.Max(bind, rest) / (1 << 23))
+                    throw new InvalidDataException("KST1 rest link differs from bind by more than 1 mm");
+            }
 
             var validMask = colliderCount == 32 ? 0xffffffffu : colliderCount == 0 ? 0u : (1u << colliderCount) - 1u;
             var boneOwner = new int[own];
@@ -335,6 +369,8 @@ internal static class BoneCooked
                 foreach (var j in chain)
                 {
                     var oi = j - BodyBoneNames.Joints;
+                    if (j != rootJoint && ((float)LocalLength(bindPose[oi]) is < 1e-6f or > 10 || (float)LocalLength(bodyRest[oi]) is < 1e-6f or > 10))
+                        throw new InvalidDataException("KST1 strand link must measure between 0.000001 and 10 m");
                     if (boneOwner[oi] != -1) throw new InvalidDataException("KST1 two strands share a bone");
                     boneOwner[oi] = si;
                 }
@@ -402,6 +438,8 @@ internal static class BoneCooked
             for (var si = 0; si < strands.Count; si++)
             {
                 var mask = strands[si].ColliderMask;
+                if (strands[si].SupportKind == BoneStrands.SupportOwnCollider)
+                    mask |= 1u << strands[si].SupportIndex;
                 for (var ci = 0; ci < colliders.Count; ci++)
                 {
                     if ((mask & (1u << ci)) == 0) continue;
@@ -439,6 +477,14 @@ internal static class BoneCooked
         if (pos != b.Length) throw new InvalidDataException("KST1 payload has unread trailing bytes");
 
         return new CookedBoneSet(bones, swinging, number, HasStrands: true, bindPose, bodies, routes);
+    }
+
+    private static double LocalLength(CookedPoseJoint joint)
+    {
+        double x = joint.PosX, y = joint.PosY, z = joint.PosZ;
+        if (Math.Abs(x) > 100 || Math.Abs(y) > 100 || Math.Abs(z) > 100)
+            throw new InvalidDataException("KST1 local joint position exceeds 100 m");
+        return Math.Sqrt(x * x + y * y + z * z);
     }
 
     private static CookedPoseJoint NormalizePose(float rx, float ry, float rz, float rw, float px, float py, float pz, float maxPose)
