@@ -1095,9 +1095,8 @@ internal static partial class NetEngine
         var before = p.Channels;
         var routes = new Dictionary<string, ushort>(StringComparer.Ordinal);
         var hostsOwnGame = IsHostsOwnGame(p);
-        // While a table is on its way to another player in parts, only what that player has already: nothing is sent on a channel
-        // before the table that names it.
-        var known = !hostsOwnGame && p.Parts.TableOpen ? p.Parts.Delivered : null;
+        // A new table may still be on its way in parts, or too big for an older client. Only use ids the peer was told.
+        var known = hostsOwnGame ? null : p.Parts.Delivered;
         var added = new List<NetChannel>();
         foreach (var ch in AllChannels())
             if ((hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version)) && known?.Contains((ch.Name, ch.ServerId)) != false)
@@ -1159,7 +1158,7 @@ internal static partial class NetEngine
                 "of one in parts: it goes shortened to one frame");
         // A joining client cannot learn even the channel ids without this answer. Never run the
         // join handlers or release its admission hold as if it had received a WELCOME.
-        if (frame.Length > MaxFrameBytes && p.State == NetPeerState.Connecting)
+        if (frame.Length > MaxFrameBytes && p.State != NetPeerState.Ready)
         {
             LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame");
             NetAdmission.RefusePeer(p, parts.TheyTake == true
@@ -1168,14 +1167,15 @@ internal static partial class NetEngine
                 NetAdmission.Me);
             return false;
         }
-        if (frame.Length > MaxFrameBytes && !p.TooBigLogged)
+        if (frame.Length > MaxFrameBytes)
         {
+            if (!p.TooBigLogged)
+                LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): the updated WELCOME is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame. Keeping the last channel table sent to this player.");
             p.TooBigLogged = true;
-            LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
-                $"and cannot be sent ({(serverMods ?? LocalMods(client: false)).Count} mods and {table.Count} channels are too many for it): Kiln and its mods stay off for this player");
+            return false;
         }
         parts.Out.Remove(Wire.Type.Welcome);
-        SendFrame(p.Id, frame, p);
+        if (SendFrame(p.Id, frame, p) != NetNative.Ok) return false;
         parts.Delivered = table;
         return true;
     }

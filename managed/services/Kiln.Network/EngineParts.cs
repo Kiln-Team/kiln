@@ -245,8 +245,8 @@ internal static partial class NetEngine
         if (frame.Length > MaxFrameBytes)
             HandshakeFit.Warn("channel table", $"the table of this server's {table.Count} channels is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
                 "and cannot be sent: players in the game do not learn of a channel opened now");
-        SendFrame(p.Id, frame, p);
-        p.Parts.Delivered = channels;
+        else if (SendFrame(p.Id, frame, p) == NetNative.Ok)
+            p.Parts.Delivered = channels;
     }
 
     /// <summary>The peer has a table that went in parts: the routes to the channels new in it.</summary>
