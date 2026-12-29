@@ -118,6 +118,40 @@ void checks() {
     c.rig.config.legs[0].hinges[1].axis.x = nan_value;
     assert(!valid_rig(c.rig));
 }
+// The hinge axis turns with the joint above. A leg turned outward keeps its bends.
+void carried_axis() {
+    const Quat outward = turn({0, 1, 0}, 90), standing = turn({0, 0, 1}, 35);
+    for (const Quat at_rest : {Quat{}, standing}) {
+        Course c;
+        auto& leg = c.rig.config.legs[0];
+        // The author gives the axis in the rest pose's rig space.
+        leg.hinges[1] = {rotate(at_rest, {-1, 0, 0}), -120, -30, -1};
+        leg.max_hip_swing_deg = 60;
+        for (int j = 1; j < 4; ++j) c.rig.rest[j] = at_rest;
+        c.mixed[1].rot = normalized(product(outward, at_rest));
+        c.mixed[2].rot = turn({-1, 0, 0}, -60);
+        const auto mixed_base = model(c.mixed, 1).q;
+        assert(legal(leg, c.rig.rest, c.mixed, mixed_base));
+        float fixed;
+        Transform pose[kMaxChainJoints];
+        chain_pose(leg, c.mixed, pose);
+        // About the unmoved rig axis the same upright leg would measure outside its range.
+        const bool visible = bend(sub(pose[1].p, pose[0].p), sub(pose[2].p, pose[1].p), leg.hinges[1].axis, fixed);
+        if (at_rest.z == 0) assert(!visible || fixed < -120 || fixed > -30);
+        for (float bad : {-20.f, 30.f, -121.f}) {
+            c.mixed[2].rot = turn({-1, 0, 0}, bad);
+            assert(!legal(leg, c.rig.rest, c.mixed, mixed_base));
+        }
+        c.mixed[2].rot = turn({-1, 0, 0}, -60);
+        assert(c.run());
+        float solved;
+        assert(hinge_bend(leg, c.scratch, 1, {-1, 0, 0}, solved) && solved >= -120.01f && solved <= -29.99f);
+        // A clip beyond its own limit comes back to the edge, about the same carried axis.
+        c.mixed[2].rot = turn({-1, 0, 0}, -10);
+        assert(c.run());
+        assert(hinge_bend(leg, c.scratch, 1, {-1, 0, 0}, solved) && solved >= -120.01f && solved <= -29.99f);
+    }
+}
 void cold_start() {
     Course c;
     c.status = GroundStatus::Unknown;
@@ -196,6 +230,7 @@ void transient() {
 }  // namespace
 int main() {
     checks();
+    carried_axis();
     cold_start();
     std::thread a(transient), b(transient);
     a.join();

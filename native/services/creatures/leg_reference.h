@@ -20,17 +20,18 @@ inline bool aim(const LegConfig& leg, const LiveTuning& tune, const FrameInput& 
     // rule in the perpendicular plane and take the branch selected by the clip.
     if (ankle >= 2) {
         const auto& h = leg.hinges[1];
+        const Vec3 local = carried(rest_turn(joints, leg.joints[0]), h.axis), hinge = rotate(base, local);
         const Vec3 a = sub(pose[1].p, pose[0].p), b = sub(pose[ankle].p, pose[1].p);
-        const float l = length(projected(a, h.axis)), r = length(projected(b, h.axis));
-        const float d = std::clamp(length(want), leg.min_reach_m, leg.max_reach_m), z = dot(chord, h.axis);
+        const float l = length(projected(a, hinge)), r = length(projected(b, hinge));
+        const float d = std::clamp(length(want), leg.min_reach_m, leg.max_reach_m), z = dot(chord, hinge);
         float start, joint;
-        if (!bend(a, b, h.axis, start) || !bend(a, sub(pose[2].p, pose[1].p), h.axis, joint)) return false;
+        if (!bend(a, b, hinge, start) || !hinge_bend(leg, joints, 1, local, joint)) return false;
         const float cosine = (d*d - z*z - l*l - r*r) / (2*l*r);
         const float angle = std::acos(std::clamp(cosine, -1.f, 1.f)) * kRadToDeg;
         const float target = std::copysign(angle, std::abs(start) > 0.01f ? start : h.fold_weight);
         const float delta = std::clamp(joint + target - start, h.min_deg, h.max_deg) - joint;
         auto& knee = joints[leg.joints[1]];
-        knee.rot = normalized(product(turn(rotate(inverse(base), h.axis), delta), knee.rot));
+        knee.rot = normalized(product(turn(local, delta), knee.rot));
         chain_pose(leg, joints, pose);
     }
     const Vec3 have = sub(pose[ankle].p, pose[0].p), axis = cross(have, want);
@@ -55,21 +56,16 @@ inline bool aim(const LegConfig& leg, const LiveTuning& tune, const FrameInput& 
     const Quat parent = product(base, inverse(hip.rot));
     hip.rot = normalized(product(inverse(parent), product(delta, base)));
 
-    // A ball aim can change the projection onto a rig plane. Recheck from proximal
-    // to distal, so a later correction cannot undo one already made.
-    pose[0] = model(joints, leg.joints[0]);
+    // The aim turns the whole leg and leaves every bend alone. Only a clip that
+    // exceeds its own limits still needs a correction here.
     for (int k = 1; k + 1 < leg.joint_count; ++k) {
         auto& j = joints[leg.joints[k]];
-        pose[k] = child(pose[k-1], j);
         const auto& h = leg.hinges[k];
+        const Vec3 local = carried(rest_turn(joints, leg.joints[k-1]), h.axis);
         float current;
-        if (!bend(sub(pose[k].p, pose[k-1].p), rotate(pose[k].q, joints[leg.joints[k+1]].pos), h.axis, current))
-            return false;
+        if (!hinge_bend(leg, joints, k, local, current)) return false;
         const float correction = std::clamp(current, h.min_deg, h.max_deg) - current;
-        if (correction != 0) {
-            j.rot = normalized(product(turn(rotate(inverse(pose[k-1].q), h.axis), correction), j.rot));
-            pose[k] = child(pose[k-1], j);
-        }
+        if (correction != 0) j.rot = normalized(product(turn(local, correction), j.rot));
     }
     return true;
 }

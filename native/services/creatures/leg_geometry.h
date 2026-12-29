@@ -61,11 +61,26 @@ inline Transform model(const Joint* joints, int index) {
     while (depth) t = child(t, joints[chain[--depth]]);
     return t;
 }
+// Joint::rest is parent-local. The product down to index is its rest rotation in rig space.
+inline Quat rest_turn(const Joint* joints, int index) {
+    Quat q = joints[index].rest;
+    int i = joints[index].parent;
+    for (int depth = 1; i >= 0 && depth < kMaxParentWalk; i = joints[i].parent, ++depth) q = product(joints[i].rest, q);
+    return normalized(q);
+}
+// The hinge axis belongs to the rest pose and is carried by the joint above, so in that joint's own
+// frame it never moves. A bend then depends on the joint's own turn alone, whatever the base does.
+inline Vec3 carried(Quat above_rest, Vec3 axis) { return rotate(inverse(above_rest), axis); }
+inline bool hinge_bend(const LegConfig& leg, const Joint* joints, int k, Vec3 local_axis, float& deg) {
+    const Joint& j = joints[leg.joints[k]];
+    return bend(j.pos, rotate(j.rot, joints[leg.joints[k+1]].pos), local_axis, deg);
+}
 inline void chain_pose(const LegConfig& leg, const Joint* joints, Transform* out) {
     out[0] = model(joints, leg.joints[0]);
     for (int k = 1; k < leg.joint_count; ++k) out[k] = child(out[k-1], joints[leg.joints[k]]);
 }
-inline bool legal(const LegConfig& leg, const Joint* joints, Quat mixed_base) {
+// rest: every joint's rest rotation in rig space, the host's own copy.
+inline bool legal(const LegConfig& leg, const Quat* rest, const Joint* joints, Quat mixed_base) {
     Transform pose[kMaxChainJoints];
     chain_pose(leg, joints, pose);
     const float cosine = std::abs(dot(normalized(mixed_base), pose[0].q)); // mixed_base is in rig space
@@ -75,7 +90,7 @@ inline bool legal(const LegConfig& leg, const Joint* joints, Quat mixed_base) {
     for (int k = 1; k + 1 < leg.joint_count; ++k) {
         const auto& h = leg.hinges[k];
         float deg;
-        if (!bend(sub(pose[k].p, pose[k-1].p), sub(pose[k+1].p, pose[k].p), h.axis, deg) ||
+        if (!hinge_bend(leg, joints, k, carried(rest[leg.joints[k-1]], h.axis), deg) ||
             deg < h.min_deg - 0.001f || deg > h.max_deg + 0.001f) return false;
     }
     return true;

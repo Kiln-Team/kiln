@@ -157,7 +157,7 @@ inline bool valid_output(const Rig& r, const Plan& p, const Joint* in, const Joi
         if (!a.land_valid || !unit(a.land_normal) || !finite(a.land_world) || std::abs(a.land_world.x-body.x) > 100 ||
             std::abs(a.land_world.z-body.z) > 100 || std::abs(a.land_world.y-body.y) > 100 ||
             !(std::abs(a.land_dy - (a.land_world.y-body.y)) < 0.01 && a.swing_phase >= 0 && a.swing_phase <= 1) ||
-            !legal(l, solved, model(in, l.joints[0]).q)) return false;
+            !legal(l, r.rest, solved, model(in, l.joints[0]).q)) return false;
     }
     return true;
 }
@@ -232,7 +232,7 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
             post[j].rot = p.turns[r.slot[j]-1];
             if (!unit(post[j].rot)) accepted = false;
         }
-        accepted = accepted && legal(l, post, model(mixed, l.joints[0]).q);
+        accepted = accepted && legal(l, r.rest, post, model(mixed, l.joints[0]).q);
         for (int k = 0; k < l.joint_count; ++k) post[l.joints[k]].rot = game[k];
     }
     if (!previous && !accepted) return false;

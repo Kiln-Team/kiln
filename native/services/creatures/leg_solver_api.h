@@ -7,9 +7,12 @@
 //   (0,0.1] seconds. Use previous for re-entry smoothing. Hard limits always win.
 // * Use rig.for_leg(i) inside each leg's loops for per-leg timing, clearance and rates.
 //   rig.tuning remains the fallback for callers without overrides.
-// * Hinge min/max remain ABSOLUTE signed planar bends about the unit rig axis,
+// * Hinge min/max remain ABSOLUTE signed planar bends,
 //   atan2(axis dot (incoming cross outgoing), incoming dot outgoing) after projection
-//   perpendicular to axis. Kiln adds the rig rest bend to the author's relative degrees.
+//   perpendicular to axis. The axis is a unit rig axis of the REST pose and turns with the
+//   joint above: axis_now = parent_now * conj(parent_rest) * axis (rig-space rotations).
+//   Kiln measures the rest bend it adds to the author's degrees, and its own final range
+//   check, about that carried axis. Aiming the ball base never changes a bend.
 //   Every interior joint must finish within its limits, including when the clip exceeds
 //   them. Base is a ball, max_hip_swing_deg from mixed. Reach = base to ankle, rig m.
 // * Work on the scratch joints only. No writes outside registered rotations. Return
@@ -83,7 +86,11 @@ using GroundQueryFn = GroundSample (*)(void* ctx, double x, double y_top, double
 
 // Per-joint hinge specification in rig/body space (degrees; 0 = collinear straight continuation).
 struct HingeLimit {
-    // Unit hinge axis in rig/body space (+X right, +Y up, +Z forward).
+    // Unit hinge axis of the REST pose in rig/body space (+X right, +Y up, +Z forward).
+    // It is fixed to the joint above and carried along with it:
+    //   axis_now = parent_now * conj(parent_rest) * axis,
+    // with both rotations in rig space (parent_rest is the product of Joint::rest down to
+    // the joint above). Never use it as a fixed rig axis once a leg has turned.
     // Kiln infers and normalizes the axis at load, requiring it for a straight rest chain.
     Vec3 axis = {-1.0f, 0.0f, 0.0f};
     float min_deg = -120.0f;      // Minimum signed planar bend angle (degrees).

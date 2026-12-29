@@ -6,11 +6,11 @@ using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>A bend in the plane perpendicular to a rig-space axis. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+/// <summary>A bend about an axis that turns with the joint above. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
 [Experimental("KILNX039")]
 public sealed record LegHingeBlock
 {
-    /// <summary>Right-hand rotation axis in the standing rig. Required when the two links at rest are straight.</summary>
+    /// <summary>Right-hand rotation axis as it lies in the standing rig. It turns along with the joint above. Required when the two links at rest are straight.</summary>
     public Vector3? Axis { get; init; }
     /// <summary>Required lower bend limit in degrees relative to the standing rig.</summary>
     public double? MinDegrees { get; init; }

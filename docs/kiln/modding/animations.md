@@ -741,9 +741,10 @@ public int ReadLandings(EntityId creature)
 **Measure the bends first.** The first joint is a ball joint, free to aim at the foot. Each interior joint needs
 `minDegrees` and `maxDegrees` **relative to its rest bend**. Measure the clips you want to allow and leave a small
 margin. Kiln projects the two links onto the plane perpendicular to `axis`, using the right-hand rule in the
-standing rig (+X right, +Y up, +Z forward). The axis defaults to incoming link crossed with outgoing link. A
-straight rest joint needs an explicit axis. Rest plus either limit must stay within −180° to 180°. For a 30°
-rest bend, limits −30 and 45 allow 0° through 75°. `foldWeight` is the signed share of shortening (−10 to 10),
+standing rig (+X right, +Y up, +Z forward). Give the axis as it lies in the standing pose. From there it turns along
+with the joint above, so one axis fits a leg that swings outward too. It defaults to incoming link crossed with
+outgoing link. A straight rest joint needs an explicit axis. Rest plus either limit must stay within −180° to
+180°. For a 30° rest bend, limits −30 and 45 allow 0° through 75°. `foldWeight` is the signed share of shortening (−10 to 10),
 defaulting to one in the direction of the rest bend or the larger allowed bend for a straight joint.
 
 | Per-foot field | Default and range |

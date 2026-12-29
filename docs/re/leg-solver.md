@@ -86,7 +86,10 @@ evaluation has no published count. A hidden or unchanged graph can skip the slot
 The ABI between host and walker is `native/services/creatures/leg_solver_api.h`. The walker receives
 parent-local mixed joints, parent-local rest orientations derived from body-space rest, the last committed
 turns, and dt in seconds (1/60 on first use, otherwise the positive graph-time difference capped at 0.1).
-The host converts signed limits relative to rest into absolute bends about the supplied rig axis. Project
+The host converts signed limits relative to rest into absolute bends about the supplied axis. That axis is
+a rig axis of the rest pose and turns with the joint above: `axis_now = parent_now * conj(parent_rest) * axis`.
+In the parent's own frame it never moves, so a bend depends on that joint's own turn alone and aiming the
+ball base leaves every bend as it is. Legs turned outward are measured correctly. Project
 incoming and outgoing links onto the perpendicular plane and take atan2 of the signed cross and dot.
 Check the resulting bends, reach and ball aim on the private solution and again on the actual final
 translations and scales. Validate history, ray count, finite unit normals, landing points, unit rotations
@@ -94,7 +97,7 @@ and every unowned byte before accepting a candidate.
 
 The reference uses one ray per leg and solves a triangle from base to first hinge to ankle. The axis-parallel
 component is fixed, so solve its projection with the cosine rule. Clamp the bend, rate-limit the ball aim
-correction, then check the remaining hinges from top to bottom. The full walker is a one-include replacement
+correction, then bring any hinge the clip itself bends too far back to its limit. The full walker is a one-include replacement
 in `leg_solver.cpp`. Body guidance fields are informational only.
 
 An unknown ray keeps a usable landing for up to 0.25 s of supplied dt. A known miss releases stance. Without
