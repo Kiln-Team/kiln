@@ -1005,7 +1005,10 @@ class StrandCookTests(unittest.TestCase):
         ])
         self.assertEqual(len(s.strands), 3)
         kb = _decode_kst1(s.file())
-        self.assertEqual([(st["root"], st["tip"]) for st in kb["strands"]], [(102, 104), (105, 106), (108, 109)])
+        self.assertEqual(
+            [(st["root"], st["tip"]) for st in kb["strands"]],
+            [(102 + s.names.index(r), 102 + s.names.index(t)) for r, t in (("c0", "c2"), ("d0", "d1"), ("i0", "i1"))],
+        )
 
         # Invalid order: direct dependant before carrier names BOTH strands
         with self.assertRaisesRegex(BS.BoneSetError, r"'d0' to 'd1'.*hangs on bone 'c1' of strand 1 \('c0' to 'c2'\)"):
@@ -1095,23 +1098,23 @@ class StrandCookTests(unittest.TestCase):
         cook_path = mod / "assets/cook.json"
         cook_path.write_text(json.dumps({
             "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
-            "inputs": {"van": {"guid": fakegame.MODEL, "type": "keen::RenderModel"}},
+            "inputs": {"van": {"guid": fakegame.BASE_MODEL, "type": "keen::RenderModel"}},
             "steps": [
                 {"op": "boneSet", "name": "over_set", "model": "models/over.glb", "strands": [{"rootJoint": "b0", "tipJoint": "b1", "preset": "beard"}]},
-                {"op": "model", "gltf": "models/over.glb", "base": "van", "guid": "@van", "mode": "override",
+                {"op": "model", "gltf": "../models/over.glb", "base": "van", "guid": "@van", "mode": "override",
                  "bones": "over_set", "material": fakegame.MATERIAL, "stem": "van_beard"},
             ],
         }))
         rep = recipe.run(cook_path, self.k_client, self.types, update_manifest=True)
         self.assertTrue(rep["ok"], rep)
 
-        comp_guid = ST.companion_guid(MOD, fakegame.MODEL, "over_set")
+        comp_guid = ST.companion_guid(MOD, fakegame.BASE_MODEL, "over_set")
         kb = _decode_kst1((mod / "assets/cooked/over_set.kbones").read_bytes())
-        self.assertEqual(kb["routes"], [(fakegame.MODEL, comp_guid)])
+        self.assertEqual(kb["routes"], [(fakegame.BASE_MODEL, comp_guid)])
 
         man = json.loads((mod / "assets/assets.json").read_text())["entries"]
         res_by_guid = {e["guid"]: e for e in man if e["kind"] == "resource"}
-        self.assertEqual(res_by_guid[fakegame.MODEL]["mode"], "override")
+        self.assertEqual(res_by_guid[fakegame.BASE_MODEL]["mode"], "override")
         self.assertEqual(res_by_guid[comp_guid]["mode"], "new")
 
     def test_cache_hits_and_invalidates_on_strand_change(self):
@@ -1224,6 +1227,23 @@ class StrandCookTests(unittest.TestCase):
         with self.assertRaisesRegex(steps.StepError, "skinned to the set's bones rather than attached rigidly"):
             recipe.run(cook_path, self.k_client, self.types)
 
+        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1]), ("leaveOut", [5]), ("delay", 0.14)):
+            cook_path.write_text(json.dumps({
+                "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+                "steps": [
+                    {"op": "boneSet", "name": "s3", "model": "models/ok.glb", "strands": [{"rootJoint": "a0", "tipJoint": "a2", bad_key: bad_val}]},
+                ],
+            }))
+            with self.subTest(bad_key), self.assertRaisesRegex(recipe.RecipeError, f"{bad_key}: not a field here"):
+                recipe.load(cook_path)
+
+        cook_path.write_text(json.dumps({
+            "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
+            "steps": [{"op": "boneSet", "name": "bad", "model": "models/ok.glb", "swing": [TB.CHAIN], "strands": [{"rootJoint": "a0", "tipJoint": "a2"}]}],
+        }))
+        with self.assertRaisesRegex(recipe.RecipeError, "swing and strands cannot both be set"):
+            recipe.load(cook_path)
+
     def test_unweighted_bones_in_lod_hat_variant_and_unused_strand_warning(self):
         """New unweighted-strand rule:
         - Coarse LOD dropping weight on one bone of a strand cooks cleanly with no warning.
@@ -1280,7 +1300,10 @@ class StrandCookTests(unittest.TestCase):
         skin = [at[n] for n, _, _ in bones]
         s_head, s_a0, s_b0 = skin.index(at["j17_Head"]), skin.index(at["a0"]), skin.index(at["b0"])
         w_a0 = world[at["a0"]]
-        pos = [(w_a0[0][3] + dx, w_a0[1][3] + dy, w_a0[2][3]) for dx, dy in ((-0.01, -0.01), (0.01, -0.01), (-0.01, 0.01), (0.01, 0.01))]
+        pos = [
+            (w_a0[0][3] + dx, w_a0[1][3] + dy, w_a0[2][3] + dz)
+            for dx, dy, dz in ((-0.04, -0.04, -0.01), (0.04, -0.04, 0.01), (-0.04, 0.04, 0.01), (0.04, 0.04, -0.01))
+        ]
         # b0 gets 0.0001 weight -> quantizes to 0/255, same as unweighted!
         prim = {
             "positions": pos,
@@ -1311,23 +1334,6 @@ class StrandCookTests(unittest.TestCase):
             bs2["warnings"],
         )
         self.assertFalse(any("'a0' to 'a2'" in w for w in bs2["warnings"]), bs2["warnings"])
-
-        for bad_key, bad_val in (("support", 0), ("outward", [0, 0, -1]), ("leaveOut", [5]), ("delay", 0.14)):
-            cook_path.write_text(json.dumps({
-                "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
-                "steps": [
-                    {"op": "boneSet", "name": "s3", "model": "models/ok.glb", "strands": [{"rootJoint": "a0", "tipJoint": "a2", bad_key: bad_val}]},
-                ],
-            }))
-            with self.subTest(bad_key), self.assertRaisesRegex(recipe.RecipeError, f"{bad_key}: not a field here"):
-                recipe.load(cook_path)
-
-        cook_path.write_text(json.dumps({
-            "format": 1, "tool": "modelcook", "mod": MOD, "out": "cooked",
-            "steps": [{"op": "boneSet", "name": "bad", "model": "models/ok.glb", "swing": [TB.CHAIN], "strands": [{"rootJoint": "a0", "tipJoint": "a2"}]}],
-        }))
-        with self.assertRaisesRegex(recipe.RecipeError, "swing and strands cannot both be set"):
-            recipe.load(cook_path)
 
     def test_rest_equal_to_bind_matches_omitted_rest_byte_for_byte(self):
         own_world = [
@@ -1419,11 +1425,11 @@ class StrandCookTests(unittest.TestCase):
         fx = HERE / "fixtures" / "strand-rest"
         rb = BS.read_bones(fx / "model.glb")
         node_to_j = {node: j for j, node in rb.player.items()}
-        parents = [None if rb.above[rb.player[j]] is None else node_to_j[rb.above[rb.player[j]]] for j in range(102)]
+        parents = [0xFFFF if rb.above[rb.player[j]] is None else node_to_j[rb.above[rb.player[j]]] for j in range(102)]
         places, turns = [], []
         for j in range(102):
             p = parents[j]
-            pos, rot = BS._local(SK._identity() if p is None else rb.world[rb.player[p]], rb.world[rb.player[j]])
+            pos, rot = BS._local(SK._identity() if p == 0xFFFF else rb.world[rb.player[p]], rb.world[rb.player[j]])
             places.append(pos)
             turns.append(rot)
         real_player_val = animgraph.skeleton_value(PLAYER, [B.name(j) for j in range(102)], parents, places, turns)[0]

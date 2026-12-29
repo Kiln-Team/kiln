@@ -223,13 +223,13 @@ public sealed class BoneStrandsTests : IDisposable
 
         // Roundtrip all 16 presets from StrandBlock -> EncodeKbones -> BoneCooked.ReadSet
         var presetNames = BoneStrands.Table.Presets.Keys.ToArray();
-        var bones = new List<(string, ushort, (float, float, float), (float, float, float, float))>();
+        var bones = new List<(string, ushort, (double, double, double), (double, double, double, double))>();
         var strands = new List<StrandBlock>();
         for (var i = 0; i < presetNames.Length; i++)
         {
             var r = (ushort)(102 + 2 * i);
-            bones.Add(($"p{i}_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)));
-            bones.Add(($"p{i}_1", r, (0, -0.30f, 0), (0, 0, 0, 1)));
+            bones.Add(($"p{i}_0", 17, (0, -0.05, 0), (0, 0, 0, 1)));
+            bones.Add(($"p{i}_1", r, (0, -0.30, 0), (0, 0, 0, 1)));
             strands.Add(new StrandBlock { RootJoint = $"p{i}_0", TipJoint = $"p{i}_1", Preset = presetNames[i] });
         }
         var bytes = BoneStrands.EncodeKbones(
@@ -458,11 +458,11 @@ public sealed class BoneStrandsTests : IDisposable
             skel,
             0x23456789u,
             [
-                ("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("lock_2", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("side_0", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("side_1", 105, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("lock_0", 17, (0, -0.05, 0), (0, 0, 0, 1)),
+                ("lock_1", 102, (0, -0.05, 0), (0, 0, 0, 1)),
+                ("lock_2", 103, (0, -0.05, 0), (0, 0, 0, 1)),
+                ("side_0", 103, (0, -0.05, 0), (0, 0, 0, 1)),
+                ("side_1", 105, (0, -0.05, 0), (0, 0, 0, 1)),
             ],
             strands,
             [(r1Src, r1Comp), (r2Src, r2Comp)]);
@@ -599,7 +599,7 @@ public sealed class BoneStrandsTests : IDisposable
         // colliderOrder & collider bounds in managed reader
         var kbnPrefix = bytes[..kstPos];
         var s32 = parsed.Strands[0].Settings;
-        var bind5 = Enumerable.Repeat(((0f, -0.05f, 0f), (0f, 0f, 0f, 1f)), 5).ToArray();
+        var bind5 = Enumerable.Repeat(((0.0, -0.05, 0.0), (0.0, 0.0, 0.0, 1.0)), 5).ToArray();
         var badColOrder = BoneStrands.EncodeKst1(
             bind5,
             [new BoneStrands.Kst1BodyInput(null, [(102, 104, 1u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32)],
@@ -635,9 +635,9 @@ public sealed class BoneStrandsTests : IDisposable
             skel,
             BoneCatalog.Number($"{ModId}:mane"),
             [
-                ("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1)),
-                ("lock_2", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("lock_0", 17, (0, -0.05, 0), (0, 0, 0, 1)),
+                ("lock_1", 102, (0, -0.05, 0), (0, 0, 0, 1)),
+                ("lock_2", 103, (0, -0.05, 0), (0, 0, 0, 1)),
             ],
             [new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_2" }],
             []);
@@ -653,7 +653,7 @@ public sealed class BoneStrandsTests : IDisposable
         var mismatchBytes = BoneStrands.EncodeKbones(
             skel,
             BoneCatalog.Number($"{ModId}:mane_mismatch"),
-            [("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)), ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1))],
+            [("lock_0", 17, (0, -0.05, 0), (0, 0, 0, 1)), ("lock_1", 102, (0, -0.05, 0), (0, 0, 0, 1))],
             [new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_1" }],
             []);
         File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", "mane_mismatch.kbones"), mismatchBytes);
@@ -732,14 +732,14 @@ public sealed class BoneStrandsTests : IDisposable
         }, "rest"));
 
         // 2-body managed reader roundtrip + byte-for-byte parity with Python cooked_bones.py (strand_female.kbones)
-        var s20 = MathF.Sin(20f * MathF.PI / 180f / 2f);
-        var c20 = MathF.Cos(20f * MathF.PI / 180f / 2f);
-        var s35 = MathF.Sin(35f * MathF.PI / 180f / 2f);
-        var c35 = MathF.Cos(35f * MathF.PI / 180f / 2f);
-        var bind5 = Enumerable.Repeat(((0f, -0.08f, 0f), (0f, 0f, 0f, 1f)), 5).ToArray();
-        var female5 = new ((float, float, float), (float, float, float, float))[]
+        var s20 = Math.Sin(20.0 * Math.PI / 180.0 / 2.0);
+        var c20 = Math.Cos(20.0 * Math.PI / 180.0 / 2.0);
+        var s35 = Math.Sin(35.0 * Math.PI / 180.0 / 2.0);
+        var c35 = Math.Cos(35.0 * Math.PI / 180.0 / 2.0);
+        var bind5 = Enumerable.Repeat(((0.0, -0.08, 0.0), (0.0, 0.0, 0.0, 1.0)), 5).ToArray();
+        var female5 = new ((double, double, double), (double, double, double, double))[]
         {
-            ((0f, -0.08f, 0f), (0f, 0f, s35, c35)),
+            ((0.0, -0.08, 0.0), (0.0, 0.0, s35, c35)),
             bind5[1], bind5[2], bind5[3], bind5[4],
         };
         StrandBlock[] maleStrands =
@@ -758,11 +758,11 @@ public sealed class BoneStrandsTests : IDisposable
             new Guid("33445566-7788-99aa-bbcc-ddeeff001122"),
             0x456789abu,
             [
-                ("lock_0", 17, (0, -0.08f, 0), (s20, 0, 0, c20)),
-                ("lock_1", 102, (0, -0.08f, 0), (0, 0, 0, 1)),
-                ("lock_2", 103, (0, -0.08f, 0), (0, 0, 0, 1)),
-                ("side_0", 103, (0, -0.08f, 0), (0, 0, 0, 1)),
-                ("side_1", 105, (0, -0.08f, 0), (0, 0, 0, 1)),
+                ("lock_0", 17, (0, -0.08, 0), (s20, 0, 0, c20)),
+                ("lock_1", 102, (0, -0.08, 0), (0, 0, 0, 1)),
+                ("lock_2", 103, (0, -0.08, 0), (0, 0, 0, 1)),
+                ("side_0", 103, (0, -0.08, 0), (0, 0, 0, 1)),
+                ("side_1", 105, (0, -0.08, 0), (0, 0, 0, 1)),
             ],
             maleStrands,
             [(new Guid("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), new Guid("11111111-2222-3333-4444-555555555555"))],
@@ -777,8 +777,8 @@ public sealed class BoneStrandsTests : IDisposable
         Assert.Same(parsed2.Bodies[0], parsed2.Body(false));
         Assert.Same(parsed2.Bodies[1], parsed2.Body(true));
         Assert.Equal(1f, parsed2.Bind[0].RotW, 5);
-        Assert.Equal(s20, parsed2.Body(false).Rest[0].RotX, 5);
-        Assert.Equal(s35, parsed2.Body(true).Rest[0].RotZ, 5);
+        Assert.Equal((float)s20, parsed2.Body(false).Rest[0].RotX, 5);
+        Assert.Equal((float)s35, parsed2.Body(true).Rest[0].RotZ, 5);
         Assert.Equal(2, parsed2.Body(false).Strands.Count);
         Assert.Equal(1, parsed2.Body(true).Strands.Count);
         Assert.Equal((ushort)0xFE1F, parsed2.Body(true).Strands[0].BodyShapes);
