@@ -7,10 +7,12 @@ Runs without any lab-only debug channel (kiln/data/kiln.build/debug, waterstore,
 build.water_reset_keep in the native runtime, so it runs directly against the released 33.44 server runtime as well as
 patched builds. Requires only the mods labbot-test and water-wake-test.
 
-Creates three combined sites inside the same 256 m SceneChunk:
+Creates four combined sites inside the same 256 m SceneChunk:
   - base:     inside a Flame Altar build zone (control: survives reset and restart)
   - kept:     outside any base, written with default Keep (BuildFlags.None)
   - gamesave: outside any base, written with BuildFlags.GameSave (no kept region; control: reset by the game)
+  - released: outside any base, written with default Keep and then released with Build.Release before leaving
+              (expected: reset by the game at the next SceneChunk reset; skip with --no-released)
 
 Each site has four spatially disjoint features:
   - water: a 3 m dug basin filled with simulated water
@@ -46,7 +48,7 @@ sys.path.insert(0, SCRIPT_DIR)
 import labbot  # noqa: E402
 
 KINDS = ("terrain", "blocks", "water")
-SITES = ("base", "kept", "gamesave")
+BASE_SITES = ("base", "kept", "gamesave")
 
 
 def parse_expect(spec):
@@ -79,8 +81,10 @@ ap.add_argument("--away", type=float, default=60, help="extra seconds to stay on
 ap.add_argument("--min-water", type=float, default=2.0, help="minimum water cells for a basin to count as wet")
 ap.add_argument("--min-frac", type=float, default=0.5, help="minimum fraction of before-cells for pit/mound/block to count as kept")
 ap.add_argument("--no-base", action="store_true", help="skip placing a new Flame Altar at --at (use one already there)")
+ap.add_argument("--no-released", action="store_true", help="skip the 4th 'released' (Build.Release) site")
 ap.add_argument("--expect", type=parse_expect, default={}, help="kept | lost | comma-separated kind=kept|lost (e.g. terrain=lost,blocks=lost,water=kept)")
 a = ap.parse_args()
+SITES = BASE_SITES if a.no_released else BASE_SITES + ("released",)
 
 lab, name = os.environ["KILN_LAB_DIR"], os.environ["KILN_LAB_NAME"]
 if not os.environ.get("KILN_LAB_CTL") and os.name == "nt":
@@ -188,14 +192,14 @@ def wait_save(start, timeout=90):
     raise SystemExit(f"no world save written in {timeout} s")
 
 
-# ---- Phase 1: create three combined sites in one 256 m SceneChunk --------------------------------------------------
+# ---- Phase 1: create combined sites in one 256 m SceneChunk --------------------------------------------------------
 lb, bot = connect_bot()
 ww(bot, "sites-clear")
 
 ax, az = a.at[0], a.at[1]
-# All three sites sit inside [ax+6.5 .. ax+53] x [az-6 .. az+54] (one 256 m SceneChunk on both 0- and 128-aligned grids
-# for default --at 3760 1434). The Flame Altar has half-extent 20 m; kept (+48, 0) and gamesave (+48, +48) sit >= 22 m
-# outside the base and 36 m (>= 2 full 16 m Kiln chunks) apart from each other.
+# All four sites sit inside [ax+6.5 .. ax+53] x [az-6 .. az+54] (one 256 m SceneChunk on both 0- and 128-aligned grids
+# for default --at 3760 1434). The Flame Altar has half-extent 20 m; kept (+48, 0), gamesave (+48, +48), and released
+# (+8, +48) each sit >= 22 m outside the base and share no 16 m Kiln chunk with each other or with the base.
 go(bot, ax, az)
 if not a.no_base:
     ww(bot, f"base {ax} {az}")
@@ -210,8 +214,15 @@ ww(bot, f"site kept {ax + 48} {az} keep")
 go(bot, ax + 48, az + 48)
 ww(bot, f"site gamesave {ax + 48} {az + 48} gamesave")
 
+if not a.no_released:
+    go(bot, ax + 8, az + 48)
+    ww(bot, f"site released {ax + 8} {az + 48} keep")
+
 time.sleep(3)
 before = read_sites(bot, "before")
+
+if not a.no_released:
+    ww(bot, "release-site released")
 
 # ---- Phase 2: shorten reset timer (unless 1800 s), stay ONLINE far away, return and read live voxels + water -------
 if a.reset != 1800:
@@ -312,6 +323,11 @@ def judge_discrete(key):
         return "base lost"
     if not gone(restarted, "gamesave"):
         return "gamesave returned"
+    if "released" in SITES:
+        if not gone(after, "released"):
+            return "released not lost"
+        if not gone(restarted, "released"):
+            return "released returned"
     if present(after, "kept") and present(restarted, "kept"):
         return "kept"
     if gone(after, "kept") and gone(restarted, "kept"):
@@ -338,6 +354,11 @@ def judge_water():
         return "base lost"
     if not dry(restarted, "gamesave"):
         return "gamesave returned"
+    if "released" in SITES:
+        if not dry(after, "released"):
+            return "released not lost"
+        if not dry(restarted, "released"):
+            return "released returned"
     if wet(after, "kept") and wet(restarted, "kept"):
         return "kept"
     if dry(after, "kept") and dry(restarted, "kept"):

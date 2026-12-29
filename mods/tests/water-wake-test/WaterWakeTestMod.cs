@@ -18,6 +18,8 @@
 //                       to reset-sites.json for tools/labbot/verify_world_reset.py
 //   ww sites-read <tag> reads live water and live voxel cells (Build.ReadAsync / Build.BlockAt) for every saved site ->
 //                       sites-<tag>.json
+//   ww release-site <name>
+//                       calls Build.Release on every kept 16 m chunk overlapping saved site <name>
 //   ww sites-clear      forgets saved sites and deletes reset-sites.json
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -62,7 +64,7 @@ public sealed partial class WaterWakeTestMod : Mod
     private string SitesPath => Path.Combine(Context.DataDirectory, "reset-sites.json");
 
     public override void OnLoad() =>
-        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | sites-clear", description: "water-wake-test (lab)");
+        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | release-site | sites-clear", description: "water-wake-test (lab)");
 
     public override void OnUnload() => _cmd?.Dispose();
 
@@ -86,8 +88,9 @@ public sealed partial class WaterWakeTestMod : Mod
             "basins-clear" => Task.FromResult(BasinsClear()),
             "site" => Site(c.Args[1], N(2), N(3), c.Args[4]),
             "sites-read" => SitesRead(c.Args[1]),
+            "release-site" => Task.FromResult(ReleaseSite(c.Args[1])),
             "sites-clear" => Task.FromResult(SitesClear()),
-            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | sites-clear"),
+            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | release-site | sites-clear"),
         };
         _busy = true;
         _ = Finish(what, work);
@@ -584,6 +587,23 @@ public sealed partial class WaterWakeTestMod : Mod
             var b = r.BlockCells is { } bc ? $"{bc}/{r.BlockTotal}" : "unread";
             return $"{kv.Key}:w={w},p={p},m={m},b={b}";
         }));
+    }
+
+    private string ReleaseSite(string name)
+    {
+        if (_sites.Count == 0) LoadSites();
+        if (!_sites.TryGetValue(name, out var s))
+            throw new InvalidOperationException($"unknown site '{name}' in reset-sites.json");
+        var waterBox = Build.BoxBetween(
+            new WorldPosition(s.WaterX - PitHalf - 1, s.WaterFloorY - 1, s.WaterZ - PitHalf - 1),
+            new WorldPosition(s.WaterX + PitHalf + 1, s.WaterLevelY + 2, s.WaterZ + PitHalf + 1));
+        var box = UnionBoxes(waterBox, s.PitBox.ToBox(), s.MoundBox.ToBox(), s.BlockBox.ToBox());
+        // Pad by 2 cells (1 m) to cover the 1-cell border Build.Dig/Add touches on the outer edges.
+        var releaseBox = new CellBox(box.X - 2, box.Y - 2, box.Z - 2, box.SizeX + 4, box.SizeY + 4, box.SizeZ + 4);
+        var released = Build.Release(releaseBox);
+        if (released <= 0)
+            throw new InvalidOperationException($"site '{name}' released 0 kept chunks in {releaseBox}");
+        return $"{name} released={released} box={releaseBox}";
     }
 
     // ---- the reset's 30 minutes ------------------------------------------------------------------------------------
