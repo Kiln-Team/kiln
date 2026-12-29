@@ -1513,7 +1513,7 @@ class StrandCookTests(unittest.TestCase):
                 }
                 verts_by_rest[label] = (v_rest, kb)
 
-            # Both rest_applied.glb and rest_unapplied.glb agree in cooked companion bytes, REST geometry (< 1 um), and KST1 poses (< 1e-5)
+            # Exact companion bytes, REST and KST1 positions within 1 µm, quaternion components within 1e-5.
             comp_bin_name = next(n for n in cooked_by_rest["applied"] if "-strand-" in n and n.endswith(".bin"))
             comp_blob_name = next(n for n in cooked_by_rest["applied"] if "-strand-" in n and n.endswith(".blob"))
             self.assertEqual(cooked_by_rest["applied"][comp_bin_name], cooked_by_rest["unapplied"][comp_bin_name])
@@ -1521,9 +1521,9 @@ class StrandCookTests(unittest.TestCase):
             v_app, kb_app = verts_by_rest["applied"]
             v_unapp, kb_unapp = verts_by_rest["unapplied"]
             diff_v = max(math.dist(a, b) for a, b in zip(v_app, v_unapp))
-            self.assertLess(diff_v, 1e-5, f"applied vs unapplied REST vertices differed by {diff_v * 1000:.5f} mm")
+            self.assertLess(diff_v, 1e-6, f"applied vs unapplied REST vertices differed by {diff_v * 1000:.5f} mm")
             for (pa, ra), (pu, ru) in zip(kb_app["bodies"][0]["rest"], kb_unapp["bodies"][0]["rest"]):
-                self.assertLess(math.dist(pa, pu), 1e-5)
+                self.assertLess(math.dist(pa, pu), 1e-6)
                 self.assertLess(max(abs(x - y) for x, y in zip(ra, ru)), 1e-5)
         finally:
             k_real.close()
