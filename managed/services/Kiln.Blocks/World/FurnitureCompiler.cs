@@ -40,6 +40,7 @@ internal static partial class Compiler
     private static BlockHandle DefineFurniture(BlockContext ctx, Lowered low, string name, PropBlock b, string kindStarter, string what)
     {
         RequireName(ctx, b.Name, what);
+        BlockTexts.Check(ctx, b.Texts, b.Description, what);
         var look = b.Visual != null ? ctx.Part(b.Visual, "visual") : null;
         var key = b.Was ?? name;
         var mod = ctx.Mod.Id;

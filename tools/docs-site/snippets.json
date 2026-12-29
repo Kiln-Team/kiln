@@ -305,10 +305,11 @@
       "19": { "wrap": "method", "method": "public override void OnLoad()" }
     } },
     "docs/kiln/modding/world-blocks.md": { "cover": "listed", "fences": {
-      "8": { "wrap": "method", "method": "public override void OnLoad()" },
+      "5": { "wrap": "method", "method": "public override void OnLoad()" },
       "9": { "wrap": "method", "method": "public override void OnLoad()" },
-      "11": { "wrap": "method" },
-      "12": { "wrap": "method", "stubs": ["EntityId entity"] }
+      "10": { "wrap": "method", "method": "public override void OnLoad()" },
+      "12": { "wrap": "method" },
+      "13": { "wrap": "method", "stubs": ["EntityId entity"] }
     } },
     "docs/kiln/services/damage-numbers.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "method": "public override void OnLoad()" },

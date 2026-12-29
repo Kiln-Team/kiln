@@ -18,7 +18,7 @@ public sealed class SignMod : Mod
         Visual = new VisualBlock { Like = "Prop_Decoration_T4_Banner_Wall" },
         Placement = new PlacementBlock { On = Surface.Wall },
         Recipe = new RecipeBlock { Needs = { ["Material_T1_Twigs"] = 4 } },
-        Texts = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
+        TextPlaces = [new TextPlace { At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f }],
         OnInteract = new InteractBlock { Prompt = "Write", Write = "text" },
     });
 }
@@ -40,7 +40,7 @@ TextPlace[] sides =
     new TextPlace { Name = "front", At = new Vector3(0, 0.3f, 0.04f), Width = 0.8f, Height = 0.35f, Lines = 2 },
     new TextPlace { Name = "back", At = new Vector3(0, 0.3f, -0.04f), Width = 0.8f, Height = 0.35f, Lines = 2, Facing = new Vector3(0, 0, -1) },
 ];
-// Texts = sides, in the PropBlock
+// TextPlaces = sides, in the PropBlock
 #line default
         }
     }

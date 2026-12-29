@@ -922,6 +922,7 @@ Blocks.Define("frostbite", new StatusBlock
 | Status (`StatusBlock.Texts`) | Its name and text in the buff bar. Read its name back in a language with its registry entry: `Content.Buffs.Get(handle.Guid)?.DisplayNameIn(language)` (`GameDataEntry.DisplayNameIn`; `DisplayName` in the game's language). `BuffId.DisplayName` and `EntityBuff.DisplayName` name the game's buffs only ([display-names.md](display-names.md)). |
 | Perk (`PerkBlock.Texts`) | Its line in the item's tooltip. Its name in a language: `Content.Perks.Get(handle.Guid)?.DisplayNameIn(language)`. |
 | Ability (`AbilityBlock.Texts`, `AbilityDefinition.Texts`) | Its name on the Keys page, in its cooldown line and in a refused cast's message; the server's reply to `/cast` and to its command in the caster's language ([`Players.LanguageOf`](../services/players.md#a-players-game-language)). `AbilityDefinition.NameIn(language)` and `DescriptionIn(language)` read them from code. |
+| Placed blocks (`PropBlock.Texts`: props, stations, containers, doors, beds, seats) | The placing item's name and description ([world-blocks.md](world-blocks.md)). On a `ContainerBlock` these do not title the opened container window (`WindowTitle`). |
 
 A language is chosen as for an item: the game's key (`"fr-fr"`, `"pt-br"`), then its primary language (`"fr"`, `"pt"`), then
 `"en"`, then `"*"`, then the block's English text. Keys are the game's (`"fr"`, `"de"`, `"pt-BR"`, `"zh-CN"`; `_` and `-`
