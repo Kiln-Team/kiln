@@ -9,10 +9,10 @@
 //   - Snapshots the cell's entries under g_mu and releases g_mu before touching any game memory.
 //   - On first load after boot when the game has not allocated destroyed_bits yet (bits_count != entities_count),
 //     swaps *budget to a zero thread-local uint32_t for one step so SceneChunkLoadStep allocates the bitset and returns
-//     without spawning; on the next step (~33 ms) cursor is still 0 with the bitset ready (DeferTracker guards OOM).
+//     without spawning. On retry cursor is still 0. DeferTracker permits only one wait for a missing bitset.
 //   - Verifies each recorded placement's index, 16-byte template GUID, and exact fixed-point position against
 //     SceneEntityChunkResource before setting its bit in destroyed_bits and incrementing destroyed_set / destroyed_ver,
-//     so shifted indices after a game update or map mod never delete the wrong tree or prop.
+//     skipping changed placements after a game update or map mod.
 //   - If build.prop_reset_keep is missing on a game build, logs one info line at start and behaves as before.
 
 #ifndef WIN32_LEAN_AND_MEAN

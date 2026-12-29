@@ -9,7 +9,7 @@ default flags gone across the game's 30-minute SceneChunk reset (removed_props.h
     declares exactly what removed_props.cpp uses.
   - build/SceneChunkLoadStep matches uniquely in .text, resolves to its known RVA on all 11 pinned builds, has a clean
     15-byte detour-safe prologue, and has exactly 1 direct caller in .text (the server-storage chunk loader).
-  - That single caller resets the chunk's load cursor (+0x8c) to 0 when transitioning a chunk into load state (state 1).
+  - That single caller resets the chunk's load cursor (+0x8c) to 0 on transition to state 1 and returns unfinished on false.
   - @build/SceneChunkLoadStep.fields resolves and captures all 8 SceneChunk and SceneEntityChunkResource offsets
     (cell=0x30, destroyed_bits=0x38, destroyed_bits_count=0x40, destroyed_set=0x50, destroyed_ver=0x54, cursor=0x8c,
     entities=0x18, entities_count=0x1c), verifies the *budget == 0 early exit after bitset allocation, the 20-byte
@@ -90,7 +90,7 @@ def _direct_callers(image, target_rva):
     text, size = image.sections[".text"]
     code = bytes(image.img[text:text + size])
     hits = []
-    for m in re.finditer(rb"\xe8(....)", code, re.S):
+    for m in re.finditer(rb"(?=\xe8(....))", code, re.S):
         at = text + m.start()
         if at + 5 + struct.unpack("<i", m.group(1))[0] == target_rva:
             hits.append(at)
@@ -148,19 +148,25 @@ class RemovedPropsSigdbTest(unittest.TestCase):
                 self.assertEqual(len(callers), 1, f"{tag}: {STEP} direct callers={list(map(hex, callers))}")
                 caller_rva = callers[0]
 
-                # Confirm the caller resets [rbx + 0x8c] (cursor) to 0 when entering load state (state = 1),
-                # within 0x200 bytes preceding the call site.
+                # On entering state 1 it stores r14d (zero) to [rbx + 0x8c]. Check the store itself.
                 caller_window = bytes(image.img[max(0, caller_rva - 0x200):caller_rva])
-                self.assertIn(
-                    bytes.fromhex("C6 03 01"),  # mov byte ptr [rbx], 1 (state = Loading)
-                    caller_window,
-                    f"{tag}: caller missing load_state=1 transition",
-                )
-                self.assertIn(
-                    bytes.fromhex("8C 00 00 00"),  # displacement +0x8c (cursor zeroed on transition)
-                    caller_window,
-                    f"{tag}: caller missing cursor (+0x8c) reset",
-                )
+                self.assertIn(bytes.fromhex("C6 03 01 FE 43 02 48 8B 4D C0 44 89 B3 8C 00 00 00"),
+                              caller_window, f"{tag}: caller missing state 1 cursor reset")
+
+                # Follow both branches. A zero budget must reach xor al,al in the step epilogue.
+                window = bytes(image.img[step_rva:step_rva + 768])
+                branch = window.index(bytes.fromhex("85 C0 0F 84"))
+                target = step_rva + branch + 8 + struct.unpack_from("<i", window, branch + 4)[0]
+                self.assertEqual(image.img[target:target + 8], bytes.fromhex("32 C0 44 0F 28 8C 24 20"),
+                                 f"{tag}: zero budget no longer returns false")
+                # A false result skips completion, drops the temporary asset reference and returns false.
+                self.assertEqual(image.img[caller_rva + 5:caller_rva + 8], bytes.fromhex("84 C0 74"))
+                retry = caller_rva + 9 + struct.unpack_from("<b", image.img, caller_rva + 8)[0]
+                self.assertEqual(image.img[retry:retry + 16],
+                                 bytes.fromhex("48 85 FF 0F 84 A1 00 00 00 41 8B D7 48 8B CF E8"),
+                                 f"{tag}: caller no longer releases on false")
+                self.assertEqual(image.img[retry + 20:retry + 23], bytes.fromhex("32 C0 E9"),
+                                 f"{tag}: caller no longer returns unfinished")
 
                 rec_path = ROOT / f"sigdb/builds/{side}/{hashlib.sha256(path.read_bytes()).hexdigest()}.json"
                 if rec_path.is_file() and build in RECORDS:

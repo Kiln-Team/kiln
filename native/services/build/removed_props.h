@@ -16,8 +16,8 @@
 //       +0x00: u16 templateIndex
 //       +0x02/+0x04, +0x06/+0x08, +0x0a/+0x0c: signed i32 x/y/z in 1/65536 m (shifted << 16 into 32.32 fixed-point)
 //   - SceneChunkLoadStep (build/SceneChunkLoadStep) checks destroyed_bits[cursor] before spawning each placement.
-//     Verifying template GUID and position against SceneEntityChunkResource before setting the bit guarantees that
-//     shifted indices from a game update or map mod never delete the wrong tree or prop.
+//     A changed index, template GUID or fixed-point position at that slot skips the entry. Two identical
+//     placements at the same slot across map versions are indistinguishable.
 #pragma once
 
 #include <algorithm>
@@ -720,6 +720,7 @@ ApplyStatus apply_to_chunk(uintptr_t chunk_addr, uintptr_t asset_addr, const Chu
     if (!newly_set) return ApplyStatus::Ok;
 
     struct Metadata { uint32_t count, version; };
+    // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields stores adjacent u32 destroyed_set and destroyed_ver.
     static_assert(sizeof(Metadata) == 8);
     const uintptr_t meta_addr = chunk_addr + static_cast<uintptr_t>(layout.destroyed_set);
     Metadata before{};

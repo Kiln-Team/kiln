@@ -751,7 +751,7 @@
       ],
       "writes": [
         {
-          "what": "At cursor 0 of SceneChunkLoadStep for a chunk with Kiln-recorded mod-removed baked world props, verifies each entry's index, 16-byte template GUID, and position (within 0.25 m) against SceneEntityChunkResource in two phases, sets clear bits in SceneChunk's destroyed bitset (+0x38), and bumps destroyed_set (+0x50) and destroyed_ver (+0x54). On first load after boot when destroyed_bits is unallocated, swaps ev.budget to a zero uint32_t for one step so the game allocates the bitset first.",
+          "what": "At cursor 0 of SceneChunkLoadStep in the active server storage (world.storage) for a cell with recorded removals, verifies each entry's index, 16-byte template GUID, and exact fixed-point position against SceneEntityChunkResource in two phases, sets clear bits in SceneChunk's destroyed bitset (+0x38), and bumps destroyed_set (+0x50) and destroyed_ver (+0x54). On first load after boot when destroyed_bits is unallocated, swaps ev.budget to a zero uint32_t for one step so the game allocates the bitset first.",
           "via": [
             "build/SceneChunkLoadStep"
           ],

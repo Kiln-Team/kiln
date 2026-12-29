@@ -832,7 +832,14 @@
             "symbol": "build/SceneChunkLoadStep",
             "size": 768
           },
-          "pattern": "41 8B 01 44 0F 29 8C 24 ?? ?? 00 00 89 44 24 ?? 44 89 54 24 ?? 85 C0 0F 84 ?? ?? 00 00"
+          "pattern": "41 8B 01 44 0F 29 8C 24 ?? ?? 00 00 89 44 24 ?? 44 89 54 24 ?? 85 C0 0F 84 B4 0A 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "build/SceneChunkLoadStep",
+            "size": 3584
+          },
+          "pattern": "32 C0 44 0F 28 8C 24 20 0E 00 00 44 0F 28 84 24 30 0E 00 00"
         },
         {
           "scope": {
