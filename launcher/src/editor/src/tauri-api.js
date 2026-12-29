@@ -6,7 +6,7 @@
 import * as kiln from '../../api/commands';
 import { pickPaths } from '../../ui/DropZone';
 import * as sv2c from '../shared/sv2c-web.mjs';
-import { parseCharacter, buildCharacter, readCharacter, modDataIn, inventoryMatches } from '../shared/character.mjs';
+import { parseCharacter, buildCharacter, readCharacter, modDataIn, characterMatches, SKILL_MAX, SKILL_LEVEL_MAX } from '../shared/character.mjs';
 import * as know from '../shared/knowledge.mjs';
 import items from '../data/items.json';
 import capacities from '../data/backpack-capacities.json';
@@ -67,22 +67,29 @@ async function load(path, includeStorage = false) {
   // "Unknown item (0x…)". A character the editor cannot write whole stays read-only, with the reason: a mod's own data
   // in the block (Belt Lantern's lantern record), items no table knows, or an inventory whose place in the save is a
   // guess. Writing would put an empty inventory over the real one, or break the mod's record (player report 2026-11-20)
+  const version = pc.head.readUInt32LE(10);
   const mods = [...new Set([...modDataIn(pc.payload), ...(pc.raw ? modDataIn(pc.raw) : [])])];
   try {
     const r = readCharacter(pc.payload, isItem, isSkill, ehEquipavel);
     character = r.character;
+    const hasUnknownSkills = character.skills.some((s) => !isSkill(s.id));
     if (mods.length) error = t('Este save guarda dados de um mod que o editor não sabe gravar ({mods}): somente leitura', { mods: mods.join(', ') });
     else if (r.unknownItems) error = t('Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura');
     else {
       error = inventoryCollision(character);
-      if (!error && (character._invUnsure || !inventoryMatches(pc.payload, pc.head.readUInt32LE(10), character))) {
-        error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
+      if (!error) {
+        const exactOk = characterMatches(pc.payload, version, character);
+        if (!exactOk && hasUnknownSkills) {
+          character = null;
+          error = 'Lista de habilidades não reconhecida';
+        } else if (character._invUnsure || !exactOk) {
+          error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
+        }
       }
     }
   } catch (e) { error = e.message; }
   // Kiln: the character's look (the block's first bytes; read even when the rest of the block is not) and Kiln's look
   // layer from the character's carried data (kiln/data/characters/<id>.json, mods["kiln-looks"].look)
-  const version = pc.head.readUInt32LE(10);
   let look = null;
   try { look = readLook(pc.payload, version); } catch { look = null; }
   let knowledge = null;
@@ -141,10 +148,29 @@ function inventoryCollision(m) {
   return null;
 }
 
-function checkModel(m) {
+function checkModel(m, origSkills = null) {
   const ints = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
   if (!ints(m.level, 1000) || !ints(m.xp, 0xffffffff)) throw new Error(t('Nível ou XP inválido'));
-  for (const s of m.skills) if (!isSkill(s.id) || !ints(s.level, 255)) throw new Error(t('Habilidade inválida'));
+  if (!Array.isArray(m.skills) || m.skills.length > SKILL_MAX) throw new Error(t('Habilidade inválida'));
+  const seenSkills = new Set();
+  for (const s of m.skills) {
+    if (!ints(s.id, 0xffffffff) || s.id === 0 || seenSkills.has(s.id) || !ints(s.level, SKILL_LEVEL_MAX)) {
+      throw new Error(t('Habilidade inválida'));
+    }
+    seenSkills.add(s.id);
+  }
+  if (origSkills) {
+    // Unknown (mod) skills must stay with exact id, level byte, and position in the list.
+    let origModCount = 0;
+    for (let i = 0; i < origSkills.length; i++) {
+      if (isSkill(origSkills[i].id)) continue;
+      origModCount++;
+      if (m.skills[i]?.id !== origSkills[i].id || m.skills[i]?.level !== origSkills[i].level) {
+        throw new Error(t('Habilidade inválida'));
+      }
+    }
+    if (m.skills.filter((s) => !isSkill(s.id)).length !== origModCount) throw new Error(t('Habilidade inválida'));
+  }
   for (const list of [m.equipment, m.main, m.extra]) {
     for (const e of list) {
       if (!isItem(e.itemId)) throw new Error(t('Item desconhecido: {id}', { id: e.itemId }));
@@ -203,12 +229,12 @@ export default {
     const s = sessions.get(path);
     if (!s?.character) throw new Error(t('Save não aberto para edição'));
     if (s.error) throw new Error(s.error);
-    checkModel(model);
+    checkModel(model, s.character.skills);
     const c = { ...s.character, level: model.level, xp: model.xp, skills: model.skills, equipment: model.equipment, main: model.main, extra: model.extra };
     const pc = s.save.blocks.find((b) => b.name === 'player_character');
     const version = pc.head.readUInt32LE(10);
     let payload = buildCharacter(c);
-    if (!inventoryMatches(payload, version, c)) {
+    if (!characterMatches(payload, version, c)) {
       throw new Error(t('Inventário não lido com certeza neste save (mochila e barras): somente leitura'));
     }
     // Kiln: a new look goes into the block's first bytes, only ids the game's own lists have (owner pick D1: a game
@@ -224,7 +250,12 @@ export default {
     // a character without Kiln data yet (no sidecar: text null) gets one; with no answer from Kiln's data at all the
     // layer can't be written
     if (layerChanged && !s.storageSnapshot) throw new Error(launcherT('editor.look.layerGone'));
-    parseCharacter(payload, isItem, isSkill, ehEquipavel); // confere que o bloco novo é lido de volta
+    const reread = parseCharacter(payload, isItem, isSkill, ehEquipavel); // confere que o bloco novo é lido de volta
+    if (!characterMatches(payload, version, reread)
+      || reread.skills.length !== c.skills.length
+      || reread.skills.some((sk, i) => sk.id !== c.skills[i].id || sk.level !== c.skills[i].level)) {
+      throw new Error(t('Lista de habilidades não reconhecida'));
+    }
     const pk = mudouConhecimento(s, model) ? know.buildBlock({ ...s.knowledge, entries: model.knowledge }) : null;
     const blocks = s.save.blocks.map((b) => {
       if (b.name === 'player_character') return { ...b, payload, changed: true };

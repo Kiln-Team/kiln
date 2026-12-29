@@ -1,5 +1,5 @@
 import { Buffer } from 'buffer';
-import { readExactCharacter } from './character-exact.mjs';
+import { readExactCharacter, writeExactCharacter } from './character-exact.mjs';
 // Bloco 'player_character' do save do personagem.
 //
 // 0x00..0x3a  aparência e escalas (preservado como está)
@@ -25,6 +25,8 @@ const KNOWN_FLAGS = 0x01 | 0x02 | 0x04 | 0x08 | 0x10 | 0x20;
 const EQUIP_MAX = 24;       // teto da lista densa (o personagem medido tem 16)
 const MIN_EQUIP = 4;        // menos que isso é coincidência, não a lista de equipamento
 const EQUIP_EXTRA_BITS = 4; // bits acesos fora da lista (as armas); medido = 2
+const SKILL_MAX = 256;      // UnlockedSkillNodes.knownSkillNodes[256]
+const SKILL_LEVEL_MAX = 7;  // SkillUnlockLevel keeps the level in 3 bits (0..7)
 
 /** Quantidade de bits acesos. */
 function popcount(v) {
@@ -73,13 +75,45 @@ function writeEntry(e) {
   return Buffer.concat(parts);
 }
 
+/** Walks the buff list from `from` using the exact wire widths (character-exact.mjs) and returns the offset of the
+ *  equipment mask right behind it, or -1 when the bytes are not a valid buff list. */
+function walkBuffs(p, from) {
+  if (from + 4 > p.length) return -1;
+  const count = p.readUInt32LE(from);
+  if (count > Math.floor((p.length - from - 4) / 22)) return -1;
+  let o = from + 4;
+  for (let i = 0; i < count; i++) {
+    if (o + 22 > p.length) return -1;
+    const flags = p.readUInt16LE(o + 20);
+    if (flags & ~63) return -1;
+    o += 22;
+    const need = (flags & 1 ? 1 : 0) + (flags & 2 ? 4 : 0) + (flags & 4 ? 4 : 0) + (flags & 8 ? 1 : 0) + (flags & 16 ? 8 : 0) + (flags & 32 ? 52 : 0);
+    if (o + need > p.length) return -1;
+    o += need;
+  }
+  return o;
+}
+
 function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
+  if (p.length < 0x46) throw new Error('Lista de habilidades não reconhecida');
   const level = p.readUInt32LE(0x3a), xp = p.readUInt32LE(0x3e), nSkills = p.readUInt32LE(0x42);
+  if (nSkills > SKILL_MAX || nSkills > Math.floor((p.length - 0x46) / 5)) throw new Error('Lista de habilidades não reconhecida');
   const skills = [];
+  const seenSkills = new Set();
   let o = 0x46;
-  for (let i = 0; i < nSkills; i++, o += 5) skills.push({ id: p.readUInt32LE(o), level: p[o + 4] });
-  if (skills.some((s) => !isSkill(s.id))) throw new Error('Lista de habilidades não reconhecida');
+  for (let i = 0; i < nSkills; i++, o += 5) {
+    const id = p.readUInt32LE(o), lv = p[o + 4];
+    if (id === 0 || seenSkills.has(id) || lv > SKILL_LEVEL_MAX) throw new Error('Lista de habilidades não reconhecida');
+    seenSkills.add(id);
+    skills.push({ id, level: lv });
+  }
+  // Kiln: mods add their own skill node ids (Flameborn Skills, Spellblade, ...). Without an id table to reject
+  // garbage bytes, keep the guard via the plausible count/id/level checks above, an exact buff walk to the equipment
+  // mask right behind the skills, and a byte-for-byte rebuild check before editing.
+  const hasUnknownSkills = isSkill ? skills.some((s) => !isSkill(s.id)) : false;
   const skillsEnd = o;
+  const expectedMask = hasUnknownSkills ? walkBuffs(p, skillsEnd) : -1;
+  if (hasUnknownSkills && expectedMask < 0) throw new Error('Lista de habilidades não reconhecida');
 
   // Trecho entre equipamento e inventário: termina em 05 <qtd> 04 <qtd extra>. O tamanho desse
   // trecho varia muito de save para save (medido: de 4 a mais de 64 bytes), então procuramos até
@@ -125,7 +159,9 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
   // inventory header and the mask must still close, and saving reads the new block back before writing)
   const buscar = (minimo) => {
   const candidatos = [];
-  for (let s = skillsEnd + 4; s < p.length - 8; s++) {
+  const start = hasUnknownSkills ? expectedMask + 4 : skillsEnd + 4;
+  const limit = hasUnknownSkills ? Math.min(expectedMask + 5, p.length - 8) : p.length - 8;
+  for (let s = start; s < limit; s++) {
     const list = []; let q = s;
     while (true) {
       const e = readEntry(p, q, isItem);
@@ -149,7 +185,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
   };
   let candidatos = buscar(MIN_EQUIP);
   if (!candidatos.length) candidatos = buscar(1);
-  if (!candidatos.length) throw new Error('Equipamento/inventário não encontrado no save');
+  if (!candidatos.length) throw new Error(hasUnknownSkills ? 'Lista de habilidades não reconhecida' : 'Equipamento/inventário não encontrado no save');
   // o equipamento vem antes do inventário no bloco, então o primeiro candidato é o certo
   const { equipStart, equipment, inv, mask, free, equipEnd } = candidatos[0];
   const { invStart, mainCount, extraCount } = inv;
@@ -217,6 +253,25 @@ export function inventoryMatches(payload, version, model) {
     }
   }
   return true;
+}
+
+// Exact check before editing or writing: the wire codec (character-exact.mjs) must read the
+// whole block, agree on level, XP, every skill in order and both inventory containers, and
+// rebuilding the block (exact and heuristic) must reproduce payload byte for byte.
+export function characterMatches(payload, version, model) {
+  const buf = Buffer.isBuffer(payload) ? payload : Buffer.from(payload);
+  let exact;
+  try { exact = readExactCharacter(buf, version); } catch { return false; }
+  if (exact.level !== model.level || exact.xp !== model.xp) return false;
+  if (exact.skills.length !== model.skills.length) return false;
+  for (let i = 0; i < exact.skills.length; i++) {
+    if (exact.skills[i].id !== model.skills[i].id || exact.skills[i].level !== model.skills[i].level) return false;
+  }
+  if (!inventoryMatches(buf, version, model)) return false;
+  try {
+    return Buffer.compare(writeExactCharacter(exact), buf) === 0
+      && Buffer.compare(buildCharacter(model), buf) === 0;
+  } catch { return false; }
 }
 
 function buildCharacter(c) {
@@ -289,4 +344,4 @@ function modDataIn(p) {
   return MOD_MARKERS.filter(([, marks]) => marks.some((m) => b.indexOf(m, 0, 'latin1') >= 0)).map(([name]) => name);
 }
 
-export { parseCharacter, buildCharacter, readCharacter, modDataIn, EQUIP_MAX };
+export { parseCharacter, buildCharacter, readCharacter, modDataIn, EQUIP_MAX, SKILL_MAX, SKILL_LEVEL_MAX };
