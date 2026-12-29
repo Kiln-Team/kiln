@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Run with tools/pipe/lab run assets.file-blobs. No game bytes leave the temporary lab.
+
+The existing terrain-tile-test asks Build.ReadAsync for two columns (docs/re/build.md, section 9).
+That makes the server load real level-6 tiles. The reference run has only the measuring mod.
+The next run adds fixed-hash overrides, byte for byte, without touching the world root or archive.
+"""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "kfc"))
+from kfc import terraincook, voxelworld, voxeltile  # noqa: E402
+from kfc.archive import Kfc  # noqa: E402
+
+MOD = "terrain-tile-test"
+
+
+def require(ok, what):
+    if not ok:
+        raise RuntimeError(what)
+    print("PASS", what, flush=True)
+
+
+def columns(lab):
+    archive = Kfc.unpatched(lab) or Kfc(lab)
+    try:
+        world = voxelworld.load(archive)
+        for x in (6048, 6200):
+            z = 3104
+            index, lx, lz = world.tile_of_cell(x, z)
+            key = world.levels[voxelworld.FINEST].tiles[index].hash
+            raw = archive.read_content(key)
+            tile = voxeltile.TileCells.from_bytes(raw)
+            cells = [tile.get(lx, y, lz) for y in range(2000)]
+            check = dict(name=f"column-{index}", box=dict(x=x, y=0, z=z, sizeX=1, sizeY=len(cells), sizeZ=1),
+                         cells=len(cells), matter=sum(1 for v in cells if v >> 8), sha256=terraincook.cells_sha256(cells))
+            yield check, dict(kind="blob", hash=key.assets_text(), file=f"tile-{index}.bin"), raw
+    finally:
+        archive.close()
+
+
+def wait_for(what, ready, seconds=90):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        if ready():
+            return
+        time.sleep(0.1)
+    raise RuntimeError("timed out waiting for " + what)
+
+
+def main():
+    lab = Path(os.environ["KILN_LAB_DIR"])
+    kiln = lab / "kiln"
+    mod = kiln / "mods" / MOD
+    log = kiln / "logs/kiln.log"
+    data = list(columns(lab))
+    require(len({entry["hash"] for _, entry, _ in data}) == 2, "two distinct shipped terrain tiles")
+
+    def ctl(op):
+        return subprocess.run([os.environ["KILN_LAB_CTL"], op], check=True, capture_output=True, text=True, timeout=150).stdout.strip()
+
+    def text():
+        return log.read_text(encoding="utf-8", errors="replace")
+
+    def receipt(rows):
+        (mod / "receipt.json").write_text(json.dumps(dict(tiles=[], checks=[row[0] for row in rows])), encoding="utf-8")
+
+    def measured(rows, after, overrides):
+        ready = f"{MOD}: READY {len(rows) + 1} PASS, 0 FAIL"
+        wait_for("terrain probe", lambda: f"{MOD}: READY" in text()[after:])
+        lines = text()[after:]
+        require(ready in lines and f"{MOD}: PASS world running" in lines, "running world and all requested columns")
+        for check, entry, _ in rows:
+            name, sha = check["name"], check["sha256"]
+            require(any(f"{MOD}: PASS {name} " in line and f"sha256 {sha}" in line for line in lines.splitlines()),
+                    f"{name} matches the installed game's cells {sha}")
+            marker = f"answered a game read from a mod file: {MOD}: assets/{entry['file']} ("
+            if overrides:
+                wait_for(marker, lambda: marker in text()[after:], 10)
+            require((marker in text()[after:]) == overrides, f"{name} read through " + ("the file worker" if overrides else "the original archive"))
+
+    for overrides in (False, True):
+        label = "overrides" if overrides else "baseline"
+        if overrides:
+            assets = mod / "assets"
+            assets.mkdir(exist_ok=True)
+            for _, entry, raw in data:
+                (assets / entry["file"]).write_bytes(raw)
+            (assets / "assets.json").write_text(json.dumps(dict(format=1, entries=[e for _, e, _ in data])), encoding="utf-8")
+        first = data[:1] if overrides else data
+        receipt(first)
+        ctl("start")
+        try:
+            measured(first, 0, overrides)
+            if overrides:
+                require("assets: blobs (disk):" in text() and "joined the IO completion port" in text(), "file mode and a live game queue")
+                receipt(data[1:])
+                # The boot owner retains both handles. The fresh managed probe must request a new tile
+                # after reload, even though the original file name has gone away.
+                second = mod / "assets" / data[1][1]["file"]
+                second.rename(second.with_suffix(".moved"))
+                control = kiln / "control"
+                control.mkdir(exist_ok=True)
+                answer = control / "tile-reload.result.json"
+                after = len(text())
+                request = control / "tile-reload.new"
+                request.write_text(f"reload {MOD}\n", encoding="utf-8")
+                request.replace(control / "tile-reload.cmd")
+                wait_for("reload reply", answer.is_file, 60)
+                require(json.loads(answer.read_text(encoding="utf-8"))["ok"] is True, "mod reloaded")
+                measured(data[1:], after, True)
+            require(bool(ctl("pid")), f"{label} still running at stop")
+        finally:
+            began = time.monotonic()
+            result = ctl("stop")
+            elapsed = time.monotonic() - began
+            code = (kiln / "state/exit-code.txt").read_text().strip()
+            require(not result and elapsed < 60 and code == "0", f"{label} clean stop in {elapsed:.1f}s (exit {code})")
+        game = (lab / "logs/enshrouded_server.log").read_text(encoding="utf-8", errors="replace")
+        require("LoadEcsScene to Run" in game and "Could not find content" not in game, f"{label} loaded without missing content")
+        require("still running at close" not in text() and "Where the game reads it, it gets zeros" not in text(),
+                f"{label} no read error or drain timeout")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as error:
+        print("FAIL", error, flush=True)
+        raise
