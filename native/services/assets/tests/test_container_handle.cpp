@@ -163,6 +163,8 @@ BOOL WINAPI fake_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD, LPOVERLAPPED) 
     return TRUE;
 }
 BOOL WINAPI fake_CloseHandle(HANDLE h) {
+    static std::mutex mu;
+    std::lock_guard lock(mu);
     real_closes.push_back(h);
     closes_done.fetch_add(1);
     return TRUE;
