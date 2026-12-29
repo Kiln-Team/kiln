@@ -946,6 +946,55 @@ static void test_one_loaded_world() {
 
 // A disk that fills up while a big world is copied (a limit on the size of a file stands for it): the half copy is removed,
 // the reason is told, and the world is as it was.
+// The list of removed props can change between two saves of the same world: a copy with the older list is no copy of it.
+static void test_removed_props_and_backup_reuse() {
+    reset_hooks();
+    Log log;
+    Modded m = modded_fixture("props-reuse", &log);
+    const fs::path regions = m.data / "kiln.build" / "regions";
+    const std::string name = std::string(kWorldA) + ".removed-props.bin";
+    const std::string aside = name + ".before-restore-old";
+    const std::string other = std::string(kWorldB) + ".removed-props.bin";
+    const auto idle = [&]() {
+        g_now += 60;
+        return run_idle(m.env, "unverified", "test");
+    };
+    CHECK_MSG(idle().outcome == Outcome::Made, log.all());
+    put(regions / aside, "rescued");
+    put(regions / other, "world B");
+    CHECK_MSG(idle().outcome == Outcome::Done, log.all());  // neither belongs to world A as it is now
+    put(regions / name, "one");
+    const Result first = idle();
+    CHECK_MSG(first.outcome == Outcome::Made, log.all());
+    if (first.outcome != Outcome::Made) return;
+    CHECK(read(first.folder / "kiln-build-regions" / name) == "one");
+    CHECK(!fs::exists(first.folder / "kiln-build-regions" / aside));
+    CHECK_MSG(idle().outcome == Outcome::Done, log.all());
+    put(regions / name, "two");  // same size, different bytes
+    CHECK_MSG(idle().outcome == Outcome::Made, log.all());
+    CHECK_MSG(idle().outcome == Outcome::Done, log.all());
+
+    WorldCopy wc;
+    wc.world = kWorldA;
+    wc.revision = 40;
+    wc.unix_s = 1000;
+    wc.file = m.remote / "world0.ksd";
+    wc.missing = {"amod:chest"};
+    const auto missing = [&]() {
+        g_now += 60;
+        return run_world(m.env, wc);
+    };
+    const Result loaded = missing();
+    CHECK_MSG(loaded.outcome == Outcome::Made, log.all());
+    if (loaded.outcome != Outcome::Made) return;
+    CHECK(read(loaded.folder / "kiln-build-regions" / name) == "two");
+    CHECK(!fs::exists(loaded.folder / "kiln-build-regions" / aside));
+    CHECK(!fs::exists(loaded.folder / "kiln-build-regions" / other));
+    CHECK_MSG(missing().outcome == Outcome::Done, log.all());
+    fs::remove(regions / name);
+    CHECK_MSG(missing().outcome == Outcome::Made, log.all());
+    CHECK_MSG(missing().outcome == Outcome::Done, log.all());
+}
 static void test_a_disk_that_fills_up() {
 #ifndef _WIN32
     reset_hooks();
@@ -1336,6 +1385,7 @@ int main() {
     test_idle_start_copies_modded_worlds();
     test_idle_start_edges();
     test_one_loaded_world();
+    test_removed_props_and_backup_reuse();
     test_a_disk_that_fills_up();
     test_the_two_kinds_keep_their_own();
     test_the_first_copy_of_a_loss_stays();

@@ -792,19 +792,56 @@ std::vector<World> modded_worlds(const Env& env, const std::vector<File>& files)
     return out;
 }
 
-// The folder's newest backup that has `f` as it is now (same place, same bytes); empty: none.
-fs::path copied_before(const std::vector<Listed>& backups, const File& f) {
+// Kiln's list of the props a mod removed from the world `key` (guid_key), as it is now. False: it can't be told.
+bool removed_lists(const Env& env, std::string_view key, std::vector<File>* out) {
+    const Folder* regions = folder_of(env, "kiln-build-regions");
+    if (!regions || key.empty()) return true;
+    std::error_code ec;
+    fs::directory_iterator it(regions->path, ec);
+    if (ec) return ec == std::errc::no_such_file_or_directory;
+    for (const fs::directory_iterator end{}; it != end; it.increment(ec)) {
+        if (ec) return false;
+        const std::string name = u8(it->path().filename().u8string());
+        if (!ends_with(name, ".removed-props.bin") || guid_key(name) != key) continue;
+        const uintmax_t size = fs::file_size(it->path(), ec);
+        if (ec) return false;
+        out->push_back({regions->label, name, it->path(), static_cast<uint64_t>(size)});
+    }
+    return !ec;
+}
+
+// Whether the backup holds `f` with these bytes; `sha` is read once and kept for the next backup.
+bool holds(const Listed& b, const File& f, std::string* sha) {
+    for (const json& e : b.manifest["entries"]) {
+        if (!e.is_object() || !e.contains("dir") || e["dir"] != f.label || !e.contains("rel") || e["rel"] != f.rel || !e.contains("size") ||
+            e["size"] != f.size || !e.contains("sha256") || !e["sha256"].is_string())
+            continue;
+        if (sha->empty()) *sha = source_sha256(f.src);
+        std::error_code ec;
+        if (!sha->empty() && e["sha256"] == *sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) return true;
+    }
+    return false;
+}
+
+// The folder's newest backup that has `f` and its world's list of removed props as they are now (same places, same bytes:
+// the list can change between two saves of the world); empty: none.
+fs::path copied_before(const Env& env, const std::vector<Listed>& backups, const File& f, std::string_view world) {
+    const std::string key = guid_key(world);
+    std::vector<File> lists;
+    if (!removed_lists(env, key, &lists)) return {};
     std::string sha;
+    std::vector<std::string> list_shas(lists.size());
     for (const Listed& b : backups) {
-        if (!b.manifest.contains("entries") || !b.manifest["entries"].is_array()) continue;
-        for (const json& e : b.manifest["entries"]) {
-            if (!e.is_object() || !e.contains("dir") || e["dir"] != f.label || !e.contains("rel") || e["rel"] != f.rel || !e.contains("size") ||
-                e["size"] != f.size || !e.contains("sha256") || !e["sha256"].is_string())
-                continue;
-            if (sha.empty()) sha = source_sha256(f.src);
-            std::error_code ec;
-            if (!sha.empty() && e["sha256"] == sha && fs::file_size(b.dir / p8(f.label) / p8(f.rel), ec) == f.size && !ec) return b.dir;
-        }
+        if (!b.manifest.contains("entries") || !b.manifest["entries"].is_array() || !holds(b, f, &sha)) continue;
+        size_t kept = 0;
+        for (const json& e : b.manifest["entries"])
+            if (e.is_object() && e.contains("dir") && e["dir"] == "kiln-build-regions" && e.contains("rel") && e["rel"].is_string()) {
+                const std::string rel = e["rel"].get<std::string>();
+                kept += ends_with(rel, ".removed-props.bin") && guid_key(rel) == key;
+            }
+        bool same = kept == lists.size();
+        for (size_t i = 0; same && i < lists.size(); ++i) same = holds(b, lists[i], &list_shas[i]);
+        if (same) return b.dir;
     }
     return {};
 }
@@ -887,7 +924,7 @@ Result run_idle_inner(const Env& env, const std::string& without_mods, const std
     const std::vector<Listed> backups = keeping_copies(env.root, {"*"}, false);  // a start without mods loses every mod's things
     bool covered = true;
     for (const World& w : worlds) {
-        const fs::path dir = copied_before(backups, w.file);
+        const fs::path dir = copied_before(env, backups, w.file, w.header.world);
         covered = covered && !dir.empty();
         if (r.folder.empty()) r.folder = dir;
     }
@@ -1019,7 +1056,7 @@ Result run_world_inner(const Env& env, const WorldCopy& w) {
     if (lock.state() == FolderLock::State::Busy)
         return fail("the launcher is restoring a backup of these saves (it holds " + native8(env.root / ".lock") + ")");
     Result r;
-    if (const fs::path before = copied_before(keeping_copies(env.root, mods_of(w.missing), w.unknown), at.file); !before.empty()) {
+    if (const fs::path before = copied_before(env, keeping_copies(env.root, mods_of(w.missing), w.unknown), at.file, at.header.world); !before.empty()) {
         r.outcome = Outcome::Done;
         r.folder = before;
         say(env, Level::Info, name + " is already copied as the game loaded it in " + native8(before));
