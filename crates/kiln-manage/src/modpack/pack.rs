@@ -120,14 +120,18 @@ fn nested_package_sizes(path: &Path) -> Option<(u64, u64)> {
 struct PackCopy<'a> {
     file: &'a mut std::fs::File,
     progress: &'a mut dyn Progress,
+    stopped: &'a mut bool,
     done: u64,
 }
 
 #[cfg(feature = "zip")]
 impl std::io::Write for PackCopy<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        crate::task::bytes(self.progress, "Finishing pack", self.done + buf.len() as u64, buf.len())
-            .map_err(std::io::Error::other)?;
+        // Return the interruption once. ZipWriter still flushes its scratch file on drop.
+        if !*self.stopped && let Err(e) = crate::task::bytes(self.progress, "Finishing pack", self.done + buf.len() as u64, buf.len()) {
+            *self.stopped = true;
+            return Err(std::io::Error::other(e));
+        }
         let n = self.file.write(buf)?;
         self.done += n as u64;
         Ok(n)
@@ -151,10 +155,11 @@ fn rewrite_pack_manifest(path: &Path, index_bytes: &[u8], opts: zip::write::Simp
     crate::mod_size::room(path, len.saturating_add(index_bytes.len() as u64), 0, false, 1)?;
     let next = path.with_extension("kiln-rewrite");
     progress.report(Some(0.95), "Finishing pack");
+    let mut stopped = false;
     let rewritten = (|| -> Result<()> {
         let mut src = open_pack_zip(path)?;
         let mut f = std::fs::File::create_new(&next).map_err(crate::util::io_at(&next, "writing"))?;
-        let copy = PackCopy { file: &mut f, progress, done: 0 };
+        let copy = PackCopy { file: &mut f, progress, stopped: &mut stopped, done: 0 };
         let mut w = zip::ZipWriter::new(std::io::BufWriter::with_capacity(256 << 10, copy));
         let zerr = |e| super::zip_write_error(&next, e);
         w.start_file(super::MANIFEST, opts).map_err(zerr)?;
@@ -168,7 +173,7 @@ fn rewrite_pack_manifest(path: &Path, index_bytes: &[u8], opts: zip::write::Simp
         f.sync_all()?;
         Ok(())
     })();
-    if progress.canceled() {
+    if stopped || progress.canceled() {
         return Err(err(ErrorCode::Canceled, "canceled"));
     }
     rewritten?;
