@@ -39,7 +39,7 @@ their capability (`assets.content`). With the disk container on, kiln.assets wri
 file. The game reads those ranges through its I/O ring. A mod that wants to know can ask `Capabilities.Is("assets.disk_container")`.
 
 The disk container requires a Windows 11 game client with a working I/O ring, including when you host a world.
-A dedicated server, Windows 10, Wine/Proton or `--disable-ioring` uses the memory queue for every setting below.
+A dedicated server, Windows 10, Wine/Proton or `--disable-ioring` uses [Kiln's answers](assets.md#where-a-mods-blobs-are-10) for every setting below.
 
 ### The setting (operators)
 
@@ -56,8 +56,8 @@ The table assumes a working ring and successful file setup.
 Since 0.2.0-dev.33.20 `"auto"` requests the same file as `"disk"`. Kiln leaves your settings file unchanged.
 If Kiln cannot prepare that file, it uses the [earlier automatic rules](assets.md#the-games-io-ring-020-dev3237).
 It switches to memory when a mod needs files or is new or updated. Otherwise the game keeps the ring without
-Kiln's file. Check the `I/O ring decision` line in kiln.log for the reason. To force memory, use `"off"` and
-restart. Stretched or repeated terrain textures have also been seen with the ring on. Their cause remains open.
+Kiln's file. Check the `I/O ring decision` line in kiln.log for the reason. To force memory, set
+`"assets": {"ioRing": "off", "blobs": "memory"}` and restart. Stretched or repeated terrain textures have also been seen with the ring on. Their cause remains open.
 
 ### Publication, refusal and ownership
 
@@ -100,7 +100,7 @@ Read statically in client 27234833:
 - The ring then sets bypass I/O (`0xf64df8`) and creates the ring (`0xf64f5c`).
 
 A Windows 11 check needs to show the game opening the file and reading content added after the open.
-Proton uses the memory queue.
+Proton uses Kiln's answers.
 
 ## The wired DualSense (`ui.pad_rumble.usb`, `ui.pad_touch`)
 

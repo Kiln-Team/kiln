@@ -125,11 +125,15 @@ worker thread issues `ReadFile` with an `OVERLAPPED` offset and drains completio
 1. In `AsyncIoCreate`, when the path list is the KFC containers (first path ends `_000.dat`), Kiln appends one path:
    an empty `kiln/data/assets/kiln-content.dat`. Its index is the old container count. **[rt]** "async IO queue … 10
    game container(s) + Kiln's as #10".
-2. IAT hooks on `CreateFileW` / `CreateIoCompletionPort` / `ReadFile` (same technique as kiln.ui): Kiln records the one
+2. IAT hooks on `CreateFileW` / `CreateIoCompletionPort` / `ReadFile` / `CloseHandle` (same technique as kiln.ui): Kiln records the one
    handle of its container and the IOCP it joins, and answers only that handle's `ReadFile` (serving the requested
    byte range from the mod blobs), posting the completion to the IOCP exactly as a real overlapped read does. A range
    in memory is answered at once; a range in a mod's file (1.0) returns `ERROR_IO_PENDING` and a worker thread of
-   Kiln's reads it and posts the completion.
+   Kiln's stages the bytes in its own buffer. The worker checks that the container generation is still live under the
+   same lock used for submission and close before copying to the game, updating `OVERLAPPED` and posting the completion.
+   Closing either handle retires both, discards queued work and waits once for up to ten seconds. A blocked drive may
+   keep a worker, the open mod file and private bytes alive. A late return discards the result. Kiln uses memory if it
+   could not install the close hook. See [the file policy](../kiln/services/assets.md#where-a-mods-blobs-are-10).
    How the game takes a read that pends (client 27410447 [server 27410843], the same in both) **[dis]**: the reader
    thread (0xf5f600 [server 0x5ac6b0]) issues each queued `ReadFile` without a byte-count pointer and with only the
    offset set in its `OVERLAPPED` (so no event), carries on when it fails with `ERROR_IO_PENDING`, then waits in
@@ -222,6 +226,8 @@ own UI uploads the same textures into its own cache (above); Kiln does not touch
 - Textures: `UiTextureResource` resources exist on the client (5,699; the 273 item icons that use a 2D image, plus
   menu/HUD images). `RenderModel` / render textures are **client only** — the dedicated-server KFC has no
   `keen::RenderModel` at all (verified with `tools/kfc`), so a mesh override only shows on the client.
+- The server also skips sound resources and containers. It keeps a fixed-hash blob override even when the only
+  resource patch referencing its file is client-only. This lets the server stream, for instance, a terrain tile.
 
 ## 7. Symbols (`sigdb/symbols/{server,client}.d/assets.json`)
 `assets/ResourceInit`, `ResourceByKey`, `ResourceData`, `ResourceKeyOf`, `ResourcesByType`, `ContentSubmit`,

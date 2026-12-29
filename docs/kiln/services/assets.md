@@ -537,23 +537,38 @@ never drawn from the model at run time. So a mod that changes a model ships the 
 
 ### Where a mod's blobs are (1.0)
 
-Kiln keeps a copy of a blob in memory only where nothing on disk holds its bytes.
+With the default `"assets": {"blobs": "auto"}`, Kiln reads cooked files from installed `.kiln` packages as
+the game asks for them. On a Windows 11 client using the I/O ring, Kiln still copies the bytes into its
+[content file](#the-games-io-ring-020-dev3237) and the game reads that file directly.
 
-| The blob | Kiln's content file in use (Windows 11) | Otherwise (Windows 10, Wine/Proton, servers, `"ioRing": "off"`) |
-|---|---|---|
-| a file of a package mod (`.kiln`) named in assets.json | in Kiln's content file | read from the mod's file each time |
-| a folder mod's file | in Kiln's content file | in memory: the file may change while the game runs |
-| `blob_add`, `Assets.AddBlob`, icons, textures, effect pictures | in Kiln's content file | in memory |
+| What the mod supplies | Client with Kiln's content file | Other clients | Dedicated server |
+|---|---|---|---|
+| A package file named by `blob` or a resource patch in `assets.json` | Content file | Mod file | Mod file if the server uses it, including fixed-hash overrides and blobs with no patch reference |
+| Models from `looks.v1.json`, render models, render materials, render and UI textures, sound resources and sound containers | Resources in memory, blobs in content file | Resources in memory, package blobs in mod files | Skipped, including ordinary blobs patched only into those resources |
+| A folder mod's blob | Content file | Memory | Memory if used |
+| A blob registered from bytes, e.g. `Assets.AddBlob` | Content file | Memory | Memory |
+| Icons, texture replacements and effect pictures | Generated blobs in content file | Memory | Skipped |
+| Other resources, including `VoiceoverResource` | Memory | Memory | Memory unless marked client-only |
 
-- **The game's read of a blob in a mod's file** pends, as a read from a drive does, and one of four worker threads fills
-  the game's buffer and queues the completion. A slow drive holds up no thread of the game's.
-- **Kiln holds each such file open** while the blob is registered. The file can be renamed or deleted meanwhile (a mod
-  removed or updated during a game keeps working until it is unloaded). Windows refuses to write it, and to rename a
-  folder that holds it.
-- **A file that cannot be read** (a drive error, a file cut short or written again while the game runs): the game gets
-  zeros for those bytes, never other bytes, and kiln.log names the file once. `blob_read` returns `KILN_ERR_INTERNAL`.
-- **The same bytes named twice** by one mod (a cook names a model as a blob and as its resource's patch) are kept once.
-- **Resources stay in memory**, and a block Kiln has served is never freed: the game holds pointers into it.
+- **To switch back**, set `"assets": {"blobs": "memory"}` in `kiln.json` and restart. This restores the previous
+  behavior, including the Windows 11 content file. To keep blobs in memory even there, set
+  `"assets": {"ioRing": "off", "blobs": "memory"}`. To use files for editable folder mods too, set `"blobs": "disk"`.
+  Kiln warns about an unknown value and uses `"auto"`. These settings go at the top level under `assets`.
+- **At startup**, Kiln reads the bytes to check them and keeps the same open file for later reads. A patch and a
+  regular blob entry naming the same file share that read. Kiln can hold up to 256 such files under Wine/Proton
+  and 4096 on native Windows, across mods. Further blobs stay in memory. Kiln also keeps the bytes if it cannot
+  watch the game's container close. The `assets: blobs` line in `kiln.log` gives counts, sizes and worker choices.
+- **During play**, the game's request for a range in a mod file returns pending. Four workers answer requests on
+  Wine, on drives of unknown type and on drives that report no seek penalty. On hard disks one worker continues
+  forward through the current file, then takes the file waiting longest. After two seconds on one read, a standby
+  worker can serve other files. The first load may take longer on a hard disk. The operating system caches reads.
+  A mod calling `Assets.ReadBlob` waits on its own thread.
+- **An update or removal** can replace, rename or delete a file while Kiln keeps reading the original until unload.
+  Windows blocks writing it in place and may block renaming its parent folder. Under Wine, avoid editing a live
+  file in place. Kiln checks size and write time, so a same-size write within one clock tick can escape detection.
+- **An unreadable or visibly changed range** gives the game zeros and a warning naming the file once in `kiln.log`.
+  `blob_read` returns `KILN_ERR_INTERNAL`. Kiln keeps served resource blocks alive because the game holds pointers
+  into them.
 
 ### Sound blobs (0.2.0-dev.33.27)
 The game's sound loader checks a streamed take's bytes against the `ContentHash` its SoundResource names, and drops the
@@ -581,8 +596,8 @@ game opens it. The game can also load mod files through its `ReadFile` and compl
   To have Kiln answer the reads itself, set `"ioRing": "off"` and restart. Kiln then hides the ring from the game. With `"on"` the game
   keeps its ring without Kiln's container, so mod files can be missing. A valid `KILN_IORING` setting takes
   precedence ([client.md](../client.md#kilnjson-per-side)). Dedicated servers, Windows 10, Wine/Proton and
-  `--disable-ioring` use the memory queue even with `"on"`.
-- **Timing.** Kiln decides once after boot, at the game's first I/O ring lookup or the content queue's `AsyncIoCreate`,
+  `--disable-ioring` use Kiln's answers even with `"on"`.
+- **Timing.** Kiln reads the settings before loading manifests. It decides once after boot, at the game's first I/O ring lookup or the content queue's `AsyncIoCreate`,
   whichever comes first. By then Kiln knows about assets.json blobs, queued icons and textures, cooked effects,
   boot content and the materials reported by `KilnWorldTablesApi.defined_count`. Managed mods can register more
   files later in `OnLoad`.
@@ -605,12 +620,9 @@ game opens it. The game can also load mod files through its `ReadFile` and compl
   `assets: I/O ring decision:` in kiln.log to see the choice and any setup failure. In `assets status`, the hooks
   object shows `ioRing` as `undecided`, `hidden` or `game`. With `game`, check `diskContainer` and `diskOpen`.
   Both are true when the game has opened Kiln's file and the queue is active.
-- **Launcher memory estimate.** The launcher's per-mod RAM estimate in `crates/kiln-manage/src/memory_notice.rs`
-  (`HoldPolicy::for_kiln_v1` and `disk_container_expected`) models this behavior: `.kiln` package bytes are freed after
-  unpack, cooked blobs are counted as held in RAM only when the Windows 11 disk container is not active (Windows 10,
-  Wine/Proton, Linux, dedicated servers, or `"ioRing": "off"`). Effect texture blobs follow the same rule on clients.
-  Cooked resources stay in memory. Keep `HoldPolicy::for_kiln_v1` in sync if a later release stops holding cooked blobs in RAM on
-  additional platforms.
+- **Launcher memory estimate.** The launcher accounts for the content file, package and folder settings, and the
+  shared limit on open files. The archive itself is released after unpacking. Cooked resources stay in memory.
+  Kiln may keep more bytes than estimated if it cannot use a file.
 - **Another DLL in the same imports (0.2.0-dev.33.13).** Kiln serves its container through five KERNEL32 imports of the
   game exe (`CreateFileW`, `CreateIoCompletionPort`, `ReadFile`, `CloseHandle`, `GetProcAddress`). Just before the game
   makes its kfc queue, Kiln checks each again (`native/services/assets/iat_reassert.h`): Kiln's hook stays; Windows' own
