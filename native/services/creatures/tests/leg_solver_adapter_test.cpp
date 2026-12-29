@@ -1,0 +1,262 @@
+// SPDX-License-Identifier: MIT
+// Both real observers over private memory. The first stack disappears before the ray job.
+#include <cassert>
+#include <thread>
+#include "../leg_solver.cpp"
+
+namespace kcr {
+const KilnApi* g_api = nullptr;
+KilnOwner g_owner = 1;
+void logf(int, const char*, ...) {}
+bool seh_read(const void* p, void* out, size_t n) { std::memcpy(out, p, n); return true; }
+bool seh_write(void* p, const void* in, size_t n) { std::memcpy(p, in, n); return true; }
+}  // namespace kcr
+
+namespace {
+using namespace kcr::legs;
+template<class T> uintptr_t address(T* p) { return reinterpret_cast<uintptr_t>(p); }
+template<class T> void put(uint8_t* p, T value) { std::memcpy(p, &value, sizeof value); }
+struct Map {
+    uint64_t* bits;
+    uint64_t cap;
+    KilnEntity* keys;
+    uintptr_t* values;
+};
+struct Record { uint8_t pad[16]; KilnEntity entity; Guid* guid; };
+Map world_map{};
+Guid guid{1, 2, 7}, other{1, 2, 8};
+constexpr uint32_t solver = 23, off = 91;
+constexpr uint64_t owner = 51;
+
+void initialize() {
+    static KilnApi api{};
+    kcr::g_api = &api;
+    api.size = sizeof api;
+    api.world = [](uint32_t) { return address(&world_map); };
+    api.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
+    api.feature = [](KilnStr) { return true; };
+    api.unsubscribe = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    api.constant = [](KilnStr name, int64_t* v) -> KilnResult {
+        static const std::map<std::string_view, int64_t> fields{
+            {"world.storage", 0}, {"creatures/storage.entity_map", 0}, {"creatures/map.cap", 8},
+            {"creatures/map.values", 24}, {"spawn/record.template", offsetof(Record, guid)}, {"anim/map.bits", 0},
+            {"anim/map.cap", 8}, {"anim/map.keys", 16}, {"anim/map.values", 24}, {"anim/map.count", 32},
+            {"anim/instance.kind", 0xfc4}, {"anim/instance.client_kind", 1}, {"anim/instance.entity", 0xfb0},
+            {"anim/foot.enabled", 0x54}, {"anim/foot.time", 0x1b8}, {"anim/foot.ids", 0x318}, {"anim/foot.state", 17},
+            {"anim/instance.two_pass", 0x508}, {"anim/instance.pose", 0x5e0}, {"anim/stack.buffer", 0x18},
+            {"anim/stack.depth", 0x30}, {"anim/stack.joints", 0x38}, {"anim/stack.frame", 0x28},
+            {"anim/hierarchy.count", 0x30}, {"anim/hierarchy.parents", 0x18}, {"anim/legs.body", 0x3d8},
+            {"anim/legs.chains", 0x440}, {"anim/legs.hash", 0xcc}, {"anim/legs.stride", 0xd0},
+            {"anim/legs.weight", 0x50}, {"anim/legs.numbers", 0x1c0}, {"anim/legs.graph", 0x560},
+            {"anim/legs.rig", 0x588}, {"anim/legs.mixed", 0x630}, {"anim/instance.nodes", 0x4b0},
+            {"anim/instance.states", 16}, {"anim/instance.updates", 0x420}, {"anim/nodeval.def", 8},
+            {"anim/nodeval.state", 12}, {"anim/node.stamp", 4}, {"anim/node.type", 4},
+            {"anim/graph.nodes", 0x9c}, {"anim/graph.node_count", 0xa0}
+        };
+        *v = fields.at(kcr::sv(name));
+        return KILN_OK;
+    };
+    assert(resolve_fields(build));
+    mapped = true;
+    sample_hook = gf::Subscription{nullptr, 1};
+    commit_hook = gf::Subscription{nullptr, 2};
+}
+KilnResult install(uint64_t who = owner) {
+    LegRow l{3, 2, 0, 0, 0, 0, 0, 2, 40, 0.06f, 0.45f, 260, 0.12f, 0.10f, 24, 14, 0.85f};
+    Link links[3]{{1, {}}, {2, {{-1,0,0}, -125, 0, -1}}, {3, {}}};
+    Quat rest[4]{};
+    return set(who, &guid, solver, 123, &l, 1, links, 3, rest, 4, &off, 1);
+}
+struct Creature {
+    uint8_t inst[0x1000]{}, graph[512]{}, node[128]{}, hierarchy[96]{}, chain[0xd0]{}, job[512]{};
+    uint8_t* stack = inst + 0x5e0;
+    uint8_t* def = graph + 0xc0;
+    uint8_t* frame = job + 256;
+    uint16_t joints[3]{1, 2, 3};
+    uint64_t bits = 1;
+    uint32_t key = solver, counter = 1;
+    uint8_t value[16]{};
+    Row locals[4]{}, before[4]{};
+    std::array<float, 52> pose{}, untouched{};
+    uint32_t entity;
+    int calls = 0;
+    bool retiring = false, unknown = false, replacing = false;
+    explicit Creature(uint32_t e) : entity(e) {
+        put(inst + 0xfb0, e);
+        inst[0xfc4] = inst[0x508] = 1;
+        put(inst + 0x560, 1u);
+        put(inst + 0x588, 3u);
+        put(inst + 0x318, 17u);
+        put(inst + 0x31c, 2u);
+        put(inst + 0x1c0, 123u);
+        put(inst + 0x1c4, 1.f);
+        put(inst + 0x3d8, Body{0, 0, int64_t{e} << 32, turn({1, 0, 0}, 10), {1.25f, 1.25f, 1.25f}});
+        put(inst + 16, address(node));
+        put(inst + 0x4b0, Map{&bits, 1, &key, reinterpret_cast<uintptr_t*>(value)});
+        put(inst + 0x4b0 + 32, 1u);
+        put(graph + 0x9c, 4 + 0x10);
+        put(graph + 0xa0, 1u);
+        put(graph + 0xb4, 12);
+        put(def, solver);
+        def[4] = 62;
+        put(def + 8, 12);
+        put(def + 12, 1u);
+        put(def + 20, 44u);
+        put(chain, Span{address(joints), 3});
+        put(chain + 0xcc, 44u);
+        put(inst + 0x440, Span{address(chain), 1});
+        put(node + 0x50, 1.f);
+        node[0x54] = node[0x55] = 1;
+        put(hierarchy + 0x30, 4u);
+        put(hierarchy + 0x18, 8);
+        put(hierarchy + 0x20, std::array<uint16_t, 4>{65535, 0, 1, 2});
+        for (int j = 0; j < 4; ++j) {
+            locals[j].rot = {};
+            locals[j].scale = {1, 1, 1};
+            locals[j].pos.y = !j ? 0.f : j == 1 ? 2.f : -1.f;
+            pose[4*j + 3] = 1;
+            pose[16 + 4*j + 1] = locals[j].pos.y;
+            pose[16 + 4*j + 3] = 71;
+            pose[32 + 4*j] = pose[33 + 4*j] = pose[34 + 4*j] = 1;
+            pose[35 + 4*j] = 72;
+        }
+        const auto game = turn({-1, 0, 0}, 35);
+        std::memcpy(&pose[8], &game, sizeof game);
+        untouched = pose;
+        std::memcpy(before, locals, sizeof locals);
+        put(inst + 0x630, Span{address(locals), 4});
+        put(frame - 0x58, address(node));
+        Ray ray{};
+        ray.entity = e;
+        ray.physics = 0x1234;
+        ray.mask = 9;
+        ray.down = {0, -0.98f, -0.17f};
+        ray.above = 0.7f;
+        ray.below = 1;
+        put(frame - 0x20, ray);
+    }
+    void attach() {
+        put(stack, address(hierarchy));
+        put(stack + 0x18, Span{address(pose.data()), sizeof pose});
+        put(stack + 0x28, uint64_t{sizeof pose});
+        put(stack + 0x30, uint64_t{1});
+        put(stack + 0x38, uint64_t{4});
+    }
+    void begin() {
+        pose = untouched;
+        put(inst + 0x1b8, int64_t{1000000000} + counter*int64_t{16666667});
+        put(inst + 0x420, counter);
+        put(node + 4, counter++);
+        attach();
+        on_pose({inst, stack, graph, 0, 0});
+        assert(pose == untouched);
+        std::memset(stack, 0, 0x40);
+    }
+    void observe(uint64_t index = 0, uint64_t n = 1) {
+        sample({frame, inst, def, index, n, 0}, [](void* ctx, const Ray& ray, Hit& hit) {
+            auto& c = *static_cast<Creature*>(ctx);
+            ++c.calls;
+            assert(ray.entity == c.entity && ray.mask == 9 && ray.physics == 0x1234);
+            assert(ray.down.x == 0 && ray.down.y == -1 && ray.down.z == 0);
+            assert(ray.above == 0 && ray.below == 2.6f && std::abs(ray.foot.y - 1.15f) < 0.001f);
+            if (c.retiring) kcr::leg_solver_release_owner(owner);
+            if (c.replacing) assert(install() == KILN_OK);
+            if (c.unknown) return false;
+            hit = {ray.foot, {ray.foot.x, 0.25f, ray.foot.z}, {0, 1, 0}, 1, 1, 0};
+            return true;
+        }, this);
+    }
+    bool finish_pose() {
+        attach();
+        on_pose({inst, stack, graph, 1, 0});
+        assert(!std::memcmp(locals, before, sizeof locals));
+        assert(!std::memcmp(untouched.data(), pose.data(), 4*sizeof(float)));
+        assert(!std::memcmp(&untouched[16], &pose[16], 36*sizeof(float)));
+        return pose != untouched;
+    }
+    void run() {
+        begin();
+        observe();
+        assert(finish_pose());
+    }
+};
+
+void adapter() {
+    initialize();
+    uint64_t bits = 3;
+    KilnEntity keys[2]{42, 43};
+    Record records[2]{{{}, 42, &guid}, {{}, 43, &guid}};
+    uintptr_t values[2]{address(records), address(records+1)};
+    world_map = {&bits, 2, keys, values};
+    Creature a(42), b(43);
+    Target target{};
+    // Game mode, no registration. Neither tap changes any byte or asks for a cast.
+    a.begin(); a.observe();
+    assert(!a.finish_pose() && !a.calls && !pool);
+    assert(install() == KILN_OK && install(52) == KILN_ERR_INVALID_ARGUMENT);
+    assert(!kcr::foot_job::claim(guid, kcr::foot_job::Mode::Lead));
+    auto unchanged = [&] {
+        const int old = a.calls;
+        a.begin(); a.observe();
+        assert(!a.finish_pose() && a.calls == old);
+        post(nullptr, nullptr);
+    };
+    a.inst[0xfc4] = 3; unchanged(); a.inst[0xfc4] = 1;
+    records[0].guid = &other; unchanged(); records[0].guid = &guid;
+    put(a.def, solver+64); unchanged(); put(a.def, solver);
+    a.joints[1] = 3; unchanged(); a.joints[1] = 2;
+    put(a.def+12, 2u); unchanged(); put(a.def+12, 1u);
+    put(a.inst+0x31c, off); unchanged(); put(a.inst+0x31c, 2u);
+    put(a.inst+0x1c4, 0.f); unchanged(); put(a.inst+0x1c4, 1.f);
+    a.begin(); a.observe(0, 2); assert(!a.calls);
+    a.observe(); a.observe(); assert(a.calls == 1);
+    put(a.inst+0x1b8, int64_t{42});
+    assert(!a.finish_pose()); post(nullptr, nullptr);
+    a.begin(); a.observe();
+    put(a.node+0x50, 0.f);
+    assert(!a.finish_pose()); post(nullptr, nullptr);
+    put(a.node+0x50, 1.f);
+    a.begin(); a.observe(); a.attach();
+    put(a.stack+0x20, uint64_t{48});
+    on_pose({a.inst, a.stack, a.graph, 1, 0});
+    assert(a.pose == a.untouched);
+    post(nullptr, nullptr);
+
+    std::thread first([&] { a.run(); }), second([&] { b.run(); });
+    first.join(); second.join();
+    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    a.pose = a.untouched;
+    assert(!a.finish_pose()); // already consumed
+    post(nullptr, nullptr);
+    assert(get(42, 0, &target) == KILN_OK && target.state == 1 && target.point.y == 0.25 && target.point.z == 42);
+    assert(get(43, 0, &target) == KILN_OK && target.point.z == 43);
+    a.unknown = true;
+    a.run(); post(nullptr, nullptr);
+    assert(get(42, 0, &target) == KILN_OK && target.state == 1);
+    assert(get(43, 0, &target) == KILN_OK && !target.state);
+    a.unknown = false;
+    a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); // missing ray frame fades
+    assert(get(42, 0, &target) == KILN_OK && !target.state);
+    a.run(); post(nullptr, nullptr);
+    a.begin(); a.observe();
+    put(a.inst+0x588, 4u);
+    assert(!a.finish_pose()); post(nullptr, nullptr);
+    a.begin(); a.observe();
+    KilnWorldEvent stop{};
+    stop.kind = KILN_WORLD_CLIENT;
+    world_event(&stop, nullptr);
+    assert(!a.finish_pose() && get(42, 0, &target) != KILN_OK);
+    a.replacing = true;
+    a.begin(); a.observe();
+    assert(!a.finish_pose()); post(nullptr, nullptr);
+    a.replacing = false;
+    a.retiring = true;
+    a.begin(); a.observe();
+    assert(!a.finish_pose() && !solvers.load());
+    kiln::retire::mark(owner);
+    assert(install() == KILN_ERR_REVOKED);
+    post(nullptr, nullptr);
+    assert(!sample_hook && !commit_hook);
+}
+}  // namespace
+int main() { adapter(); }

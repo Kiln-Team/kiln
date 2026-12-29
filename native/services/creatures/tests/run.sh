@@ -101,6 +101,13 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
     -I"$here/stubs" -I"$here/../../../core/abi" "$here/foot_lead_adapter_test.cpp" -o "$KILN_OUT/creatures-tests/foot-lead-adapter-test"
 "$KILN_OUT/creatures-tests/foot-lead-adapter-test"
 
+# Pure planner / validation, then both gate callbacks on a fake client frame.
+for test in leg_plan leg_solver_adapter; do
+    g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
+        -I"$here/stubs" -I"$here/../../../core/abi" "$here/${test}_test.cpp" -o "$KILN_OUT/creatures-tests/$test"
+    "$KILN_OUT/creatures-tests/$test"
+done
+
 # Where in its clip a creature is (since mod API 0.2.80 (0.2.0-dev.33.37)): the walk and both calls over made-up graphs, instances and worlds
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=all -I"$here/stubs" \
     -I"$here/../../../core/abi" "$here/anim_time_test.cpp" -o "$KILN_OUT/creatures-tests/anim-time-test"
