@@ -170,6 +170,7 @@ internal static partial class Compiler
         var swinging = new HashSet<string>(StringComparer.Ordinal);
         var joints = new Dictionary<string, int>(StringComparer.Ordinal);
         var cooked = "";
+        var strandModels = 0;
         BoneGltf? gltf = null;
         if (file != null)
         {
@@ -225,6 +226,7 @@ internal static partial class Compiler
                         cooked = path;
                         bones = [.. set.Bones];
                         swinging = [.. set.Swinging];
+                        strandModels = set.Routes.Count;
                         for (var i = 0; i < bones.Count; i++) joints[bones[i]] = BodyBoneNames.Joints + i;
                     }
                 }
@@ -237,7 +239,7 @@ internal static partial class Compiler
         var number = BoneNumber(ctx, clip: false, full);
         var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was,
             [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))],
-            [.. s.Strands.Select(st => new StrandInfo(st.RootJoint, st.TipJoint, st.Preset ?? BoneStrands.DefaultPreset))]);
+            [.. s.Strands.Select(st => new StrandInfo(st.RootJoint, st.TipJoint, st.Preset ?? BoneStrands.DefaultPreset))], strandModels);
         var handle = new BlockHandle<BoneSetBlock>(mod, name, BlockIds.Derive(mod, "bone-set", s.Was ?? name), $"{mod}.{name}", s);
         BoneSetsCompiled.AddOrUpdate(handle, entry);
         low.Json["boneSet"] = new JsonObject

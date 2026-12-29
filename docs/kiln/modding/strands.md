@@ -348,6 +348,10 @@ place of `<game model GUID>`.
 | `model`, `rest`, `female.rest` of a `boneSet` step | the **mod's folder** | `assets/src/beard.glb` |
 | `gltf`, `lods` of a `model` step | the folder **`assets/`** | `src/beard.glb` |
 
+- The two steps are enough: Kiln finds the cooked set when the mod loads. Only code that wants the set by name (`CharacterBones.Sets`)
+  should also declare it, as a [`boneSets` block](character-bones.md) or in C#.
+- Once strands are on, `kiln.log` has a line such as `strands: 1 set(s) for 1 model(s) of my-override`. No such line: Kiln has no cooked
+  set of your mod, run `kiln cook` and look for a warning about `.kbones`.
 - The set only takes the bones from its `model`. With detail levels, name any one that has all the bones: the farthest one works
   and is the smallest. The `model` step takes the finest file as `gltf` and the others as `lods`.
 - `"materials": "gltf"` uses your file's own textures. For the player's hair colour, name a material block with

@@ -152,6 +152,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             _restWarned = false;
             SendSkeleton();
             SendSets();
+            SayStrands();
             SendClips();
         }
     }
@@ -164,6 +165,7 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             _usesStrands = sets.Any(s => BoneCatalog.FindSet(s.Set)?.Strands is { Count: > 0 });
             SendSkeleton();
             SendSets();
+            SayStrands();
         }
     }
 
@@ -542,6 +544,19 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
             _restSent = t->SetPlayerRest(Owner, p, (uint)rows.Length, (uint)sizeof(RestJointRow)) == Ok;
         return _restSent;
     }
+
+    // Moving hair that is on says so once, for each new list: without a line nobody can tell it from hair that never started.
+    private void SayStrands()
+    {
+        if (T == null) return;
+        var sets = _sets.Select(s => BoneCatalog.FindSet(s.Set)).Where(s => s is { Strands.Count: > 0 }).ToList();
+        var text = sets.Count == 0 ? "" : $"strands: {sets.Count} set(s) for {sets.Sum(s => s!.StrandModels)} model(s) of {string.Join(", ", sets.Select(s => s!.Mod).Distinct().Order(StringComparer.Ordinal))}";
+        if (text == _strandsSaid) return;
+        _strandsSaid = text;
+        if (text.Length > 0) Backend.Current.Log(0, LogLevel.Info, "visuals: bones: " + text);
+    }
+
+    private string _strandsSaid = "";
 
     private void SendSets() => Send(_sets.Select(s => (s.Set, s.Path, BoneCatalog.FindSet(s.Set)?.Full)), T == null ? null : T->SetSets);
 

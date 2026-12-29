@@ -40,6 +40,7 @@ public sealed class BoneStrandsTests : IDisposable
     public void Dispose()
     {
         _mod.Reset();
+        StrandSetFiles.Unloaded(ModId);
         Compiler.BonesDrawnHere = () => BlocksBridge.IsClient;
         BoneCatalog.Reset();
         ModsBackend.Current = _previous;
@@ -757,6 +758,81 @@ public sealed class BoneStrandsTests : IDisposable
         });
         mismatchLow.RunAfterCommitForTests();
         Assert.Contains(_mod.Warnings, w => w.Contains("strands", StringComparison.Ordinal));
+    }
+
+    private byte[] CookedLock(string name, Guid? replaces = null) => BoneStrands.EncodeKbones(
+        Guid.Parse("8a1f0d4e-0f7f-4c56-9a43-2f1f4b1f9a11"),
+        BoneCatalog.Number(name),
+        [
+            ("lock_0", 17, (0, -0.05, 0), (0, 0, 0, 1)),
+            ("lock_1", 102, (0, -0.05, 0), (0, 0, 0, 1)),
+            ("lock_2", 103, (0, -0.05, 0), (0, 0, 0, 1)),
+        ],
+        [new StrandBlock { RootJoint = "lock_0", TipJoint = "lock_2" }],
+        replaces is { } model ? [(model, Guid.Parse("11111111-2222-3333-4444-555555555555"))] : []);
+
+    private void Cook(string file, byte[] bytes) => File.WriteAllBytes(Path.Combine(_dir, "assets", "cooked", file + ".kbones"), bytes);
+
+    /// <summary>The guide's "Replace one of the game's own models": the set is only a step of assets/cook.json, and the mod has no block at all.</summary>
+    [Fact]
+    public void A_set_that_only_cook_json_names_is_in_the_catalogue_once_the_mod_is_loaded()
+    {
+        Compiler.BonesDrawnHere = () => true;
+        Cook("long_beard", CookedLock($"{ModId}:long_beard", replaces: Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")));
+        Cook("others", CookedLock("another-mod:others"));
+        Cook("broken", "KBN1"u8.ToArray());
+        Assert.False(BoneCatalog.FigureStrands);
+
+        BlocksStartup.FollowStrandSets();
+
+        var set = BoneCatalog.FindSet($"{ModId}:long_beard");
+        Assert.NotNull(set);
+        Assert.Equal(["lock_0", "lock_1", "lock_2"], set.Bones);
+        Assert.Equal(104, set.Joints["lock_2"]);
+        Assert.Equal(new StrandInfo("lock_0", "lock_2"), Assert.Single(set.Strands!));
+        Assert.Equal(1, set.StrandModels);
+        Assert.EndsWith("long_beard.kbones", set.Cooked);
+        Assert.True(BoneCatalog.FigureStrands);  // the creator, the inventory and the barber hang on it
+        Assert.Single(BoneCatalog.Sets);         // not the one cooked for another name, not the broken one
+
+        var version = BoneCatalog.Version;
+        BlocksStartup.FollowStrandSets();
+        Assert.Equal(version, BoneCatalog.Version);  // read once per load
+
+        BoneCatalog.Forget(ModId);               // the mod's blocks are compiled again
+        BlocksStartup.FollowStrandSets();
+        Assert.NotNull(BoneCatalog.FindSet($"{ModId}:long_beard"));
+
+        StrandSetFiles.Unloaded(ModId);
+        Assert.Empty(BoneCatalog.Sets);
+        Assert.False(BoneCatalog.FigureStrands);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_block_of_the_same_name_stays_the_one_set(bool blockFirst)
+    {
+        Compiler.BonesDrawnHere = () => true;
+        WriteStrandGltf("mane.gltf");
+        Cook("mane", CookedLock($"{ModId}:mane"));
+        if (!blockFirst) BlocksStartup.FollowStrandSets();
+        var (_, low, _) = Compiler.Lower(_mod, "mane", new BoneSetBlock
+        {
+            Name = "The mane", Model = "mane.gltf", Strands = [new StrandBlock { RootJoint = "c0", TipJoint = "c2" }],
+        });
+        low.RunAfterCommitForTests();
+        BlocksStartup.FollowStrandSets();
+        Assert.Empty(_mod.Warnings);
+        Assert.Equal("The mane", Assert.Single(BoneCatalog.Sets).DisplayName);
+    }
+
+    [Fact]
+    public void A_dedicated_server_reads_no_cooked_sets()
+    {
+        Cook("long_beard", CookedLock($"{ModId}:long_beard"));
+        BlocksStartup.FollowStrandSets();
+        Assert.Empty(BoneCatalog.Sets);
     }
 
     [Fact]

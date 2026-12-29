@@ -93,10 +93,11 @@ public sealed class BoneClipInfo
 /// <param name="Swinging">The own bones the game swings by itself: no clip and no turn moves them.</param>
 /// <param name="Cooked">The cooked <c>.kbones</c> file, "" where there is none (a dedicated server, an uncooked mod).</param>
 /// <param name="Lines">The swinging lines as the block gives them.</param>
-/// <param name="Strands">The strands as the block gives them.</param>
+/// <param name="Strands">The strands as the block gives them, or as the cooked file has them (without a preset's name).</param>
+/// <param name="StrandModels">How many cooked models hang on the strands.</param>
 internal sealed record BoneSetEntry(string Mod, string Name, uint Number, string DisplayName, IReadOnlyList<string> Bones,
     IReadOnlyDictionary<string, int> Joints, IReadOnlySet<string> Swinging, string Cooked, string? Was = null,
-    IReadOnlyList<SwingingLine>? Lines = null, IReadOnlyList<StrandInfo>? Strands = null)
+    IReadOnlyList<SwingingLine>? Lines = null, IReadOnlyList<StrandInfo>? Strands = null, int StrandModels = 0)
 {
     public string Full => $"{Mod}:{Name}";
 }
