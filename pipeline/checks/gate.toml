@@ -133,7 +133,8 @@ run      = "pipeline/run/gate-lab.sh mods"
 src      = ["pipeline/run/dotnet-env.sh", "pipeline/run/unpack.py", "tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py",
             "tools/nettest/nettest.py", "labs/**", "native/**", "managed/**", "sigdb/**", "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**", "docker/server/Dockerfile", "*",
             "!.git*", "agent/skills/kiln-modding/references/versions.md", "tools/typegen/**", "runtime/locales/en.json", "launcher/src/editor/data/skills.json",
-            "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png"]
+            "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png",
+            "tools/modelcook/cook/strand_presets.json"]
 deps     = ["fetch-check-nuget", "fetch-last-source"]
 kind     = "lab"
 needs    = ["dotnet"]
@@ -154,7 +155,8 @@ run      = "pipeline/run/gate-lab.sh run {dir}"
 src      = ["tools/pipe/pipe", "tools/pipe/*.py", "tools/pipe/lab/**", "tools/labbot/labbot.py",
             "tools/nettest/nettest.py", "labs/**", "native/**", "managed/**", "sigdb/**", "mods/**", "docs/**", "crates/**", "gpl/**", "schema/**", "docker/server/Dockerfile", "*",
             "!.git*", "agent/skills/kiln-modding/references/versions.md", "tools/typegen/**", "runtime/locales/en.json", "launcher/src/editor/data/skills.json",
-            "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png"]
+            "launcher/src/data/vendor-components.json", "launcher/src/assets/mod-icons/default-*", "launcher/src-tauri/icons/128x128.png",
+            "tools/modelcook/cook/strand_presets.json"]
 deps     = ["gate-kiln", "gate-kiln-last", "gate-labbot", "gate-labbot-last", "gate-own-mods", "gate-ready", "gate-lab-mods", "fetch-last-source"]
 kind     = "lab"
 out      = ["lab/**"]

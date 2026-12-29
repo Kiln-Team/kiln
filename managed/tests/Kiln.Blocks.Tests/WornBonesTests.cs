@@ -59,6 +59,14 @@ public sealed class WornBonesTests
     }
 
     [Fact]
+    public void One_of_the_games_slots_takes_a_set_with_strands()
+    {
+        const string strands = """{"name":"own-mod:mane","number":9,"hash":"00","swingsOnly":false,"hasStrands":true,"companion":"11111111-2222-3333-4444-555555555555"}""";
+        Check("mane", strands, gameSlot: true);
+        Check("own-mod:mane", strands, gameSlot: false);
+    }
+
+    [Fact]
     public void The_step_an_uncooked_look_in_code_is_told_to_add_says_all_the_look_says()
     {
         var look = new WornLook

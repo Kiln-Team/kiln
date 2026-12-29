@@ -28,6 +28,10 @@ public sealed record BoneSetBlock : IBlock
     /// takes no turn.</summary>
     public IReadOnlyList<ModelChainBlock> Swing { get; init; } = [];
 
+    /// <summary>Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8).
+    /// Cannot be set together with <see cref="Swing"/>. Not yet seen in a real game.</summary>
+    public IReadOnlyList<StrandBlock> Strands { get; init; } = [];
+
     /// <inheritdoc cref="WeaponBlock.Was"/>
     public string? Was { get; init; }
 }
@@ -162,6 +166,7 @@ internal static partial class Compiler
             if (bones.Count > MaxOwnBones) throw new BlockError(ctx.Block, "model", $"{s.Model} has {bones.Count} bones of its own: a set takes {MaxOwnBones}");
         }
         CheckSwing(ctx, s, gltf, swinging);
+        BoneStrands.Check(ctx, s, gltf);
         if (file != null && BonesDrawnHere())
         {
             var path = Cooked(ctx, mod, name + ".kbones");
@@ -171,9 +176,11 @@ internal static partial class Compiler
             {
                 try
                 {
-                    var set = BoneCooked.Set(File.ReadAllBytes(path));
+                    var set = BoneCooked.ReadSet(File.ReadAllBytes(path));
                     if (set.Number != BoneCatalog.Number(full))
                         ctx.Warn("model", $"assets/cooked/{name}.kbones was cooked for another name than {full}: run kiln cook");
+                    else if ((s.Strands.Count > 0) != set.HasStrands)
+                        ctx.Warn("model", $"assets/cooked/{name}.kbones was cooked {(set.HasStrands ? "with" : "without")} strands, and the block says {(s.Strands.Count > 0 ? "strands" : "none")}: run kiln cook");
                     else
                     {
                         cooked = path;
@@ -190,13 +197,14 @@ internal static partial class Compiler
         }
         var number = BoneNumber(ctx, clip: false, full);
         var entry = new BoneSetEntry(mod, name, number, string.IsNullOrWhiteSpace(s.Name) ? name : s.Name, bones, joints, swinging, cooked, s.Was,
-            [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))]);
+            [.. s.Swing.Select(l => new SwingingLine(l.RootJoint, l.TipJoint, l.Wind ?? 0))],
+            [.. s.Strands.Select(st => new StrandInfo(st.RootJoint, st.TipJoint, st.Preset ?? BoneStrands.DefaultPreset))]);
         var handle = new BlockHandle<BoneSetBlock>(mod, name, BlockIds.Derive(mod, "bone-set", s.Was ?? name), $"{mod}.{name}", s);
         BoneSetsCompiled.AddOrUpdate(handle, entry);
         low.Json["boneSet"] = new JsonObject
         {
-            ["number"] = number, ["bones"] = bones.Count, ["swinging"] = swinging.Count, ["cooked"] = cooked.Length > 0,
-            ["windy"] = s.Swing.Count(l => l.Wind > 0),
+            ["number"] = number, ["bones"] = bones.Count, ["swinging"] = swinging.Count, ["strands"] = s.Strands.Count,
+            ["cooked"] = cooked.Length > 0, ["windy"] = s.Swing.Count(l => l.Wind > 0),
         };
         low.AfterCommit(() => BoneCatalog.Register(entry));
         return handle;

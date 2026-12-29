@@ -98,30 +98,234 @@ internal sealed class BoneGltf
         or InvalidOperationException or FormatException or OverflowException or ArgumentException;
 }
 
+/// <summary>Parsed <c>KST1</c> strand record.</summary>
+internal sealed record CookedStrand(ushort RootJoint, ushort TipJoint, uint ColliderMask, ushort Flags, ushort SettingsCount, float[] Settings)
+{
+    public bool UsesBodyCapsules => (Flags & BoneStrands.StrandFlagBodyCapsules) != 0;
+}
+
+/// <summary>Parsed <c>KST1</c> collider record (game bind model space, metres).</summary>
+internal sealed record CookedStrandCollider(ushort JointA, ushort JointB, float Ax, float Ay, float Az, float Bx, float By, float Bz, float Radius)
+{
+    public bool IsSphere => JointA == JointB && Ax == Bx && Ay == By && Az == Bz;
+}
+
+/// <summary>Parsed <c>KST1</c> source-to-companion model GUID route.</summary>
+internal sealed record CookedStrandRoute(Guid Source, Guid Companion);
+
+/// <summary>Parsed <c>.kbones</c> (<c>KBN1</c> plus optional <c>KST1</c> strand extension).</summary>
+internal sealed record CookedBoneSet(
+    IReadOnlyList<string> Bones,
+    IReadOnlySet<string> Swinging,
+    uint Number,
+    bool HasStrands,
+    IReadOnlyList<CookedStrand> Strands,
+    IReadOnlyList<CookedStrandCollider> Colliders,
+    IReadOnlyList<CookedStrandRoute> Routes);
+
 /// <summary>The cooked files, as far as the managed side reads them.</summary>
 internal static class BoneCooked
 {
+    // kiln-game-value: not a game value: Kiln's own .kbones (KBN1+KST1) and .kbclip (KBC1) binary record sizes
     private const int SetHeader = 48, SetBone = 48, ClipHeader = 36, ClipTrack = 12;
+    // kiln-game-value: not a game value: KST1 block header, set header, strand header, collider and route byte sizes
+    private const int ExtHeader = 12, SetBodyHeader = 12, StrandHeader = 12, ColliderSize = 32, RouteSize = 32, MaxSettingsFloats = 256;
 
-    /// <summary><c>KBN1</c>: the own bones in order (their joint numbers are 102 on), which of them swing, and the set's number.</summary>
+    /// <summary><c>KBN1</c> (+ optional <c>KST1</c>): the own bones in order (their joint numbers are 102 on), which of them swing, and the set's number.</summary>
     public static (IReadOnlyList<string> Bones, IReadOnlySet<string> Swinging, uint Number) Set(byte[] b)
+    {
+        var parsed = ReadSet(b);
+        return (parsed.Bones, parsed.Swinging, parsed.Number);
+    }
+
+    /// <summary>Parses and validates a <c>KBN1</c> file including any optional trailing <c>KST1</c> strand block.</summary>
+    public static CookedBoneSet ReadSet(byte[] b)
     {
         if (b.Length < SetHeader || !b.AsSpan(0, 4).SequenceEqual("KBN1"u8) || U16(b, 4) != 1 || U16(b, 6) != BodyBoneNames.Joints)
             throw new InvalidDataException("not a bone set of this version");
-        int own = U16(b, 8), names = SetHeader + own * SetBone;
-        if (own == 0 || names > b.Length) throw new InvalidDataException("cut off");
+        int own = U16(b, 8), setFlags = U16(b, 10), namesStart = SetHeader + own * SetBone;
+        if (own == 0 || own > BoneStrands.Table.MaxBones || namesStart > b.Length) throw new InvalidDataException("cut off");
+        if ((setFlags & ~1) != 0) throw new InvalidDataException("unknown bone set flags");
+        var number = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(44));
+        if (number == 0) throw new InvalidDataException("set number is 0");
+
         var bones = new List<string>(own);
+        var parents = new ushort[own];
         var swinging = new HashSet<string>(StringComparer.Ordinal);
+        var namesEnd = namesStart;
         for (var i = 0; i < own; i++)
         {
-            var at = (long)BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(SetHeader + i * SetBone + 44));   // from the file's start
-            var end = at >= names && at < b.Length ? Array.IndexOf(b, (byte)0, (int)at) : -1;
+            var rowAt = SetHeader + i * SetBone;
+            var parent = U16(b, rowAt);
+            var boneFlags = U16(b, rowAt + 2);
+            if (parent >= BodyBoneNames.Joints + i) throw new InvalidDataException("a bone's parent does not come before it");
+            if ((boneFlags & ~1) != 0) throw new InvalidDataException("unknown bone flags");
+            parents[i] = parent;
+            // kiln-game-value: not a game value: KBN1 bone record's final 4 bytes hold name_offset
+            var at = (long)BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(rowAt + SetBone - 4));
+            var end = at >= namesStart && at < b.Length ? Array.IndexOf(b, (byte)0, (int)at) : -1;
             if (end < 0) throw new InvalidDataException("a name outside the file");
+            if (end == at) throw new InvalidDataException("a bone's name is empty");
             var name = Encoding.UTF8.GetString(b, (int)at, end - (int)at);
             bones.Add(name);
-            if ((U16(b, SetHeader + i * SetBone + 2) & 1) != 0) swinging.Add(name);
+            if ((boneFlags & 1) != 0) swinging.Add(name);
+            if (end + 1 > namesEnd) namesEnd = end + 1;
         }
-        return (bones, swinging, BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(44)));
+
+        if (namesEnd == b.Length)
+            return new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
+
+        // Optional KST1 strand block starts immediately at namesEnd.
+        if ((setFlags & 1) != 0 || swinging.Count > 0)
+            throw new InvalidDataException("a bone set cannot use both swing and strands");
+
+        var pos = namesEnd;
+        if (b.Length - pos < ExtHeader) throw new InvalidDataException("KST1 strand block header is truncated");
+        if (!b.AsSpan(pos, 4).SequenceEqual("KST1"u8))
+            throw new InvalidDataException("unknown trailing data after bone names (expected KST1)");
+        pos += 4;
+        var extVer = TakeU16(b, ref pos);
+        var solverVer = TakeU16(b, ref pos);
+        var payloadLen = TakeU32(b, ref pos);
+        var table = BoneStrands.Table;
+        if (extVer != table.Format) throw new InvalidDataException("KST1 strand block version is not 1");
+        if (solverVer != table.SolverVersion) throw new InvalidDataException("KST1 solver motion version is not 1");
+        if ((long)payloadLen != b.Length - pos) throw new InvalidDataException("KST1 payload length does not match the end of the file");
+
+        if (b.Length - pos < SetBodyHeader) throw new InvalidDataException("KST1 set header is truncated");
+        var strandCount = TakeU16(b, ref pos);
+        var colliderCount = TakeU16(b, ref pos);
+        var routeCount = TakeU16(b, ref pos);
+        var reserved = TakeU16(b, ref pos);
+        var kstFlags = TakeU32(b, ref pos);
+
+        if (strandCount < 1 || strandCount > table.MaxStrands) throw new InvalidDataException("KST1 strand count must be between 1 and 76");
+        if (colliderCount > table.MaxColliders) throw new InvalidDataException("KST1 collider count exceeds 32");
+        if (routeCount > table.MaxRoutes) throw new InvalidDataException("KST1 route count exceeds 4096");
+        if (reserved != 0) throw new InvalidDataException("KST1 reserved field must be 0");
+        if (kstFlags != 0) throw new InvalidDataException("KST1 set has unknown flags");
+
+        var totalJoints = BodyBoneNames.Joints + own;
+        var validMask = colliderCount == 32 ? 0xffffffffu : colliderCount == 0 ? 0u : (1u << colliderCount) - 1u;
+        var boneOwner = new int[own];
+        Array.Fill(boneOwner, -1);
+
+        var strands = new List<CookedStrand>(strandCount);
+        for (var si = 0; si < strandCount; si++)
+        {
+            if (b.Length - pos < StrandHeader) throw new InvalidDataException("KST1 strand record header is truncated");
+            var rootJoint = TakeU16(b, ref pos);
+            var tipJoint = TakeU16(b, ref pos);
+            var mask = TakeU32(b, ref pos);
+            var stFlags = TakeU16(b, ref pos);
+            var settingsCount = TakeU16(b, ref pos);
+
+            if (rootJoint < BodyBoneNames.Joints || rootJoint >= totalJoints)
+                throw new InvalidDataException("KST1 strand root joint is not an own bone of this set");
+            if (tipJoint < BodyBoneNames.Joints || tipJoint >= totalJoints)
+                throw new InvalidDataException("KST1 strand tip joint is not an own bone of this set");
+            if (rootJoint == tipJoint)
+                throw new InvalidDataException("KST1 strand root and tip joint cannot be the same bone");
+            if ((mask & ~validMask) != 0)
+                throw new InvalidDataException("KST1 strand collider mask references a collider past collider_count");
+            if ((stFlags & ~BoneStrands.StrandFlagBodyCapsules) != 0)
+                throw new InvalidDataException("KST1 strand has unknown flags");
+            if (settingsCount < table.SettingsFloats || settingsCount > MaxSettingsFloats)
+                throw new InvalidDataException("KST1 strand settings count is out of range");
+
+            var chain = new List<ushort>();
+            var cur = tipJoint;
+            var reached = false;
+            while (cur >= BodyBoneNames.Joints)
+            {
+                chain.Add(cur);
+                if (cur == rootJoint) { reached = true; break; }
+                cur = parents[cur - BodyBoneNames.Joints];
+            }
+            if (!reached) throw new InvalidDataException("KST1 strand tip is not a descendant of its root along one branch");
+            if (chain.Count < table.MinBones || chain.Count > table.MaxBones)
+                throw new InvalidDataException("KST1 strand length must be between 2 and 153 bones");
+
+            foreach (var j in chain)
+            {
+                var oi = j - BodyBoneNames.Joints;
+                if (boneOwner[oi] != -1) throw new InvalidDataException("KST1 two strands share a bone");
+                boneOwner[oi] = si;
+            }
+
+            if (b.Length - pos < settingsCount * 4) throw new InvalidDataException("KST1 strand settings are truncated");
+            var raw = new float[settingsCount];
+            for (var fi = 0; fi < settingsCount; fi++) raw[fi] = TakeF32(b, ref pos);
+
+            var fidx = 0;
+            foreach (var spec in table.SettingsOrder)
+            {
+                for (var k = 0; k < spec.FloatCount; k++)
+                {
+                    var v = raw[fidx++];
+                    if (!float.IsFinite(v) || v < (float)spec.Min || v > (float)spec.Max)
+                        throw new InvalidDataException($"KST1 strand setting {spec.Name} is out of range");
+                }
+            }
+            for (var fi = table.SettingsFloats; fi < settingsCount; fi++)
+                if (!float.IsFinite(raw[fi]))
+                    throw new InvalidDataException("KST1 extra strand setting is not a finite number");
+
+            strands.Add(new CookedStrand(rootJoint, tipJoint, mask, stFlags, settingsCount, raw));
+        }
+
+        // Carrying strands must precede any strand hanging on one of their bones.
+        for (var si = 0; si < strands.Count; si++)
+        {
+            var anc = parents[strands[si].RootJoint - BodyBoneNames.Joints];
+            while (anc >= BodyBoneNames.Joints)
+            {
+                var carrier = boneOwner[anc - BodyBoneNames.Joints];
+                if (carrier >= si)
+                    throw new InvalidDataException("KST1 strand hangs on a bone of a carrying strand that comes later in the file");
+                anc = parents[anc - BodyBoneNames.Joints];
+            }
+        }
+
+        if (b.Length - pos < colliderCount * ColliderSize) throw new InvalidDataException("KST1 colliders are truncated");
+        var colliders = new List<CookedStrandCollider>(colliderCount);
+        for (var ci = 0; ci < colliderCount; ci++)
+        {
+            var ja = TakeU16(b, ref pos);
+            var jb = TakeU16(b, ref pos);
+            var ax = TakeF32(b, ref pos);
+            var ay = TakeF32(b, ref pos);
+            var az = TakeF32(b, ref pos);
+            var bx = TakeF32(b, ref pos);
+            var by = TakeF32(b, ref pos);
+            var bz = TakeF32(b, ref pos);
+            var radius = TakeF32(b, ref pos);
+            if (ja >= totalJoints || jb >= totalJoints) throw new InvalidDataException("KST1 collider joint is out of range");
+            foreach (var v in new[] { ax, ay, az, bx, by, bz })
+                if (!float.IsFinite(v) || MathF.Abs(v) > (float)table.MaxColliderCoord)
+                    throw new InvalidDataException("KST1 collider endpoint is out of range");
+            if (!float.IsFinite(radius) || !(radius > 0f) || radius > (float)table.MaxColliderRadius)
+                throw new InvalidDataException("KST1 collider radius is out of range");
+            colliders.Add(new CookedStrandCollider(ja, jb, ax, ay, az, bx, by, bz, radius));
+        }
+
+        if (b.Length - pos < routeCount * RouteSize) throw new InvalidDataException("KST1 routes are truncated");
+        var routes = new List<CookedStrandRoute>(routeCount);
+        var seenSources = new HashSet<Guid>();
+        for (var ri = 0; ri < routeCount; ri++)
+        {
+            var src = TakeGuid(b, ref pos);
+            var comp = TakeGuid(b, ref pos);
+            if (src == Guid.Empty) throw new InvalidDataException("KST1 route source GUID is zero");
+            if (comp == Guid.Empty) throw new InvalidDataException("KST1 route companion GUID is zero");
+            if (src == comp) throw new InvalidDataException("KST1 route source and companion GUIDs are equal");
+            if (!seenSources.Add(src)) throw new InvalidDataException("KST1 route source GUID is duplicated");
+            routes.Add(new CookedStrandRoute(src, comp));
+        }
+
+        if (pos != b.Length) throw new InvalidDataException("KST1 payload has unread trailing bytes");
+
+        return new CookedBoneSet(bones, swinging, number, HasStrands: true, strands, colliders, routes);
     }
 
     /// <summary><c>KBC1</c>: the joints the clip has tracks for, its length, and whether it moves the player's bones, the set's, or both.</summary>
@@ -137,4 +341,8 @@ internal static class BoneCooked
     }
 
     private static ushort U16(byte[] b, int at) => BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(at));
+    private static ushort TakeU16(byte[] b, ref int pos) { var v = BinaryPrimitives.ReadUInt16LittleEndian(b.AsSpan(pos)); pos += 2; return v; }
+    private static uint TakeU32(byte[] b, ref int pos) { var v = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(pos)); pos += 4; return v; }
+    private static float TakeF32(byte[] b, ref int pos) { var v = BinaryPrimitives.ReadSingleLittleEndian(b.AsSpan(pos)); pos += 4; return v; }
+    private static Guid TakeGuid(byte[] b, ref int pos) { var v = new Guid(b.AsSpan(pos, 16)); pos += 16; return v; }
 }
