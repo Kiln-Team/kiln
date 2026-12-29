@@ -11,14 +11,17 @@ namespace Kiln;
 /// <see cref="World"/> (world positions) during the handler.
 /// </summary>
 /// <remarks>
-/// <para><b>Game menus:</b> since 0.2.0-dev.31, <see cref="World"/> draws nothing while one of the game's menus covers the world
-/// (map, inventory, crafting, storage, character, journal, skill tree, NPC dialog, pause and settings, and the main menu,
-/// loading and cinematic screens): its markers, labels, icons, lines, boxes and rings are left out for that frame. Its
-/// projection (<see cref="WorldDraw.ToScreen"/>, <see cref="WorldDraw.Ready"/>) and return values stay as they were, so a mod's
-/// own logic does not change. On the HUD, in the text chat, on a screen Kiln does not know and while the game's screen is not
-/// known it draws as before. <see cref="WorldOverMenus"/> draws over the menus too, and <see cref="Draw"/> (pixels) is never
-/// hidden. <see cref="PlayHud"/> (since 0.2.0-dev.32.2) is pixel drawing with <see cref="World"/>'s rule: drawn only on the
-/// play HUD, nothing while one of those menus is open; <see cref="PlayHudShown"/> says which this frame is.</para>
+/// <para><b>Game menus and Hide HUD:</b> since 0.2.0-dev.31, <see cref="World"/> draws nothing while one of the game's menus
+/// covers the world (map, inventory, crafting, storage, character, journal, skill tree, NPC dialog, pause and settings, and
+/// the main menu, loading and cinematic screens): its markers, labels, icons, lines, boxes and rings are left out for that
+/// frame. Since 0.2.0-dev.33.43, <see cref="World"/> and <see cref="PlayHud"/> also draw nothing while the game's own
+/// Esc-menu "Hide HUD" toggle is on (<see cref="HudHidden"/> is true and <see cref="PlayHudShown"/> is false). Its
+/// projection (<see cref="WorldDraw.ToScreen"/>, <see cref="WorldDraw.Ready"/>) and return values stay as they were, so a
+/// mod's own logic does not change. On the open HUD, in the text chat, on a screen Kiln does not know and while the game's
+/// screen is not known it draws as before. <see cref="WorldOverMenus"/> draws over menus and when HUD is hidden, and
+/// <see cref="Draw"/> (pixels) is never hidden (so a photo mode can draw its own controls). <see cref="PlayHud"/> (since
+/// 0.2.0-dev.32.2) is pixel drawing with <see cref="World"/>'s rule; <see cref="PlayHudShown"/> says whether they draw this
+/// frame.</para>
 /// </remarks>
 /// <remarks>
 /// <para><b>Thread:</b> the game's render thread (the thread presenting frames), not the tick thread. Read only what your
@@ -88,20 +91,28 @@ public sealed class RenderFrameEvent : KilnEvent
 
     /// <summary>Drawing in pixels like <see cref="Draw"/>, but only on the game's play HUD: it draws nothing while one of the
     /// game's menus covers the world (the screens <see cref="World"/> leaves out: map, inventory, crafting, storage, character,
-    /// journal, skill tree, NPC dialog, pause and settings, and the main menu, loading and cinematic screens), so a mod's HUD
-    /// does not sit over the game's menus. In the text chat, on a screen Kiln does not know and while the game's screen is
-    /// not known it draws as <see cref="Draw"/>. <see cref="RenderDraw.MeasureText"/> measures the same either way.
+    /// journal, skill tree, NPC dialog, pause and settings, and the main menu, loading and cinematic screens) or while the
+    /// game's own "Hide HUD" toggle is on (<see cref="HudHidden"/>), so a mod's HUD does not sit over the game's menus or a
+    /// hidden HUD. In the text chat, on a screen Kiln does not know and while the game's screen is not known (with the toggle
+    /// off) it draws as <see cref="Draw"/>. <see cref="RenderDraw.MeasureText"/> measures the same either way.
     /// Since 0.2.0-dev.32.2.</summary>
     public RenderDraw PlayHud { get; }
 
-    /// <summary>True when the game's play HUD shows this frame: no known game menu covers the world, so <see cref="PlayHud"/>
-    /// and <see cref="World"/> draw (also true in the text chat, on a screen Kiln does not know and while the game's screen is
-    /// not known). The same test as <see cref="GameScreen.CoversWorld"/> on <see cref="Screen"/>, negated. Since
-    /// 0.2.0-dev.32.2.</summary>
-    public bool PlayHudShown => !OverGameMenu;
+    /// <summary>True when the game's play HUD shows this frame: no known game menu covers the world and the game's own
+    /// "Hide HUD" toggle is off (<see cref="HudHidden"/> is false), so <see cref="PlayHud"/> and <see cref="World"/> draw
+    /// (also true in the text chat, on a screen Kiln does not know and while the game's screen is not known, unless the toggle
+    /// is on). Since 0.2.0-dev.32.2.</summary>
+    public bool PlayHudShown => !OverGameMenu && !HudHidden;
+
+    /// <summary>True when the game's own "Hide HUD" toggle is on in play this frame (Esc menu): the game hides its play HUD,
+    /// <see cref="PlayHudShown"/> is false, and <see cref="PlayHud"/> and <see cref="World"/> draw nothing; <see cref="Draw"/>
+    /// and <see cref="WorldOverMenus"/> still draw. False when the toggle is off, outside play or on a game build where Kiln
+    /// does not read it. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public bool HudHidden { get; internal set; }
 
     /// <summary>Drawing at world positions with <see cref="Camera"/>. Draws nothing while a game menu (map, inventory, crafting,
-    /// ...) is open; see <see cref="WorldOverMenus"/>.</summary>
+    /// ...) is open or while the game's own "Hide HUD" toggle is on (<see cref="HudHidden"/>); see
+    /// <see cref="WorldOverMenus"/>.</summary>
     public WorldDraw World { get; }
 
     /// <summary>Drawing at world positions like <see cref="World"/>, but also while a game menu (map, inventory, crafting, ...)
@@ -686,8 +697,8 @@ public sealed class WorldDraw
         ScreenKind.Map or ScreenKind.Journal or ScreenKind.Character or ScreenKind.Crafting or ScreenKind.SkillTree or
         ScreenKind.Storage or ScreenKind.Dialog;
 
-    /// <summary>This view submits its primitives this frame (not hidden by a game menu).</summary>
-    internal bool Submits => _overMenus || !_frame.OverGameMenu;
+    /// <summary>This view submits its primitives this frame (not hidden by a game menu or the game's Hide HUD toggle).</summary>
+    internal bool Submits => _overMenus || _frame.PlayHudShown;
 
     private RenderDraw D => _frame.Draw;
     private RenderCamera Cam => _frame.Camera;

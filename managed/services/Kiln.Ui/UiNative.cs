@@ -1265,6 +1265,45 @@ internal static unsafe class UiNative
         public delegate* unmanaged[Cdecl]<byte> IsWindowHoveredFn;
     }
 
+    /// <summary>The tail after is_window_hovered: mod_keys_blocked at 1136 (the table is 1144 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableModKeys
+    {
+        public TableWindowHover Base;
+        public delegate* unmanaged[Cdecl]<byte> ModKeysBlockedFn;
+    }
+
+    /// <summary>The tail after mod_keys_blocked (0.2.0-dev.33.43): hud_hidden at 1144 (the table is 1152 bytes).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TableHudHidden
+    {
+        public TableModKeys Base;
+        public delegate* unmanaged[Cdecl]<byte> HudHiddenFn;
+    }
+
+    /// <summary>kiln.ui's hud_hidden slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.33.43).</summary>
+    internal static delegate* unmanaged[Cdecl]<byte> HudHiddenSlot
+    {
+        get
+        {
+            var t = T;
+            if (t == null || t->Header.Size < (uint)sizeof(TableHudHidden)) return null;
+            return ((TableHudHidden*)t)->HudHiddenFn;
+        }
+    }
+
+    /// <summary>Tests: overrides <see cref="HudHidden"/> when set.</summary>
+    internal static Func<bool>? HudHiddenOverride;
+
+    /// <summary>Whether the game's own Esc-menu "Hide HUD" toggle is on as of the last completed UI frame. False on an
+    /// older kiln-ui.dll or a game build where the optional sigdb constants did not resolve.</summary>
+    internal static bool HudHidden()
+    {
+        if (HudHiddenOverride is { } f) return f();
+        var slot = HudHiddenSlot;
+        return slot != null && slot() != 0;
+    }
+
     /// <summary>kiln.ui's is_window_hovered slot, or null on a table without it (a kiln-ui.dll older than 0.2.0-dev.32.28).
     /// Tests: <see cref="WindowHoveredOverride"/>.</summary>
     internal static delegate* unmanaged[Cdecl]<byte> WindowHoveredSlot
@@ -1528,6 +1567,7 @@ internal static unsafe class UiNative
         WindowStateOverride = null;
         ClaimBackOverride = null;
         WindowHoveredOverride = null;
+        HudHiddenOverride = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

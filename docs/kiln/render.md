@@ -59,11 +59,12 @@ A separate preview can still draw while the editor captures input.
 | `Width`, `Height`, `Scale` | screen size in pixels, UI scale (multiply your pixel sizes by it) |
 | `MenuOpen`, `Capturing`, `Screen` | the Kiln menu is open, a Kiln screen has the input, the game's screen (`GameScreen`) |
 | `Camera` | `RenderCamera` for this frame (below) |
-| `Draw` | `RenderDraw` in pixels, over the game's menus and under Kiln's windows |
-| `PlayHud` | `RenderDraw`: pixels like `Draw`, but nothing while a game menu covers the world (since 0.2.0-dev.32.2, below) |
-| `PlayHudShown` | the play HUD shows this frame: `PlayHud` and `World` draw (since 0.2.0-dev.32.2) |
-| `World` | `WorldDraw`: world positions; draws nothing over the game's menus (since 0.2.0-dev.31, below) |
-| `WorldOverMenus` | `WorldDraw` that also draws over the game's menus (since 0.2.0-dev.31) |
+| `Draw` | `RenderDraw` in pixels, over the game's menus and under Kiln's windows (still draws when Hide HUD is on) |
+| `PlayHud` | `RenderDraw`: pixels like `Draw`, but nothing while a game menu covers the world or while the game's Hide HUD toggle is on (since 0.2.0-dev.32.2, below) |
+| `PlayHudShown` | the play HUD shows this frame: `PlayHud` and `World` draw (false over a game menu or when `HudHidden` is true; since 0.2.0-dev.32.2) |
+| `HudHidden` | true when the game's own Esc-menu "Hide HUD" toggle is on in play this frame (since 0.2.0-dev.33.43, mod API 0.2.83) |
+| `World` | `WorldDraw`: world positions; draws nothing over the game's menus or when `HudHidden` is true (since 0.2.0-dev.31, below) |
+| `WorldOverMenus` | `WorldDraw` that also draws over the game's menus and when `HudHidden` is true (since 0.2.0-dev.31) |
 
 `RenderDraw` (origin top left, y down, colours `Color`): `Line`, `Rect` / `FillRect` (rounding), `Circle` / `FillCircle`,
 `Triangle` / `FillTriangle`, `Polyline` (closed or not), `FillPolygon` (convex), `Arrow(tip, angle, size)`,
@@ -90,10 +91,14 @@ once per frame (`e.Screen` is that reading). On the HUD, in the text chat, on a 
 before. A mod that means to draw over a menu uses `e.WorldOverMenus` (the same calls); `e.Draw` (pixels) is never hidden.
 
 **A HUD of your own** (since 0.2.0-dev.32.2): `e.PlayHud` is `e.Draw` with `e.World`'s rule. Its lines, shapes, text and images
-are left out on the same screens, so a mod's HUD shows only while playing, not over the map or the inventory;
-`MeasureText` measures the same either way. `e.PlayHudShown` is true on the frames it draws (the negation of
-`e.Screen.CoversWorld`), for a mod that skips its own work when nothing would show. `HudLine.PlayHudOnly` does the same
-for `Hud.Show` lines ([ui.md](ui.md#hud-and-toasts)).
+are left out on the same screens and while the game's own Esc-menu "Hide HUD" toggle is on, so a mod's HUD shows only
+while playing with the HUD shown, not over the map, the inventory or a hidden HUD; `MeasureText` measures the same either
+way. `e.PlayHudShown` is true on the frames it draws (`!e.Screen.CoversWorld && !e.HudHidden`), for a mod that skips its
+own work when nothing would show. `e.HudHidden` (since 0.2.0-dev.33.43, mod API 0.2.83) is true while the game's own
+"Hide HUD" toggle is on in play (and false when the toggle is off, outside play or on a build where Kiln cannot read it);
+`e.Draw` and `e.WorldOverMenus` still draw then so a photo mode can draw its own controls. `HudLine.PlayHudOnly` does the
+same for `Hud.Show` lines over menus, while the game's Hide HUD toggle hides all `Hud.Show` lines in play
+([ui.md](ui.md#hud-and-toasts)).
 
 ### Game text styles
 

@@ -94,8 +94,8 @@
     }
   },
   "declared": {
-    "symbols": 2842,
-    "constants": 3074,
+    "symbols": 2843,
+    "constants": 3077,
     "features": 591
   },
   "features": {
@@ -4888,6 +4888,8 @@
     "ui/customization_page.tab_stride": "0xe50",
     "ui/data.craft_recipe": "0x32440",
     "ui/data.loca_pool": "0x34328",
+    "ui/data.options": "0x33cf0",
+    "ui/data.options_rev": "0x340e8",
     "ui/data.station_recipe": "0x32438",
     "ui/detail.available": "0x2d",
     "ui/detail.compact": "0xbc",
@@ -5115,6 +5117,7 @@
     "ui/node.rect": "0x114",
     "ui/node.ui": "0x50",
     "ui/ohb.trail_colour": "0x20",
+    "ui/options.hide_hud": "0x2d0",
     "ui/owner.ctx": "0x18",
     "ui/params.tail": "0xf4",
     "ui/pb.bar_falling": "0x50",
@@ -12645,6 +12648,7 @@
         "@ui/MainMenuFooter.next_line": "static",
         "@ui/PlaySelection.back": "static",
         "@ui/PlayStateUi.fields": "static",
+        "@ui/PlayStateUi.hide_hud": "static",
         "@ui/ScrollLayoutBegin.frame": "static",
         "@ui/ScrollParamsInit.end": "static",
         "@ui/SlotAppearance.fields": "static",
@@ -12695,6 +12699,8 @@
         "ui/cfg.sound_entry_cancel": "static",
         "ui/data.craft_recipe": "static",
         "ui/data.loca_pool": "static",
+        "ui/data.options": "static",
+        "ui/data.options_rev": "static",
         "ui/data.station_recipe": "static",
         "ui/footer.text": "static",
         "ui/footer.text_bits": "static",
@@ -12727,6 +12733,7 @@
         "ui/list.hot_keys": "static",
         "ui/list.params": "static",
         "ui/list.params_bar": "static",
+        "ui/options.hide_hud": "static",
         "ui/params.tail": "static",
         "ui/play.hud_screen": "static",
         "ui/play.interaction": "static",

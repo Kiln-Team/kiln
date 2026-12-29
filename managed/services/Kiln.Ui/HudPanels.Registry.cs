@@ -15,6 +15,7 @@ internal static partial class HudPanels
     private static UiViewport _viewport;
     private static ulong? _frame;
     private static GameScreen _screen = GameScreen.None;
+    private static bool _gameHudHidden;
 
     internal static bool Available
     {
@@ -253,25 +254,35 @@ internal static partial class HudPanels
         _editor = null;
     }
 
-    // A native frame subscriber can be the first reader. Share its screen sample with RenderFrameEvent
-    // and HUD lines, even if a game menu opens between callbacks. Never query the host under Gate.
-    internal static GameScreen PlanFrame(in UiNative.Frame frame)
+    // A native frame subscriber can be the first reader. Share its screen and Hide HUD sample with RenderFrameEvent,
+    // HUD lines and toasts, even if a game menu opens between callbacks. Never query the host under Gate.
+    internal static GameScreen PlanFrame(in UiNative.Frame frame) => PlanFrame(frame, out _);
+
+    internal static GameScreen PlanFrame(in UiNative.Frame frame, out bool gameHudHidden)
     {
         lock (Gate)
-            if (_frame == frame.Number) return _screen;
+            if (_frame == frame.Number)
+            {
+                gameHudHidden = _gameHudHidden;
+                return _screen;
+            }
         Ui.Screens.TryRead(out var screen);
+        var hudHidden = UiNative.HudHidden();
         lock (Gate)
         {
             if (_frame != frame.Number)
             {
                 _screen = screen;
-                Plan(new(frame.Width, frame.Height, frame.DpiScale), frame.Number, screen.CoversWorld);
+                _gameHudHidden = hudHidden;
+                Plan(new(frame.Width, frame.Height, frame.DpiScale), frame.Number, screen.CoversWorld,
+                    hideByGameHud: hudHidden && screen.State == GameUiState.Play && !screen.CoversWorld);
             }
+            gameHudHidden = _gameHudHidden;
             return _screen;
         }
     }
 
-    internal static void Plan(UiViewport viewport, ulong frame, bool covered)
+    internal static void Plan(UiViewport viewport, ulong frame, bool covered, bool hideByGameHud = false)
     {
         lock (Gate)
         {
@@ -303,7 +314,7 @@ internal static partial class HudPanels
                 p.Geometry = HudLayout.Plan(p.Options, layout, viewport);
                 p.PreviewFor = p.Geometry.Scale > 0 && !p.PreviewDisabled && p.Options.Preview != null ? _editor : null;
                 p.CanDraw = p.Geometry.Scale > 0 && !layout.Hidden && p.PreviewFor == null &&
-                            !(covered && p.Options.PlayHudOnly);
+                            !(covered && p.Options.PlayHudOnly) && !(hideByGameHud && _editor == null);
             }
         }
     }

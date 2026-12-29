@@ -54,6 +54,8 @@ struct CanvasSites {
     int64_t commands = 0, command_count = 0, terrain_layer = 0;
     int64_t frame_play = 0, frame_draw = 0, play_data = 0, world_size = 0, material = 0;
     int64_t sys_data = 0, state_ui = 0, state_play = 0, play_hud = 0, frame_arg = 0, canvas_w = 0, canvas_h = 0;
+    int64_t data_options_rev = 0, data_options = 0, options_hide_hud = 0;
+    bool has_hide_hud = false;
 };
 CanvasSites g_cs;                          // map_canvas_plan's (inst_mu), read on the UI thread once the mid is in
 std::atomic<int> g_canvas_plan{0};         // 0 not planned, 1 planned, -1 off (CanvasState::why says why)
@@ -248,6 +250,14 @@ CanvasFrame canvas_frame_now() {
         int64_t ingame = s_ingame.load(std::memory_order_relaxed);
         if (ingame < 0 && env().hud_value) s_ingame.store(ingame = env().hud_value("InGame"), std::memory_order_relaxed);
         f.plain_hud = ingame >= 0 && hud == ingame;
+        // The game's own Esc-menu "Hide HUD" toggle (GameplaySettings.hideHUD) hides the play HUD while menus stay visible.
+        if (f.plain_hud && g_cs.has_hide_hud) {
+            uint64_t rev = 0;
+            uint8_t hidden = 0;
+            if (game_read(data + static_cast<uintptr_t>(g_cs.data_options_rev), &rev) && rev > 0 &&
+                game_read(data + static_cast<uintptr_t>(g_cs.data_options + g_cs.options_hide_hud), &hidden) && hidden != 0)
+                f.plain_hud = false;
+        }
         // Only measured HUD menus. In particular never opt into hidden, photo or unknown full-screen states.
         f.menu = hud >= KILN_UI_HUD_SYSTEM_MENU && hud <= KILN_UI_HUD_SKILL_TREE;
     }
@@ -892,6 +902,18 @@ void map_canvas_plan() {
             why = "map.canvas: invalid UI stack offsets";
         if (why.empty() && (!env().call_map_canvas || !env().write))
             why = "map.canvas: this kiln-core cannot call the game's UI from a canvas";
+        // Optional Esc-menu Hide HUD constants (0.2.0-dev.33.43): without them map canvases behave as before.
+        if (why.empty()) {
+            int64_t rev = 0, opts = 0, hide = 0;
+            if (env().constant("ui/data.options_rev", &rev) && rev > 0 && small(rev, 0x100000) &&
+                env().constant("ui/data.options", &opts) && opts > 0 && small(opts, 0x100000) &&
+                env().constant("ui/options.hide_hud", &hide) && small(hide, 0x10000)) {
+                s.data_options_rev = rev;
+                s.data_options = opts;
+                s.options_hide_hud = hide;
+                s.has_hide_hud = true;
+            }
+        }
     }
     if (!why.empty()) {
         canvas_set_off(why);

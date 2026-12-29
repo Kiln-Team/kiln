@@ -715,6 +715,13 @@ internal static unsafe class GameHintsRuntime
         lock (Lock) Entries.RemoveAll(e => ReferenceEquals(e.Mod, mod));
     }
 
+    internal static void ResetForTests()
+    {
+        lock (Lock) Entries.Clear();
+        Volatile.Write(ref _prepared, 0);
+        _pushed = [];
+    }
+
     /// <summary>The keyboard half and the controller half an entry shows now (None: nothing there).</summary>
     internal static (KeyChord Key, KeyChord Pad) Halves(GameHint h)
     {
@@ -790,8 +797,9 @@ internal static unsafe class GameHintsRuntime
             Volatile.Write(ref _prepared, (s.Ready & GameHudNative.Hints) != 0 ? 1 : -1);
         }
         if (_prepared < 0) return;
+        var hidePlayHints = screen.State == GameUiState.Play && !screen.CoversWorld && UiNative.HudHidden();
         var count = 0;
-        if (any)
+        if (any && !hidePlayHints)
         {
             var gamepad = UiWidgets.Input.Device == UiInputDevice.Gamepad;
             var language = GameLanguage.KeyOf(screen.LanguageId);

@@ -1049,6 +1049,9 @@ void KILN_CALL on_frame(const KilnUiFrame* f, void*) {
         uint8_t hidden = 0;
         if (g_gamehud->play_hidden(nullptr, &hidden) == KILN_OK && hidden) return;
     }
+    if (g_uiapi->header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(g_uiapi->hud_hidden) &&
+        g_uiapi->hud_hidden && g_uiapi->hud_hidden())
+        return;
     KilnRenderCamera c{};
     c.size = sizeof c;
     double fwd[3];

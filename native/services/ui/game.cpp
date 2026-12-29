@@ -28,6 +28,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "hide_hud.h"
 #include "hud_screens.h"
 #include "game_functions/ui.g.h"
 #include "kiln_game_enum.hpp"
@@ -58,6 +59,7 @@ struct Layout {
     int64_t play_target = 0;        // play + play.target: u32 entity the screen is about (0: the constant did not resolve)
     int64_t data_loca = 0;          // GameUiData + data.loca_pool -> LocaPool*
     int64_t loca_language = 0;      // LocaPool + content/loca.language: u32 keen::LanguageId
+    hide_hud::Layout hide_hud;      // Esc-menu "Hide HUD" (GameplaySettings.hideHUD in GameUiData; optional)
     int64_t craft_recipe = 0;       // GameUiData + data.craft_recipe: u32 (the player's own crafting menu)
     int64_t station_recipe = 0;     // GameUiData + data.station_recipe -> u32* (a station's)
     uintptr_t main_ret_a = 0, main_ret_b = 0, sys_ret = 0;
@@ -290,6 +292,7 @@ struct Raw {
     uint8_t ui_state, hud;
     uint32_t interaction, language;
     uint32_t target;  // play.target, read only while a chest-style transfer screen shows (target_screen)
+    bool hud_hidden;  // GameplaySettings.hideHUD from GameUiData options snapshot (read when L.hide_hud && options_rev > 0)
 };
 
 // keen::HudScreenType FactoryCrafting: a production station's screen (kiln, smelter, loom). The game draws it with its
@@ -305,12 +308,17 @@ bool target_screen(uint8_t hud) {
     return g_hud_targets_read.load(std::memory_order_acquire) && hud_screens::is_target(g_hud_targets, hud);
 }
 std::atomic<uint32_t> g_target{0};  // play.target of the last UI frame while a target_screen showed, else 0
+hide_hud::State g_hide_hud;         // GameplaySettings.hideHUD of the last completed UI frame
 
 bool read_state(uintptr_t sys10, Raw* r) {
     r->ui_state = r->hud = 0;
     r->interaction = r->language = r->target = 0;
+    r->hud_hidden = false;
     uintptr_t data = 0, state = 0, play = 0;
     if (!rd(sys10 + L.sys_data, data) || !data) return false;
+    r->hud_hidden = hide_hud::read(
+        L.hide_hud, data, [](uintptr_t a, uint64_t& v) { return rd(a, v); },
+        [](uintptr_t a, uint8_t& v) { return rd(a, v); });
     if (!rd(data, state) || !state) return true;  // no state yet
     rd(state + L.state_ui, r->ui_state);
     if (rd(state + L.state_play, play) && play && r->ui_state == KILN_UI_STATE_PLAY) {
@@ -585,6 +593,8 @@ void after_frame(uintptr_t sys10) {
     s.language = raw.language;
     s.ui_thread = g_ui_thread;
     s.frame = g_frame_no;
+    if (g_hide_hud.update(ok, raw.hud_hidden, s.ui_state, s.hud_screen))
+        logf(KILN_LOG_INFO, "ui: game Hide HUD -> %s", g_hide_hud.is_hidden() ? "on" : "off");
     // a factory's station, a chest: the game may write play.target a frame after the screen opens; a change of it is a
     // change of the screen (subscribers read it again through screen_target)
     const uint32_t target = target_screen(s.hud_screen) ? raw.target : 0;
@@ -769,6 +779,15 @@ bool sym(const char* n, uintptr_t* out) {
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
 
+// The game's Esc-menu "Hide HUD" toggle (0.2.0-dev.33.43, docs/re/game-ui.md "The Esc-menu Hide HUD toggle"): optional;
+// without these three constants Kiln behaves as before and logs once.
+void resolve_hide_hud_layout() {
+    if (!hide_hud::resolve(cst, L.hide_hud)) {
+        logf(KILN_LOG_INFO, "ui: the game's Hide HUD toggle is not read on this build (constants ui/data.options_rev, "
+                            "ui/data.options or ui/options.hide_hud did not resolve): Kiln's HUD stays shown");
+    }
+}
+
 }  // namespace
 
 bool game_install() {
@@ -788,6 +807,7 @@ bool game_install() {
         logf(KILN_LOG_INFO, "ui: a factory screen's station is not read on this build (constant ui/play.target did not resolve): "
                             "Kiln.Ui reports factory screens without their station");
     }
+    resolve_hide_hud_layout();
     L.language = feat("ui.language") && cst("ui/data.loca_pool", &L.data_loca) && cst("content/loca.language", &L.loca_language);
     L.main_menu = feat("ui.main_menu") && gf::ui::mainMenuEntry::is_resolved(gf_api) &&
                   sym("ui/MainMenuSettingsA", &L.main_ret_a) && sym("ui/MainMenuSettingsB", &L.main_ret_b);
@@ -954,6 +974,8 @@ bool game_in_menu() {
 }
 
 uint32_t game_screen_target() { return L.screens ? g_target.load(std::memory_order_relaxed) : 0; }
+bool game_hud_hidden() { return L.screens && g_hide_hud.is_hidden(); }
+bool game_hud_hidden_in_play() { return L.screens && g_hide_hud.is_hidden_in_play(); }
 
 KilnResult game_screen(KilnUiScreen* out) {
     if (!out || out->size < sizeof(KilnUiScreen)) return KILN_ERR_INVALID_ARGUMENT;

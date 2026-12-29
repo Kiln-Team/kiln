@@ -91,7 +91,11 @@ for fname, (fname_feature, measured, src) in mine.items():
     code = (ROOT / src).read_text()
     used = set(re.findall(r'"((?:map|ui|menu)/[A-Za-z0-9_.]+)"', code))
     gated = set(feat['symbols']) | set(feat['constants'])
-    check(used and used <= gated, f'{Path(src).name} reads only names {fname_feature} gates ({sorted(used)})')
+    optional = {'ui/data.options_rev', 'ui/data.options', 'ui/options.hide_hud'} if fname == 'map-canvas.json' else set()
+    check(used and used - optional <= gated, f'{Path(src).name} reads only names {fname_feature} gates ({sorted(used)})')
+    if optional:
+        check(optional <= used and not (optional & gated),
+              f'{Path(src).name} reads {sorted(optional)} as optional Hide HUD constants, gated by no feature')
     declared = set(doc['symbols']) | set(doc.get('constants', {}))
     others = {n: d for n, d in parts.items() if n != fname}
     twice = sorted(n for n in declared for d in others.values() if n in d.get('symbols', {}) or n in d.get('constants', {}))
