@@ -10,38 +10,39 @@
 //      stack array (>32 is fatal). With 0 overlapping boxes it deletes any preserved water chunk and restores baked
 //      water; with >=1 it merges preserved water inside the boxes with baked water outside them.
 // Both steps normally see only Flame Altar base boxes (synced every server step from ECS into sim_world + base_boxes).
-// This header converts Kiln's kept 16 m chunks (Build.Keep / default water edits) to simulation-local AABB32 boxes
-// with an exact 1/16 m (0.0625 m) inset, merges them Y-first into exact cuboids, and enforces the game's per-8m-chunk
-// limits while never dropping any native base box.
+// This header builds simulation-local water box lists on top of the shared scene_reset_boxes.h helper, adding the
+// water simulation's origin offset, non-negative [0, 8192) cell clamping, and per-8m-chunk 255 / 32 cap enforcement
+// while never dropping any native base box.
 // Header-only and free of Windows and game dependencies: the host tests run it.
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <vector>
+#include "scene_reset_boxes.h"
 
 namespace kb::water_reset {
 
-// kiln-game-value: kept: voxel store chunk edge in 0.5 m cells (16 m), matching regions.cpp kChunk.
-inline constexpr int32_t kKilnChunkCells = 32;
-// kiln-game-value: kept: water simulation chunk edge in 0.5 m cells (8 m; S:0x8f48c0 shl 4 / mul 8.0f).
-inline constexpr int32_t kWaterChunkCells = 16;
-// kiln-game-value: kept: 256 m SceneChunk = 32x32 water chunks of 8 m (S:0x8f48c0 shl 9 = 512 cells).
-inline constexpr int32_t kSceneWaterChunks = 32;
-inline constexpr int32_t kSceneCells = kSceneWaterChunks * kWaterChunkCells;
-// kiln-game-value: kept: water simulation vertical cell range [0, 0x2000) = [0, 4096 m) (S:0x8ccfc0 / S:0x8f48c0).
-inline constexpr int32_t kMaxCellY = 8192;
-// kiln-game-value: kept: one water cell is 0.5 m (S:0x917e20 / S:0x8f6f00 / S:0x8f48c0).
-inline constexpr float kCellMetres = 0.5f;
+using scene_reset::AABB32;
+using scene_reset::BoxFrame;
+using scene_reset::ChunkBox;
+using scene_reset::ChunkRangeXZ;
+using scene_reset::Span;
+using scene_reset::Stats;
+using scene_reset::aabb_valid;
+using scene_reset::clamp_i32;
+using scene_reset::floor_div;
+using scene_reset::kCellMetres;
+using scene_reset::kKilnChunkCells;
+using scene_reset::kMaxNativeBoxes;
+using scene_reset::kSceneCells;
+using scene_reset::kSceneWaterChunks;
+using scene_reset::kWaterChunkCells;
+using scene_reset::merge_chunks_yxz;
+using scene_reset::sort_boxes_for_priority;
+
+inline constexpr int32_t kMaxCellY = scene_reset::kMaxWaterCellY;
 // Exact binary fraction 2^-4 m (1/8 cell): keeps closed-interval WaterSceneReset overlap strictly off adjacent 8 m
 // chunks while floorf((0.5*c + 0.0625f)*2) == c and ceilf((0.5*c - 0.0625f)*2) == c for every integer cell c.
-inline constexpr float kInsetMetres = 0.0625f;
-// Sanity caps when reading game memory in the hooks (a real game has at most ~256 bases and <4096 Z chunks).
-inline constexpr uint64_t kMaxNativeBoxes = 65536;
+inline constexpr float kInsetMetres = scene_reset::kDefaultInsetMetres;
+// Sanity cap when reading sim_chunks_z in the hooks (a real game has <4096 Z chunks).
 inline constexpr uint32_t kMaxChunksZ = 65536;
 
 // Sigdb-resolved offsets and per-8m-chunk box limits for build.water_reset_keep. -1: unavailable.
@@ -67,60 +68,6 @@ struct Layout {
     }
 };
 
-// Game AABB32: 16-byte aligned (WaterReloadChunk loads with movaps at S:0x8cd0a9 / C:0x1165069).
-struct alignas(16) AABB32 {
-    float min[3]{};
-    float pad0 = 0.0f;
-    float max[3]{};
-    float pad1 = 0.0f;
-};
-static_assert(sizeof(AABB32) == 32 && alignof(AABB32) == 16);
-
-// Game Span<AABB32> (passed in r8 to WaterSceneReset and matching the {data, count} prefix of Array<AABB32>).
-struct Span {
-    const AABB32* data = nullptr;
-    uint64_t count = 0;
-};
-static_assert(sizeof(Span) == 16);
-
-// Inclusive 16 m Kiln chunk box.
-struct ChunkBox {
-    int32_t lo[3]{};
-    int32_t hi[3]{};
-
-    uint64_t volume() const noexcept {
-        const uint64_t dx = static_cast<uint64_t>(static_cast<int64_t>(hi[0]) - lo[0] + 1);
-        const uint64_t dy = static_cast<uint64_t>(static_cast<int64_t>(hi[1]) - lo[1] + 1);
-        const uint64_t dz = static_cast<uint64_t>(static_cast<int64_t>(hi[2]) - lo[2] + 1);
-        return dx * dy * dz;
-    }
-};
-
-struct ChunkRangeXZ {
-    int32_t min_kx = 0, max_kx = -1;
-    int32_t min_kz = 0, max_kz = -1;
-    bool valid() const noexcept { return min_kx <= max_kx && min_kz <= max_kz; }
-};
-
-struct Stats {
-    size_t native_boxes = 0;
-    size_t kiln_boxes_added = 0;
-    size_t kiln_chunks_kept = 0;
-    size_t kiln_chunks_covered_by_native = 0;
-    size_t dropped_boxes = 0;
-    size_t dropped_chunks = 0;
-};
-
-inline int64_t floor_div(int64_t a, int64_t d) noexcept {
-    return a >= 0 ? a / d : -((-a + d - 1) / d);
-}
-
-inline int32_t clamp_i32(int64_t v) noexcept {
-    if (v < std::numeric_limits<int32_t>::min()) return std::numeric_limits<int32_t>::min();
-    if (v > std::numeric_limits<int32_t>::max()) return std::numeric_limits<int32_t>::max();
-    return static_cast<int32_t>(v);
-}
-
 // Inclusive 16 m Kiln chunk X/Z range overlapping SceneChunk (scene_x, scene_z).
 // Water simulation coordinates satisfy sim_cell = world_cell + origin_cell.
 inline ChunkRangeXZ scene_chunk_range_xz(uint32_t scene_x, uint32_t scene_z, const int32_t origin[3]) noexcept {
@@ -142,10 +89,21 @@ inline ChunkRangeXZ water_chunk_range_xz(uint32_t wx, uint32_t wz, const int32_t
             clamp_i32(floor_div(cz0, kKilnChunkCells)), clamp_i32(floor_div(cz1, kKilnChunkCells))};
 }
 
-inline bool aabb_valid(const AABB32& b) noexcept {
-    for (int a = 0; a < 3; ++a)
-        if (!std::isfinite(b.min[a]) || !std::isfinite(b.max[a]) || b.min[a] > b.max[a]) return false;
-    return true;
+// Simulation-local frame over clipped cell window [clip_min, clip_max) (non-negative, Y < kMaxCellY).
+inline BoxFrame make_water_frame(const int32_t origin[3], const int64_t clip_min[3], const int64_t clip_max[3],
+                                 float inset_metres = kInsetMetres) noexcept {
+    BoxFrame f{};
+    for (int a = 0; a < 3; ++a) {
+        f.origin_cells[a] = origin[a];
+        f.clip_min[a] = clip_min[a];
+        f.clip_max[a] = clip_max[a];
+    }
+    f.inset_metres = inset_metres;
+    f.clamp_nonneg = true;
+    f.max_y_cell = kMaxCellY;
+    f.has_clip = true;
+    f.require_nonneg_native = true;
+    return f;
 }
 
 // Exact match to WaterSceneReset's (S:0x8f48c0) closed float overlap test (`comiss; jb skip`) against
@@ -187,134 +145,20 @@ inline bool aabb_overlaps_reload_chunk(const AABB32& b, uint32_t wx, uint32_t wz
 // Y <= kMaxCellY) and writes its inset simulation-local AABB32. Returns false when clipped empty or unrepresentable.
 inline bool chunk_box_to_sim_aabb(const ChunkBox& box, const int32_t origin[3], const int64_t clip_min[3],
                                   const int64_t clip_max[3], AABB32& out) noexcept {
-    out = {};
-    for (int a = 0; a < 3; ++a) {
-        const int64_t raw_lo = static_cast<int64_t>(box.lo[a]) * kKilnChunkCells + origin[a];
-        const int64_t lo = std::max<int64_t>(int64_t{0}, std::max<int64_t>(clip_min[a], raw_lo));
-        const int64_t lim = a == 1 ? std::min<int64_t>(clip_max[a], kMaxCellY) : clip_max[a];
-        const int64_t hi = std::min<int64_t>(lim, (static_cast<int64_t>(box.hi[a]) + 1) * kKilnChunkCells + origin[a]);
-        if (lo >= hi) return false;
-        const float fmin = static_cast<float>(lo) * kCellMetres + kInsetMetres;
-        const float fmax = static_cast<float>(hi) * kCellMetres - kInsetMetres;
-        if (!std::isfinite(fmin) || !std::isfinite(fmax) || !(fmin < fmax)) return false;
-        // Guard extreme coordinates where float precision can no longer resolve kInsetMetres cleanly.
-        if (static_cast<int64_t>(std::floor(fmin * 2.0f)) != lo || static_cast<int64_t>(std::ceil(fmax * 2.0f)) != hi)
-            return false;
-        out.min[a] = fmin;
-        out.max[a] = fmax;
-    }
-    return true;
+    return scene_reset::chunk_box_to_aabb(box, make_water_frame(origin, clip_min, clip_max), out);
 }
 
 // Clipped simulation-local cell bounds of one 16 m chunk inside [clip_min, clip_max). False if empty.
-inline bool chunk_clipped_cells(const std::array<int32_t, 3>& chunk, const int32_t origin[3],
-                                const int64_t clip_min[3], const int64_t clip_max[3], int64_t lo_out[3],
-                                int64_t hi_out[3]) noexcept {
-    for (int a = 0; a < 3; ++a) {
-        const int64_t raw_lo = static_cast<int64_t>(chunk[a]) * kKilnChunkCells + origin[a];
-        const int64_t lo = std::max<int64_t>(int64_t{0}, std::max<int64_t>(clip_min[a], raw_lo));
-        const int64_t lim = a == 1 ? std::min<int64_t>(clip_max[a], kMaxCellY) : clip_max[a];
-        const int64_t hi = std::min<int64_t>(lim, (static_cast<int64_t>(chunk[a]) + 1) * kKilnChunkCells + origin[a]);
-        if (lo >= hi) return false;
-        lo_out[a] = lo;
-        hi_out[a] = hi;
-    }
-    return true;
+inline bool chunk_clipped_cells(const std::array<int32_t, 3>& chunk, const int32_t origin[3], const int64_t clip_min[3],
+                                const int64_t clip_max[3], int64_t lo_out[3], int64_t hi_out[3]) noexcept {
+    return scene_reset::chunk_frame_cells(chunk, make_water_frame(origin, clip_min, clip_max), lo_out, hi_out);
 }
 
 // True when a single valid native base box (with non-negative mins, so WaterReloadChunk's unsigned test also accepts it)
 // wholly covers the chunk's clipped simulation-local cell bounds [lo, hi).
 inline bool cells_covered_by_native(const int64_t lo[3], const int64_t hi[3], const AABB32* native,
                                     size_t native_count) noexcept {
-    const float need_min[3] = {static_cast<float>(lo[0]) * kCellMetres, static_cast<float>(lo[1]) * kCellMetres,
-                               static_cast<float>(lo[2]) * kCellMetres};
-    const float need_max[3] = {static_cast<float>(hi[0]) * kCellMetres, static_cast<float>(hi[1]) * kCellMetres,
-                               static_cast<float>(hi[2]) * kCellMetres};
-    for (size_t i = 0; i < native_count; ++i) {
-        const AABB32& nb = native[i];
-        if (!aabb_valid(nb)) continue;
-        bool covers = true;
-        for (int a = 0; a < 3; ++a) {
-            if (nb.min[a] < 0.0f || nb.min[a] > need_min[a] || nb.max[a] < need_max[a]) {
-                covers = false;
-                break;
-            }
-        }
-        if (covers) return true;
-    }
-    return false;
-}
-
-// Exact 3D greedy cuboid merge in Y -> X -> Z order. Merging Y first collapses vertical stacks in the same (kx, kz)
-// column into a single box, directly minimizing overlaps per 8 m water chunk (which spans all Y). Exact union:
-// contains only input chunks, no gaps, no overlapping output boxes.
-inline std::vector<ChunkBox> merge_chunks_yxz(std::vector<std::array<int32_t, 3>> chunks) {
-    if (chunks.empty()) return {};
-    std::sort(chunks.begin(), chunks.end(), [](const auto& a, const auto& b) noexcept {
-        if (a[0] != b[0]) return a[0] < b[0];
-        if (a[2] != b[2]) return a[2] < b[2];
-        return a[1] < b[1];
-    });
-    chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
-
-    // Pass 1: merge contiguous Y runs at each (kx, kz).
-    std::vector<ChunkBox> boxes;
-    boxes.reserve(chunks.size());
-    for (const auto& c : chunks) {
-        if (!boxes.empty()) {
-            ChunkBox& prev = boxes.back();
-            if (prev.lo[0] == c[0] && prev.lo[2] == c[2] && static_cast<int64_t>(prev.hi[1]) + 1 == c[1]) {
-                prev.hi[1] = c[1];
-                continue;
-            }
-        }
-        boxes.push_back(ChunkBox{{c[0], c[1], c[2]}, {c[0], c[1], c[2]}});
-    }
-
-    auto merge_axis = [](std::vector<ChunkBox>& in, int axis) {
-        std::sort(in.begin(), in.end(), [axis](const ChunkBox& a, const ChunkBox& b) noexcept {
-            for (int k = 0; k < 3; ++k) {
-                if (k == axis) continue;
-                if (a.lo[k] != b.lo[k]) return a.lo[k] < b.lo[k];
-                if (a.hi[k] != b.hi[k]) return a.hi[k] < b.hi[k];
-            }
-            return a.lo[axis] < b.lo[axis];
-        });
-        std::vector<ChunkBox> out;
-        out.reserve(in.size());
-        for (const ChunkBox& b : in) {
-            if (!out.empty()) {
-                ChunkBox& prev = out.back();
-                bool match = true;
-                for (int k = 0; k < 3; ++k)
-                    if (k != axis && (prev.lo[k] != b.lo[k] || prev.hi[k] != b.hi[k])) match = false;
-                if (match && static_cast<int64_t>(prev.hi[axis]) + 1 == b.lo[axis]) {
-                    prev.hi[axis] = b.hi[axis];
-                    continue;
-                }
-            }
-            out.push_back(b);
-        }
-        in.swap(out);
-    };
-
-    // Pass 2: merge along X, then Pass 3: merge along Z.
-    merge_axis(boxes, 0);
-    merge_axis(boxes, 2);
-    return boxes;
-}
-
-inline void sort_boxes_for_priority(std::vector<ChunkBox>& boxes) noexcept {
-    std::sort(boxes.begin(), boxes.end(), [](const ChunkBox& a, const ChunkBox& b) noexcept {
-        const uint64_t va = a.volume();
-        const uint64_t vb = b.volume();
-        if (va != vb) return va > vb;
-        for (int k = 0; k < 3; ++k)
-            if (a.lo[k] != b.lo[k]) return a.lo[k] < b.lo[k];
-        for (int k = 0; k < 3; ++k)
-            if (a.hi[k] != b.hi[k]) return a.hi[k] < b.hi[k];
-        return false;
-    });
+    return scene_reset::cells_covered_by_native(lo, hi, native, native_count, true);
 }
 
 // Compute the 8 m chunk sub-range [dx0..dx1] x [dz0..dz1] (within 0..31) that a box could touch, using a +/-1 margin
@@ -344,9 +188,9 @@ inline void scene_candidate_chunk_span(const AABB32& b, uint32_t scene_x, uint32
 }
 
 // Build the box list for WaterSceneReset(sim, {scene_x, scene_z}, boxes).
-// Native boxes come first and are never dropped. Uncovered Kiln chunks overlapping the scene are merged Y->X->Z,
-// prioritized by largest chunk volume (tie-break lowest lo[0..2]), and accepted only when every overlapped 8 m chunk
-// in the scene stays within `max_per_8m_chunk` (WaterSceneReset's 255-entry SmallVector inline cap).
+// Native boxes come first and are never dropped. Uncovered Kiln chunks overlapping the scene are merged Y->X->Z via
+// the shared scene_reset::plan_kept_boxes helper, prioritized by largest chunk volume (tie-break lowest lo[0..2]),
+// and accepted only when every overlapped 8 m chunk stays within `max_per_8m_chunk` (WaterSceneReset's 255-entry cap).
 inline void build_scene_reset_boxes(uint32_t scene_x, uint32_t scene_z, const int32_t origin[3], const AABB32* native,
                                     size_t native_count, const std::vector<std::array<int32_t, 3>>& kept_chunks,
                                     size_t max_per_8m_chunk, std::vector<AABB32>& out, Stats& stats) {
@@ -357,22 +201,12 @@ inline void build_scene_reset_boxes(uint32_t scene_x, uint32_t scene_z, const in
     const int64_t clip_min[3] = {static_cast<int64_t>(scene_x) * kSceneCells, 0,
                                  static_cast<int64_t>(scene_z) * kSceneCells};
     const int64_t clip_max[3] = {clip_min[0] + kSceneCells, kMaxCellY, clip_min[2] + kSceneCells};
+    const BoxFrame frame = make_water_frame(origin, clip_min, clip_max);
 
-    std::vector<std::array<int32_t, 3>> uncovered;
-    uncovered.reserve(kept_chunks.size());
-    for (const auto& c : kept_chunks) {
-        int64_t lo[3], hi[3];
-        if (!chunk_clipped_cells(c, origin, clip_min, clip_max, lo, hi)) continue;
-        if (cells_covered_by_native(lo, hi, native, native_count)) {
-            ++stats.kiln_chunks_covered_by_native;
-            continue;
-        }
-        uncovered.push_back(c);
-    }
-    if (uncovered.empty()) return;
-
-    std::vector<ChunkBox> merged = merge_chunks_yxz(std::move(uncovered));
-    sort_boxes_for_priority(merged);
+    const std::vector<ChunkBox> merged = scene_reset::plan_kept_boxes(
+        kept_chunks, frame, native, native_count, [](const auto&) noexcept { return true; },
+        stats.kiln_chunks_covered_by_native);
+    if (merged.empty()) return;
 
     // Pre-seed per-8m-chunk overlap counts with all native boxes (never dropped).
     std::array<uint16_t, kSceneWaterChunks * kSceneWaterChunks> counts{};
@@ -397,7 +231,7 @@ inline void build_scene_reset_boxes(uint32_t scene_x, uint32_t scene_z, const in
 
     for (const ChunkBox& cb : merged) {
         AABB32 box{};
-        if (!chunk_box_to_sim_aabb(cb, origin, clip_min, clip_max, box)) continue;
+        if (!scene_reset::chunk_box_to_aabb(cb, frame, box)) continue;
         int dx0 = 0, dx1 = -1, dz0 = 0, dz1 = -1;
         scene_candidate_chunk_span(box, scene_x, scene_z, dx0, dx1, dz0, dz1);
         bool fits = true;
@@ -445,6 +279,7 @@ inline void build_reload_chunk_boxes(uint32_t wx, uint32_t wz, const int32_t ori
     const int64_t clip_min[3] = {static_cast<int64_t>(wx) * kWaterChunkCells, 0,
                                  static_cast<int64_t>(wz) * kWaterChunkCells};
     const int64_t clip_max[3] = {clip_min[0] + kWaterChunkCells, kMaxCellY, clip_min[2] + kWaterChunkCells};
+    const BoxFrame frame = make_water_frame(origin, clip_min, clip_max);
 
     // Collect only native boxes that WaterReloadChunk itself counts as overlapping (wx, wz).
     for (size_t i = 0; i < native_count; ++i) {
@@ -452,28 +287,17 @@ inline void build_reload_chunk_boxes(uint32_t wx, uint32_t wz, const int32_t ori
     }
     stats.native_boxes = out.size();
 
-    std::vector<std::array<int32_t, 3>> uncovered;
-    uncovered.reserve(kept_chunks.size());
-    for (const auto& c : kept_chunks) {
-        int64_t lo[3], hi[3];
-        if (!chunk_clipped_cells(c, origin, clip_min, clip_max, lo, hi)) continue;
-        if (cells_covered_by_native(lo, hi, out.data(), out.size())) {
-            ++stats.kiln_chunks_covered_by_native;
-            continue;
-        }
-        uncovered.push_back(c);
-    }
-    if (uncovered.empty()) {
+    const std::vector<ChunkBox> merged = scene_reset::plan_kept_boxes(
+        kept_chunks, frame, out.data(), out.size(), [](const auto&) noexcept { return true; },
+        stats.kiln_chunks_covered_by_native);
+    if (merged.empty()) {
         out.clear();
         return;
     }
 
-    std::vector<ChunkBox> merged = merge_chunks_yxz(std::move(uncovered));
-    sort_boxes_for_priority(merged);
-
     for (const ChunkBox& cb : merged) {
         AABB32 box{};
-        if (!chunk_box_to_sim_aabb(cb, origin, clip_min, clip_max, box)) continue;
+        if (!scene_reset::chunk_box_to_aabb(cb, frame, box)) continue;
         if (out.size() >= max_per_8m_chunk) {
             ++stats.dropped_boxes;
             stats.dropped_chunks += cb.volume();

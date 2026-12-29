@@ -17,6 +17,7 @@ void terrain_budget_reset() {}
 void vox_world_closed() { ++voxel_closes; }
 void fog_jobs_world_closed() noexcept {}
 void water_reset_world_closed() noexcept {}
+void voxel_reset_world_closed() noexcept {}
 void voxel_save_world_closed() noexcept { ++voxel_save_closes; }
 void transient_world_closed() { ++transient_closes; }
 

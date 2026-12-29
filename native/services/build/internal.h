@@ -174,6 +174,10 @@ void water_wake_debug();             // the lab debug channel's waterstore (tick
 void water_reset_install() noexcept;       // kiln_plugin_main: hook WaterSceneReset + WaterReloadChunk
 void water_reset_world_closed() noexcept;  // world stop: clear per-world drop-warning latch
 void water_reset_debug();                  // the lab debug channel's waterstore (tick thread)
+// ---- kept terrain and blocks across the game's 30-minute SceneChunk reset (voxel_reset.cpp, docs/re/build.md) ----
+void voxel_reset_install() noexcept;       // kiln_plugin_main: hook VoxelWorldReset (SceneChunkReset caller only)
+void voxel_reset_world_closed() noexcept;  // world stop lifecycle hook
+void voxel_reset_debug();                  // the lab debug channel's voxelreset (tick thread)
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);
