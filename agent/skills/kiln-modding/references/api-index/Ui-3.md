@@ -119,7 +119,7 @@ enum: Idle, Settling, Recorded, Ready, Busy, Unavailable, TimedOut, Cancelled, N
 - `Until { get; init; } -> DateTimeOffset?` — UTC wall time when this hold's timeout expires, or null when it has no timeout.
 
 ## PlayDisplayHoldOptions `0.2.80` — Options for `GameHud.HidePlayDisplay`: a disposable hold that hides the game's whole play display (all play HUD parts including the floating stamina ring, prompts...
-- `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` callbacks...
+- `HideKilnOverlay { get; init; } -> bool` — Also hide Kiln's own play-time overlays (mod HUD lines, `RenderFrameEvent` overlays, `Ui.Frame` drawing...
 - `Reason { get; init; } -> string?` — Optional short diagnostic label shown in `GameHud.PlayDisplay` readback (for example, `"intro-cutscene"`).
 - `Timeout { get; init; } -> TimeSpan?` — Maximum time this hold stays active before releasing automatically.
 
@@ -290,9 +290,10 @@ enum: Health, Mana, Stamina, Focus
 - `Fps { get; } -> float` — Frames per second, smoothed over about half a second.
 - `Frame { get; } -> ulong` — Overlay frames since the game started.
 - `Height { get; } -> float` — Screen height in pixels (`RenderFrameEvent.Width` is the width).
+- `HudHidden { get; } -> bool` `0.2.83` — True when the game's own "Hide HUD" toggle is on in play this frame (Esc menu): the game hides its play HUD...
 - `MenuOpen { get; } -> bool` — The Kiln menu is open.
 - `PlayHud { get; } -> RenderDraw` `0.2.35` — Drawing in pixels like `RenderFrameEvent.Draw`, but only on the game's play HUD: it draws nothing while one of the...
-- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world, so `RenderFrameEvent.PlayHud`...
+- `PlayHudShown { get; } -> bool` `0.2.35` — True when the game's play HUD shows this frame: no known game menu covers the world and the game's own "Hide HUD"...
 - `Scale { get; } -> float` — UI scale (DPI); multiply your own pixel sizes by it.
 - `Screen { get; } -> GameScreen` — The game's screen (main menu, in game, map, ...): the one read for this frame (since 0.2.0-dev.31; read again at...
 - `Width { get; } -> float` — Screen size in pixels.
@@ -483,6 +484,3 @@ enum: None, Disabled, Missing, Invalid, Full, Budget, Cloth, Parts, Pose, Local,
 - `TimesMade { get; init; } -> int` — How often the game made it: once more after each world and each change that needs another scene.
 - `UsedHeight { get; init; } -> int` — Pixels down of the last drawing.
 - `UsedWidth { get; init; } -> int` — Pixels across of the last drawing.
-
-## RenderViewState `1.0.0` — How far a second view of the world is (`RenderView.Read`).
-enum: Waiting, Making, Loading, Live, Ended

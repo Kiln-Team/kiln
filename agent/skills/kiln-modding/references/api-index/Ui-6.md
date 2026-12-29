@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 6 of 7
 
+## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
+enum: KeyboardMouse, Gamepad
+
 ## UiItem — The widget drawn last (`UiDraw.LastItem`), in screen pixels.
 - `UiItem()`
 - `UiItem(float MinX, float MinY, float MaxX, float MaxY, bool Hovered, bool Active, bool Focused, bool Clicked, bool Visible, bool Edited, bool Activated, bool Deactivated)`

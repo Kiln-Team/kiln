@@ -1,5 +1,8 @@
 # Ui (Kiln.Ui): part 4 of 7
 
+## RenderViewState `1.0.0` — How far a second view of the world is (`RenderView.Read`).
+enum: Waiting, Making, Loading, Live, Ended
+
 ## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
 - `RumbleHandle()`
 - `RumbleHandle(ulong Value)`

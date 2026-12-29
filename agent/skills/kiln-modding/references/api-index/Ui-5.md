@@ -428,6 +428,3 @@ enum: Confirm, Back, Alt, Search, Previous, Next, LeftTrigger, RightTrigger, Mov
 - `Height { get; } -> int` — The image's height in pixels.
 - `Item { get; } -> ItemId?` `0.2.7` — The item whose game icon this image draws (`Ui.ItemImage`), or null for a mod's own picture.
 - `Width { get; } -> int` — The image's width in pixels.
-
-## UiInputDevice `1.0.0` — The device the player used last (`UiWidgetInput.Device`).
-enum: KeyboardMouse, Gamepad
