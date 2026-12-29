@@ -172,7 +172,8 @@ std::atomic<HANDLE> g_port{nullptr};
 std::atomic<ULONG_PTR> g_port_key{0};
 std::atomic<uint64_t> g_reads{0}, g_read_bytes{0}, g_read_misses{0};
 
-bool g_close_hook = true;
+std::atomic<bool> g_close_hook{true};
+bool disk_close_hook_on() { return g_close_hook.load(); }
 #include "container_handle.inc"
 }  // namespace ka
 
@@ -350,6 +351,15 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         ka::g_close_hook = false;
         check(!pends(kiln, 16384, buf.data(), 256, &ov) && ov.Internal == 0 && posted.empty(),
               "file.hook: an unguarded queue cannot submit file reads");
+        ka::g_close_hook = true;
+        a->shutter(true);
+        check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return a->waiting.load() > 0; }),
+              "file.hook: a read started while the close hook was installed");
+        ka::g_close_hook = false;
+        a->shutter(false);
+        check(ka::answers().ordinary.finished(ka::g_read_generation.load(), std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
+                  buf[0] == 0xEE && ov.Internal == 0x103 && posted.empty(),
+              "file.hook: no delivery after another DLL removes the close hook");
         ka::g_close_hook = true;
         a->throws = true;
         check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return completed(&ov, 256); }) &&

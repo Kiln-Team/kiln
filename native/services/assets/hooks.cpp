@@ -755,6 +755,7 @@ CloseHandleFn g_sys_CloseHandle = nullptr;
 GetProcAddressFn g_sys_GetProcAddress = nullptr;
 std::atomic<uint32_t> g_ioring_refused{0};
 bool g_close_hook = false;
+const ULONGLONG* g_close_slot = nullptr;  // address of the import, stable for the life of the game
 bool g_ioring_gate = false;  // the GetProcAddress slot is hk_GetProcAddress's (install_content_hooks)
 // The open of Kiln's container that joined the async IO queue's completion port: the only handle hk_ReadFile answers, until
 // the game closes it. An open of the path that never joins (the game opens each container once before the queue, and
@@ -975,7 +976,7 @@ __declspec(noinline) bool fill_read(const std::vector<ReadPart>& parts, uint8_t*
         if (p.src) {
             std::memcpy(dst + p.at, p.src, p.n);
         } else {
-            if (generation != g_read_generation.load()) return false;
+            if (generation != g_read_generation.load() || !disk_close_hook_on()) return false;
             bool got = false;
             try {
                 std::string why;
@@ -1059,12 +1060,12 @@ __declspec(noinline) bool stage_read(const FileRead& r, uint8_t* dst, bool* good
 
 void answer_file_read(const FileRead& r, const BlobFile* file) {
     auto& a = answers();
-    if (r.generation != g_read_generation.load()) return;
+    if (r.generation != g_read_generation.load() || !disk_close_hook_on()) return;
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[r.n]);
     bool good = false;
     const DWORD n = bytes && stage_read(r, bytes.get(), &good) ? r.n : 0;
     std::lock_guard lock(a.gate);
-    if (r.generation != g_read_generation.load()) return;
+    if (r.generation != g_read_generation.load() || !disk_close_hook_on()) return;
     if (deliver(r, bytes.get(), n, nullptr) && good) note_read(r, file);
 }
 
@@ -1079,7 +1080,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
     if (plan_read(off, n, &r.parts) && r.parts.empty()) g_read_misses.fetch_add(1, std::memory_order_relaxed);
     const auto part = std::find_if(r.parts.begin(), r.parts.end(), [](const ReadPart& p) { return p.file != nullptr; });
     const BlobFile* file = part == r.parts.end() ? nullptr : part->file.get();
-    if (file && !g_close_hook) return Answer::Failed;
+    if (file && !disk_close_hook_on()) return Answer::Failed;
     if (file && ov && r.port) {
         const auto from = part->from;
         auto& q = file->drive == Drive::Rotating ? a.rotating : a.ordinary;
@@ -1094,7 +1095,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
         bytes.reset(new uint8_t[n]);
         good = fill_read(r.parts, bytes.get(), n, generation);
         lock.lock();
-        if (generation != g_read_generation.load()) return Answer::Failed;
+        if (generation != g_read_generation.load() || !disk_close_hook_on()) return Answer::Failed;
     } else {
         fill_read(r.parts, dst, n, generation);
     }
@@ -1528,7 +1529,11 @@ bool resources_on() { return g_res_on; }
 // content_hooks_on: the content reader and IO queue are hooked; blobs may be registered now and are served once the
 // game opens Kiln's container (during resource-system init, after on_ready). content_on: the container is live too.
 bool content_hooks_on() { return g_content_on; }
-bool disk_close_hook_on() { return g_close_hook; }
+bool disk_close_hook_on() {
+    // A later DLL can remove a hook that installed successfully. A foreign slot may chain to ours,
+    // but we cannot rely on that for access to a caller's buffer after ReadFile returns.
+    return g_close_slot && read_iat_slot(g_close_slot) == reinterpret_cast<const void*>(&hk_CloseHandle);
+}
 bool content_on() { return g_content_on && g_container_index != 0xFFFF && (g_file.load() || g_disk_open.load()); }
 bool ui_on() { return g_ui_on; }
 
@@ -1673,6 +1678,7 @@ bool install_content_hooks(std::string* why) {
             reinterpret_cast<CloseHandleFn>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "CloseHandle"));
         void* e = g_CloseHandle ? patch_iat("KERNEL32.dll", "CloseHandle", reinterpret_cast<void*>(&hk_CloseHandle)) : nullptr;
         g_close_hook = e != nullptr;
+        if (e) g_close_slot = find_iat_slot("KERNEL32.dll", "CloseHandle");
         if (e)
             g_CloseHandle = reinterpret_cast<CloseHandleFn>(e);
         else

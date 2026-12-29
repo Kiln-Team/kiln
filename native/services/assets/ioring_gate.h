@@ -18,7 +18,7 @@
 // it: a later run kept the game's own I/O ring and still drew them wrong (dev33 mel-textures diagnosis; cause open).
 // With "auto", if disk setup fails, decide_ioring hides the ring when Kiln needs to serve files from memory. The game
 // chooses its async IO queue once, after boot. Kiln knows each mod's boot-time files then and remembers later registrations
-// in kiln/state/ioring-mods.json. A server, Windows 10, Wine/Proton and --disable-ioring use the memory queue directly.
+// in kiln/state/ioring-mods.json. A server, Windows 10, Wine/Proton and --disable-ioring use the queue Kiln answers directly.
 //
 // "disk" (assets.disk_container, 0.2.0-dev.33.3; container_disk.h): the ring stays and Kiln's container is a real file the
 // game reads itself. The ring's open (client 27234833 0xf64d5b) is CreateFileW(GENERIC_READ, FILE_SHARE_READ,
