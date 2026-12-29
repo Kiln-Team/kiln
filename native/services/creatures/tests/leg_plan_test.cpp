@@ -408,6 +408,214 @@ void rejected_state_and_fades() {
         assert(c.prev.complete[0] && c.prev.blend_weight[0] == 1.f);
     }
 }
+// Reference walker cases: straight rest legs, outward legs, 4-joint distal clamping, level-ground bit identity,
+// non-unit scale, wide hip-swing rate limiting, 240 fps lookahead & 0.25 s timeout, and direct NaN/div-zero safety.
+void reference_cases() {
+    // 1. Straight rest leg with zero fold_weight and with slight clip hyperextension must bend into [-110, 0].
+    {
+        Course c;
+        auto& leg = c.rig.config.legs[0];
+        leg.hinges[1] = {{-1, 0, 0}, -110, 0, 0};
+        leg.max_reach_m = 1.95f;
+        assert(c.run());
+        Transform pose[kMaxChainJoints];
+        chain_pose(leg, c.scratch, pose);
+        float deg;
+        assert(hinge_bend(leg, c.scratch, pose, 1, {-1, 0, 0}, deg) && deg < -20.f && deg >= -110.1f);
+        // Clip slightly past 0 (+1 deg): must still bend into [-110, 0], not clamp stiff at 0.
+        c.mixed[2].rot = turn({-1, 0, 0}, 1.f);
+        assert(c.run());
+        chain_pose(leg, c.scratch, pose);
+        assert(hinge_bend(leg, c.scratch, pose, 1, {-1, 0, 0}, deg) && deg < -20.f && deg >= -110.1f);
+    }
+
+    // 2. Outward-pointing leg (+X with (0,0,-1) hinge axis, rotated rest and hip yaw).
+    {
+        Course c;
+        auto& leg = c.rig.config.legs[0];
+        const Quat standing = turn({0, 1, 0}, 35);
+        for (int j = 1; j < 4; ++j) c.rig.rest[j] = standing;
+        leg.hinges[1] = {rotate(standing, {0, 0, -1}), 30, 150, 1};
+        leg.min_reach_m = 0.5f;
+        leg.max_reach_m = 2.2f;
+        leg.max_hip_swing_deg = 60;
+        c.mixed[1].pos = {0.5f, 0.5f, 0};
+        c.mixed[1].rot = normalized(product(turn({0, 1, 0}, 40), standing));
+        c.mixed[2].pos = {1.0f, 0.5f, 0};
+        c.mixed[3].pos = {0.5f, -1.0f, 0};
+        for (int i = 0; i < 20; ++i) assert(c.run() && c.commit(true));
+        Transform pose[kMaxChainJoints];
+        chain_pose(leg, c.scratch, pose);
+        float deg;
+        assert(hinge_bend(leg, c.scratch, pose, 1, carried(c.rig.rest[1], leg.hinges[1].axis), deg) &&
+               deg > 90.5f && deg <= 150.1f);
+        assert(pose[2].p.y > 0.1f);
+    }
+
+    // 3. 4-joint leg (ankle = 3): out-of-range distal hinge k=2 clamped BEFORE triangle solve and across +/-180 seam.
+    {
+        Rig rig{};
+        rig.count = 5;
+        rig.config.leg_count = 1;
+        rig.config.per_leg = true;
+        auto& l = rig.config.legs[0];
+        l.joint_count = 4;
+        l.ankle_index = 3;
+        l.max_reach_m = 1.95f;
+        for (int k = 0; k < 4; ++k) l.joints[k] = static_cast<int16_t>(1 + k);
+        l.hinges[1] = {{-1, 0, 0}, -120, 0, -1};
+        l.hinges[2] = {{-1, 0, 0}, -160, -20, -1};
+        assert(valid_rig(rig));
+        Joint mixed[max_joints]{}, scratch[max_joints]{};
+        mixed[1].parent = 0; mixed[1].pos = {0, 2.f, 0};
+        mixed[2].parent = 1; mixed[2].pos = {0, -0.8f, 0};
+        mixed[3].parent = 2; mixed[3].pos = {0, -0.6f, 0};
+        mixed[4].parent = 3; mixed[4].pos = {0, -0.6f, 0};
+        // Distal hinge k=2 out of range on the positive side (+20 deg).
+        mixed[3].rot = turn({-1, 0, 0}, 20);
+        Plan prev{}, trial{};
+        Stamp key{1, 2, 1, 42, 4, 5, 1, 1000000000};
+        FrameInput frame{};
+        auto hit = [](void*, double, double, double, float) -> GroundSample { return {GroundStatus::Hit, 0.25f, {0, 1, 0}}; };
+        assert(propose(rig, key, frame, mixed, scratch, prev, trial, hit, nullptr, &kiln::leg_walk::step));
+        Transform pose[kMaxChainJoints];
+        chain_pose(l, scratch, pose);
+        float d1, d2;
+        assert(hinge_bend(l, scratch, pose, 1, {-1, 0, 0}, d1) && d1 >= -120.1f && d1 <= 0.1f);
+        assert(hinge_bend(l, scratch, pose, 2, {-1, 0, 0}, d2) && std::abs(d2 + 20.f) < 0.01f);
+        // Hyperflexed distal hinge (+175 deg = -185 deg) must clamp 25 deg to -160, not pop 165 deg to -20.
+        mixed[3].rot = turn({-1, 0, 0}, 175);
+        assert(propose(rig, key, frame, mixed, scratch, prev, trial, hit, nullptr, &kiln::leg_walk::step));
+        chain_pose(l, scratch, pose);
+        assert(hinge_bend(l, scratch, pose, 2, {-1, 0, 0}, d2) && std::abs(d2 + 160.f) < 0.01f);
+    }
+
+    // 4. Level ground stays bit-exact as the clip has it (straight 0.6+0.7 leg, bent leg, scaled & yawed, and after dune).
+    {
+        Course c;
+        c.mixed[1].pos = {0, 1.3f, 0};
+        c.mixed[2].pos = {0, -0.6f, 0};
+        c.mixed[3].pos = {0, -0.7f, 0};
+        c.frame.body_rot = turn({0, 1, 0}, 37);
+        c.frame.body_scale = {1.5f, 1.5f, 1.5f};
+        float ground_y = 0.f;
+        auto qfn = [](void* ctx, double, double, double, float) -> GroundSample {
+            return {GroundStatus::Hit, *static_cast<float*>(ctx), {0, 1, 0}};
+        };
+        assert(propose(c.rig, c.key, c.frame, c.mixed, c.scratch, c.prev, c.trial, qfn, &ground_y, &kiln::leg_walk::step));
+        for (int j = 1; j <= 3; ++j) assert(!std::memcmp(&c.scratch[j].rot, &c.mixed[j].rot, sizeof(Quat)));
+        c.mixed[2].rot = turn({-1, 0, 0}, -45);
+        assert(propose(c.rig, c.key, c.frame, c.mixed, c.scratch, c.prev, c.trial, qfn, &ground_y, &kiln::leg_walk::step));
+        for (int j = 1; j <= 3; ++j) assert(!std::memcmp(&c.scratch[j].rot, &c.mixed[j].rot, sizeof(Quat)));
+        // Step onto a dune, then return to level ground: must settle back to exact clip with zero drift.
+        for (int i = 0; i < 120; ++i) {
+            ground_y = i < 12 ? 0.25f : 0.f;
+            assert(propose(c.rig, c.key, c.frame, c.mixed, c.scratch, c.prev, c.trial, qfn, &ground_y, &kiln::leg_walk::step));
+            assert(c.commit(true));
+        }
+        assert(c.prev.state.legs[0].smooth_y_err == 0.f);
+        for (int j = 1; j <= 3; ++j) assert(!std::memcmp(&c.scratch[j].rot, &c.mixed[j].rot, sizeof(Quat)));
+    }
+
+    // 5. Scale other than 1 (0.4 and 2.5): foot shifts by dy / body_scale.y in rig space to meet world height.
+    for (const float scale : {0.4f, 2.5f}) {
+        Course c;
+        c.frame.body_scale = {scale, scale, scale};
+        c.rig.config.leg_tuning[0].ray_max_down_m = 15;
+        for (int i = 0; i < 40; ++i) assert(c.run() && c.commit(true));
+        Transform pose[kMaxChainJoints];
+        chain_pose(c.rig.config.legs[0], c.scratch, pose);
+        const float world_y = pose[2].p.y * scale;
+        assert(std::abs(world_y - 0.2f) < 0.02f);
+    }
+
+    // 6. Wide hip swing (> 90 deg) hemisphere rate limit, want passing through hip, and equal-link min_reach == 0.
+    {
+        Course c;
+        auto& leg = c.rig.config.legs[0];
+        leg.max_hip_swing_deg = 120;
+        leg.hinges[1] = {{-1, 0, 0}, -180, 0, -1};
+        c.rig.config.leg_tuning[0].max_aim_deg_per_s = 1800;  // 30 deg per 60 Hz frame
+        c.mixed[2].rot = turn({-1, 0, 0}, -60);
+        LegState ls{};
+        ls.prev_aim_delta = turn({1, 0, 0}, 120);
+        c.frame.body_rot = turn({1, 0, 0}, -45);  // tilts world +Y so want aims at -120 around +X
+        for (int i = 0; i < 12; ++i) {
+            std::copy_n(c.mixed, c.rig.count, c.scratch);
+            Transform pose[kMaxChainJoints];
+            chain_pose(leg, c.scratch, pose);
+            assert(kiln::leg_walk::reference::aim(leg, c.rig.config.leg_tuning[0], c.frame, c.scratch, pose, 5.f, ls));
+            assert(legal(leg, c.rig.rest, c.scratch, model(c.mixed, 1).q));
+        }
+        assert(ls.prev_aim_delta.x < 0);  // actually moved across 0 toward negative X, never stuck at +120
+        // want == (0,0,0) through the hip and near-zero reach with min_reach_m == 0 both stay legal.
+        c.frame.body_rot = {};
+        c.mixed[2].rot = {};
+        for (const float dy : {2.f, 1.99999f}) {
+            std::copy_n(c.mixed, c.rig.count, c.scratch);
+            LegState fresh{};
+            Transform pose[kMaxChainJoints];
+            chain_pose(leg, c.scratch, pose);
+            assert(kiln::leg_walk::reference::aim(leg, c.rig.config.leg_tuning[0], c.frame, c.scratch, pose, dy, fresh));
+            assert(legal(leg, c.rig.rest, c.scratch, model(c.mixed, 1).q));
+        }
+    }
+
+    // 7. 240 fps packet-step lookahead stays inside the 100 m ray box, and 0.25 s Unknown holds at 30..240 fps.
+    {
+        Course c;
+        c.rig.config.leg_tuning[0].plan_ahead_s = 1.f;
+        c.mixed[3].pos.y = -0.8f;  // lifted into swing
+        assert(c.run() && c.commit(true));
+        c.key.ns = c.prev.key.ns + 4166667;  // 240 fps
+        c.frame.body_pos.z += 0.44;          // legal under continuous(), 105.6 m/s raw velocity
+        assert(c.run() && c.casts == 1);
+    }
+    const struct { int64_t dt_ns; int expected_active; } rates[] = {
+        {33333333, 7}, {16666667, 15}, {8333333, 30}, {4166667, 60},
+    };
+    for (const auto& r : rates) {
+        Course c;
+        assert(c.run());
+        std::copy_n(c.mixed, c.rig.count, c.post);
+        assert(finish(c.rig, c.key, c.frame, c.prev, c.trial, c.mixed, c.post, true));
+        c.prev = c.trial;
+        c.status = GroundStatus::Unknown;
+        for (int i = 0; i < r.expected_active + 2; ++i) {
+            ++c.key.counter;
+            ++c.key.step;
+            c.key.ns += r.dt_ns;
+            const bool active = c.run();
+            assert(active == (i < r.expected_active));
+            std::copy_n(c.mixed, c.rig.count, c.post);
+            const bool wrote = finish(c.rig, c.key, c.frame, c.prev, c.trial, c.mixed, c.post, active);
+            c.prev = wrote ? c.trial : Plan{};
+        }
+    }
+
+    // 8. Direct step() calls with NaN / zero scale / zero plan_ahead / bad hit / zero rest return inactive cleanly.
+    {
+        Course c;
+        CreatureState s{};
+        auto ok_hit = [](void*, double, double, double, float) -> GroundSample { return {GroundStatus::Hit, 0.2f, {0, 1, 0}}; };
+        auto bad_hit_y = [](void*, double, double, double, float) -> GroundSample { return {GroundStatus::Hit, nan_value, {0, 1, 0}}; };
+        auto bad_hit_n = [](void*, double, double, double, float) -> GroundSample { return {GroundStatus::Hit, 0.2f, {0, 0, 0}}; };
+        std::copy_n(c.mixed, c.rig.count, c.scratch);
+        FrameInput bad_scale = c.frame;
+        bad_scale.body_scale.y = 0;
+        assert(!step(c.rig.config, s, bad_scale, c.scratch, c.rig.count, ok_hit, nullptr).active);
+        FrameInput bad_pos = c.frame;
+        bad_pos.body_pos.x = nan_value;
+        assert(!step(c.rig.config, s, bad_pos, c.scratch, c.rig.count, ok_hit, nullptr).active);
+        RigConfig bad_cfg = c.rig.config;
+        bad_cfg.leg_tuning[0].plan_ahead_s = 0;
+        assert(!step(bad_cfg, s, c.frame, c.scratch, c.rig.count, ok_hit, nullptr).active);
+        assert(!step(c.rig.config, s, c.frame, c.scratch, c.rig.count, bad_hit_y, nullptr).active);
+        assert(!step(c.rig.config, s, c.frame, c.scratch, c.rig.count, bad_hit_n, nullptr).active);
+        c.scratch[1].rest = {0, 0, 0, 0};
+        assert(!step(c.rig.config, s, c.frame, c.scratch, c.rig.count, ok_hit, nullptr).active);
+    }
+}
 void cold_start() {
     Course c;
     c.status = GroundStatus::Unknown;
@@ -491,6 +699,7 @@ int main() {
     loose_turns();
     spine_and_rooms();
     rejected_state_and_fades();
+    reference_cases();
     cold_start();
     std::thread a(transient), b(transient);
     a.join();
