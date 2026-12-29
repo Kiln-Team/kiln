@@ -175,7 +175,7 @@ json content_definition(const registry::EntryRef& ref, const registry::EntryDefi
     if (!spec) return fail("unknown registry " + ref.registry);
     for (const auto& [field, value] : d.constructor_values) {
         const auto* f = spec->field(field);
-        if (!f || f->read_only || field.find('[') != std::string::npos || value.kind == registry::Value::None) continue;
+        if (!f || !takes_first_value(*f) || field.find('[') != std::string::npos || value.kind == registry::Value::None) continue;
         std::string reason;
         // An inherited unproven field stays as the base's bytes. Explicit unproven writes were already refused by the stage.
         if (in.regmap->mapping(ref.registry, field, &reason) != registry::map::Mapping::Mapped) continue;
@@ -474,6 +474,39 @@ void refuse_definition(RegistryLive& in, const registry::EntryRef& ref, const st
     }
     in.pre_refused.push_back(r);
 }
+// A restart field of an item or recipe a mod adds stays its like entry's (takes_first_value). A value a mod gives it, in the add
+// or in a later edit, is refused alone and named: the entry itself is made.
+void refuse_restart_values(RegistryLive& in) {
+    for (const auto& [ref, d] : in.result.definitions) {
+        if (front_end_definition(d) || registry_entry_backend(ref.registry) != EntryBackend::Content) continue;
+        const auto* spec = in.schema->registry(ref.registry);
+        if (!spec) continue;
+        auto refuse = [&](const std::string& mod, const std::string& source, registry::Stage stage, uint32_t n, const std::string& field) {
+            in.result.refused.push_back({mod, source, stage, n,
+                                         ref.registry + "[" + ref.id + "]." + field + ": the game's start writes this field, and only for the game's own entries; "
+                                         "the new entry keeps the value of " + d.like + ". This value was not applied",
+                                         "", ref.registry, ref.id, field});
+        };
+        auto restart = [&](const std::string& field) {
+            const auto* f = spec->field(field);
+            return f && !f->read_only && !takes_first_value(*f);
+        };
+        for (const auto& mod : in.mods)
+            for (const auto& batch : mod.batches)
+                for (const auto& e : batch.edits)
+                    if (e.entry == registry::EntryOp::Add && e.registry == ref.registry && e.add_id == ref.id)
+                        for (const auto& [field, value] : e.add_fields)
+                            if (restart(field)) refuse(mod.id, batch.source, batch.stage, e.n, field);
+        for (auto it = in.result.fields.lower_bound({ref.registry, ref.id, ""});
+             it != in.result.fields.end() && it->first.registry == ref.registry && it->first.id == ref.id;) {
+            if (!restart(it->first.field)) { ++it; continue; }
+            for (const auto& row : it->second.chain)
+                if (!row.mod.empty()) refuse(row.mod, row.source, row.stage, row.n, it->first.field);
+            in.boot_fields.erase(it->first);
+            it = in.result.fields.erase(it);
+        }
+    }
+}
 // What the install-wide compatibility record pins for an entry (entry_compat.h): its identity and its structural base. A loot
 // entry is its item's random loot: its identity is the item's, and what it is like (where and how it drops) is no structure a
 // save holds, so a mod may change it; the item's own entry pins the item's base.
@@ -564,6 +597,7 @@ void registry_entries_prepare(RegistryLive* target) {
                         body["registryFields"][field] = value->second.to_json();
                 }
             }
+            refuse_restart_values(in);
             break;
         }
         for (const auto& [ref, why] : failures) refuse_definition(in, ref, why);

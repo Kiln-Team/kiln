@@ -36,6 +36,11 @@ inline constexpr char kFrontEndSource[] = "front-end:";
 inline constexpr char kPackFrontEnd[] = "a data pack's";
 inline bool front_end_definition(const registry::EntryDefinition& d) { return d.source.rfind(kFrontEndSource, 0) == 0; }
 
+// Whether an item or recipe a mod adds can get a first value of this field, written into its own copy before it is published.
+// Not a read-only field, nor one the game's start writes (restart: only the game's own entries have game data there): the copy
+// keeps its like entry's. registry_entries.cpp writes the definition's fields by this, registry_live.cpp refuses any other.
+inline bool takes_first_value(const registry::FieldSpec& f) { return !f.read_only && f.applies != registry::Applies::Restart; }
+
 // A definition an older front-end made (kiln.gamedata define, NewContent.Register, a pack's add list, a block).
 struct FrontEndEntry {
     bool gamedata = false;  // section is a KILN_GD_* section; else kind is KILN_CONTENT_ITEMS / RECIPES
