@@ -997,6 +997,30 @@ void test_limits_and_refusals() {
 void test_budget() {
     CHECK(ksm::kBudgetLimitUs == 400);
 
+    // One expensive local head can fill the slice. A steady stream of arrivals must not
+    // keep an already waiting character at rest forever, even with no spare time.
+    for (int64_t own_cost : {400'000, 200'000}) {
+        ksm::Budget budget;
+        int64_t ns = 0;
+        int regular = 0;
+        for (uint64_t frame = 0; frame < 12; ++frame) {
+            const ksm::BudgetCandidate rows[] = {{1, false, false, 0.02}, {2, true, false, 0.02},
+                                                 {10 + frame, false, false, 0.02}};
+            int calls = 0;
+            budget.run(rows, 3, [&] { return ns; }, [&](uint64_t id, double) {
+                if (!calls++) CHECK(id == 2);
+                if (id == 1) ++regular;
+                ns += id == 2 ? own_cost : 200'000;
+            }, [](uint64_t) {});
+            CHECK(calls >= 1 && calls <= 2);
+            budget.prune_unseen();
+        }
+        CHECK(regular >= 3);
+        budget.run(nullptr, 0, [&] { return ns; }, [](uint64_t, double) {}, [](uint64_t) {});
+        budget.prune_unseen(0);
+        CHECK(budget.tracked_count() == 0);
+    }
+
     // Case A: 10 characters, 50 us per step (limit 400 us -> 8 step per frame, 2 wait).
     {
         ksm::Budget budget;

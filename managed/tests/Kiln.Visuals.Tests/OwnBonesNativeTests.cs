@@ -240,6 +240,37 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         Assert.Empty(_parents);
     }
 
+    private sealed class BonesBackend(IKilnBackend inner, nint table) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool OnServerWorldThread => inner.OnServerWorldThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public nint Service(string name, uint minVersion) => name == OwnBonesNative.Service ? table : inner.Service(name, minVersion);
+    }
+
+    [Theory]
+    [InlineData(71, false, false)]
+    [InlineData(72, true, false)]
+    [InlineData(79, true, false)]
+    [InlineData(80, true, true)]
+    [InlineData(88, true, true)]
+    public void ServiceLookupRespectsTheOriginalPrefixAndOptionalTail(int size, bool parents, bool rest)
+    {
+        var previous = Backend.Current;
+        try
+        {
+            _table->Header.Size = (uint)size;
+            Backend.Current = new BonesBackend(previous, (nint)_table);
+            var sink = new OwnBonesNative(null);
+            sink.SendSkeleton(Enumerable.Range(-1, 102).Select(i => (long)i).ToList());
+            Assert.Equal(parents ? 102 : 0, _parents.Length);
+            Assert.Equal(rest, sink.SendPlayerRest(new OwnBonesNative.RestJointRow[102]));
+        }
+        finally { Backend.Current = previous; }
+    }
+
     [Fact]
     public void PlayerRestReachesNativeAndLivesWithOlder72ByteTable()
     {

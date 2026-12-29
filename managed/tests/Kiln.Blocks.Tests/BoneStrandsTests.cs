@@ -435,6 +435,30 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
+    public void Bad_bone_rows_are_refused_before_registering_a_set()
+    {
+        var bytes = BoneStrands.EncodeKbones(Guid.NewGuid(), 1,
+            [("a0", 17, (0, 0, 0), (0, 0, 0, 1)), ("a1", 102, (0, -0.05, 0), (0, 0, 0, 1))],
+            [new StrandBlock { RootJoint = "a0", TipJoint = "a1" }], []);
+        var bad = new Action<byte[]>[]
+        {
+            b => b.AsSpan(12, 16).Clear(),
+            b => b[96 + 44] = 144,
+            b => b[144 + 4] = (byte)'0',
+            b => b[144] = 0xff,
+            b => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(48 + 32), float.NaN),
+            b => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(48 + 32), 2),
+            b => BinaryPrimitives.WriteSingleLittleEndian(b.AsSpan(96 + 24), -0.06f),
+        };
+        foreach (var corrupt in bad)
+        {
+            var copy = (byte[])bytes.Clone();
+            corrupt(copy);
+            Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(copy));
+        }
+    }
+
+    [Fact]
     public void Managed_reader_roundtrips_KST1_and_refuses_corrupt_files()
     {
         var skel = new Guid("11223344-5566-7788-99aa-bbccddeeff00");
@@ -596,6 +620,11 @@ public sealed class BoneStrandsTests : IDisposable
         BinaryPrimitives.WriteSingleLittleEndian(badBindQuat.AsSpan(kstPos + 24 + 12), 0f);
         Assert.Contains("direction", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(badBindQuat)).Message);
 
+        // A support is active even when its bit was omitted from collider_mask.
+        var excluded = (byte[])okHighBody.Clone();
+        excluded[st0At + 13] = 5;
+        Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet(excluded));
+
         // colliderOrder & collider bounds in managed reader
         var kbnPrefix = bytes[..kstPos];
         var s32 = parsed.Strands[0].Settings;
@@ -604,6 +633,9 @@ public sealed class BoneStrandsTests : IDisposable
             bind5,
             [new BoneStrands.Kst1BodyInput(null, [(102, 104, 1u, 0, BoneStrands.SupportNone, 0, (0f, 0f, -1f), s32)],
                 [(102, 102, (0f, 0f, 0f), (0f, 0f, 0f), 0.1f)])], []);
+        Assert.Contains("same or a later strand", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. kbnPrefix, .. badColOrder])).Message);
+        badColOrder[st0At - kstPos + 4] = 0;
+        badColOrder[st0At - kstPos + 12] = BoneStrands.SupportOwnCollider;
         Assert.Contains("same or a later strand", Assert.Throws<InvalidDataException>(() => BoneCooked.ReadSet([.. kbnPrefix, .. badColOrder])).Message);
 
         var badColRad = BoneStrands.EncodeKst1(

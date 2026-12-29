@@ -1750,6 +1750,35 @@ class StrandCookTests(unittest.TestCase):
         _rest_pose_gltf(mod2 / "models/f_rest.glb", world_pos_own=own_world, extra_rot={"h0": TB.quat((1, 0, 0), 20.0)})
         self.assertTrue(recipe.needs_cook(cp2))
 
+    def test_rest_cannot_collapse_a_short_link_or_move_a_joint_out_of_range(self):
+        mod = self.make_mod("short")
+        own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.0005, 0))]
+        spec = [{"rootJoint": "a", "tipJoint": "b"}]
+        model = _strand_gltf(mod / "models/a.glb", own, ["a", "b"])
+        for y in (0, math.nan):
+            rest = _rest_pose_gltf(mod / "models/rest.gltf", [own[0], ("b", "a", (0, y, 0))])
+            with self.subTest(y=y), self.assertRaisesRegex(BS.BoneSetError, "female.rest"):
+                BS.read(model, self.player, MOD, "a", strands=spec, female={"rest": rest}, where="boneSets.a")
+        far = _rest_pose_gltf(mod / "models/far.gltf", [("a", "j17_Head", (0, 101, 0)), own[1]])
+        with self.assertRaisesRegex(BS.BoneSetError, "100 m"):
+            BS.read(far, self.player, MOD, "a", strands=spec, where="boneSets.a")
+
+    def test_scaled_rest_collider_uses_both_ends_and_names_the_field(self):
+        mod = self.make_mod("scale")
+        own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0)), ("pin", "j17_Head", (0, 0, 0))]
+        model = _strand_gltf(mod / "models/a.glb", own, ["a", "b"])
+        end = dict(joint="pin", x=0, y=0, z=0, radius=0.5)
+        for scale, col, reason in (
+            (19, dict(type="sphere", **end), "not at scale 1"),
+            (20, dict(type="sphere", **end), r"colliders\[0\].*radius.*10 m"),
+            (38, dict(type="capsule", a=end, b=dict(end, joint="j17", y=0.2)), "not at scale 1"),
+            (39, dict(type="capsule", a=end, b=dict(end, joint="j17", y=0.2)), r"colliders\[0\].*radius.*10 m"),
+        ):
+            rest = _rest_pose_gltf(mod / "models/rest.gltf", own, own_scale={"pin": (scale, 1, 1)})
+            spec = [{"rootJoint": "a", "tipJoint": "b", "colliders": [col]}]
+            with self.subTest(scale=scale), self.assertRaisesRegex(BS.BoneSetError, reason):
+                BS.read(model, self.player, MOD, "a", strands=spec, female={"rest": rest}, where="boneSets.a")
+
     def test_rest_and_female_refusals(self):
         mod = self.make_mod("rest_refuse")
         own_world = [
