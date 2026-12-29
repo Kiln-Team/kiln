@@ -240,6 +240,8 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
 
 ## CreatureFeet `0.2.83` — The generic foot solver on this game client's creatures.
+- `static Landing(EntityId creature, int leg) -> FootLanding` `1.0.0` — Plan for a zero-based leg in `FeetBlock.Legs` at the last client Post.
+- `static Landings(EntityId creature, Span<FootLanding> destination) -> int` `1.0.0` — Reads one client Post snapshot in leg order.
 - `static TargetHeight(EntityId creature, int leg) -> float?` — The world Y in metres the look ahead gave this foot before the game's plane blend, as of the last completed client step.
 
 ## CreatureFlightStates `0.2.58` — The declared flight animation state IDs from the body's cooked graph.
@@ -322,7 +324,9 @@ enum: None, NativeNpcBubble, NativeNpcMenu, CreatureBubble, CreatureTalkMenu
 - `LeadSeconds { get; init; } -> double` `0.2.83` — Seconds to look ahead along a swinging foot's horizontal motion, from 0 (default, off) to 0.6.
 - `LeadSecondsByFoot { get; init; } -> IReadOnlyDictionary<string, double>?` `0.2.83` — Override `FeetBlock.LeadSeconds` by the last joint name of each chosen leg.
 - `Legs { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — Each leg: its joints from the one the solver starts with down to the foot, `["thigh_L", "shin_L", "toe_L"]`.
+- `Mode { get; init; } -> string?` `1.0.0` — Omitted or game keeps the generic solver.
 - `Off { get; init; } -> IReadOnlyList<string>?` — States in which the solver rests, such as a jump.
+- `Plans { get; init; } -> IReadOnlyDictionary<string, LegPlanBlock>?` `1.0.0` — Plans keyed by the exact last joint of each chain.
 - `Settings { get; init; } -> Json.Nodes.JsonObject?` — The game's `FeetIKSettings`, field by field; what you leave out is Kiln's for a four-legged creature.
 - `Strength { get; init; } -> string?` — A number of your own that sets how much of the solver shows: 0 none, 1 all.
 
@@ -341,6 +345,18 @@ enum: Game, Mod
 - `Looks { get; init; } -> FlightLooks` `1.0.0` — Who picks the looks.
 - `Takeoff { get; init; } -> string?` — A one-shot takeoff state.
 - `Touchdown { get; init; } -> string?` — A one-shot touchdown state.
+
+## FootLanding `1.0.0` — A fresh per-leg observation.
+- `BlendWeight { get; } -> float` — Share of the planner in the host fade, zero to one.
+- `Height { get; } -> double?` — World Y of the planned surface in metres.
+- `Normal { get; } -> Vector3?` — World unit surface normal.
+- `Point { get; } -> WorldPosition?` — World metres.
+- `Settings { get; } -> LegPlanBlock?` — Settings while the client tracks this leg.
+- `State { get; } -> FootPlanState` — Whether the foot stands, swings or follows the game's own pose.
+- `SwingPhase { get; } -> float` — Progress from lift-off (0) to landing (1).
+
+## FootPlanState `1.0.0` — How the client placed a leg in the last completed step.
+enum: Fallback, Stance, Swing
 
 ## GoToTask `1.0.0` — Walk to a place and stay there for the window (capability `routines.anchors`).
 - `DisplayName { get; } -> string` — "Go to market".
@@ -394,6 +410,56 @@ enum: Box, Capsule, Sphere
 - `States { get; init; } -> IDictionary<AnimState, Clip>?` `0.2.74` — An animation or blend of its own for states of this animation, in place of `LayerBlock.Clip`, `LayerBlock.Blend` and...
 - `Weight { get; init; } -> double?` — How strongly the layer applies.
 
+## LegHingeBlock `1.0.0` — A bend about an axis that turns with the joint above.
+- `Axis { get; init; } -> Vector3?` — Right-hand rotation axis as it lies in the standing rig.
+- `FoldWeight { get; init; } -> double?` — Signed contribution to the fold, from -10 to 10.
+- `MaxDegrees { get; init; } -> double?` — Required upper bend limit in degrees relative to the standing rig.
+- `MinDegrees { get; init; } -> double?` — Required lower bend limit in degrees relative to the standing rig.
+
+## LegPlanBlock `1.0.0` — One chain in `FeetBlock.Plans`.
+- `AnkleIndex { get; init; } -> int?` — Index in the leg of the joint reached by the fold.
+- `BlendInSeconds { get; init; } -> double` — Seconds to take over from the game.
+- `BlendOutSeconds { get; init; } -> double` — Seconds to return to the game.
+- `ClipFoldSpeedShare { get; init; } -> double?` — Cap on extra fold speed in the direction of the clip's motion, as a share of its joint speed.
+- `CrestLiftTaper { get; init; } -> double?` — Share of clip lift trimmed over a crest while preserving swing clearance.
+- `FootAlignPhase { get; init; } -> double?` — Fraction at each end of swing for leaving and taking the ground slope.
+- `FootSlopeWeight { get; init; } -> double?` — Strength of alignment to the ground normal.
+- `FootSmoothingPerSecond { get; init; } -> double?` — Filter rate in inverse seconds for the foot's vertical offset from the clip.
+- `Hinges { get; init; } -> IReadOnlyDictionary<string, LegHingeBlock>?` — Every interior joint, keyed by its exact name.
+- `LandThresholdMetres { get; init; } -> double?` — Animated height above standing in metres at which the foot returns to stance.
+- `LevelDeadZoneMetres { get; init; } -> double?` — Vertical error ignored on level ground in metres.
+- `LiftThresholdMetres { get; init; } -> double?` — Animated height above standing in metres at which the foot leaves stance.
+- `LockPhase { get; init; } -> double?` — Fraction of swing after which the landing target stops moving, from zero to one.
+- `MaxAimDegreesPerSecond { get; init; } -> double` — Speed limit on the hip or shoulder aim correction in degrees per second.
+- `MaxFoldDegreesPerSecond { get; init; } -> double?` — Speed limit on the coupled hinge fold in degrees per second.
+- `MaxFoldDeltaDegrees { get; init; } -> double?` — Limit in degrees on the fold added to the clip pose.
+- `MaxFootDegreesPerSecond { get; init; } -> double?` — Speed limit on the foot orientation correction in degrees per second.
+- `MaxFootPitchDegrees { get; init; } -> double` — Maximum slope correction in pitch, in degrees.
+- `MaxFootRollDegrees { get; init; } -> double` — Maximum slope correction in roll, in degrees.
+- `MaxGroundDeltaMetres { get; init; } -> double?` — Largest accepted height difference in metres between a ground hit and the body origin, up or down.
+- `MaxHipSwingDegrees { get; init; } -> double` — Maximum hip or shoulder aim change from the mixed clip in degrees.
+- `MaxLiftMetres { get; init; } -> double?` — Cap on the extra lift over an obstacle in metres.
+- `MaxPlantPullMetres { get; init; } -> double?` — Maximum horizontal pull from the clip position in stance in metres.
+- `MaxReachMetres { get; init; } -> double?` — Maximum base to ankle distance in rig metres.
+- `MaxStepDownMetres { get; init; } -> double?` — Maximum downward target shift from the clip in metres.
+- `MaxStepUpMetres { get; init; } -> double?` — Maximum upward target shift from the clip in metres.
+- `MinFoldDegreesPerSecond { get; init; } -> double?` — Speed in degrees per second below which the clip's share cannot slow the fold further.
+- `MinReachMetres { get; init; } -> double?` — Minimum base to ankle distance in rig metres.
+- `PairGroup { get; init; } -> int?` — Longitudinal group, zero through three.
+- `PlanAheadSeconds { get; init; } -> double` — Initial time to landing in seconds.
+- `PlantLock { get; init; } -> double?` — Horizontal hold on uneven ground in stance, zero for free and one for fully anchored.
+- `RayMaxDownMetres { get; init; } -> double?` — Total downward ray length from its start in metres.
+- `RayStartAboveMetres { get; init; } -> double?` — Height of the ground ray start above its reference point in metres.
+- `RestFootHeightMetres { get; init; } -> double?` — Standing height of the end joint in rig metres.
+- `Side { get; init; } -> int?` — Left (zero) or right (one).
+- `Sprawling { get; init; } -> bool` — Use the planner's sprawling gait for a leg that reaches sideways.
+- `StanceDistalFoldScale { get; init; } -> double` — Share of the second hinge's fold when standing, from zero to one.
+- `StanceGroundRatePerSecond { get; init; } -> double?` — Refresh rate in inverse seconds for ground height and normal under a standing foot.
+- `StanceReleasePhase { get; init; } -> double?` — Fraction of swing used to release the planted horizontal offset after lift-off.
+- `SwingArcSmooth { get; init; } -> double?` — Blend from linear to smoothstep interpolation of the vertical swing arc.
+- `SwingHeightMetres { get; init; } -> double` — Clearance over a mid-swing obstacle in metres.
+- `TargetSmoothingPerSecond { get; init; } -> double?` — Landing height adjustment rate in inverse seconds.
+
 ## LiveHitShape `0.2.80` — Live runtime state of one child hit-shape part on a spawned creature (`CreatureHitShapes.Get`).
 - `Active { get; } -> bool` — True when the child entity currently exists with its collider toggle active.
 - `DamageFactor { get; } -> float` — Damage multiplier applied to hits on this part.
@@ -427,14 +493,3 @@ enum: Box, Capsule, Sphere
 - `StretchLimit { get; init; } -> double?` `0.2.83` — How far a link may stretch relative to its rest length, 1 to 2 (the game's own chains use 1 to 1.3; higher values warn).
 - `TipJoint { get; init; } -> string` — The last joint, below the root.
 - `Wind { get; init; } -> double?` `0.2.82` — How much of the game's breeze moves the chain while the body stands: 0 or null for none, 1 about as the game's cloth...
-
-## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
-- `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.
-- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
-- `Gravity { get; init; } -> double` — m/s2 downwards (known to work in [0, 50]).
-- `MassKg { get; init; } -> double` — The whole cloth's mass in kg, above 0 (known to work in [0.001, 100]), spread over its particles by the area around...
-- `Mesh { get; init; } -> int` — The glTF mesh, by its index in the file.
-- `ParticleIds { get; init; } -> IReadOnlyList<int>?` — One id (0 or more) per POSITION element of the primitive.
-- `Pin { get; init; } -> IReadOnlyList<double>` — One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang...
-- `Primitive { get; init; } -> int` — The primitive of that mesh, by its index.
-- `Stiffness { get; init; } -> double` — One stiffness for stretch and bend (known to work in (0, 1]).

@@ -1,5 +1,16 @@
 # Blocks (Kiln.Blocks): npc, part 2 of 2
 
+## ModelClothBlock `0.2.17` — One primitive of a body's model the game simulates as cloth.
+- `Colliders { get; init; } -> IReadOnlyList<ClothColliderBlock>` — What it does not pass through.
+- `Damping { get; init; } -> double` — Known to work in [0, 0.99].
+- `Gravity { get; init; } -> double` — m/s2 downwards (known to work in [0, 50]).
+- `MassKg { get; init; } -> double` — The whole cloth's mass in kg, above 0 (known to work in [0.001, 100]), spread over its particles by the area around...
+- `Mesh { get; init; } -> int` — The glTF mesh, by its index in the file.
+- `ParticleIds { get; init; } -> IReadOnlyList<int>?` — One id (0 or more) per POSITION element of the primitive.
+- `Pin { get; init; } -> IReadOnlyList<double>` — One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang...
+- `Primitive { get; init; } -> int` — The primitive of that mesh, by its index.
+- `Stiffness { get; init; } -> double` — One stiffness for stretch and bend (known to work in (0, 1]).
+
 ## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
 - `AI { get; init; } -> PartRef<AIBlock>?` — How he behaves, as `AIBlock` says it for a creature.
 - `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.

@@ -240,6 +240,7 @@ enum: Unknown, Skin, Hair, Eyes, EyeBrows, Beard
 - `static CanOpenFor(EntityId player) -> bool` — On the server tick thread, checks whether the player's game can be asked to open the barber screen.
 - `const Capability = "ui.character_editor" -> string` — Capability name for character editor lifecycle hooks and draft editing.
 - `static ClearPreview() -> void` — Clears every 3D draft preview override owned by the calling mod, its `CharacterEditor.SetPreviewShape` too.
+- `static ClearTabOrder() -> void` — Removes every tab order set by the calling mod with `CharacterEditor.SetTabOrder`.
 - `static ClearTabs() -> void` — Removes every native tab owned by the calling mod.
 - `static CurrentCharacter { get; } -> CharacterKey` — The new character's identity while the main-menu character creator is open, or `CharacterKey.None` otherwise.
 - `static CurrentLook { get; } -> CharacterLook?` — The current draft `CharacterLook` (including any staged non-vanilla look overlay) while an editor is open, or null...
@@ -270,9 +271,16 @@ enum: Unknown, Skin, Hair, Eyes, EyeBrows, Beard
 - `static SetPreview(VisualOverride entry) -> void` — Previews a body-slot override (`VisualSlot.Skin`, `VisualSlot.EyeBrows`, `VisualSlot.Eyes`, `VisualSlot.Hair`, or...
 - `static SetPreviewShape(BodyShape? shape) -> void` — Shows a body shape on the figure in the game's character previews without staging it: the creator, the barber, the...
 - `static SetTab(EditorTab tab) -> IDisposable` — Registers or updates a native customization tab owned by the calling mod.
+- `static SetTabOrder(IReadOnlyList<EditorTabRef> order, CharacterEditorShow modes = CharacterEditorShow.Both) -> IDisposable` — Sets a preferred order for all tabs (the game's and mods') in the character creator and/or barber.
+- `static TabOrder { get; } -> IReadOnlyList<EditorTabRef>` — The current tab order of the open editor (the game's tabs and registered mod tabs, with any tabs under More listed...
 
 ## CharacterEditorCamera `1.0.0` — Camera framing the preview uses when the player switches to a mod's native tab.
 enum: Default, FullBody, Head, Eyes
+
+## CharacterEditorDraftResetEvent `1.0.0` — Raised on the client after the player presses Reset at the barber and Kiln restores the draft.
+- `DisplayName { get; } -> string` — Short description, never empty.
+- `Look { get; } -> CharacterLook` — The restored draft, including the character's last known size as in `CharacterEditor.CurrentLook`.
+- `Mode { get; } -> CharacterEditorMode` — Which customization screen reset the draft.
 
 ## CharacterEditorFinishedEvent `1.0.0` — Raised on the client when the character creator or the in-game barber closes (either finished/applied or cancelled).
 - `Applied { get; } -> bool` — True when the player created the character (Creator) or clicked Apply (Barber); false when cancelled or closed...
@@ -522,8 +530,39 @@ enum: Own, Loading, Chosen, Refused
 - `Id { get; init; } -> string` — The tab's id, unique within the mod: `CharacterEditor.SetTab` with the same id updates the tab in place.
 - `Modes { get; init; } -> CharacterEditorShow` — Which screens show the tab.
 - `Order { get; init; } -> int` — Where the tab sorts among the mod tabs: lower first.
+- `Place { get; init; } -> EditorTabPlace?` — Where this tab asks to stand in the tab bar (first, last, before or after another tab).
 - `Rows { get; init; } -> IReadOnlyList<EditorRow>` — The rows drawn in the tab, top to bottom.
 - `Title { get; init; } -> string` — The tab's title.
+
+## EditorTabPlace `1.0.0` — A requested position for a custom `EditorTab` in the creator or barber tab bar (`EditorTab.Place`).
+- `static After(EditorTabRef target) -> EditorTabPlace` — Place the tab immediately after `target`.
+- `static Before(EditorTabRef target) -> EditorTabPlace` — Place the tab immediately before `target`.
+- `DisplayName { get; } -> string` — Short description, never empty.
+- `Equals(EditorTabPlace? other) -> bool`
+- `static First { get; } -> EditorTabPlace` — Place the tab first in the tab bar.
+- `static Last { get; } -> EditorTabPlace` — Place the tab last in the tab bar.
+- `static operator !=(EditorTabPlace? left, EditorTabPlace? right) -> bool` — Inequality operator.
+- `static operator ==(EditorTabPlace? left, EditorTabPlace? right) -> bool` — Equality operator.
+
+## EditorTabRef `1.0.0` — Identifies a game tab such as `EditorTabRef.Body` or a mod tab created with `EditorTabRef.Mod`.
+- `static Beard { get; } -> EditorTabRef` — The game's Beard style tab.
+- `static BeardColor { get; } -> EditorTabRef` — The game's Beard colour tab.
+- `static Body { get; } -> EditorTabRef` — The game's Body / preset tab.
+- `DisplayName { get; } -> string` — Short description, never empty.
+- `Equals(EditorTabRef? other) -> bool` — Compares two tab references; mod ids compare case-insensitively and tab ids compare ordinally.
+- `static EyeBrows { get; } -> EditorTabRef` — The game's Eyebrow colour tab.
+- `static Eyes { get; } -> EditorTabRef` — The game's Eye colour tab.
+- `GameTab { get; } -> CharacterEditorTabIcon?` — The built-in tab, or null for a mod tab.
+- `static Hair { get; } -> EditorTabRef` — The game's Hairstyle tab.
+- `static HairColor { get; } -> EditorTabRef` — The game's Hair colour tab.
+- `static Mod(string modId, string tabId) -> EditorTabRef` — Refers to a mod's custom tab by mod id and `EditorTab.Id`.
+- `ModId { get; } -> string?` — The owning mod's id, or null for a game tab.
+- `static Name { get; } -> EditorTabRef` — The game's Name tab (creator only).
+- `static operator !=(EditorTabRef? left, EditorTabRef? right) -> bool` — Inequality operator.
+- `static operator ==(EditorTabRef? left, EditorTabRef? right) -> bool` — Equality operator.
+- `static Skin { get; } -> EditorTabRef` — The game's Skin colour tab.
+- `TabId { get; } -> string?` — The mod's `EditorTab.Id`, or null for a game tab.
+- `static Voice { get; } -> EditorTabRef` — The game's Voice tab.
 
 ## EditorTile `1.0.0` — One visual tile inside an `EditorTilesRow`.
 - `EditorTile(string Label, Color? Color = null, EditorImage? Image = null)`
