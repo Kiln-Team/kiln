@@ -423,12 +423,14 @@ public static partial class Build
         var pending = Jobs.ToArray();
         Jobs.Clear();
         foreach (var job in pending) job.EndSession();
+        RestoredCopy.Clear();
         EndHistory();
     }
     private static void PumpJobs(in TickInfo tick)
     {
         // Undo/redo first: each paced reversal has its own CellsPerTick a tick, beside the jobs' shared budget.
         RunHistorySteps();
+        RestoredCopy.Tick();
         var budget = _jobSettings.CellsPerTick;
         var paused = _jobSettings.MinimumTicksPerSecond > 0 && tick.WallDeltaMs > 1000 / _jobSettings.MinimumTicksPerSecond;
         PumpOwnPaced(paused);

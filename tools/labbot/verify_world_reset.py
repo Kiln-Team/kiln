@@ -85,7 +85,8 @@ ap.add_argument("--no-base", action="store_true", help="skip placing a new Flame
 ap.add_argument("--no-released", action="store_true", help="skip the 4th 'released' (Build.Release) site")
 ap.add_argument("--trees", action="store_true", help="also remove natural trees/bushes at base, near-kept, far, "
                 "gamesave (BuildFlags.GameSave) and released (Build.Release), and verify kept ones stay gone while "
-                "gamesave, released and untouched control plants stand")
+                "gamesave, released and untouched control plants stand. Undo two more removals and count plants "
+                "within 0.5 m after reset and restart. Require one inside the base and at most one outside")
 ap.add_argument("--expect", type=parse_expect, default={}, help="kept | lost | comma-separated kind=kept|lost (e.g. terrain=lost,blocks=lost,water=kept)")
 a = ap.parse_args()
 SITES = BASE_SITES if a.no_released else BASE_SITES + ("released",)
@@ -181,18 +182,25 @@ TREE_SPOTS = {
     "gamesave": ((48, 48, 30), (30, 64, 30), (-16, 70, 30), (-32, 40, 30)),
     "released": ((8, 48, 30), (-8, 64, 30), (24, 64, 30), (-32, 40, 30)),
 }
+UNDO_SPOTS = {
+    "undo": ((-24, 34, 32), (30, 64, 40), (0, 0, 100)),
+    "undo-base": TREE_SPOTS["base"] + ((0, 0, 28),),
+}
 
 
 def read_tree(bot, place):
     got = ww(bot, f"tree-read {place}")
     said = dict(re.findall(r"(\w+)=(\w+)", got))
-    return {"stands": said["stands"] == "True", "other": said["other"] == "True",
+    read = {"stands": said["stands"] == "True", "other": said["other"] == "True",
             "there": int(said["there"]), "around": int(said["around"])}
+    if place in UNDO_SPOTS:
+        read.update({k: int(said[k]) for k in ("matches", "baked", "copies")})
+    return read
 
 
-def read_trees(bot, tag):
+def read_trees(bot, tag, plants):
     reads = {}
-    for place, t in trees.items():
+    for place, t in plants.items():
         go(bot, round(t["x"]) + 3, round(t["z"]) + 3)
         time.sleep(8)
         reads[place] = read_tree(bot, place)
@@ -257,10 +265,12 @@ if not a.no_released:
     ww(bot, "release-site released")
 
 trees, tree_reads = {}, {}
+undo_trees, undo_reads = {}, {}
 if a.trees:
     ww(bot, "trees-clear")
     tree_reads["removed"] = {}
-    for place, spots in TREE_SPOTS.items():
+    undo_reads = {"removed": {}, "undone": {}}
+    for place, spots in {**TREE_SPOTS, **UNDO_SPOTS}.items():
         for dx, dz, r in spots:
             go(bot, ax + dx, az + dz)
             time.sleep(6)
@@ -270,13 +280,23 @@ if a.trees:
         else:
             raise SystemExit(f"no natural tree or bush to remove for {place}")
         said = dict(re.findall(r"(\w+)=(\S+)", got))
-        trees[place] = {"x": float(said["x"]), "y": float(said["y"]), "z": float(said["z"]),
-                        "name": said["name"], "other": said["other"]}
+        target = {"x": float(said["x"]), "y": float(said["y"]), "z": float(said["z"]),
+                  "name": said["name"], "other": said["other"]}
         if place == "released":
             ww(bot, "release-tree released")
         time.sleep(2)
-        tree_reads["removed"][place] = read_tree(bot, place)
+        removed = read_tree(bot, place)
+        if place in UNDO_SPOTS:
+            undo_trees[place] = {**target, "family": said["family"]}
+            undo_reads["removed"][place] = removed
+            ww(bot, f"undo-tree {place}")
+            time.sleep(2)
+            undo_reads["undone"][place] = read_tree(bot, place)
+        else:
+            trees[place] = target
+            tree_reads["removed"][place] = removed
     say("trees removed:", json.dumps(tree_reads["removed"]))
+    say("trees undo:", json.dumps(undo_reads))
 
 # ---- Phase 2: shorten reset timer (unless 1800 s), stay ONLINE far away, return and read live voxels + water -------
 if a.reset != 1800:
@@ -306,7 +326,8 @@ go(bot, ax + 30, az + 16)
 time.sleep(8)
 after = read_sites(bot, "after")
 if a.trees:
-    tree_reads["after"] = read_trees(bot, "after")
+    tree_reads["after"] = read_trees(bot, "after", trees)
+    undo_reads["after"] = read_trees(bot, "undo after", undo_trees)
 
 # ---- Phase 3: save world, restart server, return and read live voxels + water again --------------------------------
 save_start = size()
@@ -319,7 +340,8 @@ go(bot, ax + 30, az + 16)
 time.sleep(8)
 restarted = read_sites(bot, "restarted")
 if a.trees:
-    tree_reads["restarted"] = read_trees(bot, "restarted")
+    tree_reads["restarted"] = read_trees(bot, "restarted", trees)
+    undo_reads["restarted"] = read_trees(bot, "undo restarted", undo_trees)
 bot.leave()
 
 
@@ -468,7 +490,7 @@ def judge_trees_overall(tv):
     return "partial"
 
 
-tree_verdicts = {}
+tree_verdicts, undo_verdicts = {}, {}
 if a.trees:
     say("TREES (kept = the removal held, the plant stayed gone; lost = the game put it back):")
     say(f"{'place':<10} {'removed plant':<44} {'removed':<8} {'after reset':<12} {'after restart':<13} {'other':<8}")
@@ -482,6 +504,16 @@ if a.trees:
     trees_v = judge_trees_overall(tree_verdicts)
     verdicts["trees"] = trees_v
     say(f"RESULT trees {trees_v} ({', '.join(f'{p}={tree_verdicts[p]}' for p in trees)})")
+
+    stages = ("removed", "undone", "after", "restarted")
+    for place in UNDO_SPOTS:
+        counts = [undo_reads[tag][place]["matches"] for tag in stages]
+        other_ok = all(undo_reads[tag][place]["other"] for tag in stages)
+        allowed = (0, 1) if place == "undo" else (1,)
+        undo_verdicts[place] = other_ok and counts[:2] == [0, 1] and all(n in allowed for n in counts[2:])
+        say(f"RESULT undo {'ok' if undo_verdicts[place] else 'failed'} ({place}) "
+            f"removed={counts[0]} undone={counts[1]} after={counts[2]} restarted={counts[3]} "
+            f"other={'ok' if other_ok else 'MISSING'}")
 
 summary = {
     "at": list(a.at),
@@ -497,10 +529,12 @@ summary = {
     "restarted": restarted,
     "trees": {"plants": trees, "reads": tree_reads, "verdicts": tree_verdicts},
 }
+if a.trees:
+    summary["trees"]["undo"] = {"plants": undo_trees, "reads": undo_reads, "verdicts": undo_verdicts}
 with open(os.path.join(out_dir, "world-reset-result.json"), "w", encoding="utf-8") as f:
     json.dump(summary, f, indent=2)
 
-ok = all(v in ("kept", "lost") for v in verdicts.values())
+ok = all(v in ("kept", "lost") for v in verdicts.values()) and all(undo_verdicts.values())
 if a.expect:
     if "*" in a.expect:
         want = {k: a.expect["*"] for k in verdicts}

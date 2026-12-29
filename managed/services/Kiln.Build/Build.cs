@@ -783,10 +783,8 @@ public static partial class Build
             rc = BuildNative.By(t, out var owner) is var by && by != null ? by->PropRemoveBy(owner, info.Entity.Value) : t->PropRemove(info.Entity.Value);
         if (rc == BuildNative.NotFound) return false;
         Check(rc, "remove prop");
-        var keptBaked = RemovedPropsNative.IsBakedSceneEntity(info.Entity)
-            && (flags & (BuildFlags.GameSave | BuildFlags.Transient)) == 0
-            ? info : null;
-        into?.AddRemoved(info, states, items, keptBaked);
+        var kept = (flags & (BuildFlags.GameSave | BuildFlags.Transient)) == 0;
+        into?.AddRemoved(info, states, items, RemovedPropsNative.IsBakedSceneEntity(info.Entity) ? new BakedSource(info, kept) : null);
         return true;
     }
 

@@ -216,6 +216,7 @@ const KilnBuildRemovedPropsApi kInternalTable = {
     &i_prop_remove_flags,
     &i_forget,
     &i_remember,
+    &prop_probe_copy,
 };
 
 bool resolve_layout(rp::ChunkLayout& out) {
