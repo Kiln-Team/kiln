@@ -95,6 +95,7 @@ bool run_guarded(void (*fn)(void*), void* ctx, Fault* fault) {
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
 void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void>, uint64_t) {}
+void withdraw_pose_thickness(uint32_t, const void*) {}
 }  // namespace kbl
 
 static bool g_comp_ready = false;

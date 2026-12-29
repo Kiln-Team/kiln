@@ -453,6 +453,15 @@ struct LiveFigureGame {
         return reinterpret_cast<uintptr_t>(raw) >= kMinUser;
     }
 
+    bool instance_has_views(uint32_t h, uint32_t expected) {
+        if (!renderer || !h) return false;
+        void* raw = nullptr;
+        if (!call("InstanceLookup", [&] { raw = g_calls.inst_lookup(renderer, h); })) return false;
+        const auto inst = reinterpret_cast<uintptr_t>(raw);
+        uint32_t current = 0;
+        return inst >= kMinUser && read_mem(inst + g_cst.inst_views, &current) && current == expected;
+    }
+
     void place_instance(uint32_t h, const void* tf, bool teleport) {
         if (!renderer || !h || !tf) return;
         const Span one{&h, 1}, at{tf, 1};

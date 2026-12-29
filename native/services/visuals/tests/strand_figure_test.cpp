@@ -658,6 +658,16 @@ struct FakePreviewGame {
         return scene->live_inst(h) != nullptr;
     }
 
+    bool instance_has_views(uint32_t h, uint32_t expected) {
+        if (!check_call("instance_has_views") || !scene) return false;
+        if (!scene->alive) {
+            ++scene->gone_scene_calls;
+            return false;
+        }
+        FakeInstance* inst = scene->live_inst(h);
+        return inst && inst->views == expected;
+    }
+
     void place_instance(uint32_t h, const void* tf, bool teleport) {
         if (!check_call("place_instance") || !scene || !tf) return;
         if (!scene->alive) {
