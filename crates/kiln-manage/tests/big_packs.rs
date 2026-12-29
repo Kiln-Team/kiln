@@ -121,6 +121,27 @@ fn a_pack_with_a_mod_over_512_mib_goes_all_the_way() {
     assert_eq!(kiln_in(&server.join("kiln/mods")), hash::sha256_file(&t.0.join("large-1.1.0.kiln")).unwrap().0);
 }
 
+#[test]
+fn a_broken_kiln_in_a_disabled_folder_mod_does_not_block_packing() {
+    let t = tmp("broken-inner");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let mut p = creator(&dirs, &t.0, "1.0.0", 0);
+    let src = t.0.join("loose");
+    std::fs::create_dir_all(src.join("assets")).unwrap();
+    std::fs::write(src.join("kiln.mod.json"), r#"{"id":"loose","name":"Loose","version":"1.0.0","apiVersion":"0.2","side":"both"}"#).unwrap();
+    std::fs::write(src.join("assets/broken.KILN"), b"broken").unwrap();
+    let r = library::import(&dirs, &[src], &mut NoProgress).unwrap();
+    let m = &r.imported[0];
+    p.mods.kiln.push(ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), enabled: false });
+    profile::save(&dirs, &p).unwrap();
+    let built = pack::build(&dirs, &request(&p, "1.0.0"), &t.0.join("out"), &mut NoProgress).unwrap();
+    let ix = pack::verify(&built.file, Some(&built.sha256)).unwrap();
+    assert_eq!(ix.kiln.as_deref(), Some(">=0.2.0-dev"));
+    assert!(ix.mods[0].content_hash.is_some());
+    assert!(ix.mods[1].content_hash.is_none());
+    assert_eq!((ix.mods[1].dep, ix.mods[1].default), (pack::Dep::Optional, Some(false)));
+}
+
 /// Stops the task once it says `at`.
 struct StopAt { at: &'static str, seen: bool }
 impl Progress for StopAt {

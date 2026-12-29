@@ -1771,12 +1771,10 @@ fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<
 /// Raises `ix.kiln` to `>=0.2.0-dev.33.43` when any stored archive exceeds 33.42's 512 MiB per-archive cap or all
 /// stored files plus overrides exceed 33.42's 2 GiB pack cap (leaving an already-raised floor untouched).
 fn apply_archive_kiln(ix: &mut PackIndex, total: u64) {
-    let largest_archive = ix.mods.iter().filter_map(|m| m.file.as_ref())
+    let oversized = ix.mods.iter().filter_map(|m| m.file.as_ref())
         .chain(ix.layer.iter().filter_map(|l| l.file.as_ref()))
-        .map(|f| f.size)
-        .max()
-        .unwrap_or(0);
-    if pack::needs_large_pack_kiln(pack::PackSizes { largest_archive, packed: total, ..Default::default() }) {
+        .any(|f| f.size > pack::OLD_MAX_FILE);
+    if oversized || total > pack::OLD_MAX_PACK {
         ix.kiln = Some(format!(">={}", pack::LARGE_PACK_KILN));
     }
 }

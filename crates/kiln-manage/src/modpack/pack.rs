@@ -59,76 +59,55 @@ pub(crate) const OLD_MAX_FILE: u64 = 512 << 20;
 #[cfg(any(feature = "zip", test))]
 pub(crate) const OLD_MAX_PACK: u64 = 2 << 30;
 #[cfg(any(feature = "zip", test))]
-pub(crate) const OLD_MAX_EXPANDED: u64 = 4 << 30;
+const OLD_MAX_EXPANDED: u64 = 4 << 30;
 #[cfg(any(feature = "zip", test))]
 pub(crate) const LARGE_PACK_KILN: &str = "0.2.0-dev.33.43";
 
-/// Pack sizes compared against Kiln 0.2.0-dev.33.42's limits:
-/// - `largest_file`: largest unpacked file across all mods and the layer (`pack::MAX_FILE = 512 MiB` in 33.42);
-/// - `unpacked`: total unpacked bytes across all mods and the layer (`pack::MAX_EXPANDED = 4 GiB` in 33.42);
-/// - `largest_nested_file` / `nested_unpacked`: inner entry and cumulative unpacked sizes of packaged `.kiln` mods
-///   (`check::Nested` in 33.42: 512 MiB per entry, 4 GiB total);
-/// - `largest_archive`: largest stored per-part archive (`check_index` / `check::assemble`: 512 MiB in 33.42);
-/// - `packed`: `.kilnpack` file size on disk or stored total (`check::MAX_PACK` / `crucible::MAX_PACK`: 2 GiB in 33.42).
+/// 33.42 limits both outer and nested entries to 512 MiB each, with separate 4 GiB totals.
 #[cfg(any(feature = "zip", test))]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct PackSizes {
-    pub(crate) largest_file: u64,
-    pub(crate) unpacked: u64,
-    pub(crate) largest_nested_file: u64,
-    pub(crate) nested_unpacked: u64,
-    pub(crate) largest_archive: u64,
-    pub(crate) packed: u64,
+#[derive(Default)]
+struct PackSizes {
+    largest_file: u64,
+    unpacked: u64,
+    nested_unpacked: u64,
 }
 
 #[cfg(any(feature = "zip", test))]
 impl PackSizes {
-    /// Tracks a `.kiln` file in `ix.mods` order the way 33.42's `check::Nested::admit` did: a packaged mod's own
-    /// `<id>.kiln` (`own`) fails the check when over 512 MiB per entry or 4 GiB cumulative unpacked; any other `.kiln`
-    /// in a mod only warns when over limits, but consumes cumulative budget if admitted.
-    fn record_nested(&mut self, budget: &mut u64, own: bool, max_entry: u64, total: u64) {
-        let next = budget.saturating_add(total);
-        if own {
-            self.largest_nested_file = self.largest_nested_file.max(max_entry);
-            self.nested_unpacked = self.nested_unpacked.max(next);
-        }
-        if max_entry <= OLD_MAX_FILE && next <= OLD_MAX_EXPANDED {
-            *budget = next;
+    fn record_file(&mut self, size: u64) {
+        self.largest_file = self.largest_file.max(size);
+        self.unpacked = self.unpacked.saturating_add(size);
+    }
+
+    fn record_nested(&mut self, largest: u64, total: u64) {
+        self.largest_file = self.largest_file.max(largest);
+        self.nested_unpacked = self.nested_unpacked.saturating_add(total);
+    }
+
+    fn kiln(&self, packed: u64) -> &'static str {
+        if self.largest_file > OLD_MAX_FILE || self.unpacked > OLD_MAX_EXPANDED
+            || self.nested_unpacked > OLD_MAX_EXPANDED || packed > OLD_MAX_PACK {
+            LARGE_PACK_KILN
+        } else {
+            env!("CARGO_PKG_VERSION")
         }
     }
-}
-
-#[cfg(any(feature = "zip", test))]
-pub(crate) fn needs_large_pack_kiln(s: PackSizes) -> bool {
-    s.largest_file > OLD_MAX_FILE
-        || s.unpacked > OLD_MAX_EXPANDED
-        || s.largest_nested_file > OLD_MAX_FILE
-        || s.nested_unpacked > OLD_MAX_EXPANDED
-        || s.largest_archive > OLD_MAX_FILE
-        || s.packed > OLD_MAX_PACK
-}
-
-/// The Kiln floor written into a pack index: `0.2.0-dev.33.43` when 0.2.0-dev.33.42 would refuse the pack for its
-/// size, else the tree's version (`0.2.0-dev`) so earlier patches of the 0.2 line keep opening ordinary packs.
-#[cfg(any(feature = "zip", test))]
-fn pack_kiln(s: PackSizes) -> &'static str {
-    if needs_large_pack_kiln(s) { LARGE_PACK_KILN } else { env!("CARGO_PKG_VERSION") }
 }
 
 /// Largest entry and total unpacked bytes declared in a `.kiln` package's central directory (nothing is inflated).
 #[cfg(feature = "zip")]
 fn nested_package_sizes(path: &Path) -> Option<(u64, u64)> {
-    if claims_too_many(path) {
+    if super::check::claimed_entries(path)? > MAX_ENTRIES as u64 {
         return None;
     }
     let f = std::fs::File::open(path).ok()?;
-    let mut a = zip::ZipArchive::new(f).ok()?;
+    let a = zip::ZipArchive::new(f).ok()?;
     if a.len() > MAX_ENTRIES {
         return None;
     }
     let (mut max_entry, mut total) = (0u64, 0u64);
     for i in 0..a.len() {
-        let size = a.by_index_raw(i).ok()?.size();
+        let size = a.by_index_data(i).ok()?.size();
         max_entry = max_entry.max(size);
         total = total.saturating_add(size);
     }
@@ -1356,7 +1335,7 @@ fn stage_layer(src: &Path, stage: &Path, ix: &PackIndex, kiln_ids: &[String], no
 }
 
 enum Src {
-    Disk(PathBuf),
+    Disk(PathBuf, u64),
     Mem(Vec<u8>),
 }
 
@@ -1384,13 +1363,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     let mut entries: Vec<(String, Src)> = Vec::new();
     let mut mods = Vec::new();
     let mut sizes = PackSizes::default();
-    let mut nested_budget = 0u64;
     let mut newest = 315_532_800i64;
-    let mut stamp = |p: &Path| {
-        if let Ok(t) = std::fs::metadata(p).and_then(|m| m.modified()) {
-            newest = newest.max(crate::util::unix(t));
-        }
-    };
     let total: usize = ModKind::ALL.iter().map(|k| profile.mods.list(*k).len()).sum::<usize>().max(1);
     let mut done = 0usize;
     // Ask any background cook off while hashing and packing Library mod folders (dropped once the zip is written).
@@ -1419,27 +1392,14 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
             let lib_ver = lib.and_then(|e| e.versions.iter().find(|v| v.hash == m.hash));
             let side = lib_ver.and_then(|v| v.side);
             let content_hash = lib_ver.and_then(|v| v.content_hash.clone());
-            let own_pkg = (kind == ModKind::Kiln && content_hash.is_some()).then(|| crate::mod_package::filename(&m.id));
-            let mut nested_other = Vec::new();
             for (rel, p) in files {
-                stamp(&p);
-                let len = std::fs::metadata(&p).map_err(crate::util::io_at(&p, "reading"))?.len();
-                sizes.largest_file = sizes.largest_file.max(len);
-                sizes.unpacked = sizes.unpacked.saturating_add(len);
-                if own_pkg.as_deref() == Some(rel.as_str()) {
-                    if let Some((max_entry, total)) = nested_package_sizes(&p) {
-                        sizes.record_nested(&mut nested_budget, true, max_entry, total);
-                    }
-                } else if own_pkg.is_none() && Path::new(&rel).extension().is_some_and(|e| e.eq_ignore_ascii_case(crate::mod_package::EXTENSION)) {
-                    nested_other.push(p.clone());
+                let meta = std::fs::metadata(&p).map_err(crate::util::io_at(&p, "reading"))?;
+                if let Ok(t) = meta.modified() {
+                    newest = newest.max(crate::util::unix(t));
                 }
+                sizes.record_file(meta.len());
                 let zp = if kind == ModKind::Plugin { path.clone() } else { format!("{path}/{rel}") };
-                entries.push((zp, Src::Disk(p)));
-            }
-            for p in nested_other {
-                if let Some((max_entry, total)) = nested_package_sizes(&p) {
-                    sizes.record_nested(&mut nested_budget, false, max_entry, total);
-                }
+                entries.push((zp, Src::Disk(p, meta.len())));
             }
             let (dep, default) = match req.optional.get(&m.id) {
                 Some(on) => (Dep::Optional, Some(*on)),
@@ -1501,6 +1461,18 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         server: req.server_settings.clone().map(|s| PackServer { settings: Some(s), notes: None }),
         changes: req.changes.clone().filter(|s| !s.trim().is_empty()),
     };
+    // Only a packaged mod can fail 33.42's nested size check, but other .kiln files can use its
+    // budget first. Count all of them regardless of traversal order. A broken zip is still packable.
+    if index.mods.iter().any(|m| m.content_hash.is_some()) {
+        for (_, src) in &entries {
+            if sizes.kiln(0) == LARGE_PACK_KILN { break; }
+            if progress.canceled() { return Err(err(ErrorCode::Canceled, "canceled")); }
+            if let Src::Disk(p, _) = src && crate::mod_package::is_package(p)
+                && let Some((largest, total)) = nested_package_sizes(p) {
+                sizes.record_nested(largest, total);
+            }
+        }
+    }
     // the layer, staged with its manifest
     std::fs::create_dir_all(out_dir).map_err(crate::util::io_at(out_dir, "creating"))?;
     let stage = crate::library::TempDir::scratch(out_dir, "kilnpack-layer")?;
@@ -1521,13 +1493,12 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         if !found.is_empty() {
             return Err(err(ErrorCode::Refused, format!("the pack layer may hold private data ({}); take it out", found.join("; "))).with_detail(found));
         }
-        let hash = crate::hash::of_mod_records(ModKind::Kiln, records(&files)?)?;
-        for (rel, p) in files {
-            let len = std::fs::metadata(&p).map_err(crate::util::io_at(&p, "reading"))?.len();
-            sizes.largest_file = sizes.largest_file.max(len);
-            sizes.unpacked = sizes.unpacked.saturating_add(len);
-            entries.push((format!("{LAYER_PATH}/{rel}"), Src::Disk(p)));
+        let records = records(&files)?;
+        for ((rel, p), record) in files.into_iter().zip(&records) {
+            sizes.record_file(record.size);
+            entries.push((format!("{LAYER_PATH}/{rel}"), Src::Disk(p, record.size)));
         }
+        let hash = crate::hash::of_mod_records(ModKind::Kiln, records)?;
         index.order.kiln.push(index.layer_id());
         index.layer = Some(PackLayer { id: index.layer_id(), version: index.version.clone(), path: LAYER_PATH.into(), hash, file: None });
     }
@@ -1543,7 +1514,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         entries.push((o.zip_path(), Src::Mem(bytes)));
         index.overrides.push(o);
     }
-    index.kiln = Some(format!(">={}", pack_kiln(sizes)));
+    index.kiln = Some(format!(">={}", sizes.kiln(0)));
     index.created = Some(crate::util::rfc3339(newest));
     check_index(&index)?;
     let mut index_bytes = serde_json::to_vec_pretty(&index)?;
@@ -1564,7 +1535,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
         .large_file(false);
     entries.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
     super::writer_room(&tmp, entries.iter().map(|(_, src)| match src {
-        Src::Disk(p) => std::fs::metadata(p).map(|m| m.len()),
+        Src::Disk(_, size) => Ok(*size),
         Src::Mem(b) => Ok(b.len() as u64),
     }), index_bytes.len() as u64)?;
     let written = (|| -> Result<()> {
@@ -1581,7 +1552,7 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
                 return Err(err(ErrorCode::Canceled, "canceled"));
             }
             match src {
-                Src::Disk(p) => super::write_entry(&mut w, opts, name, p, progress)?,
+                Src::Disk(p, _) => super::write_entry(&mut w, opts, name, p, progress)?,
                 Src::Mem(b) => {
                     w.start_file(name.as_str(), opts).map_err(zerr)?;
                     w.write_all(b)?;
@@ -1602,9 +1573,9 @@ pub fn build_from(dirs: &DataDirs, profile: &crate::profile::Profile, config_dir
     }
     drop(asked);
     drop(stage);
-    sizes.packed = std::fs::metadata(&tmp).map_err(crate::util::io_at(&tmp, "reading"))
+    let packed = std::fs::metadata(&tmp).map_err(crate::util::io_at(&tmp, "reading"))
         .inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?.len();
-    let kiln = Some(format!(">={}", pack_kiln(sizes)));
+    let kiln = Some(format!(">={}", sizes.kiln(packed)));
     if kiln != index.kiln {
         index.kiln = kiln;
         check_index(&index).inspect_err(|_| { let _ = std::fs::remove_file(&tmp); })?;
@@ -4197,27 +4168,17 @@ mod tests {
     fn a_pack_too_large_for_33_42_asks_for_33_43() {
         const MIB: u64 = 1 << 20;
         const GIB: u64 = 1 << 30;
-        let full_at_limit = PackSizes {
-            largest_file: 512 * MIB,
-            unpacked: 4 * GIB,
-            largest_nested_file: 512 * MIB,
-            nested_unpacked: 4 * GIB,
-            largest_archive: 512 * MIB,
-            packed: 2 * GIB,
-        };
-        for (what, sizes, large) in [
-            ("small", PackSizes { largest_file: MIB, unpacked: 3 * MIB, largest_archive: MIB, packed: 2 * MIB, ..Default::default() }, false),
-            ("at every 33.42 limit", full_at_limit, false),
-            ("compressible multi-file mod over 512 MiB unpacked", PackSizes { largest_file: 300 * MIB, unpacked: 600 * MIB, largest_archive: 100 * MIB, packed: 100 * MIB, ..Default::default() }, false),
-            ("compressible pack over 2 GiB unpacked under 4 GiB unpacked and 2 GiB packed", PackSizes { largest_file: 400 * MIB, unpacked: 3 * GIB, largest_archive: 400 * MIB, packed: 500 * MIB, ..Default::default() }, false),
-            ("unpacked file over 512 MiB", PackSizes { largest_file: 512 * MIB + 1, unpacked: 512 * MIB + 1, ..Default::default() }, true),
-            ("unpacked total over 4 GiB", PackSizes { largest_file: 400 * MIB, unpacked: 4 * GIB + 1, ..Default::default() }, true),
-            ("packaged entry over 512 MiB", PackSizes { largest_nested_file: 512 * MIB + 1, nested_unpacked: 512 * MIB + 1, ..Default::default() }, true),
-            ("packaged unpacked total over 4 GiB", PackSizes { largest_nested_file: 512 * MIB, nested_unpacked: 4 * GIB + 1, ..Default::default() }, true),
-            ("stored archive over 512 MiB", PackSizes { largest_file: 512 * MIB, unpacked: 512 * MIB, largest_archive: 512 * MIB + 1, packed: 512 * MIB + 1, ..Default::default() }, true),
-            ("packed pack over 2 GiB", PackSizes { largest_file: 512 * MIB, unpacked: 2 * GIB, largest_archive: 512 * MIB, packed: 2 * GIB + 1, ..Default::default() }, true),
+        for (what, largest, unpacked, nested, packed, large) in [
+            ("small", MIB, 3 * MIB, 0, 2 * MIB, false),
+            ("at every limit", 512 * MIB, 4 * GIB, 4 * GIB, 2 * GIB, false),
+            ("compressible multi-file mod", 300 * MIB, 600 * MIB, 0, 100 * MIB, false),
+            ("compressible pack", 400 * MIB, 3 * GIB, 0, 500 * MIB, false),
+            ("one file", 512 * MIB + 1, 512 * MIB + 1, 0, MIB, true),
+            ("unpacked total", 400 * MIB, 4 * GIB + 1, 0, GIB, true),
+            ("packaged total", 512 * MIB, GIB, 4 * GIB + 1, GIB, true),
+            ("packed total", 512 * MIB, 2 * GIB, 0, 2 * GIB + 1, true),
         ] {
-            let floor = pack_kiln(sizes);
+            let floor = PackSizes { largest_file: largest, unpacked, nested_unpacked: nested }.kiln(packed);
             assert_eq!(floor, if large { LARGE_PACK_KILN } else { env!("CARGO_PKG_VERSION") }, "{what}");
             let range = format!(">={floor}");
             let parsed = crate::semver::VersionRange::try_parse(&range).unwrap();
@@ -4231,27 +4192,17 @@ mod tests {
     }
 
     #[test]
-    fn nested_package_budget_matches_33_42_order() {
-        const MIB: u64 = 1 << 20;
-        const GIB: u64 = 1 << 30;
-        // A non-packaged .kiln over 512 MiB only warns in 33.42 and consumes no nested budget.
-        let (mut sizes, mut budget) = (PackSizes::default(), 0u64);
-        sizes.record_nested(&mut budget, false, 512 * MIB + 1, 512 * MIB + 1);
-        sizes.record_nested(&mut budget, true, 512 * MIB, 512 * MIB);
-        assert!(!needs_large_pack_kiln(sizes));
-        assert_eq!(budget, 512 * MIB);
-        // An admitted non-packaged .kiln consumes budget before a later packaged mod: exact 4 GiB fits, +1 byte does not.
-        for (extra, large) in [(0u64, false), (1u64, true)] {
-            let (mut sizes, mut budget) = (PackSizes::default(), 0u64);
-            sizes.record_nested(&mut budget, false, 512 * MIB, 3 * GIB);
-            sizes.record_nested(&mut budget, true, 512 * MIB, GIB + extra);
-            assert_eq!(needs_large_pack_kiln(sizes), large, "extra={extra}");
+    fn nested_sizes_are_separate_and_independent_of_scan_order() {
+        for totals in [[3 << 30, 1 << 30], [1 << 30, 3 << 30]] {
+            let mut sizes = PackSizes::default();
+            sizes.record_file(OLD_MAX_FILE);
+            for total in totals {
+                sizes.record_nested(OLD_MAX_FILE, total);
+            }
+            assert_eq!(sizes.kiln(0), "0.2.0-dev");
+            sizes.record_nested(1, 1);
+            assert_eq!(sizes.kiln(0), LARGE_PACK_KILN);
         }
-        // In the reverse order the packaged mod fits first, and the later non-packaged .kiln only warns.
-        let (mut sizes, mut budget) = (PackSizes::default(), 0u64);
-        sizes.record_nested(&mut budget, true, 512 * MIB, GIB + 1);
-        sizes.record_nested(&mut budget, false, 512 * MIB, 3 * GIB);
-        assert!(!needs_large_pack_kiln(sizes));
     }
 
     #[cfg(feature = "zip")]
@@ -4298,9 +4249,9 @@ mod tests {
             let p = make(name, declared);
             let (max_entry, total) = nested_package_sizes(&p).unwrap();
             assert_eq!((max_entry, total), (want_max, want_total), "{name}");
-            let (mut sizes, mut budget) = (PackSizes::default(), 0u64);
-            sizes.record_nested(&mut budget, true, max_entry, total);
-            assert_eq!(needs_large_pack_kiln(sizes), large, "{name}");
+            let mut sizes = PackSizes::default();
+            sizes.record_nested(max_entry, total);
+            assert_eq!(sizes.kiln(0) == LARGE_PACK_KILN, large, "{name}");
         }
     }
 
