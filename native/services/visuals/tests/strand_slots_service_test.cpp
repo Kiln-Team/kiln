@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "../../assets/kiln_assets_internal.h"
+#include "../../owner_retire.h"
 #include "body_places.h"
 #include "body_places_core.h"
 #include "body_regions.h"
@@ -424,6 +425,7 @@ uint64_t g_session = 1;
 uint64_t g_reg_gen = 1;
 std::string g_reg_entry_json;
 int g_log_warns = 0;
+std::string g_last_warning;
 KilnHandle g_next_h = 1;
 
 // Component layouts in memory for this test.
@@ -637,7 +639,10 @@ void setup_services() {
     g_api.side = [] { return uint32_t{KILN_SIDE_CLIENT}; };
     g_api.on_world_thread = [](uint32_t k) { return k == KILN_WORLD_CLIENT; };
     g_api.log = [](KilnOwner, int32_t lvl, KilnStr line) {
-        if (lvl >= KILN_LOG_WARN) ++g_log_warns;
+        if (lvl >= KILN_LOG_WARN) {
+            ++g_log_warns;
+            g_last_warning.assign(line.ptr, line.len);
+        }
         std::fprintf(stderr, "  [log %d] %.*s\n", lvl, static_cast<int>(line.len), line.ptr);
     };
     g_api.service = [](KilnStr key, uint32_t) -> const void* {
@@ -817,6 +822,26 @@ int main(int argc, char** argv) {
     bf.name = KilnStr{set_name.data(), set_name.size()};
     bf.bytes = kbones.data();
     bf.size = static_cast<uint32_t>(kbones.size());
+    if (mode == "revoked") {
+        kiln::retire::mark(kModOwner);
+        CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_ERR_REVOKED);
+        CHECK(!kop::is_strand_set(bf.number) && g_posted.empty());
+        return g_fails != 0;
+    }
+    if (mode == "legacy") {
+        // Old native providers can give only the KBN1 table and an unused string pool. A bone
+        // named KST1 alone is not a strand block. Old providers need no packed name offsets.
+        const size_t end = kop::kSetHeaderBytes + parsed.own() * kop::kSetBoneBytes;
+        std::vector<uint8_t> legacy(kbones.begin(), kbones.begin() + end);
+        std::fill_n(legacy.begin() + kop::kSetHeaderBytes + kop::kSetBoneBytes - 4, 4, 0);
+        const char tail[] = "legacy_KST1_joint";
+        legacy.insert(legacy.end(), tail, tail + sizeof tail);
+        bf.bytes = legacy.data();
+        bf.size = static_cast<uint32_t>(legacy.size());
+        CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
+        CHECK(!kop::is_strand_set(bf.number) && g_posted.empty() && g_log_warns == 0);
+        return g_fails != 0;
+    }
     g_refuse_post = mode == "post";
     CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
     if (g_refuse_post) {
@@ -829,9 +854,18 @@ int main(int argc, char** argv) {
 
     // Companion skeleton isn't ready yet -> no routes yet; resources_ready flips it ready!
     g_comp_ready = true;
+    if (mode == "bad_skeleton") g_comp_skel[0] ^= 1;
     for (auto& [cb, u] : g_res_ready_cbs) cb(u);
     flush_posted();
     fire_pre(1);
+    if (mode == "bad_skeleton") {
+        ++g_reg_gen;
+        fire_pre(2);
+        CHECK(g_log_warns == 1 && g_last_warning.find("testmod:hair.kbones") != std::string::npos &&
+              g_last_warning.find("rest model") != std::string::npos);
+        CHECK(g_wraps.empty());
+        return g_fails != 0;
+    }
     // Equipment stage (prog 10) is now wrapped!
     CHECK(std::any_of(g_wraps.begin(), g_wraps.end(), [](const WrapRec& w) { return w.prog == 10; }));
 
@@ -906,6 +940,23 @@ int main(int argc, char** argv) {
         std::memcpy(env.scene_mem + kOffRenderer, &gone, sizeof gone);
         for (int step = 2; step <= 6; ++step) fire_pre(step);
         CHECK(env.removes == 0 && env.poses.releases == 0 && env.live_inst(eq.handles[1])->views() == 0);
+        return g_fails != 0;
+    }
+    if (mode == "hidden") {
+        // The game worker keeps running after the wrap is lost. The current game mask wins.
+        eq.hide_mask = 1u << 1;
+        g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) -> KilnResult {
+            return KILN_OK;
+        };
+        static FakeRenderEquipment hidden = eq;
+        g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void* dst, uint32_t cap, uint32_t* n) -> KilnResult {
+            if (cap < sizeof hidden) return KILN_ERR_BUFFER_TOO_SMALL;
+            std::memcpy(dst, &hidden, sizeof hidden);
+            *n = sizeof hidden;
+            return KILN_OK;
+        };
+        for (int step = 2; step <= 6; ++step) fire_pre(step);
+        CHECK(env.live_inst(eq.handles[1])->views() == 0 && !env.live_inst(comp_h));
         return g_fails != 0;
     }
     if (mode == "empty") {

@@ -177,6 +177,7 @@ class RouteTable {
 public:
     void set_sets(uint64_t owner, std::vector<StrandSetRecord> sets) {
         std::lock_guard lock(mu_);
+        if (sets.empty() && !owners_.contains(owner)) return;
         auto& dst = owners_[owner];
         dst.clear();
         for (StrandSetRecord& rec : sets) {
@@ -187,20 +188,19 @@ public:
         }
         if (dst.empty()) owners_.erase(owner);
         update_flags_locked();
-        dirty_ = true;
     }
 
     void retire(uint64_t owner) {
         std::lock_guard lock(mu_);
         if (owners_.erase(owner)) {
             update_flags_locked();
-            dirty_ = true;
         }
     }
 
     void clear() {
         std::lock_guard lock(mu_);
         owners_.clear();
+        ++epoch_;
         told_conflicts_.clear();
         snapshot_.reset();
         has_any_sets_.store(false, std::memory_order_release);
@@ -218,6 +218,7 @@ public:
 
     void mark_dirty() {
         std::lock_guard lock(mu_);
+        ++epoch_;
         dirty_ = true;
     }
 
@@ -247,8 +248,10 @@ public:
         };
         std::vector<std::shared_ptr<const StrandSetRecord>> all_sets;
         std::set<uint32_t> set_numbers;
+        uint64_t ticket;
         {
             std::lock_guard lock(mu_);
+            ticket = ++epoch_;
             for (const auto& [owner, map] : owners_) {
                 for (const auto& [num, rec] : map) {
                     all_sets.push_back(rec);
@@ -262,6 +265,7 @@ public:
         next->strand_sets = std::move(set_numbers);
         if (all_sets.empty()) {
             std::lock_guard lock(mu_);
+            if (ticket != epoch_) return dirty_;
             next->generation = ++generation_;
             snapshot_ = std::move(next);
             has_routes_.store(false, std::memory_order_release);
@@ -308,8 +312,8 @@ public:
 
             if (owner.kind == SourceOwnerKind::Mod) {
                 std::vector<const Candidate*> matches;
-                for (const Candidate* c : valid)
-                    if (c->rec->mod == owner.mod) matches.push_back(c);
+                for (const Candidate& c : list)
+                    if (c.rec->mod == owner.mod) matches.push_back(&c);
                 if (matches.size() == 1) {
                     winner = matches[0];
                 } else if (matches.size() >= 2) {
@@ -320,27 +324,25 @@ public:
                 }
                 // matches.empty(): another mod without a strand route replaced the source model -> keep REST as-is.
             } else if (owner.kind == SourceOwnerKind::Game) {
-                if (valid.size() == 1) {
-                    winner = valid[0];
+                if (list.size() == 1) {
+                    winner = &list[0];
                 } else {
                     ambiguous = true;
-                    first_name = valid[0]->rec->mod.empty() ? valid[0]->rec->name : valid[0]->rec->mod;
-                    second_name = valid[1]->rec->mod.empty() ? valid[1]->rec->name : valid[1]->rec->mod;
+                    first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
+                    second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
                     why = "two strand sets claim the same game model and neither owns a replacement for it";
                 }
             } else {
                 // SourceOwnerKind::Unknown: kiln.assets cannot identify the served owner.
-                if (valid.size() == 1) {
-                    winner = valid[0];
-                } else {
+                if (list.size() > 1) {
                     ambiguous = true;
-                    first_name = valid[0]->rec->mod.empty() ? valid[0]->rec->name : valid[0]->rec->mod;
-                    second_name = valid[1]->rec->mod.empty() ? valid[1]->rec->name : valid[1]->rec->mod;
+                    first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
+                    second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
                     why = "two strand sets claim the same model and Kiln cannot tell whose model is served";
                 }
             }
 
-            if (winner) {
+            if (winner && std::find(valid.begin(), valid.end(), winner) != valid.end()) {
                 next->routes.push_back({winner->source, winner->companion, winner->rec->set_number, winner->rec->revision,
                                         winner->rec->name, winner->rec->mod, winner->rec->file});
             } else if (ambiguous) {
@@ -352,6 +354,7 @@ public:
                   [](const ResolvedRoute& a, const ResolvedRoute& b) { return guid_less(a.source, b.source); });
 
         std::lock_guard lock(mu_);
+        if (ticket != epoch_) return dirty_;
         next->generation = ++generation_;
         const bool any_routes = !next->routes.empty();
         snapshot_ = std::move(next);
@@ -370,6 +373,12 @@ public:
 
 private:
     void update_flags_locked() {
+        // Revoke the snapshot synchronously. A callback in a previous rebuild may still be
+        // checking the old models outside this lock and must never republish them.
+        ++epoch_;
+        snapshot_.reset();
+        has_routes_.store(false, std::memory_order_release);
+        dirty_ = true;
         bool any = false;
         for (const auto& [owner, map] : owners_) {
             if (!map.empty()) {
@@ -385,6 +394,7 @@ private:
     std::shared_ptr<const RouteSnapshot> snapshot_;
     std::set<std::string> told_conflicts_;
     uint64_t revision_ = 0;
+    uint64_t epoch_ = 0;
     uint64_t generation_ = 0;
     bool dirty_ = false;
     std::atomic<bool> has_any_sets_{false};
@@ -1208,7 +1218,7 @@ public:
 
             // Create companion instance once the companion model is loaded and creation budget allows.
             if (sr.comp_handle == 0) {
-                if (!sr.model_is_ready) {
+                if (!sr.model_is_ready || pass_id_ < sr.load_again_pass) {
                     restore_placed_if_needed(game, si, sr);
                     sr.state = sr.load_failed ? SlotState::Fallback : SlotState::Loading;
                     continue;
@@ -1222,8 +1232,7 @@ public:
                 const uint32_t h = game.create_instance(ws.route.companion, &ei.transform);
                 if (game.faulted()) return;
                 if (!h) {
-                    sr.load_again_pass = pass_id_ + kLoadRetrySteps;
-                    sr.state = SlotState::Fallback;
+                    fail_companion_load(sr, ws.route, logs, "was refused by the renderer");
                     restore_placed_if_needed(game, si, sr);
                     continue;
                 }
@@ -1243,7 +1252,7 @@ public:
                 if (game.faulted()) return;
                 if (!bound_ok) {
                     if (!unbind_and_remove_companion(game, sr)) return;
-                    sr.state = SlotState::Fallback;
+                    fail_companion_load(sr, ws.route, logs, "did not bind to the requested pose");
                     restore_placed_if_needed(game, si, sr);
                     continue;
                 }
@@ -1251,6 +1260,8 @@ public:
                 release_held_model(game, sr);  // the live instance now owns its reference
                 if (game.faulted()) return;
                 sr.companion_model = ws.route.companion;
+                sr.load_retry = sr.load_again_pass = 0;
+                sr.load_failed = false;
                 sr.set_number = ws.route.set_number;
                 sr.set_revision = ws.route.set_revision;
                 sr.female = female;
@@ -1725,14 +1736,15 @@ private:
         }
     }
 
-    void fail_companion_load(SlotRecord& sr, const ResolvedRoute& route, std::vector<LogMessage>* logs) {
+    void fail_companion_load(SlotRecord& sr, const ResolvedRoute& route, std::vector<LogMessage>* logs,
+                             const char* why = "is missing or failed to load") {
         sr.load_retry = sr.load_retry ? std::min(sr.load_retry * 2, kMaxLoadRetrySteps) : kLoadRetrySteps;
         sr.load_again_pass = pass_id_ + sr.load_retry;
         sr.load_failed = true;
         sr.state = SlotState::Fallback;
         if (told_load_failed_.size() < kMaxLogEntries && told_load_failed_.insert(guid_hex(route.companion)).second && logs) {
             logs->push_back({true, "strands: companion model " + guid_hex(route.companion) + " of " + route.set_name +
-                                       " is missing or failed to load: showing rest model; Kiln keeps trying"});
+                                       ".kbones " + why + " while loading. Showing the rest model and retrying."});
         }
     }
 

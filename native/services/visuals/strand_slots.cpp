@@ -150,9 +150,7 @@ KilnHandle g_pre_sub = 0;
 bool g_pre_posted = false;
 std::atomic<bool> g_pre_armed{false};
 
-// Revision counter for reloaded sets (bumps every time set_sets replaces a strand set).
-std::mutex g_rev_mu;
-std::map<std::pair<KilnOwner, uint32_t>, uint64_t>& g_set_revisions = *new std::map<std::pair<KilnOwner, uint32_t>, uint64_t>();
+std::mutex g_warn_mu;
 std::set<std::string>& g_warned_companions = *new std::set<std::string>();
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
@@ -229,15 +227,16 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
     try {
         const auto doc = nlohmann::json::parse(buf);
         const auto layers_it = doc.find("layers");
-        if (layers_it == doc.end() || !layers_it->is_array() || layers_it->empty()) return {SourceOwnerKind::Game, ""};
+        if (layers_it == doc.end() || !layers_it->is_array()) return {};
+        if (layers_it->empty()) return {SourceOwnerKind::Game, ""};
         // Find the winning non-refused, non-skipped layer beneath any kiln.visuals body-regions composition layer.
         bool have_mod = false;
         uint64_t best_gen = 0;
         std::string best_mod;
         for (const auto& l : *layers_it) {
-            if (!l.is_object()) continue;
+            if (!l.is_object()) return {};
             const std::string state = l.value("state", std::string());
-            if (state.rfind("refused", 0) == 0 || state.rfind("skipped", 0) == 0) continue;
+            if (!state.empty() && state != "beneath" && state != "pending") continue;
             const std::string who = l.value("who", std::string());
             const std::string mod = l.value("mod", std::string());
             // body_regions composes a layer under kiln.visuals with no mod; look beneath it for the real owner.
@@ -250,7 +249,7 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
             }
         }
         if (have_mod && !best_mod.empty()) return {SourceOwnerKind::Mod, best_mod};
-        return {SourceOwnerKind::Game, ""};
+        return {};
     } catch (...) {
         return {SourceOwnerKind::Unknown, ""};
     }
@@ -264,7 +263,7 @@ CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& exp
     if (rc == KILN_ERR_UNAVAILABLE) return CompanionCheck::NotReady;
     if (rc != KILN_OK) {
         const std::string hex = guid_hex(comp);
-        std::lock_guard lock(g_rev_mu);
+        std::lock_guard lock(g_warn_mu);
         if (g_warned_companions.size() < kMaxCompanionWarns && g_warned_companions.insert(hex).second) {
             logf(KILN_LOG_WARN, "strands: companion model %s is not registered in this game; showing rest model", hex.c_str());
         }
@@ -272,7 +271,7 @@ CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& exp
     }
     if (std::memcmp(skel.guid, expected_skel.data(), 16) != 0 || skel.joints == 0) {
         const std::string hex = guid_hex(comp);
-        std::lock_guard lock(g_rev_mu);
+        std::lock_guard lock(g_warn_mu);
         if (g_warned_companions.size() < kMaxCompanionWarns && g_warned_companions.insert(hex).second) {
             logf(KILN_LOG_WARN,
                  "strands: companion model %s does not use its bone set's extended skeleton (joints=%d); showing rest model",
@@ -600,7 +599,7 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
     const uint32_t off = is_hair ? raw.hair_color_off : raw.beard_color_off;
     if (raw.setup_size < off + sizeof(uint32_t)) return 0;
     uint32_t color_id = 0;
-    if (!read_mem(raw.setup + off, &color_id) || color_id == 0) return 0;
+    if (!read_mem(raw.setup + off, &color_id)) return 0;
     if (g_gradient_override) {
         const uint32_t override_id = g_gradient_override(raw.entity, is_beard);
         if (override_id != 0) {
@@ -608,6 +607,7 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
             if (ov.ok() && ov.value != 0) return ov.value;
         }
     }
+    if (!color_id) return 0;
     const auto base = gf::visuals::gradientLookup::call(g_owner, raw.gradients, color_id);
     return base.ok() ? base.value : 0u;
 }
@@ -746,8 +746,9 @@ void KILN_CALL sync_pre_on_world(void*) {
     }
     if (rc != KILN_OK) {
         disable_strands(KILN_CAP_REASON_SERVICE_MISSING, "the client world's Pre tick could not be subscribed");
-    } else if (g_pre_armed.load(std::memory_order_acquire) && g_routes.has_routes()) {
-        kpl::wake_stage();
+    } else if (g_pre_armed.load(std::memory_order_acquire) && g_routes.has_any_sets()) {
+        if (g_routes.dirty()) rebuild_routes_now();
+        else if (g_routes.has_routes()) kpl::wake_stage();
     }
 }
 
@@ -769,51 +770,21 @@ void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>>
     if (files.empty() && !g_routes.has_any_sets()) return;
     std::vector<StrandSetRecord> records;
     records.reserve(files.size());
-    {
-        std::lock_guard lock(g_rev_mu);
-        for (auto& f : files) {
-            if (!f || !f->has_strands) continue;
-            const uint64_t rev = ++g_set_revisions[{owner, f->set.number}];
-            StrandSetRecord rec{};
-            rec.set_number = f->set.number;
-            rec.revision = rev;
-            rec.name = f->set.name;
-            rec.mod = mod_of_set_name(f->set.name);
-            rec.file = std::move(f);
-            records.push_back(std::move(rec));
-        }
+    for (auto& f : files) {
+        if (!f || !f->has_strands) continue;
+        records.push_back({f->set.number, 0, f->set.name, mod_of_set_name(f->set.name), std::move(f)});
     }
+    // RouteTable owns the sole revision sequence. The resource reads happen on the client,
+    // outside the registration lock, after the watchdog is armed.
     g_routes.set_sets(owner, std::move(records));
-    const bool world_on = g_enabled.load(std::memory_order_acquire);
-    const bool figure_on = g_figure_routes_hook.load(std::memory_order_acquire) != nullptr;
-    if (world_on || figure_on) {
-        if (g_routes.has_any_sets()) {
-            rebuild_routes_now();
-            if (world_on) {
-                sync_pre_soon();
-                kpl::wake_stage();
-            }
-        } else if (world_on) {
-            // Last strand set removed: wake equipment stage + Pre so active companions are cleaned up cleanly.
-            sync_pre_soon();
-            if (g_runtime.active()) kpl::wake_stage();
-        }
-    }
+    if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
     notify_figure_routes();
 }
 
 void hook_on_retire(KilnOwner owner) {
     if (!g_routes.has_any_sets()) return;
     g_routes.retire(owner);
-    const bool world_on = g_enabled.load(std::memory_order_acquire);
-    const bool figure_on = g_figure_routes_hook.load(std::memory_order_acquire) != nullptr;
-    if (world_on || figure_on) {
-        rebuild_routes_now();
-        if (world_on) {
-            sync_pre_soon();
-            if (g_runtime.active()) kpl::wake_stage();
-        }
-    }
+    if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
     notify_figure_routes();
 }
 
@@ -985,17 +956,15 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
             }
             const auto inst = reinterpret_cast<uintptr_t>(inst_raw);
             if (inst >= kMinUser) {
-                uint32_t views = 0;
-                if (read_mem(inst + g_cst.inst_views, &views)) {
-                    si.intended_views = views;
-                    si.views_valid = true;
-                }
+                uint32_t pose = 0;
                 uint8_t bcount = 0;
-                if (read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kMaxBlends) {
-                    if (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
-                                                      static_cast<size_t>(bcount) * sizeof(BlendEntry))) {
-                        si.blend_count = bcount;
-                    }
+                if (read_mem(inst + g_cst.inst_pose, &pose) && pose == ei.base_pose &&
+                    read_mem(inst + g_cst.inst_views, &si.intended_views) &&
+                    read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kMaxBlends &&
+                    (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
+                                                   static_cast<size_t>(bcount) * sizeof(BlendEntry)))) {
+                    si.blend_count = bcount;
+                    si.views_valid = true;
                 }
             }
         }
@@ -1201,9 +1170,7 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
            "world strand-solved companion models in equipment slots and placed parts");
 
     if (g_routes.has_any_sets()) {
-        rebuild_routes_now();
         sync_pre_soon();
-        if (g_routes.has_routes()) kpl::wake_stage();
     }
 }
 
