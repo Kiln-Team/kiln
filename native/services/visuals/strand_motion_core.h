@@ -824,6 +824,7 @@ public:
         order_.clear();
         own_indices_.clear();
         tick_ = 0;
+        step_seq_ = 0;
     }
 
     // Schedules `candidates[0..count)` using `now_ns()` (monotonic nanoseconds).
@@ -873,7 +874,7 @@ public:
             Track& tr = tracks_[c.id];
             const double dt = tr.pending_seconds;
             tr.pending_seconds = 0.0;
-            tr.last_stepped = run_id;
+            tr.last_stepped = ++step_seq_;
             tr.waited = 0;
             tr.skip_next_distant = false;
             on_step(c.id, dt);
@@ -893,7 +894,7 @@ public:
             }
             const double dt = tr.pending_seconds;
             tr.pending_seconds = 0.0;
-            tr.last_stepped = run_id;
+            tr.last_stepped = ++step_seq_;
             tr.waited = 0;
             tr.skip_next_distant = c.distant;
             on_step(c.id, dt);
@@ -920,6 +921,7 @@ private:
 
     int64_t limit_us_ = kBudgetLimitUs;
     uint64_t tick_ = 0;
+    uint64_t step_seq_ = 0;
     std::unordered_map<uint64_t, Track> tracks_;
     std::vector<size_t> own_indices_;
     std::vector<size_t> order_;

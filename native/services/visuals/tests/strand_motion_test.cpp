@@ -730,14 +730,18 @@ void test_body_shapes_and_scaling() {
         frame.female = female;
         frame.thickness = thick;
         frame.world.size[0] = frame.world.size[1] = frame.world.size[2] = world_scale;
-        // Blow wind in +Z to push the back hair forward into the back capsule, while shifting chest slightly into -Z.
-        frame.wind[2] = 35.0f;
         CHECK(motion.step(frame, out.data(), scratch));
+        // Tilt the head backward (-X rotation lifts the face and swings the back of the head toward the upper back)
+        // while keeping the chest upright so gravity and head tilt drive the hair straight into the back capsule.
         for (int i = 1; i <= 90; ++i) {
             const float u = std::min(1.0f, i / 45.0f);
-            pose[15] = make_joint({player.bind[15].place[0], player.bind[15].place[1],
-                                   player.bind[15].place[2] - 0.06f * u},
-                                  {}, {1.0f + (chest_joint_scale - 1.0f) * u, 1.0f, 1.0f + (chest_joint_scale - 1.0f) * u});
+            const float cs = 1.0f + (chest_joint_scale - 1.0f) * u;
+            pose[15] = make_joint({player.bind[15].place[0], player.bind[15].place[1], player.bind[15].place[2]}, {},
+                                  {cs, 1.0f, cs});
+            pose[16] = make_joint({player.bind[16].place[0], player.bind[16].place[1], player.bind[16].place[2]}, {},
+                                  {1.0f / cs, 1.0f, 1.0f / cs});
+            pose[17] = make_joint({player.bind[17].place[0], player.bind[17].place[1], player.bind[17].place[2]},
+                                  qaxis(1, 0, 0, -28.0f * u));
             CHECK(motion.step(frame, out.data(), scratch));
         }
         std::vector<kop::Joint> ref = pose;
