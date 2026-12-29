@@ -196,11 +196,13 @@ def make_case(steam, path):
 
         def test_mutations_turn_only_strands_off(self):
             resolver = Resolver(self.image, self.doc)
+            # Opcode / two-vote displacement mutations must turn visuals.strands itself OFF,
+            # while leaving every neighbor feature ON.
             probes = [
-                ("@body/InstanceBindPose.pose", 0, "body/InstanceBindPose", 640, 19),   # body/instance.pose read disp
-                ("@body/InstanceBindPose.pose", 1, "body/InstanceBindPose", 640, 5),    # body/instance.pose write disp
-                ("@body/InstanceSetVisibility.views", 0, "body/InstanceSetVisibility", 160, 12),  # body/instance.views disp
-                ("@body/InstanceSetVisibility.views", 0, "body/InstanceSetVisibility", 160, 16),  # opcode inside probe
+                ("@body/InstanceBindPose.pose", 0, "body/InstanceBindPose", 640, 19),   # read disp disagrees with write vote
+                ("@body/InstanceBindPose.pose", 1, "body/InstanceBindPose", 640, 5),    # write disp disagrees with read vote
+                ("@body/InstanceSetVisibility.views", 0, "body/InstanceSetVisibility", 160, 10),  # mov ecx, [rax+views] opcode
+                ("@body/InstanceSetVisibility.views", 0, "body/InstanceSetVisibility", 160, 16),  # test r14b, r14b opcode
             ]
             for probe_name, find_idx, scope_sym, scope_sz, mut_off in probes:
                 base = self.rva(scope_sym)
@@ -214,6 +216,16 @@ def make_case(steam, path):
                 for neighbor in NEIGHBOR_FEATURES:
                     self.assertTrue(feats.get(neighbor),
                                     f"client-{steam}: mutating {probe_name}[{find_idx}]+{mut_off} turned {neighbor} OFF")
+            # Mutating the single-vote body/instance.views displacement changes the captured constant away from
+            # the qualified 0x114 (turning qualified/visuals.strands off in core) without affecting any neighbor.
+            sv = self.rva("body/InstanceSetVisibility")
+            rx_sv, _, _ = parse(self.doc["symbols"]["@body/InstanceSetVisibility.views"]["find"][0]["pattern"])
+            hit_sv = resolver.scan(rx_sv, sv, sv + 160)[0]
+            _, csts, feats = Resolver(flip_byte(self.image, hit_sv + 12), self.doc).run()
+            self.assertNotEqual(csts.get("body/instance.views", {}).get("value"), EXPECTED_VIEWS_OFF,
+                                f"client-{steam}: mutating views displacement did not change capture")
+            for neighbor in NEIGHBOR_FEATURES:
+                self.assertTrue(feats.get(neighbor), f"client-{steam}: mutating views disp turned {neighbor} OFF")
 
     StrandSlotsSigdb.__name__ = f"StrandSlotsSigdb_client_{steam}"
     return StrandSlotsSigdb
