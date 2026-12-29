@@ -233,6 +233,16 @@ public sealed class ModelPhysicsTests : IDisposable
         })
             Assert.Equal(field, Assert.Throws<BlockError>(() => NpcPhysics.Check(clean, Body(bad), "body")).Field);
     }
+
+    [Fact]
+    public void A_conflicting_angle_list_names_both_fields_even_when_the_single_angle_is_out_of_range()
+    {
+        var chain = new ModelChainBlock { RootJoint = "a", TipJoint = "b", AngleLimit = 181, AngleLimits = [90] };
+        var ctx = new BlockContext(Mod("m"), "hair");
+        var error = Assert.Throws<BlockError>(() => NpcPhysics.CheckTuning(ctx, chain, "chains[0]"));
+        Assert.Contains("angleLimit and angleLimits", error.Problem, StringComparison.Ordinal);
+        Assert.Contains("keep one", error.Problem, StringComparison.Ordinal);
+    }
 #pragma warning restore KILNX037
 
     [Fact]

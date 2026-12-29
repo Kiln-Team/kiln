@@ -309,6 +309,8 @@ internal static class NpcPhysics
     /// <summary>The optional fields of a chain: what its cooked fields can't hold or the solver doesn't take safely is refused.</summary>
     internal static void CheckTuning(BlockContext ctx, ModelChainBlock c, string at)
     {
+        if (c.AngleLimit is not null && c.AngleLimits is not null)
+            throw new BlockError(ctx.Block, $"{at}.angleLimits", "angleLimit and angleLimits cannot both be set on one chain: keep one");
         Held(ctx, c.GravityScale, MaxGravityScale, $"{at}.gravityScale", "the game keeps it as a byte of hundredths");
         Held(ctx, c.AngleLimit, 180, $"{at}.angleLimit", "degrees a joint may bend away from its rest");
         Held(ctx, c.Inertia, MaxInertia, $"{at}.inertia", "how much of the body's own motion the joints take over");
@@ -324,8 +326,6 @@ internal static class NpcPhysics
             for (var i = 0; i < reach.Count; i++) Float32(ctx, reach[i], $"{at}.reach[{i}]", nonneg: true);
         }
         Held(ctx, c.BendStiffnessTipScale, 1, $"{at}.bendStiffnessTipScale", "share of bendStiffness at the tip (stored as a byte)");
-        if (c.AngleLimit is not null && c.AngleLimits is not null)
-            throw new BlockError(ctx.Block, $"{at}.angleLimits", "angleLimit and angleLimits cannot both be set on one chain: keep one");
         if (c.AngleLimits is { } limits)
         {
             if (limits.Count is < 1 or > ReachLinks)
