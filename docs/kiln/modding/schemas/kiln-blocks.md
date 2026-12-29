@@ -642,10 +642,22 @@ Bones of a mod's own on the player's skeleton, read from one glTF file made from
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `female` | [boneSetFemale](#bonesetfemale) |  |  |
 | `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
 | `name` | string |  | The set's name as players read it. |
+| `rest` | string |  | Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `strands` | array of [strand](#strand) |  | Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Available in the next patch (not yet seen in a real game). max items 76 |
 | `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
 | `was` | [name](#name) |  |  |
+
+## boneSetFemale
+
+What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `rest` | string |  | A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `strands` | array of [strand](#strand) |  | Strands for the female body (same own bones). Left out: the set's own strands. min items 1 max items 76 |
 
 ## buffTag
 
@@ -2299,6 +2311,56 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 ## statusRef
 
 Type: [ref](#ref) or [status](#status)
+
+## strand
+
+A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Available in the next patch (not yet seen in a real game).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bendStiffness` | number or array of number |  | Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]. |
+| `cohesion` | number or array of number |  | Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]. |
+| `colliders` | `"body"` \| `"none"` or array of [strandCollider](#strandcollider) |  | Omitted: the preset's body-shape choice. "body": all body shapes. "none": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body). |
+| `damping` | number or array of number |  | Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]. |
+| `gravityScale` | number or array of number |  | Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]. |
+| `inertia` | number or array of number |  | Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]. |
+| `lag` | number or array of number |  | Response gain along the strand, [0, 3]. One number or [root, middle, tip]. |
+| `preset` | `"hair"` \| `"sideLock"` \| `"layeredHair"` \| `"crownFront"` \| `"crownBack"` \| `"bob"` \| `"frontCurl"` \| `"templeCurl"` \| `"curl"` \| `"looseCurl"` \| `"beard"` \| `"braid"` \| `"tail"` \| `"ribbon"` \| `"chain"` \| `"frontLock"` |  | Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it. Default `"hair"`. |
+| `radius` | number or array of number |  | Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]. |
+| `rootJoint` | string | yes | The first bone of the strand, as the glTF file names it. min length 1 |
+| `tipJoint` | string | yes | The last bone of the strand, below rootJoint along one branch (2 to 153 bones). min length 1 |
+| `wind` | number or array of number |  | Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]. |
+
+## strandCapsuleEnd
+
+One end of a strand capsule collider, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint this end follows: any bone of the player or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius). min 0.01 max 0.5 |
+| `x` | number | yes | End X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | End Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | End Z in glTF bind model space (metres). min -100 max 100 |
+
+## strandCollider
+
+A sphere or capsule collider a strand does not pass through, in glTF bind model space (metres).
+
+Type: [strandSphere](#strandsphere) or object
+
+## strandSphere
+
+A sphere collider for a strand, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5]. min 0.01 max 0.5 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes | Centre X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | Centre Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | Centre Z in glTF bind model space (metres). min -100 max 100 |
 
 ## strength
 
