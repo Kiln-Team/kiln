@@ -27,7 +27,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | `ui.character_editor` | `CharacterEditor.Available` | Creator and barber lifecycle events, including the barber's Reset, and `SetDraft` |
 | `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
-| `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles in the first tab of the game's creator and barber |
+| `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles on the Body tab in the creator and barber |
 | `visuals.body_preview` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewShapeAvailable` | A body shape on the figure in the game's previews |
 | `visuals.preview_parts` (since 0.2.0-dev.33.42) | `CharacterEditor.PreviewPartsAvailable` | Mods' body parts and hidden regions on that figure |
 
@@ -75,7 +75,7 @@ ID to show those values. Your mod still owns its temporary preview. You can call
 `SetDraft` directly in the handler.
 
 The event never fires on opening, a tab or preset change, `SetDraft`, `ClearPreview`, Apply or Cancel.
-On the supported builds the creator has no built-in Reset or Random button. Returning to the first tab keeps the
+On the supported builds the creator has no built-in Reset or Random button. Returning to the Body tab keeps the
 draft. Leaving the creator with Back raises `CharacterEditorFinishedEvent` with `Applied == false`. A Random button
 that a mod implements with `SetDraft` counts as an edit.
 
@@ -381,9 +381,9 @@ Events.On<CharacterLookChangingEvent>(e =>
 
 [Tests only; not yet seen in the game]
 
-A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` is also a tile in the first tab of the game's
-character creator and barber, after the game's own. Nothing else is needed: no code, no tab of your own. An example with a head
-of its own is in [cosmetics.md](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
+A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` adds a tile after the game's presets on the
+**Body** tab in both editors, wherever that tab appears. You need no code or tab of your own. See the
+[example with a custom head](../modding/cosmetics.md#a-face-in-the-games-own-list-since-020-dev3342).
 
 - **Picking it** does what one of the game's tiles does, with the values of the preset's `base`, and the block's own fields over
   them: body type, voice, hair, beard, colours, `parts` and `places`. The figure shows it at once. The tile is marked as chosen, also
