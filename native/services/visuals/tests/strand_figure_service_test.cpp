@@ -831,6 +831,8 @@ void setup_core() {
         if (n == "ownpose/Create") return *out = reinterpret_cast<uintptr_t>(&game_pose_create), KILN_OK;
         if (n == "ownpose/Submit") return *out = reinterpret_cast<uintptr_t>(&game_pose_submit), KILN_OK;
         if (n == "ownpose/Release") return *out = reinterpret_cast<uintptr_t>(&game_pose_release), KILN_OK;
+        if (n == "ownpose/GraphInstance" || n == "ownpose/GraphJoints" || n == "ownpose/GraphReady")
+            return *out = 0x200000, KILN_OK;
         if (n == "visuals/CreateInstance") return *out = reinterpret_cast<uintptr_t>(&game_inst_create), KILN_OK;
         if (n == "visuals/RemoveInstances") return *out = reinterpret_cast<uintptr_t>(&game_inst_remove), KILN_OK;
         if (n == "body/InstanceBindPose") return *out = reinterpret_cast<uintptr_t>(&game_inst_bind), KILN_OK;
@@ -951,12 +953,16 @@ struct EnginePreview {
         // Fire preview/AppearancePrefix BEFORE + AFTER so preview_subject marks records (and preview_parts tracks).
         KilnCallFrame frame{};
         uint32_t out_mask = blend_mask;
+        uint64_t stack_args[2] = {
+            reinterpret_cast<uintptr_t>(g_dummy_items),
+            reinterpret_cast<uintptr_t>(g_presets.reg),
+        };
         frame.gpr[0] = reinterpret_cast<uintptr_t>(opt);
         frame.gpr[1] = reinterpret_cast<uintptr_t>(&out_mask);
         frame.gpr[2] = reinterpret_cast<uintptr_t>(g_char_setup);
         frame.gpr[3] = reinterpret_cast<uintptr_t>(g_selections);
-        frame.stack[0] = reinterpret_cast<uintptr_t>(g_dummy_items);
-        frame.stack[1] = reinterpret_cast<uintptr_t>(g_presets.reg);
+        frame.stack = stack_args;
+        frame.stack_count = 2;
         frame.rax = 1;
         KilnGameFuncCall call{};
         call.size = sizeof call;

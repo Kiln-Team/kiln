@@ -159,6 +159,7 @@ struct ActiveCall {
     const void* preview = nullptr;
     void* scene = nullptr;
     void* renderer = nullptr;
+    uintptr_t pose_store = 0;
     void* models = nullptr;
     BeforeToken token{};
     KilnCharEditorState state{};
@@ -282,6 +283,7 @@ struct LiveFigureGame {
     const void* preview = nullptr;
     void* scene = nullptr;
     void* renderer = nullptr;
+    uintptr_t pose_store = 0;
     void* models = nullptr;
     int makes = 0;
     const char* fault_name = nullptr;
@@ -530,6 +532,7 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
     void* scene = reinterpret_cast<void*>(read_ptr(preview_addr + g_at.scene));
     void* renderer = scene ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_instances))
                            : nullptr;
+    const uintptr_t pose_store = scene ? read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_scene_poses) : 0;
     void* models =
         renderer ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(renderer) + g_cst.scene_models)) : nullptr;
 
@@ -555,8 +558,9 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
 
     BeforeInput bi{};
     bi.preview = preview_addr;
-    bi.scene = reinterpret_cast<uintptr_t>(scene);
-    bi.renderer = reinterpret_cast<uintptr_t>(renderer);
+    bi.scene = pose_store ? reinterpret_cast<uintptr_t>(scene) : 0u;
+    bi.renderer = pose_store ? reinterpret_cast<uintptr_t>(renderer) : 0u;
+    bi.pose_store = pose_store;
     bi.models_mgr = models;
     bi.valid = (valid != 0);
     bi.enabled = effective_enabled;
@@ -582,6 +586,7 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
     t_call.preview = ev.preview;
     t_call.scene = scene;
     t_call.renderer = renderer;
+    t_call.pose_store = pose_store;
     t_call.models = models;
     t_call.token = tok;
     t_call.state = state;
@@ -627,6 +632,7 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
     void* scene = reinterpret_cast<void*>(read_ptr(preview_addr + g_at.scene));
     void* renderer = scene ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_instances))
                            : nullptr;
+    const uintptr_t pose_store = scene ? read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_scene_poses) : 0;
     void* models =
         renderer ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(renderer) + g_cst.scene_models)) : nullptr;
 
@@ -642,8 +648,8 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
                                 now_meta.revision == t_call.parts_meta.revision &&
                                 now_meta.list_sequence == t_call.parts_meta.list_sequence);
 
-    const bool same_scene = (scene == t_call.scene && renderer == t_call.renderer && models == t_call.models &&
-                             scene != nullptr && renderer != nullptr);
+    const bool same_scene = (scene == t_call.scene && renderer == t_call.renderer && pose_store == t_call.pose_store &&
+                             models == t_call.models && scene != nullptr && renderer != nullptr && pose_store != 0);
     const uintptr_t graph = same_scene ? read_ptr(preview_addr + g_at.graph) : 0;
     uint32_t base_pose = 0;
     if (same_scene) (void)read_mem(preview_addr + g_at.pose, &base_pose);
@@ -947,6 +953,7 @@ bool resolve_symbols_and_constants() {
     const uint32_t sel_count = cst("preview/selection.count");
     a.opt_stride = cst("preview/prefix.stride");
     const int32_t pbase = number("preview/prefix.base");
+    if (pbase < 0) ok = false;
     a.opt_color[0] = sum(pbase, one_byte("preview/prefix.color0_disp"));
     a.opt_color[1] = sum(pbase, one_byte("preview/prefix.color1_disp"));
     a.opt_color[2] = static_cast<uint32_t>(pbase);

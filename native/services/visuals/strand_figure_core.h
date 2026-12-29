@@ -139,6 +139,7 @@ struct BeforeInput {
     uintptr_t preview = 0;            // preview object address (separates inventory/tinting from creator)
     uintptr_t scene = 0;              // preview's RenderScene address (0 if unreadable)
     uintptr_t renderer = 0;           // scene's renderer address (0 if unreadable)
+    uintptr_t pose_store = 0;         // scene's pose store address (detects same-address scene reuse)
     const void* models_mgr = nullptr; // renderer's model manager (detects device swap)
     bool valid = false;               // options[valid] != 0
     bool enabled = false;             // feature active and at least one route exists
@@ -151,6 +152,7 @@ struct BeforeToken {
     uintptr_t preview = 0;
     uintptr_t scene = 0;
     uintptr_t renderer = 0;
+    uintptr_t pose_store = 0;
     const void* models_mgr = nullptr;
     Subject subject{};
 };
@@ -193,7 +195,7 @@ public:
         const auto it = entries_.find(in.preview);
         if (it != entries_.end()) {
             Entry& e = it->second;
-            const bool scene_changed = (e.scene != in.scene || e.renderer != in.renderer);
+            const bool scene_changed = (e.scene != in.scene || e.renderer != in.renderer || e.pose_store != in.pose_store);
             const bool device_swapped = (e.models_mgr != nullptr && in.models_mgr != nullptr && e.models_mgr != in.models_mgr);
             if (scene_changed || device_swapped) {
                 const void* old_models = e.models_mgr;
@@ -213,6 +215,7 @@ public:
                 e.has_subject = false;
                 e.scene = in.scene;
                 e.renderer = in.renderer;
+                e.pose_store = in.pose_store;
                 e.models_mgr = in.models_mgr;
                 e.session_id = ++next_session_;
                 if (!in.valid || !in.enabled || !in.marked_subject) {
@@ -263,11 +266,12 @@ public:
             e.session_id = ++next_session_;
             e.scene = in.scene;
             e.renderer = in.renderer;
+            e.pose_store = in.pose_store;
             e.models_mgr = in.models_mgr;
             e.subject = subj;
             e.has_subject = true;
         }
-        return BeforeToken{true, in.preview, in.scene, in.renderer, in.models_mgr, subj};
+        return BeforeToken{true, in.preview, in.scene, in.renderer, in.pose_store, in.models_mgr, subj};
     }
 
     // Called in preview/Update AFTER on the preview's own thread (never at Render).
@@ -278,7 +282,9 @@ public:
         const auto it = entries_.find(in.token.preview);
         if (it == entries_.end()) return;
         Entry& e = it->second;
-        if (e.scene != in.token.scene || e.renderer != in.token.renderer || e.models_mgr != in.token.models_mgr) return;
+        if (e.scene != in.token.scene || e.renderer != in.token.renderer || e.pose_store != in.token.pose_store ||
+            e.models_mgr != in.token.models_mgr)
+            return;
 
         // Without a live graph and base pose, preview/Update skips the 24-slot loop (and does not rewrite original
         // visibility): cleanly recover any live companions so originals are never left hidden.
@@ -286,6 +292,11 @@ public:
             if (e.runtime.has_live_resources()) {
                 e.runtime.emergency_recover(game, e.session_id, e.scene);
                 unpublish_all(game);
+                if (game.faulted()) {
+                    e.runtime.world_gone();
+                    entries_.erase(it);
+                    return;
+                }
             }
             e.seen_base_pose = 0;
             e.clock.reset();
@@ -394,6 +405,7 @@ private:
         uint64_t session_id = 0;
         uintptr_t scene = 0;
         uintptr_t renderer = 0;
+        uintptr_t pose_store = 0;
         const void* models_mgr = nullptr;
         bool has_subject = false;
         Subject subject{};
