@@ -214,6 +214,23 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     "$here/../body_places.cpp" "$here/../body_regions.cpp" -o "$out/strand-slots-service-asan"
 "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones"
 
+# Preview figure strand slots (strand_figure_core.h + strand_figure.cpp): inventory, tinting, barber and creator figures
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." \
+    -I"$here/../../../third_party" "$here/strand_figure_test.cpp" -o "$out/strand-figure-asan"
+"$out/strand-figure-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
+    -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_figure_test.cpp" -o "$out/strand-figure-tsan"
+"$out/strand-figure-tsan" --threads-only
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall= \
+    -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_figure_service_test.cpp" "$here/../strand_figure.cpp" "$here/../strand_slots.cpp" \
+    "$here/../own_pose.cpp" "$here/../body_places.cpp" "$here/../body_regions.cpp" "$here/../preview_parts.cpp" \
+    "$here/../preview_shape.cpp" "$here/../preview_subject.cpp" -o "$out/strand-figure-service-asan"
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones"
+
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"
 

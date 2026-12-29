@@ -26,12 +26,14 @@
 #include <thread>
 #include <vector>
 
+#include "game_functions/preview.g.h"
 #include "game_functions/render.g.h"
 #include "game_functions/visuals.g.h"
 #include "game_functions/world.g.h"
 #include "kiln_api.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_character_editor.h"
 #include "services/kiln_client.h"
 #include "services/kiln_creature_model.h"
 #include "services/kiln_gamedata.h"
@@ -80,10 +82,14 @@ constexpr uintptr_t kModelChanged = 0x30cbf3;
 const std::string kRow = "visuals.creature_model", kDrawRow = "visuals.attachment_draw";
 const std::string kMasksRow = "visuals.body_masks";
 const std::string kStrandsRow = "visuals.strands";
+const std::string kStrandsFigureRow = "visuals.strands_figure";
 constexpr uintptr_t kSelectModelAddr = 0xeb0d50, kSlotMaskAddr = 0xeacd00;
 bool g_body_masks = false;
 bool g_strands_test = false;
 bool g_strands_feat = true;
+bool g_strands_figure_test = false;
+bool g_strands_figure_feat = true;
+bool g_strands_figure_barber_ret = true;
 bool g_strands_lifecycle = true;
 bool g_strands_loading = true;
 bool g_strands_blend = true;
@@ -356,6 +362,9 @@ void fake_gate() {
     g_gate.header = {sizeof g_gate, KILN_GATE_FUNCTIONS_VERSION};
     g_gate.state = [](uint32_t id) -> uint32_t {
         return id == gf::world::currentEntityId::kStableId || id == gf::render::outlineInstance::kStableId ||
+                       (g_strands_figure_test && (id == gf::preview::update::kStableId ||
+                                                  id == gf::preview::appearancePrefix::kStableId ||
+                                                  id == gf::visuals::gradientLookup::kStableId)) ||
                        (g_model_calls && (id == gf::visuals::acquireModel::kStableId ||
                                           id == gf::visuals::releaseModel::kStableId)) ||
                        (g_once_calls && (id == gf::render::createInstance::kStableId ||
@@ -447,6 +456,7 @@ KilnTypesApi g_types{};
 KilnGamedataApi g_gamedata{};
 KilnClientApi g_client{};
 KilnAssetsApi g_assets{};
+KilnCharacterEditorApi g_char_editor{};
 // The chosen model's skeleton and joints; the creature's own has skeleton 1 and 4 joints.
 struct Bones {
     uint8_t skeleton = 1;
@@ -534,6 +544,12 @@ void fake_data() {
         s->client_session = 3;
         return KILN_OK;
     };
+    g_char_editor.header = {sizeof g_char_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_char_editor.state = [](KilnCharEditorState* s) -> KilnResult {
+        s->mode = KILN_CHAR_EDITOR_MODE_NONE;
+        s->slot = 0;
+        return KILN_OK;
+    };
 }
 
 // ---- the plugin ----
@@ -552,6 +568,7 @@ const void* service(KilnStr key, uint32_t) {
     if (name == KILN_GAMEDATA_SERVICE) return &g_gamedata;
     if (name == KILN_CLIENT_SERVICE) return &g_client;
     if (name == KILN_ASSETS_SERVICE) return &g_assets;
+    if (name == KILN_CHARACTER_EDITOR_SERVICE && g_strands_figure_test) return &g_char_editor;
     if (name == KILN_HOOKS_SERVICE && g_body_masks) return &g_hooks_api;
     return nullptr;
 }
@@ -573,8 +590,9 @@ void start() {
     };
     g_api.feature = [](KilnStr name) {
         const std::string n = text_of(name);
-        if (g_strands_test) {
+        if (g_strands_test || g_strands_figure_test) {
             if (n == "qualified/visuals.strands") return g_strands_feat;
+            if (n == "qualified/visuals.strands_figure") return g_strands_figure_test && g_strands_figure_feat;
             if (n == "world.lifecycle") return g_strands_lifecycle;
             if (n == "qualified/visuals.body_places") return true;
             if (n == "qualified/visuals.body_places_blend") return g_strands_blend;
@@ -604,7 +622,7 @@ void start() {
                 return KILN_OK;
             }
         }
-        if (g_strands_test) {
+        if (g_strands_test || g_strands_figure_test) {
             static const std::map<std::string, int64_t> strand_csts = {
                 {"body/render.instances", 160},    {"body/instance.pose", 304},        {"body/instance.views", 276},
                 {"body/instance.blend_count", 412},{"body/instance.blend_entries", 332},{"body/slot.hair", 1},
@@ -619,6 +637,23 @@ void start() {
             };
             if (const auto sit = strand_csts.find(text_of(name)); sit != strand_csts.end()) {
                 *out = sit->second;
+                return KILN_OK;
+            }
+        }
+        if (g_strands_figure_test) {
+            static const std::map<std::string, int64_t> fig_csts = {
+                {"preview/figure.scene", 0x20},       {"preview/figure.graph", 0xd8},     {"preview/figure.locals", 0xe8},
+                {"preview/figure.count", 0xf0},       {"preview/figure.pose", 0xf8},      {"preview/figure.slots", 0x102},
+                {"preview/figure.slot_guid", 0xfa},   {"preview/figure.slot_handle", 0xa},{"preview/figure.slot_stride", 0x28},
+                {"preview/update.gradients", 0x18},   {"preview/options.valid", 0x8d0},   {"preview/update.options", 0x160},
+                {"preview/update.hide", 0xa2c},       {"preview/update.blend", 0xa28},    {"preview/update.hair_color", 0xa10},
+                {"preview/update.beard_color", 0xa14},{"preview/update.turn", 0xa1c},     {"preview/prefix.stride", 0x58},
+                {"preview/prefix.base", 0x50},        {"preview/prefix.guid_disp", 0xb0}, {"preview/prefix.color0_disp", 0xf8},
+                {"preview/prefix.color1_disp", 0xfc}, {"preview/prefix.flag_disp", 0x04}, {"preview/play.prefix_bytes", 0x840},
+                {"preview/selection.count", 24},      {"ui/selection_preview.slot", 0x10},{"ui/selection_preview.records", 0x20},
+            };
+            if (const auto fit = fig_csts.find(text_of(name)); fit != fig_csts.end()) {
+                *out = fit->second;
                 return KILN_OK;
             }
         }
@@ -642,7 +677,7 @@ void start() {
             *out = kSlotMaskAddr;
             return KILN_OK;
         }
-        if (g_strands_test) {
+        if (g_strands_test || g_strands_figure_test) {
             static const std::set<std::string> strand_syms = {
                 "ownpose/Create",          "ownpose/Submit",             "ownpose/Release",
                 "ownpose/GraphInstance",   "ownpose/GraphJoints",        "ownpose/GraphReady",
@@ -653,6 +688,20 @@ void start() {
             };
             if (strand_syms.count(n)) {
                 *out = 0x200000;
+                return KILN_OK;
+            }
+        }
+        if (g_strands_figure_test) {
+            if (n == "preview/LocalAppearancePrefixRet") {
+                *out = 0x1100;
+                return KILN_OK;
+            }
+            if (n == "ui/BarberAppearancePrefixRet" && g_strands_figure_barber_ret) {
+                *out = 0x1200;
+                return KILN_OK;
+            }
+            if (n == "ui/CharSelAppearancePrefixRet") {
+                *out = 0x1300;
                 return KILN_OK;
             }
         }
@@ -1846,6 +1895,70 @@ void strands() {
     stop();
 }
 
+void strands_figure() {
+    g_strands_test = true;
+    g_strands_figure_test = true;
+
+    // 1. Server side -> WRONG_SIDE
+    g_side = KILN_SIDE_SERVER;
+    start();
+    assert(is(kStrandsFigureRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE));
+    stop();
+    g_side = KILN_SIDE_CLIENT;
+
+    // 2. Held by client gate -> POLICY; world visuals.strands and siblings stay AVAILABLE!
+    g_held.insert(kStrandsFigureRow);
+    g_rows.clear();
+    start();
+    assert(on(kStrandsRow) && on("visuals.own_bones") && on("visuals.body_places"));
+    assert(!g_rows.count(kStrandsFigureRow));
+    stop();
+    g_held.erase(kStrandsFigureRow);
+
+    // 3. Missing qualified/visuals.strands_figure (e.g. client 26430625) -> ONLY visuals.strands_figure off!
+    g_strands_figure_feat = false;
+    g_rows.clear();
+    start();
+    assert(is(kStrandsFigureRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on(kStrandsRow) && on("visuals.own_bones") && on("visuals.body_places"));
+    stop();
+    g_strands_figure_feat = true;
+
+    // 4. Missing barber subject anchor (client 26430625 kpw::ready false) -> ONLY visuals.strands_figure off!
+    g_strands_figure_barber_ret = false;
+    g_rows.clear();
+    start();
+    assert(is(kStrandsFigureRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on(kStrandsRow) && on("visuals.own_bones") && on("visuals.body_places"));
+    stop();
+    g_strands_figure_barber_ret = true;
+
+    // 5. Missing world.lifecycle turns world visuals.strands OFF, but visuals.strands_figure stays ON (main-menu creator)!
+    g_strands_lifecycle = false;
+    g_rows.clear();
+    start();
+    assert(is(kStrandsRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on(kStrandsFigureRow));
+    stop();
+    g_strands_lifecycle = true;
+
+    // 6. Missing creature_model_loading -> visuals.strands_figure OFF, siblings stay ON.
+    g_strands_loading = false;
+    g_rows.clear();
+    start();
+    assert(is(kStrandsFigureRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on("visuals.own_bones") && on("visuals.body_places"));
+    stop();
+    g_strands_loading = true;
+
+    // 7. All dependencies present -> AVAILABLE, zero preview hooks/taps armed while no strand set is loaded!
+    g_rows.clear();
+    start();
+    assert(on(kStrandsFigureRow) && on(kStrandsRow));
+    assert(g_taps.empty() && g_wraps.empty() && g_posted.empty());
+    stop();
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1861,7 +1974,7 @@ int main(int argc, char** argv) {
                                                          {"once_returns", &once_returns}, {"once_bones", &once_bones},
                                                          {"once_crowd", &once_crowd}, {"once_slow", &once_slow},
                                                          {"once_blind", &once_blind}, {"body_masks", &body_masks},
-                                                         {"strands", &strands}};
+                                                         {"strands", &strands}, {"strands_figure", &strands_figure}};
     assert(argc == 2 && scenarios.count(argv[1]));
     scenarios.at(argv[1])();
     std::printf("visuals-ready %s: PASS\n", argv[1]);
