@@ -25,6 +25,9 @@ struct KilnBuildRemovedPropsApi {
     // is off.
     KilnResult(KILN_CALL* remember)(KilnOwner owner, KilnEntity entity, const KilnGuid* template_guid,
                                     KilnVec3 position);
+    // Optional v1 tail. Current copy incarnation and, if present, the original in any scene generation.
+    KilnResult(KILN_CALL* probe_copy)(KilnEntity copy, KilnEntity original, uint32_t* incarnation, KilnEntity* live);
 };
-static_assert(sizeof(KilnBuildRemovedPropsApi) == 32 && offsetof(KilnBuildRemovedPropsApi, prop_remove_flags) == 8 &&
-              offsetof(KilnBuildRemovedPropsApi, forget) == 16 && offsetof(KilnBuildRemovedPropsApi, remember) == 24);
+static_assert(sizeof(KilnBuildRemovedPropsApi) == 40 && offsetof(KilnBuildRemovedPropsApi, prop_remove_flags) == 8 &&
+              offsetof(KilnBuildRemovedPropsApi, forget) == 16 && offsetof(KilnBuildRemovedPropsApi, remember) == 24 &&
+              offsetof(KilnBuildRemovedPropsApi, probe_copy) == 32);
