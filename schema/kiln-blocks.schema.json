@@ -378,7 +378,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["minDegrees", "maxDegrees"],
-      "description": "How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "description": "How far one joint of a planned leg may bend. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
       "properties": {
         "axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "[x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there." },
         "minDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Least bend, relative to the standing rig." },
@@ -389,7 +389,7 @@
     "legPlan": {
       "type": "object",
       "additionalProperties": false,
-      "description": "How one leg may bend and step with \"mode\": \"planned\". See \"Legs that plan their steps\" in the animation docs. Omit nullable fields or use null for the current walker defaults. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "description": "How one leg may bend and step with \"mode\": \"planned\". See \"Legs that plan their steps\" in the animation docs. Omit nullable fields or use null for the current walker defaults. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
       "properties": {
         "hinges": { "type": "object", "additionalProperties": { "$ref": "#/$defs/legHinge" }, "description": "Every joint between the leg's first and last, by its exact name. The first is a ball joint." },
         "ankleIndex": { "type": "integer", "minimum": 1, "maximum": 15, "description": "Which joint of the leg the fold brings to its place, counted from 0. Left out: the last." },
@@ -517,12 +517,12 @@
           "type": "string",
           "enum": ["game", "planned"],
           "default": "game",
-          "description": "\"game\": the game's own foot solver. \"planned\": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+          "description": "\"game\": the game's own foot solver. \"planned\": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
         },
         "plans": {
           "type": "object",
           "additionalProperties": { "$ref": "#/$defs/legPlan" },
-          "description": "With mode \"planned\": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+          "description": "With mode \"planned\": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
         },
         "settings": {
           "type": "object",
