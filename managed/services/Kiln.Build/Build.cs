@@ -16,8 +16,11 @@ namespace Kiln;
 /// methods ask for the tiles they need and wait until they are loaded (<see cref="BuildOptions.LoadTimeout"/>), the
 /// sync ones throw <see cref="BuildException"/> when a tile is missing (and ask for it, so a retry a few steps later
 /// works). Kiln's edits bypass <c>Gameplay.Protect</c> zones unless <see cref="BuildFlags.RespectZones"/> is set and
-/// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. The game itself saves terrain only inside
-/// bases; Kiln adds the chunks it edits to the game's save (unless <see cref="BuildFlags.Transient"/>).
+/// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. Outside bases, the game resets terrain,
+/// building blocks and water about 30 minutes after the last player leaves the area or at a restart; Kiln adds the
+/// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.44) spares them during the 30-minute area reset
+/// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Trees, baked props, loot and
+/// creatures still come back at the reset as they do after a restart.
 /// </remarks>
 [ServerOnly]
 public static partial class Build
@@ -869,8 +872,10 @@ public static partial class Build
         return t->ItemTemplate(itemId, &g) == BuildNative.Ok ? BuildNative.ReadGuid(&g) : null;
     }
 
-    /// <summary>Adds a box to Kiln's save regions: the game then saves every terrain change there, players' digging
-    /// included (as inside a base). Kiln's own edits are kept by default.</summary>
+    /// <summary>Adds a box to Kiln's kept 16 m regions: the game then saves every terrain, block and water change
+    /// there, players' digging included, and (since 0.2.0-dev.33.44) spares them across 30-minute area resets too (as
+    /// inside a base; trees, baked props, loot and creatures still respawn as after a restart). Kiln's own edits are
+    /// kept by default.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe void Keep(CellBox box)
@@ -882,8 +887,9 @@ public static partial class Build
         Check(t->Keep(o, d), "keep");
     }
 
-    /// <summary>Forgets the save regions inside a box: their terrain reverts at the next restart unless a base covers
-    /// it. Returns the 16 m chunks released.</summary>
+    /// <summary>Forgets the kept regions inside a box: their terrain, building blocks and water revert at the next
+    /// 30-minute area reset or restart, whichever comes first, unless a base covers them. Returns the 16 m chunks
+    /// released.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe long Release(CellBox box)

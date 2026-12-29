@@ -8,7 +8,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
 |---|---|
 | C table | `native/core/abi/services/kiln_build.h` (`kiln.build` v1) |
 | Native | `native/services/build/` → `kiln/services/kiln-build.dll` |
-| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`, `build.voxel_store_dynamic`) |
+| Symbols | `sigdb/symbols/server.d/build.json` (features `build.read`, `build.write`, `build.items`, `build.zones`, `build.persist`, `build.voxel_save`, `build.voxel_store_dynamic`, `build.water_reset_keep`, `build.voxel_reset_keep`) |
 | Managed | `managed/services/Kiln.Build/` → `kiln/host/Kiln.Build.dll` (`Build`, `Schematic`, `BuildCommands`, events) |
 | Sample | `mods/samples/Schematics` (the `/build` commands, a built-in outpost, outposts placed once per world) |
 | Test | `mods/tests/build-test` (four boots: SIGINT, kill -9, cleanup) |
@@ -25,11 +25,19 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the tiles an edit needs (reading a tile makes the game load it in 1-3 s) and the async API waits for them
   (`BuildOptions.LoadTimeout`, default 20 s). Sync calls on a tile that is not loaded throw `BuildException` (and ask
   for it).
-- **Saving.** The game saves terrain **only inside player-base build zones**; everything else regrows at the next
-  restart. Kiln remembers the 16 m chunks its own writes touch (`kiln/data/kiln.build/regions/<world GUID>.json`).
-  When the game saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the
-  bases do not save whole already, so Kiln's edits are saved like a base. Inside a Kiln region the players' own
-  digging is kept too. `Build.Release(box)` forgets regions (the terrain there reverts at the next restart).
+- **Saving and area resets.** Outside player-base build zones, the game resets terrain, building blocks and water back
+  to generated world about **30 minutes after the last player leaves the area** (while the world is running with
+  someone online elsewhere, or when a hosting player travels away), or at a **restart**, whichever comes first. Kiln
+  remembers the 16 m chunks its own writes touch (`kiln/data/kiln.build/regions/<world GUID>.json`). When the game
+  saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the bases do not save
+  whole already, so Kiln's edits are saved like a base; since 0.2.0-dev.33.44, Kiln also spares those kept 16 m chunks
+  during the game's 30-minute area reset (`build.voxel_reset_keep` for terrain and building blocks,
+  `build.water_reset_keep` for water; before 0.2.0-dev.33.44, kept regions stayed only over a restart). Inside a Kiln
+  region the players' own digging is kept too; trees, baked props, loot and creatures still come back at the 30-minute
+  reset just as they do after a restart (for example, a respawned tree or boulder standing in a sculpted pit is the
+  game's own behaviour). `Build.Release(box)` forgets kept regions so their terrain, building blocks and water return
+  to the game's rule and revert at the next 30-minute area reset or restart, whichever comes first, unless a player
+  base covers them.
   **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
   0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
   every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both
@@ -55,16 +63,18 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   When a base shrinks, moves, is abandoned or goes, Kiln plans boxes for its uncovered chunks at the next save; the
   JSON keeps every chunk either way. A world saved by 30.8 or earlier shows its extra altars until its next save.
   Up to 0.2.0-dev.30.8 every kept chunk had a box in every save, and the boxes were also base zones for the game's systems.
-- **Transient edits** (`BuildFlags.Transient`) add no region and are gone after the next restart, also where the game's
-  save writes them anyway (inside a player base, or in a 32-cell chunk another edit keeps): every transient write
+- **Transient edits** (`BuildFlags.Transient`) add no region and are gone after the next restart — and outside a player
+  base or kept chunk, the game's 30-minute area reset can also revert them earlier in the running world. Where the game
+  keeps the cells anyway (inside a player base, or in a 32-cell chunk another kept edit keeps), every transient write
   journals the cells it changed, their value before and after, on disk before it commits them: appended to
   `kiln/data/kiln.build/transient/<world GUID>.log`, which is compacted into `<world GUID>.bin` at each save, every
   second and when it grows. If the journal cannot be written (a full disk), the transient write is refused and nothing
   is committed, so no save ever holds a transient cell without its record. At the next start,
   once the world runs, each journaled cell that still holds what the transient write left gets its earlier value back,
   block by block as its tiles load, through the same store commit as any edit (players see it; no `BuildEditingEvent`
-  is raised for it). A cell changed since (a player dug it) is left as it is; a block whose put-back commit fails stays
-  journaled for the next start. A later edit without the flag takes its
+  is raised for it). A cell changed since (a player dug it) is left as it is, and a cell the game's 30-minute reset
+  already put back settles cleanly without writing; a block whose put-back commit fails stays journaled for the next
+  start. A later edit without the flag takes its
   cells out of the journal (they are meant to stay), on disk before it commits; if that cannot be written, an edit
   that sets journaled transient cells is refused (`BuildException`, "unavailable") rather than risk the next start
   putting it back (edits elsewhere are not affected); a transient write again in the new session makes them that
@@ -76,8 +86,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   (`ArgumentException`): the put-back needs the real earlier cells.
 - **The game's own save rule** (`BuildFlags.GameSave` since 0.2.0-dev.32.1; native `KILN_BUILD_F_GAME_SAVE`, which kiln.build
   has since 0.2.0-dev.31.18, so a mod built earlier passed `(BuildFlags)64`): the write adds no
-  Kiln region, so the game saves its cells inside base build zones (and in a chunk another Kiln edit keeps) and they
-  regrow elsewhere at the next restart, as for the game's own tools and ShroudForge. Kiln's host for ShroudForge's `runtime.world.voxel.write` writes this way.
+  Kiln region, so the game saves its cells inside base build zones (and in a chunk another Kiln edit keeps) and resets
+  them elsewhere about 30 minutes after the last player leaves the area or at the next restart, as for the game's own
+  tools and ShroudForge. Kiln's host for ShroudForge's `runtime.world.voxel.write` writes this way.
   It needs no save-region hook, takes cells it sets out of the transient journal like a kept write, and is refused with
   `KILN_BUILD_F_TRANSIENT`.
 - **Crash behaviour.** The game writes the world when it saves (every 30 s, on a player leaving, on shutdown, on
@@ -251,14 +262,19 @@ The game saves each box's water with its terrain; kiln.build hands the game's wa
 bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back. On a build where that name does
 not resolve (a kiln.log warning at start) the load drops that water as corrupt and only the terrain comes back.
 
-**Area resets outside bases (since 0.2.0-dev.33.44).** The game removes water outside Flame Altar bases about 30 minutes
-after everybody has left the area (its 256 m SceneChunk reset, plus the static-water reload that follows it), and the
-next autosave stores the loss. Since 0.2.0-dev.33.44, water inside Kiln's kept 16 m regions (`Build.Keep`, including
-default water edits) is spared on dedicated servers and hosted games (`build.water_reset_keep`), without turning those
-regions into base zones; water elsewhere in the same area, terrain and creatures still reset as usual. Water placed with
-`GameSave` or `Transient` adds no kept region and is still removed by the reset. On a build where `build.water_reset_keep`
-does not resolve, kiln.log says so once at start and kept water outside bases resets as without Kiln; nothing else in
-`kiln.build` turns off.
+**Area resets outside bases (since 0.2.0-dev.33.44).** Outside Flame Altar bases, the game puts terrain, building
+blocks and water back about 30 minutes after everybody has left the area (its 256 m SceneChunk reset, plus the
+static-water reload that follows it), or at a restart, and the next autosave stores the loss. Since 0.2.0-dev.33.44,
+terrain, building blocks and water inside Kiln's kept 16 m regions (`Build.Keep`, including default voxel and water
+edits) are spared in the running world on dedicated servers and hosted games (`build.voxel_reset_keep` for terrain and
+building blocks, `build.water_reset_keep` for water; before 0.2.0-dev.33.44, kept regions stayed only over a restart),
+without turning those regions into base zones. Adjacent 4 m blocks outside a kept 16 m chunk, unkept areas, edits placed
+with `GameSave` or `Transient`, and regions released with `Build.Release` still reset at the next 30-minute area reset
+or restart, whichever comes first. Inside a kept region, trees, baked props, loot and creatures still come back at the
+reset just as they do after a restart (a respawned tree or boulder in a sculpted pit is the game's own behaviour).
+`build.voxel_reset_keep` and `build.water_reset_keep` are separate features: on a build where either does not resolve,
+`kiln.log` says so once at start and only that part falls back to the game's own reset while the other and the rest of
+`kiln.build` stay on.
 
 **Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole
 half metres, rounded, but saves its water from the unrounded bounds. So without a fix the water of a base whose edge

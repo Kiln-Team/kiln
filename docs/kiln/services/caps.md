@@ -1137,6 +1137,7 @@ sides and its inputs.
 | `build.water_store_dynamic`, `build.water_display_dynamic` | 33.17 | more room for water in the world and on screen |
 | `build.water_wake_retry` | 33.23 | water that starts flowing again ([build.md](build.md#the-water-store-world-capacity-water-since-020-dev3317)) |
 | `build.water_reset_keep` | 33.44 | water in kept 16 m regions outside Flame Altar bases spared across 30-minute area resets ([build.md](build.md)); not seen |
+| `build.voxel_reset_keep` | 33.44 | terrain and building blocks in kept 16 m regions outside Flame Altar bases spared across 30-minute area resets ([build.md](build.md)); not seen |
 | `quests.local_journal` | 33.17 | `LocalJournal.Watch` on a joined client; not seen |
 | `visuals.body`, `visuals.body_colors`, `visuals.hair_colors` | 33.17 | hair, beard and body colours through `Visuals.Set` |
 | `visuals.body_parts`, `visuals.body_scale`, `visuals.body_step`, `visuals.body_colliders`, `visuals.body_camera`, `visuals.body_attach` | 33.18 | body parts and body shapes, with colliders, step height, camera and held items ([appearance.md](appearance.md)) |

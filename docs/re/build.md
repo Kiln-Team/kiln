@@ -18,7 +18,7 @@ Tags: **[dis]** disassembly, **[dec]** decompile, **[refl]** reflection, **[cap]
 | Read | the `ecs::VoxelGrid` singleton's published interface, slot `read(Request*, wrapper)` |
 | Write | the engine's block writer `0x83fa70(VoxelWorld*, Span*, dims, origin)`, which commits 8x8x8 blocks through the store commit `0x83f6e0`, the sink shared by the building and terraforming kernels; it tracks changes per peer (replication). |
 | Streaming | a dedicated server keeps only tiles near bases (and players) resident. Reading a cell touches its tile's chunk resource and the resource system loads it within ~1-3 s; an unloaded tile reads only the store's edited blocks (generated terrain reads as air). |
-| Saved? | **only inside base build zones**: the save writes one terrain blob per region of a list built from BuildZoneSystem's base zones; everything else regrows at the next restart (the game's rule). Kiln appends its own regions to that list (hook on `0x932a40`). |
+| Saved? | **only inside base build zones**: the save writes one terrain blob per region of a list built from BuildZoneSystem's base zones, and in the running world the 30-minute SceneChunk reset (§20) clears terrain, building blocks, and water outside bases back to generated world too (the game's rule). Everything outside bases therefore resets about 30 minutes after the last player leaves or at the next restart. Kiln appends its own regions to the save list (hook on `0x932a40`) and (since 0.2.0-dev.33.44) spares kept 16 m chunks in `SceneChunkReset`'s `VoxelWorldReset` call (`build.voxel_reset_keep`, §20) and water reset (`build.water_reset_keep`, `docs/re/world.md`). |
 | Props | the building helper `0x2248e0` spawns the template with CurrentTransform, DisableRandomLootOnDestroy (1 byte) and UsedItem (4 bytes, when an item is known). Kiln spawns the same components through the core's SpawnWrapper. |
 | Bases | `BuildZoneSystem` list 0: `{data, count, capacity, grow}`, entries of 0x48 bytes. |
 
@@ -588,7 +588,7 @@ record's bounds is written as byte 0, its cells dropped (`0x83d962`). The loader
 for each record with no bounds) skips a 0 block (C `0x10acaf1`): those cells stay as the world generates them, and a
 block another record saved keeps that record's cells. So a 16 m chunk only partly inside every record is saved only in
 part, and blocks two records save between them are saved. There is no other terrain list in the save: a block outside
-every record regrows.
+every record regrows on reload (and in the running world during the 30-minute SceneChunk reset, §20).
 
 **The writer keeps at most 4,096 chunks per record** **[dis, lab]** (lab, 2026-11-23: a counter on the writer's
 candidate step, S `0x83d42f`). The voxel writer collects a record's stored chunks into a scratch array of 4,096 keys
@@ -1202,3 +1202,76 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
 | Client `27410447` | `0x10f3830` | `0x10f52d0` | `0x10da020` | `0x10d30b0` |
 | Server `27235125` | `0x85a680` | `0x85c140` | `0x840a90` | `0x839970` |
 | Server `27410843` | `0x85a7d0` | `0x85c300` | `0x840ba0` | `0x8399d0` |
+
+## 20. The 30-minute SceneChunk reset of terrain and building blocks (since 0.2.0-dev.33.44)
+
+**[dis, static; all 11 pinned builds; not seen in a game].** Terrain and building blocks outside Flame Altar bases do
+not wait for a server restart to disappear: the running server resets any unused 256 m SceneChunk 30 minutes
+(`1,800,000,000,000 ns`, constant at `S:0x6cc054` on server `27410843`) after the last player left it, provided the
+server is active (at least one player online elsewhere, or a hosting player who travelled away; an empty dedicated
+server with no players online pauses the world tick and does not run resets).
+
+- **Four steps inside `SceneChunkReset` (`S:0x68dd20`, `C:0x9f4c10`):**
+  1. Clears entity-state / destroyed-object bitmaps on the SceneChunk (`[chunk + 0x98]`, `+0x38`, `+0x50 = 0`) so
+     trees, baked props, loot, and creatures come back (same as after a restart).
+  2. Resets player-hammer snapping/placement overlay boxes in `[world + 0x480]` via `S:0x68d090`, skipping boxes in
+     `[scene_mgr + 0x3268]`.
+  3. Resets modified Solid voxel blocks via `build/VoxelWorldReset(solid_vw, &scene_aabb, &exclude_boxes)`
+     (`S:0x853820`, `C:0x10eca50`, return site `build/RetVoxelWorldResetScene` at `S:0x68e148`, `C:0x9f5038`), where
+     `solid_vw = [world_ctx + 0x490]`, `scene_aabb = [scene_x*256 + 0.5, 0, scene_z*256 + 0.5] .. [(scene_x+1)*256 -
+     0.5, 3072, (scene_z+1)*256 - 0.5]`, and `exclude_boxes` is the game's Flame Altar base list copied from
+     `[scene_mgr + 0x3268]` (fed only by `BuildZoneSystem`, so Kiln's save regions are absent).
+  4. Queues the water reset via `build/WaterSceneResetRequest` (`S:0x8f4800`, `C:0x118c5a0`; see
+     [docs/re/world.md](world.md) "The 30-minute SceneChunk reset and static-water reload").
+- **`build/VoxelWorldReset` and its 4 callers (identical on all 11 pinned builds):** 42-byte wrapper that loads
+  `[rcx + build/world.store]` (`+0x1220`), copies `Span<AABB32>{data, count}` from `[r8]` / `[r8+8]` onto its stack
+  (never retaining `r8` or `r8->data` after return), and calls `build/VoxelStoreReset` (`S:0x8532a0`, `C:0x10ec4d0`).
+  On every pinned build it has exactly 4 direct callers in `.text`: `SceneChunkReset` (Solid), world load
+  (`S:0x7cb9e9`, Solid), and two Fog/Shroud lift callers (`S:0x979013`, `S:0x979131`, Fog).
+- **`build/VoxelStoreReset` (`S:0x8532a0`, `C:0x10ec4d0`) has no exclude-box cap:** allocates a fixed `0x160`-byte
+  stack frame, saves `r8` into `r12`, calls its lock helper (`S:0x853850`, which does not touch `r8`/`r12`), insets
+  `scene_aabb` by `0.25 m`, and walks every modified LOD0 (`level == 6`) 16 m chunk overlapping the inset scene:
+  1. Outer loop (`S:0x8534e3..0x85357c`): iterates `rcx = 0..[r12+8]-1` over `[r12]` stride `0x20`. If any box wholly
+     contains the 16 m chunk (closed interval), skips the entire chunk without checking its 64 blocks; records in `bpl`
+     whether any box overlaps the inset scene.
+  2. Inner loop (`S:0x853590..0x85372f`): for each modified 4 m block (`[chunk + rsi + 0x90] != 0`) overlapping the
+     inset scene, if `bpl != 0`, iterates `rcx = 0..[r12+8]-1` over `[r12]` stride `0x20` (`S:0x853673..0x8536ba`) and
+     spares the block on closed-interval overlap; otherwise resets it via `S:0x85d390`.
+  `@build/VoxelStoreReset.span` and `native/services/build/tests/voxel_reset_sigdb_test.py` verify both uncapped
+  pointer+count loops across all 11 pinned builds.
+- **Kiln's repair (`build.voxel_reset_keep`, `native/services/build/voxel_reset.{h,cpp}`, shared
+  `scene_reset_boxes.h`):**
+  - Hooks `build/VoxelWorldReset` (`Before`) and qualifies the caller strictly by `build/RetVoxelWorldResetScene`
+    (fast-rejecting direct calls from elsewhere inside the game exe so the world-load caller and both Fog callers stay
+    100% vanilla; bounded 12-frame stack walk only when the direct return address is outside the game exe, never
+    fallback-accepting an unknown caller).
+  - Uses the shared `scene_reset_boxes.h` planner (also used by `water_reset.h`): snapshots kept 16 m chunks
+    overlapping `scene_aabb` (`regions_kept_chunks_in_xz`, releasing `g_mu` before returning), skips chunks wholly
+    covered by a native box, merges the rest Y->X->Z into exact disjoint cuboids, sorts largest-volume first, and
+    appends world-metre `AABB32` boxes inset by `0.0625 m` (`2^-4 m`) so all 64 4 m blocks inside every kept 16 m chunk
+    are spared while every adjacent 4 m block outside is `0.0625 m` away and resets normally.
+  - Because `regions_kept_chunks_in_xz` reads live `g_chunks`, `Build.Release` returns terrain, blocks, and water to
+    the next SceneChunk reset or restart, whichever comes first.
+  - Separate sigdb feature from `build.water_reset_keep`: if missing on a build, only this part turns off with one log
+    line at start.
+  - Trees, baked props, loot, and creatures in step 1 still respawn as after a restart (not changed).
+  - *Transient edits and undo:* outside bases and kept chunks, a 30-minute reset clears transient cells early; on next
+    start `tj::decide` (`transient_journal.cpp`) sees `cur == before` and retires the entry cleanly without overwriting
+    anything. `Kiln.Build`'s `JournalReversal.Step` (`Journal.cs`) checks `now == after` before restoring voxels, so
+    undoing an unkept edit after regrowth does not write old cells into regrown ground (for water, undoing a prior
+    removal/clear when reset left cells empty can still pour water back up to `before`).
+- **Verified RVAs (11/11 builds; `native/services/build/tests/voxel_reset_sigdb_test.py`):**
+
+| Build | `RetVoxelWorldResetScene` | `VoxelWorldReset` | `VoxelStoreReset` |
+|---|---:|---:|---:|
+| Client `26430625` | `0x9edf08` | `0x10c4330` | `0x10c3db0` |
+| Client `27054636` | `0x9f4a08` | `0x10ec300` | `0x10ebd80` |
+| Client `27063612` | `0x9f4978` | `0x10ecde0` | `0x10ec860` |
+| Client `27093864` | `0x9f4cf8` | `0x10ec360` | `0x10ebde0` |
+| Client `27234833` | `0x9f4f68` | `0x10ec890` | `0x10ec310` |
+| Client `27410447` | `0x9f5038` | `0x10eca50` | `0x10ec4d0` |
+| Server `26430253` | `0x68a0a8` | `0x848db0` | `0x848830` |
+| Server `27054986` | `0x68e078` | `0x8532b0` | `0x852d30` |
+| Server `27094742` | `0x68e258` | `0x853840` | `0x8532c0` |
+| Server `27235125` | `0x68e0e8` | `0x8536d0` | `0x853150` |
+| Server `27410843` | `0x68e148` | `0x853820` | `0x8532a0` |

@@ -1351,8 +1351,10 @@ one pass:
    and props respawn.
 2. Placed props and block overlays in `[world + 0x480]` via `S:0x68d090`, skipping boxes in `[scene_mgr + 0x3268]` (the
    game's own base boxes).
-3. Modified 16 m (`LOD 6`) terrain/block voxel chunks in `VoxelWorld` `[world + 0x490]` via `S:0x853820` -> `S:0x8532a0`,
-   skipping boxes in `[scene_mgr + 0x3268]`.
+3. Modified 16 m (`LOD 6`) terrain/block voxel chunks in `VoxelWorld` `[world + 0x490]` via `build/VoxelWorldReset`
+   (`S:0x853820`, `C:0x10eca50`, return site `build/RetVoxelWorldResetScene` at `S:0x68e148`, `C:0x9f5038`) ->
+   `build/VoxelStoreReset` (`S:0x8532a0`, `C:0x10ec4d0`), skipping boxes in `[scene_mgr + 0x3268]` (spared for Kiln's
+   kept 16 m chunks by `build.voxel_reset_keep`; see [docs/re/build.md](build.md) §20).
 4. Water via `build/WaterSceneResetRequest` (`S:0x8f4800`, `C:0x118c5a0`) on `[world + 0x7ddb80]`, which checks mode
    bytes `[sim + 0x3e5d5] == 0 && [sim + 0x3e5d0] != 0 && [sim + 0x3e5ec] == 2 && [sim + 0x3e5ed] == 3` and appends
    `scene_xz = {u32 scene_x, u32 scene_z}` to `sim_world + 0x14f8`.
@@ -1400,9 +1402,13 @@ in two steps, both of which must see Kiln's kept regions:
    chunk (`0x8a3db0`) and overwrites it with baked static water; with `>= 1` (`0x8cd50d..0x8cd854`) it calls `0x8cc1c0`
    to merge preserved water inside the boxes with baked static water outside them.
 
-**Kiln's repair (since 0.2.0-dev.33.44, `build.water_reset_keep`).** `native/services/build/water_reset.{h,cpp}` hooks
-only those two calls on the water simulation's own step thread (both dedicated server and hosting player's game; a joined
-client creates no `WaterSimulation` and does nothing):
+**Kiln's repair (since 0.2.0-dev.33.44, `build.water_reset_keep` and `build.voxel_reset_keep`).** Both repairs share
+the kept-box planner in `native/services/build/scene_reset_boxes.h` (Y->X->Z cuboid merge, native-box deduplication,
+and exact `0.0625 m` inset, parameterized by coordinate frame and clipping per caller) but live behind separate sigdb
+features so a build missing one keeps the other. For terrain and building blocks (`voxel_reset.{h,cpp}`,
+`build.voxel_reset_keep`), see [docs/re/build.md](build.md) §20. For water, `native/services/build/water_reset.{h,cpp}`
+hooks only the two water reset calls on the water simulation's own step thread (both dedicated server and hosting
+player's game; a joined client creates no `WaterSimulation` and does nothing):
 - `build/WaterSceneReset` (Before): snapshots Kiln's kept 16 m chunks overlapping `(scene_x, scene_z)` (`regions.cpp`
   `regions_kept_chunks_in_xz`, releasing `g_mu` before returning), skips chunks already wholly covered by a native base
   box, merges the rest into exact 3D cuboids in **Y -> X -> Z** order (collapsing vertical stacks into one box per

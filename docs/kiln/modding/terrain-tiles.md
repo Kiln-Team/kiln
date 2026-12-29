@@ -49,8 +49,10 @@ player's digging; vanilla clients follow.
 
 The sample [`mods/samples/OreVein`](../../../mods/samples/OreVein) does both shapes: a heightfield from C# and a voxel volume from
 JSON (`vein.json`). A patch is a region of at most 128 m across and 1,048,576 cells; a palette names the game's terrain materials
-(1 to 116) and building-block materials (128 to 212), never a mod's own; `Persistence` is `Kept` (saved with the world) or
-`Transient` (gone after the next restart). The whole contract, the limits and what Kiln cannot do:
+(1 to 116) and building-block materials (128 to 212), never a mod's own; `Persistence` is `Kept` (saved with the world
+and, since 0.2.0-dev.33.44, spared across 30-minute area resets outside bases too; before, only over a restart) or
+`Transient` (reset outside bases and kept chunks ~30 minutes after players leave, or at the next restart). The whole
+contract, the limits and what Kiln cannot do:
 [services/terrain.md](../services/terrain.md#contract).
 
 What an overlay **cannot** do: take ground away again once it is saved (`Forget` only drops the ownership), use a mod's own
