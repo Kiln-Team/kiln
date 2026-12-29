@@ -717,7 +717,9 @@ void setup_core() {
     g_api.abi_version = KILN_ABI_VERSION;
     g_api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
     g_api.feature = [](KilnStr) -> bool { return true; };
-    g_api.log = [](KilnOwner, int, KilnStr) {};
+    g_api.log = [](KilnOwner, int level, KilnStr msg) {
+        if (level >= KILN_LOG_WARN) std::fprintf(stderr, "log[%d]: %s\n", level, sv(msg).c_str());
+    };
     g_api.on_world_thread = [](uint32_t) -> bool { return false; };
     g_api.subscribe_world_tick = [](KilnOwner, uint32_t, int32_t, KilnTickFn, void*, KilnHandle* out) -> KilnResult {
         *out = 1;
@@ -903,10 +905,12 @@ struct EnginePreview {
         std::memcpy(preview_mem + kOffPvPose, &base_pose, 4);
 
         for (uint32_t j = 0; j < 102; ++j) {
-            finished_102[j] = {{0, 0, 0, 1}, {0, 0, 0, 0}, {1, 1, 1, 0}};
+            finished_102[j] = {{0, 0, 0, 1}, {0, j == 0 ? 0.9f : 0.02f, 0, 0}, {1, 1, 1, 0}};
             auto* turns = reinterpret_cast<float*>(stack_buf);
+            auto* places = reinterpret_cast<float*>(stack_buf + 104 * 16);
             auto* sizes = reinterpret_cast<float*>(stack_buf + 104 * 2 * 16);
             turns[j * 4 + 3] = 1.0f;
+            places[j * 4 + 1] = j == 0 ? 0.9f : 0.02f;
             sizes[j * 4 + 0] = sizes[j * 4 + 1] = sizes[j * 4 + 2] = 1.0f;
         }
         // Wire fake graph pose stack matching kbl::top_frame:
@@ -1157,7 +1161,21 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.poses.creates == base_poses_0);  // zero extra poses
     CHECK(g_models_mgr.acquires == 0);
 
-    // 2. Load cooked strand.kbones via own_pose (NO world, NO preview_parts figure -> pure GUID route!).
+    // 2. Register player skeleton + player rest pose (managed sends these on client startup, before any world),
+    //    then load cooked strand.kbones via own_pose (NO world, NO preview_parts figure -> pure GUID route!).
+    {
+        uint16_t parents[102]{};
+        parents[0] = 0xffffu;
+        for (uint32_t i = 1; i < 102; ++i) parents[i] = static_cast<uint16_t>(i - 1);
+        CHECK(g_own_api->set_player_skeleton(kModOwner, parents, 102) == KILN_OK);
+        KilnOwnBonesRestJoint rest[102]{};
+        for (uint32_t i = 0; i < 102; ++i) {
+            rest[i].orientation[3] = 1.0f;
+            rest[i].position[1] = (i == 0) ? 0.9f : 0.02f;
+            rest[i].scale[0] = rest[i].scale[1] = rest[i].scale[2] = 1.0f;
+        }
+        CHECK(g_own_api->set_player_rest(kModOwner, rest, 102, sizeof rest[0]) == KILN_OK);
+    }
     g_comp_ready = true;
     KilnOwnBonesFile bf{};
     bf.number = parsed.set.number;
@@ -1252,9 +1270,10 @@ int main(int argc, char** argv) {
         std::memcpy(g_presets.reg + 0x20, &lptr, 8);
     }
     CHECK(kpp::figure(kModOwner, &fig, nullptr) == KILN_OK);
-    // Two frames after figure change (frame 1 = preview_parts base_pose hold + new subject revision reset; frame 2 = active).
+    // Three frames after figure change (frame 1 = preview_parts base_pose hold + new subject revision reset;
+    // frame 2 = placed part drawn + companion swapped on shared strand pose; frame 3 = steady state).
     const int poses_before_placed = g_scene1.poses.creates;
-    for (int f = 0; f < 3; ++f) {
+    for (int f = 0; f < 4; ++f) {
         t += dt;
         pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.5f + 0.1f * static_cast<float>(f), 0);
         pv.run_update(t, dt, kGameCaller, 0x7788u);

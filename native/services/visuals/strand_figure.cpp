@@ -726,17 +726,15 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
                 }
                 const auto inst = reinterpret_cast<uintptr_t>(inst_raw);
                 if (inst >= kMinUser) {
-                    uint32_t views = 0;
-                    if (read_mem(inst + g_cst.inst_views, &views)) {
-                        si.intended_views = views;
-                        si.views_valid = true;
-                    }
+                    uint32_t pose = 0;
                     uint8_t bcount = 0;
-                    if (read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kss::kMaxBlends) {
-                        if (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
-                                                          static_cast<size_t>(bcount) * sizeof(kss::BlendEntry))) {
-                            si.blend_count = bcount;
-                        }
+                    if (read_mem(inst + g_cst.inst_pose, &pose) && pose == ai.base_pose &&
+                        read_mem(inst + g_cst.inst_views, &si.intended_views) &&
+                        read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kss::kMaxBlends &&
+                        (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
+                                                       static_cast<size_t>(bcount) * sizeof(kss::BlendEntry)))) {
+                        si.blend_count = bcount;
+                        si.views_valid = true;
                     }
                 }
             }
@@ -1070,7 +1068,6 @@ void figure_ready(const KilnCapsApi* caps) {
            "strand-solved companion models on inventory, tinting, barber and character creator figures");
 
     if (kss::has_any_strand_sets()) {
-        kss::refresh_routes_if_dirty();
         sync_hooks();
     }
 }

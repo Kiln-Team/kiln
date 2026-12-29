@@ -785,6 +785,8 @@ struct FakePreview {
     uintptr_t preview_id() const { return reinterpret_cast<uintptr_t>(this); }
     uintptr_t scene_id() const { return reinterpret_cast<uintptr_t>(&scene); }
     uintptr_t renderer_id() const { return reinterpret_cast<uintptr_t>(&scene) + 0xa0; }
+    uintptr_t pose_store_id_val = 0;
+    uintptr_t pose_store_id() const { return pose_store_id_val ? pose_store_id_val : (reinterpret_cast<uintptr_t>(&scene) + 0xb0); }
 
     struct Options {
         bool valid = true;
@@ -823,6 +825,7 @@ struct FakePreview {
         bi.preview = preview_id();
         bi.scene = scene.alive ? scene_id() : 0;
         bi.renderer = scene.alive ? renderer_id() : 0;
+        bi.pose_store = scene.alive ? pose_store_id() : 0;
         bi.models_mgr = models;
         bi.valid = opt.valid;
         bi.enabled = opt.enabled;
@@ -1802,6 +1805,34 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         CHECK(!plain_mgr.has_live_resources());
         CHECK(plain_game.world_wind_calls == 0);
         CHECK(plain_game.thickness_publishes == 0);
+    }
+
+    // 1b. Same scene + renderer address reused with a different pose_store: must forget old scene without calling into it!
+    {
+        FakeModelManager ps_models;
+        FakePreview ps_pv(&ps_models);
+        FakePreviewGame ps_game{};
+        ps_game.skel_joints = &skel_joints;
+        ps_game.rest = make_player_rest();
+        ksf::FigureManager ps_mgr;
+        FakePreview::Options ps_opt{};
+        ps_opt.subject = {ksf::SubjectMode::None, 0, 1, 0, 0};
+        ps_opt.wanted_models[kHairSlot] = src;
+        int64_t pt = 1'000'000'000LL;
+        ps_pv.update(ps_mgr, ps_game, snap_v2.get(), ps_opt, pt, dt);
+        pt += dt;
+        ps_pv.update(ps_mgr, ps_game, snap_v2.get(), ps_opt, pt, dt);
+        CHECK(ps_mgr.companion_handle(ps_pv.preview_id(), {kss::SlotKind::GameSlot, kHairSlot}) != 0);
+        // Simulate scene allocation reused at the exact same address with a fresh pose_store!
+        const int removes_before = ps_pv.scene.inst_removes;
+        const int pose_rels_before = ps_pv.scene.pose_releases;
+        ps_pv.pose_store_id_val = ps_pv.pose_store_id() + 0x1000u;
+        ps_opt.valid = false;
+        ps_pv.update(ps_mgr, ps_game, snap_v2.get(), ps_opt, 0, 0);
+        // Must NOT have called remove_instance or release_pose on the old scene's handles!
+        CHECK(ps_pv.scene.inst_removes == removes_before);
+        CHECK(ps_pv.scene.pose_releases == pose_rels_before);
+        CHECK(!ps_mgr.has_live_resources());
     }
 
     // 3. Fault in EVERY single game call: clean stop, zero calls after fault, zero crash!
