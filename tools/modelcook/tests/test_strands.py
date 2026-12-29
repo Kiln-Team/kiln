@@ -1727,6 +1727,19 @@ class StrandCookTests(unittest.TestCase):
         # Male REST and female REST models genuinely differ by > 100 mm!
         self.assertGreater(max(math.dist(a, b) for a, b in zip(vm_rest, vf_rest)), 0.10)
 
+        # An explicit recipe for the female file still produces the same resting vertices.
+        female_blob = mod2 / "assets/cooked/models_hair_f.blob"
+        before = female_blob.read_bytes()
+        original = cp2.read_text()
+        explicit = json.loads(original)
+        explicit["steps"] = [{"op": "worn", "model": "models/hair_f.glb", "bones": "dual2",
+                              "materials": {"*": fakegame.MATERIAL}}]
+        cp2.write_text(json.dumps(explicit))
+        self.assertTrue(recipe.run(cp2, self.k_client, self.types, update_manifest=True, cache=False)["ok"])
+        self.assertEqual(before, female_blob.read_bytes())
+        cp2.write_text(original)
+        self.assertTrue(recipe.run(cp2, self.k_client, self.types, update_manifest=True, cache=False)["ok"])
+
         # Female omitting `rest` (only `female.strands`) inherits body 0's resting pose
         s_fstrands = BS.read(mod2 / "models/hair_m.glb", self.player, MOD, "fstr",
                              strands=[{"rootJoint": "h0", "tipJoint": "h2", "preset": "hair"}],
@@ -1749,6 +1762,113 @@ class StrandCookTests(unittest.TestCase):
         self.assertFalse(recipe.needs_cook(cp2))
         _rest_pose_gltf(mod2 / "models/f_rest.glb", world_pos_own=own_world, extra_rot={"h0": TB.quat((1, 0, 0), 20.0)})
         self.assertTrue(recipe.needs_cook(cp2))
+
+    def test_float32_rotation_does_not_hide_a_forgotten_pose(self):
+        mod = self.make_mod("same")
+        q = [CH.f32(v) for v in TB.quat((1, 0, 0), 90)]
+        own = [("a", "j17_Head", {"rotation": q}), ("b", "a", (0, -0.07, 0))]
+        model = _rest_pose_gltf(mod / "models/a.gltf", own)
+        spec = [{"rootJoint": "a", "tipJoint": "b"}]
+        for angle, same in ((0, True), (0.009, True), (0.011, False)):
+            rest = _rest_pose_gltf(mod / "models/rest.gltf", own, extra_rot={"b": TB.quat((1, 0, 0), angle)})
+            s = BS.read(model, self.player, MOD, "a", strands=spec, rest=rest, where="boneSets.a")
+            with self.subTest(angle=angle):
+                self.assertEqual(any("same pose" in w for w in s.warnings), same)
+
+    def test_female_pose_follows_the_cooked_guid(self):
+        mod = self.make_mod("roles")
+        for file in ("base.glb", "other.glb"):
+            (mod / "models" / file).touch()
+        path = mod / "assets/cook.json"
+        female = "models/other.glb"
+        look = {"model": "models/base.glb", "female": female, "bones": "a", "materials": {"*": "first"}}
+        blocks = {
+            "boneSets": {"a": {"model": look["model"], "strands": [{"rootJoint": "a", "tipJoint": "b"}],
+                                "female": {"rest": "models/rest.glb"}}},
+            "hair": {"first": {"look": look}},
+        }
+
+        def roles(steps):
+            (mod / "blocks/h.json").write_text(json.dumps(blocks))
+            doc = recipe.load(path, given={"format": 1, "steps": steps})
+            return [(bool(s.get("look")), bool(s.get("femaleBody"))) for s in doc["steps"]
+                    if s["op"] == "worn" and s["model"] == female]
+
+        explicit = [{"op": "worn", "model": female, "bones": "a"}]
+        with self.subTest("explicit recipe for female GUID"):
+            self.assertEqual(roles(explicit), [(False, True)])
+        blocks["hair"]["second"] = {"look": {"model": female, "bones": "a", "materials": {"*": "second"}}}
+        with self.subTest("different materials create separate GUIDs"):
+            self.assertEqual(roles([]), [(False, True), (True, False)])
+        blocks["hair"]["second"]["look"]["materials"] = look["materials"]
+        with self.subTest("shared GUID"):
+            self.assertEqual(roles([]), [(False, False)])
+            self.assertEqual(roles(explicit), [(False, False)])
+
+    def test_recipe_error_names_file_set_and_field(self):
+        path = self.make_mod("message") / "assets/cook.json"
+        with self.assertRaisesRegex(recipe.RecipeError, r"cook\.json.*mane.*strands\[0\]\.damping"):
+            recipe.load(path, given={"format": 1, "steps": [{"op": "boneSet", "name": "mane", "model": "mane.glb",
+                         "strands": [{"rootJoint": "a", "tipJoint": "b", "damping": 70}]}]})
+
+    def test_broken_or_foreign_rest_names_the_field_once(self):
+        mod = self.make_mod("foreign")
+        own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0))]
+        model = _strand_gltf(mod / "models/a.glb", own, ["a", "b"])
+        rest = _rest_pose_gltf(mod / "models/rest.gltf", [*own, ("extra", "a", (0.1, 0, 0))])
+
+        def read():
+            return BS.read(model, self.player, MOD, "a", strands=[{"rootJoint": "a", "tipJoint": "b"}],
+                           female={"rest": rest}, where="blocks/x.json: boneSets.a")
+
+        with self.subTest("extra"), self.assertRaisesRegex(BS.BoneSetError, "female.rest.*extra"):
+            read()
+        with self.subTest("cut"), mock.patch.object(G, "_load", side_effect=[G._load(model), G.GltfError(
+                "rest.gltf is cut off: copy or export the model again")]):
+            with self.assertRaisesRegex(BS.BoneSetError, "female.rest.*rest.gltf is cut off") as err:
+                read()
+            self.assertEqual(str(err.exception).count("rest.gltf"), 1)
+        rest.write_text(json.dumps({"nodes": [], "skins": [{"joints": None}]}))
+        with self.subTest("joints"), self.assertRaisesRegex(BS.BoneSetError, "female.rest.*rest.gltf.*joints"):
+            read()
+
+    def test_bad_route_cannot_reach_the_strand_file(self):
+        mod = self.make_mod("routes")
+        model = _strand_gltf(mod / "models/a.glb", [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0))], ["a", "b"])
+        s = BS.read(model, self.player, MOD, "a", strands=[{"rootJoint": "a", "tipJoint": "b"}], where="boneSets.a")
+        zero = "00000000-0000-0000-0000-000000000000"
+        for src, dest in ((zero, PLAYER), (PLAYER, zero), (PLAYER, PLAYER)):
+            with self.subTest(src=src, dest=dest), self.assertRaises(BS.BoneSetError):
+                s.add_route(src, dest)
+
+    def test_rest_cannot_collapse_a_short_link_or_move_a_joint_out_of_range(self):
+        mod = self.make_mod("short")
+        own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.0005, 0))]
+        spec = [{"rootJoint": "a", "tipJoint": "b"}]
+        model = _strand_gltf(mod / "models/a.glb", own, ["a", "b"])
+        for y in (0, math.nan):
+            rest = _rest_pose_gltf(mod / "models/rest.gltf", [own[0], ("b", "a", (0, y, 0))])
+            with self.subTest(y=y), self.assertRaisesRegex(BS.BoneSetError, "female.rest"):
+                BS.read(model, self.player, MOD, "a", strands=spec, female={"rest": rest}, where="boneSets.a")
+        far = _rest_pose_gltf(mod / "models/far.gltf", [("a", "j17_Head", (0, 101, 0)), own[1]])
+        with self.assertRaisesRegex(BS.BoneSetError, "100 m"):
+            BS.read(far, self.player, MOD, "a", strands=spec, where="boneSets.a")
+
+    def test_scaled_rest_collider_uses_both_ends_and_names_the_field(self):
+        mod = self.make_mod("scale")
+        own = [("a", "j17_Head", (0, 0, 0)), ("b", "a", (0, -0.05, 0)), ("pin", "j17_Head", (0, 0, 0))]
+        model = _strand_gltf(mod / "models/a.glb", own, ["a", "b"])
+        end = dict(joint="pin", x=0, y=0, z=0, radius=0.5)
+        for scale, col, reason in (
+            (19, dict(type="sphere", **end), "not at scale 1"),
+            (20, dict(type="sphere", **end), r"colliders\[0\].*radius.*10 m"),
+            (38, dict(type="capsule", a=end, b=dict(end, joint="j17", y=0.2)), "not at scale 1"),
+            (39, dict(type="capsule", a=end, b=dict(end, joint="j17", y=0.2)), r"colliders\[0\].*radius.*10 m"),
+        ):
+            rest = _rest_pose_gltf(mod / "models/rest.gltf", own, own_scale={"pin": (scale, 1, 1)})
+            spec = [{"rootJoint": "a", "tipJoint": "b", "colliders": [col]}]
+            with self.subTest(scale=scale), self.assertRaisesRegex(BS.BoneSetError, reason):
+                BS.read(model, self.player, MOD, "a", strands=spec, female={"rest": rest}, where="boneSets.a")
 
     def test_rest_and_female_refusals(self):
         mod = self.make_mod("rest_refuse")

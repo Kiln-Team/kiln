@@ -45,6 +45,7 @@ strand_set = boneset.OwnSet(
             ("bbbbbbbb-cccc-dddd-eeee-ffffffffffff", "22222222-3333-4444-5555-666666666666")],
 )
 (out / "strand.kbones").write_bytes(strand_set.file())
+(out / "strand.spec.sha256").write_text(strands.spec_hash(parsed_strands), encoding="ascii")
 
 # a 2-body strand set with distinct bind pose, body 0 rest pose, body 1 (female) rest pose, and per-body strands
 bind_local_2 = [((0.0, -0.08, 0.0), (0.0, 0.0, 0.0, 1.0))] * 5

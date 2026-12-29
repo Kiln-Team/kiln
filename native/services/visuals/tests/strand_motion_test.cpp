@@ -651,6 +651,9 @@ void test_gaps_teleports_mount_and_figure() {
         frame.seconds = 2.0;
         CHECK(motion.step(frame, out.data(), scratch));
         CHECK(vlen(tip_pos(out.data()) - rest_tip) < 1.0e-5f);
+        frame.seconds = std::numeric_limits<double>::max();
+        CHECK(motion.step(frame, out.data(), scratch));
+        CHECK(vlen(tip_pos(out.data()) - rest_tip) < 1.0e-5f);
 
         // Zero seconds returns last() without stepping; negative/NaN/Inf seconds fails cleanly with rest.
         frame.seconds = 1.0 / 60.0;
@@ -935,6 +938,17 @@ void test_limits_and_refusals() {
         check_refused(f, f.set, player);
     }
     {
+        // Identical joint counts and parents do not imply the same set after a reload.
+        SyntheticFile sf;
+        sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, -0.04f, 0.0f});
+        kop::Set s = sf.file.set;
+        s.number++;
+        check_refused(sf.file, s, player);
+        s = sf.file.set;
+        s.skeleton[0] ^= 1;
+        check_refused(sf.file, s, player);
+    }
+    {
         SyntheticFile sf;
         sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, -0.04f, 0.0f});
         kop::Set s = sf.file.set;
@@ -947,6 +961,13 @@ void test_limits_and_refusals() {
         ksm::PlayerRest bad_rest = player;
         bad_rest.bind[17].size[0] = 0.0f;
         check_refused(sf.file, sf.file.set, bad_rest);
+    }
+    {
+        // A truncated set must be refused before reading the missing parent.
+        SyntheticFile sf;
+        sf.add_strand(17, 4, {0.0f, 0.06f, -0.10f}, {0.0f, -0.04f, 0.0f});
+        sf.file.set.parents.pop_back();
+        check_refused(sf.file, sf.file.set, player);
     }
     {
         // Zero-length link in bind: refused by solver check.
@@ -981,6 +1002,15 @@ void test_limits_and_refusals() {
 
         ksm::Scratch ok_scratch;
         CHECK(ok_scratch.reserve(*style));
+        CHECK(!ok_scratch.reserve(std::numeric_limits<size_t>::max()));
+        CHECK(ok_scratch.capacity() >= style->workspace_bytes());
+        CHECK(ok_scratch.reserve(*style));
+        CHECK(motion.step(frame, out.data(), ok_scratch));
+        CHECK(motion.has_last());
+        frame.jumped = true;
+        CHECK(!motion.step(frame, out.data(), empty_scratch));
+        CHECK(!motion.has_last());
+        frame.jumped = false;
         frame.count = ksm::kGameJoints + 3;  // wrong count
         CHECK(!motion.step(frame, out.data(), ok_scratch));
         CHECK(std::memcmp(out.data(), style->rest_own(), 4 * sizeof(kop::Joint)) == 0);
@@ -997,6 +1027,36 @@ void test_limits_and_refusals() {
 void test_budget() {
     CHECK(ksm::kBudgetLimitUs == 400);
 
+    // One expensive local head can fill the slice. A steady stream of arrivals must not
+    // keep an already waiting character at rest forever, even with no spare time.
+    for (int64_t own_cost : {400'000, 200'000}) {
+        ksm::Budget budget;
+        int64_t ns = 0;
+        int regular = 0;
+        for (uint64_t frame = 0; frame < 12; ++frame) {
+            const ksm::BudgetCandidate rows[] = {{1, false, false, 0.02}, {2, true, false, 0.02},
+                                                 {10 + frame, false, false, 0.02}};
+            int calls = 0;
+            budget.run(rows, 3, [&] { return ns; }, [&](uint64_t id, double) {
+                if (!calls++) CHECK(id == 2);
+                if (id == 1) ++regular;
+                ns += id == 2 ? own_cost : 200'000;
+            }, [](uint64_t) {});
+            CHECK(calls >= 1 && calls <= 2);
+            budget.prune_unseen();
+        }
+        CHECK(regular >= 3);
+        budget.run(nullptr, 0, [&] { return ns; }, [](uint64_t, double) {}, [](uint64_t) {});
+        budget.prune_unseen(0);
+        CHECK(budget.tracked_count() == 0);
+    }
+
+    {
+        ksm::Budget generous(std::numeric_limits<int64_t>::max());
+        const ksm::BudgetCandidate rows[] = {{1, true, false, 0.02}, {2, false, false, 0.02}};
+        auto summary = generous.run(rows, 2, [] { return int64_t{0}; }, [](uint64_t, double) {}, [](uint64_t) {});
+        CHECK(summary.stepped == 2);
+    }
     // Case A: 10 characters, 50 us per step (limit 400 us -> 8 step per frame, 2 wait).
     {
         ksm::Budget budget;

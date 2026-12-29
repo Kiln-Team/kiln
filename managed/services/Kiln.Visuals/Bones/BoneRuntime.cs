@@ -543,6 +543,7 @@ internal static class BoneRuntime
             }
             TellSinksLocked();
         }
+        if (BoneSinks.Own is OwnBonesNative native) native.RetryPlayerRest();
         if (events is not null) Raise(events);
     }
 

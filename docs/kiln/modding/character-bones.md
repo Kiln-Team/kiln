@@ -152,9 +152,9 @@ on any model that uses the set.
 | `cohesion` | Fraction blended toward nearby strands, `[0, 1]`. One number or `[root, middle, tip]` |
 | `colliders` | Omitted: the preset's body-shape choice (`beard`, `frontLock`, and `frontCurl` leave out the shoulders and upper arms). `"body"`: all built-in body shapes. `"none"`: no colliders. List: custom spheres and capsules on any bone of the player or an earlier bone of the set (up to 32 distinct colliders across the set, or 16 when any strand uses the body; endpoints in `[-100, 100]` m, `radius` in `[0.01, 0.50]` m, both ends of a capsule share one `radius`). Write full skeleton bone names (`j1_Pelvis`, `j2`, `j3_KneeL`, `j6`, `j7_KneeR`); the cook also accepts short forms like `j3`, and refuses any mistyped name with the nearest valid names |
 
-A braid tassel may dip into the back during a sudden start or glide. Raise the tip `radius` or add a custom collider if it disappears.
-
-Body shapes stop at the chest, so add custom capsules around the pelvis and thighs for a belt ribbon or chain.
+- In C#, `StrandColliders.UsesBody` is true for `StrandColliders.Body` and false for `None` or a custom list. Leave `StrandBlock.Colliders` null to use the preset's choice.
+- A braid tassel may dip into the back during a sudden start or glide. Raise the tip `radius` or add a custom collider if it disappears.
+- Body shapes stop at the chest, so add custom capsules around the pelvis and thighs for a belt ribbon or chain.
 
 #### Resting pose and per-body `female`
 

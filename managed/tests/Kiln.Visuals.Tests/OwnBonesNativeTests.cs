@@ -240,6 +240,91 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         Assert.Empty(_parents);
     }
 
+    private sealed class BonesBackend(IKilnBackend inner, nint table) : IKilnBackend
+    {
+        public string Version => inner.Version;
+        public bool IsTickThread => inner.IsTickThread;
+        public bool OnServerWorldThread => inner.OnServerWorldThread;
+        public bool HasFeature(string name) => inner.HasFeature(name);
+        public void Log(ulong owner, LogLevel level, string text) => inner.Log(owner, level, text);
+        public int ResourceLookups;
+        public nint Service(string name, uint minVersion)
+        {
+            if (name == ResourceStore.Name) { ResourceLookups++; return 0; }
+            return name == OwnBonesNative.Service ? table : inner.Service(name, minVersion);
+        }
+    }
+
+    [Fact]
+    public void MissingHierarchyCanDisappearAfterLookup()
+    {
+        var missing = new ReflectedResource(default, new GameType(null, default));
+        Assert.Null(OwnBonesNative.ReadPlayerRest(missing, new ushort[102]));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyStrandsRetryLateResourcesWithoutADrawnQuery(bool strands)
+    {
+        var previous = Backend.Current;
+        var previousSink = BoneSinks.Own;
+        var backend = new BonesBackend(previous, (nint)_table);
+        try
+        {
+            Backend.Current = backend;
+            BoneSinks.Own = new OwnBonesNative(_table);
+            BoneCatalog.Register(new BoneSetEntry("test", "hair", 1, "Hair", ["a", "b"], new Dictionary<string, int>(),
+                new HashSet<string>(), File("hair", "good"), Strands: strands ? [new StrandInfo("a", "b")] : null));
+            BoneRuntime.ClientTick();
+            var lookups = backend.ResourceLookups;
+            Assert.True(lookups > 0);
+            _host.TickMs += 16;
+            BoneRuntime.ClientTick();
+            Assert.Equal(lookups, backend.ResourceLookups);
+            _host.TickMs += 2000;
+            BoneRuntime.ClientTick();
+            Assert.Equal(strands, backend.ResourceLookups > lookups);
+            Assert.Single(SetCalls);
+        }
+        finally
+        {
+            BoneSinks.Own = previousSink;
+            BoneCatalog.Reset();
+            Backend.Current = previous;
+        }
+    }
+
+    [Fact]
+    public void RefusingTheOnlyReplacementDropsThePreviousSet()
+    {
+        var sink = new OwnBonesNative(_table);
+        sink.Sets([new(1, File("old", "good"))]);
+        sink.Sets([new(1, File("new", "X broken"))]);
+        Assert.Empty(SetCalls[^1]);
+    }
+
+    [Theory]
+    [InlineData(71, false, false)]
+    [InlineData(72, true, false)]
+    [InlineData(79, true, false)]
+    [InlineData(80, true, true)]
+    [InlineData(88, true, true)]
+    public void ServiceLookupRespectsTheOriginalPrefixAndOptionalTail(int size, bool parents, bool rest)
+    {
+        var previous = Backend.Current;
+        try
+        {
+            _table->Header.Size = (uint)size;
+            Backend.Current = new BonesBackend(previous, (nint)_table);
+            var sink = new OwnBonesNative(null);
+            sink.SendSkeleton(Enumerable.Range(-1, 102).Select(i => (long)i).ToList());
+            Assert.Equal(parents ? 102 : 0, _parents.Length);
+            Assert.Equal(rest, sink.SendPlayerRest(new OwnBonesNative.RestJointRow[102]));
+        }
+        finally { Backend.Current = previous; }
+    }
+
     [Fact]
     public void PlayerRestReachesNativeAndLivesWithOlder72ByteTable()
     {
@@ -337,6 +422,13 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
         var derived = OwnBonesNative.DeriveLocalRestFromBinds(parents, invBinds, globals);
         Assert.NotNull(derived);
         Assert.True(OwnBonesNative.DefaultMatchesBind(derived!, parents, globals, tolerance: 1e-5));
+
+        globals[101][3] = double.NaN;
+        Assert.False(OwnBonesNative.DefaultMatchesBind(truth, parents, globals, tolerance: 1e-4));
+        Assert.Null(OwnBonesNative.DeriveLocalRestFromBinds(parents, invBinds, globals));
+        globals[101][3] = 0;
+        globals[101][1] += 0.2; // shear cannot be represented by a quaternion and three scales
+        Assert.Null(OwnBonesNative.DeriveLocalRestFromBinds(parents, invBinds, globals));
     }
 
     private static Matrix4x4 ToRowMajor(double[] m) => new(

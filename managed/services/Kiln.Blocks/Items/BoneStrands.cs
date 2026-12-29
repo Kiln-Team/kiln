@@ -72,16 +72,16 @@ internal sealed class StrandCurveConverter : JsonConverter<StrandCurve>
 [JsonConverter(typeof(StrandCollidersConverter))]
 public sealed record StrandColliders
 {
-    private StrandColliders(bool usesBodyCapsules, IReadOnlyList<ClothColliderBlock> custom)
+    private StrandColliders(bool usesBody, IReadOnlyList<ClothColliderBlock> custom)
     {
-        UsesBodyCapsules = usesBodyCapsules;
+        UsesBody = usesBody;
         Custom = custom;
     }
 
     /// <summary>True when the strand explicitly requests all of Kiln's built-in body shapes.</summary>
-    public bool UsesBodyCapsules { get; }
+    public bool UsesBody { get; }
 
-    /// <summary>Custom spheres and capsules on any bone of the player or the bone set. Empty when <see cref="UsesBodyCapsules"/> is true or <see cref="None"/>.</summary>
+    /// <summary>Custom spheres and capsules on any bone of the player or the bone set. Empty when <see cref="UsesBody"/> is true or <see cref="None"/>.</summary>
     public IReadOnlyList<ClothColliderBlock> Custom { get; }
 
     /// <summary>All of Kiln's built-in body shapes (restores any shapes a preset leaves out).</summary>
@@ -104,13 +104,13 @@ public sealed record StrandColliders
 
     /// <inheritdoc/>
     public bool Equals(StrandColliders? other) =>
-        other is not null && UsesBodyCapsules == other.UsesBodyCapsules && Custom.SequenceEqual(other.Custom);
+        other is not null && UsesBody == other.UsesBody && Custom.SequenceEqual(other.Custom);
 
     /// <inheritdoc/>
     public override int GetHashCode()
     {
         var hc = new HashCode();
-        hc.Add(UsesBodyCapsules);
+        hc.Add(UsesBody);
         foreach (var c in Custom) hc.Add(c);
         return hc.ToHashCode();
     }
@@ -143,7 +143,7 @@ internal sealed class StrandCollidersConverter : JsonConverter<StrandColliders>
 
     public override void Write(Utf8JsonWriter w, StrandColliders v, JsonSerializerOptions o)
     {
-        if (v.UsesBodyCapsules) w.WriteStringValue("body");
+        if (v.UsesBody) w.WriteStringValue("body");
         else if (v.Custom.Count == 0) w.WriteStringValue("none");
         else
         {
@@ -466,7 +466,7 @@ internal static class BoneStrands
 
         if (s.Colliders is null)
             return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, PresetBodyShapesMask(preset.LeaveOut), []);
-        if (s.Colliders.UsesBodyCapsules)
+        if (s.Colliders.UsesBody)
             return new ResolvedStrand(presetName, flat, bendExplicit, preset.DelayFromLength, outward, AllBodyShapes, []);
         var cols = s.Colliders;
         var normalized = new List<NormalizedCollider>(cols.Custom.Count);
@@ -637,7 +637,7 @@ internal static class BoneStrands
             var near = NearestBones(bone, gltf, includePlayer: false);
             var hint = near.Count > 0 ? $" (nearest: {string.Join(", ", near.Select(x => $"\"{x}\""))})" : "";
             throw new BlockError(ctx.Block, field,
-                $"\"{bone}\" is no bone of the set's own in {modelFile}{hint}{(BoneGltf.PlayerJoint(bone) != null ? ": the player's bones are moved by the game's animations" : "")}");
+                $"\"{bone}\" is no bone of the set's own in {modelFile}{hint}{(BoneGltf.PlayerJoint(bone) != null ? ": the player's bones are moved by the game's animations" : ", so use a name from that armature")}");
         }
 
         int? AnyJoint(string name)
@@ -646,6 +646,17 @@ internal static class BoneStrands
             for (var n = 0; n < gltf.Names.Length; n++)
                 if (gltf.Names[n] == name && gltf.IsOwn(n)) return BodyBoneNames.Joints + n;
             return null;
+        }
+
+        // Match the cook's bone hierarchy, which folds unnamed transform nodes into the next bone.
+        int OwnParent(int node)
+        {
+            for (var at = gltf.Parents[node]; at >= 0; at = gltf.Parents[at])
+            {
+                if (BoneGltf.PlayerJoint(gltf.Names[at]) != null) break;
+                if (gltf.IsOwn(at)) return at;
+            }
+            return -1;
         }
 
         var owner = new Dictionary<int, int>();
@@ -660,10 +671,10 @@ internal static class BoneStrands
             rootNodes[i] = root;
 
             var chain = new List<int>();
-            for (var at = tip; ; at = gltf.Parents[at])
+            for (var at = tip; ; at = OwnParent(at))
             {
-                if (at < 0 || !gltf.IsOwn(at) || chain.Count > gltf.Names.Length)
-                    throw new BlockError(ctx.Block, $"{path}.tipJoint", $"\"{st.TipJoint}\" does not hang below \"{st.RootJoint}\" along one branch");
+                if (at < 0)
+                    throw new BlockError(ctx.Block, $"{path}.tipJoint", $"\"{st.TipJoint}\" does not hang below \"{st.RootJoint}\" in {modelFile}, so choose a tip farther down the same branch");
                 chain.Add(at);
                 if (at == root) break;
             }
@@ -674,7 +685,8 @@ internal static class BoneStrands
             {
                 if (owner.TryGetValue(node, out var prev))
                     throw new BlockError(ctx.Block, path,
-                        $"bone \"{gltf.Names[node]}\" is already part of strand {prev} (\"{list[prev].RootJoint}\" to \"{list[prev].TipJoint}\"): two strands cannot share a bone");
+                        $"bone \"{gltf.Names[node]}\" is already part of strand {prev} (\"{list[prev].RootJoint}\" to \"{list[prev].TipJoint}\") in {modelFile}, " +
+                        "so shorten one of the paths because two strands cannot share a bone");
                 owner[node] = i;
             }
         }
@@ -683,7 +695,7 @@ internal static class BoneStrands
         for (var i = 0; i < list.Count; i++)
         {
             var st = list[i];
-            for (int anc = gltf.Parents[rootNodes[i]], steps = 0; anc >= 0 && gltf.IsOwn(anc) && steps < gltf.Names.Length; anc = gltf.Parents[anc], steps++)
+            for (var anc = OwnParent(rootNodes[i]); anc >= 0; anc = OwnParent(anc))
             {
                 if (owner.TryGetValue(anc, out var carrier) && carrier >= i)
                     throw new BlockError(ctx.Block, $"{listPath}[{i}]",
@@ -694,7 +706,7 @@ internal static class BoneStrands
         void CheckColliderOrder(int si, int joint, string field)
         {
             if (joint < BodyBoneNames.Joints) return;
-            for (int anc = joint - BodyBoneNames.Joints, steps = 0; anc >= 0 && gltf.IsOwn(anc) && steps < gltf.Names.Length; anc = gltf.Parents[anc], steps++)
+            for (var anc = joint - BodyBoneNames.Joints; anc >= 0; anc = OwnParent(anc))
             {
                 if (owner.TryGetValue(anc, out var carrier) && carrier >= si)
                     throw new BlockError(ctx.Block, field,

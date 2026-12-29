@@ -534,6 +534,35 @@ void test_refusals() {
 
     // Bad KBN1 name cases
     {
+        Bytes overlap = valid;
+        patch_u32(overlap, 48 + 48 + 44, 48 + 4 * 48);
+        expect_refuse(overlap, "overlapping bone names refused");
+        Bytes duplicate = valid;
+        duplicate[48 + 4 * 48 + 4] = '0';
+        expect_refuse(duplicate, "duplicate bone names refused");
+        Bytes bad_name = valid;
+        bad_name[48 + 4 * 48] = 0xff;
+        expect_refuse(bad_name, "invalid bone name encoding refused");
+        Bytes bad_scale = valid;
+        patch_f32(bad_scale, 48 + 32, 2.f);
+        expect_refuse(bad_scale, "scale missing from KST1 bind and female records refused");
+        Bytes bad_rest = valid;
+        patch_f32(bad_rest, 48 + 48 + 24, -0.06f);
+        expect_refuse(bad_rest, "stretched resting link refused");
+        StrandDef supported{102, 103, 0u, 0u};
+        supported.support_kind = kst::kSupportOwnCollider;
+        auto self = one_col;
+        self[0].joint_a = 103;
+        expect_refuse(append_bytes(base_kbn, build_kst1_block(bones, {supported}, self, {})),
+                      "own support activates self collider", "same or a later strand");
+        supported.support_kind = kst::kSupportBodyShape;
+        supported.body_shapes = 2;
+        auto separate = append_bytes(base_kbn, build_kst1_block(bones, {supported}, {}, {}));
+        kst::File parsed;
+        check(kst::parse(separate.data(), separate.size(), parsed, nullptr),
+              "the support bit need not appear in the file's collision mask");
+    }
+    {
         Bytes no_nul = base_kbn;
         no_nul.back() = 'x';
         expect_refuse(no_nul, "non-NUL-terminated bone name refused", "NUL");

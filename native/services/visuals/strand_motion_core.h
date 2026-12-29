@@ -338,6 +338,7 @@ public:
     bool reserve(size_t bytes) noexcept {
         if (bytes <= capacity_) return true;
         const size_t aligned = detail::align_up(bytes);
+        if (aligned < bytes) return false;
         void* fresh = ::operator new(aligned, std::align_val_t{kStateAlignment}, std::nothrow);
         if (!fresh) return false;
         release();
@@ -378,7 +379,8 @@ public:
         };
         if (!file.has_strands) return refuse("the bone set has no KST1 strand block");
         if (file.solver_version != kst::kSolverVersion) return refuse("the strand solver version is not supported");
-        if (set.own() != file.set.own() || set.parents != file.set.parents)
+        if (set.number != file.set.number || set.skeleton != file.set.skeleton ||
+            set.own() != file.set.own() || set.parents != file.set.parents)
             return refuse("the bone set does not match the parsed KST1 file");
 
         detail::FileBodyView view{};
@@ -405,6 +407,7 @@ public:
             return nullptr;
         };
         if (set.own() < 2 || set.own() > kMaxOwn) return refuse("the strand set must have between 2 and 153 own bones");
+        if (set.parents.size() != set.own()) return refuse("the strand set needs one parent per own bone");
         if (!own_bind || !own_rest) return refuse("own bind and rest joints are required");
         if (set.swings_only) return refuse("a strand set cannot also use legacy swing");
         for (uint8_t sw : set.swings)
@@ -654,7 +657,10 @@ public:
     // On refusal returns false and leaves `own_out` holding `frame.pose`'s own joints (when readable and finite,
     // else the style's configured rest pose).
     bool step(const Frame& frame, kop::Joint* own_out, Scratch& scratch) noexcept {
-        if (!own_out || !valid_ || !style_ || !state_) return false;
+        if (!valid_ || !style_ || !state_) return false;
+        // Even if this frame cannot be drawn, last() must never return joints from the previous world.
+        if (frame.jumped) start_from_rest();
+        if (!own_out) return false;
         const uint32_t own = style_->own_joints();
         const size_t own_bytes = static_cast<size_t>(own) * sizeof(kop::Joint);
         const bool readable = frame.pose != nullptr && frame.count == kGameJoints + own;
@@ -697,8 +703,6 @@ public:
             write_fallback();
             return false;
         }
-
-        if (frame.jumped) start_from_rest();
 
         if (sec_mag == 0) {
             if (has_last_) {
@@ -811,8 +815,8 @@ struct BudgetSummary {
 // Game-free slice scheduler for strand motions:
 // - The player's own character always steps.
 // - Distant characters step every second visit and receive their accumulated real seconds on the next step.
-// - When time runs past `limit_us()` (default 400 us), whoever waited longest goes first; skipped characters keep
-//   accumulating their real seconds and show `last()` on the new 102 joints.
+// - Longest wait first. If the player alone exhausts the slice, allow one already waiting
+//   character through. Skipped characters accumulate real seconds and show last() on the new 102 joints.
 class Budget {
 public:
     using Candidate = BudgetCandidate;
@@ -851,8 +855,8 @@ public:
     template <class ClockNs, class OnStep, class OnSkip>
     Summary run(const Candidate* candidates, size_t count, ClockNs&& now_ns, OnStep&& on_step, OnSkip&& on_skip) {
         Summary summary{};
-        if (!candidates || count == 0) return summary;
         const uint64_t run_id = ++tick_;
+        if (!candidates || count == 0) return summary;
         own_indices_.clear();
         order_.clear();
         own_indices_.reserve(2);
@@ -870,23 +874,15 @@ public:
             if (c.own_player) {
                 own_indices_.push_back(i);
             } else if (c.distant && tr.last_stepped > 0 && tr.skip_next_distant) {
-                tr.skip_next_distant = false;
-                on_skip(c.id);
+                ++tr.waited;
                 ++summary.skipped_distant;
             } else {
                 order_.push_back(i);
             }
         }
 
-        std::stable_sort(order_.begin(), order_.end(), [&](size_t a, size_t b) {
-            const Track& ta = tracks_[candidates[a].id];
-            const Track& tb = tracks_[candidates[b].id];
-            if (ta.last_stepped != tb.last_stepped) return ta.last_stepped < tb.last_stepped;
-            return ta.waited > tb.waited;
-        });
-
         const int64_t start_ns = now_ns();
-        const int64_t limit_ns = limit_us_ * 1000;
+        const int64_t limit_ns = limit_us_ > INT64_MAX / 1000 ? INT64_MAX : limit_us_ * 1000;
 
         for (size_t idx : own_indices_) {
             const Candidate& c = candidates[idx];
@@ -900,11 +896,32 @@ public:
             ++summary.stepped;
         }
 
+        if (summary.skipped_distant) {
+            for (size_t i = 0; i < count; ++i) {
+                const Candidate& c = candidates[i];
+                if (c.own_player || !c.distant) continue;
+                Track& tr = tracks_[c.id];
+                if (!tr.skip_next_distant) continue;
+                tr.skip_next_distant = false;
+                on_skip(c.id);
+            }
+        }
+
+        // Break ties by input order without stable_sort's per-frame temporary buffer.
+        std::sort(order_.begin(), order_.end(), [&](size_t a, size_t b) {
+            const Track& ta = tracks_.at(candidates[a].id);
+            const Track& tb = tracks_.at(candidates[b].id);
+            if (ta.waited != tb.waited) return ta.waited > tb.waited;
+            if (ta.last_stepped != tb.last_stepped) return ta.last_stepped < tb.last_stepped;
+            return a < b;
+        });
+
         for (size_t idx : order_) {
             const Candidate& c = candidates[idx];
             Track& tr = tracks_[c.id];
             const int64_t elapsed_ns = now_ns() - start_ns;
-            if (summary.stepped > 0 && elapsed_ns >= limit_ns) {
+            const bool overdue = summary.stepped == own_indices_.size() && tr.waited > 0;
+            if (summary.stepped > 0 && elapsed_ns >= limit_ns && !overdue) {
                 ++tr.waited;
                 tr.skip_next_distant = false;
                 on_skip(c.id);
