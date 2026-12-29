@@ -194,14 +194,14 @@ public static class CharacterEditor
     /// <param name="modes">Which editor screens this order applies to.</param>
     /// <returns>A handle for removing this order.</returns>
     [ClientOnly, AnyThread, RequiresCapability(NativeTabsCapability)]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static IDisposable SetTabOrder(IReadOnlyList<EditorTabRef> order, CharacterEditorShow modes = CharacterEditorShow.Both) =>
         CharacterEditorRuntime.SetTabOrder(order, modes, Assembly.GetCallingAssembly());
 
     /// <summary>Removes every tab order set by the calling mod with <see cref="SetTabOrder"/>.
     /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
     [ClientOnly, AnyThread]
-    [MethodImpl(MethodImplOptions.NoInlining)]
+    [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearTabOrder() => CharacterEditorRuntime.ClearTabOrder(Assembly.GetCallingAssembly());
 
     /// <summary>The current tab order of the open editor (the game's tabs and registered mod tabs, with any tabs under
