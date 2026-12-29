@@ -2425,6 +2425,8 @@ pub(crate) fn swap_in(staged: &Path, dest: &Path) -> Result<()> {
     if owned_backup(&backup) {
         std::fs::remove_dir_all(&backup).map_err(crate::util::io_at(&backup, "removing"))?;
     }
+    // A process that stopped before it wrote the marker left an empty folder. One with content is not ours and stays.
+    let _ = std::fs::remove_dir(&backup);
     std::fs::create_dir(&backup).map_err(crate::util::io_at(&backup, "creating"))?;
     std::fs::File::create_new(backup.join(".pack-swap"))?;
     let old = backup.join("tree");
@@ -4188,6 +4190,11 @@ mod tests {
         assert!(swap_in(&stage, &dest).is_err());
         assert_eq!(std::fs::read(backup.join("other")).unwrap(), b"keep");
         assert_eq!(std::fs::read(dest.join("before")).unwrap(), b"intact");
+        std::fs::remove_file(backup.join("other")).unwrap();
+        std::fs::write(stage.join("after"), "new").unwrap();
+        swap_in(&stage, &dest).unwrap();
+        assert_eq!(std::fs::read(dest.join("after")).unwrap(), b"new");
+        assert!(!backup.exists());
     }
 
     #[test]
