@@ -338,6 +338,15 @@ public sealed record FeetBlock
     /// <summary>A number of your own that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0, so set it when the
     /// creature appears. Left out: all of it, always.</summary>
     public string? Strength { get; init; }
+    /// <summary>Seconds to look ahead along a swinging foot's horizontal motion, from 0 (default, off) to 0.6.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public double LeadSeconds { get; init; }
+    /// <summary>Override <see cref="LeadSeconds"/> by the last joint name of each chosen leg. Zero leaves that foot alone.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public IReadOnlyDictionary<string, double>? LeadSecondsByFoot { get; init; }
+    /// <summary>Start at the swinging foot and follow the body's measured horizontal velocity. False follows the foot's own velocity.
+    /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+    public bool LeadFromBody { get; init; }
     /// <summary>The game's <c>FeetIKSettings</c>, field by field; what you leave out is Kiln's for a four-legged creature.</summary>
     public JsonObject? Settings { get; init; }
 }

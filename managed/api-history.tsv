@@ -8317,6 +8317,7 @@ managed	Kiln.Blocks	Kiln.CreatureBlock.VisibilityRange.get -> double?	0.2.0-dev.
 managed	Kiln.Blocks	Kiln.CreatureBlock.VisibilityRange.init -> void	0.2.0-dev.33.37	0.2.80
 managed	Kiln.Blocks	Kiln.CreatureBlock.Was.get -> string?	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	Kiln.CreatureBlock.Was.init -> void	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	Kiln.CreatureFeet	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.CreatureFlightStates	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	Kiln.CreatureFlightStates.CreatureFlightStates() -> void	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	Kiln.CreatureFlightStates.CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown) -> void	0.2.0-dev.33	0.2.58
@@ -8840,6 +8841,12 @@ managed	Kiln.Blocks	Kiln.FeetBlock.Along.get -> System.Collections.Generic.IRead
 managed	Kiln.Blocks	Kiln.FeetBlock.Along.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.Equals(Kiln.FeetBlock? other) -> bool	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.FeetBlock() -> void	0.2.0-dev.33.28	0.2.74
+managed	Kiln.Blocks	Kiln.FeetBlock.LeadFromBody.get -> bool	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.FeetBlock.LeadFromBody.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.FeetBlock.LeadSeconds.get -> double	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.FeetBlock.LeadSeconds.init -> void	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.FeetBlock.LeadSecondsByFoot.get -> System.Collections.Generic.IReadOnlyDictionary<string!, double>?	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Blocks	Kiln.FeetBlock.LeadSecondsByFoot.init -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	Kiln.FeetBlock.Legs.get -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.IReadOnlyList<string!>!>!	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.Legs.init -> void	0.2.0-dev.33.28	0.2.74
 managed	Kiln.Blocks	Kiln.FeetBlock.Off.get -> System.Collections.Generic.IReadOnlyList<string!>?	0.2.0-dev.33.28	0.2.74
@@ -15831,6 +15838,7 @@ managed	Kiln.Blocks	static Kiln.CraftGoal.operator ==(Kiln.CraftGoal? left, Kiln
 managed	Kiln.Blocks	static Kiln.Crafting.AddSource(Kiln.EntityId player, Kiln.EntityId container, Kiln.CraftSourceOptions? options = null) -> Kiln.CraftSourceHandle!	0.2.0-dev.30.6	0.2.15
 managed	Kiln.Blocks	static Kiln.CreatureBlock.operator !=(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
 managed	Kiln.Blocks	static Kiln.CreatureBlock.operator ==(Kiln.CreatureBlock? left, Kiln.CreatureBlock? right) -> bool	<=0.2.0-dev.26	<=0.2.1
+managed	Kiln.Blocks	static Kiln.CreatureFeet.TargetHeight(Kiln.EntityId creature, int leg) -> float?	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Blocks	static Kiln.CreatureFlightStates.operator !=(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	static Kiln.CreatureFlightStates.operator ==(Kiln.CreatureFlightStates left, Kiln.CreatureFlightStates right) -> bool	0.2.0-dev.33	0.2.58
 managed	Kiln.Blocks	static Kiln.CreatureHitShapes.Get(Kiln.EntityId creature) -> System.Collections.Generic.IReadOnlyList<Kiln.LiveHitShape!>!	0.2.0-dev.33.37	0.2.80
