@@ -275,10 +275,15 @@ a recorded prop only if its place in the map data, template and position still m
 `Transient` and removals before this update follow the game's usual rules. Both removal calls reject `DryRun` with an
 `ArgumentException`. A dry-run paste skips clearing and placing props.
 
-A successful `Build.Undo` places a copy and takes the original off the list. `Build.Redo` removes the copy and puts
-the original back on the list. Undo history ends with the session. After a restart you can still use `Build.Release(box)`.
-It forgets props inside the box, excluding the high edge, and returns the number of terrain chunks released. It spawns
-nothing. The original can return at a later reset outside a base.
+**Undo has a known limitation for natural trees.** `Build.Undo` places a copy and takes the original off Kiln's
+list. The game still marks the original as destroyed. Outside a base, an area reset can bring the original back
+beside the copy. If the server restarts before the reset, the copy disappears and the spot stays empty until a reset.
+Inside an active base the game holds back the original. Only copies the game saves survive a restart.
+
+A successful `Build.Redo` removes the copy and records the original again. Undo history ends with the session.
+After a restart you can still use `Build.Release(box)`. It forgets props inside the box, excluding the high edge,
+and returns the number of terrain chunks released. It spawns nothing. The original can return at a later reset
+outside a base.
 
 Keep `<world GUID>.removed-props.bin` beside the kept chunks when moving the world. Single-world exports include it.
 On a game build without `build.prop_reset_keep`, Kiln logs that at startup and the game handles the reset as usual.
