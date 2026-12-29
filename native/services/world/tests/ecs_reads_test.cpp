@@ -226,6 +226,35 @@ KilnObjectRef open_ok(Backend& b, uint32_t id) {
 
 constexpr uint32_t kA = 100, kB = 200;
 
+void pre_inspection() {
+    Fake f;
+    f.add(10, kA, {1, 2, 3, 4});
+    PreEntity pre(backend(f));
+    KilnObjectRef ref{};
+    auto open = [&] { return pre.open(kOwner, 5, 7, 10, &ref); };
+    check(open() == KILN_OK && ref.generation == 1 && ref.session == 7, "Pre opens the same incarnation");
+    uint32_t n = 99;
+    uint8_t bytes[4]{};
+    check(pre.read(kB, nullptr, 0, &n) == KILN_ERR_NOT_FOUND && n == 0, "absent in Pre");
+    check(pre.read(kA, nullptr, 0, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 4, "presence includes the actual size");
+    check(pre.read(kA, bytes, 3, &n) == KILN_ERR_BUFFER_TOO_SMALL && n == 4 && !f.copy_calls,
+          "a larger component is never truncated");
+    check(pre.read(kA, bytes, sizeof bytes, &n) == KILN_OK && n == 4 && bytes[3] == 4 &&
+          f.copy_calls == 1 && f.component_calls == 4, "one lookup per component and one guarded copy");
+    f.partial_then_fault = true;
+    check(pre.read(kA, bytes, sizeof bytes, &n) == KILN_ECS_ERR_UNREADABLE, "a fault is not absence");
+    f.ents[10].generation++;
+    check(open() == KILN_OK && ref.generation == 2, "Pre sees the new generation");
+    f.entity_status = KILN_ECS_UNREADABLE;
+    check(open() == KILN_ECS_ERR_UNREADABLE, "an unreadable identity stays unknown");
+    check(pre.read(kA, bytes, sizeof bytes, &n) == KILN_ERR_INVALID_ARGUMENT, "a failed open cannot reuse a row");
+    f.entity_status = KILN_ECS_OK;
+    f.ents.clear();
+    check(open() == KILN_ERR_NOT_FOUND, "gone in Pre");
+    ++f.session;
+    check(open() == KILN_ECS_ERR_STALE, "Pre refuses another world");
+}
+
 void identity() {
     Fake F; F.add(10, kA, {9, 9, 9, 9}); Backend b = backend(F);
     KilnObjectRef r = open_ok(b, 10);
@@ -560,7 +589,7 @@ void frame_quiet() {
 } // namespace
 
 int main() {
-    identity(); snapshots(); queries(); concurrent(); epochs(); many_sizes_first(); moved_row(); query_presence(); frame_quiet();
+    pre_inspection(); identity(); snapshots(); queries(); concurrent(); epochs(); many_sizes_first(); moved_row(); query_presence(); frame_quiet();
     std::printf("ecs_reads: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
