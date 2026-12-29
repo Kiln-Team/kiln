@@ -338,6 +338,7 @@ public:
     bool reserve(size_t bytes) noexcept {
         if (bytes <= capacity_) return true;
         const size_t aligned = detail::align_up(bytes);
+        if (aligned < bytes) return false;
         void* fresh = ::operator new(aligned, std::align_val_t{kStateAlignment}, std::nothrow);
         if (!fresh) return false;
         release();
@@ -405,6 +406,7 @@ public:
             return nullptr;
         };
         if (set.own() < 2 || set.own() > kMaxOwn) return refuse("the strand set must have between 2 and 153 own bones");
+        if (set.parents.size() != set.own()) return refuse("the strand set needs one parent per own bone");
         if (!own_bind || !own_rest) return refuse("own bind and rest joints are required");
         if (set.swings_only) return refuse("a strand set cannot also use legacy swing");
         for (uint8_t sw : set.swings)
@@ -654,7 +656,10 @@ public:
     // On refusal returns false and leaves `own_out` holding `frame.pose`'s own joints (when readable and finite,
     // else the style's configured rest pose).
     bool step(const Frame& frame, kop::Joint* own_out, Scratch& scratch) noexcept {
-        if (!own_out || !valid_ || !style_ || !state_) return false;
+        if (!valid_ || !style_ || !state_) return false;
+        // Even if this frame cannot be drawn, last() must never return joints from the previous world.
+        if (frame.jumped) start_from_rest();
+        if (!own_out) return false;
         const uint32_t own = style_->own_joints();
         const size_t own_bytes = static_cast<size_t>(own) * sizeof(kop::Joint);
         const bool readable = frame.pose != nullptr && frame.count == kGameJoints + own;
@@ -697,8 +702,6 @@ public:
             write_fallback();
             return false;
         }
-
-        if (frame.jumped) start_from_rest();
 
         if (sec_mag == 0) {
             if (has_last_) {
@@ -878,7 +881,7 @@ public:
         }
 
         const int64_t start_ns = now_ns();
-        const int64_t limit_ns = limit_us_ * 1000;
+        const int64_t limit_ns = limit_us_ > INT64_MAX / 1000 ? INT64_MAX : limit_us_ * 1000;
 
         for (size_t idx : own_indices_) {
             const Candidate& c = candidates[idx];
