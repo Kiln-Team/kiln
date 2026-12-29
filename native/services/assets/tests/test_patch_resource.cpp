@@ -61,6 +61,8 @@ struct Mod {
     int reads = 0;
     std::vector<std::string> backed;
     int added = 0;
+    std::weak_ptr<const BlobFile> previous;
+    bool released = true;
     std::vector<std::string> fails;
 
     bool run(const char* list, std::vector<uint8_t>* res, bool look = false) {
@@ -85,6 +87,10 @@ struct Mod {
 };
 static int op_blob_add(KilnOwner mod, const void*, size_t, void*, std::shared_ptr<const BlobFile> file, const HashK*) {
     if (!mod->serve) return 1;
+    // This stand-in takes no ownership. Its weak reference tracks the lifetime of the
+    // ManifestBlob, including the byte vector used to stage Windows content files.
+    mod->released &= mod->previous.expired();
+    mod->previous = file;
     if (file) mod->backed.push_back(file->name);
     ++mod->added;
     return KILN_OK;
@@ -127,6 +133,7 @@ int main() {
         HashK a, b;
         std::memcpy(&a, res.data(), 16);
         std::memcpy(&b, res.data() + 32, 16);
+        check(m.released, "each staging copy is released before registering the next patch");
         check(m.backed == std::vector<std::string>{"a.blob", "b.blob"}, "patches pass both original files to the store");
         check(ok && m.fails.empty() && m.added == 2 && a.size == 2 && a.h0 == 8 && b.size == 1 && b.h0 == 10 && res[16] == 0xEE,
               "a good list writes each blob's hash at its offset and serves both blobs");

@@ -420,8 +420,11 @@ bool patch_resource(KilnOwner owner, const json& list, const fs::path& base, std
         patches.push_back({off, std::move(bp), hash});
     }
     for (const auto& [off, path, hash] : patches) {
-        if (!served.contains(path) && !serve_manifest_blob(owner, path, pending.at(path), served))
-            return fail("patch blob: Kiln could not serve it"), false;
+        if (auto it = pending.find(path); it != pending.end()) {
+            if (!serve_manifest_blob(owner, path, it->second, served))
+                return fail("patch blob: Kiln could not serve it"), false;
+            pending.erase(it);  // release this scratch copy before the store takes the next one
+        }
         std::memcpy(bytes->data() + off, &hash, 16);
     }
     return true;
