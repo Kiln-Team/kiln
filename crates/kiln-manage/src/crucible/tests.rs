@@ -2232,3 +2232,59 @@ fn pack_review_overrides_are_bounded_before_collecting_cached_bytes() {
     ix.overrides = (0..17).map(|i| pack::PackOverride { path: format!("mod{i}.ini"), size: Some(pack::MAX_OVERRIDE), ..entry.clone() }).collect();
     assert!(pack::check_index(&ix).is_err());
 }
+
+#[test]
+fn apply_archive_kiln_raises_floor_for_oversized_archives_and_totals() {
+    const MIB: u64 = 1 << 20;
+    const GIB: u64 = 1 << 30;
+    let base = |mod_size: u64, layer_size: Option<u64>, kiln: &str| -> PackIndex {
+        let layer = layer_size.map(|size| serde_json::json!({
+            "id": "pack.demo", "version": "1.0.0", "path": "layer", "hash": "kdh1:0",
+            "file": { "sha256": "b".repeat(64), "size": size }
+        }));
+        serde_json::from_value(serde_json::json!({
+            "format": 2, "kind": "pack", "id": "demo", "name": "Demo", "version": "1.0.0",
+            "kiln": kiln,
+            "mods": [{
+                "kind": "kiln", "id": "alpha", "version": "1.0.0", "path": "mods/kiln/alpha", "hash": "kdh1:0",
+                "file": { "sha256": "a".repeat(64), "size": mod_size }
+            }],
+            "layer": layer,
+        })).unwrap()
+    };
+    for (what, mod_size, layer_size, total, start, want) in [
+        ("at every limit", 512 * MIB, Some(512 * MIB), 2 * GIB, ">=0.2.0-dev", ">=0.2.0-dev"),
+        ("mod archive over 512 MiB", 512 * MIB + 1, None, 512 * MIB + 1, ">=0.2.0-dev", ">=0.2.0-dev.33.43"),
+        ("layer archive over 512 MiB", 10 * MIB, Some(512 * MIB + 1), 522 * MIB + 1, ">=0.2.0-dev", ">=0.2.0-dev.33.43"),
+        ("total with overrides over 2 GiB", 400 * MIB, None, 2 * GIB + 1, ">=0.2.0-dev", ">=0.2.0-dev.33.43"),
+        ("already raised stays raised", 10 * MIB, None, 10 * MIB, ">=0.2.0-dev.33.43", ">=0.2.0-dev.33.43"),
+    ] {
+        let mut ix = base(mod_size, layer_size, start);
+        apply_archive_kiln(&mut ix, total);
+        assert_eq!(ix.kiln.as_deref(), Some(want), "{what}");
+    }
+}
+
+#[test]
+fn kiln_fit_compares_large_pack_range_across_versions() {
+    let pack = |kiln: Option<&str>| -> PackIndex {
+        serde_json::from_value(serde_json::json!({
+            "format": 2, "kind": "pack", "id": "demo", "name": "Demo", "version": "1.0.0",
+            "kiln": kiln, "mods": []
+        })).unwrap()
+    };
+    let small = pack(Some(">=0.2.0-dev"));
+    let large = pack(Some(">=0.2.0-dev.33.43"));
+    let none = pack(None);
+    for v in ["0.2.0-dev", "0.2.0-dev.33.42", "0.2.0-dev.33.42.local", "0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "1.0.0-beta.1", "1.0.0"] {
+        assert!(kiln_fit_for(&small, v).ok, "small on {v}");
+        assert!(kiln_fit_for(&none, v).ok, "none on {v}");
+    }
+    for v in ["0.2.0-dev", "0.2.0-dev.33.42", "0.2.0-dev.33.42.local"] {
+        let f = kiln_fit_for(&large, v);
+        assert_eq!((f.ok, f.needs.as_deref()), (false, Some(">=0.2.0-dev.33.43")), "large on {v}");
+    }
+    for v in ["0.2.0-dev.33.43", "0.2.0-dev.33.43.local", "0.2.0-dev.33.44", "1.0.0-beta.1", "1.0.0"] {
+        assert!(kiln_fit_for(&large, v).ok, "large on {v}");
+    }
+}

@@ -941,13 +941,11 @@ pub struct KilnFit {
 }
 
 fn kiln_fit(ix: &PackIndex) -> KilnFit {
-    let ok = match ix.kiln.as_deref() {
-        None => true,
-        Some(r) => match (crate::semver::VersionRange::try_parse(r), crate::semver::SemVersion::parse(crate::version())) {
-            (Ok(range), Ok(v)) => range.satisfies(&v),
-            _ => true,
-        },
-    };
+    kiln_fit_for(ix, crate::version())
+}
+
+fn kiln_fit_for(ix: &PackIndex, kiln: &str) -> KilnFit {
+    let ok = ix.kiln.as_deref().is_none_or(|r| pack::kiln_takes(r, kiln));
     KilnFit { needs: ix.kiln.clone(), ok }
 }
 
@@ -1766,6 +1764,19 @@ fn prepare(dirs: &DataDirs, src: &ShareSource, title: Option<&str>, rec: Option<
     archives(dirs, &built, progress)
 }
 
+/// Raises `ix.kiln` to `>=0.2.0-dev.33.43` when any stored archive exceeds 33.42's 512 MiB per-archive cap or all
+/// stored files plus overrides exceed 33.42's 2 GiB pack cap (leaving an already-raised floor untouched).
+fn apply_archive_kiln(ix: &mut PackIndex, total: u64) {
+    let largest_archive = ix.mods.iter().filter_map(|m| m.file.as_ref())
+        .chain(ix.layer.iter().filter_map(|l| l.file.as_ref()))
+        .map(|f| f.size)
+        .max()
+        .unwrap_or(0);
+    if pack::needs_large_pack_kiln(pack::PackSizes { largest_archive, packed: total, ..Default::default() }) {
+        ix.kiln = Some(format!(">={}", pack::LARGE_PACK_KILN));
+    }
+}
+
 /// The archives Crucible stores for a built pack (one per mod, the layer, each override), cached by sha256, and the
 /// upload index naming them.
 pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut dyn Progress) -> Result<ShareFiles> {
@@ -1819,6 +1830,7 @@ pub(crate) fn archives(dirs: &DataDirs, built: &pack::BuiltPack, progress: &mut 
             total += bytes.len() as u64;
             paths.insert(format!("blob:{}", o.sha256), dest);
         }
+        apply_archive_kiln(&mut ix, total);
         if total > crate::mod_size::SITE_UPLOAD {
             return Err(over_limit("pack", total, crate::mod_size::SITE_UPLOAD));
         }

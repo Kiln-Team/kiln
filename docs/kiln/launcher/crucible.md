@@ -40,7 +40,7 @@ bytes and the same sha256):
 | `name`, `version` | 1-128 characters; SemVer |
 | `created`, `authors`, `description`, `changes` | metadata; `changes` is the creator's words for this version |
 | `game.builds` | Steam build ids it was made for (a yellow note when the player's differs) |
-| `kiln`, `api` | version ranges of Kiln and of the Kiln API (a build writes `>=<this Kiln>`, `>=0.2.11`) |
+| `kiln`, `api` | version ranges of Kiln and of the Kiln API (a build writes `>=0.2.0-dev`, or `>=0.2.0-dev.33.43` when the pack exceeds 0.2.0-dev.33.42's size limits, and `>=<this API>`) |
 | `crucible` | `{pack, version, slug, code}`, filled in by Crucible's signed index; absent in a local build |
 | `mods[]` | `{kind, id, version, name?, path, hash, dep, default?, env?, file?, credit?}`: `path` `mods/<kind>/<id>` (plugin `mods/plugin/<file>.dll`), `hash` kdh1 (a Kiln mod's identity; sha256 for a plugin), `dep` `required` or `optional` with `default` on/off, `env` `{client, server}` each `required\|optional\|unsupported` (absent: required on both), `file` `{sha256, size, url}` where Crucible stores the archive, `credit` `{author, source (https), match}` |
 | `layer` | `{id: "pack.<id>", version: <pack version>, path: "layer", hash: kdh1, file?}` |
@@ -499,7 +499,9 @@ Code: `crates/kiln-manage/src/crucible/` (`mod.rs` client and flows, `sign.rs` t
   `refused` with `detail {shareLimit, bytes, limitBytes, fileLimitBytes?}`: `signIn` (without an account Crucible takes
   packs up to 512 MiB with files up to 256 MiB; the panel offers the sign-in), `link` (a link made without an account keeps
   those limits), `pack` (over 4 GiB, or over what the service answers) and `file` (the service's limit a file). The
-  service's 422 `bad-index` about a size is read into the same detail, and never leads to a new pack.
+  service's 422 `bad-index` about a size is read into the same detail, and never leads to a new pack. A pack over
+  0.2.0-dev.33.42's limits (512 MiB a file, stored archive or packaged entry, 2 GiB packed, or 4 GiB unpacked) asks for
+  Kiln `>=0.2.0-dev.33.43` instead of `>=0.2.0-dev`.
 - **Large files** (33.43): a file sent in parts is put together and read whole by the service before `complete` answers.
   A timeout, 502, 504 or 409 `incomplete` there is asked again every 10 s for at most 10 minutes ("Crucible is checking
   the file"; Cancel works); any 2xx is the end. After that: `busy` with `detail {uploadUnconfirmed: true}`, and the next
