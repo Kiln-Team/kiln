@@ -4,7 +4,11 @@
 // * Same namespace, step signature, state, three ray results and 8-ray budget. Up to 16 joints.
 // * Joint adds parent-local rest and previous (last committed, mixed on reset). FrameInput
 //   adds has_previous. weight is the external solver strength, [0,1]. Kiln supplies dt in
-//   (0,0.1] seconds. Use previous for re-entry smoothing. Hard limits always win.
+//   (0,0.1] seconds, 1/60 s on the first frame of a run. has_previous is false, and the
+//   state is all zero, on the first frame of a run: after a spawn or a warp, on leaving an
+//   off state, after a refused frame and after a release. Start from the clip then: Kiln
+//   itself eases from what was on screen. Use previous only for your own smoothing inside
+//   an accepted run. Hard limits always win.
 // * Use rig.for_leg(i) inside each leg's loops for per-leg timing, clearance and rates.
 //   rig.tuning remains the fallback for callers without overrides.
 // * Hinge min/max remain ABSOLUTE signed planar bends,
@@ -16,11 +20,14 @@
 //   Every interior joint must finish within its limits, including when the clip exceeds
 //   them. Base is a ball, max_hip_swing_deg from mixed. Reach = base to ankle, rig m.
 // * Work on the scratch joints only. No writes outside registered rotations. Return
-//   active and leg_count, land_valid with world point + unit normal for EVERY leg,
-//   and exact rays_used. On failure return inactive. Never retain query_ctx. Unknown
-//   keeps the last plan. Return inactive only after 0.25 s without known ground on
-//   a leg (or no usable plan). Miss is known empty space. Kiln commits state only with
-//   a validated pose. Guidance fields never move the body. +Y up, +Z forward, +X right.
+//   active, leg_count and exact rays_used. A leg with land_valid = true gives a world
+//   point + unit normal. land_valid = false on a single leg of an active frame says that
+//   leg has no measured ground now: Kiln ignores its landing fields, still checks its
+//   turns, reports Fallback for that leg only, and the other legs keep their plans.
+//   On failure return inactive. Never retain query_ctx. Unknown and Miss (known empty
+//   space) keep a leg's last plan for up to 0.25 s. Return inactive only when no leg has
+//   known ground for 0.25 s (or no usable plan). Kiln commits state only with a
+//   validated pose. Guidance fields never move the body. +Y up, +Z forward, +X right.
 #pragma once
 
 #include <algorithm>
