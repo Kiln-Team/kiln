@@ -138,6 +138,7 @@ def connect_bot(bot_name="World Reset"):
         raise SystemExit("no lab channel on KILN_LAB_PORT")
     bot = lb.spawn(bot_name)
     bot.ready()
+    ww(bot, "safe")  # creatures at --far kill the bot, and a dead bot cannot be teleported back
     time.sleep(3)
     return lb, bot
 
