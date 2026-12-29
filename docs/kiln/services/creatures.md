@@ -517,10 +517,10 @@ In a hosted game on 33.42, an `Enemy_AncientConstruct_Modular01_sleep` started 4
 
 ### Circle orders (`CreatureRef.Circle`, since 0.2.0-dev.33.42)
 
-The game's enemy AI has a Circling state: the creature goes round a centre at a radius and a height, one way or the
-other. The Young Dragon circles its lair with it, and its fight attacks from that circle. A circle order writes those
-numbers, so the creature keeps its own AI, flight, animations and attacks. It does not take the body over: a
-[creature-control.md](creature-control.md) lease turns the AI off, which also turns the attacks off.
+A circle order gives the game's enemy AI a centre, radius and height. The Young Dragon uses a circle to patrol
+its lair and to position itself in combat. It keeps its own flight, animations and attacks. A
+[creature-control.md](creature-control.md) lease switches the AI and its attacks off.
+The `Hunt` example assumes a dragon already fighting within range of its target.
 
 ```csharp
 CircleResult OverTheAltar(EntityId dragon, WorldPosition altar) =>
@@ -545,14 +545,18 @@ string Report(EntityId dragon) =>
 | `StopCircling()` | Takes this mod's order off: its circle and switches come back, and its AI decides again |
 | `Circling` | The circle as it is now, ordered or its own: phase, centre, radius, height, direction, whether it is in the air, the game's AI state, why it waits, and whether the order is yours (`Mine`) |
 
-- **Which creatures.** Any creature with the game's enemy AI takes the order: a flyer flies the circle, a walker walks it.
-  It is made for flyers (ravens, vultures, bats, wisps, wasps, flying skulls, banshees, dragons). In a server lab the raven
-  `Enemy_Wildbeast_Raven_Neutral_Hover` circled a player for a minute, 11.7 to 12.3 m away on a radius of 12 m. No other
-  creature has been tried yet. Many templates of flyers have `Hover` or `Flying` in their name.
-- **With and without fighting.** Without `HoldFire` it fights as it likes (`Phase` is `Fighting`). Only a creature whose
-  fight uses the circle (`FightUsesCircle`; the Young Dragon's does) then attacks from around your centre. With
-  `HoldFire` Kiln switches its Combat feature off; a creature that already fights finishes its attack or block and then
-  leaves. Players can still hit it. When hold fire ends, it notices the player it has in view as if they had just come.
+- **Which creatures.** Any creature with enemy AI takes the order. In a server lab a raven
+  (`Enemy_Wildbeast_Raven_Neutral_Hover`) circled a player for a minute, 11.7 to 12.3 m away on a radius of 12 m.
+  Many flying templates have `Hover` or `Flying` in their name.
+- **Check the whole path.** Height is measured from the centre. A cliff can stop a dragon even while it reports
+  `Circling` and `Flying` at the right radius and height. Allow room for the body all the way round. To check
+  progress, sample its position over time and see how the angle around the centre changes.
+- **With and without fighting.** `Around` moves the centre. The AI chooses its combat target independently.
+  A creature whose fight uses the circle (`FightUsesCircle`, including the Young Dragon) can attack from around
+  that centre. `Fighting` means the creature is in combat. Range, terrain and the attack it picks still matter.
+  When hold fire ends the AI can reconsider its target. Check both `State` and `Target` to see when it fights again.
+  With `HoldFire` Kiln switches its Combat feature off. A creature already fighting finishes its attack or block
+  before leaving combat. Players can still hit it.
 - **The newest circle wins**, across mods, and nobody is told: the mod whose order was replaced reads `Mine` as false. An
   order ends with `StopCircling`, `Reset`, the mod's unload, and the creature's death or despawn. A creature whose area
   unloads (no player near) comes back as another entity without the order, and an order is not saved with the world. A
@@ -583,10 +587,10 @@ string Report(EntityId dragon) =>
   written as asked ([limits](../modding/limits.md#known-to-work-and-above-it)).
 - **Who sees it.** The server runs the AI and replicates the movement, so players with any version of Kiln and
   without Kiln see it circle. Server world and tick thread only.
-- **Not tried in a running game.** Built from the game's code and data on server 27410843 (field and enum names checked
-  against client 27410447 too); covered by native and C# tests against a stand-in world. Open: the take-off, whether it
-  fights again at once when hold fire ends, how closely a flyer keeps to a moving centre, which way `Left` and `Right`
-  turn on the map, whether `SpeedFactor` changes how fast it circles, and what a creature that walks makes of the state. Evidence: [docs/re/creatures.md](../../re/creatures.md).
+- **Tested on a dedicated server.** A grounded Young Dragon took off and circled a clear plateau at a radius
+  of about 39 m and a height of 25 m for an order of 40 m and 25 m. With `Left` it turned from +X towards +Z.
+  We have yet to measure how `SpeedFactor` affects the turn or how walkers follow the order.
+  See [the game behaviour](../../re/creatures.md).
 
 ### Guard orders (follow and defend)
 
