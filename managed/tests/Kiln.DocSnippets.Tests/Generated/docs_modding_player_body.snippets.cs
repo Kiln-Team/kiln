@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_player_body_1
     {
         public async Task Run()
         {
-#line 48 "docs/kiln/modding/player-body.md"
+#line 49 "docs/kiln/modding/player-body.md"
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:fin");             // worn from now on, saved with the character
 foreach (var (place, part) in BodyPlaces.Of(player.Entity))
     Log.Info($"{place.DisplayName}: {part.DisplayName}");
@@ -42,7 +42,7 @@ namespace DocSnippets.docs_modding_player_body_2
     {
         public async Task Run()
         {
-#line 101 "docs/kiln/modding/player-body.md"
+#line 102 "docs/kiln/modding/player-body.md"
 var parts = Capabilities.Is(BodyPlaces.Capability);                     // parts in places
 var regions = Capabilities.Is(BodyRegions.Capability);                  // hidden regions
 var bones = Capabilities.Is(CharacterBones.OwnBonesCapability);         // bones of mods' own
@@ -65,7 +65,7 @@ namespace DocSnippets.docs_modding_player_body_3
     {
         public async Task Run()
         {
-#line 121 "docs/kiln/modding/player-body.md"
+#line 122 "docs/kiln/modding/player-body.md"
 var holster = new PlayerAttachment("j15_Chest", EquipmentSlot.RangedWeapon)
 {
     Offset = new System.Numerics.Vector3(0.08f, 0, -0.18f),
@@ -93,7 +93,7 @@ namespace DocSnippets.docs_modding_player_body_4
     {
         public async Task Run()
         {
-#line 163 "docs/kiln/modding/player-body.md"
+#line 164 "docs/kiln/modding/player-body.md"
 var roll = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, radians);
 if (doingTrick)
     GliderWing.Set(player.Entity, roll);
@@ -118,7 +118,7 @@ namespace DocSnippets.docs_modding_player_body_5
     {
         public async Task Run()
         {
-#line 186 "docs/kiln/modding/player-body.md"
+#line 187 "docs/kiln/modding/player-body.md"
 if (castingStarted)
     CharacterBones.Play(player.Entity, "cast", new() { Fade = 0.08f });
 if (interrupted)

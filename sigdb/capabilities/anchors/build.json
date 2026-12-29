@@ -369,6 +369,15 @@
     "native/services/build/regions.cpp#sites_notice": [
       "SitesNotice sites_notice"
     ],
+    "native/services/build/removed_props.cpp#on_scene_chunk_load_step": [
+      "void on_scene_chunk_load_step"
+    ],
+    "native/services/build/removed_props.cpp#removed_props_install": [
+      "void removed_props_install"
+    ],
+    "native/services/build/removed_props.h#kSpawnEntrySize": [
+      "inline constexpr size_t kSpawnEntrySize"
+    ],
     "native/services/build/voxel.cpp#resolve": [
       "bool resolve(uintptr_t",
       "uint64_t iface[7] = {};",
