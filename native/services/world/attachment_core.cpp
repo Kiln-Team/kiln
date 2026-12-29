@@ -265,7 +265,7 @@ State Lifecycle::attach(KilnOwner owner, Request request) {
     }
     if (!old && count > kTestedLinks)
         warn_once(owner, kWarnManyLinks,
-                  "attachments: %zu active links exceeds the tested %zu; large attachment graphs increase per-step inspection cost",
+                  "attachments: %zu active links exceed the tested count of %zu. Kiln checks each distinct body every step.",
                   count, kTestedLinks);
     if (far_offset(request.offset))
         warn_once(owner, kWarnFarOffset,
