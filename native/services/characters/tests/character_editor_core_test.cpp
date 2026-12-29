@@ -18,7 +18,7 @@ namespace {
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
-struct FakeUi final : UiOps {
+struct FakeUi : UiOps {
     struct FittedCall {
         std::string text;
         uint32_t abgr = 0;
@@ -552,6 +552,60 @@ void test_controller_rows() {
     assert(core.poll_events(events, 3, &count) == KILN_OK && count == 0);
     FakeUi switched;
     assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 15, switched) && switched.scroll_tab == 10);
+}
+
+void test_controller_tab_retirement() {
+    KilnCharEditorRow button{};
+    button.size = sizeof button;
+    button.kind = KILN_CHAR_EDITOR_ROW_BUTTON;
+    button.row_id = 1;
+    KilnCharEditorTab tab{};
+    tab.size = sizeof tab;
+    tab.tab_id = 5;
+    tab.rows = &button;
+    tab.row_count = 1;
+
+    for (auto mode : {KILN_CHAR_EDITOR_MODE_CREATOR, KILN_CHAR_EDITOR_MODE_BARBER}) {
+        for (bool pager : {false, true}) {
+            Core core;
+            if (pager) core.use_pager_only();
+            assert(core.set_tab(7, &tab) == KILN_OK && core.set_tab(8, &tab) == KILN_OK);
+            core.on_customization_page(mode, nullptr, {}, 10, 1);
+            const auto slots = core.compute_slots(mode);
+            assert(slots.front().owner == 7 && core.clamp_tab_index(mode, 10) == 10);
+            if (pager) core.mark_owner_revoked(7);
+            else assert(core.remove_tab(7, tab.tab_id) == KILN_OK);
+
+            // The list still has a slot 10, and both owners even use the same tab id.
+            assert(core.compute_slots(mode).front().owner == 8);
+            assert(core.clamp_tab_index(mode, 10) == fallback_tab_index(mode));
+            FakeUi stale;
+            stale.pad = true;
+            stale.action = 0;
+            assert(!core.render_slot(mode, 10, stale, &slots.front()));
+            assert(stale.action == 0 && !stale.scroll_begins && stale.registered.empty());
+            core.on_customization_page(mode, nullptr, {}, fallback_tab_index(mode), 2);
+            assert(core.clamp_tab_index(mode, 10) == 10);  // an explicit visit works
+        }
+    }
+
+    // Retirement during the unlocked draw still ends navigation and consumes A, without queuing a stale event.
+    struct RetireOnPress final : FakeUi {
+        Core core;
+        bool take_action(uintptr_t h, uint8_t key) override {
+            if (!FakeUi::take_action(h, key)) return false;
+            core.mark_owner_revoked(scroll_owner);
+            return true;
+        }
+    } draw;
+    draw.pad = true;
+    draw.action = 0;
+    assert(draw.core.set_tab(7, &tab) == KILN_OK);
+    assert(draw.core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, draw));
+    assert(draw.action == -1 && !draw.gamepad_active() && draw.scroll_ends == 1 && draw.open_frames.empty());
+    KilnCharEditorEvent event{};
+    uint32_t count = 0;
+    assert(draw.core.poll_events(&event, 1, &count) == KILN_OK && count == 0);
 }
 
 void test_tile_art_and_fallbacks() {
@@ -1707,6 +1761,7 @@ int main() {
     test_stale_tab_index();
     test_all_row_widgets_and_actions();
     test_controller_rows();
+    test_controller_tab_retirement();
     test_tile_art_and_fallbacks();
     test_switch_panel();
     test_action_panel();

@@ -120,6 +120,75 @@ KilnApi setup() {
     return api;
 }
 
+// Exercise the real scroll adapter and generated Gate calls, including which device action the game keeps.
+void controller_bridge() {
+    const auto saved = g_l;
+    const bool was_ready = g_controller_ready.exchange(true);
+    uint8_t config[64]{};
+    struct ScrollApp { void* style; void* clock; } local{config, nullptr};
+    auto* ptr = &local;
+    g_l = {};
+    g_l.ui_app = reinterpret_cast<uintptr_t>(&ptr);
+    g_l.has_scroll = true;
+    g_l.controller.clock = offsetof(ScrollApp, clock);
+
+    static int starts = 0, ends = 0, presses = 0;
+    static uintptr_t focused = 0;
+    auto fake = gate;
+    fake.call = [](KilnOwner, uint32_t id, KilnCallFrame* f) -> KilnResult {
+        if (id == gf::ui::scrollGamepadActive::kStableId) f->rax = 1;
+        if (id == gf::ui::scrollNavigation::kStableId) {
+            const auto& params = *reinterpret_cast<const NavigationParams*>(f->gpr[1]);
+            assert(params.consume && !params.selection && params.reset == (starts != 1));
+            assert(starts == ends);
+            ++starts;
+            g_scroll_layout[g_l.controller.open] = 1;
+        }
+        if (id == gf::ui::vstack::kStableId) {
+            focused = f->gpr[0];
+            std::memcpy(reinterpret_cast<void*>(focused + sizeof(void*)), &focused, sizeof focused);
+        }
+        if (id == gf::ui::frameFocused::kStableId) {
+            assert(f->gpr[0] == focused && f->gpr[1] == 1);
+            f->rax = 1;
+        }
+        if (id == gf::ui::frameAction::kStableId) {
+            assert(f->gpr[0] == focused && f->gpr[2] == 1);
+            assert(f->gpr[1] == 0 && f->gpr[3] == 0);  // consume accept once, no repeat
+            ++presses;
+            f->rax = 1;
+        }
+        if (id == gf::ui::scrollLayoutEnd::kStableId) ++ends;
+        return KILN_OK;
+    };
+    for (KilnOwner owner : {7, 7, 8}) {
+        t_page.pad_control = false;
+        GameUiOps ops(&fake);
+        const auto scroll = ops.begin_scroll(owner, 3);
+        assert(scroll && ops.gamepad_active());
+        const auto frame = ops.begin_vstack(1);
+        const auto press = ops.navigate(frame, starts == 2 ? PadRole::Next : PadRole::Adjust);
+        ops.finish_navigation(frame);
+        assert(press.accept == (starts != 2) && t_page.pad_control == press.accept);
+        ops.end_frame(frame);
+        ops.end_scroll(scroll);
+        assert(!ops.gamepad_active() && !ops.faulted() && starts == ends);
+    }
+    assert(presses == 2);
+
+    struct Hint { uint8_t action, caption; };
+    struct Hints { Hint entries[16]; uint8_t count; } hints{{{1, 9}, {0, 8}, {6, 7}}, 3};
+    g_l.controller.hint_count = offsetof(Hints, count);
+    g_l.controller.hint_stride = sizeof(Hint);
+    g_l.controller.hint_override = offsetof(Hint, caption);
+    restore_accept_hint(reinterpret_cast<uintptr_t>(&hints));
+    assert(hints.entries[0].caption == 9 && hints.entries[1].caption == 0 && hints.entries[2].caption == 7);
+    g_l = saved;
+    g_controller_ready.store(was_ready);
+    g_scroll_owner = 0;
+    g_scroll_was_pad = t_page.pad_control = false;
+}
+
 uint64_t request() {
     uint64_t id = 0;
     assert(kTable.open(99, &id) == KILN_OK && id);
@@ -137,6 +206,7 @@ void result(uint64_t id, uint32_t reason) {
 int main(int argc, char**) {
     auto api = setup();
     initialize(&api, 1);
+    controller_bridge();
     after();
     assert(!installed);
     session.worlds[KILN_WORLD_CLIENT] = 0;

@@ -1084,9 +1084,15 @@ uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
 uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
     if (current_tab < kVanillaTabCount) return current_tab;
     std::lock_guard lk(mu_);
-    const size_t visible = sorted_tabs_for_mode_locked(mode).size();
-    const size_t direct = direct_count_locked(visible);
-    const uint64_t max_tab = kVanillaTabCount + direct + (direct < visible);
+    const auto visible = sorted_tabs_for_mode_locked(mode);
+    // A tab to its right can inherit the same index when the selected tab closes. Return focus to the game
+    // before the replacement can see a press. Switching between live tabs under More keeps the same index.
+    if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_ &&
+        std::none_of(visible.begin(), visible.end(), [this](const TabDef* t) {
+            return t->owner == active_mod_tab_owner_ && t->tab_id == active_mod_tab_id_;
+        })) return fallback_tab_index(mode);
+    const size_t direct = direct_count_locked(visible.size());
+    const uint64_t max_tab = kVanillaTabCount + direct + (direct < visible.size());
     if (current_tab >= max_tab) return fallback_tab_index(mode);  // Name (9) in Creation, Body (0) in Barber
     return current_tab;
 }
@@ -1504,7 +1510,7 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
     }
 }
 
-bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
+bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, const SlotAssignment* expected) {
     if (tab_index < kVanillaTabCount) return false;
     const size_t rel = static_cast<size_t>(tab_index - kVanillaTabCount);
     // Copy only the tab(s) this slot draws (the widgets run unlocked): one tab for a direct slot, the extra tabs for
@@ -1530,9 +1536,11 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
     std::vector<KilnCharEditorEvent> generated;
     uint32_t new_overflow_sel = overflow_sel;
 
-    if (drawn.empty()) return true;
+    if (drawn.empty()) return false;
     if (pager && new_overflow_sel >= drawn.size()) new_overflow_sel = 0;
     const auto& page = drawn[pager ? new_overflow_sel : 0];
+    if (expected && (page.owner != expected->owner || page.tab_id != expected->tab_id ||
+                     pager != expected->is_overflow_pager)) return false;
     ScrollGuard scroll(ops, ops.begin_scroll(page.owner, page.tab_id));
     FrameGuard root(ops, ops.begin_vstack(10.0f));
     if (!root.h) return true;
@@ -1593,11 +1601,12 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
                     } else if (r.kind == KILN_CHAR_EDITOR_ROW_SLIDER) {
                         r.value = ev.slider_value;
                     }
+                    // Drawing runs unlocked. A row removed during input has no recipient.
+                    push_event_locked(ev);
                     break;
                 }
                 break;
             }
-            push_event_locked(ev);
         }
     }
     return true;
