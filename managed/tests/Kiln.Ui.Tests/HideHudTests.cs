@@ -632,19 +632,19 @@ public sealed unsafe class HideHudTests : IDisposable
         UiEngine.AddToastAt("Mods did not start", ToastKind.Warning, 12.0, HudAnchor.BottomRight, T0, dismiss: true);
 
         _drawnTexts.Clear();
-        UiEngine.DrawToastsForTests(ui, hideEveryday: false, hideAll: true, T0.AddSeconds(1));
+        UiEngine.DrawToasts(ui, hideEveryday: false, hideAll: true, T0.AddSeconds(1));
         Assert.Empty(_drawnTexts);
         Assert.Equal(3, UiEngine.ToastsNow().Length);
 
         // At T0 + 4s while still hidden: the 3s toast has expired and is pruned; nothing drawn.
-        UiEngine.DrawToastsForTests(ui, hideEveryday: false, hideAll: true, T0.AddSeconds(4));
+        UiEngine.DrawToasts(ui, hideEveryday: false, hideAll: true, T0.AddSeconds(4));
         Assert.Empty(_drawnTexts);
         Assert.Equal(2, UiEngine.ToastsNow().Length);
         Assert.DoesNotContain(UiEngine.ToastsNow(), t => t.Text == "Auto Loot: inventory full");
 
         // At T0 + 5s HUD comes back: expired toast does NOT pop out; remaining live toasts draw cleanly.
         _drawnTexts.Clear();
-        UiEngine.DrawToastsForTests(ui, hideEveryday: false, hideAll: false, T0.AddSeconds(5));
+        UiEngine.DrawToasts(ui, hideEveryday: false, hideAll: false, T0.AddSeconds(5));
         Assert.DoesNotContain("Auto Loot: inventory full", _drawnTexts);
         Assert.Contains("Longer notice", _drawnTexts);
         Assert.Contains("Mods did not start", _drawnTexts);
@@ -680,6 +680,16 @@ public sealed unsafe class HideHudTests : IDisposable
             StepOverlayFrame(GameUiState.Play, HudScreen.InGame, hidden: true);
             Assert.Contains("Inventory full", _drawnTexts);
         }
+    }
+
+    [Fact]
+    public void A_full_stack_of_notices_awaiting_dismissal_survives_everyday_toasts_in_order()
+    {
+        for (var i = 0; i < 8; ++i)
+            UiEngine.AddToastAt($"notice {i}", ToastKind.Warning, 1, HudAnchor.BottomLeft, T0, dismiss: true);
+        UiEngine.DrawToasts(UiEngine.DrawContext, false, true, T0.AddMinutes(1));
+        UiEngine.AddToastAt("loot", ToastKind.Info, 5, HudAnchor.BottomLeft, T0.AddMinutes(1));
+        Assert.Equal(Enumerable.Range(0, 8).Select(i => $"notice {i}"), UiEngine.ToastsNow().Select(t => t.Text));
     }
 
     [Fact]

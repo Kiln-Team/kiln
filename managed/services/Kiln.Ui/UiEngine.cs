@@ -401,8 +401,12 @@ internal static unsafe partial class UiEngine
         if (at is not (HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight or HudAnchor.BottomLeft)) at = HudAnchor.BottomRight;
         lock (Toasts)
         {
-            if (Toasts.Count >= 8 && Toasts.FindIndex(t => !t.Dismiss) is var oldest and >= 0) Toasts.RemoveAt(oldest);
-            else if (Toasts.Count >= 8) Toasts.RemoveAt(0);
+            if (Toasts.Count >= 8)
+            {
+                var oldest = Toasts.FindIndex(static t => !t.Dismiss || t.DismissedAt != null);
+                if (oldest < 0 && !dismiss) return;
+                Toasts.RemoveAt(Math.Max(0, oldest));
+            }
             Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, now, dismiss));
         }
         Recount();
@@ -741,10 +745,9 @@ internal static unsafe partial class UiEngine
         try
         {
             if (!earlyLines && !hideKiln && !hideGameHud) DrawHud(ui, hud, screen);
-            var playerSurfaceOpen = screen.CoversWorld || screen.Kind == ScreenKind.Chat || host != MenuHost.None ||
-                KilnShell.Visible || HudPanels.Arranging || f.Capturing != 0 || HasInteractiveOverlayOpen(windows, screens);
-            var hideAllToasts = gameHudHidden && screen.State == GameUiState.Play && !playerSurfaceOpen;
-            DrawToasts(ui, hideEveryday: hideKiln, hideAll: hideAllToasts);
+            var hideAllToasts = hideGameHud && screen.Kind != ScreenKind.Chat && host == MenuHost.None &&
+                !KilnShell.Visible && f.Capturing == 0 && !HasInteractiveOverlayOpen(windows, screens);
+            DrawToasts(ui, hideEveryday: hideKiln, hideAll: hideAllToasts, DateTime.UtcNow);
             SfiSafetyNotice.Draw(ui);  // the do-not-save banner and footer line (only in a kiln-sfi start with warnings)
         }
         finally
@@ -1159,55 +1162,40 @@ internal static unsafe partial class UiEngine
         return false;
     }
 
-    internal static void DrawToastsForTests(UiDraw ui, bool hideEveryday, bool hideAll, DateTime now) =>
-        DrawToasts(ui, hideEveryday, hideAll, now);
-
-    private static void DrawToasts(UiDraw ui, bool hideEveryday = false, bool hideAll = false, DateTime? nowOverride = null)
+    internal static void DrawToasts(UiDraw ui, bool hideEveryday, bool hideAll, DateTime now)
     {
-        List<ToastItem> list;
-        var now = nowOverride ?? DateTime.UtcNow;
+        var gameLook = !hideAll && UiToastsLook.Active;
+        List<ToastItem>? list;
         bool changed;
-        if (hideAll)
+        lock (Toasts)
         {
-            lock (Toasts)
+            var before = Toasts.Count;
+            if (before == 0) return;
+            for (var i = before - 1; i >= 0; --i)
             {
-                var before = Toasts.Count;
-                Toasts.RemoveAll(t => t.Until <= now);
-                changed = Toasts.Count != before;
+                var t = Toasts[i];
+                // On visible frames chrome owns its stagger and fade. Age hidden notices through
+                // the first frame back, without queueing a fresh entrance for each missed notice.
+                if ((!gameLook || t.WasHidden) && t.Until <= now) Toasts.RemoveAt(i);
+                else
+                {
+                    t.WasHidden = hideAll;
+                    if (hideAll && t.DelayMs < 0) t.DelayMs = 0;
+                }
             }
-            if (changed) Recount();
-            return;
+            changed = Toasts.Count != before;
+            list = hideAll ? null : hideEveryday ? Toasts.FindAll(static t => t.Dismiss) : Toasts.ToList();
         }
-        if (UiToastsLook.Active)
+        if (changed) Recount();
+        if (list is not { Count: > 0 }) return;
+        if (gameLook)
         {
-            // the game look: kiln.ui.chrome times, staggers and stacks them, and says when each is gone (UiToastsLook.cs)
-            lock (Toasts)
-            {
-                var before = Toasts.Count;
-                Toasts.RemoveAll(t => t.Until <= now && (t.DelayMs < 0 || (hideEveryday && !t.Dismiss)));
-                changed = Toasts.Count != before;
-                list = Toasts.ToList();
-            }
-            if (changed) Recount();
-            if (list.Count == 0) return;
-            if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
-            if (list.Count == 0) return;
             var gone = UiToastsLook.Draw(list, now, HudPanels.Boxes(includeLines: false));
             if (gone.Count == 0) return;
             lock (Toasts) Toasts.RemoveAll(gone.Contains);
             Recount();
             return;
         }
-        lock (Toasts)
-        {
-            var before = Toasts.Count;
-            Toasts.RemoveAll(t => t.Until <= now);
-            changed = Toasts.Count != before;
-            list = Toasts.ToList();
-        }
-        if (changed) Recount();
-        if (hideEveryday) list = list.Where(static t => t.Dismiss).ToList();
-        if (list.Count == 0) return;
         var s = ui.Scale;
         var stack = new UiToastsLook.FallbackStack(HudPanels.Boxes(includeLines: true), ui.Width, ui.Height, s);
         // each place its own stack, the newest nearest its edge (newest first): a bottom stack grows up, a top one down

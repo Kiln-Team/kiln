@@ -161,6 +161,32 @@ public sealed unsafe class WindowChromeTests : IDisposable
     }
 
     [Fact]
+    public void Chrome_keeps_its_normal_timing_but_missed_toasts_age_without_a_new_stagger()
+    {
+        UiWindowChrome.LookOverride = UiLook.Game;
+        var start = DateTime.UtcNow;
+        var ui = UiEngine.DrawContext;
+        UiEngine.ClearToasts();
+        try
+        {
+            UiEngine.AddToastAt("leaving", ToastKind.Info, 0.5, HudAnchor.BottomLeft, start);
+            UiEngine.DrawToasts(ui, false, false, start.AddMilliseconds(550));
+            Assert.Equal("leaving", Assert.Single(Seen).Title); // chrome decides when the exit ends
+            Seen.Clear();
+            UiEngine.AddToastAt("sticky", ToastKind.Warning, 1, HudAnchor.BottomLeft, start, dismiss: true);
+            UiEngine.AddToastAt("old", ToastKind.Info, 2, HudAnchor.BottomLeft, start);
+            UiEngine.AddToastAt("live", ToastKind.Info, 5, HudAnchor.BottomLeft, start);
+            UiEngine.DrawToasts(ui, false, true, start.AddSeconds(1));
+            Assert.Empty(Seen);
+            UiEngine.DrawToasts(ui, false, false, start.AddSeconds(3));
+            Assert.Equal(new[] { "sticky", "live" }, Seen.Select(t => t.Title));
+            Assert.All(Seen, t => Assert.Equal((3000f, 0f), (t.Age, t.Delay)));
+            Assert.Equal("sticky", Assert.Single(UiEngine.ToastsNow()).Text); // fake chrome ended the second
+        }
+        finally { UiEngine.ClearToasts(); }
+    }
+
+    [Fact]
     public void The_layouts_are_the_c_headers()
     {
         Assert.Equal(56, sizeof(ChromeNative.Window));
