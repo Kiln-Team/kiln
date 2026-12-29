@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2846,
-    "constants": 3079,
-    "features": 592
+    "symbols": 2847,
+    "constants": 3081,
+    "features": 593
   },
   "features": {
     "abilities.attributes": true,
@@ -661,6 +661,7 @@
     "visuals.own_bones": true,
     "visuals.preview_parts": true,
     "visuals.strands": true,
+    "visuals.strands_figure": true,
     "weather.sample": true,
     "world.component_bits": true,
     "world.dead_check": true,
@@ -3893,7 +3894,9 @@
     "preview/factory.shared": "0x50",
     "preview/factory.size": "0x60",
     "preview/factory.status": "0x20",
+    "preview/figure.count": "0xf0",
     "preview/figure.graph": "0xd8",
+    "preview/figure.locals": "0xe8",
     "preview/figure.pose": "0xf8",
     "preview/figure.scene": "0x20",
     "preview/figure.slot_guid": "0xfa",
@@ -12316,6 +12319,21 @@
       },
       "features": {
         "visuals.strands": "static"
+      }
+    },
+    "strands-figure": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@preview/Update.finished": "static"
+      },
+      "constants": {
+        "preview/figure.count": "static",
+        "preview/figure.locals": "static"
+      },
+      "features": {
+        "visuals.strands_figure": "static"
       }
     },
     "survivors": {
