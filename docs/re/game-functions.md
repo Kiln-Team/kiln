@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.61, stable
+- Version: 0.1.62, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -703,6 +703,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterSceneReset` | Reset Water Scene | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterSceneReset` | - |
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 | `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
+| `ui.drawNine` | Draw UI nine-slice | client | clientMain | internal | call | `-` | `ui/DrawNine` | - |
+| `ui.frameHovered` | UI frame pointer hover | client | clientMain | internal | call | `-` | `ui/FrameHovered` | - |
 
 ## Signatures and taps
 
@@ -8290,4 +8292,24 @@ Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fo
 - Stability: internal; capability: `build.voxel_reset_keep`
 - Parameters: voxelWorld: opaquePtr (rcx), box: constOpaquePtr (rdx), excludeBoxes: constOpaquePtr (r8)
 - Returns: `void`
+
+### `ui.drawNine`
+
+Draw a live UiNineSliceTexture on a native frame using a float4 rectangle, four destination borders and a packed UiColor by value.
+
+- Stable id: `0x00360538`
+- Symbol: `ui/DrawNine` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), rect: constOpaquePtr (rdx), texture: constOpaquePtr (r8), borders: constOpaquePtr (r9), tint: u64 (stack0)
+- Returns: `void`
+
+### `ui.frameHovered`
+
+Test a native frame under the pointer in its input context with clipping, excluding controller mode.
+
+- Stable id: `0x00360539`
+- Symbol: `ui/FrameHovered` (client, clientMain, win64)
+- Stability: internal; capability: `-`
+- Parameters: frame: opaquePtr (rcx), include: u8 (rdx)
+- Returns: `u8`
 

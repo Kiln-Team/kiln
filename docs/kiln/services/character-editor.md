@@ -98,7 +98,9 @@ if (CharacterEditor.NativeTabsAvailable)
   removes the mod's tabs and releases its uploaded `EditorImage` assets.
 - `EditorTab.Camera` frames the 3D preview (`FullBody`, `Head`, or `Eyes`) while that tab is selected.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
-  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.44). Columns
+  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
+  are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's
+  width is (available grid width − 8 × (columns − 1)) / columns. Selection keeps the picture the same size. Columns
   in swatch and tile grids stay equal width even on partial rows or with long tile captions; captions that exceed a tile
   clip inside the tile instead of widening its column (the same applies to fallback names on mod preset tiles in the
   Body type list).

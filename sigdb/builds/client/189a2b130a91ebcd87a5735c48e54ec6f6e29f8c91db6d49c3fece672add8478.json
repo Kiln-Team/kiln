@@ -1997,6 +1997,8 @@
     "ui/ChestFooter": "0xc48130",
     "ui/ChestStorageScrollSize": "0xce87b5",
     "ui/ChestWindow": "0xba8500",
+    "ui/DrawNine": "0xa4f6a0",
+    "ui/FrameHovered": "0xa54b60",
     "ui/ClickTest": "0xa4e070",
     "ui/ClipPop": "0x11f1790",
     "ui/ClipPush": "0x11f2bb0",
@@ -6768,6 +6770,8 @@
       "date": "2026-12-18",
       "evidence": "resolved offline (tools/sigport/build_record.py)",
       "symbols": {
+        "ui/FrameHovered": "static",
+        "ui/DrawNine": "static",
         "@save/BeginNewCharacter.resolve": "static",
         "@save/CharacterRecord.fields": "static",
         "@ui/CharSelPreviews.slot": "static",

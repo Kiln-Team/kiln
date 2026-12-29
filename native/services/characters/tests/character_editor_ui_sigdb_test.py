@@ -41,6 +41,8 @@ FEATURES = {
 
 PINNED = {
     26430625: {
+        "ui/FrameHovered": 0xa4dca0,
+        "ui/DrawNine": 0xa487e0,
         "ui/GridLayout": 0xa3cc80,
         "ui/FillRect": 0xa47740,
         "ui/DrawImage": 0xa475b0,
@@ -49,6 +51,8 @@ PINNED = {
         "preview/HairGradientTap": 0x244d14,
     },
     27054636: {
+        "ui/FrameHovered": 0xa54360,
+        "ui/DrawNine": 0xa4eea0,
         "ui/GridLayout": 0xa432d0,
         "ui/FillRect": 0xa4de00,
         "ui/DrawImage": 0xa4dc70,
@@ -64,6 +68,8 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb2df,
     },
     27063612: {
+        "ui/FrameHovered": 0xa542d0,
+        "ui/DrawNine": 0xa4ee10,
         "ui/GridLayout": 0xa43240,
         "ui/FillRect": 0xa4dd70,
         "ui/DrawImage": 0xa4dbe0,
@@ -79,6 +85,8 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb27f,
     },
     27093864: {
+        "ui/FrameHovered": 0xa54820,
+        "ui/DrawNine": 0xa4f360,
         "ui/GridLayout": 0xa43790,
         "ui/FillRect": 0xa4e2c0,
         "ui/DrawImage": 0xa4e130,
@@ -94,6 +102,8 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb7ef,
     },
     27234833: {
+        "ui/FrameHovered": 0xa54a90,
+        "ui/DrawNine": 0xa4f5d0,
         "ui/GridLayout": 0xa43a00,
         "ui/FillRect": 0xa4e530,
         "ui/DrawImage": 0xa4e3a0,
@@ -109,6 +119,8 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfba6f,
     },
     27410447: {
+        "ui/FrameHovered": 0xa54b60,
+        "ui/DrawNine": 0xa4f6a0,
         "ui/GridLayout": 0xa43ad0,
         "ui/FillRect": 0xa4e600,
         "ui/DrawImage": 0xa4e470,

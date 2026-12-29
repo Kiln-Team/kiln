@@ -31,6 +31,37 @@ struct FakeUi final : UiOps {
         int direct_children = 0;
     };
 
+    struct Slice {
+        uint8_t texture;
+        UiRect rect;
+        float edge;
+        UiTint tint;
+    };
+    std::vector<Slice> slices;
+    EditorArt skin{};
+    bool decorated = false, rect_ready = true, hot = false, can_draw = true;
+    int hover_tests = 0, plain_calls = 0;
+    UiRect bounds{20, 30, 100, 72};
+
+    void enable_art() {
+        decorated = true;
+        skin.corner = 16;
+        skin.gold = {0xff6384c0u, 1.25f};
+        skin.tile.image[0] = 1;
+        skin.selected.image[0] = 2;
+        skin.shadow.image[0] = 3;
+    }
+    const EditorArt* art() override { return decorated ? &skin : nullptr; }
+    bool frame_rect(uintptr_t, UiRect& r) override { r = bounds; return rect_ready; }
+    bool hovered(uintptr_t) override { ++hover_tests; return hot; }
+    void plain(const char*) override { ++plain_calls; }
+    bool draw_nine(uintptr_t, UiRect r, const NineSlice& src, float edge, UiTint tint) override {
+        if (!can_draw) return false;
+        assert(src.valid() && tint.valid());
+        slices.push_back({src.image[0], r, edge, tint});
+        return true;
+    }
+
     uintptr_t next_id = 1;
     std::vector<uintptr_t> open_frames;
     std::vector<std::string> texts;
@@ -241,6 +272,61 @@ void test_all_row_widgets_and_actions() {
     assert(evs[2].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION && evs[2].row_id == 13 && std::fabs(evs[2].slider_value - 6.0f) < 1e-4f);
     assert(evs[3].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION && evs[3].row_id == 14 && evs[3].toggle_value == 0u);
     assert(evs[4].kind == KILN_CHAR_EDITOR_EV_ROW_ACTION && evs[4].row_id == 15);
+}
+
+void test_tile_art_and_fallbacks() {
+    Core core;
+    KilnCharEditorItem item{sizeof(KilnCharEditorItem), 0x334455ffu, 55, ks("Hero")};
+    KilnCharEditorRow rows[2]{};
+    rows[0] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_SWATCHES, 1, {}, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, &item, 1, 0};
+    rows[1] = {sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_TILES, 2, {}, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, &item, 1, 0};
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.tab_id = 42;
+    tab.rows = rows;
+    tab.row_count = 2;
+    assert(core.set_tab(7, &tab) == KILN_OK);
+    FakeUi ui;
+    ui.enable_art();
+    ui.hot = true;
+    ui.click_on_test_num = {2};
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui));
+    assert(ui.open_frames.empty() && ui.slices.size() == 5 && ui.bottom_strip_heights.size() == 1);
+    const auto& s = ui.slices;
+    assert(s[0].texture == 1 && s[0].edge == 12 && s[0].rect.x == 14 && s[0].rect.w == 112);
+    assert(s[0].tint.intensity == 1.5f && s[1].texture == 3 && s[1].edge == 5 && s[1].rect.w == 100);
+    assert(s[1].tint.abgr == 0xff000000u && s[2].texture == 2 && s[2].tint.abgr == ui.skin.gold.abgr);
+    assert(s[3].texture == 1 && s[3].edge == 16 && s[3].rect.y == 22 && s[3].rect.h == 88);
+    assert(s[4].texture == 2 && s[4].tint.intensity == 1.25f);
+    KilnCharEditorEvent ev[2]{};
+    uint32_t n = 0;
+    assert(core.poll_events(ev, 2, &n) == KILN_OK && n == 1 && ev[0].row_id == 2 && ev[0].item_index == 0);
+    for (int missing = 0; missing < 9; ++missing) {
+        FakeUi flat;
+        flat.enable_art();
+        switch (missing) {
+            case 0: flat.decorated = false; break;
+            case 1: flat.skin.corner = NAN; break;
+            case 2: flat.skin.tile = {}; break;
+            case 3: flat.skin.selected = {}; break;
+            case 4: flat.skin.gold.intensity = NAN; break;
+            case 5: flat.can_draw = false; break;
+            case 6: flat.rect_ready = false; break;
+            case 7: flat.skin.tile.border[1] = -1; break;
+            case 8: flat.skin.shadow = {}; break;
+        }
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, flat));
+        assert(flat.open_frames.empty() && flat.slices.size() == (missing == 8 ? 2u : 0u));
+        assert(!flat.images_drawn.empty() && flat.fitted_texts.size() == 1 && flat.click_calls == 2);
+    }
+    rows[0].flags = rows[1].flags = KILN_CHAR_EDITOR_ROW_DISABLED;
+    rows[0].selected_index = rows[1].selected_index = -1;
+    assert(core.set_tab(7, &tab) == KILN_OK);
+    FakeUi off;
+    off.enable_art();
+    off.hot = true;
+    assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, off));
+    assert(!off.click_calls && !off.hover_tests && off.slices.size() == 2 && off.slices[0].tint.intensity == 1);
 }
 
 void test_lifecycle_and_preview_auto_clear() {
@@ -777,6 +863,7 @@ int main() {
     test_tab_bar_and_overflow_paging();
     test_stale_tab_index();
     test_all_row_widgets_and_actions();
+    test_tile_art_and_fallbacks();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
     test_image_upload_retry_and_refusal();

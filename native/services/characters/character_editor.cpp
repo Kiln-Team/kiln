@@ -29,6 +29,7 @@
 #include "game_functions/visuals.g.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_native_image.h"
+#include "services/kiln_types.h"
 
 namespace kiln::chareditor {
 namespace {
@@ -76,11 +77,6 @@ struct SmallArrayHeader {
     uint64_t cap;
     void* grow;
     void* alloc;
-};
-
-struct UiColorTint {
-    uint32_t abgr;
-    float intensity;
 };
 
 struct ScrollLayoutSpec {
@@ -493,6 +489,72 @@ bool style_scroll_params(uint8_t* params, uint8_t* bar, uintptr_t cfg, const Scr
     return true;
 }
 
+// Offsets only. Follow reflected base classes just like game_art.cpp. A size match alone
+// is insufficient here because these fields go straight to native drawing functions.
+size_t bundle_offset(const KilnTypesApi& types, std::string_view path, std::string_view leaf, size_t bytes) {
+    const KilnType* type = types.type_by_name(ks("keen::FbUiBundle"));
+    KilnTypeInfo root{};
+    root.size = sizeof(root);
+    if (!type || types.type_info(type, &root) != KILN_OK) return 0;
+    size_t at = 0;
+    while (!path.empty()) {
+        const auto dot = path.find('.');
+        const auto name = path.substr(0, dot);
+        const KilnType* next = nullptr;
+        for (unsigned depth = 0; type && !next && depth < 16; ++depth) {
+            KilnTypeInfo info{};
+            info.size = sizeof(info);
+            if (types.type_info(type, &info) != KILN_OK || info.kind != KILN_TYPE_STRUCT) return 0;
+            for (uint32_t i = 0; i < info.field_count; ++i) {
+                KilnTypeField f{};
+                if (types.type_field(type, i, &f) != KILN_OK || !f.name.ptr ||
+                    std::string_view(f.name.ptr, f.name.len) != name) continue;
+                if (f.offset >= root.type_size - at) return 0;
+                at += f.offset;
+                next = f.type;
+                break;
+            }
+            type = info.inner;
+        }
+        if (!next) return 0;
+        type = next;
+        if (dot == std::string_view::npos) break;
+        path.remove_prefix(dot + 1);
+    }
+    KilnTypeInfo info{};
+    info.size = sizeof(info);
+    if (types.type_info(type, &info) != KILN_OK || !info.qualified_name.ptr ||
+        std::string_view(info.qualified_name.ptr, info.qualified_name.len) != leaf ||
+        info.type_size != bytes || bytes > root.type_size - at) return 0;
+    return at;
+}
+
+struct ArtOffsets {
+    size_t corner, gold, tile, selected, shadow;
+
+    explicit ArtOffsets(const KilnTypesApi& t)
+        : corner(bundle_offset(t, "menu.fancyBox.cornerSize", "keen::float32", sizeof(float))),
+          gold(bundle_offset(t, "menu.fancyBox.frameColor", "keen::UiColor", sizeof(UiTint))),
+          tile(bundle_offset(t, "menu.characterCreationOptionFrame", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          selected(bundle_offset(t, "menu.fancyBox.frameFullSimpleBold", "keen::UiNineSliceTexture", sizeof(NineSlice))),
+          shadow(bundle_offset(t, "primitives.boxInnerGlow", "keen::UiNineSliceTexture", sizeof(NineSlice))) {}
+};
+
+const ArtOffsets* art_offsets() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* t = static_cast<const KilnTypesApi*>(g_api->service(ks(KILN_TYPES_SERVICE), 1));
+    if (!t || t->header.size < offsetof(KilnTypesApi, type_field) + sizeof(t->type_field) ||
+        !t->type_by_name || !t->type_info || !t->type_field) return nullptr;
+    static const ArtOffsets fields(*t);
+    return &fields;
+}
+
+template <typename T>
+T read_field(uintptr_t cfg, size_t offset) {
+    T v{};
+    return cfg && offset && rd(cfg + offset, v) ? v : T{};
+}
+
 class GameUiOps final : public UiOps {
 public:
     explicit GameUiOps(const KilnGateFunctionsApi* api) : api_(api) {
@@ -602,16 +664,71 @@ public:
         top_ = static_cast<size_t>(handle - 1);
     }
 
+    void plain(const char* reason) override {
+        static std::atomic_flag logged = ATOMIC_FLAG_INIT;
+        if (!logged.test_and_set(std::memory_order_relaxed))
+            logf(KILN_LOG_WARN, "character_editor: using a plain control (%s)", reason);
+    }
+
+    const EditorArt* art() override {
+        if (!art_read_) {
+            art_read_ = true;
+            uintptr_t app = 0, cfg = 0;
+            const auto* a = art_offsets();
+            if (a && rd(g_l.ui_app, app) && app && rd(app + g_l.ui_config, cfg) && cfg &&
+                gf::ui::drawNine::is_resolved(api_) && gf::ui::nodeRect::is_resolved(api_)) {
+                art_.corner = read_field<float>(cfg, a->corner);
+                art_.gold = read_field<UiTint>(cfg, a->gold);
+                art_.tile = read_field<NineSlice>(cfg, a->tile);
+                art_.selected = read_field<NineSlice>(cfg, a->selected);
+                art_.shadow = read_field<NineSlice>(cfg, a->shadow);
+            }
+        }
+        return art_.corner > 0 && art_.corner <= 256 ? &art_ : nullptr;
+    }
+
+    bool frame_rect(uintptr_t h, UiRect& rect) override {
+        if (faulted_ || !h || h > top_) return false;
+        void* node = read_node(frames_[h - 1].bytes);
+        if (!node) return false;
+        auto r = gf::ui::nodeRect::call(api_, g_owner, node);
+        if (!r.ok() || !r.value || !rd(reinterpret_cast<uintptr_t>(r.value), rect)) {
+            plain("UI layout unavailable");
+            return false;
+        }
+        // An empty first layout is normal. Never submit invalid geometry to the renderer.
+        return std::isfinite(rect.x) && std::isfinite(rect.y) && rect.w > 0 && rect.w <= 32768 &&
+               rect.h > 0 && rect.h <= 32768;
+    }
+
+    bool hovered(uintptr_t h) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes)) return false;
+        const auto result = gf::ui::frameHovered::call(api_, g_owner, frames_[h - 1].bytes, uint8_t{1});
+        if (!result.ok()) plain("hover unavailable");
+        return result.ok() && result.value != 0;
+    }
+
+    bool draw_nine(uintptr_t h, UiRect rect, const NineSlice& texture, float edge, UiTint tint) override {
+        if (faulted_ || !h || h > top_ || !read_node(frames_[h - 1].bytes) || !texture.valid() ||
+            !tint.valid() || !(rect.w > 0 && rect.h > 0)) return false;
+        alignas(16) const float edges[] = {edge, edge, edge, edge};
+        alignas(16) const UiRect dst = rect;
+        alignas(16) const NineSlice src = texture;
+        uint64_t packed = 0;
+        std::memcpy(&packed, &tint, sizeof(packed));
+        return gf::ui::drawNine::call(api_, g_owner, frames_[h - 1].bytes, &dst, &src, edges, packed).ok();
+    }
+
     bool fill_rect(uintptr_t handle, uint32_t abgr, float intensity) override {
         if (faulted_ || handle == 0 || handle > top_) return false;
-        UiColorTint tint{abgr, intensity};
+        UiTint tint{abgr, intensity};
         if (!gf::ui::fillRect::call(api_, g_owner, frames_[handle - 1].bytes, &tint).ok()) return mark_fault(), false;
         return true;
     }
 
     bool draw_image(uintptr_t handle, uint32_t ui_image_id, uint32_t abgr, float intensity) override {
         if (faulted_ || handle == 0 || handle > top_ || ui_image_id == 0) return false;
-        UiColorTint tint{abgr, intensity};
+        UiTint tint{abgr, intensity};
         if (!gf::ui::drawImage::call(api_, g_owner, frames_[handle - 1].bytes, &ui_image_id, &tint).ok()) return mark_fault(), false;
         return true;
     }
@@ -651,7 +768,7 @@ public:
         if (abgr != 0) {
             obj[g_l.color_bits] |= 1;
             flags |= 0x40;
-            UiColorTint tint{abgr, 1.0f};
+            UiTint tint{abgr, 1.0f};
             std::memcpy(obj + g_l.color_value, &tint, sizeof(tint));
             const uint16_t zero = 0;
             std::memcpy(obj + g_l.color_flags2, &zero, 2);
@@ -691,6 +808,8 @@ private:
     const KilnGateFunctionsApi* api_;
     std::vector<FrameSlot> frames_;
     size_t top_ = 0;
+    EditorArt art_{};
+    bool art_read_ = false;
     bool scroll_open_ = false;
     bool faulted_ = false;
 };

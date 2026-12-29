@@ -187,6 +187,28 @@ struct ImageAsset {
     uint64_t retry_after_frame = 0;
 };
 
+// Plain, by-value copies of the current UI bundle fields. No resource or frame pointer survives a draw.
+struct UiRect {
+    float x, y, w, h;
+    UiRect expanded(float d) const { return {x - d, y - d, w + 2 * d, h + 2 * d}; }
+};
+struct UiTint {
+    uint32_t abgr;
+    float intensity;
+    bool valid() const;
+};
+struct NineSlice {
+    uint8_t image[16];
+    float border[4];
+    bool valid() const;
+};
+static_assert(sizeof(UiRect) == 16 && sizeof(UiTint) == 8 && sizeof(NineSlice) == 32);
+struct EditorArt {
+    float corner{};
+    UiTint gold{};
+    NineSlice tile{}, selected{}, shadow{};
+};
+
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
 struct UiOps {
     virtual ~UiOps() = default;
@@ -202,6 +224,12 @@ struct UiOps {
         return begin_child(id, height, 0.0f, 0.0f, 0.0f, 0.0f);
     }
     virtual void end_frame(uintptr_t handle) = 0;
+    // The original flat renderer remains usable without any of these optional primitives.
+    virtual const EditorArt* art() { return nullptr; }
+    virtual bool frame_rect(uintptr_t, UiRect&) { return false; }
+    virtual bool hovered(uintptr_t) { return false; }
+    virtual bool draw_nine(uintptr_t, UiRect, const NineSlice&, float, UiTint) { return false; }
+    virtual void plain(const char*) {}
     virtual bool fill_rect(uintptr_t handle, uint32_t abgr, float intensity) = 0;
     virtual bool draw_image(uintptr_t handle, uint32_t ui_image_id, uint32_t abgr, float intensity) = 0;
     virtual bool draw_text(std::string_view text, uint32_t abgr, bool small_text, bool centered) = 0;

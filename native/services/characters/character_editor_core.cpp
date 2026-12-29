@@ -72,6 +72,18 @@ struct ScrollGuard {
 
 }  // namespace
 
+bool UiTint::valid() const {
+    return (abgr >> 24) && std::isfinite(intensity) && intensity > 0 && intensity <= 16;
+}
+
+bool NineSlice::valid() const {
+    if (is_zero_guid(image)) return false;
+    for (float v : border) {
+        if (!std::isfinite(v) || v < 0 || v > 1) return false;
+    }
+    return border[0] + border[2] <= 1.0001f && border[1] + border[3] <= 1.0001f;
+}
+
 bool render_preset_tile_caption(std::string_view name, bool has_custom_picture, UiOps& ops) {
     if (name.empty() || has_custom_picture) return false;
     return ops.draw_text_fitted(name, kColorWhite, true, 0x0302u);
@@ -977,6 +989,64 @@ uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
     return current_tab;
 }
 
+namespace {
+
+bool has_tile_art(const EditorArt* art, bool colour) {
+    return art && art->tile.valid() && art->corner > 0 && art->corner <= 256 &&
+           art->selected.valid() && art->gold.valid() && (!colour || art->shadow.valid());
+}
+
+void draw_tile(UiOps& ops, uintptr_t cell, uint64_t inner_id, uint64_t strip_id, KilnOwner owner, const ItemDef& item,
+               float height, bool colour, bool selected, bool disabled) {
+    const auto* art = ops.art();
+    UiRect r{};
+    const bool ready = has_tile_art(art, colour);
+    if (!ready) ops.plain("tile art or native drawing unavailable");
+
+    const auto contents = [&](uintptr_t h) {
+        if (!colour && item.image_key) {
+            const auto id = ops.resolve_image(owner, item.image_key, h);
+            if (id && ops.draw_image(h, id, kColorWhite, 1.0f)) return true;
+        }
+        ops.fill_rect(h, item.color_rgba ? rgba_to_abgr(item.color_rgba) : kColorTileFallback, 1.0f);
+        return false;
+    };
+    const auto caption = [&](bool picture, float room) {
+        if (colour || item.label.empty()) return;
+        if (picture) {
+            FrameGuard strip(ops, ops.begin_bottom_strip(strip_id, std::min(kTileLabelStripHeight, room)));
+            if (strip.h) {
+                ops.fill_rect(strip.h, kColorLabelStripBg, 1.0f);
+                ops.draw_text_fitted(item.label, kColorWhite, true, 0x0202u);
+                return;
+            }
+        }
+        ops.draw_text_fitted(item.label, kColorWhite, true, 0x0202u);
+    };
+
+    // CustomizationOptionGrid draws on the cell itself. The transparent fringe extends outside it.
+    if (ready && ops.frame_rect(cell, r)) {
+        const bool picture = contents(cell);
+        const float c = art->corner * (colour ? 0.75f : 1.0f);
+        const UiRect expanded = r.expanded(c * 0.5f);
+        const UiTint edge{kColorWhite, !disabled && ops.hovered(cell) ? 1.5f : 1.0f};
+        if (ops.draw_nine(cell, expanded, art->tile, c, edge) &&
+            (!selected || !colour || ops.draw_nine(cell, r, art->shadow, 5.0f, {0xff000000u, 1.0f})) &&
+            (!selected || ops.draw_nine(cell, expanded, art->selected, c, art->gold))) {
+            caption(picture, height);
+            return;
+        }
+        ops.plain("tile frame draw unavailable");
+    }
+    // Keep one inset per kind even on the plain path. A selection must never resize the image or its column.
+    const float inset = colour ? 1.0f : 2.0f;
+    ops.fill_rect(cell, selected ? (colour ? kColorWhite : kColorGold) : kColorTileBg, 1.0f);
+    FrameGuard inner(ops, ops.begin_child(inner_id, 0.0f, inset, inset, inset, inset));
+    caption(contents(inner.h ? inner.h : cell), std::max(1.0f, height - 2.0f * inset));
+}
+
+}  // namespace
+
 void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events) {
     uint64_t widget_id = 0x4b494c4e00000000ull ^ (tab.tab_id << 16);
     for (size_t ri = 0; ri < tab.rows.size(); ++ri) {
@@ -990,85 +1060,31 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 if (!row.label.empty()) ops.draw_text(row.label, row_abgr, small_text, false);
                 break;
             }
-            case KILN_CHAR_EDITOR_ROW_SWATCHES: {
-                if (!row.label.empty()) ops.draw_text(row.label, kColorWhite, true, false);
-                const uint32_t cols = row.columns ? std::clamp(row.columns, 1u, 16u) : 8u;
-                FrameGuard grid(ops, ops.begin_grid(cols, 6.0f, 6.0f));
-                if (!grid.h) break;
-                for (size_t i = 0; i < row.items.size(); ++i) {
-                    const ItemDef& it = row.items[i];
-                    const bool selected = static_cast<int32_t>(i) == row.selected_index;
-                    FrameGuard cell(ops, ops.begin_child(++widget_id, 36.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (!cell.h) continue;
-                    if (selected) ops.fill_rect(cell.h, kColorWhite, 1.0f);
-                    {
-                        const float inset = selected ? 3.0f : 1.0f;
-                        FrameGuard inner(ops, ops.begin_child(++widget_id, 0.0f, inset, inset, inset, inset));
-                        if (inner.h) {
-                            ops.fill_rect(inner.h, it.color_rgba ? rgba_to_abgr(it.color_rgba) : kColorTileFallback, 1.0f);
-                        }
-                    }
-                    if (!disabled && ops.click_test(cell.h)) {
-                        KilnCharEditorEvent ev{};
-                        ev.size = sizeof(ev);
-                        ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
-                        ev.mode = mode;
-                        ev.owner = tab.owner;
-                        ev.tab_id = tab.tab_id;
-                        ev.row_id = row.row_id;
-                        ev.item_index = static_cast<int32_t>(i);
-                        out_events.push_back(ev);
-                    }
-                }
-                if (!row.items.empty() && row.items.size() < cols) {
-                    for (size_t p = row.items.size(); p < cols; ++p) {
-                        FrameGuard pad_cell(ops, ops.begin_child(++widget_id, 36.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                        if (pad_cell.h) {
-                            FrameGuard pad_inner(ops, ops.begin_child(++widget_id, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f));
-                        }
-                    }
-                }
-                break;
-            }
+            case KILN_CHAR_EDITOR_ROW_SWATCHES:
             case KILN_CHAR_EDITOR_ROW_TILES: {
                 if (!row.label.empty()) ops.draw_text(row.label, kColorWhite, true, false);
-                const uint32_t cols = row.columns ? std::clamp(row.columns, 1u, 10u) : 4u;
-                const float tile_h = 72.0f * row.tile_aspect;
+                const bool colour = row.kind == KILN_CHAR_EDITOR_ROW_SWATCHES;
+                const uint32_t cols = row.columns ? std::clamp(row.columns, 1u, colour ? 16u : 10u) : (colour ? 8u : 4u);
+                const float height = colour ? 36.0f : 72.0f * row.tile_aspect;
                 FrameGuard grid(ops, ops.begin_grid(cols, 8.0f, 8.0f));
-                if (!grid.h) break;
-                for (size_t i = 0; i < row.items.size(); ++i) {
-                    const ItemDef& it = row.items[i];
-                    const bool selected = static_cast<int32_t>(i) == row.selected_index;
-                    FrameGuard cell(ops, ops.begin_child(++widget_id, tile_h, 0.0f, 0.0f, 0.0f, 0.0f));
+                if (!grid.h || row.items.empty()) break;
+                // Give every column weight, including unused columns of a short single row.
+                const size_t count = std::max<size_t>(cols, row.items.size());
+                for (size_t i = 0; i < count; ++i) {
+                    FrameGuard cell(ops, ops.begin_child(++widget_id, height, 0, 0, 0, 0));
+                    // Reserve both IDs even while uploading or on the plain path. Later cells keep their input state.
+                    const uint64_t inner_id = ++widget_id;
+                    const uint64_t strip_id = ++widget_id;
                     if (!cell.h) continue;
-                    ops.fill_rect(cell.h, selected ? kColorGold : kColorTileBg, 1.0f);
-                    {
-                        const float inset = selected ? 3.0f : 2.0f;
-                        FrameGuard inner(ops, ops.begin_child(++widget_id, 0.0f, inset, inset, inset, inset));
-                        if (inner.h) {
-                            bool drew_img = false;
-                            if (it.image_key != 0) {
-                                const uint32_t ui_id = ops.resolve_image(tab.owner, it.image_key, inner.h);
-                                if (ui_id != 0) drew_img = ops.draw_image(inner.h, ui_id, kColorWhite, 1.0f);
-                            }
-                            if (!drew_img) {
-                                ops.fill_rect(inner.h, it.color_rgba ? rgba_to_abgr(it.color_rgba) : kColorTileFallback, 1.0f);
-                            }
-                            if (!it.label.empty()) {
-                                if (drew_img) {
-                                    const float inner_h = std::max(1.0f, tile_h - 2.0f * inset);
-                                    const float strip_h = std::min(kTileLabelStripHeight, inner_h);
-                                    FrameGuard strip(ops, ops.begin_bottom_strip(++widget_id, strip_h));
-                                    if (strip.h) {
-                                        ops.fill_rect(strip.h, kColorLabelStripBg, 1.0f);
-                                        ops.draw_text_fitted(it.label, kColorWhite, true, 0x0202u);
-                                    }
-                                } else {
-                                    ops.draw_text_fitted(it.label, kColorWhite, true, 0x0202u);
-                                }
-                            }
+                    if (i >= row.items.size()) {
+                        if (!has_tile_art(ops.art(), colour)) {
+                            const float pad = colour ? 1.0f : 2.0f;
+                            FrameGuard placeholder(ops, ops.begin_child(inner_id, 0, pad, pad, pad, pad));
                         }
+                        continue;
                     }
+                    draw_tile(ops, cell.h, inner_id, strip_id, tab.owner, row.items[i], height, colour,
+                              static_cast<int32_t>(i) == row.selected_index, disabled);
                     if (!disabled && ops.click_test(cell.h)) {
                         KilnCharEditorEvent ev{};
                         ev.size = sizeof(ev);
@@ -1079,14 +1095,6 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         ev.row_id = row.row_id;
                         ev.item_index = static_cast<int32_t>(i);
                         out_events.push_back(ev);
-                    }
-                }
-                if (!row.items.empty() && row.items.size() < cols) {
-                    for (size_t p = row.items.size(); p < cols; ++p) {
-                        FrameGuard pad_cell(ops, ops.begin_child(++widget_id, tile_h, 0.0f, 0.0f, 0.0f, 0.0f));
-                        if (pad_cell.h) {
-                            FrameGuard pad_inner(ops, ops.begin_child(++widget_id, 0.0f, 2.0f, 2.0f, 2.0f, 2.0f));
-                        }
                     }
                 }
                 break;
