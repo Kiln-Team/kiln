@@ -270,6 +270,15 @@ void adapter() {
     put(a.inst+0x1b8, int64_t{1000000000} + (a.counter-1)*int64_t{16666667} + 1);
     assert(a.finish_pose()); post(nullptr, nullptr);
     assert(read_foot(42) == KILN_OK && !target.state);
+    // A bad event count or a different ray owner must stop an in-progress fade immediately.
+    const int calls = a.calls;
+    a.begin(); a.observe(1, 2);
+    assert(!a.finish_pose() && a.calls == calls); post(nullptr, nullptr);
+    a.run(); post(nullptr, nullptr);
+    a.begin(); put(a.frame-0x20, b.entity); a.observe();
+    assert(!a.finish_pose()); post(nullptr, nullptr);
+    put(a.frame-0x20, a.entity);
+    a.run(); post(nullptr, nullptr);
     // The stack may never alias the mixed input, even during a release.
     a.begin(); a.observe(); a.attach();
     put(a.stack+0x18, Span{address(a.locals), sizeof a.pose});

@@ -117,6 +117,16 @@ void checks() {
     c.rig.config.legs[0].hinges[1].axis.x = nan_value;
     assert(!valid_rig(c.rig));
 }
+void cold_start() {
+    Course c;
+    c.status = GroundStatus::Unknown;
+    assert(!c.run() && !c.commit(false));
+    assert(!c.prev.committed && c.prev.blend_weight[0] == 0);
+    c.status = GroundStatus::Hit;
+    assert(c.run() && c.commit(true));
+    assert(c.prev.blend_weight[0] > 0 && c.prev.blend_weight[0] < 1);
+}
+
 void transient() {
     Course c(4);
     c.rig.config.leg_tuning[1].blend_in_s = 0.07f;
@@ -185,6 +195,7 @@ void transient() {
 }  // namespace
 int main() {
     checks();
+    cold_start();
     std::thread a(transient), b(transient);
     a.join();
     b.join();

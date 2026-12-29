@@ -86,13 +86,13 @@ struct Job {
         return !failed.load() && key.step == epoch && track->entity == key.entity && track->generation == key.generation &&
                !kiln::retire::down() && !kiln::retire::gone(setup->owner);
     }
-    bool take(const Guid& guid, uint32_t entity, Phase phase, uint32_t solver = 0, uint64_t count = 0) {
+    bool take(const Guid& guid, uint32_t entity, Phase phase, uint32_t solver = 0) {
         const bool sampling = phase == Phase::SampleFeet;
         std::lock_guard lock(mu);
         const auto it = requests.find(guid);
         if (it == requests.end() || !pool || failed.load()) return false;
         setup = it->second;
-        if (sampling && (setup->solver != solver || count != static_cast<uint64_t>(setup->rig.config.leg_count))) return false;
+        if (sampling && setup->solver != solver) return false;
         Track* free = nullptr;
         for (auto& t : *pool) {
             if (!free && !t.busy && !t.entity) free = &t;
@@ -159,28 +159,31 @@ struct Query {
 };
 void sample(const Sample::Event& ev, Cast cast, void* context) {
     const auto mask = solvers.load();
-    if (!mask || failed.load() || !ev.frame || !ev.definition || !ev.instance || !ev.count || ev.count > kMaxLegs ||
-        ev.index != ev.count-1) return;
+    if (!mask || failed.load() || !ev.frame || !ev.definition || !ev.instance || !ev.count || ev.index != ev.count-1)
+        return;
     const auto def = reinterpret_cast<uintptr_t>(ev.definition), inst = reinterpret_cast<uintptr_t>(ev.instance);
     const auto stack = reinterpret_cast<uintptr_t>(ev.frame);
     uint32_t solver, entity;
     if (!read(def, solver) || !(mask & bit(solver)) || !matches(build, inst, entity)) return;
     Query q{{}, cast, context};
     Guid guid;
-    uintptr_t node;
-    // kiln-game-value: sigdb anim/FootResult and @anim/GenericFeetRaycast.node pin both RBP locals.
-    if (!read(stack - 0x20, q.ray) || q.ray.entity != entity || !q.ray.physics || !read(stack - 0x58, node) ||
-        !foot_job::template_of(build, entity, guid)) return;
     Job job;
-    if (!job.take(guid, entity, Phase::SampleFeet, solver, ev.count)) return;
+    if (!foot_job::template_of(build, entity, guid) || !job.take(guid, entity, Phase::SampleFeet, solver)) return;
     auto& t = *job.track;
     auto& s = *job.setup;
     FrameInput frame;
     Span mixed;
     auto& w = t.work;
-    const bool guards = stamp(build, inst, job.key, frame) && layout(build, s, inst, def) &&
-                        same_rig(t.hierarchy_key, job.key) && mixed_pose(build, s.rig, inst, w, mixed) && valid_input(s.rig, frame, w.mixed);
-    const bool ok = guards && t.hierarchy_key == job.key && (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos)) &&
+    uintptr_t node = 0;
+    // Reject mismatched ownership or counts even if a prior pose could otherwise fade.
+    const bool guards = ev.count == t.leg_count &&
+                        // kiln-game-value: sigdb anim/FootResult and @anim/GenericFeetRaycast.node pin both RBP locals.
+                        read(stack - 0x20, q.ray) && q.ray.entity == entity && read(stack - 0x58, node) && node &&
+                        stamp(build, inst, job.key, frame) && layout(build, s, inst, def) &&
+                        same_rig(t.hierarchy_key, job.key) && mixed_pose(build, s.rig, inst, w, mixed) &&
+                        valid_input(s.rig, frame, w.mixed);
+    const bool ok = guards && q.ray.physics && t.hierarchy_key == job.key &&
+                    (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos)) &&
                     enabled(build, s, inst, node, frame, false, job.key.counter) &&
                     propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::down, &q, &kiln::leg_walk::step);
     std::lock_guard lock(mu);
