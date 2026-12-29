@@ -296,6 +296,24 @@ internal static unsafe class CharacterEditorRuntime
                                     nr.ItemCount = (uint)items.Length;
                                 }
                                 break;
+                            case EditorChoiceRow choice:
+                            {
+                                nr.Kind = CharacterEditorNative.RowChoice;
+                                nr.SelectedIndex = choice.SelectedIndex;
+                                if (choice.Small) nr.Flags |= CharacterEditorNative.RowFlagSmall;
+                                var items = new CharacterEditorNative.ItemStruct[choice.Choices.Count];
+                                for (var j = 0; j < items.Length; ++j)
+                                {
+                                    items[j].Size = (uint)sizeof(CharacterEditorNative.ItemStruct);
+                                    items[j].Label = PinUtf8(choice.Choices[j]);
+                                }
+                                itemArrays[i] = items;
+                                var ih = GCHandle.Alloc(items, GCHandleType.Pinned);
+                                itemHandles.Add(ih);
+                                nr.Items = (CharacterEditorNative.ItemStruct*)ih.AddrOfPinnedObject();
+                                nr.ItemCount = (uint)items.Length;
+                                break;
+                            }
                             case EditorSliderRow sl:
                                 nr.Kind = CharacterEditorNative.RowSlider;
                                 nr.MinValue = sl.Min;
@@ -1013,6 +1031,9 @@ internal static unsafe class CharacterEditorRuntime
                         if (tile.Image is { } tileImg)
                             neededImages[tileImg.ContentKey] = tileImg;
                     }
+                    break;
+                case EditorChoiceRow choice:
+                    binding.OnSelect = choice.OnSelect;
                     break;
                 case EditorSliderRow sl:
                     binding.OnChange = sl.OnChange;
@@ -1904,6 +1925,13 @@ internal static unsafe class CharacterEditorRuntime
                 case EditorTilesRow tr:
                     if (tr.Tiles is null)
                         throw new ArgumentException($"{api}: Tiles must not be null on row '{row.Id}'", nameof(tab));
+                    break;
+                case EditorChoiceRow choice:
+                    if (choice.Choices is null || choice.SelectedIndex < 0 || choice.SelectedIndex >= choice.Choices.Count)
+                        throw new ArgumentException($"{api}: select an existing choice on row '{row.Id}'", nameof(tab));
+                    foreach (var value in choice.Choices)
+                        if (string.IsNullOrWhiteSpace(value))
+                            throw new ArgumentException($"{api}: empty choice on row '{row.Id}'", nameof(tab));
                     break;
                 case EditorSliderRow sl:
                     if (!float.IsFinite(sl.Min) || !float.IsFinite(sl.Max) || !float.IsFinite(sl.Value) || !float.IsFinite(sl.Step))

@@ -450,6 +450,52 @@ void test_action_panel() {
     }
 }
 
+void test_choice_cycle() {
+    Core core;
+    KilnCharEditorItem items[3] = {{sizeof(KilnCharEditorItem), 0, 0, ks("Light")},
+                                   {sizeof(KilnCharEditorItem), 0, 0, ks("Medium")},
+                                   {sizeof(KilnCharEditorItem), 0, 0, ks("Heavy")}};
+    KilnCharEditorRow row{sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_CHOICE, 5, ks("Build"), 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, KILN_CHAR_EDITOR_ROW_SMALL, items, 3, 0};
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.tab_id = 9;
+    tab.rows = &row;
+    tab.row_count = 1;
+    for (int i = 0; i < 3; ++i) {
+        row.selected_index = i;
+        assert(core.set_tab(7, &tab) == KILN_OK);
+        FakeUi ui;
+        if (i != 1) ui.enable_art();
+        ui.click_on_test_num = {1, 2};
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui));
+        assert(ui.open_frames.empty() && ui.sounds == 1 && ui.click_calls == 1 && ui.child_heights.front() == 56);
+        assert(ui.slices.empty() == (i == 1) && ui.texts.back() == items[i].label.ptr);
+        KilnCharEditorEvent ev[2]{};
+        uint32_t n = 0;
+        assert(core.poll_events(ev, 2, &n) == KILN_OK && n == 1);
+        assert(ev[0].item_index == (i + 1) % 3 && ev[0].row_id == 5);
+    }
+    row.selected_index = 0;
+    for (uint32_t count : {3u, 1u}) {
+        row.item_count = count;
+        row.flags = count == 1 ? 0u : static_cast<uint32_t>(KILN_CHAR_EDITOR_ROW_DISABLED);
+        assert(core.set_tab(7, &tab) == KILN_OK);
+        FakeUi ui;
+        ui.enable_art();
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_BARBER, 10, ui));
+        assert(!ui.click_calls && !ui.sounds && !ui.hover_tests && ui.texts.back() == "Light");
+    }
+    row.item_count = 0;
+    assert(core.set_tab(7, &tab) == KILN_ERR_INVALID_ARGUMENT);
+    row.item_count = 3;
+    row.selected_index = 3;
+    assert(core.set_tab(7, &tab) == KILN_ERR_INVALID_ARGUMENT);
+    row.selected_index = 0;
+    items[1].label = {};
+    assert(core.set_tab(7, &tab) == KILN_ERR_INVALID_ARGUMENT);
+}
+
 void test_lifecycle_and_preview_auto_clear() {
     Core core;
     uint8_t guid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -987,6 +1033,7 @@ int main() {
     test_tile_art_and_fallbacks();
     test_switch_panel();
     test_action_panel();
+    test_choice_cycle();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
     test_image_upload_retry_and_refusal();

@@ -22,6 +22,7 @@ internal static unsafe class CharacterEditorNative
     public const uint RowSlider = 4;
     public const uint RowToggle = 5;
     public const uint RowButton = 6;
+    public const uint RowChoice = 7;
 
     public const uint RowFlagDisabled = 1;
     public const uint RowFlagSmall = 2;

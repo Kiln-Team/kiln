@@ -11,7 +11,7 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 | `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable` |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs`, `CharacterEditorOpenNet.cs` | `KeepsWholeDraft`; the optional channel `kiln:character_editor` v1 ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
-| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
+| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
 | Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png` (`open` and `cancel_open` answer "not available" in this release) |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
@@ -102,6 +102,11 @@ if (CharacterEditor.NativeTabsAvailable)
   `new EditorToggleRow("prop", "Proportions", true) { Small = true }` (native `KILN_CHAR_EDITOR_ROW_SMALL`).
   Buttons use the same heights and `Small` option. Their text is centered, and `EditorButtonRow.Color` still
   sets the background. The vertical gap between rows is 10 units.
+- Since 0.2.0-dev.33.43 (mod API 0.2.83), `EditorChoiceRow` shows one value in the same 84- or 56-unit panel.
+  For example, `new EditorChoiceRow("build", "Build", ["Light", "Medium", "Heavy"], selected, OnSelect: Pick)`.
+  Supply nonempty labels and an in-range zero-based index. A click calls `Pick` once with the next index, wrapping
+  from the last to zero. Update your selection and call `SetTab` again to display it. A single value is read-only.
+  Native callers use `KILN_CHAR_EDITOR_ROW_CHOICE`, `items[].label`, `selected_index` and the returned `item_index`.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
   and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
   are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's

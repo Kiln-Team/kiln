@@ -264,6 +264,27 @@ public sealed record EditorSliderRow(
     Action<float>? OnChange = null,
     bool Disabled = false) : EditorRow(Id, Label, Disabled);
 
+/// <summary>A selector that advances one value per click and wraps to the first. Since 0.2.0-dev.33.43
+/// (mod API 0.2.83, experimental).</summary>
+/// <param name="Id">Stable id unique within the tab.</param>
+/// <param name="Label">Text on the left of the selector.</param>
+/// <param name="Choices">One or more nonempty labels in selection order. A single value is read-only.</param>
+/// <param name="SelectedIndex">Zero-based index of the displayed value.</param>
+/// <param name="OnSelect">Receives the next index. Set the tab again to display that selection.</param>
+/// <param name="Disabled">Dim the row and ignore clicks.</param>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed record EditorChoiceRow(
+    string Id,
+    string Label,
+    IReadOnlyList<string> Choices,
+    int SelectedIndex = 0,
+    Action<int>? OnSelect = null,
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Use the compact 56-unit row instead of the full 84-unit row.</summary>
+    public bool Small { get; init; }
+}
+
 /// <summary>A native switch. Click anywhere on the row to change its value. Since 0.2.0-dev.33.18 (experimental).</summary>
 /// <param name="Id">The row's id, stable across <see cref="CharacterEditor.SetTab"/> calls; unique within its tab.</param>
 /// <param name="Label">The text beside the toggle.</param>

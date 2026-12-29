@@ -166,8 +166,11 @@ KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
     for (uint32_t i = 0; i < tab->row_count; ++i) {
         const KilnCharEditorRow& r = tab->rows[i];
         if (r.size < sizeof(KilnCharEditorRow)) return KILN_ERR_INVALID_ARGUMENT;
-        if (r.kind < KILN_CHAR_EDITOR_ROW_LABEL || r.kind > KILN_CHAR_EDITOR_ROW_BUTTON) return KILN_ERR_INVALID_ARGUMENT;
+        if (r.kind < KILN_CHAR_EDITOR_ROW_LABEL || r.kind > KILN_CHAR_EDITOR_ROW_CHOICE) return KILN_ERR_INVALID_ARGUMENT;
         if (r.item_count > 0 && !r.items) return KILN_ERR_INVALID_ARGUMENT;
+        if (r.kind == KILN_CHAR_EDITOR_ROW_CHOICE &&
+            (r.item_count > INT32_MAX || r.selected_index < 0 || static_cast<uint32_t>(r.selected_index) >= r.item_count))
+            return KILN_ERR_INVALID_ARGUMENT;
         RowDef rd;
         rd.kind = r.kind;
         rd.row_id = r.row_id;
@@ -190,6 +193,7 @@ KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
             id.color_rgba = it.color_rgba;
             id.image_key = it.image_key;
             id.label = copy_str(it.label);
+            if (r.kind == KILN_CHAR_EDITOR_ROW_CHOICE && id.label.empty()) return KILN_ERR_INVALID_ARGUMENT;
             rd.items.push_back(std::move(id));
         }
         def.rows.push_back(std::move(rd));
@@ -1233,11 +1237,16 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 }
                 break;
             }
+            case KILN_CHAR_EDITOR_ROW_CHOICE:
             case KILN_CHAR_EDITOR_ROW_TOGGLE: {
                 FrameGuard panel(ops, ops.begin_child(++widget_id, panel_height(small_text), 0, 0, 0, 0));
                 if (!panel.h) break;
-                draw_selector(ops, widget_id, panel.h, row, ops.toggle_text(row.checked != 0), small_text, disabled);
-                if (!disabled && ops.click_test(panel.h)) {
+                const bool choice = row.kind == KILN_CHAR_EDITOR_ROW_CHOICE;
+                const bool inactive = disabled || (choice && row.items.size() < 2);
+                const std::string value = choice ? row.items[static_cast<size_t>(row.selected_index)].label
+                                                 : ops.toggle_text(row.checked != 0);
+                draw_selector(ops, widget_id, panel.h, row, value, small_text, inactive);
+                if (!inactive && ops.click_test(panel.h)) {
                     ops.toggle_sound();
                     KilnCharEditorEvent ev{};
                     ev.size = sizeof(ev);
@@ -1247,7 +1256,10 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                     ev.tab_id = tab.tab_id;
                     ev.row_id = row.row_id;
                     ev.item_index = -1;
-                    ev.toggle_value = row.checked ? 0u : 1u;
+                    if (choice)
+                        ev.item_index = (row.selected_index + 1) % static_cast<int32_t>(row.items.size());
+                    else
+                        ev.toggle_value = row.checked ? 0u : 1u;
                     out_events.push_back(ev);
                 }
                 break;

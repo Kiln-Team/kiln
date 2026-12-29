@@ -72,6 +72,7 @@ enum {
     KILN_CHAR_EDITOR_ROW_SLIDER = 4u,
     KILN_CHAR_EDITOR_ROW_TOGGLE = 5u,
     KILN_CHAR_EDITOR_ROW_BUTTON = 6u,
+    KILN_CHAR_EDITOR_ROW_CHOICE = 7u, /* click the row to select the next label, wrapping at the end (dev.33.43) */
 };
 
 /* Row flags */
@@ -181,7 +182,7 @@ typedef struct KilnCharEditorRow {
     float value;                     /* slider current value */
     uint32_t checked;                /* toggle state (0/1) */
     uint32_t flags;                  /* KILN_CHAR_EDITOR_ROW_* flags */
-    const KilnCharEditorItem* items; /* swatches/tiles items */
+    const KilnCharEditorItem* items; /* swatches/tiles, or the labels of a choice (at least one, selected_index in range) */
     uint32_t item_count;
     uint32_t reserved;
 } KilnCharEditorRow;                 /* 88 bytes */
@@ -223,7 +224,7 @@ typedef struct KilnCharEditorEvent {
     uint64_t tab_id;                               /* ROW_ACTION / TAB_CHANGED: mod tab id */
     uint64_t row_id;                               /* ROW_ACTION: mod row id */
     uint32_t tab_index;                            /* TAB_CHANGED: 0..15 */
-    int32_t item_index;                            /* ROW_ACTION (swatch/tile): clicked index */
+    int32_t item_index;                            /* ROW_ACTION: clicked swatch/tile or next choice index */
     uint32_t toggle_value;                         /* ROW_ACTION (toggle): new 0/1 state */
     float slider_value;                            /* ROW_ACTION (slider): new float value */
     uint16_t slot;                                 /* OPENED/FINISHED/CANCELLED: creator slot */

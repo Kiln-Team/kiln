@@ -2,7 +2,7 @@
 // Pure host-testable core of kiln.character_editor v1 (no Windows or game memory):
 //  - Owner-scoped mod tab & row store with deterministic ordering and automatic overflow paging past 6 inline slots
 //  - Safe TabBarList builder (never overflows the game's 10-slot stack array)
-//  - Native row widget renderer over injectable UiOps (Label, Swatches, Tiles, Slider, Toggle, Button)
+//  - Native row widget renderer over injectable UiOps (Label, Swatches, Tiles, Slider, Toggle, Button, Choice)
 //  - Creator & Barber lifecycle state machine with frame-liveness close detection & auto preview clear
 //  - Layered 3D draft preview compositor (CharacterEditor.SetPreview over Visuals.SetLocalPreview)
 //  - Pending draft edit queue and RGBA8 image store with epoch re-supply tracking
