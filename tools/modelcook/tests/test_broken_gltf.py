@@ -91,7 +91,7 @@ class BrokenFiles(unittest.TestCase):
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(animcook.main(["recipe", str(recipe)]), 2)
         self.assertEqual(err.getvalue().strip().splitlines()[-1],
-                         "animcook: hat.gltf is a broken glTF file ('nodes' is not a list of objects): export the model again")
+                         "animcook: step 0 (skeleton): hat.gltf is a broken glTF file ('nodes' is not a list of objects): export the model again")
         self.assertNotIn("Traceback", err.getvalue())
 
 
