@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -144,10 +145,12 @@ struct Constants {
 kbl::StoreLayout g_store_layout{};
 
 // Process-lifetime state (never destroyed at DLL unload so late callbacks cannot touch freed statics).
-FigureManager& g_figures = *new FigureManager(static_cast<int64_t>(kbr::kSliceTime.count()));
+using Figures = std::map<uintptr_t, std::unique_ptr<FigureManager>>;
+Figures& g_figures = *new Figures();
+std::atomic<uint64_t> g_set_generation{0};
 std::mutex g_fig_mu;  // protects g_figures; lock order: g_arm_mu -> g_fig_mu (never taken in reverse)
 
-std::mutex g_arm_mu;  // protects subscriptions below; NEVER locked inside gate callbacks
+std::mutex g_arm_mu;  // protects subscriptions below
 gf::Subscription& g_update_before = *new gf::Subscription();
 gf::Subscription& g_update_after = *new gf::Subscription();
 gf::Subscription& g_grad_tap = *new gf::Subscription();
@@ -286,11 +289,11 @@ struct LiveFigureGame {
     const char* fault_name = nullptr;
     kvis::seh::Fault fault{};
 
-    bool faulted() const { return fault_name != nullptr; }
+    bool faulted() const { return fault_name != nullptr || g_unloaded.load(std::memory_order_acquire); }
 
     template <class F>
     bool call(const char* name, F&& fn) {
-        if (fault_name) return false;
+        if (faulted()) return false;
         if (!kvis::seh::guarded(fn, &fault)) {
             fault_name = name;
             return false;
@@ -497,6 +500,38 @@ struct LiveFigureGame {
 
 // ---- Gate callbacks (preview update thread only) ----
 
+void sync_hooks();
+
+bool has_live_locked() {
+    for (const auto& [id, manager] : g_figures)
+        if (!manager || manager->has_live_resources()) return true;
+    return false;
+}
+
+// A renderer call may synchronously retire a set. Keep only a busy marker in
+// the table while this thread owns the preview, so retirement never waits for it.
+template <class Visit>
+void visit_figure(uintptr_t preview, Visit visit) {
+    std::unique_ptr<FigureManager> manager;
+    {
+        std::lock_guard lock(g_fig_mu);
+        if (g_unloaded.load(std::memory_order_acquire)) return;
+        auto [it, fresh] = g_figures.try_emplace(preview);
+        if (fresh) manager = std::make_unique<FigureManager>(static_cast<int64_t>(kbr::kSliceTime.count()));
+        else manager = std::move(it->second);
+        if (!manager) return;
+    }
+    visit(*manager);
+    {
+        std::lock_guard lock(g_fig_mu);
+        if (g_unloaded.load(std::memory_order_acquire)) return;
+        if (manager->preview_count()) g_figures[preview] = std::move(manager);
+        else g_figures.erase(preview);
+        g_has_live.store(has_live_locked(), std::memory_order_release);
+    }
+    if (!g_draw_on.load(std::memory_order_acquire) && !g_has_live.load(std::memory_order_acquire)) sync_hooks();
+}
+
 void on_update_disabled(KilnHandle) {
     disable_figure(KILN_CAP_REASON_FAULTED, "the preview/Update link faulted");
 }
@@ -575,15 +610,13 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
 
     LiveFigureGame game{ev.preview, scene, renderer, models};
     BeforeToken tok{};
-    {
-        std::lock_guard lock(g_fig_mu);
-        tok = g_figures.on_before(game, bi);
-        g_has_live.store(g_figures.has_live_resources(), std::memory_order_release);
-    }
-    if (game.faulted()) {
+    visit_figure(preview_addr, [&](FigureManager& manager) { tok = manager.on_before(game, bi); });
+    if (g_unloaded.load(std::memory_order_acquire)) return;
+    if (game.fault_name) {
         char msg[192];
         format_fault(msg, game.fault_name, game.fault);
         disable_figure(KILN_CAP_REASON_FAULTED, msg);
+        sync_hooks();
         return;
     }
     if (!tok.accept) return;
@@ -615,6 +648,7 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
 
     if (ev.cancelled() || g_unloaded.load(std::memory_order_acquire)) return;
     if (!ev.unwinding() && g_draw_on.load(std::memory_order_acquire)) kss::refresh_routes_if_dirty();
+    const uint64_t generation = g_set_generation.load(std::memory_order_acquire);
     const auto snap = kss::route_snapshot();
     const bool has_routes = snap && !snap->routes.empty();
 
@@ -765,21 +799,31 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
     }
 
     std::vector<kss::LogMessage> logs;
-    {
-        std::lock_guard lock(g_fig_mu);
-        g_figures.on_after(game, snap.get(), ai, &logs);
-        g_has_live.store(g_figures.has_live_resources(), std::memory_order_release);
-    }
+    const auto current = [&] {
+        return g_draw_on.load(std::memory_order_acquire) &&
+               generation == g_set_generation.load(std::memory_order_acquire);
+    };
+    visit_figure(preview_addr, [&](FigureManager& manager) {
+        ai.subject_still_current &= current();
+        manager.on_after(game, snap.get(), ai, &logs);
+        if (ai.subject_still_current && !current() && !game.faulted()) {
+            // Revoked inside a game call. Withdraw this handoff before returning to the renderer.
+            ai.subject_still_current = false;
+            manager.on_after(game, nullptr, ai);
+        }
+    });
+    if (g_unloaded.load(std::memory_order_acquire)) return;
     emit_logs(logs);
 
-    if (game.faulted()) {
+    if (game.fault_name) {
         char msg[192];
         format_fault(msg, game.fault_name, game.fault);
         disable_figure(KILN_CAP_REASON_FAULTED, msg);
+        sync_hooks();
     }
 }
 
-// ---- Lazy hook arming (outside gate callbacks) ----
+// ---- Lazy hook arming ----
 
 void disarm_all_locked() {
     g_draw_on.store(false, std::memory_order_release);
@@ -801,7 +845,8 @@ void sync_hooks() {
     bool has_live = false;
     {
         std::lock_guard lock(g_fig_mu);
-        has_live = g_figures.has_live_resources();
+        has_live = has_live_locked();
+        if (!can_draw && !has_live) g_figures.clear();
         g_has_live.store(has_live, std::memory_order_release);
     }
 
@@ -835,15 +880,15 @@ void sync_hooks() {
         return;
     }
 
-    // Not drawing (either no strand sets loaded or disabled): keep BEFORE armed only while live resources remain to clean up.
+    // Keep the pair through an in-flight Update, then disarm as soon as the last preview drains.
     g_draw_on.store(false, std::memory_order_release);
     if (g_subject_used) {
         (void)kpw::use(kpw::kStrands, false, nullptr);
         g_subject_used = false;
     }
     g_grad_tap.reset();
-    g_update_after.reset();
     if (!has_live) {
+        g_update_after.reset();
         g_update_before.reset();
     } else if (!g_update_before) {
         g_update_before = gf::preview::update::before<&on_update_before>(
@@ -853,9 +898,11 @@ void sync_hooks() {
 
 void on_routes_changed() {
     if (g_unloaded.load(std::memory_order_acquire)) return;
+    g_set_generation.fetch_add(1, std::memory_order_acq_rel);
     {
         std::lock_guard lock(g_fig_mu);
-        g_figures.try_again();
+        for (auto& [id, manager] : g_figures)
+            if (manager) manager->try_again();
     }
     sync_hooks();
 }
@@ -1084,7 +1131,7 @@ void figure_unload() {
     }
     {
         std::lock_guard lock(g_fig_mu);
-        g_figures.forget_all();
+        g_figures.clear();
         g_has_live.store(false, std::memory_order_release);
     }
 }

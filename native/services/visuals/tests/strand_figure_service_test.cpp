@@ -435,7 +435,9 @@ void game_pose_release(void* scene, uint32_t pose) {
     auto* s = scene_from_scene(scene);
     if (s) s->poses.release(pose);
 }
+void (*on_instance_create)() = nullptr;
 uint32_t game_inst_create(void* r, const uint8_t* g, const void* tf) {
+    if (on_instance_create) on_instance_create();
     auto* s = scene_from_renderer(r);
     return s ? s->create_inst(g, tf) : 0;
 }
@@ -1349,6 +1351,21 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
     CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
     CHECK(g_scene1.poses.release_with_links == 0);
+    // Retirement from inside CreateInstance must not wait on the running Update.
+    editor.reset();
+    on_instance_create = [] {
+        on_instance_create = nullptr;
+        CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof(KilnOwnBonesFile)) == KILN_OK);
+    };
+    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(!on_instance_create);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
+    CHECK(g_scene1.lookup(pv.slot_handles[kHairSlot])->views() == kAllViews);
+    CHECK(g_scene1.poses.release_with_links == 0 && g_models_mgr.total_refs() == 0);
+    CHECK(g_func_subs.empty() && g_tap_subs.empty());
+    CHECK(g_own_api->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
     // Losing the pose store between BEFORE and AFTER must never look like a missing graph
     // on the old scene. Only the still-live model manager can be called.
     pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
@@ -1361,7 +1378,6 @@ int main(int argc, char** argv) {
     CHECK(g_models_mgr.total_refs() == 0);
 
     // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!
-    editor.reset();
     CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof(KilnOwnBonesFile)) == KILN_OK);
     CHECK(g_func_subs.empty() && g_tap_subs.empty());
 
