@@ -1815,6 +1815,7 @@
         "tweakPlaced": { "$ref": "#/$defs/tweak", "description": "The same, set on the template it places (templates section paths)." },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too." },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -1863,6 +1864,7 @@
         "tweakPlaced": { "$ref": "#/$defs/tweak", "description": "The same, set on the template it places (templates section paths)." },
         "name": { "type": "string", "minLength": 1 },
         "description": { "type": "string" },
+        "texts": { "$ref": "#/$defs/texts", "propertyNames": { "$ref": "#/$defs/languageKey" }, "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too." },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves)."
@@ -3234,6 +3236,11 @@
         "description": {
           "type": "string"
         },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Does not title the opened container's window (use windowTitle)."
+        },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -3334,6 +3341,11 @@
         "description": {
           "type": "string"
         },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too."
+        },
         "visual": {
           "$ref": "#/$defs/visualRef",
           "description": "Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves)."
@@ -3402,6 +3414,11 @@
         },
         "description": {
           "type": "string"
+        },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too."
         },
         "visual": {
           "$ref": "#/$defs/visualRef",
@@ -3481,6 +3498,11 @@
         },
         "description": {
           "type": "string"
+        },
+        "texts": {
+          "$ref": "#/$defs/texts",
+          "propertyNames": { "$ref": "#/$defs/languageKey" },
+          "description": "The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too."
         },
         "visual": {
           "$ref": "#/$defs/visualRef",

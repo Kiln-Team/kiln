@@ -3426,9 +3426,15 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             // DropPlace defaults countMax to 1; a LootEntry instead defaults it to countMin.
             check("countMax", number("countMax").unwrap_or(1.0) < number("countMin").unwrap_or(1.0), "countMax (default 1) must be at least countMin".into());
         }
-        // texts per language (0.2.0-dev.33.23): a status (a section's, or inline where a status may be), a spell and its eternal, a perk, an ability
+        // texts per language (0.2.0-dev.33.23): a status (a section's, or inline where a status may be), a spell and its eternal, a perk, an ability, and placed blocks
         "statuses" | "status" | "removes" | "keeps" | "feeds" => texts_need_english(out, file, n, ptr, "a status", n.str_of("description")),
         "abilities" => texts_need_english(out, file, n, ptr, "an ability", n.str_of("description")),
+        "props" => texts_need_english(out, file, n, ptr, "a prop", n.str_of("description")),
+        "stations" => texts_need_english(out, file, n, ptr, "a station", n.str_of("description")),
+        "containers" => texts_need_english(out, file, n, ptr, "a container", n.str_of("description")),
+        "doors" => texts_need_english(out, file, n, ptr, "a door", n.str_of("description")),
+        "beds" => texts_need_english(out, file, n, ptr, "a bed", n.str_of("description")),
+        "seats" => texts_need_english(out, file, n, ptr, "a seat", n.str_of("description")),
         "perks" => {
             // Kiln.Blocks writes a perk's description from its modifies when there is more than one and it gives none
             let stats = n.get("modifies").and_then(Node::as_object).is_some_and(|m| m.len() > 1);

@@ -17,3 +17,5 @@ Kiln.ModelChainBlock.RestCurvatureScale.get -> double?
 Kiln.ModelChainBlock.RestCurvatureScale.init -> void
 Kiln.ModelChainBlock.StretchLimit.get -> double?
 Kiln.ModelChainBlock.StretchLimit.init -> void
+Kiln.PropBlock.Texts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, Kiln.ItemTexts!>?
+Kiln.PropBlock.Texts.init -> void
