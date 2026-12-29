@@ -16,6 +16,7 @@
 //   fogsample <x> <y> <z> ...             kiln.queries' shroud sample at each point (weights: no fog, levels 0..15, removed)
 //   waterstore                            the water heap: use, capacity, pools, Fallback use, both meters, the trim radius;
 //                                         its chunks: flowing, sleeping, asked to wake, failed wakes, scenes reloading
+//   voxelreset                            kept terrain and blocks across 30-minute SceneChunk resets: hook state and counts
 //   waterwatch [seconds]                  those chunk counts once a server step: a line when they move, a total at the end
 //   waterballast <MiB> [block KiB]        take MiB more of the water heap (AllowNull blocks); 0 gives it all back
 //   waterfill <x> <y> <z> <units> <radius> [n] [step]
@@ -283,6 +284,8 @@ void run(const std::string& line) {
             KB_I("build debug: fogsample (%.1f, %.1f, %.1f) rc %d ok %u %.*s loaded %u progress %u weights%s", x, y, z, rc,
                  r.ok, static_cast<int>(r.reason.len), r.reason.ptr ? r.reason.ptr : "", r.loaded, r.progress, w.c_str());
         }
+    } else if (cmd == "voxelreset") {
+        voxel_reset_debug();
     } else if (water_store_debug(cmd, in)) {
     } else if (cmd == "item") {
         uint32_t id = 0;

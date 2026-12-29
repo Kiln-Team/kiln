@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.58",
+      "version": "0.1.61",
       "since": "0.1.0",
       "history": [
         {
@@ -9131,6 +9131,15 @@
         },
         {
           "version": "0.1.58"
+        },
+        {
+          "version": "0.1.59"
+        },
+        {
+          "version": "0.1.60"
+        },
+        {
+          "version": "0.1.61"
         }
       ],
       "fields": {
@@ -27416,6 +27425,78 @@
             "directionOut:opaquePtr@rcx"
           ],
           "returns": "opaquePtr",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.waterSceneReset": {
+          "id": 1333,
+          "since": "0.1.59",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterSceneReset",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "simulation:opaquePtr@rcx",
+            "sceneXZ:u64@rdx",
+            "boxes:constOpaquePtr@r8"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.waterReloadChunk": {
+          "id": 1334,
+          "since": "0.1.59",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/WaterReloadChunk",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "simulation:opaquePtr@rcx",
+            "span1:constOpaquePtr@rdx",
+            "span2:constOpaquePtr@r8",
+            "span3:constOpaquePtr@r9",
+            "span4:constOpaquePtr@stack0",
+            "chunkId:u32@stack1"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 2,
+          "tapMasks": []
+        },
+        "build.voxelWorldReset": {
+          "id": 1335,
+          "since": "0.1.60",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/VoxelWorldReset",
+          "modes": [
+            "before",
+            "after"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "voxelWorld:opaquePtr@rcx",
+            "box:constOpaquePtr@rdx",
+            "excludeBoxes:constOpaquePtr@r8"
+          ],
+          "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []

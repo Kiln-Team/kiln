@@ -148,16 +148,16 @@ public enum BuildFlags
     Unloaded = 1 << 3,
     /// <summary>Compute and report; change nothing.</summary>
     DryRun = 1 << 4,
-    /// <summary>Gone after the next restart: no save region of Kiln's, and where the game's save writes the cells anyway
-    /// (inside a base, or in a chunk another edit keeps) Kiln puts back the earlier cells at the next start; a cell changed
-    /// since keeps that change. Not with <see cref="Unloaded"/> (<see cref="ArgumentException"/>); refused
+    /// <summary>Adds no kept region. An area reset can remove the edit early. For saved voxels, Kiln restores
+    /// the earlier cells at the next start unless someone changed them again.
+    /// Incompatible with <see cref="Unloaded"/> (<see cref="ArgumentException"/>). Refused
     /// (<see cref="BuildException"/>) when the transient journal is full or cannot be written (a full disk), or
     /// the world's identity is unknown (no kiln.saves).</summary>
     Transient = 1 << 5,
-    /// <summary>Write and shape: the game's own save rule, no save region of Kiln's. The game saves the cells inside player
-    /// bases' build zones (and in a chunk another Kiln edit keeps); elsewhere they grow back at the next restart, as for
-    /// the game's own tools and ShroudForge's voxel writes. Cells of the transient journal it sets leave the journal as a
-    /// kept write's do. Not with <see cref="Transient"/> (<see cref="ArgumentException"/>). Native
+    /// <summary>Write and shape without adding a kept region. Edits outside bases and Kiln's boxes can revert
+    /// at the next area reset or restart. ShroudForge's voxel writes use this rule too. Cells this write sets
+    /// leave the transient journal as a kept write's do.
+    /// Incompatible with <see cref="Transient"/> (<see cref="ArgumentException"/>). Native
     /// <c>KILN_BUILD_F_GAME_SAVE</c>; kiln.build has the bit since 0.2.0-dev.31.18 (an older one ignores it and keeps the
     /// chunks), the managed member since 0.2.0-dev.32.1.</summary>
     GameSave = 1 << 6,
