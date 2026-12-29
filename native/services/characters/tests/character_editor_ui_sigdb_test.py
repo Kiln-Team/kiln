@@ -455,7 +455,7 @@ def exe_cases(build, path):
             # Only the affirmative Next branch increments current_tab and sets
             # grid_resync. Name signals completion to its caller instead.
             code(0x509, "84 c0 74 44")
-            code(0x525, "48 ff 87 c0 00 00 00")
+            code(0x51f, "48 ff 87 c0 00 00 00")
             code(0x532, "c6 87 b9 00 00 00 01")
             code(0xa4b, "c6 06 01")
             code(0xb27, "41 0f 11 28 66 0f 7e d8 f2 41 0f 11 60 10")

@@ -1007,8 +1007,12 @@ uint32_t Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], s
             }
             if (!mod_owner) current_tab = fallback_tab_index(mode);
         }
-        if (current_tab != active_tab_ || mod_tab_id != active_mod_tab_id_ || mod_owner != active_mod_tab_owner_) {
-            active_tab_ = current_tab;
+        // A live reorder can move a selected tab to another record without the
+        // player switching tabs. Only a different selection merits a callback.
+        const bool changed = mod_tab_id != active_mod_tab_id_ || mod_owner != active_mod_tab_owner_ ||
+                             (!mod_owner && current_tab != active_tab_);
+        active_tab_ = current_tab;
+        if (changed) {
             active_mod_tab_owner_ = mod_owner;
             active_mod_tab_id_ = mod_tab_id;
             KilnCharEditorEvent ev{};
@@ -1285,7 +1289,7 @@ std::vector<SlotAssignment> Core::slots_locked(uint32_t mode, const ResolvedMode
             const TabKey active{active_mod_tab_owner_, active_mod_tab_id_};
             const auto last = last_pill_[mode_index(mode)];
             if (mode_ == mode && contains(active)) key = active;
-            else if ((mode_ == mode || mode_ == KILN_CHAR_EDITOR_MODE_NONE) && contains(last)) key = last;
+            else if (contains(last)) key = last;
         }
         const auto& tab = tabs_.at(key);
         slot.select(tab);
@@ -1824,6 +1828,10 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, SlotAssign
                 if (const auto* pill = find_tab_locked(mode, key)) {
                     if (key == selected) overflow_sel = static_cast<uint32_t>(drawn.size());
                     drawn.push_back(*pill);
+                } else {
+                    // Keep its cell empty until the next frame. Moving a neighbour
+                    // here would hand it input meant for the tab that just left.
+                    drawn.emplace_back();
                 }
             }
         }
@@ -1847,7 +1855,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, SlotAssign
             if (bar.h) {
                 for (size_t i = 0; i < extra_count; ++i) {
                     FrameGuard pill(ops, ops.begin_child(0x4b494c4effff0000ull + i, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f));
-                    if (!pill.h) continue;
+                    if (!pill.h || !drawn[i].owner) continue;
                     const auto pad = ops.navigate(pill.h, PadRole::Pick);
                     if (pad.glow > 0) draw_panel(ops, pill.h, false, pad.glow);
                     else ops.fill_rect(pill.h, (i == new_overflow_sel) ? kColorGold : kColorButtonBg, 1.0f);
@@ -1875,11 +1883,12 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, SlotAssign
 
     if (!generated.empty() || new_overflow_sel != overflow_sel) {
         std::lock_guard lk(mu_);
-        if (pager && new_overflow_sel != overflow_sel && new_overflow_sel < drawn.size()) {
+        if (pager && new_overflow_sel != overflow_sel) {
             const auto& picked = drawn[new_overflow_sel];
-            frame->select(picked);
             const TabKey key{picked.owner, picked.tab_id};
-            if (find_tab_locked(mode, key)) last_pill_[mode_index(mode)] = key;
+            if (!find_tab_locked(mode, key)) return false;
+            frame->select(picked);
+            last_pill_[mode_index(mode)] = key;
         }
         for (const auto& ev : generated) {
             const auto it = tabs_.find({ev.owner, ev.tab_id});

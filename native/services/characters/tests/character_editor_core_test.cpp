@@ -1414,18 +1414,19 @@ void test_stale_tab_index() {
     assert(fallback_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR) == kVanillaTabName);
     assert(fallback_tab_index(KILN_CHAR_EDITOR_MODE_BARBER) == kVanillaTabBody);
 
-    // The next-tab advance past the last mod tab lands on the same fallback.
+    // A slot past the remaining tabs falls back to a game page.
     Core core;
     KilnCharEditorTab t{};
     t.size = sizeof(t);
     t.tab_id = 1;
-    t.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
     t.title = ks("One");
     assert(core.set_tab(7, &t) == KILN_OK);
-    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_CREATOR, 10, core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR)) == 10);
-    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_CREATOR, 11, core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR)) == fallback_tab_index(KILN_CHAR_EDITOR_MODE_CREATOR));
-    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_BARBER, 11, core.compute_slots(KILN_CHAR_EDITOR_MODE_BARBER)) == fallback_tab_index(KILN_CHAR_EDITOR_MODE_BARBER));
-    assert(core.reconcile_selected_tab(KILN_CHAR_EDITOR_MODE_CREATOR, 8, core.compute_slots(KILN_CHAR_EDITOR_MODE_CREATOR)) == 8);
+    for (auto mode : {KILN_CHAR_EDITOR_MODE_CREATOR, KILN_CHAR_EDITOR_MODE_BARBER}) {
+        const auto slots = core.compute_slots(mode);
+        assert(core.reconcile_selected_tab(mode, 10, slots) == 10);
+        assert(core.reconcile_selected_tab(mode, 11, slots) == fallback_tab_index(mode));
+        assert(core.reconcile_selected_tab(mode, 8, slots) == 8);
+    }
 }
 
 void test_tab_order_permutation_and_places() {
@@ -2048,16 +2049,63 @@ void test_frame_identity() {
         assert(ui.scroll_owner == 1 && frame[0].camera == KILN_CHAR_EDITOR_CAM_EYES);
         assert(core.on_customization_page(mode, nullptr, {}, 10, 1, &frame) == 10);
         KilnCharEditorState state{};
+        state.size = sizeof(state);
         core.fill_state(0, &state);
         assert(state.active_mod_tab_owner == 1);
         frame = core.compute_slots(mode);
         assert(core.reconcile_selected_tab(mode, 10, frame) == 11);
+        // The same tab in a new slot is not another player selection.
+        assert(core.on_customization_page(mode, nullptr, {}, 11, 2, &frame) == 11);
+        KilnCharEditorEvent events[4]{};
+        uint32_t count = 0;
+        assert(core.poll_events(events, 4, &count) == KILN_OK && count == 2);
+        assert(events[0].kind == KILN_CHAR_EDITOR_EV_OPENED && events[1].kind == KILN_CHAR_EDITOR_EV_TAB_CHANGED);
+        core.fill_state(0, &state);
+        assert(state.active_tab_index == 11 && state.active_mod_tab_owner == 1);
         // The selected tab goes away during the draw. Its old slot never gets a new owner in this frame.
         core.mark_owner_revoked(1);
-        assert(core.on_customization_page(mode, nullptr, {}, 11, 2, &frame) == fallback_tab_index(mode));
+        assert(core.on_customization_page(mode, nullptr, {}, 11, 3, &frame) == fallback_tab_index(mode));
         core.fill_state(0, &state);
         assert(state.active_mod_tab_owner == 0);
     }
+}
+
+void test_pill_identity() {
+    Core core;
+    constexpr auto creator = KILN_CHAR_EDITOR_MODE_CREATOR;
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    KilnCharEditorTab t{};
+    t.size = sizeof(t);
+    t.tab_id = 1;
+    for (int i = 1; i <= 8; ++i) {
+        t.order = i;
+        t.camera = i == 8 ? KILN_CHAR_EDITOR_CAM_EYES : KILN_CHAR_EDITOR_CAM_HEAD;
+        assert(core.set_tab(i, &t) == KILN_OK);
+    }
+    core.on_creator_begin(1, nullptr, nullptr, "Hero");
+    auto frame = core.compute_slots(creator);
+    assert(frame.back().owner == 6);
+    // While the bar is up, move the last pill to an inline button and retire
+    // the middle pill. The old third cell must still select owner 8.
+    t.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+    assert(core.set_tab(8, &t) == KILN_OK);
+    core.mark_owner_revoked(7);
+    FakeUi ui;
+    ui.click_on_test_num = {2};  // only the two live pills test clicks
+    assert(core.render_slot(creator, 15, ui, &frame.back()));
+    assert(ui.grids.front().direct_children == 3 && ui.click_calls == 2);
+    assert(frame.back().owner == 8 && frame.back().camera == KILN_CHAR_EDITOR_CAM_EYES);
+    assert(core.on_customization_page(creator, nullptr, {}, 15, 1, &frame) == 15);
+    frame = core.compute_slots(creator);
+    assert(core.reconcile_selected_tab(creator, 15, frame) == 10 && frame.front().owner == 8);
+    core.on_customization_page(creator, nullptr, {}, 10, 2, &frame);
+    t.place_kind = KILN_CHAR_EDITOR_PLACE_NONE;
+    assert(core.set_tab(8, &t) == KILN_OK);
+    frame = core.compute_slots(creator);
+    assert(core.reconcile_selected_tab(creator, 10, frame) == 15 && frame.back().owner == 8);
+    assert(core.compute_slots(barber).back().owner == 6);
+    core.mark_owner_revoked(8);
+    assert(core.on_customization_page(creator, nullptr, {}, 15, 3, &frame) == kVanillaTabName);
 }
 
 void test_order_limits_and_ownership() {
@@ -2188,6 +2236,7 @@ int main() {
     test_preset_tile_caption_and_main_menu_picture();
     test_navigation_and_reopening();
     test_frame_identity();
+    test_pill_identity();
     test_order_limits_and_ownership();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
