@@ -1024,7 +1024,8 @@ int main(int argc, char** argv) {
 
     // Composed body-regions layer ("kiln.visuals" with empty mod) sits atop "other-mod" -> "other-mod" owns source,
     // so "testmod" route is refused while registry reports that ownership.
-    g_reg_entry_json = R"({"game":true,"layers":[{"who":"other-mod","mod":"other-mod"},{"who":"kiln.visuals","mod":""}]})";
+    g_assets_in.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == kOwner; };
+    g_reg_entry_json = R"({"game":true,"layers":[{"who":"other-mod","mod":"other-mod","state":"beneath"},{"who":"kiln.visuals","via":"resource","served":true}]})";
     g_reg_gen = 2;
     fire_pre(6);
     const int creates_before_block = env.creates;
@@ -1043,17 +1044,25 @@ int main(int argc, char** argv) {
     CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
 
     // Non-game entry ("game":false) with only a kiln.visuals composition layer -> unidentified -> stays at rest!
-    g_reg_entry_json = R"({"game":false,"layers":[{"who":"kiln.visuals","served":true}]})";
+    g_reg_entry_json = R"({"game":false,"layers":[{"who":"kiln.visuals","via":"resource","served":true}]})";
     g_reg_gen = 4;
     fire_pre(9);
     run_stage(10, 9, sd);
     CHECK(env.creates == creates_before_block);
     CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
 
+    // Matching display label on another owner's resource cannot establish a game model.
+    g_reg_entry_json = R"({"game":true,"layers":[{"who":"kiln.visuals","via":"resource","served":true}]})";
+    g_assets_in.serves = [](KilnOwner, const KilnAssetKey*) -> uint32_t { return 0; };
+    ++g_reg_gen;
+    fire_pre(10);
+    CHECK(!kss::has_strand_routes());
+
     // Game model ("game":true) whose ONLY active layer is kiln.visuals body-regions composition -> Game owns source,
     // so the single strand route resumes and shows its companion!
     g_reg_entry_json = R"({"game":true,"layers":[{"who":"kiln.visuals","generation":0,"via":"resource","served":true}]})";
-    g_reg_gen = 5;
+    g_assets_in.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == kOwner; };
+    ++g_reg_gen;
     fire_pre(10);  // rebuilds routes and wakes body_places' Pre
     fire_pre(11);  // body_places' Pre re-wraps prog 10
     run_stage(10, 11, sd);

@@ -229,17 +229,23 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
         if (layers_it->empty()) return {SourceOwnerKind::Game, ""};
         // Find the winning active replacement layer beneath any kiln.visuals body-regions composition layer.
         bool have_active = false;
+        bool our_composition = false;
         uint64_t best_gen = 0;
         std::string best_mod;
         for (const auto& l : *layers_it) {
             if (!l.is_object()) return {};
             const std::string state = l.value("state", std::string());
-            if (state.rfind("refused", 0) == 0 || state.rfind("skipped", 0) == 0) continue;
+            if (state.starts_with("refused: ") || state.starts_with("skipped: ")) continue;
             if (!state.empty() && state != "beneath" && state != "pending") return {};
             const std::string who = l.value("who", std::string());
             const std::string mod = l.value("mod", std::string());
-            // body_regions composes a layer under kiln.visuals with no mod; look beneath it for the real owner.
-            if (mod.empty() && who == "kiln.visuals") continue;
+            // "who" is a display label. Only look through a served copy that actually belongs to this service.
+            if (mod.empty() && who == "kiln.visuals" && l.value("served", false) &&
+                l.value("via", std::string()) == "resource" && g_assets_internal->serves &&
+                g_assets_internal->serves(g_owner, &key)) {
+                our_composition = true;
+                continue;
+            }
             const uint64_t gen = l.value("generation", uint64_t{0});
             if (!have_active || gen >= best_gen) {
                 have_active = true;
@@ -252,7 +258,7 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
         }
         // Only kiln.visuals body-regions composition and/or refused/skipped layers exist.
         // If kiln.assets marks the entry as a game asset ("game": true), the game's original model sits beneath.
-        if (doc.contains("game") && doc["game"].is_boolean() && doc["game"].get<bool>()) {
+        if (our_composition && doc.value("game", false)) {
             return {SourceOwnerKind::Game, ""};
         }
         return {};

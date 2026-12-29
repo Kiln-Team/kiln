@@ -646,6 +646,7 @@ void setup_core() {
     };
     g_assets_internal.header = {sizeof g_assets_internal, KILN_ASSETS_INTERNAL_VERSION};
     g_assets_internal.registry_generation = []() -> uint64_t { return g_reg_gen; };
+    g_assets_internal.serves = [](KilnOwner owner, const KilnAssetKey*) -> uint32_t { return owner == kOwner; };
     g_assets_internal.registry_entry = [](const KilnAssetKey* key, char* buf, size_t cap, size_t* out_len) -> KilnResult {
         const std::string hex = kss::guid_hex(kpl::Guid::of(key->guid));
         const auto it = g_reg_entries.find(hex);
