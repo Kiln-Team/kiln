@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <set>
 #include <vector>
@@ -219,6 +220,43 @@ struct WorldHarness {
         return r;
     }
 };
+
+void test_reload_restore() {
+    const auto copy = [](void* dst, const void* src, size_t n) {
+        std::memcpy(dst, src, n);
+        return true;
+    };
+    ReloadFrames calls;
+    AABB32 bases[2]{};
+    Span live{bases, 2}, other{};
+    calls.enter();
+    auto& outer = calls.current().boxes;
+    outer.resize(3);
+    check(calls.substitute(&live, live, {outer.data(), 3}, copy), "outer reload swaps");
+    calls.enter();
+    check(calls.restore(copy) && live.data == outer.data() && live.count == 3,
+          "a cancelled or skipped inner call cannot restore the outer swap");
+    calls.enter();
+    const Span* original = calls.native_for(&live);
+    check(original && original->data == bases && original->count == 2 && !calls.native_for(&other),
+          "nested planning sees the original bases for this world alone");
+    check(calls.substitute(&live, live, {bases, 2}, copy), "unkept nested chunk sees all bases");
+    calls.enter();
+    auto& nested = calls.current().boxes;
+    nested.resize(32);
+    check(calls.substitute(&live, live, {nested.data(), 32}, copy), "third call swaps independently");
+    check(calls.restore(copy) && live.data == bases && live.count == 2, "unwind to unkept call");
+    check(calls.restore(copy) && live.data == outer.data() && live.count == 3, "unwind to kept call");
+    check(calls.restore(copy) && live.data == bases && live.count == 2, "outer unwind restores game array");
+    calls.enter();
+    const auto partial = [](void* dst, const void* src, size_t) {
+        std::memcpy(dst, src, sizeof(void*));
+        return false;
+    };
+    check(!calls.substitute(&live, live, {outer.data(), 3}, partial) && live.data == bases,
+          "partial span copy rolls back before the game reads it");
+    check(calls.restore(copy) && live.data == bases && live.count == 2, "After retries the failed swap rollback");
+}
 
 void test_nested_spans() {
     kb::scene_reset::CallFrames<> frames;
@@ -608,6 +646,7 @@ void test_missing_pattern_and_layout() {
 }  // namespace
 
 int main() {
+    test_reload_restore();
     test_nested_spans();
     test_box_conversion_and_edges();
     test_none_and_some_in_same_scene();

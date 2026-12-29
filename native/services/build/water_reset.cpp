@@ -51,14 +51,7 @@ std::atomic<uint64_t> g_boxes_dropped{0};
 thread_local std::vector<std::array<int32_t, 3>> t_kept;
 thread_local std::vector<water_reset::AABB32> t_native;
 thread_local scene_reset::CallFrames<> t_resets;
-thread_local std::vector<water_reset::AABB32> t_reload_boxes;
-
-struct ReloadSwap {
-    uintptr_t world = 0;
-    water_reset::Span saved{};
-    bool active = false;
-};
-thread_local ReloadSwap t_reload_swap{};
+thread_local water_reset::ReloadFrames t_reloads;
 
 void disable_with_warning(const char* why) noexcept {
     if (g_on.exchange(false, std::memory_order_acq_rel))
@@ -130,7 +123,8 @@ void on_scene_reset_after(gf::build::waterSceneReset::AfterEvent&) noexcept {
 }
 
 void on_reload_chunk_before(gf::build::waterReloadChunk::BeforeEvent& ev) noexcept {
-    if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.simulation || t_reload_swap.active) return;
+    t_reloads.enter();
+    if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.simulation) return;
     if (g_reset_sim.load(std::memory_order_acquire) != ev.simulation) return;
     try {
         const auto* sim = static_cast<const uint8_t*>(ev.simulation);
@@ -154,32 +148,33 @@ void on_reload_chunk_before(gf::build::waterReloadChunk::BeforeEvent& ev) noexce
         if (!range.valid()) return;
 
         regions_kept_chunks_in_xz(range.min_kx, range.max_kx, range.min_kz, range.max_kz, t_kept);
-        if (t_kept.empty()) return;
-
         auto* boxes_field = reinterpret_cast<void*>(world + static_cast<uintptr_t>(g_layout.base_boxes));
-        water_reset::Span orig_span{};
-        if (!seh_copy(&orig_span, boxes_field, sizeof(orig_span))) {
+        const auto* outer_native = t_reloads.native_for(boxes_field);
+        if (t_kept.empty() && !outer_native) return;
+
+        water_reset::Span live{};
+        if (!seh_copy(&live, boxes_field, sizeof(live))) {
             disable_with_warning("could not read simulation base-box array during static-water reload");
             return;
         }
-        if (!read_native_boxes(orig_span, t_native)) {
+        const auto native = outer_native ? *outer_native : live;
+        if (!read_native_boxes(native, t_native)) {
             disable_with_warning("simulation base-box array unreadable or implausible during static-water reload");
             return;
         }
 
         water_reset::Stats st{};
+        auto& boxes = t_reloads.current().boxes;
         water_reset::build_reload_chunk_boxes(wx, wz, origin, t_native.data(), t_native.size(), t_kept,
-                                              static_cast<size_t>(g_layout.reload_box_limit), t_reload_boxes, st);
+                                              static_cast<size_t>(g_layout.reload_box_limit), boxes, st);
         warn_dropped_once("static-water reload", st, g_layout.reload_box_limit);
-        if (st.kiln_boxes_added == 0 || t_reload_boxes.empty()) return;
-
-        const water_reset::Span temp{t_reload_boxes.data(), static_cast<uint64_t>(t_reload_boxes.size())};
-        if (!seh_copy(boxes_field, &temp, sizeof(temp))) {
-            (void)seh_copy(boxes_field, &orig_span, sizeof(orig_span));
+        if (boxes.empty() && !outer_native) return;
+        const auto next = boxes.empty() ? native : water_reset::Span{boxes.data(), static_cast<uint64_t>(boxes.size())};
+        if (!t_reloads.substitute(boxes_field, live, next, &seh_copy)) {
             disable_with_warning("could not swap simulation base-box array during static-water reload");
             return;
         }
-        t_reload_swap = {world, orig_span, true};
+        if (boxes.empty()) return;
         g_reloads_helped.fetch_add(1, std::memory_order_relaxed);
         g_boxes_passed.fetch_add(st.kiln_boxes_added, std::memory_order_relaxed);
     } catch (...) {
@@ -188,11 +183,7 @@ void on_reload_chunk_before(gf::build::waterReloadChunk::BeforeEvent& ev) noexce
 }
 
 void on_reload_chunk_after(gf::build::waterReloadChunk::AfterEvent&) noexcept {
-    if (!t_reload_swap.active) return;
-    const ReloadSwap s = t_reload_swap;
-    t_reload_swap = {};
-    auto* boxes_field = reinterpret_cast<void*>(s.world + static_cast<uintptr_t>(g_layout.base_boxes));
-    if (!seh_copy(boxes_field, &s.saved, sizeof(s.saved)))
+    if (!t_reloads.restore(&seh_copy))
         disable_with_warning("could not restore simulation base-box array after static-water reload");
 }
 
