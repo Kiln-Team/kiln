@@ -2095,10 +2095,12 @@ void run_release_race_tests() {
 struct FakeFile final : BlobFile {
     static inline std::atomic<int> open{0};  // files the store (or a running read) still holds
     std::string bytes;
+    mutable std::atomic<int> reads{0};
     std::atomic<bool> fails{false};
     FakeFile(std::string what, std::string b) : BlobFile(std::move(what)), bytes(std::move(b)) { ++open; }
     ~FakeFile() override { --open; }
     bool read(uint64_t off, uint8_t* dst, size_t n, std::string* why) const override {
+        ++reads;
         if (fails) return *why = "reading it failed (error 23)", false;
         if (off + n > bytes.size()) return *why = "it is shorter than when the mod loaded", false;
         std::memcpy(dst, bytes.data() + off, n);
@@ -2134,7 +2136,7 @@ void file_blob_cases(KilnOwner o) {
     check(op_blob_add(o, A.data(), A.size(), &a, fa) == KILN_OK && !extent_of(hk(a)).data && extent_of(hk(a)).file == fa,
           "file.kept: a blob a file holds keeps no copy in memory");
     check(counted() == counted_before, "file.counted: a blob only its file holds counts nothing in the memory line");
-    check(read_back(a) == A, "file.read: blob_read reads it from the file");
+    check(fa->reads == 0 && read_back(a) == A && fa->reads == 1, "file.read: no second read at load, one on demand");
     fa->bytes[0] = 'x';
     check(read_back(a) == "x" + A.substr(1), "file.read-now: every read is the file's (no copy kept beside it)");
     fa->bytes[0] = 'F';
@@ -2152,12 +2154,10 @@ void file_blob_cases(KilnOwner o) {
         fa->bytes = A;
     }
     {
-        const size_t mark = g_log.size();
         const uint64_t before = counted();
-        check(op_blob_add(o, B.data(), B.size(), &b, file_of("mod: assets/cooked/b", C)) == KILN_OK && extent_of(hk(b)).data &&
-                  !extent_of(hk(b)).file && read_back(b) == B && FakeFile::open == 1 &&
-                  lines_with(mark, "mod: assets/cooked/b is kept in memory", "does not hold") == 1,
-              "file.other-bytes: a file that does not hold the loaded bytes is not used; the copy is kept");
+        check(op_blob_add(o, B.data(), B.size(), &b) == KILN_OK && extent_of(hk(b)).data &&
+                  !extent_of(hk(b)).file && read_back(b) == B && FakeFile::open == 1,
+              "file.no-handle: the checked bytes stay in memory");
         check(counted() == before + B.size(), "file.counted-copy: a blob kept in memory counts its size in the memory line");
     }
     KilnContentHash again{};
@@ -2186,24 +2186,21 @@ void file_blob_cases(KilnOwner o) {
         const Key k = key("a0000000-0000-4000-8000-000000000021", sound_type);
         check(op_blob_add(o, take.data(), take.size(), &h, f) == KILN_OK && put(o, k, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK &&
                   served_hash(k) == game_hash(take) && extent_of(game_hash(take)).file == f && !extent_of(game_hash(take)).data &&
-                  FakeFile::open == 1,
+                  FakeFile::open == 1 && f->reads == 0,
               "file.sound: the copy under the game's hash reads the blob's own file");
         op_revert_owner(o);
         f.reset();
         const std::string lost = take_bytes(70'033, 32);
         auto g = file_of("mod: assets/cooked/lost", lost);
         const Key k2 = key("a0000000-0000-4000-8000-000000000022", sound_type);
-        const size_t mark = g_log.size();
-        check(op_blob_add(o, lost.data(), lost.size(), &h, g) == KILN_OK, "file.sound-lost: registered");
+        check(op_blob_add(o, lost.data(), lost.size(), &h, g) == KILN_OK, "file.sound: registered");
         g->fails = true;
-        check(put(o, k2, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK && store_sound_take(k2.g) == KILN_ASSETS_SOUND_REFUSED &&
-                  lines_with(mark, "a0000000-0000-4000-8000-000000000022", "will not play") == 1,
-              "file.sound-lost: a sound whose file cannot be read is said and reads refused");
-        g->fails = false;
+        check(put(o, k2, sound_resource(hk(h)), KILN_ASSET_PUT_NEW) == KILN_OK && g->reads == 0 &&
+                  served_hash(k2) == game_hash(lost), "file.sound: alias takes the cached hash without disk I/O");
         op_revert_owner(o);
     }
 #endif
-    // the disk content file: written from the files, which are then closed; a file that cannot be read fails the admission
+    // Windows 11 stages from RAM. A file in the store would be an inconsistent preflight.
     struct MemFile final : disk::File {
         std::map<uint64_t, uint8_t> at;
         bool write_at(uint64_t off, const uint8_t* p, size_t n, uint32_t* err) override {
@@ -2219,18 +2216,18 @@ void file_blob_cases(KilnOwner o) {
     check(op_blob_add(o, A.data(), A.size(), &a, file_of("mod: assets/cooked/a", A)) == KILN_OK &&
               op_blob_add(o, B.data(), B.size(), &b, fb) == KILN_OK && FakeFile::open == 2,
           "file.admit: two blobs in files before the decision");
-    fb->fails = true;
     std::string why;
     auto* refused = new disk::Container(std::make_unique<MemFile>(), "files-refused.dat");
-    check(!store_disk_admit(refused, &why) && !disk::active().load() && why.find("error 23") != std::string::npos &&
-              read_back(a) == A && FakeFile::open == 2,
-          "file.admit-fails: a file that cannot be read refuses the content file; the start reads the files as before (" + why + ")");
-    fb->fails = false;
+    check(!store_disk_admit(refused, &why) && !disk::active().load() && fb->reads == 0 && read_back(a) == A,
+          "file.admit: no mod file may be read under the store lock");
+    op_revert_owner(o);
     fb.reset();
+    check(op_blob_add(o, A.data(), A.size(), &a) == KILN_OK && op_blob_add(o, B.data(), B.size(), &b) == KILN_OK,
+          "file.admit: stage from the original bytes on a ring start");
     auto* box = new disk::Container(std::make_unique<MemFile>(), "files.dat");
     check(store_disk_admit(box, &why) && FakeFile::open == 0 && !extent_of(hk(a)).file && !extent_of(hk(a)).data &&
               read_back(a) == A && read_back(b) == B,
-          "file.admit: the content file is written from the files, which are then closed (" + why + ")");
+          "file.admit: the content file is written from RAM (" + why + ")");
     check(op_blob_add(o, C.data(), C.size(), &c, file_of("mod: assets/cooked/c", C)) == KILN_OK && FakeFile::open == 0 && read_back(c) == C,
           "file.admitted: a later blob goes into the content file; its own file is not kept");
     op_revert_owner(o);

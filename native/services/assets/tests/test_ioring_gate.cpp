@@ -147,6 +147,20 @@ int main() {
               "ioring.startup-line: it points at the decision line, which starts \"I/O ring decision\"");
     }
 
+    using ka::BlobMode;
+    check(ka::blob_setting("").mode == BlobMode::Auto &&
+          ka::blob_setting(R"({"assets":{"blobs":"auto"}})").ignored.empty() &&
+          ka::blob_setting(R"({/* settings */ "assets":{"blobs":"Disk"}})").mode == BlobMode::Disk &&
+          ka::blob_setting(R"({"assets":{"blobs":"memory"}})").mode == BlobMode::Memory, "blobs.setting: all three modes and default");
+    for (auto text : {R"({"assets":{"blobs":"off"}})", R"({"assets":{"blobs":true}})", R"({"assets":{"blobs":null}})"}) {
+        const auto bad = ka::blob_setting(text);
+        check(!bad.ignored.empty() && bad.mode == BlobMode::Auto, "blobs.setting: invalid value reported and ignored");
+    }
+    check(ka::keep_blob_file(BlobMode::Auto, false, true, false) && !ka::keep_blob_file(BlobMode::Auto, true, true, false) &&
+          ka::keep_blob_file(BlobMode::Disk, true, true, false) && !ka::keep_blob_file(BlobMode::Memory, false, true, false) &&
+          !ka::keep_blob_file(BlobMode::Disk, false, false, false) && !ka::keep_blob_file(BlobMode::Disk, false, true, true),
+          "blobs.policy: only disk includes folders, neither bypasses CloseHandle or stages the ring from a second file read");
+
     // ---- the setting: KILN_IORING wins over kiln.json "assets": {"ioRing": ...}; auto by default ----
     using ka::IoRingMode;
     check(ka::ioring_setting(nullptr, "").mode == IoRingMode::Auto && ka::ioring_setting(nullptr, "").source == "default",

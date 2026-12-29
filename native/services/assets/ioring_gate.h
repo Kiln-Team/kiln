@@ -128,6 +128,30 @@ inline IoRingSetting ioring_setting(const char* env, const std::string& kiln_jso
     return s;
 }
 
+// How the fallback queue gets manifest bytes. This is independent of whether Windows reads
+// Kiln's own content file. A folder mod is editable, so reopening it is never the default.
+enum class BlobMode { Auto, Disk, Memory };
+struct BlobSetting {
+    BlobMode mode = BlobMode::Auto;
+    std::string ignored;
+};
+inline BlobSetting blob_setting(const std::string& text) {
+    const auto doc = nlohmann::json::parse(text, nullptr, false, true);
+    if (!doc.is_object() || !doc.contains("assets") || !doc["assets"].contains("blobs")) return {};
+    const auto& value = doc["assets"]["blobs"];
+    if (value.is_string()) {
+        std::string s = value.get<std::string>();
+        for (char& c : s) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        if (s == "auto") return {};
+        if (s == "disk") return {BlobMode::Disk, {}};
+        if (s == "memory") return {BlobMode::Memory, {}};
+    }
+    return {BlobMode::Auto, value.is_structured() ? "(object or list)" : value.dump()};
+}
+inline bool keep_blob_file(BlobMode mode, bool folder, bool close_hook, bool content_file) {
+    return close_hook && !content_file && (mode == BlobMode::Disk || (mode == BlobMode::Auto && !folder));
+}
+
 // A mod of this start's load order: its manifest id, and "id@version" (version empty when it has none), which a later start
 // compares to see a mod that is new or changed since.
 struct IoRingMod {

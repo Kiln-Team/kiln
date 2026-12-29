@@ -34,6 +34,15 @@ static bool safe_path(const fs::path& base, const std::string& rel, fs::path* ou
     return true;
 }
 
+#include "../blob_file.h"
+using ka::BlobFile;
+struct TestFile final : BlobFile {
+    using BlobFile::BlobFile;
+    bool read(uint64_t, uint8_t*, size_t, std::string*) const override { return false; }
+};
+using KilnOwner = struct Mod*;
+constexpr int KILN_OK = 0;
+static int op_blob_add(KilnOwner, const void*, size_t, void*, std::shared_ptr<const BlobFile>, const HashK*);
 #include "patch_resource.inc"
 
 static int g_fail = 0;
@@ -46,18 +55,22 @@ struct Mod {
     std::map<std::string, std::vector<uint8_t>> files;  // blob name -> bytes; a missing name cannot be read
     std::string not_made;                               // a blob this game's cook did not make
     bool serve = true;
-    std::map<std::string, HashK> meshes;                                  // whether Kiln can take a blob
+    ServedBlobs served;
+    int reads = 0;
+    std::vector<std::string> backed;
     int added = 0;
     std::vector<std::string> fails;
 
     bool run(const char* list, std::vector<uint8_t>* res, bool look = false) {
         const fs::path base = "mod/assets";
-        auto read = [&](const fs::path& p, std::vector<uint8_t>* out, std::string* why) {
+        auto read = [&](const fs::path& p, std::vector<uint8_t>* out, std::string* why, std::shared_ptr<const BlobFile>* file) {
             const auto it = files.find(p.lexically_relative(base).generic_string());
             if (it == files.end()) {
                 *why = "cannot be read";
                 return false;
             }
+            ++reads;
+            *file = std::make_shared<TestFile>(it->first);
             *out = it->second;
             return true;
         };
@@ -65,12 +78,25 @@ struct Mod {
             return p.lexically_relative(base).generic_string() != not_made;
         };
         auto fail = [&](const std::string& m) { fails.push_back(m); };
-        auto add = [&](const std::vector<uint8_t>&) { return serve ? (++added, true) : false; };
-        return patch_resource(json::parse(list), base, res, read, made_here, fail, add, look ? &meshes : nullptr);
+        return patch_resource(this, json::parse(list), base, res, read, made_here, fail, served, look);
     }
 };
+static int op_blob_add(KilnOwner mod, const void*, size_t, void*, std::shared_ptr<const BlobFile> file, const HashK*) {
+    if (!mod->serve) return 1;
+    if (file) mod->backed.push_back(file->name);
+    ++mod->added;
+    return KILN_OK;
+}
 
 int main() {
+    for (bool wine : {false, true}) {
+        ka::BlobBudget budget;
+        bool ok = true;
+        for (unsigned i = 0; i < ka::BlobBudget::limit(wine); ++i) ok &= budget.take(wine);
+        check(ok && !budget.take(wine), "excess files are refused");
+        budget.release();
+        check(budget.take(wine) && !budget.take(wine), "unloading releases one file slot");
+    }
     const std::vector<uint8_t> blank(48, 0xEE);
     {
         Mod m;
@@ -85,6 +111,9 @@ int main() {
         HashK a, b;
         std::memcpy(&a, res.data(), 16);
         std::memcpy(&b, res.data() + 32, 16);
+        check(m.backed == std::vector<std::string>{"a.blob", "b.blob"}, "patches pass both original files to the store");
+        check(m.run(R"([{"blob":"a.blob"},{"blob":"a.blob","offset":16}])", &res) && m.reads == 2 && m.added == 2,
+              "a later patch reuses a served manifest blob without reading it again");
         check(ok && m.fails.empty() && m.added == 2 && a.size == 2 && a.h0 == 8 && b.size == 1 && b.h0 == 10 && res[16] == 0xEE,
               "a good list writes each blob's hash at its offset and serves both blobs");
     }
@@ -96,7 +125,7 @@ int main() {
         check(!m.run(patch, &res, true) && !m.added, "a stale list cannot patch a look onto another mesh");
         const auto expected = content_hash_of(m.files["coat.blob"].data(), 2);
         std::memcpy(res.data(), &expected, sizeof expected);
-        check(m.run(patch, &res, true), "a matching mesh loads");
+        check(m.run(patch, &res, true) && m.backed == std::vector<std::string>{"coat.blob"}, "a matching look keeps its file");
         m.files.clear();
         check(m.run(patch, &res, true) && m.added == 1, "another colour reuses the mesh already served");
         res = blank;

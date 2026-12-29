@@ -582,7 +582,7 @@ size_t op_resource_new_count(uint32_t type);
 // `file`: the mod's cooked file that holds `data` and is not written while the game runs. Kiln then keeps no copy of the
 // bytes and reads them from it (blob_file.h).
 KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out,
-                       std::shared_ptr<const BlobFile> file = nullptr);
+                       std::shared_ptr<const BlobFile> file = nullptr, const HashK* derived = nullptr);
 KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const void* data, size_t len,
                             std::shared_ptr<const BlobFile> file = nullptr);
 KilnResult op_blob_add_ex(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, uint32_t origin);

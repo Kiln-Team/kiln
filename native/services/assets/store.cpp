@@ -485,6 +485,7 @@ struct BlobItem {
     SoundNote* note = nullptr;
     // The mod's cooked file Kiln reads the bytes from, in place of a copy (blob_file.h).
     std::shared_ptr<const BlobFile> file{};
+    HashK game_hash{};  // for a sound, computed before releasing the staging bytes of a file
     std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for store_memory_json only
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
@@ -1306,15 +1307,9 @@ bool read_published(const HashK& h, uint64_t offset, uint8_t* dst, size_t n, std
     return false;
 }
 
-// A registration's bytes for a reader under g_mu: the copy in memory, or read into `keep` from where they are. Null and
-// *why when the file does not give them.
-const uint8_t* blob_bytes_locked(const BlobItem& b, std::vector<uint8_t>* keep, std::string* why) {
-    if (b.bytes) return b.bytes;
-    keep->resize(b.size ? b.size : 1);
-    if (!b.file) return read_published(b.hash, b.offset, keep->data(), b.size, why) ? keep->data() : nullptr;
-    if (b.file->read(0, keep->data(), b.size, why)) return keep->data();
-    report_unreadable(*b.file, *why);
-    return nullptr;
+HashK game_hash_of(const void* data, size_t len) {
+    const auto real = kvb::content_hash(static_cast<const uint8_t*>(data), len);
+    return {real.size, real.h0, real.h1, real.h2};
 }
 
 // Precedence (unchanged by provenance): the content snapshot serves, for each hash, the last registration of it in g_blobs, a
@@ -1325,7 +1320,7 @@ const uint8_t* blob_bytes_locked(const BlobItem& b, std::vector<uint8_t>* keep, 
 // that holds `data` and is not written while the game runs.
 KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const HashK* fixed, bool is_override,
                            HashK* out, uint32_t gen, const BlobItem* have = nullptr,
-                           std::shared_ptr<const BlobFile> file = nullptr) {
+                           std::shared_ptr<const BlobFile> file = nullptr, HashK game_hash = {}) {
     if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;  // ContentHash.size and BCryptHash's length
     const HashK h = fixed ? *fixed : content_hash_of(data, len);
     if (is_override && fixed && fixed->size != len) return KILN_ERR_INVALID_ARGUMENT;
@@ -1333,7 +1328,7 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     // The same owner registering the same bytes again under the key derived from them (their SHA-256): a cook names a
     // model's or a long sound's file twice, as a blob and as its resource's patch. What Kiln has of it stays, so the file
     // is kept once and written once. (A content file the game refused takes no registration, this one included.)
-    if (!have && !fixed && (!c || !c->refused()))
+    if (!have && !is_override && (!c || !c->refused()))
         for (const BlobItem& b : g_blobs)
             if (b.owner == owner && b.hash == h && !b.is_override && !b.alias_of.size) {
                 have = &b;
@@ -1342,6 +1337,7 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
     const uint8_t* copy = nullptr;
     uint64_t offset = 0;
     if (have) {
+        game_hash = have->game_hash;
         copy = have->bytes, offset = have->offset, file = have->file;  // read before g_blobs grows
     } else if (c) {
         file = nullptr;  // the content file is the copy
@@ -1358,16 +1354,9 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
                  hash_str(h).c_str(), c->path().c_str(), r.text().c_str());
             return KILN_ERR_UNAVAILABLE;
         }
-    } else {
-        // Kiln keeps no copy of bytes a mod's file holds: the game's reads are answered from the file.
-        if (std::string why; file && !holds(*file, static_cast<const uint8_t*>(data), len, &why)) {
-            LOGW("assets: %s is kept in memory: %s", file->name.c_str(), why.c_str());
-            file = nullptr;
-        }
-        if (!file) {
-            copy = keep_copy(data, len);
-            if (!copy) return KILN_ERR_INTERNAL;
-        }
+    } else if (!file) {
+        copy = keep_copy(data, len);
+        if (!copy) return KILN_ERR_INTERNAL;
     }
     const uint32_t origin = current_origin();
     RegCtx ctx = ctx_now("blob");
@@ -1384,12 +1373,13 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             b.gen = gen;
             b.offset = offset;
             b.file = std::move(file);
+            b.game_hash = game_hash;
             if (out) *out = h;
             return KILN_OK;
         }
     const auto note = g_sound_notes.find(h);
     g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {},
-                       note == g_sound_notes.end() ? nullptr : note->second, std::move(file)});
+                       note == g_sound_notes.end() ? nullptr : note->second, std::move(file), game_hash});
     if (out) *out = h;
     return KILN_OK;
 }
@@ -1866,12 +1856,16 @@ bool sound_blob_locked(KilnOwner owner, const Key& k, std::vector<uint8_t>* res,
     HashK under = named;
     std::string refusal;
     bool changed = false;
-    std::vector<uint8_t> read_back;
-    std::string unread;
-    if (const uint8_t* bytes = blob_bytes_locked(*served, &read_back, &unread); !bytes) {
-        refusal = "Kiln could not read its blob back: " + unread;
-    } else if (const kvb::ContentHash real = kvb::content_hash(bytes, n); !(HashK{real.size, real.h0, real.h1, real.h2} == named)) {
-        const HashK game{real.size, real.h0, real.h1, real.h2};
+    HashK game = served->game_hash;
+    if (served->bytes) {
+        game = game_hash_of(served->bytes, n);
+    } else if (!served->file) {  // a resource put after the ring took its blob, as before
+        std::vector<uint8_t> bytes(n);
+        std::string unread;
+        if (read_published(named, served->offset, bytes.data(), n, &unread)) game = game_hash_of(bytes.data(), n);
+        else refusal = "Kiln could not read its blob back: " + unread;
+    }
+    if (refusal.empty() && !(game == named)) {
         if (sound_copy_locked(owner, named, *served, game, gen, &changed) == KILN_OK) {  // `served` moves: not used after
             under = game;
             std::memcpy(res->data() + at, &game, sizeof game);
@@ -2549,21 +2543,16 @@ bool store_disk_admit(disk::Container* c, std::string* why) {
     if (disk::active().load()) return *why = "a disk generation is already in use", false;
     uint64_t cursor = 0;
     std::unordered_map<const void*, uint64_t> written;  // a sound's copy under the game's hash has its blob's bytes
-    std::vector<uint8_t> staged;                        // a blob read from its file
     for (BlobItem& b : g_blobs) {
-        const void* const same = b.bytes ? static_cast<const void*>(b.bytes) : b.file.get();
+        // asset_settings and admission use the same ring probe. Never re-read a mod under the store lock.
+        if (!b.bytes) return *why = "a blob was not staged for the content file", false;
+        const void* const same = b.bytes;
         if (const auto w = written.find(same); b.size && w != written.end()) {
             b.offset = w->second;
             continue;
         }
-        std::string unread;
-        const uint8_t* const bytes = blob_bytes_locked(b, &staged, &unread);
-        if (!bytes) {
-            *why = "blob " + hash_str(b.hash) + ": " + unread;
-            return false;
-        }
         b.offset = cursor;
-        const disk::Result r = c->publish(cursor, bytes, b.size);
+        const disk::Result r = c->publish(cursor, b.bytes, b.size);
         written.emplace(same, cursor);
         cursor += disk::extent_span(b.size);
         if (!r.ok()) {
@@ -2628,16 +2617,19 @@ void report_unreadable(const BlobFile& file, const std::string& why) {
              "missing until the next start", file.name.c_str(), why.c_str());
 }
 
-KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, std::shared_ptr<const BlobFile> file) {
+KilnResult op_blob_add(KilnOwner owner, const void* data, size_t len, KilnContentHash* out, std::shared_ptr<const BlobFile> file,
+                       const HashK* derived) {
     if (!data && len) return KILN_ERR_INVALID_ARGUMENT;
     if (!content_hooks_on()) return KILN_ERR_UNAVAILABLE;
     const RegCtx* scope = RegScope::current();
     const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
+    if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    const HashK game_hash = file ? game_hash_of(data, len) : HashK{};
     StoreLock lock;
     drain_retired_locked();
     if (retired_locked(owner, "blob")) return KILN_ERR_REVOKED;
     HashK h;
-    KilnResult r = add_blob_locked(owner, data, len, nullptr, false, &h, gen, nullptr, std::move(file));
+    KilnResult r = add_blob_locked(owner, data, len, derived, false, &h, gen, nullptr, std::move(file), game_hash);
     if (r == KILN_OK) {
         rebuild_content_locked();
         sounds_of_blob_locked(owner, h, gen, true);
@@ -2655,10 +2647,12 @@ KilnResult op_blob_override(KilnOwner owner, const KilnContentHash* hash, const 
     std::memcpy(&h, hash, 16);
     const RegCtx* scope = RegScope::current();
     const uint32_t gen = layer_generation(owner, scope ? scope->mod : std::string(), scope);  // before the store's lock
+    if (len > UINT32_MAX) return KILN_ERR_INVALID_ARGUMENT;
+    const HashK game_hash = file ? game_hash_of(data, len) : HashK{};
     StoreLock lock;
     drain_retired_locked();
     if (retired_locked(owner, "blob override")) return KILN_ERR_REVOKED;
-    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen, nullptr, std::move(file));
+    KilnResult r = add_blob_locked(owner, data, len, &h, true, nullptr, gen, nullptr, std::move(file), game_hash);
     if (r == KILN_OK) {
         rebuild_content_locked();
         sounds_of_blob_locked(owner, h, gen, false);

@@ -327,54 +327,68 @@ bool base64_decode(const std::string& in, std::vector<uint8_t>* out) {
     return true;
 }
 
-// A resource entry's "patch" list: each names a blob of the mod whose ContentHash is written into the resource at "offset".
-// Every patch is read, judged and placed before any blob is added, and one that cannot be made (a refused path, an
-// unreadable blob, an offset past the resource's end, a blob this game's cook did not make, a blob Kiln cannot serve)
-// leaves the resource out whole: nothing names bytes Kiln does not serve, and the game is never handed a resource whose
-// hash was not filled in. false: leave it out (fail said why; made_here says it for a cooked file). Host-tested
-// (tests/test_patch_resource.cpp).
-template <class Read, class MadeHere, class Fail, class AddBlob>
-bool patch_resource(const json& list, const fs::path& base, std::vector<uint8_t>* bytes, Read&& read, MadeHere&& made_here,
-                    Fail&& fail, AddBlob&& add_blob, std::map<std::string, HashK>* look_meshes = nullptr) {
-    std::vector<std::pair<size_t, std::vector<uint8_t>>> patches;
+// All manifest registrations below see the same settings and ring probe as the later queue decision.
+BlobSetting g_blob_setting;
+IoRingSetting g_ring_setting;
+bool g_ring_available = false;
+std::string g_no_ring;
+
+// Keep only a served hash between entries. During a patch list all bytes are validated before the
+// first registration. A blob mentioned twice in that list, by an earlier entry, or by another look
+// is read once. A fixed-hash override has a different key and is registered independently.
+struct ManifestBlob {
+    std::vector<uint8_t> bytes;
+    std::shared_ptr<const BlobFile> file;
+    HashK hash{};
+};
+using ServedBlobs = std::map<fs::path, HashK>;
+
+bool serve_manifest_blob(KilnOwner owner, const fs::path& path, const ManifestBlob& blob, ServedBlobs& served) {
+    if (op_blob_add(owner, blob.bytes.data(), blob.bytes.size(), nullptr, blob.file, &blob.hash) != KILN_OK) return false;
+    served.emplace(path, blob.hash);
+    return true;
+}
+
+template <class Read, class MadeHere, class Fail>
+bool patch_resource(KilnOwner owner, const json& list, const fs::path& base, std::vector<uint8_t>* bytes, Read&& read,
+                    MadeHere&& made_here, Fail&& fail, ServedBlobs& served, bool look) {
+    struct Patch { size_t off; fs::path path; HashK hash; };
+    std::vector<Patch> patches;
+    std::map<fs::path, ManifestBlob> pending;
     std::string why;
-    if (list.is_null()) return true;  // older manifests can omit the optional list or leave it null
+    if (list.is_null()) return true;
     if (!list.is_array()) return fail("patch must be a list"), false;
     for (const json& p : list) {
         if (!p.is_object()) return fail("each patch needs a blob name"), false;
         const std::string bf = p.value("blob", "");
-        // Read the whole integer. An int default silently narrowed a large offset into the resource.
         if (const auto it = p.find("offset"); it != p.end() && (!it->is_number_integer() || *it < 0))
             return fail("patch blob " + bf + ": offset must be a non-negative integer"), false;
         const size_t off = p.value("offset", size_t{0});
         if (off > bytes->size() || bytes->size() - off < 16) return fail("patch blob " + bf + ": offset past resource end"), false;
         fs::path bp;
         if (!safe_path(base, bf, &bp, &why)) return fail("patch blob " + bf + ": " + why), false;
-        // A look's one patch already holds the cook's ContentHash. A stale index must never
-        // redirect it to different geometry. Reuse only a mesh served during this manifest load.
-        if (look_meshes) {
-            if (const auto it = look_meshes->find(bf); it != look_meshes->end()) {
-                if (std::memcmp(bytes->data() + off, &it->second, 16) != 0) return fail("patch blob " + bf + ": stale look mesh"), false;
-                return true;
+        HashK hash;
+        if (auto it = served.find(bp); it != served.end()) {
+            hash = it->second;
+        } else {
+            auto [item, fresh] = pending.try_emplace(bp);
+            auto& blob = item->second;
+            if (fresh) {
+                if (!read(bp, &blob.bytes, &why, &blob.file)) return fail("patch blob " + bf + ": " + why), false;
+                if (!made_here(bp, blob.bytes)) return false;
+                blob.hash = content_hash_of(blob.bytes.data(), blob.bytes.size());
             }
+            hash = blob.hash;
         }
-        std::vector<uint8_t> bb;
-        if (!read(bp, &bb, &why)) return fail("patch blob " + bf + ": " + why), false;
-        if (!made_here(bp, bb)) return false;
-        if (look_meshes) {
-            const HashK h = content_hash_of(bb.data(), bb.size());
-            if (bb.empty() || std::memcmp(bytes->data() + off, &h, 16) != 0) return fail("patch blob " + bf + ": stale look mesh"), false;
-            if (!add_blob(bb)) return fail("patch blob: Kiln could not serve it"), false;
-            look_meshes->emplace(bf, h);
-            return true;
-        }
-        patches.emplace_back(off, std::move(bb));
+        // The cook already wrote a look's hash. A stale index must never redirect it to different geometry.
+        if (look && (!hash.size || std::memcmp(bytes->data() + off, &hash, 16) != 0))
+            return fail("patch blob " + bf + ": stale look mesh"), false;
+        patches.push_back({off, std::move(bp), hash});
     }
-    for (auto& [off, bb] : patches) {
-        // refused (the disk container could not take it, kiln.log says why): the resource is not put either
-        if (!add_blob(bb)) return fail("patch blob: Kiln could not serve it"), false;
-        const HashK h = content_hash_of(bb.data(), bb.size());
-        std::memcpy(bytes->data() + off, &h, 16);
+    for (const auto& [off, path, hash] : patches) {
+        if (!served.contains(path) && !serve_manifest_blob(owner, path, pending.at(path), served))
+            return fail("patch blob: Kiln could not serve it"), false;
+        std::memcpy(bytes->data() + off, &hash, 16);
     }
     return true;
 }
@@ -499,23 +513,15 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     // a file outside its own assets/cooked that a cut scan could not clear: loaded under "warn" and said once (below)
     int unproven = 0;
     std::string unproven_names;
-    auto read = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w) {
+    const bool keep = keep_blob_file(g_blob_setting.mode, follow_links, disk_close_hook_on(),
+                                     ioring_wants_disk(g_ring_setting.mode, g_client, g_ring_available));
+    auto read = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w, std::shared_ptr<const BlobFile>* file = nullptr) {
         bool u = false;
-        if (!read_contained(base, fp, out, w, cooked_ids, trust().policy, &u, follow_links)) return false;
+        if (!read_contained(base, fp, out, w, cooked_ids, trust().policy, &u, follow_links, 1ll << 31,
+                            keep ? file : nullptr, manifest_mod, trust_in != nullptr)) return false;
         if (u && ++unproven <= 3)
             unproven_names += (unproven_names.empty() ? "" : ", ") + narrow(fp.lexically_normal().lexically_relative(base.lexically_normal()).generic_wstring());
         return true;
-    };
-    // A package's files are never written while the game runs (its folder is named by their hash), so Kiln reads a cooked
-    // blob from its file instead of keeping the bytes in memory (blob_file.h). A folder mod's files may change under the
-    // game: its blobs stay in memory.
-    auto backing = [&](const fs::path& fp) -> std::shared_ptr<const BlobFile> {
-        if (follow_links) return nullptr;
-        const std::string what = manifest_mod + ": " + narrow(fp.lexically_normal().lexically_relative(mod_root.lexically_normal()).generic_wstring());
-        std::string why_not;
-        auto file = open_blob_file(fp.wstring(), what, &why_not);
-        if (!file) LOGW("assets: %s is kept in memory: %s", what.c_str(), why_not.c_str());
-        return file;
     };
     auto fail = [&](const std::string& m) {
         ++errs;
@@ -563,7 +569,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
         }
         clients_only = client_only_entries(items);
     }
-    std::map<std::string, HashK> look_meshes;
+    ServedBlobs served;
     size_t index = 0;
     for (const json& e : entries) {
         const size_t i = index++;
@@ -631,21 +637,25 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             HashK fixed{};
             bool has_hash = false;
             if (const std::string bad = blob_entry_hash(e, file, &has_hash, &fixed); !bad.empty()) { fail(bad); continue; }
-            std::vector<uint8_t> bytes;
-            if (!read(fp, &bytes, &why)) { fail("blob " + file + ": " + why); continue; }
-            if (!made_here(fp, bytes)) continue;
-            if (const std::string bad = has_hash ? blob_size_refusal(file, fixed, bytes.size()) : std::string(); !bad.empty()) {
-                fail(bad);
-                continue;
-            }
-            KilnResult r;
+            if (!has_hash && served.contains(fp)) { ++blobs; continue; }
+            ManifestBlob blob;
+            if (!read(fp, &blob.bytes, &why, &blob.file)) { fail("blob " + file + ": " + why); continue; }
+            if (!made_here(fp, blob.bytes)) continue;
+            bool ok;
             if (has_hash) {
+                if (const std::string bad = blob_size_refusal(file, fixed, blob.bytes.size()); !bad.empty()) {
+                    fail(bad);
+                    continue;
+                }
                 KilnContentHash ch{fixed.size, fixed.h0, fixed.h1, fixed.h2};
-                r = op_blob_override(owner, &ch, bytes.data(), bytes.size(), backing(fp));
+                ok = op_blob_override(owner, &ch, blob.bytes.data(), blob.bytes.size(), blob.file) == KILN_OK;
+                // An explicit override can supersede a derived registration under the same key.
+                if (ok) std::erase_if(served, [&](const auto& entry) { return entry.second == fixed; });
             } else {
-                r = op_blob_add(owner, bytes.data(), bytes.size(), nullptr, backing(fp));
+                blob.hash = content_hash_of(blob.bytes.data(), blob.bytes.size());
+                ok = serve_manifest_blob(owner, fp, blob, served);
             }
-            if (r == KILN_OK) ++blobs; else fail("blob " + file + ": failed");
+            if (ok) ++blobs; else fail("blob " + file + ": failed");
         } else if (kind == "resource") {
             uint8_t g[16];
             bool ok;
@@ -666,9 +676,7 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             auto patch_failed = [&](const std::string& reason) {
                 fail("skipped resource " + (inline_data ? e.value("guid", "") : file) + ": " + reason);
             };
-            if (!patch_resource(e.value("patch", json::array()), base, &bytes, read, made_here, patch_failed,
-                                [&](const std::vector<uint8_t>& bb) { return op_blob_add(owner, bb.data(), bb.size(), nullptr) == KILN_OK; },
-                                own_look ? &look_meshes : nullptr))
+            if (!patch_resource(owner, e.value("patch", json::array()), base, &bytes, read, made_here, patch_failed, served, own_look))
                 continue;
             KilnAssetKey k{};
             std::memcpy(k.guid, g, 16);
@@ -1602,16 +1610,26 @@ bool disk_admit(std::string* why) {
     return true;
 }
 
+// Probe once before loading manifests. If Windows can use the content file, stage its input in
+// memory as before. Admission writes and verifies that copy without reading a mod file a second time.
+void asset_settings() {
+    std::string text;
+    if (const std::string dir = api_path(KILN_PATH_KILN); !dir.empty()) text = read_text(fs::path(widen(dir)) / L"kiln.json");
+    g_blob_setting = blob_setting(text);
+    if (!g_blob_setting.ignored.empty())
+        LOGW("assets: kiln.json assets.blobs %s is not auto, disk or memory, using auto", g_blob_setting.ignored.c_str());
+    g_ring_setting = ioring_setting(std::getenv("KILN_IORING"), text);
+    g_ring_available = !g_client || ring_here(&g_no_ring);
+}
+
 void ioring_decide_now() {
-    std::string kiln_json;
-    if (const std::string dir = api_path(KILN_PATH_KILN); !dir.empty()) kiln_json = read_text(fs::path(widen(dir)) / L"kiln.json");
-    const IoRingSetting setting = ioring_setting(std::getenv("KILN_IORING"), kiln_json);
+    const IoRingSetting& setting = g_ring_setting;
     if (!setting.ignored.empty()) LOGW("assets: %s is not \"auto\", \"off\", \"on\" or \"disk\": ignored", setting.ignored.c_str());
     IoRingInputs in;
     in.mode = setting.mode;
     in.client = g_client;
-    std::string no_ring, disk_why;
-    in.ring = !g_client || ring_here(&no_ring);
+    std::string no_ring = g_no_ring, disk_why;
+    in.ring = g_ring_available;
     if (ioring_wants_disk(in.mode, in.client, in.ring)) {
         if (!content_hooks_on()) disk_why = "assets.content hooks are unavailable";
         else if (!disk_close_hook_on()) disk_why = "the game's CloseHandle import is unavailable";
@@ -1838,6 +1856,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     KilnBuildInfo bi{sizeof bi};
     api->build_info(&bi);
     g_client = bi.side == KILN_SIDE_CLIENT;
+    asset_settings();
     // Census only the original metadata; loader additions are accounted again against the actual type
     // enumeration at bind/list time. Never read the executable or infer a larger capacity from options.
     const std::string game_dir = api_path(KILN_PATH_GAME);
