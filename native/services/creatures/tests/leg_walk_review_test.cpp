@@ -19,6 +19,8 @@ struct Scene {
     int fps = 60, number = 0, casts = 0, rear_casts = 0, misses = 0;
     float level = 0, grade = 0, right_step = 0;
     bool left_missing = false, all_missing = false, bridge = false, roof = false, step = false;
+    bool obstacle = false;
+    int obstacle_hits = 0;
     double first_top = 0, first_bottom = 0, first_z = 0;
 
     explicit Scene(int count = 1) {
@@ -62,6 +64,10 @@ struct Scene {
         if (s.bridge && z >= 0.5 && top >= 0.5*s.grade) {
             y = 0.5f*s.grade;
             slope = 0;
+        }
+        if (s.obstacle && x > 0 && z > 0.40 && z < 0.68) {
+            ++s.obstacle_hits;
+            y = 0.30f;
         }
         if (s.step && z >= 0) y = 0.30f;
         if (s.roof && top >= 1.30) y = 1.30f;
@@ -155,6 +161,30 @@ bool all_missing() {
     for (int k = 0; k < 60; ++k) active += s.tick();
     std::printf("no ground, active %d/60, Miss %d, rear queries %d\n",active,s.misses,s.rear_casts);
     return active < 16 && !s.last.output.active;
+}
+
+// Four already locked targets must not consume every obstacle query for
+// the other four legs throughout the entire early swing window.
+bool clearance() {
+    Scene s(8);
+    for (int i = 0; i < 8; ++i) {
+        s.clip[3*i+1].pos.x = 0.20f * (i - 3.5f);
+        if (i < 4) s.rig.config.leg_tuning[i].lock_phase = 0.10f;
+    }
+    if (!s.warm()) return false;
+    for (int i = 0; i < 4; ++i) s.flex(i,-60);
+    for (int k = 0; k < 5; ++k) if (!s.tick()) return false;
+    s.obstacle = true;
+    for (int i = 4; i < 8; ++i) s.flex(i,-60);
+    for (int k = 0; k < 15; ++k) if (!s.tick()) return false;
+    int detected = 0;
+    for (int i = 4; i < 8; ++i) {
+        const auto& a = s.last.state.legs[i];
+        if (a.has_mid_ground && a.max_mid_ground_y > 0.29f) ++detected;
+    }
+    std::printf("locked clearance, block queries %d, detected %d/4, phase %.3f\n",
+                s.obstacle_hits,detected,s.last.output.legs[4].swing_phase);
+    return detected == 4;
 }
 
 enum class Terrain { bridge, back, side, step, roof };
@@ -255,6 +285,7 @@ int main() {
     failures += !missing(false,true);
     failures += !missing(true,false);
     failures += !all_missing();
+    failures += !clearance();
     for (auto mode : {Terrain::bridge,Terrain::back,Terrain::side,Terrain::step,Terrain::roof})
         failures += !terrain(mode);
     for (float weight : {-1.f,1.f}) failures += !swing_side(weight);
