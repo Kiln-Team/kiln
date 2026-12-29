@@ -1265,7 +1265,8 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.view_out = ev.viewOut;
     t_page.draft = ev.draft;
     t_page.reset = ev.reset;
-    if (ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
+    const bool open = g_core.current_mode() == t_page.mode;
+    if (!open || ev.reset || t_page.mode != g_scroll_mode || t_page.prev_tab < kVanillaTabCount) {
         g_scroll_offset = 0.0f;
         g_scroll_mode = t_page.mode;
         g_scroll_was_pad = false;
@@ -1280,7 +1281,6 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
 
     // The barber's Reset: the draft is the setup it opened with again. The first frame of an opening asks for it too, and a
     // page just opened has no tiles yet: the character's own has to be known first.
-    const bool open = g_core.current_mode() == t_page.mode;
     const bool was_reset = ev.reset && open && t_page.mode == KILN_CHAR_EDITOR_MODE_BARBER;
     t_page.reset_pick = was_reset ? g_core.begin_pick(0) : 0;
     if (g_tiles) {
@@ -1436,7 +1436,9 @@ void move_stale_tab_back(void* state) {
     if (!state) return;
     const uintptr_t at = reinterpret_cast<uintptr_t>(state) + static_cast<uintptr_t>(g_l.page_current_tab);
     uint64_t cur = 0;
-    if (!rd(at, cur) || !tab_index_stale(cur, t_page.tab_count)) return;
+    if (!rd(at, cur) || cur < kVanillaTabCount) return;
+    if (!tab_index_stale(cur, t_page.tab_count) && g_core.clamp_tab_index(t_page.mode, cur) == cur) return;
+    g_scroll_was_pad = false;
     wr(at, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
 }
 
@@ -1596,7 +1598,14 @@ void hk_option_grid_override(gf::ui::customizationOptionGrid::OverrideEvent& ev)
 
     // Custom Kiln tab (type >= 10): draw rows with the game's own native UI primitives.
     GameUiOps ops(gf_api());
-    g_core.render_slot(t_page.mode, tab_type, ops);
+    const size_t index = tab_type - kVanillaTabCount;
+    if (index >= t_page.tab_slots.size() || !g_core.render_slot(t_page.mode, tab_type, ops, &t_page.tab_slots[index])) {
+        // A mod went away between the bar and the grid. Do not give another mod that frame's input.
+        g_scroll_was_pad = false;
+        if (t_page.state)
+            wr(reinterpret_cast<uintptr_t>(t_page.state) + g_l.page_current_tab,
+               static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+    }
     if (ops.faulted()) disable_native_tabs("a native UI widget call faulted while rendering a custom tab");
     // Return false so CustomizationPage does not overwrite draft.B with vanilla tabs' CommitSelections.
     ev.set_result(false);

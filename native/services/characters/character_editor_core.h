@@ -461,8 +461,8 @@ public:
                               std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
     // Returns requested camera view for tab_index (10..15), or CAM_DEFAULT.
     uint32_t slot_camera(uint32_t mode, uint32_t tab_index);
-    // Renders custom tab `tab_index` (10..15) using `ops`. Returns true if handled (false if tab_index < 10 or empty).
-    bool render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops);
+    // Reject a slot that changed hands since the page built the tab bar.
+    bool render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, const SlotAssignment* expected = nullptr);
     // Clamps/wraps next-tab advance cleanly past the last active mod tab.
     uint64_t clamp_tab_index(uint32_t mode, uint64_t current_tab);
 
