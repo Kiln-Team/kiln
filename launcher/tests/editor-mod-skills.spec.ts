@@ -31,7 +31,7 @@ async function installModifiedSkills(
   page: Page,
   sourceFile: string,
   targetFile: string,
-  mode: "threeModSkills" | "garbageLevel" | "garbageCount" | "zeroId" | "dupId" | "shiftedBuffs",
+  mode: "threeModSkills" | "legacyKnown" | "garbageLevel" | "garbageCount" | "zeroId" | "dupId" | "shiftedBuffs",
 ): Promise<{ path: string; payload: number[]; skillCount: number }> {
   return page.evaluate(async ({ sourceFile, targetFile, mode, modFirst, modMiddle, modLast }) => {
     const load = (p: string) => import(/* @vite-ignore */ p);
@@ -78,8 +78,10 @@ async function installModifiedSkills(
       nextPayload.set(rest, 0x46 + 5 * nextSkills.length);
       // Sanity: exact codec agrees on the synthetic fixture before the UI ever touches it
       exact.readExactCharacter(nextPayload, pc.head.readUInt32LE(10));
-    } else if (mode === "garbageLevel" || mode === "zeroId" || mode === "dupId") {
-      const nextSkills: [number, number][] = mode === "garbageLevel"
+    } else if (mode === "legacyKnown" || mode === "garbageLevel" || mode === "zeroId" || mode === "dupId") {
+      const nextSkills: [number, number][] = mode === "legacyKnown"
+        ? Array.from({ length: 257 }, (): [number, number] => [oldSkills[0][0], 255])
+        : mode === "garbageLevel"
         ? [[0x7f110001, 42], ...oldSkills]
         : mode === "zeroId"
         ? [[0, 1], ...oldSkills]
@@ -255,8 +257,9 @@ test("a garbage skill list is still refused with the same message", async ({ pag
   }
 });
 
-test("a character without mod skills shows no mod-skills group and saves identically", async ({ page }) => {
+for (const legacy of [false, true]) test(`known skills (${legacy ? "repeated, high levels" : "ordinary"}) still allow an item edit with identical skill bytes`, async ({ page }) => {
   await open(page);
+  if (legacy) await installModifiedSkills(page, "character0.ksd", "character0.ksd", "legacyKnown");
   const before = await readPlayerCharacterPayload(page, "character0.ksd");
   await page.getByRole("tab", { name: "Skills", exact: true }).click();
   await expect(page.getByTestId("mod-skills")).toHaveCount(0);

@@ -6,7 +6,7 @@
 import * as kiln from '../../api/commands';
 import { pickPaths } from '../../ui/DropZone';
 import * as sv2c from '../shared/sv2c-web.mjs';
-import { parseCharacter, buildCharacter, readCharacter, modDataIn, characterMatches, SKILL_MAX, SKILL_LEVEL_MAX } from '../shared/character.mjs';
+import { parseCharacter, buildCharacter, readCharacter, modDataIn, inventoryMatches, characterMatches, SKILL_MAX, SKILL_LEVEL_MAX } from '../shared/character.mjs';
 import * as know from '../shared/knowledge.mjs';
 import items from '../data/items.json';
 import capacities from '../data/backpack-capacities.json';
@@ -70,21 +70,17 @@ async function load(path, includeStorage = false) {
   const version = pc.head.readUInt32LE(10);
   const mods = [...new Set([...modDataIn(pc.payload), ...(pc.raw ? modDataIn(pc.raw) : [])])];
   try {
-    const r = readCharacter(pc.payload, isItem, isSkill, ehEquipavel);
+    const r = readCharacter(pc.payload, isItem, isSkill, ehEquipavel, version);
     character = r.character;
-    const hasUnknownSkills = character.skills.some((s) => !isSkill(s.id));
     if (mods.length) error = t('Este save guarda dados de um mod que o editor não sabe gravar ({mods}): somente leitura', { mods: mods.join(', ') });
     else if (r.unknownItems) error = t('Itens que o Kiln ainda não conhece neste save (de uma versão mais nova do jogo, de uma DLC ou de um mod que não está instalado): somente leitura');
     else {
       error = inventoryCollision(character);
-      if (!error) {
-        const exactOk = characterMatches(pc.payload, version, character);
-        if (!exactOk && hasUnknownSkills) {
-          character = null;
-          error = 'Lista de habilidades não reconhecida';
-        } else if (character._invUnsure || !exactOk) {
-          error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
-        }
+      if (!error && character._hasUnknownSkills && !characterMatches(pc.payload, version, character)) {
+        character = null;
+        error = 'Lista de habilidades não reconhecida';
+      } else if (!error && (character._invUnsure || (!character._hasUnknownSkills && !inventoryMatches(pc.payload, version, character)))) {
+        error = t('Inventário não lido com certeza neste save (mochila e barras): somente leitura');
       }
     }
   } catch (e) { error = e.message; }
@@ -148,18 +144,21 @@ function inventoryCollision(m) {
   return null;
 }
 
-function checkModel(m, origSkills = null) {
+function checkModel(m, origSkills) {
   const ints = (v, max) => Number.isInteger(v) && v >= 0 && v <= max;
   if (!ints(m.level, 1000) || !ints(m.xp, 0xffffffff)) throw new Error(t('Nível ou XP inválido'));
-  if (!Array.isArray(m.skills) || m.skills.length > SKILL_MAX) throw new Error(t('Habilidade inválida'));
-  const seenSkills = new Set();
-  for (const s of m.skills) {
-    if (!ints(s.id, 0xffffffff) || s.id === 0 || seenSkills.has(s.id) || !ints(s.level, SKILL_LEVEL_MAX)) {
-      throw new Error(t('Habilidade inválida'));
+  if (!Array.isArray(m.skills)) throw new Error(t('Habilidade inválida'));
+  if (!origSkills.some((s) => !isSkill(s.id))) {
+    for (const s of m.skills) if (!isSkill(s.id) || !ints(s.level, 255)) throw new Error(t('Habilidade inválida'));
+  } else {
+    if (m.skills.length > SKILL_MAX) throw new Error(t('Habilidade inválida'));
+    const seenSkills = new Set();
+    for (const s of m.skills) {
+      if (!ints(s.id, 0xffffffff) || s.id === 0 || seenSkills.has(s.id) || !ints(s.level, SKILL_LEVEL_MAX)) {
+        throw new Error(t('Habilidade inválida'));
+      }
+      seenSkills.add(s.id);
     }
-    seenSkills.add(s.id);
-  }
-  if (origSkills) {
     // Unknown (mod) skills must stay with exact id, level byte, and position in the list.
     let origModCount = 0;
     for (let i = 0; i < origSkills.length; i++) {
@@ -234,7 +233,8 @@ export default {
     const pc = s.save.blocks.find((b) => b.name === 'player_character');
     const version = pc.head.readUInt32LE(10);
     let payload = buildCharacter(c);
-    if (!characterMatches(payload, version, c)) {
+    const matches = c._hasUnknownSkills ? characterMatches : inventoryMatches;
+    if (!matches(payload, version, c)) {
       throw new Error(t('Inventário não lido com certeza neste save (mochila e barras): somente leitura'));
     }
     // Kiln: a new look goes into the block's first bytes, only ids the game's own lists have (owner pick D1: a game
@@ -250,10 +250,10 @@ export default {
     // a character without Kiln data yet (no sidecar: text null) gets one; with no answer from Kiln's data at all the
     // layer can't be written
     if (layerChanged && !s.storageSnapshot) throw new Error(launcherT('editor.look.layerGone'));
-    const reread = parseCharacter(payload, isItem, isSkill, ehEquipavel); // confere que o bloco novo é lido de volta
-    if (!characterMatches(payload, version, reread)
+    const reread = parseCharacter(payload, isItem, isSkill, ehEquipavel, version); // confere que o bloco novo é lido de volta
+    if (c._hasUnknownSkills && (!characterMatches(payload, version, reread)
       || reread.skills.length !== c.skills.length
-      || reread.skills.some((sk, i) => sk.id !== c.skills[i].id || sk.level !== c.skills[i].level)) {
+      || reread.skills.some((sk, i) => sk.id !== c.skills[i].id || sk.level !== c.skills[i].level))) {
       throw new Error(t('Lista de habilidades não reconhecida'));
     }
     const pk = mudouConhecimento(s, model) ? know.buildBlock({ ...s.knowledge, entries: model.knowledge }) : null;

@@ -94,23 +94,19 @@ function walkBuffs(p, from) {
   return o;
 }
 
-function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
-  if (p.length < 0x46) throw new Error('Lista de habilidades não reconhecida');
-  const level = p.readUInt32LE(0x3a), xp = p.readUInt32LE(0x3e), nSkills = p.readUInt32LE(0x42);
-  if (nSkills > SKILL_MAX || nSkills > Math.floor((p.length - 0x46) / 5)) throw new Error('Lista de habilidades não reconhecida');
+function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
+  // Before revision 5 the appearance has no proportions byte. Level, XP and skills all start one byte earlier.
+  const headSize = version < 5 ? 0x39 : 0x3a;
+  let o = headSize + 12;
+  if (p.length < o) throw new Error('Lista de habilidades não reconhecida');
+  const level = p.readUInt32LE(headSize), xp = p.readUInt32LE(headSize + 4), nSkills = p.readUInt32LE(headSize + 8);
+  if (nSkills > Math.floor((p.length - o) / 5)) throw new Error('Lista de habilidades não reconhecida');
   const skills = [];
-  const seenSkills = new Set();
-  let o = 0x46;
-  for (let i = 0; i < nSkills; i++, o += 5) {
-    const id = p.readUInt32LE(o), lv = p[o + 4];
-    if (id === 0 || seenSkills.has(id) || lv > SKILL_LEVEL_MAX) throw new Error('Lista de habilidades não reconhecida');
-    seenSkills.add(id);
-    skills.push({ id, level: lv });
-  }
-  // Kiln: mods add their own skill node ids (Flameborn Skills, Spellblade, ...). Without an id table to reject
-  // garbage bytes, keep the guard via the plausible count/id/level checks above, an exact buff walk to the equipment
-  // mask right behind the skills, and a byte-for-byte rebuild check before editing.
-  const hasUnknownSkills = isSkill ? skills.some((s) => !isSkill(s.id)) : false;
+  for (let i = 0; i < nSkills; i++, o += 5) skills.push({ id: p.readUInt32LE(o), level: p[o + 4] });
+  // The extra guards replace the old unknown-id refusal only for lists the game's table cannot verify.
+  const hasUnknownSkills = skills.some((s) => !isSkill(s.id));
+  if (hasUnknownSkills && (nSkills > SKILL_MAX || skills.some((s) => !s.id || s.level > SKILL_LEVEL_MAX)
+    || new Set(skills.map((s) => s.id)).size !== nSkills)) throw new Error('Lista de habilidades não reconhecida');
   const skillsEnd = o;
   const expectedMask = hasUnknownSkills ? walkBuffs(p, skillsEnd) : -1;
   if (hasUnknownSkills && expectedMask < 0) throw new Error('Lista de habilidades não reconhecida');
@@ -200,6 +196,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
   return {
     level, xp,
     skills,
+    _hasUnknownSkills: hasUnknownSkills,
     equipment: clean(equipment),
     mainPages: p[invStart - 4], backpackPages: p[invStart - 2],
     main: clean(main),
@@ -212,7 +209,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null) {
      *  inventory read this way takes no items */
     _invUnsure: inv.unsure,
     _raw: {
-      head: Buffer.from(p.subarray(0, 0x3a)),
+      head: Buffer.from(p.subarray(0, headSize)),
       mid: Buffer.from(p.subarray(skillsEnd, equipStart)), // os 4 últimos bytes são a máscara
       between: Buffer.from(p.subarray(equipEnd, invStart)), // os 2 primeiros são os espaços livres
       tail: Buffer.from(p.subarray(q)),
@@ -317,13 +314,13 @@ function buildCharacter(c) {
  *  sure with unknown items in it, the latter is taken and `unknownItems` is true (the editor shows it read-only:
  *  saving refuses unknown ids). Otherwise the strict reading, `_invUnsure` and all. Throws the strict reading's error
  *  when neither reads. */
-function readCharacter(p, isItem, isSkill, ehEquipavel = null) {
+function readCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
   let strict = null, err = null;
-  try { strict = parseCharacter(p, isItem, isSkill, ehEquipavel); } catch (e) { err = e; }
+  try { strict = parseCharacter(p, isItem, isSkill, ehEquipavel, version); } catch (e) { err = e; }
   if (strict && !strict._invUnsure && strict.main.length + strict.extra.length > 0) return { character: strict, unknownItems: false };
   let lenient = null;
   try {
-    lenient = parseCharacter(p, (id) => id > 0xffff, isSkill, (id) => !isItem(id) || !ehEquipavel || ehEquipavel(id));
+    lenient = parseCharacter(p, (id) => id > 0xffff, isSkill, (id) => !isItem(id) || !ehEquipavel || ehEquipavel(id), version);
   } catch { /* keep the strict reading's error */ }
   // past an empty or unsure strict reading, the lenient one must be sure and hold unknown items (its entries' slots
   // already lie in their pages: random bytes read with any id accepted rarely pass that). A count of 0 is no sign of

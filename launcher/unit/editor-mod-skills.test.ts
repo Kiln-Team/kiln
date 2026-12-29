@@ -75,7 +75,7 @@ function exactBlock({
     [5, I.helm], [6, I.shirt], [7, I.gloves], [8, I.pants], [9, I.boots], [14, I.glider], [15, I.backpack],
   ];
   worn.forEach(([bit, itemId], slot) => { equipment[bit] = { slot, itemId, count: 1, level: 10 }; });
-  const head = Buffer.alloc(0x3a);
+  const head = Buffer.alloc(version < 5 ? 0x39 : 0x3a);
   const top = Buffer.alloc(12);
   top.writeUInt32LE(level, 0); top.writeUInt32LE(xp, 4); top.writeUInt32LE(skillList.length, 8);
   const skillBytes = Buffer.alloc(5 * skillList.length);
@@ -168,6 +168,18 @@ describe("mod skills in character parser and exact codec", () => {
     expect(Buffer.compare(buildCharacter(c), bytes)).toBe(0);
   });
 
+  test("revision 4 edits write level at the end of the shorter head, including with no skills", () => {
+    for (const skillList of [[], VANILLA_SKILLS, MIXED_SKILLS]) {
+      const bytes = exactBlock({ version: 4, xp: 0, skillList });
+      const { character: c } = readCharacter(bytes, isItem, isSkill, wearable, 4);
+      expect(c.level).toBe(25);
+      expect(characterMatches(bytes, 4, c)).toBe(true);
+      const expected = Buffer.from(bytes);
+      expected.writeUInt32LE(26, 0x39);
+      expect(buildCharacter({ ...c, level: 26 })).toEqual(expected);
+    }
+  });
+
   test("unknown items and unknown skills together stays read-only (unknownItems: true) and keeps mod skills intact", () => {
     const bytes = exactBlock({
       skillList: MIXED_SKILLS,
@@ -223,7 +235,7 @@ describe("mod skills in character parser and exact codec", () => {
     const shifted = Buffer.concat([base.subarray(0, skillsEnd), Buffer.from([1, 2, 3, 4]), base.subarray(skillsEnd)]);
     expect(() => readCharacter(shifted, isItem, isSkill, wearable)).toThrow(err);
 
-    // Revision 4 (37-byte appearance head shifts skill header by 1 byte) is refused
+    // A revision 4 layout passed off as revision 5 shifts the skill header by 1 byte.
     const rev4Prefix = Buffer.concat([Buffer.alloc(0x39), base.subarray(0x3a, 0x46 + MIXED_SKILLS.length * 5 + 4)]);
     const rev4 = writeExactCharacter({
       ...readExactCharacter(base, 5),
