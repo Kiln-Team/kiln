@@ -84,9 +84,10 @@ public sealed unsafe class EquipmentManagerTests
         WidgetsNative.Table3 widgets = default;
         UiNative.TableHudHidden full = default;
         UiNative.Table6 focus = default;
+        FakeUiTable.Install();
+        var originalTable = FakeUiTable.Table;
         try
         {
-            FakeUiTable.Install();
             Backend.Current = new HudReflectionBackend(new FakeUiTable.Backend(), FakeHudTypes.Default);
             UiNative.ResetForTests();
             WidgetsNative.ResetForTests();
@@ -105,7 +106,10 @@ public sealed unsafe class EquipmentManagerTests
             *(UiNative.Table6*)&full = focus;
             full.Base.ModKeysBlocked = &ModKeys;
             full.HudHiddenFn = &Hidden;
+            // Both the base service lookup (HUD) and version 6 (window input) see the same table.
+            FakeUiTable.Table = (UiNative.Table4*)(&full);
             FakeUiTable.Other["kiln.ui"] = (nint)(&full);
+            UiNative.ForgetTables();
             widgets.V2.V1.Header = new ServiceHeader { Version = 1, Size = (uint)sizeof(WidgetsNative.Table3) };
             widgets.V2.V1.GetInput = &Input;
             FakeUiTable.Other[WidgetsNative.Service] = (nint)(&widgets);
@@ -535,6 +539,7 @@ public sealed unsafe class EquipmentManagerTests
             Backend.Current = previous;
             UiNative.ResetForTests();
             WidgetsNative.ResetForTests();
+            FakeUiTable.Table = originalTable;
             FakeUiTable.Free();
         }
     }
