@@ -9,7 +9,7 @@
 //   - Fixed hard ray budget: at most kMaxRaysPerFrame (8) ground queries per call,
 //     with three-state GroundStatus (Hit, Miss, Unknown). A single Unknown ray
 //     keeps that leg's last plan and stays active; reports inactive only after
-//     0.25 s without a new answer for that leg.
+//     0.25 s without support on any leg.
 //   - Pure local xyzw rotation output on registered leg joints only (zero writes
 //     to shared bones, sole joints, translations, or scales).
 //   - Every interior joint (1..joint_count-2) finishes strictly within its hinge
@@ -308,37 +308,32 @@ inline StepOutput step(
         }
     }
 
-    // On reset Kiln can supply a copy of the mixed clip as "previous".
-    // Only a distinct pose needs a transition. Do not slow the first stride.
-    if (!state.initialized && f.has_previous) {
+    const bool fresh_state = !state.initialized;
+    const bool off_now = is_off_state(rig, f.state_id) || f.weight <= 1e-4f;
+    const float target_w = off_now ? 0.0f : std::clamp(f.weight, 0.0f, 1.0f);
+    const bool leaving_off = !fresh_state && !off_now &&
+        (is_off_state(rig, state.prev_state_id) || !state.legs[0].initialized);
+    // Fresh state (cold start, warp, refusal, or leaving an off state): start cleanly
+    // from the clip and move into the plan within the normal speed caps; never drag from
+    // Joint::previous (Kiln's own fade carries any visual transition with clip motion).
+    if (fresh_state || leaving_off) {
+        if (leaving_off) reset(state);
         f.has_previous = false;
-        for (int li = 0; li < nlegs && !f.has_previous; ++li) {
-            const auto& leg = rig.legs[li];
-            for (int k = 0; k < std::min<int>(leg.joint_count, kMaxChainJoints); ++k) {
-                const int idx = leg.joints[k];
-                if (idx < 0 || idx >= joint_count) return out;
-                const Joint& j = joints[idx];
-                if (validq(j.previous) && qangle(j.previous, j.rot) > 0.002f) {
-                    f.has_previous = true;
-                    break;
-                }
-            }
-        }
     }
-    const float prev_active_weight = state.initialized ? state.active_weight : 0.0f;
+    const float prev_active_weight = state.initialized ? state.active_weight : target_w;
 
     if (!state.initialized) {
         state.initialized = true;
         state.prev_body_pos = f.body_pos;
-        state.smooth_body_pos = f.body_pos;
+        state.smooth_body_pos = {f.body_pos.x, 0.0, f.body_pos.z};  // .y stores time since last yaw step (s).
         state.vel_world = {0.0f, 0.0f, 0.0f};
         state.prev_yaw = cur_yaw;
         state.yaw_rate = 0.0f;
         state.since_move_s = 0.0f;
         state.prev_state_id = f.state_id;
-        state.active_weight = (f.has_previous || is_off_state(rig, f.state_id)) ? 0.0f : std::clamp(f.weight, 0.0f, 1.0f);
+        state.active_weight = target_w;
     } else if (dt > 0.0f) {
-        state.since_move_s += dt;
+        state.since_move_s = std::clamp(state.since_move_s, 0.0f, 10.0f) + dt;
         double dx = f.body_pos.x - state.prev_body_pos.x;
         double dz = f.body_pos.z - state.prev_body_pos.z;
         double dy = f.body_pos.y - state.prev_body_pos.y;
@@ -356,21 +351,31 @@ inline StepOutput step(
             if (v_len > 35.0f) {
                 state.vel_world = mul(state.vel_world, 35.0f / v_len);
             }
-            float dyaw = wrap_pi(cur_yaw - state.prev_yaw);
-            float inst_yaw = std::clamp(dyaw / span, -6.0f, 6.0f);
-            state.yaw_rate += (inst_yaw - state.yaw_rate) * a;
             state.prev_body_pos = f.body_pos;
-            state.prev_yaw = cur_yaw;
             state.since_move_s = 0.0f;
         } else if (state.since_move_s > 0.14f) {
             float decay = std::exp(-dt / 0.08f);
             state.vel_world = mul(state.vel_world, decay);
-            state.yaw_rate *= decay;
             if (len_sq(state.vel_world) < 1e-4f) state.vel_world = {0.0f, 0.0f, 0.0f};
+        }
+        // Track yaw rate independently of horizontal translation so standing turns work
+        // and stepped positions never corrupt smooth yaw (or vice versa).
+        float since_yaw = std::clamp(static_cast<float>(state.smooth_body_pos.y), 0.0f, 10.0f) + dt;
+        float dyaw = wrap_pi(cur_yaw - state.prev_yaw);
+        if (std::fabs(dyaw) > 1e-5f) {
+            float yspan = std::clamp(since_yaw, dt, 0.25f);
+            float inst_yaw = std::clamp(dyaw / yspan, -6.0f, 6.0f);
+            float ay = exp_alpha(10.0f, yspan);
+            state.yaw_rate += (inst_yaw - state.yaw_rate) * ay;
+            state.prev_yaw = cur_yaw;
+            since_yaw = 0.0f;
+        } else if (since_yaw > 0.14f) {
+            state.yaw_rate *= std::exp(-dt / 0.08f);
+            if (std::fabs(state.yaw_rate) < 1e-4f) state.yaw_rate = 0.0f;
         }
         state.smooth_body_pos = {
             state.smooth_body_pos.x + static_cast<double>(state.vel_world.x * dt),
-            f.body_pos.y,
+            static_cast<double>(since_yaw),
             state.smooth_body_pos.z + static_cast<double>(state.vel_world.z * dt),
         };
         double err_x = f.body_pos.x - state.smooth_body_pos.x;
@@ -380,9 +385,7 @@ inline StepOutput step(
         state.smooth_body_pos.z += err_z * pull;
     }
 
-    // Smooth blend in/out on off-states and external weight.
-    const bool off_now = is_off_state(rig, f.state_id) || f.weight <= 1e-4f;
-    const float target_w = off_now ? 0.0f : std::clamp(f.weight, 0.0f, 1.0f);
+    // Smooth blend on off-states and dynamic external weight changes.
     // Kiln accepts one pose for the creature. Finish the slowest requested fade
     // before releasing it, even if some other legs have already caught up.
     const bool fading_out = target_w < state.active_weight;
@@ -422,12 +425,9 @@ inline StepOutput step(
         Vec3d pred_land_world = {};
         Vec3 hinge_axes_par_loc[kMaxChainJoints] = {};
         Vec3 hinge_axes_body[kMaxChainJoints] = {};
-        bool got_known_ray = false;
-        bool got_unknown_ray = false;
     };
     LegWork work[kMaxLegs] = {};
 
-    const float horiz_speed = std::hypot(state.vel_world.x, state.vel_world.z);
     int valid_legs = 0;
 
     for (int li = 0; li < nlegs; ++li) {
@@ -534,7 +534,7 @@ inline StepOutput step(
             ls.land_world = {lw.smooth_foot_x, f.body_pos.y, lw.smooth_foot_z};
             ls.est_land_body_x = lw.clip_foot_body.x;
             ls.est_land_body_z = lw.clip_xform[0].pos.z + (lc.pair_group == 0 ? 0.50f : 0.45f);
-            ls.smooth_ground_y = 0.0f;  // Consecutive Unknown duration (s).
+            ls.smooth_ground_y = 0.0f;  // Time since the last measured contact (s).
             ls.has_smooth_ground = false;
         } else if (lc.rest_foot_height_m <= 1e-4f && lw.clip_foot_body.y < ls.rest_foot_y) {
             ls.rest_foot_y = lw.clip_foot_body.y;
@@ -550,8 +550,8 @@ inline StepOutput step(
                 double ox = 0.0;
                 double oz = 0.0;
                 if (ls.planted_valid) {
-                    float raw_dy_st = static_cast<float>(ls.planted_world.y) + ls.rest_foot_y * f.body_scale.y
-                                      + lw.clip_lift * f.body_scale.y - static_cast<float>(lw.clip_foot_world.y);
+                    float raw_dy_st = static_cast<float>(ls.planted_world.y) + lw.clip_foot_body.y * f.body_scale.y
+                                      - static_cast<float>(lw.clip_foot_world.y);
                     float tilt_st = std::hypot(ls.planted_normal.x, ls.planted_normal.z);
                     float uneven_st = std::max(
                         smoothstep((std::fabs(raw_dy_st) - lt.level_deadzone_m) / 0.05f),
@@ -642,308 +642,245 @@ inline StepOutput step(
         return out;
     }
 
-    // Step 2: Ray queries within the hard kMaxRaysPerFrame (8) budget.
-    const int budget = off_now ? 0 : kMaxRaysPerFrame;
-    int rays_used = 0;
-    bool any_known_ray = false;
-    bool any_unknown_ray = false;
-    bool leg_queried_main[kMaxLegs] = {};
-
-    auto cast_ray = [&](int li, double x, double y_ref, double z, double expected_y, bool accept_near_body, bool obstacle = false) -> GroundSample {
-        if (!query || rays_used >= kMaxRaysPerFrame) return GroundSample{};
-        const LiveTuning& lt = rig.for_leg(li);
-        const float max_gd = std::max(0.0f, lt.max_ground_delta_m);
-        double qx = std::clamp(x, f.body_pos.x - 90.0, f.body_pos.x + 90.0);
-        double qz = std::clamp(z, f.body_pos.z - 90.0, f.body_pos.z + 90.0);
-        double qtop = std::clamp(y_ref + static_cast<double>(std::max(0.0f, lt.ray_start_above_m)),
-                                 f.body_pos.y - 90.0, f.body_pos.y + 90.0);
-        float qspan = std::clamp(lt.ray_max_down_m, 1e-4f, 99.0f);
-        ++rays_used;
-        out.rays_used = rays_used;
-        GroundSample s = query(query_ctx, qx, qtop, qz, qspan);
-        // Slope-entry safeguard: on a far-ahead swinging landing probe, a Miss can mean the
-        // approaching hill rose above qtop (ray started underground). Probe the band [qtop, qtop+max_gd]
-        // once if ray budget allows; genuine cliffs/voids still return Miss.
-        if (!obstacle && accept_near_body && s.status == GroundStatus::Miss &&
-            rays_used < budget && max_gd > 0.05f &&
-            std::hypot(qx - f.body_pos.x, qz - f.body_pos.z) > 1.0) {
-            double qtop_hi = std::clamp(qtop + static_cast<double>(max_gd), f.body_pos.y - 90.0, f.body_pos.y + 90.0);
-            float span_hi = std::clamp(static_cast<float>(qtop_hi - qtop) + 0.05f, 1e-4f, 99.0f);
-            if (qtop_hi > qtop + 0.01) {
-                ++rays_used;
-                out.rays_used = rays_used;
-                GroundSample s2 = query(query_ctx, qx, qtop_hi, qz, span_hi);
-                if (s2.status == GroundStatus::Hit) {
-                    s = s2;
-                }
-            }
+    // Step 2. A landing ray covers both the body-level search and the
+    // projected surface. Spend the budget on new steps before routine refreshes.
+    struct Probe {
+        double x, z, low, high, bottom;
+        Vec3 high_normal;
+        GroundSample hit;
+        bool locked, sampled;
+    };
+    Probe probes[kMaxLegs]{};
+    bool leg_on_clip_fallback[kMaxLegs]{};
+    const double body_y = f.body_pos.y;
+    auto cast_ray = [&](double x, double z, double top, double bottom) -> GroundSample {
+        if (!query || out.rays_used >= kMaxRaysPerFrame || top <= bottom) return {};
+        ++out.rays_used;
+        GroundSample hit = query(query_ctx, x, top, z, static_cast<float>(std::min(100.0, top - bottom)));
+        if (hit.status == GroundStatus::Hit) {
+            if (!std::isfinite(hit.y) || !finite3(hit.normal)) return {};
+            hit.normal = norm_or(hit.normal, {0, 1, 0});
+            if (hit.normal.y < 0) hit.normal = mul(hit.normal, -1.0f);
         }
-        if (s.status == GroundStatus::Hit) {
-            if (!std::isfinite(s.y) || !finite3(s.normal)) {
-                s.status = GroundStatus::Unknown;
-            } else {
-                const double d_exp = std::fabs(static_cast<double>(s.y) - expected_y);
-                const double d_body = std::fabs(static_cast<double>(s.y) - f.body_pos.y);
-                const bool ok_hit = (d_exp <= static_cast<double>(max_gd) + 1e-5) ||
-                                    (accept_near_body && d_body <= static_cast<double>(max_gd) + 1e-5);
-                if (!ok_hit) {
-                    // Roof/gate/pit safeguard: a hit further from the expected ground height
-                    // than max_ground_delta_m counts as Unknown (keeps last plan), never Miss or Hit.
-                    s.status = GroundStatus::Unknown;
-                } else {
-                    s.normal = norm_or(s.normal, {0.0f, 1.0f, 0.0f});
-                    if (s.normal.y < 0.0f) s.normal = mul(s.normal, -1.0f);
-                }
-            }
-        }
-        // A miss on the way to a landing says nothing about the landing.
-        // A miss at the landing itself marks the landing invalid (handled below so a single
-        // missing leg on a multi-leg rig does not drop the other legs' valid plans).
-        if (obstacle) return s;
-        if (s.status == GroundStatus::Miss) {
-            state.legs[li].land_valid = state.legs[li].planted_valid = false;
-        }
-        if (s.status == GroundStatus::Hit || s.status == GroundStatus::Miss) {
-            any_known_ray = true;
-            work[li].got_known_ray = true;
-        } else {
-            any_unknown_ray = true;
-            work[li].got_unknown_ray = true;
-        }
-        return s;
+        return hit;
     };
 
-    // Expected ground height and ray start reference:
-    //   - Same-spot refresh (planted or close re-probe of current landing): last plan height;
-    //     ray start stays on that measured plane (low on flat for roofs/gates, never underground on slopes).
-    //   - Legitimately new future landing: expected height projected along the measured slope * distance
-    //     (no artificial cap on what the slope gives, while on flat ground proj_dy == 0 keeps the exact
-    //     low start below roofs and gates).
-    auto expected_land_y = [&](int li, double qx, double qz, bool force_new, double& out_ray_ref_y, bool& out_is_new) -> double {
-        const LegState& ls = state.legs[li];
-        const LiveTuning& lt = rig.for_leg(li);
-        out_ray_ref_y = f.body_pos.y;
-        out_is_new = true;
-        if (!force_new && ls.land_valid) {
-            double dh = std::hypot(qx - ls.land_world.x, qz - ls.land_world.z);
-            if (dh < 0.75) {
-                out_ray_ref_y = ls.land_world.y;
-                out_is_new = false;
-                return ls.land_world.y;
-            }
+    // Use only contacts measured before this frame. A leg with its own ground
+    // uses its own plane; other planted legs contribute only their slope grade
+    // around body_y so a ledge under one leg never widens another leg's band.
+    auto include_plane = [&](Probe& p, const LegState& source, bool slope_only) {
+        if (!source.land_valid) return;
+        const Vec3& n = source.land_normal;
+        double y = slope_only ? body_y : source.land_world.y;
+        const double sx = slope_only ? f.body_pos.x : source.land_world.x;
+        const double sz = slope_only ? f.body_pos.z : source.land_world.z;
+        if (n.y > 0.5f) {
+            y -= ((p.x - sx) * n.x + (p.z - sz) * n.z) / n.y;
         }
-        float proj_dy = 0.0f;
-        if (horiz_speed > 0.5f) {
-            double dx = qx - f.body_pos.x;
-            double dz = qz - f.body_pos.z;
-            float d_along = static_cast<float>((dx * state.vel_world.x + dz * state.vel_world.z) / horiz_speed);
-            float vel_grade = std::clamp(state.vel_world.y / horiz_speed, -1.5f, 1.5f);
-            Vec3 body_fwd = qrot(f.body_rot, {0.0f, 0.0f, 1.0f});
-            float body_fh = std::hypot(body_fwd.x, body_fwd.z);
-            float body_grade = (body_fh > 0.25f) ? std::clamp(body_fwd.y / body_fh, -1.5f, 1.5f) : 0.0f;
-            float grade = (d_along > 0.0f && body_grade > 0.02f && body_grade > vel_grade) ? body_grade : vel_grade;
-            proj_dy = std::clamp(grade * d_along, -25.0f, 25.0f);
+        y = std::clamp(y, body_y - 20.0, body_y + 20.0);
+        p.low = std::min(p.low, y);
+        if (y > p.high) {
+            p.high = y;
+            p.high_normal = n;
         }
-        double exp_y = f.body_pos.y + static_cast<double>(proj_dy);
-        if (proj_dy > 0.0f) {
-            out_ray_ref_y = exp_y;
-        } else if (proj_dy < -0.5f) {
-            // On steep sustained downhills where a body-level ray would stop short above the slope,
-            // shift the start down only enough to reach below exp_y.
-            double cur_bottom = f.body_pos.y + static_cast<double>(lt.ray_start_above_m - lt.ray_max_down_m);
-            if (cur_bottom > exp_y - 0.35) {
-                out_ray_ref_y = exp_y + static_cast<double>(lt.ray_max_down_m - lt.ray_start_above_m) - 0.35;
-            }
-        }
-        return exp_y;
+    };
+    auto in_band = [](const Probe& p, const GroundSample& hit, const LiveTuning& lt) {
+        return hit.status == GroundStatus::Hit &&
+               hit.y >= p.low - lt.max_ground_delta_m - 1e-5 &&
+               hit.y <= p.high + lt.max_ground_delta_m + 1e-5;
+    };
+    // A surface lower than ~75% of this leg's standing hip height (capped below
+    // a 1.05 m low roof on tall mounts) is a walkable step/platform, not a roof.
+    auto roof_up = [&](int li) -> double {
+        const auto& lt = rig.for_leg(li);
+        const float hip_h = std::max(0.0f, (work[li].clip_xform[0].pos.y - state.legs[li].rest_foot_y) * f.body_scale.y);
+        return static_cast<double>(std::max(lt.max_target_up_m, std::min(0.75f * hip_h, 0.98f * f.body_scale.y)));
     };
 
-    auto apply_land_hit = [&](int li, const GroundSample& gs, bool immediate) {
-        LegState& ls = state.legs[li];
-        LegWork& lw = work[li];
-        const LiveTuning& lt = rig.for_leg(li);
-        if (gs.status == GroundStatus::Hit) {
-            if (immediate || !ls.land_valid || !ls.has_smooth_ground) {
-                ls.land_world = {lw.pred_land_world.x, static_cast<double>(gs.y), lw.pred_land_world.z};
-                ls.land_normal = gs.normal;
-                ls.land_valid = true;
-                ls.has_smooth_ground = true;
-            } else {
-                float lock_fade = (lt.lock_phase > 1e-5f)
-                    ? std::clamp(1.0f - lw.swing_u / lt.lock_phase, 0.0f, 1.0f)
-                    : 0.0f;
-                float a = exp_alpha(lt.target_smooth_rate * lock_fade, dt);
-                ls.land_world.x = lw.pred_land_world.x;
-                ls.land_world.z = lw.pred_land_world.z;
-                ls.land_world.y += (static_cast<double>(gs.y) - ls.land_world.y) * static_cast<double>(a);
-                ls.land_normal = norm_or(add(ls.land_normal, mul(sub(gs.normal, ls.land_normal), a)), {0.0f, 1.0f, 0.0f});
-            }
+    // Prepare all search intervals before changing any contact history.
+    for (int li = 0; !off_now && li < nlegs; ++li) {
+        const auto& ls = state.legs[li];
+        const auto& lw = work[li];
+        const auto& lt = rig.for_leg(li);
+        auto& p = probes[li];
+        const float lock_limit_s = std::max(ls.est_swing_dur_s, lt.plan_ahead_s) + 0.5f;
+        const double lock_dist = std::hypot(ls.land_world.x - f.body_pos.x, ls.land_world.z - f.body_pos.z);
+        p.locked = !ls.planted && ls.land_valid && ls.has_smooth_ground &&
+                   lw.swing_u >= lt.lock_phase && ls.swing_time_s <= lock_limit_s && lock_dist <= 5.5;
+        const Vec3d& point = ls.planted ? lw.clip_foot_world : (p.locked ? ls.land_world : lw.pred_land_world);
+        p.x = std::clamp(point.x, f.body_pos.x - 90.0, f.body_pos.x + 90.0);
+        p.z = std::clamp(point.z, f.body_pos.z - 90.0, f.body_pos.z + 90.0);
+        p.low = p.high = body_y;
+        p.high_normal = {0.0f, 1.0f, 0.0f};
+        if (ls.land_valid) include_plane(p, ls, false);
+        for (int j = 0; j < nlegs; ++j) {
+            if (j != li && state.legs[j].planted) include_plane(p, state.legs[j], true);
+        }
+        p.bottom = p.low + lt.ray_start_above_m - lt.ray_max_down_m;
+    }
+    auto spare = [&]() { return !off_now && out.rays_used < kMaxRaysPerFrame; };
+    auto next_leg = [&](int k) { return (state.rr_cursor + k) % nlegs; };
+    // Every main ray resolves potential roofs immediately before anything uses it:
+    //  1. hit <= body_y + roof_up: ground (step/platform/local slope).
+    //  2. Otherwise cast below: if no ray left, defer (never accept unchecked roof).
+    //  3. Below in band: prefer the surface nearer expected ground (continuing slope
+    //     at p.high when normal matches, or floor near body_y).
+    //  4. Below Miss -> solid hill; below Unknown -> keep only near p.high.
+    auto measure = [&](int li) {
+        auto& p = probes[li];
+        const auto& lt = rig.for_leg(li);
+        p.hit = cast_ray(p.x, p.z, p.high + lt.ray_start_above_m, p.bottom);
+        p.sampled = true;
+        const double ru = roof_up(li);
+        if (p.hit.status != GroundStatus::Hit || p.hit.y <= body_y + ru) return;
+        if (!spare()) {
+            p.hit = {};
+            return;
+        }
+        const GroundSample below = cast_ray(p.x, p.z, p.hit.y - 0.02, p.bottom);
+        if (in_band(p, below, lt)) {
+            const bool on_slope = p.high > body_y + ru &&
+                                  (dot(p.hit.normal, p.high_normal) > 0.992f || below.y < body_y - ru);
+            const double d_top = on_slope
+                ? std::min(std::fabs(p.hit.y - body_y), std::fabs(p.hit.y - p.high))
+                : std::fabs(p.hit.y - body_y);
+            const double d_bot = on_slope
+                ? std::min(std::fabs(below.y - body_y), std::fabs(below.y - p.high))
+                : std::fabs(below.y - body_y);
+            if (d_bot + 1e-4 < d_top) p.hit = below;
+        } else if (below.status == GroundStatus::Unknown &&
+                   std::fabs(p.hit.y - p.high) > lt.max_target_up_m) {
+            p.hit = {};
         }
     };
 
-    // Pass 2a: Just-lifted legs (immediate landing probe).
-    for (int li = 0; li < nlegs && rays_used < budget; ++li) {
-        if (!work[li].valid || !work[li].just_lifted) continue;
-        double ray_ref_y = f.body_pos.y;
-        bool is_new = true;
-        double exp_y = expected_land_y(li, work[li].pred_land_world.x, work[li].pred_land_world.z, true, ray_ref_y, is_new);
-        GroundSample gs = cast_ray(li, work[li].pred_land_world.x, ray_ref_y, work[li].pred_land_world.z, exp_y, is_new);
-        apply_land_hit(li, gs, true);
-        leg_queried_main[li] = true;
+    // 2a. New and moving landings, including first contact after a reset.
+    // Prioritize legs without a fresh contact so 8-leg climbs alternate every frame.
+    auto needs_2a = [&](int li) {
+        return !work[li].was_init || work[li].just_landed ||
+               (!state.legs[li].planted && !probes[li].locked);
+    };
+    for (int pass = 0; pass < 2 && spare(); ++pass) {
+        for (int k = 0; k < nlegs && spare(); ++k) {
+            const int li = next_leg(k);
+            if (probes[li].sampled || !needs_2a(li)) continue;
+            const bool stale = !work[li].was_init || !state.legs[li].land_valid ||
+                               state.legs[li].smooth_ground_y > 0.0f;
+            if ((pass == 0) == stale) measure(li);
+        }
     }
 
-    // Pass 2b: Active swinging legs before lock_phase (or missing landing target / pending first swing hit).
-    for (int k = 0; k < nlegs && rays_used < budget; ++k) {
-        int li = (state.rr_cursor + k) % nlegs;
-        const LiveTuning& lt = rig.for_leg(li);
-        if (!work[li].valid || leg_queried_main[li] || state.legs[li].planted) continue;
-        if (work[li].swing_u >= lt.lock_phase && state.legs[li].land_valid && state.legs[li].has_smooth_ground) {
-            // Keep checking the fixed destination: a Hit confirms without moving it,
-            // a Miss releases it, and an Unknown advances the per-leg 0.25 s grace timer.
-            const Vec3d& point = state.legs[li].land_world;
-            cast_ray(li, point.x, point.y, point.z, point.y, false, false);
-            leg_queried_main[li] = true;
+    // 2b. Check clearance early, before locked feet can spend the budget.
+    // One point per swinging leg per pass, rotating the first leg each frame.
+    auto clearance = [&]() {
+        static constexpr float fraction[3] = {0.30f, 0.55f, 0.75f};
+        for (int k = 0; k < nlegs && spare(); ++k) {
+            const int li = next_leg(k);
+            auto& ls = state.legs[li];
+            const auto& p = probes[li];
+            const auto& lt = rig.for_leg(li);
+            if (ls.planted || p.locked || !p.sampled || !in_band(p, p.hit, lt) ||
+                ls.probe_step >= 3 || work[li].swing_u >= 0.45f) continue;
+            const float u = fraction[ls.probe_step++];
+            const double x = ls.lift_world_x + (p.x - ls.lift_world_x) * u;
+            const double z = ls.lift_world_z + (p.z - ls.lift_world_z) * u;
+            const double y = ls.lift_world_y + (p.hit.y - ls.lift_world_y) * u;
+            const double top = std::max(body_y, y) + lt.ray_start_above_m;
+            const auto hit = cast_ray(x, z, top, std::min(body_y, y) + lt.ray_start_above_m - lt.ray_max_down_m);
+            if (hit.status == GroundStatus::Hit && hit.y <= std::max(body_y, y) + roof_up(li) &&
+                std::fabs(hit.y - y) <= lt.max_ground_delta_m && (!ls.has_mid_ground || hit.y > ls.max_mid_ground_y)) {
+                ls.max_mid_ground_y = hit.y;
+                ls.has_mid_ground = true;
+            }
+        }
+    };
+    clearance();
+
+    // 2c. Reacquire lost or aging support, then confirm locked swings and
+    // refresh planted contacts with the remaining rays.
+    for (int k = 0; k < nlegs && spare(); ++k) {
+        const int li = next_leg(k);
+        const auto& ls = state.legs[li];
+        if (!probes[li].sampled && (!ls.land_valid || ls.smooth_ground_y > 0.0f)) measure(li);
+    }
+    for (int k = 0; k < nlegs && spare(); ++k) {
+        const int li = next_leg(k);
+        if (!probes[li].sampled) measure(li);
+    }
+    clearance();
+    clearance();
+    state.rr_cursor = static_cast<uint8_t>((state.rr_cursor + 1) % nlegs);
+
+    // 2d. A Miss immediately withdraws the published contact. The pose may
+    // coast on the last measured support for the same grace time as Unknown.
+    // An expired or cold-unsupported leg stays on its clip while neighbours work.
+    bool supported = false;
+    for (int li = 0; !off_now && li < nlegs; ++li) {
+        auto& ls = state.legs[li];
+        const auto& lw = work[li];
+        const auto& lt = rig.for_leg(li);
+        const auto& p = probes[li];
+        const auto& hit = p.hit;
+        if (!in_band(p, hit, lt)) {
+            if (hit.status == GroundStatus::Miss) ls.land_valid = false;
+            ls.smooth_ground_y += dt > 0.0f ? dt : 1.0f / 60.0f;
+            if (!lw.was_init || ls.smooth_ground_y > kUnknownTimeoutS + 1e-6f) {
+                ls.smooth_ground_y = kUnknownTimeoutS + 0.01f;
+                ls.land_valid = ls.planted_valid = ls.has_smooth_ground = false;
+                ls.land_world = {lw.clip_foot_world.x, body_y, lw.clip_foot_world.z};
+                ls.land_normal = {0, 1, 0};
+                leg_on_clip_fallback[li] = true;
+            } else {
+                supported = true;
+            }
             continue;
         }
-        double ray_ref_y = f.body_pos.y;
-        bool is_new = true;
-        double exp_y = expected_land_y(li, work[li].pred_land_world.x, work[li].pred_land_world.z, false, ray_ref_y, is_new);
-        GroundSample gs = cast_ray(li, work[li].pred_land_world.x, ray_ref_y, work[li].pred_land_world.z, exp_y, is_new);
-        apply_land_hit(li, gs, false);
-        leg_queried_main[li] = true;
-    }
-
-    // Pass 2c: Planted legs missing ground or just landed.
-    for (int k = 0; k < nlegs && rays_used < budget; ++k) {
-        int li = (state.rr_cursor + k) % nlegs;
-        LegState& ls = state.legs[li];
-        if (!work[li].valid || leg_queried_main[li] || !ls.planted) continue;
-        if (ls.planted_valid && !work[li].just_landed && horiz_speed > 0.25f) continue;
-        double exp_y = ls.land_valid ? ls.land_world.y : f.body_pos.y;
-        double ray_ref_y = ls.land_valid ? std::max(f.body_pos.y, ls.land_world.y) : f.body_pos.y;
-        GroundSample gs = cast_ray(li, work[li].clip_foot_world.x, ray_ref_y, work[li].clip_foot_world.z, exp_y, false);
-        if (gs.status == GroundStatus::Hit) {
-            const LiveTuning& lt = rig.for_leg(li);
-            if (!ls.planted_valid || work[li].just_landed) {
-                ls.planted_world = {work[li].smooth_foot_x, static_cast<double>(gs.y), work[li].smooth_foot_z};
-                ls.planted_normal = gs.normal;
-                ls.planted_valid = true;
+        supported = true;
+        ls.smooth_ground_y = 0.0f;
+        if (ls.planted) {
+            if (!ls.planted_valid || !ls.land_valid || lw.just_landed) {
+                ls.planted_world = {lw.smooth_foot_x, hit.y, lw.smooth_foot_z};
+                ls.planted_normal = hit.normal;
             } else {
-                float a = exp_alpha(std::max(0.0f, lt.stance_ground_rate), dt);
-                ls.planted_world.y += (static_cast<double>(gs.y) - ls.planted_world.y) * static_cast<double>(a);
-                ls.planted_normal = norm_or(add(ls.planted_normal, mul(sub(gs.normal, ls.planted_normal), a)), {0.0f, 1.0f, 0.0f});
+                const float a = exp_alpha(lt.stance_ground_rate, dt);
+                ls.planted_world.y += (hit.y - ls.planted_world.y) * a;
+                ls.planted_normal = norm_or(add(ls.planted_normal, mul(sub(hit.normal, ls.planted_normal), a)), {0, 1, 0});
             }
-            ls.land_world = ls.planted_world;
-            ls.land_normal = ls.planted_normal;
-            ls.land_valid = true;
+            ls.planted_valid = true;
+            ls.land_world = {p.x, hit.y, p.z};
+            ls.land_normal = hit.normal;
+        } else if (!p.locked) {
+            // Publish a single consistent first contact. The existing vertical
+            // filter and the angular limits below move the actual foot to it.
+            const float fade = (lt.lock_phase > 1e-5f && lw.swing_u < lt.lock_phase)
+                ? std::max(0.0f, 1.0f - lw.swing_u / lt.lock_phase) : 1.0f;
+            const float a = ls.land_valid && ls.has_smooth_ground ? exp_alpha(lt.target_smooth_rate * fade, dt) : 1.0f;
+            ls.land_world = {p.x, ls.land_world.y + (hit.y - ls.land_world.y) * a, p.z};
+            ls.land_normal = norm_or(add(ls.land_normal, mul(sub(hit.normal, ls.land_normal), a)), {0, 1, 0});
+            ls.has_smooth_ground = true;
         }
-        leg_queried_main[li] = true;
+        ls.land_valid = true;
     }
+    if (!off_now && !supported) return out;
 
-    // Pass 2d: Early mid-swing obstacle probes (complete all 3 chord probes at u ~ 0 so clearance
-    // is known BEFORE the foot rises — eliminates mid-swing elevation jumps!).
-    static constexpr float kMidFrac[3] = {0.30f, 0.55f, 0.75f};
-    for (int pass = 0; pass < 3 && rays_used < budget; ++pass) {
-        for (int k = 0; k < nlegs && rays_used < budget; ++k) {
-            int li = (state.rr_cursor + k) % nlegs;
-            LegState& ls = state.legs[li];
-            if (!work[li].valid || ls.planted || !ls.land_valid) continue;
-            if (ls.probe_step >= 3 || work[li].swing_u >= 0.45f) continue;
-            float frac = kMidFrac[ls.probe_step];
-            ls.probe_step = static_cast<uint8_t>(ls.probe_step + 1);
-            double px = ls.lift_world_x + (ls.land_world.x - ls.lift_world_x) * static_cast<double>(frac);
-            double pz = ls.lift_world_z + (ls.land_world.z - ls.lift_world_z) * static_cast<double>(frac);
-            double chord_y = static_cast<double>(ls.lift_world_y) + (ls.land_world.y - static_cast<double>(ls.lift_world_y)) * static_cast<double>(frac);
-            GroundSample gs = cast_ray(li, px, chord_y, pz, chord_y, true, true);
-            if (gs.status == GroundStatus::Hit) {
-                if (!ls.has_mid_ground || gs.y > ls.max_mid_ground_y) {
-                    ls.max_mid_ground_y = gs.y;
-                    ls.has_mid_ground = true;
-                }
-            }
-        }
-    }
-
-    // Pass 2e: Any remaining budget refreshes planted legs (tracks terrain under stationary/slow feet).
-    for (int k = 0; k < nlegs && rays_used < budget; ++k) {
-        int li = (state.rr_cursor + k) % nlegs;
-        LegState& ls = state.legs[li];
-        if (!work[li].valid || leg_queried_main[li] || !ls.planted) continue;
-        double exp_y = ls.land_valid ? ls.land_world.y : f.body_pos.y;
-        double ray_ref_y = ls.land_valid ? std::max(f.body_pos.y, ls.land_world.y) : f.body_pos.y;
-        GroundSample gs = cast_ray(li, work[li].clip_foot_world.x, ray_ref_y, work[li].clip_foot_world.z, exp_y, false);
-        if (gs.status == GroundStatus::Hit) {
-            const LiveTuning& lt = rig.for_leg(li);
-            float a = exp_alpha(std::max(0.0f, lt.stance_ground_rate), dt);
-            if (!ls.planted_valid) {
-                ls.planted_world = {work[li].smooth_foot_x, static_cast<double>(gs.y), work[li].smooth_foot_z};
-                ls.planted_normal = gs.normal;
-                ls.planted_valid = true;
-            } else {
-                ls.planted_world.y += (static_cast<double>(gs.y) - ls.planted_world.y) * static_cast<double>(a);
-                ls.planted_normal = norm_or(add(ls.planted_normal, mul(sub(gs.normal, ls.planted_normal), a)), {0.0f, 1.0f, 0.0f});
-            }
-            ls.land_world = ls.planted_world;
-            ls.land_normal = ls.planted_normal;
-            ls.land_valid = true;
-        }
-        leg_queried_main[li] = true;
-    }
-
-    state.rr_cursor = static_cast<uint8_t>((state.rr_cursor + 1) % nlegs);
-    out.rays_used = rays_used;
-
-    // Unknown ground grace period (0.25 s) and single-leg Miss resilience:
-    //   - A single Unknown ray keeps that leg's last plan for up to 0.25 s; once a leg is in
-    //     Unknown, its timer keeps advancing even past lock_phase until a known ray arrives.
-    //   - Cold Unknown/Miss or all-legs Miss returns inactive immediately.
-    //   - If a single warmed leg loses ground via Miss while other legs still have valid ground,
-    //     that leg stays on its clip plane instead of dropping the whole creature's plan.
-    int valid_land_legs = 0;
-    double neighbor_land_y_sum = 0.0;
-    for (int li = 0; li < nlegs; ++li) {
-        if (state.legs[li].land_valid) {
-            ++valid_land_legs;
-            neighbor_land_y_sum += state.legs[li].land_world.y;
-        }
-    }
-    bool leg_on_clip_fallback[kMaxLegs] = {};
-    for (int li = 0; li < nlegs; ++li) {
-        LegState& ls = state.legs[li];
-        if (!ls.land_valid) {
-            // Only allow single-leg clip fallback when warmed, explicitly Miss (not cold Unknown),
-            // and at least one other leg still holds a valid ground plan.
-            if (!off_now && work[li].was_init && work[li].got_known_ray && valid_land_legs > 0) {
-                leg_on_clip_fallback[li] = true;
-                double est_y = neighbor_land_y_sum / static_cast<double>(valid_land_legs);
-                ls.land_world = {work[li].clip_foot_world.x, est_y, work[li].clip_foot_world.z};
-                ls.land_normal = {0.0f, 1.0f, 0.0f};
-                ls.planted_valid = false;
-                ls.land_valid = true;
-            } else {
-                return out;
-            }
-        }
-        if (off_now) continue;
-        if (work[li].got_known_ray) {
-            ls.smooth_ground_y = 0.0f;
-        } else if (!query || work[li].got_unknown_ray || ls.smooth_ground_y > 0.0f || (!any_known_ray && any_unknown_ray)) {
-            ls.smooth_ground_y += (dt > 0.0f ? dt : (1.0f / 60.0f));
-        }
-        if (ls.smooth_ground_y > kUnknownTimeoutS + 1e-6f) return out;
-    }
 
     out.active = true;
 
     // Step 3: Solve each leg's target trajectory and anatomical coupled hinges.
+    uint8_t max_pair_group = 0;
+    for (int li = 0; li < nlegs; ++li) {
+        if (work[li].valid && rig.legs[li].pair_group > max_pair_group) {
+            max_pair_group = rig.legs[li].pair_group;
+        }
+    }
     float fore_y_sum = 0.0f, fore_z_sum = 0.0f;
     int fore_n = 0;
     float hind_y_sum = 0.0f, hind_z_sum = 0.0f;
     int hind_n = 0;
-    float left_y_sum = 0.0f, left_x_sum = 0.0f;
-    int left_n = 0;
-    float right_y_sum = 0.0f, right_x_sum = 0.0f;
-    int right_n = 0;
+    float leg_land_dy[kMaxLegs] = {};
+    float leg_land_x[kMaxLegs] = {};
+    float leg_land_z[kMaxLegs] = {};
+    bool leg_in_plan[kMaxLegs] = {};
 
     for (int li = 0; li < nlegs; ++li) {
         const LegConfig& lc = rig.legs[li];
@@ -962,7 +899,14 @@ inline StepOutput step(
 
         if (!off_now && ls.land_valid && !leg_on_clip_fallback[li]) {
             Vec3 land_b = world_to_body(f, ls.land_world);
-            if (lc.pair_group == 0) {
+            leg_land_dy[li] = lo.land_dy;
+            leg_land_x[li] = land_b.x;
+            leg_land_z[li] = land_b.z;
+            leg_in_plan[li] = true;
+            // Symmetric fore/hind split across 2..8 legs: 0 vs 1 for 4-leg mounts, 0,1 vs 2,3 for 8-leg mounts.
+            const bool is_fore = (static_cast<int>(lc.pair_group) * 2 < static_cast<int>(max_pair_group)) ||
+                                 (static_cast<int>(lc.pair_group) * 2 == static_cast<int>(max_pair_group) && land_b.z >= 0.0f);
+            if (is_fore) {
                 fore_y_sum += lo.land_dy;
                 fore_z_sum += land_b.z;
                 ++fore_n;
@@ -970,15 +914,6 @@ inline StepOutput step(
                 hind_y_sum += lo.land_dy;
                 hind_z_sum += land_b.z;
                 ++hind_n;
-            }
-            if (lc.side == 0) {
-                left_y_sum += lo.land_dy;
-                left_x_sum += land_b.x;
-                ++left_n;
-            } else {
-                right_y_sum += lo.land_dy;
-                right_x_sum += land_b.x;
-                ++right_n;
             }
         }
 
@@ -1055,22 +990,18 @@ inline StepOutput step(
             }
         }
 
-        // Enter and leave with the actual local rotations, not an estimate
-        // of one fold angle. A previous pose can differ at just one hinge.
-        const bool re_entering = lw.has_prev_chain && prev_active_weight < target_w;
-        const auto transition = [&](const Quat* target, int last) {
-            const float part = off_now ? 1.0f - state.active_weight / prev_active_weight
-                : (state.active_weight - prev_active_weight) / (target_w - prev_active_weight);
+        if (off_now) {
+            const float part = (prev_active_weight > 1e-6f)
+                ? std::clamp(1.0f - state.active_weight / prev_active_weight, 0.0f, 1.0f)
+                : 1.0f;
+            const int last = std::max(lw.ankle, lw.count - 2);
             for (int k = 0; k <= last; ++k) {
                 Joint& j = joints[lc.joints[k]];
-                Quat q = qslerp(j.previous, target ? target[k] : j.rot, std::clamp(part, 0.0f, 1.0f));
+                Quat q = qslerp(j.previous, j.rot, part);
                 if (k == 0) {
                     float hip_lim = (lc.max_hip_swing_deg > 0.05f ? lc.max_hip_swing_deg - 0.02f : lc.max_hip_swing_deg) * kDegToRad;
                     q = qmul(qclamp_angle(qmul(q, qconj(j.rot)), hip_lim), j.rot);
                 } else if (k + 1 < lw.count) {
-                    // Interpolation can leave the allowed bend, especially on a
-                    // non-planar chain. Check in parent (k-1)'s local frame about
-                    // the carried hinge axis (exact match with Kiln's final check).
                     const auto& lim = lc.hinges[k];
                     Vec3 axis = lw.hinge_axes_par_loc[k];
                     Vec3 incoming = mul3(lw.clip_xform[k - 1].scale, j.pos);
@@ -1084,15 +1015,14 @@ inline StepOutput step(
                 }
                 j.rot = qnorm(q);
             }
-        };
-        if (off_now) {
-            transition(nullptr, std::max(lw.ankle, lw.count - 2));
             continue;
         }
 
         // Determine desired world foot position, ground normal, and continuous slope_blend.
         const float sole_h_world = ls.rest_foot_y * f.body_scale.y;
-        const float clip_lift_world = lw.clip_lift * f.body_scale.y;
+        // A blended clip can dip below its measured rest height. Keep that signed
+        // offset so flat ground does not create artificial lift or stance pull.
+        const float clip_lift_world = (lw.clip_foot_body.y - ls.rest_foot_y) * f.body_scale.y;
 
         Vec3d target_foot_world = lw.clip_foot_world;
         Vec3 target_normal = {0.0f, 1.0f, 0.0f};
@@ -1133,7 +1063,7 @@ inline StepOutput step(
                 target_foot_world.z = lw.clip_foot_world.z + pull_z * static_cast<double>(xz_lock);
             }
             target_foot_world.y = static_cast<double>(desired_y);
-        } else if (!leg_on_clip_fallback[li] && !ls.planted && ls.land_valid) {
+        } else if (!leg_on_clip_fallback[li] && !ls.planted) {
             const float u = lw.swing_u;
             const float arc_sm = std::clamp(lt.swing_arc_smooth, 0.0f, 1.0f);
             const float arc_u = (1.0f - arc_sm) * u + arc_sm * smoothstep(u);
@@ -1197,13 +1127,25 @@ inline StepOutput step(
 
         slope_blend *= std::clamp(lt.foot_slope_weight, 0.0f, 1.0f);
 
-        // A real swinging leg stays gathered through early/mid swing and only opens beyond
-        // the clip toward a lower target in the final stretch before touchdown (from lock_phase on).
+        // A real non-sprawling swinging leg stays gathered through mid-swing and opens toward
+        // a lower target smoothly in the final stretch before touchdown, while keeping lift-off
+        // continuous with any existing downward stance offset (no 1 -> 0 snap at u = 0).
+        // Start opening earlier only when the landing itself is below the body (trough/descent),
+        // never when climbing onto a higher landing where early opening fights touchdown flexion.
+        // Sprawling legs step continuously toward y_base across the whole swing.
         float swing_open_w = 1.0f;
-        if (!ls.planted) {
-            float open_start = std::clamp(lt.lock_phase, 0.0f, 0.95f);
-            float open_span = std::max(1.0f - open_start, 0.05f);
-            swing_open_w = smoothstep((lw.swing_u - open_start) / open_span);
+        if (!ls.planted && !lc.sprawling) {
+            float rel_p = std::clamp(lt.stance_release_phase, 1e-5f, 0.5f);
+            float lift_open = (1.0f - smoothstep(lw.swing_u / rel_p)) * smoothstep(-ls.smooth_y_err / 0.04f);
+            float lock_p = std::clamp(lt.lock_phase, 0.0f, 0.95f);
+            float lower_w = ls.land_valid
+                ? smoothstep((static_cast<float>(f.body_pos.y - ls.land_world.y) - 0.02f) / 0.08f)
+                : 0.0f;
+            float early_start = std::clamp(lock_p * 0.72f, rel_p, 0.85f);
+            float open_start = lock_p + (early_start - lock_p) * lower_w;
+            float open_end = 1.0f - 0.05f * lower_w;
+            float land_open = smoothstep((lw.swing_u - open_start) / std::max(open_end - open_start, 0.05f));
+            swing_open_w = std::max(lift_open, land_open);
         }
 
         // Soft cap and filter vertical delta relative to clip foot.
@@ -1234,7 +1176,6 @@ inline StepOutput step(
             std::fabs(ls.prev_fold_s) < 1e-3f &&
             qangle(ls.prev_aim_delta, {0, 0, 0, 1}) < 1e-4f &&
             qangle(ls.prev_foot_delta, {0, 0, 0, 1}) < 1e-4f) {
-            if (re_entering) transition(nullptr, std::max(lw.ankle, lw.count - 2));
             continue;
         }
 
@@ -1256,23 +1197,6 @@ inline StepOutput step(
         }
 
         Vec3 want_vec = sub(target_ankle_body, hip_body);
-        if (lc.sprawling) {
-            // Preserve outward reptile/arachnid sprawl on deep downward reach into troughs
-            // so ball-hip legs never pull straight down beneath the belly like mammal stilts.
-            Vec3 clip_vec = sub(clip_ankle_body, hip_body);
-            if (want_vec.y < clip_vec.y - 0.01f) {
-                Vec3 clip_h{clip_vec.x, 0.0f, clip_vec.z};
-                float clip_out = len(clip_h);
-                if (clip_out > 0.05f) {
-                    Vec3 out_dir = mul(clip_h, 1.0f / clip_out);
-                    float want_out = dot({want_vec.x, 0.0f, want_vec.z}, out_dir);
-                    float min_out = 0.72f * clip_out;
-                    if (want_out < min_out) {
-                        want_vec = add(want_vec, mul(out_dir, min_out - want_out));
-                    }
-                }
-            }
-        }
         const float want_dist_raw = len(want_vec);
 
         float total_chain_len = 0.0f;
@@ -1412,9 +1336,10 @@ inline StepOutput step(
             } else {
                 target_s = s_zero;
             }
-            // Do not open beyond the clip in early/mid swing; extend only from lock_phase on.
-            if (!ls.planted && target_s < 0.0f) {
-                target_s *= swing_open_w;
+            // Do not lengthen beyond clip reach in mid-swing; decide strictly by reach
+            // (d_want > d_clip), not sign of target_s, so a reversed wide hinge still folds!
+            if (!ls.planted && d_want > d_clip + 1e-4f) {
+                target_s = s_zero + (target_s - s_zero) * swing_open_w;
             }
             target_s = std::clamp(target_s, s_open_sat, s_fold_sat);
         }
@@ -1424,14 +1349,14 @@ inline StepOutput step(
         // motion (e.g. closing while the clip opens over a crest) uses full max_fold_deg_per_s.
         if (dt > 0.0f) {
             float max_ds = lt.max_fold_deg_per_s * dt;
-            if (lw.has_prev_chain && !re_entering && has_fold_dof) {
+            if (lw.has_prev_chain && has_fold_dof) {
                 float dir_s = target_s - ls.prev_fold_s;
                 for (int k = 1; k < lw.ankle; ++k) {
                     float w = eff_weight[k];
                     if (std::fabs(w) <= 1e-4f) continue;
                     float est_prev_clip = prev_ang_deg[k] - w * ls.prev_fold_s;
                     float d_clip_k = clip_ang_deg[k] - est_prev_clip;
-                    if (w * dir_s * d_clip_k > 0.0f && std::fabs(d_clip_k) > 0.6f) {
+                    if (w * dir_s * d_clip_k > 0.0f && std::fabs(d_clip_k) > 10.0f * dt) {
                         float min_rate = std::max(0.0f, lt.min_fold_deg_per_s);
                         float clip_share = std::clamp(lt.clip_fold_speed_share, 0.0f, 1.0f);
                         float budget = std::max(
@@ -1452,7 +1377,22 @@ inline StepOutput step(
         if (has_fold_dof && !in_reach(actual_reach)) {
             float bad = ls.prev_fold_s;
             float good = std::clamp(0.0f, s_open_sat, s_fold_sat);
-            if (!in_reach(eval_fold(good, f_pos, f_rot, f_loc))) {
+            if (lw.ankle == 2) {
+                // Both bends may reach the same point. For an overextended knee,
+                // bracket the root on the side last displayed, even if the clip
+                // just crossed straight. Open a short leg only toward straight.
+                const float w = eff_weight[1];
+                if (actual_reach < lc.min_reach_m) {
+                    good = std::clamp(-clip_ang_deg[1] / w, s_open_sat, s_fold_sat);
+                } else {
+                    const float prior = lw.has_prev_chain && std::fabs(prev_ang_deg[1]) > 0.001f
+                        ? prev_ang_deg[1] : clip_ang_deg[1];
+                    const bool lower = prior * w < 0.0f;
+                    good = lower ? s_open_sat : s_fold_sat;
+                    if (eval_fold(good, f_pos, f_rot, f_loc) > lc.max_reach_m + 0.0005f)
+                        good = lower ? s_fold_sat : s_open_sat;
+                }
+            } else if (!in_reach(eval_fold(good, f_pos, f_rot, f_loc))) {
                 good = (actual_reach < lc.min_reach_m) ? s_open_sat : s_fold_sat;
             }
             for (int iter = 0; iter < 12; ++iter) {
@@ -1477,6 +1417,42 @@ inline StepOutput step(
         Vec3 folded_vec = sub(f_pos[lw.ankle], f_pos[0]);
         float max_hip_rad = (lc.max_hip_swing_deg > 0.05f ? lc.max_hip_swing_deg - 0.02f : lc.max_hip_swing_deg) * kDegToRad;
         Quat target_aim = qfrom_to(folded_vec, want_vec, max_hip_rad);
+        if (lc.sprawling && lw.count >= 3) {
+            // Keep sprawling elbows/knees rotated outward around the aimed hip-to-ankle chord
+            // so qfrom_to never rolls a reptile/arachnid upper limb inward into the shell/belly.
+            // Twisting strictly around u_aim leaves ankle position, reach, and hinge bends invariant.
+            const float side_sgn = (lc.side != 0) ? 1.0f : -1.0f;
+            Vec3 side_vec{side_sgn, 0.0f, 0.0f};
+            Vec3 e_clip = sub(lw.clip_xform[1].pos, lw.clip_xform[0].pos);
+            Vec3 e_aimed = qrot(target_aim, sub(f_pos[1], f_pos[0]));
+            float min_out = e_clip.x * side_sgn;
+            float cur_out = e_aimed.x * side_sgn;
+            if (cur_out < min_out - 1e-4f) {
+                Vec3 u_aim = norm_or(qrot(target_aim, folded_vec), norm_or(want_vec, {0.0f, -1.0f, 0.0f}));
+                float base_out = dot(u_aim, e_aimed) * (u_aim.x * side_sgn);
+                Vec3 ea_p = sub(e_aimed, mul(u_aim, dot(e_aimed, u_aim)));
+                Vec3 es_p = sub(side_vec, mul(u_aim, dot(side_vec, u_aim)));
+                float len_ea = len(ea_p);
+                float len_es = len(es_p);
+                float amp = len_ea * len_es;
+                if (len_ea > 1e-3f && len_es > 1e-3f && amp > 1e-4f) {
+                    Vec3 ea_n = mul(ea_p, 1.0f / len_ea);
+                    Vec3 es_n = mul(es_p, 1.0f / len_es);
+                    float ang_to_max = std::atan2(dot(u_aim, cross(ea_n, es_n)), std::clamp(dot(ea_n, es_n), -1.0f, 1.0f));
+                    float c_want = std::clamp((min_out - base_out) / amp, -1.0f, 1.0f);
+                    float offset_from_max = std::acos(c_want);
+                    float twist = (ang_to_max >= 0.0f)
+                        ? std::max(0.0f, ang_to_max - offset_from_max)
+                        : std::min(0.0f, ang_to_max + offset_from_max);
+                    float cur_aim_ang = qangle({0, 0, 0, 1}, target_aim);
+                    float twist_room = std::max(0.0f, max_hip_rad - cur_aim_ang);
+                    twist = std::clamp(twist, -std::min(twist_room, 0.45f), std::min(twist_room, 0.45f));
+                    if (std::fabs(twist) > 1e-5f) {
+                        target_aim = qclamp_angle(qnorm(qmul(qaxis_angle(u_aim, twist), target_aim)), max_hip_rad);
+                    }
+                }
+            }
+        }
         if (state.active_weight < 0.999f) {
             target_aim = qslerp({0, 0, 0, 1}, target_aim, state.active_weight);
         }
@@ -1490,7 +1466,7 @@ inline StepOutput step(
                 Quat q0_by_body = qstep_toward(lw.prev_xform[0].rot, q0_body_target, max_aim_rad);
                 float body_err = qangle(lw.prev_xform[0].rot, q0_body_target);
                 float delta_err = qangle(ls.prev_aim_delta, target_aim);
-                if (!re_entering && body_err < delta_err) {
+                if (body_err < delta_err) {
                     q0_body_new = q0_by_body;
                 } else {
                     q0_body_new = q0_by_delta;
@@ -1627,22 +1603,22 @@ inline StepOutput step(
                 return out;
             }
         }
-        if (re_entering) {
-            transition(f_loc, last_written);
-        } else {
-            for (int k = 0; k <= last_written; ++k) {
-                joints[lc.joints[k]].rot = qnorm(f_loc[k]);
-            }
+        for (int k = 0; k <= last_written; ++k) {
+            joints[lc.joints[k]].rot = qnorm(f_loc[k]);
         }
     }
 
     // Step 4: Planned body summary from fore/hind and left/right landing targets (for HorseSprings / Kiln getter).
+    float pitch_slope = 0.0f;
+    float mid_z = 0.0f;
     if (fore_n > 0 && hind_n > 0) {
         float fy = fore_y_sum / static_cast<float>(fore_n);
         float fz = fore_z_sum / static_cast<float>(fore_n);
         float hy = hind_y_sum / static_cast<float>(hind_n);
         float hz = hind_z_sum / static_cast<float>(hind_n);
         float span_z = std::max(0.4f, fz - hz);
+        pitch_slope = (fy - hy) / span_z;
+        mid_z = 0.5f * (fz + hz);
         out.planned_body_dy = 0.5f * (fy + hy);
         out.planned_pitch_rad = std::atan2(fy - hy, span_z);
         out.plan_valid = true;
@@ -1650,6 +1626,25 @@ inline StepOutput step(
         out.planned_body_dy = (fore_n > 0) ? (fore_y_sum / fore_n) : (hind_y_sum / hind_n);
         out.planned_pitch_rad = 0.0f;
         out.plan_valid = true;
+    }
+    // Subtract the longitudinal slope from each leg's height before averaging left vs right
+    // so alternating stride Z-stagger on a laterally flat hill never produces phantom roll.
+    float left_y_sum = 0.0f, left_x_sum = 0.0f;
+    int left_n = 0;
+    float right_y_sum = 0.0f, right_x_sum = 0.0f;
+    int right_n = 0;
+    for (int li = 0; li < nlegs; ++li) {
+        if (!leg_in_plan[li]) continue;
+        float y_debiased = leg_land_dy[li] - pitch_slope * (leg_land_z[li] - mid_z);
+        if (rig.legs[li].side == 0) {
+            left_y_sum += y_debiased;
+            left_x_sum += leg_land_x[li];
+            ++left_n;
+        } else {
+            right_y_sum += y_debiased;
+            right_x_sum += leg_land_x[li];
+            ++right_n;
+        }
     }
     if (left_n > 0 && right_n > 0) {
         float ly = left_y_sum / static_cast<float>(left_n);

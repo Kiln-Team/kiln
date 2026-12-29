@@ -244,9 +244,11 @@ struct Creature {
             assert(ray.entity == c.entity && ray.mask == 9 && ray.physics == 0x1234);
             assert(ray.down.x == 0 && ray.down.y == -1 && ray.down.z == 0);
             constexpr LiveTuning defaults{};
-            // The body is at Y=0 and all hits are at 0.25 m. Swing obstacle probes
-            // can start above the chord between those heights.
-            assert(ray.above == 0 && ray.below == defaults.ray_max_down_m);
+            // Body Y is zero and every hit is on a horizontal plane at +0.25 m.
+            // The walker raises the start over that plane or the swing chord
+            // while keeping the bottom of the body-level search in reach.
+            constexpr float bottom = defaults.ray_start_above_m - defaults.ray_max_down_m;
+            assert(ray.above == 0 && std::abs(ray.foot.y - ray.below - bottom) < 0.001f);
             assert(ray.foot.y >= defaults.ray_start_above_m - 0.001f &&
                    ray.foot.y <= defaults.ray_start_above_m + 0.251f);
             assert(c.calls - c.before_sample <= kMaxRaysPerFrame);

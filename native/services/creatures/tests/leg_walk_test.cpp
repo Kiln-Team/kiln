@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Drive the same mixed-clip -> proposal -> visible pose path at three client rates.
+// Drive the same mixed-clip -> proposal -> visible pose path at six client rates.
 #include <cstdio>
 #include "../leg_plan.h"
 #ifdef KILN_TEST_LEG_REFERENCE
@@ -160,7 +160,7 @@ int main() {
     int failed = 0;
     for (auto ground : {flat, dunes, crest, stairs})
         for (int legs : {4, 8})
-            for (int fps : {30, 60, 144})
+            for (int fps : {20, 30, 60, 120, 144, 240})
                 if (!walk({ground, legs, fps})) ++failed;
     return failed ? 1 : 0;
 }
