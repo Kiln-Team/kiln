@@ -1070,6 +1070,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                         comp_step = {"i": i, "op": op, "st": comp_st, "deferred": deferred, "blocks": step["blocks"], "warnings": [],
                                      "skipped": (S.model_entries(comp_guid, "new", f"{out}/{comp_stem}.bin", f"{out}/{comp_stem}.blob"),
                                                  {"op": op, "step": i, "name": comp_name, "guid": comp_guid, "strandCompanion": True, "ok": True, "skipped": SKIPPED, "warnings": []})}
+                        if own_look:
+                            comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
                         plan.append(step)
                         plan.append(comp_step)
                         continue

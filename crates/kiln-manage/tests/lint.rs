@@ -2179,7 +2179,7 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
     }
     // Cross-check every cook.json case against Python modelcook.load
     let script = repo().join("crates/kiln-manage/tests/lint/py-check.py");
-    let mut cmd = std::process::Command::new(python());
+    let mut cmd = std::process::Command::new("python3");
     cmd.arg(&script).arg(&root);
     for (p, _) in &cook_files {
         cmd.arg(p);
