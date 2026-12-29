@@ -59,6 +59,115 @@ public sealed unsafe class LegPlanTests
         Assert.Equal(45f, turn.Max, 3);
     }
 
+    private static FeetBlock Tuned(LegPlanBlock plan) => new()
+    {
+        Mode = "planned", Legs = [["base", "knee"]],
+        Plans = new Dictionary<string, LegPlanBlock> { ["knee"] = plan },
+    };
+
+    private static float[] Overrides(Plans.LegRow row) =>
+    [
+        row.MaxLiftMetres, row.LiftThresholdMetres, row.LandThresholdMetres, row.TargetSmoothingPerSecond,
+        row.LockPhase, row.MaxFoldDegreesPerSecond, row.MaxFootDegreesPerSecond, row.LevelDeadZoneMetres,
+        row.MaxStepUpMetres, row.MaxStepDownMetres, row.RayStartAboveMetres, row.RayMaxDownMetres, row.PlantLock,
+        row.MaxPlantPullMetres, row.FootSmoothingPerSecond, row.StanceGroundRatePerSecond,
+        row.MaxGroundDeltaMetres, row.SwingArcSmooth, row.CrestLiftTaper, row.StanceReleasePhase,
+        row.FootAlignPhase, row.FootSlopeWeight, row.ClipFoldSpeedShare, row.MinFoldDegreesPerSecond,
+        row.MaxFoldDeltaDegrees,
+    ];
+
+    [Fact]
+    public void Walker_overrides_cross_the_same_rows_from_code_and_json_and_keep_omissions_distinct_from_zero()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        var block = BlockJson.Parse<AnimationBlock>("""
+            {"clips":"a.glb","feet":{"mode":"planned","legs":[["base","knee"]],"plans":{"knee":{
+                "maxLiftMetres": 0.31, "liftThresholdMetres": 0.065, "landThresholdMetres": 0.027,
+                "targetSmoothingPerSecond": 14, "lockPhase": 0.8, "maxFoldDegreesPerSecond": 425,
+                "maxFootDegreesPerSecond": 390, "levelDeadZoneMetres": 0.012, "maxStepUpMetres": 0.72,
+                "maxStepDownMetres": 0.56, "rayStartAboveMetres": 1.8, "rayMaxDownMetres": 4.2, "plantLock": 0.4,
+                "maxPlantPullMetres": 0, "footSmoothingPerSecond": 18, "stanceGroundRatePerSecond": 7,
+                "maxGroundDeltaMetres": 2.4, "swingArcSmooth": 0.34, "crestLiftTaper": 0.64,
+                "stanceReleasePhase": 0.12, "footAlignPhase": 0.26, "footSlopeWeight": 0.9,
+                "clipFoldSpeedShare": 0.42, "minFoldDegreesPerSecond": 54, "maxFoldDeltaDegrees": 110
+            }}}}
+            """);
+        var typed = new LegPlanBlock
+        {
+            MaxLiftMetres = 0.31, LiftThresholdMetres = 0.065, LandThresholdMetres = 0.027,
+            TargetSmoothingPerSecond = 14, LockPhase = 0.8, MaxFoldDegreesPerSecond = 425,
+            MaxFootDegreesPerSecond = 390, LevelDeadZoneMetres = 0.012, MaxStepUpMetres = 0.72,
+            MaxStepDownMetres = 0.56, RayStartAboveMetres = 1.8, RayMaxDownMetres = 4.2, PlantLock = 0.4,
+            MaxPlantPullMetres = 0, FootSmoothingPerSecond = 18, StanceGroundRatePerSecond = 7,
+            MaxGroundDeltaMetres = 2.4, SwingArcSmooth = 0.34, CrestLiftTaper = 0.64, StanceReleasePhase = 0.12,
+            FootAlignPhase = 0.26, FootSlopeWeight = 0.9, ClipFoldSpeedShare = 0.42, MinFoldDegreesPerSecond = 54,
+            MaxFoldDeltaDegrees = 110,
+        };
+        var json = Plans.Prepare(ctx, block.Feet!, Graph, "test");
+        var code = Plans.Prepare(ctx, Tuned(typed), Graph, "test");
+        Assert.Equal(code.Rows, json.Rows);
+        float[] expected =
+        [
+            0.31f, 0.065f, 0.027f, 14f, 0.8f, 425f, 390f, 0.012f, 0.72f, 0.56f, 1.8f, 4.2f, 0.4f, 0f, 18f,
+            7f, 2.4f, 0.34f, 0.64f, 0.12f, 0.26f, 0.9f, 0.42f, 54f, 110f,
+        ];
+        Assert.Equal(expected, Overrides(Assert.Single(json.Rows)));
+        Assert.Equal(0d, Assert.Single(json.Settings).MaxPlantPullMetres);
+
+        var empty = BlockJson.Parse<AnimationBlock>("""
+            {"clips":"a.glb","feet":{"mode":"planned","legs":[["base","knee"]],"plans":{"knee":{"footAlignPhase":null}}}}
+            """);
+        var defaults = Plans.Prepare(ctx, empty.Feet!, Graph, "test");
+        Assert.Equal(Plans.Prepare(ctx, Tuned(new()), Graph, "test").Rows, defaults.Rows);
+        Assert.All(Overrides(Assert.Single(defaults.Rows)), value => Assert.True(float.IsNaN(value)));
+        Assert.Null(Assert.Single(defaults.Settings).FootAlignPhase);
+        Assert.Null(Assert.Single(defaults.Settings).MaxPlantPullMetres);
+    }
+
+    [Fact]
+    public void Each_bad_walker_override_names_its_leg_and_field()
+    {
+        var ctx = new BlockContext(new ModBlocks("test", 7), "creature");
+        (string Name, LegPlanBlock Plan)[] invalid =
+        [
+            ("maxLiftMetres", new() { MaxLiftMetres = double.NaN }),
+            ("liftThresholdMetres", new() { LiftThresholdMetres = double.PositiveInfinity }),
+            ("landThresholdMetres", new() { LandThresholdMetres = -1 }),
+            ("targetSmoothingPerSecond", new() { TargetSmoothingPerSecond = 0 }),
+            ("lockPhase", new() { LockPhase = -1 }),
+            ("maxFoldDegreesPerSecond", new() { MaxFoldDegreesPerSecond = 0 }),
+            ("maxFootDegreesPerSecond", new() { MaxFootDegreesPerSecond = 0 }),
+            ("levelDeadZoneMetres", new() { LevelDeadZoneMetres = 3 }),
+            ("maxStepUpMetres", new() { MaxStepUpMetres = -1 }),
+            ("maxStepDownMetres", new() { MaxStepDownMetres = 16 }),
+            ("rayStartAboveMetres", new() { RayStartAboveMetres = -1 }),
+            ("rayMaxDownMetres", new() { RayMaxDownMetres = 0 }),
+            ("plantLock", new() { PlantLock = -1 }),
+            ("maxPlantPullMetres", new() { MaxPlantPullMetres = 16 }),
+            ("footSmoothingPerSecond", new() { FootSmoothingPerSecond = 0 }),
+            ("stanceGroundRatePerSecond", new() { StanceGroundRatePerSecond = 0 }),
+            ("maxGroundDeltaMetres", new() { MaxGroundDeltaMetres = -1 }),
+            ("swingArcSmooth", new() { SwingArcSmooth = 2 }),
+            ("crestLiftTaper", new() { CrestLiftTaper = 0.81 }),
+            ("stanceReleasePhase", new() { StanceReleasePhase = 0 }),
+            ("footAlignPhase", new() { FootAlignPhase = 0 }),
+            ("footSlopeWeight", new() { FootSlopeWeight = 2 }),
+            ("clipFoldSpeedShare", new() { ClipFoldSpeedShare = -1 }),
+            ("minFoldDegreesPerSecond", new() { MinFoldDegreesPerSecond = 3601 }),
+            ("maxFoldDeltaDegrees", new() { MaxFoldDeltaDegrees = -1 }),
+            ("landThresholdMetres", new() { LiftThresholdMetres = 0.04, LandThresholdMetres = 0.041 }),
+            ("stanceReleasePhase", new() { StanceReleasePhase = 0.51 }),
+            ("footAlignPhase", new() { FootAlignPhase = 0.51 }),
+        ];
+        foreach (var (name, plan) in invalid)
+            Assert.Equal($"feet.plans[knee].{name}", Assert.Throws<BlockError>(() => Plans.Check(ctx, Tuned(plan), "feet")).Field);
+        Plans.Check(ctx, Tuned(new()
+        {
+            LiftThresholdMetres = 0, LandThresholdMetres = 0, StanceReleasePhase = 0.5, FootAlignPhase = 0.5,
+            CrestLiftTaper = 0.8, FootSlopeWeight = 0, MinFoldDegreesPerSecond = 0, RayMaxDownMetres = 60,
+        }), "feet");
+    }
+
     [Fact]
     public void Only_planned_feet_require_hinges_and_suppress_the_old_lead()
     {
@@ -104,6 +213,8 @@ public sealed unsafe class LegPlanTests
         Plans.Link* links, uint linkCount, Quaternion* rest, uint joints, uint* off, uint n)
     {
         if (solver != 23 || strength == 0 || count != 1 || rows->Ankle != 2 || linkCount != 3 || links[1].Min != -110 ||
+            rows->MaxStepUpMetres != 0.72f || rows->PlantLock != 0 || !float.IsNaN(rows->MaxLiftMetres) ||
+            rows->FootSmoothingPerSecond != 18 || !float.IsNaN(rows->MaxFoldDeltaDegrees) ||
             joints != 4 || rest[3] != Quaternion.Identity || n != 1 || off[0] != 11) return 1;
         _owner = owner;
         _target = new Plans.Target { Template = *template, X = 13, Y = 4.25, Z = -9, Normal = Vector3.UnitY, State = 2, BlendWeight = 0.75f, SwingPhase = 0.375f };
@@ -136,17 +247,32 @@ public sealed unsafe class LegPlanTests
     public void Client_table_publishes_the_point_phase_and_resolved_settings_and_retires_with_its_owner()
     {
         using var scope = new NpcFixtureScope();
-        Assert.Equal(68, sizeof(Plans.LegRow));
+        Assert.Equal(168, sizeof(Plans.LegRow));
+        Assert.Equal(48, sizeof(Plans.Table));
         Assert.Equal(28, sizeof(Plans.Link));
         Assert.Equal(64, sizeof(Plans.Target));
-        var table = new Plans.Table { Size = (uint)sizeof(Plans.Table), Version = 1, Set = &Set, Get = &Get, Forget = &Forget };
+        var table = new Plans.Table
+        {
+            Size = (uint)sizeof(Plans.Table), Version = 2, Set = &Set, Get = &Get, Forget = &Forget,
+            RowSize = (uint)sizeof(Plans.LegRow), DefaultLift = 0.05f, DefaultLand = 0.025f,
+        };
         var prefix = new Prefix { Lead = new() { Size = (uint)sizeof(Prefix), Version = 1 }, Planned = &table };
         Lead.TableForTests = (nint)(&prefix);
         var mod = new ModBlocks("test", 7);
         try
         {
             var guid = Guid.NewGuid();
-            var setup = Plans.Prepare(new BlockContext(mod, "creature"), Feet(Hinge), Graph, "test");
+            var ctx = new BlockContext(mod, "creature");
+            // These synthetic defaults deliberately differ from the walker's current defaults.
+            Plans.Check(ctx, Tuned(new() { LandThresholdMetres = 0.04 }), "feet");
+            Assert.Equal("feet.plans[knee].liftThresholdMetres", Assert.Throws<BlockError>(() =>
+                Plans.Check(ctx, Tuned(new() { LiftThresholdMetres = 0.024 }), "feet")).Field);
+            Assert.Equal("feet.plans[knee].landThresholdMetres", Assert.Throws<BlockError>(() =>
+                Plans.Check(ctx, Tuned(new() { LandThresholdMetres = 0.051 }), "feet")).Field);
+            var feet = Feet(Hinge);
+            var plan = feet.Plans!["tip"] with { MaxStepUpMetres = 0.72, PlantLock = 0, FootSmoothingPerSecond = 18 };
+            feet = feet with { Plans = new Dictionary<string, LegPlanBlock> { ["tip"] = plan } };
+            var setup = Plans.Prepare(ctx, feet, Graph, "test");
             var id = new EntityId(42);
             NpcServerSide.IsClient = () => false;
             Plans.Add(mod, guid, setup);
@@ -184,6 +310,21 @@ public sealed unsafe class LegPlanTests
             NpcServerSide.IsClient = () => true;
             Assert.Same(setup.Settings[0], land.Settings);
             Assert.Equal(2d, land.Settings!.MaxReachMetres);
+            Assert.Equal(0.72, land.Settings.MaxStepUpMetres);
+            Assert.Equal(0d, land.Settings.PlantLock);
+            Assert.Equal(18d, land.Settings.FootSmoothingPerSecond);
+            Assert.Null(land.Settings.MaxLiftMetres);
+            Assert.Null(land.Settings.MaxFoldDeltaDegrees);
+            table.RowSize = 68;
+            Assert.Equal(0, CreatureFeet.Landings(id, all));
+            table.RowSize = (uint)sizeof(Plans.LegRow);
+            table.Version = 1;
+            Assert.Equal(0, CreatureFeet.Landings(id, all));
+            table.Version = 2;
+            table.Size--;
+            Assert.Equal(0, CreatureFeet.Landings(id, all));
+            table.Size++;
+            Assert.Equal(1, CreatureFeet.Landings(id, all));
             Assert.Equal(-110d, land.Settings.Hinges!["knee"].MinDegrees);
             _target.SwingPhase = 1.1f;
             Assert.Equal(FootPlanState.Fallback, CreatureFeet.Landing(id, 0).State);

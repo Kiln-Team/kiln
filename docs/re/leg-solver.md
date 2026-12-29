@@ -72,6 +72,12 @@ a matching template, exact chain count, hashes and joint order. A parent must pr
 must be contiguous, scale uniform along the chain and ancestors, and the base must have a parent outside
 all chains. The root and shared ancestors cannot be registered. Check at most 32 parents and links per leg.
 
+The v1 foot-lead prefix points to a private planned-feet v2 table. Its size, version and leg row size must
+match the managed reader (48-byte table, 168-byte row on x64). The managed reader rejects nonfinite inputs.
+It sends NaN for each omitted optional tuning value. Each registration starts with fresh `LiveTuning`
+defaults, applies the supplied values per leg, then checks the effective ranges. The table also exposes the
+two threshold defaults so the managed client can name a single override that crosses its defaulted partner.
+
 The step number advances at client Post and on a client world change. Instance identity is an opaque equality
 token. The join also checks entity, registration generation, graph, rig, step, update counter and graph time.
 No borrowed address survives the callback. One reserved track has one writer. The registry lock covers

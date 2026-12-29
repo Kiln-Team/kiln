@@ -507,7 +507,25 @@ fn animation_feet_are_known() {
     let planned = r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 0.6,
         "hinges": {"shin": {"axis": [-1, 0, 0], "minDegrees": -110, "maxDegrees": 0}}}}}"#;
     assert_eq!(said(planned), Vec::<String>::new());
+    let tuned = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {
+        "maxLiftMetres": 0.31, "liftThresholdMetres": 0.065, "landThresholdMetres": 0.027,
+        "targetSmoothingPerSecond": 14, "lockPhase": 0.8, "maxFoldDegreesPerSecond": 425,
+        "maxFootDegreesPerSecond": 390, "levelDeadZoneMetres": 0.012, "maxStepUpMetres": 0.72,
+        "maxStepDownMetres": 0.56, "rayStartAboveMetres": 1.8, "rayMaxDownMetres": 4.2, "plantLock": 0.4,
+        "maxPlantPullMetres": 0, "footSmoothingPerSecond": 18, "stanceGroundRatePerSecond": 7,
+        "maxGroundDeltaMetres": 2.4, "swingArcSmooth": 0.34, "crestLiftTaper": 0.64,
+        "stanceReleasePhase": 0.12, "footAlignPhase": 0.26, "footSlopeWeight": 0.9,
+        "clipFoldSpeedShare": 0.42, "minFoldDegreesPerSecond": 54, "maxFoldDeltaDegrees": 110
+    }}}"#;
+    assert_eq!(said(tuned), Vec::<String>::new());
+    let defaults = r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": null}}}"#;
+    assert_eq!(said(defaults), Vec::<String>::new());
     for bad in [
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"plantLock": 1.01}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"rayMaxDownMetres": 0}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhase": 0}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"crestLiftTaper": 0.81}}}"#,
+        r#"{"legs": [["thigh", "toe"]], "mode": "planned", "plans": {"toe": {"footAlignPhaze": 0.4}}}"#,
         r#"{"legs": [["thigh", "shin", "toe"]], "mode": "walk"}"#,
         r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"hinges": {"shin": {"minDegrees": -110}}}}}"#,
         r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 3}}}"#,

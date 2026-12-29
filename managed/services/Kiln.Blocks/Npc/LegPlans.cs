@@ -36,6 +36,58 @@ public sealed record LegPlanBlock
     public double? MaxReachMetres { get; init; }
     /// <summary>Clearance over a mid-swing obstacle in metres.</summary>
     public double SwingHeightMetres { get; init; } = 0.06;
+    // Leave these null to keep the walking header's per-leg defaults.
+    /// <summary>Cap on the extra lift over an obstacle in metres.</summary>
+    public double? MaxLiftMetres { get; init; }
+    /// <summary>Animated height above standing in metres at which the foot leaves stance.</summary>
+    public double? LiftThresholdMetres { get; init; }
+    /// <summary>Animated height above standing in metres at which the foot returns to stance. At most LiftThresholdMetres.</summary>
+    public double? LandThresholdMetres { get; init; }
+    /// <summary>Landing height adjustment rate in inverse seconds. Higher values follow the ground faster.</summary>
+    public double? TargetSmoothingPerSecond { get; init; }
+    /// <summary>Fraction of swing after which the landing target stops moving, from zero to one.</summary>
+    public double? LockPhase { get; init; }
+    /// <summary>Speed limit on the coupled hinge fold in degrees per second.</summary>
+    public double? MaxFoldDegreesPerSecond { get; init; }
+    /// <summary>Speed limit on the foot orientation correction in degrees per second.</summary>
+    public double? MaxFootDegreesPerSecond { get; init; }
+    /// <summary>Vertical error ignored on level ground in metres.</summary>
+    public double? LevelDeadZoneMetres { get; init; }
+    /// <summary>Maximum upward target shift from the clip in metres.</summary>
+    public double? MaxStepUpMetres { get; init; }
+    /// <summary>Maximum downward target shift from the clip in metres.</summary>
+    public double? MaxStepDownMetres { get; init; }
+    /// <summary>Height of the ground ray start above its reference point in metres.</summary>
+    public double? RayStartAboveMetres { get; init; }
+    /// <summary>Total downward ray length from its start in metres.</summary>
+    public double? RayMaxDownMetres { get; init; }
+    /// <summary>Horizontal hold on uneven ground in stance, zero for free and one for fully anchored.</summary>
+    public double? PlantLock { get; init; }
+    /// <summary>Maximum horizontal pull from the clip position in stance in metres.</summary>
+    public double? MaxPlantPullMetres { get; init; }
+    /// <summary>Filter rate in inverse seconds for the foot's vertical offset from the clip.</summary>
+    public double? FootSmoothingPerSecond { get; init; }
+    /// <summary>Refresh rate in inverse seconds for ground height and normal under a standing foot.</summary>
+    public double? StanceGroundRatePerSecond { get; init; }
+    /// <summary>Largest accepted height difference in metres between a ground hit and the body origin, up or down.</summary>
+    public double? MaxGroundDeltaMetres { get; init; }
+    /// <summary>Blend from linear to smoothstep interpolation of the vertical swing arc.</summary>
+    public double? SwingArcSmooth { get; init; }
+    /// <summary>Share of clip lift trimmed over a crest while preserving swing clearance.</summary>
+    public double? CrestLiftTaper { get; init; }
+    /// <summary>Fraction of swing used to release the planted horizontal offset after lift-off.</summary>
+    public double? StanceReleasePhase { get; init; }
+    /// <summary>Fraction at each end of swing for leaving and taking the ground slope.</summary>
+    public double? FootAlignPhase { get; init; }
+    /// <summary>Strength of alignment to the ground normal. Zero keeps the clip.</summary>
+    public double? FootSlopeWeight { get; init; }
+    /// <summary>Cap on extra fold speed in the direction of the clip's motion, as a share of its joint speed.</summary>
+    public double? ClipFoldSpeedShare { get; init; }
+    /// <summary>Speed in degrees per second below which the clip's share cannot slow the fold further.</summary>
+    public double? MinFoldDegreesPerSecond { get; init; }
+    /// <summary>Limit in degrees on the fold added to the clip pose.</summary>
+    public double? MaxFoldDeltaDegrees { get; init; }
+
     /// <summary>Initial time to landing in seconds.</summary>
     public double PlanAheadSeconds { get; init; } = 0.45;
     /// <summary>Maximum hip or shoulder aim change from the mixed clip in degrees.</summary>
@@ -83,7 +135,7 @@ public readonly struct FootLanding
     public float BlendWeight { get; }
     /// <summary>Progress from lift-off (0) to landing (1). Zero during stance and fallback.</summary>
     public float SwingPhase { get; }
-    /// <summary>Effective settings, including the defaults derived from the rig, while the client tracks this leg.</summary>
+    /// <summary>Settings while the client tracks this leg. Rig defaults are resolved and omitted walker overrides remain null.</summary>
     public LegPlanBlock? Settings { get; }
 }
 
@@ -108,6 +160,13 @@ internal static unsafe class LegPlans
     {
         internal uint Count, Ankle, Group, Side, Sprawling;
         internal float Rest, Minimum, Maximum, Hip, Clearance, Ahead, Rate, Enter, Leave, Pitch, Roll, Distal;
+        internal float MaxLiftMetres, LiftThresholdMetres, LandThresholdMetres;
+        internal float TargetSmoothingPerSecond, LockPhase, MaxFoldDegreesPerSecond, MaxFootDegreesPerSecond;
+        internal float LevelDeadZoneMetres, MaxStepUpMetres, MaxStepDownMetres;
+        internal float RayStartAboveMetres, RayMaxDownMetres, PlantLock, MaxPlantPullMetres;
+        internal float FootSmoothingPerSecond, StanceGroundRatePerSecond, MaxGroundDeltaMetres;
+        internal float SwingArcSmooth, CrestLiftTaper, StanceReleasePhase, FootAlignPhase, FootSlopeWeight;
+        internal float ClipFoldSpeedShare, MinFoldDegreesPerSecond, MaxFoldDeltaDegrees;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -147,6 +206,15 @@ internal static unsafe class LegPlans
                 if (!(value >= min && value <= max))
                     throw new BlockError(ctx.Block, $"{field}.{key}", $"expected a finite value from {min} to {max}");
             }
+            void Optional(string key, double? value, double min, double max)
+            {
+                if (value is { } number) Range(key, number, min, max);
+            }
+            void PhaseWindow(string key, double? value)
+            {
+                if (value is { } number && !((float)number > 0 && number <= 0.5))
+                    throw new BlockError(ctx.Block, $"{field}.{key}", "expected a positive fraction of swing up to 0.5");
+            }
             Range("ankleIndex", p.AnkleIndex ?? leg.Count - 1, 1, leg.Count - 1);
             Range("pairGroup", p.PairGroup ?? 0, 0, 3);
             Range("side", p.Side ?? 0, 0, 1);
@@ -162,6 +230,47 @@ internal static unsafe class LegPlans
             Range("stanceDistalFoldScale", p.StanceDistalFoldScale, 0, 1);
             Range("blendInSeconds", p.BlendInSeconds, 0.04, 5);
             Range("blendOutSeconds", p.BlendOutSeconds, 0.04, 5);
+            Optional("maxLiftMetres", p.MaxLiftMetres, 0, 15);
+            Optional("liftThresholdMetres", p.LiftThresholdMetres, 0, 15);
+            Optional("landThresholdMetres", p.LandThresholdMetres, 0, 15);
+            Optional("targetSmoothingPerSecond", p.TargetSmoothingPerSecond, 0.001, 1000);
+            Optional("lockPhase", p.LockPhase, 0, 1);
+            Optional("maxFoldDegreesPerSecond", p.MaxFoldDegreesPerSecond, 0.001, 3600);
+            Optional("maxFootDegreesPerSecond", p.MaxFootDegreesPerSecond, 0.001, 3600);
+            Optional("levelDeadZoneMetres", p.LevelDeadZoneMetres, 0, 2);
+            Optional("maxStepUpMetres", p.MaxStepUpMetres, 0, 15);
+            Optional("maxStepDownMetres", p.MaxStepDownMetres, 0, 15);
+            Optional("rayStartAboveMetres", p.RayStartAboveMetres, 0, 30);
+            Optional("rayMaxDownMetres", p.RayMaxDownMetres, 0.001, 60);
+            Optional("plantLock", p.PlantLock, 0, 1);
+            Optional("maxPlantPullMetres", p.MaxPlantPullMetres, 0, 15);
+            Optional("footSmoothingPerSecond", p.FootSmoothingPerSecond, 0.001, 1000);
+            Optional("stanceGroundRatePerSecond", p.StanceGroundRatePerSecond, 0.001, 1000);
+            Optional("maxGroundDeltaMetres", p.MaxGroundDeltaMetres, 0, 30);
+            Optional("swingArcSmooth", p.SwingArcSmooth, 0, 1);
+            Optional("crestLiftTaper", p.CrestLiftTaper, 0, 0.8);
+            PhaseWindow("stanceReleasePhase", p.StanceReleasePhase);
+            PhaseWindow("footAlignPhase", p.FootAlignPhase);
+            Optional("footSlopeWeight", p.FootSlopeWeight, 0, 1);
+            Optional("clipFoldSpeedShare", p.ClipFoldSpeedShare, 0, 1);
+            Optional("minFoldDegreesPerSecond", p.MinFoldDegreesPerSecond, 0, 3600);
+            Optional("maxFoldDeltaDegrees", p.MaxFoldDeltaDegrees, 0, 180);
+            if (p.LandThresholdMetres > p.LiftThresholdMetres)
+                throw new BlockError(ctx.Block, $"{field}.landThresholdMetres", "must not exceed liftThresholdMetres");
+            // Only the client table knows the header defaults. Compare a single override at native precision.
+            if (p.LandThresholdMetres.HasValue != p.LiftThresholdMetres.HasValue)
+            {
+                var table = Native;
+                if (table != null)
+                {
+                    if (p.LiftThresholdMetres is { } lift && (float)lift < table->DefaultLand)
+                        throw new BlockError(ctx.Block, $"{field}.liftThresholdMetres",
+                            $"must be at least the default landThresholdMetres ({table->DefaultLand} m)");
+                    if (p.LandThresholdMetres is { } land && (float)land > table->DefaultLift)
+                        throw new BlockError(ctx.Block, $"{field}.landThresholdMetres",
+                            $"must not exceed the default liftThresholdMetres ({table->DefaultLift} m)");
+                }
+            }
             for (int k = 1; k < leg.Count - 1; ++k)
             {
                 string hinge = $"hinges[{leg[k]}]";
@@ -196,6 +305,8 @@ internal static unsafe class LegPlans
         var indices = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < names.Count; ++i)
             if (!indices.TryAdd(names[i], i)) throw Error("legs", $"duplicate joint {names[i]}");
+        // Check rejects author-supplied NaN. Only an omitted override reaches the bridge as NaN.
+        static float Override(double? value) => (float?)value ?? float.NaN;
         var rows = new LegRow[solved.Count];
         var settings = new LegPlanBlock[rows.Length];
         var links = new List<Link>();
@@ -263,6 +374,31 @@ internal static unsafe class LegPlans
                 Clearance = (float)p.SwingHeightMetres, Ahead = (float)p.PlanAheadSeconds, Rate = (float)p.MaxAimDegreesPerSecond,
                 Enter = (float)p.BlendInSeconds, Leave = (float)p.BlendOutSeconds, Pitch = (float)p.MaxFootPitchDegrees,
                 Roll = (float)p.MaxFootRollDegrees, Distal = (float)p.StanceDistalFoldScale,
+                MaxLiftMetres = Override(p.MaxLiftMetres),
+                LiftThresholdMetres = Override(p.LiftThresholdMetres),
+                LandThresholdMetres = Override(p.LandThresholdMetres),
+                TargetSmoothingPerSecond = Override(p.TargetSmoothingPerSecond),
+                LockPhase = Override(p.LockPhase),
+                MaxFoldDegreesPerSecond = Override(p.MaxFoldDegreesPerSecond),
+                MaxFootDegreesPerSecond = Override(p.MaxFootDegreesPerSecond),
+                LevelDeadZoneMetres = Override(p.LevelDeadZoneMetres),
+                MaxStepUpMetres = Override(p.MaxStepUpMetres),
+                MaxStepDownMetres = Override(p.MaxStepDownMetres),
+                RayStartAboveMetres = Override(p.RayStartAboveMetres),
+                RayMaxDownMetres = Override(p.RayMaxDownMetres),
+                PlantLock = Override(p.PlantLock),
+                MaxPlantPullMetres = Override(p.MaxPlantPullMetres),
+                FootSmoothingPerSecond = Override(p.FootSmoothingPerSecond),
+                StanceGroundRatePerSecond = Override(p.StanceGroundRatePerSecond),
+                MaxGroundDeltaMetres = Override(p.MaxGroundDeltaMetres),
+                SwingArcSmooth = Override(p.SwingArcSmooth),
+                CrestLiftTaper = Override(p.CrestLiftTaper),
+                StanceReleasePhase = Override(p.StanceReleasePhase),
+                FootAlignPhase = Override(p.FootAlignPhase),
+                FootSlopeWeight = Override(p.FootSlopeWeight),
+                ClipFoldSpeedShare = Override(p.ClipFoldSpeedShare),
+                MinFoldDegreesPerSecond = Override(p.MinFoldDegreesPerSecond),
+                MaxFoldDeltaDegrees = Override(p.MaxFoldDeltaDegrees),
             };
         }
         uint strength = 0;
@@ -309,6 +445,8 @@ internal static unsafe class LegPlans
         internal delegate* unmanaged[Cdecl]<ulong, Guid*, uint, uint, LegRow*, uint, Link*, uint, Quaternion*, uint, uint*, uint, int> Set;
         internal delegate* unmanaged[Cdecl]<uint, Target*, uint, uint*, int> Get;
         internal delegate* unmanaged[Cdecl]<ulong, void> Forget;
+        internal uint RowSize;
+        internal float DefaultLift, DefaultLand;
     }
 
     private static Table* Native
@@ -319,7 +457,8 @@ internal static unsafe class LegPlans
             if (prefix == null || prefix->Version != 1 || prefix->Size < sizeof(FootLeadRuntime.Table) + sizeof(nint)) return null;
             // kiln-game-value: not a game value: Kiln private table extension follows FootLeadRuntime.Table.
             var t = *(Table**)(prefix + 1);
-            return t != null && t->Version == 1 && t->Size >= sizeof(Table) && t->Set != null && t->Get != null && t->Forget != null ? t : null;
+            return t != null && t->Version == 2 && t->Size >= sizeof(Table) && t->RowSize == sizeof(LegRow) &&
+                t->Set != null && t->Get != null && t->Forget != null ? t : null;
         }
     }
 

@@ -75,6 +75,75 @@ KilnResult install(uint64_t who = owner) {
     Quat rest[4]{};
     return set(who, &guid, solver, 123, &l, 1, links, 3, rest, 4, &off, 1);
 }
+// Register through the actual private table. One leg inherits every walker default,
+// the other overrides them independently, including a legal explicit zero.
+void tuning_rows() {
+    constexpr LiveTuning defaults{};
+    const auto* table = static_cast<const Table*>(kcr::leg_solver_table());
+    assert(table->header.version == 2 && table->header.size == sizeof(Table) && table->row_size == sizeof(LegRow));
+    assert(table->default_lift == defaults.lift_threshold_m && table->default_land == defaults.land_threshold_m);
+    const LegRow base{2, 1, 0, 0, 0, 0, 0, 2, 40, 0.06f, 0.45f, 260, 0.12f, 0.10f, 24, 14, 0.85f};
+    LegRow rows[2]{base, base};
+    Link links[4]{{1, {}}, {2, {}}, {3, {}}, {4, {}}};
+    Quat rest[5]{};
+    const auto submit = [&] { return table->set(owner, &guid, solver, 0, rows, 2, links, 4, rest, 5, nullptr, 0); };
+    struct Override {
+        float LegRow::*input;
+        float LiveTuning::*field;
+        float value, too_low, too_high;
+    };
+    constexpr Override fields[]{
+        {&LegRow::max_extra_lift_m, &LiveTuning::max_extra_lift_m, 0.31f, -1.f, 16.f},
+        {&LegRow::lift_threshold_m, &LiveTuning::lift_threshold_m, 0.065f, -1.f, 16.f},
+        {&LegRow::land_threshold_m, &LiveTuning::land_threshold_m, 0.027f, -1.f, 16.f},
+        {&LegRow::target_smooth_rate, &LiveTuning::target_smooth_rate, 14.f, 0.f, 1001.f},
+        {&LegRow::lock_phase, &LiveTuning::lock_phase, 0.8f, -1.f, 2.f},
+        {&LegRow::max_fold_deg_per_s, &LiveTuning::max_fold_deg_per_s, 425.f, 0.f, 3601.f},
+        {&LegRow::max_foot_deg_per_s, &LiveTuning::max_foot_deg_per_s, 390.f, 0.f, 3601.f},
+        {&LegRow::level_deadzone_m, &LiveTuning::level_deadzone_m, 0.012f, -1.f, 3.f},
+        {&LegRow::max_target_up_m, &LiveTuning::max_target_up_m, 0.72f, -1.f, 16.f},
+        {&LegRow::max_target_down_m, &LiveTuning::max_target_down_m, 0.56f, -1.f, 16.f},
+        {&LegRow::ray_start_above_m, &LiveTuning::ray_start_above_m, 1.8f, -1.f, 31.f},
+        {&LegRow::ray_max_down_m, &LiveTuning::ray_max_down_m, 4.2f, 0.f, 61.f},
+        {&LegRow::stance_xz_lock, &LiveTuning::stance_xz_lock, 0.4f, -1.f, 2.f},
+        {&LegRow::max_stance_pull_m, &LiveTuning::max_stance_pull_m, 0.f, -1.f, 16.f},
+        {&LegRow::foot_smooth_rate, &LiveTuning::foot_smooth_rate, 18.f, 0.f, 1001.f},
+        {&LegRow::stance_ground_rate, &LiveTuning::stance_ground_rate, 7.f, 0.f, 1001.f},
+        {&LegRow::max_ground_delta_m, &LiveTuning::max_ground_delta_m, 2.4f, -1.f, 31.f},
+        {&LegRow::swing_arc_smooth, &LiveTuning::swing_arc_smooth, 0.34f, -1.f, 2.f},
+        {&LegRow::crest_lift_taper, &LiveTuning::crest_lift_taper, 0.64f, -1.f, 1.8f},
+        {&LegRow::stance_release_phase, &LiveTuning::stance_release_phase, 0.12f, 0.f, 1.5f},
+        {&LegRow::foot_align_phase, &LiveTuning::foot_align_phase, 0.26f, 0.f, 1.5f},
+        {&LegRow::foot_slope_weight, &LiveTuning::foot_slope_weight, 0.9f, -1.f, 2.f},
+        {&LegRow::clip_fold_speed_share, &LiveTuning::clip_fold_speed_share, 0.42f, -1.f, 2.f},
+        {&LegRow::min_fold_deg_per_s, &LiveTuning::min_fold_deg_per_s, 54.f, -1.f, 3601.f},
+        {&LegRow::max_fold_delta_deg, &LiveTuning::max_fold_delta_deg, 110.f, -1.f, 181.f},
+    };
+    for (const auto& x : fields) rows[1].*x.input = x.value;
+    assert(submit() == KILN_OK);
+    const auto setup = requests.at(guid);
+    const auto& config = setup->rig.config;
+    for (const auto& x : fields) {
+        assert(config.for_leg(0).*x.field == defaults.*x.field);
+        assert(config.for_leg(1).*x.field == x.value);
+        for (const float bad : {x.too_low, x.too_high, std::numeric_limits<float>::infinity()}) {
+            rows[1].*x.input = bad;
+            assert(submit() == KILN_ERR_INVALID_ARGUMENT);
+        }
+        rows[1].*x.input = x.value;
+    }
+    rows[1].land_threshold_m = rows[1].lift_threshold_m + 0.01f;
+    assert(submit() == KILN_ERR_INVALID_ARGUMENT);
+    rows[1] = base;
+    rows[1].land_threshold_m = defaults.lift_threshold_m + 0.01f;
+    assert(submit() == KILN_ERR_INVALID_ARGUMENT);
+    assert(requests.at(guid) == setup);
+    rows[1] = base;
+    assert(submit() == KILN_OK);
+    const auto& reset = requests.at(guid)->rig.config.for_leg(1);
+    for (const auto& x : fields) assert(reset.*x.field == defaults.*x.field);
+}
+
 struct Creature {
     uint8_t inst[0x1000]{}, graph[512]{}, node[128]{}, hierarchy[96]{}, chain[0xd0]{}, job[512]{};
     uint8_t* stack = inst + 0x5e0;
@@ -166,8 +235,9 @@ struct Creature {
             ++c.calls;
             assert(ray.entity == c.entity && ray.mask == 9 && ray.physics == 0x1234);
             assert(ray.down.x == 0 && ray.down.y == -1 && ray.down.z == 0);
-            const float expected_y = 1.15f + (1 + c.locals[3].pos.y) * 1.25f * std::cos(10 * kDegToRad);
-            assert(ray.above == 0 && ray.below == 2.6f && std::abs(ray.foot.y - expected_y) < 0.001f);
+            constexpr LiveTuning defaults{};
+            const float expected_y = defaults.ray_start_above_m + (1 + c.locals[3].pos.y) * 1.25f * std::cos(10 * kDegToRad);
+            assert(ray.above == 0 && ray.below == defaults.ray_max_down_m && std::abs(ray.foot.y - expected_y) < 0.001f);
             if (c.retiring) kcr::leg_solver_release_owner(owner);
             if (c.replacing) assert(install() == KILN_OK);
             if (c.unknown) return false;
@@ -208,6 +278,7 @@ void adapter() {
     // Game mode, no registration. Neither tap changes any byte or asks for a cast.
     a.begin(); a.observe();
     assert(!a.finish_pose() && !a.calls && !pool);
+    tuning_rows();
     assert(install() == KILN_OK && install(52) == KILN_ERR_INVALID_ARGUMENT);
     assert(!kcr::foot_job::claim(guid, kcr::foot_job::Mode::Lead));
     auto unchanged = [&] {
