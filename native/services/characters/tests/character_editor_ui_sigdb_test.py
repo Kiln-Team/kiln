@@ -370,6 +370,12 @@ def exe_cases(build, path):
             nav = rva("ui/ScrollNavigation")
             add = rva("ui/RegisterNavigationNode")
             code(rva("ui/ScrollGamepadActive"), "48 8b 41 10 0f b6 40 01 c3")
+            # Default useNavigation is off. Do not stack a second navigator on an automatic one.
+            code(rva("ui/ScrollParamsInit") + 0xb5, "c7 43 2a 00 01 00 01")
+            code(grid + 0x178, "66 c7 85 a8 00 00 00 01 01")
+            code(grid + 0x187, "c6 85 b4 00 00 00 1b 66 c7 85 c8 00 00 00 01 00")
+            code(grid + 0x2d7, "c7 85 b0 00 00 00 02 00 00 00 0f 10 48 10 c7 85 ac 00 00 00 01 00 00 00")
+            code(grid + 0x2f2, "c6 85 b5 00 00 00 01")
             self.assertEqual(target(grid + 0x95b), rva("ui/ScrollLayoutBegin"))
             self.assertEqual(target(grid + 0x9a6), nav)
             self.assertEqual(target(nav + 17) + 0x27, rva("@ui/ScrollNavigation.copy"))
@@ -389,6 +395,7 @@ def exe_cases(build, path):
             code(finish + 0x350, "48 8b 8b 88 00 00 00 48 8b 0c f9 e8")
             self.assertEqual(target(finish + 0x35c), rva("ui/UiNodeRect"))
             move = target(finish + 0x2ae)
+            code(move + 0x4c6, "45 8b 55 24")  # navigator kind
             self.assertEqual(move + 0x57c, rva("@ui/ScrollNavigation.spatial"))
             directions = target(move + 0x381)
             for at in (directions + 0x6d4, directions + 0xa04):
@@ -404,6 +411,14 @@ def exe_cases(build, path):
             code(action + 0xac, "44 88 75 bf 41 b8 10 00 00 00 40 88 75 c0")
             dispatch = target(action + 0xc6)
             code(dispatch + 0x33f, "41 80 7f 17 00 74 04 66 83 cb 02")
+            # The game's Proportions selector binds actions 6/7 with repeat, plus optional accept.
+            selector = target(grid + 0x908)
+            code(selector + 0x206, "66 c7 44 24 40 06 01")
+            code(selector + 0x2b6, "66 c7 44 24 40 07 01")
+            for at in (0x224, 0x2dc):
+                code(selector + at, "c6 44 24 58 01")
+            for at in (0x324, 0x35b, 0x460):
+                self.assertEqual(target(selector + at), dispatch)
             next_hint = rva("@ui/CustomizationPage.next")
             self.assertEqual(target(next_hint - 4), grid)
             self.assertEqual(target(next_hint + 0x100), dispatch)

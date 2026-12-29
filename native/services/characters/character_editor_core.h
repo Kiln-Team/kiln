@@ -237,12 +237,28 @@ struct EditorArt {
     UiTint dark{}, lit{}, pattern_colour{};
 };
 
+// The game owns focus, directional navigation and scrolling. Adjust rows also read horizontal
+// actions themselves. Next is a navigation stop only, leaving the press to CustomizationPage.
+enum class PadRole { Pick, Adjust, Next };
+struct PadInput {
+    float glow = 0;  // zero when unfocused
+    bool accept = false;
+    int direction = 0;
+};
+float focus_strength(uint64_t time_ns);
+
 // Pure rendering interface for custom tabs (production: game UI primitives; tests: recording fake).
 struct UiOps {
     virtual ~UiOps() = default;
     // Optional scrolling wrapper around the tab body (returns 0 if unavailable; paired with end_scroll).
     virtual uintptr_t begin_scroll(KilnOwner, uint64_t) { return 0; }
     virtual void end_scroll(uintptr_t handle) { (void)handle; }
+    virtual bool gamepad_active() const { return false; }
+    virtual float register_node(uintptr_t) { return 0; }  // returns current player's focus glow, or zero
+    virtual bool take_action(uintptr_t, uint8_t) { return false; }
+    PadInput navigate(uintptr_t h, PadRole role);
+    void finish_navigation(uintptr_t root);
+    virtual std::string next_text() { return "Next"; }
     // Every begin_* returns an opaque handle >= 1 on success (0 on failure), paired with end_frame(handle).
     virtual uintptr_t begin_vstack(float spacing) = 0;
     virtual uintptr_t begin_grid(uint32_t cols, float spacing_x, float spacing_y) = 0;
@@ -279,6 +295,9 @@ struct UiOps {
     virtual bool click_test(uintptr_t handle) = 0;
     // Resolves (owner, image_key) for the current frame widget; returns ui_image_id or 0 if pending/missing.
     virtual uint32_t resolve_image(KilnOwner owner, uint64_t image_key, uintptr_t handle) = 0;
+
+private:
+    bool had_focus_ = false;
 };
 
 // Resolves a mod preset tile's picture into *image_id; leaves *image_id unchanged (so the game's base preset picture
