@@ -77,6 +77,23 @@ struct Backend {
     uint32_t (*quiet_end)(void* user, const ContextFact& ctx, uint64_t token) = nullptr;
 };
 
+// Internal to a single inspection in server Pre. No job runs there. Do not keep the row across
+// a callback or mutation. Programs and public reads use the verified double samples below.
+class PreEntity {
+public:
+    PreEntity();  // the live backend (ecs_prod.cpp)
+    explicit PreEntity(const Backend& backend) : backend_(backend) {}
+    KilnResult open(KilnOwner owner, uint64_t epoch, uint64_t session, KilnEntity entity, KilnObjectRef* out);
+    // Scratch output is usable only on success. A guarded copy can fault part way through.
+    KilnResult read(uint32_t hash, void* scratch, uint32_t capacity, uint32_t* required) const;
+
+private:
+    Backend backend_;
+    ContextFact context_{};
+    EntityFact fact_{};
+    KilnEntity id_ = 0;
+};
+
 uint32_t result_of(uint32_t status); // KILN_ECS_* -> KilnResult (changed queries refine it at the call site)
 
 // `owner` is the caller's (0: no owner, epochs untracked). Its reload epoch is the backend's to keep: a ref of an

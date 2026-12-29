@@ -6,7 +6,9 @@
 #include <cstdarg>
 #include <cstdio>
 #include <limits>
+#include <optional>
 #include <set>
+#include <tuple>
 
 namespace kw::attachments {
 namespace {
@@ -120,7 +122,36 @@ bool Lifecycle::unchanged(KilnEntity child, KilnHandle handle, uint64_t revision
     return row ? row->current.state.handle == handle && row->revision == revision : handle == 0;
 }
 
-uint32_t Lifecycle::check_parent(const Request& request) {
+// Only advance owns one of these. Store values, never addresses in the world. A replacement
+// can share an id with a departing entity even within this pass, so use the whole key.
+struct Lifecycle::Step {
+    explicit Step(Game& game) : game(game) {}
+
+    struct Entry {
+        std::optional<Body> body;
+        std::optional<uint64_t> slots;
+    };
+    Game& game;
+    std::map<std::tuple<KilnEntity, uint32_t, uint64_t, uint64_t>, Entry> entries;
+
+    Entry& entry(Key key) {
+        return entries[{key.entity, key.generation, key.world, key.player_session}];
+    }
+
+    Body inspect(Key key) {
+        auto& body = entry(key).body;
+        if (!body) body = game.inspect(key, ReadPhase::Pre);
+        return *body;
+    }
+
+    bool point_ready(Key key, uint32_t point) {
+        auto& slots = entry(key).slots;
+        if (!slots) slots = game.initialized_slots(key, ReadPhase::Pre);
+        return slot_initialized(*slots, point);
+    }
+};
+
+uint32_t Lifecycle::check_parent(const Request& request, Step* step) {
     std::vector<Key> parents{request.parent};
     std::set<KilnEntity> visited;
     while (!parents.empty()) {
@@ -128,7 +159,7 @@ uint32_t Lifecycle::check_parent(const Request& request) {
         parents.pop_back();
         if (key.entity == request.child.entity) return KILN_ATTACH_CYCLE;
         if (!visited.insert(key.entity).second) continue;
-        const Body body = game_.inspect(key);
+        const Body body = step ? step->inspect(key) : game_.inspect(key);
         if (const auto reason = problem(body, false)) return reason;
         if (body.slot_link || body.root == Component::Unknown || body.point == Component::Unknown)
             return KILN_ATTACH_ENGINE_CONFLICT;
@@ -148,7 +179,8 @@ uint32_t Lifecycle::check_parent(const Request& request) {
     return KILN_ATTACH_NONE;
 }
 
-uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker) {
+uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider,
+                             bool worker, Step* step) {
     if (request.size < sizeof(Request) || request.reserved || !request.child.entity || !request.parent.entity ||
         !valid_offset(request.offset)) return KILN_ATTACH_INVALID;
     if (!request.child.generation || !request.parent.generation) return KILN_ATTACH_STALE;
@@ -159,7 +191,7 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
     if (request.child.world != request.parent.world || request.child.world != game_.world())
         return KILN_ATTACH_WORLD_MISMATCH;
     if (!game_.available()) return KILN_ATTACH_CAPABILITY_LOST;
-    const Body child = game_.inspect(request.child);
+    const Body child = step ? step->inspect(request.child) : game_.inspect(request.child);
     if (const auto reason = problem(child, true)) return reason;
     // A same-kind replacement is a single checked write. Changing component
     // kinds requires an explicit End before attaching the other kind.
@@ -169,10 +201,11 @@ uint32_t Lifecycle::validate(const Request& request, const Row* old, bool* playe
     *player = child.player;
     if (child.player && !game_.rider_ready(request.child, rider, worker)) return KILN_ATTACH_GUARD_UNAVAILABLE;
     if (point) {
-        if (child.moving_platform || !game_.point_ready(request.parent, request.point))
+        if (child.moving_platform || !(step ? step->point_ready(request.parent, request.point)
+                                           : game_.point_ready(request.parent, request.point)))
             return KILN_ATTACH_POINT_UNAVAILABLE;
     }
-    return check_parent(request);
+    return check_parent(request, step);
 }
 
 // How high a seat lies above the mount's origin (rider_pairs.h), infinite when that is not known. Only a root seat's
@@ -425,7 +458,7 @@ std::vector<Leaving> Lifecycle::leaving(uint32_t clock) {
         // The return home teleports some steps after it began, and its teleport can wait for some more.
         row.returning = call.returning || (row.returning && clock - row.returned_at <= kReturnClocks);
         if (call.returning || (row.returning && call.teleport)) row.returned_at = clock;
-        if (call.teleport && (call.kiln || !row.returning) && ours(row, game_.inspect(seat.child)))
+        if (call.teleport && (call.kiln || !row.returning) && ours(row, game_.inspect(seat.child, ReadPhase::Pre)))
             out.push_back({seat.child, seat.parent.entity, animated(seat)});
     }
     return out;
@@ -456,6 +489,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
     std::vector<std::pair<uint32_t, State>> notices;
     const uint64_t world = game_.world();
     const bool available = game_.available();
+    Step step(game_);
 
     for (auto it = rows_.begin(); it != rows_.end();) {
         Row& row = it->second;
@@ -466,7 +500,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         if (result != applied.end() && result->second.submitted) row.submitted = true;
 
         const Key child_key = current.state.relation.child;
-        const Body child = game_.inspect(child_key);
+        const Body child = step.inspect(child_key);
         std::vector<State> ended;
         const auto finish_pending = [&](uint32_t reason) {
             if (pending.state.handle && pending.state.handle != current.state.handle) {
@@ -530,7 +564,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         // The receipt changes, but recovery still honors the rider's earlier choice to get off in place.
         if (current.guard && current.state.state == KILN_ATTACH_ENDING &&
             current.state.reason == KILN_ATTACH_VOLUNTARY && !terminal_loss(reason)) {
-            const auto parent = problem(game_.inspect(current.state.relation.parent), false);
+            const auto parent = problem(step.inspect(current.state.relation.parent), false);
             if (target_loss(parent)) reason = parent;
         }
         if (!reason && child.component(point) == Component::Unknown) reason = KILN_ATTACH_CAPABILITY_LOST;
@@ -541,10 +575,10 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             reason = KILN_ATTACH_CAPABILITY_LOST;
 
         if (!reason && current.state.state != KILN_ATTACH_ENDING) {
-            const Body parent = game_.inspect(current.state.relation.parent);
+            const Body parent = step.inspect(current.state.relation.parent);
             reason = problem(parent, false);
             if (!reason && point && (child.moving_platform ||
-                !game_.point_ready(current.state.relation.parent, current.state.relation.point)))
+                !step.point_ready(current.state.relation.parent, current.state.relation.point)))
                 reason = KILN_ATTACH_CAPABILITY_LOST;
             if (!reason && current.state.state == KILN_ATTACH_ACTIVE &&
                 (!exclusive(child, point) || !matches(child, current.bytes, current.state.relation)))
@@ -562,6 +596,9 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         else if (confirmed_phase) notices.emplace_back(confirmed_phase, current.state);
 
         if (current.state.state == KILN_ATTACH_ENDING) {
+            // Preparing or completing rider recovery can change the world. The guard's
+            // ordinary valid() check is read-only (attachment_safety.h).
+            if (current.guard) step.entries.clear();
             // A tick-thread system callback can revoke the relation mid-step.
             // Recovery can only take over at the drained edge, before removal.
             if (row.deferred_prepare) {
@@ -585,9 +622,10 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
                                 point ? child.slot.root() : child.bytes, {}, false, row.revision, point, child.slot.slot});
         } else if (current.state.state == KILN_ATTACH_PENDING && child.component(point) != Component::Unknown) {
             bool player = false;
-            const auto refused = validate(current.state.relation, nullptr, &player, current.rider);
+            const auto refused = validate(current.state.relation, nullptr, &player, current.rider, false, &step);
             if (refused || (player && !current.guard)) {
                 retire(row, refused ? refused : static_cast<uint32_t>(KILN_ATTACH_GUARD_UNAVAILABLE));
+                if (current.guard) step.entries.clear();
             } else if (!player || !game_.call(child_key).teleport) {  // a seat put on in the step of a teleport would undo it
                 work.push_back({Operation::Add, current.state.handle, child_key, current.state.relation.parent, {}, current.bytes,
                                 current.guard != 0, row.revision, point, 0, static_cast<uint8_t>(current.state.relation.point)});
@@ -595,7 +633,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
             }
         } else if (pending.state.handle && child.component(point) != Component::Unknown) {
             bool player = false;
-            const auto refused = validate(pending.state.relation, &row, &player, pending.rider);
+            const auto refused = validate(pending.state.relation, &row, &player, pending.rider, false, &step);
             if (refused || (player && !current.guard)) {
                 finish_pending(refused ? refused : static_cast<uint32_t>(KILN_ATTACH_GUARD_UNAVAILABLE));
                 row.submitted = false;
@@ -618,6 +656,7 @@ std::vector<Work> Lifecycle::advance(const std::vector<Result>& results) {
         emit_ended();
         ++it;
     }
+    step.entries.clear();  // watchers can reenter, end relations or change the world
     for (const auto& [phase, state] : notices) notify(phase, state);
     return work;
 }

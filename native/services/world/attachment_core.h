@@ -112,17 +112,24 @@ struct Leaving {
 // of the world's own objects have the top bit. 0 won't do: a slot seat takes the child's own parent for it.
 inline constexpr KilnEntity kNobody = 1023;
 
+enum class ReadPhase { Any, Pre };
+
+inline bool slot_initialized(uint64_t slots, uint32_t point) {
+    return point < kSlotCount && (slots & (uint64_t{1} << point));
+}
+
 struct Game {
     virtual ~Game() = default;
     virtual Call call(Key) { return {}; }
     virtual uint64_t world() = 0;
     virtual bool available() = 0;
-    virtual bool point_ready(Key, uint32_t) { return false; }
+    virtual uint64_t initialized_slots(Key, ReadPhase = ReadPhase::Any) { return 0; }
+    bool point_ready(Key key, uint32_t point) { return slot_initialized(initialized_slots(key), point); }
     // The body's own scale, upwards: a root seat on it inherits it. False when it cannot be read.
     virtual bool body_scale(Key, float*) { return false; }
     virtual bool rider_ready(Key, AdmittedRider&, bool worker = false) = 0;
     virtual bool owner_alive(KilnOwner owner) = 0;
-    virtual Body inspect(Key key) = 0;
+    virtual Body inspect(Key key, ReadPhase = ReadPhase::Any) = 0;
     virtual const KilnAttachmentSafetyApi* safety() = 0;
     virtual bool invoke(KilnAttachmentWatchFn callback, uint32_t phase, const State& state, void* user) {
         return callback(phase, &state, user);
@@ -203,8 +210,10 @@ private:
         void* user;
     };
 
-    uint32_t validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider, bool worker = false);
-    uint32_t check_parent(const Request& request);
+    struct Step;
+    uint32_t validate(const Request& request, const Row* old, bool* player, AdmittedRider& rider,
+                      bool worker = false, Step* step = nullptr);
+    uint32_t check_parent(const Request& request, Step* step);
     float seat_height(const Request& seat);
     bool notify(uint32_t phase, const State& state);
     void retire(Row& row, uint32_t reason);
