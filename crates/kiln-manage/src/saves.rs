@@ -31,6 +31,7 @@ pub mod archive;
 pub mod editor_look;
 pub mod editor_storage;
 pub mod profile_saves;
+mod props;
 pub mod transfer;
 pub mod voxel_envelope;
 
@@ -500,6 +501,7 @@ fn walk(dir: &Path, prefix: &str, recursive: bool, guarded: bool, out: &mut Vec<
         // game reads it, never left out of a backup without a word.
         let ft = md.file_type();
         if ft.is_file() {
+            if dir.ends_with("kiln.build/regions") && props::is_aside(&name) { continue; }
             if !name.ends_with(".kiln-tmp") && !name.ends_with(".kiln-editor-lock") {
                 out.push((rel, path));
             }
@@ -993,8 +995,8 @@ pub(super) fn backup_lock(dirs: &DataDirs, install: &GameInstall) -> Result<crat
         "a save backup or restore is already in progress; wait for it to finish")
 }
 
-/// `restore` from explicit save folders (the running check stays). Only manifest entries are replaced: older backups
-/// without Kiln world records leave those records untouched. Absolute manifest origins never select a destination.
+/// `restore` from explicit save folders (the running check stays). Only removed-prop lists can be set aside when
+/// absent from a restored world. Absolute manifest origins never select a destination.
 pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], backup_id: &str) -> Result<()> {
     restore_to_checked(dirs, install, saves, backup_id, &|| Ok(crate::proc::find_game(install)?.is_some()))
 }
@@ -1044,9 +1046,11 @@ pub(super) fn restore_in_protect(store: &Store<'_>, saves: &[SaveDir], backup_id
     let mut plan = Vec::new();
     let mut targets = std::collections::BTreeSet::new();
     let mut before_dirs = saves.to_vec();
+    let mut worlds = props::Worlds::default();
     // Check every path and backup before touching any destination. Known Kiln labels are rooted in this game even
     // when that folder has disappeared; other labels must still have an authorized SaveDir.
     for e in &m.entries {
+        if e.dir == props::LABEL && props::is_aside(&e.rel) { continue; }
         backup_relative(&e.dir)?;
         if e.dir.contains('/') { return Err(Error::new(ErrorCode::Schema, "bad backup folder label")); }
         let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
@@ -1067,10 +1071,15 @@ pub(super) fn restore_in_protect(store: &Store<'_>, saves: &[SaveDir], backup_id
         if sha != e.sha256 || size != e.size {
             return Err(Error::new(ErrorCode::HashMismatch, format!("backup {backup_id}: {}/{} is damaged", e.dir, e.rel)));
         }
+        worlds.add(&e.dir, &e.rel, || archive::read_sv2c_guid(&src));
         plan.push((src, target, e.sha256.clone(), e.size));
     }
+    let omitted = worlds.omitted(store.kiln_root, saves)?;
+    if let Some(path) = omitted.first() && !before_dirs.iter().any(|d| d.label == props::LABEL) {
+        before_dirs.push(SaveDir { label: props::LABEL.into(), path: path.parent().unwrap().into(), steam_id: None, recursive: false });
+    }
     let before = backup_into(store, &before_dirs, BackupReason::Restore, Some(&format!("before restoring {backup_id}")), None, None)?;
-    restore_files(&plan).map_err(|e| Error::new(e.code, format!("{}; pre-restore backup: {}", e.message, before.id)))?;
+    restore_files(&plan, &omitted).map_err(|e| Error::new(e.code, format!("{}; pre-restore backup: {}", e.message, before.id)))?;
     // The restore has committed. A pruning failure must not report that restoring the files failed.
     // The chosen backup is not pruned either: the player may want it again.
     let mut protect = vec![before.id.as_str(), backup_id];
@@ -1142,9 +1151,10 @@ fn cleanup_restore_temps(dir: &Path) {
 /// Stage and verify the whole restore first, then replace each file in one rename, so every name holds its old or its new
 /// content at every moment; what was there is kept beside it until every replacement succeeded.
 /// An ordinary copy/rename failure rolls back all replacements, including files that did not exist before.
-pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<()> {
+pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)], omitted: &[PathBuf]) -> Result<()> {
     let tag = hash::hex(&crate::util::random_bytes::<16>()?);
     let mut files: Vec<RestoreFile> = Vec::new();
+    let mut moved = Vec::new();
     let mut created_dirs = Vec::new();
     let mut parents = std::collections::BTreeSet::new();
     let run = (|| -> Result<()> {
@@ -1180,15 +1190,23 @@ pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<
             let (got, bytes) = hash::sha256_file(&staged)?;
             if got != *sha || bytes != *size { return Err(Error::new(ErrorCode::HashMismatch, "staged restore differs from backup")); }
         }
+        // Move missing lists after staging so a failed replacement can put them back too.
+        for (i, target) in omitted.iter().enumerate() {
+            let parent = target.parent().unwrap();
+            let backup = props::aside(target, None)?.unwrap_or_else(|| parent.join(format!(".kiln-restore-{tag}-rm-{i}.original.kiln-tmp")));
+            crate::util::rename_no_replace_new(target, &backup)?;
+            moved.push((target, backup));
+            parents.insert(parent.to_owned());
+            crate::durable::flush_dir(parent)?;
+        }
         for (i, f) in files.iter_mut().enumerate() {
             #[cfg(test)]
             if tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(i)) {
                 return Err(Error::new(ErrorCode::Io, "injected restore replacement failure"));
             }
-            let _ = i;
             match std::fs::symlink_metadata(&f.target) {
                 Ok(m) if m.is_file() && !crate::util::is_link_path(&f.target, &m) => {
-                    preserve_original(&f.target, &f.original)?;
+                    props::preserve(&f.target, &mut f.original, &plan[i].2)?;
                     f.preserved = true;
                     // Windows replaces no read-only file
                     #[cfg(windows)]
@@ -1227,13 +1245,16 @@ pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<
                 rollback_error = Some(e);
             }
         }
+        for (target, backup) in moved.iter().rev() {
+            if let Err(e) = crate::util::rename_no_replace_new(backup, target) { rollback_error = Some(e.message); }
+        }
     }
     // the new names are on disk before a copy of the old content goes
     let flushed = parents.iter().fold(true, |ok, p| crate::durable::flush_dir(p).is_ok() && ok);
     for f in &files {
         let _ = crate::util::make_writable(&f.staged);
         let _ = std::fs::remove_file(&f.staged);
-        if !f.keep_original && flushed {
+        if !f.keep_original && flushed && (run.is_err() || props::temporary(&f.original)) {
             let _ = crate::util::make_writable(&f.original);
             let _ = std::fs::remove_file(&f.original);
         }
@@ -1243,6 +1264,12 @@ pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<
         }
     }
     if run.is_ok() {
+        for (_, backup) in moved {
+            if flushed && props::temporary(&backup) {
+                let _ = crate::util::make_writable(&backup);
+                let _ = std::fs::remove_file(backup);
+            }
+        }
         for p in &parents { cleanup_restore_temps(p); }
     } else {
         for d in created_dirs.iter().rev() { let _ = std::fs::remove_dir(d); }
@@ -1461,8 +1488,8 @@ pub fn server_backups(backup_dir: &Path, server_id: &str) -> Vec<(PathBuf, SaveB
 
 /// Restores one of them over `saves` ([`server_backup_dirs`]); the caller checked that the server is stopped. Every path
 /// and file is checked first, what it replaces is backed up into the same set (reason restore, returned), and the files
-/// are replaced all together or not at all, as a client's restore. Only the backup's files are written: a file the
-/// backup does not have stays.
+/// are replaced all together or not at all, as a client's restore. Files absent from the backup stay, except for
+/// the restored worlds' removed-prop lists.
 /// `stopped` is asked again once the set's lock is held (a start takes it too, [`backup_server_before_start`],
 /// [`note_server_start_with_mods`]): a server that started since the caller's check is not written under.
 pub fn restore_server(backup_dir: &Path, server_id: &str, saves: &[SaveDir], backup_id: &str, stopped: &dyn Fn() -> Result<()>)
@@ -2482,7 +2509,7 @@ mod tests {
         let plan: Vec<_> = [&target, &new, &root.join("last")].into_iter()
             .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"old bytes"), 9)).collect();
         RESTORE_FAIL_AT.with(|n| n.set(Some(2)));
-        let result = restore_files(&plan);
+        let result = restore_files(&plan, &[]);
         RESTORE_FAIL_AT.with(|n| n.set(None));
         assert!(result.is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"current bytes");
@@ -3176,14 +3203,14 @@ mod tests {
             let plan: Vec<_> = [&world, &info, &new].into_iter()
                 .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"restored"), 8)).collect();
             cut_after(step);
-            assert!(is_power_cut(&restore_files(&plan).unwrap_err()), "{step:?}");
+            assert!(is_power_cut(&restore_files(&plan, &[]).unwrap_err()), "{step:?}");
             for (path, was) in [(&world, &b"current world"[..]), (&info, &b"current info"[..])] {
                 let now = std::fs::read(path).unwrap_or_else(|e| panic!("{step:?}: {} is gone: {e}", path.display()));
                 assert!(now == was || now == b"restored", "{step:?}: {} holds {now:?}", path.display());
             }
             assert!(std::fs::read(&new).map_or(true, |c| c == b"restored"), "{step:?}");
             // the same restore again finishes, clears the half-made copies and keeps the older only copy
-            restore_files(&plan).unwrap();
+            restore_files(&plan, &[]).unwrap();
             for path in [&world, &info, &new] { assert_eq!(std::fs::read(path).unwrap(), b"restored"); }
             let staged: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten()
                 .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -3191,6 +3218,63 @@ mod tests {
             assert!(staged.is_empty(), "{step:?}: {staged:?}");
             assert!(holds(&dir, b"only copy"), "{step:?}");
         }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn removed_props_rollback_and_retry_keep_both_versions_after_a_cut() {
+        let root = fresh("props-recovery");
+        let src = root.join("backup");
+        std::fs::write(&src, b"old").unwrap();
+        for (i, cut) in [None, Some(Step::Preserved(0)), Some(Step::Installed(0))].into_iter().enumerate() {
+            let dir = root.join(i.to_string()).join("kiln/data/kiln.build/regions");
+            std::fs::create_dir_all(&dir).unwrap();
+            let a = dir.join("aaaa1111-2222-3333-4444-555555555555.removed-props.bin");
+            let b = dir.join("bbbb1111-2222-3333-4444-555555555555.removed-props.bin");
+            std::fs::write(&a, b"new").unwrap();
+            std::fs::write(&b, b"omitted").unwrap();
+            let plan = [a.clone(), root.join("world0.ksd")].map(|target| (src.clone(), target, hash::sha256_hex(b"old"), 3));
+            if let Some(step) = cut {
+                cut_after(step);
+            } else {
+                RESTORE_FAIL_AT.with(|n| n.set(Some(1)));
+            }
+            let failed = restore_files(&plan, std::slice::from_ref(&b)).unwrap_err();
+            RESTORE_FAIL_AT.with(|n| n.set(None));
+            assert_eq!(is_power_cut(&failed), cut.is_some());
+            if cut.is_none() {
+                assert_eq!(std::fs::read(&a).unwrap(), b"new");
+                assert_eq!(std::fs::read(&b).unwrap(), b"omitted");
+                assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+            }
+            let omitted = if b.exists() { vec![b.clone()] } else { vec![] };
+            restore_files(&plan, &omitted).unwrap();
+            assert_eq!(std::fs::read(&a).unwrap(), b"old");
+            assert!(!b.exists());
+            assert!(holds(&dir, b"new") && holds(&dir, b"omitted"));
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "one live list and two originals");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn removed_props_server_backup_uses_world_records_and_refuses_a_non_file() {
+        let (root, server, backups, saves) = server_fixture("props");
+        let (guid, compact) = ("aaaa1111-2222-3333-4444-555555555555", "AAAA1111222233334444555555555555");
+        let data = server.join("kiln/data");
+        let table = data.join("worldtables/worlds").join(format!("{compact}.json"));
+        std::fs::create_dir_all(table.parent().unwrap()).unwrap();
+        std::fs::write(&table, b"{}").unwrap();
+        let store = server_store(&backups, "lab");
+        let saved = backup_into(&store, &saves, BackupReason::Manual, None, None, None).unwrap();
+        let list = data.join("kiln.build/regions").join(format!("{guid}.removed-props.bin"));
+        std::fs::create_dir_all(&list).unwrap();
+        assert_eq!(restore_in(&store, &saves, &saved.id).unwrap_err().code, ErrorCode::Refused);
+        std::fs::remove_dir(&list).unwrap();
+        std::fs::write(&list, b"new").unwrap();
+        restore_in(&store, &saves, &saved.id).unwrap();
+        assert!(!list.exists());
+        assert!(holds(list.parent().unwrap(), b"new"));
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -3206,7 +3290,7 @@ mod tests {
             .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"restored"), 8)).collect();
         RESTORE_FAIL_AT.with(|n| n.set(Some(1)));
         ROLLBACK_FAILS.with(|f| f.set(true));
-        let failed = restore_files(&plan).unwrap_err();
+        let failed = restore_files(&plan, &[]).unwrap_err();
         RESTORE_FAIL_AT.with(|n| n.set(None));
         ROLLBACK_FAILS.with(|f| f.set(false));
         assert!(failed.message.contains("needs recovery"), "{failed:?}");
@@ -3269,7 +3353,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(500));
             drop(held);
         });
-        restore_files(&[(src, world.clone(), hash::sha256_hex(b"restored"), 8)]).unwrap();
+        restore_files(&[(src, world.clone(), hash::sha256_hex(b"restored"), 8)], &[]).unwrap();
         reader.join().unwrap();
         assert_eq!(std::fs::read(&world).unwrap(), b"restored");
         std::fs::remove_dir_all(root).unwrap();

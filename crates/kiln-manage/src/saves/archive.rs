@@ -269,6 +269,10 @@ pub(crate) fn read_sv2c_guid(path: &Path) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut header = [0u8; 48];
     f.read_exact(&mut header).ok()?;
+    sv2c_guid(&header)
+}
+
+pub(super) fn sv2c_guid(header: &[u8; 48]) -> Option<String> {
     if &header[..4] != b"SV2C" {
         return None;
     }
@@ -585,7 +589,7 @@ fn scan_grouped_slots(saves: &[SaveDir], old: bool) -> Result<Vec<GroupedSlot>> 
 
 fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSaveSlot> {
     let primary = &g.files[0];
-    let entity_guid = read_sv2c_guid(&primary.2);
+    let entity_guid = if g.id.is_primary { read_sv2c_guid(&primary.2) } else { None };
     let display_name = if g.id.kind == ArchiveKind::Character && g.id.format == SlotFormat::Ksd {
         read_character_display_name(&primary.2)
     } else {
@@ -907,7 +911,7 @@ pub fn archive_slot_in(
         crate::engine_mods::refuse_symlink_path(&group.dir.path, abs)?;
     }
 
-    let entity_guid = read_sv2c_guid(&group.files[0].2);
+    let entity_guid = if group.id.is_primary { read_sv2c_guid(&group.files[0].2) } else { None };
     let sidecars = collect_kiln_sidecars(
         install,
         group.id.kind,
@@ -1426,10 +1430,12 @@ pub fn restore_archive_in(
     let mut targets = BTreeSet::new();
     let mut planned_slot_targets: BTreeSet<PathBuf> = BTreeSet::new();
     let mut will_overwrite_any = !existing_in_slot.is_empty();
+    let mut worlds = super::props::Worlds::default();
 
     for e in &m.entries {
         // Kiln's records in an old copy's archive are from the day it was made. Freeing the "slot" left the ones in the
         // game folder, which the characters and worlds of today use: those stay.
+        if e.role == super::props::LABEL && super::props::is_aside(&e.rel) { continue; }
         if old_copy && e.role != "slot" {
             continue;
         }
@@ -1466,8 +1472,17 @@ pub fn restore_archive_in(
         if !targets.insert(key) {
             return Err(Error::new(ErrorCode::Schema, "duplicate restore target in archive"));
         }
+        // Only a primary world in this slot can claim a missing list. Older archives may have
+        // collected other Kiln records from the first rolling copy when there was no primary.
+        if !old_copy && m.archive.kind == ArchiveKind::World
+            && (e.role == "slot" || (e.role == super::props::LABEL && e.rel.ends_with(".removed-props.bin")))
+        {
+            worlds.add(&e.role, &e.rel, || read_sv2c_guid(&src));
+        }
         plan.push((src, target, e.sha256.clone(), e.size));
     }
+    let omitted = worlds.omitted(Some(&install.path), saves)?;
+    will_overwrite_any |= !omitted.is_empty();
 
     // Back up current saves whenever any occupied slot or existing sidecar will be touched.
     let backup_id = if will_overwrite_any {
@@ -1488,7 +1503,7 @@ pub fn restore_archive_in(
         ));
     }
 
-    restore_files(&plan).map_err(|e| match &backup_id {
+    restore_files(&plan, &omitted).map_err(|e| match &backup_id {
         Some(bid) => Error::new(e.code, format!("{}; pre-restore backup: {bid}", e.message)),
         None => e,
     })?;
