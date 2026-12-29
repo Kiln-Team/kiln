@@ -159,6 +159,8 @@ struct BeforeToken {
 
 struct AfterInput {
     BeforeToken token{};
+    bool scene_changed = false;
+    const void* live_models = nullptr;
     bool cancelled = false;
     bool unwinding = false;
     bool subject_still_current = true;  // false if preview_parts revision / subject changed mid-Update
@@ -278,13 +280,24 @@ public:
     template <class Game>
     void on_after(Game& game, const kss::RouteSnapshot* routes, const AfterInput& in,
                   std::vector<kss::LogMessage>* logs = nullptr) {
-        if (!in.token.accept || in.cancelled || in.unwinding || !in.subject_still_current || game.faulted()) return;
+        if (!in.token.accept || in.cancelled || game.faulted()) return;
         const auto it = entries_.find(in.token.preview);
         if (it == entries_.end()) return;
         Entry& e = it->second;
         if (e.scene != in.token.scene || e.renderer != in.token.renderer || e.pose_store != in.token.pose_store ||
             e.models_mgr != in.token.models_mgr)
             return;
+        if (in.scene_changed) {
+            // The scene disappeared inside Update. The old handles are meaningless even if the
+            // new renderer happens to use the same numbers. Only the device may have survived.
+            e.runtime.world_gone();
+            unpublish_all(game);
+            if (in.live_models && e.models_mgr == in.live_models)
+                e.runtime.release_leftover_models(game, in.live_models);
+            entries_.erase(it);
+            return;
+        }
+        if (in.unwinding || !in.subject_still_current) return;
 
         // Without a live graph and base pose, preview/Update skips the 24-slot loop (and does not rewrite original
         // visibility): cleanly recover any live companions so originals are never left hidden.

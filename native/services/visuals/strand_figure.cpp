@@ -617,22 +617,8 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
     }
     t_call.active = false;
 
-    LiveFigureGame game{ev.preview, t_call.scene, t_call.renderer, t_call.models};
-    if (ev.cancelled() || ev.unwinding() || g_unloaded.load(std::memory_order_acquire) ||
-        !g_draw_on.load(std::memory_order_acquire)) {
-        AfterInput ai{};
-        ai.token = t_call.token;
-        ai.cancelled = ev.cancelled();
-        ai.unwinding = ev.unwinding();
-        ai.now_ns = ev.nowNs;
-        ai.elapsed_ns = ev.elapsedNs;
-        std::lock_guard lock(g_fig_mu);
-        g_figures.on_after(game, nullptr, ai, nullptr);
-        g_has_live.store(g_figures.has_live_resources(), std::memory_order_release);
-        return;
-    }
-
-    kss::refresh_routes_if_dirty();
+    if (ev.cancelled() || g_unloaded.load(std::memory_order_acquire)) return;
+    if (!ev.unwinding() && g_draw_on.load(std::memory_order_acquire)) kss::refresh_routes_if_dirty();
     const auto snap = kss::route_snapshot();
     const bool has_routes = snap && !snap->routes.empty();
 
@@ -644,8 +630,10 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
     void* models =
         renderer ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(renderer) + g_cst.scene_models)) : nullptr;
 
+    LiveFigureGame game{ev.preview, scene, renderer, models};
     AfterInput ai{};
     ai.token = t_call.token;
+    ai.unwinding = ev.unwinding();
     ai.now_ns = ev.nowNs;
     ai.elapsed_ns = ev.elapsedNs;
     ai.blend_mask = t_call.blend_mask;
@@ -658,9 +646,12 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
 
     const bool same_scene = (scene == t_call.scene && renderer == t_call.renderer && pose_store == t_call.pose_store &&
                              models == t_call.models && scene != nullptr && renderer != nullptr && pose_store != 0);
-    const uintptr_t graph = same_scene ? read_ptr(preview_addr + g_at.graph) : 0;
+    ai.scene_changed = !same_scene;
+    ai.live_models = models;
+    const bool read_figure = same_scene && !ai.unwinding && g_draw_on.load(std::memory_order_acquire);
+    const uintptr_t graph = read_figure ? read_ptr(preview_addr + g_at.graph) : 0;
     uint32_t base_pose = 0;
-    if (same_scene) (void)read_mem(preview_addr + g_at.pose, &base_pose);
+    if (read_figure) (void)read_mem(preview_addr + g_at.pose, &base_pose);
     ai.has_graph = (graph != 0);
     ai.base_pose = same_scene ? base_pose : 0u;
 

@@ -984,7 +984,8 @@ struct EnginePreview {
     }
 
     // Runs one full preview/Update cycle (BEFORE -> graph/pose/slots/grad tap -> AFTER).
-    void run_update(int64_t now_ns, int64_t elapsed_ns, uintptr_t caller = kGameCaller, uint32_t tap_grad_override = 0) {
+    void run_update(int64_t now_ns, int64_t elapsed_ns, uintptr_t caller = kGameCaller, uint32_t tap_grad_override = 0,
+                    bool lose_store = false) {
         KilnCallFrame frame{};
         frame.gpr[0] = reinterpret_cast<uintptr_t>(preview_mem);
         frame.gpr[1] = reinterpret_cast<uintptr_t>(options());
@@ -1069,6 +1070,7 @@ struct EnginePreview {
             }
         }
 
+        if (lose_store) std::memset(scene->scene_mem + 0xb0, 0, sizeof(void*));
         run_phase(gf::preview::update::kStableId, KILN_GF_PHASE_AFTER, &call);
     }
 };
@@ -1323,9 +1325,20 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.poses.release_with_links == 0);
     CHECK(g_models_mgr.total_refs() == 0);
 
-    // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!
     CHECK(kpp::figure(kModOwner, nullptr, nullptr) == KILN_OK);
     CHECK(kps::preview_set(kModOwner, 1.0f, nullptr, 0, 0) == KILN_OK);
+    // Losing the pose store between BEFORE and AFTER must never look like a missing graph
+    // on the old scene. Only the still-live model manager can be called.
+    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    const int old_removes = g_scene1.removes, old_releases = g_scene1.poses.releases;
+    pv.run_update(t += dt, dt, kGameCaller, 0, true);
+    CHECK(g_scene1.removes == old_removes && g_scene1.poses.releases == old_releases);
+    CHECK(g_models_mgr.total_refs() == 0);
+
+    // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!
     CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof(KilnOwnBonesFile)) == KILN_OK);
     CHECK(g_func_subs.empty() && g_tap_subs.empty());
 
