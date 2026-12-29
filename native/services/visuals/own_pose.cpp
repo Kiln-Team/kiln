@@ -26,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "../owner_retire.h"
 #include "bone_run.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose_core.h"
@@ -442,14 +443,17 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         logf(KILN_LOG_WARN, "own bones: the bone set %.200s is refused: %s", name_of(f).c_str(), why);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    g_table.set_sets(owner, std::move(sets));
     {
         std::lock_guard slock(g_strand_sets_mu);
+        // Retirement marks the owner before taking this same lock. Admit the pose set,
+        // placed-part classification and routes as one operation with respect to retirement.
+        if (!strand_nums.empty() && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+        g_table.set_sets(owner, std::move(sets));
         if (strand_nums.empty()) g_strand_sets.erase(owner);
         else g_strand_sets[owner] = std::move(strand_nums);
         g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
+        if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
     }
-    if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
     return KILN_OK;
 }
 
@@ -580,13 +584,7 @@ KilnResult KILN_CALL drawn(KilnEntity entity, uint32_t set, uint32_t joint, Kiln
 
 KilnResult KILN_CALL clear_owner(KilnOwner owner) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    g_table.retire(owner);
-    {
-        std::lock_guard slock(g_strand_sets_mu);
-        g_strand_sets.erase(owner);
-        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
-    }
-    if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
+    retire(owner);
     return KILN_OK;
 }
 
@@ -738,12 +736,10 @@ void ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
 }
 
 void retire(KilnOwner owner) {
+    std::lock_guard slock(g_strand_sets_mu);
     g_table.retire(owner);
-    {
-        std::lock_guard slock(g_strand_sets_mu);
-        g_strand_sets.erase(owner);
-        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
-    }
+    g_strand_sets.erase(owner);
+    g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
 }
 
@@ -752,7 +748,12 @@ void unload() {
     g_supported.store(false, std::memory_order_release);
     remove_stage();
     // the handles are left to the render scene: nothing of ours runs in the program any more to release them there
-    g_table.forget_all();
+    {
+        std::lock_guard slock(g_strand_sets_mu);
+        g_table.forget_all();
+        g_strand_sets.clear();
+        g_has_strand_sets.store(false, std::memory_order_release);
+    }
     {
         std::lock_guard rlock(g_player_rest.mu);
         g_player_rest.have_parents = false;
