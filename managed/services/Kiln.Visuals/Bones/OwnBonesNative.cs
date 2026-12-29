@@ -566,7 +566,12 @@ internal sealed unsafe class OwnBonesNative : IBoneSink
         }
         // native takes a list whole or not at all: when it refuses one, each file is tried alone and the good ones are sent,
         // so one mod's broken file doesn't take every mod's bones with it
-        if (Hand(set, read) == Ok || read.Count <= 1) return;
+        if (Hand(set, read) == Ok || read.Count == 0) return;
+        if (read.Count == 1)
+        {
+            Hand(set, []); // The refused replacement must not leave the previous mod's rows active.
+            return;
+        }
         Hand(set, read.Where(f => Hand(set, [f]) == Ok).ToList());
     }
 
