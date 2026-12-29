@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Strand blocks on BoneSetBlock, BoneSetInfo.Strands, KST1 reader/writer, canonical SpecBytes, and refusals.
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Xunit;
@@ -506,5 +507,61 @@ public sealed class BoneStrandsTests : IDisposable
         });
         mismatchLow.RunAfterCommitForTests();
         Assert.Contains(_mod.Warnings, w => w.Contains("strands", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Cross_language_parity_with_python_cook_and_cpp_reader()
+    {
+        // Exact same 5-bone, 2-strand, 2-collider, 2-route fixture as native/services/visuals/tests/cooked_bones.py
+        // (parsed by native strand_file_test.cpp under ASan+UBSan) and tools/modelcook/tests/test_strands.py.
+        var skel = new Guid("11223344-5566-7788-99aa-bbccddeeff00");
+        var r1Src = new Guid("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        var r1Comp = new Guid("11111111-2222-3333-4444-555555555555");
+        var r2Src = new Guid("bbbbbbbb-cccc-dddd-eeee-ffffffffffff");
+        var r2Comp = new Guid("22222222-3333-4444-5555-666666666666");
+        StrandBlock[] strands =
+        [
+            new StrandBlock
+            {
+                RootJoint = "lock_0", TipJoint = "lock_2", Preset = "hair",
+                BendStiffness = new StrandCurve(25, 15, 8), Cohesion = 0.3, Colliders = StrandColliders.Body,
+            },
+            new StrandBlock
+            {
+                RootJoint = "side_0", TipJoint = "side_1", Preset = "ribbon",
+                Colliders = StrandColliders.Of(
+                    new ClothSphereBlock(0, 0.1, 0, 0.08, "j17_Head"),
+                    new ClothCapsuleBlock(
+                        new ClothSphereBlock(0, 0, 0, 0.11, "j15_Chest"),
+                        new ClothSphereBlock(0, 0.25, 0.02, 0.11, "j17_Head"))),
+            },
+        ];
+
+        var bytes = BoneStrands.EncodeKbones(
+            skel,
+            0x23456789u,
+            [
+                ("lock_0", 17, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("lock_1", 102, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("lock_2", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("side_0", 103, (0, -0.05f, 0), (0, 0, 0, 1)),
+                ("side_1", 105, (0, -0.05f, 0), (0, 0, 0, 1)),
+            ],
+            strands,
+            [(r1Src, r1Comp), (r2Src, r2Comp)]);
+
+        Assert.Equal(787, bytes.Length);
+        Assert.Equal("759625fde52ab0958adadfa2004bd896aff246c96314e5d1a2af8d1d4a3e9c53", Convert.ToHexStringLower(SHA256.HashData(bytes)));
+
+        var spec = BoneStrands.SpecBytes(strands);
+        Assert.Equal(1661, spec.Length);
+        Assert.Equal("baae42cfe45d823cd2efee6d4228b5c43f7dfb346fab0f2f3c92133c5d69e94d", BoneStrands.SpecHash(strands));
+
+        var parsed = BoneCooked.ReadSet(bytes);
+        Assert.True(parsed.HasStrands);
+        Assert.Equal(0x23456789u, parsed.Number);
+        Assert.Equal(2, parsed.Strands.Count);
+        Assert.Equal(2, parsed.Colliders.Count);
+        Assert.Equal(2, parsed.Routes.Count);
     }
 }

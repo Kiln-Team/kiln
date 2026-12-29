@@ -333,7 +333,7 @@ def warnings(strands):
 #
 # Canonical request bytes identical between tools/modelcook/cook/strands.py and managed/services/Kiln.Blocks/Items/BoneStrands.cs.
 # Uses the same typed framing as physics.py / NpcPhysics.cs:
-#   kiln-strands-1; + l<N>[ l4[ rootJoint, tipJoint, l32[settings...], l2[body_flag, l<M>[colliders...]] ], ... ]
+#   kiln-strands-1; + l<N>[ l5[ rootJoint, tipJoint, l32[settings...], l3[outward...], l2[body_shapes, l<M>[colliders...]] ], ... ]
 
 def _spec(v, out):
     if v is None:

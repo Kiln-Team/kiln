@@ -1722,7 +1722,8 @@ mod tests {
         let v = build(&[ModSource { id: id.into(), dir: dir.clone(), origin: "profile".into() }], Some(&game), &root.join("out/modded"));
         let item = v["items"].as_array().unwrap().iter().find(|i| i["key"] == format!("{id}:mane")).unwrap();
         assert!(item["model"]["gltf"].as_str().unwrap().ends_with("models/mane.glb"), "{item}");
-        assert_eq!(item["model"]["bones"], json!(format!("{id}:mane_set")));
+        assert_eq!(item["model"]["bones"], json!(true), "{item}");
+        assert_eq!(v["items"].as_array().unwrap().len(), 1, "{v}");
         assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
         let _ = std::fs::remove_dir_all(&root);
     }
