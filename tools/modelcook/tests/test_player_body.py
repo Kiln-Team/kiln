@@ -233,6 +233,16 @@ class Mistakes(Body):
         said = next(s for s in self.cook(root)["steps"] if s["op"] == "boneSet")["warnings"]
         self.assertEqual(len(said), 1, said)
         self.assertRegex(said[0], r"set.gltf: 'c0', 'c1' hang on no bone of the player's, so they are no bones of the set: parent them to one")
+
+        def empty(root):  # the same nodes in a file whose skin names its bones: empty objects, no word about them
+            beside(root)
+            f = root / "models" / "set.gltf"
+            doc = json.loads(f.read_text())
+            doc["skins"] = [{"joints": [next(i for i, n in enumerate(doc["nodes"]) if (n.get("name") or "").startswith("j1_"))]}]
+            f.write_text(json.dumps(doc))
+        root = self.whole()
+        empty(root)
+        self.assertEqual(next(s for s in self.cook(root)["steps"] if s["op"] == "boneSet")["warnings"], [])
         # a bone of that kind with weight on it is refused where the weight is
         self.says(r"'c0' has weights and is neither", then=[beside], part={"own": [*LINE, *STILL, ("c0", "j0", (0, 0, 0))], "weigh": ("c0",)})
 

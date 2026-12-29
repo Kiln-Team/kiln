@@ -10770,6 +10770,28 @@
           "kind": "improved"
         }
       ]
+    },
+    {
+      "version": "0.2.0-dev.33.44",
+      "status": "planned",
+      "title": "Names in your language",
+      "summary": "A small patch: pieces that mods let you build should show their names in your language, and the launcher takes over leftover Greeneye folders.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Placed pieces in your language",
+          "text": "Props, stations, containers, doors, beds and seats of a mod should show their name and description in your language, if the mod brings the texts.",
+          "area": "content",
+          "kind": "new",
+          "gamePending": true
+        },
+        {
+          "title": "Leftover Greeneye folders",
+          "text": "If only a Greeneye mod's settings are left in the game folder, the launcher puts its own copy there and keeps the settings.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
     }
   ],
   "later": [

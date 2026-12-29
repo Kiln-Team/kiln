@@ -19,6 +19,7 @@ sys.path.insert(0, str(HERE.parent))
 
 import fakegame as F  # noqa: E402
 from cook import recipe as R  # noqa: E402
+from cook import validate as V  # noqa: E402
 
 GUIDS = [f"{n:08x}-0000-4000-8000-{n:012x}" for n in range(0xa0, 0xb0)]
 SWORD, CUBES, GOLEM = "src/sword.gltf", "src/cubes.gltf", "src/golem.glb"
@@ -133,6 +134,35 @@ class OneMeshOnce(Base):
         said = [[w for w in s["warnings"] if "point away from their normals" in w] for r in (hairs, inside_out) for s in r["steps"]]
         self.assertEqual([len(w) for w in said], [0, 0, 1, 1])
         self.assertTrue(said[2][0].startswith("100% of the faces"), said[2])
+        # the game's own model is built the same way (cards seen from their backs): nothing to say
+        vanilla = V._vanilla
+        with changed(lambda front, back: back), mock.patch.object(V, "_vanilla", lambda *a: (*vanilla(*a)[:3], 1.0)):
+            alike, _ = self.cook(steps)
+        self.assertTrue(all(s.get("vanilla") for s in alike["steps"]), "the looks have a base")
+        self.assertEqual([w for s in alike["steps"] for w in s["warnings"] if "point away" in w], [])
+
+    def test_the_cook_says_what_its_steps_warn_about(self):
+        """One line per kind of warning (numbers aside), none twice, and never more than a screen of them."""
+        import contextlib
+        import importlib.util
+        import io
+        spec = importlib.util.spec_from_file_location("modelcook_cli", Path(__file__).resolve().parents[1] / "modelcook.py")
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+
+        def said(report):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                cli._say_step_warnings(report)
+            return out.getvalue().splitlines()
+        lines = [f"step 1 (boneSet).swing[{i}].damping: {i / 10} is outside [0, 0.99]" for i in range(12)]
+        steps = [{"step": 1, "op": "boneSet", "name": "m:hair", "warnings": lines}, {"step": 2, "op": "model", "guid": "g", "warnings": ["no uv set", "a look was left out"]},
+                 {"step": 3, "op": "model", "name": "b"}]
+        self.assertEqual(said({"steps": steps, "warnings": ["a look was left out"]}),
+                         [f"warning: step 1 boneSet m:hair: {lines[0]} (and 11 more like it, in the report)", "warning: step 2 model g: no uv set"])
+        many = [{"step": 1, "op": "model", "name": "a", "warnings": ["w" + "x" * i for i in range(50)]}]
+        self.assertEqual((len(said({"steps": many})), said({"steps": many})[-1]), (31, "warning: 20 more kinds of warnings, in the report"))
+        self.assertEqual(said({"steps": [{"step": 1, "op": "model", "name": "a", "warnings": []}]}), [])
 
     def test_steps_that_look_alike_but_are_not_one_mesh(self):
         """Every input of steps.model that the vertex data, or what is checked and reported about them, follows from."""
