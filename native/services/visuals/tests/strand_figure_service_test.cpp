@@ -1306,6 +1306,15 @@ int main(int argc, char** argv) {
         const float* m17 = g_scene1.poses.matrices_of(strand_pose) + 17 * 16;
         const float axis_len = std::sqrt(m17[0] * m17[0] + m17[1] * m17[1] + m17[2] * m17[2]);
         CHECK(std::fabs(axis_len - 1.6f) < 0.05f);
+        // A live slider edit can arrive before another graph pass. Both rows must survive.
+        thick_row.thickness = 1.3f;
+        CHECK(kps::preview_set(kModOwner, 1.0f, &thick_row, 1, sizeof thick_row) == KILN_OK);
+        Span base_out{g_scene1.poses.matrices_of(pv.base_pose), 102};
+        Span base_in{g_scene1.poses.locals_of(pv.base_pose), 102};
+        g_matrices_hook(&base_out, &base_in, pv.player_hier);
+        g_matrices_hook(&out_sp, &in_sp, pv.strand_hier);
+        CHECK(std::fabs(g_scene1.poses.matrices_of(pv.base_pose)[17 * 16] - 1.3f) < 0.05f);
+        CHECK(std::fabs(m17[0] - 1.3f) < 0.05f);
     }
 
     // 6. Preview placed part bound to the same strand set via real body_places + preview_parts:

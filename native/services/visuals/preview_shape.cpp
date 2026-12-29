@@ -112,6 +112,15 @@ void rebuild_thickness_locked() {
     std::vector<Published<Thickness>::Row> rows;
     const bool thick = g_now && g_now->sized && g_now->sizes.any_thickness();
     if (thick) {
+        // A live slider can replace the layer between graph evaluation and PoseMatrices.
+        // Republish the matching base pose together with its extended poses.
+        if (g_mesh.locals && g_mesh.of != g_now) {
+            auto t = std::make_shared<Thickness>();
+            if (kbl::thickness_of(g_now->sizes, kbl::kJoints, nullptr, *t)) {
+                g_mesh.thickness = std::move(t);
+                g_mesh.of = g_now;
+            }
+        }
         if (g_mesh.locals && g_mesh.of == g_now && g_mesh.thickness) rows.push_back({g_mesh.locals, g_mesh.thickness});
         for (StrandMesh& sm : g_strand_meshes) {
             if (!sm.locals) continue;
