@@ -940,6 +940,13 @@ public:
             pe.wanted_female = wp.female;
             pe.solved_this_pass = false;
             pe.pending_jump |= ei.teleport;
+            // Latch a figure discontinuity even when this update has no usable joint span.
+            // Discard only time from before the discontinuity, never a later scheduler skip.
+            if (opts.force_jumped || (opts.reset_motion_on_style_change && wp.style_changed)) {
+                pe.pending_jump = true;
+                pe.has_last_visit_time = false;
+                budget_.reset_pending(budget_key(wp.entity, wp.set_number));
+            }
             // Consume even when hidden or refused. Identical player joints do not prove that
             // clips, turns and their sample time still match on a later visit.
             const bool prepared_this_visit = std::exchange(pe.prepared.valid, false);
@@ -1055,17 +1062,8 @@ public:
                     }
                 }
             }
-            if (ei.teleport || opts.force_jumped || (opts.reset_motion_on_style_change && wp.style_changed)) wp.jumped = true;
             pe.pending_jump |= wp.jumped;
             wp.jumped = pe.pending_jump;
-            if (wp.jumped) budget_.reset_pending(bid);
-
-            double visit_dt =
-                opts.use_explicit_dt ? pass_dt_s_
-                                     : (pe.has_last_visit_time ? (world_time_s_ - pe.last_visit_time_s) : pass_dt_s_);
-            if (!std::isfinite(visit_dt) || visit_dt < 0.0) visit_dt = 0.0;
-            pe.last_visit_time_s = world_time_s_;
-            pe.has_last_visit_time = true;
 
             if (opts.step_nothing) {
                 if (wp.jumped) {
@@ -1076,6 +1074,13 @@ public:
                 }
                 continue;
             }
+
+            // Both clocks accumulate whole passes. A rejected pose or repeated preview
+            // timestamp must not consume time that has not yet reached the scheduler.
+            double visit_dt = pe.has_last_visit_time ? (world_time_s_ - pe.last_visit_time_s) : pass_dt_s_;
+            if (!std::isfinite(visit_dt) || visit_dt < 0.0) visit_dt = 0.0;
+            pe.last_visit_time_s = world_time_s_;
+            pe.has_last_visit_time = true;
 
             bool distant = false;
             const bool own_player = (local_player != 0 && wp.entity == local_player);

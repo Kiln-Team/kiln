@@ -1532,6 +1532,37 @@ void test_time_graphs_cancel_unwind_and_budget() {
     preview.update(mgr, game, routes.get(), opt, t, dt);
     CHECK(mgr.companion_handle(preview.preview_id(), {kss::SlotKind::GameSlot, kHairSlot}) != 0);
 
+    // Rejecting the middle span, then refreshing at the same timestamp, must
+    // leave exactly the same solver interval as skipping the middle visit.
+    const auto after_gap = [&](bool rejected) {
+        FakeModelManager local_models;
+        FakePreview p(&local_models);
+        FakePreviewGame g{};
+        g.skel_joints = &skel_joints;
+        g.rest = make_player_rest();
+        ksf::FigureManager m;
+        auto o = opt;
+        constexpr int64_t interval = 15'625'000;  // exactly 1/64 s for a byte comparison
+        for (int i = 0; i < 6; ++i) {
+            o.turn_rad = 0.2f * static_cast<float>(i);
+            p.update(m, g, routes.get(), o, t + i * interval, interval);
+        }
+        if (rejected) {
+            p.wrong_finished_count = true;
+            p.update(m, g, routes.get(), o, t + 8 * interval, interval);
+            p.wrong_finished_count = false;
+            p.update(m, g, routes.get(), o, t + 8 * interval, interval);
+        }
+        o.turn_rad = 1.3f;
+        p.update(m, g, routes.get(), o, t + 9 * interval, interval);
+        const auto* pose = p.scene.live_pose(m.pose_handle(p.preview_id(), f1->set.number));
+        CHECK(pose && pose->locals.size() == 106);
+        return pose ? pose->locals : std::vector<kop::Joint>{};
+    };
+    const auto gap = after_gap(false), rejected = after_gap(true);
+    CHECK(gap.size() == 106 && rejected.size() == 106 &&
+          std::memcmp(gap.data() + 102, rejected.data() + 102, 4 * sizeof(kop::Joint)) == 0);
+
     // Switch to two-pass graph and excite motion by turning.
     preview.two_pass = true;
     for (int i = 1; i <= 4; ++i) {
