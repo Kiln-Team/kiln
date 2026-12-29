@@ -195,6 +195,10 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
     q = e._end;
   }
   const clean = (l) => l.map(({ _end, ...e }) => e);
+  // replaceSlots sorts both containers. Keep the on-disk order for the exact rebuild and for references
+  // to saved row indices (docs/re/player-storage.md), even when the player only changes an amount.
+  const savedOrder = (rows) => (hasUnknownSkills || mask >>> 16) && rows.some((e, i) => i && e.slot < rows[i - 1].slot)
+    ? new Map(rows.map((e, i) => [e.slot, i])) : null;
   return {
     level, xp,
     skills,
@@ -210,6 +214,7 @@ function parseCharacter(p, isItem, isSkill, ehEquipavel = null, version = 5) {
      *  inventory read this way takes no items */
     _invUnsure: inv.unsure,
     _raw: {
+      mainOrder: savedOrder(main), extraOrder: savedOrder(extra),
       head: Buffer.from(p.subarray(0, headSize)),
       mid: Buffer.from(p.subarray(skillsEnd, equipStart)), // os 4 últimos bytes são a máscara
       between: Buffer.from(p.subarray(equipEnd, invStart)), // referências e cabeçalho do inventário
@@ -300,11 +305,13 @@ function buildCharacter(c) {
 
   between[between.length - 3] = c.main.length;
   between[between.length - 1] = c.extra.length;
-  const main = [...c.main].sort((a, b) => a.slot - b.slot);
+  const inOrder = (rows, order) => [...rows].sort((a, b) => (order.get(a.slot) ?? order.size) - (order.get(b.slot) ?? order.size));
+  const main = r.mainOrder ? inOrder(c.main, r.mainOrder) : [...c.main].sort((a, b) => a.slot - b.slot);
+  const extra = r.extraOrder ? inOrder(c.extra, r.extraOrder) : c.extra;
   return Buffer.concat([
     r.head, top, skills, mid,
     ...equip, between,
-    ...main.map(writeEntry), ...c.extra.map(writeEntry),
+    ...main.map(writeEntry), ...extra.map(writeEntry),
     r.tail,
   ]);
 }

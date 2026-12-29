@@ -10,6 +10,8 @@ import { parseCharacter, buildCharacter, readCharacter, characterMatches } from 
 // @ts-ignore
 import { readExactCharacter, writeExactCharacter } from "../src/editor/shared/character-exact.mjs";
 // @ts-ignore
+import { replaceSlots } from "../src/editor/shared/inventory.mjs";
+// @ts-ignore
 import { checkTree, pointsUsed } from "../src/editor/src/treecheck.js";
 // @ts-ignore
 import { createHistory, recordHistory, undoHistory, redoHistory, describeChange } from "../src/editor/kiln/history.js";
@@ -221,6 +223,23 @@ describe("mod skills in character parser and exact codec", () => {
     }
   });
 
+  test("an amount edit preserves unsorted bag rows and the saved indices that refer to them", () => {
+    for (const skillList of [VANILLA_SKILLS, MIXED_SKILLS]) {
+      const bytes = exactBlock({
+        skillList,
+        main: [{ slot: 5, itemId: I.diamond, count: 1 }, { slot: 0, itemId: I.iron, count: 1 }],
+        extra: [{ slot: 3, itemId: I.scraps, count: 2 }, { slot: 1, itemId: I.mana, count: 1 }],
+      });
+      const { character: c, unknownItems } = readCharacter(bytes, isItem, isSkill, wearable);
+      expect(unknownItems).toBe(false);
+      expect(characterMatches(bytes, 5, c)).toBe(true);
+      const edited = replaceSlots(c, [["main:5", { ...c.main[0], count: 2 }]]);
+      const expected = Buffer.from(bytes);
+      expected.writeUInt16LE(2, c._invStart + 5);
+      expect(buildCharacter(edited)).toEqual(expected);
+    }
+  });
+
   test("garbage skill lists are refused with the same error", () => {
     const base = exactBlock({ skillList: MIXED_SKILLS });
     const err = "Lista de habilidades não reconhecida";
@@ -269,15 +288,6 @@ describe("mod skills in character parser and exact codec", () => {
       _prefix: rev4Prefix,
     });
     expect(() => readCharacter(rev4, isItem, isSkill, wearable)).toThrow(err);
-
-    // Unsorted main fails byte-for-byte characterMatches before editing
-    const unsorted = exactBlock({
-      skillList: MIXED_SKILLS,
-      main: [{ slot: 5, itemId: I.diamond, count: 1 }, { slot: 0, itemId: I.iron, count: 1 }],
-    });
-    const unsortedRead = readCharacter(unsorted, isItem, isSkill, wearable);
-    expect(unsortedRead.unknownItems).toBe(false);
-    expect(characterMatches(unsorted, 5, unsortedRead.character)).toBe(false);
 
     // Unknown revision (version 7) fails exact byte-for-byte check before editing
     const parsed = parseCharacter(base, isItem, isSkill, wearable);
