@@ -136,7 +136,9 @@ def read_bones(path):
     for i in order:
         if joint[i] is not None or parent[i] in held:
             held.add(i)
-    loose = [i for i in order if names[i] and not holds[i] and i not in held]
+    # a file with a skin names its bones in it (one that hangs on nothing was refused above): what else is loose there is an empty object
+    skinned = any(joint[i] is not None for skin in doc.get("skins", []) for i in skin.get("joints", []) if isinstance(i, int) and 0 <= i < len(nodes))
+    loose = [] if skinned else [i for i in order if names[i] and not holds[i] and i not in held]
     bodies = [names[i] for i, n in enumerate(nodes) if "mesh" in n and names[i].startswith(BODY)]
     return Bones(fname, doc, buffers, names, above, player, own, world, loose, bodies)
 

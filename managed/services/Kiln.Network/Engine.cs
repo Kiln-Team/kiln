@@ -315,15 +315,23 @@ internal static class NetEngine
         foreach (var p in ServerPeers())
         {
             if (p.State != NetPeerState.Ready) continue;
-            var added = RemapServerChannels(p);
-            var w = Wire.Begin(Wire.Type.Channels, 256);
-            Wire.WriteChannels(w, table);
-            if (w.Length > MaxFrameBytes)
-                HandshakeFit.Warn("channel table", $"the table of this server's {table.Count} channels is {w.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
+            var w = TableFrame(table);
+            if (w.Length > MaxFrameBytes) w = TableFrame(HandshakeFit.Shared(table, p.Declared));
+            var fits = w.Length <= MaxFrameBytes;
+            var added = RemapServerChannels(p, told: fits);
+            if (fits) SendFrame(p.Id, w.WrittenSpan, p);
+            else
+                HandshakeFit.Warn("channel table", $"the table of the channels this server shares with a player is {w.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
                     "and cannot be sent: players in the game do not learn of a channel opened now");
-            SendFrame(p.Id, w.WrittenSpan, p);
             NetChannelReady.Later(p, added);  // at the next server tick (this may run inside Network.Channel)
         }
+    }
+
+    private static NetWriter TableFrame(IReadOnlyList<Wire.ChannelEntry> table)
+    {
+        var w = Wire.Begin(Wire.Type.Channels, 256);
+        Wire.WriteChannels(w, table);
+        return w;
     }
 
     // ------------------------------------------------------------------------------------------------------------
@@ -602,8 +610,9 @@ internal static class NetEngine
                 NetAdmission.RefusePeer(p, dropped, "kiln.network");
                 return;
             }
-            var reannounced = RemapServerChannels(p);
-            SendWelcome(p, hello.Nonce, p.Warnings);
+            var update = WelcomeFrame(p, hello.Nonce, p.Warnings);
+            var reannounced = RemapServerChannels(p, told: update.Frame.Length <= MaxFrameBytes);
+            SendWelcome(p, update);
             libraries?.Begin(p);
             if (p.State != NetPeerState.Ready) return;
             NetChannelReady.Raise(p, reannounced);
@@ -682,7 +691,7 @@ internal static class NetEngine
             welcomeProperties[BootGate.SharedKey] = BootGate.Selected;
             // as SendWelcome sends it: what goes for the frame only words things, and this comparison decides a join
             var confirmation = HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion, hello.Nonce, _config.ModSync.ToString().ToLowerInvariant(),
-                (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(), WelcomeWarnings(), welcomeProperties), MaxFrameBytes);
+                (uint)_config.MaxMessageBytes, serverWireMods, ChannelTable(), WelcomeWarnings(), welcomeProperties), MaxFrameBytes, p.Declared);
             if (welcomeProperties.Count > Wire.MaxProperties || Wire.EncodeWelcome(confirmation).Length > MaxFrameBytes)
             {
                 LogPeer(LogLevel.Warn, $"{p.Name}: boot content: the welcome cannot confirm the comparison without personal resource patches within its " +
@@ -812,6 +821,24 @@ internal static class NetEngine
         }
         var warnings = WelcomeWarnings();
         p.Warnings = warnings;
+        (byte[] Frame, int Mods, int Channels) welcome = default;
+        if (!refuse)
+        {
+            welcome = WelcomeFrame(p, hello.Nonce, warnings, welcomeProperties, serverWireMods);
+            // A game that never gets the answer takes this server for one without Kiln. So does the server with that game: it is no Kiln
+            // client here, and the rule for players without Kiln decides, now if it refuses them (ServerTick after their time otherwise,
+            // and when a mod's handler has a say). The host's own game needs no answer to reach its own server.
+            if (welcome.Frame.Length > MaxFrameBytes && !NetAdmission.IsLocalMachine(p))
+            {
+                if (!p.TooBigLogged)
+                    LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): {WelcomeTooBig(welcome)}: Kiln and its mods stay off for this player");
+                p.TooBigLogged = true;
+                if (!NetAdmission.RefusesWithoutKiln || Events.HasSubscribers<NetVanillaClientEvent>()) return;
+                reason = TooManyModsReason;
+                refuse = true;
+                refusedFor = [];
+            }
+        }
         if (refuse)
         {
             p.State = NetPeerState.Rejected;
@@ -826,8 +853,8 @@ internal static class NetEngine
             return;
         }
         p.State = NetPeerState.Ready;
-        var reach = RemapServerChannels(p);
-        SendWelcome(p, hello.Nonce, warnings, welcomeProperties, serverWireMods);
+        var reach = RemapServerChannels(p, told: welcome.Frame.Length <= MaxFrameBytes);
+        SendWelcome(p, welcome);
         if (libraries is not null && NetAdmission.IsLocalMachine(p)) libraries.Begin(p);
         NetAdmission.Joined(p);  // OnJoin deciders, before it is let in (under "hold all")
         if (p.State != NetPeerState.Ready) return;
@@ -843,6 +870,7 @@ internal static class NetEngine
 
     internal const string MissingModsPrefix = "This server requires mods you do not have: ";
     internal const string DefaultRefusalReason = "Refused by the server.";
+    internal const string TooManyModsReason = "This server has too many mods to send their list to your game. Its owner can solve this with fewer mods.";
 
     private static string MissingModDetail(string id, string? version) =>
         version?.Trim() is { Length: > 0 } ver && ver != "?" ? $"{id} {ver} (missing)" : $"{id} (missing)";
@@ -917,8 +945,10 @@ internal static class NetEngine
         serverMods.FirstOrDefault(m => m.Id == id)?.Name is { Length: > 0 } name ? name : id;
 
     /// <summary>The channels this server shares with <paramref name="p"/> again; returns the ones it did not share before. The game of
-    /// the player hosting this world is this process: it has every channel open here, before its HELLO says so (EMBER #5).</summary>
-    private static List<NetChannel> RemapServerChannels(NetPeer p)
+    /// the player hosting this world is this process: it has every channel open here, before its HELLO says so (EMBER #5).
+    /// Another player who cannot be <paramref name="told"/> the new table keeps the channels it knows and gets no new one: it would
+    /// drop every message on an id it never heard of.</summary>
+    private static List<NetChannel> RemapServerChannels(NetPeer p, bool told)
     {
         var before = p.Channels;
         var routes = new Dictionary<string, ushort>(StringComparer.Ordinal);
@@ -927,9 +957,11 @@ internal static class NetEngine
         foreach (var ch in AllChannels())
             if (hostsOwnGame || (p.Declared.TryGetValue(ch.Name, out var v) && v == ch.Version))
             {
-                routes[ch.Name] = ch.ServerId;
                 // another id is another channel under the same name (closed and opened again since the last table): its own Ready
-                if (!before.TryGetValue(ch.Name, out var was) || was != ch.ServerId) added.Add(ch);
+                var isNew = !before.TryGetValue(ch.Name, out var was) || was != ch.ServerId;
+                if (isNew && !told && !hostsOwnGame) continue;
+                routes[ch.Name] = ch.ServerId;
+                if (isNew) added.Add(ch);
             }
         p.Channels = routes;
         return added;
@@ -958,13 +990,15 @@ internal static class NetEngine
     /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
     internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
-    private static void SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, Dictionary<string, string>? properties = null,
-        IReadOnlyList<Wire.ModEntry>? serverMods = null)
+    /// <summary>The answer to <paramref name="p"/>'s HELLO, shortened as far as it goes. It can still be over
+    /// <see cref="MaxFrameBytes"/>: the caller decides what that means for this player.</summary>
+    private static (byte[] Frame, int Mods, int Channels) WelcomeFrame(NetPeer p, uint nonce, IReadOnlyList<string> warnings,
+        Dictionary<string, string>? properties = null, IReadOnlyList<Wire.ModEntry>? serverMods = null)
     {
         properties ??= PropertyValues();
         if (p.BootShared) properties[BootGate.SharedKey] = BootGate.Selected;  // its HELLO's offer was compared (EMBER #11)
         var w = HandshakeFit.Fit(new Wire.Welcome(Wire.Protocol, Game.KilnVersion, nonce, _config.ModSync.ToString().ToLowerInvariant(),
-            (uint)_config.MaxMessageBytes, serverMods ?? LocalMods(client: false), ChannelTable(), warnings, properties), MaxFrameBytes);
+            (uint)_config.MaxMessageBytes, serverMods ?? LocalMods(client: false), ChannelTable(), warnings, properties), MaxFrameBytes, p.Declared);
         var plain = Wire.EncodeWelcome(w);
         var frame = plain;
         if (_config.Advertise && Advertise(w.Properties, plain.Length, "welcome") is { } props)
@@ -973,13 +1007,24 @@ internal static class NetEngine
             if (withProps.Length <= MaxFrameBytes) frame = withProps;
             else Log(LogLevel.Warn, $"welcome with server properties is {withProps.Length} bytes: sent without them");
         }
-        if (frame.Length > MaxFrameBytes && !p.TooBigLogged)
+        return (frame, w.Mods.Count, w.Channels.Count);
+    }
+
+    private static string WelcomeTooBig((byte[] Frame, int Mods, int Channels) welcome) =>
+        $"this server's answer to the Kiln handshake is {welcome.Frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
+        $"and cannot be sent ({welcome.Mods} mods and {welcome.Channels} channels are too many for it)";
+
+    private static void SendWelcome(NetPeer p, (byte[] Frame, int Mods, int Channels) welcome)
+    {
+        if (welcome.Frame.Length > MaxFrameBytes)
         {
+            if (!p.TooBigLogged)
+                LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): {WelcomeTooBig(welcome)}: " +
+                    "this player keeps the channels they have");
             p.TooBigLogged = true;
-            LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame, " +
-                $"and cannot be sent ({w.Mods.Count} mods and {w.Channels.Count} channels are too many for it): Kiln and its mods stay off for this player");
+            return;
         }
-        SendFrame(p.Id, frame, p);
+        SendFrame(p.Id, welcome.Frame, p);
     }
 
     private static int MaxFrameBytes => (int)Math.Max(NetNative.MaxFrame, 1200);
@@ -1106,8 +1151,9 @@ internal static class NetEngine
                 p.State = NetPeerState.Vanilla;
                 var kick = refuse;
                 if (Events.HasSubscribers<NetVanillaClientEvent>()) kick = Events.Post(new NetVanillaClientEvent(p, kick)).Kick;
-                LogPeer(kick ? LogLevel.Warn : LogLevel.Info, $"{p.Name} (0x{p.Id:x}) has no Kiln (vanilla client){(kick ? ": refusing" : held ? ": letting it in" : "")}");
-                NetAdmission.DecideVanilla(p, kick, builtInRefuse || requirementReason is null ? VanillaGate.RefusalReason(kilnClientMods) : requirementReason, now);
+                LogPeer(kick ? LogLevel.Warn : LogLevel.Info, $"{p.Name} (0x{p.Id:x}) {(p.TooBigLogged ? "plays without Kiln here (the mod list is too long to send)" : "has no Kiln (vanilla client)")}{(kick ? ": refusing" : held ? ": letting it in" : "")}");
+                NetAdmission.DecideVanilla(p, kick, p.TooBigLogged ? TooManyModsReason
+                    : builtInRefuse || requirementReason is null ? VanillaGate.RefusalReason(kilnClientMods) : requirementReason, now);
             }
             if (p.KickAt is { } at && now >= at) RunKick(p);
             if (p.State == NetPeerState.Ready && p.Cleared && p.DefinitionsSince == null && p.ClearedTemplates != gate.KilnTemplates)

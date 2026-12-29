@@ -412,6 +412,9 @@ internal static class NetAdmission
 
     // ---- what the engine asks (tick thread) ----
 
+    /// <summary>Whether a client without Kiln is refused now, by what the last server pass knew.</summary>
+    internal static bool RefusesWithoutKiln => VanillaRefused(_builtInRefuse, out _);
+
     /// <summary>Whether a client without Kiln is refused: Kiln.Network's own rule (<paramref name="builtIn"/>), any
     /// mandatory protocol (it cannot have one), or a vanilla condition that answers false.</summary>
     internal static bool VanillaRefused(bool builtIn, out string? reason)
@@ -509,7 +512,7 @@ internal static class NetAdmission
         if (IncompleteHandshake(p))
         {
             refuse = true;
-            rejectReason = "Your Kiln handshake did not complete before admission timed out. Try again.";
+            rejectReason = IncompleteReason(p);
         }
         if (VanillaRefused(false, out var mandatoryReason))
         {
@@ -602,12 +605,12 @@ internal static class NetAdmission
             if (!(pending || (holdAll && p.State == NetPeerState.Ready))) continue;
             if (pending && IncompleteHandshake(p))
             {
-                RefusePeer(p, "Your Kiln handshake did not complete before admission timed out. Try again.", Me);
+                RefusePeer(p, IncompleteReason(p), Me);
                 continue;
             }
             if (pending && VanillaRefused(_builtInRefuse, out var reason))
             {
-                RefusePeer(p, reason ?? VanillaGate.RefusalReason(0), Me);
+                RefusePeer(p, reason ?? (p.TooBigLogged ? NetEngine.TooManyModsReason : VanillaGate.RefusalReason(0)), Me);
                 continue;
             }
             if (MayRelease(p, out var holder))
@@ -634,6 +637,9 @@ internal static class NetAdmission
 
     /// <summary>The kick of a refused peer, at its time: the one place Kiln.Network calls kiln.net's kick.</summary>
     internal static int Kick(NetPeer p, uint reason) => Gate.Kick(p.Id, reason);
+
+    private static string IncompleteReason(NetPeer p) =>
+        p.TooBigLogged ? NetEngine.TooManyModsReason : "Your Kiln handshake did not complete before admission timed out. Try again.";
 
     private static bool IncompleteHandshake(NetPeer p) =>
         p.State != NetPeerState.Ready && HoldsKilnPeers && ((NetNative.Info(p.Id)?.Flags ?? 0) & NetNative.PeerProved) != 0;
