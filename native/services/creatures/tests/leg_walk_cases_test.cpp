@@ -70,7 +70,9 @@ struct Scene {
         std::copy_n(clip, 4, visible);
         if (!finish(r, key, frame, last, current, clip, visible, true) || !current.output.active) return false;
         float bend_deg;
-        if (!hinge_bend(leg(), solved, 1, axis, bend_deg)) return false;
+        Transform pose[kMaxChainJoints];
+        chain_pose(leg(), solved, pose);
+        if (!hinge_bend(leg(), solved, pose, 1, axis, bend_deg)) return false;
         knee = std::max(knee, std::abs(bend_deg - fold));
         if (!current.output.legs[0].planted) ++swing;
         last = current;

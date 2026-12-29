@@ -102,7 +102,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-s
 "$KILN_OUT/creatures-tests/foot-lead-adapter-test"
 
 # Reference math, terrain with the installed walker, then both gate callbacks on a fake client frame.
-for test in leg_plan leg_walk leg_solver_adapter; do
+for test in leg_plan leg_walk leg_walk_cases leg_solver_adapter; do
     g++ -std=c++20 -O1 -g -Wall -Wextra -pthread -fsanitize=address,undefined -fno-sanitize-recover=all \
         -I"$here/stubs" -I"$here/../../../core/abi" "$here/${test}_test.cpp" -o "$KILN_OUT/creatures-tests/$test"
     "$KILN_OUT/creatures-tests/$test"
