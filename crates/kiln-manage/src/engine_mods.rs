@@ -4291,8 +4291,8 @@ fn writable_placed_files(game: &Path, receipts: &[Placement]) {
 /// removed) is in [`PlaceReport::retained`], since the engine's own loader may still run it; a mod with no copy there
 /// is in [`PlaceReport::warnings`]. An id that is no safe Windows folder name ([`is_game_folder_name`]) is not placed
 /// either. Copies of mods switched off or gone from the profile are removed, the files the mod wrote kept in
-/// [`kept_dir`]. A player's folder under the mod's name stays theirs ([`PlaceReport::own`]); for Flame, a folder there
-/// that only holds files a mod wrote (no manifest, no code: [`written_files_only`]) takes Kiln's copy and keeps them.
+/// [`kept_dir`]. A player's folder under the mod's name stays theirs ([`PlaceReport::own`]); a folder there that only
+/// holds files a mod wrote (no manifest, no code: [`written_files_only`]) takes Kiln's copy and keeps them.
 #[allow(clippy::too_many_arguments)]
 fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir: &Path, roots: Roots, kind: ModKind, placing: bool,
                     receipts: &mut Vec<Placement>, rep: &mut PlaceReport, route: &Route) {
@@ -4366,18 +4366,44 @@ fn place_run_folder(dirs: &DataDirs, profile: &crate::profile::Profile, game_dir
 /// Enshwick, XHL-Core) or Kiln's copy: a folder with one is never taken for files a mod only wrote.
 const MOD_MANIFESTS: [&str; 9] = ["mod.json", "kiln.mod.json", "native.json", "flame.json", "shroudtopia.json", "pack.toml", "extended.mod.json", XHL_PLUGIN_INI, MARKER];
 
-/// The files of `dst`, a folder at a Flame mod's place in `<game>/mods/` that no receipt names, when it holds no mod:
-/// only files a mod wrote there. Creative Mode makes `<game>\mods\creative\` and writes `logs\` and `notice.txt` into it
-/// even when its DLL runs from elsewhere (Kiln 0.2.0-dev.23 ran it from the Library), so that folder holds no flame.json.
+/// The files of `dst`, a folder at a Flame or Greeneye mod's place in the game folder that no receipt names, when it
+/// holds no mod: only files a mod wrote there. Creative Mode makes `<game>\mods\creative\` and writes `logs\` and
+/// `notice.txt` into it even when its DLL runs from elsewhere (Kiln 0.2.0-dev.23 ran it from the Library), so that folder
+/// holds no flame.json. A Greeneye mod's settings are what is left in `<game>/greeneye/<id>/` when the player deletes a
+/// hand install and keeps them, to go on with the Library's.
 /// None: a manifest of any engine ([`MOD_MANIFESTS`]), code ([`is_game_code`]), a link or anything that is no regular
 /// file is in it (a mod, or something else of the player's), or it cannot be read.
-fn written_files_only(dst: &Path) -> Option<Vec<String>> {
+fn written_files_only(dst: &Path, kind: ModKind) -> Option<Vec<String>> {
     let names: Vec<String> = std::fs::read_dir(dst).ok()?.map(|e| e.map(|e| e.file_name().to_string_lossy().into_owned()))
         .collect::<std::io::Result<_>>().ok()?;
     if names.iter().any(|n| MOD_MANIFESTS.iter().any(|m| m.eq_ignore_ascii_case(n))) { return None; }
-    let files = placement_files(dst, ModKind::Flame).ok()?;
+    let files = placement_files(dst, kind).ok()?;
     if files.keys().any(|rel| is_game_code(rel)) { return None; }
     Some(files.into_keys().filter(|rel| !rel.ends_with('/')).collect())
+}
+
+/// Of `written`, the files of a folder without a mod ([`written_files_only`]): those the mod wrote again later in its
+/// Library entry `src`, where it ran while that folder kept Kiln's copy out. The entry's are the ones in use, so these
+/// step aside ([`park_beside`]). Not with a kept file of that name: then the folder's goes on, and all are kept.
+fn older_than_library(dirs: &DataDirs, game: &Path, kind: ModKind, m: &crate::profile::ProfileMod, src: &Path, dst: &Path,
+                      written: &[String]) -> Result<Vec<String>> {
+    if written.is_empty() || crate::hash::dirhash(src)? == m.hash { return Ok(Vec::new()); }
+    let r = crate::library::LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() };
+    refuse_symlink_path(&dirs.root, src)?;
+    let Some(output) = crate::library::own_output(src, &crate::library::record(dirs, &r)?)? else { return Ok(Vec::new()) };
+    let kept = kept_dir(game, kind, &m.id);
+    let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    let mut older = Vec::new();
+    for rel in written {
+        let Some(newer) = output.iter().find(|o| o.eq_ignore_ascii_case(rel)) else { continue };
+        let (theirs, here) = (src.join(newer), dst.join(rel));
+        if time(&theirs).zip(time(&here)).is_some_and(|(a, b)| a > b) && !has_kept_conflict(game, &kept, rel)?
+            && crate::hash::sha256_file(&theirs)?.0 != crate::hash::sha256_file(&here)?.0
+        {
+            older.push(rel.clone());
+        }
+    }
+    Ok(older)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4401,10 +4427,11 @@ fn place_run_folder_one(dirs: &DataDirs, game_dir: &Path, roots: Roots, kind: Mo
         }
         Err(e) => return Err(e),
     };
-    // Flame: the files a mod wrote into its folder while it ran from elsewhere are the player's, and the folder is the
-    // one the mod reads: Kiln's copy goes into it and they stay in it (never a folder another receipt names)
-    let written = (have.is_none() && kind == ModKind::Flame && dst.is_dir() && !receipts.iter().any(|r| same_folder(&r.path, &dst)))
-        .then(|| written_files_only(dst)).flatten();
+    // Flame, Greeneye: the files a mod wrote into its folder while it ran from elsewhere are the player's, and the folder
+    // is the one the mod reads: Kiln's copy goes into it and they stay in it (never a folder another receipt names)
+    let written = (have.is_none() && matches!(kind, ModKind::Flame | ModKind::Greeneye) && dst.is_dir()
+            && !receipts.iter().any(|r| same_folder(&r.path, &dst)))
+        .then(|| written_files_only(dst, kind)).flatten();
     if have.is_none() && dst.exists() && written.is_none() {
         rep.own.push(tag);
         return Ok(());
@@ -4418,6 +4445,14 @@ fn place_run_folder_one(dirs: &DataDirs, game_dir: &Path, roots: Roots, kind: Mo
         rep.own.push(tag);
         return Ok(());
     }
+    let (older, written) = match written {
+        Some(files) => {
+            let older = older_than_library(dirs, game_dir, kind, m, &src, dst, &files)?;
+            let stay = files.into_iter().filter(|f| !older.contains(f)).collect::<Vec<_>>();
+            (older, Some(stay))
+        }
+        None => (Vec::new(), None),
+    };
     let dst_player = have.as_ref().map(|h| h.player.as_slice()).or(written.as_deref());
     let mut split = split_runtime_files(dirs, game_dir, kind, m, &src, dst_player)?.ok_or_else(|| {
         Error::new(
@@ -4443,6 +4478,7 @@ fn place_run_folder_one(dirs: &DataDirs, game_dir: &Path, roots: Roots, kind: Mo
             // the folder's files join what is kept for this mod already (a kept file of the same name is parked beside
             // them, never dropped), and all of them come back together
             (None, Some(files)) => {
+                park_beside(game_dir, &kept_at, dst, &older, None)?;
                 copy_entries(game_dir, dst, &kept_at, &files.iter().collect::<Vec<_>>(), true)?;
                 if let Some(c) = kept_carry(game_dir, &kept_at, kind)? {
                     carries.push(c);
@@ -4490,6 +4526,10 @@ fn place_run_folder_one(dirs: &DataDirs, game_dir: &Path, roots: Roots, kind: Mo
     if let Some(files) = written.filter(|f| !f.is_empty()) {
         rep.kept_files.push(format!("{tag}: {} held only files the mod wrote there earlier ({}); Kiln placed the mod in that \
             folder, where it reads its own files, and they stay in it", dst.display(), some_names(&files)));
+    }
+    if !older.is_empty() {
+        rep.kept_files.push(format!("{tag}: {} held older files ({}) than the Library entry the mod ran from; the mod goes on with \
+            the newer ones, and the older ones are in {}", dst.display(), some_names(&older), kept_at.display()));
     }
     rep.kept_files.extend(said);
     rep.warnings.append(&mut warned);
@@ -4765,8 +4805,7 @@ fn split_runtime_files(dirs: &DataDirs, game: &Path, kind: ModKind, m: &crate::p
                 refuse_symlink_path(game, parent)?;
                 std::fs::create_dir_all(parent).map_err(io_at(parent, "creating"))?;
             }
-            std::fs::copy(&from, &to).map_err(io_at(&from, "keeping"))?;
-            let _ = crate::util::make_writable(&to);
+            copy_with_time(&from, &to).map_err(io_at(&from, "keeping"))?;
             let _ = crate::util::make_writable(&from);
             if let Err(e) = std::fs::remove_file(&from) {
                 let _ = std::fs::remove_file(&to);
@@ -4806,69 +4845,85 @@ fn split_runtime_files(dirs: &DataDirs, game: &Path, kind: ModKind, m: &crate::p
 /// neither live `dst` nor existing `kept_dir` files are overwritten and no bytes are lost.
 fn finish_split_park(game: &Path, kept: &Path, dst: &Path, split: &mut SplitFiles) -> Result<()> {
     let Some((stash, files)) = split.park.take() else { return Ok(()) };
+    park_beside(game, kept, stash.path(), &files, Some(dst)).map_err(|e| preserve_recovery(stash, e))
+}
+
+/// Copies `files` of `folder` into `kept` as `.kept-N` backups. Bytes that are kept there under that name already, or that
+/// `live` has as the file itself, are not kept once more.
+fn park_beside(game: &Path, kept: &Path, folder: &Path, files: &[String], live: Option<&Path>) -> Result<()> {
     if files.is_empty() { return Ok(()) }
-    let work = (|| -> Result<()> {
-        refuse_symlink_path(game, kept)?;
-        crate::durable::ensure_dir(kept)?;
-        for rel in &files {
-            let from = stash.path().join(rel);
-            refuse_symlink_path(stash.path(), &from)?;
-            if !from.is_file() { continue; }
-            let sha = crate::hash::sha256_file(&from)?.0;
-            if file_ignoring_case_rel(game, dst, rel)?.is_some_and(|p| crate::hash::sha256_file(&p).is_ok_and(|(h, _)| h == sha)) {
-                continue;
-            }
-            if file_ignoring_case_rel(game, kept, rel)?.is_some_and(|p| crate::hash::sha256_file(&p).is_ok_and(|(h, _)| h == sha)) {
-                continue;
-            }
-            let mut parent = kept.to_path_buf();
+    refuse_symlink_path(game, kept)?;
+    crate::durable::ensure_dir(kept)?;
+    for rel in files {
+        let from = folder.join(rel);
+        refuse_symlink_path(folder, &from)?;
+        if !from.is_file() { continue; }
+        let sha = crate::hash::sha256_file(&from)?.0;
+        if let Some(dst) = live
+            && file_ignoring_case_rel(game, dst, rel)?.is_some_and(|p| crate::hash::sha256_file(&p).is_ok_and(|(h, _)| h == sha))
+        {
+            continue;
+        }
+        if file_ignoring_case_rel(game, kept, rel)?.is_some_and(|p| crate::hash::sha256_file(&p).is_ok_and(|(h, _)| h == sha)) {
+            continue;
+        }
+        let mut parent = kept.to_path_buf();
+        refuse_symlink_path(game, &parent)?;
+        for part in Path::new(rel).parent().into_iter().flat_map(Path::components) {
+            parent.push(part);
             refuse_symlink_path(game, &parent)?;
-            for part in Path::new(rel).parent().into_iter().flat_map(Path::components) {
-                parent.push(part);
-                refuse_symlink_path(game, &parent)?;
-                if parent.is_file() { park_kept(game, &parent)?; }
-            }
-            std::fs::create_dir_all(&parent).map_err(io_at(&parent, "creating"))?;
-            let base = kept.join(rel);
-            let name = base.file_name().ok_or_else(|| Error::invalid("no kept file name"))?.to_string_lossy();
-            let prefix = format!("{name}.kept-");
-            let mut already_backed_up = false;
-            let mut existing_names = Vec::new();
-            for entry in std::fs::read_dir(&parent).map_err(io_at(&parent, "reading"))? {
-                let entry = entry.map_err(io_at(&parent, "reading"))?;
-                let fname = entry.file_name().to_string_lossy().into_owned();
-                if let Some(suffix) = fname.get(..prefix.len()).filter(|p| p.eq_ignore_ascii_case(&prefix)).map(|_| &fname[prefix.len()..])
-                    && !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit())
-                {
-                    let p = entry.path();
-                    refuse_symlink_path(game, &p)?;
-                    if p.is_file() && crate::hash::sha256_file(&p).is_ok_and(|(h, _)| h == sha) {
-                        already_backed_up = true;
-                        break;
-                    }
-                }
-                existing_names.push(fname);
-            }
-            if already_backed_up { continue; }
-            let mut target = None;
-            for n in 1..=1000 {
-                let cand_name = format!("{name}.kept-{n}");
-                if existing_names.iter().any(|x| x.eq_ignore_ascii_case(&cand_name)) { continue; }
-                let cand = base.with_file_name(cand_name);
-                refuse_symlink_path(game, &cand)?;
-                if std::fs::symlink_metadata(&cand).is_err() {
-                    target = Some(cand);
+            if parent.is_file() { park_kept(game, &parent)?; }
+        }
+        std::fs::create_dir_all(&parent).map_err(io_at(&parent, "creating"))?;
+        let base = kept.join(rel);
+        let name = base.file_name().ok_or_else(|| Error::invalid("no kept file name"))?.to_string_lossy();
+        let prefix = format!("{name}.kept-");
+        let mut already_backed_up = false;
+        let mut existing_names = Vec::new();
+        for entry in std::fs::read_dir(&parent).map_err(io_at(&parent, "reading"))? {
+            let entry = entry.map_err(io_at(&parent, "reading"))?;
+            let fname = entry.file_name().to_string_lossy().into_owned();
+            if let Some(suffix) = fname.get(..prefix.len()).filter(|p| p.eq_ignore_ascii_case(&prefix)).map(|_| &fname[prefix.len()..])
+                && !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit())
+            {
+                let p = entry.path();
+                refuse_symlink_path(game, &p)?;
+                if p.is_file() && crate::hash::sha256_file(&p).is_ok_and(|(h, _)| h == sha) {
+                    already_backed_up = true;
                     break;
                 }
             }
-            let target = target.ok_or_else(|| Error::new(ErrorCode::Refused, "too many earlier retained files; no player files were removed"))?;
-            std::fs::copy(&from, &target).map_err(io_at(&from, "keeping"))?;
-            let _ = crate::util::make_writable(&target);
-            crate::durable::flush_file(&target)?;
+            existing_names.push(fname);
         }
-        crate::durable::flush_tree(kept)
-    })();
-    work.map_err(|e| preserve_recovery(stash, e))
+        if already_backed_up { continue; }
+        let mut target = None;
+        for n in 1..=1000 {
+            let cand_name = format!("{name}.kept-{n}");
+            if existing_names.iter().any(|x| x.eq_ignore_ascii_case(&cand_name)) { continue; }
+            let cand = base.with_file_name(cand_name);
+            refuse_symlink_path(game, &cand)?;
+            if std::fs::symlink_metadata(&cand).is_err() {
+                target = Some(cand);
+                break;
+            }
+        }
+        let target = target.ok_or_else(|| Error::new(ErrorCode::Refused, "too many earlier retained files; no player files were removed"))?;
+        std::fs::copy(&from, &target).map_err(io_at(&from, "keeping"))?;
+        let _ = crate::util::make_writable(&target);
+        crate::durable::flush_file(&target)?;
+    }
+    crate::durable::flush_tree(kept)
+}
+
+/// Copies a file, writable and with its time (Linux gives a copy the time of copying): [`older_than_library`] goes by it,
+/// also at the next try after a placement that failed.
+fn copy_with_time(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::copy(from, to)?;
+    let _ = crate::util::make_writable(to);
+    if let Ok(time) = std::fs::metadata(from).and_then(|m| m.modified()) {
+        let _ = std::fs::File::options().write(true).open(to).and_then(|f| f.set_modified(time));
+    }
+    Ok(())
 }
 
 /// Puts the files [`split_runtime_files`] moved out back into the Library entry `src` (a placement that failed after the
@@ -4883,7 +4938,7 @@ fn unsplit(dirs: &DataDirs, game: &Path, kind: ModKind, id: &str, src: &Path, mo
             refuse_symlink_path(&dirs.root, &to)?;
             if let Some(parent) = to.parent() { std::fs::create_dir_all(parent).map_err(io_at(parent, "creating"))?; }
             if to.exists() { let _ = crate::util::make_writable(&to); }
-            std::fs::copy(&from, &to).map_err(io_at(&from, "putting back"))?;
+            copy_with_time(&from, &to).map_err(io_at(&from, "putting back"))?;
         }
         Ok(())
     };
@@ -6996,6 +7051,101 @@ mod tests {
         let mut p = crate::profile::create(dirs, "p", None).unwrap();
         p.mods.greeneye = mods;
         place(dirs, &p, game).unwrap()
+    }
+
+    /// A player deletes a mod they unzipped into the game folder, keeps its settings, and adds the mod to Kiln: the folder
+    /// holds no mod, so Kiln's copy goes into it and what the player kept stays in it. Before, the folder stayed the
+    /// player's for good: the mod ran from the Library, and an add-on for it was never placed.
+    #[test]
+    fn a_greeneye_folder_with_only_settings_takes_kilns_copy_and_keeps_them() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "greeneye-settings-only").unwrap();
+        let dirs = DataDirs::at(tmp.path().join("data"));
+        let game = tmp.path().join("game");
+        let copy = game.join("greeneye/a");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::create_dir_all(copy.join("photos")).unwrap();
+        std::fs::write(copy.join("a.ini"), "[General]\nOn=0\n").unwrap();
+        std::fs::write(copy.join("photos/world.bin"), "the player's").unwrap();
+        let a = greeneye_mod(&dirs, tmp.path(), "a", "1.0.0");
+        let rep = greeneye_place(&dirs, &game, vec![a.clone()]);
+        assert_eq!((rep.placed.as_slice(), rep.own.len()), (&["greeneye:a".to_string()][..], 0), "{rep:?}");
+        assert!(rep.kept_files.iter().any(|s| s.starts_with("greeneye:a: ") && s.contains("a.ini")), "the player is told: {rep:?}");
+        assert_eq!(marker(&copy).unwrap().version, "1.0.0");
+        let kept = |dir: &Path| {
+            assert_eq!(std::fs::read_to_string(dir.join("a.ini")).unwrap(), "[General]\nOn=0\n");
+            assert_eq!(std::fs::read_to_string(dir.join("photos/world.bin")).unwrap(), "the player's");
+        };
+        kept(&copy);
+        // an update leaves them, and with the mod off they wait where every mod's files do
+        let b = greeneye_mod(&dirs, tmp.path(), "a", "2.0.0");
+        assert_eq!(greeneye_place(&dirs, &game, vec![b.clone()]).placed, ["greeneye:a"]);
+        kept(&copy);
+        greeneye_place(&dirs, &game, vec![crate::profile::ProfileMod { enabled: false, ..b }]);
+        assert!(!copy.exists());
+        kept(&game.join("kiln/kept-mod-files/greeneye/a"));
+    }
+
+    /// While that folder kept a mod out of it, the mod ran from its Library entry and wrote its files there. What it (or
+    /// the player) wrote last goes on; the older file of the same name is kept beside the mod's other kept files.
+    #[test]
+    fn a_greeneye_mods_newest_files_go_on_when_its_folder_and_its_library_entry_both_have_them() {
+        let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "greeneye-newest-files").unwrap();
+        let dirs = DataDirs::at(tmp.path().join("data"));
+        let game = tmp.path().join("game");
+        let copy = game.join("greeneye/a");
+        std::fs::create_dir_all(game.join("kiln")).unwrap();
+        std::fs::create_dir_all(&copy).unwrap();
+        let a = greeneye_mod(&dirs, tmp.path(), "a", "1.0.0");
+        let lib = crate::library::path_of(&dirs, &crate::library::LibraryRef { kind: ModKind::Greeneye, id: a.id.clone(),
+            version: a.version.clone(), hash: a.hash.clone() }).unwrap();
+        let now = std::time::SystemTime::now();
+        let put = |path: PathBuf, text: &str, seconds: u64| {
+            std::fs::write(&path, text).unwrap();
+            std::fs::File::options().write(true).open(&path).unwrap().set_modified(now + std::time::Duration::from_secs(seconds)).unwrap();
+        };
+        put(copy.join("Zoom.ini"), "zoom of the hand install", 1);
+        put(copy.join("only-here.ini"), "of the hand install", 1);
+        put(lib.join("zoom.ini"), "zoom since", 60);
+        put(lib.join("chests.ini"), "chests since", 61);
+        put(lib.join("keys.ini"), "keys of the mod", 62);
+        put(copy.join("keys.ini"), "keys the player typed in today", 90);
+        FAIL_RENAME_IN.with(|f| f.set(true));
+        let rep = greeneye_place(&dirs, &game, vec![a.clone()]);
+        assert!(rep.placed.is_empty(), "{rep:?}");
+        assert_eq!(std::fs::read_to_string(lib.join("zoom.ini")).unwrap(), "zoom since", "the mod still runs from there");
+        assert_eq!(std::fs::read_to_string(copy.join("Zoom.ini")).unwrap(), "zoom of the hand install");
+
+        let rep = greeneye_place(&dirs, &game, vec![a.clone()]);
+        assert_eq!((rep.placed.as_slice(), rep.own.len()), (&["greeneye:a".to_string()][..], 0), "{rep:?}");
+        let mut files = files_of(&copy);
+        files.retain(|k, _| k.ends_with(".ini"));
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).unwrap();
+        assert_eq!(files.iter().map(|(k, v)| (k.as_str(), text(v))).collect::<Vec<_>>(), [
+            ("chests.ini", "chests since".to_string()), ("keys.ini", "keys the player typed in today".into()),
+            ("only-here.ini", "of the hand install".into()), ("zoom.ini", "zoom since".into())], "{rep:?}");
+        let kept = files_of(&kept_dir(&game, ModKind::Greeneye, "a"));
+        assert_eq!(kept.iter().map(|(k, v)| (k.as_str(), text(v))).collect::<Vec<_>>(), [
+            ("Zoom.ini.kept-1", "zoom of the hand install".to_string()), ("keys.ini.kept-1", "keys of the mod".into())], "once each, though the first try failed");
+        assert_eq!(crate::hash::dirhash(&lib).unwrap(), a.hash, "the Library entry is as imported again");
+        assert!(rep.kept_files.iter().any(|s| s.contains("Zoom.ini") && s.contains("older")), "the player is told: {rep:?}");
+    }
+
+    /// The player's own hand install (its manifest, or only its DLL) is a mod: it stays as it is.
+    #[test]
+    fn a_greeneye_folder_with_a_mod_in_it_stays_the_players() {
+        for (file, content) in [("mod.json", &br#"{"id":"a","version":"0.9.0","dll":"m.dll","side":"client","api":2}"#[..]), ("m.dll", b"MZ")] {
+            let tmp = crate::library::TempDir::new(&std::env::temp_dir(), "greeneye-own").unwrap();
+            let dirs = DataDirs::at(tmp.path().join("data"));
+            let game = tmp.path().join("game");
+            let own = game.join("greeneye/a");
+            std::fs::create_dir_all(game.join("kiln")).unwrap();
+            std::fs::create_dir_all(&own).unwrap();
+            std::fs::write(own.join(file), content).unwrap();
+            std::fs::write(own.join("a.ini"), "x").unwrap();
+            let rep = greeneye_place(&dirs, &game, vec![greeneye_mod(&dirs, tmp.path(), "a", "1.0.0")]);
+            assert!(rep.own == ["greeneye:a"] && rep.placed.is_empty(), "{file}: {rep:?}");
+            assert!(marker(&own).is_none() && std::fs::read(own.join(file)).unwrap() == content, "{file}");
+        }
     }
 
     /// Review R3: a receipt write that fails for one Greeneye mod must not leave its change in the receipt list a later

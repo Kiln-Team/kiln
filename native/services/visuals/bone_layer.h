@@ -3,6 +3,9 @@
 // visuals.bone_layer and visuals.body_proportions, service kiln.internal.bone_layer.
 #pragma once
 
+#include <cstdint>
+#include <memory>
+
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
@@ -16,5 +19,11 @@ void layer_retire(KilnOwner owner);
 void layer_unload();
 // Whether lengths and thicknesses (BodyShape.Width among them) are drawn on this PC.
 bool layer_draws_sizes();
+// Per-joint thickness factor for the 102 player joints of a sized entity (false when unsized or off).
+bool entity_thickness(uint32_t entity, float out[102]);
+// Publishes a strand pose's local buffer for matrix thickening right after Submit, before first visible use.
+void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total_joints, const uint16_t* own_parents,
+                            std::shared_ptr<const void> set_file, uint64_t step);
+void withdraw_pose_thickness(uint32_t entity, const void* set_file);
 
 }  // namespace kbl

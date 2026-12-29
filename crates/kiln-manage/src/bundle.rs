@@ -645,7 +645,7 @@ mod imp {
     use super::*;
 
     fn zip_err(zip: &Path) -> impl Fn(zip::result::ZipError) -> Error + '_ {
-        move |e| Error::new(ErrorCode::Parse, format!("{}: {e}", zip.display()))
+        move |e| Error::new(ErrorCode::Parse, format!("{}: {}", zip.display(), crate::util::zip_says(&e)))
     }
 
     /// A bundle zip as a [`Source`]: its own modes are never read.

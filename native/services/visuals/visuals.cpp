@@ -39,11 +39,14 @@
 #include "item_lookup.h"
 #include "line_wind.h"
 #include "model_ref.h"
+#include "own_pose.h"
 #include "own_pose_service.h"
 #include "preview_parts.h"
 #include "seh.h"
 #include "services/kiln_model_ref.h"
 #include "services/kiln_own_bones.h"
+#include "strand_figure.h"
+#include "strand_slots.h"
 #include "visuals_core.h"
 
 namespace {
@@ -965,6 +968,7 @@ void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kbs::body_retire(owner);
     kbp::physics_retire(owner);
     kcm::creatures_retire(owner);
+    kss::strands_retire(owner);
     kpl::places_retire(owner);
     kpp::parts_retire(owner);
     kbl::layer_retire(owner);
@@ -1132,6 +1136,16 @@ const KilnVisualsFigureApi kVisualsTable = {{{
     &kpl::placed_part_state,
 }, &wings_later}, &api_figure};
 
+uint32_t hair_gradient_color_override(uint32_t entity, bool beard) {
+    if (!entity || !g_layout.hair_colors_valid || g_store.hair_color_entities() == 0) return 0;
+    const uint32_t s = beard ? KILN_VISUAL_BEARD : KILN_VISUAL_HAIR;
+    KilnVisualOverride ov{};
+    KilnVisualColors col{};
+    if (g_store.get_effective_ex(entity, s, &ov, &col) != KILN_OK) return 0;
+    if (ov.mode == KILN_VISUAL_HIDE || (ov.flags & KILN_VISUAL_FLAG_COLORS) == 0) return 0;
+    return col.color1;
+}
+
 void KILN_CALL on_unload(void*) {
     const KilnHandle cap_sub = g_world_cap_sub.exchange(0);
     if (cap_sub && g_caps && g_caps->unsubscribe) (void)g_caps->unsubscribe(cap_sub);
@@ -1164,6 +1178,8 @@ void KILN_CALL on_unload(void*) {
     kbm::body_masks_unload();
     kbp::physics_unload();
     kpp::parts_unload();
+    ksf::figure_unload();
+    kss::strands_unload();
     kbr::regions_unload();
     kpl::places_unload();
     kbl::layer_unload();
@@ -1201,6 +1217,8 @@ void KILN_CALL on_ready(void*) {
     klw::wind_ready(g_caps);  // the breeze on swinging lines (client only)
     kpl::places_ready(g_caps, g_world);  // parts in mods' places (client only)
     kbr::regions_ready(g_caps, kpl::places_drawn());  // hidden body regions (client only)
+    kss::strands_ready(g_caps, g_world, kop::available(), kpl::places_drawn());  // strand-solved world slots (client only)
+    ksf::figure_ready(g_caps);  // strand-solved preview figures (client only)
     kfl::lines_ready();  // the figure's swinging lines (client only)
     if (g_api->size >= offsetof(KilnApi, side) + sizeof g_api->side && g_api->side && g_api->side() == KILN_SIDE_SERVER) {
         report_cap("visuals.attachment_draw", KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
@@ -1674,6 +1692,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     kbl::layer_init(api, owner);
     kpl::places_init(api, owner);
     kbr::regions_init(api, owner);
+    kss::strands_init(api, owner, &hair_gradient_color_override);
+    ksf::figure_init(api, owner);
     kfl::lines_init(api, owner);
     g_store.set_placed_masks(&kpl::places_masks, nullptr, &kpl::places_added);
     gf::bind_from(api);

@@ -18,6 +18,7 @@ native/plugins/shroudtopia/src/context.cpp	raw_hook 5
 native/services/assets/hooks.cpp	fn_cast 5, symbol_lookup 2
 native/services/build/build.cpp	symbol_lookup 2
 native/services/build/regions.cpp	symbol_lookup 1
+native/services/build/voxel_reset.cpp	symbol_lookup 1
 native/services/camera/voxel_source.cpp	fn_cast 4, symbol_lookup 1
 native/services/characters/character_editor.cpp	symbol_lookup 4
 native/services/characters/server_transport.cpp	fn_cast 2, raw_hook 2, symbol_lookup 1
@@ -112,6 +113,8 @@ native/services/visuals/line_wind.cpp	fn_cast 2
 native/services/visuals/own_pose.cpp	symbol_lookup 1
 native/services/visuals/preview_shape.cpp	raw_hook 1
 native/services/visuals/preview_subject.cpp	symbol_lookup 1
+native/services/visuals/strand_figure.cpp	symbol_lookup 17
+native/services/visuals/strand_slots.cpp	symbol_lookup 17
 native/services/world/area.cpp	symbol_lookup 2
 native/services/world/relevance_range.cpp	fn_cast 2, raw_hook 1
 native/services/world/teleport.cpp	symbol_lookup 1

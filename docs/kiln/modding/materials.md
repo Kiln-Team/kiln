@@ -133,8 +133,25 @@ The PNG has the same UVs as the albedo. White takes the colour fully, black not 
 - **What else sets the colours works too:** `PartColors` on a part and a mod's [colour blocks](../services/appearance.md#mod-looks). A vanity piece needs `"dyes": true`.
 - **The mod needs Kiln 0.2.0-dev.33.42**: put `"kiln": ">=0.2.0-dev.33.42"` in the manifest's `dependencies`. An older Kiln doesn't know the field and refuses the material.
 
+**A head of your own on the game's neck.** Where your head meets the game's body, give its edge the values of the game's body skin,
+or a light or dark ring shows. Within 1 cm of the neck seam the game's body has:
+
+| | Female body | Male body |
+|---|---|---|
+| Albedo | `#ccc9c9` | `#cdcbcb` |
+| `tintMask`, red | 255: the full skin colour | 255 |
+| Roughness | 0.63 | 0.63 |
+| Metallic | 0 | 0 |
+| Occlusion | about 0.9 | about 0.9 |
+| Points in the neck ring | 24 | 20 |
+
+A head painted as pale as `#ece4e0` right down to the seam gets a light ring. Blend from your own paint to these values over the
+last centimetres, and use the same points for your neck edge so that no gap shows. These numbers were measured in the game's
+files; a head with them has not yet been seen in the game.
+
 ## Hair
-Since 0.2.0-dev.33.42. A mod's own hair or beard can take the hair colour its player chose, on strands you painted, and shine along those strands as the game's hair does. Tested on the built files and with the game's own shader on a graphics card; not yet seen in the game.
+Since 0.2.0-dev.33.42. A mod's own hair or beard can take the hair colour its player chose, on strands you painted, and shine along those strands as the game's hair does. Tested on the built files and with the game's own shader on a graphics card; not yet seen in the game. To make hair hang and
+swing, see [Hair, beards, tails and ribbons that move](strands.md).
 
 ```jsonc
 { "format": 1,

@@ -39,7 +39,8 @@ export function knownTotal(model) {
 
 export function checkTree(model, total = knownTotal(model)) {
   const problems = [];
-  const bought = new Set(model.skills.filter((s) => s.level > 0).map((s) => s.id));
+  // Unknown (mod) skills are not in the vanilla graph; leave them out of connectivity checks.
+  const bought = new Set(model.skills.filter((s) => s.level > 0 && Object.prototype.hasOwnProperty.call(skills.nodes, s.id)).map((s) => s.id));
   for (const s of model.skills) {
     const n = skills.nodes[s.id];
     if (n && s.level > Math.max(1, n.maxLevel || 1)) {

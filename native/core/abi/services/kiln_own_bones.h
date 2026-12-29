@@ -84,6 +84,13 @@ typedef struct KilnOwnBonesStatus {
     uint32_t refused;   /* pairs whose pose the game refused lately (no room, or a skeleton it can't load) */
 } KilnOwnBonesStatus;
 
+/* One joint's parent-local rest transform of the player skeleton (keen::ModelHierarchyResource.defaultPoseJoints). */
+typedef struct KilnOwnBonesRestJoint {
+    float orientation[4]; /* quaternion x, y, z, w */
+    float position[3];    /* metres, parent-local */
+    float scale[3];       /* factors */
+} KilnOwnBonesRestJoint;
+
 typedef struct KilnOwnBonesApi {
     KilnServiceHeader header; /* { sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION } */
     /* This owner's bone sets (count 0: none). KILN_ERR_INVALID_ARGUMENT: files NULL with count > 0, row_size smaller than
@@ -107,6 +114,12 @@ typedef struct KilnOwnBonesApi {
     /* Forgets everything `owner` gave. */
     KilnResult (KILN_CALL* clear_owner)(KilnOwner owner);
     KilnResult (KILN_CALL* status)(KilnOwnBonesStatus* out);
+    /* The parent-local rest transforms of the player skeleton's 102 joints (orientation, position, scale), paired with
+     * set_player_skeleton's parents for strand motion. Appended after v1's initial 72-byte table: callers check
+     * header.size >= offsetof(KilnOwnBonesApi, set_player_rest) + sizeof(void*) before calling, and native checks
+     * row_size >= sizeof(KilnOwnBonesRestJoint). */
+    KilnResult (KILN_CALL* set_player_rest)(KilnOwner owner, const KilnOwnBonesRestJoint* joints, uint32_t count,
+                                            uint32_t row_size);
 } KilnOwnBonesApi;
 
 #ifdef __cplusplus
@@ -123,13 +136,18 @@ static_assert(sizeof(KilnOwnBonesDrawn) == 88 && offsetof(KilnOwnBonesDrawn, pos
                   offsetof(KilnOwnBonesDrawn, local_position) == 48 && offsetof(KilnOwnBonesDrawn, local_scale) == 76,
               "KilnOwnBonesDrawn layout (x64)");
 static_assert(sizeof(KilnOwnBonesStatus) == 28, "KilnOwnBonesStatus layout (x64)");
+static_assert(sizeof(KilnOwnBonesRestJoint) == 40 && offsetof(KilnOwnBonesRestJoint, orientation) == 0 &&
+                  offsetof(KilnOwnBonesRestJoint, position) == 16 && offsetof(KilnOwnBonesRestJoint, scale) == 28,
+              "KilnOwnBonesRestJoint layout (x64)");
 static_assert(offsetof(KilnOwnBonesApi, set_sets) == 8 && offsetof(KilnOwnBonesApi, status) == 64 &&
-                  sizeof(KilnOwnBonesApi) == 72,
-              "KilnOwnBonesApi v1 layout (x64)");
+                  offsetof(KilnOwnBonesApi, set_player_rest) == 72 && sizeof(KilnOwnBonesApi) == 80,
+              "KilnOwnBonesApi v1 layout with set_player_rest tail (x64)");
 #else
-_Static_assert(sizeof(KilnOwnBonesClip) == 48 && sizeof(KilnOwnBonesTurn) == 56 && sizeof(KilnOwnBonesDrawn) == 88,
+_Static_assert(sizeof(KilnOwnBonesClip) == 48 && sizeof(KilnOwnBonesTurn) == 56 && sizeof(KilnOwnBonesDrawn) == 88 &&
+                   sizeof(KilnOwnBonesRestJoint) == 40,
                "KilnOwnBones row layouts (x64)");
-_Static_assert(offsetof(KilnOwnBonesApi, set_sets) == 8 && sizeof(KilnOwnBonesApi) == 72,
-               "KilnOwnBonesApi v1 layout (x64)");
+_Static_assert(offsetof(KilnOwnBonesApi, set_sets) == 8 && offsetof(KilnOwnBonesApi, status) == 64 &&
+                   offsetof(KilnOwnBonesApi, set_player_rest) == 72 && sizeof(KilnOwnBonesApi) == 80,
+               "KilnOwnBonesApi v1 layout with set_player_rest tail (x64)");
 #endif
 #endif /* KILN_OWN_BONES_H */

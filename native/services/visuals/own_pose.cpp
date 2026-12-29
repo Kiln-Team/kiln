@@ -17,6 +17,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -25,11 +26,14 @@
 #include <utility>
 #include <vector>
 
+#include "../owner_retire.h"
 #include "bone_run.h"
 #include "kiln_game_enum.hpp"
 #include "own_pose_core.h"
 #include "seh.h"
 #include "services/kiln_own_bones.h"
+#include "strand_file_core.h"
+#include "strand_motion_core.h"
 
 namespace kop {
 namespace {
@@ -101,6 +105,17 @@ struct Transform {
     bool tried = false, ok = false;
     uint32_t hash = 0, size = 0, position = 0, orientation = 0, scale = 0;
 } g_transform;  // keen::ecs::RenderTransform, for where a bone is in the world; g_mu
+
+struct RestDraft {
+    std::mutex mu;
+    bool have_parents = false, have_joints = false;
+    ksm::PlayerRest rest{};
+} g_player_rest;
+
+StrandHooks g_strand_hooks{};
+std::mutex g_strand_sets_mu;
+std::atomic<bool> g_has_strand_sets{false};
+std::map<KilnOwner, std::vector<uint32_t>>& g_strand_sets = *new std::map<KilnOwner, std::vector<uint32_t>>();
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -199,7 +214,15 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         if (!p.game.scene || !p.game.system) return 1;
         g_table.begin_step(p.game, p.slice->step, p.session, reinterpret_cast<uintptr_t>(p.game.scene));
     }
-    if (!g_table.has(entity)) return 0;
+    const bool has_legacy = g_table.has(entity);
+    const bool has_strand = p.walk != Walk::Others && g_strand_hooks.needs_pose_prepare &&
+                            g_strand_hooks.needs_pose_prepare(entity);
+    if (!has_legacy && !has_strand) return 0;
+    if (has_strand && g_strand_hooks.prepare_entity) {
+        p.game.component = reinterpret_cast<uintptr_t>(slot(KILN_GAME_LIST_WRITE, g_component_slot));
+        g_strand_hooks.prepare_entity(p.game.scene, p.session, entity, p.game.normal_pose(), kbr::clock_ms());
+    }
+    if (!has_legacy) return 0;
     g_table.seen(entity, p.slice->step);
     if (p.walk != Walk::All) {
         const uint64_t updated = g_table.updated(entity);
@@ -251,7 +274,8 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
                                 "bones don't move");
         return;
     }
-    if (g_table.idle()) {
+    const bool strands_want = g_strand_hooks.pose_stage_wanted && g_strand_hooks.pose_stage_wanted();
+    if (g_table.idle() && !strands_want) {
         uint64_t since = g_idle_since.load(std::memory_order_relaxed);
         if (!since) g_idle_since.store(slice->step, std::memory_order_relaxed);
         else if (slice->step - since >= kIdleSteps) post_sync();
@@ -267,6 +291,8 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
     }
     (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
     if (g_fault.load(std::memory_order_acquire)) return post_sync();
+    if (strands_want && pass.game.scene && g_strand_hooks.flush_retiring)
+        g_strand_hooks.flush_retiring(pass.game.scene, pass.session);
     say_what_is_left_out(pass);
 }
 
@@ -343,9 +369,11 @@ void KILN_CALL sync_stage(void*) {
         give_up(KILN_CAP_REASON_FAULTED, stopped.c_str());
         remove_stage();
         g_table.forget_all();
+        if (g_strand_hooks.on_stage_unhealthy) g_strand_hooks.on_stage_unhealthy();
         return;
     }
-    if (g_table.idle()) remove_stage();
+    const bool want = !g_table.idle() || (g_strand_hooks.pose_stage_wanted && g_strand_hooks.pose_stage_wanted());
+    if (!want) remove_stage();
     else if (!g_wrap) install();
 }
 
@@ -377,6 +405,8 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
     if (g_server) return KILN_ERR_UNAVAILABLE;
     if (bad_list(files, count, row_size, sizeof(KilnOwnBonesFile))) return KILN_ERR_INVALID_ARGUMENT;
     std::vector<std::shared_ptr<const Set>> sets;
+    std::vector<std::shared_ptr<const kst::File>> strand_files;
+    std::vector<uint32_t> strand_nums;
     for (uint32_t i = 0; i < count; ++i) {
         const auto f = row_of<KilnOwnBonesFile>(files, i, row_size);
         auto set = std::make_shared<Set>();
@@ -384,6 +414,27 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         if (!bad_file(f) && Set::parse(f.bytes, f.size, *set, &why)) {
             if (set->number == f.number) {
                 set->name = name_of(f);
+                // Older providers may leave name offsets unused. A joint named "KST1" is
+                // ordinary text. Only inspect the tag immediately after the last packed name.
+                size_t tail = kSetHeaderBytes + static_cast<size_t>(set->own()) * kSetBoneBytes;
+                for (uint32_t j = 0; j < set->own() && tail < f.size; ++j) {
+                    const auto* nul = static_cast<const uint8_t*>(std::memchr(f.bytes + tail, 0, f.size - tail));
+                    tail = nul ? static_cast<size_t>(nul - f.bytes) + 1 : f.size;
+                }
+                if (tail + 3 <= f.size && std::memcmp(f.bytes + tail, "KST", 3) == 0) {
+                    set->has_strands = true;
+                    strand_nums.push_back(set->number);
+                    auto sf = std::make_shared<kst::File>();
+                    const char* strand_why = nullptr;
+                    if (kst::parse(f.bytes, f.size, *sf, &strand_why) && sf->has_strands) {
+                        sf->set.has_strands = true;
+                        sf->set.name = set->name;
+                        strand_files.push_back(std::move(sf));
+                    } else {
+                        logf(KILN_LOG_WARN, "own bones: ignoring strand data in %.200s.kbones: %s (showing rest model)",
+                             set->name.c_str(), strand_why ? strand_why : "invalid extension");
+                    }
+                }
                 sets.push_back(std::move(set));
                 continue;
             }
@@ -392,7 +443,17 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         logf(KILN_LOG_WARN, "own bones: the bone set %.200s is refused: %s", name_of(f).c_str(), why);
         return KILN_ERR_INVALID_ARGUMENT;
     }
-    g_table.set_sets(owner, std::move(sets));
+    {
+        std::lock_guard slock(g_strand_sets_mu);
+        // Retirement marks the owner before taking this same lock. Admit the pose set,
+        // placed-part classification and routes as one operation with respect to retirement.
+        if (!strand_nums.empty() && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+        g_table.set_sets(owner, std::move(sets));
+        if (strand_nums.empty()) g_strand_sets.erase(owner);
+        else g_strand_sets[owner] = std::move(strand_nums);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
+        if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
+    }
     return KILN_OK;
 }
 
@@ -416,7 +477,12 @@ KilnResult KILN_CALL set_clips(KilnOwner owner, const KilnOwnBonesFile* files, u
 
 KilnResult KILN_CALL set_player_skeleton(KilnOwner, const uint16_t* parents, uint32_t count) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    return parents && g_table.set_player_parents(parents, count) ? KILN_OK : KILN_ERR_INVALID_ARGUMENT;
+    if (!parents || !g_table.set_player_parents(parents, count)) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lock(g_player_rest.mu);
+    std::memcpy(g_player_rest.rest.parents, parents, sizeof g_player_rest.rest.parents);
+    g_player_rest.have_parents = true;
+    if (g_player_rest.have_joints) (void)ksm::set_player_rest(g_player_rest.rest);
+    return KILN_OK;
 }
 
 KilnResult KILN_CALL set_playing(KilnOwner owner, KilnEntity entity, const KilnOwnBonesClip* rows, uint32_t count,
@@ -507,6 +573,7 @@ KilnResult to_world(KilnEntity entity, const Drawn& bone, KilnOwnBonesDrawn* out
 KilnResult KILN_CALL drawn(KilnEntity entity, uint32_t set, uint32_t joint, KilnOwnBonesDrawn* out) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
     if (!entity || !out || out->size < sizeof *out) return KILN_ERR_INVALID_ARGUMENT;
+    if (g_strand_hooks.drawn && g_strand_hooks.drawn(entity, set, joint, out)) return KILN_OK;
     Drawn bone{};
     if (!g_supported.load(std::memory_order_acquire) || !g_table.drawn(entity, set, joint, &bone)) return KILN_ERR_NOT_FOUND;
     std::memcpy(out->local_position, bone.local_position, sizeof out->local_position);
@@ -517,7 +584,7 @@ KilnResult KILN_CALL drawn(KilnEntity entity, uint32_t set, uint32_t joint, Kiln
 
 KilnResult KILN_CALL clear_owner(KilnOwner owner) {
     if (g_server) return KILN_ERR_UNAVAILABLE;
-    g_table.retire(owner);
+    retire(owner);
     return KILN_OK;
 }
 
@@ -529,6 +596,27 @@ KilnResult KILN_CALL status(KilnOwnBonesStatus* out) {
     return KILN_OK;
 }
 
+KilnResult KILN_CALL set_player_rest(KilnOwner, const KilnOwnBonesRestJoint* joints, uint32_t count, uint32_t row_size) {
+    if (g_server) return KILN_ERR_UNAVAILABLE;
+    if (!joints || count != kGameJoints || row_size < sizeof(KilnOwnBonesRestJoint)) return KILN_ERR_INVALID_ARGUMENT;
+    Joint parsed[kGameJoints]{};
+    for (uint32_t i = 0; i < kGameJoints; ++i) {
+        const auto r = row_of<KilnOwnBonesRestJoint>(joints, i, row_size);
+        Joint j{{r.orientation[0], r.orientation[1], r.orientation[2], r.orientation[3]},
+                {r.position[0], r.position[1], r.position[2], 0.0f},
+                {r.scale[0], r.scale[1], r.scale[2], 0.0f}};
+        if (!ksm::detail::valid_joint(j)) return KILN_ERR_INVALID_ARGUMENT;
+        const kbc::Quat q = kbc::normalized({j.turn[0], j.turn[1], j.turn[2], j.turn[3]});
+        j.turn[0] = q.x, j.turn[1] = q.y, j.turn[2] = q.z, j.turn[3] = q.w;
+        parsed[i] = j;
+    }
+    std::lock_guard lock(g_player_rest.mu);
+    std::memcpy(g_player_rest.rest.bind, parsed, sizeof g_player_rest.rest.bind);
+    g_player_rest.have_joints = true;
+    if (g_player_rest.have_parents) (void)ksm::set_player_rest(g_player_rest.rest);
+    return KILN_OK;
+}
+
 const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION},
                                &set_sets,
                                &set_clips,
@@ -537,7 +625,8 @@ const KilnOwnBonesApi kService{{sizeof(KilnOwnBonesApi), KILN_OWN_BONES_VERSION}
                                &set_turns,
                                &drawn,
                                &clear_owner,
-                               &status};
+                               &status,
+                               &set_player_rest};
 
 bool world_stages() {
     return g_world && g_world->header.size >= offsetof(KilnWorldApi, game_world_session) + sizeof g_world->game_world_session &&
@@ -573,8 +662,53 @@ uint32_t pose_for(uint32_t entity, uint32_t set) {
 }
 
 bool own_poses(uint32_t entity, OwnPoseRef* out, uint32_t capacity, uint32_t* count) {
-    return g_table.own_poses(entity, out, capacity, count);
+    uint32_t legacy_n = 0;
+    const bool legacy_ok = g_table.own_poses(entity, out, capacity, &legacy_n);
+    const uint32_t written = std::min(legacy_n, capacity);
+    uint32_t strand_n = 0;
+    bool strand_ok = false;
+    if (g_strand_hooks.own_poses) {
+        strand_ok = g_strand_hooks.own_poses(entity, out ? out + written : nullptr, capacity - written, &strand_n);
+    }
+    if (count) *count = legacy_n + strand_n;
+    return legacy_ok || strand_ok;
 }
+
+void set_strand_hooks(const StrandHooks* hooks) { g_strand_hooks = hooks ? *hooks : StrandHooks{}; }
+
+void wake_stage() {
+    if (g_supported.load(std::memory_order_acquire) && !g_fault.load(std::memory_order_acquire)) post_sync();
+}
+
+bool stage_healthy() {
+    if (!g_supported.load(std::memory_order_acquire) || g_fault.load(std::memory_order_acquire) ||
+        g_off_thread.load(std::memory_order_acquire))
+        return false;
+    std::lock_guard lock(g_mu);
+    if (!g_wrap || !g_world || !g_world->game_wrap_info) return true;
+    KilnGameWrapInfo info{};
+    info.size = sizeof info;
+    if (g_world->game_wrap_info(g_wrap, &info) != KILN_OK) return true;
+    return info.state != KILN_WRAP_REFUSED && info.state != KILN_WRAP_REMOVED && info.disabled == KILN_WRAP_OK;
+}
+
+bool available() { return g_supported.load(std::memory_order_acquire); }
+
+bool is_strand_set(uint32_t set) {
+    if (!set || !g_has_strand_sets.load(std::memory_order_acquire)) return false;
+    std::lock_guard slock(g_strand_sets_mu);
+    for (const auto& [owner, nums] : g_strand_sets) {
+        if (std::find(nums.begin(), nums.end(), set) != nums.end()) return true;
+    }
+    return false;
+}
+
+void build_for_entity(uint32_t entity, const Set& set, const Joint* game_102, const Joint* own_rest, int64_t now_ms,
+                      std::vector<Joint>& out) {
+    g_table.build_for_entity(entity, set, game_102, own_rest, now_ms, out);
+}
+
+bool copy_player_parents(uint16_t out[102]) { return g_table.copy_player_parents(out); }
 
 void init(const KilnApi* api, KilnOwner owner) {
     g_api = api;
@@ -601,14 +735,32 @@ void ready(const KilnCapsApi* caps, const KilnWorldApi* world) {
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "a character's extra pose is made once it wears a part on a mod's bones");
 }
 
-void retire(KilnOwner owner) { g_table.retire(owner); }
+void retire(KilnOwner owner) {
+    std::lock_guard slock(g_strand_sets_mu);
+    g_table.retire(owner);
+    g_strand_sets.erase(owner);
+    g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
+    if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
+}
 
 void unload() {
     std::lock_guard lock(g_mu);
     g_supported.store(false, std::memory_order_release);
     remove_stage();
     // the handles are left to the render scene: nothing of ours runs in the program any more to release them there
-    g_table.forget_all();
+    {
+        std::lock_guard slock(g_strand_sets_mu);
+        g_table.forget_all();
+        g_strand_sets.clear();
+        g_has_strand_sets.store(false, std::memory_order_release);
+    }
+    {
+        std::lock_guard rlock(g_player_rest.mu);
+        g_player_rest.have_parents = false;
+        g_player_rest.have_joints = false;
+        g_player_rest.rest = {};
+    }
+    ksm::clear_player_rest();
 }
 
 }  // namespace kop

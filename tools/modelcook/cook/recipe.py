@@ -88,7 +88,7 @@ from kfc import modjson as J
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 from kfc.archive import ResourceKey
 
-from . import boneclip as BC, boneset as BS, cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, worn as W
+from . import boneclip as BC, boneset as BS, cache as CA, cookpaths as CP, features as FT, material as MB, physics as PH, pool, reuse as RU, shared as SH, steps as S, strands as ST, worn as W
 from . import native, region as RG
 from .gltf import external_buffers
 
@@ -213,8 +213,44 @@ def load(path, given=None, *, extra_looks=True):
                 raise RecipeError(f"step {i} (model): globalScale {gs!r}: a number above 0 (1 is the game's own size)")
             if "bounds" in st:
                 _check_bounds(i, st["bounds"])
-        if tool == TOOL and st.get("op") == "boneSet" and not all(isinstance(st.get(x), str) and st[x] for x in ("name", "model")):
-            raise RecipeError(f"step {i} (boneSet): name and model, the glTF file relative to the mod's folder")
+        if tool == TOOL and st.get("op") == "boneSet":
+            if not all(isinstance(st.get(x), str) and st[x] for x in ("name", "model")):
+                raise RecipeError(f"step {i} (boneSet): name and model, the glTF file relative to the mod's folder")
+            where = f"{p.name}: step {i} (boneSet) {st['name']}"
+            if st.get("swing") and st.get("strands"):
+                raise RecipeError(f"{where}: swing and strands cannot both be set on one bone set: keep one")
+            if st.get("strands") is not None:
+                try:
+                    ST.parse_strands(st["strands"], f"{where}.strands")
+                except ST.StrandError as e:
+                    raise RecipeError(str(e)) from e
+            if st.get("rest") is not None:
+                if not isinstance(st["rest"], str) or not st["rest"]:
+                    raise RecipeError(f"{where}.rest: expected a glTF file path relative to the mod's folder")
+                if st.get("swing"):
+                    raise RecipeError(f"{where}.rest: rest cannot be used with swing: rest is only for bone sets with strands")
+                if not st.get("strands"):
+                    raise RecipeError(f"{where}.rest: rest is only for bone sets with strands: add \"strands\" or remove \"rest\"")
+            if st.get("female") is not None:
+                fem = st["female"]
+                if not isinstance(fem, dict):
+                    raise RecipeError(f"{where}.female: expected an object with \"rest\" and/or \"strands\"")
+                bad_f = [k for k in fem if k not in ("rest", "strands")]
+                if bad_f:
+                    raise RecipeError(f"{where}.female.{bad_f[0]}: not a field here (known: rest, strands)")
+                if st.get("swing"):
+                    raise RecipeError(f"{where}.female: female cannot be used with swing: female is only for bone sets with strands")
+                if not st.get("strands"):
+                    raise RecipeError(f"{where}.female: female is only for bone sets with strands: add \"strands\" or remove \"female\"")
+                if fem.get("rest") is not None and (not isinstance(fem["rest"], str) or not fem["rest"]):
+                    raise RecipeError(f"{where}.female.rest: expected a glTF file path relative to the mod's folder")
+                if fem.get("strands") is not None:
+                    if not isinstance(fem["strands"], list) or not fem["strands"]:
+                        raise RecipeError(f"{where}.female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
+                    try:
+                        ST.parse_strands(fem["strands"], f"{where}.female.strands")
+                    except ST.StrandError as e:
+                        raise RecipeError(str(e)) from e
         if tool == TOOL and st.get("op") == "boneClip" and not all(isinstance(st.get(x), str) and st[x] for x in ("name", "gltf")):
             raise RecipeError(f"step {i} (boneClip): name and gltf, the file relative to the mod's folder")
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
@@ -240,6 +276,11 @@ def load(path, given=None, *, extra_looks=True):
         looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others)
     except W.WornError as e:
         raise RecipeError(str(e)) from e
+    # An explicit worn step replaces the block's step but still wears the file on the same body.
+    female_files = {st["model"] for st in looks if st.get("femaleBody") and st.get("bones")}
+    for st in own_worn:
+        if st["model"] in female_files:
+            st["femaleBody"] = True
     sets = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneSet" and tool_of(doc, st) == TOOL}
     clips = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneClip" and tool_of(doc, st) == TOOL}
     # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)
@@ -558,7 +599,14 @@ def sources_of(doc, path=None):
         if st.get("op") in ("worn", "boneSet", "boneClip") and path is not None:
             mod_dir = _mod_dir(path)
             base = Path(path).resolve().parent
-            for f in [st["gltf" if st["op"] == "boneClip" else "model"], *st.get("lods", [])]:
+            extra = []
+            if st["op"] == "boneSet":
+                if isinstance(st.get("rest"), str) and st["rest"]:
+                    extra.append(st["rest"])
+                fem = st.get("female")
+                if isinstance(fem, dict) and isinstance(fem.get("rest"), str) and fem["rest"]:
+                    extra.append(fem["rest"])
+            for f in [st["gltf" if st["op"] == "boneClip" else "model"], *st.get("lods", []), *extra]:
                 out.add(_rel(mod_dir / f, base))
             for f in sorted((mod_dir / "blocks").glob("*.json")):
                 out.add(_rel(f, base))  # the look's fields and its materials
@@ -719,12 +767,40 @@ def _bone_sets(doc, p, mod_dir, k, t):
         raise RecipeError(f"{'boneSets' if steps else 'boneClips'}: {e}") from e
     out, numbers = {}, {}
     for i, st in steps:
-        where = st.get("from") or f"step {i} (boneSet)"
         name = st["name"]
+        # Swing uses this string in its physics cache key. Preserve the original recipe label.
+        where = st.get("from") or f"step {i} (boneSet)"
+        if st.get("strands") and not st.get("from"):
+            where = f"{Path(p).name}: {where} {name}"
         if name in out:
             raise RecipeError(f"{where}: two steps name the bone set {name!r}")
+        rest_path = None
+        if st.get("rest") is not None:
+            if not isinstance(st["rest"], str) or not st["rest"]:
+                raise RecipeError(f"{where}.rest: expected a glTF file path relative to the mod's folder")
+            rp = (mod_dir / _name(st["rest"], mod_dir)).resolve()
+            if not rp.is_relative_to(mod_dir.resolve()):
+                raise RecipeError(f"{where}.rest: {st['rest']!r} leaves the mod's folder: use a relative path inside the mod")
+            rest_path = rp
+        female_arg = None
+        if st.get("female") is not None:
+            fem = st["female"]
+            if not isinstance(fem, dict):
+                raise RecipeError(f"{where}.female: expected an object with \"rest\" and/or \"strands\"")
+            female_arg = dict(fem)
+            if fem.get("rest") is not None:
+                if not isinstance(fem["rest"], str) or not fem["rest"]:
+                    raise RecipeError(f"{where}.female.rest: expected a glTF file path relative to the mod's folder")
+                fp = (mod_dir / _name(fem["rest"], mod_dir)).resolve()
+                if not fp.is_relative_to(mod_dir.resolve()):
+                    raise RecipeError(f"{where}.female.rest: {fem['rest']!r} leaves the mod's folder: use a relative path inside the mod")
+                female_arg["rest"] = fp
         try:
-            s = BS.read(mod_dir / _name(st["model"], mod_dir), player, mod, name, st.get("swing", []), st.get("was"), where)
+            s = BS.read(
+                mod_dir / _name(st["model"], mod_dir), player, mod, name,
+                st.get("swing", []), st.get("was"), where, st.get("strands", ()),
+                rest=rest_path, female=female_arg,
+            )
         except BS.BoneSetError as e:
             raise RecipeError(str(e) if str(e).startswith(where) else f"{where}: {e}") from e
         if s.number in numbers:
@@ -964,7 +1040,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
     # stops there, and is said after the steps before it are made, as it would be if each were read right before it is made.
     plan, unreadable = [], None
     sets, player = _bone_sets(doc, p, mod_dir, k, t)
-    targets = {name: s.target(player) for name, s in sets.items()}
+    targets = {name: s.target(player) for name, s in sets.items() if not s.has_strands}
+    strand_routes = {}  # source_guid -> (set_full, companion_guid)
     clip_numbers = {}
     try:
         for i, st in own_steps(doc):
@@ -994,15 +1071,7 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                 plan.append({"i": i, "op": op, "st": st, "deferred": False, "blocks": [], "made": ({f"{out}/{st['name']}.kbclip": data}, [], said)})
                 continue
             if op == "boneSet":
-                s = sets[st["name"]]
-                said = {"op": op, "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}
-                made_files, made_entries = {f"{out}/{st['name']}.kbones": s.file()}, []
-                if not s.swings_only:  # a pose of its own, and so a skeleton: a copy of the player's, made here from the game's data
-                    rel = f"{out}/{st['name']}.skeleton"
-                    made_files[rel] = BS.skeleton(s, t, player)
-                    made_entries = [{"kind": "resource", "guid": s.guid, "type": HIERARCHY, "part": 0, "file": rel, "mode": "new"}]
-                    said["skeleton"] = s.guid
-                plan.append({"i": i, "op": op, "st": st, "deferred": False, "blocks": [], "made": (made_files, made_entries, said)})
+                plan.append({"i": i, "op": op, "st": st, "deferred": False, "blocks": [], "bone_set_pending": sets[st["name"]]})
                 continue
             try:
                 deferred = AB.body_step(p, st, body_specs) if AB is not None else False
@@ -1043,19 +1112,64 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                     own["blocks"] = {**own["blocks"], **{n: (b, f"blocks/{stem}.materials.json") for n, b in blocks.items()}}
                     mod_files.update(made)
                 step["warnings"] = from_gltf
+                base_guid = inputs[base_id]["guid"] if base_id else None
+                if bone_set is not None and bone_set.has_strands:
+                    raw_guid = _model_guid(doc, st, inputs, p)
+                    source_guid, eff_mode = S.model_identity(raw_guid, base_guid, st.get("mode"))
+                    comp_guid = ST.companion_guid(bone_set.mod, source_guid, bone_set.key)
+                    prev = strand_routes.get(source_guid)
+                    if prev is not None and prev != (bone_set.full, comp_guid):
+                        raise RecipeError(f"step {i} (model): model {source_guid} is already routed by strand bone set {prev[0]}, cannot also route via {bone_set.full}")
+                    strand_routes[source_guid] = (bone_set.full, comp_guid)
+                    try:
+                        bone_set.add_route(source_guid, comp_guid)
+                    except BS.BoneSetError as e:
+                        raise RecipeError(str(e)) from e
+                    eff_stem = _stem_of(st)
+                    comp_stem = ST.companion_stem(eff_stem, comp_guid)
+                    comp_name = f"{st.get('name') or Path(gl[0]).stem}_strand"
+                    comp_st = {**st, "stem": comp_stem, "name": comp_name, "mode": "new", "guid": comp_guid, "strandCompanion": True}
+                    if server and op in CLIENT_ONLY_OPS:
+                        for ext in ("bin", "blob"):
+                            _checked(p, CP.cooked, base_dir / f"{out}/{eff_stem}.{ext}", f"the output {out}/{eff_stem}.{ext} of step {i}")
+                            _checked(p, CP.cooked, base_dir / f"{out}/{comp_stem}.{ext}", f"the output {out}/{comp_stem}.{ext} of step {i}")
+                        step["skipped"] = (S.model_entries(source_guid, eff_mode, f"{out}/{eff_stem}.bin", f"{out}/{eff_stem}.blob"),
+                                           {"op": op, "step": i, "name": st.get("name") or eff_stem, "guid": source_guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
+                        comp_step = {"i": i, "op": op, "st": comp_st, "deferred": deferred, "blocks": step["blocks"], "warnings": [],
+                                     "skipped": (S.model_entries(comp_guid, "new", f"{out}/{comp_stem}.bin", f"{out}/{comp_stem}.blob"),
+                                                 {"op": op, "step": i, "name": comp_name, "guid": comp_guid, "strandCompanion": True, "ok": True, "skipped": SKIPPED, "warnings": []})}
+                        if own_look:
+                            comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
+                        plan.append(step)
+                        plan.append(comp_step)
+                        continue
+                    common_kw = dict(material=material, material_map=mm, pixel_sizes=st.get("pixelSizes"), subdir=look_out if own_look else out,
+                                     global_scale=st.get("globalScale"), own_materials=dict(own) if own else None, attach=st.get("attach"),
+                                     bounds=st.get("bounds"), physics=mine, features=turned_on, mod=_chain_mod(doc, p, mine), animated=None)
+                    rest_kw = dict(guid=raw_guid, mode=st.get("mode"), name=st.get("name"), stem=st.get("stem"), **common_kw)
+                    comp_kw = dict(guid=comp_guid, mode="new", name=comp_name, stem=comp_stem, **common_kw)
+                    use_female = bool(st.get("femaleBody")) and bone_set.has_female
+                    step["strand_pending"] = ("rest", bone_set, comp_guid, use_female, gl, base_guid, rest_kw)
+                    comp_step = {"i": i, "op": op, "st": comp_st, "deferred": deferred, "blocks": step["blocks"], "warnings": [],
+                                 "strand_set": bone_set.full,
+                                 "strand_pending": ("companion", bone_set, source_guid, use_female, gl, base_guid, comp_kw)}
+                    if own_look:
+                        comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
+                    plan.append(step)
+                    plan.append(comp_step)
+                    continue
                 if server and op in CLIENT_ONLY_OPS:
                     # no model is made here, and its entries in assets.json are still the ones a client's cook writes: the manifest is one file for both sides
                     stem = _stem_of(st)
                     for ext in ("bin", "blob"):  # the names its entries carry: checked like the files a client's cook writes
                         _checked(p, CP.cooked, base_dir / f"{out}/{stem}.{ext}", f"the output {out}/{stem}.{ext} of step {i}")
-                    guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), inputs[base_id]["guid"] if base_id else None, st.get("mode"))
+                    guid, mode = S.model_identity(_model_guid(doc, st, inputs, p), base_guid, st.get("mode"))
                     step["skipped"] = (S.model_entries(guid, mode, f"{out}/{stem}.bin", f"{out}/{stem}.blob"),
                                        {"op": op, "step": i, "name": st.get("name") or stem, "guid": guid, "ok": True, "skipped": SKIPPED, "warnings": from_gltf})
                     if _may_be_a_body(st):  # a body of the mod may have it: what Kiln.Blocks reads of it, which both sides have to agree on
                         step["side"] = ((gl, guid, st.get("name") or Path(gl[0]).stem, _target(doc, st, inputs, k, t, base_dir, p)),
                                         dict(attach=st.get("attach"), physics=mine))
                 else:
-                    base_guid = inputs[base_id]["guid"] if base_id else None
                     kwargs = dict(guid=_model_guid(doc, st, inputs, p), mode=st.get("mode"), name=st.get("name"), material=material,
                                   material_map=mm, pixel_sizes=st.get("pixelSizes"), stem=st.get("stem"), subdir=look_out if own_look else out,
                                   target=targets[bone_set.full.partition(":")[2]] if bone_set is not None else _target(doc, st, inputs, k, t, base_dir, p),
@@ -1075,9 +1189,51 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             raise  # the cook starts over without them: nothing is made first
         unreadable = e
 
+    # Finalize bone sets (with all strand routes collected) before building strand REST/COMPANION targets and cache keys.
+    for step in plan:
+        if "bone_set_pending" in step:
+            s = step.pop("bone_set_pending")
+            st = step["st"]
+            said = {"op": "boneSet", "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}
+            if s.has_strands:
+                def _strand_rows(body):
+                    return [
+                        {
+                            "rootJoint": st_s.root_joint,
+                            "tipJoint": st_s.tip_joint,
+                            "preset": st_s.preset,
+                            "support": sup.report_value,
+                            "leaveOut": list(st_s.leave_out),
+                        }
+                        for st_s, sup in zip(body.strands, body.supports)
+                    ]
+                bodies = s._effective_bodies()
+                said["strands"] = _strand_rows(bodies[0])
+                if len(bodies) > 1:
+                    said["bodies"] = len(bodies)
+                    said["female"] = {"strands": _strand_rows(bodies[1])}
+                said["routes"] = len(s.routes)
+            made_files, made_entries = {f"{out}/{st['name']}.kbones": s.file()}, []
+            if not s.swings_only:  # a pose of its own, and so a skeleton: a copy of the player's, made here from the game's data
+                rel = f"{out}/{st['name']}.skeleton"
+                made_files[rel] = BS.skeleton(s, t, player)
+                made_entries = [{"kind": "resource", "guid": s.guid, "type": HIERARCHY, "part": 0, "file": rel, "mode": "new"}]
+                said["skeleton"] = s.guid
+            step["made"] = (made_files, made_entries, said)
+    for step in plan:
+        if "strand_pending" in step:
+            kind, bone_set, peer_guid, use_female, gl, base_guid, kwargs = step.pop("strand_pending")
+            target = bone_set.rest_target(player, peer_guid, female=use_female) if kind == "rest" else bone_set.companion_target(player, peer_guid, female=use_female)
+            kwargs["target"] = target
+            mesh = S.mesh_id(gl, base=base_guid, **{x: kwargs[x] for x in ("target", "attach", "pixel_sizes", "bounds", "global_scale", "physics",
+                                                                           "features", "mod", "animated")})
+            step["model"] = ((gl, base_guid), kwargs, mesh)
+
     boxes = RU.Shared()  # a server's: one mesh's box for all its looks
     reserved = None
     own_looks, left_out = {}, []  # models beside the ones assets.json names (cook/worn.py): (entries, report); and what is said of those not made
+    strand_weighted = {}  # bone_set.full -> set of skeleton joint indices carrying non-zero byte weight across all companion models
+    bone_set_reports = {}  # bone_set.full -> step report dict
 
     for step, made in _make_models(k, t, plan, jobs, say, cache=model_cache, exe_sha256=exe_sha256):
         i, op, st, deferred = step["i"], step["op"], step["st"], step["deferred"]
@@ -1106,6 +1262,13 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         f, e, r = made
         if op == "model":
             r["warnings"] = r.get("warnings", []) + step["warnings"]
+            if "strand_set" in step:
+                seen_j = strand_weighted.setdefault(step["strand_set"], set())
+                for rel, raw in f.items():
+                    if rel.endswith(".model.json"):
+                        seen_j.update(json.loads(raw).get("joints") or ())
+        elif op == "boneSet" and isinstance(r.get("name"), str):
+            bone_set_reports[r["name"]] = r
         r["step"] = i
         if "own" in step and reserved is None:  # every ordinary output precedes the extras, including on a Linux authoring machine
             reserved = {Path(rel).name.casefold() for rel in files}
@@ -1128,6 +1291,27 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
         reports.append(r)
     if unreadable is not None:
         raise unreadable
+
+    # Warn (never refuse) only when an entire strand has no weight on ANY model that uses the bone set.
+    if not server:
+        for s in sets.values():
+            if not s.has_strands or s.full not in strand_weighted:
+                continue
+            weighted = strand_weighted[s.full]
+            bs_rep = bone_set_reports.get(s.full)
+            if bs_rep is None:
+                continue
+            warned_pairs = set()
+            for body in s._effective_bodies():
+                for st_s, chain in zip(body.strands, body.strand_chains, strict=True):
+                    pair = (st_s.root_joint, st_s.tip_joint)
+                    if pair in warned_pairs:
+                        continue
+                    if weighted.isdisjoint(chain):
+                        warned_pairs.add(pair)
+                        bs_rep["warnings"].append(
+                            f"{s.full}: strand {st_s.root_joint!r} to {st_s.tip_joint!r} has no weight on any model that uses this bone set: nothing visible hangs on it"
+                        )
 
     unused = sorted(set(physics.models) - with_physics)
     if unused:

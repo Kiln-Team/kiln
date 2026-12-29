@@ -9383,13 +9383,14 @@
             "drawn": 48,
             "header": 0,
             "set_clips": 16,
+            "set_player_rest": 72,
             "set_player_skeleton": 24,
             "set_playing": 32,
             "set_sets": 8,
             "set_turns": 40,
             "status": 64
           },
-          "size": 72
+          "size": 80
         },
         "KilnOwnBonesClip": {
           "align": 8,
@@ -9430,6 +9431,15 @@
           },
           "size": 32
         },
+        "KilnOwnBonesRestJoint": {
+          "align": 4,
+          "fields": {
+            "orientation": 0,
+            "position": 16,
+            "scale": 28
+          },
+          "size": 40
+        },
         "KilnOwnBonesStatus": {
           "align": 4,
           "fields": {
@@ -9458,7 +9468,7 @@
           "size": 56
         }
       },
-      "sha256": "871297ac1f205e2547f0a4c8a6a9298b28f3a2310cc1b196c39fbcfb4e08fad8"
+      "sha256": "bff86c0e993f4a6a8f2e7dd0c467117fcea1fbcd5e9c1c3d8b09c1c04ac2ced5"
     },
     "native/core/abi/services/kiln_pacing.h": {
       "function_macros": [],
@@ -18079,7 +18089,7 @@
   },
   "outputs": {
     "src/bindings.rs": "2e02272c81ca9711cd2b3e90ce3d23c5f88aa8ec30b7c8adb460fc61b44f316f",
-    "src/layout.rs": "a0da12336a079b53143ea7d97f8ce099b34231863c6c714a53d7f303b7421f30",
+    "src/layout.rs": "1dbae84c90d6b7ab3572d77fad5db8b4548736efc51086ca7faa8f48c0913543",
     "src/services/kiln_abilities.rs": "309c3821951700adea5884396ee67b1c26a872c5b5ffdd8809332eeafb608cf0",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -18161,7 +18171,7 @@
     "src/services/kiln_nightlight.rs": "e1566a22a868a2ed24875b7a4e99d1adff4f508d5e69dfc3dc24be8e7ac69252",
     "src/services/kiln_npcai.rs": "eb967055d2786da5ce015622875740e9efbe9f1c5f3b6d58d00240094907a7f9",
     "src/services/kiln_npcspeech.rs": "4c558200c0f57867b9917ac0fc24f37a04230ec2b56352f01e800f584d731388",
-    "src/services/kiln_own_bones.rs": "6bfc5d1d3ffac3743d7bca7ff37e7be3e736eb494c8e0b54c757f5193039712d",
+    "src/services/kiln_own_bones.rs": "a7017e7597df6b044630d7e5ff3570073dfd68b5c1d400afc5711fdb5bea645e",
     "src/services/kiln_pacing.rs": "2cc1f9c6c389216b999d3cccf105d3fb348c7605400e76858ec40628e40c04b3",
     "src/services/kiln_pets.rs": "d83830cfcd2c90f03e29afd4e7ab06f06764e9d0e97fcf821213151cc2416d7b",
     "src/services/kiln_pins.rs": "ff0f5a756b7ecfdb09a6d0ec91fe4b238efbb4c14636844224221587f0f01d8d",

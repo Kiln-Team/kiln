@@ -124,7 +124,7 @@ fn sv2c_bytes(guid_seed: u8, payload: &[u8]) -> (Vec<u8>, String, String) {
 fn archive_verify_free_slot_and_restore_ksd_world_with_kiln_sidecars_and_remapping() {
     let f = Fixture::new("ksd-world");
     let (w0_bytes, w0_guid, _) = sv2c_bytes(0x10, b"main-world-save-data");
-    let (w0_new_bytes, _, _) = sv2c_bytes(0x55, b"brand-new-world-in-slot-0");
+    let (w0_new_bytes, other_guid, _) = sv2c_bytes(0x55, b"brand-new-world-in-slot-0");
     let w0_path = f.remote.join("world0.ksd");
     f.put(&w0_path, &w0_bytes);
     f.put(&f.remote.join("global.ksd"), b"global-keep");
@@ -133,6 +133,11 @@ fn archive_verify_free_slot_and_restore_ksd_world_with_kiln_sidecars_and_remappi
     let kiln_worlds = f.install.path.join(format!("kiln/data/worlds/{w0_guid}/manifests/7.json"));
     let kiln_wt = f.install.path.join(format!("kiln/data/worldtables/worlds/{w0_guid}.json"));
     let kiln_regions = f.install.path.join(format!("kiln/data/kiln.build/regions/{w0_guid}.json"));
+    let kiln_props = kiln_regions.with_extension("removed-props.bin");
+    f.put(&kiln_props, b"KRP1\0tree");
+    f.put(&kiln_props.with_file_name(format!("{other_guid}.removed-props.bin")), b"another world");
+    f.put(&kiln_regions.with_extension("removed-props.bin.kiln-tmp"), b"partial");
+    f.put(&kiln_wt.with_extension("removed-props.bin"), b"wrong folder");
     let kiln_terrain = f.install.path.join(format!("kiln/data/kiln.terrain/{w0_guid}/mod-a.json"));
     f.put(&kiln_worlds, b"{\"gen\":7}");
     f.put(&kiln_wt, b"{\"materials\":{}}");
@@ -147,7 +152,7 @@ fn archive_verify_free_slot_and_restore_ksd_world_with_kiln_sidecars_and_remappi
     assert_eq!(slots[0].slot_index, Some(0));
     assert!(slots[0].steam_cloud);
     assert!(slots[0].has_kiln_data);
-    assert_eq!(slots[0].kiln_data_files, 4);
+    assert_eq!(slots[0].kiln_data_files, 5);
     assert_eq!(slots[0].entity_guid.as_deref(), Some(w0_guid.as_str()));
 
     // Refused while game is running
@@ -166,7 +171,7 @@ fn archive_verify_free_slot_and_restore_ksd_world_with_kiln_sidecars_and_remappi
     assert!(res.steam_cloud_warning, "Steam Cloud save must report warning");
     assert!(res.archive.freed_slot);
     assert!(res.archive.has_kiln_data);
-    assert_eq!(res.archive.files, 5); // world0.ksd + 4 kiln sidecars
+    assert_eq!(res.archive.files, 6); // world0.ksd + 5 kiln sidecars
     assert_eq!(res.freed_files, vec!["world0.ksd"]);
     assert!(!w0_path.exists(), "world0.ksd must be removed after verified archive");
     assert!(f.remote.join("global.ksd").is_file(), "global.ksd must stay");
@@ -174,13 +179,14 @@ fn archive_verify_free_slot_and_restore_ksd_world_with_kiln_sidecars_and_remappi
 
     // Independent archive verification succeeds
     let manifest = archive::verify_archive(&f.dirs, &f.install, &res.archive.id).unwrap();
-    assert_eq!(manifest.entries.len(), 5);
+    assert_eq!(manifest.entries.len(), 6);
 
     // Put a brand new world into slot 0 AND delete the Kiln sidecars to verify full restore
     f.put(&w0_path, &w0_new_bytes);
     std::fs::remove_file(&kiln_worlds).unwrap();
     std::fs::remove_file(&kiln_wt).unwrap();
     std::fs::remove_file(&kiln_regions).unwrap();
+    std::fs::remove_file(&kiln_props).unwrap();
     std::fs::remove_file(&kiln_terrain).unwrap();
 
     // Slot options show slot 0 occupied, slot 1 recommended free
@@ -213,6 +219,7 @@ fn archive_verify_free_slot_and_restore_ksd_world_with_kiln_sidecars_and_remappi
     assert_eq!(std::fs::read(&kiln_worlds).unwrap(), b"{\"gen\":7}");
     assert_eq!(std::fs::read(&kiln_wt).unwrap(), b"{\"materials\":{}}");
     assert_eq!(std::fs::read(&kiln_regions).unwrap(), b"{\"chunks\":[1,2,3]}");
+    assert_eq!(std::fs::read(&kiln_props).unwrap(), b"KRP1\0tree");
     assert_eq!(std::fs::read(&kiln_terrain).unwrap(), b"{\"plans\":[]}");
 
     // Explicit overwrite of occupied world0 creates pre-restore backup first

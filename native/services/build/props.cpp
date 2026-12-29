@@ -675,8 +675,9 @@ KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out) {
     return fill_info(e, out) ? KILN_OK : KILN_ERR_NOT_FOUND;
 }
 
-KilnResult prop_remove(KilnEntity e) {
+KilnResult prop_remove(KilnEntity e, uint32_t build_flags) {
     if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    if (build_flags & KILN_BUILD_F_DRY_RUN) return KILN_ERR_INVALID_ARGUMENT;
     if (!g_spawn) return KILN_ERR_UNAVAILABLE;
     if (is_player_entity(e)) return KILN_ERR_INVALID_ARGUMENT;
     KilnEntitySnapshot snap{};
@@ -688,9 +689,18 @@ KilnResult prop_remove(KilnEntity e) {
     if (!fill_info(e, &info, &snap, nullptr, nullptr, nullptr, nullptr, &cls)) return KILN_ERR_NOT_FOUND;
     if (cls.living || cls.non_prop || ancestor_is_excluded(e, info, snap.parent)) return KILN_ERR_INVALID_ARGUMENT;
     const KilnResult rc = g_spawn->destroy(e);
-    if (rc == KILN_OK) S.props_removed.fetch_add(1, std::memory_order_relaxed);
+    if (rc == KILN_OK) {
+        S.props_removed.fetch_add(1, std::memory_order_relaxed);
+#ifndef KILN_BUILD_PROP_BOUNDS_TEST
+        constexpr uint32_t kNoKeepRemoved = KILN_BUILD_F_GAME_SAVE | KILN_BUILD_F_TRANSIENT;
+        if ((build_flags & kNoKeepRemoved) == 0u && snap.has_template)
+            removed_props_record(e, snap.template_guid.b, snap.position);
+#endif
+    }
     return rc;
 }
+
+KilnResult prop_remove(KilnEntity e) { return prop_remove(e, 0u); }
 
 KilnResult props_in_box(KilnVec3 lo, KilnVec3 hi, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,
                         size_t* count) {
@@ -1168,6 +1178,24 @@ uint32_t model_readiness(const KilnModelRefApi* mr) {
 }
 
 }  // namespace
+
+// Ask on the next server ticks. The scene loader can still skip a placement after its destroyed bit clears.
+KilnResult KILN_CALL prop_probe_copy(KilnEntity copy, KilnEntity original, uint32_t* incarnation, KilnEntity* live) {
+    if (!incarnation || !live) return KILN_ERR_INVALID_ARGUMENT;
+    *live = *incarnation = 0;
+    if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
+    const auto* life = lifetime_api();
+    if (!life) return KILN_ERR_UNAVAILABLE;
+    const auto rc = life->current(copy, incarnation);
+    if (rc != KILN_OK || !original) return rc;
+    // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields (two generation bits at 18)
+    for (uint32_t i = 0; i < 4; ++i) {
+        const auto id = original ^ (i << 18u);
+        uint32_t stamp = 0;
+        if (life->current(id, &stamp) == KILN_OK && stamp) { *live = id; break; }
+    }
+    return KILN_OK;
+}
 
 KilnResult prop_geometry(KilnEntity e, KilnBuildPropGeometry* out, bool collider) {
     if (!out || out->size < sizeof(KilnBuildPropGeometry)) return KILN_ERR_INVALID_ARGUMENT;

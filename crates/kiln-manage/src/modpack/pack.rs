@@ -686,7 +686,7 @@ fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
         return Err(many());
     }
     let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {}", zip_file.display(), crate::util::zip_says(&e))))?;
     if a.len() > MAX_ENTRIES {
         return Err(many());
     }
@@ -2860,7 +2860,7 @@ fn read_written(dirs: &DataDirs, pid: &str) -> Option<Written> {
 pub fn layer_files_in(zip_file: &Path) -> Result<Vec<super::layers::LocalFile>> {
     use std::io::Read;
     let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {}", zip_file.display(), crate::util::zip_says(&e))))?;
     let mut out = Vec::new();
     for i in 0..a.len() {
         let e = a.by_index(i).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;

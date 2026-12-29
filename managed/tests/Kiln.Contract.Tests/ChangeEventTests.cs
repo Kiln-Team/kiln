@@ -375,6 +375,21 @@ public abstract unsafe class FakeTableTest : ContractTest
 
 }
 
+/// <summary>A <see cref="FakeTableTest"/> runs as a mod, and which mod runs is kept per thread. A test that awaits can be
+/// cleaned up on another thread than it began on: the first one, a pool thread, then keeps the mod, and a later test's
+/// Task.Run there is a late call as soon as that mod is retired.</summary>
+public sealed class FakeTableTestRule
+{
+    [Fact]
+    public void A_test_that_runs_as_a_mod_ends_on_the_thread_it_began_on()
+    {
+        var waiting = typeof(FakeTableTest).Assembly.GetTypes().Where(t => t.IsSubclassOf(typeof(FakeTableTest)))
+            .SelectMany(t => t.GetMethods()).Where(m => m.IsDefined(typeof(FactAttribute), true) && m.ReturnType != typeof(void))
+            .Select(m => $"{m.DeclaringType!.Name}.{m.Name}");
+        Assert.Empty(waiting);
+    }
+}
+
 /// <summary>Kiln.Content's writes with subscribers attached, on a fake kiln.content table.</summary>
 public sealed unsafe class ContentChangeTests : FakeTableTest
 {

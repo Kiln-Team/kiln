@@ -194,6 +194,13 @@ pub fn human_duration(d: Duration) -> String {
     }
 }
 
+/// A zip library's error in words a player can use: a download that stopped early has no end record ("Could not find EOCD").
+#[cfg(feature = "zip")]
+pub(crate) fn zip_says(e: &zip::result::ZipError) -> String {
+    let words = e.to_string();
+    if words.contains("EOCD") { "this file is incomplete or damaged, download it again".into() } else { words }
+}
+
 pub fn human_size(n: u64) -> String {
     const U: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
     let mut v = n as f64;
@@ -907,6 +914,21 @@ mod tests {
         let abs = std::env::temp_dir();
         let joined = std::env::join_paths([PathBuf::from("."), PathBuf::from(""), PathBuf::from("bin"), abs.clone(), PathBuf::from("..")]).unwrap();
         assert_eq!(path_dirs(&joined).collect::<Vec<_>>(), [abs]);
+    }
+
+    #[cfg(feature = "zip")]
+    #[test]
+    fn a_zip_cut_off_while_downloading_says_to_download_it_again() {
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        w.start_file("kiln.json", zip::write::SimpleFileOptions::default()).unwrap();
+        w.write_all(&[7; 4096]).unwrap();
+        let whole = w.finish().unwrap().into_inner();
+        assert!(zip::ZipArchive::new(std::io::Cursor::new(whole.clone())).is_ok());
+        let said = |bytes: &[u8]| zip_says(&zip::ZipArchive::new(std::io::Cursor::new(bytes.to_vec())).err().unwrap());
+        for cut in [&whole[..whole.len() - 30], &whole[..whole.len() / 2], b"<html>Too many requests</html>".as_slice()] {
+            assert_eq!(said(cut), "this file is incomplete or damaged, download it again");
+        }
     }
 
     #[test]

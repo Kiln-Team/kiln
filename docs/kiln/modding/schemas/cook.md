@@ -305,6 +305,56 @@ This step's cooker (default: the file's tool).
 
 Type: `"modelcook"` \| `"soundcook"` \| `"animcook"`
 
+## strand
+
+A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver. Since 0.2.0-dev.33.44, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bendStiffness` | number or array of number |  | Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]. |
+| `cohesion` | number or array of number |  | Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]. |
+| `colliders` | `"body"` \| `"none"` or array of [strandCollider](#strandcollider) |  | Omitted: the preset's body-shape choice. "body": all body shapes. "none": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body). |
+| `damping` | number or array of number |  | Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]. |
+| `gravityScale` | number or array of number |  | Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]. |
+| `inertia` | number or array of number |  | Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]. |
+| `lag` | number or array of number |  | Response gain along the strand, [0, 3]. One number or [root, middle, tip]. |
+| `preset` | `"hair"` \| `"sideLock"` \| `"layeredHair"` \| `"crownFront"` \| `"crownBack"` \| `"bob"` \| `"frontCurl"` \| `"templeCurl"` \| `"curl"` \| `"looseCurl"` \| `"beard"` \| `"braid"` \| `"tail"` \| `"ribbon"` \| `"chain"` \| `"frontLock"` |  | Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it. Default `"hair"`. |
+| `radius` | number or array of number |  | Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]. |
+| `rootJoint` | string | yes | The first bone of the strand, as the glTF file names it. min length 1 |
+| `tipJoint` | string | yes | The last bone of the strand, below rootJoint along one branch (2 to 153 bones). min length 1 |
+| `wind` | number or array of number |  | Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]. |
+
+## strandCapsuleEnd
+
+One end of a strand capsule collider, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint this end follows: any bone of the player or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius). min 0.01 max 0.5 |
+| `x` | number | yes | End X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | End Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | End Z in glTF bind model space (metres). min -100 max 100 |
+
+## strandCollider
+
+A sphere or capsule collider a strand does not pass through, in glTF bind model space (metres).
+
+Type: [strandSphere](#strandsphere) or object
+
+## strandSphere
+
+A sphere collider for a strand, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5]. min 0.01 max 0.5 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes | Centre X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | Centre Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | Centre Z in glTF bind model space (metres). min -100 max 100 |
+
 ## take
 
 a take is a sound name, @input, a GUID or {"sound": ..., "chance": c}

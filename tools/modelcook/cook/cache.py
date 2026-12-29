@@ -348,7 +348,22 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
             "game_joints": target.game_joints,
         }
         if target.bone_set is not None:  # a mod's bone set: the model's sidecar says which, its hash included
+            # The hash covers the baked settings, so a preset edit only affects models using those settings.
             target_info["boneSet"] = target.bone_set
+        if target.fold_to is not None:
+            target_info["fold_to"] = sorted(target.fold_to.items())
+        if target.fold_bind is not None:
+            target_info["fold_bind"] = [
+                [n, b"".join(struct.pack("<d", float(x)) for row in m for x in row).hex()]
+                for n, m in sorted(target.fold_bind.items())
+            ]
+        if target.rest_bake is not None:
+            target_info["rest_bake"] = [
+                [n, b"".join(struct.pack("<d", float(x)) for row in m for x in row).hex()]
+                for n, m in sorted(target.rest_bake.items())
+            ]
+        if target.strand_companion:
+            target_info["strand_companion"] = True
         if global_scale is None:
             of = target.game_guid or target.guid
             if base_desc.get("hierarchy") == target.guid:

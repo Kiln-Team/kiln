@@ -729,11 +729,19 @@ client's store, the table on the core's seams). Not shown in a real game yet.
 - A HELLO is one frame. Over it go, in this order: the registry's field names (cut to what fits), the name lists (the
   largest first, the material ids last), `kiln.language`, then the offer to compare boot content without personal resource
   patches. Only that last one can change a decision: the server then compares boot content with those patches counted. A
-  WELCOME over it goes without name lists and with fewer warnings; a REJECT with fewer details.
-- Mods and channels are never left out. With Kiln's own channels (about 60) and properties, a HELLO holds about 80 mods with
+  WELCOME over it goes without the channels the player does not have, without name lists and with fewer warnings; a REJECT with
+  fewer details.
+- A HELLO never leaves out mods or channels. With Kiln's own channels (about 60) and properties, a HELLO holds about 80 mods with
   one channel each, 50 with two or 20 with six (30 bytes per mod and 37 per channel, for an id of 22 letters and a channel name
   of 31). One over that cannot be sent: the player's kiln.log says so once per connection, with the number of mods and
-  channels, and Kiln stays off on that server. A server whose WELCOME is too big says it once per player.
+  channels, and Kiln stays off on that server.
+- A server whose WELCOME or channel table is too big sends each player only the channels that player has too (since
+  0.2.0-dev.33.44). The others are of no use to them, and one they open later comes with the answer to their next HELLO. That
+  leaves room for about 180 mods, more than a HELLO holds. If the WELCOME is still too big, Kiln stays off for that player, as
+  the player's kiln.log cannot know (their game takes the server for a vanilla one). Since 0.2.0-dev.33.44 the server knows it
+  too: "Clients without Kiln" decides whether they may play, and a refusal says that the server has too many mods. Before,
+  it counted them as joined. The player who hosts the world is never refused for this. A player already in the game keeps the
+  channels they have until an update fits again.
 - A server that cannot read a player's HELLO says so once per connection (Kiln stays off for that player). That client
   only sees no answer and takes the server for a vanilla one; a client that cannot read the server's WELCOME says that.
 - Game frames are zero-padded to 4 bytes. Kiln trims the padding in fragments and JSON messages; its own binary

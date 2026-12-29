@@ -582,7 +582,15 @@ internal static class BlocksStartup
         RoutineSaves.Tick();
         FollowMods();
         CompileLoaded();
+        FollowStrandSets();
         NpcBodies.Kick();  // the boot build's body rows, and what changed since: NpcBodyBuildChangedEvent
+    }
+
+    /// <summary>After the blocks, which go first: the bone sets with strands that only a mod's cook.json names.</summary>
+    internal static void FollowStrandSets()
+    {
+        foreach (var m in Mods.All)
+            if (m.IsLoaded && !Blocks.IsRetired(m)) StrandSetFiles.Follow(m.Id, m.Directory, m.Info);
     }
 
     internal static void FollowMods()
@@ -599,6 +607,7 @@ internal static class BlocksStartup
             // The host lists the active source first. A rejected duplicate still has the same manifest id.
             else if (m.State != ModState.Pending && Mods.Get(m.Id) is not { IsLoaded: true })
             {
+                StrandSetFiles.Unloaded(m.Id);
                 NpcBodies.ModUnloaded(m.Id);  // a Ready body stays until the process ends: RemovalPendingRestart
                 DoneLoads.Remove(m.Id);
                 Reskins.Unloaded(m.Id);

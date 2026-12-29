@@ -169,6 +169,79 @@ KILN_OUT=$KILN_OUT bash "$here/body_feet_test.sh"
 # Both bone services as they ship in one made-up client, and the readers of mods' bone files over the cook's (bone_service_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 
+# Strand sets in .kbones (strand_file_core.h): KBN1 + optional KST1 block, limits, dependent ordering, cook roundtrip and fuzzing
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined -pthread \
+    -I"$abi" -I"$here/.." "$here/strand_file_test.cpp" -o "$out/strand-file-asan"
+"$out/strand-file-asan" "$out/bones/cooked/strand.kbones" "$out/bones/cooked/all_presets.kbones" "$out/bones/cooked/strand_female.kbones"
+
+# Vendored strands solver core (native/third_party/strands/): checksums + upstream line_solver_test.cpp under strict FP
+(cd "$here/../../../third_party/strands" &&
+    grep -E '  (strand_types|strand_pose|line_solver)\.h$' SHA256SUMS | sha256sum -c - &&
+    awk -v f="$here/line_solver_test.cpp" '$2=="line_solver_test.cpp"{print $1 "  " f; ok=1} END{exit !ok}' SHA256SUMS | sha256sum -c -)
+"$cxx" -std=c++17 -O2 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$here/../../../third_party/strands" \
+    "$here/line_solver_test.cpp" -o "$out/line-solver-asan"
+"$out/line-solver-asan"
+
+# Kiln strand motion runtime (strand_motion_core.h): ASan+UBSan, TSan, and 19x8 head step-time benchmark
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_motion_test.cpp" -o "$out/strand-motion-asan"
+"$out/strand-motion-asan" "$here/../../../third_party/strands" "$out/bones/cooked/strand.kbones" \
+    "$out/bones/cooked/strand_female.kbones" "$out/bones/cooked/all_presets.kbones"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_motion_test.cpp" -o "$out/strand-motion-tsan"
+"$out/strand-motion-tsan" --threads-only
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_motion_test.cpp" -o "$out/strand-motion-bench"
+"$out/strand-motion-bench" --bench
+
+# Strand slot handoff (strand_slots_core.h): Option C companion handoff, routes, conflicts, lifetime, Pre recovery, ASan/UBSan + TSan
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." \
+    -I"$here/../../../third_party" "$here/strand_slots_test.cpp" -o "$out/strand-slots-asan"
+"$out/strand-slots-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
+    -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_slots_test.cpp" -o "$out/strand-slots-tsan"
+"$out/strand-slots-tsan" --threads-only
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall= \
+    -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_slots_service_test.cpp" "$here/../strand_slots.cpp" "$here/../own_pose.cpp" \
+    "$here/../body_places.cpp" "$here/../body_regions.cpp" -o "$out/strand-slots-service-asan"
+for scenario in default empty blend renderer graph post legacy revoked bad_skeleton hidden show hide unload; do
+    "$out/strand-slots-service-asan" "$out/bones/cooked/strand.kbones" "$scenario"
+done
+
+# Preview figure strand slots (strand_figure_core.h + strand_figure.cpp): inventory, tinting, barber and creator figures
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." \
+    -I"$here/../../../third_party" "$here/strand_figure_test.cpp" -o "$out/strand-figure-asan"
+"$out/strand-figure-asan"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
+    -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_figure_test.cpp" -o "$out/strand-figure-tsan"
+"$out/strand-figure-tsan" --threads-only
+mkdir -p "$out/strand-figure-service"
+sf_flags=(-std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined
+          -fno-sanitize-recover=undefined -pthread '-D__try=try' '-D__except(...)=catch (...)' -D__fastcall=
+          -I"$here/stubs" -I"$abi" -I"$abi/services" -I"$here/../../../core/include" -I"$here/.." -I"$here/../../../third_party")
+sf_objs=()
+sf_jobs=()
+for src in "$here/strand_figure_service_test.cpp" "$here"/../{strand_figure,strand_slots,own_pose,body_places,body_regions,preview_parts,preview_shape,preview_subject}.cpp; do
+    obj=$out/strand-figure-service/$(basename "$src" .cpp).o
+    sf_objs+=("$obj")
+    "$cxx" "${sf_flags[@]}" -c "$src" -o "$obj" &
+    sf_jobs+=($!)
+done
+for job in "${sf_jobs[@]}"; do wait "$job"; done
+"$cxx" "${sf_flags[@]}" "${sf_objs[@]}" -o "$out/strand-figure-service-asan"
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones"
+"$out/strand-figure-service-asan" "$out/bones/cooked/strand.kbones" --rest-only
+
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"
 

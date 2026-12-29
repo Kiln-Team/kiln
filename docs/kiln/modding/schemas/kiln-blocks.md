@@ -465,6 +465,7 @@ A bed: the game's sleep and rest. Starts from the game's wooden bed; visual.like
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `skipsNight` | boolean |  | When every player in the world sleeps at night in such beds, the morning comes. Kiln's, on the server. |
 | `spawnPoint` | boolean |  | A player who dies comes back at the last of these beds they slept in. Kiln's, on the server. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -642,10 +643,22 @@ Bones of a mod's own on the player's skeleton, read from one glTF file made from
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
+| `female` | [boneSetFemale](#bonesetfemale) |  |  |
 | `model` | string | yes | The glTF file whose armature has the player's bones and the mod's. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
 | `name` | string |  | The set's name as players read it. |
+| `rest` | string |  | Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `strands` | array of [strand](#strand) |  | Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.44, not yet seen in a real game. max items 76 |
 | `swing` | array of [modelChain](#modelchain) |  | Lines of own bones the game swings by itself. |
 | `was` | [name](#name) |  |  |
+
+## boneSetFemale
+
+What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `rest` | string |  | A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose. Pattern `\.([gG][lL][bB]\|[gG][lL][tT][fF])$`. |
+| `strands` | array of [strand](#strand) |  | Strands for the female body (same own bones). Left out: the set's own strands. min items 1 max items 76 |
 
 ## buffTag
 
@@ -848,6 +861,7 @@ Something that holds items. Starts from the game's small chest; visual.like name
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `slots` | integer |  | Inventory slots. Kiln rounds up to the next row of 8 (30 gives 32), with at least 8 and at most 128 slots. A change gives a warning. Default: the starter's. min -2147483648 max 2147483647 |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. Does not title the opened container's window (use windowTitle). |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1014,6 +1028,7 @@ A door. Starts from the game's wooden door; visual.like names another.
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sides` | `"both"` \| `"front"` \| `"back"` |  | Which side a player can use it from (default both). A player on the other side is declined, as Kiln's other checks decline. Kiln's, on the server. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -1718,6 +1733,7 @@ Something placed that stands there: furniture, a banner, a lamp.
 | `placement` | [ref](#ref) or [placement](#placement) |  |  |
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) | yes | Its look: like (a game item that places something: model, collision and how it places), or model (a glTF in the mod's folder, which kiln cook makes into the game's model; item:<name>; or the GUID of a model your assets/assets.json serves). |
@@ -2147,6 +2163,7 @@ A seat: the game's sitting. Starts from the game's wooden chair; visual.like nam
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `sits` | [spot](#spot) |  | Where the player sits. Default: the starter's spot. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2236,6 +2253,7 @@ A station a player builds: a prop that makes things. With processing it works on
 | `provides` | boolean |  | A recipe elsewhere can ask for it nearby (needsProps). It takes one of the game's 13 free places for crafting props, in every game that has the mod; a prop of code is there from the second start. Needs "clients": "mod". |
 | `recipe` | [recipe](#recipe) |  | How the item that places it is made. |
 | `recipes` | array of [recipe](#recipe) |  | What it makes, each with output. |
+| `texts` | [texts](#texts) |  | The placing item's name and description per language (fr, de, pt-BR, ...), shown in each player's game language; a language without a text shows name and description (English). A description in a language needs description too. |
 | `tweak` | [tweak](#tweak) |  |  |
 | `tweakPlaced` | [tweak](#tweak) |  | The same, set on the template it places (templates section paths). |
 | `visual` | [visualRef](#visualref) |  | Its look: like (a game item that places something: model, collision and how it places), or model (item:<name>, or the GUID of a model your assets/assets.json serves). |
@@ -2299,6 +2317,56 @@ A buff or debuff, shown in the game's buff bar. It lasts its seconds, or while a
 ## statusRef
 
 Type: [ref](#ref) or [status](#status)
+
+## strand
+
+A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.44, not yet seen in a real game.
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `bendStiffness` | number or array of number |  | Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]. |
+| `cohesion` | number or array of number |  | Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]. |
+| `colliders` | `"body"` \| `"none"` or array of [strandCollider](#strandcollider) |  | Omitted: the preset's body-shape choice. "body": all body shapes. "none": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body). |
+| `damping` | number or array of number |  | Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]. |
+| `gravityScale` | number or array of number |  | Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]. |
+| `inertia` | number or array of number |  | Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]. |
+| `lag` | number or array of number |  | Response gain along the strand, [0, 3]. One number or [root, middle, tip]. |
+| `preset` | `"hair"` \| `"sideLock"` \| `"layeredHair"` \| `"crownFront"` \| `"crownBack"` \| `"bob"` \| `"frontCurl"` \| `"templeCurl"` \| `"curl"` \| `"looseCurl"` \| `"beard"` \| `"braid"` \| `"tail"` \| `"ribbon"` \| `"chain"` \| `"frontLock"` |  | Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it. Default `"hair"`. |
+| `radius` | number or array of number |  | Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]. |
+| `rootJoint` | string | yes | The first bone of the strand, as the glTF file names it. min length 1 |
+| `tipJoint` | string | yes | The last bone of the strand, below rootJoint along one branch (2 to 153 bones). min length 1 |
+| `wind` | number or array of number |  | Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]. |
+
+## strandCapsuleEnd
+
+One end of a strand capsule collider, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint this end follows: any bone of the player or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius). min 0.01 max 0.5 |
+| `x` | number | yes | End X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | End Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | End Z in glTF bind model space (metres). min -100 max 100 |
+
+## strandCollider
+
+A sphere or capsule collider a strand does not pass through, in glTF bind model space (metres).
+
+Type: [strandSphere](#strandsphere) or object
+
+## strandSphere
+
+A sphere collider for a strand, in glTF bind model space (metres).
+
+| Key | Type | Required | Notes |
+|---|---|---|---|
+| `joint` | string | yes | The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set. min length 1 |
+| `radius` | number | yes | Metres, [0.01, 0.5]. min 0.01 max 0.5 |
+| `type` | `"sphere"` | yes |  |
+| `x` | number | yes | Centre X in glTF bind model space (metres). min -100 max 100 |
+| `y` | number | yes | Centre Y in glTF bind model space (metres). min -100 max 100 |
+| `z` | number | yes | Centre Z in glTF bind model space (metres). min -100 max 100 |
 
 ## strength
 

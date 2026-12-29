@@ -10,8 +10,9 @@ import { Button } from '../../ui';
 import { skills, skillName, descricaoDe, ATRIBUTOS, atributosDaArvore } from '../src/gamedata.js';
 import { ui, tex } from '../src/ui.js';
 import { totalKey as totalKeyOf, checkTree, gameTotal } from '../src/treecheck.js';
-import { t } from '../../i18n';
+import { currentLocale, t } from '../../i18n';
 import { t as tv } from '../src/i18n.js';
+import { gameName } from './game-names.js';
 import { useDeckActions, useEditorEnv } from './env.jsx';
 import { readOnly } from './session.js';
 import { move as moveFocus } from '../../deck/focus';
@@ -37,6 +38,8 @@ export default function Skills({ model, setModel, profileBudget }) {
   const disabled = readOnly(model);
   const [focused, setFocused] = useState(null);
   const levels = useMemo(() => new Map(model.skills.map((s) => [s.id, s.level])), [model.skills]);
+  const modSkills = useMemo(() => model.skills.filter((s) => !byId.has(s.id)), [model.skills]);
+  const namedMods = modSkills.map((s) => ({ ...s, name: gameName('skills', s.id, currentLocale()) })).filter((s) => s.name);
   const active = (id) => byId.get(id)?.type === 'Root' || (levels.get(id) || 0) > 0;
   const stateOf = (n) => (active(n.id) ? 'on' : [...adj.get(n.id)].some(active) ? 'reach' : 'off');
   const used = model.skills.reduce((s, x) => s + (byId.get(x.id)?.cost || 0) * x.level, 0);
@@ -108,6 +111,7 @@ export default function Skills({ model, setModel, profileBudget }) {
     const el = box.current;
     if (!el) return undefined;
     const wheel = (e) => {
+      if (e.target instanceof Element && e.target.closest('.ke-tree-mods-list')) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       zoomAt(e.deltaY > 0 ? 0.88 : 1.14, e.clientX - r.left, e.clientY - r.top);
@@ -222,6 +226,22 @@ export default function Skills({ model, setModel, profileBudget }) {
             : <button type="button" className={'ke-tree-avail k-num' + (total - used < 0 ? ' neg' : '')} title={t('editor.skills.changeTotal')} onClick={() => askTotal(total)}>{total - used}</button>}
         </div>
         {derived !== null && <span className="ke-note ke-tree-from-game">{t('editor.skills.totalFromGame', { total })}</span>}
+        {modSkills.length > 0 && (
+          <section className="ke-tree-mods" data-testid="mod-skills">
+            <span className="k-label">{t('editor.skills.fromMods', { count: modSkills.length })}</span>
+            <span className="ke-note">{t('editor.skills.fromModsNote')}</span>
+            {namedMods.length > 0 && (
+              <ul className="ke-tree-mods-list" data-deck-id="mod-skills" data-deck-focus={env.deck ? '' : undefined} tabIndex={0}>
+                {namedMods.map((s) => (
+                  <li key={s.id}>
+                    <span>{s.name}</span>{' '}
+                    <span className="k-mono k-muted">{t('editor.common.levelN', { n: s.level })}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
         {editTotal && (
           <div className="ke-tree-total">
             <span className="ke-note">{t('editor.skills.totalHint')}</span>

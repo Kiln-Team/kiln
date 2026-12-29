@@ -268,9 +268,13 @@ internal static partial class Compiler
         var look = ctx.Part(bp.Look, "look");
         var owner = WornOwner(ctx, bp.Look);
         CheckPartLook(ctx, look);
-        // in the game's own slot the game binds its own pose: only bones that swing can be on a part there
-        if (look.Bones != null && BoneSetOf(ctx, owner, look).SwingsOnly == false)
-            throw new BlockError(ctx.Block, "look.bones", $"\"{look.Bones}\" has bones that don't only swing, and in one of the game's slots the game poses the part itself: put the part in a place (place)");
+        // in the game's own slot the game binds its own pose: only bones that swing or use strands can be on a part there
+        if (look.Bones != null)
+        {
+            var bs = BoneSetOf(ctx, owner, look);
+            if (bs.SwingsOnly == false && !bs.HasStrands)
+                throw new BlockError(ctx.Block, "look.bones", $"\"{look.Bones}\" has bones that don't only swing, and in one of the game's slots the game poses the part itself: put the part in a place (place)");
+        }
         WarnGradient(ctx, look, owner, "look", bp.Part is BodyPartSlot.Hair or BodyPartSlot.Beard,
             "The game gives it to hair and beards; any other part gets it in a place of its own (\"place\" with \"gradient\")");
         var regions = RegionsOf(ctx, look, owner, "look");
@@ -386,28 +390,29 @@ internal static partial class Compiler
         if (bp.Gradient != PartGradient.None) yield return "gradient";
     }
 
-    /// <summary>The number of the bone set a look's model is weighted to (0: the player's bones only), and whether all its
-    /// bones only swing, as far as the model cooked on this PC says. The number is FNV-1a 32 of the set's full name; the
-    /// cooked model's own wins (its set may keep an older name).</summary>
-    private static (uint Number, bool? SwingsOnly) BoneSetOf(BlockContext ctx, string owner, WornLook look)
+    /// <summary>The number of the bone set a look's model is weighted to (0: the player's bones only), whether all its
+    /// bones only swing, and whether it uses Kiln's strand solver, as far as the model cooked on this PC says. The number is
+    /// FNV-1a 32 of the set's full name; the cooked model's own wins (its set may keep an older name).</summary>
+    private static (uint Number, bool? SwingsOnly, bool HasStrands) BoneSetOf(BlockContext ctx, string owner, WornLook look)
     {
-        if (string.IsNullOrWhiteSpace(look.Bones)) return (0, null);
+        if (string.IsNullOrWhiteSpace(look.Bones)) return (0, null, false);
         var written = look.Bones.Trim();
         var number = BodyPlaceCatalog.NumberOf(written.Contains(':') ? written : $"{owner}:{written}");
         var dir = ctx.Mod.DirectoryOf(owner);
-        if (dir.Length == 0 || look.Model == null || !IsGltf(look.Model)) return (number, null);
+        if (dir.Length == 0 || look.Model == null || !IsGltf(look.Model)) return (number, null, false);
         try
         {
             var side = Path.Combine(ModFiles.ContentDirectory(dir), "assets", "cooked", WornStem(look.Model) + ".model.json");
-            if (!File.Exists(side)) return (number, null);
+            if (!File.Exists(side)) return (number, null, false);
             using var doc = JsonDocument.Parse(File.ReadAllText(side));
             if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("boneSet", out var set) || set.ValueKind != JsonValueKind.Object)
-                return (number, null);
+                return (number, null, false);
             if (set.TryGetProperty("number", out var n) && n.ValueKind == JsonValueKind.Number && n.TryGetUInt32(out var cooked) && cooked != 0) number = cooked;
             bool? swings = set.TryGetProperty("swingsOnly", out var s) && s.ValueKind is JsonValueKind.True or JsonValueKind.False ? s.GetBoolean() : null;
-            return (number, swings);
+            var hasStrands = set.TryGetProperty("hasStrands", out var hs) && hs.ValueKind == JsonValueKind.True;
+            return (number, swings, hasStrands);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return (number, null); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return (number, null, false); }
     }
 
     // A part in a place (0.2.0-dev.33.34). Its item is what saves and the wire name; the game never draws it, Kiln does, so

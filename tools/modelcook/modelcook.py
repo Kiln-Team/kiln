@@ -35,6 +35,7 @@ import argparse
 import gc
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -138,6 +139,26 @@ def _say_warnings(r):
         print(f"warning: {w}")
 
 
+SAID_AT_MOST = 30  # lines of step warnings; the report has every one
+
+
+def _say_step_warnings(r):
+    """What the steps warn about, for whoever cooks: warnings that differ in numbers only (one per line of a set, one per file) are one line
+    that counts them. The recipe's own were said already."""
+    own, kinds = set(r.get("warnings", [])), {}
+    for s in r["steps"]:
+        for w in s.get("warnings") or []:
+            if w not in own:
+                kinds.setdefault(re.sub(r"\d+", "#", w), []).append((s, w))
+    for i, said in enumerate(kinds.values()):
+        if i == SAID_AT_MOST:
+            print(f"warning: {len(kinds) - i} more kinds of warnings, in the report")
+            break
+        s, w = said[0]
+        more = f" (and {len(said) - 1} more like it, in the report)" if len(said) > 1 else ""
+        print(f"warning: step {s['step']} {s['op']} {s.get('name') or s.get('guid')}: {w}{more}")
+
+
 def _say_marks(r):
     """The "side": "client" marks a server's cook of 0.2.0-dev.26 wrote on the models' entries: taken out, or still there."""
     def n(files):
@@ -182,6 +203,7 @@ def cmd_recipe(a):
         for e in r["manifest"]["missing"] + r["manifest"]["mismatched"]:
             print("  " + json.dumps(e))
     _say_marks(r)
+    _say_step_warnings(r)
     print(f"{'ok' if r['ok'] else 'FAILED'}: {len(r['outputs'])} file(s), report {Path(a.recipe).parent / doc.get('out', 'cooked') / recipe.report_name(doc)}")
     ok = bool(r["ok"])
     if others:
@@ -301,6 +323,7 @@ def cmd_looks(a):
         for message in B.manifest_diagnostics(r["manifest"], recipe.TOOL):
             print(message)
     _say_marks(r)
+    _say_step_warnings(r)
     print(f"{'ok' if r['ok'] else 'FAILED'}: {len(r['outputs'])} file(s), report {path.parent / doc['out'] / recipe.LOOKS_REPORT}")
     return 0 if r["ok"] else 1
 

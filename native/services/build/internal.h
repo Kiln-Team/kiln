@@ -134,10 +134,13 @@ KilnResult shape_run(const KilnBuildShape* s, KilnBuildResult* result);
 void props_resolve();
 void props_scale_caps();  // the kiln.caps row build.prop_scale (on_ready, then Pre until decided)
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out);
+KilnResult prop_remove(KilnEntity e, uint32_t build_flags);
 KilnResult prop_remove(KilnEntity e);
+KilnResult prop_remove_owned(KilnOwner owner, KilnEntity e, uint32_t build_flags, const char* source);
 KilnResult props_in_box(KilnVec3 min, KilnVec3 max, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,
                         size_t* count);
 KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out);
+KilnResult KILN_CALL prop_probe_copy(KilnEntity copy, KilnEntity original, uint32_t* incarnation, KilnEntity* live);
 uint32_t item_material(uint32_t item);
 KilnResult item_template(uint32_t item, KilnGuid* out);
 
@@ -170,6 +173,25 @@ bool water_store_debug(const std::string& cmd, std::istringstream& in);
 // ---- sleeping water the game would never wake again (water_wake.cpp, docs/re/world.md "Waking a sleeping chunk") ----
 void water_wake_install() noexcept;  // kiln_plugin_main: hook WaterMaintenance
 void water_wake_debug();             // the lab debug channel's waterstore (tick thread)
+// ---- kept water across the game's 30-minute SceneChunk reset (water_reset.cpp, docs/re/world.md) ----
+void water_reset_install() noexcept;       // kiln_plugin_main: hook WaterSceneReset + WaterReloadChunk
+void water_reset_world_closed() noexcept;  // world stop: clear per-world drop-warning latch
+void water_reset_debug();                  // the lab debug channel's waterstore (tick thread)
+// ---- kept terrain and blocks across the game's 30-minute SceneChunk reset (voxel_reset.cpp, docs/re/build.md) ----
+void voxel_reset_install() noexcept;       // kiln_plugin_main: hook VoxelWorldReset (SceneChunkReset caller only)
+void voxel_reset_world_closed() noexcept;  // world stop lifecycle hook
+void voxel_reset_debug();                  // the lab debug channel's voxelreset (tick thread)
+// ---- mod-removed baked world props across 30-minute SceneChunk resets (removed_props.cpp, docs/re/build.md §21) ----
+void removed_props_install() noexcept;       // kiln_plugin_main: hook SceneChunkLoadStep
+void removed_props_publish() noexcept;       // kiln_plugin_main: publish internal service once tick subscription succeeds
+void removed_props_pre() noexcept;           // bind on the first server Pre with a confirmed world
+bool removed_props_active() noexcept;        // true when this world has removed props
+void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept;
+void removed_props_forget(KilnEntity entity) noexcept;
+size_t removed_props_release(const double lo[3], const double hi[3]) noexcept;
+void removed_props_flush(bool checkpoint = true) noexcept;
+void removed_props_world_closed() noexcept;
+void removed_props_debug();                  // the lab debug channel's removedprops (tick thread)
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);
@@ -182,6 +204,9 @@ size_t regions_release(const int32_t origin[3], const uint32_t dims[3]);  // chu
 void regions_flush();    // Pre: write regions.json when it changed
 void regions_status(uint64_t* chunks, uint64_t* saves, uint64_t* boxes);
 std::vector<KeptChunk> regions_kept_chunks();  // since 0.2.0-dev.33.2: a copy of the kept chunks, ascending (x, y, z)
+// Snapshot kept 16 m chunks with kx in [min_kx, max_kx] and kz in [min_kz, max_kz]; releases g_mu before returning.
+void regions_kept_chunks_in_xz(int32_t min_kx, int32_t max_kx, int32_t min_kz, int32_t max_kz,
+                               std::vector<std::array<int32_t, 3>>& out);
 std::string regions_world();        // the running world's GUID text from kiln.saves ("" while unknown); any thread
 bool regions_saves_written(uint64_t* written);  // kiln.saves' count of world files written this session
 

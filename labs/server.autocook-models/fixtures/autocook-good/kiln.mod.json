@@ -1,0 +1,10 @@
+{
+  "id": "autocook-good",
+  "name": "Autocook Good Models",
+  "version": "0.1.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "license": "MIT",
+  "description": "Lab only: uncooked real skinned glTF model for testing kilnctl automatic server cooking."
+}
