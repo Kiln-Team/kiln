@@ -22,6 +22,6 @@
     <ProjectReference Include="../../../../managed/services/Kiln.Queries/Kiln.Queries.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../../managed/services/Kiln.Spawn/Kiln.Spawn.csproj" Private="false" ExcludeAssets="runtime" />
     <ProjectReference Include="../../../../managed/services/Kiln.World/Kiln.World.csproj" Private="false" ExcludeAssets="runtime" />
-    <None Include="kiln.mod.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="kiln.mod.json;kiln.programs.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

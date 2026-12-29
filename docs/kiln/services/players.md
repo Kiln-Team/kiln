@@ -92,10 +92,10 @@ PlayerStates.ReleaseAutoCollect(player);                  // the player's own me
   menu and saved settings are not changed. It ends with `ReleaseAutoCollect`, the player leaving, the world stopping or
   the mod unloading; the last call decides. `AutoCollectOf(...).Held` says that a mod decides.
 - The area-loot key still collects while it is held down, and drops already on their way may still arrive.
-- What the game collects this way arrives as a `LootEvent` with `GameCollected` true. Cancelling it keeps the item out of
-  the inventory, but the drop keeps following the player and the game asks again every step: to leave drops where they
-  lie, switch the option off instead.
-- Only the server needs this Kiln: every game client already sends the option. Not yet confirmed in a real game.
+- The game may send several `LootEvent` requests with `GameCollected` true for the same drop. Cancelling a request
+  keeps it out of the bag, but the game can keep pulling the drop and asking again. Switch the option off to leave it
+  in place. Count deliveries with `ItemPickupEvent` and check `Receiver`, `Source`, `ItemId` and `Count`.
+- Only the server needs Kiln. Tested with a bot on a dedicated server. A joined player's view is still unverified.
 
 ## Send a player their area again (since 1.0)
 A player's game that froze for a while can lose what the server sent it, and the server does not send it again: a chest
