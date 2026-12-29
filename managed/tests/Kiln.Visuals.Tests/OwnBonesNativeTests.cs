@@ -287,7 +287,7 @@ public sealed unsafe class OwnBonesNativeTests : IDisposable
     {
         var parents = new ushort[102];
         parents[0] = ushort.MaxValue;
-        for (var i = 1; i < 102; i++) parents[i] = (ushort)(i - 1);
+        for (var i = 1; i < 102; i++) parents[i] = (ushort)((i - 1) / 2);
 
         // Ground-truth bind pose with a rotated head and scaled joint.
         var truth = new OwnBonesNative.RestJointRow[102];
