@@ -141,7 +141,9 @@ public sealed partial class HitShapesProbeMod : Mod
     private async Task Target(EntityId bot)
     {
         await Away();
-        _aim = await Make("aim", Beside(Where(bot), 0, 9));
+        // The meadow falls away towards +z. The head, which is higher up than the tail, looks that way: with the tail there, it
+        // lies half in the ground, and a spell ends there first.
+        _aim = await Make("aim", Beside(Where(bot), 0, 9), yaw: 180);
         Creatures.Of(_aim).AiEnabled = false;
         var parts = await Parts(_aim, 3);
         Hear(_aim, true);
@@ -546,9 +548,9 @@ public sealed partial class HitShapesProbeMod : Mod
 
     private static CreatureHandle Handle(string name) => Blocks.Find(name, Id) as CreatureHandle ?? throw new InvalidOperationException($"the creature {name} was not built");
 
-    private async Task<EntityId> Make(string name, WorldPosition at, bool onGround = true)
+    private async Task<EntityId> Make(string name, WorldPosition at, bool onGround = true, float yaw = 0)
     {
-        var e = await Handle(name).Spawn(onGround ? Ground(at) : at, 0, new CreatureSpawnOptions { Flags = SpawnFlags.Transient, Tag = Id });
+        var e = await Handle(name).Spawn(onGround ? Ground(at) : at, yaw, new CreatureSpawnOptions { Flags = SpawnFlags.Transient, Tag = Id });
         _made.Add(e);
         return e;
     }

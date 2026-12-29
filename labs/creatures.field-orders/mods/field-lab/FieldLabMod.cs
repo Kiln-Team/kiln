@@ -34,6 +34,18 @@ public sealed class FieldLabMod : Mod
         return hit with { Y = hit.Y + 0.4 };
     }
 
+    // Nothing can be asked where the ground is before a player is near: the first height comes from the terrain's cells.
+    private async Task<WorldPosition> GoTo(EntityId player, WorldPosition at)
+    {
+        var box = Build.BoxAround(at, 0.1, 45, 0.1);
+        var top = Array.FindLastIndex(await Build.ReadAsync(box), c => !c.IsAir);
+        if (top < 0) throw new InvalidOperationException($"no terrain at {at}");
+        var y = Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y;
+        await Teleport.To(player, at with { Y = y + 1 }, new TeleportOptions { FindGround = true });
+        for (var i = 0; i < 900 && Queries.GroundBelow(at with { Y = at.Y + 30 }, 70).Hit is null; i++) await Wait(1);
+        return Ground(at);
+    }
+
     private async Task Run(EntityId player, bool look)
     {
         try
@@ -44,8 +56,7 @@ public sealed class FieldLabMod : Mod
             // Add the base after the fight so it cannot change the enemy's behaviour.
             if (!look)
             {
-                var home = Ground(Meadow);
-                await Teleport.To(player, home, new TeleportOptions { FindGround = true });
+                var home = await GoTo(player, Meadow);
                 await Wait(90);
                 var p = World.Position(player) ?? throw new InvalidOperationException("bot left");
                 Note("HOME", new { distance = p.DistanceTo(home) });

@@ -32,6 +32,18 @@ public sealed class MoveAlongLabMod : Mod
         return p with { Y = p.Y + 0.4 };
     }
 
+    // Nothing can be asked where the ground is before a player is near: the first height comes from the terrain's cells.
+    private async Task<WorldPosition> GoTo(EntityId player, WorldPosition at)
+    {
+        var box = Build.BoxAround(at, 0.1, 45, 0.1);
+        var top = Array.FindLastIndex(await Build.ReadAsync(box), c => !c.IsAir);
+        if (top < 0) throw new InvalidOperationException($"no terrain at {at}");
+        var y = Build.CornerOf(new CellPos(box.X, box.Y + top / (box.SizeX * box.SizeZ), box.Z)).Y;
+        await Teleport.To(player, at with { Y = y + 1 }, new TeleportOptions { FindGround = true });
+        for (var i = 0; i < 900 && Queries.GroundBelow(at with { Y = at.Y + 30 }, 70).Hit is null; i++) await Wait(1);
+        return Ground(at);
+    }
+
     private async Task Wait(int steps)
     {
         for (var i = 0; i < steps; i++) await Context.Scheduler.NextTick();
@@ -57,7 +69,7 @@ public sealed class MoveAlongLabMod : Mod
                     foreach (var x in new[] { -27.5, 27.5 })  // in four parts: one call takes at most 4 million cells
                         foreach (var z in new[] { -27.5, 27.5 })
                             await Build.Load(Build.BoxAround(meadow with { X = meadow.X + x, Z = meadow.Z + z }, 27.5, 45, 27.5));
-                    await Teleport.To(player, Ground(meadow), new TeleportOptions { FindGround = true });
+                    await GoTo(player, meadow);
                     await Wait(90);
                     await Wake(player);
                     await Walk(player);
