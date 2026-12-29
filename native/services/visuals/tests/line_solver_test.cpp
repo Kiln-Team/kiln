@@ -165,6 +165,121 @@ void rest_and_controls(){
     r.in.rest=nullptr;r.run();
     REQUIRE(len(r.tip()-rest)<1.e-5f);
 }
+void settled_carrier(){
+    for(int degrees:{20,60,120})for(bool capsule:{false,true}){
+        auto fixture=std::make_unique<Rig>(); Rig& r=*fixture;
+        const V drop{0,-.08f,0};
+        auto& carrier=r.strand(17,3,drop,drop);
+        auto& child=r.strand(Game+1,2,drop,drop);
+        carrier.colliderMask=0;
+        child.colliderMask=capsule?1:0;
+        if(capsule){
+            // Custom endpoints are in bind space, attached to the same carrier.
+            r.caps[0]={Game+1,Game+1,{-.05f,-.32f,.02f},{.05f,-.32f,.02f},.052f};
+            r.def.colliderCount=1;
+        }
+        if(degrees!=20){
+            // A third level, offset from the swinging tip, also tests inherited roll.
+            auto& third=r.strand(child.tipJoint,3,{.02f,0,.01f},drop);
+            third.support=std::int16_t(r.def.colliderCount);
+            third.colliderMask=1u<<third.support;
+            r.caps[r.def.colliderCount++]={15,15,{-.1f,-.4f,0},{.1f,-.4f,0},.12f};
+        }
+        Joint rest[8];
+        std::copy_n(r.bind+Game,r.def.own,rest);
+        turn(rest[0].turn,{1,0,0},pi*degrees/180);
+        if(degrees!=20)turn(rest[3].turn,{0,1,0},pi/3);
+        r.def.rest=rest;
+        r.init();
+        Set solved=r.def;
+        solved.rest=r.out;
+        float worst=0,twist=0;
+        auto check_step=[&]{
+            r.run();
+            for(int j=Game;j<Game+r.def.own;++j){
+                Pose want=model(r.def,j,true),got=model(solved,j,true);
+                worst=std::max(worst,len(want.p-got.p));
+                twist=std::max(twist,len((inverse(want.q)*got.q).v));
+            }
+        };
+        for(int i=0;i<180;++i)check_step();
+        std::printf("carrier %d degrees, capsule %d, drift %.6f mm, rotation residual %.8f\n",
+                    degrees,int(capsule),1000*worst,twist);
+        std::fflush(stdout);
+        REQUIRE(worst<=1.e-5f&&twist<=1.e-5f);
+        Settings tune;
+        REQUIRE(settings(r.mem,1,tune));
+        tune.gravityScale=2;
+        REQUIRE(set(r.mem,1,tune).verdict==Verdict::ok);
+        r.in.rest=rest;
+        for(int i=0;i<60;++i)check_step();
+        r.in.rest=nullptr;
+        REQUIRE(push(r.mem,child.tipJoint,{1,0,0}));
+        for(int i=0;i<10;++i)r.run();
+        REQUIRE(len(model(solved,child.tipJoint,true).p-model(r.def,child.tipJoint,true).p)>.001f);
+        start_from_rest(r.mem);
+        for(int i=0;i<60;++i)check_step();
+        REQUIRE(!step(r.mem,r.in,r.out,nullptr));
+        REQUIRE(!std::memcmp(r.out,rest,r.def.own*sizeof(Joint)));
+        for(int i=0;i<60;++i)check_step();
+        REQUIRE(worst<=1.e-5f&&twist<=1.e-5f);
+    }
+}
+void neighbour(){
+    // A loose strand and a braid both hang from the head. The capsule sits on
+    // the braid, or spans two braids with different rotations and widths.
+    auto run=[](float z,float scale,bool split,bool support,float outward){
+        auto fixture=std::make_unique<Rig>(); Rig& r=*fixture;
+        const V drop{0,-.08f,0};
+        r.strand(17,3,drop,drop).colliderMask=0;
+        if(split)r.strand(17,3,drop,drop).colliderMask=0;
+        auto& loose=r.strand(17,3,{0,-.08f,z},drop);
+        loose.colliderMask=1;
+        if(support)loose.support=0;
+        loose.outward.z=outward;
+        auto end=std::uint16_t(split?Game+4:Game+1);
+        r.caps[0]={Game+1,end,{-.05f,-.20f,0},{.05f,-.20f,0},.052f};
+        r.def.colliderCount=1;
+        Joint rest[9];
+        std::copy_n(r.bind+Game,r.def.own,rest);
+        turn(rest[0].turn,{1,0,0},support?pi/9:pi/3);
+        rest[1].size[0]=scale;
+        if(split){turn(rest[3].turn,{1,0,0},-pi/6);rest[4].size[0]=1.2f;}
+        if(support)turn(rest[loose.rootJoint-Game].turn,{1,0,0},-pi/6);
+        r.def.rest=rest;
+        r.init();
+        Set solved=r.def;
+        solved.rest=r.out;
+        float worst=0;
+        for(int i=0;i<180;++i){
+            r.run();
+            for(int j=Game;j<Game+r.def.own;++j)
+                worst=std::max(worst,len(model(solved,j,true).p-model(r.def,j,true).p));
+        }
+        std::printf("neighbour z %.2f, width %.1f, split %d, drift %.6f mm\n",z,scale,int(split),worst*1000);
+        std::fflush(stdout);
+        REQUIRE(worst<=1.e-5f);
+        std::array<V,60> trace{};
+        if(support)for(int i=0;i<60;++i){
+            r.in.world.place[1]=.03*std::sin(.2*i);
+            r.run();
+            trace[i]=model(solved,loose.tipJoint,true).p;
+        }
+        return trace;
+    };
+    run(-.05f,1,false,false,0); // Clear by 5.5 mm at rest.
+    run(-.10f,1,false,false,0); // Inside the capsule at rest.
+    run(-.05f,1.5f,false,false,0);
+    run(-.05f,1.5f,true,false,0);
+    // The settled tip is on the +Z side of the support. Its bind tip is on -Z.
+    auto automatic=run(-.05f,1,false,true,0);
+    auto expected=run(-.05f,1,false,true,1);
+    float error=0;
+    for(int i=0;i<60;++i)error=std::max(error,len(automatic[i]-expected[i]));
+    std::printf("neighbour support motion error %.6f mm\n",1000*error);
+    std::fflush(stdout);
+    REQUIRE(error<=1.e-5f);
+}
 using Trace=std::array<V,49>;
 Trace motion(int hz,double origin){
     auto fixture=std::make_unique<Rig>(); Rig& r=*fixture;
@@ -372,7 +487,7 @@ void benchmark(){
 }
 }
 int main(){
-    validation();rest_and_controls();rates_and_gaps();mixed();contacts_and_limits();inventory();
+    validation();rest_and_controls();settled_carrier();neighbour();rates_and_gaps();mixed();contacts_and_limits();inventory();
     workspaces();benchmark();
     std::puts("strand_pose tests passed");
 }

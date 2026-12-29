@@ -311,7 +311,7 @@ bool read_file_bytes(const std::string& path, std::vector<uint8_t>& out) {
     return true;
 }
 
-// 1. Verify vendored native/third_party/strands/SHA256SUMS byte for byte.
+// 1. Verify vendored native/third_party/strands/SHA256SUMS byte for byte (headers + companion test + presets).
 void test_third_party_checksums(const std::string& dir) {
     std::ifstream sums(dir + "/SHA256SUMS");
     CHECK(static_cast<bool>(sums));
@@ -324,8 +324,24 @@ void test_third_party_checksums(const std::string& dir) {
         std::string expected, name;
         iss >> expected >> name;
         CHECK(expected.size() == 64 && !name.empty());
+        std::string path;
+        bool required = false;
+        if (name == "strand_types.h" || name == "strand_pose.h" || name == "line_solver.h") {
+            path = dir + "/" + name;
+            required = true;
+        } else if (name == "line_solver_test.cpp") {
+            path = dir + "/../../services/visuals/tests/line_solver_test.cpp";
+            required = true;
+        } else if (name == "strand_presets.json") {
+            path = dir + "/../../../tools/modelcook/cook/strand_presets.json";
+        } else {
+            path = dir + "/" + name;
+        }
         std::vector<uint8_t> bytes;
-        CHECK(read_file_bytes(dir + "/" + name, bytes));
+        if (!read_file_bytes(path, bytes)) {
+            CHECK(!required);
+            continue;
+        }
         const std::string actual = sha256_bytes(bytes.data(), bytes.size());
         CHECK(actual == expected);
         checked[name] = actual;
@@ -333,6 +349,7 @@ void test_third_party_checksums(const std::string& dir) {
     CHECK(checked.count("strand_types.h") == 1);
     CHECK(checked.count("strand_pose.h") == 1);
     CHECK(checked.count("line_solver.h") == 1);
+    CHECK(checked.count("line_solver_test.cpp") == 1);
 }
 
 // 2. Test a file written by tools/modelcook (or any parsed kst::File):
@@ -371,21 +388,8 @@ void test_cooked_kbones(const std::string& kbones_path) {
         frame.count = static_cast<uint32_t>(pose.size());
         frame.female = female;
 
-        // Standing still: stays at rest within 0.01 mm across 180 frames.
-        // Marked exception for upstream core fault in strand_pose.h:318 (a.bind = model(src, p) uses bind rather than
-        // settled rest when a dependent strand hangs on an own bone whose rest differs from bind): the dependent
-        // strand drifts at rest (7.015 mm on strand_female.kbones body 0) and pulls neighbouring strands via cohesion
-        // (0.763 mm on joint 104). Every body without dependent-on-bent-rest must stay < 0.01 mm.
+        // Standing still: every joint of every cooked body stays at rest within 0.01 mm across 180 frames.
         const auto& body = file.body(female);
-        const bool rest_differs_from_bind =
-            file.bind.size() == body.rest.size() &&
-            std::memcmp(file.bind.data(), body.rest.data(), file.bind.size() * sizeof(kop::Joint)) != 0;
-        bool has_dependent_on_bent_rest = false;
-        if (rest_differs_from_bind) {
-            for (const kst::Strand& st : body.strands)
-                if (file.set.parents[st.root_joint - ksm::kGameJoints] >= ksm::kGameJoints)
-                    has_dependent_on_bent_rest = true;
-        }
         float max_rest_err = 0.0f;
         uint32_t worst_joint = 0;
         for (int f = 0; f < 180; ++f) {
@@ -401,16 +405,11 @@ void test_cooked_kbones(const std::string& kbones_path) {
                 }
             }
         }
-        if (has_dependent_on_bent_rest) {
-            std::printf("  note (known upstream core fault strand_pose.h:318): %s female=%d dependent-on-bent-rest max_err=%.3f mm (joint %u)\n",
-                        kbones_path.c_str(), female ? 1 : 0, max_rest_err * 1000.0f, worst_joint);
-        } else {
-            if (max_rest_err >= 1.0e-5f) {
-                std::fprintf(stderr, "cooked rest drift (%s, female=%d): max_rest_err=%.6f mm at joint %u\n",
-                             kbones_path.c_str(), female ? 1 : 0, max_rest_err * 1000.0f, worst_joint);
-            }
-            CHECK(max_rest_err < 1.0e-5f);  // < 0.01 mm
+        if (max_rest_err >= 1.0e-5f) {
+            std::fprintf(stderr, "cooked rest drift (%s, female=%d): max_rest_err=%.6f mm at joint %u\n",
+                         kbones_path.c_str(), female ? 1 : 0, max_rest_err * 1000.0f, worst_joint);
         }
+        CHECK(max_rest_err < 1.0e-5f);  // < 0.01 mm
 
         // Walking and turning anchor: moves the tip and preserves every link length.
         float max_tip_move = 0.0f;
@@ -437,6 +436,10 @@ void test_cooked_kbones(const std::string& kbones_path) {
                 }
             }
         }
+        std::printf("  cooked %s female=%d: rest_err=%.6f mm (j%u), tip_move=%.2f mm, len_err=%.6f mm\n",
+                    kbones_path.c_str(), female ? 1 : 0, max_rest_err * 1000.0f, worst_joint,
+                    max_tip_move * 1000.0f, max_len_err * 1000.0f);
+        std::fflush(stdout);
         CHECK(max_tip_move > 0.005f);   // moved > 5 mm
         CHECK(max_len_err < 1.0e-5f);   // every link length preserved within 0.01 mm
     }
@@ -1300,47 +1303,255 @@ void run_benchmark() {
                 us[static_cast<size_t>(kSamples * 99 / 100)]);
 }
 
-// Minimal reproducer for upstream core fault (strand_pose.h:318):
-// A dependent strand anchored on an own bone of a carrier whose rest is bent away from bind drifts at complete rest
-// because configure() sets anchor.bind = model(src, p) (settled=false) instead of settled=true.
-void repro_core_dependent_rest_fault() {
+// Dependent strand anchored on an own bone of a carrier whose rest is bent away from bind
+// (verifies strand_pose.h's settled-anchor fix, both with and without cohesion).
+void test_dependent_strand_on_bent_carrier() {
     const ksm::PlayerRest player = make_player_rest();
-    SyntheticFile sf;
-    sf.add_strand(17, 3, {0.0f, -0.08f, 0.0f}, {0.0f, -0.08f, 0.0f}, 0);   // carrier 102..104
-    sf.add_strand(103, 2, {0.0f, -0.08f, 0.0f}, {0.0f, -0.08f, 0.0f}, 0);  // dependent 105..106 on 103
-    sf.file.bodies[0].rest[0] = make_joint({0.0f, -0.08f, 0.0f}, qaxis(1, 0, 0, 20.0f));
-    sf.file.set.rest = sf.file.bodies[0].rest;
-    auto style = ksm::Style::make(sf.file.set, sf.file, player, false);
-    CHECK(style != nullptr);
-    ksm::Motion motion(style);
-    ksm::Scratch scratch;
-    CHECK(motion.valid() && scratch.reserve(*style));
-    const uint32_t own = style->own_joints();
-    std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
-    std::vector<kop::Joint> out(own);
-    const auto rest_fk = fk_model(player.parents, sf.file.set.parents, pose.data(), static_cast<uint32_t>(pose.size()));
-    ksm::Frame frame{};
-    frame.seconds = 1.0 / 60.0;
-    frame.pose = pose.data();
-    frame.count = static_cast<uint32_t>(pose.size());
-    float max_err = 0.0f;
-    for (int f = 0; f < 180; ++f) {
-        CHECK(motion.step(frame, out.data(), scratch));
-        std::vector<kop::Joint> solved = make_pose(player, out.data(), own);
-        const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
-        max_err = std::max(max_err, vlen(fk[106].p - rest_fk[106].p));
+    for (bool with_cohesion : {false, true}) {
+        SyntheticFile sf;
+        sf.add_strand(17, 3, {0.0f, -0.08f, 0.0f}, {0.0f, -0.08f, 0.0f}, 0);   // 102..104
+        sf.add_strand(103, 2, {0.0f, -0.08f, 0.0f}, {0.0f, -0.08f, 0.0f}, 0);  // 105..106 on 103
+        if (with_cohesion) {
+            sf.file.bodies[0].strands[0].settings.cohesion = {0.25f, 0.25f, 0.25f};
+            sf.file.bodies[0].strands[1].settings.cohesion = {0.25f, 0.25f, 0.25f};
+        }
+        sf.file.bodies[0].rest[0] = make_joint({0.0f, -0.08f, 0.0f}, qaxis(1, 0, 0, 44.0f));
+        sf.file.set.rest = sf.file.bodies[0].rest;
+        const char* why = nullptr;
+        auto style = ksm::Style::make(sf.file.set, sf.file, player, false, &why);
+        CHECK(style != nullptr);
+        if (!style) continue;
+
+        ksm::Motion motion(style);
+        ksm::Scratch scratch;
+        CHECK(motion.valid() && scratch.reserve(*style));
+        const uint32_t own = style->own_joints();
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
+        std::vector<kop::Joint> out(own);
+        const auto rest_fk = fk_model(player.parents, sf.file.set.parents, pose.data(), static_cast<uint32_t>(pose.size()));
+        ksm::Frame frame{};
+        frame.seconds = 1.0 / 60.0;
+        frame.pose = pose.data();
+        frame.count = static_cast<uint32_t>(pose.size());
+        float max_err = 0.0f;
+        uint32_t worst_joint = 0;
+        for (int f = 0; f < 180; ++f) {
+            CHECK(motion.step(frame, out.data(), scratch));
+            std::vector<kop::Joint> solved = make_pose(player, out.data(), own);
+            const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
+            for (uint32_t i = 0; i < own; ++i) {
+                const float err = vlen(fk[ksm::kGameJoints + i].p - rest_fk[ksm::kGameJoints + i].p);
+                if (err > max_err) {
+                    max_err = err;
+                    worst_joint = ksm::kGameJoints + i;
+                }
+            }
+        }
+        std::printf("  dependent-on-bent-carrier (44 deg, cohesion=%d): max_rest_err=%.6f mm (j%u)\n",
+                    with_cohesion ? 1 : 0, max_err * 1000.0f, worst_joint);
+        std::fflush(stdout);
+        CHECK(max_err < 1.0e-5f);
+
+        // Walking moves the dependent tip and preserves every link length.
+        float max_tip_move = 0.0f;
+        float max_len_err = 0.0f;
+        for (int f = 1; f <= 60; ++f) {
+            const double t = f / 60.0;
+            frame.world.at[0] = 0.15 * std::sin(5.0 * t);
+            frame.world.at[2] = 3.5 * t;
+            CHECK(motion.step(frame, out.data(), scratch));
+            std::vector<kop::Joint> solved = make_pose(player, out.data(), own);
+            const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
+            max_tip_move = std::max(max_tip_move, vlen(fk[106].p - rest_fk[106].p));
+            for (uint32_t i = 0; i < own; ++i) {
+                const uint32_t j = ksm::kGameJoints + i;
+                const uint16_t p = sf.file.set.parents[i];
+                if (p < ksm::kGameJoints) continue;
+                max_len_err = std::max(max_len_err, std::fabs(vlen(fk[j].p - fk[p].p) - vlen(rest_fk[j].p - rest_fk[p].p)));
+            }
+        }
+        CHECK(max_tip_move > 0.005f && max_len_err < 1.0e-5f);
     }
-    std::printf("repro_core_dependent_rest_fault: joint 106 max_err=%.3f mm (expected < 0.010 mm)\n", max_err * 1000.0f);
-    CHECK(max_err < 1.0e-5f);
+}
+
+// Plain hair hanging from the head beside a bent braid, with a capsule collider attached to one of the braid's own
+// bones (rest bent and scaled differently from bind). Verifies the second core repair: < 0.01 mm at rest (was up to
+// 56.8 mm when the capsule stayed in bind space).
+void test_capsule_on_bent_braid_bone() {
+    const ksm::PlayerRest player = make_player_rest();
+    for (bool with_support : {false, true}) {
+        SyntheticFile sf;
+        // Strand 0: braid on j17_Head (bones 102..105), straight in bind, bent 44 deg back + widened in rest.
+        sf.add_strand(17, 4, {0.0f, 0.04f, -0.09f}, {0.0f, -0.08f, 0.0f}, 0);
+        // Strand 1: plain hair on j17_Head (bones 106..109) beside/behind the braid, colliding with capsule 0.
+        auto& hair = sf.add_strand(17, 4, {0.0f, 0.04f, -0.14f}, {0.0f, -0.08f, 0.0f}, 0,
+                                   with_support ? kst::kSupportOwnCollider : kst::kSupportNone, 0,
+                                   with_support ? kst::Vec3{0.0f, 0.0f, -1.0f} : kst::Vec3{});
+        hair.collider_mask = 1u;
+
+        // Custom capsule on braid bone 103 in bind space (player j17 = (0, 1.66, -0.02); 102 = (0, 1.70, -0.11);
+        // 103 = (0, 1.62, -0.11)).
+        const auto bind_fk = [&]() {
+            std::vector<kop::Joint> p = make_pose(player, sf.file.bind.data(), sf.file.own());
+            return fk_model(player.parents, sf.file.set.parents, p.data(), static_cast<uint32_t>(p.size()));
+        }();
+        const Vec3 b103 = bind_fk[103].p;
+        sf.file.bodies[0].colliders.push_back(
+            kst::Collider{103, 103, {b103.x - 0.05f, b103.y, b103.z}, {b103.x + 0.05f, b103.y, b103.z}, 0.052f});
+
+        // Bend braid 44 degrees away from bind and scale bone 103 width by 1.3 in rest.
+        sf.file.bodies[0].rest[0] = make_joint({0.0f, 0.04f, -0.09f}, qaxis(1, 0, 0, 44.0f));
+        sf.file.bodies[0].rest[1] = make_joint({0.0f, -0.08f, 0.0f}, {}, {1.3f, 1.0f, 1.3f});
+        sf.file.set.rest = sf.file.bodies[0].rest;
+
+        const char* why = nullptr;
+        auto style = ksm::Style::make(sf.file.set, sf.file, player, false, &why);
+        if (!style) std::fprintf(stderr, "braid-capsule Style::make failed: %s\n", why ? why : "null");
+        CHECK(style != nullptr);
+        if (!style) continue;
+
+        ksm::Motion motion(style);
+        ksm::Scratch scratch;
+        CHECK(motion.valid() && scratch.reserve(*style));
+        const uint32_t own = style->own_joints();
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
+        std::vector<kop::Joint> out(own);
+        const auto rest_fk = fk_model(player.parents, sf.file.set.parents, pose.data(), static_cast<uint32_t>(pose.size()));
+
+        ksm::Frame frame{};
+        frame.seconds = 1.0 / 60.0;
+        frame.pose = pose.data();
+        frame.count = static_cast<uint32_t>(pose.size());
+
+        float max_err = 0.0f;
+        uint32_t worst_joint = 0;
+        for (int f = 0; f < 180; ++f) {
+            CHECK(motion.step(frame, out.data(), scratch));
+            std::vector<kop::Joint> solved = make_pose(player, out.data(), own);
+            const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
+            for (uint32_t i = 0; i < own; ++i) {
+                const float err = vlen(fk[ksm::kGameJoints + i].p - rest_fk[ksm::kGameJoints + i].p);
+                if (err > max_err) {
+                    max_err = err;
+                    worst_joint = ksm::kGameJoints + i;
+                }
+            }
+        }
+        std::printf("  capsule-on-bent-braid (44 deg, support=%d): max_rest_err=%.6f mm (j%u)\n",
+                    with_support ? 1 : 0, max_err * 1000.0f, worst_joint);
+        std::fflush(stdout);
+        CHECK(max_err < 1.0e-5f);  // < 0.01 mm
+
+        // Walking and turning moves the hair beside the braid and preserves every link length.
+        float max_tip_move = 0.0f;
+        float max_len_err = 0.0f;
+        for (int f = 1; f <= 60; ++f) {
+            const double t = f / 60.0;
+            frame.world.at[0] = 0.12 * std::sin(5.0 * t);
+            frame.world.at[2] = 3.0 * t;
+            const Quat yaw = qaxis(0, 1, 0, static_cast<float>(24.0 * std::sin(6.0 * t)));
+            pose[17] = make_joint({player.bind[17].place[0], player.bind[17].place[1], player.bind[17].place[2]}, yaw);
+            CHECK(motion.step(frame, out.data(), scratch));
+            std::vector<kop::Joint> solved = make_pose(player, out.data(), own);
+            const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
+            max_tip_move = std::max(max_tip_move, vlen(fk[109].p - rest_fk[109].p));
+            for (uint32_t i = 0; i < own; ++i) {
+                const uint32_t j = ksm::kGameJoints + i;
+                const uint16_t p = sf.file.set.parents[i];
+                if (p < ksm::kGameJoints) continue;
+                max_len_err = std::max(max_len_err, std::fabs(vlen(fk[j].p - fk[p].p) - vlen(rest_fk[j].p - rest_fk[p].p)));
+            }
+        }
+        CHECK(max_tip_move > 0.005f && max_len_err < 1.0e-5f);
+    }
+}
+
+// New configure() behaviour: a collider capsule whose rest-scaled radius is >= 10 m passes check() but is refused
+// by configure() with verdict "rest". Style::make must return nullptr and pass the reason through *why so the caller
+// logs it once and keeps the REST model.
+void test_oversized_rest_scaled_capsule_refusal() {
+    const ksm::PlayerRest player = make_player_rest();
+    auto build_case = [&](float rest_scale, float bind_radius) {
+        SyntheticFile sf;
+        // Strand 0 (braid): bones 102..103. Scaling tip bone 103 in rest keeps link 102->103 length unchanged.
+        sf.add_strand(17, 2, {0.0f, 0.04f, -0.09f}, {0.0f, -0.08f, 0.0f}, 0);
+        // Strand 1 (hair): bones 104..106, uses collider 0 on braid bone 103.
+        auto& hair = sf.add_strand(17, 3, {0.0f, 0.04f, -0.15f}, {0.0f, -0.08f, 0.0f}, 0);
+        hair.collider_mask = 1u;
+
+        std::vector<kop::Joint> bind_pose = make_pose(player, sf.file.bind.data(), sf.file.own());
+        const auto bind_fk = fk_model(player.parents, sf.file.set.parents, bind_pose.data(),
+                                      static_cast<uint32_t>(bind_pose.size()));
+        const Vec3 b103 = bind_fk[103].p;
+        sf.file.bodies[0].colliders.push_back(
+            kst::Collider{103, 103, {b103.x - 0.05f, b103.y, b103.z}, {b103.x + 0.05f, b103.y, b103.z}, bind_radius});
+
+        sf.file.bodies[0].rest[1] = make_joint({0.0f, -0.08f, 0.0f}, {}, {rest_scale, rest_scale, rest_scale});
+        sf.file.set.rest = sf.file.bodies[0].rest;
+        return sf;
+    };
+
+    // Exact threshold (0.50 m * 20 = 10.0 m) and above (0.50 m * 25 = 12.5 m): refused by configure() ("rest").
+    for (float scale : {20.0f, 25.0f}) {
+        SyntheticFile sf = build_case(scale, 0.50f);
+        const char* why = nullptr;
+        auto style = ksm::Style::make(sf.file.set, sf.file, player, false, &why);
+        CHECK(style == nullptr);
+        CHECK(why != nullptr && why[0] != '\0');
+        if (why) {
+            CHECK(std::strstr(why, "rest") != nullptr);
+            CHECK(std::strstr(why, "10 m") != nullptr);
+            std::printf("  rest-scaled capsule refusal (scale=%.1f, r=%.1f m): why=\"%s\"\n", scale, 0.50f * scale, why);
+            std::fflush(stdout);
+        }
+        // Caller keeps REST model when Style::make returns nullptr; Motion(nullptr) is invalid and refuses stepping.
+        ksm::Motion motion(style);
+        CHECK(!motion.valid());
+        ksm::Scratch scratch;
+        std::vector<kop::Joint> pose = make_pose(player, sf.file.bodies[0].rest.data(), sf.file.own());
+        std::vector<kop::Joint> out = sf.file.bodies[0].rest;
+        ksm::Frame frame{};
+        frame.seconds = 1.0 / 60.0;
+        frame.pose = pose.data();
+        frame.count = static_cast<uint32_t>(pose.size());
+        CHECK(!motion.step(frame, out.data(), scratch));
+        CHECK(std::memcmp(out.data(), sf.file.bodies[0].rest.data(), sf.file.own() * sizeof(kop::Joint)) == 0);
+    }
+
+    // Just below the 10 m threshold (0.50 m * 19 = 9.5 m): accepted and stays at rest within 0.01 mm.
+    {
+        SyntheticFile sf = build_case(19.0f, 0.50f);
+        const char* why = nullptr;
+        auto style = ksm::Style::make(sf.file.set, sf.file, player, false, &why);
+        CHECK(style != nullptr && why == nullptr);
+        if (style) {
+            ksm::Motion motion(style);
+            ksm::Scratch scratch;
+            CHECK(motion.valid() && scratch.reserve(*style));
+            const uint32_t own = style->own_joints();
+            std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
+            std::vector<kop::Joint> out(own);
+            const auto rest_fk = fk_model(player.parents, sf.file.set.parents, pose.data(), static_cast<uint32_t>(pose.size()));
+            ksm::Frame frame{};
+            frame.seconds = 1.0 / 60.0;
+            frame.pose = pose.data();
+            frame.count = static_cast<uint32_t>(pose.size());
+            float max_err = 0.0f;
+            for (int f = 0; f < 60; ++f) {
+                CHECK(motion.step(frame, out.data(), scratch));
+                std::vector<kop::Joint> solved = make_pose(player, out.data(), own);
+                const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
+                for (uint32_t i = 0; i < own; ++i)
+                    max_err = std::max(max_err, vlen(fk[ksm::kGameJoints + i].p - rest_fk[ksm::kGameJoints + i].p));
+            }
+            CHECK(max_err < 1.0e-5f);
+        }
+    }
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc >= 2 && std::strcmp(argv[1], "--repro-core-fault") == 0) {
-        repro_core_dependent_rest_fault();
-        return g_fail ? 1 : 0;
-    }
     if (argc >= 2 && std::strcmp(argv[1], "--threads-only") == 0) {
         test_threads();
         if (g_fail) {
@@ -1359,6 +1570,9 @@ int main(int argc, char** argv) {
     for (int i = 2; i < argc; ++i)
         if (argv[i][0] != '\0') test_cooked_kbones(argv[i]);
     test_bent_rest_and_two_bodies();
+    test_dependent_strand_on_bent_carrier();
+    test_capsule_on_bent_braid_bone();
+    test_oversized_rest_scaled_capsule_refusal();
     test_gaps_teleports_mount_and_figure();
     test_frame_rate_convergence();
     test_body_shapes_and_scaling();

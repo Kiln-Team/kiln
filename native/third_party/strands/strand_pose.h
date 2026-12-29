@@ -204,7 +204,7 @@ inline V point(const Pose& a,V v){return a.p+rotate(a.q,mul(a.size,v));}
 inline V localPoint(const Pose& a,V v){return div(a.q.local(v-a.p),a.size);}
 inline float width(const Pose& a){return std::max(a.size.x,std::max(a.size.y,a.size.z));}
 
-inline void contacts(State& s,int i) {
+inline bool contacts(State& s,int i) {
     Capsule b[MaxColliders];
     int n=0,support=-1;
     auto& a=s.anchor[i];
@@ -220,7 +220,7 @@ inline void contacts(State& s,int i) {
         auto& c=s.surface[k].c;
         b[n++]={vec(c.a),vec(c.b),c.radius};
     }
-    s.core.contacts(i,b,n,support);
+    return s.core.contacts(i,b,n,support);
 }
 
 // Work in bind model axes. Parallel transport the existing displacement when
@@ -262,8 +262,7 @@ inline bool shape(State& s,int i,const Joint* joints,V* rest,const Settings* ini
     if(initial){
         if(!core.add(root,rest,l.n,*initial))return false;
     } else l.root=root;
-    contacts(s,i);
-    return true;
+    return contacts(s,i);
 }
 } // namespace detail
 
@@ -292,23 +291,49 @@ inline Check configure(void* memory,std::size_t bytes,const Set& src) noexcept {
         if(j>=Game)s.dependent=true;
         for(;j>=0;j=s.parent[j])if(j<Game)s.need[j]=true;
     };
+    unsigned used=0;
+    for(int i=0;i<src.count;++i)used|=src.strands[i].colliderMask;
     for(int k=0;k<s.shapes;++k){
         auto& b=s.surface[k];
         b.c=src.colliders[k];
-        bool used=false;
-        for(int i=0;i<src.count;++i)used|=(src.strands[i].colliderMask&(1u<<k))!=0;
-        if(!used)continue;
+        if(!(used&(1u<<k)))continue;
         Pose ca=model(src,b.c.jointA),cb=model(src,b.c.jointB);
         b.localA=localPoint(ca,vec(b.c.a));b.localB=localPoint(cb,vec(b.c.b));
         b.widthA=width(ca);b.widthB=width(cb);
+        // Any strand can touch a capsule carried by another strand.
+        // Fit the reference at rest, keeping the bind-local offsets for animation.
+        if(src.rest&&(b.c.jointA>=Game||b.c.jointB>=Game)){
+            auto settle=[&](int j,V local,Vec& ref,float bindWidth){
+                if(j<Game)return 1.f;
+                Pose pose=model(src,j,true);
+                V v=point(pose,local);
+                ref={v.x,v.y,v.z};
+                return width(pose)/bindWidth;
+            };
+            float x=settle(b.c.jointA,b.localA,b.c.a,b.widthA);
+            float y=settle(b.c.jointB,b.localB,b.c.b,b.widthB);
+            // Scale both divisors equally to preserve the live/bind mean
+            // even when the two ends change width by different amounts.
+            float scale=.5f*(x+y);
+            b.c.radius*=scale;
+            b.widthA*=scale;b.widthB*=scale;
+        }
         mark(b.c.jointA);mark(b.c.jointB);
     }
     for(int i=0;i<src.count;++i){
         const auto& t=src.strands[i];
         int p=s.parent[t.rootJoint];
-        auto& a=s.anchor[i];a.joint=p;a.bind=model(src,p);a.mask=t.colliderMask;
+        // Static sag is already in the carrier's rest pose. Measure motion from there.
+        auto& a=s.anchor[i];a.joint=p;a.bind=model(src,p,true);a.mask=t.colliderMask;
         a.support=t.support;a.outward=vec(t.outward);
-        a.bindTip=model(src,t.tipJoint).p-model(src,t.rootJoint).p;
+        // Measure the side of a moving support with the tip in the same
+        // reference pose. A cooked outward direction still takes priority.
+        bool settled=false;
+        if(t.support>=0&&(used&(1u<<t.support))){
+            const auto& c=s.surface[t.support].c;
+            settled=p>=Game||c.jointA>=Game||c.jointB>=Game;
+        }
+        a.bindTip=model(src,t.tipJoint,settled).p-model(src,t.rootJoint,settled).p;
         mark(p);
         auto& l=s.core.line[i];
         l.first=s.core.used;

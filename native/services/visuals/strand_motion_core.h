@@ -188,7 +188,7 @@ inline sv1::Settings to_solver_settings(const kst::Settings& s) noexcept {
     return out;
 }
 
-inline const char* solver_refusal_reason(const sv1::Check& c) noexcept {
+inline const char* solver_refusal_reason(const sv1::Check& c, bool from_configure = false) noexcept {
     if (!c.field) return "the strand solver refused the set";
     if (std::strcmp(c.field, "version") == 0) return "the strand solver refused the motion version";
     if (std::strcmp(c.field, "own") == 0) return "the strand solver refused the own bone count";
@@ -196,7 +196,11 @@ inline const char* solver_refusal_reason(const sv1::Check& c) noexcept {
     if (std::strcmp(c.field, "colliderCount") == 0) return "the strand solver refused the collider count";
     if (std::strcmp(c.field, "parents") == 0) return "the strand solver refused the skeleton parent hierarchy";
     if (std::strcmp(c.field, "bind") == 0) return "the strand solver refused a bind joint transform";
-    if (std::strcmp(c.field, "rest") == 0) return "the strand solver refused a rest joint transform";
+    if (std::strcmp(c.field, "rest") == 0) {
+        return from_configure
+                   ? "the strand solver refused the rest pose (rest-scaled collider capsule is 10 m or thicker, or rest shape is invalid)"
+                   : "the strand solver refused a rest joint transform";
+    }
     if (std::strcmp(c.field, "bind.length") == 0) return "the strand solver refused a strand link bind length";
     if (std::strcmp(c.field, "rest.length") == 0) return "the strand solver refused a strand link rest length";
     if (std::strcmp(c.field, "rootJoint") == 0) return "the strand solver refused a strand root joint";
@@ -367,6 +371,7 @@ public:
     // Builds a validated immutable Style. Returns nullptr and sets `*why` (if non-null) when refused.
     static std::shared_ptr<const Style> make(const kop::Set& set, const kst::File& file, const PlayerRest& rest,
                                              bool female, const char** why = nullptr) noexcept {
+        if (why) *why = nullptr;
         auto refuse = [&](const char* reason) -> std::shared_ptr<const Style> {
             if (why) *why = reason;
             return nullptr;
@@ -394,6 +399,7 @@ public:
                                                       const std::vector<kst::Collider>& colliders,
                                                       const PlayerRest& rest, bool female,
                                                       const char** why = nullptr) noexcept {
+        if (why) *why = nullptr;
         auto refuse = [&](const char* reason) -> std::shared_ptr<const Style> {
             if (why) *why = reason;
             return nullptr;
@@ -535,7 +541,8 @@ public:
             if (!probe) return refuse("out of memory while verifying strand style");
             const sv1::Check configured = sv1::configure(probe, state_sz, style->solver_set_);
             ::operator delete(probe, std::align_val_t{kStateAlignment});
-            if (configured.verdict == sv1::Verdict::refused) return refuse(detail::solver_refusal_reason(configured));
+            if (configured.verdict == sv1::Verdict::refused)
+                return refuse(detail::solver_refusal_reason(configured, true));
 
             style->state_bytes_ = state_sz;
             style->solver_workspace_bytes_ = detail::align_up(solver_ws);

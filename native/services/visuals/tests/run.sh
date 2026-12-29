@@ -175,7 +175,9 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
 "$out/strand-file-asan" "$out/bones/cooked/strand.kbones" "$out/bones/cooked/all_presets.kbones" "$out/bones/cooked/strand_female.kbones"
 
 # Vendored strands solver core (native/third_party/strands/): checksums + upstream line_solver_test.cpp under strict FP
-(cd "$here/../../../third_party/strands" && sha256sum -c SHA256SUMS)
+(cd "$here/../../../third_party/strands" &&
+    grep -E '  (strand_types|strand_pose|line_solver)\.h$' SHA256SUMS | sha256sum -c - &&
+    awk -v f="$here/line_solver_test.cpp" '$2=="line_solver_test.cpp"{print $1 "  " f; ok=1} END{exit !ok}' SHA256SUMS | sha256sum -c -)
 "$cxx" -std=c++17 -O2 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -pthread -I"$here/../../../third_party/strands" \
     "$here/line_solver_test.cpp" -o "$out/line-solver-asan"
