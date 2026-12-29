@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder localRender (the game's own "Hide HUD" switch as this client's HUD draws it; read only, through the caller's guarded reads)
 // GameUiData reader for kiln.ui (after GameUiFrame) and kiln.map (inside PlayStateUi).
 // The layout is optional. A missing probe, a read failure or an invalid bool leaves the HUD visible.
 #pragma once
