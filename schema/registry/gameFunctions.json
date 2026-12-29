@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.64",
+  "version": "0.1.65",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -25382,6 +25382,38 @@
             }
           ],
           "notes": "After resolving a tab icon's UiTexture inside CustomizationTabBar: rax points to the stack u32 image id, rbp-0x50 is the UiChildFrame, [rsp+0x60] is the u8 tab index."
+        },
+        {
+          "name": "iconSize",
+          "symbol": "ui/CustomizationTabBarSizeTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "frame",
+              "reg": "rbp",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "After both dimensions are initialized and before the packed load into xmm6 for the entire icon loop. The two floats are at rbp+0x4b0."
+        },
+        {
+          "name": "heading",
+          "symbol": "ui/CustomizationTabBarHeadingTap",
+          "mode": "observe",
+          "checked": true,
+          "mutatesMemory": true,
+          "capability": "ui.character_editor.native",
+          "reads": [
+            {
+              "name": "text",
+              "reg": "rcx",
+              "type": "opaquePtr"
+            }
+          ],
+          "notes": "The selected heading before NativeTextDraw. RCX holds the live text object after construction, so a mod heading can use the fitted line mode."
         }
       ]
     },

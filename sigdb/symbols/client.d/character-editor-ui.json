@@ -196,6 +196,44 @@
         }
       ]
     },
+    "ui/CustomizationTabBarSizeTap": {
+      "comment": "One 50x50 square shared by every button. Change the initialized stack pair before its load into xmm6, which supplies the fixed size in the loop.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationTabBar",
+            "size": 1200
+          },
+          "pattern": "C7 85 B0 04 00 00 00 00 48 42 C7 85 B4 04 00 00 00 00 48 42 F2 0F 10 B5 B0 04 00 00 48 8B 06 48 8D 4D B0 33 D2 0F 10 04 03 0F 11 44 24 60 0F 10 4C 03 10 0F 11 4C 24 70 0F 10 44 03 20 0F 11 45 80 E8 ?? ?? ?? ?? 48 8B 4D B8 66 48 0F 7E F2 E8",
+          "offset": 20
+        }
+      ]
+    },
+    "ui/CustomizationTabBarHeadingTap": {
+      "comment": "RCX is the text object for the selected tab, just before setting the large font size and drawing it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationTabBar",
+            "size": 2000
+          },
+          "pattern": "48 8D 8D 50 01 00 00 F3 0F 11 85 CC 01 00 00 66 89 95 E0 01 00 00 E8",
+          "offset": 7
+        }
+      ]
+    },
+    "@ui/CustomizationTabBar.headingMode": {
+      "comment": "NativeTextDraw suppresses preferred width for modes 3 and 4 on a node with relative width.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/NativeTextDraw",
+            "size": 256
+          },
+          "pattern": "0F B6 87 {ui/customization_page.heading_mode:d32} 3C 03 74 04 3C 04 75 14 48 8B 4F 08 E8 ?? ?? ?? ?? F3 0F 10 00 0F 2E C7 7A 07 75 05 0F 28 C6 EB 03"
+        }
+      ]
+    },
     "ui/CustomizationTabBarIconTap": {
       "comment": "Mid-hook right after the tab icon UiTexture resolves inside ui/CustomizationTabBar: rax points to the stack u32 UI image id, rbp-0x50 is the tab button UiChildFrame, [rsp+0x60] is the u8 tab_index. Lets custom tabs supply a kiln.ui.native_image RGBA icon.",
       "find": [
@@ -273,6 +311,9 @@
     }
   },
   "constants": {
+    "ui/customization_page.heading_mode": {
+      "min_votes": 1
+    },
     "save/char_record.name": {
       "value": 16
     },

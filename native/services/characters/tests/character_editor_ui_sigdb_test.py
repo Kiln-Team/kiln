@@ -7,7 +7,7 @@
 Offline (always): verifies fragment parsing, feature qualification builds, constant agreements, and pin coverage.
 With archived client exes (default: /mnt/Dongus/kiln-wave/sfi/out/binaries; never launched, read-only): verifies every
 symbol resolves uniquely at its pinned RVA on clients 27054636..27410447 (and features are off on 26430625), checks
-Capstone instruction boundaries at both mid-hook taps (preview/HairGradientTap and ui/CustomizationTabBarIconTap), and
+instruction boundaries and the layout constants around the mid-hook taps, and
 verifies byte mutations disable ui.character_editor.native and ui.character_editor.preview.
 """
 import argparse
@@ -15,6 +15,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import struct
 import sys
 import unittest
 
@@ -65,6 +66,8 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e77a,
         "preview/HairGradientTap": 0x2471b4,
         "ui/CustomizationTabBarIconTap": 0xb926f9,
+        "ui/CustomizationTabBarSizeTap": 0xb92649,
+        "ui/CustomizationTabBarHeadingTap": 0xb92a06,
         "ui/CustomizationTilePictureTap": 0xb91dfd,
         "ui/CustomizationTileEndTap": 0xb92177,
         "ui/BarberChangedTap": 0xbfb2df,
@@ -83,6 +86,8 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e72a,
         "preview/HairGradientTap": 0x2471b4,
         "ui/CustomizationTabBarIconTap": 0xb926a9,
+        "ui/CustomizationTabBarSizeTap": 0xb925f9,
+        "ui/CustomizationTabBarHeadingTap": 0xb929b6,
         "ui/CustomizationTilePictureTap": 0xb91dad,
         "ui/CustomizationTileEndTap": 0xb92127,
         "ui/BarberChangedTap": 0xbfb27f,
@@ -101,6 +106,8 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84e83a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92c09,
+        "ui/CustomizationTabBarSizeTap": 0xb92b59,
+        "ui/CustomizationTabBarHeadingTap": 0xb92f16,
         "ui/CustomizationTilePictureTap": 0xb9230d,
         "ui/CustomizationTileEndTap": 0xb92687,
         "ui/BarberChangedTap": 0xbfb7ef,
@@ -119,6 +126,8 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84ef0a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92e79,
+        "ui/CustomizationTabBarSizeTap": 0xb92dc9,
+        "ui/CustomizationTabBarHeadingTap": 0xb93186,
         "ui/CustomizationTilePictureTap": 0xb9257d,
         "ui/CustomizationTileEndTap": 0xb928f7,
         "ui/BarberChangedTap": 0xbfba6f,
@@ -137,6 +146,8 @@ PINNED = {
         "ui/CharSelAppearancePrefixRet": 0x84ef7a,
         "preview/HairGradientTap": 0x2472e4,
         "ui/CustomizationTabBarIconTap": 0xb92f49,
+        "ui/CustomizationTabBarSizeTap": 0xb92e99,
+        "ui/CustomizationTabBarHeadingTap": 0xb93256,
         "ui/CustomizationTilePictureTap": 0xb9264d,
         "ui/CustomizationTileEndTap": 0xb929c7,
         "ui/BarberChangedTap": 0xbfbb3f,
@@ -144,6 +155,7 @@ PINNED = {
 }
 
 EXPECTED_CONSTS = {
+    "ui/customization_page.heading_mode": 0xe8,
     "save/char_record.name": 0x10,
     "save/char_record.guid": 0x130,
     "save/char_record.setup": 0x168,
@@ -164,6 +176,7 @@ EXPECTED_CONSTS = {
 }
 
 PROBES = {
+    "@ui/CustomizationTabBar.headingMode",
     "@save/BeginNewCharacter.resolve",
     "@save/CharacterRecord.fields",
     "@ui/CharSelPreviews.slot",
@@ -292,6 +305,33 @@ def exe_cases(build, path):
             for name in ("ui/DrawNine", "ui/FrameMousePos", "ui/FrameHovered"):
                 self.assertFalse(syms.get(name, {}).get("ok"), name)
             self.assertEqual(bool(features.get("ui.character_editor.native")), build in NEW_CLIENTS)
+
+        def test_bar_layout(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("the older client has no custom tab bar")
+            raw = self.image.img
+            size = PINNED[build]["ui/CustomizationTabBarSizeTap"]
+            heading = PINNED[build]["ui/CustomizationTabBarHeadingTap"]
+
+            def target(disp):
+                return disp + 4 + struct.unpack_from("<i", raw, disp)[0]
+
+            # The inner horizontal stack gets 10 from xmm9. The icon loop reuses xmm6 for both dimensions.
+            gap = size - 0x191
+            self.assertEqual(raw[gap:gap+5], bytes.fromhex("f3 44 0f 10 0d"))
+            self.assertEqual(struct.unpack_from("<f", raw, target(gap + 5))[0], 10.0)
+            self.assertEqual(raw[size-0x39:size-0x35], bytes.fromhex("41 0f 28 c9"))
+            self.assertEqual(raw[size:size+8], bytes.fromhex("f2 0f 10 b5 b0 04 00 00"))
+            self.assertEqual(raw[size+0x36:size+0x3c], bytes.fromhex("66 48 0f 7e f2 e8"))
+            fixed = target(size + 0x3c)
+            self.assertEqual(raw[fixed+30:fixed+40], bytes.fromhex("f30f115178 f30f11497c"))
+            # Both tapped instructions are eight bytes long, with the heading object already in rcx.
+            self.assertEqual(raw[heading:heading+8], bytes.fromhex("f3 0f 11 85 cc 01 00 00"))
+            self.assertEqual(target(heading + 16), self.symbols["ui/NativeTextDraw"]["rva"])
+            syms, _, feats = self.Resolver(changed(self.image, [(size-1, b"\x00"), (heading-4, b"\x51")]), self.doc).run()
+            self.assertFalse(syms["ui/CustomizationTabBarSizeTap"]["ok"])
+            self.assertFalse(syms["ui/CustomizationTabBarHeadingTap"]["ok"])
+            self.assertTrue(feats["ui.character_editor.native"])
 
         def test_tap_instruction_boundaries(self):
             if build not in NEW_CLIENTS:

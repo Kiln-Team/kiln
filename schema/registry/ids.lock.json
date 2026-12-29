@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.64",
+      "version": "0.1.65",
       "since": "0.1.0",
       "history": [
         {
@@ -9149,6 +9149,9 @@
         },
         {
           "version": "0.1.64"
+        },
+        {
+          "version": "0.1.65"
         }
       ],
       "fields": {
@@ -26108,7 +26111,9 @@
             "override"
           ],
           "taps": [
-            "iconDraw"
+            "iconDraw",
+            "iconSize",
+            "heading"
           ],
           "thread": "clientMain",
           "params": [
@@ -26127,6 +26132,24 @@
                 "imageIdPtr:opaquePtr@rax",
                 "frame:opaquePtr@rbp",
                 "stack:opaquePtr@rsp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "iconSize",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "frame:opaquePtr@rbp"
+              ],
+              "writes": []
+            },
+            {
+              "name": "heading",
+              "mode": "observe",
+              "checked": true,
+              "reads": [
+                "text:opaquePtr@rcx"
               ],
               "writes": []
             }
