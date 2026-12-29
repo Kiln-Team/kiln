@@ -195,7 +195,7 @@ struct FakeModelManager {
     }
     void tick_loads() {
         for (auto& [k, m] : models)
-            if (m->load_delay > 0) --m->load_delay;
+            if (m->refs > 0 && m->load_delay > 0) --m->load_delay;
     }
     int total_refs() const {
         int s = 0;
@@ -808,6 +808,7 @@ struct FakePreview {
         uint64_t published_list_seq = 0;  // if != 0 and != subject.list_sequence, editor published list B early
         std::vector<std::pair<uint32_t, kpl::Guid>> editor_placed_list;  // (place, model)
         bool drop_old_base_pose = false;
+        bool refuse_companion_create = false;
     };
 
     // Runs one complete preview/Update cycle: on_before -> game Update -> placed parts & regions -> on_after.
@@ -835,7 +836,10 @@ struct FakePreview {
             ai.cancelled = true;
             ai.now_ns = now_ns;
             ai.elapsed_ns = elapsed_ns;
-            mgr.on_after(game, routes, ai, logs);
+            const bool prev_full = scene.scene_full;
+        if (opt.refuse_companion_create) scene.scene_full = true;
+        mgr.on_after(game, routes, ai, logs);
+        scene.scene_full = prev_full;
             return;
         }
 
@@ -866,7 +870,10 @@ struct FakePreview {
             ai.token = tok;
             ai.now_ns = now_ns;
             ai.elapsed_ns = elapsed_ns;
-            mgr.on_after(game, routes, ai, logs);
+            const bool prev_full = scene.scene_full;
+        if (opt.refuse_companion_create) scene.scene_full = true;
+        mgr.on_after(game, routes, ai, logs);
+        scene.scene_full = prev_full;
             return;
         }
 
@@ -915,7 +922,10 @@ struct FakePreview {
             ai.unwinding = true;
             ai.now_ns = now_ns;
             ai.elapsed_ns = elapsed_ns;
-            mgr.on_after(game, routes, ai, logs);
+            const bool prev_full = scene.scene_full;
+        if (opt.refuse_companion_create) scene.scene_full = true;
+        mgr.on_after(game, routes, ai, logs);
+        scene.scene_full = prev_full;
             return;
         }
 
@@ -1068,7 +1078,10 @@ struct FakePreview {
             si.views_valid = true;
             ai.slots.push_back(si);
         }
+        const bool prev_full = scene.scene_full;
+        if (opt.refuse_companion_create) scene.scene_full = true;
         mgr.on_after(game, routes, ai, logs);
+        scene.scene_full = prev_full;
         scene.verify_pose_lists();
         CHECK(scene.release_with_links_errors == 0);
         CHECK(scene.cycle_errors == 0);
@@ -1167,11 +1180,11 @@ void test_ten_styles_rapid_browsing() {
         t += dt;
         models.tick_loads();
         preview.scene.refuse_pose_create = (si == 6);  // style 6: refused pose creation
-        preview.scene.scene_full = (si == 8);          // style 8: refused instance creation
+        opt.refuse_companion_create = (si == 8);       // style 8: refused companion instance creation
         opt.wanted_models[kHairSlot] = styles[si].first;
         preview.update(mgr, game, routes.get(), opt, t, dt);
         preview.scene.refuse_pose_create = false;
-        preview.scene.scene_full = false;
+        opt.refuse_companion_create = false;
 
         const uint32_t c = mgr.companion_handle(preview.preview_id(), {kss::SlotKind::GameSlot, kHairSlot});
         // Invariant: at EVERY step, EXACTLY ONE version visible!
