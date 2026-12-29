@@ -48,6 +48,9 @@ Kiln finds the file in JSON. For C# add a model step in `assets/cook.json`. Each
 Props, stations, containers, doors, beds and seats can all have text places. `Write` replaces the usual E action unless you supply
 `Plays`. Checks and effects still run. To keep E for a door or chest, omit `Write` and call `PlacedTexts.Ask` from a command or tool.
 
+`Texts` on the same blocks is something else: the item's name and description
+[in other languages](blocks.md#texts-in-other-languages).
+
 ## The text place
 
 | Field | Default | Meaning |

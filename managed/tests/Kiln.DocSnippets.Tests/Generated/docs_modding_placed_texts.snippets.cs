@@ -32,7 +32,7 @@ namespace DocSnippets.docs_modding_placed_texts_2
     {
         public async Task Run()
         {
-#line 78 "docs/kiln/modding/placed-texts.md"
+#line 81 "docs/kiln/modding/placed-texts.md"
 
 
 TextPlace[] sides =
@@ -50,7 +50,7 @@ namespace DocSnippets.docs_modding_placed_texts_3
 {
     public sealed partial class Snippet : Mod
     {
-#line 106 "docs/kiln/modding/placed-texts.md"
+#line 109 "docs/kiln/modding/placed-texts.md"
 public void WriteMenu(EntityId board)
 {
     PlacedTexts.Set(board, "[center][b]The Copper Kettle[/b]\n• Bread and cheese\n• [color=#aa3311]Honey cake[/color]\n[right][i]open until dusk[/i]");
@@ -66,7 +66,7 @@ namespace DocSnippets.docs_modding_placed_texts_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 126 "docs/kiln/modding/placed-texts.md"
+#line 129 "docs/kiln/modding/placed-texts.md"
 public void Examples(Player player, EntityId sign)
 {
     PlacedTextChange set = PlacedTexts.Set(sign, "Smithy\nopen until dusk");
@@ -87,7 +87,7 @@ namespace DocSnippets.docs_modding_placed_texts_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 143 "docs/kiln/modding/placed-texts.md"
+#line 146 "docs/kiln/modding/placed-texts.md"
 [Subscribe]
 public void OnWriting(PlacedTextChangingEvent e)
 {
