@@ -98,9 +98,18 @@ if (CharacterEditor.NativeTabsAvailable)
   removes the mod's tabs and releases its uploaded `EditorImage` assets.
 - `EditorTab.Camera` frames the 3D preview (`FullBody`, `Head`, or `Eyes`) while that tab is selected.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
-  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 px) to 0.4..2.5.
-- `EditorTile.Image` and `EditorTab.IconImage` upload RGBA8 pixels lazily through the native UI image pool; while an
-  image is uploading or unavailable, the game falls back cleanly to `EditorTile.Color` or `EditorTab.Icon`.
+  and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.44). Columns
+  in swatch and tile grids stay equal width even on partial rows or with long tile captions; captions that exceed a tile
+  clip inside the tile instead of widening its column (the same applies to fallback names on mod preset tiles in the
+  Body type list).
+- Custom tabs scroll inside the space above `Next` and `Back` when their rows are taller than the panel (~780 usable UI
+  units at both 1080p and 1440p at UI scale 1.0, out of ~805 UI units between the tab bar and the bottom buttons; taller
+  UI scales leave proportionally less space before scrolling begins).
+- `EditorTile.Image`, `EditorTab.IconImage` and preset tile pictures upload RGBA8 pixels through the native UI image
+  pool at the main menu (no world) as well as at the in-game barber; deferred uploads retry with bounded backoff, and
+  refused images log once in plain words. When a tile draws both a picture and a caption, the caption sits on a dark
+  semi-transparent 30-unit strip along the lower edge; while an image is uploading or absent, the tile falls back to
+  `EditorTile.Color` (or `EditorTab.Icon` / the base preset's picture) with any tile caption centered and no strip.
 
 ## 3D draft preview and live draft edits
 
