@@ -97,6 +97,17 @@ kop::Joint make_joint(Vec3 p, Quat q = {}, Vec3 s = {1, 1, 1}) {
     return {{q.x, q.y, q.z, q.w}, {p.x, p.y, p.z, 0.0f}, {s.x, s.y, s.z, 0.0f}};
 }
 
+std::vector<kop::Joint> make_pose(const ksm::PlayerRest& player, const kop::Joint* own_joints, size_t own) {
+    std::vector<kop::Joint> pose(ksm::kGameJoints + own);
+    std::copy_n(player.bind, ksm::kGameJoints, pose.begin());
+    std::copy_n(own_joints, own, pose.begin() + static_cast<std::ptrdiff_t>(ksm::kGameJoints));
+    return pose;
+}
+
+void copy_own(std::vector<kop::Joint>& pose, const kop::Joint* own_joints, size_t own) {
+    std::copy_n(own_joints, own, pose.begin() + static_cast<std::ptrdiff_t>(ksm::kGameJoints));
+}
+
 // Forward kinematics in model space for any joint index in [0, 102 + own).
 struct ModelPose {
     Quat q{};
@@ -349,9 +360,7 @@ void test_cooked_kbones(const std::string& kbones_path) {
         CHECK(motion.valid() && scratch.reserve(*style));
 
         const uint32_t own = style->own_joints();
-        std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
         std::vector<kop::Joint> own_out(own);
 
         const auto rest_fk = fk_model(player.parents, file.set.parents, pose.data(), static_cast<uint32_t>(pose.size()));
@@ -367,7 +376,7 @@ void test_cooked_kbones(const std::string& kbones_path) {
         for (int f = 0; f < 180; ++f) {
             CHECK(motion.step(frame, own_out.data(), scratch));
             std::vector<kop::Joint> solved = pose;
-            std::memcpy(solved.data() + ksm::kGameJoints, own_out.data(), own * sizeof(kop::Joint));
+            copy_own(solved, own_out.data(), own);
             const auto fk = fk_model(player.parents, file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
             for (uint32_t i = 0; i < own; ++i)
                 max_rest_err = std::max(max_rest_err, vlen(fk[ksm::kGameJoints + i].p - rest_fk[ksm::kGameJoints + i].p));
@@ -387,9 +396,7 @@ void test_cooked_kbones(const std::string& kbones_path) {
             CHECK(motion.step(frame, own_out.data(), scratch));
 
             // Compare in anchor-fixed model space (resetting game joints to bind to measure pure own deflection).
-            std::vector<kop::Joint> solved = pose;
-            std::memcpy(solved.data(), player.bind, sizeof player.bind);
-            std::memcpy(solved.data() + ksm::kGameJoints, own_out.data(), own * sizeof(kop::Joint));
+            std::vector<kop::Joint> solved = make_pose(player, own_out.data(), own);
             const auto fk = fk_model(player.parents, file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
             for (const kst::Strand& st : body.strands) {
                 max_tip_move = std::max(max_tip_move, vlen(fk[st.tip_joint].p - rest_fk[st.tip_joint].p));
@@ -432,9 +439,7 @@ void test_bent_rest_and_two_bodies() {
     const uint32_t own = sf.file.own();
     // Compute straight bind tip vs male 44-deg rest tip vs female 28-deg rest tip.
     auto fk_for = [&](const kop::Joint* own_joints) {
-        std::vector<kop::Joint> p(ksm::kGameJoints + own);
-        std::memcpy(p.data(), player.bind, sizeof player.bind);
-        std::memcpy(p.data() + ksm::kGameJoints, own_joints, own * sizeof(kop::Joint));
+        std::vector<kop::Joint> p = make_pose(player, own_joints, own);
         return fk_model(player.parents, sf.file.set.parents, p.data(), static_cast<uint32_t>(p.size()));
     };
     const auto bind_fk = fk_for(sf.file.bind.data());
@@ -452,9 +457,7 @@ void test_bent_rest_and_two_bodies() {
         ksm::Scratch scratch;
         CHECK(motion.valid() && scratch.reserve(*style));
 
-        std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
         std::vector<kop::Joint> own_out(own);
 
         ksm::Frame frame{};
@@ -501,12 +504,10 @@ void test_gaps_teleports_mount_and_figure() {
     CHECK(style != nullptr);
     if (!style) return;
 
-    std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-    std::memcpy(pose.data(), player.bind, sizeof player.bind);
-    std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+    std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
     auto tip_pos = [&](const kop::Joint* own_j) {
         std::vector<kop::Joint> p = pose;
-        std::memcpy(p.data() + ksm::kGameJoints, own_j, own * sizeof(kop::Joint));
+        copy_own(p, own_j, own);
         return fk_model(player.parents, sf.file.set.parents, p.data(), static_cast<uint32_t>(p.size()))[tip].p;
     };
     const Vec3 rest_tip = tip_pos(style->rest_own());
@@ -657,9 +658,7 @@ void test_frame_rate_convergence() {
 
     auto run_rate = [&](int hz) -> Vec3 {
         ksm::Motion motion(style);
-        std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
         std::vector<kop::Joint> out(own);
         ksm::Frame frame{};
         frame.seconds = 1.0 / hz;
@@ -678,9 +677,7 @@ void test_frame_rate_convergence() {
                                   head_turn);
             CHECK(motion.step(frame, out.data(), scratch));
         }
-        std::vector<kop::Joint> ref = pose;
-        std::memcpy(ref.data(), player.bind, sizeof player.bind);
-        std::memcpy(ref.data() + ksm::kGameJoints, out.data(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> ref = make_pose(player, out.data(), own);
         return fk_model(player.parents, sf.file.set.parents, ref.data(), static_cast<uint32_t>(ref.size()))[tip].p;
     };
 
@@ -714,9 +711,7 @@ void test_body_shapes_and_scaling() {
 
         const uint32_t own = sf.file.own();
         const uint16_t tip = static_cast<uint16_t>(ksm::kGameJoints + own - 1);
-        std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
         std::vector<kop::Joint> out(own);
 
         float thick[ksm::kGameJoints];
@@ -744,9 +739,7 @@ void test_body_shapes_and_scaling() {
                                   qaxis(1, 0, 0, -28.0f * u));
             CHECK(motion.step(frame, out.data(), scratch));
         }
-        std::vector<kop::Joint> ref = pose;
-        std::memcpy(ref.data(), player.bind, sizeof player.bind);
-        std::memcpy(ref.data() + ksm::kGameJoints, out.data(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> ref = make_pose(player, out.data(), own);
         return fk_model(player.parents, sf.file.set.parents, ref.data(), static_cast<uint32_t>(ref.size()))[tip].p.z;
     };
 
@@ -784,9 +777,7 @@ void test_body_shapes_and_scaling() {
 
         const uint32_t own = sf.file.own();
         const uint16_t tip = static_cast<uint16_t>(ksm::kGameJoints + own - 1);
-        std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
         std::vector<kop::Joint> out(own);
 
         ksm::Frame frame{};
@@ -802,9 +793,7 @@ void test_body_shapes_and_scaling() {
             }
             CHECK(motion.step(frame, out.data(), scratch));
         }
-        std::vector<kop::Joint> ref = pose;
-        std::memcpy(ref.data(), player.bind, sizeof player.bind);
-        std::memcpy(ref.data() + ksm::kGameJoints, out.data(), own * sizeof(kop::Joint));
+        std::vector<kop::Joint> ref = make_pose(player, out.data(), own);
         return fk_model(player.parents, sf.file.set.parents, ref.data(), static_cast<uint32_t>(ref.size()))[tip].p;
     };
 
@@ -827,9 +816,7 @@ void test_body_shapes_and_scaling() {
             ksm::Motion motion(style);
             ksm::Scratch scratch;
             CHECK(motion.valid() && scratch.reserve(*style));
-            std::vector<kop::Joint> pose(ksm::kGameJoints + sf.file.own());
-            std::memcpy(pose.data(), player.bind, sizeof player.bind);
-            std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), sf.file.own() * sizeof(kop::Joint));
+            std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), sf.file.own());
             std::vector<kop::Joint> out(sf.file.own());
             ksm::Frame frame{};
             frame.seconds = 1.0 / 60.0;
@@ -855,9 +842,7 @@ void test_limits_and_refusals() {
         if (style) {
             ksm::Motion motion(style);
             CHECK(motion.valid() && scratch.reserve(*style));
-            std::vector<kop::Joint> pose(ksm::kGameJoints + 153);
-            std::memcpy(pose.data(), player.bind, sizeof player.bind);
-            std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), 153 * sizeof(kop::Joint));
+            std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), 153);
             std::vector<kop::Joint> out(153);
             ksm::Frame frame{};
             frame.seconds = 1.0 / 60.0;
@@ -882,9 +867,7 @@ void test_limits_and_refusals() {
         if (style) {
             ksm::Motion motion(style);
             CHECK(motion.valid() && scratch.reserve(*style));
-            std::vector<kop::Joint> pose(ksm::kGameJoints + 152);
-            std::memcpy(pose.data(), player.bind, sizeof player.bind);
-            std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), 152 * sizeof(kop::Joint));
+            std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), 152);
             std::vector<kop::Joint> out(152);
             ksm::Frame frame{};
             frame.seconds = 1.0 / 60.0;
@@ -954,9 +937,7 @@ void test_limits_and_refusals() {
         auto style = ksm::Style::make(sf.file.set, sf.file, player, false);
         CHECK(style != nullptr);
         ksm::Motion motion(style);
-        std::vector<kop::Joint> pose(ksm::kGameJoints + 4);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), 4 * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), 4);
         std::vector<kop::Joint> out(4);
 
         ksm::Scratch empty_scratch;
@@ -1097,9 +1078,7 @@ void test_budget() {
         ksm::Motion motion(style);
         ksm::Scratch scratch;
         CHECK(scratch.reserve(*style));
-        std::vector<kop::Joint> pose(ksm::kGameJoints + 6);
-        std::memcpy(pose.data(), player.bind, sizeof player.bind);
-        std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), 6 * sizeof(kop::Joint));
+        std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), 6);
         std::vector<kop::Joint> stepped_out(6), last_out(6);
         ksm::Frame fr{};
         fr.seconds = kDt;
@@ -1148,9 +1127,7 @@ void test_wind_and_player_rest() {
     ksm::Motion motion(style);
     ksm::Scratch scratch;
     CHECK(scratch.reserve(*style));
-    std::vector<kop::Joint> pose(ksm::kGameJoints + 10);
-    std::memcpy(pose.data(), player.bind, sizeof player.bind);
-    std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), 10 * sizeof(kop::Joint));
+    std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), 10);
     std::vector<kop::Joint> out_j(10);
     ksm::Frame frame{};
     frame.seconds = 1.0 / 60.0;
@@ -1159,8 +1136,7 @@ void test_wind_and_player_rest() {
     const float dir_x[3] = {1.0f, 0.0f, 0.0f};
     CHECK(ksm::world_wind(dir_x, frame.wind));
     for (int i = 0; i < 120; ++i) CHECK(motion.step(frame, out_j.data(), scratch));
-    std::vector<kop::Joint> solved = pose;
-    std::memcpy(solved.data() + ksm::kGameJoints, out_j.data(), 10 * sizeof(kop::Joint));
+    std::vector<kop::Joint> solved = make_pose(player, out_j.data(), 10);
     const auto fk = fk_model(player.parents, sf.file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
     CHECK(fk[ksm::kGameJoints + 9].p.x > 0.0005f);
 
@@ -1204,9 +1180,7 @@ void test_threads() {
                 return;
             }
             ksm::Motion m1(style), m2(style);
-            std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-            std::memcpy(pose.data(), player.bind, sizeof player.bind);
-            std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+            std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
             std::vector<kop::Joint> out(own);
             ksm::Frame frame{};
             frame.seconds = 1.0 / 60.0;
@@ -1256,9 +1230,7 @@ void run_benchmark() {
     }
 
     const uint32_t own = style->own_joints();
-    std::vector<kop::Joint> pose(ksm::kGameJoints + own);
-    std::memcpy(pose.data(), player.bind, sizeof player.bind);
-    std::memcpy(pose.data() + ksm::kGameJoints, style->rest_own(), own * sizeof(kop::Joint));
+    std::vector<kop::Joint> pose = make_pose(player, style->rest_own(), own);
     std::vector<kop::Joint> out(own);
 
     ksm::Frame frame{};
