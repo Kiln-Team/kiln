@@ -15,6 +15,27 @@ struct Rig {
     int16_t slot[max_joints]{};       // 0 unowned, otherwise compact rotation index + 1
 };
 
+// Validate the effective per-leg values, including pairs with just one override.
+inline bool valid_tuning(const LiveTuning& t) {
+    const auto within = [](float v, float lo, float hi) { return v >= lo && v <= hi; };
+    return within(t.plan_ahead_s, 0.15f, 1) && within(t.swing_clearance_m, 0, 2) &&
+           t.max_aim_deg_per_s > 0 && t.max_aim_deg_per_s <= 3600 && within(t.blend_in_s, 0.04f, 5) &&
+           within(t.blend_out_s, 0.04f, 5) && within(t.max_extra_lift_m, 0, 15) &&
+           within(t.lift_threshold_m, 0, 15) && within(t.land_threshold_m, 0, t.lift_threshold_m) &&
+           within(t.target_smooth_rate, 0.001f, 1000) && within(t.lock_phase, 0, 1) &&
+           within(t.max_fold_deg_per_s, 0.001f, 3600) && within(t.max_foot_deg_per_s, 0.001f, 3600) &&
+           within(t.level_deadzone_m, 0, 2) && within(t.max_target_up_m, 0, 15) &&
+           within(t.max_target_down_m, 0, 15) && within(t.ray_start_above_m, 0, 30) &&
+           within(t.ray_max_down_m, 0.001f, 60) && within(t.stance_xz_lock, 0, 1) &&
+           within(t.max_stance_pull_m, 0, 15) && within(t.foot_smooth_rate, 0.001f, 1000) &&
+           within(t.stance_ground_rate, 0.001f, 1000) && within(t.max_ground_delta_m, 0, 30) &&
+           within(t.swing_arc_smooth, 0, 1) && within(t.crest_lift_taper, 0, 0.8f) &&
+           t.stance_release_phase > 0 && t.stance_release_phase <= 0.5f &&
+           t.foot_align_phase > 0 && t.foot_align_phase <= 0.5f && within(t.foot_slope_weight, 0, 1) &&
+           within(t.clip_fold_speed_share, 0, 1) && within(t.min_fold_deg_per_s, 0, 3600) &&
+           within(t.max_fold_delta_deg, 0, 180);
+}
+
 inline bool valid_rig(Rig& r) {
     const auto& c = r.config;
     if (r.count < 3 || r.count > max_joints || c.leg_count < 1 || c.leg_count > kMaxLegs ||
@@ -31,9 +52,7 @@ inline bool valid_rig(Rig& r) {
             leg.ankle_index >= leg.joint_count || !(leg.min_reach_m >= 0 && leg.max_reach_m > 0 &&
             leg.min_reach_m <= leg.max_reach_m && leg.max_reach_m <= 100 && leg.max_hip_swing_deg >= 0 &&
             leg.max_hip_swing_deg <= 180 && std::abs(leg.rest_foot_height_m) <= 100 &&
-            t.plan_ahead_s >= 0.15f && t.plan_ahead_s <= 1 && t.swing_clearance_m >= 0 && t.swing_clearance_m <= 2 &&
-            t.max_aim_deg_per_s > 0 && t.max_aim_deg_per_s <= 3600 && t.blend_in_s >= 0.04f && t.blend_in_s <= 5 &&
-            t.blend_out_s >= 0.04f && t.blend_out_s <= 5)) return false;
+            valid_tuning(t))) return false;
         for (int k = 0; k < leg.joint_count; ++k) {
             const int j = leg.joints[k];
             if (j < 0 || j >= r.count || r.slot[j]) return false;
@@ -77,8 +96,10 @@ inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
     const double limit = std::min(3., 0.25 + 50.e-9 * static_cast<double>(now.ns - p.ns));
     return x*x + y*y + z*z <= limit*limit;
 }
+// Compressed clips move each axis of a joint's scale on its own: 0.0005 in one clip, twice that in a blend of two.
 inline bool uniform(Vec3 s) {
-    return s.x > 0.0001f && s.x <= 100 && std::abs(s.x-s.y) < 0.0001f && std::abs(s.x-s.z) < 0.0001f;
+    const float slack = 0.005f * std::max(1.f, s.x);
+    return std::min({s.x, s.y, s.z}) > 0.0001f && s.x <= 100 && std::abs(s.x-s.y) <= slack && std::abs(s.x-s.z) <= slack;
 }
 inline bool valid_input(const Rig& r, const FrameInput& f, const Joint* in) {
     if (!finite(f.body_pos) || !unit(f.body_rot) || !uniform(f.body_scale) || !(f.weight > 0 && f.weight <= 1)) return false;
