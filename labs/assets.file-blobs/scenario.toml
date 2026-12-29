@@ -21,5 +21,9 @@ id = "Both starts reached the running world"
 expect = 'count("world.running") == 2'
 
 [[fact]]
-id = "The same cells came from the game and both file overrides and both stops were clean"
+id = "Both servers exited normally when asked to stop"
+expect = """count("server.ended", "code == 0 and how == 'stop'") == 2"""
+
+[[fact]]
+id = "The same cells came from the game and two file overrides including a fresh read after reload"
 expect = "driver()"

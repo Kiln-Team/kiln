@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Run with tools/pipe/lab run assets.file-blobs. No game bytes leave the temporary lab.
 
-The existing terrain-tile-test asks Build.ReadAsync for two columns (docs/re/build.md, section 9).
+The existing terrain-tile-test asks Build.ReadAsync for terrain columns (docs/re/build.md, section 9).
 That makes the server load real level-6 tiles. The reference run has only the measuring mod.
 The next run adds fixed-hash overrides, byte for byte, without touching the world root or archive.
 """
@@ -30,7 +30,8 @@ def columns(lab):
     archive = Kfc.unpatched(lab) or Kfc(lab)
     try:
         world = voxelworld.load(archive)
-        for x in (6048, 6200):
+        # Keep a distant control too, in case the game prefetched the adjacent tile at boot.
+        for x in (6048, 6200, 7224):
             z = 3104
             index, lx, lz = world.tile_of_cell(x, z)
             key = world.levels[voxelworld.FINEST].tiles[index].hash
@@ -59,7 +60,10 @@ def main():
     mod = kiln / "mods" / MOD
     log = kiln / "logs/kiln.log"
     data = list(columns(lab))
-    require(len({entry["hash"] for _, entry, _ in data}) == 2, "two distinct shipped terrain tiles")
+    require(len({entry["hash"] for _, entry, _ in data}) == 3, "three distinct shipped terrain tiles")
+
+    def read_marker(entry):
+        return f"answered a game read from a mod file: {MOD}: assets/{entry['file']} ("
 
     def ctl(op):
         return subprocess.run([os.environ["KILN_LAB_CTL"], op], check=True, capture_output=True, text=True, timeout=150).stdout.strip()
@@ -79,7 +83,7 @@ def main():
             name, sha = check["name"], check["sha256"]
             require(any(f"{MOD}: PASS {name} " in line and f"sha256 {sha}" in line for line in lines.splitlines()),
                     f"{name} matches the installed game's cells {sha}")
-            marker = f"answered a game read from a mod file: {MOD}: assets/{entry['file']} ("
+            marker = read_marker(entry)
             if overrides:
                 wait_for(marker, lambda: marker in text()[after:], 10)
             require((marker in text()[after:]) == overrides, f"{name} read through " + ("the file worker" if overrides else "the original archive"))
@@ -99,10 +103,13 @@ def main():
             measured(first, 0, overrides)
             if overrides:
                 require("assets: blobs (disk):" in text() and "joined the IO completion port" in text(), "file mode and a live game queue")
-                receipt(data[1:])
-                # The boot owner retains both handles. The fresh managed probe must request a new tile
-                # after reload, even though the original file name has gone away.
-                second = mod / "assets" / data[1][1]["file"]
+                # The boot owner retains the files. The reloaded probe must request a fresh tile
+                # after the original name has gone away. An earlier read cannot prove that.
+                seen = text()
+                fresh = [row for row in data[1:] if read_marker(row[1]) not in seen][:1]
+                require(bool(fresh), "a second file is still unread before reload")
+                receipt(fresh)
+                second = mod / "assets" / fresh[0][1]["file"]
                 second.rename(second.with_suffix(".moved"))
                 control = kiln / "control"
                 control.mkdir(exist_ok=True)
@@ -113,7 +120,7 @@ def main():
                 request.replace(control / "tile-reload.cmd")
                 wait_for("reload reply", answer.is_file, 60)
                 require(json.loads(answer.read_text(encoding="utf-8"))["ok"] is True, "mod reloaded")
-                measured(data[1:], after, True)
+                measured(fresh, after, True)
             require(bool(ctl("pid")), f"{label} still running at stop")
         finally:
             began = time.monotonic()
