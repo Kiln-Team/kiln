@@ -100,7 +100,7 @@ inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
 }
 // Compressed clips move each axis of a joint's scale on its own: 0.0005 in one clip, twice that in a blend of two.
 inline bool uniform(Vec3 s) {
-    const float slack = 0.005f * s.x;
+    const float slack = 0.005f * std::max(0.4f, s.x);  // the noise does not shrink with a small bone
     return std::min({s.x, s.y, s.z}) > 0.0001f && std::max({s.x, s.y, s.z}) <= 100 &&
            std::abs(s.x-s.y) <= slack && std::abs(s.x-s.z) <= slack;
 }

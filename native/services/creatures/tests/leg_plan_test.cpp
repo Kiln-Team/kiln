@@ -166,7 +166,7 @@ void carried_axis() {
 // Real clips: compression leaves every joint's scale a little uneven. Such a frame must pass, and a knee
 // that the planner put exactly on its limit, in the scaled pose, must pass the check afterwards.
 void uneven_scales() {
-    for (const float size : {1.f, 1.2f, 0.5f, 1.5f}) {
+    for (const float size : {1.f, 1.2f, 0.1f, 1.5f}) {
         Course c;
         auto& leg = c.rig.config.legs[0];
         leg.max_reach_m = 4;
@@ -296,6 +296,7 @@ void spine_and_rooms() {
     // Small-scale uniformity rejects 2x squash while accepting 0.1 % clip noise.
     assert(!uniform({0.01f, 0.0051f, 0.01f}));
     assert(uniform({0.01f, 0.01001f, 0.00999f}));
+    assert(uniform({0.1f, 0.101f, 0.099f}));  // the noise of a unit bone on a small one
     assert(!uniform({1.f, nan_value, 1.f}));
 }
 
