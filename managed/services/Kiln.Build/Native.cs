@@ -327,6 +327,17 @@ internal static unsafe class RemovedPropsNative
 
     public static bool IsBakedSceneEntity(EntityId entity) => (entity.Value & SceneEntityBit) != 0;
 
+    // The same placement gets a different generation every time its chunk reloads. A released tree may
+    // already be back by the time the mod asks for Undo. Check all four identities before placing a copy.
+    public static bool Exists(EntityId entity)
+    {
+        if (Build.Prop(entity) is not null) return true;
+        if (!IsBakedSceneEntity(entity)) return false;
+        for (uint delta = 1; delta < 4; ++delta)
+            if (Build.Prop(new EntityId(entity.Value ^ (delta << 18))) is not null) return true;
+        return false;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {

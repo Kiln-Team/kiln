@@ -472,16 +472,22 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                 // Never duplicate a still-existing identity. A prop comes back at the scale it had (since 0.2.0-dev.32.18;
                 // 0.2.0-dev.32.17: only a scale Kiln set). A scale a placement cannot set is put back at the template's
                 // own, and the result says so rather than hiding the loss.
-                if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
+                var baked = entry.KeptRemovedBaked.GetValueOrDefault(p.Entity);
+                if (RemovedPropsNative.Exists(p.Entity) ||
+                    (baked is not null && baked.Entity != p.Entity && RemovedPropsNative.Exists(baked.Entity)))
+                {
+                    Incomplete("a removed prop's identity exists again and was left alone");
+                    continue;
+                }
                 var (scale, lost) = Build.PutBackScale(p);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
                     new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
-                if (entry.KeptRemovedBaked.TryGetValue(p.Entity, out var origBaked))
+                if (baked is not null)
                 {
-                    RemovedPropsNative.Forget(origBaked.Entity);
-                    Inverse.RestoredFromBaked[id] = origBaked;
+                    RemovedPropsNative.Forget(baked.Entity);
+                    Inverse.RestoredFromBaked[id] = baked;
                 }
                 states.PutBack(p.Entity, id);
                 // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs). What it

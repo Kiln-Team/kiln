@@ -179,6 +179,48 @@ public sealed class BuildRemovedPropsTests
         Assert.Empty(probe.Remembered);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undo_does_not_duplicate_a_released_tree_that_returned_under_a_new_generation(bool afterRedo)
+    {
+        using var kiln = Start();
+        using var probe = new RemovedPropsProbe();
+        const string owner = "player:95105";
+        var tpl = Guid.NewGuid();
+        var tree = FakeBuildTable.SeedBakedProp(Baked(22, 17), tpl, TreePos);
+        Assert.True(kiln.Run(() => Build.RemoveProp(tree, Options(95105))));
+        if (afterRedo)
+        {
+            Assert.True((await kiln.Run(() => Build.Undo(owner)))!.Complete);
+            Assert.True((await kiln.Run(() => Build.Redo(owner)))!.Complete);
+            probe.Forgotten.Clear();
+        }
+        var returned = FakeBuildTable.SeedBakedProp(Baked(22, 17, 2), tpl, TreePos);
+        var undo = await kiln.Run(() => Build.Undo(owner));
+        Assert.False(undo!.Complete);
+        Assert.Equal(0, undo.PropsRestored);
+        Assert.Empty(probe.Forgotten);
+        Assert.NotNull(kiln.Run(() => Build.Prop(returned)));
+    }
+
+    [Fact]
+    public async Task New_session_has_no_undo_for_the_last_world()
+    {
+        using var probe = new RemovedPropsProbe();
+        const string owner = "player:95106";
+        using (var first = Start())
+        {
+            var tree = FakeBuildTable.SeedBakedProp(Baked(22, 18), Guid.NewGuid(), TreePos);
+            Assert.True(first.Run(() => Build.RemoveProp(tree, Options(95106))));
+            Assert.Single(first.Run(() => Build.History(owner)));
+            first.Stop();
+        }
+        using var next = Start();
+        Assert.Null(await next.Run(() => Build.Undo(owner)));
+        Assert.Empty(probe.Forgotten);
+    }
+
     [Fact]
     public async Task Transaction_preserving_multiple_baked_removals_forgets_and_remembers_all()
     {
