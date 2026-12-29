@@ -229,26 +229,34 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
         const auto layers_it = doc.find("layers");
         if (layers_it == doc.end() || !layers_it->is_array()) return {};
         if (layers_it->empty()) return {SourceOwnerKind::Game, ""};
-        // Find the winning non-refused, non-skipped layer beneath any kiln.visuals body-regions composition layer.
-        bool have_mod = false;
+        // Find the winning active replacement layer beneath any kiln.visuals body-regions composition layer.
+        bool have_active = false;
         uint64_t best_gen = 0;
         std::string best_mod;
         for (const auto& l : *layers_it) {
             if (!l.is_object()) return {};
             const std::string state = l.value("state", std::string());
-            if (!state.empty() && state != "beneath" && state != "pending") continue;
+            if (state.rfind("refused", 0) == 0 || state.rfind("skipped", 0) == 0) continue;
+            if (!state.empty() && state != "beneath" && state != "pending") return {};
             const std::string who = l.value("who", std::string());
             const std::string mod = l.value("mod", std::string());
             // body_regions composes a layer under kiln.visuals with no mod; look beneath it for the real owner.
             if (mod.empty() && who == "kiln.visuals") continue;
             const uint64_t gen = l.value("generation", uint64_t{0});
-            if (!have_mod || gen >= best_gen) {
-                have_mod = true;
+            if (!have_active || gen >= best_gen) {
+                have_active = true;
                 best_gen = gen;
                 best_mod = mod;
             }
         }
-        if (have_mod && !best_mod.empty()) return {SourceOwnerKind::Mod, best_mod};
+        if (have_active) {
+            return best_mod.empty() ? SourceOwner{} : SourceOwner{SourceOwnerKind::Mod, best_mod};
+        }
+        // Only kiln.visuals body-regions composition and/or refused/skipped layers exist.
+        // If kiln.assets marks the entry as a game asset ("game": true), the game's original model sits beneath.
+        if (doc.contains("game") && doc["game"].is_boolean() && doc["game"].get<bool>()) {
+            return {SourceOwnerKind::Game, ""};
+        }
         return {};
     } catch (...) {
         return {SourceOwnerKind::Unknown, ""};

@@ -1196,8 +1196,12 @@ int main(int argc, char** argv) {
     pv.run_update(1'033'333'334LL, 16'666'667LL, kExternalCaller);
     CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
 
-    // 4. Marked creator slot 0 wearing routed style (pure GUID, NO placed list):
+    // 4. Marked creator slot 0 wearing routed style (pure GUID, NO placed list), including when kiln.assets
+    //    records a kiln.visuals body-regions composition layer over the game's model:
     //    Frame 1 = first-update hold on new base_pose; Frame 2 = companion switches in!
+    g_reg_entries[kss::guid_hex(src_guid)] =
+        R"({"game":true,"layers":[{"who":"kiln.visuals","generation":0,"via":"resource","served":true}]})";
+    ++g_reg_gen;
     int64_t t = 2'000'000'000LL;
     constexpr int64_t dt = 16'666'667LL;
     pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.0f, 0);
