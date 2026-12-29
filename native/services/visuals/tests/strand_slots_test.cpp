@@ -1771,6 +1771,61 @@ void test_fault_in_every_call() {
     }
 }
 
+void test_many_slices_and_skipped_teleport() {
+    const auto src = make_guid(1501), comp = make_guid(1601);
+    auto file = make_strand_file(70, "m:test", 70, {{src, comp}});
+    kss::RouteTable routes;
+    routes.set_sets(1, {{70, 0, "m:test", "m", file}});
+    routes.rebuild([](const kpl::Guid&) { return kss::SourceOwner{kss::SourceOwnerKind::Game, ""}; },
+                   [](const kpl::Guid&, const kop::Uuid&, uint32_t) { return kss::CompanionCheck::Ready; });
+    const auto snap = routes.snapshot();
+    const double local[3] = {};
+    FakeModelManager mgr;
+    FakeScene scene;
+    FakeGame game;
+    game.scene = &scene;
+    game.models = &mgr;
+    kss::Runtime rt;
+    std::vector<FakeCharacter> people;
+    for (uint32_t i = 1; i <= 8; ++i) {
+        auto& ch = people.emplace_back(i, game.rest);
+        ch.wanted_models[1] = src;
+        ch.transform = make_transform(40, 0, 0);
+    }
+    // A pass spans eight Budget::run calls. Later slices must not age out the first ones.
+    for (uint64_t step = 1; step <= 3; ++step) {
+        for (auto& ch : people) {
+            std::vector<FakeCharacter*> slice{&ch};
+            tick_frame(scene, mgr, game, rt, snap, slice, step, 16'666'667, true, 0, local);
+        }
+    }
+    CHECK(rt.stats().solver_skips_distant == people.size());
+
+    // Two identical histories. Only the first character teleports while hidden or skipped.
+    // On the next solve, compare with an explicit teleport in that frame on the second.
+    for (bool hidden : {false, true}) {
+        std::vector<FakeCharacter*> pair{&people[6], &people[7]};
+        for (uint64_t step = 4; step <= 8; ++step) {
+            for (auto* ch : pair) {
+                ch->transform = make_transform(40 + step * 0.10, 0, 0);
+                ch->teleport = step == 4;
+            }
+            tick_frame(scene, mgr, game, rt, snap, pair, step, 16'666'667, true, 0, local);
+        }
+        pair[0]->teleport = true;
+        pair[0]->first_person = pair[1]->first_person = hidden;
+        tick_frame(scene, mgr, game, rt, snap, pair, 9, 16'666'667, true, 0, local);
+        pair[0]->teleport = false;
+        pair[1]->teleport = true;
+        pair[0]->first_person = pair[1]->first_person = false;
+        tick_frame(scene, mgr, game, rt, snap, pair, 10);
+        kop::Joint left[106]{}, right[106]{};
+        CHECK(scene.read_pose_locals(rt.pose_handle(pair[0]->entity, 70), left, 106));
+        CHECK(scene.read_pose_locals(rt.pose_handle(pair[1]->entity, 70), right, 106));
+        CHECK(std::memcmp(left + 102, right + 102, 4 * sizeof(kop::Joint)) == 0);
+    }
+}
+
 void test_stale_stage_and_handles() {
     const auto src = make_guid(1501), comp = make_guid(1601);
     auto file = make_strand_file(70, "m:test", 70, {{src, comp}});
@@ -2043,6 +2098,7 @@ int main(int argc, char** argv) {
         test_reload_despawn_world_change_and_pre_recovery();
         test_fault_in_every_call();
         test_stale_stage_and_handles();
+        test_many_slices_and_skipped_teleport();
         test_zero_cost_and_legacy_regression();
         test_threads();
     }
