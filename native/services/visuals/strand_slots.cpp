@@ -740,6 +740,7 @@ void sync_pre_soon() {
 // ---- Hooks invoked by own_pose.cpp (Stage 1) and body_places.cpp (Stage 2) ----
 
 void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>> files) {
+    if (g_unloaded.load(std::memory_order_acquire)) return;
     if (files.empty() && !g_routes.has_any_sets()) return;
     std::vector<StrandSetRecord> records;
     records.reserve(files.size());
@@ -750,6 +751,10 @@ void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>>
     // RouteTable owns the sole revision sequence. The resource reads happen on the client,
     // outside the registration lock, after the watchdog is armed.
     g_routes.set_sets(owner, std::move(records));
+    if (g_unloaded.load(std::memory_order_acquire)) {
+        g_routes.retire(owner);
+        return;
+    }
     if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
 }
 
@@ -773,6 +778,7 @@ void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_
     std::vector<LogMessage> logs;
     {
         std::lock_guard lock(g_rt_mu);
+        if (!g_enabled.load(std::memory_order_acquire)) return;
         if (!still_live_locked(session, scene)) {
             g_runtime.world_gone();
             return;
@@ -803,6 +809,7 @@ void hook_flush_retiring(void* scene, uint64_t session) {
     LivePoseGame game{scene};
     {
         std::lock_guard lock(g_rt_mu);
+        if (!g_enabled.load(std::memory_order_acquire)) return;
         if (!still_live_locked(session, scene)) return;
         g_runtime.flush_retiring_poses(game, session, reinterpret_cast<uintptr_t>(scene));
     }
@@ -978,6 +985,7 @@ void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* 
 
     auto snap = g_routes.snapshot();
     if (snap != g_slice_routes) snap.reset();  // a reload during collection invalidates the old selection
+    g_slice_routes.reset();
     const uint32_t local_id = g_local_player.load(std::memory_order_relaxed);
     const double* local_pos = g_have_local_pos ? g_local_pos : nullptr;
 
@@ -986,6 +994,7 @@ void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* 
     bool want_pose_stage = false;
     {
         std::lock_guard lock(g_rt_mu);
+        if (!g_enabled.load(std::memory_order_acquire)) return;
         if (g_live_scene && !still_live_locked(session, scene)) g_runtime.world_gone();
         g_live_session = session;
         g_live_scene = scene;
@@ -1153,10 +1162,10 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
 void strands_retire(KilnOwner owner) { hook_on_retire(owner); }
 
 void strands_unload() {
+    // The hooks are immutable functions in this DLL. A mod can still be inside Drawn.
+    // Close admission atomically and let each running stage own its slice until it returns.
     g_unloaded.store(true, std::memory_order_release);
     g_enabled.store(false, std::memory_order_release);
-    kop::set_strand_hooks(nullptr);
-    kpl::set_strand_hooks(nullptr);
 
     KilnHandle sub = 0;
     {
@@ -1183,7 +1192,6 @@ void strands_unload() {
             g_live_models = nullptr;
         }
     }
-    g_slice_entities.clear();
     g_routes.clear();
 }
 
