@@ -174,6 +174,27 @@ KILN_OUT=$KILN_OUT bash "$here/bone_service_test.sh"
     -I"$abi" -I"$here/.." "$here/strand_file_test.cpp" -o "$out/strand-file-asan"
 "$out/strand-file-asan" "$out/bones/cooked/strand.kbones" "$out/bones/cooked/all_presets.kbones"
 
+# Vendored strands solver core (native/third_party/strands/): checksums + upstream line_solver_test.cpp under strict FP
+(cd "$here/../../../third_party/strands" && sha256sum -c SHA256SUMS)
+"$cxx" -std=c++17 -O2 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$here/../../../third_party/strands" \
+    "$here/line_solver_test.cpp" -o "$out/line-solver-asan"
+"$out/line-solver-asan"
+
+# Kiln strand motion runtime (strand_motion_core.h): ASan+UBSan, TSan, and 19x8 head step-time benchmark
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=address,undefined \
+    -fno-sanitize-recover=undefined -pthread -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_motion_test.cpp" -o "$out/strand-motion-asan"
+"$out/strand-motion-asan" "$here/../../../third_party/strands" "$out/bones/cooked/strand.kbones"
+"$cxx" -std=c++20 -O1 -g -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -fsanitize=thread -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_motion_test.cpp" -o "$out/strand-motion-tsan"
+"$out/strand-motion-tsan" --threads-only
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Werror -fno-fast-math -ffp-contract=off -pthread \
+    -I"$abi" -I"$here/.." -I"$here/../../../third_party" \
+    "$here/strand_motion_test.cpp" -o "$out/strand-motion-bench"
+"$out/strand-motion-bench" --bench
+
 # The breeze on swinging lines: the core against the game's step, the service against fake core services (line_wind_test.sh)
 KILN_OUT=$KILN_OUT bash "$here/line_wind_test.sh"
 
