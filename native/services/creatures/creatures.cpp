@@ -457,6 +457,7 @@ KilnResult KILN_CALL t_ai_fields(KilnStr comp, char* buf, size_t cap, size_t* le
 }
 
 uint32_t KILN_CALL t_release_owner(KilnOwner owner) {
+    leg_solver_release_owner(owner);
     foot_lead_release_owner(owner);
     anim_screen_release_owner(owner);
     if (!on_tick()) {
@@ -479,6 +480,7 @@ void owner_retired(KilnOwner owner) { t_release_owner(owner); }
 void KILN_CALL owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
     rules_close_owner(owner);
+    leg_solver_release_owner(owner);
     foot_lead_release_owner(owner);
     anim_screen_release_owner(owner);  // any thread; a client joined elsewhere has no server tick to wait for
     if (!kiln::retire::defer<&owner_retired>(g_api, g_owner, owner)) request_release(owner);
@@ -592,6 +594,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     info->on_ready = &on_ready;
     info->on_unload = [](void* user) {
         kiln::retire::shut_down();  // bugs-1206: no owner-retiring task runs after the exit
+        leg_solver_unload();
         foot_lead_unload();
         hit_shapes_unload();
         rules_lifetime_unload(user);
@@ -608,7 +611,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     rules_lifetime_init();
     arsenal_init();
     hit_shapes_publish_internal(api, owner);
-    foot_lead_publish();
+    foot_lead_publish(leg_solver_table());
     KilnHandle h = 0;
     if (KilnResult rc = api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &h); rc != KILN_OK) return rc;
     if (!kiln::retire::attach(api, owner, &owner_retiring))
