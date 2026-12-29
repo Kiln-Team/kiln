@@ -3,6 +3,98 @@
   "side": "client",
   "comment": "dev.33 character editor native UI & draft preview anchors (lane char-2-creator, KILNX037): native widget primitives, save slot resolution/cancel, preview return-address guards, preview hair/beard gradient tap, CustomizationPage tab/camera layout, and CustomizationTabBar custom icon tap. Builds on character-editor.json, character-body-render.json, visuals-preview-colors.json, ui.json, ui-text-layout.json, and equip-tooltips.json. Static only; verified across all five newer client builds (27054636..27410447; off on 26430625 where ui.character_editor is off).",
   "symbols": {
+    "ui/ScrollNavigation": {
+      "comment": "Start navigation in an open scroll layout. The layout closes it and follows the focused node at scroll end.",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B D9 48 81 C1 80 01 00 00 E8 ?? ?? ?? ?? C6 83 84 00 00 00 01 48 83 C4 20 5B C3"
+        }
+      ]
+    },
+    "ui/RegisterNavigationNode": {
+      "comment": "Register one enabled node in the current UI navigation scope, including nodes outside the viewport.",
+      "find": [
+        {
+          "pattern": "48 8B 49 08 48 85 C9 0F 85 ?? ?? ?? ?? C3 CC CC 48 8B 49 08 49 8B C0 48 85 C9"
+        }
+      ]
+    },
+    "ui/FrameFocused": {
+      "comment": "Test current player focus on a native frame, optionally including descendants.",
+      "find": [
+        {
+          "pattern": "48 8B 05 ?? ?? ?? ?? 44 0F B6 C2 48 8B 49 08 48 8B 50 10 8B 52 44 E9 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "ui/FrameAction": {
+      "comment": "Read a bound action in a native frame's input context. Consuming it keeps enclosing controls from acting on the same press.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 4C 89 74 24 20 55 48 8B EC 48 81 EC 80 00 00 00 0F B6 DA 48 C7 45 B0 00 00 00 00 48 8B F9 66 C7 45 B8 1A 01 32 D2 66 C7 45 BB 00 00 48 8D 4D A0 C6 45 BE 00 41 0F B6 F1 C6 45 C1 00 45 0F B6 F0"
+        }
+      ]
+    },
+    "@ui/ScrollNavigation.copy": {
+      "comment": "Navigation stores five complete 16-byte groups plus the final input parent pointer.",
+      "find": [
+        {
+          "pattern": "8B 02 89 47 24 0F 10 02 0F 11 47 28 0F 10 4A 10 0F 11 4F 38 0F 10 42 20 0F 11 47 48 0F 10 4A 30 0F 11 4F 58 0F 10 42 40 0F 11 47 68 F2 0F 10 4A 50 F2 0F 11 4F 78"
+        }
+      ]
+    },
+    "@ui/ScrollNavigation.spatial": {
+      "comment": "Navigation type 6 compares node rectangles in mixed lists. The final group has its own horizontal order.",
+      "find": [
+        {
+          "pattern": "41 83 FA 06 0F 85 ?? ?? ?? ?? 49 8B 8D 88 00 00 00 48 8B 0C F9 E8 ?? ?? ?? ?? 45 0F 57 C9 4C 8B F0 44 0F 2F 48 08"
+        }
+      ]
+    },
+    "@ui/ScrollNavigation.end": {
+      "comment": "ScrollLayoutEnd closes the embedded navigator and passes out the focused rectangle.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/ScrollLayoutEnd",
+            "size": 520
+          },
+          "pattern": "44 38 BF {ui/customization_page.navigation_open:d32} 0F 84 ?? ?? 00 00 48 8D 97 68 01 00 00 48 8D 8F 80 01 00 00 E8 ?? ?? ?? ?? 48 8B 8F 78 01 00 00"
+        }
+      ]
+    },
+    "@ui/CustomizationPage.next": {
+      "comment": "After the option grid the page finds action zero in its hint list, then loads the localized Next tag.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 1800
+          },
+          "pattern": "41 0F B6 8C 24 {ui/customization_page.hint_count:d32} 44 0A F8 8B C3 48 85 C9 74 61 49 8B DC 0F 1F 44 00 00 80 3B 00 74 0E 48 FF C0 48 83 C3 {ui/customization_page.hint_stride:d8} 48 3B C1 72 EF EB 44 48 8B 05 ?? ?? ?? ?? 48 8B 88 ?? ?? 00 00 48 81 C1 {ui/customization_page.next_tag:d32}"
+        }
+      ]
+    },
+    "@ui/CustomizationPage.nextLabel": {
+      "comment": "The page sets the explicit text flag on action zero. Clear just that override for a focused mod control.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CustomizationPage",
+            "size": 1800
+          },
+          "pattern": "80 7B 38 00 0F 10 44 24 30 F2 0F 10 4C 24 40 0F 11 43 20 F2 0F 11 4B 30 75 04 C6 43 {ui/customization_page.hint_override:d8} 01"
+        }
+      ]
+    },
+    "@ui/CustomizationOptionGrid.clock": {
+      "comment": "The focus pulse uses the UI frame timestamp in nanoseconds.",
+      "find": [
+        {
+          "pattern": "48 8B 41 {ui/customization_page.clock:d8} 48 8B 48 {ui/customization_page.time:d8} 48 8B C2 48 89 0A C3 CC 4C 8B 49 10 48 B8 FF FF FF FF FF FF FF 7F"
+        }
+      ]
+    },
     "ui/FrameMousePos": {
       "comment": "Write the transformed pointer position in frame coordinates to a float[2]. Returns the output pointer. Optional, independent of ui.character_editor.native.",
       "find": [
@@ -311,6 +403,27 @@
     }
   },
   "constants": {
+    "ui/customization_page.navigation_open": {
+      "min_votes": 1
+    },
+    "ui/customization_page.hint_count": {
+      "min_votes": 1
+    },
+    "ui/customization_page.hint_stride": {
+      "min_votes": 1
+    },
+    "ui/customization_page.next_tag": {
+      "min_votes": 1
+    },
+    "ui/customization_page.hint_override": {
+      "min_votes": 1
+    },
+    "ui/customization_page.clock": {
+      "min_votes": 1
+    },
+    "ui/customization_page.time": {
+      "min_votes": 1
+    },
     "ui/customization_page.heading_mode": {
       "min_votes": 1
     },
@@ -589,6 +702,62 @@
         "runtime_requirement": "static only: where the tiles' picks, pictures and the barber's comparison lie; every measured client but 26430625, which lacks the page."
       },
       "comment": "Mods' character presets as tiles of the creator's and barber's first tab: the record the page's index picks, the grid following that index, a tile's own picture and name, and the barber's Apply for a face whose only difference is Kiln's."
+    },
+    "ui.character_editor.controller": {
+      "symbols": [
+        "ui/ScrollNavigation",
+        "ui/RegisterNavigationNode",
+        "ui/FrameFocused",
+        "ui/FrameAction",
+        "@ui/ScrollNavigation.copy",
+        "@ui/ScrollNavigation.spatial",
+        "@ui/ScrollNavigation.end",
+        "@ui/CustomizationPage.next",
+        "@ui/CustomizationPage.nextLabel",
+        "@ui/CustomizationOptionGrid.clock",
+        "ui/ScrollGamepadActive",
+        "ui/ScrollLayoutBegin",
+        "ui/ScrollLayoutEnd",
+        "ui/CustomizationOptionGrid",
+        "ui/CustomizationPage"
+      ],
+      "constants": [
+        "ui/customization_page.navigation_open",
+        "ui/customization_page.hint_count",
+        "ui/customization_page.hint_stride",
+        "ui/customization_page.next_tag",
+        "ui/customization_page.hint_override",
+        "ui/customization_page.clock",
+        "ui/customization_page.time"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "Static checks of the scroll navigator, action wrapper and hint list. Verify focus, scrolling and input routing with a controller in both editors."
+      },
+      "comment": "Controller input on custom tabs only. A miss leaves native tabs and presets available."
     }
   }
 }

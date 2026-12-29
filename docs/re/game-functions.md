@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.65, stable
+- Version: 0.1.66, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -711,6 +711,10 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `creatures.footRay` | Creature Foot Ray | client | jobWorker | internal | call | `creatures.foot_lead` | `anim/FootRay` | - |
 | `queries.clientRayFilter` | Client Ray Filter | client | any | internal | call | `queries.client_ray` | `queries/ClientRayFilter` | - |
 | `queries.clientRayCast` | Client Ray Cast | client | any | internal | call | `queries.client_ray` | `queries/ClientRayCast` | - |
+| `ui.scrollNavigation` | Scroll navigation | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/ScrollNavigation` | - |
+| `ui.registerNavigationNode` | Register navigation node | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/RegisterNavigationNode` | - |
+| `ui.frameFocused` | UI frame focus | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameFocused` | - |
+| `ui.frameAction` | UI frame action | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameAction` | - |
 
 ## Signatures and taps
 
@@ -8384,4 +8388,44 @@ Casts a segment under the client physics reader lock. Returns the count seen, in
 - Stability: internal; capability: `queries.client_ray`
 - Parameters: buffer: opaquePtr (rcx), scene: opaquePtr (rdx), segment: constOpaquePtr (r8), filter: constOpaquePtr (r9), exclude: entityId (stack0), second: entityId (stack1)
 - Returns: `u64`
+
+### `ui.scrollNavigation`
+
+Start navigation in an open scroll layout. The layout closes it and follows the focused node at scroll end.
+
+- Stable id: `0x00360540`
+- Symbol: `ui/ScrollNavigation` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: layout: opaquePtr (rcx), params: constOpaquePtr (rdx)
+- Returns: `void`
+
+### `ui.registerNavigationNode`
+
+Register one enabled node in the current UI navigation scope, including nodes outside the viewport.
+
+- Stable id: `0x00360541`
+- Symbol: `ui/RegisterNavigationNode` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: uiApp: opaquePtr (rcx), node: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.frameFocused`
+
+Test current player focus on a native frame, optionally including descendants.
+
+- Stable id: `0x00360542`
+- Symbol: `ui/FrameFocused` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: frame: opaquePtr (rcx), includeChildren: u8 (rdx)
+- Returns: `u8`
+
+### `ui.frameAction`
+
+Read a bound action in a native frame's input context. Consuming it keeps enclosing controls from acting on the same press.
+
+- Stable id: `0x00360543`
+- Symbol: `ui/FrameAction` (client, clientMain, win64)
+- Stability: internal; capability: `ui.character_editor.controller`
+- Parameters: frame: opaquePtr (rcx), action: u8 (rdx), consume: u8 (r8), repeat: u8 (r9)
+- Returns: `u8`
 

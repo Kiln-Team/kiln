@@ -35,6 +35,7 @@ SHA = {
 }
 NEW_CLIENTS = [27054636, 27063612, 27093864, 27234833, 27410447]
 FEATURES = {
+    "ui.character_editor.controller": NEW_CLIENTS,
     "ui.character_editor.native": NEW_CLIENTS,
     "ui.character_editor.preview": NEW_CLIENTS,
     "ui.character_editor.presets": NEW_CLIENTS,
@@ -42,6 +43,9 @@ FEATURES = {
 
 PINNED = {
     26430625: {
+        "ui/ScrollNavigation": 0xa498b0,
+        "ui/RegisterNavigationNode": 0xa41fb0,
+        "ui/FrameFocused": 0xa4d2d0,
         "ui/FrameMousePos": 0x11b2f70,
         "ui/FrameHovered": 0xa4dca0,
         "ui/DrawNine": 0xa487e0,
@@ -53,6 +57,10 @@ PINNED = {
         "preview/HairGradientTap": 0x244d14,
     },
     27054636: {
+        "ui/ScrollNavigation": 0xa4ff70,
+        "ui/RegisterNavigationNode": 0xa48600,
+        "ui/FrameFocused": 0xa53990,
+        "ui/FrameAction": 0xdbfb60,
         "ui/FrameMousePos": 0x11e1910,
         "ui/FrameHovered": 0xa54360,
         "ui/DrawNine": 0xa4eea0,
@@ -73,6 +81,10 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb2df,
     },
     27063612: {
+        "ui/ScrollNavigation": 0xa4fee0,
+        "ui/RegisterNavigationNode": 0xa48570,
+        "ui/FrameFocused": 0xa53900,
+        "ui/FrameAction": 0xdbfa50,
         "ui/FrameMousePos": 0x11e23f0,
         "ui/FrameHovered": 0xa542d0,
         "ui/DrawNine": 0xa4ee10,
@@ -93,6 +105,10 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb27f,
     },
     27093864: {
+        "ui/ScrollNavigation": 0xa50430,
+        "ui/RegisterNavigationNode": 0xa48ac0,
+        "ui/FrameFocused": 0xa53e50,
+        "ui/FrameAction": 0xdc00e0,
         "ui/FrameMousePos": 0x11e1970,
         "ui/FrameHovered": 0xa54820,
         "ui/DrawNine": 0xa4f360,
@@ -113,6 +129,10 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfb7ef,
     },
     27234833: {
+        "ui/ScrollNavigation": 0xa506a0,
+        "ui/RegisterNavigationNode": 0xa48d30,
+        "ui/FrameFocused": 0xa540c0,
+        "ui/FrameAction": 0xdc0360,
         "ui/FrameMousePos": 0x11e1ea0,
         "ui/FrameHovered": 0xa54a90,
         "ui/DrawNine": 0xa4f5d0,
@@ -133,6 +153,10 @@ PINNED = {
         "ui/BarberChangedTap": 0xbfba6f,
     },
     27410447: {
+        "ui/ScrollNavigation": 0xa50770,
+        "ui/RegisterNavigationNode": 0xa48e00,
+        "ui/FrameFocused": 0xa54190,
+        "ui/FrameAction": 0xdc0430,
         "ui/FrameMousePos": 0x11e20f0,
         "ui/FrameHovered": 0xa54b60,
         "ui/DrawNine": 0xa4f6a0,
@@ -155,6 +179,13 @@ PINNED = {
 }
 
 EXPECTED_CONSTS = {
+    "ui/customization_page.navigation_open": 0x84,
+    "ui/customization_page.hint_count": 0x500,
+    "ui/customization_page.hint_stride": 0x50,
+    "ui/customization_page.next_tag": 0x2980,
+    "ui/customization_page.hint_override": 0x38,
+    "ui/customization_page.clock": 0x10,
+    "ui/customization_page.time": 0x8,
     "ui/customization_page.heading_mode": 0xe8,
     "save/char_record.name": 0x10,
     "save/char_record.guid": 0x130,
@@ -176,6 +207,12 @@ EXPECTED_CONSTS = {
 }
 
 PROBES = {
+    "@ui/ScrollNavigation.copy",
+    "@ui/ScrollNavigation.spatial",
+    "@ui/ScrollNavigation.end",
+    "@ui/CustomizationPage.next",
+    "@ui/CustomizationPage.nextLabel",
+    "@ui/CustomizationOptionGrid.clock",
     "@ui/CustomizationTabBar.headingMode",
     "@save/BeginNewCharacter.resolve",
     "@save/CharacterRecord.fields",
@@ -305,6 +342,76 @@ def exe_cases(build, path):
             for name in ("ui/DrawNine", "ui/FrameMousePos", "ui/FrameHovered"):
                 self.assertFalse(syms.get(name, {}).get("ok"), name)
             self.assertEqual(bool(features.get("ui.character_editor.native")), build in NEW_CLIENTS)
+
+        def test_scroll_navigation(self):
+            if build not in NEW_CLIENTS:
+                self.skipTest("the older client has no creator grid or frame action")
+            raw = self.image.img
+
+            def rva(name):
+                if name.startswith("@"):
+                    pattern = self.doc["symbols"][name]["find"][0]["pattern"]
+                    for key in EXPECTED_CONSTS:
+                        pattern = pattern.replace("{" + key + ":d32}", "?? ?? ?? ??").replace("{" + key + ":d8}", "??")
+                    at, = self.image.find(pattern)
+                    return at
+                return self.symbols[name]["rva"]
+
+            def target(disp):
+                return disp + 4 + struct.unpack_from("<i", raw, disp)[0]
+
+            def code(at, pattern):
+                expected = bytes.fromhex(pattern)
+                self.assertEqual(raw[at:at+len(expected)], expected, hex(at))
+
+            # The stock grid starts navigation after ScrollLayoutBegin. It registers the node, not
+            # the frame, before checking the rectangle against the viewport. The shoulder bar does too.
+            grid = rva("ui/CustomizationOptionGrid")
+            nav = rva("ui/ScrollNavigation")
+            add = rva("ui/RegisterNavigationNode")
+            code(rva("ui/ScrollGamepadActive"), "48 8b 41 10 0f b6 40 01 c3")
+            self.assertEqual(target(grid + 0x95b), rva("ui/ScrollLayoutBegin"))
+            self.assertEqual(target(grid + 0x9a6), nav)
+            self.assertEqual(target(nav + 17) + 0x27, rva("@ui/ScrollNavigation.copy"))
+            code(grid + 0xb13, "48 8b 54 24 48 48 8b 0d")
+            self.assertEqual(target(grid + 0xb1b), rva("ui/UiApp"))
+            self.assertEqual(target(grid + 0xb20), add)
+            self.assertEqual(target(grid + 0xb2a), rva("ui/UiNodeRect"))
+            self.assertEqual(target(rva("ui/CustomizationTabBar") + 0x43a), add)
+            code(target(add + 9) + 0x5e, "48 8b 4b 08 48 8b 03 48 89 3c c8 48 ff 43 08")
+            self.assertEqual(target(grid + 0xfc1), rva("ui/FrameFocused"))
+            self.assertEqual(target(grid + 0xfd9), rva("@ui/CustomizationOptionGrid.clock"))
+            code(grid + 0xfdd, "ba 00 8c 86 47")  # 1.2 s
+
+            # A single scope over mixed-width rows. Type 6 shares the grid's direction handlers
+            # for buttons and stick, then searches by rectangle. Scroll end receives that rectangle.
+            finish = target(rva("@ui/ScrollNavigation.end") + 28)
+            code(finish + 0x350, "48 8b 8b 88 00 00 00 48 8b 0c f9 e8")
+            self.assertEqual(target(finish + 0x35c), rva("ui/UiNodeRect"))
+            move = target(finish + 0x2ae)
+            self.assertEqual(move + 0x57c, rva("@ui/ScrollNavigation.spatial"))
+            directions = target(move + 0x381)
+            for at in (directions + 0x6d4, directions + 0xa04):
+                handlers = struct.unpack_from("<7I", raw, at)
+                self.assertEqual(handlers[4], handlers[6])
+                self.assertNotEqual(handlers[4], handlers[3])
+            code(move + 0x5c1, "4d 2b 7d 40")  # last group excluded from the left/right rectangle search
+            code(move + 0x16c7, "49 f7 75 40")  # nonzero group width
+
+            # Action 0 on the page increments current_tab. The frame helper uses the same dispatcher,
+            # passing its third argument through to the event-consumption bit.
+            action = rva("ui/FrameAction")
+            code(action + 0xac, "44 88 75 bf 41 b8 10 00 00 00 40 88 75 c0")
+            dispatch = target(action + 0xc6)
+            code(dispatch + 0x33f, "41 80 7f 17 00 74 04 66 83 cb 02")
+            next_hint = rva("@ui/CustomizationPage.next")
+            self.assertEqual(target(next_hint - 4), grid)
+            self.assertEqual(target(next_hint + 0x100), dispatch)
+            code(next_hint + 0x11a, "48 ff 87 c0 00 00 00")
+            _, _, feats = self.Resolver(changed(self.image, [(action, b"\x90")]), self.doc).run()
+            self.assertFalse(feats["ui.character_editor.controller"])
+            self.assertTrue(feats["ui.character_editor.native"])
+            self.assertTrue(feats["ui.character_editor.presets"])
 
         def test_bar_layout(self):
             if build not in NEW_CLIENTS:
