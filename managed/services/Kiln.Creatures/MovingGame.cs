@@ -81,7 +81,8 @@ internal sealed unsafe class MovingGame : IMoveGame
     }
 
     private static readonly Creatures.OwnerKey StrollOwner = Creatures.OwnerKey.Named("kiln.creatures:moves");
-    private static readonly string[] StrollRadius = ["roamingSetup.minRadius", "roamingSetup.maxRadius"];
+    // no strolls, and off to the waypoint from any distance
+    private static readonly string[] MoveZeros = ["roamingSetup.minRadius", "roamingSetup.maxRadius", "guardSetup.startDistance"];
 
     // A real native owner: aggro_hold checks it at the first claim. Neither release may touch a mod's own hold.
     private static Creatures.OwnerKey _fightOwner;
@@ -184,12 +185,13 @@ internal sealed unsafe class MovingGame : IMoveGame
     public void Rouse(CreatureMove move) => new CreatureRef(move.Creature, move.Owner).Rouse();
 
     // The game looks whether an idle creature is due for a stroll before it looks at a guard order, and after a fight it
-    // always is. The move's own layer, so a mod's settings for the creature stay as they are.
+    // always is. And it takes a guard order up only from guardSetup.startDistance on (10 m on many enemies), so one at rest
+    // nearer to its waypoint never set off (kiln#513). The move's own layer: a mod's settings for the creature stay as they are.
     public void Stroll(CreatureMove move, bool may)
     {
         var ai = new CreatureRef(move.Creature, StrollOwner).Ai;
         if (may) ai.Reset();
-        else foreach (var path in StrollRadius) ai.Set(path, 0);
+        else foreach (var path in MoveZeros) ai.Set(path, 0);
     }
 
     public void Remember(CreatureMove move, EntityId target) => new CreatureRef(move.Creature, FightOwner).HoldThreat(target);

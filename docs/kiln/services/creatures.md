@@ -450,7 +450,8 @@ async Task GoRound(EntityId enemy, WorldPosition side, WorldPosition behind)
 | `NeedsClearLine` | A wall or closed door between it and the point prevents arrival. |
 | `Allies` | Allows a player's ally, such as a tamed beast. Otherwise a creature tamed on the way stops with `Cancelled`. |
 
-- A player must be near enough for the game to run the enemy AI. Kiln suppresses new strolls while it drives.
+- A player must be near enough for the game to run the enemy AI. Kiln suppresses new strolls while it drives,
+  and sets `guardSetup.startDistance` to 0, so the creature also sets off to a point nearer than that.
   A stroll already under way can delay the start. The clocks stop when game time stops.
 - Players, bosses, dead creatures and creatures without enemy AI are refused. At most 256 moves can run.
   A move needs a [creature control](creature-control.md) base lease. Another owner's base lease blocks it.
