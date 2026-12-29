@@ -88,11 +88,11 @@ enum: Apply, Update, End, Kick `0.2.74`
 - `FakeClientProp()`
 - `FakeClientProp(WorldPosition Min, WorldPosition Max, EntityId Entity = default(EntityId), bool Moving = false)`
 - `Deconstruct(out WorldPosition Min, out WorldPosition Max, out EntityId Entity, out bool Moving) -> void`
-- `Entity { get; init; } -> EntityId`
+- `Entity { get; init; } -> EntityId` — What a hit answers.
 - `Equals(TestKit.FakeClientProp other) -> bool`
-- `Max { get; init; } -> WorldPosition`
-- `Min { get; init; } -> WorldPosition`
-- `Moving { get; init; } -> bool`
+- `Max { get; init; } -> WorldPosition` — The box's highest corner, in world metres.
+- `Min { get; init; } -> WorldPosition` — The box's lowest corner, in world metres.
+- `Moving { get; init; } -> bool` — A moving or linked body, which staticOnly skips.
 - `static operator !=(TestKit.FakeClientProp left, TestKit.FakeClientProp right) -> bool`
 - `static operator ==(TestKit.FakeClientProp left, TestKit.FakeClientProp right) -> bool`
 

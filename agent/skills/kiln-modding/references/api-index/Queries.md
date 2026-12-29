@@ -90,10 +90,10 @@ enum: Unresolved, Blocked, PendingBudget, Candidate
 ## ClientRay `0.2.83` — A world-space segment in metres.
 - `ClientRay()`
 - `ClientRay(WorldPosition From, WorldPosition Direction, double Length)`
-- `Direction { get; init; } -> WorldPosition`
+- `Direction { get; init; } -> WorldPosition` — Which way it goes, in world space.
 - `static Down(WorldPosition from, double length) -> ClientRay` — Along the negative world Y axis.
-- `From { get; init; } -> WorldPosition`
-- `Length { get; init; } -> double`
+- `From { get; init; } -> WorldPosition` — Where the segment starts, in world metres.
+- `Length { get; init; } -> double` — How far it goes, in metres: above 0, at most 64.
 
 ## ClientRayMask `0.2.83` — Client collider layers.
 enum: None, World, Solid, WorldAndSolid
@@ -101,17 +101,17 @@ enum: None, World, Solid, WorldAndSolid
 ## ClientRayReading `0.2.83` — One client physics answer.
 - `ClientRayReading()`
 - `ClientRayReading(bool Ok, string? Reason, ClientRayMask Layer, WorldPosition Position, WorldPosition Normal, double Distance, double Length, EntityId Entity)`
-- `Distance { get; init; } -> double`
-- `Entity { get; init; } -> EntityId`
+- `Distance { get; init; } -> double` — From the start to `Position`, in metres.
+- `Entity { get; init; } -> EntityId` — What was hit.
 - `Free { get; } -> bool` — Known to be clear over the whole segment.
 - `Height { get; } -> double?` — Contact Y in world metres.
 - `Hit { get; } -> bool` — A known contact with a collider.
-- `Layer { get; init; } -> ClientRayMask`
-- `Length { get; init; } -> double`
-- `Normal { get; init; } -> WorldPosition`
-- `Ok { get; init; } -> bool`
-- `Position { get; init; } -> WorldPosition`
-- `Reason { get; init; } -> string?`
+- `Layer { get; init; } -> ClientRayMask` — What was hit, World or Solid.
+- `Length { get; init; } -> double` — The length that was asked for, in metres.
+- `Normal { get; init; } -> WorldPosition` — The surface's direction at the contact, one metre long.
+- `Ok { get; init; } -> bool` — The answer is known: a hit or a clear way.
+- `Position { get; init; } -> WorldPosition` — The contact, or the end of the segment when the way is clear, in world metres.
+- `Reason { get; init; } -> string?` — Why the answer is unknown.
 
 ## CropPart `0.2.50` — What an entity is to a planted crop (`Crops.Of`).
 enum: Unknown, None, Stage, Crop

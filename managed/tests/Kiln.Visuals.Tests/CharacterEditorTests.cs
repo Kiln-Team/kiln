@@ -929,6 +929,35 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void NativeTabs_BarberMore_RoutesRepeatedAdjustmentsToTheChosenTabInOrder()
+    {
+        var picks = new List<(int Tab, int Item)>();
+        var steps = new List<(int Tab, float Value)>();
+        for (var i = 0; i < 8; ++i)
+        {
+            var tab = i;
+            _subs.Add(CharacterEditor.SetTab(new EditorTab($"styles-{tab}", $"Styles {tab}",
+            [
+                new EditorChoiceRow("style", "Style", ["A", "B", "C"], 0, index => picks.Add((tab, index))),
+                new EditorSliderRow("amount", "Amount", 0f, 10f, 5f, Step: 0.5f, OnChange: v => steps.Add((tab, v))),
+            ], Order: tab)));
+        }
+
+        // More shares one native slot. Directional presses use the same row events as mouse clicks.
+        var mode = CharacterEditorNative.ModeBarber;
+        _host.EnqueueTabChanged(mode, 15, _owner, CharacterEditorRuntime.HashId("styles-7"));
+        _host.EnqueueRowAction(mode, _owner, "styles-7", "style", itemIndex: 2);
+        _host.EnqueueRowAction(mode, _owner, "styles-7", "style", itemIndex: 0);
+        _host.EnqueueRowAction(mode, _owner, "styles-7", "amount", slider: 4.5f);
+        _host.EnqueueRowAction(mode, _owner, "styles-7", "amount", slider: 5f);
+        _host.EnqueueRowAction(mode, _owner, "styles-5", "style", itemIndex: 1);
+        CharacterEditorRuntime.Pump();
+
+        Assert.Equal(new[] { (7, 2), (7, 0), (5, 1) }, picks);
+        Assert.Equal(new[] { (7, 4.5f), (7, 5f) }, steps);
+    }
+
+    [Fact]
     public void DedicatedServer_ReportsUnavailable_AndRefusesMutations()
     {
         _host.IsDedicatedServer = true;

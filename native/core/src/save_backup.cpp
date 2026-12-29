@@ -187,6 +187,8 @@ bool walk(const fs::path& dir, const std::string& prefix, bool recursive, const 
         const auto st = fs::symlink_status(p, ec);
         if (ec) return *why = native8(p) + " cannot be read (" + ec.message() + ")", false;
         if (fs::is_regular_file(st)) {
+            if (name.find(".removed-props.bin.before-restore-") != std::string::npos &&
+                dir.filename() == "regions" && dir.parent_path().filename() == "kiln.build") continue;
             if (!ends_with(name, ".kiln-tmp") && !ends_with(name, ".kiln-editor-lock")) out.emplace_back(rel, p);
         } else if (fs::is_directory(st) && recursive && !same_place(p, skip)) {
             if (!walk(p, rel, true, skip, most, out, why)) return false;
@@ -542,6 +544,8 @@ void say(const Env& env, Level l, const std::string& line) {
 // `kiln-transient` (`kiln/data/kiln.build/transient/<world>.bin/.log`) and `kiln-spawn` (`kiln/data/spawn/<world>.json`).
 constexpr const char* kWorldFileTransient = "kiln-transient";
 constexpr const char* kWorldFileSpawn = "kiln-spawn";
+// The list of removed props stays in entries, even when comparing it alongside worldFiles.
+constexpr const char* kRegions = "kiln-build-regions";
 
 std::string to_lower_ascii(std::string_view s) {
     std::string out(s);
@@ -578,6 +582,12 @@ std::string normalize_world_id(std::string_view stem) {
 
 std::string world_file_id(std::string_view label, std::string_view name) {
     if (name.find('/') != std::string_view::npos || !rel_ok(std::string(name))) return {};
+    if (label == kRegions) {
+        constexpr std::string_view suffix = ".removed-props.bin";
+        if (!name.ends_with(suffix)) return {};
+        const auto id = normalize_world_id(name.substr(0, name.size() - suffix.size()));
+        return id.size() == 32 ? id : std::string();
+    }
     const std::string low = to_lower_ascii(name);
     std::string_view stem;
     if (label == kWorldFileTransient) {
@@ -607,13 +617,17 @@ fs::path data_dir_of(const Env& env) {
 }
 
 bool list_world_files(const Env& env, const std::set<std::string>* filter_ids, std::vector<File>* out, uint64_t* bytes, size_t existing_files,
-                      std::string* why) {
+                      std::string* why, bool compare_lists = false) {
     const fs::path data = data_dir_of(env);
     if (data.empty()) return true;
-    const std::pair<const char*, fs::path> dirs[] = {
+    std::vector<std::pair<const char*, fs::path>> dirs = {
         {kWorldFileTransient, (data / "kiln.build" / "transient").lexically_normal()},
         {kWorldFileSpawn, (data / "spawn").lexically_normal()},
     };
+    if (compare_lists) {
+        for (const auto& folder : env.folders)
+            if (folder.label == kRegions) dirs.emplace_back(kRegions, folder.path);
+    }
     for (const auto& [label, dir] : dirs) {
         if (!followed_dir(dir) || same_place(dir, env.root)) continue;
         std::error_code ec;
@@ -1061,7 +1075,7 @@ std::vector<WorldLoss> would_lose_inner(const Env& env, const std::vector<std::s
     return out;
 }
 
-// The folder's newest backup that has `f` and `world_key`'s current per-world files (`kiln-transient`, `kiln-spawn`)
+// The folder's newest backup that has `f` and `world_key`'s current transient, spawn and removed-prop files
 // as they are now (same places, same bytes); empty: none. Older backups without `worldFiles` never cover a world.
 fs::path copied_before(const Env& env, const std::vector<Listed>& backups, const File& f, const std::string& world_key) {
     std::vector<File> live_wf;
@@ -1069,7 +1083,7 @@ fs::path copied_before(const Env& env, const std::vector<Listed>& backups, const
     std::string wf_why;
     if (!world_key.empty()) {
         const std::set<std::string> one{world_key};
-        if (!list_world_files(env, &one, &live_wf, &ignored, 0, &wf_why)) return {};
+        if (!list_world_files(env, &one, &live_wf, &ignored, 0, &wf_why, /*compare_lists=*/true)) return {};
     }
     std::string sha;
     std::vector<std::string> wf_shas(live_wf.size());
@@ -1096,12 +1110,16 @@ fs::path copied_before(const Env& env, const std::vector<Listed>& backups, const
             if (!e.is_object() || !e.contains("dir") || !e["dir"].is_string() || !e.contains("rel") || !e["rel"].is_string()) continue;
             if (world_file_id(e["dir"].get<std::string>(), e["rel"].get<std::string>()) == world_key) ++backed_count;
         }
+        for (const json& e : b.manifest["entries"]) {
+            if (e.is_object() && e.contains("dir") && e["dir"] == kRegions && e.contains("rel") && e["rel"].is_string() &&
+                world_file_id(kRegions, e["rel"].get_ref<const std::string&>()) == world_key) ++backed_count;
+        }
         if (backed_count != live_wf.size()) continue;
         bool wf_ok = true;
         for (size_t i = 0; i < live_wf.size(); ++i) {
             const File& wf = live_wf[i];
             bool found = false;
-            for (const json& e : wf_arr) {
+            for (const json& e : wf.label == kRegions ? b.manifest["entries"] : wf_arr) {
                 if (!e.is_object() || !e.contains("dir") || e["dir"] != wf.label || !e.contains("rel") || e["rel"] != wf.rel ||
                     !e.contains("size") || e["size"] != wf.size || !e.contains("sha256") || !e["sha256"].is_string())
                     continue;

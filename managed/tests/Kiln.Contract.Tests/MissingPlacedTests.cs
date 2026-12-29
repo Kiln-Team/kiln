@@ -579,6 +579,7 @@ public sealed unsafe class MissingPlacedTests : FakeTableTest
             WorldWithItems(WorldA, 4, StarGem);
             Items.Add(Refused(StarGem));
             StartServer(WorldA, 5);
+            _step += 120 - _step % 100;  // the tests share the counter: away from the next ~4 s try (a step ending in 17)
             Run(5);
             Assert.Empty(RefusedLines());
             Assert.Equal(1, asked);  // not asked at every step

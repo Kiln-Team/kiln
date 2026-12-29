@@ -31,6 +31,7 @@ pub mod archive;
 pub mod editor_look;
 pub mod editor_storage;
 pub mod profile_saves;
+mod props;
 pub mod transfer;
 pub mod voxel_envelope;
 
@@ -523,8 +524,8 @@ pub(super) fn files_of(d: &SaveDir) -> Result<Vec<(String, PathBuf)>> {
 fn files_of_checked(d: &SaveDir, guarded: bool) -> Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     walk(&d.path, "", d.recursive, guarded, &mut out)?;
-    if d.label == "kiln-build-regions" {
-        out.retain(|(rel, _)| !is_removed_props_aside(rel));
+    if d.label == props::LABEL {
+        out.retain(|(rel, _)| !props::is_aside(rel));
     }
     // Of Steam's remote/ only the top folder is read (`backup/` holds the game's rolling copies) and (0.2.0-dev.33.33)
     // its old copies: the game has Steam forget them, so no cloud and no other PC has them.
@@ -1160,25 +1161,24 @@ pub(super) fn world_file_dir(kiln_root: Option<&Path>, saves: &[SaveDir], label:
     Ok(None)
 }
 
-// 33.43 already stores these in the regular regions entries. Keep that format so earlier clients
-// restore them too, but protect the live file just like transient and spawn data during a restore.
-fn removed_props_world(label: &str, name: &str) -> Option<String> {
-    if label != "kiln-build-regions" { return None; }
-    let guid = name.strip_suffix(".removed-props.bin")?;
-    normalize_world_id(guid).filter(|id| id.len() == 32)
+// A primary save can name its world. A rolling or migrated copy may belong to another world.
+fn primary_world(rel: &str) -> Option<archive::SlotIdentity> {
+    if rel.split('/').any(|s| s.eq_ignore_ascii_case("backup") || s.eq_ignore_ascii_case(OLD_COPIES_FOLDER)) {
+        return None;
+    }
+    archive::classify_save_file(rel.rsplit('/').next()?)
+        .filter(|slot| slot.is_primary && slot.kind == archive::ArchiveKind::World)
 }
 
-fn is_removed_props_aside(name: &str) -> bool {
-    name.split_once(".before-restore-").is_some_and(|(file, _)| removed_props_world("kiln-build-regions", file).is_some())
-}
-
+// A complete copy can omit a file that exists today. Keep removed-prop lists in the normal
+// regions folder and only scan for them alongside a complete world's transient and spawn data.
 fn restore_world_files(
     kiln_root: Option<&Path>,
     saves: &[SaveDir],
     worlds: &std::collections::BTreeSet<String>,
 ) -> Result<Vec<(String, String, PathBuf)>> {
     let mut files = collect_world_files(kiln_root, saves, Some(worlds), true)?;
-    let label = "kiln-build-regions";
+    let label = props::LABEL;
     let dir = match kiln_root {
         Some(game) => restore_path(game, kiln_restore_folder(label).unwrap())?,
         None => match saves.iter().find(|d| d.label == label) {
@@ -1194,12 +1194,9 @@ fn restore_world_files(
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
-        if !removed_props_world(label, &name).is_some_and(|id| worlds.contains(&id)) { continue; }
+        if !props::world(&name).is_some_and(|id| worlds.contains(&id)) { continue; }
         let path = entry.path();
-        let md = std::fs::symlink_metadata(&path)?;
-        if crate::util::is_link_path(&path, &md) || !md.is_file() {
-            return Err(Error::new(ErrorCode::Refused, format!("not a regular world file: {}", path.display())));
-        }
+        props::regular_file(&path)?;
         files.push((label.into(), name, path));
     }
     files.sort();
@@ -1400,7 +1397,7 @@ fn worlds_in_backup(backup_dir: &Path, entries: &[BackupEntry], world_files: &[B
                 }
             }
             "kiln-worldtables" | "kiln-build-regions" => {
-                if let Some(id) = removed_props_world(&e.dir, &e.rel) {
+                if e.dir == props::LABEL && let Some(id) = props::world(&e.rel) {
                     ids.insert(id);
                 } else if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
                     && let Some(id) = normalize_world_id(stem)
@@ -1408,11 +1405,8 @@ fn worlds_in_backup(backup_dir: &Path, entries: &[BackupEntry], world_files: &[B
                     ids.insert(id);
                 }
             }
-            dir if !dir.starts_with("kiln-") && !is_old_copy_entry(dir, &e.rel) => {
-                let basename = e.rel.rsplit('/').next().unwrap_or(&e.rel);
-                if let Some(ident) = archive::classify_save_file(basename)
-                    && ident.kind == archive::ArchiveKind::World
-                {
+            dir if !dir.starts_with("kiln-") => {
+                if let Some(ident) = primary_world(&e.rel) {
                     if ident.format == archive::SlotFormat::LegacyHex
                         && let Some(id) = normalize_world_id(&ident.slot_key)
                     {
@@ -1456,8 +1450,8 @@ pub(super) fn backup_lock(dirs: &DataDirs, install: &GameInstall) -> Result<crat
         "a save backup or restore is already in progress; wait for it to finish")
 }
 
-/// `restore` from explicit save folders (the running check stays). Only manifest entries are replaced: older backups
-/// without Kiln world records leave those records untouched. Absolute manifest origins never select a destination.
+/// `restore` from explicit save folders (the running check stays). Complete world backups also set aside
+/// missing lists. Older manifests only replace listed entries. Absolute origins never select a destination.
 pub fn restore_to(dirs: &DataDirs, install: &GameInstall, saves: &[SaveDir], backup_id: &str) -> Result<()> {
     restore_to_outcome(dirs, install, saves, backup_id).map(|_| ())
 }
@@ -1520,6 +1514,7 @@ pub(super) fn restore_in_protect(
     // Check every path and backup before touching any destination. Known Kiln labels are rooted in this game even
     // when that folder has disappeared; other labels must still have an authorized SaveDir.
     for e in &m.entries {
+        if e.dir == props::LABEL && props::is_aside(&e.rel) { continue; }
         backup_relative(&e.dir)?;
         if e.dir.contains('/') { return Err(Error::new(ErrorCode::Schema, "bad backup folder label")); }
         let src = restore_path(&dir, &format!("{}/{}", e.dir, e.rel))?;
@@ -1544,8 +1539,7 @@ pub(super) fn restore_in_protect(
         if sha != e.sha256 || size != e.size {
             return Err(Error::new(ErrorCode::HashMismatch, format!("backup {backup_id}: {}/{} is damaged", e.dir, e.rel)));
         }
-        let keep_aside = removed_props_world(&e.dir, &e.rel).is_some();
-        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside });
+        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: false });
     }
     let world_files_omitted = match &m.world_files {
         Some(wf) => {
@@ -1572,8 +1566,12 @@ pub(super) fn restore_in_protect(
             }
             let worlds = worlds_in_backup(&dir, &m.entries, wf);
             if !worlds.is_empty() {
-                for (_, _, live_path) in restore_world_files(store.kiln_root, saves, &worlds)? {
+                for (label, _, live_path) in restore_world_files(store.kiln_root, saves, &worlds)? {
                     if !targets.contains(&path_key(&live_path)) {
+                        // Explicit save folders may not include the regions folder. The safety backup needs it too.
+                        if label == props::LABEL && !before_dirs.iter().any(|d| d.label == label) {
+                            before_dirs.push(SaveDir { label, path: live_path.parent().unwrap().into(), steam_id: None, recursive: false });
+                        }
                         asides.push(live_path);
                     }
                 }
@@ -1703,7 +1701,7 @@ fn cleanup_restore_temps(dir: &Path) {
 /// Stage and verify the whole restore first, then retain originals until every replacement succeeded.
 /// An ordinary copy/rename failure rolls back all replacements, including files that did not exist before.
 #[cfg(test)]
-pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<()> {
+pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)], omitted: &[PathBuf]) -> Result<()> {
     let installs: Vec<RestoreInstall> = plan
         .iter()
         .map(|(src, target, sha256, size)| RestoreInstall {
@@ -1714,7 +1712,7 @@ pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<
             keep_aside: false,
         })
         .collect();
-    restore_files_with_aside(&installs, &[]).map(|_| ())
+    restore_files_with_aside(&installs, omitted).map(|_| ())
 }
 
 /// All-or-nothing atomic restore for both regular save entries and per-world files (`kiln-transient`, `kiln-spawn`).
@@ -1732,7 +1730,9 @@ pub(super) fn restore_files(plan: &[(PathBuf, PathBuf, String, u64)]) -> Result<
 /// 3. Move staged world files (`keep_aside == true`) into place via no-replace rename and flush all touched folders.
 /// 4. Remove temporary `.kiln-restore-*.kiln-tmp` files ONLY; `<name>.before-restore-<stamp>` files stay permanently.
 ///
-/// Returns the sorted host paths of live world files moved aside in Phase 1.
+/// Removed-prop lists use the same transaction. Missing lists move in Phase 1. Present lists are regular
+/// entries in Phase 2, so the live name never disappears. Each distinct original is kept once by digest.
+/// Returns the sorted host paths of newly retained originals.
 /// Any error rolls back Phase 3 -> Phase 2 -> Phase 1 in reverse order and cleans up staged files and new directories.
 pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[PathBuf]) -> Result<Vec<String>> {
     let tag = hash::hex(&crate::util::random_bytes::<16>()?);
@@ -1804,7 +1804,14 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
         for target in asides {
             match std::fs::symlink_metadata(target) {
                 Ok(m) if m.is_file() && !crate::util::is_link_path(target, &m) => {
-                    let aside = choose_aside_path(target, &aside_stamp, &mut reserved_asides)?;
+                    let aside = if props::list_name(target).is_some() {
+                        // A verified copy may already exist. Keep a private rollback name until commit.
+                        props::aside(target, None)?.unwrap_or_else(|| {
+                            target.with_file_name(format!(".kiln-restore-{tag}-rm-{}.original.kiln-tmp", aside_ops.len()))
+                        })
+                    } else {
+                        choose_aside_path(target, &aside_stamp, &mut reserved_asides)?
+                    };
                     aside_ops.push(AsideFile { target: target.clone(), aside, moved: false });
                 }
                 Ok(_) => return Err(Error::new(ErrorCode::Refused, "set-aside world file is not a regular file")),
@@ -1824,7 +1831,10 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
             }
             crate::util::rename_no_replace_new(&a.target, &a.aside)?;
             a.moved = true;
-            if let Some(p) = a.target.parent() { touched_parents.insert(p.to_path_buf()); }
+            if let Some(p) = a.target.parent() {
+                touched_parents.insert(p.to_path_buf());
+                if props::list_name(&a.target).is_some() { crate::durable::flush_dir(p)?; }
+            }
         }
         for f in files.iter_mut().filter(|f| f.keep_aside && !f.original.as_os_str().is_empty()) {
             #[cfg(test)]
@@ -1843,7 +1853,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
         // Phase 2: replace all regular entries (keep_aside == false) with zero missing-file window.
         #[cfg(test)]
         let mut entry_step = 0usize;
-        for f in files.iter_mut().filter(|f| !f.keep_aside) {
+        for (f, item) in files.iter_mut().zip(installs).filter(|(f, _)| !f.keep_aside) {
             #[cfg(test)]
             if tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(entry_step)) {
                 return Err(Error::new(ErrorCode::Io, "injected restore replacement failure"));
@@ -1852,7 +1862,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
             tests::check_fault(tests::RestoreStep::EntryMoveOrig(entry_step))?;
             match std::fs::symlink_metadata(&f.target) {
                 Ok(m) if m.is_file() && !crate::util::is_link_path(&f.target, &m) => {
-                    preserve_original(&f.target, &f.original)?;
+                    props::preserve(&f.target, &mut f.original, &item.sha256)?;
                     f.moved = true;
                     #[cfg(windows)]
                     if m.permissions().readonly() {
@@ -1975,7 +1985,7 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
         let _ = std::fs::remove_file(&f.staged);
         // Remove temporary `.original.kiln-tmp` for regular entries unless rollback failed to put it back
         // or the folder could not be flushed; NEVER delete `keep_aside` (`*.before-restore-*`) copies.
-        if !f.keep_aside && !f.original_needed_for_recovery && flushed {
+        if !f.keep_aside && !f.original_needed_for_recovery && flushed && (run.is_err() || props::temporary(&f.original)) {
             #[cfg(windows)]
             let _ = crate::util::make_writable(&f.original);
             let _ = std::fs::remove_file(&f.original);
@@ -1986,6 +1996,12 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
         }
     }
     if run.is_ok() {
+        if flushed {
+            for a in aside_ops.iter().filter(|a| a.moved && props::temporary(&a.aside)) {
+                let _ = crate::util::make_writable(&a.aside);
+                let _ = std::fs::remove_file(&a.aside);
+            }
+        }
         for p in &touched_parents {
             cleanup_restore_temps(p);
         }
@@ -1999,12 +2015,12 @@ pub(super) fn restore_files_with_aside(installs: &[RestoreInstall], asides: &[Pa
     run?;
     let mut moved_asides: Vec<String> = aside_ops
         .iter()
-        .filter(|a| a.moved)
+        .filter(|a| a.moved && !props::temporary(&a.aside))
         .map(|a| a.aside.display().to_string())
         .chain(
             files
                 .iter()
-                .filter(|f| f.keep_aside && f.moved)
+                .filter(|f| f.moved && !props::temporary(&f.original))
                 .map(|f| f.original.display().to_string()),
         )
         .collect();
@@ -2226,8 +2242,8 @@ pub fn server_backups(backup_dir: &Path, server_id: &str) -> Vec<(PathBuf, SaveB
 
 /// Restores one of them over `saves` ([`server_backup_dirs`]); the caller checked that the server is stopped. Every path
 /// and file is checked first, what it replaces is backed up into the same set (reason restore, returned), and the files
-/// are replaced all together or not at all, as a client's restore. Only the backup's files are written: a file the
-/// backup does not have stays.
+/// are replaced all together or not at all, as a client's restore. A complete world backup also sets aside
+/// removed-prop, transient and spawn files that were absent when the backup was made.
 /// `stopped` is asked again once the set's lock is held (a start takes it too, [`backup_server_before_start`],
 /// [`note_server_start_with_mods`]): a server that started since the caller's check is not written under.
 pub fn restore_server(backup_dir: &Path, server_id: &str, saves: &[SaveDir], backup_id: &str, stopped: &dyn Fn() -> Result<()>)
@@ -3331,7 +3347,7 @@ mod tests {
         let plan: Vec<_> = [&target, &new, &root.join("last")].into_iter()
             .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"old bytes"), 9)).collect();
         RESTORE_FAIL_AT.with(|n| n.set(Some(2)));
-        let result = restore_files(&plan);
+        let result = restore_files(&plan, &[]);
         RESTORE_FAIL_AT.with(|n| n.set(None));
         assert!(result.is_err());
         assert_eq!(std::fs::read(&target).unwrap(), b"current bytes");
@@ -3358,14 +3374,14 @@ mod tests {
             let plan: Vec<_> = [&world, &info, &new].into_iter()
                 .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"restored"), 8)).collect();
             set_restore_fault(step, RestoreFaultKind::PowerCut);
-            assert!(is_power_cut(&restore_files(&plan).unwrap_err()), "{step:?}");
+            assert!(is_power_cut(&restore_files(&plan, &[]).unwrap_err()), "{step:?}");
             clear_restore_fault();
             for (path, was) in [(&world, &b"current world"[..]), (&info, &b"current info"[..])] {
                 let now = std::fs::read(path).unwrap_or_else(|e| panic!("{step:?}: {} is gone: {e}", path.display()));
                 assert!(now == was || now == b"restored", "{step:?}: {} holds {now:?}", path.display());
             }
             assert!(std::fs::read(&new).map_or(true, |c| c == b"restored"), "{step:?}");
-            restore_files(&plan).unwrap();
+            restore_files(&plan, &[]).unwrap();
             for path in [&world, &info, &new] { assert_eq!(std::fs::read(path).unwrap(), b"restored"); }
             let staged: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten()
                 .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -4042,6 +4058,74 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    fn fresh(what: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("kiln-saves-{what}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        root
+    }
+
+    fn holds(dir: &Path, content: &[u8]) -> bool {
+        std::fs::read_dir(dir).unwrap().flatten().any(|e| std::fs::read(e.path()).is_ok_and(|c| c == content))
+    }
+
+    #[test]
+    fn removed_props_rollback_and_retry_keep_both_versions_after_a_cut() {
+        let root = fresh("props-recovery");
+        let src = root.join("backup");
+        std::fs::write(&src, b"old").unwrap();
+        for (i, cut) in [None, Some(RestoreStep::EntryInstall(0)), Some(RestoreStep::EntryInstalled(0))].into_iter().enumerate() {
+            let dir = root.join(i.to_string()).join("kiln/data/kiln.build/regions");
+            std::fs::create_dir_all(&dir).unwrap();
+            let a = dir.join("aaaa1111-2222-3333-4444-555555555555.removed-props.bin");
+            let b = dir.join("bbbb1111-2222-3333-4444-555555555555.removed-props.bin");
+            std::fs::write(&a, b"new").unwrap();
+            std::fs::write(&b, b"omitted").unwrap();
+            let plan = [a.clone(), root.join("world0.ksd")].map(|target| (src.clone(), target, hash::sha256_hex(b"old"), 3));
+            if let Some(step) = cut {
+                set_restore_fault(step, RestoreFaultKind::PowerCut);
+            } else {
+                RESTORE_FAIL_AT.with(|n| n.set(Some(1)));
+            }
+            let failed = restore_files(&plan, std::slice::from_ref(&b)).unwrap_err();
+            RESTORE_FAIL_AT.with(|n| n.set(None));
+            assert_eq!(is_power_cut(&failed), cut.is_some());
+            if cut.is_none() {
+                assert_eq!(std::fs::read(&a).unwrap(), b"new");
+                assert_eq!(std::fs::read(&b).unwrap(), b"omitted");
+                assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+            }
+            let omitted = if b.exists() { vec![b.clone()] } else { vec![] };
+            restore_files(&plan, &omitted).unwrap();
+            assert_eq!(std::fs::read(&a).unwrap(), b"old");
+            assert!(!b.exists());
+            assert!(holds(&dir, b"new") && holds(&dir, b"omitted"));
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "one live list and two originals");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn removed_props_server_backup_uses_world_records_and_refuses_a_non_file() {
+        let (root, server, backups, saves) = server_fixture("props");
+        let (guid, compact) = ("aaaa1111-2222-3333-4444-555555555555", "AAAA1111222233334444555555555555");
+        let data = server.join("kiln/data");
+        let table = data.join("worldtables/worlds").join(format!("{compact}.json"));
+        std::fs::create_dir_all(table.parent().unwrap()).unwrap();
+        std::fs::write(&table, b"{}").unwrap();
+        let store = server_store(&backups, "lab");
+        let saved = backup_into(&store, &saves, BackupReason::Manual, None, None, None).unwrap();
+        let list = data.join("kiln.build/regions").join(format!("{guid}.removed-props.bin"));
+        std::fs::create_dir_all(&list).unwrap();
+        assert_eq!(restore_in(&store, &saves, &saved.id).unwrap_err().code, ErrorCode::Refused);
+        std::fs::remove_dir(&list).unwrap();
+        std::fs::write(&list, b"new").unwrap();
+        restore_in(&store, &saves, &saved.id).unwrap();
+        assert!(!list.exists());
+        assert!(holds(list.parent().unwrap(), b"new"));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn a_restore_that_cannot_roll_back_keeps_the_replaced_file() {
         let root = std::env::temp_dir().join(format!("kiln-saves-restore-stuck-{}", std::process::id()));
@@ -4056,7 +4140,7 @@ mod tests {
             .map(|p| (src.clone(), p.clone(), hash::sha256_hex(b"restored"), 8)).collect();
         RESTORE_FAIL_AT.with(|n| n.set(Some(1)));
         ROLLBACK_FAILS.with(|f| f.set(true));
-        let failed = restore_files(&plan).unwrap_err();
+        let failed = restore_files(&plan, &[]).unwrap_err();
         RESTORE_FAIL_AT.with(|n| n.set(None));
         ROLLBACK_FAILS.with(|f| f.set(false));
         assert!(failed.message.contains("needs recovery"), "{failed:?}");
@@ -4085,7 +4169,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(500));
             drop(held);
         });
-        restore_files(&[(src, world.clone(), hash::sha256_hex(b"restored"), 8)]).unwrap();
+        restore_files(&[(src, world.clone(), hash::sha256_hex(b"restored"), 8)], &[]).unwrap();
         reader.join().unwrap();
         assert_eq!(std::fs::read(&world).unwrap(), b"restored");
         std::fs::remove_dir_all(root).unwrap();

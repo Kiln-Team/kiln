@@ -302,6 +302,7 @@ and returns the number of terrain chunks released. It spawns nothing. The origin
 outside a base.
 
 Keep `<world GUID>.removed-props.bin` beside the kept chunks when moving the world. Single-world exports include it.
+Restoring an older backup should bring back the trees that were standing when you made it.
 On a game build without `build.prop_reset_keep`, Kiln logs that at startup and the game handles the reset as usual.
 
 **Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole

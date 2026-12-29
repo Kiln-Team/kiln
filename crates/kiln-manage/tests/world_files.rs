@@ -217,6 +217,45 @@ fn empty_world_files_sets_aside_t1_files_while_missing_field_leaves_them_alone()
 }
 
 #[test]
+fn older_manifests_restore_listed_props_without_inferring_a_missing_list() {
+    let fx = Fx::new("old-props");
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"T0"));
+    let regions = fx.install.path.join("kiln/data/kiln.build/regions");
+    let name = format!("{WORLD_A}.removed-props.bin");
+    let list = regions.join(&name);
+    let old_backup = || {
+        let b = saves::backup_from(&fx.dirs, &fx.install, &fx.save_dirs(), BackupReason::Manual, None, None).unwrap();
+        let path = saves::backup_root(&fx.dirs, &fx.install, None).join(&b.id).join(saves::BACKUP_JSON);
+        let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(m.as_object_mut().unwrap().remove("worldFiles"), Some(serde_json::json!([])));
+        std::fs::write(path, serde_json::to_vec(&m).unwrap()).unwrap();
+        b.id
+    };
+    let absent = old_backup();
+    fx.put(&list, b"earlier");
+    let listed = old_backup();
+    fx.put(&list, b"later");
+    fx.put(&fx.transient(&format!("{WORLD_A}.log")), b"live journal");
+    let restore = |id: &str| saves::restore_to_outcome(&fx.dirs, &fx.install, &fx.raw_save_dirs(), id).unwrap();
+    let unchanged = restore(&absent);
+    assert!(unchanged.world_files_omitted && unchanged.world_files_aside.is_empty());
+    assert_eq!(std::fs::read(&list).unwrap(), b"later");
+
+    // A 33.43 list is an ordinary regions entry. Its rescue copy stays beside it, named by content.
+    let restored = restore(&listed);
+    let rescue = regions.join(format!("{name}.before-restore-{}", kiln_manage::hash::sha256_hex(b"later")));
+    assert!(restored.world_files_omitted);
+    assert_eq!(restored.world_files_aside, [rescue.display().to_string()]);
+    assert_eq!(std::fs::read(&rescue).unwrap(), b"later");
+    assert_eq!(std::fs::read(&list).unwrap(), b"earlier");
+    fx.put(&list, b"later");
+    assert!(restore(&listed).world_files_aside.is_empty());
+    assert_eq!(fx.aside_files(&regions, &name), [rescue]);
+    assert_eq!(std::fs::read(&list).unwrap(), b"earlier");
+    assert_eq!(std::fs::read(fx.transient(&format!("{WORLD_A}.log"))).unwrap(), b"live journal");
+}
+
+#[test]
 fn single_world_backup_only_sets_aside_that_worlds_files() {
     let fx = Fx::new("single-world");
     // Put world A ONLY in a core new-build / missing-content style backup with empty worldFiles.
@@ -294,6 +333,39 @@ fn server_mods_off_backup_tracks_and_restores_world_files() {
     assert_eq!(std::fs::read(savegame.join("world0.ksd")).unwrap(), sv2c_world(WORLD_A_BYTES, b"S-T0"));
     assert_eq!(std::fs::read(srv.join(format!("kiln/data/kiln.build/transient/{WORLD_A}.bin"))).unwrap(), b"S-T0-bin");
     assert_eq!(std::fs::read(srv.join(format!("kiln/data/spawn/{WORLD_A}.json"))).unwrap(), br#"{"s":0}"#);
+}
+
+#[test]
+fn an_archive_uses_its_verified_primary_even_if_the_optional_guid_is_missing() {
+    let fx = Fx::new("primary-props");
+    let slot = fx.remote.join("3ad85aea");
+    fx.put(&slot, &sv2c_world(WORLD_A_BYTES, b"primary"));
+    fx.put(&fx.remote.join("3ad85aea-1"), &sv2c_world(WORLD_B_BYTES, b"rolling"));
+    let res = saves::archive::archive_slot_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), slot.to_str().unwrap(), "A", None, false, &|| Ok(false),
+    ).unwrap();
+    let id = &res.archive.id;
+    let manifest = saves::archive::archives_root(&fx.dirs, &fx.install).join(id).join("archive.json");
+    let mut m: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest).unwrap()).unwrap();
+    let list = |world: &str| fx.install.path.join(format!("kiln/data/kiln.build/regions/{world}.removed-props.bin"));
+    fx.put(&list(WORLD_A), b"A");
+    fx.put(&list(WORLD_B), b"B");
+    let restore = || saves::archive::restore_archive_in(
+        &fx.dirs, &fx.install, &fx.raw_save_dirs(), id, Some("3ad85aea"), true, &|| Ok(false),
+    );
+    // A GUID copied from a rolling save must not redirect the restore to that world's list.
+    m["entityGuid"] = serde_json::json!(WORLD_B);
+    std::fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    assert_eq!(restore().unwrap_err().code, kiln_manage::ErrorCode::Schema);
+    assert_eq!(std::fs::read(list(WORLD_A)).unwrap(), b"A");
+    assert_eq!(std::fs::read(list(WORLD_B)).unwrap(), b"B");
+    m.as_object_mut().unwrap().remove("entityGuid");
+    std::fs::write(&manifest, serde_json::to_vec(&m).unwrap()).unwrap();
+    let restored = restore().unwrap();
+    assert!(!list(WORLD_A).exists());
+    assert_eq!(restored.world_files_aside.len(), 1);
+    assert_eq!(std::fs::read(&restored.world_files_aside[0]).unwrap(), b"A");
+    assert_eq!(std::fs::read(list(WORLD_B)).unwrap(), b"B");
 }
 
 #[test]

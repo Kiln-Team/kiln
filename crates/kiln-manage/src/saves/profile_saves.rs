@@ -12,7 +12,7 @@ use super::archive::{ArchiveKind, SlotFormat, classify_save_file, is_managed_sav
 use super::{
     BackupReason, CHARACTER_ITEMS, SaveDir, WORLD_FILE_SPAWN, WORLD_FILE_TRANSIENT, active_profile, backup_into,
     backup_lock, backup_relative, client_store, collect_world_files, copy_verified, files_of, kiln_restore_folder,
-    new_build_lock, normalize_world_id, preserve_original, prune_in, restore_path, rfc3339, verify_transient_pairs,
+    new_build_lock, normalize_world_id, props, prune_in, restore_path, rfc3339, verify_transient_pairs,
     with_kiln_world_dirs, world_file_id, world_file_restore_folder,
 };
 use crate::engine_mods::refuse_symlink_path;
@@ -783,7 +783,7 @@ fn worlds_in_set(stash: &Path, entries: &[SaveSetEntry]) -> (BTreeSet<String>, b
                 }
             }
             "kiln-worldtables" | "kiln-build-regions" => {
-                if let Some(id) = super::removed_props_world(&e.dir, &e.rel) {
+                if e.dir == props::LABEL && let Some(id) = props::world(&e.rel) {
                     ids.insert(id);
                 } else if let Some(stem) = e.rel.strip_suffix(".json").or_else(|| e.rel.strip_suffix(".JSON"))
                     && let Some(id) = normalize_world_id(stem)
@@ -872,6 +872,7 @@ fn apply_set_to_live(
 
     if let (Some(stash), Some(m)) = (to_stash_dir, to_manifest) {
         for e in &m.entries {
+            if e.dir == props::LABEL && props::is_aside(&e.rel) { continue; }
             let src = restore_path(stash, &format!("{}/{}", e.dir, e.rel))?;
             refuse_symlink_path(stash, &src)?;
             let target = if let Some(kiln_rel) = kiln_restore_folder(&e.dir) {
@@ -1015,12 +1016,13 @@ fn apply_set_to_live(
             #[cfg(test)]
             super::tests::check_fault(super::tests::RestoreStep::AsideMove(i))?;
             let parent = target.parent().ok_or_else(|| Error::invalid("live file has no parent"))?;
-            let backup = parent.join(format!(".kiln-swap-{tag}-rm-{i}.kiln-tmp"));
+            let backup = props::aside(target, None)?.unwrap_or_else(|| parent.join(format!(".kiln-swap-{tag}-rm-{i}.kiln-tmp")));
             removed_files.push(RemovedLiveFile { target: target.clone(), backup: backup.clone(), moved: false });
             if std::fs::symlink_metadata(target).is_ok_and(|m| m.is_file()) {
                 crate::util::rename_no_replace_new(target, &backup)?;
                 removed_files.last_mut().unwrap().moved = true;
                 touched_parents.insert(parent.to_path_buf());
+                if !props::temporary(&backup) { crate::durable::flush_dir(parent)?; }
             }
         }
 
@@ -1031,19 +1033,19 @@ fn apply_set_to_live(
         }
 
         // 3. Rename incoming staged files into place with zero missing-file window.
-        for (_i, f) in staged_files.iter_mut().enumerate() {
+        for (i, f) in staged_files.iter_mut().enumerate() {
             #[cfg(test)]
-            if super::tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(_i)) {
+            if super::tests::RESTORE_FAIL_AT.with(|n| n.get() == Some(i)) {
                 return Err(Error::new(ErrorCode::Io, "injected swap replacement failure"));
             }
             #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::EntryMoveOrig(_i))?;
+            super::tests::check_fault(super::tests::RestoreStep::EntryMoveOrig(i))?;
             if let Some(p) = f.target.parent() {
                 touched_parents.insert(p.to_path_buf());
             }
             match std::fs::symlink_metadata(&f.target) {
                 Ok(m) if m.is_file() => {
-                    preserve_original(&f.target, &f.original)?;
+                    props::preserve(&f.target, &mut f.original, &plan[i].2)?;
                     f.moved = true;
                     #[cfg(windows)]
                     if m.permissions().readonly() {
@@ -1056,11 +1058,11 @@ fn apply_set_to_live(
                 Err(e) => return Err(e.into()),
             }
             #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::EntryInstall(_i))?;
+            super::tests::check_fault(super::tests::RestoreStep::EntryInstall(i))?;
             crate::util::rename_replace_new(&f.staged, &f.target)?;
             f.installed = true;
             #[cfg(test)]
-            super::tests::check_fault(super::tests::RestoreStep::EntryInstalled(_i))?;
+            super::tests::check_fault(super::tests::RestoreStep::EntryInstalled(i))?;
         }
         Ok(())
     })();
@@ -1121,7 +1123,7 @@ fn apply_set_to_live(
     for f in &staged_files {
         let _ = crate::util::make_writable(&f.staged);
         let _ = std::fs::remove_file(&f.staged);
-        if !f.original_needed_for_recovery && flushed {
+        if !f.original_needed_for_recovery && flushed && (run.is_err() || props::temporary(&f.original)) {
             let _ = crate::util::make_writable(&f.original);
             let _ = std::fs::remove_file(&f.original);
             #[cfg(windows)]
@@ -1133,7 +1135,7 @@ fn apply_set_to_live(
     if run.is_ok() {
         if flushed {
             for r in &removed_files {
-                if r.moved {
+                if r.moved && props::temporary(&r.backup) {
                     let _ = crate::util::make_writable(&r.backup);
                     let _ = std::fs::remove_file(&r.backup);
                 }
@@ -2767,6 +2769,33 @@ mod tests {
 
     fn count_backups(env: &TempEnv) -> usize {
         crate::saves::backups(&env.dirs, &env.install).unwrap().len()
+    }
+
+    #[test]
+    fn removed_props_survive_an_interrupted_switch_and_its_retry() {
+        let (env, own) = two_worlds("props-cut");
+        let regions = env.install.path.join("kiln/data/kiln.build/regions");
+        let list = regions.join("aaaa1111-2222-3333-4444-555555555555.removed-props.bin");
+        std::fs::create_dir_all(&regions).unwrap();
+        std::fs::write(&list, b"shared").unwrap();
+        CRASH_MID_SWAP.with(|c| c.set(true));
+        assert_eq!(switch(&env, &own).unwrap_err().message, "SIMULATED_MID_SWAP_CRASH");
+        assert!(!list.exists());
+        assert!(recover(&env).unwrap().is_some());
+        assert_eq!(std::fs::read(&list).unwrap(), b"shared");
+        switch(&env, &own).unwrap();
+        assert!(!list.exists());
+        assert_eq!(std::fs::read_dir(&regions).unwrap().count(), 1);
+        assert!(found_in(&regions, b"shared"));
+        std::fs::write(&list, b"own").unwrap();
+        // Regions sort before Steam, so the incoming list is installed before this cut.
+        cut_after(RestoreStep::EntryInstalled(0));
+        assert!(is_power_cut(&switch(&env, &SaveOwner::Shared).unwrap_err()));
+        assert!(recover(&env).unwrap().is_some());
+        assert_eq!(std::fs::read(&list).unwrap(), b"shared");
+        switch(&env, &own).unwrap();
+        assert_eq!(std::fs::read(&list).unwrap(), b"own");
+        assert_eq!(std::fs::read_dir(&regions).unwrap().count(), 3);
     }
 
     #[test]

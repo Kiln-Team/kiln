@@ -18,6 +18,9 @@ public enum ClientRayMask
 }
 
 /// <summary>A world-space segment in metres. Direction is normalized for you. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+/// <param name="From">Where the segment starts, in world metres.</param>
+/// <param name="Direction">Which way it goes, in world space. Any length but zero.</param>
+/// <param name="Length">How far it goes, in metres: above 0, at most 64.</param>
 public readonly record struct ClientRay(WorldPosition From, WorldPosition Direction, double Length)
 {
     /// <summary>Along the negative world Y axis.</summary>
@@ -27,6 +30,14 @@ public readonly record struct ClientRay(WorldPosition From, WorldPosition Direct
 /// <summary>One client physics answer. Check Ok before reading the layer. Position is the world-space contact
 /// in metres, or the endpoint when free. Normal is a unit world vector on a hit. Distance and Length are metres.
 /// Entity is zero when the surface has no entity. Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+/// <param name="Ok">The answer is known: a hit or a clear way.</param>
+/// <param name="Reason">Why the answer is unknown. Null when <paramref name="Ok"/> is true.</param>
+/// <param name="Layer">What was hit, World or Solid. None on a clear way or an unknown answer.</param>
+/// <param name="Position">The contact, or the end of the segment when the way is clear, in world metres.</param>
+/// <param name="Normal">The surface's direction at the contact, one metre long. Only on a hit.</param>
+/// <param name="Distance">From the start to <paramref name="Position"/>, in metres. The whole length when the way is clear.</param>
+/// <param name="Length">The length that was asked for, in metres.</param>
+/// <param name="Entity">What was hit. Zero when the surface has no entity.</param>
 public readonly record struct ClientRayReading(bool Ok, string? Reason, ClientRayMask Layer, WorldPosition Position,
     WorldPosition Normal, double Distance, double Length, EntityId Entity) : IKilnResult
 {

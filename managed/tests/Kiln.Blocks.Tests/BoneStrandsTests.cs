@@ -807,7 +807,7 @@ public sealed class BoneStrandsTests : IDisposable
     }
 
     [Fact]
-    public void A_recipe_only_reload_between_ticks_replaces_the_old_routes_before_content_ready()
+    public void A_mod_with_only_cook_json_loaded_again_between_ticks_gets_its_new_files()
     {
         Compiler.BonesDrawnHere = () => true;
         Cook("mane", CookedLock($"{ModId}:mane", replaces: Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")));

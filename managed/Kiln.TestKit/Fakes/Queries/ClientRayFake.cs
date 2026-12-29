@@ -6,6 +6,10 @@ namespace Kiln.TestKit;
 
 /// <summary>A solid box in world metres, with its top at Max.Y. Moving boxes are skipped by staticOnly.
 /// Since 0.2.0-dev.33.43 (mod API 0.2.83).</summary>
+/// <param name="Min">The box's lowest corner, in world metres.</param>
+/// <param name="Max">The box's highest corner, in world metres.</param>
+/// <param name="Entity">What a hit answers. Zero for a surface without an entity.</param>
+/// <param name="Moving">A moving or linked body, which staticOnly skips.</param>
 public readonly record struct FakeClientProp(WorldPosition Min, WorldPosition Max, EntityId Entity = default, bool Moving = false);
 
 public sealed partial class HarnessQueries

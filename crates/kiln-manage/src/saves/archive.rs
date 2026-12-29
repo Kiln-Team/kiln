@@ -306,7 +306,11 @@ pub(crate) fn read_sv2c_guid(path: &Path) -> Option<String> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut header = [0u8; 48];
     f.read_exact(&mut header).ok()?;
-    if &header[..4] != b"SV2C" {
+    sv2c_guid(&header)
+}
+
+pub(super) fn sv2c_guid(header: &[u8]) -> Option<String> {
+    if header.len() < 28 || &header[..4] != b"SV2C" {
         return None;
     }
     let b = &header[12..28];
@@ -489,10 +493,8 @@ fn collect_kiln_sidecars(
                 entries.sort_by_key(|e| e.file_name());
                 for e in entries {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    let removed_props = label == "kiln-build-regions"
-                        && name.strip_suffix(".removed-props.bin").is_some_and(|stem| {
-                            entity_guid.is_some_and(|guid| stem.eq_ignore_ascii_case(guid))
-                        });
+                    let removed_props = label == super::props::LABEL
+                        && super::props::world(&name).is_some_and(|id| matches_id(&id));
                     if !matches_json(&name) && !removed_props {
                         continue;
                     }
@@ -664,7 +666,7 @@ fn scan_grouped_slots(saves: &[SaveDir], old: bool) -> Result<Vec<GroupedSlot>> 
 
 fn to_logical_slot(install: &GameInstall, g: &GroupedSlot) -> Result<LogicalSaveSlot> {
     let primary = &g.files[0];
-    let entity_guid = read_sv2c_guid(&primary.2);
+    let entity_guid = if g.id.is_primary { read_sv2c_guid(&primary.2) } else { None };
     let display_name = read_display_name(g.id.kind, g.id.format, &primary.2);
     let sidecars = collect_kiln_sidecars(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
     let world_files = collect_world_files_for_slot(install, g.id.kind, g.id.format, &g.id.slot_key, entity_guid.as_deref())?;
@@ -826,8 +828,9 @@ fn read_manifest_from(dir: &Path) -> Result<ArchiveManifest> {
 }
 
 /// Independently reads `archive.json` and verifies EVERY archived entry is a regular file on disk whose byte length and
-/// SHA-256 match the manifest, and whose overall `manifest_sha256` digest matches.
-fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
+/// SHA-256 match the manifest, and whose overall `manifest_sha256` digest matches. Only verified primary
+/// saves identify worlds whose omitted files can be set aside. A rolling copy may belong to another world.
+fn verify_archive_dir(dir: &Path) -> Result<(ArchiveManifest, BTreeSet<String>)> {
     let dir_md = std::fs::symlink_metadata(dir)?;
     if !dir_md.file_type().is_dir() {
         return Err(Error::new(ErrorCode::Refused, format!("archive root is not a real folder: {}", dir.display())));
@@ -883,6 +886,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
         }
         if e.role == "slot"
             && m.archive.kind == ArchiveKind::World
+            && super::primary_world(&e.rel).is_some()
             && let Some(guid) = read_sv2c_guid(&p)
             && let Some(id) = normalize_world_id(&guid)
         {
@@ -926,7 +930,7 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
                     format!("archive {} entityGuid does not match the archived world file", m.archive.id),
                 ));
             }
-            allowed_worlds.extend(verified_sv2c_worlds);
+            allowed_worlds.extend(verified_sv2c_worlds.iter().cloned());
         } else if let Some(g) = &m.archive.entity_guid
             && let Some(id) = normalize_world_id(g)
         {
@@ -973,12 +977,12 @@ fn verify_archive_dir(dir: &Path) -> Result<ArchiveManifest> {
             }
         }
     }
-    Ok(m)
+    Ok((m, verified_sv2c_worlds))
 }
 
 pub fn verify_archive(dirs: &DataDirs, install: &GameInstall, archive_id: &str) -> Result<ArchiveManifest> {
     let dir = archive_dir(dirs, install, archive_id)?;
-    verify_archive_dir(&dir)
+    verify_archive_dir(&dir).map(|(m, _)| m)
 }
 
 /// The own name of what an archive holds, from its copy of the save.
@@ -1109,7 +1113,7 @@ pub fn archive_slot_in(
         restore_path(&group.dir.path, rel)?;
     }
 
-    let entity_guid = read_sv2c_guid(&group.files[0].2);
+    let entity_guid = if group.id.is_primary { read_sv2c_guid(&group.files[0].2) } else { None };
     let sidecars = collect_kiln_sidecars(
         install,
         group.id.kind,
@@ -1671,7 +1675,7 @@ pub fn restore_archive_in(
 
     let dir = archive_dir(dirs, install, archive_id)?;
     // Verify EVERY archived file before touching any live file.
-    let m = verify_archive_dir(&dir)?;
+    let (m, primary_worlds) = verify_archive_dir(&dir)?;
     let target_dir = resolve_target_dir(saves, &m.archive)?;
     if crate::util::is_link_path(&target_dir.path, &std::fs::symlink_metadata(&target_dir.path)?) {
         return Err(Error::new(
@@ -1728,6 +1732,7 @@ pub fn restore_archive_in(
     for e in &m.entries {
         // Kiln's records in an old copy's archive are from the day it was made. Freeing the "slot" left the ones in the
         // game folder, which the characters and worlds of today use: those stay.
+        if e.role == super::props::LABEL && super::props::is_aside(&e.rel) { continue; }
         if old_copy && e.role != "slot" {
             continue;
         }
@@ -1760,20 +1765,14 @@ pub fn restore_archive_in(
         if !targets.insert(key) {
             return Err(Error::new(ErrorCode::Schema, "duplicate restore target in archive"));
         }
-        let keep_aside = super::removed_props_world(&e.role, &e.rel).is_some();
-        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside });
+        plan.push(RestoreInstall { src, target, sha256: e.sha256.clone(), size: e.size, keep_aside: false });
     }
 
     // An old copy claims no world's files either: those there are today's, as Kiln's other records are.
     let world_files_omitted = if m.archive.kind == ArchiveKind::World && !old_copy {
         match &m.world_files {
             Some(wf) => {
-                let mut world_ids = BTreeSet::new();
-                if let Some(g) = &m.archive.entity_guid
-                    && let Some(id) = normalize_world_id(g)
-                {
-                    world_ids.insert(id);
-                }
+                let mut world_ids = primary_worlds;
                 // Only the world the archive collected its files for (collect_world_files_for_slot). A rolling copy in the
                 // slot can still be of another world, and that one's files are not in here to be put back.
                 if m.archive.slot_format == SlotFormat::LegacyHex

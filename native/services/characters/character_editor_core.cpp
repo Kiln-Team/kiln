@@ -990,50 +990,38 @@ std::vector<const TabDef*> Core::sorted_tabs_for_mode_locked(uint32_t mode) cons
     return out;
 }
 
+void Core::use_pager_only() {
+    std::lock_guard lk(mu_);
+    pager_only_ = true;
+}
+
+size_t Core::direct_count_locked(size_t visible) const {
+    if (pager_only_) return 0;
+    return visible <= kMaxDirectModTabs ? visible : kMaxDirectModTabs - 1;
+}
+
 std::vector<SlotAssignment> Core::compute_slots_locked(uint32_t mode) const {
     const auto visible = sorted_tabs_for_mode_locked(mode);
+    const size_t direct = direct_count_locked(visible.size());
+    const size_t extra = visible.size() - direct;
+    const size_t count = direct + (extra != 0);
     std::vector<SlotAssignment> slots;
-    if (visible.empty()) return slots;
-    if (visible.size() <= kMaxDirectModTabs) {
-        slots.reserve(visible.size());
-        for (size_t i = 0; i < visible.size(); ++i) {
-            SlotAssignment s;
-            s.slot_index = kVanillaTabCount + static_cast<uint32_t>(i);
-            s.icon = visible[i]->icon;
-            s.camera = visible[i]->camera;
-            s.owner = visible[i]->owner;
-            s.tab_id = visible[i]->tab_id;
-            s.icon_image_key = visible[i]->icon_image_key;
-            s.title = visible[i]->title;
-            slots.push_back(std::move(s));
-        }
-        return slots;
-    }
-    // > 6 mod tabs: first 5 direct in slots 10..14, slot 15 is the overflow pager holding visible[5..]
-    slots.reserve(kMaxDirectModTabs);
-    for (size_t i = 0; i < kMaxDirectModTabs - 1; ++i) {
+    slots.reserve(count);
+    for (size_t i = 0; i < count; ++i) {
+        // Match render_slot if the selected tab was removed or this mode has fewer tabs.
+        const bool pager = i == direct;
+        const auto& tab = *visible[i + (pager && overflow_selected_ < extra ? overflow_selected_ : 0)];
         SlotAssignment s;
         s.slot_index = kVanillaTabCount + static_cast<uint32_t>(i);
-        s.icon = visible[i]->icon;
-        s.camera = visible[i]->camera;
-        s.owner = visible[i]->owner;
-        s.tab_id = visible[i]->tab_id;
-        s.icon_image_key = visible[i]->icon_image_key;
-        s.title = visible[i]->title;
+        s.is_overflow_pager = pager;
+        s.icon = tab.icon;
+        s.camera = tab.camera;
+        s.owner = tab.owner;
+        s.tab_id = tab.tab_id;
+        s.icon_image_key = tab.icon_image_key;
+        s.title = pager ? "More" : tab.title;
         slots.push_back(std::move(s));
     }
-    const size_t extra_idx = std::min<size_t>(overflow_selected_, visible.size() - (kMaxDirectModTabs - 1));
-    const TabDef& active_extra = *visible[(kMaxDirectModTabs - 1) + extra_idx];
-    SlotAssignment pager;
-    pager.is_overflow_pager = true;
-    pager.slot_index = kVanillaTabCount + (kMaxDirectModTabs - 1);  // 15
-    pager.icon = active_extra.icon;
-    pager.camera = active_extra.camera;
-    pager.owner = active_extra.owner;
-    pager.tab_id = active_extra.tab_id;
-    pager.icon_image_key = active_extra.icon_image_key;
-    pager.title = "More";
-    slots.push_back(std::move(pager));
     return slots;
 }
 
@@ -1042,15 +1030,14 @@ std::vector<SlotAssignment> Core::compute_slots(uint32_t mode) {
     return compute_slots_locked(mode);
 }
 
-bool Core::build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t vanilla_count,
+bool Core::build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
                          std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage) {
-    if (!out_entries || !out_label_storage) return false;
-    const auto slots = compute_slots(mode);
-    if (slots.empty()) return false;
+    if (!out_entries || !out_label_storage || !vanilla || vanilla_count < kVanillaTabCount - 1 ||
+        vanilla_count > kVanillaTabCount || slots.empty() || slots.size() > kMaxDirectModTabs) return false;
 
     out_entries->clear();
     out_label_storage->clear();
-    const size_t vc = std::min<size_t>(vanilla_count, kVanillaTabCount);
+    const size_t vc = vanilla_count;
     out_entries->reserve(vc + slots.size());
     out_label_storage->reserve(slots.size());
 
@@ -1062,7 +1049,7 @@ bool Core::build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t va
     for (size_t i = 0; i < slots.size(); ++i) {
         const SlotAssignment& s = slots[i];
         TabBarEntryRaw entry{};
-        entry.tab_index = static_cast<uint8_t>(s.slot_index);
+        entry.tab_index = static_cast<uint8_t>(vc + i);
         // Copy vanilla UiTexture matching requested icon index (fallback to entry 0).
         if (vc > 0) {
             const TabBarEntryRaw* src = &vanilla[0];
@@ -1084,20 +1071,6 @@ bool Core::build_tab_bar(uint32_t mode, const TabBarEntryRaw* vanilla, size_t va
     return true;
 }
 
-bool Core::slot_icon_image(uint32_t mode, uint32_t tab_index, KilnOwner* out_owner, uint64_t* out_image_key) {
-    if (tab_index < kVanillaTabCount) return false;
-    std::lock_guard lk(mu_);
-    const auto slots = compute_slots_locked(mode);
-    for (const auto& s : slots) {
-        if (s.slot_index == tab_index && s.icon_image_key != 0) {
-            if (out_owner) *out_owner = s.owner;
-            if (out_image_key) *out_image_key = s.icon_image_key;
-            return true;
-        }
-    }
-    return false;
-}
-
 uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
     if (tab_index < kVanillaTabCount) return KILN_CHAR_EDITOR_CAM_DEFAULT;
     std::lock_guard lk(mu_);
@@ -1111,9 +1084,48 @@ uint32_t Core::slot_camera(uint32_t mode, uint32_t tab_index) {
 uint64_t Core::clamp_tab_index(uint32_t mode, uint64_t current_tab) {
     if (current_tab < kVanillaTabCount) return current_tab;
     std::lock_guard lk(mu_);
-    const uint64_t max_tab = kVanillaTabCount + std::min<size_t>(sorted_tabs_for_mode_locked(mode).size(), kMaxDirectModTabs);
+    const auto visible = sorted_tabs_for_mode_locked(mode);
+    // A tab to its right can inherit the same index when the selected tab closes. Return focus to the game
+    // before the replacement can see a press. Switching between live tabs under More keeps the same index.
+    if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_ &&
+        std::none_of(visible.begin(), visible.end(), [this](const TabDef* t) {
+            return t->owner == active_mod_tab_owner_ && t->tab_id == active_mod_tab_id_;
+        })) return fallback_tab_index(mode);
+    const size_t direct = direct_count_locked(visible.size());
+    const uint64_t max_tab = kVanillaTabCount + direct + (direct < visible.size());
     if (current_tab >= max_tab) return fallback_tab_index(mode);  // Name (9) in Creation, Body (0) in Barber
     return current_tab;
+}
+
+// CustomizationOptionGrid's selected frame, synchronized to the current UI frame.
+float focus_strength(uint64_t time_ns) {
+    constexpr uint64_t period = 1200000000;  // kiln-game-value: sigdb ui/CustomizationOptionGrid, period before its sine
+    const float phase = static_cast<float>(time_ns % period) / static_cast<float>(period);
+    return 0.8f + 1.2f * (0.5f + 0.5f * std::sin(6.28318530718f * phase));
+}
+
+PadInput UiOps::navigate(uintptr_t h, PadRole role) {
+    if (!gamepad_active()) return {};
+    PadInput input{register_node(h)};
+    if (!input.glow) return input;
+    had_focus_ = true;
+    if (role == PadRole::Next) return input;
+    // Leave Back, shoulder changes and movement between controls to the game. The page tests
+    // accept again after the grid, so consume it even on an already selected item or at a limit.
+    input.accept = take_action(h, 0);
+    if (role == PadRole::Adjust && !input.accept) {
+        const bool left = take_action(h, 6);
+        const bool right = take_action(h, 7);
+        input.direction = static_cast<int>(right) - static_cast<int>(left);
+    }
+    return input;
+}
+
+void UiOps::finish_navigation(uintptr_t root) {
+    // Focus is assigned at scroll end. A press that first switches from mouse to pad, or lands
+    // while a focused row disappears, must not fall through to the page as Next.
+    if (gamepad_active() && !had_focus_) take_action(root, 0);
+    had_focus_ = false;
 }
 
 namespace {
@@ -1124,19 +1136,20 @@ constexpr float kArrow = 30.0f;
 
 float panel_height(bool small) { return small ? 56.0f : 84.0f; }
 
-void draw_panel(UiOps& ops, uintptr_t h, bool disabled, uint32_t background = 0) {
+void draw_panel(UiOps& ops, uintptr_t h, bool disabled, float glow, uint32_t background = 0) {
     const auto* a = ops.art();
     UiRect r{};
     if (a && a->corner > 0 && a->corner <= 256 && a->panel.valid() && a->outline.valid() &&
         a->dark.valid() && a->lit.valid() && a->gold.valid()) {
         if (ops.frame_rect(h, r)) {
-            const bool hot = !disabled && ops.hovered(h);
+            const bool hot = glow > 0 || (!disabled && ops.hovered(h));
             const auto rect = r.expanded(0.45f * a->corner);
             const float edge = std::min(a->corner, rect.h * 0.5f);
             UiTint fill = hot ? a->lit : a->dark;
             UiTint line = a->gold;
             if (background && !disabled) fill.abgr = background;
-            if (!hot) line.intensity = 0.4f;
+            if (glow > 0) line.intensity = glow;
+            else if (!hot) line.intensity = 0.4f;
             if (disabled) {
                 fill.intensity *= 0.5f;
                 line.intensity *= 0.5f;
@@ -1147,19 +1160,21 @@ void draw_panel(UiOps& ops, uintptr_t h, bool disabled, uint32_t background = 0)
                 pattern.abgr = (pattern.abgr & 0xffffffu) | (hot ? 0x66000000u : 0x33000000u);
                 if (!disabled && (!a->pattern.valid() || !pattern.valid() ||
                                   !ops.draw_nine(h, r, a->pattern, 0, pattern))) ops.plain("panel pattern unavailable");
-                if (ops.draw_nine(h, rect, a->outline, edge, line)) return;
+                const auto& edge_art = glow > 0 && a->selected.valid() ? a->selected : a->outline;
+                if (ops.draw_nine(h, rect, edge_art, edge, line)) return;
             }
             ops.plain("panel draw unavailable");
         }
     } else {
         ops.plain("panel art or native drawing unavailable");
     }
-    ops.fill_rect(h, disabled ? kColorButtonDisabled : (background ? background : kColorButtonBg), 1.0f);
+    if (glow > 0) ops.fill_rect(h, kColorGold, glow);
+    else ops.fill_rect(h, disabled ? kColorButtonDisabled : (background ? background : kColorButtonBg), 1.0f);
 }
 
 void draw_selector(UiOps& ops, uint64_t& id, uintptr_t h, const RowDef& row, std::string_view value,
-                   bool small, bool disabled) {
-    draw_panel(ops, h, disabled);
+                   bool small, bool disabled, float glow) {
+    draw_panel(ops, h, disabled, glow);
     const uint32_t colour = disabled ? kColorTextMuted : kColorWhite;
     const auto* a = ops.art();
     UiRect r{};
@@ -1231,7 +1246,7 @@ void draw_track(UiOps& ops, uintptr_t h, uint64_t id, float height, const RowDef
                        disabled ? kColorTextMuted : kColorWhite);
         }
         float pointer = 0;
-        if (disabled) return;
+        if (disabled || ops.gamepad_active()) return;
         if (ops.pointer_x(h, pointer)) {
             const auto state = ops.press_state(h);
             if (state == 1 || state == 2) pick((pointer - r.x) / r.w, state);
@@ -1249,13 +1264,16 @@ void draw_track(UiOps& ops, uintptr_t h, uint64_t id, float height, const RowDef
         if (!cell.h) continue;
         if (!measured)
             plain_rule(ops, ++id, height, i == knob ? 20.0f : 3.0f, 0, 0, i <= knob ? active : 0x80ffffffu);
-        if (!disabled && ops.click_test(cell.h)) pick(static_cast<float>(i) / (stops - 1), 1);
+        if (!disabled && !ops.gamepad_active() && ops.click_test(cell.h)) pick(static_cast<float>(i) / (stops - 1), 1);
     }
 }
 
 SliderInput draw_slider(UiOps& ops, uintptr_t h, uint64_t& id, const RowDef& row, bool small, bool disabled) {
+    const auto pad = disabled ? PadInput{} : ops.navigate(h, PadRole::Adjust);
     SliderInput input{row.value};
-    draw_panel(ops, h, disabled);
+    if (pad.direction || pad.accept)
+        input = {step_slider(row.value, pad.direction < 0 ? -1 : 1, row.min_value, row.max_value, row.step), 1};
+    draw_panel(ops, h, disabled, pad.glow);
     const uint32_t ink = disabled ? kColorTextMuted : kColorWhite;
     UiRect r{};
     const bool measured = ops.frame_rect(h, r) && r.w >= 300;
@@ -1277,7 +1295,7 @@ SliderInput draw_slider(UiOps& ops, uintptr_t h, uint64_t& id, const RowDef& row
         FrameGuard key(ops, part(start, start + button));
         if (!key.h) return;
         ops.row_text(direction < 0 ? "-" : "+", ink, small, 0x0202u, true);
-        if (!disabled && ops.click_test(key.h) && !input.state)
+        if (!disabled && !ops.gamepad_active() && ops.click_test(key.h) && !input.state)
             input = {step_slider(row.value, direction, row.min_value, row.max_value, row.step), 1};
     };
     step(left, -1);
@@ -1298,7 +1316,7 @@ bool has_tile_art(const EditorArt* art, bool colour) {
 }
 
 void draw_tile(UiOps& ops, uintptr_t cell, uint64_t inner_id, uint64_t strip_id, KilnOwner owner, const ItemDef& item,
-               float height, bool colour, bool selected, bool disabled) {
+               float height, bool colour, bool selected, bool disabled, float glow) {
     const auto* art = ops.art();
     UiRect r{};
     const bool ready = has_tile_art(art, colour);
@@ -1331,9 +1349,11 @@ void draw_tile(UiOps& ops, uintptr_t cell, uint64_t inner_id, uint64_t strip_id,
         const float c = art->corner * (colour ? 0.75f : 1.0f);
         const UiRect expanded = r.expanded(c * 0.5f);
         const UiTint edge{kColorWhite, !disabled && ops.hovered(cell) ? 1.5f : 1.0f};
+        UiTint gold = art->gold;
+        if (glow > 0) gold.intensity = glow;
         if (ops.draw_nine(cell, expanded, art->tile, c, edge) &&
             (!selected || !colour || ops.draw_nine(cell, r, art->shadow, 5.0f, {0xff000000u, 1.0f})) &&
-            (!selected || ops.draw_nine(cell, expanded, art->selected, c, art->gold))) {
+            ((!selected && !glow) || ops.draw_nine(cell, expanded, art->selected, c, gold))) {
             caption(picture, height);
             return;
         }
@@ -1341,7 +1361,8 @@ void draw_tile(UiOps& ops, uintptr_t cell, uint64_t inner_id, uint64_t strip_id,
     }
     // Keep one inset per kind even on the plain path. A selection must never resize the image or its column.
     const float inset = colour ? 1.0f : 2.0f;
-    ops.fill_rect(cell, selected ? (colour ? kColorWhite : kColorGold) : kColorTileBg, 1.0f);
+    if (glow > 0) ops.fill_rect(cell, kColorGold, glow);
+    else ops.fill_rect(cell, selected ? (colour ? kColorWhite : kColorGold) : kColorTileBg, 1.0f);
     FrameGuard inner(ops, ops.begin_child(inner_id, 0.0f, inset, inset, inset, inset));
     caption(contents(inner.h ? inner.h : cell), std::max(1.0f, height - 2.0f * inset));
 }
@@ -1358,7 +1379,7 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
 
         switch (row.kind) {
             case KILN_CHAR_EDITOR_ROW_LABEL: {
-                if (!row.label.empty()) ops.draw_text(row.label, row_abgr, small_text, false);
+                if (!row.label.empty()) ops.draw_text_fitted(row.label, row_abgr, small_text, 0x0101u);
                 break;
             }
             case KILN_CHAR_EDITOR_ROW_SWATCHES:
@@ -1390,13 +1411,15 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         continue;
                     }
                     const bool selected = static_cast<int32_t>(i) == row.selected_index;
+                    const auto pad = disabled ? PadInput{} : ops.navigate(cell.h, PadRole::Pick);
                     if (tabs) {
+                        if (pad.glow > 0) draw_panel(ops, cell.h, false, pad.glow);
                         const uint32_t ink = disabled ? kColorTextMuted : (selected ? kColorWhite : 0xabd5cdc0u);
                         ops.row_text(row.items[i].label, ink, false, 0x0202u, selected);
                     } else {
-                        draw_tile(ops, cell.h, inner_id, strip_id, tab.owner, row.items[i], height, colour, selected, disabled);
+                        draw_tile(ops, cell.h, inner_id, strip_id, tab.owner, row.items[i], height, colour, selected, disabled, pad.glow);
                     }
-                    if (!disabled && ops.click_test(cell.h)) {
+                    if (pad.accept || (!disabled && !ops.gamepad_active() && ops.click_test(cell.h))) {
                         KilnCharEditorEvent ev{};
                         ev.size = sizeof(ev);
                         ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
@@ -1436,8 +1459,9 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                 const bool inactive = disabled || (choice && row.items.size() < 2);
                 const std::string value = choice ? row.items[static_cast<size_t>(row.selected_index)].label
                                                  : ops.toggle_text(row.checked != 0);
-                draw_selector(ops, widget_id, panel.h, row, value, small_text, inactive);
-                if (!inactive && ops.click_test(panel.h)) {
+                const auto pad = inactive ? PadInput{} : ops.navigate(panel.h, choice ? PadRole::Adjust : PadRole::Pick);
+                draw_selector(ops, widget_id, panel.h, row, value, small_text, inactive, pad.glow);
+                if (pad.accept || pad.direction || (!inactive && !ops.gamepad_active() && ops.click_test(panel.h))) {
                     ops.toggle_sound();
                     KilnCharEditorEvent ev{};
                     ev.size = sizeof(ev);
@@ -1447,10 +1471,13 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                     ev.tab_id = tab.tab_id;
                     ev.row_id = row.row_id;
                     ev.item_index = -1;
-                    if (choice)
-                        ev.item_index = (row.selected_index + 1) % static_cast<int32_t>(row.items.size());
-                    else
+                    if (choice) {
+                        const int32_t count = static_cast<int32_t>(row.items.size());
+                        ev.item_index = pad.direction < 0 ? (row.selected_index ? row.selected_index - 1 : count - 1)
+                                                          : (row.selected_index + 1) % count;
+                    } else {
                         ev.toggle_value = row.checked ? 0u : 1u;
+                    }
                     out_events.push_back(ev);
                 }
                 break;
@@ -1458,12 +1485,13 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
             case KILN_CHAR_EDITOR_ROW_BUTTON: {
                 FrameGuard btn(ops, ops.begin_child(++widget_id, panel_height(small_text), 0, 0, 0, 0));
                 if (!btn.h) break;
-                draw_panel(ops, btn.h, disabled, row.color_rgba ? rgba_to_abgr(row.color_rgba) : 0);
+                const auto pad = disabled ? PadInput{} : ops.navigate(btn.h, PadRole::Pick);
+                draw_panel(ops, btn.h, disabled, pad.glow, row.color_rgba ? rgba_to_abgr(row.color_rgba) : 0);
                 if (!row.label.empty()) {
                     FrameGuard text(ops, ops.begin_child(++widget_id, 0, kRowInset, 0, kRowInset, 0));
                     ops.row_text(row.label, disabled ? kColorTextMuted : kColorWhite, small_text, 0x0202u, true);
                 }
-                if (!disabled && ops.click_test(btn.h)) {
+                if (pad.accept || (!disabled && !ops.gamepad_active() && ops.click_test(btn.h))) {
                     KilnCharEditorEvent ev{};
                     ev.size = sizeof(ev);
                     ev.kind = KILN_CHAR_EDITOR_EV_ROW_ACTION;
@@ -1482,7 +1510,7 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
     }
 }
 
-bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
+bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, const SlotAssignment* expected) {
     if (tab_index < kVanillaTabCount) return false;
     const size_t rel = static_cast<size_t>(tab_index - kVanillaTabCount);
     // Copy only the tab(s) this slot draws (the widgets run unlocked): one tab for a direct slot, the extra tabs for
@@ -1495,23 +1523,24 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
         const auto visible = sorted_tabs_for_mode_locked(mode);
         if (visible.empty()) return false;
         overflow_sel = overflow_selected_;
-        if (visible.size() <= kMaxDirectModTabs) {
-            if (rel < visible.size()) drawn.push_back(*visible[rel]);
-        } else if (rel < kMaxDirectModTabs - 1) {
+        const size_t direct = direct_count_locked(visible.size());
+        if (rel < direct) {
             drawn.push_back(*visible[rel]);
-        } else {
+        } else if (rel == direct && direct < visible.size()) {
             pager = true;
-            drawn.reserve(visible.size() - (kMaxDirectModTabs - 1));
-            for (size_t i = kMaxDirectModTabs - 1; i < visible.size(); ++i) drawn.push_back(*visible[i]);
+            drawn.reserve(visible.size() - direct);
+            for (size_t i = direct; i < visible.size(); ++i) drawn.push_back(*visible[i]);
         }
     }
 
     std::vector<KilnCharEditorEvent> generated;
     uint32_t new_overflow_sel = overflow_sel;
 
-    if (drawn.empty()) return true;
+    if (drawn.empty()) return false;
     if (pager && new_overflow_sel >= drawn.size()) new_overflow_sel = 0;
     const auto& page = drawn[pager ? new_overflow_sel : 0];
+    if (expected && (page.owner != expected->owner || page.tab_id != expected->tab_id ||
+                     pager != expected->is_overflow_pager)) return false;
     ScrollGuard scroll(ops, ops.begin_scroll(page.owner, page.tab_id));
     FrameGuard root(ops, ops.begin_vstack(10.0f));
     if (!root.h) return true;
@@ -1519,7 +1548,7 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
     if (!pager) {
         render_tab_body(drawn[0], mode, ops, generated);
     } else {
-        // Slot 15 overflow pager: render tab selector pills for visible[5..] then the selected tab's body.
+        // Draw the tabs under More, then the selected tab's body.
         const size_t extra_count = drawn.size();
         {
             const uint32_t cols = static_cast<uint32_t>(std::min<size_t>(extra_count, 4u));
@@ -1528,14 +1557,30 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
                 for (size_t i = 0; i < extra_count; ++i) {
                     FrameGuard pill(ops, ops.begin_child(0x4b494c4effff0000ull + i, 30.0f, 0.0f, 0.0f, 0.0f, 0.0f));
                     if (!pill.h) continue;
-                    ops.fill_rect(pill.h, (i == new_overflow_sel) ? kColorGold : kColorButtonBg, 1.0f);
+                    const auto pad = ops.navigate(pill.h, PadRole::Pick);
+                    if (pad.glow > 0) draw_panel(ops, pill.h, false, pad.glow);
+                    else ops.fill_rect(pill.h, (i == new_overflow_sel) ? kColorGold : kColorButtonBg, 1.0f);
                     ops.draw_text_fitted(drawn[i].title, kColorWhite, true, 0x0202u);
-                    if (ops.click_test(pill.h)) new_overflow_sel = static_cast<uint32_t>(i);
+                    if (pad.accept || (!ops.gamepad_active() && ops.click_test(pill.h)))
+                        new_overflow_sel = static_cast<uint32_t>(i);
                 }
             }
         }
         render_tab_body(drawn[new_overflow_sel], mode, ops, generated);
     }
+
+    // On the game grid A always means Next. Here it picks a control until focus reaches this stop.
+    // Back belongs to the surrounding creator/barber at every stop, including this one.
+    if (ops.gamepad_active()) {
+        FrameGuard next(ops, ops.begin_child(0x4b494c4e4e455854ull, panel_height(true), 0, 0, 0, 0));
+        if (next.h) {
+            const auto pad = ops.navigate(next.h, PadRole::Next);
+            draw_panel(ops, next.h, false, pad.glow);
+            ops.row_text(ops.next_text(), kColorWhite, false, 0x0202u, true);
+        }
+    }
+
+    ops.finish_navigation(root.h);
 
     if (!generated.empty() || new_overflow_sel != overflow_sel) {
         std::lock_guard lk(mu_);
@@ -1556,11 +1601,12 @@ bool Core::render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops) {
                     } else if (r.kind == KILN_CHAR_EDITOR_ROW_SLIDER) {
                         r.value = ev.slider_value;
                     }
+                    // Drawing runs unlocked. A row removed during input has no recipient.
+                    push_event_locked(ev);
                     break;
                 }
                 break;
             }
-            push_event_locked(ev);
         }
     }
     return true;
