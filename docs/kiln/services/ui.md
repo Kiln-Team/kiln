@@ -394,10 +394,13 @@ Check `header.size >= offsetof(KilnUiApi, hud_hidden) + sizeof(void*)` and the p
   line at start and behaves as before). Any thread; one atomic load.
 - Managed: `UiNative.TableHudHidden` (1152 bytes) / `UiNative.HudHidden()`, read once per overlay frame in
   `HudPanels.PlanFrame` and exposed to mods through `RenderFrameEvent.HudHidden` (with `PlayHudShown` false). Also read
-  by `kiln.markers` (`surfaces.cpp`) and `kiln-emf` (`api_game.cpp`); `kiln.map` (`ui_map_canvas.cpp`) reads the same
+  by `kiln.markers`, `kiln-emf` and the creature speech bubbles in `kiln.npcspeech`. The map service reads the same
   three optional constants directly so play-HUD map canvases hide while menu canvases stay visible.
 - Tests: `native/services/ui/tests/hud_hidden_host_test.cpp`, `native/services/ui/tests/hud_hidden_sigdb_test.py`,
   `native/core/tests/ui_map_canvas_test.inc`, and `managed/tests/Kiln.Ui.Tests/HideHudTests.cs`.
+
+In 1.0 the next three slots are `table_sort_specs` at byte 1152, `wheel_open_tree` at 1160 and `wheel_rings_shown`
+at 1168. Check the size through the end of each slot and its pointer before using it.
 
 ## Struck-through text: text_strike (since 1.0)
 
