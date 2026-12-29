@@ -720,19 +720,37 @@ inline StepOutput step(
     }
     auto spare = [&]() { return !off_now && out.rays_used < kMaxRaysPerFrame; };
     auto next_leg = [&](int k) { return (state.rr_cursor + k) % nlegs; };
+    // The slope this creature is climbing is no roof: the hit lies on the plane of the leg's
+    // own last ground, and that plane runs on down to the ground under the body. Looking
+    // below it again every frame would cost each leg a second ray on every long climb.
+    auto on_own_slope = [&](int li) {
+        const auto& ls = state.legs[li];
+        const auto& p = probes[li];
+        const Vec3& n = ls.land_normal;
+        if (!ls.land_valid || n.y < 0.5f || dot(p.hit.normal, n) < 0.99f) return false;
+        auto plane_y = [&](double x, double z) {
+            return ls.land_world.y - ((x - ls.land_world.x) * n.x + (z - ls.land_world.z) * n.z) / n.y;
+        };
+        return std::fabs(p.hit.y - plane_y(p.x, p.z)) < 0.10 &&
+               std::fabs(plane_y(f.body_pos.x, f.body_pos.z) - body_y) < 0.5 * roof_up(li);
+    };
     // Every main ray resolves potential roofs immediately before anything uses it:
-    //  1. hit <= body_y + roof_up: ground (step/platform/local slope).
+    //  1. hit <= body_y + roof_up, or on the slope being climbed: ground.
     //  2. Otherwise cast below: if no ray left, defer (never accept unchecked roof).
     //  3. Below in band: prefer the surface nearer expected ground (continuing slope
     //     at p.high when normal matches, or floor near body_y).
     //  4. Below Miss -> solid hill; below Unknown -> keep only near p.high.
-    auto measure = [&](int li) {
+    // The main ray. Returns true when its hit still needs the look below before it counts.
+    auto look_down = [&](int li) {
+        auto& p = probes[li];
+        p.hit = cast_ray(p.x, p.z, p.high + rig.for_leg(li).ray_start_above_m, p.bottom);
+        p.sampled = true;
+        return p.hit.status == GroundStatus::Hit && p.hit.y > body_y + roof_up(li) && !on_own_slope(li);
+    };
+    auto look_below = [&](int li) {
         auto& p = probes[li];
         const auto& lt = rig.for_leg(li);
-        p.hit = cast_ray(p.x, p.z, p.high + lt.ray_start_above_m, p.bottom);
-        p.sampled = true;
         const double ru = roof_up(li);
-        if (p.hit.status != GroundStatus::Hit || p.hit.y <= body_y + ru) return;
         if (!spare()) {
             p.hit = {};
             return;
@@ -753,6 +771,40 @@ inline StepOutput step(
             p.hit = {};
         }
     };
+    auto measure = [&](int li) {
+        if (look_down(li)) look_below(li);
+    };
+
+    // Nothing is known yet. As soon as one look below has found no ground, the other legs get
+    // their main rays before anybody looks twice again. An idle frame keeps no state, so a
+    // start that spends every ray on the same few hopeless legs would do so forever.
+    bool any_ground = false;
+    for (int li = 0; li < nlegs; ++li) any_ground = any_ground || state.legs[li].land_valid;
+    if (!any_ground) {
+        bool waiting[kMaxLegs]{};
+        bool worth_it = true;
+        for (int k = 0; k < nlegs && spare(); ++k) {
+            const int li = next_leg(k);
+            waiting[li] = look_down(li);
+            if (!waiting[li] || !worth_it) continue;
+            waiting[li] = false;
+            look_below(li);
+            worth_it = in_band(probes[li], probes[li].hit, rig.for_leg(li));
+        }
+        for (int k = 0; k < nlegs; ++k) {
+            const int li = next_leg(k);
+            if (waiting[li]) look_below(li);
+        }
+    }
+
+    // A standing leg that has not seen its ground for a tenth of a second looks first.
+    // Lifted legs can take two rays a frame each on steep ground (the ground, then the look
+    // for a roof), and four of them would leave the standing legs of eight without any.
+    for (int k = 0; k < nlegs && spare(); ++k) {
+        const int li = next_leg(k);
+        const auto& ls = state.legs[li];
+        if (!probes[li].sampled && ls.planted && ls.land_valid && ls.smooth_ground_y > 0.09f) measure(li);
+    }
 
     // 2a. New and moving landings, including first contact after a reset.
     // Prioritize legs without a fresh contact so 8-leg climbs alternate every frame.
