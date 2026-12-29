@@ -115,8 +115,7 @@ permission check. Kiln never writes a voxel itself.
 
 ## What it cannot do
 - **Take ground away again.** `Forget` and removing the mod do not undo the cells; indefinite retention through vanilla saves outside bases has not been established. A plan that should be reversible keeps
-  what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (reset outside bases and kept
-  regions ~30 minutes after players leave, or at the next restart, see below).
+  what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (see below).
 - **A mod's own materials.** A palette names the game's materials only (1 to 116, 128 to 212). Materials a mod adds
   with Kiln.Blocks get their cell number per world (117 to 127 for terrain, 213 and up for building blocks) and a
   player without the mod has no look for them, so an overlay refuses those numbers with `ArgumentException`. Such

@@ -16,7 +16,7 @@
 // This header builds world-metre exclude boxes on top of the shared scene_reset_boxes.h helper:
 //   - World-metre frame (origin = {0, 0, 0}, signed coordinates allowed, no clamping to 0).
 //   - Inset kInsetMetres = 0.0625 m (exact binary fraction 2^-4 m): spares all 64 4 m blocks of every kept 16 m chunk
-//     while keeping every adjacent 4 m block outside the kept chunk strictly untouched (0.0625 m away).
+//     without overlapping adjacent 4 m blocks beyond the chosen box (0.0625 m away).
 //   - Merges kept chunks Y->X->Z. Above 32 exact boxes, bound the work in the game's two linear searches by
 //     sparing gaps inside at most 32 tight groups. Only this terrain reset sees those groups.
 // Header-only and free of Windows and game dependencies: the host tests run it.

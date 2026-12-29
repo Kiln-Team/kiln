@@ -10,7 +10,7 @@
 // to an outer reset while a foreign hook calls the wrapper on Fog.
 //   - For SceneChunkReset, Kiln snapshots kept 16 m chunks overlapping scene_aabb, merges uncovered chunks via the
 //     shared scene_reset_boxes.h helper, and replaces ev.excludeBoxes with a thread-local Span<AABB32> containing the
-//     game's boxes followed by Kiln's merged inset boxes. VoxelWorldReset copies {data, count} by value on entry and
+//     active game boxes followed by at most 32 inset Kiln boxes. VoxelWorldReset copies {data, count} by value on entry and
 //     never retains r8 or r8->data after return.
 //
 // Runs on the server simulation thread / job worker (dedicated server and hosting player's game; a joined client runs

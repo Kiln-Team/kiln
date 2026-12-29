@@ -1262,7 +1262,7 @@
           "at": "native/services/build/water_reset.cpp#on_scene_reset_before"
         },
         {
-          "what": "Temporarily substitutes {data, count} at [sim + build/water.sim_world] + build/water.base_boxes during WaterReloadChunk when a Kiln kept chunk overlaps chunk_id (capped to build/water.reload_box_limit = 32), and unconditionally restores the original {data, count} in After (including on unwind or cancel). No other reader sees Kiln's boxes and kept chunks never become base zones.",
+          "what": "After a live reset supplies kept boxes, substitutes {data, count} at [sim + build/water.sim_world] + build/water.base_boxes for WaterReloadChunk on a kept chunk (up to 32 boxes). Each paired After restores the preceding list, including on unwind. Requires serialized access by the water simulation.",
           "via": [
             "build/WaterReloadChunk"
           ],
@@ -1310,7 +1310,7 @@
       ],
       "writes": [
         {
-          "what": "When called from SceneChunkReset (matched strictly by build/RetVoxelWorldResetScene, leaving Fog and world-load callers untouched), replaces the Span<AABB32>* excludeBoxes in r8 with a thread-local span holding the game's boxes plus Kiln's merged kept 16 m chunks overlapping scene_aabb (inset by 0.0625 m, uncapped span verified by @build/VoxelStoreReset.span).",
+          "what": "Only at build/RetVoxelWorldResetScene, replaces the Span<AABB32>* in r8 with active game boxes plus at most 32 boxes for kept chunks. Groups can include gaps. Storage stays live through the matching After.",
           "via": [
             "build/VoxelWorldReset",
             "build/RetVoxelWorldResetScene"
@@ -1319,7 +1319,7 @@
             "build/world.store"
           ],
           "literals": [
-            "native/services/build/voxel_reset.h#kInsetMetres 1/16 m (0.0625 m) inset spares all 64 4 m blocks inside kept 16 m chunks while leaving adjacent 4 m blocks outside untouched"
+            "native/services/build/voxel_reset.h#kInsetMetres 1/16 m (0.0625 m) inset spares 4 m blocks inside the chosen boxes without touching adjacent blocks beyond their faces"
           ],
           "at": "native/services/build/voxel_reset.cpp#on_voxel_world_reset_before"
         }

@@ -6,12 +6,11 @@
 // and overwrites any chunk with 0 overlapping boxes back to baked static water (or merges when >=1 overlap).
 //
 // Kiln hooks only those two calls:
-//   - build/WaterSceneReset (Before): replaces the r8 Span<AABB32>* with a thread-local span containing the game's
+//   - build/WaterSceneReset (Before + After): replaces the r8 Span<AABB32>* with a thread-local span containing the game's
 //     boxes plus Kiln's kept 16 m chunks overlapping that scene. The game never retains r8 or r8->data after return.
-//   - build/WaterReloadChunk (Before + After): when a Kiln kept chunk overlaps chunk_id, temporarily substitutes
-//     {data, count} at [sim + sim_world] + base_boxes for the duration of that single call and unconditionally restores
-//     the original {data, count} in After (including on unwind or cancel). No other reader of base_boxes sees Kiln's
-//     boxes, and Kiln's kept chunks never become base zones.
+//   - build/WaterReloadChunk (Before + After) leaves initial load alone. After a live reset supplied kept boxes,
+//     it swaps {data, count} at [sim + sim_world] + base_boxes for one affected call. Each After restores the
+//     preceding list, including on unwind. This depends on the game's serialized access to base_boxes.
 //
 // Runs on the water simulation's own step thread (both dedicated server and hosting player's game; a joined client
 // creates no WaterSimulation and keeps no regions). g_mu is never held across a game call. No per-frame or per-tick
