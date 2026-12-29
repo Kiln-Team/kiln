@@ -8,7 +8,7 @@ namespace DocSnippets.docs_modding_strands_1
     {
         public async Task Run()
         {
-#line 364 "docs/kiln/modding/strands.md"
+#line 368 "docs/kiln/modding/strands.md"
 Blocks.Define("long_beard", new BoneSetBlock
 {
     Model = "models/beard.glb",

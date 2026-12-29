@@ -37,13 +37,13 @@ void edge(float speed, float seconds) {
             assert(near(answer.replace->foot.z, f.foot.z) && near(answer.replace->point.z, f.foot.z));
         }
         const float aim = answer.replace.value_or(here).point.y;
-        if (i == -6 && seconds > 0) assert(aim > 0 && aim < 0.2f);
+        if ((i == -6 && seconds == 0.1f) || (i == -3 && seconds == 0.05f)) assert(aim > 0 && aim < 0.2f);
         if (!i) before = y;
         y += (aim - y) * 0.4f;
     }
     assert(rays == (seconds > 0 ? 9 : 0));
-    assert(near(before, seconds > 0 ? 0.325535f : 0.f));
-    assert(near(y, seconds > 0 ? 0.335321f : 0.14f));
+    assert(near(before, seconds == 0.1f ? 0.325535f : seconds == 0.05f ? 0.249200f : 0.f));
+    assert(near(y, seconds == 0.1f ? 0.335321f : seconds == 0.05f ? 0.289520f : 0.14f));
     std::printf("%.1f m/s, %.2f s, edge -1 / 0: %.6f / %.6f m\n", speed, seconds, before, y);
 }
 
@@ -120,7 +120,7 @@ void descent() {
 
 int main() {
     for (float speed : {2.4f, 8.f})
-        for (float lead : {0.f, 0.1f}) edge(speed, lead);
+        for (float lead : {0.f, 0.05f, 0.1f}) edge(speed, lead);
     choice();
     descent();
 }

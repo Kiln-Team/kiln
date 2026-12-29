@@ -22,7 +22,33 @@ public static LayerBlock Legs { get; } = new()
 
 namespace DocSnippets.docs_modding_animations_2
 {
-#line 659 "docs/kiln/modding/animations.md"
+    public sealed partial class Snippet : Mod
+    {
+#line 602 "docs/kiln/modding/animations.md"
+public static FeetBlock ForHorse(FeetBlock feet) => feet with
+{
+    LeadSeconds = 0.10,
+    LeadFromBody = true,
+    LeadSecondsByFoot = new Dictionary<string, double>
+    {
+        ["hindhoof_L"] = 0.05,
+        ["hindhoof_R"] = 0.05,
+    },
+};
+
+[ClientOnly]
+public static float? FirstTarget(EntityId creature)
+{
+    if (!Capabilities.Is("creatures.foot_lead")) return null;
+    return CreatureFeet.TargetHeight(creature, 0);
+}
+#line default
+    }
+}
+
+namespace DocSnippets.docs_modding_animations_3
+{
+#line 720 "docs/kiln/modding/animations.md"
 public sealed class Leaning : Mod
 {
     private sealed class Lean { public required AnimationLease Lease; public double Yaw; }
@@ -66,9 +92,9 @@ public sealed class Leaning : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_3
+namespace DocSnippets.docs_modding_animations_4
 {
-#line 734 "docs/kiln/modding/animations.md"
+#line 795 "docs/kiln/modding/animations.md"
 public sealed class Watching : Mod
 {
     // What the outer clips hold, and how fast the head moves.
@@ -145,9 +171,9 @@ public sealed class Watching : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_4
+namespace DocSnippets.docs_modding_animations_5
 {
-#line 825 "docs/kiln/modding/animations.md"
+#line 886 "docs/kiln/modding/animations.md"
 public static class Beats
 {
     // On the server tick, when the second beat of two begins.
@@ -156,9 +182,9 @@ public static class Beats
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_5
+namespace DocSnippets.docs_modding_animations_6
 {
-#line 854 "docs/kiln/modding/animations.md"
+#line 915 "docs/kiln/modding/animations.md"
 public static class Shivers
 {
     // From client code: this player sees their mount shiver, and nobody is sent anything.
@@ -179,9 +205,9 @@ public static class Shivers
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_6
+namespace DocSnippets.docs_modding_animations_7
 {
-#line 899 "docs/kiln/modding/animations.md"
+#line 960 "docs/kiln/modding/animations.md"
 public sealed class Paddling : Mod
 {
     // The swim state's GUID, from your cooked/<name>.graph.json: states["swim"].guid.
@@ -211,11 +237,11 @@ public sealed class Paddling : Mod
 #line default
 }
 
-namespace DocSnippets.docs_modding_animations_7
+namespace DocSnippets.docs_modding_animations_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 1013 "docs/kiln/modding/animations.md"
+#line 1074 "docs/kiln/modding/animations.md"
 // The state's guid, from cooked/thrower.graph.json: states["rock-throw"].guid.
 private static readonly Guid RockThrowState = new("00000000-0000-0000-0000-000000000000");
 
@@ -236,9 +262,9 @@ public AnimationLease? Throw(EntityId creature)
     }
 }
 
-namespace DocSnippets.docs_modding_animations_8
+namespace DocSnippets.docs_modding_animations_9
 {
-#line 1259 "docs/kiln/modding/animations.md"
+#line 1320 "docs/kiln/modding/animations.md"
 public sealed class VillagerMovesMod : Mod
 {
     private const string Id = "my-mod";
