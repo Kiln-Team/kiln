@@ -15,6 +15,7 @@
 #include <cstring>
 #include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -338,6 +339,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         return false;
     };
 
+    if (size > kbc::kMaxBytes) return refuse("the bone set is larger than 32 MiB");
     File parsed;
     if (!kop::Set::parse(data, size, parsed.set, why)) return false;
 
@@ -348,6 +350,7 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
     // Validate bone names blob and locate `names_end` (the exact start of any optional KST1 block).
     size_t names_end = table_end;
     parsed.names.reserve(own);
+    std::set<std::string_view> seen_names;
     // kiln-game-value: not a game value: KBN1 bone record layout (name_offset is the final 4 bytes of each 48-byte row)
     constexpr size_t kNameOffsetLead = kop::kSetBoneBytes - 4;
     for (uint32_t i = 0; i < own; ++i) {
@@ -355,12 +358,20 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
         uint32_t name_off = 0;
         if (!row.skip(kNameOffsetLead) || !row.take_u32(name_off)) return refuse("a bone's name offset is truncated");
         if (name_off < table_end || name_off >= size) return refuse("a bone's name offset lies outside the names blob");
+        if (name_off != names_end) return refuse("bone names are not packed in joint order");
         size_t nul = name_off;
         while (nul < size && data[nul] != 0) ++nul;
         if (nul >= size) return refuse("a bone's name is not NUL-terminated");
         if (nul == name_off) return refuse("a bone's name is empty");
-        parsed.names.emplace_back(reinterpret_cast<const char*>(data + name_off), nul - name_off);
-        if (nul + 1 > names_end) names_end = nul + 1;
+        const std::string_view name(reinterpret_cast<const char*>(data + name_off), nul - name_off);
+        for (char c : name)
+            if (!(('A' <= c && c <= 'Z') || ('a' <= c && c <= 'z') || ('0' <= c && c <= '9') || c == '_'))
+                return refuse("a bone name contains an invalid character");
+        if (name.size() > 1 && name[0] == 'j' && name[1] >= '0' && name[1] <= '9')
+            return refuse("an own bone uses a player joint name");
+        if (!seen_names.insert(name).second) return refuse("two bones have the same name");
+        parsed.names.emplace_back(name);
+        names_end = nul + 1;
     }
 
     // Plain KBN1 without KST1 extension.
@@ -374,6 +385,9 @@ inline bool parse(const uint8_t* data, size_t size, File& out, const char** why)
     if (parsed.set.swings_only) return refuse("a bone set cannot use both swing and strands");
     for (uint8_t sw : parsed.set.swings)
         if (sw != 0) return refuse("a bone set with strands cannot also mark bones as swinging");
+    for (const auto& joint : parsed.set.rest)
+        for (int axis = 0; axis < 3; ++axis)
+            if (joint.size[axis] != 1.f) return refuse("KST1 requires unit bone rest scale");
 
     detail::Cursor cur(data, size, names_end);
     if (!cur.has(kExtHeaderBytes)) return refuse("the KST1 strand block header is truncated");

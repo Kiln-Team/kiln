@@ -213,6 +213,8 @@ internal static partial class Compiler
             {
                 try
                 {
+                    if (new FileInfo(path).Length > OwnBonesNative.MaxFileBytes)
+                        throw new InvalidDataException("the bone set is larger than 32 MiB");
                     var set = BoneCooked.ReadSet(File.ReadAllBytes(path));
                     if (set.Number != BoneCatalog.Number(full))
                         ctx.Warn("model", $"assets/cooked/{name}.kbones was cooked for another name than {full}: run kiln cook");

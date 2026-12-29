@@ -171,6 +171,7 @@ internal static class BoneCooked
     /// <summary>Parses and validates a <c>KBN1</c> file including any optional trailing <c>KST1</c> strand block.</summary>
     public static CookedBoneSet ReadSet(byte[] b)
     {
+        if (b.Length > OwnBonesNative.MaxFileBytes) throw new InvalidDataException("the bone set is larger than 32 MiB");
         if (b.Length < SetHeader || !b.AsSpan(0, 4).SequenceEqual("KBN1"u8) || U16(b, 4) != 1 || U16(b, 6) != BodyBoneNames.Joints)
             throw new InvalidDataException("not a bone set of this version");
         int own = U16(b, 8), setFlags = U16(b, 10), namesStart = SetHeader + own * SetBone;
@@ -178,8 +179,10 @@ internal static class BoneCooked
         if ((setFlags & ~1) != 0) throw new InvalidDataException("unknown bone set flags");
         var number = BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(44));
         if (number == 0) throw new InvalidDataException("set number is 0");
+        if (new Guid(b.AsSpan(12, 16)) == Guid.Empty) throw new InvalidDataException("the bone set names no skeleton");
 
         var bones = new List<string>(own);
+        var seenNames = new HashSet<string>(StringComparer.Ordinal);
         var parents = new ushort[own];
         var swinging = new HashSet<string>(StringComparer.Ordinal);
         var namesEnd = namesStart;
@@ -193,20 +196,21 @@ internal static class BoneCooked
             parents[i] = parent;
             // kiln-game-value: not a game value: KBN1 bone record's final 4 bytes hold name_offset
             var at = (long)BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(rowAt + SetBone - 4));
-            var end = at >= namesStart && at < b.Length ? Array.IndexOf(b, (byte)0, (int)at) : -1;
+            if (at != namesEnd) throw new InvalidDataException("bone names are not packed in joint order");
+            var end = Array.IndexOf(b, (byte)0, namesEnd);
             if (end < 0) throw new InvalidDataException("a name outside the file");
             if (end == at) throw new InvalidDataException("a bone's name is empty");
             var name = Encoding.UTF8.GetString(b, (int)at, end - (int)at);
+            if (!name.All(c => char.IsAsciiLetterOrDigit(c) || c == '_') || name.Length > 1 && name[0] == 'j' && char.IsAsciiDigit(name[1]))
+                throw new InvalidDataException("invalid own bone name");
+            if (!seenNames.Add(name)) throw new InvalidDataException("two bones have the same name");
             bones.Add(name);
             if ((boneFlags & 1) != 0) swinging.Add(name);
-            if (end + 1 > namesEnd) namesEnd = end + 1;
+            namesEnd = end + 1;
         }
 
-        if (namesEnd == b.Length)
-            return new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
-
-        // Optional KST1 strand block starts immediately at namesEnd.
-        if ((setFlags & 1) != 0 || swinging.Count > 0)
+        var hasStrands = namesEnd != b.Length;
+        if (hasStrands && ((setFlags & 1) != 0 || swinging.Count > 0))
             throw new InvalidDataException("a bone set cannot use both swing and strands");
 
         var table = BoneStrands.Table;
@@ -223,7 +227,16 @@ internal static class BoneCooked
             var py = TakeF32(b, ref posePos);
             var pz = TakeF32(b, ref posePos);
             kbnRest.Add(NormalizePose(rx, ry, rz, rw, px, py, pz, maxPose));
+            for (var axis = 0; axis < 3; axis++)
+            {
+                var scale = TakeF32(b, ref posePos);
+                if (!float.IsFinite(scale) || MathF.Abs(scale) > maxPose || (hasStrands && scale != 1))
+                    throw new InvalidDataException("invalid bone rest scale");
+            }
         }
+
+        if (!hasStrands)
+            return new CookedBoneSet(bones, swinging, number, HasStrands: false, [], [], []);
 
         var pos = namesEnd;
         if (b.Length - pos < ExtHeader) throw new InvalidDataException("KST1 strand block header is truncated");
