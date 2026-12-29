@@ -104,7 +104,7 @@ Barber.Wear(player, crop);      // on the server: the character's choice, saved 
 - Weight the mesh to the head joint of `kiln skeleton player`; `Attach` and `Fits` don't apply. Morph targets: `Female` on both; on hair `Hat` and `Hood`, the cut the game raises under a hat or a hood; on a beard `Jaw01`..`Jaw16`, its shape on each of the game's jaw shapes, which the character's head raises. Since 0.2.0-dev.33.34, hair and every other body part slot also accept `Jaw01`..`Jaw16` morph targets and `Variants` (`[Fit.Jaw03] = "models/trim-jaw3.glb"`).
 - The barber's and the character screen's lists show a style of yours beside the game's, with the preview of the game style it starts from (its look's `Like`, else a plain one): Kiln adds it to each Kiln client's lists. `Barber.Wear(character, block)` puts one on from the server, and `Barber.Of(character)` reads what is worn.
 - `clients: mod` for a look with files of the mod's own; one like a game item's needs `kiln`.
-- **Hair and beards that hang and swing** (since 0.2.0-dev.33.44): give the look `bones` of a set with `strands`. See [Hair, beards, tails and ribbons that move](strands.md), with a complete beard and how to change one of the game's own styles.
+- **Hair and beards that hang and swing** (since 0.2.0-dev.33.43): give the look `bones` of a set with `strands`. See [Hair, beards, tails and ribbons that move](strands.md), with a complete beard and how to change one of the game's own styles.
 - Experimental (`KILNX037`): `Colors`, the colours pickers offer it in (a mod's [colour blocks](../services/appearance.md#mod-looks) or the game's, `"Hair Colour 01"`; default any); `Unlock`, who may pick it (`always`, `mods`, `knowledge:<name>`, or `LookUnlock.When` in code; the server puts back a barber pick it refuses, and a character that joins with it refused gets the game style the save keeps for it); `Preview`, a PNG for pickers, shown where the mod's files are (the barber keeps the preview of the style it is `Like`). A character wearing it keeps the game style it is `Like` in the save: players without Kiln see that one.
 
 ## Body parts (since 0.2.0-dev.33.18, experimental KILNX037)
@@ -229,7 +229,7 @@ of the game's 15 slots only a set whose bones all swing, or one with [`strands`]
 - **In the game's own previews:** the figure at the barber, in the character creator and on the inventory, character and
   tinting pages wears parts and hides regions as in the world, since 0.2.0-dev.33.42
   ([the preview](../services/character-editor.md#body-parts-in-the-preview-since-020-dev3342)). A part bound to bones of your own
-  doesn't show there, except one on a set with [`strands`](strands.md), which should show and move (since 0.2.0-dev.33.44). The journal and the character list of the main menu show the game's body.
+  doesn't show there, except one on a set with [`strands`](strands.md), which should show and move (since 0.2.0-dev.33.43). The journal and the character list of the main menu show the game's body.
 
 ## Making the model
 **Skinned.** Weight the mesh to the player's skeleton. Get it from your own game:

@@ -3,10 +3,10 @@
 Kiln has its own solver for hair. You put bones in your model and list each line of bones as a **strand**. The strand should
 then hang, swing when its wearer moves, and stay out of the body.
 
-Since 0.2.0-dev.33.44 (mod API 0.2.84), experimental (`KILNX037`). Nobody has seen a strand in a real game yet, so this page
+Since 0.2.0-dev.33.43 (mod API 0.2.83), experimental (`KILNX037`). Nobody has seen a strand in a real game yet, so this page
 says what *should* happen.
 
-- Your mod needs `"kiln": ">=0.2.0-dev.33.44"` in its `dependencies`, and `clients: mod`: every player needs your files.
+- Your mod needs `"kiln": ">=0.2.0-dev.33.43"` in its `dependencies`, and `clients: mod`: every player needs your files.
 - On a game version that Kiln doesn't know yet, or wherever else Kiln can't move it, the player should see the same hair
   standing still, in its resting shape.
 - A player without your mod doesn't see it at all. With `clients: mod` they can't join your server. If a server lets them in
@@ -49,7 +49,7 @@ my-beard/
   "apiVersion": "0.2",
   "side": "both",
   "clients": "mod",
-  "dependencies": { "kiln": ">=0.2.0-dev.33.44" }
+  "dependencies": { "kiln": ">=0.2.0-dev.33.43" }
 }
 ```
 

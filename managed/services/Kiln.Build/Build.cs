@@ -18,9 +18,9 @@ namespace Kiln;
 /// works). Kiln's edits bypass <c>Gameplay.Protect</c> zones unless <see cref="BuildFlags.RespectZones"/> is set and
 /// refuse to touch player bases unless <see cref="BuildFlags.InBases"/>. Outside bases, the game resets terrain,
 /// building blocks and water about 30 minutes after the last player leaves the area or at a restart; Kiln adds the
-/// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.44) spares them during the 30-minute area reset
+/// 16 m chunks it edits to the game's save and (since 0.2.0-dev.33.43) spares them during the 30-minute area reset
 /// (unless <see cref="BuildFlags.Transient"/> or <see cref="BuildFlags.GameSave"/>). Natural trees and baked world
-/// props removed through Kiln with default flags are kept separately across area resets (since 0.2.0-dev.33.44).
+/// props removed through Kiln with default flags are kept separately across area resets (since 0.2.0-dev.33.43).
 /// The game handles player actions as usual. A tree a player chopped can return at a reset even on kept ground.
 /// </remarks>
 [ServerOnly]
@@ -756,7 +756,7 @@ public static partial class Build
     }
 
     /// <summary>Removes a prop (any static entity; never creatures, villagers or players). Natural trees and baked world
-    /// props normally stay gone over a restart. Since 0.2.0-dev.33.44 Kiln also records default removals across area
+    /// props normally stay gone over a restart. Since 0.2.0-dev.33.43 Kiln also records default removals across area
     /// resets while the map placement still matches. Earlier removals, <see cref="BuildFlags.GameSave"/> and
     /// <see cref="BuildFlags.Transient"/> follow the game's rules. Undo and <see cref="Release"/> let a recorded prop
     /// return at a later reset. False when it does not exist, a <see cref="BuildEditingEvent"/> handler canceled it, or

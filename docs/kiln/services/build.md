@@ -29,7 +29,7 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   world time** after the last player leaves an area. Only areas visited since startup reset this way. An unpaused
   dedicated server can reset them even after everyone logs out.
   By default Kiln keeps the 16 m chunks its edits touch. The game saves changes there, including players' digging.
-  Since 0.2.0-dev.33.44 Kiln also protects them during area resets on dedicated servers and hosted games.
+  Since 0.2.0-dev.33.43 Kiln also protects them during area resets on dedicated servers and hosted games.
   Players can still see a tree they chopped grow back in a pit. The game handles loot and creatures as usual.
   Kiln keeps track of [trees and other world props removed by mods](#removed-world-props) separately.
   Kiln remembers chunks by world, without an owner (`kiln/data/kiln.build/regions/<world GUID>.json`). Removing a mod
@@ -268,7 +268,7 @@ and warns once per world in `kiln.log`. Water in skipped boxes may be lost. On a
 names the unavailable feature at startup. Water (`build.water_reset_keep`) and terrain and blocks
 (`build.voxel_reset_keep`) can each work independently.
 
-<a id="removed-world-props"></a>**Trees and world props a mod removed (since 0.2.0-dev.33.44).** The game saves
+<a id="removed-world-props"></a>**Trees and world props a mod removed (since 0.2.0-dev.33.43).** The game saves
 a destroyed tree across a restart, but an area reset can bring it back outside a base. By default `Build.RemoveProp`
 and `Build.TryRemoveProp` also record trees and other props built into the map. When the area loads, Kiln skips
 a recorded prop only if its place in the map data, template and position still match. Player actions, `GameSave`,

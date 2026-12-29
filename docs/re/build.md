@@ -18,7 +18,7 @@ Tags: **[dis]** disassembly, **[dec]** decompile, **[refl]** reflection, **[cap]
 | Read | the `ecs::VoxelGrid` singleton's published interface, slot `read(Request*, wrapper)` |
 | Write | the engine's block writer `0x83fa70(VoxelWorld*, Span*, dims, origin)`, which commits 8x8x8 blocks through the store commit `0x83f6e0`, the sink shared by the building and terraforming kernels; it tracks changes per peer (replication). |
 | Streaming | a dedicated server keeps only tiles near bases (and players) resident. Reading a cell touches its tile's chunk resource and the resource system loads it within ~1-3 s; an unloaded tile reads only the store's edited blocks (generated terrain reads as air). |
-| Saved? | **only inside base build zones**: the save writes one terrain blob per region of a list built from BuildZoneSystem's base zones, and in the running world the 30-minute SceneChunk reset (§20) clears terrain, building blocks, and water outside bases back to generated world too (the game's rule). Kiln appends its own regions to the save list (hook on `0x932a40`) and (since 0.2.0-dev.33.44) spares kept 16 m chunks in `SceneChunkReset`'s `VoxelWorldReset` call (`build.voxel_reset_keep`, §20) and water reset (`build.water_reset_keep`, `docs/re/world.md`). |
+| Saved? | **only inside base build zones**: the save writes one terrain blob per region of a list built from BuildZoneSystem's base zones, and in the running world the 30-minute SceneChunk reset (§20) clears terrain, building blocks, and water outside bases back to generated world too (the game's rule). Kiln appends its own regions to the save list (hook on `0x932a40`) and (since 0.2.0-dev.33.43) spares kept 16 m chunks in `SceneChunkReset`'s `VoxelWorldReset` call (`build.voxel_reset_keep`, §20) and water reset (`build.water_reset_keep`, `docs/re/world.md`). |
 | Props | the building helper `0x2248e0` spawns the template with CurrentTransform, DisableRandomLootOnDestroy (1 byte) and UsedItem (4 bytes, when an item is known). Kiln spawns the same components through the core's SpawnWrapper. |
 | Bases | `BuildZoneSystem` list 0: `{data, count, capacity, grow}`, entries of 0x48 bytes. |
 
@@ -1203,7 +1203,7 @@ Reports: more than 16 Flame Altar bases (MFA, XHL, `maxAltars`; KR-J8C6 35 altar
 | Server `27235125` | `0x85a680` | `0x85c140` | `0x840a90` | `0x839970` |
 | Server `27410843` | `0x85a7d0` | `0x85c300` | `0x840ba0` | `0x8399d0` |
 
-## 20. The 30-minute SceneChunk reset of terrain and building blocks (since 0.2.0-dev.33.44)
+## 20. The 30-minute SceneChunk reset of terrain and building blocks (since 0.2.0-dev.33.43)
 
 **[read]** A scene must have loaded this session (`[chunk + 0xad]` set at `S:0x6cc5d9` on server `27410843`).
 Unload stamps `+0xa8` at `S:0x6cc465`. After 1,800 seconds of running simulation time (`S:0x6cc054`), the scan
@@ -1281,7 +1281,7 @@ blocks and water outside a base disappeared and stayed gone after restart. The b
 | Server `27235125` | `0x68e0e8` | `0x8536d0` | `0x853150` |
 | Server `27410843` | `0x68e148` | `0x853820` | `0x8532a0` |
 
-## 21. Mod-removed baked world props across 30-minute SceneChunk resets (since 0.2.0-dev.33.44)
+## 21. Mod-removed baked world props across 30-minute SceneChunk resets (since 0.2.0-dev.33.43)
 
 **[dis, static; all 11 pinned builds; not seen in a game].** When a mod removes a baked world placement (natural tree,
 bush, boulder, baked chest/prop — entity ID with bit 31 set: `[31]=1`, `[30:20]=cell 0..2047`, `[19:18]=load gen 0..3`,

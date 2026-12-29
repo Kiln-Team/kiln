@@ -109,13 +109,13 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 `"look": { "model": "models/braid.glb", "bones": "braid" }`. The set is one of the same mod: another mod's models can't be
 cooked on it. A set whose bones **all swing** works wherever the player's own models
 do: armour, cosmetics, hair, beards and body parts. A set with **`strands`** should work in those same game slots too (since
-0.2.0-dev.33.44, not yet seen in a real game). Any other set with bones that don't swing is worn as a body part with a place of its
+0.2.0-dev.33.43, not yet seen in a real game). Any other set with bones that don't swing is worn as a body part with a place of its
 own ([cosmetics.md](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334)); the game's own slots refuse it with an
 error. A glTF file is used with one set, or with none, everywhere it appears.
 
 ### Strands
 
-Since 0.2.0-dev.33.44 a set can take `strands` instead of `swing`: Kiln's own solver then moves lines of 2 to 153 bones, for
+Since 0.2.0-dev.33.43 a set can take `strands` instead of `swing`: Kiln's own solver then moves lines of 2 to 153 bones, for
 hair, beards, tails and ribbons. It has presets, a resting pose and colliders of its own. Everything about it is on its own page:
 [Hair, beards, tails and ribbons that move](strands.md).
 
@@ -254,7 +254,7 @@ private void Opened(BoneClipStartedEvent e)
 
 **Lists.** `CharacterBones.Sets` and `CharacterBones.Clips` are every loaded mod's, with their display names, so another mod can
 offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`;
-since 0.2.0-dev.33.44 its `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), not yet seen in a real game.
+since 0.2.0-dev.33.43 its `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), not yet seen in a real game.
 Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
 

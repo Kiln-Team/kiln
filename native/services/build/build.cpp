@@ -823,9 +823,9 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     fog_jobs_install();  // Shroud removal jobs past the fog queue's 16 slots (Flame Altar bases past the 16th)
     water_store_dynamic_install();  // the water simulation's 190 MiB heap grows when it fills (0.2.0-dev.33.17)
     water_wake_install();  // more than 100 sleeping water chunks whose wake failed are tried again (0.2.0-dev.33.23)
-    water_reset_install();  // kept water outside bases survives the game's 30-minute SceneChunk reset (0.2.0-dev.33.44)
-    voxel_reset_install();  // kept terrain and blocks outside bases survive the 30-minute SceneChunk reset (0.2.0-dev.33.44)
-    removed_props_install();  // mod-removed baked world props stay gone across the 30-minute SceneChunk reset (0.2.0-dev.33.44)
+    water_reset_install();  // kept water outside bases survives the game's 30-minute SceneChunk reset (0.2.0-dev.33.43)
+    voxel_reset_install();  // kept terrain and blocks outside bases survive the 30-minute SceneChunk reset (0.2.0-dev.33.43)
+    removed_props_install();  // mod-removed baked world props stay gone across the 30-minute SceneChunk reset (0.2.0-dev.33.43)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     const KilnResult reg_rc = api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);

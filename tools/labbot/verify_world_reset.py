@@ -4,7 +4,7 @@
 game's 30-minute SceneChunk reset and a subsequent save/restart?
 
 Runs without any lab-only debug channel (kiln/data/kiln.build/debug, waterstore, waterwatch) and without needing
-build.water_reset_keep in the native runtime, so it runs directly against the released 33.44 server runtime as well as
+build.water_reset_keep in the native runtime, so it runs directly against the released 33.43 server runtime as well as
 patched builds. Requires only the mods labbot-test and water-wake-test.
 
 Creates four combined sites inside the same 256 m SceneChunk:

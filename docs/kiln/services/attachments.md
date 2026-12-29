@@ -52,7 +52,7 @@ watch can veto it like `end`.
 
 The generic reparent operation currently applies to prop and creature children.
 
-**What a hung thing costs.** Since 0.2.0-dev.33.44 the server checks a shared parent and its slots once per step while
+**What a hung thing costs.** Since 0.2.0-dev.33.43 the server checks a shared parent and its slots once per step while
 the links stay active. Checking 30 things on one walking or flying creature took about 0.16 ms per step on one server (median). This measures the
 attachment checks alone. The game also moves the things and sends each moving thing's place to every nearby player, about
 31 bytes per player per step, or 1.9 kB/s at 60 steps a second.

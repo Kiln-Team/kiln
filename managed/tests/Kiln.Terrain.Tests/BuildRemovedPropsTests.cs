@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Managed Kiln.Build tests for mod-removed baked world props (since 0.2.0-dev.33.44):
+// Managed Kiln.Build tests for mod-removed baked world props (since 0.2.0-dev.33.43):
 //   - BuildFlags (default vs GameSave vs Transient) forwarded to kiln.internal.build.removed_props.
 //   - Refused removals (canceled event, KeepFilledContainers, NotFound) never touch removed-props.
 //   - Undo forgets kept baked props, Redo remembers them again, second Undo forgets them again (also in transactions).

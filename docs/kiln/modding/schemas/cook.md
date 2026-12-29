@@ -307,7 +307,7 @@ Type: `"modelcook"` \| `"soundcook"` \| `"animcook"`
 
 ## strand
 
-A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver. Since 0.2.0-dev.33.44, not yet seen in a real game.
+A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver. Since 0.2.0-dev.33.43, not yet seen in a real game.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|

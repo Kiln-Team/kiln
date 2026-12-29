@@ -49,7 +49,7 @@ player's digging; vanilla clients follow.
 
 The sample [`mods/samples/OreVein`](../../../mods/samples/OreVein) does both shapes: a heightfield from C# and a voxel volume from
 JSON (`vein.json`). A patch is a region of at most 128 m across and 1,048,576 cells; a palette names the game's terrain materials
-(1 to 116) and building-block materials (128 to 212), never a mod's own. A `Kept` patch survives restarts and, since 0.2.0-dev.33.44,
+(1 to 116) and building-block materials (128 to 212), never a mod's own. A `Kept` patch survives restarts and, since 0.2.0-dev.33.43,
 30-minute area resets. A `Transient` patch lasts at most until restart and can disappear at an area reset.
 See the [terrain service contract and limits](../services/terrain.md#contract).
 

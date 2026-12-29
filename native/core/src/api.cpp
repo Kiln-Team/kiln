@@ -475,7 +475,7 @@ constexpr std::string_view kRulesInternalService = "kiln.internal.rules";
 constexpr std::string_view kBuffRoomService = "kiln.internal.buff_room";
 constexpr std::string_view kSpellEquipmentService = "kiln.internal.spell_equipment";
 // kiln-build's removed-props control channel for Kiln.Build (flags on prop removal and undo/redo of baked placements,
-// services/build/include/kiln_build_removed_props_internal.h, since 0.2.0-dev.33.44).
+// services/build/include/kiln_build_removed_props_internal.h, since 0.2.0-dev.33.43).
 constexpr std::string_view kBuildRemovedPropsService = "kiln.internal.build.removed_props";
 const void* KILN_CALL api_service_managed_host(KilnStr name, uint32_t min_version) {
     // Older Kiln.Build wrappers only know the flagless table. Their removals must keep the old reset

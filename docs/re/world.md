@@ -231,7 +231,7 @@ What `GetTemplateComponent` answers, and when that is a template value at all.
   list's own value for t instead. Before 0.2.0-dev.33.33 a caller got whatever the slot held, and copying it ended the server.
   Lab: `mods/tests/template-read-test`.
 
-### Archetype lifetime and address reuse (0.2.0-dev.33.44; server 27410843, client 27410447)
+### Archetype lifetime and address reuse (0.2.0-dev.33.43; server 27410843, client 27410447)
 
 Why an archetype's address (`EntityStorage*`, `SliceInfo.Layout`) is not a stable key across a world session. Server
 `enshrouded_server.exe` (`8fbc801b…`) and client `enshrouded.exe` (`189a2b13…`) have the same code for every function
@@ -259,7 +259,7 @@ below, with no `storage+8` (server / prediction / client) branch anywhere in the
   `+0xa84..+0xf83` 640×u16 dynamic column strides; `+0xf84..+0xfff` zero padding. On `Storage`, `+0x7dd428` is live
   archetype count (increments and decrements, so values repeat) and `+0x7dd42c` is peak. `EcsBlockAllocator+0xd0` counts
   pool allocations (S `0x602b60`, C `0x969fe0`) but skips heap-fallback allocations (S `0x602b7a`, C `0x969ffa`).
-- **What Kiln does.** Before 0.2.0-dev.33.44, `ProgramWrap.WhenArchetype` cached `(world session, layout address) -> bool`
+- **What Kiln does.** Before 0.2.0-dev.33.43, `ProgramWrap.WhenArchetype` cached `(world session, layout address) -> bool`
   for the whole session, so when an archetype emptied and a new one popped its address from the LIFO freelist, a cached
   "yes" let an entity lacking the required component through (seen in Riders 12-29: entity 6969 with
   `GenericFeetIKComponent` spawned and was destroyed 88 ms later, and 1 s later entity 6895 without it came through on
@@ -1438,7 +1438,7 @@ in two steps, both of which must see Kiln's kept regions:
    chunk (`0x8a3db0`) and overwrites it with baked static water; with `>= 1` (`0x8cd50d..0x8cd854`) it calls `0x8cc1c0`
    to merge preserved water inside the boxes with baked static water outside them.
 
-**Kiln's repair (since 0.2.0-dev.33.44, `build.water_reset_keep` and `build.voxel_reset_keep`).** Both repairs share
+**Kiln's repair (since 0.2.0-dev.33.43, `build.water_reset_keep` and `build.voxel_reset_keep`).** Both repairs share
 the kept-box planner in `native/services/build/scene_reset_boxes.h` (Y->X->Z cuboid merge, native-box deduplication,
 and exact `0.0625 m` inset, parameterized by coordinate frame and clipping per caller) but live behind separate sigdb
 features so a build missing one keeps the other. For terrain and building blocks (`voxel_reset.{h,cpp}`,

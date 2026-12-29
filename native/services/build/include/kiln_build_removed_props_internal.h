@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// kiln.internal.build.removed_props (since 0.2.0-dev.33.44): Kiln-internal control channel between managed Kiln.Build
+// kiln.internal.build.removed_props (since 0.2.0-dev.33.43): Kiln-internal control channel between managed Kiln.Build
 // and native kiln.build's removed-prop list (natural trees and baked world props removed with default flags stay gone
 // across 30-minute SceneChunk resets). Same build only; not in the public ABI or SDK.
 #pragma once

@@ -333,7 +333,7 @@
         "name": {"type": "string", "description": "The set's name as players read it."},
         "model": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "The glTF file whose armature has the player's bones and the mod's."},
         "swing": {"type": "array", "items": {"$ref": "#/$defs/modelChain"}, "description": "Lines of own bones the game swings by itself."},
-        "strands": {"type": "array", "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.44, not yet seen in a real game."},
+        "strands": {"type": "array", "maxItems": 76, "items": {"$ref": "#/$defs/strand"}, "description": "Strands of own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand, no limit of 8). Cannot be set together with swing. Since 0.2.0-dev.33.43, not yet seen in a real game."},
         "rest": {"type": "string", "pattern": "\\.([gG][lL][bB]|[gG][lL][tT][fF])$", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model."},
         "female": {"$ref": "#/$defs/boneSetFemale"},
         "was": {"$ref": "#/$defs/name"}
@@ -2418,7 +2418,7 @@
       "type": "object",
       "required": ["rootJoint", "tipJoint"],
       "additionalProperties": false,
-      "description": "A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.44, not yet seen in a real game.",
+      "description": "A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver (Kiln.Blocks StrandBlock). Since 0.2.0-dev.33.43, not yet seen in a real game.",
       "properties": {
         "rootJoint": { "type": "string", "minLength": 1, "description": "The first bone of the strand, as the glTF file names it." },
         "tipJoint": { "type": "string", "minLength": 1, "description": "The last bone of the strand, below rootJoint along one branch (2 to 153 bones)." },
