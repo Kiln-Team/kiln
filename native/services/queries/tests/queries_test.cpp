@@ -1351,10 +1351,10 @@ static void test_path_params() {
     r.horizontal_space = 0.75;  // rounded up to whole half metres
     CHECK(path_params(r, &p) && p.fallback && p.hspace == 2);
     CHECK(sizeof(KilnQueryPathRequest) == 80 && sizeof(KilnQueryPathAdmission) == 40 && sizeof(KilnQueryPathUpdate) == 88 && sizeof(KilnQueryPathPoint) == 32 &&
-          sizeof(KilnQueriesApi) == 240 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
+          sizeof(KilnQueriesApi) == 248 && offsetof(KilnQueriesApi, placement_origins_by) == 176 && offsetof(KilnQueriesApi, placement_volume_by) == 184 &&
           offsetof(KilnQueriesApi, coverage) == 192 && offsetof(KilnQueriesApi, water_lakes) == 200 && offsetof(KilnQueriesApi, water_lake_set) == 208 &&
           offsetof(KilnQueriesApi, ray_usage) == 216 && offsetof(KilnQueriesApi, colliders_by) == 224 &&
-          offsetof(KilnQueriesApi, entities_with_by) == 232);
+          offsetof(KilnQueriesApi, entities_with_by) == 232 && offsetof(KilnQueriesApi, client_rays) == 240);
     CHECK(kTable.coverage == &t_coverage && kTable.water_lakes == &kq::t_water_lakes && kTable.water_lake_set == &kq::t_water_lake_set &&
           kTable.ray_usage == &t_ray_usage && kTable.entities_with_by == &t_entities_with_by &&
           kTable.header.size == sizeof(KilnQueriesApi));

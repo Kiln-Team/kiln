@@ -19,7 +19,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -c \
     -o "$KILN_OUT/queries-tests/game_functions_core.o"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
-    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../ground.cpp" "$here/../doors.cpp" "$here/../placement_voxels.cpp" "$here/../cells.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/queries-test"
+    -I"$here/.." -I"$here/../../../third_party" "$here/queries_test.cpp" "$here/../path.cpp" "$here/../water.cpp" "$here/../ground.cpp" "$here/../doors.cpp" "$here/../placement_voxels.cpp" "$here/../cells.cpp" "$here/../client_ray.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/queries-test"
 "$KILN_OUT/queries-tests/queries-test"
 # The playable area and the shroud (kiln#142 G2): production ground.cpp over fake hooks, kiln.types, singletons and FogSample.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
@@ -31,6 +31,10 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
     -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
     -I"$here/.." -I"$here/../../../third_party" "$here/placement_colliders_test.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/placement-colliders-test"
 "$KILN_OUT/queries-tests/placement-colliders-test"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined \
+    -I"$KILN_OUT/queries-tests/stubs" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
+    -I"$here/.." -I"$here/../../../third_party" "$here/client_ray_test.cpp" "$KILN_OUT/queries-tests/game_functions_core.o" -pthread -o "$KILN_OUT/queries-tests/client-ray-test"
+"$KILN_OUT/queries-tests/client-ray-test"
 # kiln.queries.cells (dev.33.28): the ground under a point, a ball and a box on their way, on made up worlds.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." "$here/cells_test.cpp" -o "$KILN_OUT/queries-tests/cells-test"
 "$KILN_OUT/queries-tests/cells-test"

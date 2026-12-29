@@ -643,9 +643,9 @@ const KilnQueriesApi kTable = {{sizeof(KilnQueriesApi), KILN_QUERIES_VERSION}, &
                                &kq::t_door_bind, &kq::t_door_state, &kq::t_door_set, &kq::t_door_lock, &kq::t_door_release_owner,
                                &kq::t_playable_bounds, &kq::t_shroud_sample, &t_placement_origins_by, &t_placement_volume_by,
                                &t_coverage, &kq::t_water_lakes, &kq::t_water_lake_set, &t_ray_usage, &t_colliders_by_later,
-                               &t_entities_with_by};
-static_assert(sizeof(KilnQueriesApi) == 240 && offsetof(KilnQueriesApi, entities_with_by) == 232,
-              "entities_with_by appends to the 232-byte kiln.queries prefix");
+                               &t_entities_with_by, &kq::t_client_rays};
+static_assert(sizeof(KilnQueriesApi) == 248 && offsetof(KilnQueriesApi, client_rays) == 240 && offsetof(KilnQueriesApi, entities_with_by) == 232,
+              "client_rays appends to the 240-byte kiln.queries prefix");
 static_assert(offsetof(KilnQueriesApi, colliders_by) == 224 &&
                   offsetof(KilnQueriesApi, ray_usage) == 216 && sizeof(KilnQueryRayUse) == 32 &&
                   sizeof(KilnQueryRayUsage) == 64,
@@ -729,6 +729,7 @@ void KILN_CALL on_ready(void*) {
     kq::ground_ready();
     kq::doors_ready();
     kq::cells_ready();
+    kq::client_ray_ready();
 }
 
 }  // namespace

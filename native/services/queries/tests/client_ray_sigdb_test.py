@@ -11,6 +11,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(ROOT / "tools/sigport"))
+sys.path.insert(0, str(ROOT / "tools/typegen"))
+from catalog import read_descriptor  # noqa: E402
 from peimg import Image  # noqa: E402
 from sigdb_check import Resolver  # noqa: E402
 
@@ -60,6 +62,29 @@ class Ray(unittest.TestCase):
             at(pos, "e8")
             return rel(pos + 1)
 
+        def program(name, flags, group, slot):
+            encoded = name.encode()
+            name_pos = b.index(encoded + b"\0")
+            pos = b.index(struct.pack("<QQ", image.base + name_pos, len(encoded)))
+            desc = read_descriptor(image, pos)
+            self.assertEqual((desc["name"], desc["flags"]), (name, flags))
+            self.assertIn(slot, desc["lists"][group])
+            return struct.unpack_from("<Q", b, pos + 16)[0] - image.base
+
+        program("client_update_animation_graph_2", 1, "write", "AnimationGraphComponent2")
+        program("static_collider_client", 9, "write", "StaticClientCollider")
+        foot_program = program("client_generic_feet_ik_raycast", 0x201, "sys_read", "ecs::ColliderSystem")
+        helper = call(foot_program + 0x96)
+        at(helper + 0xea, "c7 44 24 20 03 00 00 00")  # bit indices 3, 0
+        self.assertEqual(call(helper + 0x3e5) + 0x1d1, feet)
+        update = program("collider_system_client", 0x405, "sys_write", "ecs::ColliderSystem")
+        at(update + 0x2b, "e9")
+        backend = rel(update + 0x2c)
+        at(backend + 0x1f, "48 8b 89 a0 01 00 00")
+        at(backend + 0x3e, "e9")
+        writer = rel(backend + 0x3f)
+        at(writer + 0x1d, "4c 8d 71 1c")
+        at(writer + 0x2f, "f0 41 81 06 00 00 01 00")
         self.assertEqual(call(feet + 42), outer)
         self.assertEqual(call(outer + 79), nearest)
         self.assertEqual(call(nearest + 0x172), reader)
@@ -67,12 +92,14 @@ class Ray(unittest.TestCase):
         at(lock + 0x14, "a9 00 00 ff ff 75 12 41 8b 11 90 3b d0 75 0a 8d 48 01 f0 41 0f b1 09")
         at(reader + 0x1e2, "f0 ff 0e")  # release
         at(mask + 0x27, "4c 89 59 10")
+        at(nearest + 0x2ee, "41 8b 47 f8 ff c8 3d fe 03 00 00")  # players 1..1023
         self.assertEqual(call(cast + 0x195), narrow)
         at(cast + 0x19a, "48 8b 45 68")  # returns the number seen
         self.assertEqual(struct.unpack_from("<Q", b, rel(cast + 0x19) + 0x28)[0], image.base + add)
         at(add + 0x11d, "48 8b 47 60 48 85 c0")
         at(add + 0x13e, "8b 40 60 89 45 04")  # entity from body user data
         at(add + 0x1b9, "49 ff 46 30 48 8b 53 08 48 ff c2 48 3b 53 10 76 20 48 8b 43 18 48 85 c0 0f 84")
+        at(add + 0x1ea, "48 6b 53 08 78")  # 120-byte stride
         at(add + 0x263, "f3 0f 11 42 50")  # point
         at(add + 0x275, "f3 0f 11 72 5c")  # normal
         at(add + 0x290, "44 0f 11 52 08")  # layer bits

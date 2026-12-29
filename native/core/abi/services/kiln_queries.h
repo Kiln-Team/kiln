@@ -450,8 +450,22 @@ typedef struct KilnQueryRayUsage { /* 64 bytes */
     uint32_t written;          /* of them, copied into `uses`: the first min(owners, capacity), in the order they first asked */
 } KilnQueryRayUsage;
 
+/* Client physics surfaces, since 0.2.0-dev.33.43 (mod API 0.2.83). */
+#define KILN_CLIENT_RAY_WORLD 1u
+#define KILN_CLIENT_RAY_SOLID 8u
+#define KILN_CLIENT_RAY_BATCH 16u
+typedef struct KilnQueryClientRayResult {
+    uint32_t size; /* sizeof(KilnQueryClientRayResult) */
+    uint32_t ok;   /* 0: unknown, even when layer is zero */
+    KilnStr reason;
+    uint32_t layer; /* WORLD or SOLID on a hit, zero on a miss */
+    KilnEntity entity; /* zero when the surface has no entity */
+    KilnVec3 position, normal; /* world metres and unit normal. On a miss: endpoint and zero */
+    double distance;           /* metres along the segment, full length on a miss */
+} KilnQueryClientRayResult;
+
 typedef struct KilnQueriesApi {
-    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 240 (216 before mod API 0.2.80, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
+    KilnServiceHeader header; /* { sizeof(KilnQueriesApi) = 248 (240 before mod API 0.2.83, 216 before mod API 0.2.80, 200 before 0.2.0-dev.33.7, 192 before 0.2.0-dev.33.3, 176 before dev.33, 160 before kiln#142 G2, 104 before 0.2.47, 80 before
                                  0.2.0-dev.32.17, 72 before 0.2.0-dev.32.14, 56 before 0.2.0-dev.32), KILN_QUERIES_VERSION } */
     KilnResult(KILN_CALL* ray_voxels)(const KilnQueryRayRequest* request, KilnQueryRayResult* out);
     KilnResult(KILN_CALL* entities)(const KilnQueryEntityRequest* request, KilnEntity* out, uint32_t capacity,
@@ -612,6 +626,13 @@ typedef struct KilnQueriesApi {
      * KILN_ERR_INVALID_ARGUMENT: also an empty component; else as entities. */
     KilnResult(KILN_CALL* entities_with_by)(KilnOwner owner, KilnStr component, const KilnQueryEntityRequest* request,
                                             KilnEntity* out, uint32_t capacity, KilnQueryEntityResult* result);
+    /* Since 0.2.0-dev.33.43 (mod API 0.2.83). Both arrays have count entries, each size set by the caller.
+     * 1..16 rays, realm zero, 0 < length <= 64 metres. Mask WORLD, SOLID or both. exclude = 0 for none.
+     * static_only (0/1) leaves out moving bodies including players and creatures. Inside a client Before or
+     * After, including workers. Else KILN_OK with ok = 0, reason NotNow. KILN_ERR_UNAVAILABLE when the row
+     * is off. Check each ok before reading layer. A busy writer or an incomplete list is never a miss. */
+    KilnResult(KILN_CALL* client_rays)(KilnOwner owner, const KilnQueryRayRequest* rays, uint32_t count, uint32_t mask,
+                                       KilnEntity exclude, uint32_t static_only, KilnQueryClientRayResult* results);
 } KilnQueriesApi;
 
 /* ---- the world's own cells: the ground under a point, and how far a ball or a box is free (since 0.2.0-dev.33.28) -------
