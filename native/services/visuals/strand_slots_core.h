@@ -703,7 +703,8 @@ public:
             pass_start_ns_ = now_ns;
             pass_started_ = true;
             seen_in_pass_.clear();
-            budget_.prune_unseen(4);
+            // Budget counts slices, so even a visible character can be many runs old
+            // by the end of one pass. Prune by pose lifetime via forget() at both erases.
         }
 
         // 5. Per-entity slot reconciliation, model loading, and pose demand collection.
@@ -894,6 +895,7 @@ public:
             pe.wanted_revision = wp.route.set_revision;
             pe.wanted_female = wp.female;
             pe.solved_this_pass = false;
+            pe.pending_jump |= ei.teleport;
             // Consume even when hidden or refused. Identical player joints do not prove that
             // clips, turns and their sample time still match on a later visit.
             const bool prepared_this_visit = std::exchange(pe.prepared.valid, false);
@@ -983,7 +985,8 @@ public:
                     }
                 }
             }
-            if (ei.teleport) wp.jumped = true;
+            pe.pending_jump |= wp.jumped;
+            wp.jumped = pe.pending_jump;
 
             double visit_dt = pe.has_last_visit_time ? (world_time_s_ - pe.last_visit_time_s) : pass_dt_s_;
             if (!std::isfinite(visit_dt) || visit_dt < 0.0) visit_dt = 0.0;
@@ -1060,6 +1063,7 @@ public:
 
                     if (!pe.motion.step(frame, own_out_.data(), scratch_)) return;
                     if (!pe.motion.has_last()) return;  // wait for a real dt > 0 solved step before handing off
+                    pe.pending_jump = false;
                     ++stats_.solver_steps;
 
                     full_out_ = wp.full_input;
@@ -1433,6 +1437,7 @@ private:
         ksm::Motion motion;
         bool solved_once = false;
         bool solved_this_pass = false;
+        bool pending_jump = false;  // carried through a hidden slot, late pose or scheduling skip
         uint64_t last_pass_id = 0;
         bool has_last_world_size = false;
         float last_world_size[3]{1.0f, 1.0f, 1.0f};
