@@ -325,7 +325,7 @@ inline StepOutput step(
     if (!state.initialized) {
         state.initialized = true;
         state.prev_body_pos = f.body_pos;
-        state.smooth_body_pos = f.body_pos;
+        state.smooth_body_pos = {f.body_pos.x, 0.0, f.body_pos.z};  // .y stores time since last yaw step (s).
         state.vel_world = {0.0f, 0.0f, 0.0f};
         state.prev_yaw = cur_yaw;
         state.yaw_rate = 0.0f;
@@ -333,7 +333,7 @@ inline StepOutput step(
         state.prev_state_id = f.state_id;
         state.active_weight = target_w;
     } else if (dt > 0.0f) {
-        state.since_move_s += dt;
+        state.since_move_s = std::clamp(state.since_move_s, 0.0f, 10.0f) + dt;
         double dx = f.body_pos.x - state.prev_body_pos.x;
         double dz = f.body_pos.z - state.prev_body_pos.z;
         double dy = f.body_pos.y - state.prev_body_pos.y;
@@ -351,21 +351,31 @@ inline StepOutput step(
             if (v_len > 35.0f) {
                 state.vel_world = mul(state.vel_world, 35.0f / v_len);
             }
-            float dyaw = wrap_pi(cur_yaw - state.prev_yaw);
-            float inst_yaw = std::clamp(dyaw / span, -6.0f, 6.0f);
-            state.yaw_rate += (inst_yaw - state.yaw_rate) * a;
             state.prev_body_pos = f.body_pos;
-            state.prev_yaw = cur_yaw;
             state.since_move_s = 0.0f;
         } else if (state.since_move_s > 0.14f) {
             float decay = std::exp(-dt / 0.08f);
             state.vel_world = mul(state.vel_world, decay);
-            state.yaw_rate *= decay;
             if (len_sq(state.vel_world) < 1e-4f) state.vel_world = {0.0f, 0.0f, 0.0f};
+        }
+        // Track yaw rate independently of horizontal translation so standing turns work
+        // and stepped positions never corrupt smooth yaw (or vice versa).
+        float since_yaw = std::clamp(static_cast<float>(state.smooth_body_pos.y), 0.0f, 10.0f) + dt;
+        float dyaw = wrap_pi(cur_yaw - state.prev_yaw);
+        if (std::fabs(dyaw) > 1e-5f) {
+            float yspan = std::clamp(since_yaw, dt, 0.25f);
+            float inst_yaw = std::clamp(dyaw / yspan, -6.0f, 6.0f);
+            float ay = exp_alpha(10.0f, yspan);
+            state.yaw_rate += (inst_yaw - state.yaw_rate) * ay;
+            state.prev_yaw = cur_yaw;
+            since_yaw = 0.0f;
+        } else if (since_yaw > 0.14f) {
+            state.yaw_rate *= std::exp(-dt / 0.08f);
+            if (std::fabs(state.yaw_rate) < 1e-4f) state.yaw_rate = 0.0f;
         }
         state.smooth_body_pos = {
             state.smooth_body_pos.x + static_cast<double>(state.vel_world.x * dt),
-            f.body_pos.y,
+            static_cast<double>(since_yaw),
             state.smooth_body_pos.z + static_cast<double>(state.vel_world.z * dt),
         };
         double err_x = f.body_pos.x - state.smooth_body_pos.x;
@@ -540,8 +550,8 @@ inline StepOutput step(
                 double ox = 0.0;
                 double oz = 0.0;
                 if (ls.planted_valid) {
-                    float raw_dy_st = static_cast<float>(ls.planted_world.y) + ls.rest_foot_y * f.body_scale.y
-                                      + lw.clip_lift * f.body_scale.y - static_cast<float>(lw.clip_foot_world.y);
+                    float raw_dy_st = static_cast<float>(ls.planted_world.y) + lw.clip_foot_body.y * f.body_scale.y
+                                      - static_cast<float>(lw.clip_foot_world.y);
                     float tilt_st = std::hypot(ls.planted_normal.x, ls.planted_normal.z);
                     float uneven_st = std::max(
                         smoothstep((std::fabs(raw_dy_st) - lt.level_deadzone_m) / 0.05f),
@@ -636,6 +646,7 @@ inline StepOutput step(
     // projected surface. Spend the budget on new steps before routine refreshes.
     struct Probe {
         double x, z, low, high, bottom;
+        Vec3 high_normal;
         GroundSample hit;
         bool locked, sampled;
     };
@@ -654,24 +665,36 @@ inline StepOutput step(
         return hit;
     };
 
-    // Use only contacts measured before this frame. Project their actual
-    // ground planes along the displacement to the proposed landing. Body
-    // pitch, step-up velocity and held misses are not terrain measurements.
-    auto include_plane = [&](Probe& p, const LegState& source) {
-        if (!source.land_valid || source.smooth_ground_y > 0.0f) return;
+    // Use only contacts measured before this frame. A leg with its own ground
+    // uses its own plane; other planted legs contribute only their slope grade
+    // around body_y so a ledge under one leg never widens another leg's band.
+    auto include_plane = [&](Probe& p, const LegState& source, bool slope_only) {
+        if (!source.land_valid) return;
         const Vec3& n = source.land_normal;
-        double y = source.land_world.y;
+        double y = slope_only ? body_y : source.land_world.y;
+        const double sx = slope_only ? f.body_pos.x : source.land_world.x;
+        const double sz = slope_only ? f.body_pos.z : source.land_world.z;
         if (n.y > 0.5f) {
-            y -= ((p.x - source.land_world.x) * n.x + (p.z - source.land_world.z) * n.z) / n.y;
+            y -= ((p.x - sx) * n.x + (p.z - sz) * n.z) / n.y;
         }
         y = std::clamp(y, body_y - 20.0, body_y + 20.0);
         p.low = std::min(p.low, y);
-        p.high = std::max(p.high, y);
+        if (y > p.high) {
+            p.high = y;
+            p.high_normal = n;
+        }
     };
     auto in_band = [](const Probe& p, const GroundSample& hit, const LiveTuning& lt) {
         return hit.status == GroundStatus::Hit &&
                hit.y >= p.low - lt.max_ground_delta_m - 1e-5 &&
                hit.y <= p.high + lt.max_ground_delta_m + 1e-5;
+    };
+    // A surface lower than ~75% of this leg's standing hip height (capped below
+    // a 1.05 m low roof on tall mounts) is a walkable step/platform, not a roof.
+    auto roof_up = [&](int li) -> double {
+        const auto& lt = rig.for_leg(li);
+        const float hip_h = std::max(0.0f, (work[li].clip_xform[0].pos.y - state.legs[li].rest_foot_y) * f.body_scale.y);
+        return static_cast<double>(std::max(lt.max_target_up_m, std::min(0.75f * hip_h, 0.98f * f.body_scale.y)));
     };
 
     // Prepare all search intervals before changing any contact history.
@@ -680,42 +703,71 @@ inline StepOutput step(
         const auto& lw = work[li];
         const auto& lt = rig.for_leg(li);
         auto& p = probes[li];
-        p.locked = !ls.planted && ls.land_valid && ls.has_smooth_ground && lw.swing_u >= lt.lock_phase;
+        const float lock_limit_s = std::max(ls.est_swing_dur_s, lt.plan_ahead_s) + 0.5f;
+        const double lock_dist = std::hypot(ls.land_world.x - f.body_pos.x, ls.land_world.z - f.body_pos.z);
+        p.locked = !ls.planted && ls.land_valid && ls.has_smooth_ground &&
+                   lw.swing_u >= lt.lock_phase && ls.swing_time_s <= lock_limit_s && lock_dist <= 5.5;
         const Vec3d& point = ls.planted ? lw.clip_foot_world : (p.locked ? ls.land_world : lw.pred_land_world);
         p.x = std::clamp(point.x, f.body_pos.x - 90.0, f.body_pos.x + 90.0);
         p.z = std::clamp(point.z, f.body_pos.z - 90.0, f.body_pos.z + 90.0);
         p.low = p.high = body_y;
+        p.high_normal = {0.0f, 1.0f, 0.0f};
+        if (ls.land_valid) include_plane(p, ls, false);
         for (int j = 0; j < nlegs; ++j) {
-            if (j == li || state.legs[j].planted) include_plane(p, state.legs[j]);
+            if (j != li && state.legs[j].planted) include_plane(p, state.legs[j], true);
         }
         p.bottom = p.low + lt.ray_start_above_m - lt.ray_max_down_m;
     }
     auto spare = [&]() { return !off_now && out.rays_used < kMaxRaysPerFrame; };
     auto next_leg = [&](int k) { return (state.rr_cursor + k) % nlegs; };
+    // Every main ray resolves potential roofs immediately before anything uses it:
+    //  1. hit <= body_y + roof_up: ground (step/platform/local slope).
+    //  2. Otherwise cast below: if no ray left, defer (never accept unchecked roof).
+    //  3. Below in band: prefer the surface nearer expected ground (continuing slope
+    //     at p.high when normal matches, or floor near body_y).
+    //  4. Below Miss -> solid hill; below Unknown -> keep only near p.high.
     auto measure = [&](int li) {
         auto& p = probes[li];
-        p.hit = cast_ray(p.x, p.z, p.high + rig.for_leg(li).ray_start_above_m, p.bottom);
-        p.sampled = true;
-    };
-    auto check_high_hit = [&](int li) {
-        auto& p = probes[li];
         const auto& lt = rig.for_leg(li);
-        if (p.hit.status != GroundStatus::Hit || p.hit.y <= p.high + lt.max_target_up_m) return;
-        // A first pass can cost all eight rays. Keep an in-band first hit
-        // then, or a reset on a slope would repeat that pass forever.
-        if (!spare() && !work[li].was_init) return;
-        // A roof may mask the floor. A known empty column underneath leaves
-        // the first surface as a hill. Defer ambiguous answers at budget.
+        p.hit = cast_ray(p.x, p.z, p.high + lt.ray_start_above_m, p.bottom);
+        p.sampled = true;
+        const double ru = roof_up(li);
+        if (p.hit.status != GroundStatus::Hit || p.hit.y <= body_y + ru) return;
+        if (!spare()) {
+            p.hit = {};
+            return;
+        }
         const GroundSample below = cast_ray(p.x, p.z, p.hit.y - 0.02, p.bottom);
-        if (in_band(p, below, lt)) p.hit = below;
-        else if (below.status == GroundStatus::Unknown) p.hit = {};
+        if (in_band(p, below, lt)) {
+            const bool on_slope = p.high > body_y + ru &&
+                                  (dot(p.hit.normal, p.high_normal) > 0.992f || below.y < body_y - ru);
+            const double d_top = on_slope
+                ? std::min(std::fabs(p.hit.y - body_y), std::fabs(p.hit.y - p.high))
+                : std::fabs(p.hit.y - body_y);
+            const double d_bot = on_slope
+                ? std::min(std::fabs(below.y - body_y), std::fabs(below.y - p.high))
+                : std::fabs(below.y - body_y);
+            if (d_bot + 1e-4 < d_top) p.hit = below;
+        } else if (below.status == GroundStatus::Unknown &&
+                   std::fabs(p.hit.y - p.high) > lt.max_target_up_m) {
+            p.hit = {};
+        }
     };
 
     // 2a. New and moving landings, including first contact after a reset.
-    for (int k = 0; k < nlegs && spare(); ++k) {
-        const int li = next_leg(k);
-        if (!work[li].was_init || work[li].just_landed ||
-            (!state.legs[li].planted && !probes[li].locked)) measure(li);
+    // Prioritize legs without a fresh contact so 8-leg climbs alternate every frame.
+    auto needs_2a = [&](int li) {
+        return !work[li].was_init || work[li].just_landed ||
+               (!state.legs[li].planted && !probes[li].locked);
+    };
+    for (int pass = 0; pass < 2 && spare(); ++pass) {
+        for (int k = 0; k < nlegs && spare(); ++k) {
+            const int li = next_leg(k);
+            if (probes[li].sampled || !needs_2a(li)) continue;
+            const bool stale = !work[li].was_init || !state.legs[li].land_valid ||
+                               state.legs[li].smooth_ground_y > 0.0f;
+            if ((pass == 0) == stale) measure(li);
+        }
     }
 
     // 2b. Check clearance early, before locked feet can spend the budget.
@@ -728,14 +780,14 @@ inline StepOutput step(
             const auto& p = probes[li];
             const auto& lt = rig.for_leg(li);
             if (ls.planted || p.locked || !p.sampled || !in_band(p, p.hit, lt) ||
-                p.hit.y > p.high + lt.max_target_up_m || ls.probe_step >= 3 || work[li].swing_u >= 0.45f) continue;
+                ls.probe_step >= 3 || work[li].swing_u >= 0.45f) continue;
             const float u = fraction[ls.probe_step++];
             const double x = ls.lift_world_x + (p.x - ls.lift_world_x) * u;
             const double z = ls.lift_world_z + (p.z - ls.lift_world_z) * u;
             const double y = ls.lift_world_y + (p.hit.y - ls.lift_world_y) * u;
             const double top = std::max(body_y, y) + lt.ray_start_above_m;
             const auto hit = cast_ray(x, z, top, std::min(body_y, y) + lt.ray_start_above_m - lt.ray_max_down_m);
-            if (hit.status == GroundStatus::Hit && hit.y <= std::max(body_y, y) + lt.max_target_up_m &&
+            if (hit.status == GroundStatus::Hit && hit.y <= std::max(body_y, y) + roof_up(li) &&
                 std::fabs(hit.y - y) <= lt.max_ground_delta_m && (!ls.has_mid_ground || hit.y > ls.max_mid_ground_y)) {
                 ls.max_mid_ground_y = hit.y;
                 ls.has_mid_ground = true;
@@ -744,23 +796,16 @@ inline StepOutput step(
     };
     clearance();
 
-    // 2c. Reacquire lost support, resolve potential roofs, then confirm
-    // locked swings and refresh planted contacts with the remaining rays.
+    // 2c. Reacquire lost or aging support, then confirm locked swings and
+    // refresh planted contacts with the remaining rays.
     for (int k = 0; k < nlegs && spare(); ++k) {
         const int li = next_leg(k);
         const auto& ls = state.legs[li];
-        if (!probes[li].sampled && (!ls.land_valid || ls.smooth_ground_y > 0)) measure(li);
-    }
-    for (int k = 0; !off_now && k < nlegs; ++k) {
-        const int li = next_leg(k);
-        if (probes[li].sampled) check_high_hit(li);
+        if (!probes[li].sampled && (!ls.land_valid || ls.smooth_ground_y > 0.0f)) measure(li);
     }
     for (int k = 0; k < nlegs && spare(); ++k) {
         const int li = next_leg(k);
-        if (!probes[li].sampled) {
-            measure(li);
-            check_high_hit(li);
-        }
+        if (!probes[li].sampled) measure(li);
     }
     clearance();
     clearance();
@@ -768,7 +813,7 @@ inline StepOutput step(
 
     // 2d. A Miss immediately withdraws the published contact. The pose may
     // coast on the last measured support for the same grace time as Unknown.
-    // An expired leg eases to its own clip while its neighbours keep working.
+    // An expired or cold-unsupported leg stays on its clip while neighbours work.
     bool supported = false;
     for (int li = 0; !off_now && li < nlegs; ++li) {
         auto& ls = state.legs[li];
@@ -777,7 +822,6 @@ inline StepOutput step(
         const auto& p = probes[li];
         const auto& hit = p.hit;
         if (!in_band(p, hit, lt)) {
-            if (!lw.was_init && hit.status != GroundStatus::Miss) return out;
             if (hit.status == GroundStatus::Miss) ls.land_valid = false;
             ls.smooth_ground_y += dt > 0.0f ? dt : 1.0f / 60.0f;
             if (!lw.was_init || ls.smooth_ground_y > kUnknownTimeoutS + 1e-6f) {
@@ -808,7 +852,8 @@ inline StepOutput step(
         } else if (!p.locked) {
             // Publish a single consistent first contact. The existing vertical
             // filter and the angular limits below move the actual foot to it.
-            const float fade = lt.lock_phase > 1e-5f ? std::max(0.0f, 1.0f - lw.swing_u / lt.lock_phase) : 0.0f;
+            const float fade = (lt.lock_phase > 1e-5f && lw.swing_u < lt.lock_phase)
+                ? std::max(0.0f, 1.0f - lw.swing_u / lt.lock_phase) : 1.0f;
             const float a = ls.land_valid && ls.has_smooth_ground ? exp_alpha(lt.target_smooth_rate * fade, dt) : 1.0f;
             ls.land_world = {p.x, ls.land_world.y + (hit.y - ls.land_world.y) * a, p.z};
             ls.land_normal = norm_or(add(ls.land_normal, mul(sub(hit.normal, ls.land_normal), a)), {0, 1, 0});
@@ -975,7 +1020,9 @@ inline StepOutput step(
 
         // Determine desired world foot position, ground normal, and continuous slope_blend.
         const float sole_h_world = ls.rest_foot_y * f.body_scale.y;
-        const float clip_lift_world = lw.clip_lift * f.body_scale.y;
+        // A blended clip can dip below its measured rest height. Keep that signed
+        // offset so flat ground does not create artificial lift or stance pull.
+        const float clip_lift_world = (lw.clip_foot_body.y - ls.rest_foot_y) * f.body_scale.y;
 
         Vec3d target_foot_world = lw.clip_foot_world;
         Vec3 target_normal = {0.0f, 1.0f, 0.0f};
