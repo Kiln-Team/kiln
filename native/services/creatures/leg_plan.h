@@ -49,10 +49,12 @@ inline bool valid_rig(Rig& r) {
         const auto& leg = c.legs[i];
         const auto& t = c.for_leg(i);
         if (leg.joint_count < 2 || leg.joint_count > kMaxChainJoints || leg.ankle_index < 1 ||
-            leg.ankle_index >= leg.joint_count || !(leg.min_reach_m >= 0 && leg.max_reach_m > 0 &&
-            leg.min_reach_m <= leg.max_reach_m && leg.max_reach_m <= 100 && leg.max_hip_swing_deg >= 0 &&
-            leg.max_hip_swing_deg <= 180 && std::abs(leg.rest_foot_height_m) <= 100 &&
-            valid_tuning(t))) return false;
+            leg.ankle_index >= leg.joint_count || leg.pair_group > 3 || leg.side > 1 ||
+            !(leg.min_reach_m >= 0 && leg.max_reach_m > 0 && leg.min_reach_m <= leg.max_reach_m &&
+              leg.max_reach_m <= 100 && leg.max_hip_swing_deg >= 0 && leg.max_hip_swing_deg <= 180 &&
+              leg.max_foot_pitch_deg >= 0 && leg.max_foot_pitch_deg <= 90 && leg.max_foot_roll_deg >= 0 &&
+              leg.max_foot_roll_deg <= 90 && leg.stance_distal_fold_scale >= 0 && leg.stance_distal_fold_scale <= 1 &&
+              std::abs(leg.rest_foot_height_m) <= 100 && valid_tuning(t))) return false;
         for (int k = 0; k < leg.joint_count; ++k) {
             const int j = leg.joints[k];
             if (j < 0 || j >= r.count || r.slot[j]) return false;
@@ -77,7 +79,7 @@ struct Plan {
     Stamp key{};
     FrameInput frame{};
     CreatureState state{};
-    Quat turns[max_turns]{};
+    Quat turns[max_turns]{}, targets[max_turns]{};
     bool committed = false;
     float elapsed[kMaxLegs]{}, blend_weight[kMaxLegs]{};
     bool complete[kMaxLegs]{};
@@ -98,8 +100,9 @@ inline bool continuous(const Plan& prev, const Stamp& now, Vec3d pos) {
 }
 // Compressed clips move each axis of a joint's scale on its own: 0.0005 in one clip, twice that in a blend of two.
 inline bool uniform(Vec3 s) {
-    const float slack = 0.005f * std::max(1.f, s.x);
-    return std::min({s.x, s.y, s.z}) > 0.0001f && s.x <= 100 && std::abs(s.x-s.y) <= slack && std::abs(s.x-s.z) <= slack;
+    const float slack = 0.005f * s.x;
+    return std::min({s.x, s.y, s.z}) > 0.0001f && std::max({s.x, s.y, s.z}) <= 100 &&
+           std::abs(s.x-s.y) <= slack && std::abs(s.x-s.z) <= slack;
 }
 inline bool valid_input(const Rig& r, const FrameInput& f, const Joint* in) {
     if (!finite(f.body_pos) || !unit(f.body_rot) || !uniform(f.body_scale) || !(f.weight > 0 && f.weight <= 1)) return false;
@@ -146,7 +149,7 @@ struct Budget {
 // History is part of the transaction too. A bad step cannot poison the next frame.
 inline bool valid_history(const CreatureState& s, int count) {
     if (!finite(s.prev_body_pos) || !finite(s.smooth_body_pos) || !finite(s.vel_world) ||
-        !std::isfinite(s.prev_yaw) || !std::isfinite(s.yaw_rate) || !std::isfinite(s.since_move_s) ||
+        !(std::abs(s.prev_yaw) <= 100.f) || !std::isfinite(s.yaw_rate) || !std::isfinite(s.since_move_s) ||
         !std::isfinite(s.active_weight)) return false;
     for (int i = 0; i < count; ++i) {
         const auto& l = s.legs[i];
@@ -189,12 +192,15 @@ bool propose(const Rig& r, const Stamp& key, FrameInput frame, Joint* mixed, Joi
     if (key.ns < 0 || !valid_input(r, frame, mixed)) return false;
     frame.has_previous = continuous(last, key, frame.body_pos);
     frame.dt_s = frame.has_previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns) * 1.e-9f) : 1.f/60;
-    p.key = key;
+    p.key = {};
     p.frame = frame;
-    p.state = frame.has_previous ? last.state : CreatureState{};
+    // Carry planner history only from an accepted step. After a rejection or release,
+    // restart CreatureState while still exposing last committed turns in Joint::previous.
+    p.state = frame.has_previous && last.output.active ? last.state : CreatureState{};
     for (int j = 0; j < r.count; ++j) {
         auto& m = mixed[j];
-        m.rest = m.parent < 0 ? r.rest[j] : normalized(product(inverse(r.rest[m.parent]), r.rest[j]));
+        m.rest = m.parent < 0 ? normalized(r.rest[j])
+                              : normalized(product(inverse(normalized(r.rest[m.parent])), r.rest[j]));
         m.previous = frame.has_previous && r.slot[j] ? last.turns[r.slot[j]-1] : m.rot;
         scratch[j] = m;
     }
@@ -208,26 +214,38 @@ bool propose(const Rig& r, const Stamp& key, FrameInput frame, Joint* mixed, Joi
             p.turns[r.slot[j]-1] = scratch[j].rot;
         }
     }
+    p.key = key;
     return true;
 }
 
-// Shortest arc to the current target. A moving destination can extend a fade:
-// never catch it by jumping farther than 180 degrees * dt / duration.
-inline Quat approach(Quat from, Quat to, float fraction, float max_deg, float& progress) {
-    from = normalized(from);
-    to = normalized(to);
+inline Quat slerp(Quat from, Quat to, float t) {
     float cosine = dot(from, to);
     if (cosine < 0) {
         to = {-to.x, -to.y, -to.z, -to.w};
         cosine = -cosine;
     }
     const float angle = std::acos(std::min(1.f, cosine));
+    if (angle < 1.e-6f || t >= 1) return to;
+    if (t <= 0) return from;
+    if (angle < 1.e-3f)
+        return normalized({(1-t)*from.x+t*to.x, (1-t)*from.y+t*to.y, (1-t)*from.z+t*to.z, (1-t)*from.w+t*to.w});
+    const float a = std::sin((1-t)*angle), b = std::sin(t*angle);
+    return normalized({a*from.x+b*to.x, a*from.y+b*to.y, a*from.z+b*to.z, a*from.w+b*to.w});
+}
+
+// Shortest arc to the current target. A moving destination can extend a fade:
+// never catch it by jumping farther than 180 degrees * dt / duration.
+inline Quat approach(Quat from, Quat to, float fraction, float max_deg, float& progress) {
+    if (!unit(from) || !unit(to)) return {0, 0, 0, 0};
+    from = normalized(from);
+    to = normalized(to);
+    const float cosine = std::abs(dot(from, to));
+    const float angle = std::acos(std::min(1.f, cosine));
     if (angle < 1.e-6f) return to;
     const float t = std::min(fraction, max_deg * (kDegToRad/2) / angle);
     if (t >= 1) return to;
     progress = std::min(progress, t);
-    const float a = std::sin((1-t)*angle), b = std::sin(t*angle);
-    return normalized({a*from.x+b*to.x, a*from.y+b*to.y, a*from.z+b*to.z, a*from.w+b*to.w});
+    return slerp(from, to, t);
 }
 
 // Never take a rotation from a rejected candidate. On release the only sources are
@@ -253,15 +271,17 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
             post[j].rot = p.turns[r.slot[j]-1];
             if (!unit(post[j].rot)) accepted = false;
         }
-        accepted = accepted && legal(l, r.rest, post, model(mixed, l.joints[0]).q);
+        // Evaluate mixed hip orientation under post's parent chain so pass-1 spine/pelvis turns
+        // do not count against the planner's ball-joint aim limit.
+        const int parent = post[l.joints[0]].parent;
+        const Quat mixed_base = parent < 0 ? normalized(mixed[l.joints[0]].rot)
+                                           : child(model(post, parent), mixed[l.joints[0]]).q;
+        accepted = accepted && legal(l, r.rest, post, mixed_base);
         for (int k = 0; k < l.joint_count; ++k) post[l.joints[k]].rot = game[k];
     }
     if (!previous && !accepted) return false;
     frame.dt_s = previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns)*1.e-9f) : 1.f/60;
-    if (!accepted) {
-        p = last;
-        p.output = {};
-    }
+    if (!accepted) p = {};
     p.key = key;
     p.frame = frame;
     p.committed = false;
@@ -276,12 +296,37 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
         const bool done = same && last.complete[i];
         // The leg envelope follows the slowest joint if an angular limit extends the fade.
         float progress = done ? 1.f : fraction;
+        const float max_deg = 180 * dt / duration;
         for (int k = 0; k < l.joint_count; ++k) {
             const int j = l.joints[k], at = r.slot[j]-1;
             const Quat game = post[j].rot;
             const Quat target = accepted ? p.turns[at] : game;
             const Quat start = previous ? last.turns[at] : game;
-            const Quat q = done ? target : approach(start, target, fraction, 180 * dt / duration, progress);
+            p.targets[at] = target;
+            Quat q;
+            if (done) {
+                q = target;
+            } else {
+                Quat desired = target;
+                bool carried_motion = false;
+                // Follow a moving animation target instead of freezing on its frame-0 pose
+                // whenever the previous offset stays smaller than the raw gap.
+                if (same && fraction < 1 && unit(start) && unit(target) && unit(last.targets[at])) {
+                    const Quat s = normalized(start), dst = normalized(target);
+                    const Quat carried = normalized(product(product(s, inverse(normalized(last.targets[at]))), dst));
+                    if (std::abs(dot(carried, dst)) > std::abs(dot(s, dst))) {
+                        desired = slerp(carried, dst, fraction);
+                        carried_motion = true;
+                    }
+                }
+                if (carried_motion) {
+                    float step_progress = 1.f;
+                    q = approach(start, desired, 1.f, max_deg, step_progress);
+                    if (step_progress < 1.f) progress = std::min(progress, fraction * step_progress);
+                } else {
+                    q = approach(start, target, fraction, max_deg, progress);
+                }
+            }
             if (!unit(q)) return false;
             p.turns[at] = q;
         }
