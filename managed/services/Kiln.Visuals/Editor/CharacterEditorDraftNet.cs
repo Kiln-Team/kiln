@@ -109,7 +109,8 @@ internal static class CharacterEditorDraftNet
     // Joined client.
     private static BodyShape? _own;
     private static NetPeer? _ownFrom, _saidTo;
-    private static bool _staged;
+    // Pin retries to this visit and connection. Announced means the Staged message actually went out.
+    private static (long Opening, NetPeer? Server, bool Announced) _client;
 
     // Test seams, beside CharacterEditorOpenNet's PeerOf, Server and Now.
     internal static Func<EditorBarberNews, bool> SendNews = LiveSend;
@@ -141,22 +142,35 @@ internal static class CharacterEditorDraftNet
     {
         lock (Sync)
         {
-            _staged = false;
+            _client = (opening, CharacterEditorOpenNet.Server(), false);
             // a visit without a draft matters only to a server that had one of this player: what it still expects is over
-            if (Server is not { } server || !ReferenceEquals(server, _saidTo)) return;
-            SendNews(new((ulong)opening, EditorBarberNews.Opened));
+            if (VisitServer() is not { } server || !ReferenceEquals(server, _saidTo)) return;
+            TryNews(opening, EditorBarberNews.Opened);
         }
+    }
+
+    private static NetPeer? VisitServer()
+    {
+        if (Server is not { } server) return null;
+        _client.Server ??= server;  // the barber may have opened before there was a link
+        return ReferenceEquals(server, _client.Server) ? server : null;
+    }
+
+    // A failed announcement is retried only on another edit or on Apply. Report only the final failure.
+    private static string? TryNews(long opening, byte what)
+    {
+        try { return SendNews(new((ulong)opening, what)) ? null : "the network could not send the draft announcement"; }
+        catch (ArgumentException e) { return e.Message; }
     }
 
     internal static void Staged(long opening, bool any)
     {
         lock (Sync)
         {
-            if (Server is not { } server || (any == _staged && ReferenceEquals(server, _saidTo))) return;
-            if (!any && !_staged) return;
-            _staged = any && opening > 0;
+            if (opening <= 0 || opening != _client.Opening || any == _client.Announced || VisitServer() is not { } server) return;
             _saidTo = server;
-            if (!SendNews(new((ulong)opening, any ? EditorBarberNews.Staged : EditorBarberNews.Nothing))) _staged = false;
+            var failure = TryNews(opening, any ? EditorBarberNews.Staged : EditorBarberNews.Nothing);
+            _client.Announced = any && failure is null;
         }
     }
 
@@ -165,27 +179,52 @@ internal static class CharacterEditorDraftNet
     {
         lock (Sync)
         {
-            if (!_staged || Server is not { } server || !ReferenceEquals(server, _saidTo))
+            if (opening <= 0 || opening != _client.Opening) return;
+            var server = VisitServer();
+            var (_, peer, announced) = _client;
+            _client = default;
+            if (server is null)
             {
-                _staged = false;
+                if (layer is { IsEmpty: false } && peer is not null && ReferenceEquals(peer, _saidTo))
+                    NotSaved(layer, "the connection to the server changed or closed");
                 return;
             }
-            var json = layer is { IsEmpty: false } ? Write(layer) : null;
-            var told = false;
+            if (layer is not { IsEmpty: false })
+            {
+                if (announced) TryNews(opening, EditorBarberNews.Nothing);
+                return;
+            }
+            _saidTo = server;
+            if (!announced && TryNews(opening, EditorBarberNews.Staged) is { } failure)
+            {
+                NotSaved(layer, failure);
+                return;
+            }
+            string reason;
             try
             {
-                told = json is not null && Encoding.UTF8.GetByteCount(json) <= EditorBarberDraft.LayerBytes &&
-                    SendDraft(new((ulong)opening, setup.ToArray(), json));
+                var json = Write(layer);
+                if (Encoding.UTF8.GetByteCount(json) > EditorBarberDraft.LayerBytes)
+                    reason = "the draft exceeds the 32 KiB limit";
+                else if (!ReferenceEquals(server, Server)) reason = "the connection to the server changed or closed";
+                else if (SendDraft(new((ulong)opening, setup.ToArray(), json))) return;
+                else reason = "the network could not send the draft";
             }
-            catch (ArgumentException e) { Log(LogLevel.Warn, $"couldn't send the barber draft: {e.Message}"); }
-            if (told) (_staged, _saidTo) = (false, server);
-            else Staged(opening, false);
+            catch (ArgumentException e) { reason = e.Message; }
+            if (ReferenceEquals(server, Server)) TryNews(opening, EditorBarberNews.Nothing);  // release the server's wait
+            NotSaved(layer, reason);
         }
+    }
+
+    private static void NotSaved(LookOverlayValue layer, string reason)
+    {
+        var shape = layer.Shape is null ? "" : " (including body shape)";
+        Log(LogLevel.Warn, $"The modded part of your barber draft{shape} was not saved on the server: {reason.ReplaceLineEndings(" ")}");
     }
 
     internal static void OnClientDisconnected()
     {
-        lock (Sync) (_own, _ownFrom, _saidTo, _staged) = (null, null, null, false);
+        lock (Sync) (_own, _ownFrom, _saidTo, _client) = (null, null, null, default);
         CharacterEditorPresets.OnClientDisconnected();
     }
 
