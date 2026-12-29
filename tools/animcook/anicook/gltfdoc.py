@@ -3,7 +3,6 @@
 tools/modelcook's loader (.gltf with data URIs or a .bin, .glb). Everything here is glTF space: right-handed, y up, metres.
 `to_game` converts a local transform to the game's left-handed space, the inverse of what tools/kfc exports."""
 import bisect
-import json
 import math
 import os
 import struct
@@ -12,7 +11,7 @@ from functools import cached_property
 from operator import mul
 from pathlib import Path
 
-from cook.gltf import GltfError, _accessor, _load  # tools/modelcook
+from cook.gltf import GltfError, _accessor, _load, parse_json  # tools/modelcook
 from kfc.adding import sum  # match Python 3.14 float rounding across 3.10+
 
 
@@ -197,8 +196,8 @@ def _glb_json(path):
             size = length - end - 8
             if size < 0 or f.read(8) != struct.pack("<II", size, 0x004E4942):
                 return None, None
-    doc = json.loads(raw.decode())
-    if doc is None or any(b.get("uri") is not None for b in doc.get("buffers", [])):
+    doc = parse_json(raw, Path(path).name)
+    if any(b.get("uri") is not None for b in doc.get("buffers", [])):
         return None, None
     return doc, (which, end + 8, size)
 

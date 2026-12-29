@@ -26,36 +26,80 @@ class GltfError(Exception):
     pass
 
 
+_LISTS = ("accessors", "animations", "buffers", "bufferViews", "meshes", "nodes", "skins")  # what every cook step reads
+
+
+def check_shape(doc, name):
+    """The JSON of a glTF, if its lists are lists of objects and the nodes' children are nodes; else a GltfError with one sentence. Without this a
+    damaged file ends the cook with a Python error that names no file."""
+    if not isinstance(doc, dict):
+        raise GltfError(f"{name} is no glTF file: export the model again")
+    for key in _LISTS:
+        rows = doc.get(key)
+        if rows is None:
+            doc.pop(key, None)  # null says the same as a key that is not there
+        elif not (isinstance(rows, list) and all(isinstance(r, dict) for r in rows)):
+            raise GltfError(f"{name} is a broken glTF file ({key!r} is not a list of objects): export the model again")
+    nodes = doc.get("nodes", ())
+    for i, n in enumerate(nodes):
+        kids = n.get("children")
+        if kids is None:
+            n.pop("children", None)
+        elif not (isinstance(kids, list) and all(type(c) is int and 0 <= c < len(nodes) for c in kids)):
+            raise GltfError(f"{name} is a broken glTF file (node {i} has a child that is no node): export the model again")
+    return doc
+
+
+def parse_json(raw, name):
+    """The checked JSON of a glTF from its bytes, or a GltfError with one sentence."""
+    try:
+        doc = json.loads(raw.decode())
+    except (ValueError, RecursionError) as e:  # not UTF-8, or no JSON
+        raise GltfError(f"{name} is a broken glTF file (its JSON does not read: {e}): export the model again") from e
+    return check_shape(doc, name)
+
+
 def _load(path, *, sources=None):
     path = Path(path)
     raw = path.read_bytes()
     bins = []
     if raw[:4] == b"glTF":
-        _, _, length = struct.unpack_from("<III", raw, 0)
-        o = 12
-        doc = None
-        while o < length:
-            clen, ctype = struct.unpack_from("<II", raw, o)
-            chunk = raw[o + 8:o + 8 + clen]
-            if ctype == 0x4E4F534A:
-                doc = json.loads(chunk.decode())
-            elif ctype == 0x004E4942:
-                bins.append(chunk)
-            o += 8 + clen
+        try:
+            _, _, length = struct.unpack_from("<III", raw, 0)
+            o = 12
+            doc = None
+            while o < length:
+                clen, ctype = struct.unpack_from("<II", raw, o)
+                chunk = raw[o + 8:o + 8 + clen]
+                if ctype == 0x4E4F534A:
+                    doc = parse_json(chunk, path.name)
+                elif ctype == 0x004E4942:
+                    bins.append(chunk)
+                o += 8 + clen
+        except struct.error as e:
+            raise GltfError(f"{path.name} is cut off: copy or export the model again") from e
         if doc is None:
             raise GltfError("glb without JSON chunk")
     else:
-        doc = json.loads(raw.decode())
+        doc = parse_json(raw, path.name)
     buffers = []
     for i, b in enumerate(doc.get("buffers", [])):
         uri = b.get("uri")
         if uri is None:
             buffers.append(bins[0] if bins else b"")
+        elif not isinstance(uri, str):
+            raise GltfError(f"{path.name} is a broken glTF file (the uri of buffer {i} is no text): export the model again")
         elif uri.startswith("data:"):
-            buffers.append(base64.b64decode(uri.split(",", 1)[1]))
+            try:
+                buffers.append(base64.b64decode(uri.split(",", 1)[1]))
+            except (IndexError, ValueError) as e:
+                raise GltfError(f"{path.name} is a broken glTF file (the data of buffer {i} does not read): export the model again") from e
         else:
             external = path.parent / uri
-            buffers.append(external.read_bytes())
+            try:
+                buffers.append(external.read_bytes())
+            except OSError as e:
+                raise GltfError(f"{path.name} needs the file {uri} beside it, which does not open ({e.strerror or e})") from e
             if sources is not None:
                 sources.add(external)
     return doc, buffers
