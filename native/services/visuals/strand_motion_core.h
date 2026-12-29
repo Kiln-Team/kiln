@@ -28,6 +28,14 @@
 #include "own_pose_core.h"
 #include "strand_file_core.h"
 
+// Windows SDK <minwindef.h> defines legacy empty macros `near` and `far`, which collide with
+// `kiln::strands::v1::detail::Solver::Link::near` in the unchanged vendored core header.
+#if defined(_WIN32)
+#pragma push_macro("near")
+#pragma push_macro("far")
+#undef near
+#undef far
+#endif
 #if defined(__has_include)
 #if __has_include("strands/strand_pose.h")
 #include "strands/strand_pose.h"
@@ -36,6 +44,10 @@
 #endif
 #else
 #include "strands/strand_pose.h"
+#endif
+#if defined(_WIN32)
+#pragma pop_macro("far")
+#pragma pop_macro("near")
 #endif
 
 namespace ksm {
