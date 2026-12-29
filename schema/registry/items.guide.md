@@ -264,6 +264,9 @@ texts in its own language; a vanilla client has no definition of an added item a
   relative edit never adds one. The whole `configs` map lists the configs the item carries in the game's data: a key an edit
   added reads by its own name (`configs.0x...`) or its named field. Gear already worn keeps its numbers until it is taken off and
   put on again. `overcharge` on a melee weapon changes the tooltip only (the swing program never reads it).
+- `fishingBait.boosts` is written at the game's start, for the game's own items only. An item a mod adds keeps the list of its
+  like item, so make your bait like the game's bait that fits it best. A value for the list, in the add or in an edit, is refused
+  alone and named in `kiln.log`; the item itself is made.
 - An item that holds one config id twice (on this build 80 wands' `0x63d242a0`, four gliders' `0x9c371827`, an epic bow's
   `0xef8da388`, and the unused heal-over-time potions' `0xbbe4bf53`, `restore.health`): its `configs` key, and a named field on that
   id, is the last of the two (the `scaled` list comes after `simple`), the one Kiln reads and writes. That is the one the game's
