@@ -458,8 +458,8 @@ struct TypeDesc {
     std::vector<std::tuple<const char*, uint64_t, const TypeDesc*>> fields;
     std::vector<std::pair<const char*, int64_t>> enums;
 };
-const TypeDesc kU8{KILN_TYPE_U8, 1, {}, {}}, kU32{KILN_TYPE_U32, 4, {}, {}}, kHandles{KILN_TYPE_ARRAY, 96, {}, {}},
-    kLastModels{KILN_TYPE_ARRAY, 384, {}, {}}, kColors{KILN_TYPE_ARRAY, 288, {}, {}},
+const TypeDesc kU8{KILN_TYPE_U8, 1, {}, {}}, kU32{KILN_TYPE_U32, 4, {}, {}}, kHandles{KILN_TYPE_STATIC_ARRAY, 96, {}, {}},
+    kLastModels{KILN_TYPE_STATIC_ARRAY, 384, {}, {}}, kColors{KILN_TYPE_STATIC_ARRAY, 288, {}, {}},
     kWt{KILN_TYPE_STRUCT, 56, {{"position", 0, nullptr}, {"orientation", 24, nullptr}, {"scale", 40, nullptr}}, {}};
 const TypeDesc kRenderEq{KILN_TYPE_STRUCT, sizeof(FakeRenderEquipment),
                          {{"modelHandles", offsetof(FakeRenderEquipment, handles), &kHandles},
@@ -489,8 +489,12 @@ void setup_services() {
     g_world.header = {sizeof g_world, KILN_WORLD_VERSION};
     g_world.game_world_session = [](uint32_t) { return g_session; };
     g_world.component_hash = [](KilnStr) { return uint32_t{1}; };
-    g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) { return KILN_ERR_NOT_FOUND; };
-    g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void*, uint32_t, uint32_t*) { return KILN_ERR_NOT_FOUND; };
+    g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) -> KilnResult {
+        return KILN_ERR_NOT_FOUND;
+    };
+    g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void*, uint32_t, uint32_t*) -> KilnResult {
+        return KILN_ERR_NOT_FOUND;
+    };
     g_world.game_program_find = [](uint32_t, KilnStr name) -> int32_t {
         const std::string n = str_of(name);
         if (n == "render_equipment_models_ag2") return 10;
