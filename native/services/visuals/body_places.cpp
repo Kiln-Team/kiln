@@ -520,51 +520,33 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         }
         if (kbr::regions_active()) hide_regions(p, iter, planned, rows, entity);
     }
-    if (p.strands && !p.game.faulted && g_lay.last_models && g_strand_hooks.collect_entity) {
+    if (p.strands && !p.game.faulted && g_lay.last_models && g_strand_hooks.match_entity && g_strand_hooks.collect_entity) {
         uint32_t eq_size = 0, tf_size = 0, tp_size = 0, setup_size = 0;
         const auto equipment = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.equipment, &eq_size));
-        const auto transform = reinterpret_cast<const uint8_t*>(slot(p, iter, g_slots.transform, &tf_size));
-        if (equipment && eq_size >= g_lay.equipment_end && transform && tf_size >= g_lay.transform + kTransformBytes) {
+        StrandEntityRaw raw{};
+        raw.entity = entity;
+        raw.runner = planned ? &g_runner : nullptr;
+        raw.equipment = equipment;
+        raw.equipment_size = eq_size;
+        raw.last_models_off = g_lay.last_models;
+        if (equipment && eq_size >= g_lay.equipment_end && g_strand_hooks.match_entity(raw)) {
+            const auto transform = reinterpret_cast<const uint8_t*>(slot(p, iter, g_slots.transform, &tf_size));
             const auto teleport = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.teleport, &tp_size));
             uint8_t jumped = 0;
             const bool did_tp = teleport && tp_size > g_lay.teleported && read(teleport + g_lay.teleported, &jumped) && jumped != 0;
             const auto setup = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.setup, &setup_size));
-            StrandEntityRaw raw{};
-            raw.entity = entity;
-            raw.equipment = equipment;
-            raw.equipment_size = eq_size;
-            raw.transform = transform + g_lay.transform;
+            if (transform && tf_size >= g_lay.transform + kTransformBytes) raw.transform = transform + g_lay.transform;
             raw.teleport = did_tp;
             raw.setup = setup;
             raw.setup_size = setup_size;
             raw.renderer = p.game.renderer;
             raw.gradients = p.game.gradients;
             raw.handles_off = g_lay.handles;
-            raw.last_models_off = g_lay.last_models;
             raw.colors_off = g_lay.colors;
             raw.blend_off = g_lay.blend;
             raw.pose_off = g_lay.pose;
             raw.hair_color_off = g_lay.hair_color;
             raw.beard_color_off = g_lay.beard_color;
-            std::vector<PlacedDrawnRef> placed_refs;
-            if (const auto* drawn_list = planned ? g_runner.drawn_of(entity) : nullptr) {
-                placed_refs.reserve(drawn_list->size());
-                for (const Runner::Drawn& d : *drawn_list) {
-                    if (!d.handle) continue;
-                    PlacedDrawnRef r{};
-                    r.place = d.place;
-                    r.handle = d.handle;
-                    d.model.put(r.model);
-                    r.color[0] = d.color[0];
-                    r.color[1] = d.color[1];
-                    r.color[2] = d.color[2];
-                    r.gradient = d.gradient;
-                    r.visible = d.visible;
-                    placed_refs.push_back(r);
-                }
-            }
-            raw.placed_drawn = placed_refs.empty() ? nullptr : placed_refs.data();
-            raw.placed_drawn_count = placed_refs.size();
             g_strand_hooks.collect_entity(raw);
         }
     }
@@ -662,7 +644,8 @@ void resolve_layout() {
     // hidden regions need to know which model each slot draws; parts are drawn without it
     uint64_t last = 0;
     uint32_t last_size = 0;
-    if (kiln::game_enum::field(t, kEquipment, "lastModels", &last, &last_size) && last_size == kSlots * 16)
+    if (kiln::game_enum::field(t, kEquipment, "lastModels", &last, &last_size) && last_size == kSlots * 16 &&
+        last <= l.equipment_end && last_size <= l.equipment_end - last)
         l.last_models = static_cast<uint32_t>(last);
     else
         kbr::regions_fail("the game's reflection does not have RenderEquipment.lastModels as Kiln knows it on this build");
@@ -1277,5 +1260,24 @@ bool stage_healthy() {
 bool layout_resolved() { return g_layout_done.load(std::memory_order_acquire); }
 
 bool has_last_models() { return g_layout_ok.load(std::memory_order_acquire) && g_lay.last_models != 0; }
+
+// Recovery only. The game can keep rewriting visibility after our equipment stage stops.
+// Without a current ECS copy the caller still checks the full renderer handle generation.
+bool may_restore_slot(uint64_t session, uint32_t entity, uint32_t slot, uint32_t handle) {
+    if (slot >= kSlots || !has_last_models()) return false;
+    if (!g_world || !g_world->entity_open || !g_world->ecs_snapshot) return true;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (g_world->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, session, entity, &ref) != KILN_OK) return true;
+    std::vector<uint8_t> eq(g_lay.equipment_end);
+    uint32_t n = 0, current = 0, hidden = 0;
+    if (g_world->ecs_snapshot(g_owner, &ref, ecs_hash("RenderEquipment"), eq.data(), g_lay.equipment_end, &n) != KILN_OK ||
+        n != eq.size()) return true;
+    const size_t pos = g_lay.handles + slot * sizeof current;
+    if (pos + sizeof current > n || g_lay.hide + sizeof hidden > n) return false;
+    std::memcpy(&current, eq.data() + pos, sizeof current);
+    std::memcpy(&hidden, eq.data() + g_lay.hide, sizeof hidden);
+    return current == handle && !(hidden & (1u << slot));
+}
 
 }  // namespace kpl

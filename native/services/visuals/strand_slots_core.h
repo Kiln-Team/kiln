@@ -177,6 +177,7 @@ class RouteTable {
 public:
     void set_sets(uint64_t owner, std::vector<StrandSetRecord> sets) {
         std::lock_guard lock(mu_);
+        if (sets.empty() && !owners_.contains(owner)) return;
         auto& dst = owners_[owner];
         dst.clear();
         for (StrandSetRecord& rec : sets) {
@@ -187,20 +188,19 @@ public:
         }
         if (dst.empty()) owners_.erase(owner);
         update_flags_locked();
-        dirty_ = true;
     }
 
     void retire(uint64_t owner) {
         std::lock_guard lock(mu_);
         if (owners_.erase(owner)) {
             update_flags_locked();
-            dirty_ = true;
         }
     }
 
     void clear() {
         std::lock_guard lock(mu_);
         owners_.clear();
+        ++epoch_;
         told_conflicts_.clear();
         snapshot_.reset();
         has_any_sets_.store(false, std::memory_order_release);
@@ -218,6 +218,7 @@ public:
 
     void mark_dirty() {
         std::lock_guard lock(mu_);
+        ++epoch_;
         dirty_ = true;
     }
 
@@ -247,8 +248,10 @@ public:
         };
         std::vector<std::shared_ptr<const StrandSetRecord>> all_sets;
         std::set<uint32_t> set_numbers;
+        uint64_t ticket;
         {
             std::lock_guard lock(mu_);
+            ticket = ++epoch_;
             for (const auto& [owner, map] : owners_) {
                 for (const auto& [num, rec] : map) {
                     all_sets.push_back(rec);
@@ -262,6 +265,7 @@ public:
         next->strand_sets = std::move(set_numbers);
         if (all_sets.empty()) {
             std::lock_guard lock(mu_);
+            if (ticket != epoch_) return dirty_;
             next->generation = ++generation_;
             snapshot_ = std::move(next);
             has_routes_.store(false, std::memory_order_release);
@@ -291,7 +295,13 @@ public:
             std::vector<const Candidate*> valid;
             valid.reserve(list.size());
             for (const Candidate& c : list) {
-                const CompanionCheck cc = check_companion(c.companion, c.rec->file->set.skeleton, c.rec->file->own());
+                const auto& skeleton = c.rec->file->set.skeleton;
+                const auto own = c.rec->file->own();
+                CompanionCheck cc;
+                if constexpr (requires { check_companion(c.companion, skeleton, own, c.rec->name); })
+                    cc = check_companion(c.companion, skeleton, own, c.rec->name);
+                else
+                    cc = check_companion(c.companion, skeleton, own);
                 if (cc == CompanionCheck::NotReady) {
                     needs_recheck = true;
                 } else if (cc == CompanionCheck::Ready) {
@@ -308,39 +318,38 @@ public:
 
             if (owner.kind == SourceOwnerKind::Mod) {
                 std::vector<const Candidate*> matches;
-                for (const Candidate* c : valid)
-                    if (c->rec->mod == owner.mod) matches.push_back(c);
+                for (const Candidate& c : list)
+                    if (c.rec->mod == owner.mod) matches.push_back(&c);
                 if (matches.size() == 1) {
                     winner = matches[0];
                 } else if (matches.size() >= 2) {
                     ambiguous = true;
                     first_name = matches[0]->rec->name;
                     second_name = matches[1]->rec->name;
-                    why = "two strand sets in mod " + owner.mod + " claim the same model";
+                    why = first_name + ".kbones and " + second_name + ".kbones claim the same model";
                 }
                 // matches.empty(): another mod without a strand route replaced the source model -> keep REST as-is.
             } else if (owner.kind == SourceOwnerKind::Game) {
-                if (valid.size() == 1) {
-                    winner = valid[0];
+                if (list.size() == 1) {
+                    winner = &list[0];
                 } else {
                     ambiguous = true;
-                    first_name = valid[0]->rec->mod.empty() ? valid[0]->rec->name : valid[0]->rec->mod;
-                    second_name = valid[1]->rec->mod.empty() ? valid[1]->rec->name : valid[1]->rec->mod;
-                    why = "two strand sets claim the same game model and neither owns a replacement for it";
+                    first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
+                    second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
+                    why = list[0].rec->name + ".kbones and " + list[1].rec->name + ".kbones claim the same game model";
                 }
             } else {
                 // SourceOwnerKind::Unknown: kiln.assets cannot identify the served owner.
-                if (valid.size() == 1) {
-                    winner = valid[0];
-                } else {
+                if (list.size() > 1) {
                     ambiguous = true;
-                    first_name = valid[0]->rec->mod.empty() ? valid[0]->rec->name : valid[0]->rec->mod;
-                    second_name = valid[1]->rec->mod.empty() ? valid[1]->rec->name : valid[1]->rec->mod;
-                    why = "two strand sets claim the same model and Kiln cannot tell whose model is served";
+                    first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
+                    second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
+                    why = "cannot tell whether " + list[0].rec->name + ".kbones or " + list[1].rec->name +
+                          ".kbones owns this model";
                 }
             }
 
-            if (winner) {
+            if (winner && std::find(valid.begin(), valid.end(), winner) != valid.end()) {
                 next->routes.push_back({winner->source, winner->companion, winner->rec->set_number, winner->rec->revision,
                                         winner->rec->name, winner->rec->mod, winner->rec->file});
             } else if (ambiguous) {
@@ -352,6 +361,7 @@ public:
                   [](const ResolvedRoute& a, const ResolvedRoute& b) { return guid_less(a.source, b.source); });
 
         std::lock_guard lock(mu_);
+        if (ticket != epoch_) return dirty_;
         next->generation = ++generation_;
         const bool any_routes = !next->routes.empty();
         snapshot_ = std::move(next);
@@ -370,6 +380,12 @@ public:
 
 private:
     void update_flags_locked() {
+        // Revoke the snapshot synchronously. A callback in a previous rebuild may still be
+        // checking the old models outside this lock and must never republish them.
+        ++epoch_;
+        snapshot_.reset();
+        has_routes_.store(false, std::memory_order_release);
+        dirty_ = true;
         bool any = false;
         for (const auto& [owner, map] : owners_) {
             if (!map.empty()) {
@@ -385,6 +401,7 @@ private:
     std::shared_ptr<const RouteSnapshot> snapshot_;
     std::set<std::string> told_conflicts_;
     uint64_t revision_ = 0;
+    uint64_t epoch_ = 0;
     uint64_t generation_ = 0;
     bool dirty_ = false;
     std::atomic<bool> has_any_sets_{false};
@@ -459,6 +476,7 @@ struct Stats {
     size_t live_companions = 0;
     size_t live_poses = 0;
     size_t retiring_poses = 0;
+    size_t cached_styles = 0;
 };
 
 // ---- Runtime (two-stage world strand handoff engine, completely game-free) ----
@@ -564,6 +582,7 @@ public:
                              const kop::Joint* finished_102, bool has_finished, int64_t now_ms,
                              std::vector<LogMessage>* logs = nullptr) {
         if (!session || !scene || session != session_ || scene != scene_ || game.faulted()) return;
+        stale_pose_ticks_ = 0;
         const bool finished_ok = has_finished && valid_joints(finished_102, kop::kGameJoints);
         for (auto it = poses_.lower_bound({entity, 0}); it != poses_.end() && it->first.first == entity; ++it) {
             PoseEntry& pe = it->second;
@@ -576,7 +595,7 @@ public:
                     pe.retry_in = std::min(pe.retry_in * 2, kMaxPoseRetrySteps);
                     if (told_pose_refused_.size() < kMaxLogEntries && told_pose_refused_.insert(pe.set_number).second && logs) {
                         logs->push_back({true, "strands: the game made no pose for bone set " + pe.set_name +
-                                                   " (no room, or a skeleton it can't open): showing rest model; Kiln keeps trying"});
+                                                   ".kbones (no room or inaccessible skeleton). Showing the rest model and retrying."});
                     }
                     continue;
                 }
@@ -643,6 +662,21 @@ public:
         } else if (models_mgr && !models_mgr_) {
             models_mgr_ = models_mgr;
         }
+        if (cleanup_pending_) return;
+
+        // A new catalog invalidates only the retired styles. Keeping the others preserves
+        // solver history when an unrelated mod reloads or a new companion becomes ready.
+        if (!routes) {
+            styles_.clear();
+            style_generation_ = 0;
+        } else if (style_generation_ != routes->generation) {
+            style_generation_ = routes->generation;
+            std::set<std::pair<uint32_t, uint64_t>> revisions;
+            for (const auto& r : routes->routes) revisions.emplace(r.set_number, r.set_revision);
+            std::erase_if(styles_, [&](const auto& row) {
+                return !revisions.contains({row.first.set_number, row.first.set_revision});
+            });
+        }
 
         // 2. Release leftover model refs that belong to the still-live model manager.
         if (models_mgr && !leftover_models_.empty()) {
@@ -673,11 +707,13 @@ public:
         if (is_new_pass) {
             if (pass_started_) {
                 sweep_absent_entities(game);
-                if (game.faulted()) return;
+                if (game.faulted() || cleanup_pending_) return;
             }
             ++pass_id_;
             double dt_s = 0.0;
-            if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step != pass_step_)) {
+            // stepDelta covers a single game step. After a missed equipment program,
+            // measure the full interval between visits without forcing a discontinuity.
+            if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step == pass_step_ + 1)) {
                 dt_s = static_cast<double>(step_delta_ns) * 1e-9;
             } else if (has_prev_pass_ns_ && now_ns >= prev_pass_ns_) {
                 dt_s = static_cast<double>(now_ns - prev_pass_ns_) * 1e-9;
@@ -691,7 +727,8 @@ public:
             pass_start_ns_ = now_ns;
             pass_started_ = true;
             seen_in_pass_.clear();
-            budget_.prune_unseen(4);
+            // Budget counts slices, so even a visible character can be many runs old
+            // by the end of one pass. Prune by pose lifetime via forget() at both erases.
         }
 
         // 5. Per-entity slot reconciliation, model loading, and pose demand collection.
@@ -721,6 +758,22 @@ public:
         std::vector<WorkPose> work_poses;
         std::vector<uint32_t> visited_entities;
         visited_entities.reserve(entities.size());
+
+        // The worker has already rewritten every game slot in this slice, including hidden ones.
+        // Clear the old suppression before ANY per-slot call that could abort the handoff.
+        for (const EntityInput& ei : entities) {
+            if (seen_in_pass_.contains(ei.entity)) continue;
+            const auto it = entities_.find(ei.entity);
+            if (it == entities_.end()) continue;
+            for (auto& [key, sr] : it->second.slots)
+                if (key.kind == SlotKind::GameSlot) sr.suppressed_views = 0;
+            for (const SlotInput& si : ei.slots) {
+                if (si.key.kind != SlotKind::PlacedPart) continue;
+                const auto prev = it->second.slots.find(si.key);
+                if (prev != it->second.slots.end() && si.views_valid)
+                    prev->second.suppressed_views &= si.intended_views;
+            }
+        }
 
         for (size_t ei_idx = 0; ei_idx < entities.size(); ++ei_idx) {
             const EntityInput& ei = entities[ei_idx];
@@ -765,11 +818,14 @@ public:
                     if (cur != input_by_key.end() && cur->second->orig_handle == sr.orig_handle && cur->second->views_valid) {
                         const uint32_t restore = sr.suppressed_views & cur->second->intended_views;
                         if (restore) game.set_visibility(sr.orig_handle, restore, true);
+                    } else if (cur == input_by_key.end()) {
+                        // A failed row read can leave the same placed instance live, with
+                        // the runner still caching it as shown. There is no game rewrite.
+                        restore_suppressed(game, ei.entity, it->first, sr);
                     }
                 }
                 if (game.faulted()) return;
-                detach_and_remove_slot(game, sr);
-                if (game.faulted()) return;
+                if (!detach_and_remove_slot(game, sr)) return;
                 it = es.slots.erase(it);
             }
             if (es.slots.empty() && !any_routed) {
@@ -786,6 +842,8 @@ public:
             const bool female = (ei.blend_mask & kpl::kFemale) != 0;
             EntityState& es = entities_[ei.entity];
             SlotRecord& sr = es.slots[si.key];
+            // A call can fault before the normal end-of-slice activity update. Keep Pre armed.
+            active_.store(true, std::memory_order_release);
 
             // If original instance was replaced by the game / body_places, forget old suppression on the destroyed handle.
             if (sr.orig_handle != si.orig_handle) {
@@ -800,8 +858,7 @@ public:
                  sr.set_revision != ws.route.set_revision || sr.female != female)) {
                 restore_placed_if_needed(game, si, sr);
                 if (game.faulted()) return;
-                unbind_and_remove_companion(game, sr);
-                if (game.faulted()) return;
+                if (!unbind_and_remove_companion(game, sr)) return;
             }
 
             // If target companion model changed, drop any previous in-flight load and reset backoff.
@@ -866,6 +923,10 @@ public:
             pe.wanted_revision = wp.route.set_revision;
             pe.wanted_female = wp.female;
             pe.solved_this_pass = false;
+            pe.pending_jump |= ei.teleport;
+            // Consume even when hidden or refused. Identical player joints do not prove that
+            // clips, turns and their sample time still match on a later visit.
+            const bool prepared_this_visit = std::exchange(pe.prepared.valid, false);
 
             // If the set file reloaded (new revision), retire the old pose (never releasing while companions remain bound).
             if (pe.file && pe.pose_handle != 0 && pe.file_revision != wp.route.set_revision) {
@@ -913,7 +974,7 @@ public:
 
             // Corroborate Stage 1's prepared input against base_102, or build directly when Stage 1 was skipped / body changed.
             const bool prepared_matches =
-                pe.prepared.valid && pe.prepared.session == session_ && pe.prepared.scene == scene_ &&
+                prepared_this_visit && pe.prepared.session == session_ && pe.prepared.scene == scene_ &&
                 pe.prepared.base_pose == ei.base_pose && pe.prepared.set_revision == wp.route.set_revision &&
                 pe.prepared.female == wp.female && pe.prepared.full.size() == total_joints &&
                 std::memcmp(pe.prepared.finished_102, base_102, sizeof(base_102)) == 0;
@@ -952,7 +1013,8 @@ public:
                     }
                 }
             }
-            if (ei.teleport) wp.jumped = true;
+            pe.pending_jump |= wp.jumped;
+            wp.jumped = pe.pending_jump;
 
             double visit_dt = pe.has_last_visit_time ? (world_time_s_ - pe.last_visit_time_s) : pass_dt_s_;
             if (!std::isfinite(visit_dt) || visit_dt < 0.0) visit_dt = 0.0;
@@ -1029,6 +1091,7 @@ public:
 
                     if (!pe.motion.step(frame, own_out_.data(), scratch_)) return;
                     if (!pe.motion.has_last()) return;  // wait for a real dt > 0 solved step before handing off
+                    pe.pending_jump = false;
                     ++stats_.solver_steps;
 
                     full_out_ = wp.full_input;
@@ -1069,8 +1132,7 @@ public:
             // Invalid views read: never hide original or show companion.
             if (!si.views_valid) {
                 if (sr.comp_handle != 0) {
-                    unbind_and_remove_companion(game, sr);
-                    if (game.faulted()) return;
+                    if (!unbind_and_remove_companion(game, sr)) return;
                 }
                 sr.suppressed_views = 0;
                 sr.state = SlotState::Fallback;
@@ -1082,6 +1144,10 @@ public:
                 if (sr.comp_handle != 0) {
                     game.set_visibility(sr.comp_handle, kAllViews, false);
                     if (game.faulted()) return;
+                    if (!views_match(game, sr.comp_handle, 0)) {
+                        if (game.faulted() || !unbind_and_remove_companion(game, sr)) return;
+                        fail_companion_load(sr, ws.route, logs, "could not be hidden");
+                    }
                 }
                 sr.suppressed_views = 0;
                 continue;
@@ -1092,20 +1158,22 @@ public:
                 if (sr.comp_handle != 0) {
                     restore_placed_if_needed(game, si, sr);
                     if (game.faulted()) return;
-                    unbind_and_remove_companion(game, sr);
-                    if (game.faulted()) return;
+                    if (!unbind_and_remove_companion(game, sr)) return;
                 }
                 sr.suppressed_views = 0;
                 sr.state = sr.load_failed ? SlotState::Fallback : SlotState::Loading;
                 continue;
             }
 
-            // If an existing companion was bound to a different pose handle, never rebind: unbind+remove and create anew.
-            if (sr.comp_handle != 0 && sr.bound_pose != pe.pose_handle) {
+            // Recheck the full generation and bind before hiding a fresh original. The scene can discard a
+            // companion between visits without changing the selected model or the character's pose.
+            uint32_t current_pose = 0;
+            if (sr.comp_handle != 0 && (sr.bound_pose != pe.pose_handle ||
+                !game.read_instance_pose(sr.comp_handle, &current_pose) || current_pose != pe.pose_handle)) {
+                if (game.faulted()) return;
                 restore_placed_if_needed(game, si, sr);
                 if (game.faulted()) return;
-                unbind_and_remove_companion(game, sr);
-                if (game.faulted()) return;
+                if (!unbind_and_remove_companion(game, sr)) return;
                 // Re-acquire model for immediate creation if needed.
                 poll_companion_load(game, sr, ws.route, logs);
                 if (game.faulted()) return;
@@ -1113,7 +1181,7 @@ public:
 
             // Create companion instance once the companion model is loaded and creation budget allows.
             if (sr.comp_handle == 0) {
-                if (!sr.model_is_ready) {
+                if (!sr.model_is_ready || pass_id_ < sr.load_again_pass) {
                     restore_placed_if_needed(game, si, sr);
                     sr.state = sr.load_failed ? SlotState::Fallback : SlotState::Loading;
                     continue;
@@ -1127,12 +1195,15 @@ public:
                 const uint32_t h = game.create_instance(ws.route.companion, &ei.transform);
                 if (game.faulted()) return;
                 if (!h) {
-                    sr.load_again_pass = pass_id_ + kLoadRetrySteps;
-                    sr.state = SlotState::Fallback;
+                    fail_companion_load(sr, ws.route, logs, "was refused by the renderer");
                     restore_placed_if_needed(game, si, sr);
                     continue;
                 }
                 ++stats_.companions_created;
+                // Own the instance before the first fallible call. Bind can fault AFTER linking it.
+                sr.comp_handle = h;
+                sr.bound_pose = pe.pose_handle;
+                add_pose_dep(pe, h);
                 // Keep hidden until bind + appearance are verified.
                 game.set_visibility(h, kAllViews, false);
                 if (game.faulted()) return;
@@ -1143,22 +1214,17 @@ public:
                 const bool bound_ok = game.read_instance_pose(h, &actual_pose) && actual_pose == pe.pose_handle;
                 if (game.faulted()) return;
                 if (!bound_ok) {
-                    if (actual_pose != 0) game.bind_pose(h, 0);
-                    if (!game.faulted()) {
-                        game.remove_instance(h);
-                        ++stats_.companions_removed;
-                    }
-                    sr.state = SlotState::Fallback;
+                    if (!unbind_and_remove_companion(game, sr)) return;
+                    fail_companion_load(sr, ws.route, logs, "did not bind to the requested pose");
                     restore_placed_if_needed(game, si, sr);
                     continue;
                 }
 
-                add_pose_dep(pe, h);
                 release_held_model(game, sr);  // the live instance now owns its reference
                 if (game.faulted()) return;
-                sr.comp_handle = h;
-                sr.bound_pose = pe.pose_handle;
                 sr.companion_model = ws.route.companion;
+                sr.load_retry = sr.load_again_pass = 0;
+                sr.load_failed = false;
                 sr.set_number = ws.route.set_number;
                 sr.set_revision = ws.route.set_revision;
                 sr.female = female;
@@ -1193,10 +1259,23 @@ public:
             }
             game.set_visibility(sr.comp_handle, si.intended_views, true);
             if (game.faulted()) return;
-            game.set_visibility(si.orig_handle, si.intended_views, false);
-            if (game.faulted()) return;
-            sr.orig_handle = si.orig_handle;
-            sr.suppressed_views = si.intended_views;
+            // Both visibility calls return void. Do not hide a working original until
+            // its replacement is visible, and roll back if the original stays visible.
+            bool switched = views_match(game, sr.comp_handle, si.intended_views);
+            if (switched) {
+                sr.orig_handle = si.orig_handle;
+                sr.suppressed_views = si.intended_views;
+                game.set_visibility(si.orig_handle, si.intended_views, false);
+                if (game.faulted()) return;
+                switched = views_match(game, si.orig_handle, 0);
+            }
+            if (!switched) {
+                if (game.faulted()) return;
+                restore_suppressed(game, ei.entity, si.key, sr);
+                if (game.faulted() || !unbind_and_remove_companion(game, sr)) return;
+                fail_companion_load(sr, ws.route, logs, "could not take over the slot's views");
+                continue;
+            }
             sr.state = SlotState::Switched;
         }
 
@@ -1209,7 +1288,6 @@ public:
                     continue;
                 }
                 pe.demanded = false;
-                erase_published(pe.entity, pe.set_number);
                 retire_pose_entry(game, pe);
                 if (game.faulted()) return;
                 budget_.forget(budget_key(pe.entity, pe.set_number));
@@ -1238,14 +1316,16 @@ public:
         const bool advanced = !has_pre_step_ || pre_step != last_pre_step_;
         has_pre_step_ = true;
         last_pre_step_ = pre_step;
+        if (cleanup_pending_) return true;
         if (!has_live_resources()) {
-            stale_pre_ticks_ = 0;
+            stale_pre_ticks_ = stale_pose_ticks_ = 0;
             return false;
         }
         if (!stage1_healthy || !stage2_healthy) return true;
         if (stage2_seen_ && advanced) {
             ++stale_pre_ticks_;
             if (stale_pre_ticks_ >= kStalePreSteps) return true;
+            if (pose_stage_wanted() && ++stale_pose_ticks_ >= kStalePreSteps) return true;
         }
         return false;
     }
@@ -1259,21 +1339,21 @@ public:
             world_gone_internal(models_mgr_);
             return;
         }
+        // A refused removal keeps its slot and dependency for the next live Pre.
+        cleanup_pending_ = true;
+        if (game.faulted()) return;
         // Step 1: restore suppressed originals that are still alive in the renderer.
         for (auto& [entity, es] : entities_) {
             for (auto& [key, sr] : es.slots) {
                 if (game.faulted()) break;
-                if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
-                    game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
-                }
-                sr.suppressed_views = 0;
+                restore_suppressed(game, entity, key, sr);
+                if (game.faulted()) return;
             }
         }
         // Step 2: unbind every companion from its pose, then remove it; release held model refs.
         for (auto& [entity, es] : entities_) {
             for (auto& [key, sr] : es.slots) {
-                if (game.faulted()) break;
-                detach_and_remove_slot(game, sr);
+                if (!detach_and_remove_slot(game, sr)) return;
             }
         }
         // Step 3: retire all active poses and release every pose whose dependency list is empty.
@@ -1292,14 +1372,16 @@ public:
             }
             leftover_models_.clear();
         }
-        // Forget any remaining records (if a call faulted partway through, never retry against a broken renderer).
+        if (game.faulted()) return;
+        cleanup_pending_ = false;
         entities_.clear();
         poses_.clear();
+        styles_.clear();
         retiring_poses_.clear();
         seen_in_pass_.clear();
         pass_started_ = false;
         stage2_seen_ = false;
-        stale_pre_ticks_ = 0;
+        stale_pre_ticks_ = stale_pose_ticks_ = 0;
         budget_.clear();
         {
             std::lock_guard lock(published_mu_);
@@ -1351,6 +1433,7 @@ public:
         s.live_poses = 0;
         for (const auto& [k, pe] : poses_) s.live_poses += (pe.pose_handle != 0);
         s.retiring_poses = retiring_poses_.size();
+        s.cached_styles = styles_.size();
         return s;
     }
 
@@ -1398,6 +1481,7 @@ private:
         ksm::Motion motion;
         bool solved_once = false;
         bool solved_this_pass = false;
+        bool pending_jump = false;  // carried through a hidden slot, late pose or scheduling skip
         uint64_t last_pass_id = 0;
         bool has_last_world_size = false;
         float last_world_size[3]{1.0f, 1.0f, 1.0f};
@@ -1469,7 +1553,7 @@ private:
         if (!built && refusal_out) {
             const std::string dedup = route.set_name + "|" + (female ? "F" : "M") + "|" + std::to_string(route.set_revision);
             if (told_style_refused_.size() < kMaxLogEntries && told_style_refused_.insert(dedup).second) {
-                *refusal_out = "strands: bone set " + route.set_name + " (" + (female ? "female" : "default") +
+                *refusal_out = "strands: bone set " + route.set_name + ".kbones (" + (female ? "female" : "default") +
                                ") refused by solver (" + (why ? why : "unknown reason") + "): showing rest model";
             }
         }
@@ -1499,7 +1583,12 @@ private:
 
     template <class Game>
     void retire_pose_entry(Game& game, PoseEntry& pe) {
+        erase_published(pe.entity, pe.set_number);
         if (pe.pose_handle != 0) {
+            // Matrix thickening indexes locals by address. A release can return that
+            // address to a different model before the next bone-layer pass.
+            if constexpr (requires { game.withdraw_pose_thickness(pe.entity, pe.file.get()); })
+                game.withdraw_pose_thickness(pe.entity, pe.file.get());
             if (pe.dep_handles.empty() && !game.faulted()) {
                 game.release_pose(pe.pose_handle);
                 ++stats_.pose_releases;
@@ -1517,6 +1606,24 @@ private:
     }
 
     template <class Game>
+    static bool views_match(Game& game, uint32_t handle, uint32_t expected) {
+        if constexpr (requires { game.instance_has_views(handle, expected); })
+            return game.instance_has_views(handle, expected);
+        return true;
+    }
+
+    template <class Game>
+    void restore_suppressed(Game& game, uint32_t entity, SlotKey key, SlotRecord& sr) {
+        if (sr.suppressed_views && sr.orig_handle && game.instance_alive(sr.orig_handle)) {
+            bool restore = true;
+            if constexpr (requires { game.may_restore(session_, entity, key, sr.orig_handle); })
+                restore = game.may_restore(session_, entity, key, sr.orig_handle);
+            if (restore) game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
+        }
+        if (!game.faulted()) sr.suppressed_views = 0;
+    }
+
+    template <class Game>
     void restore_placed_if_needed(Game& game, const SlotInput& si, SlotRecord& sr) {
         if (si.key.kind == SlotKind::PlacedPart && sr.suppressed_views != 0 && sr.orig_handle != 0 &&
             sr.orig_handle == si.orig_handle && si.views_valid) {
@@ -1527,21 +1634,33 @@ private:
     }
 
     template <class Game>
-    void unbind_and_remove_companion(Game& game, SlotRecord& sr) {
-        if (!sr.comp_handle) return;
+    bool unbind_and_remove_companion(Game& game, SlotRecord& sr) {
+        if (!sr.comp_handle) return true;
         const uint32_t h = sr.comp_handle;
         const uint32_t p = sr.bound_pose;
-        // Strict teardown order (B2-slots.md #9): companion OFF the pose first, then removed.
-        game.bind_pose(h, 0);
-        if (game.faulted()) return;
+        // A stale generation is already gone. Otherwise keep the dependency through BOTH void calls
+        // and the postcondition check, including when a call faults after partially taking effect.
+        if (game.instance_alive(h)) {
+            game.set_visibility(h, kAllViews, false);
+            if (game.faulted()) return false;
+            game.bind_pose(h, 0);
+            if (game.faulted()) return false;
+            game.remove_instance(h);
+            if (game.faulted()) return false;
+            if (game.instance_alive(h)) {
+                cleanup_pending_ = true;
+                return false;
+            }
+        }
+        if (game.faulted()) return false;
         remove_pose_dep(p, h);
-        game.remove_instance(h);
         ++stats_.companions_removed;
         sr.comp_handle = 0;
         sr.bound_pose = 0;
         sr.companion_model = {};
         sr.had_gradient = false;
         sr.had_blends = false;
+        return true;
     }
 
     template <class Game>
@@ -1555,10 +1674,10 @@ private:
     }
 
     template <class Game>
-    void detach_and_remove_slot(Game& game, SlotRecord& sr) {
-        unbind_and_remove_companion(game, sr);
-        if (game.faulted()) return;
+    bool detach_and_remove_slot(Game& game, SlotRecord& sr) {
+        if (!unbind_and_remove_companion(game, sr)) return false;
         release_held_model(game, sr);
+        return !game.faulted();
     }
 
     template <class Game>
@@ -1590,19 +1709,20 @@ private:
             sr.load_failed = true;
             if (told_load_failed_.size() < kMaxLogEntries && told_load_failed_.insert(guid_hex(route.companion)).second && logs) {
                 logs->push_back({true, "strands: companion model " + guid_hex(route.companion) + " of " + route.set_name +
-                                           " has not loaded yet: showing rest model; Kiln keeps waiting"});
+                                           ".kbones has not loaded yet. Showing the rest model while waiting."});
             }
         }
     }
 
-    void fail_companion_load(SlotRecord& sr, const ResolvedRoute& route, std::vector<LogMessage>* logs) {
+    void fail_companion_load(SlotRecord& sr, const ResolvedRoute& route, std::vector<LogMessage>* logs,
+                             const char* why = "is missing or failed to load") {
         sr.load_retry = sr.load_retry ? std::min(sr.load_retry * 2, kMaxLoadRetrySteps) : kLoadRetrySteps;
         sr.load_again_pass = pass_id_ + sr.load_retry;
         sr.load_failed = true;
         sr.state = SlotState::Fallback;
         if (told_load_failed_.size() < kMaxLogEntries && told_load_failed_.insert(guid_hex(route.companion)).second && logs) {
             logs->push_back({true, "strands: companion model " + guid_hex(route.companion) + " of " + route.set_name +
-                                       " is missing or failed to load: showing rest model; Kiln keeps trying"});
+                                       ".kbones " + why + " while loading. Showing the rest model and retrying."});
         }
     }
 
@@ -1620,18 +1740,13 @@ private:
                     // If the original handle is still alive (e.g. entity temporarily culled/skipped, or a placed part
                     // whose cached visibility stayed true), restore our suppressed view bits before removing the
                     // companion so neither version is left invisible. Dead despawned handles fail instance_alive.
-                    if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
-                        game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
-                        if (game.faulted()) return;
-                    }
-                    sr.suppressed_views = 0;
-                    detach_and_remove_slot(game, sr);
+                    restore_suppressed(game, entity, key, sr);
                     if (game.faulted()) return;
+                    if (!detach_and_remove_slot(game, sr)) return;
                 }
                 entities_.erase(eit);
             }
             for (auto pit = poses_.lower_bound({entity, 0}); pit != poses_.end() && pit->first.first == entity;) {
-                erase_published(entity, pit->second.set_number);
                 retire_pose_entry(game, pit->second);
                 if (game.faulted()) return;
                 budget_.forget(budget_key(entity, pit->second.set_number));
@@ -1649,6 +1764,7 @@ private:
     }
 
     void world_gone_internal(const void* old_models_mgr) {
+        cleanup_pending_ = false;
         for (auto& [entity, es] : entities_) {
             for (auto& [key, sr] : es.slots) {
                 if (sr.held_model && old_models_mgr) leftover_models_.emplace_back(sr.held_model, old_models_mgr);
@@ -1660,13 +1776,14 @@ private:
         retiring_poses_.clear();
         seen_in_pass_.clear();
         budget_.clear();
+        styles_.clear();
         pass_started_ = false;
         pass_step_ = 0;
         pass_start_ns_ = 0;
         has_prev_pass_ns_ = false;
         world_time_s_ = 0.0;
         stage2_seen_ = false;
-        stale_pre_ticks_ = 0;
+        stale_pre_ticks_ = stale_pose_ticks_ = 0;
         has_pre_step_ = false;
         session_ = 0;
         scene_ = 0;
@@ -1716,13 +1833,16 @@ private:
 
     uint64_t last_pre_step_ = 0;
     uint32_t stale_pre_ticks_ = 0;
+    uint32_t stale_pose_ticks_ = 0;
     bool has_pre_step_ = false;
     bool stage2_seen_ = false;
+    bool cleanup_pending_ = false;
 
     std::map<uint32_t, EntityState> entities_;
     std::map<std::pair<uint32_t, uint32_t>, PoseEntry> poses_;
     std::vector<RetiringPose> retiring_poses_;
     std::vector<std::pair<const void*, const void*>> leftover_models_;
+    uint64_t style_generation_ = 0;
     std::map<StyleKey, std::shared_ptr<const ksm::Style>> styles_;
 
     std::set<uint32_t> told_pose_refused_;

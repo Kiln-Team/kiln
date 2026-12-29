@@ -66,6 +66,7 @@ const KilnCapsApi* g_caps = nullptr;
 const KilnWorldApi* g_world = nullptr;
 const KilnClientApi* g_client = nullptr;
 const KilnAssetsApi* g_assets = nullptr;
+std::atomic<bool> g_requested_resources{false};
 const KilnAssetsInternalApi* g_assets_internal = nullptr;
 HairGradientOverrideFn g_gradient_override = nullptr;
 
@@ -130,20 +131,22 @@ uint64_t g_live_session = 0;
 void* g_live_scene = nullptr;
 void* g_live_renderer = nullptr;
 void* g_live_models = nullptr;
+uintptr_t g_live_store = 0;
 
 // Reusable per-slice input buffer (client world thread only, inside body_places::g_stage_mu).
 std::vector<EntityInput>& g_slice_entities = *new std::vector<EntityInput>();
 double g_local_pos[3]{0.0, 0.0, 0.0};
 bool g_have_local_pos = false;
+uint64_t g_local_pos_session = 0, g_local_pos_step = 0, g_slice_step = 0;
+uint32_t g_local_pos_entity = 0;
 
 // Independent Client Pre subscription state.
 std::mutex g_pre_mu;
 KilnHandle g_pre_sub = 0;
 bool g_pre_posted = false;
+std::atomic<bool> g_pre_armed{false};
 
-// Revision counter for reloaded sets (bumps every time set_sets replaces a strand set).
-std::mutex g_rev_mu;
-std::map<std::pair<KilnOwner, uint32_t>, uint64_t>& g_set_revisions = *new std::map<std::pair<KilnOwner, uint32_t>, uint64_t>();
+std::mutex g_warn_mu;
 std::set<std::string>& g_warned_companions = *new std::set<std::string>();
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
@@ -220,15 +223,16 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
     try {
         const auto doc = nlohmann::json::parse(buf);
         const auto layers_it = doc.find("layers");
-        if (layers_it == doc.end() || !layers_it->is_array() || layers_it->empty()) return {SourceOwnerKind::Game, ""};
+        if (layers_it == doc.end() || !layers_it->is_array()) return {};
+        if (layers_it->empty()) return {SourceOwnerKind::Game, ""};
         // Find the winning non-refused, non-skipped layer beneath any kiln.visuals body-regions composition layer.
         bool have_mod = false;
         uint64_t best_gen = 0;
         std::string best_mod;
         for (const auto& l : *layers_it) {
-            if (!l.is_object()) continue;
+            if (!l.is_object()) return {};
             const std::string state = l.value("state", std::string());
-            if (state.rfind("refused", 0) == 0 || state.rfind("skipped", 0) == 0) continue;
+            if (!state.empty() && state != "beneath" && state != "pending") continue;
             const std::string who = l.value("who", std::string());
             const std::string mod = l.value("mod", std::string());
             // body_regions composes a layer under kiln.visuals with no mod; look beneath it for the real owner.
@@ -241,45 +245,48 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
             }
         }
         if (have_mod && !best_mod.empty()) return {SourceOwnerKind::Mod, best_mod};
-        return {SourceOwnerKind::Game, ""};
+        return {};
     } catch (...) {
         return {SourceOwnerKind::Unknown, ""};
     }
 }
 
-CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& expected_skel, uint32_t) {
+CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& expected_skel, uint32_t,
+                                     const std::string& set_name) {
     uint8_t bytes[16];
     comp.put(bytes);
     kmr::Skeleton skel{};
     const KilnResult rc = kmr::skeleton(bytes, &skel);
     if (rc == KILN_ERR_UNAVAILABLE) return CompanionCheck::NotReady;
-    if (rc != KILN_OK) {
-        const std::string hex = guid_hex(comp);
-        std::lock_guard lock(g_rev_mu);
-        if (g_warned_companions.size() < kMaxCompanionWarns && g_warned_companions.insert(hex).second) {
-            logf(KILN_LOG_WARN, "strands: companion model %s is not registered in this game; showing rest model", hex.c_str());
-        }
-        return CompanionCheck::Invalid;
+    if (rc == KILN_OK && std::memcmp(skel.guid, expected_skel.data(), 16) == 0 && skel.joints != 0)
+        return CompanionCheck::Ready;
+
+    // A file often has several variants using the same skeleton. Report the first failure once.
+    const char* why = rc == KILN_OK ? "does not use the extended skeleton" : "is not registered";
+    {
+        std::lock_guard lock(g_warn_mu);
+        if (g_warned_companions.size() >= kMaxCompanionWarns ||
+            !g_warned_companions.insert(set_name + "|" + why).second)
+            return CompanionCheck::Invalid;
     }
-    if (std::memcmp(skel.guid, expected_skel.data(), 16) != 0 || skel.joints == 0) {
-        const std::string hex = guid_hex(comp);
-        std::lock_guard lock(g_rev_mu);
-        if (g_warned_companions.size() < kMaxCompanionWarns && g_warned_companions.insert(hex).second) {
-            logf(KILN_LOG_WARN,
-                 "strands: companion model %s does not use its bone set's extended skeleton (joints=%d); showing rest model",
-                 hex.c_str(), skel.joints);
-        }
-        return CompanionCheck::Invalid;
-    }
-    return CompanionCheck::Ready;
+    logf(KILN_LOG_WARN, "strands: %.200s.kbones companion %s %s. Showing the rest model.",
+         set_name.c_str(), guid_hex(comp).c_str(), why);
+    return CompanionCheck::Invalid;
 }
+
+void KILN_CALL on_resources_ready(void*);
 
 void rebuild_routes_now() {
     if (g_assets_internal && g_assets_internal->registry_generation) {
         g_assets_gen_seen.store(g_assets_internal->registry_generation(), std::memory_order_release);
     }
     std::vector<RouteConflict> conflicts;
-    (void)g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
+    const bool waiting = g_routes.rebuild(&query_source_owner, &check_companion_model, &conflicts);
+    if (waiting && g_assets &&
+        g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
+        g_assets->when_resources_ready && !g_requested_resources.exchange(true)) {
+        (void)g_assets->when_resources_ready(&on_resources_ready, nullptr);
+    }
     for (const RouteConflict& c : conflicts) {
         logf(KILN_LOG_WARN, "strands: model %s is claimed by both %.120s and %.120s (%s); showing rest model",
              guid_hex(c.source).c_str(), c.first_mod.c_str(), c.second_mod.c_str(), c.detail.c_str());
@@ -419,6 +426,10 @@ struct LiveEquipGame {
                                     std::move(set_file), step);
     }
 
+    void withdraw_pose_thickness(uint32_t entity, const void* file) {
+        kbl::withdraw_pose_thickness(entity, file);
+    }
+
     void build_own_rest(uint32_t entity, const kop::Set& set, const kop::Joint* game_102, const kop::Joint* own_rest,
                         int64_t now_ms, std::vector<kop::Joint>& out) {
         kop::build_for_entity(entity, set, game_102, own_rest, now_ms, out);
@@ -512,6 +523,18 @@ struct LiveEquipGame {
         return reinterpret_cast<uintptr_t>(raw) >= kMinUser;
     }
 
+    bool may_restore(uint64_t session, uint32_t entity, SlotKey key, uint32_t handle) const {
+        return key.kind != SlotKind::GameSlot || kpl::may_restore_slot(session, entity, key.id, handle);
+    }
+
+    bool instance_has_views(uint32_t h, uint32_t expected) {
+        void* raw = nullptr;
+        if (!call("InstanceLookup", [&] { raw = g_calls.inst_lookup(renderer, h); })) return false;
+        const auto inst = reinterpret_cast<uintptr_t>(raw);
+        uint32_t current = 0;
+        return inst >= kMinUser && read_mem(inst + g_cst.inst_views, &current) && current == expected;
+    }
+
     void place_instance(uint32_t h, const void* tf, bool teleport) {
         if (!renderer || !h || !tf) return;
         const Span one{&h, 1}, at{tf, 1};
@@ -561,7 +584,7 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
     const uint32_t off = is_hair ? raw.hair_color_off : raw.beard_color_off;
     if (raw.setup_size < off + sizeof(uint32_t)) return 0;
     uint32_t color_id = 0;
-    if (!read_mem(raw.setup + off, &color_id) || color_id == 0) return 0;
+    if (!read_mem(raw.setup + off, &color_id)) return 0;
     if (g_gradient_override) {
         const uint32_t override_id = g_gradient_override(raw.entity, is_beard);
         if (override_id != 0) {
@@ -569,14 +592,26 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
             if (ov.ok() && ov.value != 0) return ov.value;
         }
     }
+    if (!color_id) return 0;
     const auto base = gf::visuals::gradientLookup::call(g_owner, raw.gradients, color_id);
     return base.ok() ? base.value : 0u;
 }
 
 // ---- Independent Client Pre Watchdog & Emergency Recovery ----
 
+// Session changes invalidate even a numerically identical scene pointer. A renderer can also
+// be replaced within one session. Only compare guarded pointer reads, never call stale objects.
+bool still_live_locked(uint64_t session, void* scene) {
+    if (!session || session != g_live_session || !scene || scene != g_live_scene || !g_live_renderer) return false;
+    const auto at = reinterpret_cast<uintptr_t>(scene);
+    const auto renderer = reinterpret_cast<uintptr_t>(g_live_renderer);
+    return read_ptr(at + g_cst.render_instances) == renderer && g_live_store &&
+           read_ptr(at + g_cst.render_scene_poses) == g_live_store &&
+           read_ptr(renderer + g_cst.scene_models) == reinterpret_cast<uintptr_t>(g_live_models);
+}
+
 void run_emergency_recover_locked(uint64_t session) {
-    if (session && session == g_live_session && g_live_scene && g_live_renderer) {
+    if (still_live_locked(session, g_live_scene)) {
         int dummy_makes = 0;
         LiveEquipGame game{g_live_scene, g_live_renderer, g_live_models, &dummy_makes, 0};
         g_runtime.emergency_recover(game, session, reinterpret_cast<uintptr_t>(g_live_scene));
@@ -585,6 +620,7 @@ void run_emergency_recover_locked(uint64_t session) {
             format_fault(msg, game.fault_name, game.fault);
             disable_strands(KILN_CAP_REASON_FAULTED, msg);
         }
+        if (g_runtime.active()) return;  // the next live Pre must finish a refused removal
     } else {
         g_runtime.world_gone();
     }
@@ -592,6 +628,7 @@ void run_emergency_recover_locked(uint64_t session) {
     g_live_scene = nullptr;
     g_live_renderer = nullptr;
     g_live_models = nullptr;
+    g_live_store = 0;
 }
 
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
@@ -645,14 +682,18 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         std::lock_guard lock(g_rt_mu);
         recover = g_runtime.pre_check(session, tick->step, s1_ok, s2_ok);
         if (recover) {
-            logf(KILN_LOG_WARN,
-                 "strands: stage watchdog triggered recovery (pose_stage=%d equip_stage=%d): restoring rest models",
-                 s1_ok ? 1 : 0, s2_ok ? 1 : 0);
+            static bool warned = false;  // client Pre only
+            if (!warned) {
+                warned = true;
+                logf(KILN_LOG_WARN,
+                     "strands: stage watchdog triggered recovery (pose_stage=%d equip_stage=%d): restoring rest models",
+                     s1_ok ? 1 : 0, s2_ok ? 1 : 0);
+            }
             run_emergency_recover_locked(session);
         }
     }
 
-    if (recover && (!s1_ok || !s2_ok)) {
+    if (!s1_ok || !s2_ok) {
         disable_strands(KILN_CAP_REASON_FAULTED,
                         !s1_ok ? "the pose stage (update_animation_graph_pose_2) stopped"
                                : "the equipment stage (render_equipment_models_ag2) stopped");
@@ -679,65 +720,60 @@ void KILN_CALL sync_pre_on_world(void*) {
         if (want == (g_pre_sub != 0)) return;
         if (want) {
             rc = g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &g_pre_sub);
+            if (!g_pre_sub && rc == KILN_OK) rc = KILN_ERR_UNAVAILABLE;
             if (rc != KILN_OK) g_pre_sub = 0;
+            g_pre_armed.store(g_pre_sub != 0, std::memory_order_release);
         } else {
+            g_pre_armed.store(false, std::memory_order_release);
             (void)g_api->unsubscribe(g_pre_sub);
             g_pre_sub = 0;
         }
     }
     if (rc != KILN_OK) {
         disable_strands(KILN_CAP_REASON_SERVICE_MISSING, "the client world's Pre tick could not be subscribed");
+    } else if (g_pre_armed.load(std::memory_order_acquire) && g_routes.has_any_sets()) {
+        if (g_routes.dirty()) rebuild_routes_now();
+        else if (g_routes.has_routes()) kpl::wake_stage();
     }
 }
 
 void sync_pre_soon() {
     if (!g_api || !g_api->post_world || g_unloaded.load(std::memory_order_acquire)) return;
-    std::lock_guard lock(g_pre_mu);
-    const bool want = pre_wanted();
-    if (g_pre_posted || want == (g_pre_sub != 0)) return;
-    g_pre_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre_on_world, nullptr) == KILN_OK;
+    {
+        std::lock_guard lock(g_pre_mu);
+        const bool want = pre_wanted();
+        if (g_pre_posted || want == (g_pre_sub != 0)) return;
+        g_pre_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre_on_world, nullptr) == KILN_OK;
+        if (g_pre_posted || !want) return;
+    }
+    disable_strands(KILN_CAP_REASON_SERVICE_MISSING, "the client world's Pre tick could not be requested");
 }
 
 // ---- Hooks invoked by own_pose.cpp (Stage 1) and body_places.cpp (Stage 2) ----
 
 void hook_on_sets(KilnOwner owner, std::vector<std::shared_ptr<const kst::File>> files) {
+    if (g_unloaded.load(std::memory_order_acquire)) return;
+    if (files.empty() && !g_routes.has_any_sets()) return;
     std::vector<StrandSetRecord> records;
     records.reserve(files.size());
-    {
-        std::lock_guard lock(g_rev_mu);
-        for (auto& f : files) {
-            if (!f || !f->has_strands) continue;
-            const uint64_t rev = ++g_set_revisions[{owner, f->set.number}];
-            StrandSetRecord rec{};
-            rec.set_number = f->set.number;
-            rec.revision = rev;
-            rec.name = f->set.name;
-            rec.mod = mod_of_set_name(f->set.name);
-            rec.file = std::move(f);
-            records.push_back(std::move(rec));
-        }
+    for (auto& f : files) {
+        if (!f || !f->has_strands) continue;
+        records.push_back({f->set.number, 0, f->set.name, mod_of_set_name(f->set.name), std::move(f)});
     }
+    // RouteTable owns the sole revision sequence. The resource reads happen on the client,
+    // outside the registration lock, after the watchdog is armed.
     g_routes.set_sets(owner, std::move(records));
-    if (g_enabled.load(std::memory_order_acquire)) {
-        if (g_routes.has_any_sets()) {
-            rebuild_routes_now();
-            sync_pre_soon();
-            kpl::wake_stage();
-        } else {
-            // Last strand set removed: wake equipment stage + Pre so active companions are cleaned up cleanly.
-            sync_pre_soon();
-            if (g_runtime.active()) kpl::wake_stage();
-        }
+    if (g_unloaded.load(std::memory_order_acquire)) {
+        g_routes.retire(owner);
+        return;
     }
+    if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
 }
 
 void hook_on_retire(KilnOwner owner) {
+    if (!g_routes.has_any_sets()) return;
     g_routes.retire(owner);
-    if (g_enabled.load(std::memory_order_acquire)) {
-        rebuild_routes_now();
-        sync_pre_soon();
-        if (g_runtime.active()) kpl::wake_stage();
-    }
+    if (g_enabled.load(std::memory_order_acquire)) sync_pre_soon();
 }
 
 bool hook_pose_stage_wanted() {
@@ -745,18 +781,32 @@ bool hook_pose_stage_wanted() {
 }
 
 bool hook_needs_pose_prepare(uint32_t entity) {
-    return g_enabled.load(std::memory_order_acquire) && g_runtime.needs_pose_prepare(entity);
+    return hook_pose_stage_wanted() && g_runtime.needs_pose_prepare(entity);
 }
 
-void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_t base_pose, const kop::Joint* finished_102,
-                         bool has_finished, int64_t now_ms) {
+void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_t base_pose, int64_t now_ms) {
     if (!g_enabled.load(std::memory_order_acquire) || !scene || !session) return;
     LivePoseGame game{scene};
     std::vector<LogMessage> logs;
     {
         std::lock_guard lock(g_rt_mu);
-        g_runtime.prepare_pose_entity(game, session, reinterpret_cast<uintptr_t>(scene), entity, base_pose, finished_102,
-                                      has_finished, now_ms, &logs);
+        if (!g_enabled.load(std::memory_order_acquire)) return;
+        if (!still_live_locked(session, scene)) {
+            g_runtime.world_gone();
+            return;
+        }
+        // The program just submitted the finished joints. Read those through the strand guard.
+        // Re-entering the legacy Graph calls here would trip the shared own_bones fault latch.
+        kop::Joint finished[kop::kGameJoints];
+        LiveEquipGame reader{scene};
+        const bool ready = reader.read_pose_locals(base_pose, finished, kop::kGameJoints);
+        if (reader.faulted()) {
+            game.fault = reader.fault;
+            game.fault_name = reader.fault_name;
+        } else {
+            g_runtime.prepare_pose_entity(game, session, reinterpret_cast<uintptr_t>(scene), entity, base_pose, finished,
+                                          ready, now_ms, &logs);
+        }
     }
     emit_logs(logs);
     if (game.faulted()) {
@@ -771,6 +821,8 @@ void hook_flush_retiring(void* scene, uint64_t session) {
     LivePoseGame game{scene};
     {
         std::lock_guard lock(g_rt_mu);
+        if (!g_enabled.load(std::memory_order_acquire)) return;
+        if (!still_live_locked(session, scene)) return;
         g_runtime.flush_retiring_poses(game, session, reinterpret_cast<uintptr_t>(scene));
     }
     if (game.faulted()) {
@@ -781,7 +833,7 @@ void hook_flush_retiring(void* scene, uint64_t session) {
 }
 
 bool hook_own_poses(uint32_t entity, kop::OwnPoseRef* out, uint32_t capacity, uint32_t* count) {
-    if (!g_enabled.load(std::memory_order_acquire)) {
+    if (!hook_pose_stage_wanted()) {
         if (count) *count = 0;
         return false;
     }
@@ -789,7 +841,7 @@ bool hook_own_poses(uint32_t entity, kop::OwnPoseRef* out, uint32_t capacity, ui
 }
 
 bool hook_drawn(uint32_t entity, uint32_t set, uint32_t joint, KilnOwnBonesDrawn* out) {
-    if (!g_enabled.load(std::memory_order_acquire)) return false;
+    if (!hook_pose_stage_wanted()) return false;
     uint16_t parents[kop::kGameJoints]{};
     if (!kop::copy_player_parents(parents)) return false;
     return g_runtime.drawn(entity, set, joint, parents, out);
@@ -802,59 +854,52 @@ void hook_stage_unhealthy() {
 bool hook_is_strand_set(uint32_t set) { return kop::is_strand_set(set) || g_routes.is_strand_set(set); }
 
 bool hook_equip_stage_wanted() {
-    if (!g_enabled.load(std::memory_order_acquire)) return false;
+    if (!g_enabled.load(std::memory_order_acquire) || !g_pre_armed.load(std::memory_order_acquire)) return false;
     return g_routes.has_routes() || g_runtime.active();
 }
 
-void hook_equip_begin(KilnGameSlice*) {
+std::shared_ptr<const RouteSnapshot> g_slice_routes;
+
+void hook_equip_begin(KilnGameSlice* slice) {
     g_slice_entities.clear();
-    g_have_local_pos = false;
+    g_slice_routes = g_routes.snapshot();
+    const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
+    if (session != g_local_pos_session || g_local_player.load(std::memory_order_relaxed) != g_local_pos_entity ||
+        slice->step - g_local_pos_step > 1 || !g_runtime.active()) g_have_local_pos = false;
+    g_local_pos_session = session;
+    g_slice_step = slice->step;
+}
+
+bool hook_equip_match(kpl::StrandEntityRaw& raw) {
+    if (!g_enabled.load(std::memory_order_acquire) || !raw.entity) return false;
+    const bool active = g_runtime.active();
+    if (active) {
+        std::lock_guard lock(g_rt_mu);
+        raw.tracked = g_runtime.has_entity(raw.entity);
+    }
+    const auto& snap = g_slice_routes;
+    if (snap && !snap->routes.empty()) {
+        static_assert(sizeof raw.models == kGameSlots * sizeof(kpl::Guid));
+        if (kvis::seh::copy_in(raw.equipment + raw.last_models_off, raw.models, sizeof raw.models)) {
+            for (uint32_t s = 0; s < kGameSlots; ++s)
+                if (snap->find(kpl::Guid::of(raw.models[s]))) raw.matched_slots |= 1u << s;
+        }
+        if (raw.matched_slots) return true;
+        if (const auto* drawn = raw.runner ? raw.runner->drawn_of(raw.entity) : nullptr)
+            for (const auto& d : *drawn)
+                if (d.handle && snap->find(d.model)) return true;
+    }
+    return raw.tracked || (active && raw.entity == g_local_player.load(std::memory_order_relaxed));
 }
 
 void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
-    if (!g_enabled.load(std::memory_order_acquire) || !raw.entity || !raw.equipment || !raw.transform || !raw.renderer)
-        return;
-    const auto snap = g_routes.snapshot();
-    const bool has_routes = snap && !snap->routes.empty();
-    bool tracked = false;
-    if (g_runtime.active()) {
-        std::lock_guard lock(g_rt_mu);
-        tracked = g_runtime.has_entity(raw.entity);
-    }
-    if (!has_routes && !tracked) return;
-
-    uint32_t handles[kGameSlots]{};
-    uint8_t last_models_raw[kGameSlots][16]{};
-    if (!kvis::seh::copy_in(raw.equipment + raw.handles_off, handles, sizeof handles) ||
-        !kvis::seh::copy_in(raw.equipment + raw.last_models_off, last_models_raw, sizeof last_models_raw))
-        return;
-
-    // Fast path (B2-slots.md #12): when nobody wears a routed model, only compare the slot GUIDs and skip everything else.
-    bool matched_game[kGameSlots]{};
-    bool any_match = tracked;
-    if (has_routes) {
-        for (uint32_t s = 0; s < kGameSlots; ++s) {
-            if (!handles[s]) continue;
-            const kpl::Guid g = kpl::Guid::of(last_models_raw[s]);
-            if (snap->find(g)) {
-                matched_game[s] = true;
-                any_match = true;
-            }
-        }
-        if (raw.placed_drawn && raw.placed_drawn_count) {
-            for (size_t i = 0; i < raw.placed_drawn_count; ++i) {
-                const kpl::PlacedDrawnRef& d = raw.placed_drawn[i];
-                if (d.handle && snap->find(kpl::Guid::of(d.model))) {
-                    any_match = true;
-                    break;
-                }
-            }
-        }
-    }
+    if (!g_enabled.load(std::memory_order_acquire) || !raw.renderer) return;
+    const auto& snap = g_slice_routes;
+    const auto* drawn = raw.runner ? raw.runner->drawn_of(raw.entity) : nullptr;
 
     // Track local player position even if the local player isn't wearing strands (for NPC distance half-rate).
     const uint32_t local_id = g_local_player.load(std::memory_order_relaxed);
-    if (local_id && raw.entity == local_id) {
+    if (raw.transform && local_id && raw.entity == local_id) {
         kpl::Transform ltf{};
         if (kvis::seh::copy_in(reinterpret_cast<uintptr_t>(raw.transform), &ltf, sizeof ltf)) {
             constexpr double kFixed = 1.0 / 4294967296.0;
@@ -862,71 +907,23 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
             g_local_pos[1] = static_cast<double>(ltf.xyz[1]) * kFixed;
             g_local_pos[2] = static_cast<double>(ltf.xyz[2]) * kFixed;
             g_have_local_pos = true;
+            g_local_pos_step = g_slice_step;
+            g_local_pos_entity = local_id;
         }
     }
 
-    if (!any_match) return;
-
-    EntityInput ei{};
+    if (!raw.tracked && !raw.matched_slots && !drawn) return;
+    // Even a failed row must retire a previous copy. The game has already rewritten this original.
+    auto& ei = g_slice_entities.emplace_back();
     ei.entity = raw.entity;
     ei.teleport = raw.teleport;
-    if (!read_mem(raw.equipment + raw.pose_off, &ei.base_pose) ||
-        !read_mem(raw.equipment + raw.blend_off, &ei.blend_mask) ||
-        !kvis::seh::copy_in(reinterpret_cast<uintptr_t>(raw.transform), &ei.transform, sizeof ei.transform))
-        return;
-
-    uint32_t colors[kGameSlots][3]{};
-    if (!kvis::seh::copy_in(raw.equipment + raw.colors_off, colors, sizeof colors)) return;
-
-    for (uint32_t s = 0; s < kGameSlots; ++s) {
-        if (!matched_game[s] && !tracked) continue;
-        if (!handles[s] && !tracked) continue;
-        SlotInput si{};
-        si.key = {SlotKind::GameSlot, s};
-        si.source_model = kpl::Guid::of(last_models_raw[s]);
-        si.orig_handle = handles[s];
-        si.colors[0] = colors[s][0];
-        si.colors[1] = colors[s][1];
-        si.colors[2] = colors[s][2];
-        if (handles[s] && matched_game[s]) {
-            si.gradient = resolve_slot_gradient(raw, s);
-            void* inst_raw = nullptr;
-            kvis::seh::Fault fault{};
-            if (!kvis::seh::guarded([&] { inst_raw = g_calls.inst_lookup(raw.renderer, handles[s]); }, &fault)) {
-                char msg[192];
-                format_fault(msg, "InstanceLookup", fault);
-                disable_strands(KILN_CAP_REASON_FAULTED, msg);
-                return;
-            }
-            const auto inst = reinterpret_cast<uintptr_t>(inst_raw);
-            if (inst >= kMinUser) {
-                uint32_t views = 0;
-                if (read_mem(inst + g_cst.inst_views, &views)) {
-                    si.intended_views = views;
-                    si.views_valid = true;
-                }
-                uint8_t bcount = 0;
-                if (read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kMaxBlends) {
-                    if (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
-                                                      static_cast<size_t>(bcount) * sizeof(BlendEntry))) {
-                        si.blend_count = bcount;
-                    }
-                }
-            }
-        }
-        ei.slots.push_back(si);
-    }
-
-    if (raw.placed_drawn && raw.placed_drawn_count) {
-        for (size_t i = 0; i < raw.placed_drawn_count; ++i) {
-            const kpl::PlacedDrawnRef& d = raw.placed_drawn[i];
-            if (!d.handle) continue;
-            const kpl::Guid model = kpl::Guid::of(d.model);
-            const bool matched = has_routes && snap->find(model) != nullptr;
-            if (!matched && !tracked) continue;
+    // Retain the runner's current visibility decision even if a later game read fails.
+    if (drawn) {
+        for (const auto& d : *drawn) {
+            if (!d.handle || (!raw.tracked && (!snap || !snap->find(d.model)))) continue;
             SlotInput si{};
             si.key = {SlotKind::PlacedPart, d.place};
-            si.source_model = model;
+            si.source_model = d.model;
             si.orig_handle = d.handle;
             si.colors[0] = d.color[0];
             si.colors[1] = d.color[1];
@@ -939,14 +936,59 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
             ei.slots.push_back(si);
         }
     }
+    if (!raw.transform || !read_mem(raw.equipment + raw.pose_off, &ei.base_pose) ||
+        !read_mem(raw.equipment + raw.blend_off, &ei.blend_mask) ||
+        !kvis::seh::copy_in(reinterpret_cast<uintptr_t>(raw.transform), &ei.transform, sizeof ei.transform)) {
+        ei.base_pose = 0;
+        return;
+    }
 
-    g_slice_entities.push_back(std::move(ei));
+    uint32_t handles[kGameSlots]{}, colors[kGameSlots][3]{};
+    if (raw.matched_slots && (!kvis::seh::copy_in(raw.equipment + raw.handles_off, handles, sizeof handles) ||
+        !kvis::seh::copy_in(raw.equipment + raw.colors_off, colors, sizeof colors))) return;
+    for (uint32_t s = 0; s < kGameSlots; ++s) {
+        if (!(raw.matched_slots & (1u << s)) || !handles[s]) continue;
+        SlotInput si{};
+        si.key = {SlotKind::GameSlot, s};
+        si.source_model = kpl::Guid::of(raw.models[s]);
+        si.orig_handle = handles[s];
+        si.colors[0] = colors[s][0];
+        si.colors[1] = colors[s][1];
+        si.colors[2] = colors[s][2];
+        {
+            si.gradient = resolve_slot_gradient(raw, s);
+            void* inst_raw = nullptr;
+            kvis::seh::Fault fault{};
+            if (!kvis::seh::guarded([&] { inst_raw = g_calls.inst_lookup(raw.renderer, handles[s]); }, &fault)) {
+                char msg[192];
+                format_fault(msg, "InstanceLookup", fault);
+                disable_strands(KILN_CAP_REASON_FAULTED, msg);
+                return;
+            }
+            const auto inst = reinterpret_cast<uintptr_t>(inst_raw);
+            if (inst >= kMinUser) {
+                uint32_t pose = 0;
+                uint8_t bcount = 0;
+                if (read_mem(inst + g_cst.inst_pose, &pose) && pose == ei.base_pose &&
+                    read_mem(inst + g_cst.inst_views, &si.intended_views) &&
+                    read_mem(inst + g_cst.inst_blend_count, &bcount) && bcount <= kMaxBlends &&
+                    (!bcount || kvis::seh::copy_in(inst + g_cst.inst_blend_entries, si.blends,
+                                                   static_cast<size_t>(bcount) * sizeof(BlendEntry)))) {
+                    si.blend_count = bcount;
+                    si.views_valid = true;
+                }
+            }
+        }
+        ei.slots.push_back(si);
+    }
+
 }
 
 void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* models, int* makes_budget, int max_makes) {
     if (!g_enabled.load(std::memory_order_acquire) || !slice || !scene || !renderer || !g_world) return;
+    if (g_slice_entities.empty() && !g_runtime.active()) return;
     const uint64_t session = g_world->game_world_session(KILN_WORLD_CLIENT);
-    if (!session) return;
+    if (!session || session != g_local_pos_session) return;
 
     int64_t step_delta_ns = 0;
     bool have_step_delta = false;
@@ -955,7 +997,9 @@ void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* 
         if (res.ok() && step_delta_ns >= 0) have_step_delta = true;
     }
 
-    const auto snap = g_routes.snapshot();
+    auto snap = g_routes.snapshot();
+    if (snap != g_slice_routes) snap.reset();  // a reload during collection invalidates the old selection
+    g_slice_routes.reset();
     const uint32_t local_id = g_local_player.load(std::memory_order_relaxed);
     const double* local_pos = g_have_local_pos ? g_local_pos : nullptr;
 
@@ -964,10 +1008,14 @@ void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* 
     bool want_pose_stage = false;
     {
         std::lock_guard lock(g_rt_mu);
+        if (!g_enabled.load(std::memory_order_acquire)) return;
+        if (g_live_scene && !still_live_locked(session, scene)) g_runtime.world_gone();
         g_live_session = session;
         g_live_scene = scene;
         g_live_renderer = renderer;
         g_live_models = models;
+        g_live_store = read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_scene_poses);
+        if (!g_live_store) return;
         g_runtime.finish_slice(game, snap.get(), session, reinterpret_cast<uintptr_t>(scene), models, slice->step,
                                step_delta_ns, have_step_delta, local_id, local_pos, g_slice_entities, &logs);
         want_pose_stage = g_runtime.pose_stage_wanted();
@@ -992,7 +1040,7 @@ const kop::StrandHooks kKopHooks{
 
 const kpl::StrandHooks kKplHooks{
     &hook_is_strand_set, &hook_equip_stage_wanted, &hook_equip_begin,
-    &hook_equip_collect, &hook_equip_finish,       &hook_stage_unhealthy,
+    &hook_equip_match, &hook_equip_collect, &hook_equip_finish, &hook_stage_unhealthy,
 };
 
 // ---- Resolution of symbols and constants ----
@@ -1115,34 +1163,29 @@ void strands_ready(const KilnCapsApi* caps, const KilnWorldApi* world, bool own_
         inside->registry_generation && inside->registry_entry) {
         g_assets_internal = inside;
     }
-    if (g_assets && g_assets->header.size >= offsetof(KilnAssetsApi, when_resources_ready) + sizeof g_assets->when_resources_ready &&
-        g_assets->when_resources_ready) {
-        (void)g_assets->when_resources_ready(&on_resources_ready, nullptr);
-    }
 
     g_enabled.store(true, std::memory_order_release);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE,
            "world strand-solved companion models in equipment slots and placed parts");
 
     if (g_routes.has_any_sets()) {
-        rebuild_routes_now();
         sync_pre_soon();
-        if (g_routes.has_routes()) kpl::wake_stage();
     }
 }
 
 void strands_retire(KilnOwner owner) { hook_on_retire(owner); }
 
 void strands_unload() {
+    // The hooks are immutable functions in this DLL. A mod can still be inside Drawn.
+    // Close admission atomically and let each running stage own its slice until it returns.
     g_unloaded.store(true, std::memory_order_release);
     g_enabled.store(false, std::memory_order_release);
-    kop::set_strand_hooks(nullptr);
-    kpl::set_strand_hooks(nullptr);
 
     KilnHandle sub = 0;
     {
         std::lock_guard lock(g_pre_mu);
         sub = g_pre_sub;
+        g_pre_armed.store(false, std::memory_order_release);
         g_pre_sub = 0;
         g_pre_posted = false;
     }
@@ -1163,7 +1206,6 @@ void strands_unload() {
             g_live_models = nullptr;
         }
     }
-    g_slice_entities.clear();
     g_routes.clear();
 }
 

@@ -7,6 +7,7 @@
 #undef NDEBUG
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <cmath>
 #include <cstdint>
@@ -18,10 +19,12 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #include "../../assets/kiln_assets_internal.h"
+#include "../../owner_retire.h"
 #include "body_places.h"
 #include "body_places_core.h"
 #include "body_regions.h"
@@ -86,10 +89,15 @@ void parts_fault(const char*) {}
 }  // namespace kpp
 
 static int g_thickness_published = 0;
+static const void* g_thickness_file = nullptr;
 namespace kbl {
 bool entity_thickness(uint32_t, float[102]) { return false; }
-void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void>, uint64_t) {
+void publish_pose_thickness(uint32_t, uintptr_t, uint32_t, const uint16_t*, std::shared_ptr<const void> file, uint64_t) {
+    g_thickness_file = file.get();
     ++g_thickness_published;
+}
+void withdraw_pose_thickness(uint32_t, const void* file) {
+    if (g_thickness_file == file) g_thickness_file = nullptr;
 }
 }  // namespace kbl
 
@@ -272,9 +280,10 @@ struct FakeGameEnv {
         ++creates;
         for (uint32_t i = 1; i < insts.size(); ++i) {
             if (insts[i].alive) continue;
+            const auto gen = insts[i].gen;
             insts[i] = FakeInst{};
             insts[i].alive = true;
-            insts[i].gen = 1;
+            insts[i].gen = gen;
             std::memcpy(insts[i].model, guid, 16);
             if (tf) std::memcpy(&insts[i].tf, tf, sizeof(insts[i].tf));
             insts[i].set_views(kAllViews);
@@ -308,15 +317,22 @@ struct FakeGameEnv {
 FakeGameEnv* g_env = nullptr;
 
 static uint32_t g_parsed_own = 2;
+static bool g_fail_graph = false;
+static bool g_refuse_post = false;
+static int g_delta_calls = 0, g_equipment_reads = 0;
 
 // Game function thunks called by own_pose.cpp / body_places.cpp / strand_slots.cpp.
 uint32_t fn_pose_create(void*, const kop::Uuid*, const kop::Uuid*) { return g_env->poses.create(102 + g_parsed_own); }
 void fn_pose_submit(void*, uint32_t pose, const Span* s) {
     if (s && s->data) g_env->poses.submit(pose, static_cast<const kop::Joint*>(s->data), static_cast<uint32_t>(s->count));
 }
-void fn_pose_release(void*, uint32_t pose) { g_env->poses.release(pose); }
+void fn_pose_release(void*, uint32_t pose) {
+    CHECK(!g_thickness_file);  // the next allocation can immediately reuse this locals address
+    g_env->poses.release(pose);
+}
 void* fn_graph_instance(void*, uint32_t h) { return h ? reinterpret_cast<void*>(0x40000) : nullptr; }
 Span* fn_graph_joints(Span* out, void*) {
+    if (g_fail_graph) throw 1;
     out->data = g_env->graph_102.data();
     out->count = 102;
     return out;
@@ -349,9 +365,11 @@ void fn_inst_blends(void*, uint32_t h, const void* sp) {
     const auto* s = static_cast<const Span*>(sp);
     if (FakeInst* in = g_env->live_inst(h)) in->blend_count = static_cast<uint32_t>(s->count);
 }
+static uint32_t g_refuse_show = 0, g_refuse_hide = 0;
 void fn_inst_visible(void*, const Span* handles, uint32_t views, bool visible) {
     const auto* p = static_cast<const uint32_t*>(handles->data);
     for (uint64_t i = 0; i < handles->count; ++i) {
+        if (p[i] == (visible ? g_refuse_show : g_refuse_hide)) continue;
         if (FakeInst* in = g_env->live_inst(p[i])) {
             const uint32_t cur = in->views();
             in->set_views(visible ? (cur | views) : (cur & ~views));
@@ -419,6 +437,7 @@ uint64_t g_session = 1;
 uint64_t g_reg_gen = 1;
 std::string g_reg_entry_json;
 int g_log_warns = 0;
+std::string g_last_warning;
 KilnHandle g_next_h = 1;
 
 // Component layouts in memory for this test.
@@ -542,6 +561,7 @@ void setup_services() {
         if (w) *w = 0;
         const auto* d = static_cast<const SliceData*>(s->internal);
         if (s->program_index == 10) {
+            if (list == KILN_GAME_LIST_READ) ++g_equipment_reads;
             if (list == KILN_GAME_LIST_WRITE && idx == 0) { if (sz) *sz = sizeof(FakeRenderEquipment); return d->eq; }
             if (list == KILN_GAME_LIST_READ && idx == 0) { if (sz) *sz = sizeof(kpl::Transform); return d->tf; }
             if (list == KILN_GAME_LIST_READ && idx == 1) { if (sz) *sz = sizeof(FakeTeleport); return d->tp; }
@@ -617,6 +637,7 @@ void setup_services() {
     };
     g_gate.call = [](KilnOwner, uint32_t id, KilnCallFrame* f) -> KilnResult {
         if (id == gf::rules::stepDelta::kStableId) {
+            ++g_delta_calls;
             auto* out = reinterpret_cast<int64_t*>(static_cast<uintptr_t>(f->gpr[1]));
             *out = 16'666'667;
             f->rax = f->gpr[1];
@@ -630,7 +651,10 @@ void setup_services() {
     g_api.side = [] { return uint32_t{KILN_SIDE_CLIENT}; };
     g_api.on_world_thread = [](uint32_t k) { return k == KILN_WORLD_CLIENT; };
     g_api.log = [](KilnOwner, int32_t lvl, KilnStr line) {
-        if (lvl >= KILN_LOG_WARN) ++g_log_warns;
+        if (lvl >= KILN_LOG_WARN) {
+            ++g_log_warns;
+            g_last_warning.assign(line.ptr, line.len);
+        }
         std::fprintf(stderr, "  [log %d] %.*s\n", lvl, static_cast<int>(line.len), line.ptr);
     };
     g_api.service = [](KilnStr key, uint32_t) -> const void* {
@@ -713,6 +737,7 @@ void setup_services() {
         return std::erase_if(g_pre_subs, [&](const PreRec& p) { return p.h == h; }) ? KILN_OK : KILN_ERR_NOT_FOUND;
     };
     g_api.post_world = [](KilnOwner, uint32_t, KilnTaskFn fn, void* u) -> KilnResult {
+        if (g_refuse_post) return KILN_ERR_UNAVAILABLE;
         g_posted.emplace_back(fn, u);
         return KILN_OK;
     };
@@ -756,6 +781,7 @@ void run_stage(int32_t prog, uint64_t step, SliceData& sd) {
 
 int main(int argc, char** argv) {
     assert(argc >= 2);
+    const std::string mode = argc > 2 ? argv[2] : "";
     std::ifstream in(argv[1], std::ios::binary);
     std::vector<uint8_t> kbones((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     assert(!kbones.empty());
@@ -786,6 +812,7 @@ int main(int argc, char** argv) {
     CHECK(kss::strands_available());
     // Zero cost while no strand set loaded: no wraps, no Pre subs!
     CHECK(g_wraps.empty() && g_pre_subs.empty() && g_posted.empty());
+    CHECK(g_res_ready_cbs.empty());
 
     // Register player skeleton + player rest pose through real kiln.internal.own_bones API.
     uint16_t parents[102]{};
@@ -807,15 +834,50 @@ int main(int argc, char** argv) {
     bf.name = KilnStr{set_name.data(), set_name.size()};
     bf.bytes = kbones.data();
     bf.size = static_cast<uint32_t>(kbones.size());
+    if (mode == "revoked") {
+        kiln::retire::mark(kModOwner);
+        CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_ERR_REVOKED);
+        CHECK(!kop::is_strand_set(bf.number) && g_posted.empty());
+        return g_fails != 0;
+    }
+    if (mode == "legacy") {
+        // Old native providers can give only the KBN1 table and an unused string pool. A bone
+        // named KST1 alone is not a strand block. Old providers need no packed name offsets.
+        const size_t end = kop::kSetHeaderBytes + parsed.own() * kop::kSetBoneBytes;
+        std::vector<uint8_t> legacy(kbones.begin(), kbones.begin() + end);
+        std::fill_n(legacy.begin() + kop::kSetHeaderBytes + kop::kSetBoneBytes - 4, 4, 0);
+        const char tail[] = "legacy_KST1_joint";
+        legacy.insert(legacy.end(), tail, tail + sizeof tail);
+        bf.bytes = legacy.data();
+        bf.size = static_cast<uint32_t>(legacy.size());
+        CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
+        CHECK(!kop::is_strand_set(bf.number) && g_posted.empty() && g_log_warns == 0);
+        return g_fails != 0;
+    }
+    g_refuse_post = mode == "post";
     CHECK(g_own_bones->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
+    if (g_refuse_post) {
+        CHECK(!kss::strands_available());
+        CHECK(kop::available() && kpl::places_drawn());
+        return g_fails != 0;
+    }
     flush_posted();
     CHECK(!g_pre_subs.empty());  // independent Pre subscribed once strand set arrived!
 
     // Companion skeleton isn't ready yet -> no routes yet; resources_ready flips it ready!
     g_comp_ready = true;
+    if (mode == "bad_skeleton") g_comp_skel[0] ^= 1;
     for (auto& [cb, u] : g_res_ready_cbs) cb(u);
     flush_posted();
     fire_pre(1);
+    if (mode == "bad_skeleton") {
+        ++g_reg_gen;
+        fire_pre(2);
+        CHECK(g_log_warns == 1 && g_last_warning.find("testmod:hair.kbones") != std::string::npos &&
+              g_last_warning.find("rest model") != std::string::npos);
+        CHECK(g_wraps.empty());
+        return g_fails != 0;
+    }
     // Equipment stage (prog 10) is now wrapped!
     CHECK(std::any_of(g_wraps.begin(), g_wraps.end(), [](const WrapRec& w) { return w.prog == 10; }));
 
@@ -841,6 +903,13 @@ int main(int argc, char** argv) {
     FakeAnimGraphComp ag{1, env.base_pose};
     SliceData sd{kEntity, &eq, &tf, &tp, &setup, &ag};
 
+    auto unworn = eq;
+    std::memset(unworn.last_models, 0, sizeof unworn.last_models);
+    sd.eq = &unworn;
+    run_stage(10, 1, sd);
+    CHECK(g_delta_calls == 0 && g_equipment_reads == 0);
+    sd.eq = &eq;
+
     // Frame 1: Stage 2 discovers demand & wakes Stage 1 (prog 20)!
     run_stage(10, 1, sd);
     CHECK(std::any_of(g_wraps.begin(), g_wraps.end(), [](const WrapRec& w) { return w.prog == 20; }));
@@ -848,17 +917,31 @@ int main(int argc, char** argv) {
 
     // Frame 2: Stage 1 creates extended strand pose WITHOUT submitting; Stage 2 solves, submits, creates companion & switches!
     const int submits_before_s1 = env.poses.submits;
+    g_fail_graph = mode == "graph";
     run_stage(20, 2, sd);
+    if (g_fail_graph) {
+        fire_pre(2);
+        CHECK(kop::available() && kpl::places_drawn());
+        CHECK(g_cap_states["visuals.own_bones"] == KILN_CAP_AVAILABLE);
+        return g_fails != 0;
+    }
     CHECK(env.poses.submits == submits_before_s1);  // Stage 1 NEVER submits strand poses!
     CHECK(env.poses.creates == 2);                  // base pose + 1 strand pose!
 
     // EquipmentWorker rewrites original views on every visit before Stage 2 runs.
+    const uint32_t comp_h = (1u << 24) | 2u;
+    if (mode == "show") g_refuse_show = comp_h;
+    if (mode == "hide") g_refuse_hide = eq.handles[1];
     env.live_inst(eq.handles[1])->set_views(kAllViews);
     run_stage(10, 2, sd);
     CHECK(env.poses.submits == submits_before_s1 + 1);          // Stage 2 submitted once!
+    if (mode == "hide" || mode == "show") {
+        CHECK(env.live_inst(eq.handles[1])->views() == kAllViews);
+        CHECK(!env.live_inst(comp_h) || !env.live_inst(comp_h)->views());
+        return g_fails != 0;
+    }
     CHECK(env.live_inst(eq.handles[1])->views() == 0);          // original hidden in same visit!
     CHECK(env.creates == 2);                                    // original + companion!
-    const uint32_t comp_h = (1u << 24) | 2u;
     CHECK(env.live_inst(comp_h) != nullptr);
     CHECK(env.live_inst(comp_h)->views() == kAllViews);         // companion visible!
     CHECK(env.live_inst(comp_h)->color[0] == 0x112233u);        // colors copied!
@@ -869,6 +952,65 @@ int main(int argc, char** argv) {
     drawn.size = sizeof drawn;
     CHECK(g_own_bones->drawn(kEntity, parsed.set.number, 102, &drawn) == KILN_OK);
     CHECK(std::fabs(drawn.position[0] - 10.0) < 1.0 && std::fabs(drawn.position[2] - 5.0) < 1.0);
+
+    if (mode == "unload") {
+        // Drawn can run on a mod thread while the client is shutting down.
+        std::atomic<bool> started{false}, stop{false};
+        std::thread reader([&] {
+            KilnOwnBonesDrawn read{};
+            read.size = sizeof read;
+            do {
+                (void)g_own_bones->drawn(kEntity, parsed.set.number, 102, &read);
+                started.store(true, std::memory_order_relaxed);
+            } while (!stop.load(std::memory_order_relaxed));
+        });
+        while (!started.load(std::memory_order_relaxed)) std::this_thread::yield();
+        kss::strands_unload();
+        stop.store(true, std::memory_order_relaxed);
+        reader.join();
+        CHECK(!env.live_inst(comp_h) && env.live_inst(eq.handles[1])->views() == kAllViews);
+        return g_fails != 0;
+    }
+    if (mode == "renderer") {
+        // Same session, renderer replaced while both programs are silent.
+        void* gone = nullptr;
+        std::memcpy(env.scene_mem + kOffRenderer, &gone, sizeof gone);
+        for (int step = 2; step <= 6; ++step) fire_pre(step);
+        CHECK(env.removes == 0 && env.poses.releases == 0 && env.live_inst(eq.handles[1])->views() == 0);
+        return g_fails != 0;
+    }
+    if (mode == "hidden") {
+        // The game worker keeps running after the wrap is lost. The current game mask wins.
+        eq.hide_mask = 1u << 1;
+        g_world.entity_open = [](KilnOwner, uint64_t, uint32_t, uint64_t, KilnEntity, KilnObjectRef*) -> KilnResult {
+            return KILN_OK;
+        };
+        static FakeRenderEquipment hidden = eq;
+        g_world.ecs_snapshot = [](KilnOwner, const KilnObjectRef*, uint32_t, void* dst, uint32_t cap, uint32_t* n) -> KilnResult {
+            if (cap < sizeof hidden) return KILN_ERR_BUFFER_TOO_SMALL;
+            std::memcpy(dst, &hidden, sizeof hidden);
+            *n = sizeof hidden;
+            return KILN_OK;
+        };
+        for (int step = 2; step <= 6; ++step) fire_pre(step);
+        CHECK(env.live_inst(eq.handles[1])->views() == 0 && !env.live_inst(comp_h));
+        return g_fails != 0;
+    }
+    if (mode == "empty") {
+        CHECK(g_own_bones->set_sets(kModOwner, nullptr, 0, sizeof bf) == KILN_OK);
+        env.live_inst(eq.handles[1])->set_views(kAllViews);
+        run_stage(10, 3, sd);  // before next Pre
+        CHECK(!env.live_inst(comp_h) && env.live_inst(eq.handles[1])->views() == kAllViews);
+        return g_fails != 0;
+    }
+    if (mode == "blend") {
+        env.live_inst(eq.handles[1])->mem[kOffInstBlendCount] = 5;
+        env.live_inst(eq.handles[1])->set_views(kAllViews);
+        run_stage(20, 3, sd);
+        run_stage(10, 3, sd);
+        CHECK(!env.live_inst(comp_h) && env.live_inst(eq.handles[1])->views() == kAllViews);
+        return g_fails != 0;
+    }
 
     // Real independent Client Pre staleness recovery: 4 Pre ticks without Stage 2 restores original & removes companion!
     fire_pre(2);
