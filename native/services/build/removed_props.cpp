@@ -303,7 +303,7 @@ void removed_props_pre() noexcept {
     }
 }
 
-bool removed_props_active() noexcept { return g_on.load(std::memory_order_acquire); }
+bool removed_props_active() noexcept { return g_target.load(std::memory_order_acquire) != 0; }
 
 void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept {
     if (!rp::is_scene_entity(entity) || !g_on.load(std::memory_order_acquire) || !regions_lifecycle_safe()) return;

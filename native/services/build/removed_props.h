@@ -30,6 +30,8 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <set>
+#include <tuple>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -264,6 +266,7 @@ public:
         } else {
             (void)flush();
         }
+        by_x_.clear();
         by_cell_.clear();
         total_count_ = 0;
         dirty_ = false;
@@ -294,10 +297,7 @@ public:
                         if (!deserialize(raw.data(), raw.size(), parsed, &why, max_entries_)) {
                             if (warn_out) *warn_out = why + " (" + path_utf8(file_) + ")";
                         } else {
-                            for (const Entry& e : parsed) {
-                                auto& cell_map = by_cell_[e.cell];
-                                if (cell_map.insert_or_assign(e.index, e).second) ++total_count_;
-                            }
+                            for (const Entry& e : parsed) record(e);
                             loaded = total_count_;
                         }
                     }
@@ -326,6 +326,7 @@ public:
         if (!world_.empty() && dirty_) {
             try { (void)flush(); } catch (...) {}
         }
+        by_x_.clear();
         by_cell_.clear();
         total_count_ = 0;
         world_.clear();
@@ -341,6 +342,11 @@ public:
         if (cit != by_cell_.end()) {
             auto eit = cit->second.find(e.index);
             if (eit != cit->second.end()) {
+                if (eit->second == e) return RecordResult::Updated;
+                if (eit->second.pos_fixed[0] != e.pos_fixed[0]) {
+                    by_x_.insert(key(e));
+                    by_x_.erase(key(eit->second));
+                }
                 eit->second = e;
                 dirty_ = true;
                 return RecordResult::Updated;
@@ -353,7 +359,14 @@ public:
             }
             return RecordResult::LimitReached;
         }
-        by_cell_[e.cell].emplace(e.index, e);
+        auto& cell = by_cell_[e.cell];
+        const auto inserted = cell.emplace(e.index, e);
+        try {
+            by_x_.insert(key(e));
+        } catch (...) {
+            cell.erase(inserted.first);
+            throw;
+        }
         ++total_count_;
         dirty_ = true;
         return RecordResult::Added;
@@ -364,6 +377,7 @@ public:
         if (cit == by_cell_.end()) return false;
         auto eit = cit->second.find(index);
         if (eit == cit->second.end()) return false;
+        by_x_.erase(key(eit->second));
         cit->second.erase(eit);
         if (cit->second.empty()) by_cell_.erase(cit);
         --total_count_;
@@ -372,37 +386,19 @@ public:
         return true;
     }
 
-    size_t release_box(const double lo[3], const double hi[3]) {
+    size_t release_box(const double lo[3], const double hi[3], size_t* examined = nullptr) {
+        if (examined) *examined = 0;
         if (!lo || !hi) return 0;
         for (int k = 0; k < 3; ++k)
-            if (!std::isfinite(lo[k]) || !std::isfinite(hi[k]) || lo[k] > hi[k]) return 0;
+            if (!std::isfinite(lo[k]) || !std::isfinite(hi[k]) || lo[k] >= hi[k]) return 0;
+        // CellBox.End is outside. Seek to the first possible X even when the world is at the cap.
         size_t removed = 0;
-        for (auto cit = by_cell_.begin(); cit != by_cell_.end();) {
-            auto& cmap = cit->second;
-            for (auto eit = cmap.begin(); eit != cmap.end();) {
-                const Entry& e = eit->second;
-                bool inside = true;
-                for (int k = 0; k < 3; ++k) {
-                    const double m = fixed_to_m(e.pos_fixed[k]);
-                    if (m < lo[k] || m > hi[k]) {
-                        inside = false;
-                        break;
-                    }
-                }
-                if (inside) {
-                    eit = cmap.erase(eit);
-                    --total_count_;
-                    ++removed;
-                } else {
-                    ++eit;
-                }
-            }
-            if (cmap.empty()) cit = by_cell_.erase(cit);
-            else ++cit;
-        }
-        if (removed > 0) {
-            if (total_count_ < max_entries_) limit_warned_ = false;
-            dirty_ = true;
+        for (auto it = by_x_.lower_bound({lo[0], 0, 0}); it != by_x_.end() && std::get<0>(*it) < hi[0];) {
+            if (examined) ++*examined;
+            const auto [x, cell, index] = *it++;
+            const auto& e = by_cell_.at(cell).at(index);
+            const double y = fixed_to_m(e.pos_fixed[1]), z = fixed_to_m(e.pos_fixed[2]);
+            if (y >= lo[1] && y < hi[1] && z >= lo[2] && z < hi[2] && forget(cell, index)) ++removed;
         }
         return removed;
     }
@@ -475,6 +471,9 @@ private:
     std::filesystem::path dir_;
     std::string world_;
     std::filesystem::path file_;
+    using PositionKey = std::tuple<double, uint32_t, uint32_t>;
+    static PositionKey key(const Entry& e) noexcept { return {fixed_to_m(e.pos_fixed[0]), e.cell, e.index}; }
+    std::set<PositionKey> by_x_;
     std::map<uint32_t, std::map<uint32_t, Entry>> by_cell_;
     size_t total_count_ = 0;
     bool dirty_ = false;

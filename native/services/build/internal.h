@@ -184,7 +184,7 @@ void voxel_reset_debug();                  // the lab debug channel's voxelreset
 void removed_props_install() noexcept;       // kiln_plugin_main: hook SceneChunkLoadStep
 void removed_props_publish() noexcept;       // kiln_plugin_main: publish internal service once tick subscription succeeds
 void removed_props_pre() noexcept;           // bind on the first server Pre with a confirmed world
-bool removed_props_active() noexcept;        // true when build.prop_reset_keep is active
+bool removed_props_active() noexcept;        // true when this world has removed props
 void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept;
 void removed_props_forget(KilnEntity entity) noexcept;
 size_t removed_props_release(const double lo[3], const double hi[3]) noexcept;

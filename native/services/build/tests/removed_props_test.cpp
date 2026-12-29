@@ -430,9 +430,9 @@ void test_release_box_and_undo_redo() {
     s.bind_world("eeee0000-0000-0000-0000-000000000005");
 
     const auto inside = make_test_entry(10, 1, 1, 100.0, 50.0, 200.0);
-    const auto on_edge = make_test_entry(10, 2, 2, 105.0, 55.0, 205.0);
-    const auto outside_x = make_test_entry(10, 3, 3, 105.02, 50.0, 200.0);
-    const auto outside_y = make_test_entry(11, 4, 4, 100.0, 60.0, 200.0);
+    const auto on_edge = make_test_entry(10, 2, 2, 95.0, 45.0, 195.0);
+    const auto outside_x = make_test_entry(10, 3, 3, 105.0, 50.0, 200.0);
+    const auto outside_y = make_test_entry(11, 4, 4, 100.0, 55.0, 200.0);
     assert(s.record(inside) == rp::RecordResult::Added);
     assert(s.record(on_edge) == rp::RecordResult::Added);
     assert(s.record(outside_x) == rp::RecordResult::Added);
@@ -466,6 +466,18 @@ void test_release_box_and_undo_redo() {
     s2.set_dir(tmp.path);
     s2.bind_world("eeee0000-0000-0000-0000-000000000005");
     assert(s2.total_count() == 2u);
+    assert(s2.release_box(lo, hi) == 0u);
+    const auto moved = make_test_entry(10, 3, 3, 100.0, 50.0, 200.0);
+    assert(s2.record(moved) == rp::RecordResult::Updated);
+    assert(s2.release_box(lo, hi) == 1u);
+    assert(s2.release_box(lo, hi) == 0u);
+
+    rp::Store full;
+    for (uint32_t i = 0; i < rp::kMaxRemovedProps; ++i)
+        full.record(make_test_entry(1, i, 1, static_cast<double>(i) / 8, 50, 200));
+    size_t examined = 0;
+    assert(full.release_box(lo, hi, &examined) == 80u && examined == 80u);
+    assert(full.release_box(lo, hi, &examined) == 0u && examined == 0u);
     ++g_passed;
 }
 

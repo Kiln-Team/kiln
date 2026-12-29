@@ -480,20 +480,17 @@ KilnResult KILN_CALL t_release(const int32_t o[3], const uint32_t d[3], uint64_t
         if (!box_ok(o, d, &n)) return KILN_ERR_INVALID_ARGUMENT;
         if (!tick_thread()) return KILN_ERR_WRONG_THREAD;
         if (!regions_lifecycle_safe() || !world_running()) return KILN_ERR_UNAVAILABLE;
-        if (!F.persist && !removed_props_active()) return KILN_ERR_UNAVAILABLE;
+        removed_props_pre();  // also for a release before this service's first Pre
+        const bool props = removed_props_active();
+        if (!F.persist && !props) return KILN_ERR_UNAVAILABLE;
+        const VoxelWorld* v = props ? vox() : nullptr;
+        if (props && !v) return KILN_ERR_UNAVAILABLE;  // never guess the grid origin
         const size_t r = F.persist ? regions_release(o, d) : 0;
-        if (removed_props_active()) {
+        if (v) {
             double lo[3], hi[3];
-            if (const VoxelWorld* v = vox()) {
-                for (int a = 0; a < 3; ++a) {
-                    lo[a] = v->origin[a] + static_cast<double>(o[a]) * v->cell;
-                    hi[a] = v->origin[a] + static_cast<double>(static_cast<int64_t>(o[a]) + d[a]) * v->cell;
-                }
-            } else {
-                for (int a = 0; a < 3; ++a) {
-                    lo[a] = static_cast<double>(o[a]) * 0.5;
-                    hi[a] = static_cast<double>(static_cast<int64_t>(o[a]) + d[a]) * 0.5;
-                }
+            for (int a = 0; a < 3; ++a) {
+                lo[a] = v->origin[a] + static_cast<double>(o[a]) * v->cell;
+                hi[a] = v->origin[a] + static_cast<double>(static_cast<int64_t>(o[a]) + d[a]) * v->cell;
             }
             (void)removed_props_release(lo, hi);
         }
