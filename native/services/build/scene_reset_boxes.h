@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace kb::scene_reset {
@@ -52,6 +53,37 @@ struct Span {
 };
 // kiln-game-value: kept: keen Span<T> is {const T* data, u64 count} (16 bytes; loaded at [r8] and [r8+8] in @build/VoxelWorldReset.body).
 static_assert(sizeof(Span) == 16);
+
+// A second dispatch on the same thread can run while the game still has the outer data pointer. Count every
+// Before, even a no-op, until its matching After. Allocate only for calls that actually need storage and keep
+// the frames themselves stable when a deeper call grows the table.
+struct BoxFrameStorage {
+    std::vector<AABB32> boxes;
+    Span span{};
+    const Span* publish() noexcept {
+        span = {boxes.data(), static_cast<uint64_t>(boxes.size())};
+        return &span;
+    }
+};
+
+template <class Frame = BoxFrameStorage>
+struct CallFrames {
+    std::vector<std::unique_ptr<Frame>> slots;
+    size_t depth = 0;
+
+    void enter() noexcept { ++depth; }
+    Frame& current() {
+        if (slots.size() < depth) slots.resize(depth);
+        auto& frame = slots[depth - 1];
+        if (!frame) frame = std::make_unique<Frame>();
+        return *frame;
+    }
+    Frame* leave() noexcept {
+        if (!depth) return nullptr;
+        --depth;
+        return depth < slots.size() ? slots[depth].get() : nullptr;
+    }
+};
 
 // Inclusive 16 m Kiln chunk box.
 struct ChunkBox {

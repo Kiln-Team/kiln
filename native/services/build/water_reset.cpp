@@ -50,8 +50,7 @@ std::atomic<uint64_t> g_boxes_dropped{0};
 // Reused thread-local buffers so steady-state resets and reloads avoid repeat heap allocations.
 thread_local std::vector<std::array<int32_t, 3>> t_kept;
 thread_local std::vector<water_reset::AABB32> t_native;
-thread_local std::vector<water_reset::AABB32> t_reset_boxes;
-thread_local water_reset::Span t_reset_span{};
+thread_local scene_reset::CallFrames<> t_resets;
 thread_local std::vector<water_reset::AABB32> t_reload_boxes;
 
 struct ReloadSwap {
@@ -87,6 +86,7 @@ bool read_native_boxes(const water_reset::Span& span, std::vector<water_reset::A
 }
 
 void on_scene_reset_before(gf::build::waterSceneReset::BeforeEvent& ev) noexcept {
+    t_resets.enter();
     if (!g_on.load(std::memory_order_acquire) || ev.cancelled() || !ev.simulation || !ev.boxes) return;
     try {
         int32_t origin[3]{};
@@ -111,20 +111,22 @@ void on_scene_reset_before(gf::build::waterSceneReset::BeforeEvent& ev) noexcept
         }
 
         water_reset::Stats st{};
+        auto& frame = t_resets.current();
         water_reset::build_scene_reset_boxes(scene_x, scene_z, origin, t_native.data(), t_native.size(), t_kept,
-                                             static_cast<size_t>(g_layout.reset_box_limit), t_reset_boxes, st);
+                                             static_cast<size_t>(g_layout.reset_box_limit), frame.boxes, st);
         warn_dropped_once("area reset", st, g_layout.reset_box_limit);
-        if (st.kiln_boxes_added == 0 || t_reset_boxes.empty()) return;
-
-        t_reset_span.data = t_reset_boxes.data();
-        t_reset_span.count = static_cast<uint64_t>(t_reset_boxes.size());
-        ev.boxes = &t_reset_span;
+        if (st.kiln_boxes_added == 0 || frame.boxes.empty()) return;
+        ev.boxes = frame.publish();
         g_reset_sim.store(ev.simulation, std::memory_order_release);
         g_resets_helped.fetch_add(1, std::memory_order_relaxed);
         g_boxes_passed.fetch_add(st.kiln_boxes_added, std::memory_order_relaxed);
     } catch (...) {
         disable_with_warning("unexpected exception in scene reset hook");
     }
+}
+
+void on_scene_reset_after(gf::build::waterSceneReset::AfterEvent&) noexcept {
+    t_resets.leave();
 }
 
 void on_reload_chunk_before(gf::build::waterReloadChunk::BeforeEvent& ev) noexcept {
@@ -226,8 +228,12 @@ void water_reset_install() noexcept {
             sub_reload_after ? gf::build::waterReloadChunk::before<&on_reload_chunk_before>(
                                    g_owner, 0, KILN_GF_SUB_NO_CALLER, "build/WaterReloadChunk.before", &on_sub_disabled)
                              : gf::Subscription{};
+        auto sub_reset_after =
+            sub_reload_before ? gf::build::waterSceneReset::after<&on_scene_reset_after>(
+                                    g_owner, 0, KILN_GF_SUB_NO_CALLER, "build/WaterSceneReset.after", &on_sub_disabled)
+                              : gf::Subscription{};
         auto sub_reset_before =
-            sub_reload_before ? gf::build::waterSceneReset::before<&on_scene_reset_before>(
+            sub_reset_after ? gf::build::waterSceneReset::before<&on_scene_reset_before>(
                                     g_owner, 0, KILN_GF_SUB_NO_CALLER, "build/WaterSceneReset", &on_sub_disabled)
                               : gf::Subscription{};
         if (!sub_reload_after || !sub_reload_before || !sub_reset_before) {
@@ -237,6 +243,7 @@ void water_reset_install() noexcept {
         }
         (void)sub_reload_after.detach();
         (void)sub_reload_before.detach();
+        (void)sub_reset_after.detach();
         (void)sub_reset_before.detach();
         g_on.store(true, std::memory_order_release);
     } catch (...) {

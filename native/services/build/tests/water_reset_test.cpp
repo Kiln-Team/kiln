@@ -220,6 +220,28 @@ struct WorldHarness {
     }
 };
 
+void test_nested_spans() {
+    kb::scene_reset::CallFrames<> frames;
+    frames.enter();
+    frames.leave();
+    check(frames.slots.empty(), "an empty reset allocates no span storage");
+    frames.enter();
+    frames.current().boxes.resize(1);
+    frames.current().boxes.front().min[0] = 42;
+    const Span* outer = frames.current().publish();
+    const Span copied = *outer;  // the voxel wrapper makes this copy, the water reset reads the span directly
+    frames.enter();
+    frames.current().boxes.resize(1024);
+    (void)frames.current().publish();
+    frames.leave();
+    check(outer->data == copied.data && outer->count == 1 && copied.data[0].min[0] == 42,
+          "a larger nested reset leaves both the outer span and its buffer live");
+    frames.leave();
+    frames.enter();
+    check(frames.current().publish() == outer, "the next top-level call reuses storage");
+    frames.leave();
+}
+
 // 1. Box conversion: units, rounding, negative coordinates, chunk edges, unaligned origins, zero leakage.
 void test_box_conversion_and_edges() {
     // Zero origin, positive chunk (kx=1, ky=2, kz=3) -> world metres [16,32]x[32,48]x[48,64], cells [32,64)x[64,96)x[96,128).
@@ -586,6 +608,7 @@ void test_missing_pattern_and_layout() {
 }  // namespace
 
 int main() {
+    test_nested_spans();
     test_box_conversion_and_edges();
     test_none_and_some_in_same_scene();
     test_five_thousand_and_caps();
