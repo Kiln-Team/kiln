@@ -1,0 +1,21 @@
+schema = 1
+id = "network.mixed-versions"
+about = "The other release's client joins twice, applies a data pack, answers a sync-off server and reads the reply to a long mod list"
+level = "server"
+touches = ["managed/services/Kiln.Network/**", "managed/services/Kiln.Content/**", "labs/network.mixed-versions/**"]
+limit_s = 1050
+
+[server]
+new = true
+mods = []
+also = ["mixed-client"]
+
+# The driver compiles against the supplied client DLLs, which a Python bot cannot load.
+[[step]]
+do = "old_driver"
+run = ["python3", "-I", "{here}/driver.py"]
+within_s = 1000
+
+[[fact]]
+id = "both the client and the server confirm each exchange"
+expect = "driver()"
