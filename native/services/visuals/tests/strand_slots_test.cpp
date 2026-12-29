@@ -1609,19 +1609,47 @@ void test_reload_despawn_world_change_and_pre_recovery() {
     CHECK(rt.stats().live_companions == 0 && rt.stats().live_poses == 0);
     CHECK(scene.live_inst(ch.eq.handles[1])->views == kss::kAllViews);
 
-    // 7c. Despawn: missed 1 complete pass -> kept; missed 2 complete passes -> swept cleanly!
+    // 7c. Missed Stage 1, missed row while sibling runs, and despawn sweep after 2 complete missed passes!
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 11);
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 12);
     CHECK(rt.stats().live_companions == 2);
-    std::vector<FakeCharacter*> empty_chars;
-    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 13);
-    CHECK(rt.stats().live_companions == 2);  // pass 13 open (0 complete missed passes): kept!
-    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 14);
-    CHECK(rt.stats().live_companions == 2);  // pass 13 completed (1 complete missed pass): kept!
-    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 15);
-    CHECK(rt.stats().live_companions == 0 && rt.stats().live_poses == 0);  // pass 14 completed (2 missed passes): swept!
-    CHECK(scene.live_inst(ch.placed[0].handle)->views == kss::kAllViews);  // restored if still alive!
+    // Stage 1 skipped on step 12b (run_stage1 = false): Stage 2 rebuilds directly from base_102 and keeps stepping!
+    const uint64_t steps_before_skip1 = rt.stats().solver_steps;
+    ch.transform = make_transform(11.0, 2.0, 5.0);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 120, 16'666'667, true, 0, nullptr, false);
+    CHECK(rt.stats().solver_steps == steps_before_skip1 + 1);
+    CHECK(rt.slot_state(30, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched);
+
+    // Sibling character stays in slices while ch (30) is missed for 1 pass -> ch kept and resumes cleanly!
+    FakeCharacter sibling(39, game.rest);
+    sibling.wanted_models[1] = src;
+    std::vector<FakeCharacter*> both{&ch, &sibling};
+    std::vector<FakeCharacter*> only_sibling{&sibling};
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), both, 121);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), both, 122);
+    CHECK(rt.stats().live_companions == 3);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), only_sibling, 123);  // ch missed 1st pass
+    CHECK(rt.companion_handle(30, {kss::SlotKind::GameSlot, 1}) != 0);       // kept!
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), both, 124);          // ch returns seamlessly!
+    CHECK(rt.slot_state(30, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched);
+    CHECK(rt.slot_state(39, {kss::SlotKind::GameSlot, 1}) == kss::SlotState::Switched);
+
+    // Now ch despawns (absent for 2 complete passes while sibling continues running) -> ONLY ch swept!
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), only_sibling, 125);  // pass 125 open
+    CHECK(rt.companion_handle(30, {kss::SlotKind::GameSlot, 1}) != 0);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), only_sibling, 126);  // 1 complete missed pass -> kept!
+    CHECK(rt.companion_handle(30, {kss::SlotKind::GameSlot, 1}) != 0);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), only_sibling, 127);  // 2 complete missed passes -> ch swept!
+    CHECK(rt.companion_handle(30, {kss::SlotKind::GameSlot, 1}) == 0);
+    CHECK(rt.companion_handle(39, {kss::SlotKind::GameSlot, 1}) != 0);       // sibling unaffected!
+    CHECK(scene.live_inst(ch.placed[0].handle)->views == kss::kAllViews);    // restored if still alive!
     CHECK(scene.release_with_links_errors == 0);
+    // Clean up sibling too via empty passes.
+    std::vector<FakeCharacter*> empty_chars;
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 128);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 129);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 130);
+    CHECK(rt.stats().live_companions == 0 && rt.stats().live_poses == 0);
 
     // 7d. World change: old scene dies -> ZERO calls into gone scene; leftover held model refs released on new world!
     mgr.get(comp_v2).load_delay = 10;  // keep a held ref across world boundary

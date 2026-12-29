@@ -677,7 +677,7 @@ public:
             }
             ++pass_id_;
             double dt_s = 0.0;
-            if (have_step_delta && step_delta_ns >= 0) {
+            if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step != pass_step_)) {
                 dt_s = static_cast<double>(step_delta_ns) * 1e-9;
             } else if (has_prev_pass_ns_ && now_ns >= prev_pass_ns_) {
                 dt_s = static_cast<double>(now_ns - prev_pass_ns_) * 1e-9;

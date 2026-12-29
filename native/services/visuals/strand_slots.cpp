@@ -816,7 +816,11 @@ void hook_equip_collect(const kpl::StrandEntityRaw& raw) {
         return;
     const auto snap = g_routes.snapshot();
     const bool has_routes = snap && !snap->routes.empty();
-    const bool tracked = g_runtime.has_entity(raw.entity);
+    bool tracked = false;
+    if (g_runtime.active()) {
+        std::lock_guard lock(g_rt_mu);
+        tracked = g_runtime.has_entity(raw.entity);
+    }
     if (!has_routes && !tracked) return;
 
     uint32_t handles[kGameSlots]{};
