@@ -14,6 +14,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -114,6 +115,14 @@ struct TabBarLayout {
         if (b + 1 < count) return page_index(b + 1);
         if (mode == KILN_CHAR_EDITOR_MODE_CREATOR) return kVanillaTabName;
         return page_index(0);
+    }
+
+    // Clicks and shoulder steps have already run. Only the grid path can now
+    // increment the page record for Next. Name has a separate finish action.
+    constexpr uint64_t after_page(uint64_t after_bar, uint64_t current, uint32_t mode, bool lost) const noexcept {
+        if (lost) return fallback_tab_index(mode);
+        if (count && after_bar != kVanillaTabName && current == after_bar + 1) return next_page(after_bar, mode);
+        return current;
     }
 
     constexpr float icon_side() const noexcept {
@@ -247,12 +256,12 @@ struct TabRefDef {
     std::string mod_id;
     std::string mod_id_lower;
     std::string tab_name;
+    bool operator==(const TabRefDef&) const = default;
 };
 
 struct TabOrderWish {
     KilnOwner owner = 0;
     uint64_t order_id = 0;
-    uint64_t seq = 0;
     uint32_t modes = KILN_CHAR_EDITOR_SHOW_BOTH;
     std::string mod_id;
     std::vector<TabRefDef> tabs;
@@ -275,6 +284,8 @@ struct TabDef {
     std::vector<RowDef> rows;
 };
 
+using TabKey = std::pair<KilnOwner, uint64_t>;
+
 struct SlotAssignment {
     bool is_overflow_pager = false;
     uint32_t slot_index = 0;  // 10..15
@@ -284,6 +295,15 @@ struct SlotAssignment {
     uint64_t tab_id = 0;
     uint64_t icon_image_key = 0;
     std::string title;
+    std::vector<TabKey> pills;  // immutable order of More for this frame
+
+    void select(const TabDef& tab) {
+        owner = tab.owner;
+        tab_id = tab.tab_id;
+        camera = tab.camera;
+        icon = tab.icon;
+        icon_image_key = tab.icon_image_key;
+    }
 };
 
 struct ImageAsset {
@@ -529,8 +549,8 @@ public:
     // The barber page ran without drawing its customization page: an open barber stays open (no-op otherwise).
     void keep_barber_alive(uint64_t ui_frame);
     void on_barber_apply(const uint8_t draft_b[44]);
-    void on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::string_view name, uint32_t current_tab,
-                               uint64_t ui_frame);
+    uint32_t on_customization_page(uint32_t mode, const uint8_t draft_b[44], std::string_view name, uint32_t current_tab,
+                                   uint64_t ui_frame, const std::vector<SlotAssignment>* frame_slots = nullptr);
     void on_ui_frame_tick(uint64_t ui_frame);
 
     // ---- Draft editing (UI thread inside CustomizationPage) ----
@@ -561,14 +581,9 @@ public:
                               std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
     // Keeps the selected mod tab selected across live reorders, or falls back to Name (creator) / Body (barber)
     // when the tab loses its owner or goes out of bounds.
-    uint64_t reconcile_selected_tab(uint32_t mode, uint64_t current_tab, std::vector<SlotAssignment>* frame_slots,
-                                    uint64_t frame_tab_count);
-    // Returns requested camera view for tab_index (10..15), or CAM_DEFAULT.
-    uint32_t slot_camera(uint32_t mode, uint32_t tab_index);
-    // Reject a slot that changed hands since the page built the tab bar.
-    bool render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, const SlotAssignment* expected = nullptr);
-    // Clamps/wraps next-tab advance cleanly past the last active mod tab.
-    uint64_t clamp_tab_index(uint32_t mode, uint64_t current_tab);
+    uint64_t reconcile_selected_tab(uint32_t mode, uint64_t current_tab, const std::vector<SlotAssignment>& slots);
+    // Draw exactly the slot the bar showed. A pill click updates its selected identity and camera.
+    bool render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, SlotAssignment* frame = nullptr);
 
     // ---- 3D preview helpers (AppearancePrefix / PreviewUpdate) ----
     // Composes setup before AppearancePrefix. Returns true if setup_out was modified; sets preset_changed if presetId differs.
@@ -590,27 +605,17 @@ private:
     };
 
     struct ResolvedMode {
-        std::vector<SlotAssignment> slots;
-        std::vector<const TabDef*> more_tabs;
         TabBarLayout layout{};
-        // Expanded order for get_tab_order: bar order with More expanded to its pills in resolved order.
-        struct OrderedItem {
-            bool is_game = false;
-            uint32_t game_tab = 0;
-            uint32_t slot_index = 0;
-            bool in_more = false;
-            const TabDef* mod_tab = nullptr;
-        };
-        std::vector<OrderedItem> ordered_items;
+        std::vector<TabKey> mods;
+        size_t direct = 0;
     };
 
     void push_event_locked(const KilnCharEditorEvent& ev);
     KilnResult set_draft_locked(const uint8_t* setup44);
     void clear_editor_previews_locked(bool also_creator_visuals);
-    // Pointers into tabs_: valid only while mu_ is held (per-frame callers copy what they keep, never every tab).
-    std::vector<const TabDef*> sorted_tabs_for_mode_locked(uint32_t mode) const;
-    size_t pick_overflow_index_locked(const std::vector<const TabDef*>& more_tabs) const;
-    ResolvedMode resolve_mode_locked(uint32_t mode, std::vector<std::string>* out_logs);
+    const ResolvedMode& resolve_mode_locked(uint32_t mode, std::vector<std::string>& logs);
+    std::vector<SlotAssignment> slots_locked(uint32_t mode, const ResolvedMode& order) const;
+    const TabDef* find_tab_locked(uint32_t mode, TabKey key) const;
     void flush_logs(const LogFn& fn, const std::vector<std::string>& logs) const;
     void render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::vector<KilnCharEditorEvent>& out_events);
 
@@ -621,22 +626,18 @@ private:
     std::set<std::string> logged_warnings_;
 
     std::vector<KilnOwner> revoked_;
-    std::vector<TabDef> tabs_;
+    std::map<TabKey, TabDef> tabs_;
+    std::array<ResolvedMode, 2> orders_{};  // holds keys only, invalidated on registration changes
     std::vector<TabOrderWish> tab_orders_;
     std::vector<PreviewEntry> previews_;
     std::vector<ImageAsset> images_;
-    uint64_t next_order_seq_ = 1;
     uint64_t next_preview_seq_ = 1;
     uint64_t next_pool_key_ = 1;
     uint32_t image_epoch_ = 0;
 
     bool pager_only_ = false;
     bool default_order_only_ = false;
-    size_t direct_count_locked(size_t visible) const;
-    // Overflow pager selection relative to the first tab under More (plus stable identity across reorders).
-    uint32_t overflow_selected_ = 0;
-    KilnOwner overflow_selected_owner_ = 0;
-    uint64_t overflow_selected_tab_id_ = 0;
+    std::array<TabKey, 2> last_pill_{};
 
     // Lifecycle state
     uint32_t mode_ = KILN_CHAR_EDITOR_MODE_NONE;

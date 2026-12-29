@@ -6,11 +6,11 @@
  *
  * Layout & ABI rules:
  *  - Every struct starts with uint32_t size (set by caller to sizeof).
- *  - All strings and arrays passed to set_tab / supply_image are copied before returning.
- *  - Owner retirement removes all tabs, previews, and uploaded images belonging to that owner.
+ *  - All strings and arrays passed to set_tab / set_tab_order / supply_image are copied before returning.
+ *  - Owner retirement removes all tabs, orders, previews, and uploaded images belonging to that owner.
  *  - Threads: status, state, set_tab, remove_tab, clear_owner, set_preview, set_draft, supply_image, release_image,
- *    poll_events, set_presets, mark_preset, draft_preset, supply_png are safe from any thread. No caller callbacks run on
- *    the game's UI or render threads.
+ *    poll_events, set_presets, mark_preset, draft_preset, supply_png and the three tab order functions are safe from any
+ *    thread. No caller callbacks run on the game's UI or render threads.
  */
 #ifndef KILN_CHARACTER_EDITOR_H
 #define KILN_CHARACTER_EDITOR_H
@@ -26,7 +26,10 @@ extern "C" {
 
 #define KILN_CHAR_EDITOR_SETUP_BYTES 44u
 #define KILN_CHAR_EDITOR_NAME_CAP 128u
-#define KILN_CHAR_EDITOR_ID_CAP 64u
+#define KILN_CHAR_EDITOR_ID_CAP 64u /* mod_id and tab_name: counted UTF-8 bytes. Longer inputs are rejected. */
+#define KILN_CHAR_EDITOR_MAX_REGISTERED_TABS 256u /* including tabs inside More */
+#define KILN_CHAR_EDITOR_MAX_ORDERS 256u
+#define KILN_CHAR_EDITOR_MAX_ORDER_ENTRIES 266u /* all registered tabs plus the game's ten */
 #define KILN_CHAR_EDITOR_MAX_MOD_TABS 6u /* free inline slots 10..15 in CustomizationPage's 16-slot stack array */
 
 /* Active screen mode */
@@ -228,7 +231,7 @@ typedef struct KilnCharEditorTabOrder {
     uint32_t reserved;
 } KilnCharEditorTabOrder; /* 48 bytes */
 
-/* One entry written by get_tab_order (caller-owned storage, 0.2.0-dev.33.43). */
+/* One entry written by get_tab_order (caller-owned storage, fixed stride, size written by Kiln, 0.2.0-dev.33.43). */
 typedef struct KilnCharEditorTabOrderEntry {
     uint32_t size;                           /* sizeof(KilnCharEditorTabOrderEntry) */
     uint32_t kind;                           /* KILN_CHAR_EDITOR_TAB_REF_GAME or _MOD */
@@ -239,8 +242,8 @@ typedef struct KilnCharEditorTabOrderEntry {
     uint16_t tab_name_len;                   /* byte length of tab_name */
     KilnOwner owner;                         /* owning mod's handle when kind == MOD */
     uint64_t tab_id;                         /* mod tab_id hash when kind == MOD */
-    char mod_id[KILN_CHAR_EDITOR_ID_CAP];    /* UTF-8, NUL-terminated */
-    char tab_name[KILN_CHAR_EDITOR_ID_CAP];  /* UTF-8, NUL-terminated */
+    char mod_id[KILN_CHAR_EDITOR_ID_CAP];    /* counted UTF-8, may fill the array */
+    char tab_name[KILN_CHAR_EDITOR_ID_CAP];  /* counted UTF-8, may fill the array */
 } KilnCharEditorTabOrderEntry;               /* 168 bytes */
 
 typedef struct KilnCharEditorTab {
