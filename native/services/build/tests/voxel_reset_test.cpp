@@ -2,7 +2,7 @@
 // Host tests of voxel_reset.h (and the shared scene_reset_boxes.h helper): units, exact 4 m and 16 m edges,
 // negative coordinates, SceneChunk borders, kept chunk wholly vs partly inside a Flame Altar base, no kept chunk,
 // Build.Release, caller qualification (SceneChunkReset vs Fog vs world-load vs foreign detour), very many kept chunks
-// (5,000+ chunks in one scene, >255 uncapped disjoint boxes, exact VoxelStoreReset box-comparison counts and wall-clock
+// (5,000+ chunks in one scene, bounded checkerboard and distant misses, exact VoxelStoreReset box-comparison counts and wall-clock
 // measurement), world change/unload isolation, and missing pattern / feature off.
 #include <algorithm>
 #include <array>
@@ -411,7 +411,7 @@ void test_caller_qualification() {
     check(!is_scene_reset_caller(WorldHarness::kRetScene, 0), "ret_scene == 0 never matches");
 }
 
-// 7. Very many kept chunks (5,000+ in one scene, >255 uncapped disjoint boxes, multi-scene, exact cost measurement).
+// 7. Very many kept chunks (5,000+ in one scene, bounded checkerboard and distant misses, multi-scene, exact cost measurement).
 void test_very_many_and_cost() {
     // Case A: 5,120 contiguous kept chunks in one 256 m scene (16 x 20 x 16 = 327,680 modified 4 m blocks).
     // Merging collapses all 5,120 chunks into 1 single box; interior 14 x 18 x 14 = 3,528 chunks exit VoxelStoreReset
@@ -469,36 +469,56 @@ void test_very_many_and_cost() {
                     static_cast<unsigned long long>(rr.inner_box_tests), rr.elapsed_ms);
     }
 
-    // Case C: >255 disjoint unmergeable boxes in one scene (400 3D checkerboard chunks) — proves uncapped Span!
-    // Unlike water (255/32 cap), VoxelStoreReset walks Span by pointer + count so all 400 boxes are emitted and kept
-    // while every interleaved unkept chunk resets!
-    {
+    // Case C: 5,000 disjoint keeps and 5,000 holes in a 10 x 100 x 10 checkerboard. Before grouping
+    // the all-blocks case took 2,450,160,000 tests. Also model a single modified block in each chunk.
+    for (uint64_t mask : {kAllBlocksMask, uint64_t{1}}) {
         WorldHarness h;
-        int kept_n = 0;
-        int unkept_n = 0;
-        for (int32_t ky = 0; ky < 8 && kept_n < 400; ++ky) {
-            for (int32_t kx = 0; kx < 16 && kept_n < 400; ++kx) {
-                for (int32_t kz = 0; kz < 16 && kept_n < 400; ++kz) {
-                    if (((kx + ky + kz) & 1) == 0) {
-                        h.kept_chunks.insert({kx, ky, kz});
-                        h.solid_store[{kx, ky, kz}] = kAllBlocksMask;
-                        ++kept_n;
-                    } else if (unkept_n < 100) {
-                        h.solid_store[{kx, ky, kz}] = kAllBlocksMask;
-                        ++unkept_n;
-                    }
+        for (int x = 0; x < 10; ++x)
+            for (int y = 0; y < 100; ++y)
+                for (int z = 0; z < 10; ++z) {
+                    if ((x + y + z) % 2 == 0) h.kept_chunks.insert({x, y, z});
+                    h.solid_store[{x, y, z}] = mask;
                 }
-            }
-        }
         Stats st{};
         size_t span_len = 0;
-        const StoreResetResult rr = h.call_voxel_world_reset(
+        const auto start = std::chrono::steady_clock::now();
+        const auto rr = h.call_voxel_world_reset(
             h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st, &span_len);
-        check(st.kiln_boxes_added == 400 && span_len == 400 && st.dropped_boxes == 0,
-              "400 (>255) disjoint boxes emitted without dropping a single box");
-        check(rr.blocks_spared == 400ull * 64ull && rr.blocks_reset == 100ull * 64ull,
-              "all 400 checkerboard kept chunks survive and all 100 interleaved unkept chunks reset");
-        std::printf("  [cost] 400 disjoint (>255) checkerboard chunks + 100 unkept -> %zu boxes, %llu tests, reset=%.2f ms\n",
+        const double total_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::steady_clock::now() - start).count();
+        const uint64_t blocks = mask == 1 ? 1 : 64;
+        check(span_len == 1 && st.kiln_chunks_kept == 5000 && st.dropped_boxes == 0,
+              "checkerboard groups fill one box without counting the 5,000 holes as keeps");
+        check(rr.blocks_reset == 0 && rr.blocks_spared == 10000 * blocks && h.kept_chunks.size() == 5000,
+              "checkerboard temporarily spares all holes, without changing the kept set");
+        check(rr.outer_box_tests == 10000 && rr.inner_box_tests == (10000 - 8 * 98 * 8) * blocks,
+              "checkerboard has one outer test per chunk and only surface block tests");
+        std::printf("  [cost] checkerboard 5000 + 5000, %llu blocks/chunk -> %zu boxes, %llu tests, "
+                    "reset=%.2f ms, total=%.2f ms\n", static_cast<unsigned long long>(blocks), span_len,
+                    static_cast<unsigned long long>(rr.outer_box_tests + rr.inner_box_tests), rr.elapsed_ms, total_ms);
+    }
+
+    // All 32 groups needed. Each spans x=0..2 at its own height and spares exactly one extra chunk.
+    // 5,000 unrelated modified chunks miss every box, with 64 modified blocks in each.
+    {
+        WorldHarness h;
+        for (int y = 0; y < 192; y += 6) {
+            for (int x : {0, 2}) h.kept_chunks.insert({x, y, 0});
+            for (int x = 0; x < 3; ++x) h.solid_store[{x, y, 0}] = kAllBlocksMask;
+        }
+        for (int x = 6; x < 16; ++x)
+            for (int y = 0; y < 50; ++y)
+                for (int z = 0; z < 10; ++z) h.solid_store[{x, y, z}] = kAllBlocksMask;
+        Stats st{};
+        size_t span_len = 0;
+        const auto rr = h.call_voxel_world_reset(
+            h.solid_store, make_game_scene_aabb(0, 0), WorldHarness::kRetScene, &st, &span_len);
+        check(span_len == kMaxVoxelBoxes && st.kiln_chunks_kept == 64, "bounded list retains every isolated pair");
+        check(rr.blocks_spared == 96 * 64 && rr.blocks_reset == 5000 * 64,
+              "only the 32 holes between pairs survive in addition to kept chunks");
+        check(rr.outer_box_tests == 5096 * 32 && rr.inner_box_tests == 64 * (5000 * 32 + 3 * 528),
+              "distant misses pay at most 32 tests per chunk and modified block");
+        std::printf("  [cost] 32 groups and 5000 misses -> %zu boxes, %llu tests, reset=%.2f ms\n",
                     span_len, static_cast<unsigned long long>(rr.outer_box_tests + rr.inner_box_tests), rr.elapsed_ms);
     }
 

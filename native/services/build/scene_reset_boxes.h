@@ -222,7 +222,7 @@ inline bool cells_covered_by_native(const int64_t lo[3], const int64_t hi[3], co
 // column into one box (directly minimizing overlaps per 8 m water chunk, which spans all Y), and then merges along X
 // and Z to collapse contiguous builds into a handful of boxes for VoxelStoreReset. Exact union: contains only input
 // chunks, no gaps, no overlapping output boxes.
-inline std::vector<ChunkBox> merge_chunks_yxz(std::vector<std::array<int32_t, 3>> chunks) {
+inline std::vector<ChunkBox> merge_chunks_yxz(std::vector<std::array<int32_t, 3>>& chunks) {
     if (chunks.empty()) return {};
     std::sort(chunks.begin(), chunks.end(), [](const auto& a, const auto& b) noexcept {
         if (a[0] != b[0]) return a[0] < b[0];
@@ -298,7 +298,8 @@ inline void sort_boxes_for_priority(std::vector<ChunkBox>& boxes) noexcept {
 template <typename Pred>
 inline std::vector<ChunkBox> plan_kept_boxes(const std::vector<std::array<int32_t, 3>>& kept_chunks,
                                              const BoxFrame& frame, const AABB32* native, size_t native_count,
-                                             Pred&& keep_chunk, size_t& covered_out) {
+                                             Pred&& keep_chunk, size_t& covered_out,
+                                             std::vector<std::array<int32_t, 3>>* points = nullptr) {
     covered_out = 0;
     std::vector<std::array<int32_t, 3>> uncovered;
     uncovered.reserve(kept_chunks.size());
@@ -313,7 +314,8 @@ inline std::vector<ChunkBox> plan_kept_boxes(const std::vector<std::array<int32_
         uncovered.push_back(c);
     }
     if (uncovered.empty()) return {};
-    std::vector<ChunkBox> merged = merge_chunks_yxz(std::move(uncovered));
+    std::vector<ChunkBox> merged = merge_chunks_yxz(uncovered);
+    if (points) *points = std::move(uncovered);
     sort_boxes_for_priority(merged);
     return merged;
 }

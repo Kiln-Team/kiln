@@ -17,9 +17,8 @@
 //   - World-metre frame (origin = {0, 0, 0}, signed coordinates allowed, no clamping to 0).
 //   - Inset kInsetMetres = 0.0625 m (exact binary fraction 2^-4 m): spares all 64 4 m blocks of every kept 16 m chunk
 //     while keeping every adjacent 4 m block outside the kept chunk strictly untouched (0.0625 m away).
-//   - Merges kept chunks Y->X->Z into disjoint cuboids so contiguous builds collapse to a handful of boxes (interior
-//     chunks of a merged cuboid exit VoxelStoreReset at the whole-chunk check in 1 box test, and surface chunks match
-//     on the first box in the 4 m loop).
+//   - Merges kept chunks Y->X->Z. Above 32 exact boxes, bound the work in the game's two linear searches by
+//     sparing gaps inside at most 32 tight groups. Only this terrain reset sees those groups.
 // Header-only and free of Windows and game dependencies: the host tests run it.
 #pragma once
 
@@ -97,6 +96,44 @@ inline bool chunk_box_to_world_aabb(const ChunkBox& box, AABB32& out, float inse
     return scene_reset::chunk_box_to_aabb(box, make_voxel_frame(inset_metres), out);
 }
 
+// Each modified chunk can scan the entire span 65 times under the store's write lock. Split on the longest
+// occupied axis, then shrink each half to its actual contents. Five splits deep, no intersections, no lost keeps.
+inline constexpr size_t kMaxVoxelBoxes = 32;
+using ChunkIt = std::vector<std::array<int32_t, 3>>::iterator;
+inline void group_chunks(ChunkIt first, ChunkIt last, size_t budget, std::vector<ChunkBox>& out) {
+    ChunkBox bounds{};
+    int axis = 0;
+    int64_t longest = 0;
+    for (int a = 0; a < 3; ++a) {
+        int32_t lo = (*first)[a], hi = lo;
+        for (auto it = first + 1; it != last; ++it) {
+            lo = std::min(lo, (*it)[a]);
+            hi = std::max(hi, (*it)[a]);
+        }
+        bounds.lo[a] = lo;
+        bounds.hi[a] = hi;
+        const int64_t length = static_cast<int64_t>(hi) - lo;
+        if (length > longest) {
+            longest = length;
+            axis = a;
+        }
+    }
+    if (budget == 1 || !longest || bounds.volume() == static_cast<uint64_t>(last - first)) {
+        out.push_back(bounds);
+        return;
+    }
+    const int64_t mid = bounds.lo[axis] + longest / 2;
+    const auto cut = std::partition(first, last, [=](const auto& c) { return c[axis] <= mid; });
+    const size_t start = out.size();
+    group_chunks(first, cut, budget / 2, out);
+    group_chunks(cut, last, budget - budget / 2, out);
+    // If the two disjoint halves already fill their parent, their shared face costs tests for no gain.
+    if (out.size() == start + 2 && out[start].volume() + out.back().volume() == bounds.volume()) {
+        out.pop_back();
+        out[start] = bounds;
+    }
+}
+
 // Build the exclude-box list for VoxelWorldReset(solid_vw, &scene_aabb, &exclude_boxes) during a SceneChunk reset.
 // Native boxes the game tests against blocks come first. Uncovered kept 16 m chunks overlapping `scene_aabb` on all three axes
 // are merged Y->X->Z via the shared scene_reset::plan_kept_boxes helper, sorted largest volume first, and appended as
@@ -128,11 +165,17 @@ inline void build_voxel_reset_boxes(const AABB32& scene_aabb, const AABB32* nati
     }
     if (!native_active) native_count = 0;
     const BoxFrame frame = make_voxel_frame(inset_metres);
-    const std::vector<ChunkBox> merged = scene_reset::plan_kept_boxes(
+    std::vector<std::array<int32_t, 3>> points;
+    auto merged = scene_reset::plan_kept_boxes(
         kept_chunks, frame, native, native_count,
         [&scene_aabb](const std::array<int32_t, 3>& c) noexcept { return chunk_overlaps_scene_aabb(c, scene_aabb); },
-        stats.kiln_chunks_covered_by_native);
+        stats.kiln_chunks_covered_by_native, &points);
     if (merged.empty()) return;
+    if (merged.size() > kMaxVoxelBoxes) {
+        merged.clear();
+        group_chunks(points.begin(), points.end(), kMaxVoxelBoxes, merged);
+        sort_boxes_for_priority(merged);
+    }
 
     out.reserve(native_count + merged.size());
     for (size_t i = 0; i < native_count; ++i) out.push_back(native[i]);
@@ -142,8 +185,8 @@ inline void build_voxel_reset_boxes(const AABB32& scene_aabb, const AABB32* nati
         if (!scene_reset::chunk_box_to_aabb(cb, frame, box)) continue;
         out.push_back(box);
         ++stats.kiln_boxes_added;
-        stats.kiln_chunks_kept += cb.volume();
     }
+    if (stats.kiln_boxes_added == merged.size()) stats.kiln_chunks_kept = points.size();
     if (stats.kiln_boxes_added == 0) out.clear();
 }
 
