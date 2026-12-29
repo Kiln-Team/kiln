@@ -57,14 +57,15 @@ public sealed class MovingTests
         public void SetHome(CreatureMove m, WorldPosition h) => Log.Add($"home {h.X}");
         public double GuardDistance(EntityId e) => Keeps;
         public bool ClearLine(WorldPosition a, WorldPosition b) => Clear;
-        public bool Calm(CreatureMove m) { Calms++; return CalmWorks; }
-        public void Attack(CreatureMove m, EntityId t) => Log.Add($"attack {t.Value}");
+        public readonly List<string> Fight = [];
+        public bool Calm(CreatureMove m) { Calms++; Fight.Add("calm"); return CalmWorks; }
+        public void Attack(CreatureMove m, EntityId t) { Log.Add($"attack {t.Value}"); Fight.Add("attack"); }
         public bool RouseFails;
         public void Rouse(CreatureMove m) { if (RouseFails) throw new InvalidOperationException("gone"); Log.Add("rouse"); }
         public bool Strolls = true;
         public int Remembered, Forgot;
         public void Stroll(CreatureMove m, bool may) => Strolls = may;
-        public void Remember(CreatureMove m, EntityId t) => Remembered++;
+        public void Remember(CreatureMove m, EntityId t) { Remembered++; Fight.Add("remember"); }
         public void Forget(CreatureMove m, EntityId t) => Forgot++;
 
         public void Put(double x, double y = 0) => At[E.Value] = new(x, y, 0);
@@ -351,6 +352,7 @@ public sealed class MovingTests
         _g.Put(20);
         Pass(0.1);
         _g.Log.Clear();
+        _g.Remembered = 0;
         return m;
     }
 
@@ -916,6 +918,37 @@ public sealed class MovingTests
         Assert.DoesNotContain(_g.Log, line => line.StartsWith("home"));
     }
 
+    // seen in the game (kiln#513): an entry the game had made itself was too weak, and the fight broke off at every step
+    [Theory]
+    [InlineData(MoveEnd.Arrived)]
+    [InlineData(MoveEnd.Stuck)]
+    [InlineData(MoveEnd.TimedOut)]
+    public void The_return_begins_with_an_empty_threat_memory_and_its_own_entry_in_the_same_step(MoveEnd how)
+    {
+        var m = Ending(how);
+        if (how == MoveEnd.Arrived) _g.Put(20);
+        else Pass(2.8);
+        _g.Fight.Clear();
+        Pass(0.1);
+        Assert.False(m.Ended);
+        Assert.Equal(["calm", "attack", "remember"], _g.Fight[^3..]);
+        _g.Fight.Clear();
+        Pass(0.1);
+        Assert.Equal(["remember"], _g.Fight);
+    }
+
+    [Fact]
+    public void A_threat_memory_that_cannot_be_emptied_does_not_stop_the_return()
+    {
+        var m = Ending(MoveEnd.Stuck);
+        _g.CalmWorks = false;  // ends the walk as Stuck
+        Pass(0.1);
+        Assert.False(m.Ended);
+        Assert.Contains("attack 1", _g.Log);
+        Pass(5);
+        Assert.Equal(MoveEnd.Stuck, EndOf(m));
+    }
+
     [Theory]
     [InlineData(MoveEnd.Stuck, "time")]
     [InlineData(MoveEnd.Stuck, "target")]
@@ -978,7 +1011,7 @@ public sealed class MovingTests
         Pass(0.1);
         Pass(5);
         Assert.Equal(MoveEnd.Arrived, EndOf(m));
-        Assert.Equal((1, 1), (_g.Remembered, _g.Forgot));
+        Assert.Equal((2, 1), (_g.Remembered, _g.Forgot));
         Assert.Single(_g.Log, line => line == "home 0");
     }
 }

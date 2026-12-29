@@ -402,7 +402,11 @@ internal sealed class Moves(IMoveGame game)
         m.BackSince = m.BackAsked = now;
         CheckKeptGuard(m, walked);
         HandBack(m, walked);
+        // An entry the game made itself is left alone by the hold and can be too weak: the game then drops the target at
+        // every step until it has grown (kiln#513). So the memory is emptied, and the move's strong entry is there first.
+        _ = game.Calm(m);
         game.Attack(m, m.PriorTarget);
+        game.Remember(m, m.PriorTarget);
         return true;
     }
 
