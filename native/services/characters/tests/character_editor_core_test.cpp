@@ -569,6 +569,43 @@ void test_slider_track() {
     assert(!off.hover_tests && !off.click_calls && !off.track_tests);
 }
 
+void test_text_tabs() {
+    Core core;
+    KilnCharEditorItem items[2] = {{sizeof(KilnCharEditorItem), 0, 55, ks("Local")},
+                                  {sizeof(KilnCharEditorItem), 0, 56, ks("STEAM")}};
+    KilnCharEditorRow row{sizeof(KilnCharEditorRow), KILN_CHAR_EDITOR_ROW_TILES, 5, {}, 0, 1, 6,
+                          1, 0, 0, 0, 0, 0, KILN_CHAR_EDITOR_ROW_TEXT_TABS, items, 2, 0};
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.tab_id = 9;
+    tab.rows = &row;
+    tab.row_count = 1;
+    for (int i = 0; i < 3; ++i) {
+        if (i == 2) row.flags |= KILN_CHAR_EDITOR_ROW_DISABLED;
+        assert(core.set_tab(7, &tab) == KILN_OK);
+        FakeUi ui;
+        if (i != 1) ui.enable_art();
+        ui.click_on_test_num = {1};
+        assert(core.render_slot(KILN_CHAR_EDITOR_MODE_CREATOR, 10, ui));
+        assert(ui.grids.size() == 1 && ui.grids.front().cols == 2 && ui.grids.front().direct_children == 2);
+        assert(ui.child_heights[0] == 40 && ui.child_heights[1] == 40);
+        assert(ui.fills.empty() && ui.slices.empty() && ui.images_drawn.empty());
+        assert(ui.texts.size() == 2 && ui.texts[0] == "Local" && ui.texts[1] == "STEAM");
+        assert(!ui.bold[0] && ui.bold[1] && ui.fitted_texts[1].align == 0x0202u);
+        KilnCharEditorEvent ev[2]{};
+        uint32_t n = 0;
+        assert(core.poll_events(ev, 2, &n) == KILN_OK);
+        if (i == 2) {
+            assert(!n && !ui.click_calls && ui.fitted_texts[1].abgr != 0xffffffffu);
+        } else {
+            assert(n == 1 && ev[0].item_index == 0 && ui.click_calls == 2);
+            assert(ui.fitted_texts[0].abgr == 0xabd5cdc0u && ui.fitted_texts[1].abgr == 0xffffffffu);
+        }
+    }
+    items[0].label = {};
+    assert(core.set_tab(7, &tab) == KILN_ERR_INVALID_ARGUMENT);
+}
+
 void test_lifecycle_and_preview_auto_clear() {
     Core core;
     uint8_t guid[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
@@ -1108,6 +1145,7 @@ int main() {
     test_action_panel();
     test_choice_cycle();
     test_slider_track();
+    test_text_tabs();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
     test_image_upload_retry_and_refusal();

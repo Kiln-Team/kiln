@@ -239,7 +239,11 @@ public sealed record EditorTilesRow(
     int Columns = 4,
     float TileAspect = 1.0f,
     Action<int>? OnSelect = null,
-    bool Disabled = false) : EditorRow(Id, Label, Disabled);
+    bool Disabled = false) : EditorRow(Id, Label, Disabled)
+{
+    /// <summary>Show the labels as one line of text tabs. Images, colours, Columns and TileAspect are ignored. Since 0.2.0-dev.33.43.</summary>
+    public bool TextTabs { get; init; }
+}
 
 /// <summary>A slider with a clickable track, optional dragging and decrement/increment buttons. Since
 /// 0.2.0-dev.33.18 (experimental).</summary>

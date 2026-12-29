@@ -79,6 +79,7 @@ enum {
 enum {
     KILN_CHAR_EDITOR_ROW_DISABLED = 1u,
     KILN_CHAR_EDITOR_ROW_SMALL = 2u,
+    KILN_CHAR_EDITOR_ROW_TEXT_TABS = 4u, /* TILES only, one 40-unit line of labels (dev.33.43) */
 };
 
 /* Preview override layers (higher layer wins) */

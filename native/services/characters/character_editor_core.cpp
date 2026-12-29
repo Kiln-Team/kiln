@@ -193,7 +193,9 @@ KilnResult Core::set_tab(KilnOwner owner, const KilnCharEditorTab* tab) {
             id.color_rgba = it.color_rgba;
             id.image_key = it.image_key;
             id.label = copy_str(it.label);
-            if (r.kind == KILN_CHAR_EDITOR_ROW_CHOICE && id.label.empty()) return KILN_ERR_INVALID_ARGUMENT;
+            if ((r.kind == KILN_CHAR_EDITOR_ROW_CHOICE ||
+                 (r.kind == KILN_CHAR_EDITOR_ROW_TILES && (r.flags & KILN_CHAR_EDITOR_ROW_TEXT_TABS))) &&
+                id.label.empty()) return KILN_ERR_INVALID_ARGUMENT;
             rd.items.push_back(std::move(id));
         }
         def.rows.push_back(std::move(rd));
@@ -1242,10 +1244,14 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
             case KILN_CHAR_EDITOR_ROW_TILES: {
                 if (!row.label.empty()) ops.draw_text(row.label, kColorWhite, true, false);
                 const bool colour = row.kind == KILN_CHAR_EDITOR_ROW_SWATCHES;
-                const uint32_t cols = row.columns ? std::clamp(row.columns, 1u, colour ? 16u : 10u) : (colour ? 8u : 4u);
-                const float height = colour ? 36.0f : 72.0f * row.tile_aspect;
-                FrameGuard grid(ops, ops.begin_grid(cols, 8.0f, 8.0f));
-                if (!grid.h || row.items.empty()) break;
+                if (row.items.empty()) break;
+                const bool tabs = !colour && (row.flags & KILN_CHAR_EDITOR_ROW_TEXT_TABS);
+                const uint32_t cols = tabs ? static_cast<uint32_t>(row.items.size())
+                                           : (row.columns ? std::clamp(row.columns, 1u, colour ? 16u : 10u) : (colour ? 8u : 4u));
+                const float height = tabs ? 40.0f : (colour ? 36.0f : 72.0f * row.tile_aspect);
+                const float gap = tabs ? std::min(40.0f, 120.0f / cols) : 8.0f;
+                FrameGuard grid(ops, ops.begin_grid(cols, gap, tabs ? 0.0f : gap));
+                if (!grid.h) break;
                 // Give every column weight, including unused columns of a short single row.
                 const size_t count = std::max<size_t>(cols, row.items.size());
                 for (size_t i = 0; i < count; ++i) {
@@ -1261,8 +1267,13 @@ void Core::render_tab_body(const TabDef& tab, uint32_t mode, UiOps& ops, std::ve
                         }
                         continue;
                     }
-                    draw_tile(ops, cell.h, inner_id, strip_id, tab.owner, row.items[i], height, colour,
-                              static_cast<int32_t>(i) == row.selected_index, disabled);
+                    const bool selected = static_cast<int32_t>(i) == row.selected_index;
+                    if (tabs) {
+                        const uint32_t ink = disabled ? kColorTextMuted : (selected ? kColorWhite : 0xabd5cdc0u);
+                        ops.row_text(row.items[i].label, ink, false, 0x0202u, selected);
+                    } else {
+                        draw_tile(ops, cell.h, inner_id, strip_id, tab.owner, row.items[i], height, colour, selected, disabled);
+                    }
                     if (!disabled && ops.click_test(cell.h)) {
                         KilnCharEditorEvent ev{};
                         ev.size = sizeof(ev);

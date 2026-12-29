@@ -110,6 +110,11 @@ if (CharacterEditor.NativeTabsAvailable)
 - `EditorSliderRow` also uses 84 units, or 56 with `Small = true`. Click the line or drag the diamond. When pointer
   coordinates are unavailable, 21 positions along the line still accept clicks. A positive `Step` snaps the result.
   With `Step = 0`, dragging is continuous and the minus and plus buttons move by a tenth of the range.
+- To show text tabs like the game's Local and Steam selectors, set `TextTabs = true` on an `EditorTilesRow`
+  (native `KILN_CHAR_EDITOR_ROW_TEXT_TABS`, mod API 0.2.83). Use short nonempty labels, for example
+  `new EditorTilesRow("group", "", [new EditorTile("Face"), new EditorTile("Body")], 0, OnSelect: Pick) { TextTabs = true }`.
+  This draws one 40-unit line in the capitalization you supply. The selected word is white and bold. The tabs
+  divide the available width evenly and ignore images, colours, `Columns` and `TileAspect`.
 - Grid sizes: `EditorSwatchesRow.Columns` is clamped to 1..16 (default 8), `EditorTilesRow.Columns` to 1..10 (default 4)
   and `EditorTilesRow.TileAspect` (tile height, 1 = 72 UI units) to 0.4..6 (up to 2.5 before 0.2.0-dev.33.43). Swatches
   are 36 units high. Pictures are 28.8 to 432 units high. Both grids have 8-unit gaps in both directions, so a cell's

@@ -273,6 +273,7 @@ internal static unsafe class CharacterEditorRuntime
                                 break;
                             case EditorTilesRow tr:
                                 nr.Kind = CharacterEditorNative.RowTiles;
+                                if (tr.TextTabs) nr.Flags |= CharacterEditorNative.RowFlagTextTabs;
                                 nr.Columns = (uint)Math.Clamp(tr.Columns, 1, 10);  // native draws 1..10 tile columns
                                 nr.TileAspect = tr.TileAspect;
                                 nr.SelectedIndex = tr.SelectedIndex;
@@ -285,7 +286,7 @@ internal static unsafe class CharacterEditorRuntime
                                         {
                                             Size = (uint)sizeof(CharacterEditorNative.ItemStruct),
                                             ColorRgba = tr.Tiles[j].Color?.Rgba ?? 0u,
-                                            ImageKey = tr.Tiles[j].Image?.ContentKey ?? 0ul,
+                                            ImageKey = tr.TextTabs ? 0ul : (tr.Tiles[j].Image?.ContentKey ?? 0ul),
                                             Label = PinUtf8(tr.Tiles[j].Label),
                                         };
                                     }
@@ -1027,6 +1028,7 @@ internal static unsafe class CharacterEditorRuntime
                     break;
                 case EditorTilesRow tr:
                     binding.OnSelect = tr.OnSelect;
+                    if (tr.TextTabs) break;
                     foreach (var tile in tr.Tiles)
                     {
                         if (tile.Image is { } tileImg)
@@ -1926,6 +1928,9 @@ internal static unsafe class CharacterEditorRuntime
                 case EditorTilesRow tr:
                     if (tr.Tiles is null)
                         throw new ArgumentException($"{api}: Tiles must not be null on row '{row.Id}'", nameof(tab));
+                    foreach (var tile in tr.Tiles)
+                        if (tile is null || (tr.TextTabs && string.IsNullOrWhiteSpace(tile.Label)))
+                            throw new ArgumentException($"{api}: missing tile or text tab label on row '{row.Id}'", nameof(tab));
                     break;
                 case EditorChoiceRow choice:
                     if (choice.Choices is null || choice.SelectedIndex < 0 || choice.SelectedIndex >= choice.Choices.Count)

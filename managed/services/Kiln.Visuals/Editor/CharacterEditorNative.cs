@@ -26,6 +26,7 @@ internal static unsafe class CharacterEditorNative
 
     public const uint RowFlagDisabled = 1;
     public const uint RowFlagSmall = 2;
+    public const uint RowFlagTextTabs = 4;
 
     public const uint PreviewLayerVisuals = 0;
     public const uint PreviewLayerEditor = 1;
