@@ -6,11 +6,18 @@ namespace DocSnippets.docs_services_character_editor_1
 {
     public sealed partial class Snippet : Mod
     {
-#line 40 "docs/kiln/services/character-editor.md"
+#line 39 "docs/kiln/services/character-editor.md"
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
 {
     Log.Info($"{e.Mode} opened for {e.Character}: {e.Look.DisplayName}");
+}
+
+[Subscribe]
+void OnDraftReset(CharacterEditorDraftResetEvent e)
+{
+    CharacterEditor.ClearPreview();
+    Log.Info($"Restored {e.Look.DisplayName}");
 }
 
 [Subscribe]
@@ -28,7 +35,7 @@ namespace DocSnippets.docs_services_character_editor_2
     {
         public async Task Run()
         {
-#line 69 "docs/kiln/services/character-editor.md"
+#line 91 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.NativeTabsAvailable)
 {
     var icon = EditorImage.FromSolid(24, 24, Color.Orange);
@@ -64,7 +71,7 @@ namespace DocSnippets.docs_services_character_editor_3
     {
         public async Task Run()
         {
-#line 146 "docs/kiln/services/character-editor.md"
+#line 168 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
@@ -84,7 +91,7 @@ namespace DocSnippets.docs_services_character_editor_4
 {
     public sealed partial class Snippet : Mod
     {
-#line 204 "docs/kiln/services/character-editor.md"
+#line 226 "docs/kiln/services/character-editor.md"
 void SetLegs(float length)
 {
     if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
@@ -99,7 +106,7 @@ namespace DocSnippets.docs_services_character_editor_5
 {
     public sealed partial class Snippet : Mod
     {
-#line 237 "docs/kiln/services/character-editor.md"
+#line 259 "docs/kiln/services/character-editor.md"
 void Hover(LookItemRef? chest)
 {
     if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
@@ -117,7 +124,7 @@ namespace DocSnippets.docs_services_character_editor_6
     {
         public async Task Run()
         {
-#line 268 "docs/kiln/services/character-editor.md"
+#line 292 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
 #line default
@@ -131,7 +138,7 @@ namespace DocSnippets.docs_services_character_editor_7
     {
         public async Task Run()
         {
-#line 295 "docs/kiln/services/character-editor.md"
+#line 323 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
@@ -148,7 +155,7 @@ namespace DocSnippets.docs_services_character_editor_8
 {
     public sealed partial class Snippet : Mod
     {
-#line 349 "docs/kiln/services/character-editor.md"
+#line 377 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;
