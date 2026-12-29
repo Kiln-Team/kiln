@@ -106,13 +106,14 @@ public sealed record WrapStats(long Slices, long Entities, double Microseconds, 
 public sealed record WrapDisabledEvent(string Program, string Mod, WrapStage Stage, string Reason);
 
 /// <summary>What a slice filter sees (<see cref="ProgramWrap.When"/>). <paramref name="Layout"/> is the slice's
-/// archetype key (0 when not known).</summary>
+/// current archetype address (0 when not known); do not cache by it across steps, as the engine frees empty archetypes
+/// and reuses their addresses.</summary>
 /// <param name="Program">The program's name.</param>
 /// <param name="World">The world the slice is in.</param>
 /// <param name="Count">Entities in the slice (0 for a SYSTEM program).</param>
 /// <param name="Step">The world's step.</param>
 /// <param name="OnWorldThread">True on the world's own thread, false on a game task worker.</param>
-/// <param name="Layout">The slice's archetype key; 0 when not known.</param>
+/// <param name="Layout">The slice's current archetype address (reused after an archetype empties); 0 when not known.</param>
 public readonly record struct SliceInfo(string Program, WorldKind World, int Count, ulong Step, bool OnWorldThread, nint Layout);
 
 /// <summary>A slice stage: runs once per slice of the program, on the thread that runs the slice.</summary>

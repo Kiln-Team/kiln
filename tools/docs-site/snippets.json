@@ -31,6 +31,9 @@
       "3": { "wrap": "method", "stubs": ["EntityId me"] },
       "4": { "wrap": "members" }
     } },
+    "docs/kiln/modding/strands.md": { "cover": "all", "fences": {
+      "1": { "wrap": "method" }
+    } },
     "docs/kiln/modding/ui-layout-and-client-views.md": { "cover": "all", "fences": {
       "1": { "wrap": "method", "stubs": ["void DrawShelf(UiDraw ui) { }"] }
     } },

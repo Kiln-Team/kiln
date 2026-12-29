@@ -31,7 +31,7 @@ class WornError(Exception):
 
 LOOK_KEYS = ("attach", "bones", "lods", "pixelSizes", "materials")
 LOOKS_FILE = "looks.v1.json"  # in assets/cooked: the models of looks that wear another look's file, entries as in assets.json
-OWN_LOOK = re.compile(r"-look-[0-9a-f]{8}\.(bin|blob|model\.json)$")
+OWN_LOOK = re.compile(r"-look-[0-9a-f]{8}(?:-strand-[0-9a-f]{8})?\.(bin|blob|model\.json)$")
 
 
 def name_of(path):
@@ -101,19 +101,27 @@ def recipe_looks(own, others):
 
 
 def _files(look):
-    """The file of a look, its second body and its variants. In JSON a look's fields are as C# names them, in camel case."""
-    for f in (look.get("model"), look.get("female"), *(look.get("variants") or {}).values()):
+    """(role, file) for a look's main model, its female body and its variants. In JSON a look's fields are as C# names them, in camel case."""
+    for role, f in (
+        ("model", look.get("model")),
+        ("female", look.get("female")),
+        *(("variant", v) for v in (look.get("variants") or {}).values()),
+    ):
         if isinstance(f, str) and f.lower().endswith((".glb", ".gltf")):
-            yield f
+            yield role, f
 
 
 def steps_of_look(look):
     """The worn steps a look asks for. Its lods, attach and materials are its model's; another body takes attach and materials, the rest of it has one level."""
     out = []
-    for i, f in enumerate(_files(look)):
+    main = look.get("model")
+    main_norm = main.replace("\\", "/") if isinstance(main, str) else None
+    for i, (role, f) in enumerate(_files(look)):
         st = {"op": "worn", "model": f, "fromBlocks": True}
+        if role == "female" and f.replace("\\", "/") != main_norm:
+            st["femaleBody"] = True
         for k in LOOK_KEYS:
-            if k in look and (k not in ("lods", "pixelSizes") or (i == 0 and f == look.get("model"))):
+            if k in look and (k not in ("lods", "pixelSizes") or (i == 0 and f == main)):
                 st[k] = look[k]
         out.append(st)
     return out
@@ -149,7 +157,7 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
     said: the recipe's own worn steps, which a block's look of the same file has to agree with about "bones": a file is cooked on one skeleton.
     others: a list that takes the steps of the looks that wear a file in another way than the first look to name it: each with "look" (look_key),
     "where" it is and the "first" one. A file of the recipe's own steps has none: what the recipe says wins."""
-    out, seen, apart = [], {}, set()
+    out, seen, apart = [], {}, {}
     recipes = {st.get("model") for st in said}
     on = {st.get("model"): (_set_name(st.get("bones")), "assets/cook.json") for st in said}
     for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
@@ -176,11 +184,16 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     continue
                 first, there = seen[st["model"]]
                 if others is None or st["model"] in recipes or at and st["model"] == str(look.get("model")).replace("\\", "/") or not _reads(st) or not _reads(first) or not (extra := _with_defaults(st, first)):
+                    if not st.get("femaleBody"):
+                        first.pop("femaleBody", None)
                     continue
-                key = extra["look"]
-                if (st["model"], key) not in apart:
-                    apart.add((st["model"], key))
-                    others.append(dict(extra, where=f"blocks/{f.name}, {name}", first=there))
+                # A material variant gets its own GUID. Only users of that GUID share its resting pose.
+                key = (st["model"], extra["look"])
+                if key not in apart:
+                    apart[key] = dict(extra, where=f"blocks/{f.name}, {name}", first=there)
+                    others.append(apart[key])
+                elif not st.get("femaleBody"):
+                    apart[key].pop("femaleBody", None)
     return out
 
 
@@ -195,7 +208,7 @@ def as_model_step(st, base_dir, mod_dir):
     rel = lambda f: os.path.relpath(Path(mod_dir) / f, base_dir)  # noqa: E731
     out = {"op": "model", "gltf": rel(st["model"]), "lods": [rel(f) for f in st.get("lods", [])], "skeleton": st.get("skeleton", "@player"),
            "name": name_of(st["model"]), "stem": stem_of(st["model"]), "mode": "new"}
-    for k in ("pixelSizes", "attach", "bones", "globalScale", "shapedInPose"):
+    for k in ("pixelSizes", "attach", "bones", "globalScale", "shapedInPose", "femaleBody"):
         if k in st:
             out[k] = st[k]
     mapping = dict(st.get("materials") or {})

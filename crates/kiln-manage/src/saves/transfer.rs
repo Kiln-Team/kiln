@@ -1384,7 +1384,7 @@ fn read_and_verify_zip(
     }
 
     let mut headers = std::fs::File::open(zip_path).map_err(crate::util::io_at(zip_path, "opening save transfer"))?;
-    let zerr = |e: zip::result::ZipError| Error::new(ErrorCode::Parse, format!("{}: {e}", zip_path.display()));
+    let zerr = |e: zip::result::ZipError| Error::new(ErrorCode::Parse, format!("{}: {}", zip_path.display(), crate::util::zip_says(&e)));
     let mut zip = zip::ZipArchive::new(headers.try_clone()?).map_err(zerr)?;
 
     if zip.is_empty() {

@@ -3,6 +3,9 @@
 // visuals.bone_layer and visuals.body_proportions, service kiln.internal.bone_layer.
 #pragma once
 
+#include <cstdint>
+#include <memory>
+
 #include "kiln_api.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
@@ -18,5 +21,11 @@ void layer_unload();
 bool layer_draws_sizes();
 // In a stage with exclusive access to RenderScene. Copies just this pose's current joint, no ongoing watch.
 bool joint_matrix(const void* scene, uint32_t pose, uint32_t joint, float* matrix);
+// Per-joint thickness factor for the 102 player joints of a sized entity (false when unsized or off).
+bool entity_thickness(uint32_t entity, float out[102]);
+// Publishes a strand pose's local buffer for matrix thickening right after Submit, before first visible use.
+void publish_pose_thickness(uint32_t entity, uintptr_t locals_at, uint32_t total_joints, const uint16_t* own_parents,
+                            std::shared_ptr<const void> set_file, uint64_t step);
+void withdraw_pose_thickness(uint32_t entity, const void* set_file);
 
 }  // namespace kbl

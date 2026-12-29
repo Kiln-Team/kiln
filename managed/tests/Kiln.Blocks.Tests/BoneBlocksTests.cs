@@ -133,11 +133,14 @@ public sealed class BoneBlocksTests : IDisposable
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(4), 1);
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(6), 102);
         BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(8), (ushort)bones.Length);
+        file[12] = 1;  // nonzero skeleton GUID
         BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(44), BoneCatalog.Number(full));
         var at = 0;
         for (var i = 0; i < bones.Length; i++)
         {
             BinaryPrimitives.WriteUInt16LittleEndian(file.AsSpan(48 + i * 48 + 2), (ushort)(bones[i].Swings ? 1 : 0));
+            foreach (var offset in new[] { 16, 32, 36, 40 }) // identity rotation and scale
+                BinaryPrimitives.WriteSingleLittleEndian(file.AsSpan(48 + i * 48 + offset), 1);
             BinaryPrimitives.WriteUInt32LittleEndian(file.AsSpan(48 + i * 48 + 44), (uint)(start + at));
             names[i].CopyTo(file, start + at);
             at += names[i].Length;

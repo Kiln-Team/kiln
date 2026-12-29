@@ -1,0 +1,200 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Strand-solved companion models on the character preview figures in inventory, tinting, barber and character creator (kiln.visuals strand_figure.cpp, since 0.2.0-dev.33.43): one scoped probe inside preview/Update capturing the finished 102-joint local span (+0xe8 pointer, +0xf0 count) immediately preceding @preview/Update.figure_submit (+0xf8 base pose). Reuses preview_subject anchors, preview/Update options and 24-slot layout, strands.json instance pose/views probes, RenderScene pose store, model loading state, ownpose/{Create,Submit,Release}, and instance calls. Static reads only; off on client 26430625 (whose barber and creator producers differ and lack ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet); qualified (static) on clients 27054636, 27063612, 27093864, 27234833, 27410447.",
+  "symbols": {
+    "@preview/Update.finished": {
+      "comment": "Captures the finished 102-joint local span on the preview object (preview/figure.locals +0xe8, preview/figure.count +0xf0) and cross-checks preview/figure.pose (+0xf8) immediately before @preview/Update.figure_submit (27410447 0x246e8d: mov rcx,[r14+0xe8]; mov rax,[r14+0xf0]; mov [rsp+?],rcx; mov [rsp+?],rax; test rcx,rcx; jz ...; mov edx,[r14+0xf8]).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "preview/Update",
+            "size": 4815
+          },
+          "pattern": "49 8B 8E {preview/figure.locals:d32} 49 8B 86 {preview/figure.count:d32} 48 89 4C 24 ?? 48 89 44 24 ?? 48 85 C9 74 ?? 41 8B 96 {preview/figure.pose:d32}"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "preview/figure.locals": {
+      "min_votes": 1,
+      "comment": "character preview: pointer to the graph's finished 102-joint local span (+0xe8 on all measured clients); read immediately before @preview/Update.figure_submit"
+    },
+    "preview/figure.count": {
+      "min_votes": 1,
+      "comment": "character preview: joint count of the finished local span (+0xf0 on all measured clients; must be 102)"
+    }
+  },
+  "features": {
+    "visuals.strands_figure": {
+      "comment": "Strand-solved companion models on the character preview figures (inventory, tinting, barber, character creator). Stays off on client 26430625 because its barber and creator producers differ (missing ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet). Static disassembly on clients 27054636..27410447 confirms @preview/Update.finished (locals +0xe8, count +0xf0, pose +0xf8), body/instance.pose (+0x130), body/instance.views (+0x114), body/render.instances (+0xa0), and all preview subject/options/slots/pose/model-loading dependencies.",
+      "symbols": [
+        "preview/Update",
+        "@preview/Update.pin",
+        "@preview/Update.figure_submit",
+        "@preview/Update.figure_graph",
+        "@preview/Update.finished",
+        "@preview/Update.options_local",
+        "@preview/Update.slots",
+        "preview/AppearancePrefix",
+        "@preview/AppearancePrefix.pin",
+        "@preview/Description.inputs",
+        "preview/LocalAppearancePrefixRet",
+        "ui/BarberAppearancePrefixRet",
+        "ui/CharSelAppearancePrefixRet",
+        "body/InstanceBindPose",
+        "@body/InstanceBindPose.pose",
+        "body/InstanceSetVisibility",
+        "@body/InstanceSetVisibility.views",
+        "body/InstanceLookup",
+        "body/InstanceSetBlendShapes",
+        "body/InstanceSetTransforms",
+        "body/InstanceTeleport",
+        "body/InstanceSetColor",
+        "body/InstanceSetGradient",
+        "body/GradientLookup",
+        "visuals/CreateInstance",
+        "visuals/RemoveInstances",
+        "visuals/AcquireModel",
+        "visuals/ReleaseModel",
+        "ownpose/Create",
+        "ownpose/Submit",
+        "ownpose/Release",
+        "anim/PoseSubmit",
+        "@anim/PoseSubmit.shards",
+        "@anim/PoseSubmit.slot",
+        "@anim/PoseSubmit.record",
+        "@anim/PoseSubmit.count",
+        "@anim/PoseSubmit.start",
+        "@anim/PoseSubmit.locals",
+        "@anim/PoseSubmitThunk"
+      ],
+      "constants": [
+        "preview/figure.scene",
+        "preview/figure.graph",
+        "preview/figure.locals",
+        "preview/figure.count",
+        "preview/figure.pose",
+        "preview/figure.slots",
+        "preview/figure.slot_guid",
+        "preview/figure.slot_handle",
+        "preview/figure.slot_stride",
+        "preview/update.gradients",
+        "preview/options.valid",
+        "preview/update.options",
+        "preview/update.hide",
+        "preview/update.blend",
+        "preview/update.hair_color",
+        "preview/update.beard_color",
+        "preview/update.turn",
+        "preview/prefix.stride",
+        "preview/prefix.base",
+        "preview/prefix.guid_disp",
+        "preview/prefix.color0_disp",
+        "preview/prefix.color1_disp",
+        "preview/prefix.flag_disp",
+        "preview/play.prefix_bytes",
+        "preview/selection.count",
+        "ui/selection_preview.slot",
+        "ui/selection_preview.records",
+        "body/slot.hair",
+        "body/slot.beard",
+        "body/instance.pose",
+        "body/instance.views",
+        "body/instance.blend_count",
+        "body/instance.blend_entries",
+        "body/render.instances",
+        "visuals/scene.models",
+        "visuals/model.ready",
+        "visuals/model.mesh",
+        "visuals/models.meshes",
+        "visuals/meshes.stride",
+        "visuals/meshes.entries",
+        "visuals/meshes.generation",
+        "visuals/meshes.loads",
+        "visuals/meshes.waiting",
+        "visuals/meshes.error",
+        "anim/render_scene.poses",
+        "anim/scene.shard_shift",
+        "anim/scene.slot_mask",
+        "anim/scene.shard_count",
+        "anim/scene.shards",
+        "anim/scene.shard_size_shift",
+        "anim/scene.shard_slots",
+        "anim/scene.shard_entries",
+        "anim/scene.entry_stride",
+        "anim/scene.entry_pose",
+        "anim/pose.count",
+        "anim/pose.start",
+        "anim/scene.locals"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "preview/figure.locals": 232,
+              "preview/figure.count": 240,
+              "preview/figure.pose": 248,
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "preview/figure.locals": 232,
+              "preview/figure.count": 240,
+              "preview/figure.pose": 248,
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "preview/figure.locals": 232,
+              "preview/figure.count": 240,
+              "preview/figure.pose": 248,
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "preview/figure.locals": 232,
+              "preview/figure.count": 240,
+              "preview/figure.pose": 248,
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "preview/figure.locals": 232,
+              "preview/figure.count": 240,
+              "preview/figure.pose": 248,
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          }
+        ]
+      }
+    }
+  }
+}

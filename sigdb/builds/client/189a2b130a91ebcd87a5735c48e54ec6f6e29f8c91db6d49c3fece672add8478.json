@@ -99,9 +99,9 @@
     }
   },
   "declared": {
-    "symbols": 3648,
-    "constants": 3483,
-    "features": 682
+    "symbols": 3653,
+    "constants": 3495,
+    "features": 685
   },
   "features": {
     "abilities.attributes": true,
@@ -140,6 +140,7 @@
     "build.items": true,
     "build.persist": true,
     "build.placement": true,
+    "build.prop_reset_keep": true,
     "build.read": true,
     "build.voxel_reset_keep": true,
     "build.voxel_save": true,
@@ -751,6 +752,8 @@
     "visuals.line_wind": true,
     "visuals.own_bones": true,
     "visuals.preview_parts": true,
+    "visuals.strands": true,
+    "visuals.strands_figure": true,
     "weather.sample": true,
     "world.component_bits": true,
     "world.dead_check": true,
@@ -914,6 +917,7 @@
     "build/RetSaveRegionsWorldSave": "0xe88639",
     "build/RetVoxelWorldResetScene": "0x9f5038",
     "build/SaveRegions": "0xeac830",
+    "build/SceneChunkLoadStep": "0x9d8b70",
     "build/SetVoxelInterface": "0x9ea460",
     "build/StockCount": "0x476d70",
     "build/StoreCommit": "0x10e3330",
@@ -3240,6 +3244,8 @@
     "body/instance.blend_entries": "0x14c",
     "body/instance.colors": "0x1a4",
     "body/instance.gradient": "0x1a0",
+    "body/instance.pose": "0x130",
+    "body/instance.views": "0x114",
     "body/preset.eye_color": "0x1c4",
     "body/preset.eyebrow_color": "0x1c0",
     "body/preset.skin_color": "0x1bc",
@@ -3325,6 +3331,14 @@
     "build/nobuild.strict": "0x2",
     "build/region.size": "0x30",
     "build/save.zones": "0x30",
+    "build/scene_asset.entities": "0x18",
+    "build/scene_asset.entities_count": "0x1c",
+    "build/scene_chunk.cell": "0x30",
+    "build/scene_chunk.cursor": "0x8c",
+    "build/scene_chunk.destroyed_bits": "0x38",
+    "build/scene_chunk.destroyed_bits_count": "0x40",
+    "build/scene_chunk.destroyed_set": "0x50",
+    "build/scene_chunk.destroyed_ver": "0x54",
     "build/store.layer": "0x2c0",
     "build/store.lock": "0x118",
     "build/store.unavailable": "0x2c3",
@@ -4776,7 +4790,9 @@
     "preview/factory.shared": "0x50",
     "preview/factory.size": "0x60",
     "preview/factory.status": "0x20",
+    "preview/figure.count": "0xf0",
     "preview/figure.graph": "0xd8",
+    "preview/figure.locals": "0xe8",
     "preview/figure.pose": "0xf8",
     "preview/figure.scene": "0x20",
     "preview/figure.slot_guid": "0xfa",
@@ -7361,6 +7377,7 @@
         "@build/PlacedEntity.read": "static",
         "@build/SaveRegions.call": "static",
         "@build/SaveRegions.fields": "static",
+        "@build/SceneChunkLoadStep.fields": "static",
         "@build/SetVoxelInterface.fields": "static",
         "@build/StoreCommit.lock": "static",
         "@build/TlsfAllocatorAllocInternal.fields": "static",
@@ -7401,6 +7418,7 @@
         "build/RetSaveRegionsWorldSave": "static",
         "build/RetVoxelWorldResetScene": "static",
         "build/SaveRegions": "static",
+        "build/SceneChunkLoadStep": "static",
         "build/SetVoxelInterface": "static",
         "build/StoreCommit": "static",
         "build/TlsfAddPool": "static",
@@ -7467,6 +7485,14 @@
         "build/nobuild.strict": "static",
         "build/region.size": "static",
         "build/save.zones": "static",
+        "build/scene_asset.entities": "static",
+        "build/scene_asset.entities_count": "static",
+        "build/scene_chunk.cell": "static",
+        "build/scene_chunk.cursor": "static",
+        "build/scene_chunk.destroyed_bits": "static",
+        "build/scene_chunk.destroyed_bits_count": "static",
+        "build/scene_chunk.destroyed_set": "static",
+        "build/scene_chunk.destroyed_ver": "static",
         "build/store.layer": "static",
         "build/store.lock": "static",
         "build/store.unavailable": "static",
@@ -7528,6 +7554,7 @@
         "build.items": "static",
         "build.persist": "static",
         "build.placement": "static",
+        "build.prop_reset_keep": "static",
         "build.read": "static",
         "build.voxel_reset_keep": "static",
         "build.voxel_save": "static",
@@ -14793,6 +14820,37 @@
       "constants": {},
       "features": {
         "items.storage.ammo_lookup": "static"
+      }
+    },
+    "strands": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@body/InstanceBindPose.pose": "static",
+        "@body/InstanceSetVisibility.views": "static"
+      },
+      "constants": {
+        "body/instance.pose": "static",
+        "body/instance.views": "static"
+      },
+      "features": {
+        "visuals.strands": "static"
+      }
+    },
+    "strands-figure": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@preview/Update.finished": "static"
+      },
+      "constants": {
+        "preview/figure.count": "static",
+        "preview/figure.locals": "static"
+      },
+      "features": {
+        "visuals.strands_figure": "static"
       }
     },
     "survivors": {

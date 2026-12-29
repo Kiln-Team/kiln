@@ -124,6 +124,15 @@ done
 # kiln.build: grid_for_session appended at 152 (160 bytes) and KilnBuildGridSpec's layout, as C11 and C++20
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build.h -x c++ /dev/null; n=$((n + 1))
+# kiln.internal.own_bones v1: base 72-byte table plus appended set_player_rest at 72 (80 bytes) and 40-byte KilnOwnBonesRestJoint
+"$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c /dev/null; n=$((n + 1))
+"$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c++ /dev/null; n=$((n + 1))
+if [[ $("$cc" --version) == *clang* ]]; then
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_own_bones.h -x c /dev/null; n=$((n + 1))
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_own_bones.h -x c++ /dev/null; n=$((n + 1))
+fi
 # kiln.ui.native_image v1 (Kiln-internal, not in the SDK's headers: kiln.map's layers read kiln-ui's native images, kiln#184):
 # its static_asserts (24-byte use, 216-byte status with tiles appended at 208, 72-byte table) as C11 and C++20, and the
 # same layout from a probe

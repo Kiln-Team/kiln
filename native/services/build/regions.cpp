@@ -508,7 +508,10 @@ void close_locked() {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
-    if (ev->kind != KILN_WORLD_SERVER || ev->event != KILN_WORLD_STOPPING) return;
+    if (ev->kind != KILN_WORLD_SERVER) return;
+    // A changed server pointer can start another session even if the destroy hook missed STOPPING.
+    if (ev->event == KILN_WORLD_STARTED && ev->session > 1) removed_props_world_closed();
+    if (ev->event != KILN_WORLD_STOPPING) return;
     terrain_budget_reset();
     vox_world_closed();
     voxel_save_world_closed();
@@ -517,6 +520,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
     fog_jobs_world_closed();
     water_reset_world_closed();
     voxel_reset_world_closed();
+    removed_props_world_closed();
     std::lock_guard lock(g_mu);
     close_locked();  // independent of the order kiln.saves receives the same event
 }
@@ -1083,6 +1087,7 @@ void on_save_regions_after(kiln::gate::functions::build::saveRegions::AfterEvent
                 transient_before_save();
             } catch (...) {
             }
+            removed_props_flush();
         }
         // Snapshot only the game's active bases, before any Kiln boxes are appended.
         if (act.begin_voxel_save) voxel_save_begin(r && !status ? list : nullptr, ev.zones);

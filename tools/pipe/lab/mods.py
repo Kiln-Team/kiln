@@ -23,7 +23,7 @@ BUILD_S = 900
 # What every mod is built against: Kiln's projects and what they read elsewhere in the repository. test_mods.py finds what is missing here.
 SHARED = ("managed/", "mods/Directory.", "VERSION", "agent/skills/kiln-modding/references/versions.md", "sigdb/programs/", "sigdb/typealias/",
           "sigdb/types/", "tools/typegen/", "runtime/locales/en.json", "launcher/src/editor/data/skills.json", "launcher/src/data/vendor-components.json",
-          "launcher/src/assets/mod-icons/default-", "launcher/src-tauri/icons/128x128.png")
+          "launcher/src/assets/mod-icons/default-", "launcher/src-tauri/icons/128x128.png", "tools/modelcook/cook/strand_presets.json")
 NOT_SHARED = ("managed/tests/",)
 UPWARDS = re.compile(r"""(?:\.\.[/\\])+[^"'<>;$]+""")  # a path in a project file that leaves its folder: one of a list, a glob, behind $(MSBuildProjectDirectory)/
 LAYOUT = 2        # one more when a part made of the same sources comes out in another way

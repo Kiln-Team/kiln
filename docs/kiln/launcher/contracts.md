@@ -465,7 +465,9 @@ reads on a server (`engine_mods::server_root`: `emf/mods`, `kiln/eml/mods`, Shro
 `shrouded_engine_tweaks/mods`, `greeneye`, `mods`) with the same marker; switched off, they move to
 `<server>/kiln/disabled/<kind>/<id>/`. Profiles are a client feature.
 
-World data (`kiln/data/worlds`) is never per profile and never moves with `dataDir`.
+World data (`kiln/data/worlds`, `worldtables/worlds`, `kiln.build/regions`, `kiln.terrain`) goes with the saves: shared by all
+profiles that share the saves, swapped with them for a profile with Own saves (`Profile::isolated_saves`). It never moves
+with `dataDir`. The journal of temporary blocks (`kiln.build/transient`) and `spawn/` are not swapped.
 
 ## 5. Formats
 

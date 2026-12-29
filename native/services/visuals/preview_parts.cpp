@@ -663,6 +663,12 @@ bool parts_items() {
     return std::any_of(std::begin(g_figure.outfit), std::end(g_figure.outfit), [](const Worn& w) { return w.set && w.item; });
 }
 
+PartsMeta parts_meta(const KilnCharEditorState& state) {
+    std::lock_guard lock(g_mu);
+    if (g_figure.kind == KILN_VISUALS_FIGURE_NONE || !of(g_figure, state)) return {};
+    return {true, g_revision.load(std::memory_order_acquire), g_figure.sequence};
+}
+
 void parts_retire(KilnOwner owner) {
     std::lock_guard arming(g_arm_mu);
     {

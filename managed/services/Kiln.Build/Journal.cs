@@ -109,6 +109,11 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     // Since 1.0: the reversal of this entry a run has begun and history has not recorded. The next run of the entry goes on
     // with it, so nothing is written or put back twice and its inverse stays whole.
     internal JournalReversal? Reversal;
+    // Since 0.2.0-dev.33.44: kept baked world placements (bit 31 set, removed with default flags). KeptRemovedBaked
+    // maps each Removed entry's EntityId to the original baked PlacedProp; Undo forgets it from kiln.build's removed-props
+    // list and links the recreated dynamic entity in Inverse.RestoredFromBaked so Redo puts it back on the list.
+    public readonly Dictionary<EntityId, PlacedProp> KeptRemovedBaked = new();
+    public readonly Dictionary<EntityId, PlacedProp> RestoredFromBaked = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
@@ -225,19 +230,21 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
         Removed.RemoveAt(Removed.Count - 1);
         RemovedItems.Remove(p.Entity);
         RemovedLoot?.Remove(p.Entity);
+        KeptRemovedBaked.Remove(p.Entity);
         States.RemoveRange(states, States.Count - states);
     }
 
     // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
-    // recorded with its removal.
+    // recorded with its removal. keptBaked: original baked world placement recorded on kiln.build's removed-props list.
     public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null,
-        (PropLoot Loot, uint Node) loot = default)
+        (PropLoot Loot, uint Node) loot = default, PlacedProp? keptBaked = null)
     {
         // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
         if (ForgetPlaced(p.Entity)) return;
         if (states is not null) States.AddRange(states);
         if (items is not null) RemovedItems[p.Entity] = items;
         if (loot.Loot != PropLoot.Template) (RemovedLoot ??= new())[p.Entity] = loot;
+        if (keptBaked is not null) KeptRemovedBaked[p.Entity] = keptBaked;
         Removed.Add(p);
         BoundCell(Build.CellOf(p.Position));
     }
@@ -254,10 +261,12 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
             if (other._placedAt is not null && other._placedAt.TryGetValue(id, out var cell)) (_placedAt ??= new())[id] = cell;
             BoundPlaced(id);
             if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
+            if (other.RestoredFromBaked.TryGetValue(id, out var restored)) RestoredFromBaked[id] = restored;
         }
         States.AddRange(other.States);
         foreach (var p in other.Removed)
-            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.LootOfRemoved(p.Entity));
+            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.LootOfRemoved(p.Entity),
+                other.KeptRemovedBaked.GetValueOrDefault(p.Entity));
     }
 }
 
@@ -666,11 +675,12 @@ internal sealed partial class JournalReversal
             }
             var whys = new List<string>();
             var kept = new HashSet<EntityId>();
+            var restored = new Dictionary<EntityId, PlacedProp>();
             var remove = Removals((id, why) =>
             {
                 whys.Add(why); kept.Add(id);
                 if (JournalStates.AliasOf(id) is { } alias) kept.Add(alias);
-            });
+            }, restored);
             var back = PutBacks(whys.Add);
             if (asked is not null)
                 foreach (var p in remove.Concat(back).Where(p => !asked.Contains(p.Entity)).ToList())
@@ -684,10 +694,26 @@ internal sealed partial class JournalReversal
             Inverse.Removed.EnsureCapacity(Inverse.Removed.Count + remove.Count);
             Inverse.Placed.EnsureCapacity(Inverse.Placed.Count + back.Count);
             _done.EnsureCapacity(_done.Count + back.Count);
+            Inverse.KeptRemovedBaked.EnsureCapacity(Inverse.KeptRemovedBaked.Count + restored.Count);
+            Inverse.RestoredFromBaked.EnsureCapacity(Inverse.RestoredFromBaked.Count + back.Count);
             // Decide which props stay before reversing any state: a refused removal must keep its loot, lock and timers.
             states.Before(kept);
             foreach (var p in remove)
-                if (!Build.RemovePropCore(p, Inverse)) Incomplete("a placed prop could not be removed");
+            {
+                var recorded = Inverse.Removed.Count;
+                try
+                {
+                    if (!Build.RemovePropCore(p, Inverse)) Incomplete("a placed prop could not be removed");
+                }
+                finally
+                {
+                    if (Inverse.Removed.Count > recorded && restored.TryGetValue(p.Entity, out var baked))
+                    {
+                        Inverse.KeptRemovedBaked[p.Entity] = baked;
+                        RemovedPropsNative.Remember(baked.Entity, baked.Template, baked.Position);
+                    }
+                }
+            }
             foreach (var p in back)
             {
                 // A prop comes back at the scale it had (since 0.2.0-dev.32.18; 0.2.0-dev.32.17: only a scale Kiln set). A
@@ -702,7 +728,15 @@ internal sealed partial class JournalReversal
                 }
                 finally
                 {
-                    if (Inverse.Placed.Count > recorded) _done.Add(p.Entity);
+                    if (Inverse.Placed.Count > recorded)
+                    {
+                        _done.Add(p.Entity);
+                        if (entry.KeptRemovedBaked.TryGetValue(p.Entity, out var baked))
+                        {
+                            Inverse.RestoredFromBaked[Inverse.Placed[recorded]] = baked;
+                            RemovedPropsNative.Forget(baked.Entity);
+                        }
+                    }
                 }
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 states.PutBack(p.Entity, id);
@@ -752,7 +786,7 @@ internal sealed partial class JournalReversal
     }
 
     // The placed props this reversal would remove now; keep hears of each it leaves, and why. Read only.
-    private List<PlacedProp> Removals(Action<EntityId, string>? keep)
+    private List<PlacedProp> Removals(Action<EntityId, string>? keep, Dictionary<EntityId, PlacedProp>? restored = null)
     {
         var remove = new List<PlacedProp>();
         foreach (var id in entry.Placed)
@@ -774,6 +808,7 @@ internal sealed partial class JournalReversal
                 if (JournalItems.Changed(p.Entity, items.After, p.Entity == id ? items.Serial : 0) is { } changed) { keep?.Invoke(id, changed); continue; }
             }
             else if (Build.KeptFilled(p) is { } filled) { keep?.Invoke(id, filled.Reason!); continue; }
+            if (restored is not null && entry.RestoredFromBaked.TryGetValue(id, out var baked)) restored[p.Entity] = baked;
             remove.Add(p);
         }
         return remove;
@@ -786,7 +821,10 @@ internal sealed partial class JournalReversal
         foreach (var p in entry.Removed)
         {
             if (_done.Contains(p.Entity)) continue;
-            if (Build.Prop(p.Entity) is not null) { leave?.Invoke("a removed prop's identity exists again and was left alone"); continue; }
+            var baked = entry.KeptRemovedBaked.GetValueOrDefault(p.Entity);
+            if (RemovedPropsNative.Exists(p.Entity) ||
+                (baked is not null && baked.Entity != p.Entity && RemovedPropsNative.Exists(baked.Entity)))
+            { leave?.Invoke("a removed prop's identity exists again and was left alone"); continue; }
             back.Add(p);
         }
         return back;

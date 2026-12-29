@@ -611,7 +611,7 @@ public sealed class Schematic
         // What was done is recorded and told also when a prop's removal throws (since 1.0): the cells are written by then.
         try
         {
-            if (!cells.Refused && o.Props)
+            if (!cells.Refused && o.Props && (bo.Flags & BuildFlags.DryRun) == 0)
             {
                 if (o.ClearProps)
                     foreach (var p in Build.Props(box, PropFilter.Placed))
@@ -619,7 +619,7 @@ public sealed class Schematic
                         if ((p.Flags & PropFlags.Altar) != 0) continue;
                         // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
                         if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
-                        if (Build.RemovePropCore(p, entry))
+                        if (Build.RemovePropCore(p, entry, bo.Flags))
                         {
                             cleared++;
                             JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)

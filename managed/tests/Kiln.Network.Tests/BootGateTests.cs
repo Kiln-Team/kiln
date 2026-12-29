@@ -1122,7 +1122,9 @@ public sealed class BootGateTests : IDisposable
         var legacy = sharedDiffers ? Other : Same;
         Up();
         Hello($"{Altars}={legacy}");
-        var plain = LastWelcome()!;
+        // a welcome over the frame goes without the channels this client does not have, and it has none: those other tests of this
+        // process left open would count here and not in the confirmation
+        var plain = LastWelcome()! with { Channels = [] };
         NetEngine.OnPeer(P, false);
         const string key = "review-pd.padding";
         const int max = 1200;

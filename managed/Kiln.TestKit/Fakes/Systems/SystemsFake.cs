@@ -118,8 +118,9 @@ internal sealed unsafe class SystemsState
     private readonly List<FakeProgramMark> _marks = [];
     private readonly Dictionary<string, (nuint Layout, uint[] Components)> _archetypes = new(StringComparer.Ordinal);
     private readonly Dictionary<nuint, uint[]> _layouts = [];
+    private readonly Stack<nuint> _freeLayouts = new();
     private ulong _next = 1;
-    private int _order;
+    private int _order, _nextLayout;
 
     internal Func<long> Timestamp = Stopwatch.GetTimestamp; // a controlled clock in the fake's own regression tests
     public ulong Session { get; private set; }
@@ -133,6 +134,10 @@ internal sealed unsafe class SystemsState
             foreach (var p in _programs) Free(p);
             _programs.Clear();
             _stages.Clear();
+            _archetypes.Clear();
+            _layouts.Clear();
+            _freeLayouts.Clear();
+            _nextLayout = 0;
             Session = 0;
         }
     }
@@ -332,10 +337,36 @@ internal sealed unsafe class SystemsState
         lock (_lock)
         {
             if (_archetypes.TryGetValue(key, out var a)) return a.Layout;
-            var layout = (nuint)(0x10000 + 0x10 * _archetypes.Count);
+            var layout = _freeLayouts.Count > 0 ? _freeLayouts.Pop() : (nuint)(0x10000 + 0x10 * _nextLayout++);
             _archetypes[key] = (layout, comps);
             _layouts[layout] = comps;
             return layout;
+        }
+    }
+
+    // As the engine's removeFromChunk -> destroyArchetype -> EcsBlockAllocator::free (docs/re/world.md): an archetype
+    // whose last entity left is freed and its address goes to the top of the LIFO freelist, so the next new archetype
+    // gets the same address.
+    private void PruneEmptyArchetypes(EntitiesFake world, IReadOnlyList<uint> entities)
+    {
+        lock (_lock)
+            if (_archetypes.Count == 0) return;
+        var live = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in entities)
+            if (world.ComponentsOf(e) is { } comps) live.Add(string.Join(',', comps));
+        lock (_lock)
+        {
+            List<string>? empty = null;
+            foreach (var key in _archetypes.Keys)
+                if (!live.Contains(key)) (empty ??= []).Add(key);
+            if (empty is null) return;
+            foreach (var key in empty)
+            {
+                var layout = _archetypes[key].Layout;
+                _archetypes.Remove(key);
+                _layouts.Remove(layout);
+                _freeLayouts.Push(layout);
+            }
         }
     }
 
@@ -361,6 +392,7 @@ internal sealed unsafe class SystemsState
         }
         if (programs.Count == 0 || harness.EntitiesFake is not { } world || !FakeTables.OnTickThread) return;
         var entities = world.Entities;
+        PruneEmptyArchetypes(world, entities);
         foreach (var p in programs)
         {
             if (!p.Runs) continue;

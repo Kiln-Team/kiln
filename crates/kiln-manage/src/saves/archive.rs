@@ -476,7 +476,7 @@ fn collect_kiln_sidecars(
                 }
             }
 
-            // File-per-world roots: kiln-worldtables (`kiln/data/worldtables/worlds/<id>.json`) and kiln-build-regions (`kiln/data/kiln.build/regions/<id>.json`)
+            // Both roots have <id>.json. Only regions also has a removed-prop file keyed by the save GUID.
             for (label, rel_root) in [
                 ("kiln-worldtables", "kiln/data/worldtables/worlds"),
                 ("kiln-build-regions", "kiln/data/kiln.build/regions"),
@@ -489,7 +489,11 @@ fn collect_kiln_sidecars(
                 entries.sort_by_key(|e| e.file_name());
                 for e in entries {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    if !matches_json(&name) {
+                    let removed_props = label == "kiln-build-regions"
+                        && name.strip_suffix(".removed-props.bin").is_some_and(|stem| {
+                            entity_guid.is_some_and(|guid| stem.eq_ignore_ascii_case(guid))
+                        });
+                    if !matches_json(&name) && !removed_props {
                         continue;
                     }
                     let path = e.path();

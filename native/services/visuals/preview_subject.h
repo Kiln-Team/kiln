@@ -11,7 +11,7 @@
 
 namespace kpw {
 
-enum User : uint32_t { kShape, kParts, kUsers };
+enum User : uint32_t { kShape, kParts, kStrands, kUsers };
 using Lost = void (*)();  // the mark can't be made any more; on a thread of the game's
 
 // False: a place in the game is missing on this build. Each user asks once, before it links anything.
@@ -25,5 +25,7 @@ KilnResult use(User user, bool on, Lost lost);
 bool produced(uintptr_t caller, const void* records, KilnCharEditorState* state);
 // Whether these records (the start of the preview's options) are that figure's. Reads them guarded; `faulted`: it could not.
 bool shows(const void* records, KilnCharEditorState* state, bool* faulted);
+// Current subject-marker link round (bumps whenever the last user releases the AppearancePrefix mark hook).
+uint32_t current_round();
 
 }  // namespace kpw

@@ -12,6 +12,7 @@ else a mod can do to the body: [player-body.md](player-body.md).
 | You want | You write |
 |---|---|
 | Bones of your own that swing and hang by themselves | a [bone set](#bone-sets) with `swing` |
+| Hair, beards, tails and ribbons with long lines of bones | a [bone set](#bone-sets) with `strands` ([strands.md](strands.md)) |
 | Bones of your own that you animate | a bone set and [clips](#clips) |
 | The player's own bones posed or animated over what the game plays | a clip without a set |
 | A bone turned, moved or sized from code | [`CharacterBones`](#code) |
@@ -65,6 +66,7 @@ place `(x, y, z)` in glTF is `(x, -z, y)` in Blender. Kiln turns it into the gam
   last one. Several lines are fine; a longer line isn't. The first bone sits where it hangs on the body.
 - End every line with a small tip bone at the very end of the mesh. glTF doesn't say how long a bone is, so without it the last
   piece has no end.
+- Long hair, beards and other long lines that should hang and swing: use [`strands`](strands.md) instead of `swing`.
 - By animation: put each clip in a file of its own with the same armature. Kiln samples it 30 times a second, from its first key to
   its last. A clip may turn, move and size bones, and may move your bones and the player's together.
 - A bone either swings or is animated, not both. Animate the first bones and let the ones behind them swing.
@@ -100,14 +102,22 @@ checks in the file and writes from it: [models.md](models.md#own-bones).
 | `name` | The set's name as players read it. Default: the block's name |
 | `model` | The `.glb` or `.gltf` with the player's bones and yours. Required |
 | `swing` | Lines of your bones the game swings by itself, 2 to 8 bones each: the fields of a [chain](models.md#assetsphysicsjson) (`rootJoint`, `tipJoint`, ..., `gravityScale`, `angleLimit`, `reach`, `inertia`, since 0.2.0-dev.33.42 [`wind`](models.md#wind-on-a-chain), and since 0.2.0-dev.33.43 `bendStiffnessTipScale`, `angleLimits`, `inertiaVertical`, `angularInertia`, `centrifugalInertia`, `friction`, `restCurvatureScale`, `stretchLimit`, `compressionLimit`) |
+| `strands`, `rest`, `female` | For lines of bones that Kiln's own hair solver moves: [Hair, beards, tails and ribbons that move](strands.md) |
 | `was` | The block's former name, after a rename |
 
 **Wearing it.** A worn look names the set it is weighted to with `bones`, by block name:
 `"look": { "model": "models/braid.glb", "bones": "braid" }`. The set is one of the same mod: another mod's models can't be
 cooked on it. A set whose bones **all swing** works wherever the player's own models
-do: armour, cosmetics, hair, beards and body parts. A set with bones that don't swing is worn as a body part with a place of its
+do: armour, cosmetics, hair, beards and body parts. A set with **`strands`** should work in those same game slots too (since
+0.2.0-dev.33.44, not yet seen in a real game). Any other set with bones that don't swing is worn as a body part with a place of its
 own ([cosmetics.md](cosmetics.md#parts-in-places-of-your-own-since-020-dev3334)); the game's own slots refuse it with an
 error. A glTF file is used with one set, or with none, everywhere it appears.
+
+### Strands
+
+Since 0.2.0-dev.33.44 a set can take `strands` instead of `swing`: Kiln's own solver then moves lines of 2 to 153 bones, for
+hair, beards, tails and ribbons. It has presets, a resting pose and colliders of its own. Everything about it is on its own page:
+[Hair, beards, tails and ribbons that move](strands.md).
 
 ## Clips
 
@@ -243,7 +253,8 @@ private void Opened(BoneClipStartedEvent e)
 ```
 
 **Lists.** `CharacterBones.Sets` and `CharacterBones.Clips` are every loaded mod's, with their display names, so another mod can
-offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`.
+offer or play them. A set's `Lines` (since 0.2.0-dev.33.42, mod API 0.2.82) are its swinging lines, each with its first and last bone and its `Wind`;
+since 0.2.0-dev.33.44 its `Strands` should list its strands (`RootBone`, `TipBone`, `Preset`), not yet seen in a real game.
 Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCapability)` (own bones) and
 `Capabilities.Is(CharacterBones.LayerCapability)` (the player's).
 
@@ -254,7 +265,7 @@ Ask whether this game draws them with `Capabilities.Is(CharacterBones.OwnBonesCa
 3. Code turns, in the order of the mod ids.
 4. [Proportions](../services/appearance.md#proportions-since-020-dev3334), then held items and slots, then the body.
 5. Your own bones: rest, clips, code.
-6. Swinging bones, which hang from the last moved one.
+6. Swinging bones and strands, which hang from the last moved one.
 
 **Two mods on one bone:** clips blend; for code turns the later one wins. `Of` shows both and Kiln logs it once.
 
@@ -281,9 +292,10 @@ Clips and turns are never saved. Removing the mod leaves nothing behind in a sav
 16 players with two sets each, about 0.2 to 0.3 ms of CPU time per frame, spread over the game's threads. A mod that uses none of this
 costs nothing.
 
-**Not covered:** a whole skeleton of your own with the game's animations; springs of your own (more than 8 bones in a line,
-changes while running); clips, turns and swinging in the game's
-character previews (inventory, creator, barber) and in the launcher's 3D preview. See [limits.md](limits.md).
+**Not covered:** a whole skeleton of your own with the game's animations; springs you program yourself; changes to a swinging
+line while running; clips, turns and `swing` in the game's
+character previews (inventory, creator, barber), and all of them in the launcher's 3D preview. [`strands`](strands.md) should
+move in the game's previews. See [limits.md](limits.md).
 
 The glider wing has its own model. Use [GliderWing](player-body.md#turn-a-glider) to turn it.
 For a one-shot cast on the player's arms, see [a casting clip](player-body.md#cast-with-an-animation-of-your-own).

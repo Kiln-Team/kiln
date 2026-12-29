@@ -257,7 +257,7 @@ fn check_with(path: &Path, manifest: &[ManifestEntry], max_size: u64, max_entrie
     if crate::modpack::check::claimed_entries(path).is_some_and(|n| n > max_entries as u64) {
         return Err(Error::new(ErrorCode::Refused, "The archive contains too many entries."));
     }
-    let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("not a readable zip: {e}")))?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| Error::new(ErrorCode::Parse, format!("not a readable zip: {}", crate::util::zip_says(&e))))?;
     if a.len() > max_entries {
         return Err(Error::new(ErrorCode::Refused, "The archive contains too many entries."));
     }

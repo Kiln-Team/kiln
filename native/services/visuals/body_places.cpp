@@ -109,7 +109,10 @@ struct Layout {
     uint32_t body_last;     // the last slot of a body part
 } g_lay{};
 std::atomic<bool> g_layout_ok{false};
+std::atomic<bool> g_layout_done{false};
 bool g_layout_tried = false;  // Pre only
+StrandHooks g_strand_hooks{};
+FigureStrandHooks g_figure_strand_hooks{};
 
 // The program's lists (written by the Pre before it asks for the wrap).
 struct Slot {
@@ -173,6 +176,7 @@ void fail(const char* why) {
     logf(KILN_LOG_WARN, "visuals: parts in mods' places are not drawn here: %s", why);
     report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, why);
     kbr::regions_fail(why);  // this stage raises their shapes too
+    if (g_strand_hooks.on_stage_unhealthy) g_strand_hooks.on_stage_unhealthy();
 }
 
 template <class T>
@@ -196,6 +200,8 @@ struct Live {
     const void* items = nullptr;
     const char* faulted = nullptr;  // the game's call that faulted: no other is made after it
     bool in_world = true;  // false: the figure of the character preview
+    const void* scene = nullptr;     // preview's RenderScene when !in_world
+    uint32_t current_base_pose = 0;  // character's normal 102-joint player pose (for strand-set REST placed parts)
     const PreviewItems* resolved = nullptr;
     kvis::seh::Fault fault;
 
@@ -284,8 +290,18 @@ struct Live {
         const Span one{&h, 1};
         call("InstanceSetVisibility", [&] { g_calls.visible(renderer, &one, kAllHidden, visible); });  // every view, as the game asks
     }
-    // A mod's own bones have their pose in the world's scene only.
-    uint32_t pose_for(uint32_t entity, uint32_t set) { return in_world ? kop::pose_for(entity, set) : 0; }
+    // A mod's own bones have their pose in the world's scene only, except strand sets: a strand-set placed part places
+    // its REST model on the normal 102-joint base pose while strand_slots / strand_figure swaps in the solved companion
+    // bound to the shared scene-local strand pose.
+    uint32_t pose_for(uint32_t entity, uint32_t set) {
+        if (!in_world) {
+            if (g_figure_strand_hooks.preview_pose_for)
+                return g_figure_strand_hooks.preview_pose_for(scene, set, current_base_pose);
+            return 0;
+        }
+        if (g_strand_hooks.is_strand_set && g_strand_hooks.is_strand_set(set)) return current_base_pose;
+        return kop::pose_for(entity, set);
+    }
     // The model the item names for a character with these fits. The game answers only for the item's own slot, which is
     // found by asking.
     bool item_model(uint32_t item, uint32_t blend, Guid* out) {
@@ -336,7 +352,9 @@ struct Pass {
     const Plan* plan;
     uint32_t left;  // characters with a list still to come in this slice
     bool begin;     // this step hasn't begun
+    bool strands;   // strand handoff wants every entity in this slice
     Live game;
+    void* scene = nullptr;
     bool have_scene = false;
 };
 
@@ -356,9 +374,11 @@ uint32_t added_of(uint32_t entity) {
 // The renderer and the registries hang off the program's singletons: read with the first row.
 bool scene_of(Pass& p, const uint64_t* iter) {
     uint32_t size = 0;
-    const auto scene = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.scene, &size));
+    void* const raw_scene = slot(p, iter, g_slots.scene, &size);
+    const auto scene = reinterpret_cast<uintptr_t>(raw_scene);
     const uintptr_t renderer = scene ? pointer(scene + g_cst.renderer) : 0;
     if (!renderer) return false;
+    p.scene = raw_scene;
     p.game.renderer = reinterpret_cast<void*>(renderer);
     p.game.scene = reinterpret_cast<const void*>(scene);
     p.game.models = reinterpret_cast<void*>(pointer(renderer + g_cst.models));
@@ -502,16 +522,48 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
     }
     const PlanEntity* planned = p.plan ? p.plan->find(entity) : nullptr;
     if (planned || g_raised.count(entity)) {
-        if (p.left) --p.left;
+        if (!p.strands && p.left) --p.left;
         Character c;
         const std::vector<Seen>* rows = nullptr;
         if (planned && character_of(p, iter, *planned, &c)) {
+            p.game.current_base_pose = c.pose;
             rows = &g_runner.step(*planned, c, p.game);
             if (p.game.faulted) return 1;
             say_missing(entity, *rows);
         }
         if (kbr::regions_active()) hide_regions(p, iter, planned, rows, entity);
     }
+    if (p.strands && !p.game.faulted && g_lay.last_models && g_strand_hooks.match_entity && g_strand_hooks.collect_entity) {
+        uint32_t eq_size = 0, tf_size = 0, tp_size = 0, setup_size = 0;
+        const auto equipment = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.equipment, &eq_size));
+        StrandEntityRaw raw{};
+        raw.entity = entity;
+        raw.runner = planned ? &g_runner : nullptr;
+        raw.equipment = equipment;
+        raw.equipment_size = eq_size;
+        raw.last_models_off = g_lay.last_models;
+        if (equipment && eq_size >= g_lay.equipment_end && g_strand_hooks.match_entity(raw)) {
+            const auto transform = reinterpret_cast<const uint8_t*>(slot(p, iter, g_slots.transform, &tf_size));
+            const auto teleport = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.teleport, &tp_size));
+            uint8_t jumped = 0;
+            const bool did_tp = teleport && tp_size > g_lay.teleported && read(teleport + g_lay.teleported, &jumped) && jumped != 0;
+            const auto setup = reinterpret_cast<uintptr_t>(slot(p, iter, g_slots.setup, &setup_size));
+            if (transform && tf_size >= g_lay.transform + kTransformBytes) raw.transform = transform + g_lay.transform;
+            raw.teleport = did_tp;
+            raw.setup = setup;
+            raw.setup_size = setup_size;
+            raw.renderer = p.game.renderer;
+            raw.gradients = p.game.gradients;
+            raw.handles_off = g_lay.handles;
+            raw.colors_off = g_lay.colors;
+            raw.blend_off = g_lay.blend;
+            raw.pose_off = g_lay.pose;
+            raw.hair_color_off = g_lay.hair_color;
+            raw.beard_color_off = g_lay.beard_color;
+            g_strand_hooks.collect_entity(raw);
+        }
+    }
+    if (p.strands && p.left) --p.left;
     return p.game.faulted || p.left == 0;
 }
 
@@ -531,19 +583,27 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
     {
         std::lock_guard lock(g_stage_mu);
         const std::shared_ptr<const Plan> plan = g_table.plan();
-        if (!plan && !g_runner.instances() && g_raised.empty() && g_leftover.empty()) return;
-        Pass pass{slice, plan.get(), 0, !g_runner.begun(slice->step), {}};
-        // most slices hold no character with a list: the ids are looked at before the program's iterator is set up
-        const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
-        for (uint32_t i = 0; (plan || !g_raised.empty()) && i < slice->count; ++i) {
-            uint32_t id = 0;
-            std::memcpy(&id, ids + size_t{i} * slice->entity_stride, sizeof id);
-            pass.left += (plan && plan->find(id)) || g_raised.count(id);
+        const bool strands_want = g_lay.last_models != 0 && g_strand_hooks.stage_wanted && g_strand_hooks.stage_wanted();
+        if (!plan && !g_runner.instances() && g_raised.empty() && g_leftover.empty() && !strands_want) return;
+        Pass pass{slice, plan.get(), 0, !g_runner.begun(slice->step), strands_want, {}, nullptr, false};
+        if (strands_want) {
+            pass.left = slice->count;
+        } else {
+            // most slices hold no character with a list: the ids are looked at before the program's iterator is set up
+            const auto* ids = reinterpret_cast<const uint8_t*>(slice->entity_ids);
+            for (uint32_t i = 0; (plan || !g_raised.empty()) && i < slice->count; ++i) {
+                uint32_t id = 0;
+                std::memcpy(&id, ids + size_t{i} * slice->entity_stride, sizeof id);
+                pass.left += (plan && plan->find(id)) || g_raised.count(id);
+            }
         }
         if (!pass.left && !pass.begin && g_leftover.empty()) return;
         if (pass.begin) g_makes = 0;
+        if (strands_want && g_strand_hooks.begin_slice) g_strand_hooks.begin_slice(slice);
         (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
         if (pass.game.faulted) say_fault(faulted, pass.game);
+        else if (strands_want && pass.have_scene && g_strand_hooks.finish_slice)
+            g_strand_hooks.finish_slice(slice, pass.scene, pass.game.renderer, pass.game.models, &g_makes, kMakesPerStep);
     }
     if (*faulted) fail(faulted);
 }
@@ -597,12 +657,14 @@ void resolve_layout() {
     // hidden regions need to know which model each slot draws; parts are drawn without it
     uint64_t last = 0;
     uint32_t last_size = 0;
-    if (kiln::game_enum::field(t, kEquipment, "lastModels", &last, &last_size) && last_size == kSlots * 16)
+    if (kiln::game_enum::field(t, kEquipment, "lastModels", &last, &last_size) && last_size == kSlots * 16 &&
+        last <= l.equipment_end && last_size <= l.equipment_end - last)
         l.last_models = static_cast<uint32_t>(last);
     else
         kbr::regions_fail("the game's reflection does not have RenderEquipment.lastModels as Kiln knows it on this build");
     g_lay = l;
     g_layout_ok.store(true, std::memory_order_release);
+    g_layout_done.store(true, std::memory_order_release);
 }
 
 constexpr uint32_t ecs_hash(std::string_view name) {  // a component's number: FNV-1a 32 of its qualified name
@@ -833,7 +895,8 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         has_leftover = !g_leftover.empty();
     }
     sync_wings(g_wings_wanted.load(std::memory_order_acquire));
-    if (g_table.wanted() || drawn || has_leftover) {
+    const bool strands_want = g_strand_hooks.stage_wanted && g_strand_hooks.stage_wanted();
+    if (g_table.wanted() || drawn || has_leftover || strands_want) {
         watch_first_person();
         if (!g_wrap) wrap();
     } else {
@@ -850,8 +913,11 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
     }
 }
 
-// Whether the Pre is needed: a character has a list, or the stage is still in to take things off.
-bool pre_wanted() { return g_ready.load(std::memory_order_acquire) && (g_table.wanted() || g_wrap || g_wings_wanted || g_wing_wrap); }
+// Whether the Pre is needed: a character has a list, strands want the stage, or the stage is still in to take things off.
+bool pre_wanted() {
+    return g_ready.load(std::memory_order_acquire) &&
+           (g_table.wanted() || g_wrap || g_wings_wanted || g_wing_wrap || (g_strand_hooks.stage_wanted && g_strand_hooks.stage_wanted()));
+}
 
 // The client world's thread, between steps: the Pre is subscribed when the first list comes and gone after the last.
 void KILN_CALL sync_pre(void*) {
@@ -875,7 +941,8 @@ void KILN_CALL sync_pre(void*) {
 // Any thread, after the table changed, and the Pre itself once it has nothing left to do.
 void sync_soon() {
     std::lock_guard lock(g_sync_mu);
-    const bool wanted = g_ready.load(std::memory_order_acquire) && (g_table.wanted() || g_wings_wanted);
+    const bool wanted = g_ready.load(std::memory_order_acquire) &&
+                        (g_table.wanted() || g_wings_wanted || (g_strand_hooks.stage_wanted && g_strand_hooks.stage_wanted()));
     if (g_posted || wanted == (g_pre_sub != 0)) return;
     g_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre, nullptr) == KILN_OK;
 }
@@ -1252,6 +1319,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
             c.entity = kPreviewCharacter;
             c.transform = f.transform;
             c.pose = p.pose == f.pose ? f.pose : 0;  // a new pose has no figure in it in its first update
+            game.current_base_pose = c.pose;
             c.hide = f.hide;
             c.raw_hide = f.worn_hide;
             c.blend = f.blend | planned->fits;
@@ -1323,5 +1391,71 @@ bool preview_has() {
 }
 
 uint32_t preview_gradient(const void* registry, uint32_t color) { return gradient_of(registry, color); }
+
+void set_strand_hooks(const StrandHooks* hooks) { g_strand_hooks = hooks ? *hooks : StrandHooks{}; }
+
+void set_figure_strand_hooks(const FigureStrandHooks* hooks) {
+    g_figure_strand_hooks = hooks ? *hooks : FigureStrandHooks{};
+}
+
+void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out) {
+    out.clear();
+    if (!renderer) return;
+    std::lock_guard lock(g_stage_mu);
+    const Preview& p = g_preview;
+    if (p.failed || p.renderer != renderer) return;
+    const auto* drawn = p.runner.drawn_of(kPreviewCharacter);
+    if (!drawn) return;
+    out.reserve(drawn->size());
+    for (const Runner::Drawn& d : *drawn) {
+        if (!d.handle || d.model.zero()) continue;
+        PreviewPlacedRef ref{};
+        ref.place = d.place;
+        ref.handle = d.handle;
+        d.model.put(ref.model);
+        ref.color[0] = d.color[0];
+        ref.color[1] = d.color[1];
+        ref.color[2] = d.color[2];
+        ref.gradient = d.gradient;
+        ref.visible = d.visible;
+        out.push_back(ref);
+    }
+}
+
+void wake_stage() { sync_soon(); }
+
+bool stage_healthy() {
+    if (!g_ready.load(std::memory_order_acquire) || g_off_thread.load(std::memory_order_acquire)) return false;
+    if (g_layout_done.load(std::memory_order_acquire) && (!g_layout_ok.load(std::memory_order_acquire) || !g_lay.last_models))
+        return false;
+    if (!g_wrap || !g_world || !g_world->game_wrap_info) return true;
+    KilnGameWrapInfo w{};
+    w.size = sizeof w;
+    if (g_world->game_wrap_info(g_wrap, &w) != KILN_OK) return true;
+    return w.state != KILN_WRAP_REFUSED && w.state != KILN_WRAP_REMOVED && w.disabled == KILN_WRAP_OK;
+}
+
+bool layout_resolved() { return g_layout_done.load(std::memory_order_acquire); }
+
+bool has_last_models() { return g_layout_ok.load(std::memory_order_acquire) && g_lay.last_models != 0; }
+
+// Recovery only. The game can keep rewriting visibility after our equipment stage stops.
+// Without a current ECS copy the caller still checks the full renderer handle generation.
+bool may_restore_slot(uint64_t session, uint32_t entity, uint32_t slot, uint32_t handle) {
+    if (slot >= kSlots || !has_last_models()) return false;
+    if (!g_world || !g_world->entity_open || !g_world->ecs_snapshot) return true;
+    KilnObjectRef ref{};
+    ref.size = sizeof ref;
+    if (g_world->entity_open(g_owner, g_owner, KILN_WORLD_CLIENT, session, entity, &ref) != KILN_OK) return true;
+    std::vector<uint8_t> eq(g_lay.equipment_end);
+    uint32_t n = 0, current = 0, hidden = 0;
+    if (g_world->ecs_snapshot(g_owner, &ref, ecs_hash("RenderEquipment"), eq.data(), g_lay.equipment_end, &n) != KILN_OK ||
+        n != eq.size()) return true;
+    const size_t pos = g_lay.handles + slot * sizeof current;
+    if (pos + sizeof current > n || g_lay.hide + sizeof hidden > n) return false;
+    std::memcpy(&current, eq.data() + pos, sizeof current);
+    std::memcpy(&hidden, eq.data() + g_lay.hide, sizeof hidden);
+    return current == handle && !(hidden & (1u << slot));
+}
 
 }  // namespace kpl

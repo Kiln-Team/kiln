@@ -70,5 +70,7 @@
     <ProjectReference Include="../Kiln.ModValues/Kiln.ModValues.csproj" Private="false" />
     <!-- WeaponStats.AttackSpeed is the item's factor of Kiln.ActionSpeed (Items/GearRuntime.cs) -->
     <ProjectReference Include="../Kiln.Combat/Kiln.Combat.csproj" Private="false" />
+    <!-- Single source of truth for preliminary strand presets and bounds (shared with tools/modelcook/cook/strands.py) -->
+    <EmbeddedResource Include="../../../tools/modelcook/cook/strand_presets.json" LogicalName="Kiln.strand_presets.json" Link="strand_presets.json" />
   </ItemGroup>
 </Project>

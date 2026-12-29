@@ -271,7 +271,7 @@ fn checked_zip_with_limit(path: &Path, max_packed: u64) -> Result<(zip::ZipArchi
     }
     let limit = crate::mod_size::expanded(packed);
     let mut a = zip::ZipArchive::new(file)
-        .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {e}", path.display())))?;
+        .map_err(|e| Error::new(ErrorCode::Parse, format!("{}: {}", path.display(), crate::util::zip_says(&e))))?;
     if a.len() > MAX_IMPORT_ENTRIES { return Err(entries()); }
     let mut names = std::collections::HashSet::with_capacity(a.len());
     let mut total = 0u64;

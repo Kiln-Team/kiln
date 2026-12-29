@@ -1,0 +1,173 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Strand-solved companion models in the game's equipment slots and placed parts (kiln.visuals strand_slots.cpp, since 0.2.0-dev.33.43): two scoped probes inside body/InstanceBindPose and body/InstanceSetVisibility capturing the model instance's bound pose handle (+0x130) and visibility view mask (+0x114). Reuses body/InstanceLookup, instance colours/gradient/blends, RenderScene pose store, model loading state, ownpose/{Create,Submit,Release}, and the equipment worker's instance calls. Static reads only; identical offsets and masked instruction bodies on all six measured clients (26430625, 27054636, 27063612, 27093864, 27234833, 27410447).",
+  "symbols": {
+    "@body/InstanceBindPose.pose": {
+      "comment": "Verifies both the read (+0xbf: lookup, null check, load [rax+pose], compare with ebx) and the write (+0x1ab: mov [rdi+pose], ebx before link/dirty call) of a model instance's bound pose handle in body/InstanceBindPose (27410447 0x114220).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceBindPose",
+            "size": 640
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 8B 80 {body/instance.pose:d32} 44 8B C0 3B C3 0F 84 ?? ?? ?? ?? 85 C0 0F 84"
+        },
+        {
+          "scope": {
+            "symbol": "body/InstanceBindPose",
+            "size": 640
+          },
+          "pattern": "48 8B CE 89 9F {body/instance.pose:d32} E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@body/InstanceSetVisibility.views": {
+      "comment": "Captures the model instance's visibility view mask (+0x114) inside body/InstanceSetVisibility (27410447 0x100c20): lookup, null test, load [rax+views], test r14b, OR or AND-NOT mask, skip if unchanged, then dirty-mark call.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/InstanceSetVisibility",
+            "size": 160
+          },
+          "pattern": "E8 ?? ?? ?? ?? 48 85 C0 74 ?? 8B 88 {body/instance.views:d32} 45 84 F6 74 ?? 44 8B C1 44 0B C6 EB ?? 44 8B C6 41 F7 D0 44 23 C1 44 3B C1 74 ?? 48 8B D0 48 8B CD E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body/instance.pose": {
+      "min_votes": 2,
+      "comment": "model instance: bound pose handle (u32, +0x130 on all six measured clients); read and written in body/InstanceBindPose"
+    },
+    "body/instance.views": {
+      "min_votes": 1,
+      "comment": "model instance: visibility view mask (u32, +0x114 on all six measured clients); read and masked in body/InstanceSetVisibility"
+    }
+  },
+  "features": {
+    "visuals.strands": {
+      "comment": "World strand-solved companion models in the game's 24 equipment slots and mods' placed parts: shows the companion on its own strand pose and hides the game's rest-model instance in the same render_equipment_models_ag2 visit, without writing any game slot array. Static disassembly across all six measured clients (26430625..27410447) confirms body/instance.pose (+0x130), body/instance.views (+0x114), body/InstanceLookup agreement in both functions, and all reused instance/pose/model-loading dependencies.",
+      "symbols": [
+        "body/InstanceBindPose",
+        "@body/InstanceBindPose.pose",
+        "body/InstanceSetVisibility",
+        "@body/InstanceSetVisibility.views",
+        "body/InstanceLookup",
+        "body/InstanceSetBlendShapes",
+        "body/InstanceSetTransforms",
+        "body/InstanceTeleport",
+        "body/InstanceSetColor",
+        "body/InstanceSetGradient",
+        "body/GradientLookup",
+        "visuals/CreateInstance",
+        "visuals/RemoveInstances",
+        "visuals/AcquireModel",
+        "visuals/ReleaseModel",
+        "ownpose/Create",
+        "ownpose/Submit",
+        "ownpose/Release",
+        "anim/PoseSubmit",
+        "@anim/PoseSubmit.shards",
+        "@anim/PoseSubmit.slot",
+        "@anim/PoseSubmit.record",
+        "@anim/PoseSubmit.count",
+        "@anim/PoseSubmit.start",
+        "@anim/PoseSubmit.locals",
+        "@anim/PoseSubmitThunk"
+      ],
+      "constants": [
+        "body/instance.pose",
+        "body/instance.views",
+        "body/instance.blend_count",
+        "body/instance.blend_entries",
+        "body/render.instances",
+        "body/slot.hair",
+        "body/slot.beard",
+        "visuals/scene.models",
+        "visuals/model.ready",
+        "visuals/model.mesh",
+        "visuals/models.meshes",
+        "visuals/meshes.stride",
+        "visuals/meshes.entries",
+        "visuals/meshes.generation",
+        "visuals/meshes.loads",
+        "visuals/meshes.waiting",
+        "visuals/meshes.error",
+        "anim/render_scene.poses",
+        "anim/scene.shard_shift",
+        "anim/scene.slot_mask",
+        "anim/scene.shard_count",
+        "anim/scene.shards",
+        "anim/scene.shard_size_shift",
+        "anim/scene.shard_slots",
+        "anim/scene.shard_entries",
+        "anim/scene.entry_stride",
+        "anim/scene.entry_pose",
+        "anim/pose.count",
+        "anim/pose.start",
+        "anim/scene.locals"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 152
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "body/instance.pose": 304,
+              "body/instance.views": 276,
+              "body/render.instances": 160
+            }
+          }
+        ]
+      }
+    }
+  }
+}

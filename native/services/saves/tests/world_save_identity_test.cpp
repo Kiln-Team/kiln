@@ -27,10 +27,11 @@ bool g_client = true;
 fs::path g_world_file, g_save_dir, g_local_dir = "local";
 std::vector<fs::path> g_steam_dirs{"first", "second"};
 uint16_t active_slot = 1;
+uint8_t active_guid = 1;
 template<class T> bool rd(uintptr_t, T* dest) { *dest = 0; return true; }
 uintptr_t save2_of(uintptr_t) { return 1; }
 bool read_save2(uintptr_t, uint8_t* guid, uint32_t* revision, uint16_t* slot) {
-    guid[0] = 1;
+    guid[0] = active_guid;
     *revision = 42;
     *slot = active_slot;
     return true;
@@ -53,7 +54,7 @@ void load(uint16_t slot) {
     g_loaded = false;
     loaded = {};
     on_load_observe({});
-    assert(loaded.world_guid[0] == 1 && loaded.revision == 42 && loaded.world_unix == g_st.world_unix);
+    assert(loaded.world_guid[0] == active_guid && loaded.revision == 42 && loaded.world_unix == g_st.world_unix);
 }
 
 int main() {
@@ -110,4 +111,10 @@ int main() {
     put(g_save_dir, file);
     load(1);
     assert(loaded.world_unix == file.unix_s && g_world_file == "dedicated/world0.ksd");
+    // Seeded status is what the newest header reports before loading a different, still unnamed world.
+    assert(g_st.has_guid && g_st.world_guid[0] == 1);
+    active_guid = 0;
+    load(2);
+    assert(!(loaded.flags & KILN_SAVE_EVENT_HAS_GUID));
+    assert(!g_st.has_guid && zero16(g_st.world_guid) && g_world_file == "dedicated/world1.ksd");
 }

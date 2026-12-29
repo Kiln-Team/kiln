@@ -8,6 +8,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Banner, Button, IconButton, Modal, Tabs, toast } from '../../ui';
 import { Undo2, Redo2 } from 'lucide-react';
 import { api } from '../src/platform.js';
+import { skills } from '../src/gamedata.js';
+import { gameTotal } from '../src/treecheck.js';
 import { t, useLanguage } from '../../i18n';
 import { dataHora, definirIdioma, assinarIdioma } from '../src/i18n.js';
 import { canSave, canUndo, canRedo, undo, redo, historyTitle, levelResetNote, startHistoryControls, discard, mutationsBlocked, openSave, readOnly, restoreBackup, saveModel, setModel, setStatus, startSession, useSession } from './session.js';
@@ -24,6 +26,13 @@ definirIdioma('en');
 
 export const TABS = [['char', 'editor.tabs.equipment'], ['inv', 'editor.tabs.inventory'], ['skills', 'editor.tabs.skills'], ['know', 'editor.tabs.knowledge'], ['storage', 'playerStorage.tab'], ['look', 'editor.tabs.appearance']];
 
+// A mod's cost is unknown even at level zero: the game charges a listed single-unlock node regardless of level.
+// Keep the warning beside Save across tabs, including after lowering the level or removing skill-point knowledge.
+function modPointsAtRisk(model, orig) {
+  return model.skills.some((s) => !skills.nodes[s.id]) && (model.skills !== orig.skills || model.level < orig.level
+    || (model.knowledge !== orig.knowledge && gameTotal(model) < gameTotal(orig)));
+}
+
 /** The page's one live sentence (the Deck screen says the same). */
 export function sayOf(s) {
   const { model, saves, running, dirty } = s;
@@ -35,6 +44,7 @@ export function sayOf(s) {
     : model.readOnly ? t('editor.page.cannotParse')
       : model.error ? t('editor.page.readOnlyNoSave')
       : running ? t('editor.page.gameOpen')
+        : dirty && modPointsAtRisk(model, s.orig) ? t('editor.skills.fromModsPointsNote')
         : dirty ? t('editor.page.unsaved')
           : t('editor.page.levelBackup', { n: model.level });
 }

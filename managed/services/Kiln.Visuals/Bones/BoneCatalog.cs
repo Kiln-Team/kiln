@@ -11,16 +11,25 @@ namespace Kiln;
 /// <param name="Wind">How much of the breeze moves it: 0 for none, 1 as the game's cloth is meant to look beside it.</param>
 public sealed record SwingingLine(string RootBone, string TipBone, double Wind);
 
+/// <summary>A strand of own bones driven by Kiln's hair and strand solver (<see cref="BoneSetInfo.Strands"/>). Not yet seen in a real game.</summary>
+/// <param name="RootBone">The first bone of the strand, as the glTF file has it.</param>
+/// <param name="TipBone">The last bone of the strand, below <paramref name="RootBone"/> along one branch.</param>
+/// <param name="Preset">The preset name it started from (from <c>strand_presets.json</c>, e.g. <c>hair</c>, <c>frontLock</c>, <c>beard</c>, <c>braid</c>, <c>tail</c>, <c>ribbon</c>, <c>chain</c>), or null when none was recorded.</param>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed record StrandInfo(string RootBone, string TipBone, string? Preset = null);
+
 /// <summary>A bone set of a loaded mod: the bones it adds to the player's skeleton (<see cref="CharacterBones.Sets"/>).
 /// Since 0.2.0-dev.33.34, not yet seen in a real game.</summary>
 public sealed class BoneSetInfo
 {
-    internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, IReadOnlyList<SwingingLine> lines, string displayName)
+    internal BoneSetInfo(string name, string mod, IReadOnlyList<string> bones, IReadOnlyList<SwingingLine> lines, string displayName,
+        IReadOnlyList<StrandInfo>? strands = null)
     {
         Name = name;
         Mod = mod;
         Bones = bones;
         Lines = lines;
+        Strands = strands ?? [];
         DisplayName = displayName;
     }
 
@@ -33,6 +42,9 @@ public sealed class BoneSetInfo
     /// <summary>The lines of its bones the game swings by itself, each with its wind (<see cref="Visuals.LineWindCapability"/> says whether
     /// this game can show it). Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     public IReadOnlyList<SwingingLine> Lines { get; }
+    /// <summary>The strands of its bones driven by Kiln's hair and strand solver. Empty when the set uses <see cref="Lines"/> or has no strands.
+    /// Not yet seen in a real game.</summary>
+    public IReadOnlyList<StrandInfo> Strands { get; }
     /// <summary>The set's name as players read it, never empty.</summary>
     public string DisplayName { get; }
     /// <summary><see cref="DisplayName"/>.</summary>
@@ -78,9 +90,11 @@ public sealed class BoneClipInfo
 /// <param name="Swinging">The own bones the game swings by itself: no clip and no turn moves them.</param>
 /// <param name="Cooked">The cooked <c>.kbones</c> file, "" where there is none (a dedicated server, an uncooked mod).</param>
 /// <param name="Lines">The swinging lines as the block gives them.</param>
+/// <param name="Strands">The strands as the block gives them, or as the cooked file has them (without a preset's name).</param>
+/// <param name="StrandModels">How many cooked models hang on the strands.</param>
 internal sealed record BoneSetEntry(string Mod, string Name, uint Number, string DisplayName, IReadOnlyList<string> Bones,
     IReadOnlyDictionary<string, int> Joints, IReadOnlySet<string> Swinging, string Cooked, string? Was = null,
-    IReadOnlyList<SwingingLine>? Lines = null)
+    IReadOnlyList<SwingingLine>? Lines = null, IReadOnlyList<StrandInfo>? Strands = null, int StrandModels = 0)
 {
     public string Full => $"{Mod}:{Name}";
 }
@@ -104,6 +118,11 @@ internal static class BoneCatalog
     private static readonly Dictionary<string, BoneClipEntry> ClipsByName = new(StringComparer.Ordinal);
     private static readonly Dictionary<uint, string> SetNumbers = new(), ClipNumbers = new();
     private static int _version;
+    private static volatile bool _figureStrands;
+
+    internal static bool FigureStrands => _figureStrands;
+
+    private static bool CookedStrands(BoneSetEntry set) => set.Cooked.Length != 0 && set.Strands is { Count: > 0 };
 
     /// <summary>Changes with every registration and removal.</summary>
     internal static int Version => Volatile.Read(ref _version);
@@ -133,9 +152,12 @@ internal static class BoneCatalog
     {
         lock (Gate)
         {
+            var replaced = SetsByName.GetValueOrDefault(e.Full);
             SetsByName[e.Full] = e;
             SetNumbers[e.Number] = e.Full;
             _version++;
+            if (CookedStrands(e)) _figureStrands = true;
+            else if (replaced is not null && CookedStrands(replaced)) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
     }
 
@@ -166,6 +188,7 @@ internal static class BoneCatalog
                 foreach (var k in table.Where(p => p.Value.StartsWith(prefix, StringComparison.Ordinal)).Select(p => p.Key).ToList())
                     table.Remove(k);
             if (sets.Count != 0 || clips.Count != 0) _version++;
+            if (_figureStrands && sets.Count != 0) _figureStrands = SetsByName.Values.Any(CookedStrands);
         }
         BoneRuntime.OnForgot(clips, [.. sets.Select(s => s.Number)]);
     }
@@ -179,6 +202,7 @@ internal static class BoneCatalog
             ClipsByName.Clear();
             SetNumbers.Clear();
             ClipNumbers.Clear();
+            _figureStrands = false;
             _version++;
         }
     }

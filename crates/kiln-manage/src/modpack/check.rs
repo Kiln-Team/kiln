@@ -746,7 +746,7 @@ impl Nested {
     /// declare (the reader then holds each to its size), and the count, with this pack's packages before it.
     fn admit(&mut self, pkg: &Path) -> std::result::Result<(), Shut> {
         let Limits { file, expanded, entries } = self.limits;
-        let unreadable = |e: zip::result::ZipError| Shut::Unreadable(e.to_string());
+        let unreadable = |e: zip::result::ZipError| Shut::Unreadable(crate::util::zip_says(&e));
         let too_many = || Shut::Limits(format!("the pack's packages hold more than {entries} entries"));
         let claimed = claimed_entries(pkg).ok_or_else(|| Shut::Unreadable("not a zip archive".into()))?;
         if self.entries.saturating_add(claimed) > entries {

@@ -68,8 +68,20 @@ struct Mesh {
     const uint8_t* preview = nullptr;
     uintptr_t locals = 0;
     std::shared_ptr<const Layer> of;
+    std::shared_ptr<const Thickness> thickness;
 };
 Mesh& g_mesh = *new Mesh();
+struct StrandMesh {
+    const uint8_t* preview = nullptr;
+    uint32_t pose_handle = 0;
+    uintptr_t locals = 0;
+    uint32_t total_joints = 0;
+    const uint16_t* own_parents = nullptr;
+    std::shared_ptr<const void> set_file;
+    std::shared_ptr<const Layer> of;
+    std::shared_ptr<const Thickness> thickness;
+};
+std::vector<StrandMesh>& g_strand_meshes = *new std::vector<StrandMesh>();
 
 std::mutex g_arm_mu;  // the links; taken before g_mu
 gf::Subscription& g_before = *new gf::Subscription();
@@ -95,6 +107,39 @@ void fail(const std::string& why) {
 void faulted() { fail("a read or write in the game faulted; the character preview shows the game's body"); }
 void link_disabled(KilnHandle) { faulted(); }
 
+// Caller holds g_mu. Rebuilds the published thickness table for the base pose and any live preview strand poses.
+void rebuild_thickness_locked() {
+    std::vector<Published<Thickness>::Row> rows;
+    const bool thick = g_now && g_now->sized && g_now->sizes.any_thickness();
+    if (thick) {
+        // A live slider can replace the layer between graph evaluation and PoseMatrices.
+        // Republish the matching base pose together with its extended poses.
+        if (g_mesh.locals && g_mesh.of != g_now) {
+            auto t = std::make_shared<Thickness>();
+            if (kbl::thickness_of(g_now->sizes, kbl::kJoints, nullptr, *t)) {
+                g_mesh.thickness = std::move(t);
+                g_mesh.of = g_now;
+            }
+        }
+        if (g_mesh.locals && g_mesh.of == g_now && g_mesh.thickness) rows.push_back({g_mesh.locals, g_mesh.thickness});
+        for (StrandMesh& sm : g_strand_meshes) {
+            if (!sm.locals) continue;
+            if (sm.of != g_now || !sm.thickness) {
+                auto t = std::make_shared<Thickness>();
+                if (!kbl::thickness_of(g_now->sizes, sm.total_joints, sm.own_parents, *t)) {
+                    sm.thickness.reset();
+                    sm.of.reset();
+                    continue;
+                }
+                sm.thickness = std::move(t);
+                sm.of = g_now;
+            }
+            rows.push_back({sm.locals, sm.thickness});
+        }
+    }
+    g_thickness.publish(rows);
+}
+
 // The pose the matrices of this figure are made from, where thickness goes: once for each shape and pose.
 void publish_mesh(const uint8_t* preview, const std::shared_ptr<const Layer>& shape) {
     const uint8_t* store = nullptr;
@@ -110,13 +155,13 @@ void publish_mesh(const uint8_t* preview, const std::shared_ptr<const Layer>& sh
     std::lock_guard lock(g_mu);
     if (g_now != shape) return;  // another shape came meanwhile: the next frame is its own
     if (g_mesh.preview == preview && g_mesh.locals == locals && g_mesh.of == shape) return;
-    g_mesh = {preview, locals, shape};
-    std::vector<Published<Thickness>::Row> rows;
+    std::shared_ptr<Thickness> t;
     if (locals) {
-        auto t = std::make_shared<Thickness>();
-        if (kbl::thickness_of(shape->sizes, record.joints, nullptr, *t)) rows.push_back({locals, std::move(t)});
+        t = std::make_shared<Thickness>();
+        if (!kbl::thickness_of(shape->sizes, record.joints, nullptr, *t)) t.reset();
     }
-    g_thickness.publish(rows);
+    g_mesh = {preview, locals, shape, std::move(t)};
+    rebuild_thickness_locked();
 }
 
 // ---- the links (the thread the game updates its preview on; the matrices: any) ----
@@ -134,9 +179,15 @@ void on_update(Update& ev) {
     // Invalid options release the pose. A new subject may also reuse it without changing the pose handle.
     if (!t_preview) {
         std::lock_guard lock(g_mu);
-        if (g_mesh.preview == ev.preview && t_round == g_round.load()) {
-            g_mesh = {};
-            g_thickness.publish({});
+        if (t_round == g_round.load()) {
+            bool changed = false;
+            if (g_mesh.preview == ev.preview) {
+                g_mesh = {};
+                changed = true;
+            }
+            const size_t removed = std::erase_if(
+                g_strand_meshes, [&](const StrandMesh& m) { return m.preview == ev.preview; });
+            if (changed || removed) rebuild_thickness_locked();
         }
     }
 }
@@ -228,8 +279,12 @@ void publish_shape(KilnOwner owner, std::shared_ptr<const Layer> shape) {
     const bool keep = g_shape_owner == owner && shape && shape->sizes.any_thickness();
     g_shape_owner = shape ? owner : 0;
     g_now = std::move(shape);
-    if (keep) return;
+    if (keep) {
+        if (!g_strand_meshes.empty()) rebuild_thickness_locked();
+        return;
+    }
     g_mesh = {};
+    g_strand_meshes.clear();
     g_thickness.publish({});
 }
 
@@ -275,6 +330,58 @@ KilnResult KILN_CALL preview_set(KilnOwner owner, float height, const KilnBoneSi
 }
 
 bool preview_draws() { return g_can.load(); }
+
+bool preview_thickness(const void* preview, float out[102]) {
+    if (!preview || !out || !g_on.load(std::memory_order_acquire)) return false;
+    Sizes sizes{};
+    {
+        std::lock_guard lock(g_mu);
+        if (!g_now || !g_now->sized || !g_now->sizes.any_thickness()) return false;
+        if (g_mesh.preview && g_mesh.preview != static_cast<const uint8_t*>(preview)) return false;
+        sizes = g_now->sizes;
+    }
+    Thickness t{};
+    if (!kbl::thickness_of(sizes, kbl::kJoints, nullptr, t)) return false;
+    std::memcpy(out, t.factor, size_t{kbl::kJoints} * sizeof(float));
+    return true;
+}
+
+void publish_preview_pose_thickness(const void* preview, uint32_t pose_handle, uintptr_t locals_at, uint32_t total_joints,
+                                    const uint16_t* own_parents, std::shared_ptr<const void> set_file) {
+    if (!preview || !pose_handle || !locals_at || total_joints < kbl::kJoints || total_joints > kbl::kMaxJoints ||
+        !g_on.load(std::memory_order_acquire))
+        return;
+    const auto* pv = static_cast<const uint8_t*>(preview);
+    std::lock_guard lock(g_mu);
+    if (!g_now || !g_now->sized || !g_now->sizes.any_thickness()) return;
+    if (g_mesh.preview && g_mesh.preview != pv) return;
+    for (StrandMesh& sm : g_strand_meshes) {
+        if (sm.preview == pv && sm.pose_handle == pose_handle) {
+            if (sm.locals == locals_at && sm.total_joints == total_joints && sm.set_file == set_file && sm.of == g_now)
+                return;
+            sm.locals = locals_at;
+            sm.total_joints = total_joints;
+            sm.own_parents = own_parents;
+            sm.set_file = std::move(set_file);
+            sm.of.reset();
+            sm.thickness.reset();
+            rebuild_thickness_locked();
+            return;
+        }
+    }
+    g_strand_meshes.push_back({pv, pose_handle, locals_at, total_joints, own_parents, std::move(set_file), {}, {}});
+    rebuild_thickness_locked();
+}
+
+void clear_preview_pose_thickness(const void* preview, uint32_t pose_handle) {
+    if (!preview) return;
+    const auto* pv = static_cast<const uint8_t*>(preview);
+    std::lock_guard lock(g_mu);
+    const size_t removed = std::erase_if(g_strand_meshes, [&](const StrandMesh& sm) {
+        return sm.preview == pv && (!pose_handle || sm.pose_handle == pose_handle);
+    });
+    if (removed) rebuild_thickness_locked();
+}
 
 void preview_ready(const KilnCapsApi* caps, const Shared& shared) {
     g_caps = caps;

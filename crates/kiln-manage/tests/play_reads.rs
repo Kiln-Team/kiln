@@ -51,7 +51,10 @@ struct RefContent {
 }
 
 fn ref_zip_error(e: zip::result::ZipError) -> Error {
-    Error::new(ErrorCode::Parse, format!(".kiln: {e}"))
+    // the one text that changed on purpose: a download that stopped early (`util::zip_says`)
+    let words = e.to_string();
+    let words = if words.contains("EOCD") { "this file is incomplete or damaged, download it again" } else { &words };
+    Error::new(ErrorCode::Parse, format!(".kiln: {words}"))
 }
 
 fn ref_fold_name(rel: &str) -> String {

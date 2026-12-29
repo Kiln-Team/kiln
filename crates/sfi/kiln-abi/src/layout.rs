@@ -7290,7 +7290,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesStatus, wanted) == 16);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesStatus, poses) == 20);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesStatus, refused) == 24);
-    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesApi>() == 72);
+    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesRestJoint>() == 40);
+    assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesRestJoint>() == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesRestJoint, orientation) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesRestJoint, position) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesRestJoint, scale) == 28);
+    assert!(core::mem::size_of::<crate::services::kiln_own_bones::KilnOwnBonesApi>() == 80);
     assert!(core::mem::align_of::<crate::services::kiln_own_bones::KilnOwnBonesApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_sets) == 8);
@@ -7301,6 +7306,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, drawn) == 48);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, clear_owner) == 56);
     assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, status) == 64);
+    assert!(core::mem::offset_of!(crate::services::kiln_own_bones::KilnOwnBonesApi, set_player_rest) == 72);
     assert!(core::mem::size_of::<crate::services::kiln_pacing::KilnPacingLoopWait>() == 24);
     assert!(core::mem::align_of::<crate::services::kiln_pacing::KilnPacingLoopWait>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_pacing::KilnPacingLoopWait, size) == 0);

@@ -692,7 +692,7 @@ pub(crate) fn open_pack_zip(zip_file: &Path) -> Result<zip::ZipArchive<std::fs::
         return Err(many());
     }
     let f = std::fs::File::open(zip_file).map_err(crate::util::io_at(zip_file, "opening"))?;
-    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {e}", zip_file.display())))?;
+    let mut a = zip::ZipArchive::new(f).map_err(|e| err(ErrorCode::Parse, format!("{}: {}", zip_file.display(), crate::util::zip_says(&e))))?;
     if a.len() > MAX_ENTRIES {
         return Err(many());
     }

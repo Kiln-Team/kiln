@@ -35783,6 +35783,44 @@
       ],
       "returns": "void",
       "notes": "Only the direct scene reset caller gets a per-call span with additional kept boxes. After releases the span on return or unwind."
+    },
+    {
+      "id": "build.sceneChunkLoadStep",
+      "displayName": "Load Scene Chunk Placements Step",
+      "side": "both",
+      "thread": "any",
+      "symbol": "build/SceneChunkLoadStep",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "build.prop_reset_keep",
+      "doc": "Loads up to *budget baked placements of a server SceneChunk from its SceneEntityChunkResource, skipping placements whose destroyed bit is set (native/services/build/removed_props.cpp).",
+      "params": [
+        {
+          "name": "worldCtx",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "sceneChunk",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "sceneAsset",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "budget",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "u8",
+      "notes": "Before-hook runs only at cursor 0 when Kiln has removed-prop records for this chunk: verifies each record's template GUID and position against sceneAsset and sets its destroyed bit before any placement spawns (deferring by one step with a zero budget on first load after boot so the game allocates the bitset first)."
     }
   ]
 }

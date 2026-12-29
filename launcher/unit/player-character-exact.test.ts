@@ -115,7 +115,7 @@ for (const path of fixtureRoot ? files(fixtureRoot) : ['real character snapshots
     const save = await sv2c.parse(readFileSync(path), (b: Uint8Array) => zstdDecompressSync(b), ['player_character']);
     const pc = save.blocks.find((b: any) => b.name === 'player_character');
     const c = readExactCharacter(pc.payload, pc.head.readUInt32LE(10));
-    const old = readCharacter(pc.payload, (n: number) => Object.hasOwn(items, n), (n: number) => Object.hasOwn(skills.nodes, n), (n: number) => equipmentSlots.has((items as any)[n]?.slot)).character;
+    const old = readCharacter(pc.payload, (n: number) => Object.hasOwn(items, n), (n: number) => Object.hasOwn(skills.nodes, n), (n: number) => equipmentSlots.has((items as any)[n]?.slot), c.version).character;
     expect(c.equipment.filter(Boolean)).toEqual(old.equipment);
     expect(c.main).toEqual(old.main); expect(c.extra).toEqual(old.extra);
     expect(writeExactCharacter(c)).toEqual(pc.payload);
