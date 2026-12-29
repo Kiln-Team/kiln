@@ -118,7 +118,9 @@ error. A glTF file is used with one set, or with none, everywhere it appears.
 Available in the next patch (`KILNX037`), not yet seen in a real game; the full authoring guide comes later. A `boneSets` block
 (or `boneSet` step in `assets/cook.json`) should take `strands` beside `swing` (never both on one set) to drive chains of 2 to
 153 own bones with Kiln's own hair and strand solver. A strand may hang on a player bone, a static own bone, or a bone of an
-earlier strand in the same list (put the carrying strand first). Every bone along a strand must carry weight on the mesh.
+earlier strand in the same list (put the carrying strand first). Bones of a strand without weight are allowed (for example a root
+inside the scalp, a tip past the mesh, coarse LODs, or hat variants); the cook warns only if an entire strand carries no weight
+on any model that uses the set.
 
 ```jsonc
 // blocks/bones.json

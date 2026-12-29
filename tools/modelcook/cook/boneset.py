@@ -283,12 +283,6 @@ class OwnSet:
             "name": self.full, "number": self.number, "hash": hashlib.sha256(self.file()).hexdigest(),
             "swingsOnly": False, "hasStrands": True, "source": S._norm_guid(source_guid),
         }
-        bodies = self._effective_bodies()
-        body = bodies[1] if (female and self.has_female) else bodies[0]
-        t.strand_bones = tuple(
-            (idx, f"{s.root_joint}..{s.tip_joint}", chain)
-            for idx, (s, chain) in enumerate(zip(body.strands, body.strand_chains))
-        )
         t.strand_companion = True
         return t
 
