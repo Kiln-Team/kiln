@@ -937,7 +937,7 @@ internal static class BoneStrands
         IReadOnlyList<(Guid Source, Guid Companion)> routes,
         IReadOnlyList<(byte Kind, byte Index)>? supports = null,
         IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)>? bindPose = null,
-        (IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> Rest,
+        (IReadOnlyList<((float X, float Y, float Z) Pos, (float X, float Y, float Z, float W) Rot)> RestPose,
             IReadOnlyList<StrandBlock> Strands,
             IReadOnlyList<(byte Kind, byte Index)>? Supports)? female = null)
     {
@@ -1036,7 +1036,7 @@ internal static class BoneStrands
             var rest0 = bones.Select(b => (b.Pos, b.Rot)).ToArray();
             var bind = bindPose ?? rest0;
             var bodies = new List<Kst1BodyInput>(2) { BuildBody(rest0, strands, supports) };
-            if (female is { } fem) bodies.Add(BuildBody(fem.Rest, fem.Strands, fem.Supports));
+            if (female is { } fem) bodies.Add(BuildBody(fem.RestPose, fem.Strands, fem.Supports));
             ms.Write(EncodeKst1(bind, bodies, routes));
         }
         return ms.ToArray();
