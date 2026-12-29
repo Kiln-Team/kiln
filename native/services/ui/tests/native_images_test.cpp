@@ -212,9 +212,9 @@ struct Rig {
     knimg::Core c{f};
     Widget w{0x5000};
     knimg::Frame frame;
-    Rig() {
+    explicit Rig(uint64_t initial_world = 77) {
         c.set_available(true, "");
-        c.world(77);
+        if (initial_world != 0) c.world(initial_world);
         frame.owner = f.owner;
         frame.heap_limit = 64ull << 20;
     }
@@ -510,8 +510,51 @@ void test_out_of_memory() {
     CHECK(r.f.violations == 0 && q.f.violations == 0 && t.f.violations == 0);
 }
 
-// 7. a world change drops every key; no world: Deferred/NotReady
+// 7. main menu (no world) works, and every session change (menu <-> world, world <-> world) drops every key cleanly
 void test_world() {
+    // fresh startup at the main menu (world_ == 0): supply, upload and resolve succeed without a world
+    Rig m(0);
+    const KilnHandle mp = m.pool();
+    uint32_t why = 0;
+    CHECK(m.supply(mp, 1, 8, 8, 0x11223344, &why) == knimg::kAccepted && why == knimg::kWhyNone);
+    m.step(2);
+    const auto menu_use = m.use(mp, 1);
+    CHECK(menu_use.state == KILN_NIMG_READY && menu_use.ui_id != 0 && m.f.allocs == 1 && m.f.uploads == 1);
+    // menu -> world: keys drop without a game call, epoch moves, GPU image retires via clock and is reused in world
+    const int menu_calls = m.f.calls;
+    m.c.world(77);
+    CHECK(m.f.calls == menu_calls);
+    const auto after_enter = m.use(mp, 1);
+    CHECK(after_enter.state == KILN_NIMG_MISSING && after_enter.epoch != menu_use.epoch);
+    m.step(4);
+    m.c.ui_frame();
+    CHECK(m.c.free_images() == 1);
+    CHECK(m.supply(mp, 1, 8, 8, 0x22334455, &why) == knimg::kAccepted);
+    m.step(2);
+    const auto world_use = m.use(mp, 1);
+    CHECK(world_use.state == KILN_NIMG_READY && m.f.allocs == 1 && m.f.uploads == 2);
+    // world -> menu: keys drop again, epoch moves, and main-menu supply works again without leaking
+    m.c.world(0);
+    const auto back_menu = m.use(mp, 1);
+    CHECK(back_menu.state == KILN_NIMG_MISSING && back_menu.epoch != world_use.epoch);
+    m.step(4);
+    m.c.ui_frame();
+    CHECK(m.c.free_images() == 1);
+    CHECK(m.supply(mp, 2, 8, 8, 0x33445566, &why) == knimg::kAccepted && why == knimg::kWhyNone);
+    m.step(2);
+    CHECK(m.use(mp, 2).state == KILN_NIMG_READY && m.f.allocs == 1 && m.f.uploads == 3);
+    // drop at next transition and let housekeeping release all unused GPU images back to the game
+    m.c.world(78);
+    CHECK(m.use(mp, 2).state == KILN_NIMG_MISSING);
+    m.step(4);
+    CHECK(m.c.free_images() == 1);
+    m.step(int(knimg::kFreeFrames) + 2);
+    m.c.ui_frame();
+    m.step(1);
+    CHECK(m.c.images() == 0 && m.f.live.empty() && m.f.ids.empty());
+    CHECK(m.f.violations == 0);
+
+    // multi-pool world -> menu -> world -> world transitions
     Rig r;
     const KilnHandle p = r.pool(), p2 = r.pool(8);
     r.supply(p, 1, 8, 8);
@@ -523,12 +566,17 @@ void test_world() {
     r.c.world(0);  // left the world: no game call
     CHECK(r.f.calls == calls);
     CHECK(r.use(p, 1).state == KILN_NIMG_MISSING && r.use(p2, 2).state == KILN_NIMG_MISSING && r.use(p, 3).state == KILN_NIMG_MISSING);
-    uint32_t why = 0;
-    CHECK(r.supply(p, 1, 8, 8, 1, &why) == knimg::kDeferred && why == knimg::kNotReady);
     r.step(4);
     r.c.ui_frame();
     CHECK(r.c.free_images() == 2 && r.f.uploads == 2);
-    r.c.world(78);  // another world: the pools stay
+    // at the main menu (world 0), supplies are accepted and reuse the kept images
+    CHECK(r.supply(p, 1, 8, 8, 1, &why) == knimg::kAccepted && why == knimg::kWhyNone);
+    r.step(2);
+    CHECK(r.use(p, 1).state == KILN_NIMG_READY && r.f.allocs == 2);
+    r.c.world(78);  // another world: keys drop, pools stay
+    CHECK(r.use(p, 1).state == KILN_NIMG_MISSING);
+    r.step(4);
+    r.c.ui_frame();
     CHECK(r.supply(p, 1, 8, 8) == knimg::kAccepted);
     r.step(2);
     CHECK(r.use(p, 1).state == KILN_NIMG_READY && r.f.allocs == 2);  // reused a kept image

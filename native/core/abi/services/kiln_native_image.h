@@ -17,10 +17,11 @@
  *    use stamped), PENDING while the newest copy uploads, or MISSING. It never draws.
  *  - Keys are the caller's (0 is none) and immutable (v1): supplying a key held in any state (waiting, uploading or
  *    READY) again answers accepted and changes nothing (no copy, no upload). release it first to change it.
- *  - Keys are dropped (resolve answers MISSING) at a client world change, when the game's render-graph owner changes,
- *    at eviction (only when the game cannot make another image or UI id), when their copy cannot land (the game's
- *    Upload gave no memory, or the game makes no image and none of Kiln's can go) and with their pool (pool_destroy,
- *    or its owner retiring). The caller supplies a dropped key again; that is how a failed upload is reported back.
+ *  - Keys are dropped (resolve answers MISSING) at any client session change (menu <-> world or world <-> world), when
+ *    the game's render-graph owner changes, at eviction (only when the game cannot make another image or UI id), when
+ *    their copy cannot land (the game's Upload gave no memory, or the game makes no image and none of Kiln's can go)
+ *    and with their pool (pool_destroy, or its owner retiring). Supplying works at the main menu (no world) as well as
+ *    in a world. The caller supplies a dropped key again; that is how a failed upload is reported back.
  *  - Epoch: every resolve answer carries the service's epoch (KilnNativeImageUse.epoch, one number for all pools). It
  *    moves at a client world change, a render-graph owner change, the game destroying a UI image registry and the
  *    service going off after a fault; compare it for inequality (it wraps). A caller that sees it move treats every
