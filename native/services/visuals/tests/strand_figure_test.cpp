@@ -1826,9 +1826,18 @@ void test_lifecycle_world_isolation_no_strands_and_faults() {
         // Simulate scene allocation reused at the exact same address with a fresh pose_store!
         const int removes_before = ps_pv.scene.inst_removes;
         const int pose_rels_before = ps_pv.scene.pose_releases;
-        ps_pv.pose_store_id_val = ps_pv.pose_store_id() + 0x1000u;
-        ps_opt.valid = false;
-        ps_pv.update(ps_mgr, ps_game, snap_v2.get(), ps_opt, 0, 0);
+        ksf::BeforeInput ps_bi{};
+        ps_bi.preview = ps_pv.preview_id();
+        ps_bi.scene = ps_pv.scene_id();
+        ps_bi.renderer = ps_pv.renderer_id();
+        ps_bi.pose_store = ps_pv.pose_store_id() + 0x1000u;
+        ps_bi.models_mgr = &ps_models;
+        ps_bi.valid = false;
+        ps_bi.enabled = true;
+        ps_bi.marked_subject = true;
+        ps_bi.subject = ps_opt.subject;
+        const ksf::BeforeToken ps_tok = ps_mgr.on_before(ps_game, ps_bi);
+        CHECK(!ps_tok.accept);
         // Must NOT have called remove_instance or release_pose on the old scene's handles!
         CHECK(ps_pv.scene.inst_removes == removes_before);
         CHECK(ps_pv.scene.pose_releases == pose_rels_before);
