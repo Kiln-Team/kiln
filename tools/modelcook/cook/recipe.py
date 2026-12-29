@@ -768,7 +768,10 @@ def _bone_sets(doc, p, mod_dir, k, t):
     out, numbers = {}, {}
     for i, st in steps:
         name = st["name"]
-        where = st.get("from") or f"{Path(p).name}: step {i} (boneSet) {name}"
+        # Swing uses this string in its physics cache key. Preserve the original recipe label.
+        where = st.get("from") or f"step {i} (boneSet)"
+        if st.get("strands") and not st.get("from"):
+            where = f"{Path(p).name}: {where} {name}"
         if name in out:
             raise RecipeError(f"{where}: two steps name the bone set {name!r}")
         rest_path = None
