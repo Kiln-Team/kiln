@@ -301,8 +301,7 @@ public:
                         } else {
                             for (const Entry& e : parsed) {
                                 auto& cell_map = by_cell_[e.cell];
-                                auto [it, inserted] = cell_map.insert_or_assign(e.index, e);
-                                if (inserted) ++total_count_;
+                                if (cell_map.insert_or_assign(e.index, e).second) ++total_count_;
                             }
                             loaded = total_count_;
                         }
@@ -415,7 +414,7 @@ public:
         auto cit = by_cell_.find(cell);
         if (cit == by_cell_.end()) return;
         out.reserve(cit->second.size());
-        for (const auto& [_, e] : cit->second) out.push_back(e);
+        for (const auto& kv : cit->second) out.push_back(kv.second);
     }
 
     bool flush(std::string* err_out = nullptr) {
@@ -470,8 +469,8 @@ private:
     void collect_sorted(std::vector<Entry>& out) const {
         out.clear();
         out.reserve(total_count_);
-        for (const auto& [_, cmap] : by_cell_)
-            for (const auto& [__, e] : cmap) out.push_back(e);
+        for (const auto& cell_kv : by_cell_)
+            for (const auto& entry_kv : cell_kv.second) out.push_back(entry_kv.second);
     }
 
     uint32_t max_entries_ = kMaxRemovedProps;
