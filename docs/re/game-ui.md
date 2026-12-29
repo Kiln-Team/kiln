@@ -1850,7 +1850,7 @@ For where Kiln's equipment panel can stand (kiln#408). RVAs are 27410447's. Read
 
 ## The Esc-menu Hide HUD toggle (client 27410447; 26430625..27410447; static only) **[dis]**
 
-Investigated for Kiln's Hide HUD support (player BLESS report on 0.2.0-dev.33.42). RVAs are client 27410447's
+Investigated for Kiln's Hide HUD support (player BLESS report on 0.2.0-dev.33.42). Addresses below are VAs for client 27410447
 (`enshrouded.exe` sha256 `189a2b13…`); offsets verified across all six pinned client builds (`26430625`, `27054636`,
 `27063612`, `27093864`, `27234833`, `27410447`). Read from the exe files only; nothing run.
 
@@ -1858,19 +1858,22 @@ Investigated for Kiln's Hide HUD support (player BLESS report on 0.2.0-dev.33.42
   `keen::HudScreenType`: it stays 2 while the Esc menu is open and returns to 1 (`InGame`) on Resume.
 - **What the switch is.** `keen::g38_options::common::user::GameplaySettings.hideHUD` (`bool`, `+0x28` in
   `GameplaySettings`, `+0x1e8` in `UserSettings`), mirrored into the combined options snapshot stored in `GameUiData`:
-  - `GameUiData + ui/data.options_rev` (`u64`): snapshot revision (`0` until the first sync; incremented by the UI
-    snapshot sync at `0x14087f220` / `0x14087f341`). Every UI reader checks `options_rev > 0` before reading the
-    snapshot.
+  - The sync at `0x14087f220` copies options from app `+0x34420`, including the user block at `+0x34508`
+    (`0x14087f335`), then increments the revision at `+0x34818` (`0x14087f341`). The user block starts
+    `0xe8` bytes into this snapshot. Gameplay starts at user `+0x1c0` (copy at `0x140e61a38`).
+    Thus `0xe8 + 0x1c0 + 0x28 = 0xe8 + 0x1e8 = 0x2d0`.
+  - `GameUiData + ui/data.options_rev` (`u64`) is zero until a snapshot is ready. Both readers use
+    `cmp` and unsigned `cmovbe` against zero. A click writes the byte at `0x140cef669` before the call
+    at `0x140cef66f` queues the save. Read the byte on every valid frame, even at the same revision.
   - `GameUiData + ui/data.options`: combined options snapshot (`0x3f8` bytes).
   - `snapshot + ui/options.hide_hud` (`u8`): `0` = HUD shown, non-zero (`1`) = HUD hidden.
 - **Toggle in `SystemMenu` (`0x140cef5aa..0x140cef674`).** Opening the Esc menu requests a fresh options snapshot (UI
   command `0x1d`). The row shows loca tag `FbUiBundle + 0x8730` (`showHUD`) when the byte is non-zero, else `+0x8720`
   (`hideHUD`). Activating it negates `[snapshot + 0x2d0]` in place and queues UI command `0x1e` (`0x140857345`), which
   commits and serializes `UserSettings` (`0x140e630e0` -> `0x140e689b0`) and re-syncs the snapshot.
-- **Persistence and reset.** Because `hideHUD` is saved inside `UserSettings`, it is **kept** across closing and
-  reopening the Esc menu, opening other menus, returning to the Main Menu, changing worlds and restarting the game. It
-  resets only when the player clicks "Show HUD" or resets user settings to defaults (UI command `0x1f`, default
-  `false`).
+- **Persistence and reset.** `0x14085735e` passes the user block at app `+0x34508` to the settings writer.
+  The saved setting should survive menus, world changes and a restart with the same profile. "Show HUD" clears it.
+  Check restart and reset to defaults (command `0x1f`) in game. A static read cannot confirm a successful save.
 - **`PlayStateUi` (`0x140c70ec0`) opacity scope (`0x140c71abd..0x140c71c9e`).** Right before drawing play-HUD widgets,
   `PlayStateUi` loads `[UiApp] + ui/ui.data` (`GameUiData`), checks `[GameUiData + ui/data.options_rev] > 0`, reads
   `BYTE [GameUiData + ui/data.options + ui/options.hide_hud]`, and pushes an opacity scope (`0x140a43280(&[rbp+0x220],
@@ -1888,9 +1891,9 @@ Investigated for Kiln's Hide HUD support (player BLESS report on 0.2.0-dev.33.42
     and `ui/PlayHudClose` (`0x140c71d09`, where `kiln.map` draws map canvases before the outer `[rbp+0x228]` scope
     closes at `0x140c71d10`).
 - **Sigdb (`sigdb/symbols/client.d/ui.json`).** Probe `@ui/PlayStateUi.hide_hud` (scoped to `ui/PlayStateUi`, size
-  4096) captures the three optional constants below; `kiln.ui` (`native/services/ui/game.cpp`) and `kiln.map`
-  (`native/core/src/services/ui_map_canvas.cpp`) read them optionally so a build that lacks them logs once and keeps
-  existing behaviour.
+  4096) and `@ui/SystemMenu.hide_hud` (scoped to `ui/SystemMenuColumnOpened`, size 2048) must agree on
+  all three offsets. A missing probe or an invalid layout leaves the HUD visible and logs once at startup.
+  The shared reader in `native/core/src/services/ui_hide_hud.h` accepts only a byte of 1 as hidden.
 
 | Constant | `26430625` | `27054636` | `27063612` | `27093864` | `27234833` | `27410447` |
 |---|---|---|---|---|---|---|

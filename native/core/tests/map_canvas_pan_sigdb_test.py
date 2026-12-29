@@ -89,6 +89,8 @@ for fname, (fname_feature, measured, src) in mine.items():
     doc = parts[fname]
     feat = doc['features'][fname_feature]
     code = (ROOT / src).read_text()
+    if fname == 'map-canvas.json':
+        code += (ROOT / src).with_name('ui_hide_hud.h').read_text()
     used = set(re.findall(r'"((?:map|ui|menu)/[A-Za-z0-9_.]+)"', code))
     gated = set(feat['symbols']) | set(feat['constants'])
     optional = {'ui/data.options_rev', 'ui/data.options', 'ui/options.hide_hud'} if fname == 'map-canvas.json' else set()

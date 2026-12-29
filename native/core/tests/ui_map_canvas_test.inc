@@ -392,7 +392,7 @@ void measured() {
 
 uint64_t g_options_rev = 0;
 uint8_t g_options_hide_hud = 0;
-constexpr int64_t kTestOptionsRev = 0x100;
+constexpr int64_t kTestOptionsRev = 0x280;
 constexpr int64_t kTestOptions = 0x200;
 constexpr int64_t kTestHideHud = 0x20;
 
@@ -2250,8 +2250,11 @@ void hide_hud_toggle() {
     // Shown again on InGame (hide_hud == 0): both draw again cleanly.
     drawn.clear();
     g_hud = ctl::kInGame;
-    g_options_rev = 2;
-    g_options_hide_hud = 0;
+    g_options_hide_hud = 0xff;
+    frame(g);
+    CHECK(drawn.size() == 2, "hide_hud: invalid boolean fails open");
+    drawn.clear();
+    g_options_hide_hud = 0;  // same revision, before the next settings sync
     frame(g);
     CHECK(drawn.size() == 2 && info(h).state == KILN_MAP_CANVAS_DRAWN && info(h_all).state == KILN_MAP_CANVAS_DRAWN,
           "hide_hud: toggling off restores canvases cleanly");

@@ -94,7 +94,7 @@
     }
   },
   "declared": {
-    "symbols": 2843,
+    "symbols": 2844,
     "constants": 3077,
     "features": 591
   },
@@ -12653,6 +12653,7 @@
         "@ui/ScrollParamsInit.end": "static",
         "@ui/SlotAppearance.fields": "static",
         "@ui/SystemMenu.column": "static",
+        "@ui/SystemMenu.hide_hud": "static",
         "@ui/SystemMenuEntry.rect": "static",
         "@ui/TextGet.fields": "static",
         "@ui/UiSystemUpdate.metrics": "static",

@@ -22,7 +22,7 @@ void check(bool ok, const char* what) {
 
 struct FakeGameUiData {
     alignas(16) uint8_t bytes[0x1000]{};
-    static constexpr int64_t kOptionsRev = 0x400;
+    static constexpr int64_t kOptionsRev = 0x8f8;
     static constexpr int64_t kOptions = 0x500;
     static constexpr int64_t kHideHud = 0x2d0;
 
@@ -73,6 +73,17 @@ int main() {
     consts["ui/options.hide_hud"] = 0x20000;
     check(!resolve(cst, layout) && !layout.resolved, "out-of-range hide_hud offset is rejected");
 
+    consts["ui/options.hide_hud"] = 0;
+    check(!resolve(cst, layout), "zero flag offset rejected");
+    consts["ui/options.hide_hud"] = FakeGameUiData::kOptionsRev - FakeGameUiData::kOptions;
+    check(!resolve(cst, layout), "flag aliases the revision");
+    consts["ui/options.hide_hud"] = FakeGameUiData::kHideHud;
+    consts["ui/data.options_rev"] = 0x400;
+    check(!resolve(cst, layout), "revision precedes snapshot");
+    consts["ui/data.options_rev"] = FakeGameUiData::kOptionsRev + 1;
+    check(!resolve(cst, layout), "unaligned revision rejected");
+    consts["ui/data.options_rev"] = FakeGameUiData::kOptionsRev;
+
     // 3. Valid constants resolve cleanly.
     consts["ui/options.hide_hud"] = FakeGameUiData::kHideHud;
     check(resolve(cst, layout) && layout.resolved, "all three valid constants resolve");
@@ -83,6 +94,9 @@ int main() {
     // 4. options_rev == 0 guard: snapshot not synced yet -> false even if hide byte is 1.
     data.set(0, 1);
     check(!read(layout, data.ptr(), rd64_ok, rd8_ok), "options_rev == 0 treated as not hidden");
+
+    data.set(1, 0xff);
+    check(!read(layout, data.ptr(), rd64_ok, rd8_ok), "invalid boolean keeps the HUD visible");
 
     // 5. Guarded read failure (SEH catch equivalent) -> false cleanly without crash.
     data.set(1, 1);
@@ -112,7 +126,7 @@ int main() {
     // 8. Shown again in play (hideHUD == 0).
     check(!state.update(true, r1, KILN_UI_STATE_PLAY, KILN_UI_HUD_INGAME), "returning to InGame stays hidden");
     check(state.is_hidden() && state.is_hidden_in_play(), "closing menu restores hidden in_play");
-    data.set(2, 0);
+    data.set(1, 0);  // a click changes the byte before the next sync
     const bool r2 = read(layout, data.ptr(), rd64_ok, rd8_ok);
     check(!r2, "hideHUD == 0 reads false");
     check(state.update(true, r2, KILN_UI_STATE_PLAY, KILN_UI_HUD_INGAME), "clearing hideHUD reports transition");
