@@ -147,7 +147,7 @@ internal static partial class Compiler
     private const string PlayerSkeleton = "87b29df6-6518-43ef-9298-e3f85a6204b9";
 
     /// <summary>The bone set a file is cooked for (its side file's "boneSet") against the set the look names. One of the game's slots draws it on the player's normal pose, which has
-    /// only the player's bones: it takes a set whose own bones all swing by themselves.</summary>
+    /// only the player's bones: it takes a set whose own bones all swing by themselves, or a set driven by Kiln's strand solver.</summary>
     internal static void CheckWornBones(BlockContext ctx, string path, string file, string? bones, string owner, JsonElement? cooked, bool gameSlot)
     {
         var said = bones == null ? null : bones.Contains(':') ? bones : $"{owner}:{bones}";
@@ -155,10 +155,12 @@ internal static partial class Compiler
         if (!string.Equals(said, name, StringComparison.Ordinal))
             throw new BlockError(ctx.Block, path, $"{file} is cooked for {(name == null ? "no bone set" : $"the bone set {name}")}, and the look says {(said == null ? "none" : said)}: " +
                 "run kiln cook (a look in code says \"bones\" in its assets/cook.json step too)");
-        if (cooked is not { } set || !gameSlot || set.TryGetProperty("swingsOnly", out var only) && only.ValueKind == JsonValueKind.True) return;
+        if (cooked is not { } set || !gameSlot
+            || (set.TryGetProperty("swingsOnly", out var only) && only.ValueKind == JsonValueKind.True)
+            || (set.TryGetProperty("hasStrands", out var hasStrands) && hasStrands.ValueKind == JsonValueKind.True)) return;
         var still = set.TryGetProperty("notSwinging", out var list) && list.ValueKind == JsonValueKind.Array && list.GetArrayLength() > 0 ? list[0].GetString() : null;
         throw new BlockError(ctx.Block, path, $"{file} is on the bone set {name}, {(still == null ? "which has bones that do not swing" : $"whose bone {still} does not swing by itself")}: " +
-            "the game's own slots (armor, cosmetics, hair) take a set whose bones all swing. Give the bone a line under the set's \"swing\", or wear the model as a part in a place of your own (bodyParts with \"place\")");
+            "the game's own slots (armor, cosmetics, hair) take a set whose bones all swing or use strands. Give the bone a line under the set's \"swing\" or \"strands\", or wear the model as a part in a place of your own (bodyParts with \"place\")");
     }
 
     private static void WarnWorn(BlockContext ctx, Lowered low, string text)

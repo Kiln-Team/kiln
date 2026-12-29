@@ -2203,6 +2203,14 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
                 out.push(d);
             }
         }
+        if tool == "modelcook" && op == "boneSet" {
+            if let Some(strands) = s.get("strands") {
+                check_strand_list(out, &f.display, strands, &format!("/steps/{i}/strands"));
+            }
+            if let Some(fem_strands) = s.get("female").and_then(|fem| fem.get("strands")) {
+                check_strand_list(out, &f.display, fem_strands, &format!("/steps/{i}/female/strands"));
+            }
+        }
         if tool == "soundcook" {
             if let Some(nm) = s.get("name")
                 && let Some(name) = nm.as_str()
@@ -3449,6 +3457,14 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
                 texts_need_english(out, file, eternal, &format!("{ptr}/eternal"), "an eternal spell", english);
             }
         }
+        "boneSets" => {
+            if let Some(strands) = n.get("strands") {
+                check_strand_list(out, file, strands, &format!("{ptr}/strands"));
+            }
+            if let Some(fem_strands) = n.get("female").and_then(|fem| fem.get("strands")) {
+                check_strand_list(out, file, fem_strands, &format!("{ptr}/female/strands"));
+            }
+        }
         _ => {}
     }
     for member in obj {
@@ -3466,6 +3482,99 @@ fn block_relations(out: &mut Out, file: &str, n: &Node, kind: &str, ptr: &str) {
             _ => key,
         };
         block_relations(out, file, &member.value, child_kind, &format!("{ptr}/{}", ptr_seg(key)));
+    }
+}
+
+/// Semantic rules for a bone set's `strands` list (shared by blocks/*.json `boneSets` and assets/cook.json `boneSet` steps):
+/// root != tip, no duplicate (root, tip) pair, capsule ends share radius and don't collapse on the same joint, and at most 32
+/// distinct custom colliders across the set (or 16 when any strand uses "body").
+fn check_strand_list(out: &mut Out, file: &str, strands: &Node, ptr: &str) {
+    let Some(items) = strands.as_array() else { return };
+    let canon_bits = |v: f64| -> u64 { (if v == 0.0 { 0.0 } else { v }).to_bits() };
+    let mut pairs: HashMap<(String, String), usize> = HashMap::new();
+    let mut distinct_cols: HashSet<(u8, String, String, u64, u64, u64, u64, u64, u64, u64)> = HashSet::new();
+    let mut any_body = false;
+    for (i, st) in items.iter().enumerate() {
+        let sptr = format!("{ptr}/{i}");
+        if st.get("colliders").is_none_or(|c| c.as_str() == Some("body")) {
+            any_body = true;
+        }
+        if let (Some(root), Some(tip)) = (st.str_of("rootJoint"), st.str_of("tipJoint"))
+            && !root.is_empty()
+            && !tip.is_empty()
+        {
+            if root == tip {
+                let at = st.get("tipJoint").unwrap_or(st);
+                out.push(Diagnostic::new(file, codes::SCHEMA_RULE, at.span, &format!("tipJoint \"{tip}\" is the root too: a strand has 2 to 153 bones"))
+                    .pointer(&format!("{sptr}/tipJoint")));
+            } else if let Some(&first) = pairs.get(&(root.to_string(), tip.to_string())) {
+                out.push(Diagnostic::new(file, codes::SCHEMA_RULE, st.span, &format!("the strand \"{root}\" to \"{tip}\" is already declared at strands[{first}]"))
+                    .pointer(&sptr));
+            } else {
+                pairs.insert((root.to_string(), tip.to_string()), i);
+            }
+        }
+        if let Some(cols) = st.get("colliders").and_then(Node::as_array) {
+            for (ci, c) in cols.iter().enumerate() {
+                let cptr = format!("{sptr}/colliders/{ci}");
+                match c.str_of("type") {
+                    Some("sphere") => {
+                        if let (Some(x), Some(y), Some(z), Some(r), Some(j)) = (
+                            c.get("x").and_then(Node::as_f64),
+                            c.get("y").and_then(Node::as_f64),
+                            c.get("z").and_then(Node::as_f64),
+                            c.get("radius").and_then(Node::as_f64),
+                            c.str_of("joint"),
+                        ) {
+                            distinct_cols.insert((0, j.to_string(), j.to_string(), canon_bits(x), canon_bits(y), canon_bits(z), canon_bits(x), canon_bits(y), canon_bits(z), canon_bits(r)));
+                        }
+                    }
+                    Some("capsule") => {
+                        if let (Some(a), Some(b)) = (c.get("a"), c.get("b"))
+                            && let (Some(ax), Some(ay), Some(az), Some(ar), Some(aj)) = (
+                                a.get("x").and_then(Node::as_f64),
+                                a.get("y").and_then(Node::as_f64),
+                                a.get("z").and_then(Node::as_f64),
+                                a.get("radius").and_then(Node::as_f64),
+                                a.str_of("joint"),
+                            )
+                            && let (Some(bx), Some(by), Some(bz), Some(br), Some(bj)) = (
+                                b.get("x").and_then(Node::as_f64),
+                                b.get("y").and_then(Node::as_f64),
+                                b.get("z").and_then(Node::as_f64),
+                                b.get("radius").and_then(Node::as_f64),
+                                b.str_of("joint"),
+                            )
+                        {
+                            if canon_bits(ar) != canon_bits(br) {
+                                let at = b.get("radius").unwrap_or(b);
+                                out.push(Diagnostic::new(file, codes::SCHEMA_RULE, at.span, "both ends of a strand capsule must have the same radius")
+                                    .pointer(&format!("{cptr}/b/radius")));
+                            }
+                            let dist = ((ax - bx).powi(2) + (ay - by).powi(2) + (az - bz).powi(2)).sqrt();
+                            if aj == bj && dist <= 1e-6 {
+                                out.push(Diagnostic::new(file, codes::SCHEMA_RULE, c.span, "both ends of the capsule are at one point on the same joint: make it a sphere")
+                                    .pointer(&cptr));
+                            }
+                            distinct_cols.insert((1, aj.to_string(), bj.to_string(), canon_bits(ax), canon_bits(ay), canon_bits(az), canon_bits(bx), canon_bits(by), canon_bits(bz), canon_bits(ar)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    let col_limit = if any_body { 16 } else { 32 };
+    if distinct_cols.len() > col_limit {
+        let msg = if any_body {
+            format!(
+                "{} distinct custom colliders across the set: when any strand uses \"body\", the solver's 32 collider slots leave at most 16 for a set's own colliders",
+                distinct_cols.len()
+            )
+        } else {
+            format!("{} distinct custom colliders across the set: at most 32 are supported", distinct_cols.len())
+        };
+        out.push(Diagnostic::new(file, codes::SCHEMA_RULE, strands.span, &msg).pointer(ptr));
     }
 }
 

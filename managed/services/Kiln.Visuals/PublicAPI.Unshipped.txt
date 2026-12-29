@@ -1,1 +1,18 @@
 #nullable enable
+[KILNX037]Kiln.BoneSetInfo.Strands.get -> System.Collections.Generic.IReadOnlyList<Kiln.StrandInfo!>!
+[KILNX037]Kiln.StrandInfo
+[KILNX037]Kiln.StrandInfo.<Clone>$() -> Kiln.StrandInfo!
+[KILNX037]Kiln.StrandInfo.Deconstruct(out string! RootBone, out string! TipBone, out string? Preset) -> void
+[KILNX037]Kiln.StrandInfo.Equals(Kiln.StrandInfo? other) -> bool
+[KILNX037]Kiln.StrandInfo.Preset.get -> string?
+[KILNX037]Kiln.StrandInfo.Preset.init -> void
+[KILNX037]Kiln.StrandInfo.RootBone.get -> string!
+[KILNX037]Kiln.StrandInfo.RootBone.init -> void
+[KILNX037]Kiln.StrandInfo.StrandInfo(string! RootBone, string! TipBone, string? Preset = null) -> void
+[KILNX037]Kiln.StrandInfo.TipBone.get -> string!
+[KILNX037]Kiln.StrandInfo.TipBone.init -> void
+[KILNX037]override Kiln.StrandInfo.Equals(object? obj) -> bool
+[KILNX037]override Kiln.StrandInfo.GetHashCode() -> int
+[KILNX037]override Kiln.StrandInfo.ToString() -> string!
+[KILNX037]static Kiln.StrandInfo.operator !=(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool
+[KILNX037]static Kiln.StrandInfo.operator ==(Kiln.StrandInfo? left, Kiln.StrandInfo? right) -> bool

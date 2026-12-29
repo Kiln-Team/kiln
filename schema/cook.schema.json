@@ -214,11 +214,48 @@
           "then": {
             "description": "Bones of the mod's own on the player's skeleton, for a set written in code. A \"boneSets\" entry of a blocks/*.json needs no step. <out>/<name>.kbones.",
             "required": ["name", "model"],
+            "allOf": [
+              {
+                "not": {
+                  "properties": {
+                    "swing": { "type": "array", "minItems": 1 },
+                    "strands": { "type": "array", "minItems": 1 }
+                  },
+                  "required": ["swing", "strands"]
+                },
+                "x-kiln-message": "swing and strands cannot both be set on one bone set: keep one"
+              },
+              {
+                "if": { "required": ["rest"] },
+                "then": {
+                  "required": ["strands"],
+                  "properties": { "strands": { "type": "array", "minItems": 1 } }
+                }
+              },
+              {
+                "if": { "required": ["female"] },
+                "then": {
+                  "required": ["strands"],
+                  "properties": { "strands": { "type": "array", "minItems": 1 } }
+                }
+              }
+            ],
             "properties": {
               "op": {}, "tool": {}, "comment": {},
               "name": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+$", "description": "The set's name: mod:name in the game." },
               "model": { "$ref": "#/$defs/modPath", "description": "The glTF file: the player's 102 bones and the mod's own below them." },
               "swing": { "type": "array", "items": { "type": "object" }, "description": "Lines of the set's own bones that swing by themselves, each as physics.json writes a chain." },
+              "strands": { "type": "array", "maxItems": 76, "items": { "$ref": "#/$defs/strand" }, "description": "Strands of the set's own bones driven by Kiln's own hair and strand solver (2 to 153 bones per strand). Cannot be set together with swing. Available in the next patch (not yet seen in a real game)." },
+              "rest": { "$ref": "#/$defs/modPath", "description": "Optional glTF file with the same own bones in the resting pose (no mesh needed; only for sets with strands). Left out: the bind pose of model." },
+              "female": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "What differs on the female body for a bone set with strands: its own resting pose glTF, its own strand list, or both. Either field may be omitted to keep the set's own.",
+                "properties": {
+                  "rest": { "$ref": "#/$defs/modPath", "description": "A glTF file with the same own bones in the female resting pose (no mesh needed). Left out: the set's own resting pose." },
+                  "strands": { "type": "array", "minItems": 1, "maxItems": 76, "items": { "$ref": "#/$defs/strand" }, "description": "Strands for the female body (same own bones). Left out: the set's own strands." }
+                }
+              },
               "was": { "type": "string", "description": "The set's former name, after a rename." }
             },
             "x-kiln-unknownKeys": "warning",
@@ -867,6 +904,69 @@
         }
       },
       "x-kiln-unknownKeys": "warning"
+    },
+    "strand": {
+      "type": "object",
+      "required": ["rootJoint", "tipJoint"],
+      "additionalProperties": false,
+      "description": "A strand of 2 to 153 own bones driven by Kiln's own hair and strand solver. Available in the next patch (not yet seen in a real game).",
+      "properties": {
+        "rootJoint": { "type": "string", "minLength": 1, "description": "The first bone of the strand, as the glTF file names it." },
+        "tipJoint": { "type": "string", "minLength": 1, "description": "The last bone of the strand, below rootJoint along one branch (2 to 153 bones)." },
+        "preset": { "type": "string", "enum": ["hair", "sideLock", "layeredHair", "crownFront", "crownBack", "bob", "frontCurl", "templeCurl", "curl", "looseCurl", "beard", "braid", "tail", "ribbon", "chain", "frontLock"], "default": "hair", "description": "Starting preset from strand_presets.json, resolved to finished numbers at cook time. Other fields override it." },
+        "bendStiffness": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 32 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 32 }, "minItems": 3, "maxItems": 3 }], "description": "Restoring angular frequency in rad/s, [0, 32] (warns below 2). One number or [root, middle, tip]." },
+        "damping": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 30 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 30 }, "minItems": 3, "maxItems": 3 }], "description": "Angular velocity decay coefficient in 1/s, [0, 30] (warns below 1). One number or [root, middle, tip]." },
+        "lag": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 3 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 3 }, "minItems": 3, "maxItems": 3 }], "description": "Response gain along the strand, [0, 3]. One number or [root, middle, tip]." },
+        "gravityScale": { "anyOf": [{ "type": "number", "minimum": -10, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": -10, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Gravity multiplier, [-10, 10] (warns outside [-3, 3]): 0 floats, negative rises. One number or [root, middle, tip]." },
+        "inertia": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Multiplier on acceleration response, [0, 10]. One number or [root, middle, tip]." },
+        "wind": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 10 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 10 }, "minItems": 3, "maxItems": 3 }], "description": "Ambient wind multiplier, [0, 10]. One number or [root, middle, tip]." },
+        "radius": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 0.5 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 0.5 }, "minItems": 3, "maxItems": 3 }], "description": "Lock thickness in metres added to contact surfaces, [0, 0.5] (warns above 0.1 m). One number or [root, middle, tip]." },
+        "cohesion": { "anyOf": [{ "type": "number", "minimum": 0, "maximum": 1 }, { "type": "array", "items": { "type": "number", "minimum": 0, "maximum": 1 }, "minItems": 3, "maxItems": 3 }], "description": "Fraction blended toward nearby strands, [0, 1]. One number or [root, middle, tip]." },
+        "colliders": { "oneOf": [{ "enum": ["body", "none"] }, { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/strandCollider" } }], "description": "Omitted: the preset's body-shape choice. \"body\": all body shapes. \"none\": no colliders. Array: custom spheres and capsules on any earlier bone (up to 32 distinct colliders across the set, or 16 when any strand uses the body)." }
+      }
+    },
+    "strandCollider": {
+      "description": "A sphere or capsule collider a strand does not pass through, in glTF bind model space (metres).",
+      "oneOf": [
+        { "$ref": "#/$defs/strandSphere" },
+        {
+          "type": "object",
+          "required": ["type", "a", "b"],
+          "additionalProperties": false,
+          "properties": {
+            "type": { "const": "capsule" },
+            "a": { "$ref": "#/$defs/strandCapsuleEnd", "description": "First end of the capsule." },
+            "b": { "$ref": "#/$defs/strandCapsuleEnd", "description": "Second end of the capsule (may follow a different joint; must share the same radius)." }
+          }
+        }
+      ]
+    },
+    "strandSphere": {
+      "type": "object",
+      "required": ["type", "x", "y", "z", "radius", "joint"],
+      "additionalProperties": false,
+      "description": "A sphere collider for a strand, in glTF bind model space (metres).",
+      "properties": {
+        "type": { "const": "sphere" },
+        "x": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre X in glTF bind model space (metres)." },
+        "y": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre Y in glTF bind model space (metres)." },
+        "z": { "type": "number", "minimum": -100, "maximum": 100, "description": "Centre Z in glTF bind model space (metres)." },
+        "radius": { "type": "number", "minimum": 0.01, "maximum": 0.5, "description": "Metres, [0.01, 0.5]." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint it follows: any bone of the player (j17_Head, ...) or an earlier bone of this bone set." }
+      }
+    },
+    "strandCapsuleEnd": {
+      "type": "object",
+      "required": ["x", "y", "z", "radius", "joint"],
+      "additionalProperties": false,
+      "description": "One end of a strand capsule collider, in glTF bind model space (metres).",
+      "properties": {
+        "x": { "type": "number", "minimum": -100, "maximum": 100, "description": "End X in glTF bind model space (metres)." },
+        "y": { "type": "number", "minimum": -100, "maximum": 100, "description": "End Y in glTF bind model space (metres)." },
+        "z": { "type": "number", "minimum": -100, "maximum": 100, "description": "End Z in glTF bind model space (metres)." },
+        "radius": { "type": "number", "minimum": 0.01, "maximum": 0.5, "description": "Metres, [0.01, 0.5] (both ends of a strand capsule must use the same radius)." },
+        "joint": { "type": "string", "minLength": 1, "description": "The joint this end follows: any bone of the player or an earlier bone of this bone set." }
+      }
     }
   }
 }
