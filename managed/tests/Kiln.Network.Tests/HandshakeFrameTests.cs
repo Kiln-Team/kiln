@@ -188,6 +188,31 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(1, Logged($"(0x{Q:x}): this server's answer to the Kiln handshake is "));
     }
 
+    [Fact]
+    public void A_joined_client_only_gets_routes_from_a_table_it_can_receive()
+    {
+        var first = Opened("limit-test:first");
+        const string late = "limit-test:late";
+        var hello = Wire.EncodeHello(HelloWith(channels: [
+            new Wire.ChannelEntry(0, first.Name, "1", false), new Wire.ChannelEntry(0, late, "1", false)]));
+        Join(P, hello);
+        var peer = NetEngine.ServerPeers().Single(p => p.Id == P);
+        Assert.True(peer.HasChannel(first.Name));
+
+        var extras = Enumerable.Range(0, 80).Select(i => Opened($"limit-test:{i}-{new string('x', 100)}")).ToList();
+        Opened(late);
+        ServerStep();
+        Assert.False(peer.HasChannel(late));
+        NetEngine.OnFrame(P, hello);  // the new WELCOME cannot fit either
+        Assert.False(peer.HasChannel(late));
+        Assert.True(peer.HasChannel(first.Name));
+        Assert.Equal(NetPeerState.Ready, peer.State);
+
+        foreach (var ch in extras) NetEngine.Close(ch);
+        ServerStep();
+        Assert.True(peer.HasChannel(late));
+    }
+
     // ------------------------------------------------------------------------------------------------ a channel nobody can be told of
 
     [Theory]
