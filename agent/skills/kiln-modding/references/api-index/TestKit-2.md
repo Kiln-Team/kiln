@@ -405,6 +405,9 @@
 - `Updates(string program) -> int` — How many slices of `program` the game's update (the declared one) ran on.
 
 ## TestKit.HarnessQueries `0.2.3` — The fake kiln.queries of a harness (`KilnHarness.Queries`): Kiln.Queries' own code runs on it.
+- `ClientGround { get; set; } -> double?` `0.2.83` — World Y of the horizontal World plane, in metres.
+- `ClientProps { get; set; } -> IReadOnlyList<TestKit.FakeClientProp>` `0.2.83` — Solid boxes for the client ray.
+- `ClientRayReady { get; set; } -> bool` `0.2.83` — False (default) makes client rays unknown.
 - `MaxRaysPerStep { get; set; } -> int` — How many rays the fake admits per step before it refuses with `BudgetExceeded` (the service's default: 64).
 - `OpenPaths { get; } -> int` — How many path requests hold a slot now (not ended, or ended and not yet delivered).
 - `PathRequests { get; } -> IReadOnlyList<TestKit.FakePathRequest>` — Every path request that was admitted, in order.

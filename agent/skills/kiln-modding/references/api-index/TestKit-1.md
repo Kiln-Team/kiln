@@ -84,6 +84,18 @@ enum: Apply, Update, End, Kick `0.2.74`
 - `Step { get; } -> ulong` — The step whose start delivered it (the step after it was typed).
 - `Text { get; } -> string` — The text as typed.
 
+## TestKit.FakeClientProp `0.2.83` — A solid box in world metres, with its top at Max.Y.
+- `FakeClientProp()`
+- `FakeClientProp(WorldPosition Min, WorldPosition Max, EntityId Entity = default(EntityId), bool Moving = false)`
+- `Deconstruct(out WorldPosition Min, out WorldPosition Max, out EntityId Entity, out bool Moving) -> void`
+- `Entity { get; init; } -> EntityId`
+- `Equals(TestKit.FakeClientProp other) -> bool`
+- `Max { get; init; } -> WorldPosition`
+- `Min { get; init; } -> WorldPosition`
+- `Moving { get; init; } -> bool`
+- `static operator !=(TestKit.FakeClientProp left, TestKit.FakeClientProp right) -> bool`
+- `static operator ==(TestKit.FakeClientProp left, TestKit.FakeClientProp right) -> bool`
+
 ## TestKit.FakeClientSkillNode `0.2.22` — One node of the client's tree in a harness (`HarnessClientSkills.AddNode`).
 - `ClassAlignment { get; set; } -> int` — Its class (0 Warrior, 1 Mage, 2 Ranger, 3 Neutral).
 - `Cost { get; set; } -> int` — Its cost per level.

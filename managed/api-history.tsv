@@ -35596,6 +35596,7 @@ managed	Kiln.Queries	Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.ClientRayMask.None = 0 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.ClientRayMask.Solid = 8 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.ClientRayMask.World = 1 -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
+managed	Kiln.Queries	Kiln.ClientRayMask.WorldAndSolid = Kiln.ClientRayMask.World | Kiln.ClientRayMask.Solid -> Kiln.ClientRayMask	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.ClientRayReading	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.ClientRayReading.ClientRayReading() -> void	0.2.0-dev.33.43	0.2.83
 managed	Kiln.Queries	Kiln.ClientRayReading.ClientRayReading(bool Ok, string? Reason, Kiln.ClientRayMask Layer, Kiln.WorldPosition Position, Kiln.WorldPosition Normal, double Distance, double Length, Kiln.EntityId Entity) -> void	0.2.0-dev.33.43	0.2.83

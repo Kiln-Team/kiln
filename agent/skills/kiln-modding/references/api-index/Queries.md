@@ -87,6 +87,32 @@ enum: Unresolved, Blocked, PendingBudget, Candidate
 - `SizeZ { get; init; } -> int` — Cells along z; 0 when not `CellBoxReading.Ok`.
 - `this[int x, int y, int z] { get; } -> ushort` — The cell `x`, `y`, `z` counted from `CellBoxReading.Origin`.
 
+## ClientRay `0.2.83` — A world-space segment in metres.
+- `ClientRay()`
+- `ClientRay(WorldPosition From, WorldPosition Direction, double Length)`
+- `Direction { get; init; } -> WorldPosition`
+- `static Down(WorldPosition from, double length) -> ClientRay` — Along the negative world Y axis.
+- `From { get; init; } -> WorldPosition`
+- `Length { get; init; } -> double`
+
+## ClientRayMask `0.2.83` — Client collider layers.
+enum: None, World, Solid, WorldAndSolid
+
+## ClientRayReading `0.2.83` — One client physics answer.
+- `ClientRayReading()`
+- `ClientRayReading(bool Ok, string? Reason, ClientRayMask Layer, WorldPosition Position, WorldPosition Normal, double Distance, double Length, EntityId Entity)`
+- `Distance { get; init; } -> double`
+- `Entity { get; init; } -> EntityId`
+- `Free { get; } -> bool` — Known to be clear over the whole segment.
+- `Height { get; } -> double?` — Contact Y in world metres.
+- `Hit { get; } -> bool` — A known contact with a collider.
+- `Layer { get; init; } -> ClientRayMask`
+- `Length { get; init; } -> double`
+- `Normal { get; init; } -> WorldPosition`
+- `Ok { get; init; } -> bool`
+- `Position { get; init; } -> WorldPosition`
+- `Reason { get; init; } -> string?`
+
 ## CropPart `0.2.50` — What an entity is to a planted crop (`Crops.Of`).
 enum: Unknown, None, Stage, Crop
 
@@ -201,6 +227,7 @@ enum: Voxels, Doors
 - `static CanReach(QueryPathRequest request, CancellationToken cancellationToken = default(CancellationToken)) -> Task<QueryReachabilityResult>` — Whether `To` can be walked to from `From`: the same search as `Queries.FindPath`, its route thrown away.
 - `static CellsAvailable { get; } -> bool` `0.2.74` — True when `Queries.GroundHeight` and `Queries.ShapeCast` work here.
 - `static CheckBodyPlacement(BodyPlacementRequest request) -> BodyPlacementResult` `0.2.58` — Checks one body destination in the current server world.
+- `static ClientRayAvailable { get; } -> bool` `0.2.83` — The client ray is installed.
 - `static CollidersInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — The entities with a registered collider overlapping the closed axis-aligned box around `center` reaching...
 - `static CollidersInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — The entities with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
 - `static EntitiesInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` — The entities whose origin is inside the box around `center` that reaches `halfExtents` along each world axis...
@@ -216,6 +243,7 @@ enum: Voxels, Doors
 - `const MaxCastLength = 64 -> double` `0.2.74` — The longest `Queries.ShapeCast`, in metres.
 - `const MaxCastSize = 4 -> double` `0.2.74` — The largest ball radius and box half size of `Queries.ShapeCast`, in metres.
 - `const MaxCellsPerSide = 128 -> int` `1.0.0` — The most cells along one side of `Queries.ReadCells`: 64 m.
+- `const MaxClientRays = 16 -> int` `0.2.83` — Largest number of segments in one call.
 - `const MaxColliderExtent = 256 -> double` `1.0.0` — The largest radius or half-extent, in metres, accepted by `Queries.CollidersInSphere`, `Queries.CollidersInBox`...
 - `const MaxEntities = 4096 -> int` — The most entities an overlap returns.
 - `const MaxLoadedRadius = 64 -> double` `1.0.0` — The largest radius of `Queries.IsAreaLoaded`, in metres.
@@ -226,6 +254,8 @@ enum: Voxels, Doors
 - `static PlayableBounds() -> PlayableBoundsReading` `0.2.74` — The box the game keeps players inside, as it last set it in the server world.
 - `static PropsInBox(WorldPosition center, WorldPosition halfExtents, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider overlapping the closed axis-aligned box around `center` reaching `halfExtents`...
 - `static PropsInSphere(WorldPosition center, double radius, EntityId exclude = default(EntityId), int max = 4096) -> EntityQueryResult` `1.0.0` — Props with a registered collider whose origin is at most `radius` metres from `center`, nearest first.
+- `static RaycastClient(WorldPosition from, WorldPosition direction, double length, ClientRayMask mask = ClientRayMask.WorldAndSolid, EntityId exclude = default(EntityId), bool staticOnly = false) -> ClientRayReading` `0.2.83` — First client collider surface along a world-space direction, up to 64 metres.
+- `static RaycastClientBatch(ReadOnlySpan<ClientRay> rays, Span<ClientRayReading> results, ClientRayMask mask = ClientRayMask.WorldAndSolid, EntityId exclude = default(EntityId), bool staticOnly = false) -> void` `0.2.83` — As `Queries.RaycastClient` for one to sixteen segments sharing a filter and one physics read.
 - `static RaycastVoxels(WorldPosition from, WorldPosition to, byte realm = 0) -> VoxelRayResult` — The first voxel surface on the segment from `from` to `to`.
 - `static RayUsage() -> RayBudgetUsage?` `0.2.80` — What the shared ray budget (64 rays and 500 microseconds of ray time a server step by default, for every mod and...
 - `static ReadCells(WorldKind world, WorldPosition from, int sizeX, int sizeY, int sizeZ) -> CellBoxReading` `1.0.0` — The game's own half-metre cells of a box as they are now, in the server's world or in the world the player's own...

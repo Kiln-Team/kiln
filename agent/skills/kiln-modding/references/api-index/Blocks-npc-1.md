@@ -239,6 +239,9 @@ enum: Normal, Retaliate, CounterAttack, StunBreak, Special, Initiate, InitiateFo
 - `VisibilityRange { get; init; } -> double?` `0.2.80` — Server-only horizontal replication visibility range in metres (since mod API 0.2.80 (0.2.0-dev.33.37)): how far from...
 - `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.
 
+## CreatureFeet `0.2.83` — The generic foot solver on this game client's creatures.
+- `static TargetHeight(EntityId creature, int leg) -> float?` — The world Y in metres the look ahead gave this foot before the game's plane blend, as of the last completed client step.
+
 ## CreatureFlightStates `0.2.58` — The declared flight animation state IDs from the body's cooked graph.
 - `CreatureFlightStates()`
 - `CreatureFlightStates(uint Grounded, uint Takeoff, uint Hover, uint Forward, uint Touchdown)`
@@ -315,6 +318,9 @@ enum: None, NativeNpcBubble, NativeNpcMenu, CreatureBubble, CreatureTalkMenu
 
 ## FeetBlock `0.2.74` — A creature's feet for the game's foot solver (`AnimationBlock.Feet`, since 0.2.0-dev.33.28).
 - `Along { get; init; } -> IReadOnlyDictionary<string, string>?` — Joints that hang on a leg's joint and go where it goes, each with the joint it hangs on: `{ "hoof_L": "toe_L" }`.
+- `LeadFromBody { get; init; } -> bool` `0.2.83` — Start at the swinging foot and follow the body's measured horizontal velocity.
+- `LeadSeconds { get; init; } -> double` `0.2.83` — Seconds to look ahead along a swinging foot's horizontal motion, from 0 (default, off) to 0.6.
+- `LeadSecondsByFoot { get; init; } -> IReadOnlyDictionary<string, double>?` `0.2.83` — Override `FeetBlock.LeadSeconds` by the last joint name of each chosen leg.
 - `Legs { get; init; } -> IReadOnlyList<IReadOnlyList<string>>` — Each leg: its joints from the one the solver starts with down to the foot, `["thigh_L", "shin_L", "toe_L"]`.
 - `Off { get; init; } -> IReadOnlyList<string>?` — States in which the solver rests, such as a jump.
 - `Settings { get; init; } -> Json.Nodes.JsonObject?` — The game's `FeetIKSettings`, field by field; what you leave out is Kiln's for a four-legged creature.
@@ -432,20 +438,3 @@ enum: Box, Capsule, Sphere
 - `Pin { get; init; } -> IReadOnlyList<double>` — One value in [0, 1] per particle, in particle order: 1 holds it on the model (it follows its joint), 0 lets it hang...
 - `Primitive { get; init; } -> int` — The primitive of that mesh, by its index.
 - `Stiffness { get; init; } -> double` — One stiffness for stretch and bend (known to work in (0, 1]).
-
-## NpcBlock — A friendly NPC: a creature with a conversation (`NpcBlock.Talk`, the quests' `DialogueDefinition`), wares and a place in the roster.
-- `AI { get; init; } -> PartRef<AIBlock>?` — How he behaves, as `AIBlock` says it for a creature.
-- `Animation { get; init; } -> PartRef<AnimationBlock>?` — Only with an authored roster body (`BodyBlock.Model`): its cooked clips and graph.
-- `Behaviour { get; init; } -> PartRef<BehaviourBlock>?` — Decides for him.
-- `Body { get; init; } -> PartRef<BodyBlock>` — The body, as a block or the name of one defined once: a game NPC's (`Bodies.Villager`, `Bodies.Fisher`), or an...
-- `Combat { get; init; } -> NpcCombat?` `0.2.63` — Give this clone a combat body at startup.
-- `Motions { get; init; } -> PartRef<NpcMotionsBlock>?` `0.2.17` — The authored graph states for this roster body's sit, sleep, dialogue and navigation motions.
-- `Name { get; init; } -> string` — The name players read, in English; `NpcBlock.Names` adds the other languages.
-- `Names { get; init; } -> IDictionary<string, string>?` — Its names in other languages: `{ ["de"] = "Tobin der Wanderer" }`.
-- `Place { get; init; } -> NpcPlace?` — Where it is put in the world.
-- `Roster { get; init; } -> RosterBlock?` — Its place in the game's roster of NPCs.
-- `Routine { get; init; } -> PartRef<RoutineBlock>?` `0.2.17` — Its day plan: a routine of this mod (a handle from `Blocks.Define`, or its name), or a plan written here, which...
-- `Talk { get; init; } -> DialogueDefinition?` — What it says: a dialogue (`Dialogues.Define`), or the handle of a `DialogueBlock`...
-- `TalkName { get; init; } -> string?` — A dialogue by name, in JSON `"talk"`: a `DialogueBlock` of this mod by its block name, or one of the mod's...
-- `Vendor { get; init; } -> VendorBlock?` — What it sells, at its workshop.
-- `Was { get; init; } -> string?` — The name before a rename: ids come from the oldest name.

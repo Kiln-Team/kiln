@@ -459,6 +459,14 @@ enum: Own, Loading, Chosen, Refused
 - `EditorButtonRow(string Id, string Label, Action? OnClick = null, Color? Color = null, bool Disabled = false)`
 - `Color { get; init; } -> Color?` — The button's background colour; null for the game's own.
 - `OnClick { get; init; } -> Action?` — Called when the player clicks the button; null for none.
+- `Small { get; init; } -> bool` — Use the compact 56-unit row instead of the full 84-unit row.
+
+## EditorChoiceRow `1.0.0` — A selector that advances one value per click and wraps to the first.
+- `EditorChoiceRow(string Id, string Label, IReadOnlyList<string> Choices, int SelectedIndex = 0, Action<int>? OnSelect = null, bool Disabled = false)`
+- `Choices { get; init; } -> IReadOnlyList<string>` — One or more nonempty labels in selection order.
+- `OnSelect { get; init; } -> Action<int>?` — Receives the next index.
+- `SelectedIndex { get; init; } -> int` — Zero-based index of the displayed value.
+- `Small { get; init; } -> bool` — Use the compact 56-unit row instead of the full 84-unit row.
 
 ## EditorImage `1.0.0` — An RGBA8 bitmap drawn on a tile (`EditorTile.Image`) or custom tab button (`EditorTab.IconImage`) inside the native character editor.
 - `DisplayName { get; } -> string` — Short description, never empty.
@@ -482,12 +490,13 @@ enum: Own, Loading, Chosen, Refused
 - `Id { get; init; } -> string` — The row's id, stable across `CharacterEditor.SetTab` calls; unique within its tab.
 - `Label { get; init; } -> string` — The text beside or above the row's control.
 
-## EditorSliderRow `1.0.0` — A native stepped/segmented slider row with decrement/increment buttons and clickable track segments.
+## EditorSliderRow `1.0.0` — A slider with a clickable track, optional dragging and decrement/increment buttons.
 - `EditorSliderRow(string Id, string Label, float Min, float Max, float Value, float Step = 0, Color? Color = null, Action<float>? OnChange = null, bool Disabled = false)`
 - `Color { get; init; } -> Color?` — The colour of the filled track; null for the game's gold.
 - `Max { get; init; } -> float` — The highest value.
 - `Min { get; init; } -> float` — The lowest value.
 - `OnChange { get; init; } -> Action<float>?` — Called with the new value when the player moves the slider; null for none.
+- `Small { get; init; } -> bool` — Use the compact 56-unit row instead of the full 84-unit row.
 - `Step { get; init; } -> float` — How far the - and + buttons move the value; 0 moves it a tenth of the range.
 - `Value { get; init; } -> float` — The value drawn, between `Min` and `Max`.
 
@@ -523,18 +532,20 @@ enum: Own, Loading, Chosen, Refused
 - `Image { get; init; } -> EditorImage?` — The picture drawn on the tile once uploaded; null for none.
 - `Label { get; init; } -> string` — The caption under the tile; empty for none.
 
-## EditorTilesRow `1.0.0` — A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); `Columns` is clamped to 1..10 and `TileAspect` (tile height, 1 = 72 px) to 0.4..6.0.
+## EditorTilesRow `1.0.0` — A grid of clickable visual tiles (optional RGBA image, colour fallback, and caption); `Columns` is clamped to 1..10 and `TileAspect` (tile height, 1 = 72 UI units) to...
 - `EditorTilesRow(string Id, string Label, IReadOnlyList<EditorTile> Tiles, int SelectedIndex = -1, int Columns = 4, float TileAspect = 1, Action<int>? OnSelect = null, bool Disabled = false)`
 - `Columns { get; init; } -> int` — Tiles per line (1..10).
 - `OnSelect { get; init; } -> Action<int>?` — Called with the index of the tile the player clicks; null for none.
 - `SelectedIndex { get; init; } -> int` — The highlighted tile (zero-based), or -1 for none.
-- `TileAspect { get; init; } -> float` — The tile height, 1 = 72 px (0.4..6.0).
+- `TextTabs { get; init; } -> bool` — Show the labels as one line of text tabs.
+- `TileAspect { get; init; } -> float` — The tile height, 1 = 72 UI units (0.4..6.0).
 - `Tiles { get; init; } -> IReadOnlyList<EditorTile>` — The tiles, in grid order.
 
-## EditorToggleRow `1.0.0` — A native boolean toggle row (ON/OFF button beside its label).
+## EditorToggleRow `1.0.0` — A native switch.
 - `EditorToggleRow(string Id, string Label, bool Checked, Action<bool>? OnToggle = null, bool Disabled = false)`
 - `Checked { get; init; } -> bool` — Whether the toggle is drawn ON.
 - `OnToggle { get; init; } -> Action<bool>?` — Called with the new state when the player clicks the toggle; null for none.
+- `Small { get; init; } -> bool` — Use the compact 56-unit row instead of the full 84-unit row.
 
 ## GliderWing `1.0.0` — Turn the glider's rigid wing around the hand mount for everyone watching a player.
 - `static Clear(EntityId player) -> bool` — Remove this mod's turn.
