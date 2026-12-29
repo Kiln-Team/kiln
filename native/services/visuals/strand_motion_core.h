@@ -811,8 +811,8 @@ struct BudgetSummary {
 // Game-free slice scheduler for strand motions:
 // - The player's own character always steps.
 // - Distant characters step every second visit and receive their accumulated real seconds on the next step.
-// - When time runs past `limit_us()` (default 400 us), whoever waited longest goes first; skipped characters keep
-//   accumulating their real seconds and show `last()` on the new 102 joints.
+// - Longest wait first. If the player alone exhausts the slice, allow one already waiting
+//   character through. Skipped characters accumulate real seconds and show last() on the new 102 joints.
 class Budget {
 public:
     using Candidate = BudgetCandidate;
@@ -851,8 +851,8 @@ public:
     template <class ClockNs, class OnStep, class OnSkip>
     Summary run(const Candidate* candidates, size_t count, ClockNs&& now_ns, OnStep&& on_step, OnSkip&& on_skip) {
         Summary summary{};
-        if (!candidates || count == 0) return summary;
         const uint64_t run_id = ++tick_;
+        if (!candidates || count == 0) return summary;
         own_indices_.clear();
         order_.clear();
         own_indices_.reserve(2);
@@ -870,20 +870,12 @@ public:
             if (c.own_player) {
                 own_indices_.push_back(i);
             } else if (c.distant && tr.last_stepped > 0 && tr.skip_next_distant) {
-                tr.skip_next_distant = false;
-                on_skip(c.id);
+                ++tr.waited;
                 ++summary.skipped_distant;
             } else {
                 order_.push_back(i);
             }
         }
-
-        std::stable_sort(order_.begin(), order_.end(), [&](size_t a, size_t b) {
-            const Track& ta = tracks_[candidates[a].id];
-            const Track& tb = tracks_[candidates[b].id];
-            if (ta.last_stepped != tb.last_stepped) return ta.last_stepped < tb.last_stepped;
-            return ta.waited > tb.waited;
-        });
 
         const int64_t start_ns = now_ns();
         const int64_t limit_ns = limit_us_ * 1000;
@@ -900,11 +892,32 @@ public:
             ++summary.stepped;
         }
 
+        if (summary.skipped_distant) {
+            for (size_t i = 0; i < count; ++i) {
+                const Candidate& c = candidates[i];
+                if (c.own_player || !c.distant) continue;
+                Track& tr = tracks_[c.id];
+                if (!tr.skip_next_distant) continue;
+                tr.skip_next_distant = false;
+                on_skip(c.id);
+            }
+        }
+
+        // Break ties by input order without stable_sort's per-frame temporary buffer.
+        std::sort(order_.begin(), order_.end(), [&](size_t a, size_t b) {
+            const Track& ta = tracks_.at(candidates[a].id);
+            const Track& tb = tracks_.at(candidates[b].id);
+            if (ta.waited != tb.waited) return ta.waited > tb.waited;
+            if (ta.last_stepped != tb.last_stepped) return ta.last_stepped < tb.last_stepped;
+            return a < b;
+        });
+
         for (size_t idx : order_) {
             const Candidate& c = candidates[idx];
             Track& tr = tracks_[c.id];
             const int64_t elapsed_ns = now_ns() - start_ns;
-            if (summary.stepped > 0 && elapsed_ns >= limit_ns) {
+            const bool overdue = summary.stepped == own_indices_.size() && tr.waited > 0;
+            if (summary.stepped > 0 && elapsed_ns >= limit_ns && !overdue) {
                 ++tr.waited;
                 tr.skip_next_distant = false;
                 on_skip(c.id);
