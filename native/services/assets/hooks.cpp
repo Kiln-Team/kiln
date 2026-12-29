@@ -869,7 +869,11 @@ std::atomic<uint64_t> g_read_generation{1};
 struct Answers {
     std::mutex gate;
     ReadQueue ordinary, rotating{true};
-    uint64_t delivered = 0;
+    std::atomic<uint64_t> delivered{0};
+    struct Join {
+        HANDLE file, port;
+        bool closed = false;
+    } joining[kOpenSlots]{};  // only while the next DLL or Windows is associating the handles
     std::chrono::milliseconds limit{10000};
 };
 Answers& answers() {
@@ -880,16 +884,37 @@ Answers& answers() {
 // Only an open of Kiln's container that joins a completion port is answered (the game's ReadFile + IOCP queue).
 HANDLE WINAPI hk_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR key, DWORD threads) {
     if (!file || file == INVALID_HANDLE_VALUE || !opened(file)) return g_CreateIoCompletionPort(file, port, key, threads);
-    std::lock_guard lock(answers().gate);
+    auto& a = answers();
+    Answers::Join* join = nullptr;
+    {
+        std::lock_guard lock(a.gate);
+        if (opened(file)) {
+            for (auto& slot : a.joining) if (!slot.file) {
+                slot = {file, port};
+                join = &slot;
+                break;
+            }
+        }
+    }
+    // The next import can itself call CloseHandle. A close during this call invalidates the join
+    // even if another open gets the same handle value before we return.
     HANDLE r = g_CreateIoCompletionPort(file, port, key, threads);
-    if (!r || !opened(file)) return r;
-    if (!g_file.load()) {  // never replace an active pair underneath its pending reads
+    {
+        std::lock_guard lock(a.gate);
+        if (!join) return r;
+        const bool closed = join->closed;
+        *join = {};
+        if (!r || closed || !opened(file)) return r;
+        if (g_file.load()) {
+            forget_opened(file);
+            return r;  // never replace an active pair underneath its pending reads
+        }
         g_port.store(r, std::memory_order_release);
         g_port_key.store(key, std::memory_order_release);
         g_file.store(file, std::memory_order_release);
-        LOGI("assets: Kiln's container joined the IO completion port %p (key %llu)", r, static_cast<unsigned long long>(key));
+        forget_opened(file);
     }
-    forget_opened(file);
+    LOGI("assets: Kiln's container joined the IO completion port %p (key %llu)", r, static_cast<unsigned long long>(key));
     return r;
 }
 
@@ -903,6 +928,8 @@ BOOL WINAPI hk_CloseHandle(HANDLE h) {
             uint64_t retiring = 0;
             {
                 std::lock_guard lock(a.gate);
+                for (auto& join : a.joining)
+                    if (h == join.file || h == join.port) join.closed = true;
                 forget_opened(h);
                 if (h == g_file.load() || h == g_port.load()) {
                     retiring = g_read_generation.fetch_add(1);
@@ -1064,19 +1091,26 @@ void answer_file_read(const FileRead& r, const BlobFile* file) {
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[r.n]);
     bool good = false;
     const DWORD n = bytes && stage_read(r, bytes.get(), &good) ? r.n : 0;
-    std::lock_guard lock(a.gate);
-    if (r.generation != g_read_generation.load() || !disk_close_hook_on()) return;
-    if (deliver(r, bytes.get(), n, nullptr) && good) note_read(r, file);
+    {
+        std::lock_guard lock(a.gate);
+        if (r.generation != g_read_generation.load() || !disk_close_hook_on()) return;
+        if (!deliver(r, bytes.get(), n, nullptr)) return;
+    }
+    if (good) note_read(r, file);
 }
 
 enum class Answer { Failed, Immediate, Pending };
 __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* dst, DWORD n, LPDWORD done, LPOVERLAPPED ov) {
     auto& a = answers();
+    // Release the last file reference (which may close a handle) only after dropping the gate.
+    FileRead r{{}, dst, n, ov, nullptr, 0, generation};
+    std::shared_ptr<const FileRead> queued;
     std::unique_lock lock(a.gate);
     if (generation != g_read_generation.load() || g_file.load() != h) return Answer::Failed;
     if (done) *done = 0;
     const uint64_t off = ov ? (static_cast<uint64_t>(ov->OffsetHigh) << 32 | ov->Offset) : 0;
-    FileRead r{{}, dst, n, ov, g_port.load(), g_port_key.load(), generation};
+    r.port = g_port.load();
+    r.key = g_port_key.load();
     if (plan_read(off, n, &r.parts) && r.parts.empty()) g_read_misses.fetch_add(1, std::memory_order_relaxed);
     const auto part = std::find_if(r.parts.begin(), r.parts.end(), [](const ReadPart& p) { return p.file != nullptr; });
     const BlobFile* file = part == r.parts.end() ? nullptr : part->file.get();
@@ -1084,7 +1118,12 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
     if (file && ov && r.port) {
         const auto from = part->from;
         auto& q = file->drive == Drive::Rotating ? a.rotating : a.ordinary;
-        const auto job = [read = std::make_shared<const FileRead>(std::move(r)), file] { answer_file_read(*read, file); };
+        lock.unlock();
+        queued = std::make_shared<const FileRead>(std::move(r));
+        if (!q.start()) return Answer::Failed;
+        const auto job = [queued, file] { answer_file_read(*queued, file); };
+        lock.lock();
+        if (generation != g_read_generation.load() || !disk_close_hook_on()) return Answer::Failed;
         return q.post(generation, reinterpret_cast<uintptr_t>(file), from, job, [ov] { return pending(ov); })
             ? Answer::Pending : Answer::Failed;
     }
@@ -1100,6 +1139,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
         fill_read(r.parts, dst, n, generation);
     }
     if (!deliver(r, bytes.get(), n, done)) return Answer::Failed;
+    lock.unlock();
     if (good) note_read(r, file);
     return Answer::Immediate;
 }

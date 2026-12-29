@@ -67,6 +67,8 @@ HANDLE H(uintptr_t v) { return reinterpret_cast<HANDLE>(v); }
 thread_local DWORD last_error = 0;  // as Windows keeps it: one per thread
 std::vector<std::string> logged;
 std::mutex logged_mu;
+std::atomic<bool> inspect_gate{false}, gate_busy{false};
+void check_gate();
 std::deque<HANDLE> next_handles;            // the values the fake CreateFileW / CreateIoCompletionPort hand out, in order
 std::vector<HANDLE> real_reads, real_closes;  // what reached the fake imports
 std::vector<DWORD> real_shares;               // the share mode each open reached the fake import with
@@ -96,6 +98,7 @@ BOOL SetEvent(HANDLE) { return TRUE; }
 
 namespace ka {
 void log_line(const char* fmt, ...) {
+    if (inspect_gate) check_gate();
     char b[512];
     va_list a;
     va_start(a, fmt);
@@ -151,6 +154,7 @@ HANDLE WINAPI fake_CreateFileW(LPCWSTR, DWORD, DWORD share, LPSECURITY_ATTRIBUTE
     return next();
 }
 HANDLE WINAPI fake_CreateIoCompletionPort(HANDLE file, HANDLE port, ULONG_PTR, DWORD) {
+    if (inspect_gate) check_gate();
     return file == INVALID_HANDLE_VALUE ? next() : port;
 }
 BOOL WINAPI fake_ReadFile(HANDLE h, LPVOID buf, DWORD n, LPDWORD, LPOVERLAPPED) {
@@ -176,6 +180,17 @@ std::atomic<bool> g_close_hook{true};
 bool disk_close_hook_on() { return g_close_hook.load(); }
 #include "container_handle.inc"
 }  // namespace ka
+
+namespace {
+void check_gate() {
+    std::thread probe([] {
+        auto& gate = ka::answers().gate;
+        if (gate.try_lock()) gate.unlock();
+        else gate_busy = true;
+    });
+    probe.join();
+}
+}  // namespace
 
 // Ultimate ASI Loader's own CreateFileW hook (it calls on to Windows' own function): in the game's slot before Kiln's at
 // boot, so Kiln's hook called on through it. And a DLL that hooked after Kiln: it calls on to Kiln's hook.
@@ -278,10 +293,14 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         posted.clear();
         std::vector<uint8_t> buf(1000, 0xEE);
         OVERLAPPED ov{};
+        inspect_gate = true;
         check(pends(kiln, 16384 + 300, buf.data(), 1000, &ov), "file.pends: a read of a blob in a file pends");
         check(eventually([&] { return completed(&ov, 1000); }) && posted.size() == 1 && posted[0].port == port &&
                   ov.Internal == 0 && ov.InternalHigh == 1000 && equal(buf.data(), *a, 300, 1000),
               "file.completed: a worker fills the game's buffer and queues one completion on the queue's port");
+        check(ka::answers().ordinary.finished(ka::g_read_generation, std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
+              !gate_busy.exchange(false), "file.log: the worker logs outside the delivery gate");
+        inspect_gate = false;
         uint8_t small[8];
         OVERLAPPED sync_ov{};
         check(read(kiln, 4096, small, sizeof small, &sync_ov) && small[7] == 8, "file.ram: a read of blobs in memory is answered at once, as before");
@@ -414,9 +433,9 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         std::thread closing([&] { ka::hk_CloseHandle(port); });
         check(eventually([&] { return !ka::g_file.load() && !ka::g_port.load(); }) && closes_done.load() == closes,
               "file.close-waits: retire the pair before waiting for a running read");
-        closing.join();
-        check(closes_done.load() == closes + 1 && c->waiting == 1, "file.timeout: bounded close, queued read never starts");
         ka::hk_CloseHandle(kiln);
+        check(closes_done.load() == closes + 1 && c->waiting == 1, "file.timeout: concurrent close does not wait, queued read never starts");
+        closing.join();
         check(ka::g_read_generation == generation + 1 && closes_done == closes + 2, "file.once: second close only reaches Windows");
         // Both handles reused, even the same addresses now belong to someone else.
         next_handles = {kiln};
@@ -441,6 +460,7 @@ static void scheduling() {
     using namespace std::chrono_literals;
     using Clock = std::chrono::steady_clock;
     static auto* q = new ka::ReadQueue(true, 150ms);
+    check(q->start(), "queue.start: workers available");
     std::mutex mu;
     std::condition_variable cv;
     bool hold = true;
@@ -512,6 +532,19 @@ int main() {
     HANDLE game = ka::hk_CreateFileW(kGame, 0x80000000u, 1, nullptr, 3, 0x60000080, nullptr);
     ka::hk_CreateIoCompletionPort(game, port, 0, 0);
     check(ka::g_file.load() == nullptr && ka::g_port.load() == nullptr, "container.join: a game container that joins is not Kiln's");
+
+    next_handles = {H(0x164B)};
+    HANDLE racing = ka::hk_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+    ka::g_CreateIoCompletionPort = [](HANDLE, HANDLE p, ULONG_PTR, DWORD) -> HANDLE {
+        check_gate();
+        if (!gate_busy.load()) ka::hk_CloseHandle(p);
+        return p;
+    };
+    ka::hk_CreateIoCompletionPort(racing, H(0x160A), 5, 0);
+    check(!gate_busy.exchange(false) && !ka::g_port.load() && !ka::g_file.load(),
+          "container.join: an import that closes the port cannot publish a dead pair");
+    ka::g_CreateIoCompletionPort = &ka::fake_CreateIoCompletionPort;
+    ka::hk_CloseHandle(racing);
 
     // 4. Kiln's container (#56 after 56 game containers) opens overlapped and joins: from now on it is answered.
     next_handles = {H(0x164C)};
@@ -730,7 +763,10 @@ int main() {
         ka::g_CreateFileW = &ka::fake_CreateFileW;
         next_handles = {H(0x6000)};
         HANDLE kiln3 = ka::hk_CreateFileW(kKiln, GENERIC_READ, 1, nullptr, OPEN_EXISTING, 0x60000080, nullptr);
+        inspect_gate = true;
         ka::hk_CreateIoCompletionPort(kiln3, port3, 9, 0);
+        inspect_gate = false;
+        check(!gate_busy.exchange(false), "file.join: neither the next import nor the logger runs under the gate");
         check(ka::g_file.load() == kiln3, "file.container: joined");
         file_reads(kiln3, port3);
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.assets: portable worker queue for reads of a mod's files. No game memory or file I/O under the queue lock.
 #pragma once
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -22,7 +23,8 @@ class ReadQueue {
     std::mutex mu_;
     std::condition_variable changed_;
     std::list<Job> jobs_, discarded_;
-    unsigned workers_ = 0;
+    std::mutex start_mu_;
+    std::atomic<unsigned> workers_{0};
     struct Running {
         uint64_t generation = 0;
         uintptr_t file = 0;
@@ -102,19 +104,26 @@ public:
     explicit ReadQueue(bool sorted = false, std::chrono::milliseconds stall = std::chrono::seconds(2))
         : sorted_(sorted), stall_(stall) {}
 
-    // The caller holds the container gate. Allocate before setting STATUS_PENDING, publish only on success.
-    template<class Pending>
-    bool post(uint64_t generation, uintptr_t file, uint64_t offset, std::function<void()> job, Pending pending) {
-        std::lock_guard lock(mu_);
+    // Starting a Windows thread can take the loader lock. Never start one under either delivery lock.
+    bool start() {
+        if (workers_.load()) return true;
+        std::lock_guard starting(start_mu_);
         while (workers_ < (sorted_ ? 2u : 4u)) {
             try {
-                std::thread(&ReadQueue::run, this, workers_).detach();
+                std::thread(&ReadQueue::run, this, workers_.load()).detach();
             } catch (...) {
                 break;
             }
             ++workers_;
         }
-        if (!workers_) return false;
+        return workers_.load() != 0;
+    }
+
+    // The caller holds the container gate. Allocate before setting STATUS_PENDING, publish only on success.
+    template<class Pending>
+    bool post(uint64_t generation, uintptr_t file, uint64_t offset, std::function<void()> job, Pending pending) {
+        std::lock_guard lock(mu_);
+        if (!workers_.load()) return false;
         jobs_.push_back({generation, file, offset, std::move(job)});
         if (!pending()) {
             jobs_.pop_back();
