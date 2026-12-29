@@ -525,7 +525,7 @@ still cooks. A `raw` graph is never refused for it, and one with a node the coun
 
 Since 0.2.0-dev.33.28. `"feet"` on a graph puts the game's own foot solver behind it, so that a creature's feet stand on
 the ground that is there. It goes in [`blocks/animations.json`](npc-blocks.md#animation) beside `states`, or on a recipe's
-`graph` step. The three look-ahead keys below belong only to the animation block. An older Kiln refuses the block, so put `"kiln": ">=0.2.0-dev.33.28"` under
+`graph` step. Look ahead and planned legs belong only to the animation block. An older Kiln refuses the block, so put `"kiln": ">=0.2.0-dev.33.28"` under
 [`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release).
 
 ```json
@@ -637,8 +637,8 @@ for successive moving samples. A clip that never lifts the joint above its rest 
 On the client, `CreatureFeet.TargetHeight` takes an `EntityId` and a zero-based index in
 `legs`. It reads the last completed client step's raised target in world metres Y, before the game's plane blend
 and leg solve. It returns `null` with no active lift or if `creatures.foot_lead` is unavailable. A missing ray answer
-leaves the ordinary result alone. The server's pose and gameplay are unchanged. With all leads at zero Kiln installs
-no foot hook. These starting values still need a try on your rig in the game.
+leaves the ordinary result alone. The server's pose and gameplay are unchanged. In game mode with all leads at zero, this creature asks for
+no additional work. These starting values still need a try on your rig in the game.
 
 **The creature.** A creature with a body of your own and such a graph gets the game's `GenericFeetIKComponent`, with the
 solver's name and the number of legs, and `hasPostProcessGraph`, by itself. What you set yourself in `ai.tune`,
@@ -680,6 +680,106 @@ The same goes for `advancedFootPositionSettings`, whose defaults are
 
 A field the game does not have is an error. Only four legs with these values have been seen in the game (a creature mod);
 outside the game, 1 to 60 legs of 3 to 12 joints work.
+
+#### Legs that plan their steps
+
+Since 0.2.0-dev.33.43 (mod API 0.2.83), experimental (`KILNX039`). Require `"kiln": ">=0.2.0-dev.33.43"`.
+Use this on a creature with its own body and a cooked foot solver. Leave out `mode` or use `"game"` to keep
+today's solver and any look-ahead settings. Only `"planned"` registers a leg planner. The client still runs the
+game's solver. Kiln takes over the turns of just the named leg joints before the game places its slots. The body,
+seat, attachments, clip clock, step events and server pose stay under their existing controls.
+
+Here is the `feet` part of an animation block for one straight leg. Add one entry in `plans` per foot, keyed by the
+**exact last joint** of its chain. Keep the cooked order of `legs`. Leave `along` helpers out of the chains.
+
+```json
+{
+  "feet": {
+    "mode": "planned",
+    "legs": [["base", "knee", "tip"]],
+    "plans": {
+      "tip": {
+        "hinges": { "knee": { "axis": [-1, 0, 0], "minDegrees": -110, "maxDegrees": 0 } },
+        "planAheadSeconds": 0.6
+      }
+    }
+  }
+}
+```
+
+The same settings in C# and a way to read the first leg on this client follow.
+
+```csharp
+#pragma warning disable KILNX039
+public static FeetBlock PlannedLeg() => new()
+{
+    Mode = "planned", Legs = [["base", "knee", "tip"]],
+    Plans = new Dictionary<string, LegPlanBlock>
+    {
+        ["tip"] = new()
+        {
+            Hinges = new Dictionary<string, LegHingeBlock>
+            {
+                ["knee"] = new() { Axis = -System.Numerics.Vector3.UnitX, MinDegrees = -110, MaxDegrees = 0 },
+            },
+            PlanAheadSeconds = 0.6,
+        },
+    },
+};
+
+[ClientOnly]
+public static FootLanding FirstLanding(EntityId creature)
+{
+    if (!Capabilities.Is("creatures.leg_solver")) return default;
+    return CreatureFeet.Landing(creature, 0);
+}
+#pragma warning restore KILNX039
+```
+
+**Measure the bends first.** The first joint is a ball joint, free to aim at the foot. Each interior joint needs
+`minDegrees` and `maxDegrees` **relative to its rest bend**. Measure the clips you want to allow and leave a small
+margin. Kiln projects the two links onto the plane perpendicular to `axis`, using the right-hand rule in the
+standing rig (+X right, +Y up, +Z forward). The axis defaults to incoming link crossed with outgoing link. A
+straight rest joint needs an explicit axis. Rest plus either limit must stay within −180° to 180°. For a 30°
+rest bend, limits −30 and 45 allow 0° through 75°. `foldWeight` is the signed share of shortening (−10 to 10),
+defaulting to one in the direction of the rest bend or the larger allowed bend for a straight joint.
+
+| Per-foot field | Default and range |
+|---|---|
+| `ankleIndex` | last joint, zero-based in this chain, from 1 to the last index |
+| `restFootHeightMetres` | last joint's standing Y in the rig, −100 to 100 m |
+| `minReachMetres`, `maxReachMetres` | distance from base to ankle, 0 to 100 rig metres with positive maximum. Defaults are the longest link minus the other links (at least 0) and the sum of the links |
+| `swingHeightMetres` | 0.06 m extra clearance, 0 to 2 |
+| `planAheadSeconds` | 0.45 s to landing at lift-off, 0.15 to 1 |
+| `maxHipSwingDegrees`, `maxAimDegreesPerSecond` | aim at most 40° from the clip (0 to 180), changing the correction by at most 260°/s (0.001 to 3600) |
+| `blendInSeconds`, `blendOutSeconds` | 0.22 s in, 0.14 s out, each 0.04 to 5 |
+| `maxFootPitchDegrees`, `maxFootRollDegrees` | 24° and 14° for slope alignment, each 0 to 90 |
+| `stanceDistalFoldScale` | 0.85 of the second hinge's fold in stance, 0 to 1 |
+| `pairGroup`, `side`, `sprawling` | group 0 to 3 (defaults to 1 behind the origin, 0 elsewhere), left 0 or right 1 from rest X, sideways gait off |
+
+Kiln reads these fields at load from the block. A graph that already has `feet`, `jointCount`, `joints` and
+`jointRest` needs no new cook to use `mode` or tune `plans`. The existing `strength` graph number is the live
+control, so a mod can ease the correction during play without changing the rig. Use `ActorAnimations.HoldGraphInput`
+and `ActorAnimations.GraphInputOf` as for other [graph numbers](#a-creatures-numbers-from-c). A zero strength or
+an `off` state starts the return to the game's pose. A nonzero `leadSeconds` or `leadSecondsByFoot` gives one
+warning and is ignored. The planner already looks ahead.
+
+`CreatureFeet.Landing(creature, leg)` reads the last completed client step, starting at leg 0. `State` is
+`FootPlanState.Stance`, `Swing` or `Fallback`. `Point` is the planned surface in world metres, `Height` its Y
+and `Normal` the world unit normal. All three are null during fallback, including the fade out, or without a fresh
+step. `Settings` gives the effective plan with rig defaults while the client tracks that leg.
+
+A brief unknown ray keeps the last landing for up to 0.25 s. Losing ground for longer, a stale sample or an
+invalid joint solution fades all the legs back from their last visible turns. A fresh solution eases back in.
+A moving destination may lengthen a fade. The game's own end of a fade can be outside your bend range.
+A warp, a changed world or rig, an unloaded owner or an unsafe pose layout leaves the game pose untouched.
+
+**Limits and cost.** Use 1 to 8 disjoint chains of 2 to 16 joints, with at most 32 joints from the root through
+each leg and up to 96 `off` states. Use uniform scale and give each link length. The client tracks up to 128
+creatures. For a creature it evaluates, allow up to eight extra ground rays, two reads of the mixed joints, a
+read of the final pose and up to one rotation write per named joint. The reference planner uses one ray per leg,
+aims the base and folds the first hinge, keeping the remaining bends within range. Slope alignment, coordinated
+folding and gait groups are settings for the full walking planner. These settings still need a try in the game.
 
 ### What it writes
 
