@@ -1073,7 +1073,7 @@ __declspec(noinline) Answer serve_read(HANDLE h, uint64_t generation, uint8_t* d
     if (file && !g_close_hook) return Answer::Failed;
     if (file && ov && r.port) {
         const auto from = part->from;
-        auto& q = file->rotating ? a.rotating : a.ordinary;
+        auto& q = file->drive == Drive::Rotating ? a.rotating : a.ordinary;
         const auto job = [read = std::make_shared<const FileRead>(std::move(r)), file] { answer_file_read(*read, file); };
         return q.post(generation, reinterpret_cast<uintptr_t>(file), from, job, [ov] { return pending(ov); })
             ? Answer::Pending : Answer::Failed;

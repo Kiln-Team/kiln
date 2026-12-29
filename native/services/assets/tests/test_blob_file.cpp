@@ -11,7 +11,22 @@
 #include <thread>
 #include <vector>
 
-#include "../blob_file.h"
+#include "../blob_file_win.h"
+
+// Same sharing and handoff as read_contained.
+static std::shared_ptr<const ka::BlobFile> open_file(const std::wstring& path, const std::string& what, std::string* why) {
+    HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        *why = "cannot be opened";
+        return {};
+    }
+    std::unique_ptr<void, decltype(&CloseHandle)> owned(h, &CloseHandle);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (!GetFileInformationByHandle(h, &info)) return {};
+    auto file = ka::adopt_blob_file(h, info, what, true, why);
+    if (file) owned.release();
+    return file;
+}
 
 static int failures = 0;
 static void check(bool ok, const std::string& what) {
@@ -51,12 +66,9 @@ int wmain(int argc, wchar_t** argv) {
     std::string why;
 
     check(write_file(at(L"a.bin"), data), "setup: a file");
-    auto a = ka::open_blob_file(at(L"a.bin"), "mod: a", &why);
+    auto a = open_file(at(L"a.bin"), "mod: a", &why);
     check(a && reads(*a, data, 0, data.size()) && reads(*a, data, 4096, 1000) && reads(*a, data, data.size() - 7, 7),
           "open: the file's bytes, whole and in parts " + why);
-    check(a && ka::holds(*a, data.data(), data.size(), &why) && !ka::holds(*a, pattern(data.size(), 6).data(), data.size(), &why),
-          "holds: the same bytes yes, other bytes no");
-    check(a && !ka::holds(*a, pattern(data.size() + 1, 5).data(), data.size() + 1, &why), "holds: a file shorter than the bytes no");
     {
         std::atomic<int> wrong{0};
         std::vector<std::thread> threads;
@@ -85,11 +97,11 @@ int wmain(int argc, wchar_t** argv) {
     check(write_file(at(L"busy.bin"), data), "setup: a file open for writing");
     {
         HANDLE w = CreateFileW(at(L"busy.bin").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        auto busy = ka::open_blob_file(at(L"busy.bin"), "mod: busy", &why);
+        auto busy = open_file(at(L"busy.bin"), "mod: busy", &why);
         check(!busy && why.find("cannot be opened") != std::string::npos, "open: a file something is writing is not taken (" + why + ")");
         CloseHandle(w);
     }
-    check(!ka::open_blob_file(at(L"missing.bin"), "mod: missing", &why), "open: a file that is not there is not taken");
+    check(!open_file(at(L"missing.bin"), "mod: missing", &why), "open: a file that is not there is not taken");
 
     // Changed from outside Windows while held, as a Linux program can under Wine: the script does it between the markers.
     if (argc < 3) {
@@ -99,8 +111,8 @@ int wmain(int argc, wchar_t** argv) {
     }
     const std::vector<uint8_t> small = pattern(100000, 9);
     check(write_file(at(L"cut.bin"), small) && write_file(at(L"rewritten.bin"), small), "setup: two files to change from outside");
-    auto cut = ka::open_blob_file(at(L"cut.bin"), "mod: cut", &why);
-    auto rewritten = ka::open_blob_file(at(L"rewritten.bin"), "mod: rewritten", &why);
+    auto cut = open_file(at(L"cut.bin"), "mod: cut", &why);
+    auto rewritten = open_file(at(L"rewritten.bin"), "mod: rewritten", &why);
     check(cut && rewritten && reads(*cut, small, 0, small.size()) && reads(*rewritten, small, 0, small.size()), "open: both read");
     touch(at(L"opened.flag"));
     for (int i = 0; i < 600 && GetFileAttributesW(at(L"changed.flag").c_str()) == INVALID_FILE_ATTRIBUTES; ++i) Sleep(100);

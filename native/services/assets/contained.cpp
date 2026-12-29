@@ -10,6 +10,7 @@
 #include <optional>
 
 #include "assets.h"
+#include "blob_file_win.h"
 
 namespace ka {
 namespace {
@@ -101,7 +102,9 @@ CookedIds cooked_ids_of(const std::vector<std::filesystem::path>& mod_dirs) {
 }
 
 bool read_contained(const std::filesystem::path& base, const std::filesystem::path& file, std::vector<uint8_t>* out, std::string* why,
-                    const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven, bool follow_links, int64_t limit) {
+                    const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven, bool follow_links, int64_t limit,
+                    std::shared_ptr<const BlobFile>* keep, const std::string& mod, bool boot) {
+    if (keep) keep->reset();
     namespace fs = std::filesystem;
     const fs::path rel = file.lexically_normal().lexically_relative(base.lexically_normal());
     if (rel.empty() || *rel.begin() == L"..") {
@@ -114,15 +117,16 @@ bool read_contained(const std::filesystem::path& base, const std::filesystem::pa
     //    links may point outside the mod, and on SMB a traverse-only ancestor can deny the lookup of a readable file.
     std::wstring root;
     if (!package_root(base, final_path_of, follow_links, &root, why)) return false;
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | (keep ? FILE_SHARE_DELETE : 0),
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         *why = "cannot open " + narrow(file.wstring());
         return false;
     }
+    std::unique_ptr<void, decltype(&CloseHandle)> owned(h, &CloseHandle);
     BY_HANDLE_FILE_INFORMATION info{};
     if ((!follow_links && !final_inside(root, final_path(h))) || !GetFileInformationByHandle(h, &info) ||
         (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || (!follow_links && (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT))) {
-        CloseHandle(h);
         *why = narrow(rel.generic_wstring()) + " is not a file of the mod's own assets folder";
         return false;
     }
@@ -132,14 +136,12 @@ bool read_contained(const std::filesystem::path& base, const std::filesystem::pa
     if (cooked_ids) {
         FileId id{};
         if (!id_of(h, &id)) {
-            CloseHandle(h);
             *why = "cannot read the identity of " + narrow(file.wstring());
             return false;
         }
         const AliasVerdict v = alias_verdict(named_in_cooked(rel), cooked_ids->ids.count(id) != 0,
                                              cooked_ids->complete, policy);
         if (v == AliasVerdict::Alias || v == AliasVerdict::Unproven) {
-            CloseHandle(h);
             *why = narrow(rel.generic_wstring()) + (v == AliasVerdict::Alias
                 ? " is a cooked file of a mod (its assets/cooked) under another name: a mod's assets are read from its own assets folder only"
                 : " cannot be shown to be no other name for a cooked file: a mod's cooked folder could not be scanned whole (kiln.log says which)");
@@ -150,7 +152,6 @@ bool read_contained(const std::filesystem::path& base, const std::filesystem::pa
     // 4. the bytes come from that same handle
     LARGE_INTEGER size{};
     if (!GetFileSizeEx(h, &size) || size.QuadPart < 0 || size.QuadPart > limit) {
-        CloseHandle(h);
         *why = "cannot read " + narrow(file.wstring());
         return false;
     }
@@ -162,10 +163,16 @@ bool read_contained(const std::filesystem::path& base, const std::filesystem::pa
         if (!ReadFile(h, out->data() + got, want, &n, nullptr) || n == 0) break;
         got += n;
     }
-    CloseHandle(h);
     if (got != out->size()) {
         *why = "cannot read " + narrow(file.wstring());
         return false;
+    }
+    if (keep && !out->empty()) {
+        const std::string label = mod + ": assets/" + narrow(rel.generic_wstring());
+        std::string reason;
+        *keep = adopt_blob_file(h, info, label, boot, &reason);
+        if (*keep) owned.release();
+        else if (!reason.empty()) LOGW("assets: %s is kept in memory: %s", label.c_str(), reason.c_str());
     }
     return true;
 }

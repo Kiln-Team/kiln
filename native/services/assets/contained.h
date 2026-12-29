@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "scan.h"
+#include "blob_file.h"
 
 namespace ka {
 
@@ -20,6 +21,7 @@ CookedIds cooked_ids_of(const std::vector<std::filesystem::path>& mod_dirs);
 // provenance and alias checks apply to both kinds of content. false with `why` otherwise.
 bool read_contained(const std::filesystem::path& base, const std::filesystem::path& file, std::vector<uint8_t>* out, std::string* why,
                     const CookedIds* cooked_ids = nullptr, CookedPolicy policy = kCookedDefault, bool* unproven = nullptr, bool follow_links = true,
-                    int64_t limit = 1ll << 31);
+                    int64_t limit = 1ll << 31, std::shared_ptr<const BlobFile>* keep = nullptr,
+                    const std::string& mod = {}, bool boot = false);
 
 }  // namespace ka
