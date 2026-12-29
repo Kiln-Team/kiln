@@ -576,7 +576,7 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `inertia` (chain, since 0.2.0-dev.33.34) | 0.2, [0, 2] | how much of the body's own motion the joints take over (both sideways and up-and-down unless `inertiaVertical` is also set) |
 | `wind` (chain, since 0.2.0-dev.33.42) | 0, [0, 10] | how much the game's breeze moves the chain: 0 not at all, 1 a little, for long hair ([Wind on a chain](#wind-on-a-chain)); values above 10 warn |
 | `bendStiffnessTipScale` (chain, since 0.2.0-dev.33.43) | 1 (byte 255), allowed [0, 1] | makes the bends near the tip larger while keeping the root stiffer (smaller values bend more near the tip; the exact course between root and tip is not known). The game's own hair uses mostly `0.5` (14 of 28 lines), also `0.68`, `1`, `0.33`, `0` |
-| `angleLimits` (chain, since 0.2.0-dev.33.43) | `angleLimit` if set, else no limit; allowed 1 to 7 values in [0, 180] | degrees each bend may turn away from straight, starting at the first bend (between the first two links), with the last value standing for the bends after it; limits are soft under load and a seventh value changes nothing. Cannot be set together with `angleLimit`. The game's own hair never goes tighter than 90°, most often `[90, 180]` (90° at the first bend, free after it) or no limit |
+| `angleLimits` (chain, since 0.2.0-dev.33.43) | `angleLimit` if set, else no limit. Give 1 to 7 values in [0, 180] | degrees from straight, starting between the first two links. The last value applies to the remaining bends. Limits are soft under load. A seventh value changes nothing. Choose either `angleLimit` or `angleLimits`. The game's own hair uses no limit tighter than 90°. Seven of 28 lines use about 90° at the first bend and no limit after it, like `[90, 180]` |
 | `inertiaVertical` (chain, since 0.2.0-dev.33.43) | same as `inertia`, else 0.2; allowed [0, 2] (game uses [0, 0.5], higher warns) | how much of the body's up-and-down motion the joints take over; overrides the vertical half of `inertia` (also without `inertia`, leaving sideways at `0.2`). The game's own hair uses `0.02` on 22 of 28 lines, at most `0.4` |
 | `angularInertia` (chain, since 0.2.0-dev.33.43) | 0.2; allowed [0, 1] (game uses [0, 0.5], higher warns) | how much of the body's turning the joints take over (values above `1` are refused because they break the solver's rotation math on sharp turns). The game's own hair uses `0.1` to `0.4` |
 | `centrifugalInertia` (chain, since 0.2.0-dev.33.43) | 0.2; allowed [0, 2] (game uses [0, 0.5], higher warns) | how much spinning the body flings the joints outward. The game's own hair uses `0.09` to `0.4` |
@@ -626,7 +626,7 @@ own joints.
 | LODs | Any number | One |
 
 ### Hair that is stiff at the root and loose at the tip
-A strand of long hair that holds its shape near the head, loosens toward the ends, limits only the first bend, and takes very little bounce when the character jumps:
+Try a lower `bendStiffnessTipScale` for more bend near the ends. Here `[90, 180]` limits only the first bend. The hair takes less of the character's up-and-down motion (`0.02`) than of their sideways motion (`0.25`).
 
 ```json
 { "rootJoint": "hair_0", "tipJoint": "hair_6", "particleMassKg": 0.1, "damping": 0.3, "bendStiffness": 40,
