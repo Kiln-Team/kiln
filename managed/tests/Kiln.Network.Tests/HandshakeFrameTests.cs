@@ -161,6 +161,23 @@ public sealed partial class HandshakeLimitTests
         Assert.Equal(0, Logged("vanilla server"));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_timeout_only_says_the_server_has_no_Kiln_if_it_sent_nothing(bool ping)
+    {
+        NetEngine.TestHosting = false;
+        Lifecycle.ModsLoaded = true;
+        NetEngine.OnPeer(NetNative.PeerServer, true);
+        ClientTry();
+        if (ping)
+            NetEngine.OnFrame(NetNative.PeerServer, Wire.Begin(Wire.Type.Ping, 16).UInt32(1).UInt64(2).WrittenSpan);
+        for (var i = 0; i < 3; i++) ClientTry();
+        Assert.Equal(NetPeerState.Vanilla, NetEngine.ServerLink!.State);
+        Assert.Equal(ping ? 0 : 1, Logged("no Kiln there (vanilla server)"));
+        Assert.Equal(ping ? 1 : 0, Logged("received Kiln traffic"));
+    }
+
     [Fact]
     public void A_client_that_cannot_take_the_welcome_is_refused_once_before_it_joins()
     {
