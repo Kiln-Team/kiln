@@ -2286,7 +2286,6 @@
       "inputs": {
         "capabilities": [
           "kiln.visuals",
-          "visuals.body_places_blend",
           "visuals.creature_model_loading"
         ],
         "constants": [
