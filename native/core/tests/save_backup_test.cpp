@@ -1497,6 +1497,8 @@ static void test_removed_props_and_backup_reuse() {
     const std::string other = std::string(kWorldB) + ".removed-props.bin";
     const auto idle = [&]() {
         g_now += 60;
+        // Each new start discovers the folders that exist now, including a newly created regions folder.
+        m.env.folders = client_folders(m.c.game, {m.c.steam1, m.c.steam2}, "1203620", m.c.saved);
         return run_idle(m.env, "unverified", "test");
     };
     CHECK_MSG(idle().outcome == Outcome::Made, log.all());
