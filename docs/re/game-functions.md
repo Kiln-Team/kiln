@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.60, stable
+- Version: 0.1.61, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -700,9 +700,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
 | `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
 | `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
-| `build.waterSceneReset` | Reset Water Scene | both | any | internal | before | `build.water_reset_keep` | `build/WaterSceneReset` | - |
+| `build.waterSceneReset` | Reset Water Scene | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterSceneReset` | - |
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
-| `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
+| `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 
 ## Signatures and taps
 

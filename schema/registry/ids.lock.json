@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.60",
+      "version": "0.1.61",
       "since": "0.1.0",
       "history": [
         {
@@ -9137,6 +9137,9 @@
         },
         {
           "version": "0.1.60"
+        },
+        {
+          "version": "0.1.61"
         }
       ],
       "fields": {
@@ -27434,7 +27437,8 @@
           "stability": "internal",
           "symbol": "build/WaterSceneReset",
           "modes": [
-            "before"
+            "before",
+            "after"
           ],
           "taps": [],
           "thread": "any",
@@ -27482,7 +27486,8 @@
           "stability": "internal",
           "symbol": "build/VoxelWorldReset",
           "modes": [
-            "before"
+            "before",
+            "after"
           ],
           "taps": [],
           "thread": "any",

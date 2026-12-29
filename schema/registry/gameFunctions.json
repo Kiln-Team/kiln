@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.60",
+  "version": "0.1.61",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -26438,7 +26438,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "before"
+        "before",
+        "after"
       ],
       "capability": "build.water_reset_keep",
       "doc": "Resets one 256 m SceneChunk's water inside the water simulation, deleting flows and 8 m water chunks outside the passed simulation-local box span and clipping overlapping chunks cell-by-cell to it (native/services/build/water_reset.cpp).",
@@ -26460,7 +26461,7 @@
         }
       ],
       "returns": "u8",
-      "notes": "Before-hook swaps boxes to a thread-local span containing the game's boxes plus Kiln's kept 16 m chunks overlapping the resetting scene; returns at once when none overlap."
+      "notes": "Before passes the scene's kept water boxes in a per-call span. After releases the span on return or unwind."
     },
     {
       "id": "build.waterReloadChunk",
@@ -26510,7 +26511,7 @@
         }
       ],
       "returns": "u8",
-      "notes": "Before/After hooks temporarily substitute the base-box array's {data, count} for this single call only when a Kiln kept chunk overlaps chunkId, and unconditionally restore it in After."
+      "notes": "After a live scene reset, Before supplies boxes for this chunk only. After restores the previous array on return or unwind."
     },
     {
       "id": "build.voxelWorldReset",
@@ -26521,7 +26522,8 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "before"
+        "before",
+        "after"
       ],
       "capability": "build.voxel_reset_keep",
       "doc": "Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fog) except those overlapping the exclude-box span (native/services/build/voxel_reset.cpp).",
@@ -26543,7 +26545,7 @@
         }
       ],
       "returns": "void",
-      "notes": "Before-hook matches the SceneChunk reset return address (leaving Fog and world-load callers untouched) and swaps excludeBoxes to a thread-local span containing the game's boxes plus Kiln's merged kept 16 m chunks overlapping the resetting scene."
+      "notes": "Only the direct scene reset caller gets a per-call span with additional kept boxes. After releases the span on return or unwind."
     }
   ]
 }
