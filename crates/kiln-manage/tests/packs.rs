@@ -147,9 +147,7 @@ fn a_pack_without_a_link_is_written_byte_for_byte_as_before() {
     let built = pack::build(&dirs, &req, &t.0.join("out"), &mut NoProgress).unwrap();
     let mut index = String::new();
     std::io::Read::read_to_string(&mut zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().by_name("kiln-modpack.json").unwrap(), &mut index).unwrap();
-    // from 1.0 on a pack takes every build of the release it was made for, its betas too
-    let tree = env!("CARGO_PKG_VERSION");
-    let kiln = if tree.starts_with("0.") { tree.to_string() } else { tree.replace("-dev", "-beta") };
+    // nothing in it needs 1.0, so it stays open to a player who is still on 33.x
     let want = r#"{
   "format": 2,
   "kind": "pack",
@@ -157,8 +155,8 @@ fn a_pack_without_a_link_is_written_byte_for_byte_as_before() {
   "name": "Fixed",
   "version": "1.0.0",
   "created": "CREATED",
-  "kiln": ">=KILN",
-  "api": ">=API",
+  "kiln": ">=0.2.0-dev",
+  "api": ">=0.2.0",
   "mods": [
     {
       "kind": "kiln",
@@ -178,8 +176,6 @@ fn a_pack_without_a_link_is_written_byte_for_byte_as_before() {
 }
 "#
     .replace("CREATED", built.index.created.as_deref().unwrap())
-    .replace("KILN", &kiln)
-    .replace("API", kiln_manage::profile::KILN_API)
     .replace("HASH", &alpha.hash);
     assert_eq!(index, want);
 }
