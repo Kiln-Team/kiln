@@ -2205,9 +2205,9 @@ fn bone_set_strands_match_authoring_contract_in_blocks_and_cook() {
         enum_names.sort();
         assert_eq!(enum_names, preset_names, "{schema_rel} preset enum must match tools/modelcook/cook/strand_presets.json");
     }
-    let char_bones_doc = std::fs::read_to_string(root.join("docs/kiln/modding/character-bones.md")).unwrap();
+    let strands_doc = std::fs::read_to_string(root.join("docs/kiln/modding/strands.md")).unwrap();
     for p in &preset_names {
-        assert!(char_bones_doc.contains(&format!("`{p}`")), "character-bones.md must mention strand preset `{p}`");
+        assert!(strands_doc.contains(&format!("`{p}`")), "strands.md must mention strand preset `{p}`");
     }
 
     let all_presets_strands = format!(
