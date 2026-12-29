@@ -130,7 +130,7 @@ def tool_fingerprint():
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames[:] = sorted(d for d in dirnames if not d.startswith(".") and d not in _SKIP_DIRS)
             for fn in sorted(filenames):
-                if fn.endswith(".py") and not fn.startswith("."):
+                if fn.endswith((".py", ".json")) and not fn.startswith("."):
                     files.append(Path(dirpath) / fn)
         for f in sorted(files):
             rel = f.relative_to(root).as_posix()
@@ -349,6 +349,17 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
         }
         if target.bone_set is not None:  # a mod's bone set: the model's sidecar says which, its hash included
             target_info["boneSet"] = target.bone_set
+        if target.fold_to is not None:
+            target_info["fold_to"] = sorted(target.fold_to.items())
+        if target.fold_bind is not None:
+            target_info["fold_bind"] = [
+                [n, b"".join(struct.pack("<d", float(x)) for row in m for x in row).hex()]
+                for n, m in sorted(target.fold_bind.items())
+            ]
+        if target.strand_bones is not None:
+            target_info["strand_bones"] = [[idx, label, list(ch)] for idx, label, ch in target.strand_bones]
+        if target.strand_companion:
+            target_info["strand_companion"] = True
         if global_scale is None:
             of = target.game_guid or target.guid
             if base_desc.get("hierarchy") == target.guid:

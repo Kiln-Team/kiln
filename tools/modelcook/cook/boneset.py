@@ -21,7 +21,7 @@ import hashlib
 import math
 import re
 import struct
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from anicook.gltfdoc import mat_to_quat
@@ -32,7 +32,7 @@ from kfc.blob import Decoder
 from kfc.blobwrite import Encoder
 from kfc.util import fnv1a32, guid_bytes
 
-from . import bodybones as B, chains as CH, gltf, physics as PH, skin as SK, steps as S
+from . import bodybones as B, chains as CH, gltf, physics as PH, skin as SK, steps as S, strands as ST
 
 GAME_JOINTS = B.JOINTS
 MAX_OWN = 255 - GAME_JOINTS  # 153: chains and colliders hold joint numbers in a u8
@@ -158,13 +158,37 @@ class OwnSet:
     swinging: set  # the joints that swing
     warnings: list
     where: str = ""  # the block or step that says it
+    mod: str = ""
+    key: str = ""  # was or set name (used to derive skeleton and companion GUIDs)
+    strands: tuple = ()  # strands.StrandSpec
+    strand_joints: tuple = ()  # (root_joint_idx, tip_joint_idx) per strand
+    strand_chains: tuple = ()  # tuple of joint indices [root, ..., tip] per strand
+    strand_colliders: tuple = ()  # deduplicated (joint_a, joint_b, a_gltf, b_gltf, radius)
+    strand_masks: tuple = ()  # u32 collider bitmask per strand
+    routes: list = field(default_factory=list)  # [(source_guid, companion_guid)]
+
+    @property
+    def has_strands(self):
+        return bool(self.strands)
 
     @property
     def swings_only(self):
-        return len(self.swinging) == len(self.names)
+        return not self.has_strands and len(self.swinging) == len(self.names)
+
+    def add_route(self, source_guid, companion_guid):
+        src, comp = S._norm_guid(source_guid), S._norm_guid(companion_guid)
+        for existing_src, existing_comp in self.routes:
+            if existing_src == src:
+                if existing_comp != comp:
+                    raise BoneSetError(f"{self.full}: model {src} already routes to {existing_comp}, cannot also route to {comp}")
+                return
+        self.routes.append((src, comp))
+
+    def sorted_routes(self):
+        return sorted(self.routes, key=lambda r: guid_bytes(r[0]))
 
     def file(self):
-        """<set>.kbones."""
+        """<set>.kbones (KBN1, plus optional KST1 block when the set has strands)."""
         out = bytearray(struct.pack("<4sHHHH16s16sI", b"KBN1", 1, GAME_JOINTS, len(self.names), 1 if self.swings_only else 0, guid_bytes(self.guid), bytes(16),
                                     self.number))
         at = len(out) + 48 * len(self.names)
@@ -172,7 +196,46 @@ class OwnSet:
         for i, (name, parent, (pos, rot)) in enumerate(zip(self.names, self.parents, self.rest)):
             out += struct.pack("<HH4f3f3fI", parent, 1 if GAME_JOINTS + i in self.swinging else 0, *rot, *pos, 1.0, 1.0, 1.0, at + len(blob))
             blob += name.encode("utf-8") + b"\0"
-        return bytes(out + blob)
+        base = bytes(out + blob)
+        if not self.has_strands:
+            return base
+        return base + ST.encode_kst1(self.strands, self.strand_joints, self.strand_colliders, self.strand_masks, self.sorted_routes())
+
+    def fold_map(self):
+        """Maps each own bone name to its nearest player ancestor joint (< 102) for the REST model."""
+        folded = {}
+        for i, name in enumerate(self.names):
+            p = self.parents[i]
+            while p >= GAME_JOINTS:
+                p = self.parents[p - GAME_JOINTS]
+            folded[name] = p
+        return folded
+
+    def rest_target(self, player, companion_guid):
+        """Folded 102-joint target for a strand set's REST model (weights on own bones fold onto their player ancestor)."""
+        t = SK.Target(player.guid, player.names, player.bind, f"the player's skeleton (rest pose of {self.full})", player.parents)
+        t.joint_count, t.game_joints, t.game_guid = GAME_JOINTS, GAME_JOINTS, player.guid
+        t.fold_to = self.fold_map()
+        t.fold_bind = dict(zip(self.names, self.bind))
+        t.bone_set = {
+            "name": self.full, "number": self.number, "hash": hashlib.sha256(self.file()).hexdigest(),
+            "swingsOnly": False, "hasStrands": True, "companion": S._norm_guid(companion_guid),
+        }
+        return t
+
+    def companion_target(self, player, source_guid):
+        """Full 102+N target for a strand set's COMPANION model (real own joints, no chain records)."""
+        t = player.with_own(self.names, self.bind, self.parents, self.guid, GAME_JOINTS + len(self.names), f"the skeleton of {self.full}")
+        t.bone_set = {
+            "name": self.full, "number": self.number, "hash": hashlib.sha256(self.file()).hexdigest(),
+            "swingsOnly": False, "hasStrands": True, "source": S._norm_guid(source_guid),
+        }
+        t.strand_bones = tuple(
+            (idx, f"{s.root_joint}..{s.tip_joint}", chain)
+            for idx, (s, chain) in enumerate(zip(self.strands, self.strand_chains))
+        )
+        t.strand_companion = True
+        return t
 
     def target(self, player):
         """What a model of the set is bound to. `player`: the player's skeleton (skin.Target with parents)."""
@@ -268,9 +331,9 @@ def _local(parent_bind, bind):
     return tuple(m[r][3] for r in range(3)), mat_to_quat([row[:3] for row in m[:3]])
 
 
-def read(path, player, mod, name, swing=(), was=None, where=""):
+def read(path, player, mod, name, swing=(), was=None, where="", strands=()):
     """The set `name` of mod `mod` from the glTF at `path`. player: the player's skeleton (skin.Target with parents); swing: the block's lines
-    as physics.json writes a chain; was: the block's former name, which its skeleton's GUID stays with."""
+    as physics.json writes a chain; strands: the block's strand solver lines; was: the block's former name, which its skeleton's GUID stays with."""
     bones = read_bones(path)
     warnings = _check_players(bones, player)
     _check_own(bones)
@@ -287,23 +350,34 @@ def read(path, player, mod, name, swing=(), was=None, where=""):
     full = f"{mod}:{name}"
     if not isinstance(swing, list | tuple):
         raise BoneSetError(f"{where}.swing: a list of lines")
+    if strands is not None and not isinstance(strands, list | tuple):
+        raise BoneSetError(f"{where}.strands: expected a list of strands")
+    if swing and strands:
+        raise BoneSetError(f"{where}: swing and strands cannot both be set on one bone set: keep one")
     try:
         chains = tuple(replace(PH.parse_chain(c, f"{where}.swing[{i}]"), from_set=True) for i, c in enumerate(swing))
     except PH.PhysicsError as e:
         raise BoneSetError(str(e)) from e
+    try:
+        parsed_strands = ST.parse_strands(strands, f"{where}.strands")
+    except ST.StrandError as e:
+        raise BoneSetError(str(e)) from e
     for c in chains:
-        for key, joint in (("rootJoint", c.root_joint), ("tipJoint", c.tip_joint)):
-            if player_bone(joint) is not None:
-                raise BoneSetError(f"{c.where}.{key}: {joint!r} is a bone of the player's, which the game's animations move, so it cannot swing: a line runs "
+        for key, joint_name in (("rootJoint", c.root_joint), ("tipJoint", c.tip_joint)):
+            if player_bone(joint_name) is not None:
+                raise BoneSetError(f"{c.where}.{key}: {joint_name!r} is a bone of the player's, which the game's animations move, so it cannot swing: a line runs "
                                    "over bones of your own, and hangs on what its root hangs on")
-            if joint not in names:
-                raise BoneSetError(f"{c.where}.{key}: {joint!r} is no bone of your own in {bones.file} ({', '.join(names[:6])}{' ...' if len(names) > 6 else ''})")
+            if joint_name not in names:
+                raise BoneSetError(f"{c.where}.{key}: {joint_name!r} is no bone of your own in {bones.file} ({', '.join(names[:6])}{' ...' if len(names) > 6 else ''})")
     if bones.loose:
         said = [repr(bones.names[i]) for i in bones.loose]
         warnings.append(f"{bones.file}: {', '.join(said[:5])}{' ...' if len(said) > 5 else ''} {'hangs' if len(said) == 1 else 'hang'} on no bone of the player's, so "
                         f"{'it is no bone' if len(said) == 1 else 'they are no bones'} of the set: parent {'it' if len(said) == 1 else 'them'} to one if meant to be")
     warnings += body_warning(bones.file, bones.bodies)
-    out = OwnSet(full, number(full), derive(mod, "bone-set", was or name), names, parents, bind, rest, chains, set(), warnings, where)
+    out = OwnSet(full, number(full), derive(mod, "bone-set", was or name), names, parents, bind, rest, chains, set(), warnings, where, mod=mod, key=was or name)
+    if parsed_strands:
+        _apply_strands(out, parsed_strands, bones, player)
+        return out
     if not chains:
         return out
     whole = player.with_own(names, bind, parents, out.guid, GAME_JOINTS + len(names), f"the player's skeleton and the bones of {full}")
@@ -325,6 +399,95 @@ def read(path, player, mod, name, swing=(), was=None, where=""):
     return out
 
 
+def _apply_strands(out, parsed_strands, bones, player):
+    """Validate strand chains, carrier-before-dependant order, and custom colliders on `out`."""
+    names, parents, bind = out.names, out.parents, out.bind
+    own_idx = {n: i for i, n in enumerate(names)}
+    whole = player.with_own(names, bind, parents, out.guid, GAME_JOINTS + len(names), f"the player's skeleton and the bones of {out.full}")
+
+    owner = [None] * len(names)
+    strand_joints = []
+    strand_chains = []
+    for si, s in enumerate(parsed_strands):
+        for field_name, jname in (("rootJoint", s.root_joint), ("tipJoint", s.tip_joint)):
+            if player_bone(jname) is not None:
+                raise BoneSetError(f"{s.where}.{field_name}: {jname!r} is a bone of the player's, which the game's animations move, so it cannot be on a strand: "
+                                   "a strand runs over bones of your own, and hangs on what its root hangs on")
+            if jname not in own_idx:
+                raise BoneSetError(f"{s.where}.{field_name}: {jname!r} is no bone of your own in {bones.file} ({', '.join(names[:6])}{' ...' if len(names) > 6 else ''})")
+        root_j = GAME_JOINTS + own_idx[s.root_joint]
+        tip_j = GAME_JOINTS + own_idx[s.tip_joint]
+        chain = []
+        cur = tip_j
+        while cur >= GAME_JOINTS:
+            chain.append(cur)
+            if cur == root_j:
+                break
+            cur = parents[cur - GAME_JOINTS]
+        else:
+            raise BoneSetError(f"{s.where}.tipJoint: {s.tip_joint!r} does not hang below {s.root_joint!r} along one branch")
+        chain.reverse()
+        if not ST.MIN_BONES <= len(chain) <= ST.MAX_BONES:
+            raise BoneSetError(f"{s.where}: {len(chain)} bones from {s.root_joint!r} to {s.tip_joint!r}: a strand takes {ST.MIN_BONES} to {ST.MAX_BONES} bones")
+        for a, b in zip(chain, chain[1:]):
+            if math.dist(CH.pos(bind[a - GAME_JOINTS]), CH.pos(bind[b - GAME_JOINTS])) <= ST.WELD_M:
+                raise BoneSetError(f"{s.where}: bones {names[a - GAME_JOINTS]!r} and {names[b - GAME_JOINTS]!r} sit at the same place: give every link along a strand a length above 0")
+        for j in chain:
+            prev = owner[j - GAME_JOINTS]
+            if prev is not None:
+                ps = parsed_strands[prev]
+                raise BoneSetError(f"{s.where}: bone {names[j - GAME_JOINTS]!r} is already part of strand {prev} ({ps.root_joint!r} to {ps.tip_joint!r}): two strands cannot share a bone")
+            owner[j - GAME_JOINTS] = si
+        strand_joints.append((root_j, tip_j))
+        strand_chains.append(tuple(chain))
+
+    # A strand may hang on a bone of another strand of the same set, provided the carrying strand comes earlier in the list.
+    for si, (s, (root_j, _)) in enumerate(zip(parsed_strands, strand_joints)):
+        anc = parents[root_j - GAME_JOINTS]
+        while anc >= GAME_JOINTS:
+            carrier = owner[anc - GAME_JOINTS]
+            if carrier is not None and carrier >= si:
+                cs = parsed_strands[carrier]
+                raise BoneSetError(
+                    f"{s.where}: strand {si} ({s.root_joint!r} to {s.tip_joint!r}) hangs on bone {names[anc - GAME_JOINTS]!r} of strand {carrier} "
+                    f"({cs.root_joint!r} to {cs.tip_joint!r}), which comes later in the list: put the carrying strand first")
+            anc = parents[anc - GAME_JOINTS]
+
+    # Deduplicate custom colliders across the set and compute 32-bit masks.
+    colliders = []
+    col_index = {}
+    masks = []
+    for s in parsed_strands:
+        mask = 0
+        for ci, col in enumerate(s.colliders):
+            ja = S.joint_index(whole, col.joint_a)
+            if ja is None:
+                at = f"{s.where}.colliders[{ci}].{'a.' if col.kind == 'capsule' else ''}joint"
+                raise BoneSetError(f"{at}: {col.joint_a!r} is no bone of the set ({bones.file}): name a bone of the player or of this set")
+            jb = ja if col.kind == "sphere" else S.joint_index(whole, col.joint_b)
+            if jb is None:
+                raise BoneSetError(f"{s.where}.colliders[{ci}].b.joint: {col.joint_b!r} is no bone of the set ({bones.file}): name a bone of the player or of this set")
+            if col.kind == "capsule" and ja == jb and math.dist(col.a, col.b) <= ST.WELD_M:
+                raise BoneSetError(f"{s.where}.colliders[{ci}]: both ends of the capsule are at one point on the same joint: make it a sphere")
+            rec = (ja, jb, col.a, col.b, col.radius)
+            idx = col_index.get(rec)
+            if idx is None:
+                idx = len(colliders)
+                if idx >= ST.MAX_COLLIDERS:
+                    raise BoneSetError(f"{out.where}.strands: more than {ST.MAX_COLLIDERS} distinct custom colliders across the set")
+                col_index[rec] = idx
+                colliders.append(rec)
+            mask |= 1 << idx
+        masks.append(mask)
+
+    out.strands = parsed_strands
+    out.strand_joints = tuple(strand_joints)
+    out.strand_chains = tuple(strand_chains)
+    out.strand_colliders = tuple(colliders)
+    out.strand_masks = tuple(masks)
+    out.warnings += [w for w in ST.warnings(parsed_strands) if w not in out.warnings]
+
+
 def steps_from_blocks(mod_dir, *, blocks=None):
     """The steps the "boneSets" of a mod's blocks/*.json ask for, each name once: a later definition of a name replaces an earlier one, as the block
     loader does (kiln lint says so). A file the block names that isn't there is the block loader's to say: the cook leaves the set out."""
@@ -338,7 +501,7 @@ def steps_from_blocks(mod_dir, *, blocks=None):
             if not isinstance(model, str) or not (root / model).resolve().is_relative_to(root) or not (root / model).is_file():
                 continue
             st = {"op": "boneSet", "name": name, "model": model, "from": f"blocks/{f.name}: boneSets.{name}"}
-            for k in ("swing", "was"):
+            for k in ("swing", "strands", "was"):
                 if b.get(k) is not None:
                     st[k] = b[k]
             out[name] = st

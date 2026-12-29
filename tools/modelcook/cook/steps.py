@@ -178,7 +178,11 @@ def _target_id(target):
     if target is None:
         return None
     bind = tuple(x for m in target.bind for row in m for x in row)
-    return target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name")
+    base = (target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name"))
+    if target.fold_to is None and target.strand_bones is None and not target.strand_companion:
+        return base
+    fold = tuple(sorted(target.fold_to.items())) if target.fold_to else None
+    return (*base, fold, target.strand_bones, target.strand_companion)
 
 
 def mesh_id(gltf_files, base=None, target=None, attach=None, pixel_sizes=None, bounds=None, global_scale=None, physics=None, features=frozenset(), mod=None,
@@ -458,6 +462,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         raise StepError(f"mode override: {out_guid} is not a game RenderModel")
     if mode == "new" and k.by_guid(out_guid):
         raise StepError(f"mode new: {out_guid} already names a game resource")
+    if attach is not None and target is not None and (target.bone_set or {}).get("hasStrands"):
+        raise StepError(f"attach: {attach!r}: this model uses strand bone set {target.bone_set['name']}, so it must be skinned to the set's bones rather than attached rigidly")
     made = shared.mesh(mesh) if mesh is not None else None
     mmap = dict(material_map or {})
     slots, materials = {}, []
@@ -505,6 +511,13 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         warnings += [w for w in PH.warnings(_own_physics(physics)) if w not in warnings]
     name = name or Path(gltf_files[0]).stem
     if made is None:
+        if target is not None and target.strand_bones:
+            weighted = set(packed.weighted) if packed else {j for lod in lods for p in lod for inf in p.get("influences", ()) for j, _ in inf}
+            for _, label, chain_joints in target.strand_bones:
+                missing = [target.names[j] for j in chain_joints if j not in weighted]
+                if missing:
+                    raise StepError(f"{docs[0]['file']}: strand {label} of bone set {target.bone_set['name']} has bone(s) with no weight "
+                                    f"({', '.join(missing[:6])}{' ...' if len(missing) > 6 else ''}): every bone of a strand must carry weight on the mesh")
         morphs = []
         if target is not None:
             morphs, more = SK.morph_names(lods)
@@ -569,6 +582,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
         report["chains"] = chains["report"]
     if bounds:
         report["bounds"] = desc["boundingBox"]  # the box that is stored: the exact one, widened
+    if target is not None and target.strand_companion:
+        report["strandCompanion"] = True
     entries = model_entries(out_guid, mode, fb, fo)
     files = {fb: data, fo: blob}
     if target is not None:
@@ -576,6 +591,8 @@ def model(k, t, gltf_files, base, guid=None, mode=None, name=None, material=None
                 "materials": [m["material"] for m in materials], "boundingBox": exact_box, "globalScale": desc["globalScale"], "morphs": morphs}
         if target.bone_set is not None:  # which set it was cooked for, which Kiln.Blocks checks a look against
             side["boneSet"] = target.bone_set
+        if target.strand_companion:
+            side["strandCompanion"] = True
         files[f"{subdir}/{stem}.model.json"] = _asked(side, attach, physics)
     return files, entries, report
 

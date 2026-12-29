@@ -31,7 +31,7 @@ class WornError(Exception):
 
 LOOK_KEYS = ("attach", "bones", "lods", "pixelSizes", "materials")
 LOOKS_FILE = "looks.v1.json"  # in assets/cooked: the models of looks that wear another look's file, entries as in assets.json
-OWN_LOOK = re.compile(r"-look-[0-9a-f]{8}\.(bin|blob|model\.json)$")
+OWN_LOOK = re.compile(r"-look-[0-9a-f]{8}(?:-strand-[0-9a-f]{8})?\.(bin|blob|model\.json)$")
 
 
 def name_of(path):

@@ -88,6 +88,10 @@ class Target:
         # with; and what <stem>.model.json says of the set
         self.game_joints = self.game_guid = self.bone_set = None
         self.hierarchy = None  # the decoded resource, which a set's skeleton is a longer copy of (steps.player_target)
+        # strand sets: REST model folds own bone weights onto nearest player ancestor while checking each bone's real bind;
+        # COMPANION model keeps all 102+N joints and verifies every strand bone carries weight.
+        self.fold_to = self.fold_bind = self.strand_bones = None
+        self.strand_companion = False
 
     def with_own(self, names, bind, parents, guid, joint_count, source):
         """This skeleton, whose parents are known, with a mod's own joints after its own (cook/boneset.py)."""
@@ -101,6 +105,8 @@ class Target:
     def joint_of(self, doc, node):
         """The skeleton joint a glTF node stands for: by name, or by the joint index tools/kfc's export keeps in the node's extras."""
         name = doc["node_names"][node]
+        if self.fold_to is not None and name in self.fold_to:
+            return self.fold_to[name]
         j = self.index.get(name)
         if j is not None:
             return j
@@ -113,6 +119,14 @@ class Target:
         if j is None and (m := re.match(r"j(\d+)_", name)):  # `kiln skeleton player` names the joints it knows: j17_Head
             j = int(m[1])
         return j if isinstance(j, int) and 0 <= j < limit else None
+
+    def rest_check_of(self, doc, node, joint):
+        """(key, expected game-space bind matrix) for _check_rest: folded own bones are checked against their own bind pose in the set."""
+        if self.fold_bind is not None:
+            name = doc["node_names"][node]
+            if name in self.fold_bind:
+                return ("own", name), self.fold_bind[name]
+        return joint, self.bind[joint]
 
     @classmethod
     def from_skeleton(cls, sk, guid):
@@ -250,20 +264,22 @@ def bind(doc, target):
                 node = skin["joints"][s]
                 j = target.joint_of(doc, node)
                 if j is None and target.game_joints is not None:
-                    own = target.names[target.game_joints:]
+                    own = list(target.fold_to) if target.fold_to else target.names[target.game_joints:]
                     raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is neither a bone of the player's nor one of the set's "
                                     f"({', '.join(own[:6])}{' ...' if len(own) > 6 else ''}): add the bone to the set's file, or take its weight off this mesh")
                 if j is None:
                     raise SkinError(f"{where}: joint {doc['node_names'][node]!r} has weights and is not in the skeleton ({target.source}, {len(target)} joints: "
                                     f"{', '.join(target.names[:6])}{' ...' if len(target) > 6 else ''})")
                 joints[s] = j
-                rest.setdefault(j, node)
+                rk, rb = target.rest_check_of(doc, node, j)
+                rest.setdefault(rk, (node, rb))
             weights = [[(joints[s], w) for s, w in inf] for inf in p["influences"]]
         else:
             j, node = _nearest_joint(doc, p, target)
             if j is None:
                 raise SkinError(f"{where}: this mesh has no skin and no joint above it, so nothing would move it. Weight it, parent it to a bone, or say \"attach\" in its step")
-            rest.setdefault(j, node)
+            rk, rb = target.rest_check_of(doc, node, j)
+            rest.setdefault(rk, (node, rb))
             weights = [[(j, 1.0)]] * len(p["positions"])
         bad = None
         over, worst = 0, 0.0
@@ -340,13 +356,14 @@ def morph_names(lods):
 def _check_rest(doc, target, rest):
     """The game poses a skinned mesh from the skeleton's bind pose, so a difference moves every vertex by it: warn, do not refuse."""
     off = []
-    for j, node in rest.items():
-        d = _diff(_mirror(doc["world"][node]), target.bind[j])
+    for k, entry in rest.items():
+        node, expected = entry if isinstance(entry, tuple) else (entry, target.bind[k])
+        d = _diff(_mirror(doc["world"][node]), expected)
         if d > BIND_TOLERANCE:
-            off.append((d, j, node))
+            off.append((d, k, node))
     if not off:
         return []
-    off.sort(reverse=True)
+    off.sort(key=lambda x: x[0], reverse=True)
     names = ", ".join(f"{doc['node_names'][n]} ({d:.3f})" for d, _, n in off[:5])
     if target.game_joints is not None:
         return [f"{doc['file']}: {len(off)} bones are not where {target.source} has them (largest difference first: {names}): cooked as given, but the game "

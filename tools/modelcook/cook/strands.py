@@ -1,0 +1,352 @@
+# SPDX-License-Identifier: MIT
+"""Kiln's own hair and strand physics settings, validation, spec bytes, and KST1 binary encoder.
+
+Single source of truth for preliminary presets, bounds, and flat Settings float ordering:
+tools/modelcook/cook/strand_presets.json (also embedded by managed/services/Kiln.Blocks).
+Matches kiln::strands::v1 (solver draft 2, 7e6638f4) and native/services/visuals/strand_file_core.h.
+"""
+import hashlib
+import json
+import math
+import struct
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from anicook.graphgen import derive
+from kfc.util import guid_bytes, guid_text
+
+from . import fabric as FB
+
+_TABLE_PATH = Path(__file__).resolve().parent / "strand_presets.json"
+_TABLE = json.loads(_TABLE_PATH.read_text(encoding="utf-8"))
+
+FORMAT = int(_TABLE["format"])
+SOLVER_VERSION = int(_TABLE["solverVersion"])
+LIMITS = _TABLE["limits"]
+MIN_BONES = int(LIMITS["minBones"])
+MAX_BONES = int(LIMITS["maxBones"])
+MAX_STRANDS = int(LIMITS["maxStrands"])
+MAX_COLLIDERS = int(LIMITS["maxColliders"])
+MAX_ROUTES = int(LIMITS["maxRoutes"])
+MAX_COLLIDER_RADIUS = float(LIMITS["maxColliderRadius"])
+WARN_COLLIDER_RADIUS = float(LIMITS["warnColliderRadius"])
+MAX_COLLIDER_COORD = float(LIMITS["maxColliderCoord"])
+
+SETTINGS_ORDER = tuple(_TABLE["settingsOrder"])
+SETTINGS_BY_NAME = {entry["name"]: entry for entry in SETTINGS_ORDER}
+SETTINGS_FLOATS = sum(3 if entry["kind"] in ("curve", "vec3") else 1 for entry in SETTINGS_ORDER)
+PUBLIC_FIELDS = tuple(entry["name"] for entry in SETTINGS_ORDER if entry["public"])
+DEFAULT_PRESET = str(_TABLE["defaultPreset"])
+PRESETS = _TABLE["presets"]
+
+STRAND_FLAG_BODY_CAPSULES = 1
+WELD_M = 1e-6
+SPEC = "kiln-strands-1;"
+
+_ALLOWED_STRAND_KEYS = ("rootJoint", "tipJoint", "preset", *PUBLIC_FIELDS, "colliders")
+
+
+class StrandError(Exception):
+    """Bad strands input. The message starts with the field path."""
+
+
+@dataclass(frozen=True)
+class StrandCollider:
+    """A sphere or capsule collider in glTF bind model space (metres). Converted to game space (-x, y, z) on KST1 encode."""
+    kind: str  # "sphere" or "capsule"
+    joint_a: str
+    joint_b: str
+    a: tuple[float, float, float]
+    b: tuple[float, float, float]
+    radius: float
+
+
+@dataclass(frozen=True)
+class StrandSpec:
+    """One parsed and resolved strand from boneSets.*.strands or a boneSet cook step."""
+    root_joint: str
+    tip_joint: str
+    preset: str
+    settings: tuple[float, ...]  # length SETTINGS_FLOATS (32), canonical doubles in kiln::strands::v1::Settings order
+    uses_body_capsules: bool
+    colliders: tuple[StrandCollider, ...]
+    where: str = field(default="", compare=False)
+
+
+def _at(where, key):
+    return f"{where}[{key}]" if isinstance(key, int) else f"{where}.{key}" if where else key
+
+
+def _canon(v):
+    """Canonical finite float with -0.0 normalized to +0.0 so Python and C# agree byte-for-byte."""
+    f = float(v)
+    return 0.0 if f == 0.0 else f
+
+
+def _shown(v):
+    return str(v).removesuffix(".0")
+
+
+def _keys(v, where, allowed, required=()):
+    if not isinstance(v, dict):
+        raise StrandError(f"{where}: expected an object")
+    bad = [k for k in v if k not in allowed]
+    if bad:
+        raise StrandError(f"{_at(where, bad[0])}: not a field here (known: {', '.join(allowed)})")
+    for k in required:
+        if k not in v:
+            raise StrandError(f"{_at(where, k)}: missing")
+
+
+def _num(v, where, lo, hi, open_low=False):
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        raise StrandError(f"{where}: {v!r} is not a number")
+    try:
+        f = float(v)
+    except OverflowError:
+        f = math.inf if v > 0 else -math.inf
+    if not math.isfinite(f) or (f <= lo if open_low else f < lo) or f > hi:
+        raise StrandError(f"{where}: {_shown(f)} is outside {'(' if open_low else '['}{lo:g}, {hi:g}]")
+    return _canon(f)
+
+
+def _joint_name(v, where):
+    if not isinstance(v, str) or not v:
+        raise StrandError(f"{where}: {v!r} is not a joint name")
+    return v
+
+
+def _parse_end(v, where, typed=False):
+    allowed = ("type", "x", "y", "z", "radius", "joint") if typed else ("x", "y", "z", "radius", "joint")
+    _keys(v, where, allowed, ("x", "y", "z", "radius", "joint"))
+    x = _num(v["x"], _at(where, "x"), -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD)
+    y = _num(v["y"], _at(where, "y"), -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD)
+    z = _num(v["z"], _at(where, "z"), -MAX_COLLIDER_COORD, MAX_COLLIDER_COORD)
+    r = _num(v["radius"], _at(where, "radius"), 0.0, MAX_COLLIDER_RADIUS, open_low=True)
+    j = _joint_name(v["joint"], _at(where, "joint"))
+    return (x, y, z), r, j
+
+
+def _parse_collider(v, where):
+    if not isinstance(v, dict):
+        raise StrandError(f'{where}: expected an object with "type": "sphere" or "capsule"')
+    kind = v.get("type")
+    if kind == "sphere":
+        pt, r, j = _parse_end(v, where, typed=True)
+        return StrandCollider("sphere", j, j, pt, pt, r)
+    if kind == "capsule":
+        _keys(v, where, ("type", "a", "b"), ("a", "b"))
+        pt_a, r_a, j_a = _parse_end(v["a"], _at(where, "a"), typed=False)
+        pt_b, r_b, j_b = _parse_end(v["b"], _at(where, "b"), typed=False)
+        if r_a != r_b:
+            raise StrandError(f"{_at(where, 'b')}.radius: both ends of a strand capsule must have the same radius ({_shown(r_a)} vs {_shown(r_b)})")
+        if j_a == j_b and math.dist(pt_a, pt_b) <= WELD_M:
+            raise StrandError(f"{where}: both ends of the capsule are at one point on the same joint: make it a sphere")
+        return StrandCollider("capsule", j_a, j_b, pt_a, pt_b, r_a)
+    raise StrandError(f'{_at(where, "type")}: {kind!r}: a collider is "sphere" or "capsule"')
+
+
+def _parse_colliders(v, where):
+    if v is None or v == "body":
+        return True, ()
+    if v == "none":
+        return False, ()
+    if isinstance(v, list):
+        return False, tuple(_parse_collider(item, f"{where}[{i}]") for i, item in enumerate(v))
+    raise StrandError(f'{where}: expected "body", "none", or a list of spheres and capsules')
+
+
+def _parse_curve(v, where, lo, hi, scalar_only=False):
+    if scalar_only:
+        val = _num(v, where, lo, hi)
+        return (val, val, val)
+    if isinstance(v, list):
+        if len(v) != 3:
+            raise StrandError(f"{where}: expected a number or a [root, middle, tip] list of 3 numbers in [{lo:g}, {hi:g}]")
+        return tuple(_num(x, f"{where}[{i}]", lo, hi) for i, x in enumerate(v))
+    val = _num(v, where, lo, hi)
+    return (val, val, val)
+
+
+def parse_strand(v, where):
+    """Parse one strand entry and resolve its preset + overrides to SETTINGS_FLOATS canonical floats."""
+    _keys(v, where, _ALLOWED_STRAND_KEYS, ("rootJoint", "tipJoint"))
+    root = _joint_name(v["rootJoint"], _at(where, "rootJoint"))
+    tip = _joint_name(v["tipJoint"], _at(where, "tipJoint"))
+    if root == tip:
+        raise StrandError(f"{_at(where, 'tipJoint')}: {tip!r} is the root too: a strand has {MIN_BONES} to {MAX_BONES} bones")
+
+    preset_raw = v.get("preset")
+    if preset_raw is None:
+        preset = DEFAULT_PRESET
+    elif isinstance(preset_raw, str) and preset_raw in PRESETS:
+        preset = preset_raw
+    else:
+        raise StrandError(f"{_at(where, 'preset')}: {preset_raw!r} is not a strand preset (known: {', '.join(PRESETS)})")
+
+    base = PRESETS[preset]
+    flat = []
+    for entry in SETTINGS_ORDER:
+        name = entry["name"]
+        kind = entry["kind"]
+        lo, hi = float(entry["min"]), float(entry["max"])
+        if entry["public"] and v.get(name) is not None:
+            vals = _parse_curve(v[name], _at(where, name), lo, hi, scalar_only=bool(entry.get("scalarInput")))
+            flat.extend(vals)
+        elif kind == "curve":
+            flat.extend(_canon(x) for x in base[name])
+        elif kind == "scalar":
+            flat.append(_canon(base[name]))
+        elif kind == "vec3":
+            flat.extend(_canon(x) for x in base[name])
+        else:
+            raise AssertionError(f"unknown setting kind {kind!r}")
+
+    uses_body, cols = _parse_colliders(v.get("colliders"), _at(where, "colliders"))
+    return StrandSpec(root_joint=root, tip_joint=tip, preset=preset, settings=tuple(flat),
+                      uses_body_capsules=uses_body, colliders=cols, where=where)
+
+
+def parse_strands(raw, where):
+    """Parse a boneSet's strands list (without requiring a glTF file)."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise StrandError(f"{where}: expected a list of strands")
+    if len(raw) > MAX_STRANDS:
+        raise StrandError(f"{where}: {len(raw)} strands: a bone set takes at most {MAX_STRANDS}")
+    out = tuple(parse_strand(item, f"{where}[{i}]") for i, item in enumerate(raw))
+    pairs = {}
+    for s in out:
+        key = (s.root_joint, s.tip_joint)
+        if key in pairs:
+            raise StrandError(f"{s.where}: the strand {s.root_joint!r} to {s.tip_joint!r} is already declared in {pairs[key]}")
+        pairs[key] = s.where
+    distinct = []
+    for s in out:
+        for c in s.colliders:
+            if c not in distinct:
+                distinct.append(c)
+    if len(distinct) > MAX_COLLIDERS:
+        raise StrandError(f"{where}: {len(distinct)} distinct custom colliders across the set: at most {MAX_COLLIDERS} are supported")
+    return out
+
+
+def warnings(strands):
+    """Preliminary working-range warnings (matching Kiln.Blocks' BoneStrands.Check)."""
+    said = []
+    for s in strands:
+        idx = 0
+        for entry in SETTINGS_ORDER:
+            name = entry["name"]
+            kind = entry["kind"]
+            n = 3 if kind in ("curve", "vec3") else 1
+            vals = s.settings[idx:idx + n]
+            idx += n
+            if not entry["public"] or "warnMin" not in entry:
+                continue
+            wlo, whi = float(entry["warnMin"]), float(entry["warnMax"])
+            for v in vals:
+                if v < wlo or v > whi:
+                    said.append(f"{_at(s.where, name)}: {_shown(v)} is outside the preliminary working range [{wlo:g}, {whi:g}]")
+                    break
+        for i, c in enumerate(s.colliders):
+            if c.radius > WARN_COLLIDER_RADIUS:
+                said.append(f"{_at(s.where, 'colliders')}[{i}].radius: {_shown(c.radius)} is above {WARN_COLLIDER_RADIUS:g} m; larger collider radii are untested")
+    return said
+
+
+# ------------------------------------------------------------------------------------------------ spec bytes ----
+#
+# Canonical request bytes identical between tools/modelcook/cook/strands.py and managed/services/Kiln.Blocks/Items/BoneStrands.cs.
+# Uses the same typed framing as physics.py / NpcPhysics.cs:
+#   kiln-strands-1; + l<N>[ l4[ rootJoint, tipJoint, l32[settings...], l2[body_flag, l<M>[colliders...]] ], ... ]
+
+def _spec(v, out):
+    if v is None:
+        out += b"n;"
+    elif isinstance(v, bool):
+        raise TypeError("a bool has no spec form")
+    elif isinstance(v, int):
+        out += f"i{v};".encode()
+    elif isinstance(v, float):
+        v = _canon(v)
+        out += f"d{struct.unpack('>Q', struct.pack('>d', v))[0]:016x};".encode()
+    elif isinstance(v, str):
+        b = v.encode("utf-8")
+        out += f"s{len(b)}:".encode() + b + b";"
+    else:
+        out += f"l{len(v)}[".encode()
+        for x in v:
+            _spec(x, out)
+        out += b"]"
+
+
+def _collider_spec(c):
+    if c.kind == "sphere":
+        return ["sphere", c.a[0], c.a[1], c.a[2], c.radius, c.joint_a]
+    return ["capsule", [c.a[0], c.a[1], c.a[2], c.radius, c.joint_a], [c.b[0], c.b[1], c.b[2], c.radius, c.joint_b]]
+
+
+def spec_bytes(strands):
+    """Canonical request bytes of a bone set's strands list, matching Kiln.Blocks BoneStrands.SpecBytes byte-for-byte."""
+    rows = [[s.root_joint, s.tip_joint, list(s.settings),
+             [1 if s.uses_body_capsules else 0, [_collider_spec(c) for c in s.colliders]]]
+            for s in strands]
+    out = bytearray(SPEC.encode("ascii"))
+    _spec(rows, out)
+    return bytes(out)
+
+
+def spec_hash(strands):
+    return hashlib.sha256(spec_bytes(strands)).hexdigest()
+
+
+# --------------------------------------------------------------------------------------------- GUID & binary ----
+
+def _norm_guid(g):
+    return guid_text(guid_bytes(g))
+
+
+def companion_guid(mod, source_guid, set_key):
+    """Stable UUIDv5 for the companion RenderModel of `source_guid` on strand set `set_key` (`was` or set name)."""
+    return derive(mod, "strand-model", f"{_norm_guid(source_guid)}:{set_key}")
+
+
+def companion_stem(stem, comp_guid):
+    """Cooked file stem for a companion model, distinct from the rest model's stem."""
+    return f"{stem}-strand-{_norm_guid(comp_guid)[:8]}"
+
+
+def encode_kst1(strands, strand_joints, colliders, collider_masks, routes):
+    """Encode the KST1 tagged extension block appended after KBN1 bone names (FORMAT.md section 2).
+
+    strands:        sequence of StrandSpec (1..76)
+    strand_joints:  sequence of (root_joint_idx, tip_joint_idx) per strand
+    colliders:      sequence of (joint_a_idx, joint_b_idx, a_gltf, b_gltf, radius) (0..32)
+    collider_masks: sequence of u32 bitmasks per strand
+    routes:         sequence of (source_guid_str, companion_guid_str), sorted by source GUID bytes ascending
+    """
+    if not 1 <= len(strands) <= MAX_STRANDS:
+        raise StrandError(f"KST1 strand count {len(strands)} outside [1, {MAX_STRANDS}]")
+    if len(colliders) > MAX_COLLIDERS:
+        raise StrandError(f"KST1 collider count {len(colliders)} exceeds {MAX_COLLIDERS}")
+    if len(routes) > MAX_ROUTES:
+        raise StrandError(f"KST1 route count {len(routes)} exceeds {MAX_ROUTES}")
+
+    ordered_routes = sorted(((guid_bytes(src), guid_bytes(comp)) for src, comp in routes), key=lambda r: r[0])
+
+    payload = bytearray(struct.pack("<HHHHI", len(strands), len(colliders), len(ordered_routes), 0, 0))
+    for s, (root_j, tip_j), mask in zip(strands, strand_joints, collider_masks, strict=True):
+        flags = STRAND_FLAG_BODY_CAPSULES if s.uses_body_capsules else 0
+        payload += struct.pack("<HHIHH", root_j, tip_j, mask, flags, len(s.settings))
+        payload += struct.pack(f"<{len(s.settings)}f", *s.settings)
+    for ja, jb, a_gltf, b_gltf, radius in colliders:
+        ga = FB.to_game(a_gltf)
+        gb = FB.to_game(b_gltf)
+        payload += struct.pack("<HH3f3ff", ja, jb, ga[0], ga[1], ga[2], gb[0], gb[1], gb[2], radius)
+    for src_b, comp_b in ordered_routes:
+        payload += src_b
+        payload += comp_b
+
+    return struct.pack("<4sHHI", b"KST1", FORMAT, SOLVER_VERSION, len(payload)) + bytes(payload)
