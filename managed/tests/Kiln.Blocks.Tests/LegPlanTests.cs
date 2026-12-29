@@ -106,7 +106,7 @@ public sealed unsafe class LegPlanTests
         if (solver != 23 || strength == 0 || count != 1 || rows->Ankle != 2 || linkCount != 3 || links[1].Min != -110 ||
             joints != 4 || rest[3] != Quaternion.Identity || n != 1 || off[0] != 11) return 1;
         _owner = owner;
-        _target = new Plans.Target { Template = *template, X = 13, Y = 4.25, Z = -9, Normal = Vector3.UnitY, State = 2, BlendWeight = 0.75f };
+        _target = new Plans.Target { Template = *template, X = 13, Y = 4.25, Z = -9, Normal = Vector3.UnitY, State = 2, BlendWeight = 0.75f, SwingPhase = 0.375f };
         return 0;
     }
 
@@ -161,6 +161,7 @@ public sealed unsafe class LegPlanTests
             Assert.Equal(4.25, land.Height);
             Assert.Equal(Vector3.UnitY, land.Normal);
             Assert.Equal(0.75f, land.BlendWeight);
+            Assert.Equal(0.375f, land.SwingPhase);
             var all = new FootLanding[8];
             _two = true;
             _reads = 0;
@@ -169,6 +170,8 @@ public sealed unsafe class LegPlanTests
             Assert.Equal(land.Point, all[0].Point);
             Assert.Equal(FootPlanState.Fallback, all[1].State);
             Assert.Equal(0.25f, all[1].BlendWeight);
+            Assert.Equal(0.375f, all[0].SwingPhase);
+            Assert.Equal(0f, all[1].SwingPhase);
             Assert.Null(all[1].Point);
             Assert.Equal(0, CreatureFeet.Landings(id, all.AsSpan(0, 1)));
             Assert.Null(all[0].Point);
@@ -182,8 +185,12 @@ public sealed unsafe class LegPlanTests
             Assert.Same(setup.Settings[0], land.Settings);
             Assert.Equal(2d, land.Settings!.MaxReachMetres);
             Assert.Equal(-110d, land.Settings.Hinges!["knee"].MinDegrees);
+            _target.SwingPhase = 1.1f;
+            Assert.Equal(FootPlanState.Fallback, CreatureFeet.Landing(id, 0).State);
+            _target.SwingPhase = 0.375f;
             _target.State = 1;
             Assert.Equal(FootPlanState.Stance, CreatureFeet.Landing(id, 0).State);
+            Assert.Equal(0f, CreatureFeet.Landing(id, 0).SwingPhase);
             _target.Y = double.NaN;
             Assert.Null(CreatureFeet.Landing(id, 0).Point);
             Assert.Null(CreatureFeet.Landing(id, -1).Settings);

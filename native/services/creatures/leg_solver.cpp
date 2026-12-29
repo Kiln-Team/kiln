@@ -20,7 +20,7 @@ struct LegRow {
     float rest, minimum, maximum, hip, clearance, ahead, rate, enter, leave, pitch, roll, distal;
 };
 struct Link { int32_t index; HingeLimit hinge; };
-struct Target { Guid guid; Vec3d point; Vec3 normal; uint32_t state; float blend; };
+struct Target { Guid guid; Vec3d point; Vec3 normal; uint32_t state; float blend, swing_phase; };
 struct Table {
     KilnServiceHeader header;
     KilnResult(KILN_CALL* set)(KilnOwner, const Guid*, uint32_t, uint32_t, const LegRow*, uint32_t, const Link*, uint32_t,
@@ -413,7 +413,8 @@ KilnResult KILN_CALL get(KilnEntity entity, Target* out, uint32_t room, uint32_t
         for (uint32_t i = 0; i < t.leg_count; ++i) {
             const auto& leg = t.published.legs[i];
             out[i] = {t.guid, leg.land_world, leg.land_normal,
-                      t.published.active ? (leg.planted ? 1u : 2u) : 0u, t.published_weight[i]};
+                      t.published.active ? (leg.planted ? 1u : 2u) : 0u, t.published_weight[i],
+                      t.published.active && !leg.planted ? leg.swing_phase : 0.f};
         }
         *count = t.leg_count;
         return KILN_OK;

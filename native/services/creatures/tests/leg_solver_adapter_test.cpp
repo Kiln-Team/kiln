@@ -166,7 +166,8 @@ struct Creature {
             ++c.calls;
             assert(ray.entity == c.entity && ray.mask == 9 && ray.physics == 0x1234);
             assert(ray.down.x == 0 && ray.down.y == -1 && ray.down.z == 0);
-            assert(ray.above == 0 && ray.below == 2.6f && std::abs(ray.foot.y - 1.15f) < 0.001f);
+            const float expected_y = 1.15f + (1 + c.locals[3].pos.y) * 1.25f * std::cos(10 * kDegToRad);
+            assert(ray.above == 0 && ray.below == 2.6f && std::abs(ray.foot.y - expected_y) < 0.001f);
             if (c.retiring) kcr::leg_solver_release_owner(owner);
             if (c.replacing) assert(install() == KILN_OK);
             if (c.unknown) return false;
@@ -244,7 +245,7 @@ void adapter() {
     assert(!a.finish_pose()); // already consumed
     post(nullptr, nullptr);
     assert(read_foot(42) == KILN_OK && target.state == 1 && target.point.y == 0.25 && target.point.z == 42);
-    assert(target.blend > 0 && target.blend < 1);
+    assert(target.blend > 0 && target.blend < 1 && target.swing_phase == 0);
     assert(read_foot(43) == KILN_OK && target.point.z == 43);
     assert(get(43, &target, 0, &count) == KILN_ERR_INVALID_ARGUMENT && count == 0);
     a.unknown = true;
@@ -261,7 +262,7 @@ void adapter() {
     put(a.inst+0x1b8, now);
     assert(a.finish_pose()); post(nullptr, nullptr);
     assert(read_foot(42) == KILN_OK && !target.state);
-    assert(target.blend > 0 && target.blend < before_release);
+    assert(target.blend > 0 && target.blend < before_release && target.swing_phase == 0);
     a.run(); post(nullptr, nullptr);
     a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); // missing ray frame fades
     assert(read_foot(42) == KILN_OK && !target.state);
@@ -286,6 +287,12 @@ void adapter() {
     assert(a.pose == a.untouched && !std::memcmp(a.locals, a.before, sizeof a.locals));
     post(nullptr, nullptr);
     a.run(); post(nullptr, nullptr);
+    // Lift the mixed end joint. The public phase must be that of the committed walker step.
+    a.locals[3].pos.y = a.before[3].pos.y = -0.9f;
+    a.untouched[29] = -0.9f;
+    a.begin(); a.observe();
+    assert(a.finish_pose()); post(nullptr, nullptr);
+    assert(read_foot(42) == KILN_OK && target.state == 2 && target.swing_phase > 0 && target.swing_phase <= 1);
     a.begin(); a.observe();
     put(a.inst+0x588, 4u);
     assert(!a.finish_pose()); post(nullptr, nullptr);

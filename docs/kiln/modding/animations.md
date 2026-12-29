@@ -770,7 +770,8 @@ warning and is ignored. The planner already looks ahead.
 as above. The returned count is zero on a server, without a matching final evaluation last step or when the
 buffer is too small. The call clears unused entries. For a single leg use `CreatureFeet.Landing(creature, leg)`,
 starting at leg 0. `State` is
-`FootPlanState.Stance`, `Swing` or `Fallback`. `Point` is the planned surface in world metres, `Height` its Y
+`FootPlanState.Stance`, `Swing` or `Fallback`. `SwingPhase` rises from 0 at lift-off to 1 at landing and reads
+0 in stance and fallback. `Point` is the planned surface in world metres, `Height` its Y
 and `Normal` the world unit normal. All three are null during fallback, including the fade out, or without a fresh
 step. `Settings` gives the effective plan with rig defaults while the client tracks that leg. `BlendWeight`
 is Kiln's share of the fade, from 0 (game) to 1 (planner), separate from the graph strength. It falls to zero

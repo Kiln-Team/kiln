@@ -86,7 +86,7 @@ struct Course {
 void checks() {
     Course c(8);
     assert(c.run() && c.casts == 8 && c.trial.output.leg_count == 8);
-    for (int fault = 0; fault < 10; ++fault) {
+    for (int fault = 0; fault < 11; ++fault) {
         assert(!c.run([&](const RigConfig& r, CreatureState& s, const FrameInput& f, Joint* j, int n, GroundQueryFn q, void* ctx) {
             auto o = step(r, s, f, j, n, q, ctx);
             switch (fault) {
@@ -100,6 +100,7 @@ void checks() {
             case 7: q(ctx, 0, 1, 0, 2); break;
             case 8: o.legs[5].land_valid = false; break;
             case 9: s.legs[2].prev_foot_delta.x = nan_value; break;
+            case 10: o.legs[1].swing_phase = 1.1f; break;
             }
             return o;
         }));

@@ -68,8 +68,9 @@ public enum FootPlanState { Fallback, Stance, Swing }
 [Experimental("KILNX039")]
 public readonly struct FootLanding
 {
-    internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, float blendWeight, LegPlanBlock? settings)
-        => (State, Point, Normal, BlendWeight, Settings) = (state, point, normal, blendWeight, settings);
+    internal FootLanding(FootPlanState state, WorldPosition? point, Vector3? normal, float blendWeight,
+        float swingPhase, LegPlanBlock? settings)
+        => (State, Point, Normal, BlendWeight, SwingPhase, Settings) = (state, point, normal, blendWeight, swingPhase, settings);
     public FootPlanState State { get; }
     /// <summary>World metres. Null while falling back, including a fade to the game.</summary>
     public WorldPosition? Point { get; }
@@ -80,6 +81,8 @@ public readonly struct FootLanding
     /// <summary>Share of the planner in the host fade, zero to one. Falls to zero during release.
     /// Independent of graph strength and the walker's internal correction.</summary>
     public float BlendWeight { get; }
+    /// <summary>Progress from lift-off (0) to landing (1). Zero during stance and fallback.</summary>
+    public float SwingPhase { get; }
     /// <summary>Effective settings, including the defaults derived from the rig, while the client tracks this leg.</summary>
     public LegPlanBlock? Settings { get; }
 }
@@ -296,7 +299,7 @@ internal static unsafe class LegPlans
         internal double X, Y, Z;
         internal Vector3 Normal;
         internal uint State;
-        internal float BlendWeight;
+        internal float BlendWeight, SwingPhase;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -373,14 +376,15 @@ internal static unsafe class LegPlans
             var target = targets[leg];
             var plan = settings != null && leg < settings.Length ? settings[leg] : null;
             bool weight = target.BlendWeight is >= 0 and <= 1;
-            if (!weight || target.State is not (1 or 2) || !double.IsFinite(target.X) ||
+            if (!weight || target.State is not (1 or 2) || !(target.SwingPhase is >= 0 and <= 1) || !double.IsFinite(target.X) ||
                 !double.IsFinite(target.Y) || !double.IsFinite(target.Z) ||
                 !(Math.Abs(target.Normal.LengthSquared() - 1) <= 0.002f))
                 destination[i] = new FootLanding(FootPlanState.Fallback, null, null,
-                    weight && target.State == 0 ? target.BlendWeight : 0, plan);
+                    weight && target.State == 0 ? target.BlendWeight : 0, 0, plan);
             else
                 destination[i] = new FootLanding((FootPlanState)target.State,
-                    new WorldPosition(target.X, target.Y, target.Z), target.Normal, target.BlendWeight, plan);
+                    new WorldPosition(target.X, target.Y, target.Z), target.Normal, target.BlendWeight,
+                    target.State == 2 ? target.SwingPhase : 0, plan);
         }
         return length;
     }

@@ -120,6 +120,7 @@ Kiln.PropBlock.Texts.init -> void
 [KILNX039]Kiln.FootLanding.Point.get -> Kiln.WorldPosition?
 [KILNX039]Kiln.FootLanding.Settings.get -> Kiln.LegPlanBlock?
 [KILNX039]Kiln.FootLanding.State.get -> Kiln.FootPlanState
+[KILNX039]Kiln.FootLanding.SwingPhase.get -> float
 [KILNX039]Kiln.FootPlanState
 [KILNX039]Kiln.FootPlanState.Fallback = 0 -> Kiln.FootPlanState
 [KILNX039]Kiln.FootPlanState.Stance = 1 -> Kiln.FootPlanState
