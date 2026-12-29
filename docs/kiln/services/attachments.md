@@ -52,6 +52,15 @@ watch can veto it like `end`.
 
 The generic reparent operation currently applies to prop and creature children.
 
+**What a hung thing costs.** Since 0.2.0-dev.33.44 the server checks a shared parent and its slots once per step while
+the links stay active. Checking 30 things on one walking or flying creature took about 0.16 ms per step on one server (median). This measures the
+attachment checks alone. The game also moves the things and sends each moving thing's place to every nearby player, about
+31 bytes per player per step, or 1.9 kB/s at 60 steps a second.
+
+Give the template of a thing that shows nothing, such as a collider of your own, `omitTransformReplication: true` among its `fields` (since
+0.2.0-dev.33.37, for things spawned after the change): the server moves it as before and doesn't send where it is. A thing that shows a
+model or an effect needs its place on the player's side, and so does a point the player's camera locks on to.
+
 ## Server animation slots
 
 Check `Capabilities.Is("attachments.slot")` before using `AttachmentTarget.Point(slot)`. Pass the [server slot number](../modding/controlled-creatures.md#attach-a-cosmetic-prop-to-a-joint) for a slot initialized on the live parent and set `InheritScale: false`. The child stays at unit scale. The offset is in metres in the animated joint frame. For a named body point, match its cooked graph and skeleton to the live parent and use the point's `OffsetMetres(parentScale)` conversion once. A numeric slot follows that slot on the parent. An unavailable slot refuses the request, and losing the slot after activation ends the relation.

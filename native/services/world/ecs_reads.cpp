@@ -130,20 +130,60 @@ uint32_t result_of(uint32_t status) {
     }
 }
 
+// The first sample is identical on both paths, including the backend's lifetime ledger lookup.
+static KilnResult open_once(const Backend& b, KilnOwner owner, uint64_t reload_epoch, uint32_t world_kind,
+                            uint64_t expected_session, KilnEntity entity, ContextFact& ctx, EntityFact& f) {
+    // The owner opens under its epoch: a newer one is its reload (refs of the older epochs go stale), an older one is
+    // a ref from before its reload.
+    if (b.open_epoch && owner && b.open_epoch(b.user, owner, reload_epoch) != reload_epoch) return KILN_ECS_ERR_STALE;
+    if (uint32_t s = get_context(b, owner, world_kind, ctx); s != KILN_ECS_OK) return result_of(s);
+    if (expected_session && expected_session != ctx.session) return KILN_ECS_ERR_STALE;
+    if (ctx.epoch_tracked && reload_epoch != ctx.reload_epoch) return KILN_ECS_ERR_STALE;
+    if (uint32_t s = b.entity(b.user, ctx, entity, &f); s != KILN_ECS_OK) return result_of(s);
+    if (!f.alive) return KILN_ERR_NOT_FOUND;
+    return KILN_OK;
+}
+
+KilnResult PreEntity::open(KilnOwner owner, uint64_t reload_epoch, uint64_t session, KilnEntity entity, KilnObjectRef* out) {
+    id_ = 0;
+    if (bad_backend(backend_) || !out || !entity) return KILN_ERR_INVALID_ARGUMENT;
+    *out = {};
+    context_ = {};
+    fact_ = {};
+    constexpr uint32_t world_kind = KILN_WORLD_SERVER;
+    const auto rc = open_once(backend_, owner, reload_epoch, world_kind, session, entity, context_, fact_);
+    if (rc != KILN_OK) return rc;
+    id_ = entity;
+    KilnObjectRef probe{};
+    probe.entity = entity;
+    probe.world_kind = world_kind;
+    probe.reload_epoch = reload_epoch;
+    *out = make_ref(probe, context_, fact_);
+    return KILN_OK;
+}
+
+KilnResult PreEntity::read(uint32_t hash, void* scratch, uint32_t capacity, uint32_t* required) const {
+    if (required) *required = 0;
+    if (!id_ || !hash || (capacity && !scratch)) return KILN_ERR_INVALID_ARGUMENT;
+    ComponentFact cf{};
+    // This still checks the catalog, layout, stride and readability, including on presence-only requests.
+    const auto status = backend_.component(backend_.user, context_, fact_, id_, hash, &cf);
+    if (status != KILN_ECS_OK) return result_of(status);
+    if (!cf.present) return KILN_ERR_NOT_FOUND;
+    if (required) *required = cf.size;
+    if (capacity < cf.size) return KILN_ERR_BUFFER_TOO_SMALL;
+    if (cf.size && !backend_.copy(backend_.user, cf.address, scratch, cf.size)) return KILN_ECS_ERR_UNREADABLE;
+    return KILN_OK;
+}
+
 KilnResult entity_open(const Backend& b, KilnOwner owner, uint64_t reload_epoch, uint32_t world_kind, uint64_t expected_session,
                        KilnEntity entity, KilnObjectRef* out) {
     if (bad_backend(b) || !out || !entity || world_kind >= KILN_WORLD_KINDS) return KILN_ERR_INVALID_ARGUMENT;
     *out = KilnObjectRef{};
-    // The owner opens under its epoch: a newer one is its reload (refs of the older epochs go stale), an older one is
-    // a ref from before its reload.
-    if (b.open_epoch && owner && b.open_epoch(b.user, owner, reload_epoch) != reload_epoch) return KILN_ECS_ERR_STALE;
     ContextFact ctx{};
-    if (uint32_t s = get_context(b, owner, world_kind, ctx); s != KILN_ECS_OK) return result_of(s);
-    if (expected_session && expected_session != ctx.session) return KILN_ECS_ERR_STALE;
-    if (ctx.epoch_tracked && reload_epoch != ctx.reload_epoch) return KILN_ECS_ERR_STALE;
     EntityFact f{};
-    if (uint32_t s = b.entity(b.user, ctx, entity, &f); s != KILN_ECS_OK) return result_of(s);
-    if (!f.alive) return KILN_ERR_NOT_FOUND;
+    const auto rc = open_once(b, owner, reload_epoch, world_kind, expected_session, entity, ctx, f);
+    if (rc != KILN_OK) return rc;
     // The same facts, read again: a generation or layout that moved during the open is stale, never a ref
     // that was already wrong when it was handed out.
     ContextFact ctx2{};

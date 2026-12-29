@@ -20,7 +20,7 @@ public enum CirclePhase
 {
     /// <summary>No order on the creature.</summary>
     None = 0,
-    /// <summary>Its AI is on the ordered circle.</summary>
+    /// <summary>The AI is following the order. Terrain can still block movement. Check successive positions for progress.</summary>
     Circling = 1,
     /// <summary>It fights (the order doesn't hold fire). The circle counts where its fight uses it
     /// (<see cref="CircleState.FightUsesCircle"/>).</summary>
@@ -36,7 +36,7 @@ public sealed record CircleOrder
     /// <summary>The place to circle. Unused when <see cref="Around"/> is set.</summary>
     public WorldPosition Center { get; init; }
 
-    /// <summary>A living entity to circle (a player, a creature): the centre follows it. None: <see cref="Center"/>.</summary>
+    /// <summary>The centre follows this entity. The AI chooses its combat target separately. None uses <see cref="Center"/>.</summary>
     public EntityId Around { get; init; }
 
     /// <summary>Metres from the centre, 0 or more. Null: the creature's own.</summary>

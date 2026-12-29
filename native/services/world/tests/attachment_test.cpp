@@ -43,6 +43,9 @@ struct FakeGame final : Game {
         const auto it = calls.find(key.entity);
         return it == calls.end() ? Call{} : it->second;
     }
+    bool counting = false;
+    std::map<KilnEntity, unsigned> inspected;
+    unsigned slot_reads = 0;
     std::map<KilnEntity, uint64_t> slots;
     std::map<KilnEntity, float> scales;  // a body without one cannot be read
     bool body_scale(Key key, float* scale) override {
@@ -58,15 +61,23 @@ struct FakeGame final : Game {
 
     uint64_t world() override { return session; }
     bool available() override { return on; }
-    bool point_ready(Key key, uint32_t point) override {
-        return key.world == session && (slots[key.entity] & (uint64_t{1} << point));
+    uint64_t initialized_slots(Key key, ReadPhase phase) override {
+        if (counting) {
+            check(phase == ReadPhase::Pre, "the shared slot read belongs to Pre");
+            ++slot_reads;
+        }
+        return key.world == session ? slots[key.entity] : 0;
     }
     bool owner_alive(KilnOwner mod) override { return owner || mod == 20; }
     const KilnAttachmentSafetyApi* safety() override {
         return current != this ? nullptr : use_trimmed ? &trimmed : &guard;
     }
 
-    Body inspect(Key key) override {
+    Body inspect(Key key, ReadPhase phase = ReadPhase::Any) override {
+        if (counting) {
+            check(phase == ReadPhase::Pre, "the shared body read belongs to Pre");
+            ++inspected[key.entity];
+        }
         const auto it = entities.find(key.entity);
         if (it == entities.end() || it->second.first.generation != key.generation || session != key.world) {
             Body b;
@@ -1162,6 +1173,80 @@ void forced_end_after_a_visible_write_keeps_the_guard_exit() {
 }
 }  // namespace
 
+void shared_parent() {
+    Fixture f;
+    f.game.slots[f.a.entity] = (uint64_t{1} << 5) | (uint64_t{1} << 35);
+    std::vector<KilnHandle> links;
+    for (unsigned i = 0; i < 30; ++i) {
+        auto request = root(f.a, f.game.spawn(11000 + i));
+        request.target = KILN_ATTACH_TARGET_POINT;
+        request.flags = 0;
+        request.point = i % 2 ? 5 : 35;
+        links.push_back(f.service.attach(12, request).handle);
+    }
+    auto step = [&] {
+        f.game.counting = true;
+        f.game.inspected.clear();
+        f.game.slot_reads = 0;
+        auto work = f.step();
+        f.game.counting = false;
+        check(f.game.inspected.size() == 31 && f.game.inspected[f.a.entity] == 1,
+              "one inspection of the parent shared by 30 children");
+        for (const auto& [_, count] : f.game.inspected) check(count == 1, "one inspection per child including validation");
+        check(f.game.slot_reads == 1, "both points use one read of the parent's slot mask");
+        return work;
+    };
+    const auto work = step();
+    check(work.size() == 30, "all the point additions are ready");
+    f.game.slots[f.a.entity] = uint64_t{1} << 5;
+    check(!f.service.can_execute(work.front()), "the worker checks the point again");
+    f.game.slots[f.a.entity] |= uint64_t{1} << 35;
+    f.apply(work);
+    check(step().empty() && step().empty(), "the shared parent is checked on confirmation and every active step");
+    f.game.slots[f.a.entity] = uint64_t{1} << 5;
+    const auto lost = step();
+    check(lost.size() == 15 && f.service.query(12, links.front()).reason == KILN_ATTACH_CAPABILITY_LOST,
+          "only the children at a lost point leave");
+    f.apply(lost);
+    auto& replacement = f.game.entities[f.a.entity].first;
+    ++replacement.generation;
+    const auto new_link = f.service.attach(12, root(replacement, f.game.spawn(12000)));
+    const auto changed = f.step();
+    check(changed.size() == 16 && changed.back().handle == new_link.handle && f.service.can_execute(changed.back()),
+          "a new relation at the same id sees its own generation");
+    check(f.service.query(12, links[1]).state == KILN_ATTACH_ENDING && f.service.query(12, links[1]).reason == KILN_ATTACH_PARENT_GONE,
+          "the next step cannot carry on under a reused id");
+}
+
+void change_in_notice() {
+    Fixture f;
+    const auto first = f.service.attach(12, root(f.a, f.b)).handle;
+    f.apply(f.step());
+    const auto second = f.service.attach(12, root(f.a, f.c)).handle;
+    struct Change {
+        Fixture& f;
+        KilnHandle first;
+        bool ran = false;
+    } change{f, first};
+    f.service.watch(20, [](uint32_t phase, const State* state, void* user) {
+        auto& c = *static_cast<Change*>(user);
+        if (phase == KILN_ATTACH_ATTACHED && state->handle == c.first) {
+            c.ran = true;
+            c.f.game.entities.erase(c.f.a.entity);
+            check(c.f.service.end(12, c.first).reason == KILN_ATTACH_PARENT_GONE,
+                  "a reentrant end sees the missing parent");
+            check(c.f.service.force_end(12, c.first).reason == KILN_ATTACH_PARENT_GONE,
+                  "the observer can retire the relation during advance");
+        }
+        return true;
+    }, &change);
+    const auto work = f.step();
+    check(change.ran && f.service.query(12, first).state == KILN_ATTACH_ENDING,
+          "the notification changed the confirmed relation");
+    check(work.size() == 1 && work.front().handle == second && !f.service.can_execute(work.front()),
+          "an add prepared before the observer ran cannot use the old parent");
+}
+
 void point_lifecycle() {
     Fixture f;
     auto request = root(f.a, f.b);
@@ -1516,6 +1601,8 @@ int main() {
     lab_session_matching();
     player_session_matching();
     admission_sources();
+    shared_parent();
+    change_in_notice();
     point_lifecycle();
     graph_and_changes();
     validation_and_retirement();
