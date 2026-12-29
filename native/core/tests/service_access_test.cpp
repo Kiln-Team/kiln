@@ -246,6 +246,16 @@ void managed_host_view() {
               api_register_service(2, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT &&
               api_register_service_services(2, holds_link, &holds_tbl) == KILN_ERR_INVALID_ARGUMENT,
           "only a Kiln service owner through the services view may publish kiln.internal.player_action_holds_link_v2");
+    const KilnStr build{"kiln.build", 10};
+    constexpr char legacy_name[] = "kiln.internal.build.legacy";
+    const KilnStr legacy{legacy_name, sizeof legacy_name - 1};
+    g_published.push_back({1, "kiln.build", &spoof});
+    check(api_service_managed_host(build, 1) == &spoof, "older native build service still resolves for the host");
+    const KilnServiceHeader fallback{sizeof(KilnServiceHeader), 1};
+    check(api_register_service_services(1, legacy, &fallback) == KILN_OK &&
+              api_service_managed_host(build, 1) == &fallback && !api_service_managed_host(build, 2) &&
+              api_service(build, 1) == &spoof && !api_service(legacy, 1),
+          "only the managed host sees the flagless fallback for kiln.build");
     constexpr char visual_name[] = "kiln.internal.creature_visuals";
     const KilnStr visuals{visual_name, sizeof visual_name - 1};
     check(api_service_managed_host(visuals, 1) == nullptr, "before publish, the host view does not resolve the creature visual bridge");

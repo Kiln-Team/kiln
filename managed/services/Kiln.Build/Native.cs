@@ -11,7 +11,7 @@ internal static unsafe class BuildNative
 
     // KILN_BUILD_F_*
     public const uint FRespectZones = 1u << 0, FInBases = 1u << 1, FAllowAltars = 1u << 2, FUnloaded = 1u << 3,
-        FDryRun = 1u << 4, FTransient = 1u << 5;
+        FDryRun = 1u << 4, FTransient = 1u << 5, FGameSave = 1u << 6;
 
     // KILN_BUILD_R_*
     public const uint RChanged = 1u << 0, RVerified = 1u << 1, RZone = 1u << 2, RBase = 1u << 3, RNotLoaded = 1u << 4,
@@ -314,5 +314,88 @@ internal static unsafe class BuildNative
         Span<byte> b = stackalloc byte[16];
         id.TryWriteBytes(b);
         for (var i = 0; i < 16; i++) g->B[i] = b[i];
+    }
+}
+
+// Mirror of native/services/build/include/kiln_build_removed_props_internal.h (kiln.internal.build.removed_props v1).
+// Carries BuildFlags on prop removal and tells kiln.build when Undo/Redo forgets or re-records a baked world placement.
+internal static unsafe class RemovedPropsNative
+{
+    public const string ServiceName = "kiln.internal.build.removed_props";
+    // kiln-game-value: sigdb @build/SceneChunkLoadStep.fields (bit 31 identifies baked scene placements)
+    public const uint SceneEntityBit = 0x80000000u;
+
+    public static bool IsBakedSceneEntity(EntityId entity) => (entity.Value & SceneEntityBit) != 0;
+
+    // The same placement gets a different generation every time its chunk reloads. A released tree may
+    // already be back by the time the mod asks for Undo. Check all four identities before placing a copy.
+    public static bool Exists(EntityId entity)
+    {
+        if (Build.Prop(entity) is not null) return true;
+        if (!IsBakedSceneEntity(entity)) return false;
+        for (uint delta = 1; delta < 4; ++delta)
+            if (Build.Prop(new EntityId(entity.Value ^ (delta << 18))) is not null) return true;
+        return false;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Table
+    {
+        public ServiceHeader Header;
+        public delegate* unmanaged[Cdecl]<ulong, uint, uint, int> PropRemoveFlags;
+        public delegate* unmanaged[Cdecl]<ulong, uint, int> Forget;
+        public delegate* unmanaged[Cdecl]<ulong, uint, BuildNative.GuidBytes*, BuildNative.Vec3, int> Remember;
+    }
+
+    // Test seams (null in production): offline xUnit tests verify flag forwarding and undo/redo forget/remember.
+    internal static Func<ulong, uint, uint, int>? PropRemoveFlagsForTests;
+    internal static Action<EntityId>? ForgetForTests;
+    internal static Action<EntityId, Guid, WorldPosition>? RememberForTests;
+
+    private static Table* _table;
+
+    private static Table* T
+    {
+        get
+        {
+            if (_table != null) return _table;
+            if (sizeof(Table) != 32)
+                throw new InvalidOperationException("Kiln.Build: removed-props internal table layout mismatch");
+            var raw = (Table*)Backend.Current.Service(ServiceName, 1);
+            if (raw != null && raw->Header.Size >= (uint)sizeof(Table)) _table = raw;
+            return _table;
+        }
+    }
+
+    public static bool TryPropRemoveFlags(ulong owner, uint entity, uint buildFlags, out int rc)
+    {
+        if (PropRemoveFlagsForTests is { } test)
+        {
+            rc = test(owner, entity, buildFlags);
+            return true;
+        }
+        var t = T;
+        if (t == null || t->PropRemoveFlags == null) { rc = 0; return false; }
+        rc = t->PropRemoveFlags(owner, entity, buildFlags);
+        return true;
+    }
+
+    public static void Forget(EntityId entity)
+    {
+        if (!IsBakedSceneEntity(entity)) return;
+        if (ForgetForTests is { } test) { test(entity); return; }
+        var t = T;
+        if (t != null && t->Forget != null) _ = t->Forget(Services.CallerOwner, entity.Value);
+    }
+
+    public static void Remember(EntityId entity, Guid template, WorldPosition position)
+    {
+        if (!IsBakedSceneEntity(entity)) return;
+        if (RememberForTests is { } test) { test(entity, template, position); return; }
+        var t = T;
+        if (t == null || t->Remember == null) return;
+        BuildNative.GuidBytes g;
+        BuildNative.WriteGuid(template, &g);
+        _ = t->Remember(Services.CallerOwner, entity.Value, &g, new BuildNative.Vec3(position));
     }
 }

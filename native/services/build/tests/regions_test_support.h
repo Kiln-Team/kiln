@@ -8,8 +8,8 @@
 #include <cstdio>
 #include <string>
 #define KILN_CALL
-struct KilnWorldEvent { int kind, event; };
-constexpr int KILN_WORLD_SERVER = 1, KILN_WORLD_STOPPING = 2;
+struct KilnWorldEvent { int kind, event; unsigned session = 1; };
+constexpr int KILN_WORLD_SERVER = 1, KILN_WORLD_STOPPING = 2, KILN_WORLD_STARTED = 3;
 namespace kb {
 int voxel_closes = 0, voxel_save_closes = 0, transient_closes = 0, block_closes = 0, warnings = 0, errors = 0;
 void block_world_closed() { ++block_closes; }
@@ -18,6 +18,8 @@ void vox_world_closed() { ++voxel_closes; }
 void fog_jobs_world_closed() noexcept {}
 void water_reset_world_closed() noexcept {}
 void voxel_reset_world_closed() noexcept {}
+int removed_props_closes = 0;
+void removed_props_world_closed() noexcept { ++removed_props_closes; }
 void voxel_save_world_closed() noexcept { ++voxel_save_closes; }
 void transient_world_closed() { ++transient_closes; }
 

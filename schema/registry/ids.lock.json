@@ -27500,6 +27500,29 @@
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
+        },
+        "build.sceneChunkLoadStep": {
+          "id": 1336,
+          "since": "0.1.61",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/SceneChunkLoadStep",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "worldCtx:opaquePtr@rcx",
+            "sceneChunk:opaquePtr@rdx",
+            "sceneAsset:constOpaquePtr@r8",
+            "budget:opaquePtr@r9"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},

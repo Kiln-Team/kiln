@@ -134,7 +134,9 @@ KilnResult shape_run(const KilnBuildShape* s, KilnBuildResult* result);
 void props_resolve();
 void props_scale_caps();  // the kiln.caps row build.prop_scale (on_ready, then Pre until decided)
 KilnResult prop_place(const KilnBuildProp* p, KilnEntity* out);
+KilnResult prop_remove(KilnEntity e, uint32_t build_flags);
 KilnResult prop_remove(KilnEntity e);
+KilnResult prop_remove_owned(KilnOwner owner, KilnEntity e, uint32_t build_flags, const char* source);
 KilnResult props_in_box(KilnVec3 min, KilnVec3 max, uint32_t filter, KilnBuildPropInfo* out, size_t capacity,
                         size_t* count);
 KilnResult prop_info(KilnEntity e, KilnBuildPropInfo* out);
@@ -178,6 +180,17 @@ void water_reset_debug();                  // the lab debug channel's waterstore
 void voxel_reset_install() noexcept;       // kiln_plugin_main: hook VoxelWorldReset (SceneChunkReset caller only)
 void voxel_reset_world_closed() noexcept;  // world stop lifecycle hook
 void voxel_reset_debug();                  // the lab debug channel's voxelreset (tick thread)
+// ---- mod-removed baked world props across 30-minute SceneChunk resets (removed_props.cpp, docs/re/build.md §21) ----
+void removed_props_install() noexcept;       // kiln_plugin_main: hook SceneChunkLoadStep
+void removed_props_publish() noexcept;       // kiln_plugin_main: publish internal service once tick subscription succeeds
+void removed_props_pre() noexcept;           // bind on the first server Pre with a confirmed world
+bool removed_props_active() noexcept;        // true when this world has removed props
+void removed_props_record(KilnEntity entity, const uint8_t template_guid[16], KilnVec3 position) noexcept;
+void removed_props_forget(KilnEntity entity) noexcept;
+size_t removed_props_release(const double lo[3], const double hi[3]) noexcept;
+void removed_props_flush(bool checkpoint = true) noexcept;
+void removed_props_world_closed() noexcept;
+void removed_props_debug();                  // the lab debug channel's removedprops (tick thread)
 void terrain_budget_reset();
 bool terrain_budget_reserve(uint32_t read, uint32_t write);
 void terrain_budget_charge(double ms);

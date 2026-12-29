@@ -351,7 +351,7 @@ public static class BuildCommands
     {
         Require(c);
         var n = Build.Release(Sel(c));
-        c.Reply($"released {n} chunk(s). Edits outside bases and other protected areas can revert at the next area reset or restart");
+        c.Reply($"released {n} chunk(s). Edits can revert at a reset or restart. Released trees and props can return at an area reset outside bases");
     }
 }
 

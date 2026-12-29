@@ -570,7 +570,7 @@ public sealed class Schematic
         var cells = Build.WriteCore(box, _cells, mask, bo, entry);
         var placed = new List<EntityId>();
         int failed = 0, cleared = 0, kept = 0;
-        if (!cells.Refused && o.Props)
+        if (!cells.Refused && o.Props && (bo.Flags & BuildFlags.DryRun) == 0)
         {
             if (o.ClearProps)
                 foreach (var p in Build.Props(box, PropFilter.Placed))
@@ -578,7 +578,7 @@ public sealed class Schematic
                     if ((p.Flags & PropFlags.Altar) != 0) continue;
                     // never destroy items (since 0.2.0-dev.32.18): checked right before the removal, as RemoveProp does
                     if (o.KeepFilledContainers && Build.KeptFilled(p) is not null) { kept++; continue; }
-                    if (Build.RemovePropCore(p, entry))
+                    if (Build.RemovePropCore(p, entry, bo.Flags))
                     {
                         cleared++;
                         JournalStates.Removed(p.Entity, bo.Transaction);  // an open transaction that placed it forgets it (since 0.2.0-dev.32.17)

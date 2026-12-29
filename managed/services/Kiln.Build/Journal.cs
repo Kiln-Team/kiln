@@ -74,6 +74,11 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     // this entry's reversal put back, what it held right after (null: not known), compared before it is removed again.
     public readonly Dictionary<EntityId, JournalInventory> RemovedItems = new();
     public readonly Dictionary<EntityId, (string? After, ulong Serial)> PlacedItems = new();
+    // Since 0.2.0-dev.33.44: kept baked world placements (bit 31 set, removed with default flags). KeptRemovedBaked
+    // maps each Removed entry's EntityId to the original baked PlacedProp; Undo forgets it from kiln.build's removed-props
+    // list and links the recreated dynamic entity in Inverse.RestoredFromBaked so Redo puts it back on the list.
+    public readonly Dictionary<EntityId, PlacedProp> KeptRemovedBaked = new();
+    public readonly Dictionary<EntityId, PlacedProp> RestoredFromBaked = new();
     public bool HasContent => Cells.Count > 0 || Placed.Count > 0 || Removed.Count > 0 || Water.Count > 0 || WaterUnknownUnits > 0
         || States.Count > 0;
     public long CellCount => Cells.Sum(c => (long)c.Before.Length) + Water.Sum(c => (long)c.Before.Length)
@@ -168,13 +173,15 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
     }
 
     // states, items: what goes with the prop (since 0.2.0-dev.32.18; JournalStates.OnRemoval, JournalItems.Snapshot),
-    // recorded with its removal.
-    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null)
+    // recorded with its removal. keptBaked: original baked world placement recorded on kiln.build's removed-props list.
+    public void AddRemoved(PlacedProp p, List<JournalStatePatch>? states = null, JournalInventory? items = null,
+        PlacedProp? keptBaked = null)
     {
         // Placed then removed in one entry: neither is recorded, nor state patches or items on it (JournalStates.cs).
         if (ForgetPlaced(p.Entity)) return;
         if (states is not null) States.AddRange(states);
         if (items is not null) RemovedItems[p.Entity] = items;
+        if (keptBaked is not null) KeptRemovedBaked[p.Entity] = keptBaked;
         Removed.Add(p);
     }
 
@@ -188,9 +195,11 @@ internal sealed partial class JournalEntry(BuildEditKind kind, string owner, boo
             Placed.Add(id);
             if (other.PlacedState.TryGetValue(id, out var p)) PlacedState[id] = p;
             if (other.PlacedItems.TryGetValue(id, out var items)) PlacedItems[id] = items;
+            if (other.RestoredFromBaked.TryGetValue(id, out var restored)) RestoredFromBaked[id] = restored;
         }
         States.AddRange(other.States);
-        foreach (var p in other.Removed) AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity));
+        foreach (var p in other.Removed)
+            AddRemoved(p, null, other.RemovedItems.GetValueOrDefault(p.Entity), other.KeptRemovedBaked.GetValueOrDefault(p.Entity));
     }
 }
 
@@ -416,7 +425,7 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
         if (!_props)
         {
             var states = new JournalStateReversal(entry, Inverse, Incomplete);  // a chest's policy goes before the chest
-            var remove = new List<PlacedProp>();
+            var remove = new List<(EntityId EntryId, PlacedProp Prop)>();
             var kept = new HashSet<EntityId>();
             foreach (var id in entry.Placed)
             {
@@ -441,23 +450,45 @@ internal sealed class JournalReversal(JournalEntry entry, bool redo = false)
                     if (JournalItems.Changed(p.Entity, items.After, p.Entity == id ? items.Serial : 0) is { } changed) { Keep(changed); continue; }
                 }
                 else if (Build.KeptFilled(p) is { } filled) { Keep(filled.Reason!); continue; }
-                remove.Add(p);
+                remove.Add((id, p));
             }
             // Decide which props stay before reversing any state: a refused removal must keep its loot, lock and timers.
             states.Before(kept);
-            foreach (var p in remove)
-                if (Build.RemovePropCore(p, Inverse)) _removed++; else Incomplete("a placed prop could not be removed");
+            foreach (var (entryId, p) in remove)
+            {
+                if (Build.RemovePropCore(p, Inverse))
+                {
+                    _removed++;
+                    if (entry.RestoredFromBaked.TryGetValue(entryId, out var origBaked))
+                    {
+                        RemovedPropsNative.Remember(origBaked.Entity, origBaked.Template, origBaked.Position);
+                        Inverse.KeptRemovedBaked[p.Entity] = origBaked;
+                    }
+                }
+                else Incomplete("a placed prop could not be removed");
+            }
             foreach (var p in entry.Removed)
             {
                 // Never duplicate a still-existing identity. A prop comes back at the scale it had (since 0.2.0-dev.32.18;
                 // 0.2.0-dev.32.17: only a scale Kiln set). A scale a placement cannot set is put back at the template's
                 // own, and the result says so rather than hiding the loss.
-                if (Build.Prop(p.Entity) is not null) { Incomplete("a removed prop's identity exists again and was left alone"); continue; }
+                var baked = entry.KeptRemovedBaked.GetValueOrDefault(p.Entity);
+                if (RemovedPropsNative.Exists(p.Entity) ||
+                    (baked is not null && baked.Entity != p.Entity && RemovedPropsNative.Exists(baked.Entity)))
+                {
+                    Incomplete("a removed prop's identity exists again and was left alone");
+                    continue;
+                }
                 var (scale, lost) = Build.PutBackScale(p);
                 var id = Build.PlacePropCore(p.Template, null, p.Position, p.Rotation, p.ItemId == 0 ? uint.MaxValue : p.ItemId,
                     new BuildOptions { Flags = BuildFlags.InBases | BuildFlags.AllowAltars, Journal = false, Scale = scale }, Inverse);
                 if (id.IsNone) { Incomplete("a removed prop could not be put back"); continue; }
                 _putBack++;
+                if (baked is not null)
+                {
+                    RemovedPropsNative.Forget(baked.Entity);
+                    Inverse.RestoredFromBaked[id] = baked;
+                }
                 states.PutBack(p.Entity, id);
                 // and its items, once the game has set up its inventory (since 0.2.0-dev.32.18; JournalItems.cs). What it
                 // holds is not known until its restore ends (StepItems): until then the inverse leaves it alone.

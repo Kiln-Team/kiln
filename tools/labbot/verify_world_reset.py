@@ -48,6 +48,7 @@ sys.path.insert(0, SCRIPT_DIR)
 import labbot  # noqa: E402
 
 KINDS = ("terrain", "blocks", "water")
+EXPECT_KINDS = KINDS + ("trees",)
 BASE_SITES = ("base", "kept", "gamesave")
 
 
@@ -56,7 +57,7 @@ def parse_expect(spec):
         return {}
     spec = spec.strip().lower()
     if spec in ("kept", "lost"):
-        return {k: spec for k in KINDS}
+        return {"*": spec}
     want = {}
     for part in spec.split(","):
         part = part.strip()
@@ -65,8 +66,8 @@ def parse_expect(spec):
         if "=" not in part:
             raise argparse.ArgumentTypeError(f"invalid --expect entry '{part}' (use kept|lost or kind=kept|lost)")
         k, v = (s.strip() for s in part.split("=", 1))
-        if k not in KINDS or v not in ("kept", "lost"):
-            raise argparse.ArgumentTypeError(f"invalid --expect entry '{part}' (kinds: {','.join(KINDS)}; values: kept|lost)")
+        if k not in EXPECT_KINDS or v not in ("kept", "lost"):
+            raise argparse.ArgumentTypeError(f"invalid --expect entry '{part}' (kinds: {','.join(EXPECT_KINDS)}; values: kept|lost)")
         want[k] = v
     if not want:
         raise argparse.ArgumentTypeError("empty --expect")
@@ -82,6 +83,9 @@ ap.add_argument("--min-water", type=float, default=2.0, help="minimum water cell
 ap.add_argument("--min-frac", type=float, default=0.5, help="minimum fraction of before-cells for pit/mound/block to count as kept")
 ap.add_argument("--no-base", action="store_true", help="skip placing a new Flame Altar at --at (use one already there)")
 ap.add_argument("--no-released", action="store_true", help="skip the 4th 'released' (Build.Release) site")
+ap.add_argument("--trees", action="store_true", help="also remove natural trees/bushes at base, near-kept, far, "
+                "gamesave (BuildFlags.GameSave) and released (Build.Release), and verify kept ones stay gone while "
+                "gamesave, released and untouched control plants stand")
 ap.add_argument("--expect", type=parse_expect, default={}, help="kept | lost | comma-separated kind=kept|lost (e.g. terrain=lost,blocks=lost,water=kept)")
 a = ap.parse_args()
 SITES = BASE_SITES if a.no_released else BASE_SITES + ("released",)
@@ -169,6 +173,33 @@ def go(bot, x, z):
     say("player at", bot.move_to(x, y + 1, z))
 
 
+# Where to look for a plant to remove, as (dx, dz, radius) from --at, tried in order.
+TREE_SPOTS = {
+    "base": ((0, 0, 18), (-8, 8, 18), (-8, -8, 18), (8, 8, 18)),
+    "near-kept": ((48, 0, 30), (48, -14, 30), (40, 20, 30)),
+    "far": ((-24, 70, 24), (-30, -14, 24), (-32, 40, 30)),
+    "gamesave": ((48, 48, 30), (30, 64, 30), (-16, 70, 30), (-32, 40, 30)),
+    "released": ((8, 48, 30), (-8, 64, 30), (24, 64, 30), (-32, 40, 30)),
+}
+
+
+def read_tree(bot, place):
+    got = ww(bot, f"tree-read {place}")
+    said = dict(re.findall(r"(\w+)=(\w+)", got))
+    return {"stands": said["stands"] == "True", "other": said["other"] == "True",
+            "there": int(said["there"]), "around": int(said["around"])}
+
+
+def read_trees(bot, tag):
+    reads = {}
+    for place, t in trees.items():
+        go(bot, round(t["x"]) + 3, round(t["z"]) + 3)
+        time.sleep(8)
+        reads[place] = read_tree(bot, place)
+    say(f"trees {tag}:", json.dumps(reads))
+    return reads
+
+
 def read_sites(bot, tag):
     ww(bot, f"sites-read {tag}", wait=120)
     src = os.path.join(lab, f"kiln/data/water-wake-test/sites-{tag}.json")
@@ -225,6 +256,28 @@ before = read_sites(bot, "before")
 if not a.no_released:
     ww(bot, "release-site released")
 
+trees, tree_reads = {}, {}
+if a.trees:
+    ww(bot, "trees-clear")
+    tree_reads["removed"] = {}
+    for place, spots in TREE_SPOTS.items():
+        for dx, dz, r in spots:
+            go(bot, ax + dx, az + dz)
+            time.sleep(6)
+            got = ww(bot, f"tree {place} {ax + dx} {az + dz} {r} {ax} {az}", must=False)
+            if got:
+                break
+        else:
+            raise SystemExit(f"no natural tree or bush to remove for {place}")
+        said = dict(re.findall(r"(\w+)=(\S+)", got))
+        trees[place] = {"x": float(said["x"]), "y": float(said["y"]), "z": float(said["z"]),
+                        "name": said["name"], "other": said["other"]}
+        if place == "released":
+            ww(bot, "release-tree released")
+        time.sleep(2)
+        tree_reads["removed"][place] = read_tree(bot, place)
+    say("trees removed:", json.dumps(tree_reads["removed"]))
+
 # ---- Phase 2: shorten reset timer (unless 1800 s), stay ONLINE far away, return and read live voxels + water -------
 if a.reset != 1800:
     ww(bot, f"reset {a.reset}")
@@ -252,6 +305,8 @@ while time.time() < deadline:
 go(bot, ax + 30, az + 16)
 time.sleep(8)
 after = read_sites(bot, "after")
+if a.trees:
+    tree_reads["after"] = read_trees(bot, "after")
 
 # ---- Phase 3: save world, restart server, return and read live voxels + water again --------------------------------
 save_start = size()
@@ -263,6 +318,8 @@ lb, bot = connect_bot()
 go(bot, ax + 30, az + 16)
 time.sleep(8)
 restarted = read_sites(bot, "restarted")
+if a.trees:
+    tree_reads["restarted"] = read_trees(bot, "restarted")
 bot.leave()
 
 
@@ -380,6 +437,52 @@ say(f"RESULT terrain {terrain_v} (pit={pit_v}, mound={mound_v})")
 say(f"RESULT blocks {blocks_v}")
 say(f"RESULT water {water_v}")
 
+
+def judge_tree(place):
+    removed, gone, back = (tree_reads[t][place] for t in ("removed", "after", "restarted"))
+    if removed["stands"]:
+        return "not removed"
+    if not (removed["other"] and gone["other"] and back["other"]):
+        return "unreadable"  # the untouched plant beside it was not seen either
+    if gone["stands"]:
+        return "lost" if back["stands"] else "lost then vanished"
+    return "lost on restart" if back["stands"] else "kept"
+
+
+def judge_trees_overall(tv):
+    if any(v in ("not removed", "unreadable", "lost then vanished") for v in tv.values()):
+        return "setup failed"
+    if tv.get("base") != "kept":
+        return "base lost"
+    if tv.get("gamesave") != "lost":
+        return "gamesave not lost"
+    if tv.get("released") != "lost":
+        return "released not lost"
+    nk, fr = tv.get("near-kept"), tv.get("far")
+    if nk == "kept" and fr == "kept":
+        return "kept"
+    if nk == "lost" and fr == "lost":
+        return "lost"
+    if nk == "lost on restart" or fr == "lost on restart":
+        return "lost on restart"
+    return "partial"
+
+
+tree_verdicts = {}
+if a.trees:
+    say("TREES (kept = the removal held, the plant stayed gone; lost = the game put it back):")
+    say(f"{'place':<10} {'removed plant':<44} {'removed':<8} {'after reset':<12} {'after restart':<13} {'other':<8}")
+    for place, t in trees.items():
+        now = {tag: "stands" if tree_reads[tag][place]["stands"] else "gone" for tag in tree_reads}
+        other_ok = all(tree_reads[tag][place]["other"] for tag in ("removed", "after", "restarted"))
+        say(f"{place:<10} {t['name']:<44} {now['removed']:<8} {now['after']:<12} {now['restarted']:<13} {'ok' if other_ok else 'MISSING':<8}")
+    for place in trees:
+        tree_verdicts[place] = judge_tree(place)
+        say(f"RESULT trees {tree_verdicts[place]} ({place})")
+    trees_v = judge_trees_overall(tree_verdicts)
+    verdicts["trees"] = trees_v
+    say(f"RESULT trees {trees_v} ({', '.join(f'{p}={tree_verdicts[p]}' for p in trees)})")
+
 summary = {
     "at": list(a.at),
     "far": list(a.far),
@@ -392,11 +495,16 @@ summary = {
     "before": before,
     "after": after,
     "restarted": restarted,
+    "trees": {"plants": trees, "reads": tree_reads, "verdicts": tree_verdicts},
 }
 with open(os.path.join(out_dir, "world-reset-result.json"), "w", encoding="utf-8") as f:
     json.dump(summary, f, indent=2)
 
 ok = all(v in ("kept", "lost") for v in verdicts.values())
 if a.expect:
-    ok = ok and all(verdicts[k] == v for k, v in a.expect.items())
+    if "*" in a.expect:
+        want = {k: a.expect["*"] for k in verdicts}
+    else:
+        want = a.expect
+    ok = ok and all(verdicts.get(k) == v for k, v in want.items())
 sys.exit(0 if ok else 1)
