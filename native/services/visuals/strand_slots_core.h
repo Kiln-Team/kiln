@@ -423,6 +423,7 @@ struct SlotInput {
     kpl::Guid source_model{};
     uint32_t orig_handle = 0;
     uint32_t colors[3]{};
+    bool has_colors = true;       // false for preview records with colored == 0 (skip InstanceSetColor)
     uint32_t gradient = 0;
     uint32_t blend_count = 0;
     BlendEntry blends[kMaxBlends]{};
@@ -437,6 +438,19 @@ struct EntityInput {
     kpl::Transform transform{};   // exact placement the game just used in render_equipment_models_ag2
     bool teleport = false;
     std::vector<SlotInput> slots; // all routed slots/parts plus any slot currently holding a companion on this entity
+};
+
+struct StepOptions {
+    bool create_poses_inline = false;          // single-stage figure: create missing poses inside finish_slice
+    bool use_explicit_dt = false;              // figure: use explicit_dt_s instead of stepDelta/steady clock
+    double explicit_dt_s = 0.0;                // figure: uncapped seconds from preview/Update clock
+    bool step_nothing = false;                 // figure: repeated/zero update time -> keep last() on new 102 joints without stepping
+    bool force_jumped = false;                 // figure: backward time or discontinuity -> start_from_rest
+    bool zero_wind = false;                    // figure: indoors -> wind {0, 0, 0} without reading world breeze
+    bool have_finished_102 = false;            // figure: corroborated 102 finished joints from preview (+e8/+f0)
+    const kop::Joint* finished_102 = nullptr;  // must match base_pose's stored 102 locals
+    bool require_finished_match = false;       // figure: reject pose step unless finished_102 matches base_pose locals
+    bool reset_motion_on_style_change = false; // figure: switching style GUID on same set starts solver from rest
 };
 
 // Diagnostic messages produced by Runtime for one-time logging in kiln.log.
@@ -626,12 +640,12 @@ public:
         update_activity_flags();
     }
 
-    // ---- Stage 2: after render_equipment_models_ag2 (client world thread) ----
+    // ---- Stage 2: after render_equipment_models_ag2 (client world thread), or single-stage preview/Update (figure) ----
     template <class Game>
     void finish_slice(Game& game, const RouteSnapshot* routes, uint64_t session, uintptr_t scene, const void* models_mgr,
                       uint64_t step, int64_t step_delta_ns, bool have_step_delta, uint32_t local_player,
                       const double* local_player_pos, const std::vector<EntityInput>& entities,
-                      std::vector<LogMessage>* logs = nullptr) {
+                      std::vector<LogMessage>* logs = nullptr, const StepOptions& opts = {}) {
         if (!session || !scene || game.faulted()) return;
 
         // 1. World or scene change: forget everything from the gone scene without calling into it.
@@ -645,14 +659,8 @@ public:
         }
 
         // 2. Release leftover model refs that belong to the still-live model manager.
-        if (models_mgr && !leftover_models_.empty()) {
-            for (const auto& [model, mgr] : leftover_models_) {
-                if (game.faulted()) break;
-                if (mgr == models_mgr) game.release_model(model);
-            }
-            leftover_models_.clear();
-            if (game.faulted()) return;
-        }
+        release_leftover_models(game, models_mgr);
+        if (game.faulted()) return;
 
         // 3. Record Stage 2 liveness for Pre watchdog.
         stale_pre_ticks_ = 0;
@@ -677,7 +685,9 @@ public:
             }
             ++pass_id_;
             double dt_s = 0.0;
-            if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step != pass_step_)) {
+            if (opts.use_explicit_dt) {
+                dt_s = opts.explicit_dt_s;
+            } else if (have_step_delta && step_delta_ns >= 0 && (!pass_started_ || step != pass_step_)) {
                 dt_s = static_cast<double>(step_delta_ns) * 1e-9;
             } else if (has_prev_pass_ns_ && now_ns >= prev_pass_ns_) {
                 dt_s = static_cast<double>(now_ns - prev_pass_ns_) * 1e-9;
@@ -707,6 +717,7 @@ public:
             ResolvedRoute route{};
             bool female = false;
             bool any_visible = false;
+            bool style_changed = false;
             bool can_step = false;
             bool jumped = false;
             std::shared_ptr<const ksm::Style> style;
@@ -805,7 +816,9 @@ public:
             }
 
             // If target companion model changed, drop any previous in-flight load and reset backoff.
+            bool slot_style_changed = false;
             if (sr.wanted_model != ws.route.companion || sr.wanted_revision != ws.route.set_revision) {
+                if (!sr.wanted_model.zero() && sr.wanted_model != ws.route.companion) slot_style_changed = true;
                 release_held_model(game, sr);
                 if (game.faulted()) return;
                 sr.wanted_model = ws.route.companion;
@@ -835,9 +848,11 @@ public:
                 wp.route = ws.route;
                 wp.female = female;
                 wp.any_visible = si.views_valid && si.intended_views != 0;
+                wp.style_changed = slot_style_changed;
                 work_poses.push_back(std::move(wp));
             } else {
                 work_poses[pit->second].any_visible |= (si.views_valid && si.intended_views != 0);
+                work_poses[pit->second].style_changed |= slot_style_changed;
             }
         }
 
@@ -846,11 +861,12 @@ public:
         ksm::PlayerRest player_rest{};
         const bool have_player_rest = game.player_rest(&player_rest);
         float wind_mps[3]{0.0f, 0.0f, 0.0f};
-        if (!work_poses.empty()) game.world_wind(wind_mps);
+        if (!work_poses.empty() && !opts.zero_wind) game.world_wind(wind_mps);
 
         std::vector<ksm::BudgetCandidate> candidates;
         candidates.reserve(work_poses.size());
         std::map<uint64_t, size_t> candidate_to_work;
+        std::vector<size_t> hold_last_work;
 
         for (size_t wi = 0; wi < work_poses.size(); ++wi) {
             if (game.faulted()) return;
@@ -888,7 +904,26 @@ public:
             if (!refusal.empty() && logs) logs->push_back({true, std::move(refusal)});
             if (!wp.style) continue;
 
-            // Pose must already exist (created by Stage 1) and have initialized 102+own storage in RenderScene.
+            // Pose must exist (Stage 1 in world, or created inline in single-stage figure mode) and have initialized storage.
+            if (!pe.pose_handle && opts.create_poses_inline && pass_id_ >= pe.retry_at_pass) {
+                if constexpr (requires { game.create_pose(pe.file->set.skeleton, pe.file->set.cloth); }) {
+                    const uint32_t created = game.create_pose(pe.file->set.skeleton, pe.file->set.cloth);
+                    if (game.faulted()) return;
+                    if (!created) {
+                        pe.retry_at_pass = pass_id_ + pe.retry_in;
+                        pe.retry_in = std::min(pe.retry_in * 2, kMaxPoseRetrySteps);
+                        if (told_pose_refused_.size() < kMaxLogEntries && told_pose_refused_.insert(pe.set_number).second && logs) {
+                            logs->push_back({true, "strands: the game made no pose for bone set " + pe.set_name +
+                                                       " (no room, or a skeleton it can't open): showing rest model; Kiln keeps trying"});
+                        }
+                        continue;
+                    }
+                    pe.pose_handle = created;
+                    pe.ready_in_scene = false;
+                    pe.retry_at_pass = 0;
+                    pe.retry_in = kPoseRetrySteps;
+                }
+            }
             if (!pe.pose_handle) continue;
             const uint32_t total_joints = kop::kGameJoints + pe.file->own();
             verify_buf_.resize(total_joints);
@@ -910,6 +945,13 @@ public:
                 continue;
             }
             if (!valid_joints(base_102, kop::kGameJoints)) continue;
+            if (opts.require_finished_match) {
+                if (!opts.have_finished_102 || !opts.finished_102 ||
+                    !valid_joints(opts.finished_102, kop::kGameJoints) ||
+                    std::memcmp(opts.finished_102, base_102, sizeof(base_102)) != 0) {
+                    continue;
+                }
+            }
 
             // Corroborate Stage 1's prepared input against base_102, or build directly when Stage 1 was skipped / body changed.
             const bool prepared_matches =
@@ -952,12 +994,25 @@ public:
                     }
                 }
             }
-            if (ei.teleport) wp.jumped = true;
+            if (ei.teleport || opts.force_jumped || (opts.reset_motion_on_style_change && wp.style_changed)) wp.jumped = true;
+            if (wp.jumped) budget_.reset_pending(bid);
 
-            double visit_dt = pe.has_last_visit_time ? (world_time_s_ - pe.last_visit_time_s) : pass_dt_s_;
+            double visit_dt =
+                opts.use_explicit_dt ? pass_dt_s_
+                                     : (pe.has_last_visit_time ? (world_time_s_ - pe.last_visit_time_s) : pass_dt_s_);
             if (!std::isfinite(visit_dt) || visit_dt < 0.0) visit_dt = 0.0;
             pe.last_visit_time_s = world_time_s_;
             pe.has_last_visit_time = true;
+
+            if (opts.step_nothing) {
+                if (wp.jumped) {
+                    pe.motion.start_from_rest();
+                    pe.solved_once = false;
+                } else if (pe.solved_once && pe.motion.has_last()) {
+                    hold_last_work.push_back(wi);
+                }
+                continue;
+            }
 
             bool distant = false;
             const bool own_player = (local_player != 0 && wp.entity == local_player);
@@ -973,7 +1028,7 @@ public:
             candidates.push_back({bid, own_player, distant, visit_dt});
         }
 
-        if (!candidates.empty()) {
+        if (!candidates.empty() || !hold_last_work.empty()) {
             const auto submit_and_publish = [&](WorkPose& wp, PoseEntry& pe, const std::vector<kop::Joint>& full_out) -> bool {
                 const uint32_t total_joints = kop::kGameJoints + pe.file->own();
                 if (full_out.size() != total_joints || !valid_joints(full_out.data(), total_joints)) return false;
@@ -1007,53 +1062,69 @@ public:
                 return !game.faulted();
             };
 
-            const auto summary = budget_.run(
-                candidates, [&] { return game.clock_ns(); },
-                [&](uint64_t bid, double real_seconds) {
-                    if (game.faulted()) return;
-                    WorkPose& wp = work_poses[candidate_to_work[bid]];
-                    PoseEntry& pe = poses_[{wp.entity, wp.set_number}];
-                    if (!scratch_.reserve(*wp.style)) return;
-
-                    const uint32_t own = pe.file->own();
-                    own_out_.resize(own);
-                    ksm::Frame frame{};
-                    frame.seconds = real_seconds;
-                    frame.pose = wp.full_input.data();
-                    frame.count = kop::kGameJoints + own;
-                    frame.world = wp.world_place;
-                    frame.wind[0] = wind_mps[0], frame.wind[1] = wind_mps[1], frame.wind[2] = wind_mps[2];
-                    frame.thickness = wp.has_thickness ? wp.thickness : nullptr;
-                    frame.female = wp.female;
-                    frame.jumped = wp.jumped;
-
-                    if (!pe.motion.step(frame, own_out_.data(), scratch_)) return;
-                    if (!pe.motion.has_last()) return;  // wait for a real dt > 0 solved step before handing off
-                    ++stats_.solver_steps;
-
-                    full_out_ = wp.full_input;
-                    std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
-                                static_cast<size_t>(own) * sizeof(kop::Joint));
-                    (void)submit_and_publish(wp, pe, full_out_);
-                },
-                [&](uint64_t bid) {
-                    if (game.faulted()) return;
-                    WorkPose& wp = work_poses[candidate_to_work[bid]];
-                    PoseEntry& pe = poses_[{wp.entity, wp.set_number}];
-                    // Out of time / distant skip: show last() on the NEW 102 joints, NEVER rest in the middle of movement.
-                    // Never hand off before a first solved step or across a discontinuity jump.
-                    if (!pe.solved_once || !pe.motion.has_last() || wp.jumped) return;
-                    const uint32_t own = pe.file->own();
-                    own_out_.resize(own);
-                    pe.motion.last(own_out_.data());
-                    full_out_ = wp.full_input;
-                    std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
-                                static_cast<size_t>(own) * sizeof(kop::Joint));
-                    (void)submit_and_publish(wp, pe, full_out_);
-                });
-            stats_.solver_skips_budget += summary.skipped_budget;
-            stats_.solver_skips_distant += summary.skipped_distant;
+            for (size_t wi : hold_last_work) {
+                if (game.faulted()) return;
+                WorkPose& wp = work_poses[wi];
+                PoseEntry& pe = poses_[{wp.entity, wp.set_number}];
+                const uint32_t own = pe.file->own();
+                own_out_.resize(own);
+                pe.motion.last(own_out_.data());
+                full_out_ = wp.full_input;
+                std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
+                            static_cast<size_t>(own) * sizeof(kop::Joint));
+                (void)submit_and_publish(wp, pe, full_out_);
+            }
             if (game.faulted()) return;
+
+            if (!candidates.empty()) {
+                const auto summary = budget_.run(
+                    candidates, [&] { return game.clock_ns(); },
+                    [&](uint64_t bid, double real_seconds) {
+                        if (game.faulted()) return;
+                        WorkPose& wp = work_poses[candidate_to_work[bid]];
+                        PoseEntry& pe = poses_[{wp.entity, wp.set_number}];
+                        if (!scratch_.reserve(*wp.style)) return;
+
+                        const uint32_t own = pe.file->own();
+                        own_out_.resize(own);
+                        ksm::Frame frame{};
+                        frame.seconds = real_seconds;
+                        frame.pose = wp.full_input.data();
+                        frame.count = kop::kGameJoints + own;
+                        frame.world = wp.world_place;
+                        frame.wind[0] = wind_mps[0], frame.wind[1] = wind_mps[1], frame.wind[2] = wind_mps[2];
+                        frame.thickness = wp.has_thickness ? wp.thickness : nullptr;
+                        frame.female = wp.female;
+                        frame.jumped = wp.jumped;
+
+                        if (!pe.motion.step(frame, own_out_.data(), scratch_)) return;
+                        if (!pe.motion.has_last()) return;  // wait for a real dt > 0 solved step before handing off
+                        ++stats_.solver_steps;
+
+                        full_out_ = wp.full_input;
+                        std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
+                                    static_cast<size_t>(own) * sizeof(kop::Joint));
+                        (void)submit_and_publish(wp, pe, full_out_);
+                    },
+                    [&](uint64_t bid) {
+                        if (game.faulted()) return;
+                        WorkPose& wp = work_poses[candidate_to_work[bid]];
+                        PoseEntry& pe = poses_[{wp.entity, wp.set_number}];
+                        // Out of time / distant skip: show last() on the NEW 102 joints, NEVER rest in the middle of movement.
+                        // Never hand off before a first solved step or across a discontinuity jump.
+                        if (!pe.solved_once || !pe.motion.has_last() || wp.jumped) return;
+                        const uint32_t own = pe.file->own();
+                        own_out_.resize(own);
+                        pe.motion.last(own_out_.data());
+                        full_out_ = wp.full_input;
+                        std::memcpy(full_out_.data() + kop::kGameJoints, own_out_.data(),
+                                    static_cast<size_t>(own) * sizeof(kop::Joint));
+                        (void)submit_and_publish(wp, pe, full_out_);
+                    });
+                stats_.solver_skips_budget += summary.skipped_budget;
+                stats_.solver_skips_distant += summary.skipped_distant;
+                if (game.faulted()) return;
+            }
         }
 
         // 7. Companion instance creation, appearance copying every visit, and atomic visibility handoff.
@@ -1100,8 +1171,8 @@ public:
                 continue;
             }
 
-            // If an existing companion was bound to a different pose handle, never rebind: unbind+remove and create anew.
-            if (sr.comp_handle != 0 && sr.bound_pose != pe.pose_handle) {
+            // If an existing companion was bound to a different pose handle or its colour flag cleared, recreate cleanly.
+            if (sr.comp_handle != 0 && (sr.bound_pose != pe.pose_handle || (sr.had_colors && !si.has_colors))) {
                 restore_placed_if_needed(game, si, sr);
                 if (game.faulted()) return;
                 unbind_and_remove_companion(game, sr);
@@ -1162,6 +1233,7 @@ public:
                 sr.set_number = ws.route.set_number;
                 sr.set_revision = ws.route.set_revision;
                 sr.female = female;
+                sr.had_colors = false;
                 sr.had_gradient = false;
                 sr.had_blends = false;
             }
@@ -1169,9 +1241,12 @@ public:
             // Copy full appearance every visit after the game wrote it.
             game.place_instance(sr.comp_handle, &ei.transform, ei.teleport);
             if (game.faulted()) return;
-            for (uint32_t ci = 0; ci < 3; ++ci) {
-                game.set_color(sr.comp_handle, ci, si.colors[ci]);
-                if (game.faulted()) return;
+            if (si.has_colors) {
+                for (uint32_t ci = 0; ci < 3; ++ci) {
+                    game.set_color(sr.comp_handle, ci, si.colors[ci]);
+                    if (game.faulted()) return;
+                }
+                sr.had_colors = true;
             }
             if (si.gradient != 0 || sr.had_gradient) {
                 game.set_gradient(sr.comp_handle, si.gradient);
@@ -1312,6 +1387,17 @@ public:
     // World is gone or unloading off-world: forget all scene handles/poses without calling into the gone scene.
     void world_gone() { world_gone_internal(models_mgr_); }
 
+    template <class Game>
+    void release_leftover_models(Game& game, const void* models_mgr) {
+        if (!models_mgr || leftover_models_.empty() || game.faulted()) return;
+        for (const auto& [model, mgr] : leftover_models_) {
+            if (game.faulted()) break;
+            if (mgr == models_mgr) game.release_model(model);
+        }
+        leftover_models_.clear();
+        update_activity_flags();
+    }
+
     void clear_style_cache() { styles_.clear(); }
 
     // Inspection helpers for tests.
@@ -1423,6 +1509,7 @@ private:
         uint32_t set_number = 0;
         uint64_t set_revision = 0;
         bool female = false;
+        bool had_colors = false;
         bool had_gradient = false;
         bool had_blends = false;
 
@@ -1500,6 +1587,9 @@ private:
     template <class Game>
     void retire_pose_entry(Game& game, PoseEntry& pe) {
         if (pe.pose_handle != 0) {
+            if constexpr (requires { game.unpublish_pose_thickness(pe.pose_handle); }) {
+                game.unpublish_pose_thickness(pe.pose_handle);
+            }
             if (pe.dep_handles.empty() && !game.faulted()) {
                 game.release_pose(pe.pose_handle);
                 ++stats_.pose_releases;
@@ -1540,6 +1630,7 @@ private:
         sr.comp_handle = 0;
         sr.bound_pose = 0;
         sr.companion_model = {};
+        sr.had_colors = false;
         sr.had_gradient = false;
         sr.had_blends = false;
     }
