@@ -1,0 +1,21 @@
+schema = 1
+id = "network.mixed-neighbors"
+about = "A player on the current release triggers a server mod beside a player on the previous release"
+level = "server"
+touches = ["managed/services/Kiln.Network/**", "managed/services/Kiln.Visuals/**", "managed/services/Kiln.Audio/**", "managed/services/Kiln.Vfx/**", "managed/services/Kiln.Blocks/ServerUi/**", "labs/network.mixed-*/**"]
+limit_s = 430
+
+[server]
+new = true
+mods = ["labbot-test", "mixed-effects"]
+also = ["mixed-client"]
+rows = ["kiln.labbot", "labbot.join"]
+
+[[step]]
+do = "old_driver"
+run = ["python3", "-I", "{here}/neighbors.py"]
+within_s = 390
+
+[[fact]]
+id = "two different client releases decode effects from the same command"
+expect = "driver()"

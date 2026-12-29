@@ -61,11 +61,24 @@ sealed class Peer(int port) : INetTransport
         var content = Tick(typeof(ContentSync), "ClientTick");
         socket.Connect(IPAddress.Loopback, port);
         socket.Send("KN\x01\n"u8);
+        var bot = Environment.GetEnvironmentVariable("LAB_BOT_ID");
+        NetChannel? control = null;
+        if (bot != null)
+        {
+            control = Network.Channel("labbot:control", "1", required: false)
+                .OnRaw((ctx, id, body) => Console.WriteLine($"BOT {id} {new NetReader(body).String()}"));
+            ServerUiClient.Shared.Toast = text => Console.WriteLine("TOAST " + text);
+        }
         Network.ServerReady += p =>
         {
             Console.WriteLine($"WELCOME {p.KilnVersion} mods={p.Mods.Count} channels={string.Join(',', p.Channels.Keys)}");
             socket.Send("KLABr"u8);
             elapsed.Start();
+            if (control != null)
+            {
+                var request = System.Text.Json.JsonSerializer.Serialize(new { op = "standin", seq = 1, id = int.Parse(bot!) });
+                control.SendRaw(p, 0, new NetWriter().String(request).WrittenSpan);
+            }
         };
         Network.Rejected += (why, details) => Console.WriteLine("REJECT " + why);
         NetEngine.OnPeer(Server, true);
@@ -84,10 +97,17 @@ sealed class Peer(int port) : INetTransport
             if (elapsed.IsRunning)
             {
                 timers();
+                if (control != null) ServerUiClient.Shared.Pump();
                 // The game world only starts after the server has had time to hear the deferred answer.
                 Registry.Ready = elapsed.Elapsed.TotalSeconds >= 1;
                 if (Registry.Ready) content();
             }
+        }
+        if (control != null)
+        {
+            Console.WriteLine($"RECEIVED vfx={VfxRelay.ReceivedCount} audio={AudioRelay.ReceivedCount} errors={Network.Channels.Sum(ch => ch.DecodeErrors)}");
+            foreach (var ch in Network.Channels.Where(ch => ch.MessagesIn > 0))
+                Console.WriteLine($"READ {ch.Name} {ch.MessagesIn}");
         }
         Console.WriteLine($"END {Network.Server?.State} ms={elapsed.ElapsedMilliseconds} pings={pings} installed={Registry.Installed} {ContentSync.Status}");
         NetEngine.OnPeer(Server, false);
