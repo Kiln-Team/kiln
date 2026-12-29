@@ -275,6 +275,11 @@ def load(path, given=None, *, extra_looks=True):
         looks = W.steps_from_blocks(mod_dir, own_worn, blocks=read_blocks(), others=others)
     except W.WornError as e:
         raise RecipeError(str(e)) from e
+    # An explicit worn step replaces the block's step but still wears the file on the same body.
+    female_files = {st["model"] for st in looks if st.get("femaleBody") and st.get("bones")}
+    for st in own_worn:
+        if st["model"] in female_files:
+            st["femaleBody"] = True
     sets = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneSet" and tool_of(doc, st) == TOOL}
     clips = {st.get("name") for st in doc.get("steps", []) if st.get("op") == "boneClip" and tool_of(doc, st) == TOOL}
     # (modelcook's whatever the file's own tool is: without the name a recipe of animcook's or soundcook's would give them to that tool, which has no such step)

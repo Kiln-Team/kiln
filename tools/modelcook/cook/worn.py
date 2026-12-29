@@ -152,7 +152,7 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
     said: the recipe's own worn steps, which a block's look of the same file has to agree with about "bones": a file is cooked on one skeleton.
     others: a list that takes the steps of the looks that wear a file in another way than the first look to name it: each with "look" (look_key),
     "where" it is and the "first" one. A file of the recipe's own steps has none: what the recipe says wins."""
-    out, seen, apart, non_female = [], {}, set(), set()
+    out, seen, apart = [], {}, {}
     recipes = {st.get("model") for st in said}
     on = {st.get("model"): (_set_name(st.get("bones")), "assets/cook.json") for st in said}
     for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
@@ -169,8 +169,6 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     st["lods"] = [f for f in st["lods"] if _in_mod(mod_dir, f)]
                 if not _in_mod(mod_dir, st["model"]):
                     continue
-                if not st.get("femaleBody"):
-                    non_female.add(st["model"])
                 bones, first = on.setdefault(st["model"], (_set_name(st.get("bones")), f"blocks/{f.name}"))
                 if bones != _set_name(st.get("bones")):
                     raise WornError(f"{st['model']}: {first} wears it with {_said(bones)}, blocks/{f.name} with {_said(_set_name(st.get('bones')))}: "
@@ -181,19 +179,16 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     continue
                 first, there = seen[st["model"]]
                 if others is None or st["model"] in recipes or at and st["model"] == str(look.get("model")).replace("\\", "/") or not _reads(st) or not _reads(first) or not (extra := _with_defaults(st, first)):
+                    if not st.get("femaleBody"):
+                        first.pop("femaleBody", None)
                     continue
-                key = extra["look"]
-                if (st["model"], key) not in apart:
-                    apart.add((st["model"], key))
-                    others.append(dict(extra, where=f"blocks/{f.name}, {name}", first=there))
-    # Any model file worn by a non-female look shares its GUID across bodies and must use body 0's resting pose.
-    for st in out:
-        if st["model"] in non_female:
-            st.pop("femaleBody", None)
-    if others:
-        for st in others:
-            if st["model"] in non_female:
-                st.pop("femaleBody", None)
+                # A material variant gets its own GUID. Only users of that GUID share its resting pose.
+                key = (st["model"], extra["look"])
+                if key not in apart:
+                    apart[key] = dict(extra, where=f"blocks/{f.name}, {name}", first=there)
+                    others.append(apart[key])
+                elif not st.get("femaleBody"):
+                    apart[key].pop("femaleBody", None)
     return out
 
 
