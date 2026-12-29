@@ -373,13 +373,23 @@ void test_cooked_kbones(const std::string& kbones_path) {
 
         // Standing still: stays at rest within 0.01 mm across 180 frames.
         float max_rest_err = 0.0f;
+        uint32_t worst_joint = 0;
         for (int f = 0; f < 180; ++f) {
             CHECK(motion.step(frame, own_out.data(), scratch));
             std::vector<kop::Joint> solved = pose;
             copy_own(solved, own_out.data(), own);
             const auto fk = fk_model(player.parents, file.set.parents, solved.data(), static_cast<uint32_t>(solved.size()));
-            for (uint32_t i = 0; i < own; ++i)
-                max_rest_err = std::max(max_rest_err, vlen(fk[ksm::kGameJoints + i].p - rest_fk[ksm::kGameJoints + i].p));
+            for (uint32_t i = 0; i < own; ++i) {
+                const float err = vlen(fk[ksm::kGameJoints + i].p - rest_fk[ksm::kGameJoints + i].p);
+                if (err > max_rest_err) {
+                    max_rest_err = err;
+                    worst_joint = ksm::kGameJoints + i;
+                }
+            }
+        }
+        if (max_rest_err >= 1.0e-5f) {
+            std::fprintf(stderr, "cooked rest drift (%s, female=%d): max_rest_err=%.6f mm at joint %u\n",
+                         kbones_path.c_str(), female ? 1 : 0, max_rest_err * 1000.0f, worst_joint);
         }
         CHECK(max_rest_err < 1.0e-5f);  // < 0.01 mm
 
