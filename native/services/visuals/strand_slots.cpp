@@ -130,6 +130,7 @@ uint64_t g_live_session = 0;
 void* g_live_scene = nullptr;
 void* g_live_renderer = nullptr;
 void* g_live_models = nullptr;
+uintptr_t g_live_store = 0;
 
 // Reusable per-slice input buffer (client world thread only, inside body_places::g_stage_mu).
 std::vector<EntityInput>& g_slice_entities = *new std::vector<EntityInput>();
@@ -140,6 +141,7 @@ bool g_have_local_pos = false;
 std::mutex g_pre_mu;
 KilnHandle g_pre_sub = 0;
 bool g_pre_posted = false;
+std::atomic<bool> g_pre_armed{false};
 
 // Revision counter for reloaded sets (bumps every time set_sets replaces a strand set).
 std::mutex g_rev_mu;
@@ -575,8 +577,19 @@ uint32_t resolve_slot_gradient(const kpl::StrandEntityRaw& raw, uint32_t slot) {
 
 // ---- Independent Client Pre Watchdog & Emergency Recovery ----
 
+// Session changes invalidate even a numerically identical scene pointer. A renderer can also
+// be replaced within one session. Only compare guarded pointer reads, never call stale objects.
+bool still_live_locked(uint64_t session, void* scene) {
+    if (!session || session != g_live_session || !scene || scene != g_live_scene || !g_live_renderer) return false;
+    const auto at = reinterpret_cast<uintptr_t>(scene);
+    const auto renderer = reinterpret_cast<uintptr_t>(g_live_renderer);
+    return read_ptr(at + g_cst.render_instances) == renderer && g_live_store &&
+           read_ptr(at + g_cst.render_scene_poses) == g_live_store &&
+           read_ptr(renderer + g_cst.scene_models) == reinterpret_cast<uintptr_t>(g_live_models);
+}
+
 void run_emergency_recover_locked(uint64_t session) {
-    if (session && session == g_live_session && g_live_scene && g_live_renderer) {
+    if (still_live_locked(session, g_live_scene)) {
         int dummy_makes = 0;
         LiveEquipGame game{g_live_scene, g_live_renderer, g_live_models, &dummy_makes, 0};
         g_runtime.emergency_recover(game, session, reinterpret_cast<uintptr_t>(g_live_scene));
@@ -593,6 +606,7 @@ void run_emergency_recover_locked(uint64_t session) {
     g_live_scene = nullptr;
     g_live_renderer = nullptr;
     g_live_models = nullptr;
+    g_live_store = 0;
 }
 
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
@@ -646,14 +660,18 @@ void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
         std::lock_guard lock(g_rt_mu);
         recover = g_runtime.pre_check(session, tick->step, s1_ok, s2_ok);
         if (recover) {
-            logf(KILN_LOG_WARN,
-                 "strands: stage watchdog triggered recovery (pose_stage=%d equip_stage=%d): restoring rest models",
-                 s1_ok ? 1 : 0, s2_ok ? 1 : 0);
+            static bool warned = false;  // client Pre only
+            if (!warned) {
+                warned = true;
+                logf(KILN_LOG_WARN,
+                     "strands: stage watchdog triggered recovery (pose_stage=%d equip_stage=%d): restoring rest models",
+                     s1_ok ? 1 : 0, s2_ok ? 1 : 0);
+            }
             run_emergency_recover_locked(session);
         }
     }
 
-    if (recover && (!s1_ok || !s2_ok)) {
+    if (!s1_ok || !s2_ok) {
         disable_strands(KILN_CAP_REASON_FAULTED,
                         !s1_ok ? "the pose stage (update_animation_graph_pose_2) stopped"
                                : "the equipment stage (render_equipment_models_ag2) stopped");
@@ -680,23 +698,32 @@ void KILN_CALL sync_pre_on_world(void*) {
         if (want == (g_pre_sub != 0)) return;
         if (want) {
             rc = g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr, &g_pre_sub);
+            if (!g_pre_sub && rc == KILN_OK) rc = KILN_ERR_UNAVAILABLE;
             if (rc != KILN_OK) g_pre_sub = 0;
+            g_pre_armed.store(g_pre_sub != 0, std::memory_order_release);
         } else {
+            g_pre_armed.store(false, std::memory_order_release);
             (void)g_api->unsubscribe(g_pre_sub);
             g_pre_sub = 0;
         }
     }
     if (rc != KILN_OK) {
         disable_strands(KILN_CAP_REASON_SERVICE_MISSING, "the client world's Pre tick could not be subscribed");
+    } else if (g_pre_armed.load(std::memory_order_acquire) && g_routes.has_routes()) {
+        kpl::wake_stage();
     }
 }
 
 void sync_pre_soon() {
     if (!g_api || !g_api->post_world || g_unloaded.load(std::memory_order_acquire)) return;
-    std::lock_guard lock(g_pre_mu);
-    const bool want = pre_wanted();
-    if (g_pre_posted || want == (g_pre_sub != 0)) return;
-    g_pre_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre_on_world, nullptr) == KILN_OK;
+    {
+        std::lock_guard lock(g_pre_mu);
+        const bool want = pre_wanted();
+        if (g_pre_posted || want == (g_pre_sub != 0)) return;
+        g_pre_posted = g_api->post_world(g_owner, KILN_WORLD_CLIENT, &sync_pre_on_world, nullptr) == KILN_OK;
+        if (g_pre_posted || !want) return;
+    }
+    disable_strands(KILN_CAP_REASON_SERVICE_MISSING, "the client world's Pre tick could not be requested");
 }
 
 // ---- Hooks invoked by own_pose.cpp (Stage 1) and body_places.cpp (Stage 2) ----
@@ -756,6 +783,10 @@ void hook_prepare_entity(void* scene, uint64_t session, uint32_t entity, uint32_
     std::vector<LogMessage> logs;
     {
         std::lock_guard lock(g_rt_mu);
+        if (!still_live_locked(session, scene)) {
+            g_runtime.world_gone();
+            return;
+        }
         g_runtime.prepare_pose_entity(game, session, reinterpret_cast<uintptr_t>(scene), entity, base_pose, finished_102,
                                       has_finished, now_ms, &logs);
     }
@@ -772,6 +803,7 @@ void hook_flush_retiring(void* scene, uint64_t session) {
     LivePoseGame game{scene};
     {
         std::lock_guard lock(g_rt_mu);
+        if (!still_live_locked(session, scene)) return;
         g_runtime.flush_retiring_poses(game, session, reinterpret_cast<uintptr_t>(scene));
     }
     if (game.faulted()) {
@@ -803,7 +835,7 @@ void hook_stage_unhealthy() {
 bool hook_is_strand_set(uint32_t set) { return kop::is_strand_set(set) || g_routes.is_strand_set(set); }
 
 bool hook_equip_stage_wanted() {
-    if (!g_enabled.load(std::memory_order_acquire)) return false;
+    if (!g_enabled.load(std::memory_order_acquire) || !g_pre_armed.load(std::memory_order_acquire)) return false;
     return g_routes.has_routes() || g_runtime.active();
 }
 
@@ -965,10 +997,13 @@ void hook_equip_finish(KilnGameSlice* slice, void* scene, void* renderer, void* 
     bool want_pose_stage = false;
     {
         std::lock_guard lock(g_rt_mu);
+        if (g_live_scene && !still_live_locked(session, scene)) g_runtime.world_gone();
         g_live_session = session;
         g_live_scene = scene;
         g_live_renderer = renderer;
         g_live_models = models;
+        g_live_store = read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_scene_poses);
+        if (!g_live_store) return;
         g_runtime.finish_slice(game, snap.get(), session, reinterpret_cast<uintptr_t>(scene), models, slice->step,
                                step_delta_ns, have_step_delta, local_id, local_pos, g_slice_entities, &logs);
         want_pose_stage = g_runtime.pose_stage_wanted();
@@ -1144,6 +1179,7 @@ void strands_unload() {
     {
         std::lock_guard lock(g_pre_mu);
         sub = g_pre_sub;
+        g_pre_armed.store(false, std::memory_order_release);
         g_pre_sub = 0;
         g_pre_posted = false;
     }

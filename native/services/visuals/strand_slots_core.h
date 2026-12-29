@@ -564,6 +564,7 @@ public:
                              const kop::Joint* finished_102, bool has_finished, int64_t now_ms,
                              std::vector<LogMessage>* logs = nullptr) {
         if (!session || !scene || session != session_ || scene != scene_ || game.faulted()) return;
+        stale_pose_ticks_ = 0;
         const bool finished_ok = has_finished && valid_joints(finished_102, kop::kGameJoints);
         for (auto it = poses_.lower_bound({entity, 0}); it != poses_.end() && it->first.first == entity; ++it) {
             PoseEntry& pe = it->second;
@@ -1254,13 +1255,14 @@ public:
         last_pre_step_ = pre_step;
         if (cleanup_pending_) return true;
         if (!has_live_resources()) {
-            stale_pre_ticks_ = 0;
+            stale_pre_ticks_ = stale_pose_ticks_ = 0;
             return false;
         }
         if (!stage1_healthy || !stage2_healthy) return true;
         if (stage2_seen_ && advanced) {
             ++stale_pre_ticks_;
             if (stale_pre_ticks_ >= kStalePreSteps) return true;
+            if (pose_stage_wanted() && ++stale_pose_ticks_ >= kStalePreSteps) return true;
         }
         return false;
     }
@@ -1318,7 +1320,7 @@ public:
         seen_in_pass_.clear();
         pass_started_ = false;
         stage2_seen_ = false;
-        stale_pre_ticks_ = 0;
+        stale_pre_ticks_ = stale_pose_ticks_ = 0;
         budget_.clear();
         {
             std::lock_guard lock(published_mu_);
@@ -1697,7 +1699,7 @@ private:
         has_prev_pass_ns_ = false;
         world_time_s_ = 0.0;
         stage2_seen_ = false;
-        stale_pre_ticks_ = 0;
+        stale_pre_ticks_ = stale_pose_ticks_ = 0;
         has_pre_step_ = false;
         session_ = 0;
         scene_ = 0;
@@ -1747,6 +1749,7 @@ private:
 
     uint64_t last_pre_step_ = 0;
     uint32_t stale_pre_ticks_ = 0;
+    uint32_t stale_pose_ticks_ = 0;
     bool has_pre_step_ = false;
     bool stage2_seen_ = false;
     bool cleanup_pending_ = false;
