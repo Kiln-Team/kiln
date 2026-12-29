@@ -89,6 +89,8 @@ public:
 
 }  // namespace
 
+unsigned blob_file_room() { return budget.room(on_wine()); }
+
 std::shared_ptr<const BlobFile> adopt_blob_file(HANDLE h, const BY_HANDLE_FILE_INFORMATION& info,
                                                 std::string name, bool boot, std::string* why) {
     if (!unchanged(h, info)) {

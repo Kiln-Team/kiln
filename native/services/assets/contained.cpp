@@ -101,6 +101,15 @@ CookedIds cooked_ids_of(const std::vector<std::filesystem::path>& mod_dirs) {
     return scan_load_order(mod_dirs, list_dir, id_by_name, name_kind);
 }
 
+uint64_t blob_size_hint(const std::filesystem::path& base, const std::filesystem::path& file, bool follow_links) {
+    const auto rel = file.lexically_relative(base.lexically_normal());
+    std::string why;
+    if (rel.empty() || *rel.begin() == L".." || !names_plain(base, rel, name_kind, &why, follow_links)) return 0;
+    WIN32_FILE_ATTRIBUTE_DATA info{};
+    if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info)) return 0;
+    return (uint64_t{info.nFileSizeHigh} << 32) | info.nFileSizeLow;
+}
+
 bool read_contained(const std::filesystem::path& base, const std::filesystem::path& file, std::vector<uint8_t>* out, std::string* why,
                     const CookedIds* cooked_ids, CookedPolicy policy, bool* unproven, bool follow_links, int64_t limit,
                     std::shared_ptr<const BlobFile>* keep, const std::string& mod, bool boot) {

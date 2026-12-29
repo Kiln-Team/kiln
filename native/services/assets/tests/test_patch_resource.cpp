@@ -3,6 +3,8 @@
 // cannot be made (a refused path, an unreadable blob, an offset past the resource's end, a blob Kiln cannot serve, a blob this
 // game's cook did not make) leaves the resource out whole, so the game is never handed a resource whose ContentHash was not
 // filled in; a good list writes each blob's hash at its offset.
+#include <algorithm>
+#include <set>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -96,6 +98,20 @@ int main() {
         check(ok && !budget.take(wine), "excess files are refused");
         budget.release();
         check(budget.take(wine) && !budget.take(wine), "unloading releases one file slot");
+    }
+    {
+        auto entries = json::parse(R"([{"kind":"blob","file":"tiny"},{"kind":"blob","file":"small"},
+              {"kind":"resource","patch":[{"blob":"small"},{"blob":"huge"},{"blob":"huge"}]},
+              {"kind":"blob","file":"client","side":"client"},{"kind":"blob","file":"../bad"},null])");
+        const std::vector<bool> server(entries.size(), false);
+        int hints = 0;
+        auto size = [&](const fs::path& path) {
+            ++hints;
+            return path == "tiny" ? 1 : path == "small" ? 10 : 1000;
+        };
+        check(smaller_blobs(entries, {}, server, 3, size).empty() && hints == 0, "no size probes when the manifest fits");
+        check(smaller_blobs(entries, {}, server, 2, size) == std::set<fs::path>{"tiny"} && hints == 3,
+              "the large patch at the end wins a handle over the first tiny blob, once per path");
     }
     const std::vector<uint8_t> blank(48, 0xEE);
     {

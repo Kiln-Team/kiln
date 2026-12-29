@@ -16,6 +16,9 @@ namespace ka {
 // mod, with or without an assets/assets.json).
 CookedIds cooked_ids_of(const std::vector<std::filesystem::path>& mod_dirs);
 
+// A hint for distributing scarce handles. Never used to validate a file or size a read.
+uint64_t blob_size_hint(const std::filesystem::path& base, const std::filesystem::path& file, bool follow_links);
+
 // Reads a lexical mod-relative file from the same handle that is checked. Folder mods follow their links; with
 // follow_links=false, package content keeps the by-name and final-handle containment/reparse checks. Cooked-file
 // provenance and alias checks apply to both kinds of content. false with `why` otherwise.

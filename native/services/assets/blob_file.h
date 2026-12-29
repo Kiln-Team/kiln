@@ -27,6 +27,10 @@ class BlobBudget {
     std::atomic<unsigned> held_{0};
 public:
     static constexpr unsigned limit(bool wine) { return wine ? 256 : 4096; }
+    unsigned room(bool wine) const {
+        const auto used = held_.load();
+        return used < limit(wine) ? limit(wine) - used : 0;
+    }
     bool take(bool wine) {
         auto used = held_.load();
         while (used < limit(wine)) if (held_.compare_exchange_weak(used, used + 1)) return true;
@@ -35,6 +39,7 @@ public:
     void release() { --held_; }
 };
 
+unsigned blob_file_room();
 void report_unreadable(const BlobFile& file, const std::string& why);
 
 }  // namespace ka

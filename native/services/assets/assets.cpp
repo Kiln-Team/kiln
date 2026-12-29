@@ -343,6 +343,40 @@ struct ManifestBlob {
 };
 using ServedBlobs = std::map<fs::path, HashK>;
 
+// Preserve registration order. Only an oversized manifest needs any size queries. An ordinary
+// blob named in several entries costs one handle. The hard process limit still applies at adoption.
+template<class Size>
+std::set<fs::path> smaller_blobs(const json& entries, const fs::path& base, const std::vector<bool>& clients_only,
+                                 size_t room, Size size) {
+    size_t possible = 0;
+    for (const auto& e : entries) {
+        if (e.is_object() && e.contains("kind") && e["kind"] == "blob") ++possible;
+        if (e.contains("patch") && e["patch"].is_array()) possible += e["patch"].size();
+    }
+    if (possible <= room || !room) return {};
+    std::set<fs::path> paths;
+    auto add = [&](const json& item, const char* field) {
+        fs::path path;
+        std::string why;
+        if (item.contains(field) && item[field].is_string() &&
+            safe_path(base, item[field].get_ref<const std::string&>(), &path, &why)) paths.insert(std::move(path));
+    };
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        if (!e.contains("kind") || (!clients_only.empty() &&
+            (clients_only[i] || (e.contains("side") && e["side"] == "client")))) continue;
+        if (e["kind"] == "blob") add(e, "file");
+        if (e["kind"] == "resource" && e.contains("patch") && e["patch"].is_array())
+            for (const auto& patch : e["patch"]) add(patch, "blob");
+    }
+    if (paths.size() <= room) return {};
+    std::vector<std::pair<uint64_t, fs::path>> ranked;
+    for (const auto& path : paths) ranked.emplace_back(size(path), path);
+    std::nth_element(ranked.begin(), ranked.begin() + room, ranked.end(), std::greater<>{});
+    for (size_t i = 0; i < room; ++i) paths.erase(ranked[i].second);
+    return paths;
+}
+
 bool serve_manifest_blob(KilnOwner owner, const fs::path& path, const ManifestBlob& blob, ServedBlobs& served) {
     if (op_blob_add(owner, blob.bytes.data(), blob.bytes.size(), nullptr, blob.file, &blob.hash) != KILN_OK) return false;
     served.emplace(path, blob.hash);
@@ -513,12 +547,13 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
     // a file outside its own assets/cooked that a cut scan could not clear: loaded under "warn" and said once (below)
     int unproven = 0;
     std::string unproven_names;
+    std::set<fs::path> smaller;
     const bool keep = keep_blob_file(g_blob_setting.mode, follow_links, blob_close_hook_on(),
                                      ioring_wants_disk(g_ring_setting.mode, g_client, g_ring_available));
     auto read = [&](const fs::path& fp, std::vector<uint8_t>* out, std::string* w, std::shared_ptr<const BlobFile>* file = nullptr) {
         bool u = false;
         if (!read_contained(base, fp, out, w, cooked_ids, trust().policy, &u, follow_links, 1ll << 31,
-                            keep ? file : nullptr, manifest_mod, trust_in != nullptr)) return false;
+                            keep && file && !smaller.contains(fp) ? file : nullptr, manifest_mod, trust_in != nullptr)) return false;
         if (u && ++unproven <= 3)
             unproven_names += (unproven_names.empty() ? "" : ", ") + narrow(fp.lexically_normal().lexically_relative(base.lexically_normal()).generic_wstring());
         return true;
@@ -568,6 +603,12 @@ KilnResult load_manifest(KilnOwner owner, const std::string& mod_dir, std::strin
             items.push_back(std::move(it));
         }
         clients_only = client_only_entries(items);
+    }
+    if (keep) {
+        smaller = smaller_blobs(entries, base, clients_only, blob_file_room(),
+                                [&](const fs::path& fp) { return blob_size_hint(base, fp, follow_links); });
+        if (!smaller.empty())
+            LOGI("assets: %s: saving open files for larger blobs, keeping %zu smaller ones in memory", manifest_mod.c_str(), smaller.size());
     }
     ServedBlobs served;
     size_t index = 0;

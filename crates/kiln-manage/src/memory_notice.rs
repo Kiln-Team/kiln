@@ -1132,6 +1132,14 @@ impl BlobFiles {
 
     fn retained_bytes(&mut self, package: bool, sizes: &[u64]) -> u64 {
         let mut held = 0u64;
+        let mut ranked;
+        let sizes = if self.eligible(package) && self.left > 0 && sizes.len() > self.left {
+            ranked = sizes.to_vec();
+            ranked.select_nth_unstable_by(self.left, |a, b| b.cmp(a));
+            ranked.as_slice()
+        } else {
+            sizes
+        };
         for &size in sizes {
             if size > 0 && self.eligible(package) && self.left > 0 {
                 self.left -= 1;
@@ -2120,7 +2128,7 @@ mod tests {
         auto.left = 2;
         assert_eq!(auto.retained_bytes(false, &[100]), 100);
         assert_eq!(auto.retained_bytes(true, &[0, 123]), 0);
-        assert_eq!(auto.retained_bytes(true, &[20, 30]), 30);
+        assert_eq!(auto.retained_bytes(true, &[20, 30]), 20);
         let mut disk = BlobFiles::new(r#"{/* folder */ "assets":{"blobs":"Disk"}}"#);
         assert_eq!(disk.retained_bytes(false, &[12]), 0);
         let mut memory = BlobFiles::new(r#"{"assets":{"blobs":"memory"}}"#);

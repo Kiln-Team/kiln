@@ -556,7 +556,8 @@ the game asks for them. On a Windows 11 client using the I/O ring, Kiln still co
   Kiln warns about an unknown value and uses `"auto"`. These settings go at the top level under `assets`.
 - **At startup**, Kiln reads the bytes to check them and keeps the same open file for later reads. A patch and a
   regular blob entry naming the same file share that read. Kiln can hold up to 256 such files under Wine/Proton
-  and 4096 on native Windows, across mods. Further blobs stay in memory. Kiln also keeps the bytes if it cannot
+  and 4096 on native Windows, across mods. If one manifest would exceed the remaining limit, Kiln gives its
+  larger files priority. Smaller blobs stay in memory. Kiln also keeps the bytes if it cannot
   watch the game's container close. The `assets: blobs` line in `kiln.log` gives counts, sizes and worker choices.
 - **During play**, the game's request for a range in a mod file returns pending. Four workers answer requests on
   Wine, on drives of unknown type and on drives that report no seek penalty. On hard disks one worker continues
