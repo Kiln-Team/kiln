@@ -263,7 +263,9 @@ pub async fn server_mods_sync(app: AppHandle, server_id: String, mods: Vec<Libra
 pub fn server_mods_sync_to(sink: &Sink, server_id: String, mods: Vec<LibraryRef>, answers: Option<kiln_manage::server::manage::ExactOptions>) -> TaskId {
     spawn_task_to(sink, "server_mods_sync", format!("Syncing mods to {server_id}"), move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::manage::exact(&dirs()?, &inst, &mods, &answers.clone().unwrap_or_default(), p)?)
+        let d = dirs()?;
+        // (asks about the mods that came from a pack's link before they go on the server)
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::manage::exact(&d, &inst, &mods, &answers.clone().unwrap_or_default(), p))?)
     })
 }
 
@@ -281,7 +283,8 @@ pub async fn server_mods_plan(app: AppHandle, server_id: String, paths: Vec<Stri
     let paths: Vec<std::path::PathBuf> = paths.into_iter().map(std::path::PathBuf::from).collect();
     Ok(spawn_task(&app, "server_mods_plan", title, move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::add::plan_paths(&dirs()?, &inst, &paths, p)?)
+        let d = dirs()?;
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::add::plan_paths(&d, &inst, &paths, p))?)
     }))
 }
 
@@ -299,7 +302,8 @@ pub async fn server_mods_add(app: AppHandle, server_id: String, entries: Vec<Lib
 pub fn server_mods_add_to(sink: &Sink, server_id: String, entries: Vec<LibraryRef>, options: Option<kiln_manage::server::add::AddOptions>) -> TaskId {
     spawn_task_to(sink, "server_mods_add", format!("Adding mods to {server_id}"), move |p| {
         let inst = instance::get(&server_id)?;
-        to_value(kiln_manage::server::add::add_with(&dirs()?, &inst, &entries, options.unwrap_or_default(), p)?)
+        let d = dirs()?;
+        to_value(super::pack::with_sources(&d, false, || kiln_manage::server::add::add_with(&d, &inst, &entries, options.unwrap_or_default(), p))?)
     })
 }
 

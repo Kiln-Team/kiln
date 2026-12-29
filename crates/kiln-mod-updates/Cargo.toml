@@ -7,11 +7,20 @@ license.workspace = true
 publish.workspace = true
 description = "Installing mod updates for Kiln profiles and servers (direct launcher builds only)"
 
+[features]
+default = []
+# Only the direct launcher's update crate selects the signed mod catalog.
+catalog = ["dep:base64", "dep:ring", "dep:unicode-normalization"]
+
 [dependencies]
+unicode-normalization = { version = "0.1", optional = true }
+base64 = { version = "0.23", optional = true }
+ring = { version = "0.17", optional = true }
 kiln-manage = { path = "../kiln-manage", features = ["zip", "http", "server", "admin", "jsonc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+sha2 = "0.11"
 kiln-manage = { path = "../kiln-manage", features = ["full", "test-version"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

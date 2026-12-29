@@ -629,6 +629,14 @@ fn the_shared_bridge_cases_hold() {
     }
 }
 
+/// Without the site's client (the Nexus Mods build) its mod links are links this Kiln cannot open.
+#[test]
+fn without_the_client_a_mod_link_cannot_be_opened() {
+    use crate::crucible::links::{UNKNOWN, known};
+    assert_eq!(known("kiln://crucible/mod/night-lamp"), UNKNOWN);
+    assert_eq!(known("kiln://crucible/mod/night-lamp/mv_0123456789abcdef"), UNKNOWN);
+}
+
 struct Rng(u32);
 
 impl Rng {

@@ -4,6 +4,7 @@
 // (/mods/*) are reached from Play's list. Which of the main words show is the player's (Settings > General > Tabs:
 // shell/navTabs.ts); a hidden page keeps its route and its links.
 import { t } from "../i18n";
+import { morePages, nexusName } from "../modInstall";
 
 export interface NavItem {
   /** The word in the current language (a getter: read it at render). */
@@ -16,8 +17,10 @@ export interface NavItem {
 // each label is read when it is shown, so a language change shows at the next render
 export const NAV_MAIN: NavItem[] = [
   { get label() { return t("nav.play"); }, to: "/", id: "play" },
+  // pages not every build has (../modInstall)
+  ...morePages(),
   { get label() { return t("nav.profiles"); }, to: "/profiles", id: "profiles" },
-  { get label() { return t("nav.catalog"); }, to: "/catalog", id: "catalog" },
+  { get label() { return nexusName() ?? t("nav.catalog"); }, to: "/catalog", id: "catalog" },
   { get label() { return t("nav.runtime"); }, to: "/runtime", id: "runtime" },
   { get label() { return t("nav.logs"); }, to: "/logs", id: "logs" },
   // Kiln Doctor (pages/DoctorPage.tsx): checks the game and offers fixes

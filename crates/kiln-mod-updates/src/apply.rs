@@ -11,13 +11,23 @@
 //! A check that failed, is stale or cannot tell never starts an install, and nothing is ever downgraded.
 
 mod download;
+#[cfg(feature = "catalog")]
+pub(crate) use download::{alone, drop_old, pinned_file};
 mod env;
 mod planning;
+#[cfg(feature = "catalog")]
+mod site;
 /// The same for a server's mods.
 pub mod server;
 mod switching;
 
-pub(super) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
+#[cfg(feature = "catalog")]
+pub use site::{Refused, SiteRelease, SiteSteps};
+#[cfg(feature = "catalog")]
+pub(crate) use env::{asks_newer_kiln, asks_older_kiln, is_for_older_kiln};
+#[cfg(feature = "catalog")]
+pub(crate) use env::{Runtime, change_notes, games, installed_kiln, needs_kiln, shown, version_of};
+pub(crate) use env::{authors, in_library, is, name_of, needs, newer, shared_with_server};
 #[doc(hidden)]
 pub use switching::{stop_for_tests, Step};
 
@@ -48,6 +58,9 @@ pub struct Ctx<'a> {
     /// Does this game run now? The launcher asks the process list. A game that is being started counts: its mods are read
     /// before its process can be seen.
     pub running: &'a dyn Fn(&GameInstall) -> Result<bool>,
+    /// The client of the site that publishes mods. None: off in this build.
+    #[cfg(feature = "catalog")]
+    pub site: Option<&'a dyn SiteSteps>,
 }
 
 // ------------------------------------------------------------------------------------------------ plan
@@ -73,6 +86,106 @@ pub enum Source {
     Crucible { pack_id: String, pack_name: String, version_id: String, sha256: String, size: u64 },
     /// The Library already has the newest version (another profile was updated): nothing to download.
     Library { hash: String },
+    /// A version of a project on the site that publishes mods; its signed record names the file.
+    #[cfg(feature = "catalog")]
+    Catalog {
+        project: String,
+        version_id: String,
+        /// The mod's own version in that download: what the profile will have.
+        version: String,
+        sha256: String,
+        size: u64,
+        /// The project's beta, offered because it has no release.
+        beta: bool,
+        /// When the site signed the list the version was found in (Unix seconds).
+        signed: i64,
+        /// Kiln saw the copy the profile has come from this project. None: it was only matched by its name.
+        same_source: Option<bool>,
+        /// The mark of whose the project is, as the plan saw it: a download of somebody else's by then is refused. None:
+        /// the site gives none.
+        owner: Option<String>,
+        /// The project has another owner than when the copy was installed. None: not known.
+        owner_changed: Option<bool>,
+        /// The player's link named this very version: its author withdrawing it does not stop it within the site's days.
+        #[serde(default)]
+        named: bool,
+    },
+}
+
+impl Source {
+    /// What only the player's yes lets in: a project that changed hands, or a copy that did not come from it.
+    #[cfg(feature = "catalog")]
+    pub(crate) fn needs_yes(&self) -> Option<&'static str> {
+        match self {
+            Source::Catalog { owner_changed: Some(true), .. } => Some("new-owner"),
+            Source::Catalog { same_source: Some(false), .. } => Some("new-source"),
+            _ => None,
+        }
+    }
+
+    /// The file's SHA-256, when the source names it before the download.
+    pub(crate) fn sha256(&self) -> Option<&str> {
+        match self {
+            Source::Github { sha256, .. } | Source::Crucible { sha256, .. } => Some(sha256),
+            #[cfg(feature = "catalog")]
+            Source::Catalog { sha256, .. } => Some(sha256),
+            Source::Nexus { .. } | Source::Library { .. } => None,
+        }
+    }
+
+    /// The file's size, when the source says it before the download.
+    pub(crate) fn size(&self) -> Option<u64> {
+        match self {
+            Source::Github { size, .. } | Source::Crucible { size, .. } => Some(*size),
+            #[cfg(feature = "catalog")]
+            Source::Catalog { size, .. } => Some(*size),
+            Source::Nexus { .. } | Source::Library { .. } => None,
+        }
+    }
+}
+
+/// A mod that comes along with an update and is not in the profile: a new part of the download, or one the new version
+/// needs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Addition {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub source: Source,
+    /// The name of the mod that needs it; None: it is a new part of the download.
+    pub needed_by: Option<String>,
+}
+
+/// A mod that leaves the profile with an update: a part its new version no longer has. It stays in the Library.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LeavingMod {
+    pub kind: ModKind,
+    pub id: String,
+    pub name: String,
+    pub from: LibraryRef,
+    /// Whether it was switched on: Undo puts it back that way.
+    #[serde(default)]
+    pub enabled: bool,
+}
+
+/// A version of a project on the site that a group installs: asked about again before it goes in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SiteVersion {
+    pub project: String,
+    pub version_id: String,
+    /// Whose the project was when the update was planned.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The player's link named it, see the site's [`Source`].
+    #[serde(default)]
+    pub named: bool,
+    /// Apply the player's choice only after this exact download goes into the profile.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub stay: bool,
 }
 
 /// One mod of a group.
@@ -114,6 +227,12 @@ pub struct Group {
     /// Stable within one plan: `<kind>/<id>` of its first mod.
     pub id: String,
     pub mods: Vec<PlanMod>,
+    /// What comes along that the profile does not have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brings: Vec<Addition>,
+    /// What leaves the profile with the update.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaves: Vec<LeavingMod>,
 }
 
 /// Why a mod has no Update button.
@@ -159,7 +278,7 @@ pub struct Blocked {
     /// The mod API version the new version needs ([`Why::NeedsNewerKiln`]).
     pub api: Option<String>,
     /// The `kiln` range of the new version's `dependencies`, when it asks for a newer Kiln than the game has
-    /// ([`Why::NeedsNewerKiln`]; only of a version the Library has: no source says it before the download).
+    /// ([`Why::NeedsNewerKiln`]; of a version the Library has, or whose source says it before the download).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub needs_kiln: Option<String>,
     pub page_url: Option<String>,
@@ -256,6 +375,11 @@ pub struct Ready {
     /// One sentence each, for the player.
     #[serde(default)]
     pub notes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub leaving: Vec<LeavingMod>,
+    /// What of this comes from the site: asked about again before it goes in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_site: Vec<SiteVersion>,
 }
 
 /// A group that did not go in. Its mods are as they were.
@@ -279,13 +403,17 @@ pub struct Failed {
 /// Why a downloaded version does not go in: it asks for a newer Kiln, by mod API or by its `kiln` range (the API is
 /// named where both are too high; the window gets both for its "Update Kiln").
 fn needs_newer_kiln(m: &ReadyMod, api: Option<&str>, range: Option<&str>, server: bool) -> Error {
+    newer_kiln(&m.name, &m.to.version, api, range, server)
+}
+
+pub(crate) fn newer_kiln(name: &str, version: &str, api: Option<&str>, range: Option<&str>, server: bool) -> Error {
     let (on, there) = if server { (" on this server", " there") } else { ("", "") };
     let what = match (api, range) {
         (Some(api), _) => format!(" (mod API {api})"),
         (None, Some(range)) => format!(" (Kiln {range})"),
         (None, None) => String::new(),
     };
-    let e = Error::new(ErrorCode::Unsupported, format!("{} {} needs a newer Kiln{on}{what}. Update Kiln{there} first.", m.name, m.to.version));
+    let e = Error::new(ErrorCode::Unsupported, format!("{name} {version} needs a newer Kiln{on}{what}. Update Kiln{there} first."));
     match range {
         Some(range) => e.with_detail(serde_json::json!({ "needsKiln": range })),
         None => e,
@@ -386,13 +514,13 @@ pub fn cancel(dirs: &DataDirs, profile: &str, group: &str) -> Result<bool> {
     switching::cancel(dirs, profile, group)
 }
 
-/// Switches what waits (for `profile`, or for every profile), if its games are closed. Uses no network: call it when a
-/// game closes and first thing at Play. A group that can never go in any more stops waiting and comes back `Failed`.
+/// Switches what waits (for `profile`, or for every profile), if its games are closed. Uses no network, but for one
+/// question about what came from a site that publishes mods: call it when a game closes and first thing at Play. A group that can never go in any more stops waiting and comes back `Failed`.
 pub fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outcome>> {
     switching::apply_queued(ctx, profile)
 }
 
-/// The Library entries that waiting updates bring, with their profile: Clean up leaves them.
+/// The Library entries that waiting updates bring and that Undo puts back, with who needs them: Clean up leaves them.
 pub(crate) fn needed(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
     switching::needed(dirs)
 }

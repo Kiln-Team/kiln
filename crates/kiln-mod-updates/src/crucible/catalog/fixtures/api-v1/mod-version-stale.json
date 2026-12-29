@@ -1,0 +1,54 @@
+{
+  "id": "mv_yvinnzvgyt6ez3zn6ieqykcimx",
+  "project": {
+    "id": "prj_y42ibxlu5mzlsmqalqe4izjs64",
+    "slug": "longhouse-kit",
+    "title": "Longhouse Kit"
+  },
+  "version": "1.0.4",
+  "channel": "release",
+  "state": "published",
+  "stateAt": "2026-11-30T12:00:00.000Z",
+  "published": "2026-11-30T12:00:00.000Z",
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "client",
+  "changelog": "- Carved posts on the gable ends.",
+  "files": [
+    {
+      "role": "primary",
+      "name": "longhouse-kit-1.0.4.kiln",
+      "sha256": "fda9e385e52b28f231263811ad9e02afd7ce14a8eb249d5058c5c4271725d6a9",
+      "size": 479548
+    }
+  ],
+  "parts": [],
+  "deps": [],
+  "downloads": 2104,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 2,
+      "failed": 1,
+      "unknown": 0
+    },
+    "noCode": true
+  },
+  "compat": {
+    "state": "stale",
+    "kiln": "0.2.0-dev.33.19",
+    "api": "0.2.68",
+    "at": "2026-12-19T06:00:00.000Z",
+    "reason": "Not verified with Kiln 0.2.0-dev.33.19: Needs Kiln API 0.2.60 to 0.2.67; Kiln's current API is 0.2.68"
+  },
+  "review": {
+    "state": "done",
+    "scannedAt": "2026-11-30T11:59:30.000Z",
+    "reviewedAt": "2026-11-30T12:00:00.000Z",
+    "facts": []
+  },
+  "record": "https://cdn.frostdev.io/m/mv/mv_yvinnzvgyt6ez3zn6ieqykcimx.json"
+}

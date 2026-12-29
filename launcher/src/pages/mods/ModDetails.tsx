@@ -52,7 +52,7 @@ export interface ModDetailsProps {
   };
   companion?: ModDetailsCompanion;
   /** A build that installs updates (../../modInstall): its parts stand where the notice and link are otherwise. */
-  modUpdate?: { panel: ReactNode; companion: ReactNode };
+  modUpdate?: { name?: (name: string) => ReactNode; panel: ReactNode; companion: ReactNode };
   /** Where the mod's folders are (pages/mods/openFolder.ts): Open folder, Open library copy, Open game folder. */
   folders?: FolderOffer;
   onClose: () => void;
@@ -198,7 +198,7 @@ export function ModDetails({
           <ModIcon kind={info.kind} entry={iconRef(row.kind, row.lib, row.entry)} folderIcon={row.folderIcon} />
         )}
         <div className="k-mod-detail-titlewrap">
-          <h3 className="k-mod-detail-title" id={titleId}>{displayTitle}</h3>
+          <h3 className="k-mod-detail-title" id={titleId}>{modUpdate?.name?.(displayTitle) ?? displayTitle}</h3>
           <div className="k-mod-detail-sub">
             {info.kind && (
               <span className="k-mod-kind" data-engine={info.kind}>

@@ -27,7 +27,7 @@ const profile = (page: Page) => api<Prof>(page, "profileGet", "ember-run");
 const onSet = (mods: Mods) => Object.entries(mods).flatMap(([k, l]) => l.filter((m) => m.enabled).map((m) => `${k}/${m.id}`)).sort();
 const say = (page: Page) => page.locator(".k-hero .k-hero-say");
 const bar = (page: Page) => page.locator(".k-hero .k-mods-bar");
-/** The More button's name: plain, or naming the bar links in its menu ("More: Catalog", HadToRegister 12-02). */
+/** The More button's name: plain, or naming the bar links in its menu ("More: Nexus Mods", HadToRegister 12-02). */
 const MORE = /^More( list actions$|: )/;
 async function more(page: Page) {
   await bar(page).getByRole("button", { name: MORE }).click();
@@ -48,13 +48,13 @@ test("All on and All off are in the More menu only, and the bar's actions stay o
     const tops = await page.locator(".k-hero .k-mods-acts > *").evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)));
     expect(Math.max(...tops) - Math.min(...tops), `width ${width}: ${tops}`).toBeLessThanOrEqual(3);
     const names = await page.locator(".k-hero .k-mods-acts").evaluate((el) => [...el.children].map((c) => c.textContent || c.querySelector("[aria-label]")?.getAttribute("aria-label")));
-    expect(names.slice(-2), `width ${width}`).toEqual(["Add mods", width === 1360 ? "More list actions" : "More: Catalog"]);
+    expect(names.slice(-2), `width ${width}`).toEqual(["Add mods", width === 1360 ? "More list actions" : "More: Nexus Mods"]);
     const menu = await more(page);
     await expect(menu.getByRole("menuitem", { name: "All on (11)" })).toBeEnabled();
     await expect(menu.getByRole("menuitem", { name: "All off (11)" })).toBeEnabled();
     // what did not fit on the bar is in the menu, and only then
-    const inline = await bar(page).getByRole("link", { name: "Catalog", exact: true }).count();
-    await expect(menu.getByRole("menuitem", { name: "Catalog", exact: true })).toHaveCount(inline ? 0 : 1);
+    const inline = await bar(page).getByRole("link", { name: "Nexus Mods", exact: true }).count();
+    await expect(menu.getByRole("menuitem", { name: "Nexus Mods", exact: true })).toHaveCount(inline ? 0 : 1);
     if (width === 1360) expect(inline).toBe(1);
     else expect(inline).toBe(0);
     // the More button's dot: only with a bar link in its menu
@@ -62,7 +62,7 @@ test("All on and All off are in the More menu only, and the bar's actions stay o
     await page.keyboard.press("Escape");
   }
   // from the menu, Catalog still goes to the Catalog
-  await (await item(page, "Catalog")).click();
+  await (await item(page, "Nexus Mods")).click();
   await expect(page).toHaveURL(/#\/catalog/);
 });
 
@@ -92,7 +92,7 @@ test("links go into the menu Catalog first and Check for updates last: at 1024 i
     await expect(acts.getByRole("button", { name: "Last adds" })).toBeVisible();
     // Notes came without a resize (Sol 12-02: the bar fitted itself only when its width changed, and Check for updates
     // stayed cut off): Load order went too, Check for updates stays, all of it inside the bar
-    await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Load order, Engines, Catalog");
+    await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Load order, Engines, Nexus Mods");
     expect(await shown(), `1024x${height}`).toEqual(["updates"]);
     const check = acts.getByRole("button", { name: "Check for updates" });
     await expect(check, `1024x${height}`).toBeVisible();
@@ -206,7 +206,8 @@ async function playAt(page: Page, width: number) {
 
 test("the last link back takes the More button's room when the menu holds nothing else (Sol 12-02)", async ({ page }) => {
   // an empty library, no mods found, no mod sets to restore: the More menu holds only links, so with all of them on the
-  // bar its button goes. Catalog stayed in it at 1060 to 1100 wide, where the whole row (442 px) fits in 454 to 478.
+  // bar its button goes. Catalog stayed in it at 1060 to 1100 wide, where the whole row (442 px) fits in 454 to 478;
+  // called Nexus Mods the link is some 35 px longer: it stays in at 1060, and is out from 1140 wide on.
   await page.addInitScript(() => {
     const found = { gameId: "", profileId: "", kilnInstalled: true, mods: [], loaders: [], unreadable: [], truncated: false };
     (window as unknown as { __kilnMockPlans: unknown }).__kilnMockPlans = {
@@ -214,7 +215,7 @@ test("the last link back takes the More button's room when the menu holds nothin
     localStorage.setItem("kiln.recentAdds", JSON.stringify([
       { when: "2026-12-02T12:00:00Z", heading: "Added Night Sky", summary: { taken: ["Night Sky"], left: [], notes: [] } }]));
   });
-  await page.setViewportSize({ width: 1024, height: 800 });
+  await page.setViewportSize({ width: 1060, height: 800 });
   await desktop(page);
   // "Ember run" with no mods (kept across the reload)
   await page.evaluate(() => sessionStorage.setItem("kiln.mock.persist", "1"));
@@ -235,7 +236,7 @@ test("the last link back takes the More button's room when the menu holds nothin
     const notes = { retained: [], keptFiles: Array.from({ length: 12 }, (_, i) => `mods/kept-${i}`), warnings: [], safetyNotes: [], activated: "9999-12-31T00:00:00Z" };
     useFolderNotes.setState({ byGame: Object.fromEntries(games.map((g) => [g.id, notes])) });
   });
-  // a Mac's scrollbars lie over the page, so its bar has that much more room and nothing goes into the menu at 1024: the
+  // a Mac's scrollbars lie over the page, so its bar has that much more room and nothing goes into the menu at 1060: the
   // room of the others' scrollbars is taken here
   await page.evaluate(() => {
     const box = Object.assign(document.createElement("div"), { style: "position:absolute;top:-200px;width:99px;height:99px;overflow:scroll" });
@@ -250,12 +251,12 @@ test("the last link back takes the More button's room when the menu holds nothin
   await expect(acts.getByRole("button", { name: "Notes (12)" })).toBeVisible();
   await expect(acts.getByRole("button", { name: "Last adds" })).toBeVisible();
   const button = bar(page).getByRole("button", { name: MORE });
-  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
   await noFlight(page, 600, "Play opened");
   // Catalog back, the button gone: its ember sets off from where the button was, and the link is never unseen with
   // nothing drawn (toBeVisible takes opacity 0 for seen)
   await watchBar(page);
-  await page.setViewportSize({ width: 1060, height: 800 });
+  await page.setViewportSize({ width: 1140, height: 800 });
   await expect(button).toHaveCount(0);
   await page.waitForTimeout(1_000);
   const back = (await frames(page)).filter((f) => f.links.catalog);
@@ -266,15 +267,15 @@ test("the last link back takes the More button's room when the menu holds nothin
   expect(blank.length, "unseen with nothing drawn").toBeLessThanOrEqual(2);
   expect(back.filter((f) => f.links.catalog.opacity === 0 && f.fx.ink > 0).length, "the flight out of where the button was").toBeGreaterThan(blank.length);
   expect(back.at(-1)!.links.catalog).toEqual({ opacity: 1, style: "" });
-  for (const width of [1060, 1080, 1100]) {
+  for (const width of [1140, 1160, 1180]) {
     await page.setViewportSize({ width, height: 800 });
-    await expect(bar(page).getByRole("link", { name: "Catalog", exact: true }), `${width}`).toBeVisible();
+    await expect(bar(page).getByRole("link", { name: "Nexus Mods", exact: true }), `${width}`).toBeVisible();
     await expect(button, `${width}`).toHaveCount(0);
   }
   // and narrower again: the button comes back with Catalog in it
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
-  await expect(bar(page).getByRole("link", { name: "Catalog", exact: true })).toHaveCount(0);
+  await page.setViewportSize({ width: 1060, height: 800 });
+  await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
+  await expect(bar(page).getByRole("link", { name: "Nexus Mods", exact: true })).toHaveCount(0);
 });
 
 test("the More button names the links in its menu and shows a dot; nothing flies as the list opens or when the menu keeps its links", async ({ page }) => {
@@ -291,14 +292,14 @@ test("the More button names the links in its menu and shows a dot; nothing flies
   await expect(dot).toHaveCount(1);
   await page.waitForTimeout(800);
   expect((await frames(page)).filter((f) => f.fx.shown || f.fx.w || f.moreAnims), "Play opened").toEqual([]);
-  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
-  await expect(button).toHaveAttribute("title", "More: Catalog");
+  await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
+  await expect(button).toHaveAttribute("title", "More: Nexus Mods");
   // the button: 32 px with its dot (the bar's fit counts on it)
   expect(await button.evaluate((b) => [(b as HTMLElement).offsetWidth, (b as HTMLElement).offsetHeight])).toEqual([32, 32]);
   // a resize that leaves the same links in the menu: nothing flies
   await page.setViewportSize({ width: 1040, height: 860 });
   await noFlight(page, 800, "1024 to 1040");
-  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
   // wide: nothing in the menu, nothing extra
   await page.setViewportSize({ width: 1360, height: 860 });
   await expect(button).toHaveAttribute("aria-label", "More list actions");
@@ -309,7 +310,7 @@ test("the More button names the links in its menu and shows a dot; nothing flies
   await page.emulateMedia({ reducedMotion: "reduce" });
   await watchBar(page);
   await page.setViewportSize({ width: 1024, height: 860 });
-  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
   await expect(dot).toHaveCount(1);
   await page.waitForTimeout(800);
   const reduced = await frames(page);
@@ -333,7 +334,7 @@ test("a link that leaves the bar flies into the More button, and back out to its
   // narrower: Catalog flies into …
   await watchBar(page);
   await page.setViewportSize({ width: 1024, height: 860 });
-  await expect(button).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(button).toHaveAttribute("aria-label", "More: Nexus Mods");
   await expect(fx(page)).toHaveCSS("visibility", "hidden", { timeout: 3_000 });
   await page.waitForTimeout(1_300);
   let seen = await frames(page);
@@ -401,7 +402,7 @@ test("the window jumping narrower: the links that stay show inside the bar at on
     requestAnimationFrame(tick);
   });
   await page.setViewportSize({ width: 1024, height: 860 });
-  await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Nexus Mods");
   // past the flight and the glide
   await page.waitForTimeout(1_200);
   const [seen, errors] = await page.evaluate(() => {
@@ -491,7 +492,7 @@ test("the list leaving mid-flight ends the flight: no frame loop, no canvas left
   expect(left.after).toBe(0);
   // back on Play at the same width: the bar as it opens, nothing flies
   await nav.getByRole("link", { name: "Play", exact: true }).click();
-  await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Catalog");
+  await expect(bar(page).getByRole("button", { name: MORE })).toHaveAttribute("aria-label", "More: Nexus Mods");
   await noFlight(page, 800, "Play again");
   expect(await genieLoops(page)).toBe(0);
 });

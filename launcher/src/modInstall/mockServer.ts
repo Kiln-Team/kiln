@@ -1,11 +1,12 @@
 // Mock answers for a server's mod updates (profile "@server.<id>"): laid over ./mock.ts's, which answer for profiles.
 // The server's mods are the mock's (server_mods on this PC, the rented host's). A running server takes an update at its
 // next restart, a stopped one now, a rented one through its page. A test drives it with `__kilnInstallMock.server`:
-// `.restart(id, notLoaded?, quiet?)`, `.problem(kind | null)`, `.settingsDiffer(on)`, `.added(on)`; who else needs a mod
-// is its row's `clients`.
+// `.restart(id, notLoaded?, quiet?)`, `.problem(kind | null)`, `.settingsDiffer(on)`, `.added(on)`, `.dropped(mod
+// id, by)`, `.takenDown(on)`; who else needs a mod is its row's `clients`.
 import type { KilnError, ModKind, ServerMod } from "../api/commands";
 import { serverOf, type Blocked, type Change, type Choices, type HistoryEntry, type JoinAsk, type Plan, type PlanMod, type Ready, type ReadyMod, type Reach,
   type Rows, type ServerEntry, type ServerProblem } from "./api";
+import type { SiteSaid } from "./site/types";
 
 type Handler = (args: Record<string, unknown>) => unknown;
 
@@ -22,6 +23,8 @@ export interface ServerMockDeps {
   rentedMods: (server: string) => Record<string, unknown>[] | null;
   /** Into the Library, as a download lands; gives its hash. */
   addDownload: (kind: ModKind, id: string, version: string) => string;
+  /** What a mod's site says of these copies (./site/mock.ts). */
+  said: (copies: Copy[]) => SiteSaid;
 }
 
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -38,6 +41,9 @@ export function serverMock(deps: ServerMockDeps) {
   let problem: ServerProblem | null = null;
   let differ = false;
   let brings = false;
+  let pulled = false;
+  let dropped: { id: string; by: string } | null = null;
+  let takenDown = false;
 
   const entries = (id: string) => all.get(id) ?? (all.set(id, []), all.get(id)!);
   const instance = (id: string) => handlers.server_get({ serverId: id }) as { name: string; runner?: string; dir: string | null };
@@ -59,6 +65,15 @@ export function serverMock(deps: ServerMockDeps) {
     });
     (window as unknown as { __kilnMock: { serverMods: { put: (r: unknown[]) => void } } }).__kilnMock.serverMods.put(rows);
   };
+  /** The mod of the server that the new version of another no longer holds. */
+  const leaving = (id: string, ready: Ready): NonNullable<Ready["leaving"]> => copies(id).filter((c) => c.id === dropped?.id && ready.mods.some((m) => m.id === dropped?.by))
+    .map((c) => ({ kind: c.kind, id: c.id, name: deps.nameOf(c.kind, c.id), from: { kind: c.kind, id: c.id, version: c.version, hash: c.hash }, enabled: c.enabled }));
+  /** What waits for a restart and was taken down since: taken back, except while the server is silent. */
+  const recall = (id: string): ServerEntry[] => {
+    const gone = takenDown ? entries(id).filter((e) => e.state === "waiting" && e.how === "staged") : [];
+    for (const e of gone) Object.assign(e, problem === "silent" ? { pulled: true } : { pulled: true, state: "taken-back" });
+    return problem === "silent" ? [] : gone;
+  };
   const record = (id: string, how: Reach, list: ServerEntry["mods"], extra: Partial<ServerEntry> = {}): ServerEntry => {
     const entry: ServerEntry = { id: next++, at: new Date().toISOString(), how, automatic: false, state: "waiting", problems: [], notes: [], told: false,
       backup: null, backOf: null, part: false, quiet: [], mods: list, ...extra };
@@ -66,12 +81,14 @@ export function serverMock(deps: ServerMockDeps) {
     return entry;
   };
   const moved = (m: ReadyMod): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.to, switchedOn: m.switchOn, removed: false });
+  const goes = (m: NonNullable<Ready["leaving"]>[number]): ServerEntry["mods"][number] => ({ kind: m.kind, id: m.id, name: m.name, folder: m.id, from: m.from, to: m.from, switchedOn: false, removed: true });
   const put = (id: string, ready: Ready, automatic = false) => {
     const how = reach(id);
     // (the connection broke in the middle: the list keeps it, marked so)
     const part = problem === "part";
     const list = ready.mods.map(moved);
     if (brings) list.push({ kind: "kiln", id: "lamp-oil", name: "Lamp Oil", folder: "lamp-oil", from: null, to: { kind: "kiln", id: "lamp-oil", version: "1.0.0", hash: "2".repeat(64) }, switchedOn: false, removed: false });
+    list.push(...leaving(id, ready).map(goes));
     const entry = record(id, how, list, { automatic, part });
     if (part) {
       return { state: "failed" as const, group: ready.group, names: ready.mods.map((m) => m.name), mods: ready.mods.map((m) => `${m.kind}/${m.id}`), api: null,
@@ -89,6 +106,7 @@ export function serverMock(deps: ServerMockDeps) {
   });
 
   const rows = (id: string): Rows => {
+    recall(id);
     const list = entries(id);
     // (on this PC: a folder here; not rented, not over SSH)
     const local = !rented(id) && !!instance(id).dir;
@@ -109,8 +127,9 @@ export function serverMock(deps: ServerMockDeps) {
         }
       }
     }
+    out.site = deps.said(copies(id));
     out.server = { id, reach: problem && problem !== "part" ? null : reach(id), problem: problem && problem !== "part" ? { kind: problem, message: "mock", said: SAID } : null, canAuto: local,
-      auto: local && choices.servers.includes(id), pending: clone(waiting), report: clone(list.filter((e) => !e.told && (e.state === "done" || e.state === "half"))) };
+      auto: local && choices.servers.includes(id), pending: clone(waiting), report: clone(list.filter((e) => !e.told && (e.state === "done" || e.state === "half" || (e.pulled && e.state === "taken-back")))) };
     return out;
   };
 
@@ -135,7 +154,7 @@ export function serverMock(deps: ServerMockDeps) {
     const handOver: Ready[] = [];
     for (const g of plan.groups.filter((x) => !groups || groups.includes(x.id))) {
       const ready = readyOf(plan.profile, g);
-      if (how === "rented") { handOver.push(ready); continue; }
+      if (how === "rented") { handOver.push({ ...ready, leaving: leaving(id, ready) }); continue; }
       const asked = joins(id, ready);
       if (asked.length) asks.push({ ...ready, brings: [], joins: asked });
       else outcomes.push(put(id, ready));
@@ -145,11 +164,15 @@ export function serverMock(deps: ServerMockDeps) {
 
   const settingsBack = (id: string) => (!instance(id).dir ? "by-hand" : running(id) ? "stop" : "now");
   const find = (id: string, history: number) => entries(id).find((e) => e.id === history) ?? fail("not_found", "This update is not in the list any more.");
+  const wentDown = (e: ServerEntry) => {
+    const m = e.mods.find((x) => x.from && !x.removed)!;
+    throw { code: "refused", message: "mock: the version from before was taken down", detail: { reason: "pulled", name: m.name, version: m.from!.version } } satisfies KilnError;
+  };
   const back = (id: string, history: number, settings: "keep" | "before" | null): ServerEntry => {
     check();
     const e = find(id, history);
     // (what the update had added goes again)
-    const reversed = () => e.mods.map((m) => (m.from ? { ...m, from: m.to, to: m.from } : { ...m, from: m.to, removed: true }));
+    const reversed = () => e.mods.map((m) => (m.removed ? { ...m, from: null, to: m.from!, removed: false } : m.from ? { ...m, from: m.to, to: m.from } : { ...m, from: m.to, removed: true }));
     if (settings === null) {
       if (e.state !== "waiting") fail("conflict", "The server has started with this update already. Use Go back instead.");
       if (e.how === "direct") write(id, reversed());
@@ -159,6 +182,7 @@ export function serverMock(deps: ServerMockDeps) {
       if (undone) undone.state = undone.problems.length ? "half" : "done";
       return clone(e);
     }
+    if (takenDown) wentDown(e);
     if (settings === "before" && settingsBack(id) !== "now") fail("game_running", "mock: running", "needsStop");
     const how = reach(id);
     if (how === "direct") write(id, reversed());
@@ -182,7 +206,7 @@ export function serverMock(deps: ServerMockDeps) {
       mod_updates_history: by("mod_updates_history", of, (a, id): HistoryEntry[] => entries(id).map((e) => ({
         id: e.id, at: e.at, profile: of(a), names: e.mods.filter((m) => m.from && !m.removed).map((m) => m.name), added: e.mods.filter((m) => !m.from).map((m) => m.to), notes: [], undone: e.state === "taken-back" || e.state === "went-back",
         changes: e.mods.flatMap((m) => (m.from && !m.removed ? [{ kind: m.kind, id: m.id, from: m.from, to: m.to }] : [])),
-        server: { state: e.state, how: e.how, problems: e.problems, automatic: e.automatic, backOf: e.backOf, backup: e.backup, part: e.part, quiet: e.quiet,
+        server: { state: e.state, how: e.how, problems: e.problems, automatic: e.automatic, backOf: e.backOf, backup: e.backup, part: e.part, quiet: e.quiet, pulled: !!e.pulled,
           removed: e.mods.filter((m) => m.removed).map((m) => m.name) },
       }))),
       mod_updates_set: (a) => {
@@ -195,12 +219,14 @@ export function serverMock(deps: ServerMockDeps) {
       mod_updates_server_preview: (a) => {
         const entry = find(a.serverId as string, a.history as number);
         const id = a.serverId as string;
+        if (takenDown) wentDown(entry);
         return { entry: clone(entry), how: reach(id), settingsDiffer: differ, settingsBack: settingsBack(id), settingsKept: `/home/you/.local/share/kiln/updates/servers/${id}.settings/${entry.id}/before` };
       },
+      mod_updates_server_check: () => { if (pulled) throw { code: "conflict", message: "mock: the site took this version down", detail: { reason: "revoked" } } satisfies KilnError; return null; },
       mod_updates_server_back: (a) => back(a.serverId as string, a.history as number, (a.settings as "keep" | "before" | null) ?? null),
       mod_updates_server_written: (a) => {
         const ready = a.ready as Ready[];
-        record(a.serverId as string, "rented", ready.flatMap((r) => r.mods.map(moved)), { state: "done", told: true, backup: a.backup as string | null });
+        record(a.serverId as string, "rented", ready.flatMap((r) => [...r.mods.map(moved), ...(r.leaving ?? []).map(goes)]), { state: "done", told: true, backup: a.backup as string | null });
         return null;
       },
       mod_updates_server_went_back: (a) => { find(a.serverId as string, a.history as number).state = "went-back"; return null; },
@@ -209,6 +235,17 @@ export function serverMock(deps: ServerMockDeps) {
 
   return {
     answers,
+    /** "Install with Kiln" over an older copy, or onto a server on another computer (./site/installMock.ts): the
+     *  update's own way, so it is in the server's list of updates and can be taken back. */
+    install(id: string, mod: { kind: ModKind; id: string; name: string; to: ReadyMod["to"] }) {
+      check();
+      const profile = `@server.${id}`;
+      const old = copies(id).find((x) => x.id === mod.id && x.kind === mod.kind);
+      const from = old ? { kind: old.kind, id: old.id, version: old.version, hash: old.hash } : null;
+      const ready: Ready = { profile, created: "", group: `${mod.kind}/${mod.id}`, notes: [], mods: [{ ...mod, from, switchOn: false }] };
+      const live = reach(id);
+      return live === "rented" ? { outcomes: [], asks: [], handOver: [ready], live } : { outcomes: [put(id, ready)], asks: [], handOver: [], live };
+    },
     /** The automatic pass: every server with its switch on takes what is set to Automatic and no player needs too. */
     automatic(): { id: string; name: string; count: number }[] {
       return choices.servers.flatMap((id) => {
@@ -221,6 +258,11 @@ export function serverMock(deps: ServerMockDeps) {
         return count ? [{ id, name: instance(id).name, count }] : [];
       });
     },
+    /** The daily pass's look at what waits on every server. */
+    recalled: () => [...all.keys()].flatMap((id) => {
+      const mods = recall(id).flatMap((e) => e.mods.filter((m) => !m.removed).map((m) => `${m.name} ${m.to.version}`));
+      return mods.length ? [{ id, name: instance(id).name, mods }] : [];
+    }),
     controls: {
       /** The server started again: what waited is in, except `notLoaded` (mod ids), which did not load; of `quiet` it
        *  does not say whether they did. */
@@ -235,8 +277,14 @@ export function serverMock(deps: ServerMockDeps) {
       },
       problem(kind: ServerProblem | null) { problem = kind; },
       settingsDiffer(on: boolean) { differ = on; },
+      /** The site takes what was downloaded down before a rented server's page writes it. */
+      pulled(on: boolean) { pulled = on; },
       /** Every update also brings a mod the server does not have. */
       added(on: boolean) { brings = on; },
+      /** The new version of `by` no longer holds the server's mod `id`: it goes with that update. */
+      dropped(id: string, by: string) { dropped = { id, by }; },
+      /** The site took down what waits for a restart, and the versions from before an update. */
+      takenDown(on: boolean) { takenDown = on; },
     },
   };
 }

@@ -43,7 +43,7 @@ import {
 import { SideChips, SIDE_WORD } from "../../components/SideChips";
 import { notifyAdd } from "../../shell/notices";
 import { useListProfile } from "../../shell/CrucibleUpdate";
-import { BackAfterFailure, DetailsUpdate, historyItems, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useModInstall } from "../../modInstall";
+import { AddMenu, BackAfterFailure, DetailsUpdate, historyItems, ModName, nexusName, RowHome, RowUpdate, rowButton, rowSays, UpdateAll, UpdateNews, useAskedSite, useFindMods, useModInstall } from "../../modInstall";
 import { availableUpdate, checkNow, noticeable, statusOf, UpdateBadge, UpdateSourceModal, useModUpdates } from "../../shell/modUpdates";
 import {
   effectiveRemoveRows, expandPairedRemovals, hasPairedRemoval, isUnusedVersionRemoval, leftBehindSettings,
@@ -727,6 +727,15 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
     };
   };
 
+  // Remove and Go back of a mod's warning (../../modInstall): the list's own dialog and version switch
+  useAskedSite((asked) => {
+    const r = mods.rows.find((x) => x.kind === asked.kind && x.id === asked.id);
+    if (!r) return;
+    if (asked.do === "version") mods.setVersion(r, asked.version, asked.hash);
+    else if (running) toast.info(t("mods.list.closeGameFirst"));
+    else setRm(removeTargetFor(r, null));
+  });
+
   const menu = (r: ModRow, inInspector = false): MenuItem[] => {
     const details = inInspector ? [] : [{ label: t("mods.details.menuItem"), onSelect: () => openDetails(r.key) }];
     if (r.found) {
@@ -869,8 +878,9 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
   // measures what the bar shows), so the two never take turns.
   const pinUpdates = newLook && links.includes("updates") && (!!detailMod || !candidates.slice(0, fit).includes("updates"));
   const inline: BarLink[] = pinUpdates ? ["updates", ...candidates.slice(0, fit).filter((l) => l !== "updates")] : candidates.slice(0, fit);
+  const find = useFindMods();
   const linkText = (l: BarLink): string => l === "updates" ? (checking ? t("mods.list.checking") : t("mods.list.checkUpdates"))
-    : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : t("mods.list.catalog");
+    : l === "order" ? t("mods.tabs.order") : l === "engines" ? t("mods.tabs.engines") : nexusName() ?? t("mods.list.catalog");
   // the links in the More menu, in the bar's order: the button names them and shows its dot (./barMore.tsx)
   const inMenu = links.filter((l) => !inline.includes(l)).sort((a, b) => BAR_ORDER.indexOf(a) - BAR_ORDER.indexOf(b));
   const moreName = moreLabel(t, inMenu.map((l) => (l === "updates" ? t("mods.list.checkUpdates") : linkText(l))));
@@ -1260,6 +1270,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
           </span>
         )}
         <span className="k-mod-kind" data-engine={r.kind ?? undefined}>
+          <RowHome mi={install} mod={r} name={label} />
           {r.kind && <Badge tone={KIND_TONE[r.kind]} title={KIND_NAME[r.kind]}>{KIND_SHORT[r.kind]}</Badge>}
         </span>
         {!newLook && <span className="k-mono k-mod-ver" data-menu-copy={r.version} title={verTitle}>{r.version ?? ""}{replacedNote(r)}</span>}
@@ -1340,7 +1351,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
                 </label>
               )}
               {/* (33.16 HTR) the card's call to action: ember-filled (newLook.css .k-d6-add) */}
-              <button
+              <AddMenu><button
                 type="button"
                 className={"k-d6-tool-btn k-d6-add" + (detailMod ? " icon" : "")}
                 data-testid="mods-add"
@@ -1351,7 +1362,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               >
                 <Plus size={16} aria-hidden />
                 {!detailMod && <span>{t("newLook.addShort")}</span>}
-              </button>
+              </button></AddMenu>
             </div>
           </div>
           <div ref={barEl} className="k-mods-bar k-d6-subbar">
@@ -1409,7 +1420,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               <RecentAddsButton />
               {/* (33.16 HTR) the bar's call to action, in ember (base.css .k-mods-add): a link still, as a button's padding
                   would push Load order into More at 1024 (HadToRegister 12-02) */}
-              <button type="button" className="k-link k-mods-add" data-testid="mods-add" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button>
+              <AddMenu><button type="button" className="k-link k-mods-add" data-testid="mods-add" disabled={!api.isTauri()} title={api.isTauri() ? t("mods.list.addModsHint") : t("mods.list.needsDesktop")} onClick={() => void pick()}>{t("mods.list.addMods")}</button></AddMenu>
               {moreItems.length > 0 && <Menu label={moreName} icon={<><MoreHorizontal /><MoreDot inMenu={inMenu.length} /></>} buttonClass="k-mods-more" size="s" items={moreItems} />}
             </div>
             <div ref={measureEl} className="k-mods-measure" aria-hidden="true">
@@ -1460,7 +1471,8 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
       ) : !visibleRows.length ? (
         <div className="k-mods-empty">
           <p>{t("mods.list.firstMod")}</p>
-          <p className="k-hint">{nexus ? t("mods.list.firstModHintCatalog", { files: modFileWords() }) : t("mods.list.firstModHint", { files: modFileWords() })}</p>
+          <p className="k-hint">{nexus && !find ? t("mods.list.firstModHintCatalog", { files: modFileWords() }) : t("mods.list.firstModHint", { files: modFileWords() })}</p>
+          {find && <div style={{ marginTop: 8 }}><Button onClick={() => navigate(find.to)} data-testid="mods-find">{find.label}</Button></div>}
         </div>
       ) : (
         <div className={"k-mods-body" + (detailMod ? " has-detail" : "")}>
@@ -1503,6 +1515,7 @@ export function MainList({ game, mods, running }: { game: GameInstall; mods: Mod
               } : undefined}
               companion={detailCompanion(detailMod)}
               modUpdate={mi && (detailMod.entry || mi.sourceMoved(detailMod)) ? {
+                name: (name) => <ModName mi={mi} mod={detailMod}>{name}</ModName>,
                 panel: <DetailsUpdate mi={mi} mod={detailMod} />,
                 companion: detailMod.pairedCompanion && <DetailsUpdate mi={mi} mod={detailMod.pairedCompanion} />,
               } : undefined}

@@ -876,7 +876,7 @@ fn detected(kind: DetectKind, engine: Option<Engine>, path: &Path, reason: Strin
     Detected {
         kind,
         path: path.display().to_string(),
-        id: name.as_deref().map(crate::library::id_from_name),
+        id: name.as_deref().map(crate::library::file_id),
         version: None,
         name,
         reason,
@@ -1294,7 +1294,7 @@ pub fn detect_folder(dir: &Path) -> Option<Detected> {
                 && shroudlink_dir
             {
                 let stem = dll.file_stem().map(|s| s.to_string_lossy().into_owned());
-                found.id = stem.as_deref().map(crate::library::id_from_name).or(d.id);
+                found.id = stem.as_deref().map(crate::library::file_id).or(d.id);
                 found.name = stem.or(d.name);
             }
             return Some(found);

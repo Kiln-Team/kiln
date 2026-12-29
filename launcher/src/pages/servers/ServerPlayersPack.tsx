@@ -19,6 +19,7 @@ import { useT } from "../../i18n";
 import { ModIcon } from "../../shell/modIcons";
 import { Banner, Button, Card, IconButton, Modal, TextInput, WellInput, fmtTime, runTask, toast } from "../../ui";
 import { LinkRows, changeWords } from "../../crucible/Share";
+import { fixedLinks, notLinks, PackRefusalBanner, packRefusal, type PackFix, type PackRefusal } from "../../modInstall";
 import { copyText, crucibleError, useCrucibleOn } from "../../crucible/state";
 import { clientOnly, countPicks, partsOf, pickPairs, togglePick } from "./playersPack";
 
@@ -54,6 +55,11 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<CrucibleShareResult | null>(null);
   const [title, setTitle] = useState<string | null>(null);
+  // what the pack links to instead of carrying (null: as Kiln kept it with the share), what was said no to, and what the
+  // site did not take as a link while the banner's button puts one refusal after the other right
+  const [link, setLink] = useState<string[] | null>(null);
+  const [noLinks, setNoLinks] = useState<string[]>([]);
+  const [refused, setRefused] = useState<PackRefusal | null>(null);
   const p = plan.data;
   const s = shared.data;
   const pack = result?.pack ?? s?.pack ?? null;
@@ -74,15 +80,25 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
     catch (e) { toast.error(e, t("servers.playersPack.readFailed")); }
     finally { setReading(false); }
   };
-  const share = async () => {
+  const share = async (fix?: PackFix) => {
+    const last = link ?? shared.data?.link;
+    const links = fix ? fixedLinks(last ?? [], fix) : last;
+    const before = fix ? noLinks : [];
     setBusy(true);
+    setRefused(null);
+    setLink(links ?? null);
     try {
-      const r = await runTask<CrucibleShareResult>(() => api.crucibleShareServer(id, savedTitle || null), { quiet: true });
+      const r = await runTask<CrucibleShareResult>(() => api.crucibleShareServer(id, savedTitle || null, links), { quiet: true });
       setResult(r);
       const copied = await copyText(r.pack.code);
       toast.ok(copied ? t("servers.playersPack.codeCopied", { code: r.pack.code }) : t("servers.playersPack.shared"), t("servers.playersPack.versionLine", { number: r.version.number }));
       refresh();
-    } catch (e) { toast.error(crucibleError(e, true), t("servers.playersPack.failed")); }
+    } catch (e) {
+      const names = Object.fromEntries((p?.mods ?? []).map((m) => [m.kind + "/" + m.id, m.name ?? m.id]));
+      const no = packRefusal(api.toKilnError(e), names, !!links?.length, links, before);
+      setNoLinks([...before, ...notLinks(no)]);
+      if (no) setRefused(no); else toast.error(crucibleError(e, true), t("servers.playersPack.failed"));
+    }
     finally { setBusy(false); }
   };
   const fromServer = p?.mods.filter((m) => m.from === "server") ?? [];
@@ -148,6 +164,7 @@ function PlayersPackCard({ id, name, rented }: { id: string; name: string; rente
               </>
             )}
           </details>
+          {refused && <PackRefusalBanner refusal={refused} busy={busy} onFix={(fix) => void share(fix)} />}
           {pack ? (
             <div className="k-stack" style={{ gap: 8 }} data-testid="players-pack-shared">
               {changed && (

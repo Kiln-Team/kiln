@@ -75,6 +75,10 @@ pub trait Follow: Send {
 /// Registered once at program start via [`register_before`]; when unregistered (Nexus Mods build, CLIs),
 /// every call is a no-op / empty list, matching the build without mod-updates.
 pub trait BeforeUpdate: Sync + Send {
+    /// An install link accepted by this program's mod provider, in canonical form.
+    fn mod_link(&self, _link: &str) -> Option<String> { None }
+    /// The same link from the query of an accepted bridge page.
+    fn bridge_link(&self, _query: &str) -> Option<String> { None }
     fn prune(&self, dirs: &DataDirs);
     fn follow(
         &self,
@@ -96,4 +100,16 @@ pub fn register_before(hook: &'static dyn BeforeUpdate) {
 
 pub(crate) fn before_hook() -> Option<&'static dyn BeforeUpdate> {
     BEFORE_UPDATE.get().copied()
+}
+
+/// Going back never puts a version on that was taken down since. `name`: the mod the player sees.
+#[doc(hidden)]
+pub fn not_down(down: &dyn Fn(&crate::library::LibraryRef) -> bool, to: &crate::library::LibraryRef, name: impl FnOnce() -> String, how: &str) -> Result<()> {
+    if !down(to) {
+        return Ok(());
+    }
+    let name = name();
+    let version = &to.version;
+    Err(crate::Error::new(crate::ErrorCode::Refused, format!("{name} {version} was taken down since, so Kiln doesn't put it back. {how} Nothing was changed."))
+        .with_detail(serde_json::json!({ "reason": "pulled", "name": name, "version": version })))
 }

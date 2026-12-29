@@ -213,11 +213,12 @@ export function removalAsk(mods: ServerMod[]): ModsAsk {
   };
 }
 
-/** The asks of an add, from its check (server_mods_check's items). */
-export function addAsk(items: ServerAddItem[]): ModsAsk {
+/** The asks of an add, from its check (server_mods_check's items). `asked`: what the player said yes to already, where a
+ *  copy put there by hand is replaced. */
+export function addAsk(items: ServerAddItem[], asked: LibraryRef[] = []): ModsAsk {
   const go = items.filter((i) => i.action === "new" || i.action === "update");
   return {
-    byHand: go.filter((i) => i.byHand).map((i) => i.name),
+    byHand: go.filter((i) => i.byHand && !asked.some((r) => r.kind === i.entry.kind && r.id === i.entry.id)).map((i) => i.name),
     skillCosts: [],
     changesCharacters: go.filter((i) => i.effects?.changesCharacters).map((i) => joinAsk(i.entry.id, i.name, i.effects!)),
   };

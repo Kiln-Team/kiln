@@ -10,13 +10,15 @@ use crate::resolver::ModState;
 use crate::semver::{self, SemVersion, VersionRange};
 use crate::updates::github_select::{self, Declared};
 use crate::updates::status::Compatibility;
+use crate::util::{capped, unreadable};
 use crate::Result;
 
 /// The largest manifest read for its author names.
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 /// One game of a profile.
-pub(super) struct Runtime {
+#[derive(Debug, Clone)]
+pub(crate) struct Runtime {
     pub game: GameInstall,
     pub side: RunSide,
     /// The installed Kiln's version and mod API. None: this cannot be told, so no release is known to fit.
@@ -24,7 +26,7 @@ pub(super) struct Runtime {
 }
 
 /// The games `profile` is written into, and the launcher's selected game.
-pub(super) fn games(ctx: &Ctx, profile: &str) -> Result<Vec<Runtime>> {
+pub(crate) fn games(ctx: &Ctx, profile: &str) -> Result<Vec<Runtime>> {
     let mut games = crate::modpack::pack::games_of(ctx.dirs, profile)?;
     if let Some(g) = ctx.game
         && !games.iter().any(|x| x.id == g.id || x.path == g.path)
@@ -49,7 +51,7 @@ pub(super) fn running(ctx: &Ctx, profile: &str) -> Result<Option<GameInstall>> {
 
 /// The receipt's runtime, believed only while the core in the game is the one the receipt lists, with the mod API its
 /// bundle declares.
-pub(super) fn installed_kiln(dirs: &DataDirs, game: &GameInstall) -> Option<(String, String)> {
+pub(crate) fn installed_kiln(dirs: &DataDirs, game: &GameInstall) -> Option<(String, String)> {
     let receipt = crate::install::read_receipt(&game.path).ok()??;
     let core = "kiln/kiln-core.dll";
     let listed = receipt.files.iter().find(|f| f.path == core)?;
@@ -88,26 +90,13 @@ const MAX_SHOWN: usize = 100;
 /// The longest change notes a plan carries, in characters.
 const MAX_NOTES: usize = 20_000;
 
-/// A character that is not text to read: a control character, or a mark that turns the direction of the words around it.
-fn unreadable(c: char) -> bool {
-    crate::manifest::is_join_text_bad(c) || matches!(c, '\u{200e}' | '\u{200f}' | '\u{61c}')
-}
-
-fn capped(text: String, max: usize) -> String {
-    match text.char_indices().nth(max) {
-        Some((at, _)) => format!("{}…", text[..at].trim_end()),
-        None => text,
-    }
-}
-
 /// A name somebody else chose, as one line that cannot change the words around it.
 pub(crate) fn shown(name: &str) -> String {
-    let line: String = name.chars().filter(|c| !unreadable(*c)).collect();
-    capped(line.split_whitespace().collect::<Vec<_>>().join(" "), MAX_SHOWN)
+    crate::util::one_line(name, MAX_SHOWN)
 }
 
 /// What an author wrote about a version, as plain text with its line breaks. None: nothing to read.
-pub(super) fn change_notes(text: &str) -> Option<String> {
+pub(crate) fn change_notes(text: &str) -> Option<String> {
     // (cut before it is looked at: the text may be megabytes)
     let text: String = text.chars().take(4 * MAX_NOTES).filter(|c| *c != '\r' && !unreadable(*c)).collect();
     Some(capped(text.trim().to_string(), MAX_NOTES)).filter(|t| !t.is_empty())
@@ -116,7 +105,7 @@ pub(super) fn change_notes(text: &str) -> Option<String> {
 // ------------------------------------------------------------------------------------------------ versions and entries
 
 /// A version as updates compare it: a tag's leading `v` does not count.
-pub(super) fn version_of(v: &str) -> Option<SemVersion> {
+pub(crate) fn version_of(v: &str) -> Option<SemVersion> {
     SemVersion::try_parse(v.strip_prefix('v').unwrap_or(v))
 }
 
@@ -148,13 +137,26 @@ pub(super) fn manifest(dirs: &DataDirs, r: &LibraryRef) -> Option<KilnManifest> 
 
 /// The mods a Library entry needs: (id, versions).
 pub(crate) fn needs(dirs: &DataDirs, r: &LibraryRef) -> Vec<(String, String)> {
-    manifest(dirs, r)
-        .map(|m| m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect())
-        .unwrap_or_default()
+    manifest(dirs, r).map(needs_of).unwrap_or_default()
+}
+
+fn needs_of(m: KilnManifest) -> Vec<(String, String)> {
+    m.dependencies.into_iter().filter(|d| !d.optional && d.id != KILN_ID).map(|d| (d.id, d.range)).collect()
+}
+
+/// The same for a mod in a server's folder: its own files say it, whether the Library has that copy or not.
+pub(super) fn needs_there(kind: ModKind, path: &std::path::Path) -> Vec<(String, String)> {
+    let manifest = match kind {
+        ModKind::Kiln if path.is_file() => crate::mod_package::manifest(path).ok(),
+        ModKind::Kiln => crate::manifest::read_kiln(path).ok(),
+        ModKind::Native => crate::manifest::read_native(path).ok().map(|n| crate::profile::native_as_manifest(&n)),
+        _ => None,
+    };
+    manifest.map(needs_of).unwrap_or_default()
 }
 
 /// The `kiln` range of a Library entry that one of `games` does not meet, and would with an update of Kiln.
-pub(super) fn needs_kiln(dirs: &DataDirs, r: &LibraryRef, games: &[Runtime]) -> Option<String> {
+pub(crate) fn needs_kiln(dirs: &DataDirs, r: &LibraryRef, games: &[Runtime]) -> Option<String> {
     kiln_range_where(&manifest(dirs, r)?, games, newer_helps)
 }
 
@@ -169,7 +171,7 @@ pub(super) fn needs_api(manifest: &KilnManifest, kind: ModKind, games: &[Runtime
 /// the same mod, and updating that one is no help either.
 pub(super) fn older_kiln(manifest: &KilnManifest, kind: ModKind, games: &[Runtime]) -> Option<String> {
     declared(manifest, kind).and_then(|d| older_api(&d, kind, games))
-        .or_else(|| kiln_range_where(manifest, games, |range, has| !range.satisfies_kiln(has) && !newer_helps(range, has)).map(|r| format!("Kiln {r}")))
+        .or_else(|| kiln_range_where(manifest, games, older_only).map(|r| format!("Kiln {r}")))
 }
 
 /// [`older_kiln`] for what a source says before the download.
@@ -190,10 +192,35 @@ fn newer_helps(range: &VersionRange, has: &SemVersion) -> bool {
     semver::update_helps(range, has, crate::version(), |v| range.satisfies_kiln(v))
 }
 
+fn older_only(range: &VersionRange, has: &SemVersion) -> bool {
+    !range.satisfies_kiln(has) && !newer_helps(range, has)
+}
+
 fn kiln_range_where(manifest: &KilnManifest, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> Option<String> {
-    let text = manifest.kiln_range()?;
-    let range = VersionRange::try_parse(text).ok()?;
-    games.iter().filter_map(|g| SemVersion::try_parse(&g.kiln.as_ref()?.0)).any(|has| says(&range, &has)).then(|| text.to_string())
+    manifest.kiln_range().filter(|range| one_says(range, games, says)).map(str::to_string)
+}
+
+fn one_says(range: &str, games: &[Runtime], says: impl Fn(&VersionRange, &SemVersion) -> bool) -> bool {
+    let Ok(range) = VersionRange::try_parse(range) else { return false };
+    games.iter().filter_map(|g| SemVersion::try_parse(&g.kiln.as_ref()?.0)).any(|has| says(&range, &has))
+}
+
+/// [`needs_kiln`] for a range that is known without the file.
+#[cfg(feature = "catalog")]
+pub(crate) fn asks_newer_kiln(range: &str, games: &[Runtime]) -> bool {
+    one_says(range, games, newer_helps)
+}
+
+/// [`older_kiln`] for such a range.
+#[cfg(feature = "catalog")]
+pub(crate) fn asks_older_kiln(range: &str, games: &[Runtime]) -> bool {
+    one_says(range, games, older_only)
+}
+
+/// [`older_kiln`] for a Library entry.
+#[cfg(feature = "catalog")]
+pub(crate) fn is_for_older_kiln(dirs: &DataDirs, r: &LibraryRef, games: &[Runtime]) -> bool {
+    manifest(dirs, r).is_some_and(|m| older_kiln(&m, r.kind, games).is_some())
 }
 
 /// A server and its players need the same version of this mod.

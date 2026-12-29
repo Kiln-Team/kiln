@@ -6,6 +6,7 @@ use crate::library::LibraryRef;
 use crate::manifest::ModKind;
 use crate::paths::DataDirs;
 use crate::server::instance::{ServerInstance, ServerRunner};
+use crate::updates::apply::SiteVersion;
 use crate::updates::auto::Waiting;
 use crate::util::{io_at, LockedFile};
 use crate::{Error, ErrorCode, Result};
@@ -105,12 +106,18 @@ pub struct Entry {
     /// A way back that also put the settings from before back: the ones it replaced are this entry's own copy.
     #[serde(default)]
     pub settings_back: bool,
+    /// What of it came from a site that publishes mods: the site may take it down before the server starts with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_site: Vec<SiteVersion>,
+    /// Its site took one of its versions down before the server started with it, so Kiln took it back by itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pulled: bool,
 }
 
 impl Entry {
     pub(super) fn waiting(how: Reach, mods: Vec<Moved>) -> Entry {
         Entry { id: 0, at: crate::util::now_rfc3339(), how, automatic: false, mods, backup: None, state: State::Waiting, problems: Vec::new(),
-            notes: Vec::new(), quiet: Vec::new(), told: false, back_of: None, part: false, settings_back: false }
+            notes: Vec::new(), quiet: Vec::new(), told: false, back_of: None, part: false, settings_back: false, from_site: Vec::new(), pulled: false }
     }
 
     pub(super) fn has(&self, kind: ModKind, id: &str) -> bool {
@@ -258,7 +265,7 @@ pub fn told(dirs: &DataDirs, instance: &ServerInstance, ids: &[u64]) -> Result<(
     change(dirs, instance, |f| f.entries.iter_mut().filter(|e| ids.contains(&e.id) && e.state != State::Waiting).for_each(|e| e.told = true))
 }
 
-/// A version the player went back from on this server.
+/// A version of one mod that an entry put on this server.
 pub(super) struct Left {
     pub kind: ModKind,
     pub id: String,
@@ -270,11 +277,30 @@ fn versions_of(entries: &[Entry], state: State) -> Vec<Left> {
         .map(|m| Left { kind: m.kind, id: m.id.clone(), version: m.to.version.clone() }).collect()
 }
 
-pub(super) fn left_behind(dirs: &DataDirs, instance: &ServerInstance) -> Result<Vec<Left>> {
-    Ok(versions_of(&load(dirs, instance)?.entries, State::WentBack))
+/// What the player took back before it started: not to be put in again by itself, though the button still offers it.
+pub(super) fn taken_back(dirs: &DataDirs, instance: &ServerInstance) -> Result<Vec<Left>> {
+    let mut entries = load(dirs, instance)?.entries;
+    entries.retain(|e| !e.pulled);
+    Ok(versions_of(&entries, State::TakenBack))
 }
 
-/// What was taken back before it started: not to be put in again by itself, though the button still offers it.
-pub(super) fn taken_back(dirs: &DataDirs, instance: &ServerInstance) -> Result<Vec<Left>> {
-    Ok(versions_of(&load(dirs, instance)?.entries, State::TakenBack))
+/// The parts that updates took off servers and going back puts on again, with the server's id. Fails on a list it
+/// cannot read.
+pub(in crate::apply) fn kept_out(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
+    let root = crate::updates::root_of(dirs).join("servers");
+    let mut out = Vec::new();
+    for file in std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")) {
+        let id = file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+        // (a server that was removed from the launcher has no way back here)
+        if !dirs.root.join("servers").join(format!("{id}.json")).is_file() {
+            continue;
+        }
+        let entries = crate::util::read_json::<File>(&file)?.map(|f| f.entries).unwrap_or_default();
+        for (n, e) in entries.iter().enumerate().filter(|(_, e)| matches!(e.state, State::Waiting | State::Done | State::Half)) {
+            // (one that a later change put on again is that change's)
+            let again = |m: &Moved| entries[n + 1..].iter().any(|x| x.state != State::TakenBack && x.mods.iter().any(|o| o.kind == m.kind && o.id == m.id && !o.removed));
+            out.extend(e.mods.iter().filter(|m| m.removed && !again(m)).filter_map(|m| m.from.clone()).filter(|r| !r.hash.is_empty()).map(|r| (id.clone(), r)));
+        }
+    }
+    Ok(out)
 }

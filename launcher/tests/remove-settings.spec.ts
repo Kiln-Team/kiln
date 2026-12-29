@@ -118,6 +118,7 @@ test.describe("Deck", () => {
     await expect(page.locator('[data-deck-screen="home"]')).toBeVisible();
     await expect.poll(() => focused(page)).toBe("mouth");
     await pad(page, "rb");
+    await pad(page, "rb");
     await expect.poll(() => focused(page)).toBe("mod-emf-beastmaster");
     const row = page.locator('[data-deck-id="mod-kiln-new-items"]');
     await expect(row).toBeEnabled(); // a row not read yet has no Remove on X

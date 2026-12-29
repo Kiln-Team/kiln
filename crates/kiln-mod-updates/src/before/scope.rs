@@ -296,7 +296,7 @@ fn snapshot_mod(path: &Path) -> Option<String> {
     if std::fs::metadata(path).ok()?.len() > 1024 * 1024 {
         return None;
     }
-    let v: serde_json::Value = serde_json::from_str(&crate::manifest::decode_text(&std::fs::read(path).ok()?)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&crate::manifest::decode_text(&crate::quick::read_in_memory(path).ok()?)).ok()?;
     Some(v.get("mod")?.as_str()?.to_ascii_lowercase())
 }
 

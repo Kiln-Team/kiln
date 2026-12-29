@@ -82,7 +82,8 @@ impl Fake {
 
     fn files_of(index: &Value) -> Vec<(String, String, u64)> {
         let mut v = Vec::new();
-        for m in index["mods"].as_array().unwrap() {
+        // (a mod the pack links to has no file of its own)
+        for m in index["mods"].as_array().unwrap().iter().filter(|m| m.get("source").is_none()) {
             v.push(("mod".into(), m["file"]["sha256"].as_str().unwrap().into(), m["file"]["size"].as_u64().unwrap()));
         }
         if let Some(f) = index.get("layer").and_then(|l| l.get("file")) {
@@ -604,6 +605,10 @@ fn a_pack_over_the_services_size_is_said_before_anything_is_sent() {
 
 #[test]
 fn share_receive_update_and_undo() {
+    crate::quick::deadline::run(shared_pack_update_and_undo);
+}
+
+fn shared_pack_update_and_undo() {
     let t = tmp("flow");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -1673,6 +1678,10 @@ fn has_thin_pack(dirs: &DataDirs, vid: &str, purpose: &str) -> bool {
 /// on, and Play finds nothing left to do.
 #[test]
 fn an_update_downloads_only_what_changed_and_leaves_play_nothing_to_do() {
+    crate::quick::deadline::run(immediate_thin_update);
+}
+
+fn immediate_thin_update() {
     let t = tmp("upnow");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -1724,6 +1733,10 @@ impl Progress for Stages {
 /// Play applies it without downloading anything; while the game still runs it is refused.
 #[test]
 fn an_update_while_the_game_runs_waits_and_the_next_play_applies_it() {
+    crate::quick::deadline::run(queued_thin_update);
+}
+
+fn queued_thin_update() {
     let t = tmp("upqueue");
     let fake = Fake::new();
     let ep = endpoints(&fake.signer.key);
@@ -2077,6 +2090,69 @@ fn walk_size(p: &Path) -> u64 {
         let m = e.metadata().unwrap();
         if m.is_dir() { walk_size(&e.path()) } else { m.len() }
     }).sum()
+}
+
+/// Says alpha is a version somewhere, and nothing else.
+struct OneLink;
+impl crate::modpack::linked::LinkedSource for OneLink {
+    fn look(&self, _: &str, _: &[crate::modpack::linked::Need], _: &dyn Fn() -> bool) -> Result<Vec<(ModKind, String, String)>> {
+        Ok(Vec::new())
+    }
+    fn fetch(&self, _: &DataDirs, _: &str, _: &[crate::modpack::linked::Need], _: u64, _: &mut dyn crate::task::Progress) -> Result<()> {
+        Ok(())
+    }
+    fn check_again(&self, _: &str, _: &[crate::modpack::linked::Need]) -> Result<()> {
+        Ok(())
+    }
+    fn installed(&self, _: &[&pack::PackMod]) {}
+    fn check_entries(&self, _: &[LibraryRef]) -> Result<()> {
+        Ok(())
+    }
+    fn find(&self, refs: &[LibraryRef]) -> Result<Vec<Option<pack::ModSource>>> {
+        Ok(refs.iter().map(|r| (r.id == "alpha").then(|| pack::ModSource { kind: pack::SOURCE_KILN_NEXUS.into(), project: "alpha".into(),
+            version: "mv_0000000000000001".into(), sha256: "a".repeat(64), size: 10 })).collect())
+    }
+}
+
+#[test]
+fn a_share_that_links_a_mod_sends_none_of_its_files() {
+    let t = tmp("share-link");
+    let fake = Fake::new();
+    let ep = endpoints(&fake.signer.key);
+    let (a, pid) = creator(&t);
+    let ca = Crucible::new(&ep, &fake, "0.2.0-dev").with_session(Some(KEY.into()));
+    let req = ShareRequest { profile: pid.clone(), link: Some(vec!["kiln/alpha".into(), "kiln/beta".into()]), ..Default::default() };
+    let r = crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &req, None, &mut NoProgress)).unwrap();
+    // alpha is linked; beta has no page and goes in
+    assert_eq!(r.files, 1);
+    assert_eq!(fake.s.lock().unwrap().puts.len(), 1);
+    let sent = shared_all(&a).profiles[&pid].index.clone();
+    assert_eq!(sent.format, 3);
+    let alpha = sent.mods.iter().find(|m| m.id == "alpha").unwrap();
+    assert!(alpha.file.is_none() && alpha.source.as_ref().is_some_and(|s| s.project == "alpha"), "{alpha:?}");
+    assert!(sent.mods.iter().find(|m| m.id == "beta").unwrap().file.is_some());
+
+    // both stay chosen: the next share says nothing about links (a restart) and links to alpha again
+    let chosen = vec!["kiln/alpha".to_string(), "kiln/beta".to_string()];
+    assert_eq!(shared(&a, &pid).unwrap().unwrap().link, chosen);
+    let again = ShareRequest { profile: pid.clone(), ..Default::default() };
+    let format = |a: &DataDirs| shared_all(a).profiles[&pid].index.format;
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &again, None, &mut NoProgress)).unwrap();
+    assert_eq!(format(&a), 3);
+    // a build with nowhere to ask puts the files in, and forgets nothing
+    share(&a, &ca, &again, None, &mut NoProgress).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link), (2, chosen.clone()));
+    // a mod that left the profile is not chosen any more; "put the files in" (none) is a choice too
+    let mut p = crate::profile::get(&a, &pid).unwrap();
+    p.mods.kiln.retain(|m| m.id != "beta");
+    crate::profile::save(&a, &p).unwrap();
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &again, None, &mut NoProgress)).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link), (3, chosen[..1].to_vec()));
+    let none = ShareRequest { link: Some(Vec::new()), ..again.clone() };
+    crate::modpack::linked::with_linked(Some(std::rc::Rc::new(OneLink)), || share(&a, &ca, &none, None, &mut NoProgress)).unwrap();
+    assert_eq!((format(&a), shared(&a, &pid).unwrap().unwrap().link.len()), (2, 0));
+    let file = std::fs::read_to_string(root(&a).join("shared.json")).unwrap();
+    assert!(!file.contains("\"link\":"), "the file is as an older Kiln wrote it: {file}");
 }
 
 #[test]

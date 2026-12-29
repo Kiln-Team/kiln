@@ -5884,7 +5884,7 @@
       "mcpToken": "あなただけが読めるファイルに保存されます。再発行すると古いトークンはすぐに使えなくなります。",
       "mcpConnect": "貼り付ける設定をコピーします。アシスタントは Kiln Launcher を --mcp 付きで起動し、開いているこのランチャーにつながります。",
       "tabs": "タブを表示するページを選びます。非表示のページもリンクからは開けます。",
-      "tabsMore": "プロファイル、カタログ、ランタイム、競合、コミュニティは最初は非表示です。非表示のページのタブは、そのページを開いている間だけ表示されます。コミュニティのタブは Kiln サポートから新しい返信がある間は表示されます。ランチャーを更新しても選んだタブはそのままです。"
+      "tabsMore": "タブの表示と非表示はここで切り替えられます。非表示のタブも、使っている間は表示されます。コミュニティのタブは、Kiln サポートから返信があるときにも表示されます。ランチャーを更新しても、選んだタブはそのままです。"
     },
     "tag": {
       "nextStart": "次回起動",
@@ -7244,7 +7244,7 @@
       "modPage": "モッドページの番号",
       "modPageHint": "nexusmods.com/enshrouded/mods/<number> の番号。",
       "fileId": "ファイル ID",
-      "fileIdHint": "バージョンを追跡するファイルの ID。カタログからインストールしたモッドについて、Nexus Mods のサインインで確認します。"
+      "fileIdHint": "Nexus Mods で追跡するファイルの ID を入力してください。Kiln は Nexus Mods のサインインを使って更新を確認します。"
     },
     "notFound": {
       "title": "ここには何もありません",
@@ -8857,6 +8857,31 @@
       "updated": "{name} にパックのモッドが入りました",
       "updatedDetail": "更新前のプロファイルのコピーは {path} にあります。",
       "updateFailed": "{name} を更新できませんでした"
+    },
+    "linked": {
+      "notCarried.one": "このパックには次の {count} 個のモッドが含まれていません: {names}。ライブラリに追加してから、もう一度インストールしてください。",
+      "notCarried.other": "このパックには次の {count} 個のモッドが含まれていません: {names}。ライブラリに追加してから、もう一度インストールしてください。",
+      "libraryHas": "{name} {version}（ライブラリにあるのは {have}）",
+      "librarySame": "{name} {version}（ライブラリにあるのは同じバージョンで中身が違います）",
+      "notInLibrary": "ライブラリにありません",
+      "notAvailable": "入手できません",
+      "addFirst": "先に足りないモッドを追加",
+      "cantInstall": "入手できないモッドがあります",
+      "cantUpdate": "更新できません: 入手できないモッドがあります",
+      "goOnline": "先にオンラインにしてください",
+      "updateKiln": "先に Kiln を更新してください",
+      "unchecked": "モッドを確認できません",
+      "installWithout.one": "なしでインストール",
+      "installWithout.other": "なしでインストール",
+      "playWithout.one": "なしでインストールしてプレイ",
+      "playWithout.other": "なしでインストールしてプレイ",
+      "updateWithout.one": "なしで更新",
+      "updateWithout.other": "なしで更新",
+      "leftOut.one": "{names} は入手できないため、除外されます。",
+      "leftOut.other": "{names} は入手できないため、除外されます。",
+      "waiting": "{version} への更新はまだ待機中です。{why}",
+      "heldTitle": "パックの更新はまだ待機中です",
+      "serverLeftOut": "入手できないため除外: {names}"
     }
   },
   "studio": {

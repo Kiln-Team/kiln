@@ -14,6 +14,9 @@ import { updateLabel, rowSays } from "./RowUpdate";
 import { useAutomaticSettings } from "./Settings";
 import type { ModInstall, RowMod } from "./useModInstall";
 import { blockedSentence, shortWhy, waitingSentence } from "./words";
+import { DeckHome } from "./site/browse/Mine";
+import { leadsToUpdate, noteOf, noteWord, SiteDeckButton, SiteDeckNote, SiteTogether } from "./site/Notes";
+import { siteT } from "./site/words";
 import "./deck.css";
 
 const keyFor = (m: RowMod) => (m.kind ? keyOf({ kind: m.kind, id: m.id }) : "");
@@ -35,6 +38,8 @@ export const deckHasPage = (mi: ModInstall | null, mod: RowMod): boolean =>
 export function deckRowWords(mi: ModInstall | null, mod: RowMod, t: TFunction): string[] {
   if (!mi || !mod.entry) return [];
   const out: string[] = [];
+  const note = noteOf(mi, mod);
+  if (note) out.push(siteT(noteWord(note)));
   if (mi.choice(mod) === "stay") out.push(t("modInstall.staysOn", { version: mod.entry.version }));
   const state = mi.state(mod);
   if (state?.is === "queued") out.push(t("modInstall.waiting"));
@@ -78,6 +83,7 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
   const back = mi.back(mod);
   const source = mi.hasSource(mod);
   if (!source && !pack && !back && !rowSays(mi, mod)) return null;
+  const note = noteOf(mi, mod);
   const waits = mi.waiting(mod);
   const never = mi.neverAutomatic(mod);
   const why = choice !== "automatic" ? "" : never ? waitingSentence(t, { rules: [never] }) : waits && mi.data.choices.automatic ? waitingSentence(t, waits) : "";
@@ -94,15 +100,18 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
     { id: "ask", label: t("modInstall.choice.ask") },
     { id: "stay", label: t("modInstall.choice.stay", { version: mod.entry.version }) },
   ] as const;
+  const update = (state?.is === "offer" || state?.is === "busy") && (
+    <button type="button" className="deck-btn primary k-mi-update" data-deck-id="mi-update" data-deck-autofocus="" data-deck-a={state.is === "busy" ? "-" : t("modInstall.updateButton")}
+      aria-disabled={state.is === "busy" || undefined} aria-busy={state.is === "busy" || undefined}
+      onClick={() => { if (state.is === "offer") void updateOne(qc, mi.at, key); }}>
+      {state.is === "offer" ? updateLabel(t, state.offer) : state.what === "checking" ? t("modInstall.checking") : t("modInstall.updating")}
+    </button>
+  );
+  const leads = leadsToUpdate(mi, mod);
   return (
     <section className="k-mi-page" data-mi-under={key} data-deck-settle="" data-testid="deck-mod-update">
-      {(state?.is === "offer" || state?.is === "busy") && (
-        <button type="button" className="deck-btn primary k-mi-update" data-deck-id="mi-update" data-deck-autofocus="" data-deck-a={state.is === "busy" ? "-" : t("modInstall.updateButton")}
-          aria-disabled={state.is === "busy" || undefined} aria-busy={state.is === "busy" || undefined}
-          onClick={() => { if (state.is === "offer") void updateOne(qc, mi.at, key); }}>
-          {state.is === "offer" ? updateLabel(t, state.offer) : state.what === "checking" ? t("modInstall.checking") : t("modInstall.updating")}
-        </button>
-      )}
+      {note && <SiteDeckNote mi={mi} mod={mod} note={note} update={leads && update} />}
+      {!leads && update}
       {state?.is === "queued" && (
         <div className="k-mi-page-line" data-testid="deck-waiting">
           <p className="deck-note">{t("modInstall.waiting")}</p>
@@ -137,6 +146,8 @@ export function DeckModUpdate({ mi, mod }: { mi: ModInstall | null; mod: RowMod 
                 onClick={() => { if (choice !== c.id) void setChoice(qc, { what: "mod", kind, id: mod.id, choice: c.id }); }}>{c.label}</DeckButton>
             ))}
           </div>
+          <SiteTogether mi={mi} mod={mod} className="deck-note" />
+          <DeckHome mi={mi} mod={mod} />
           {choice === "automatic" && !never && !mi.data.choices.automatic && (
             <div className="k-mi-page-line">
               <p className="deck-note">{t("modInstall.choice.mainOff")}</p>
@@ -227,7 +238,7 @@ export function DeckUpdateList<R extends RowMod & { key: string; name: string; f
 /** The Mods screen's buttons: Update all, What changed, and what went in by itself. */
 export function DeckUpdateButtons({ mi, onFocus }: { mi: ModInstall | null; onFocus?: () => void }) {
   const t = useT();
-  if (!mi || (!mi.count && !mi.data.updates)) return null;
+  if (!mi || (!mi.count && !mi.data.updates && !mi.data.site?.questions.length)) return null;
   const news = mi.data.news.reduce((n, e) => n + e.changes.length + e.added.length, 0);
   return (
     <div className="deck-places k-mi-buttons" onFocus={onFocus}>
@@ -237,6 +248,7 @@ export function DeckUpdateButtons({ mi, onFocus }: { mi: ModInstall | null; onFo
       {mi.data.updates > 0 && (
         <DeckButton id="mods-what-changed" rest="mods-update-all" a={t("common.open")} onClick={() => openWindow({ kind: "history", at: mi.at })}>{t("modInstall.history.open")}</DeckButton>
       )}
+      <SiteDeckButton mi={mi} />
       {news > 0 && <p className="deck-note" role="status" data-testid="update-news">{t("modInstall.news", { count: news })}</p>}
     </div>
   );

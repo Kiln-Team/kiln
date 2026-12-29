@@ -85,7 +85,19 @@ pub fn publish(dirs: &DataDirs, c: &Crucible, dir: &Path, req: &PublishRequest, 
     if !c.signed_in() {
         return Err(err(ErrorCode::AuthFailed, "Sign in with Discord to publish."));
     }
-    let st = studio::open(dirs, dir)?;
+    let mut st = studio::open(dirs, dir)?;
+    if !st.source.links.is_empty() {
+        // the chosen links are looked up again: a mod that got a new version is linked when that one has a page too
+        let now = studio::links(dirs, dir)?.studio;
+        let lost: Vec<&str> = st.mods.iter()
+            .filter(|m| m.linked.is_some() && now.mods.iter().any(|n| n.key() == m.key() && n.linked.is_none()))
+            .map(|m| m.name.as_str()).collect();
+        if !lost.is_empty() {
+            return Err(err(ErrorCode::Refused, format!("These can't be linked any more, so they would go into the pack now: {}. Publish again to go on.", lost.join(", ")))
+                .with_detail(json!({ "reason": "linked-lost", "names": lost })));
+        }
+        st = now;
+    }
     let problems = precheck(&st, req);
     if !problems.is_empty() {
         return Err(err(ErrorCode::Refused, format!("Before publishing: {}.", problems.join("; "))).with_detail(problems));

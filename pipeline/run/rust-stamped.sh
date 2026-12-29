@@ -30,6 +30,8 @@ keep_program() { # folder name: what the last compile made
 config() { # what Tauri's command line hands to the compile: the release's version, for the Nexus Mods launcher also its config
   python3 -c 'import json, sys; c = {}; [c.update(json.load(open(f))) for f in sys.argv[2:]]; print(json.dumps({**c, "version": sys.argv[1]}))' "$version" "$@"
 }
+# The scripts read the Rust sources from rust-sources, plus both sets of words in launcher/src.
+check_site() { bun launcher/scripts/catalog-off-programs.ts "$@"; }
 if [[ $variant != nexus ]]; then
   case $variant in
     direct) export KILN_LAUNCHER_RUNTIME_PIN=$PIPE_DEP/runtime-pack/kiln-runtime-pin.json ;;
@@ -38,6 +40,7 @@ if [[ $variant != nexus ]]; then
   esac
   TAURI_CONFIG=$(config) compile "${direct[@]}"
   keep_program direct kiln-launcher
+  check_site --present --dist "$PIPE_DEP/launcher-web/direct" "$PIPE_OUT/direct/kiln-launcher$x"
   if [[ $variant == direct ]]; then compiled kiln-launcher=1 kiln-launcher-lib=0 kiln-manage=0
   else compiled kiln-launcher=1; fi
   exit
@@ -45,8 +48,10 @@ fi
 compile "${programs[@]}"
 keep_program cli kilnctl
 keep_program cli kiln
+check_site --absent --no-pages "$PIPE_OUT/cli/kilnctl$x" "$PIPE_OUT/cli/kiln$x"
 TAURI_CONFIG=$(config launcher/src-tauri/tauri.nexus.conf.json) compile "${nexus[@]}"
 keep_program nexus kiln-launcher
+check_site --absent --dist "$PIPE_DEP/launcher-web/nexus" "$PIPE_OUT/nexus/kiln-launcher$x"
 if [[ $system == linux ]]; then
   for p in kilnctl kiln; do
     said=$("$PIPE_OUT/cli/$p" --version)

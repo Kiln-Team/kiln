@@ -172,6 +172,17 @@ pub trait ModUpdates: Sync {
     fn after_close(&self, app: AppHandle);
     /// Cancels any running automatic mod-update pass (Play does not wait for it).
     fn stop_automatic(&self);
+    /// A restart has reserved the inbox for the next launcher.
+    fn links_paused(&self) -> bool;
+    /// Take the mod links this program recognizes and return the remaining links.
+    fn take_links(&self, app: &AppHandle, links: Vec<String>) -> Vec<String>;
+    /// Run one pack operation on this thread with this program's linked mod source.
+    fn with_sources(&self, dirs: &DataDirs, quick: bool, work: &mut dyn FnMut());
+    /// Check for withdrawals before putting back a previous pack.
+    fn undo_pack(&self, dirs: &DataDirs, profile: &str) -> Result<kiln_manage::profile::Profile, Error>;
+    /// Add this program's provider for the duration of an update check.
+    fn check(&self, dirs: &DataDirs, providers: &[&dyn kiln_manage::updates::UpdateProvider],
+             request: &crate::commands::updates::UpdatesRequest) -> Result<kiln_manage::updates::CheckReport, Error>;
     /// Tauri command names this capability handles.
     fn commands(&self) -> &'static [&'static str];
     /// Dispatches a Tauri invoke for one of [`commands`](Self::commands).

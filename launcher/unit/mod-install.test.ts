@@ -96,6 +96,10 @@ describe("every reason is a sentence of the launcher's own", () => {
 });
 
 describe("a server's reasons", () => {
+  test("a version taken down since the server had it is named, and does not go on again", () => {
+    const e = { code: "refused", message: "engine words", detail: { reason: "pulled", name: "Night Lamp", version: "0.9.0" } };
+    expect((serverError(t, e) as { message: string }).message).toBe("Night Lamp 0.9.0 was taken down, so Kiln doesn't put it back on the server.");
+  });
   const f = (server: string, words?: string): Failed => ({ group: "kiln/a", names: ["A"], mods: ["kiln/a"], api: null,
     error: { code: "op_failed", message: "engine words", detail: { server, said: words } } });
   test("our sentence, and the server's own words once: in it, or under it", () => {

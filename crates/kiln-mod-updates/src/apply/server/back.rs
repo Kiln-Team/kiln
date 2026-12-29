@@ -193,7 +193,7 @@ struct There {
 }
 
 fn json_at(path: &Path) -> Value {
-    std::fs::read(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    crate::quick::read_in_memory(path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
 impl There {
@@ -325,17 +325,54 @@ fn same_version(m: &Moved) -> bool {
 /// after the connection broke.
 const LATE: i64 = 10 * 60;
 
-/// Looks at the updates that wait for a start, after one. Returns those that are no longer waiting.
-pub fn check(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Entry>> {
+/// Its site no longer has one of the versions the entry brings. (No request: the last list that passed a check.)
+pub fn pulled(ctx: &Ctx, entry: &Entry) -> bool {
+    #[cfg(feature = "catalog")]
+    if let Some(site) = ctx.site {
+        return entry.from_site.iter().any(|v| site.gone(v)) || entry.mods.iter().any(|m| !m.removed && site.taken_back(&m.to));
+    }
+    let _ = (ctx, entry);
+    false
+}
+
+/// Takes back what waits for a server's next start and was pulled by its site since: such a version never starts. The
+/// server is asked only when there is something to take back; one that does not answer keeps the entry until the next
+/// look. -> what was taken back.
+pub fn recall(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Entry>> {
     let instance = host.instance();
-    let waiting = || -> Result<Vec<Entry>> {
-        Ok(record::entries(ctx.dirs, instance)?.into_iter().rev().filter(|e| e.state == State::Waiting).collect())
-    };
-    if waiting()?.is_empty() {
+    let waits = |e: &Entry| e.state == State::Waiting && e.how == Reach::Staged && pulled(ctx, e);
+    if !record::entries(ctx.dirs, instance)?.iter().any(waits) {
         return Ok(Vec::new());
     }
     // (a change that is going on is left alone)
     let Ok(_one) = record::hold(ctx.dirs, instance) else { return Ok(Vec::new()) };
+    let mut out = Vec::new();
+    for mut entry in record::entries(ctx.dirs, instance)?.into_iter().filter(waits) {
+        match cancel(ctx, host, &entry) {
+            // (the server has started with it: its row says that the version was pulled)
+            Err(e) if e.code == ErrorCode::Conflict => continue,
+            done => done?,
+        }
+        (entry.state, entry.part, entry.pulled) = (State::TakenBack, false, true);
+        record::change(ctx.dirs, instance, |f| settle(f, &entry))?;
+        out.push(entry);
+    }
+    Ok(out)
+}
+
+/// Looks at the updates that wait for a start: what was pulled is taken back ([`recall`]), and after a start they no
+/// longer wait. Returns those that don't.
+pub fn check(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Entry>> {
+    let instance = host.instance();
+    let recalled = recall(ctx, host)?;
+    let waiting = || -> Result<Vec<Entry>> {
+        Ok(record::entries(ctx.dirs, instance)?.into_iter().rev().filter(|e| e.state == State::Waiting).collect())
+    };
+    if waiting()?.is_empty() {
+        return Ok(recalled);
+    }
+    // (a change that is going on is left alone)
+    let Ok(_one) = record::hold(ctx.dirs, instance) else { return Ok(recalled) };
     let waiting = waiting()?;
     let there = There::read(ctx.dirs, host, &waiting, true)?;
     let mut changed = Vec::new();
@@ -378,6 +415,7 @@ pub fn check(ctx: &Ctx, host: &dyn Host) -> Result<Vec<Entry>> {
         record::change(ctx.dirs, instance, |f| changed.iter().for_each(|e| settle(f, e)))?;
     }
     changed.retain(|e| e.state != State::Waiting);
+    changed.extend(recalled);
     Ok(changed)
 }
 
@@ -452,6 +490,7 @@ pub fn take_back(ctx: &Ctx, host: &dyn Host, id: u64, progress: &mut dyn Progres
             if host.running() {
                 return Err(fail(ErrorCode::GameRunning, trouble::NEEDS_STOP, "Stop the server to take this back."));
             }
+            not_pulled(ctx, &entry)?;
             revert(ctx, host, &entry, progress)?;
             if entry.settings_back {
                 settings::put_back(ctx.dirs, host, id, &ids(&entry), &installed::read(ctx.dirs, host)?.ids())?;
@@ -476,6 +515,19 @@ fn want_done(entry: &Entry) -> Result<()> {
     }
 }
 
+/// A version its site pulled since the server had it is not put on the server again.
+fn not_pulled(ctx: &Ctx, entry: &Entry) -> Result<()> {
+    #[cfg(feature = "catalog")]
+    if let Some(site) = ctx.site
+        && let Some((name, from)) = entry.mods.iter().filter_map(|m| Some((&m.name, m.from.as_ref()?))).find(|(_, from)| site.taken_back(from))
+    {
+        return Err(Error::new(ErrorCode::Refused, format!("{name} {} was taken down since, so Kiln doesn't put it on the server again.", from.version))
+            .with_detail(json!({ "reason": "pulled", "name": name, "version": from.version })));
+    }
+    let _ = (ctx, entry);
+    Ok(())
+}
+
 fn settings_back(host: &dyn Host) -> SettingsBack {
     if host.instance().local_dir().is_err() {
         SettingsBack::ByHand
@@ -490,6 +542,7 @@ fn settings_back(host: &dyn Host) -> SettingsBack {
 pub fn preview(ctx: &Ctx, host: &dyn Host, id: u64) -> Result<Preview> {
     let entry = record::get(ctx.dirs, host.instance(), id)?;
     want_done(&entry)?;
+    not_pulled(ctx, &entry)?;
     let how = reach(host)?;
     let settings_differ = how != Reach::Rented && settings::differs(ctx.dirs, host, id, &ids(&entry), &installed::read(ctx.dirs, host)?.ids())?;
     let settings_kept = settings::kept_in(ctx.dirs, host.instance(), id)?.display().to_string();
@@ -531,9 +584,11 @@ pub(super) fn revert(ctx: &Ctx, host: &dyn Host, entry: &Entry, progress: &mut d
     let instance = host.instance();
     let server = instance.local_dir()?;
     let undo = to_undo(&installed::read(ctx.dirs, host)?, entry)?;
-    // (the Library is asked before anything changes)
-    for (m, from) in undo.iter().filter_map(|m| Some((m, m.from.as_ref()?))).filter(|_| entry.backup.is_none()) {
-        earlier(ctx.dirs, &m.name, from)?;
+    // (the Library is asked before anything changes: the backup has what was replaced, not what was taken off)
+    for m in undo.iter().filter(|m| entry.backup.is_none() || m.removed) {
+        if let Some(from) = &m.from {
+            earlier(ctx.dirs, &m.name, from)?;
+        }
     }
     clear_units(server, entry.mods.iter().map(|m| m.folder.as_str()))?;
     if let Some(backup) = &entry.backup {
@@ -639,6 +694,7 @@ pub fn go_back(ctx: &Ctx, host: &dyn Host, id: u64, choice: SettingsChoice, prog
     let _one = record::hold_soon(ctx.dirs, instance, progress)?;
     let entry = record::get(ctx.dirs, instance, id)?;
     want_done(&entry)?;
+    not_pulled(ctx, &entry)?;
     let how = reach(host)?;
     if how == Reach::Rented || entry.how == Reach::Rented {
         return Err(Error::invalid("A rented server goes back through its own backup."));

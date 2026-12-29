@@ -33,6 +33,10 @@
   font-size: 1.375rem; color: var(--k-text-2) !important; white-space: nowrap; transition: color .15s; }
 .deck-tab.on { color: var(--k-text-0) !important; }
 .deck-tabs { position: relative; }
+/* Classic shows every screen as a tab: with ten of them, or with long words, the strip stays between LB and RB. What still
+   doesn't fit scrolls to the current tab (DeckApp place()). */
+.deck:not([data-look="new"]) .deck-tabs { min-width: 0; justify-content: safe center; overflow: hidden; }
+.deck:not([data-look="new"]) .deck-tabs:has(> .deck-tab:nth-of-type(10)) .deck-tab { padding-inline: .375rem; font-size: 1.1875rem; }
 .deck-tab-dia { position: absolute; left: 0; bottom: .75rem; width: 0; height: 0; display: flex; justify-content: center; align-items: center; pointer-events: none;
   transform: translateX(var(--dx, -40px)); transition: transform .5s var(--k-spring); }
 .deck-tab-dia i { display: block; flex: none; width: .5rem; height: .5rem; background: var(--k-gold-400); transform: rotate(45deg); box-shadow: 0 0 .5rem rgba(249, 199, 79, .8); }

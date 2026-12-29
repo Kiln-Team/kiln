@@ -1,0 +1,15 @@
+{
+  "api": 1,
+  "minClient": "0.2.0-dev.33.18",
+  "features": [
+    "packs",
+    "blueprints",
+    "mods",
+    "feed"
+  ],
+  "cdn": "https://cdn.frostdev.io",
+  "feed": "https://cdn.frostdev.io/u/v1/feed.json",
+  "shard": "https://cdn.frostdev.io/u/v1/feed-{shard}.json",
+  "record": "https://cdn.frostdev.io/m/mv/{id}.json",
+  "file": "https://cdn.frostdev.io/{key}"
+}

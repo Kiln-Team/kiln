@@ -29,6 +29,8 @@ pub(super) struct Installed {
     pub players: bool,
     /// What it does to characters when players join, from its files there (empty for a server over SSH).
     pub effects: crate::server::effects::ModEffects,
+    /// The mods it needs (id, versions): from its files there, or the Library's copy for a server over SSH.
+    pub needs: Vec<(String, String)>,
 }
 
 /// What is on the server now.
@@ -103,14 +105,15 @@ pub(super) fn read(dirs: &DataDirs, host: &dyn Host) -> Result<Here> {
             }
             let Some(version) = m.version.clone().or_else(|| m.source.as_ref().map(|s| s.version.clone())) else { continue };
             if (kind == ModKind::Kiln && m.id == ADMIN_ID)
-                || path.is_some_and(|p| crate::server::manage::kiln_owned(server, kind, &m.id, &p).is_ok_and(|why| why.is_some()))
+                || path.as_ref().is_some_and(|p| crate::server::manage::kiln_owned(server, kind, &m.id, p).is_ok_and(|why| why.is_some()))
             {
                 kilns.push((kind, m.id, version));
                 continue;
             }
             let from = m.source.clone().unwrap_or_else(|| known(kind, &m.id, &version));
             let players = m.side != Some(Side::Client) && m.clients.is_some_and(|c| c != Clients::None);
-            mods.push(Installed { kind, id: m.id, folder: m.folder, enabled: m.enabled, version, from, by_hand: m.source.is_none(), players, effects: m.effects });
+            let needs = path.map(|p| env::needs_there(kind, &p)).unwrap_or_default();
+            mods.push(Installed { kind, id: m.id, folder: m.folder, enabled: m.enabled, version, from, by_hand: m.source.is_none(), players, effects: m.effects, needs });
         }
     } else {
         // over SSH only Kiln.Admin knows: its staged-update units are the mods it can change
@@ -127,7 +130,8 @@ pub(super) fn read(dirs: &DataDirs, host: &dyn Host) -> Result<Here> {
             }
             let from = known(ModKind::Kiln, &id, &version);
             let enabled = u["enabled"] != Value::Bool(false);
-            mods.push(Installed { kind: ModKind::Kiln, id, folder, enabled, version, from, by_hand: false, players: false, effects: Default::default() });
+            let needs = env::needs(dirs, &from);
+            mods.push(Installed { kind: ModKind::Kiln, id, folder, enabled, version, from, by_hand: false, players: false, effects: Default::default(), needs });
         }
     }
     // one entry per mod: the copy that is on

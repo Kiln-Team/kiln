@@ -4,6 +4,7 @@ import { toKilnError, type KilnError } from "../api/commands";
 import type { TFunction } from "../i18n";
 import { fmtBytes } from "../ui/format";
 import type { Blocked, Failed, PlanMod, Rule, ServerProblem, Waiting, Why } from "./api";
+import { siteT } from "./site/words";
 
 /** Reasons only a server has: their words are under `modInstall.server`. */
 const SERVER_WHY: Partial<Record<Why, string>> = { "needs-stop": "needsStop", "by-hand": "byHand", "asks-first": "asksFirst" };
@@ -42,8 +43,20 @@ const serverTrouble = (t: TFunction, e: KilnError) => {
 export function serverError(t: TFunction, e: unknown): unknown {
   const k = toKilnError(e);
   const said = serverTrouble(t, k);
+  const d = k.detail as { reason?: unknown; name?: string; version?: string } | null | undefined;
+  if (d?.reason === "pulled") return { ...k, message: siteT("server.wentDown", { name: d.name ?? "", version: d.version ?? "" }) };
   return said ? { ...k, message: said.text } : e;
 }
+
+/** Undo, refused because a version it would put back was taken down since. Any other error stays as it is. */
+export function undoError(e: unknown, key: "undo.takenDown" | "undo.takenDownPack" = "undo.takenDown"): unknown {
+  const k = toKilnError(e);
+  const d = k.detail as { reason?: unknown; name?: string; version?: string } | null | undefined;
+  return d?.reason === "pulled" ? { ...k, message: siteT(key, { name: d.name ?? "", version: d.version ?? "" }) } : e;
+}
+
+/** The same for going back after a pack's update. */
+export const packUndoError = (e: unknown) => undoError(e, "undo.takenDownPack");
 
 const RULE_KEY: Record<Rule, string> = {
   "switched-off": "", "not-chosen": "", "server-bound": "serverBound", "server-elsewhere": "serverElsewhere", "pack-brings": "packBrings",
@@ -51,12 +64,14 @@ const RULE_KEY: Record<Rule, string> = {
   "same-version": "sameVersion", "not-compatible": "notCompatible", "other-source": "otherSource", "other-owner": "otherOwner",
   "other-author": "otherAuthor", "brings-another": "bringsAnother", "shared-with-server": "sharedWithServer", "data-too-big": "dataTooBig",
   "no-way-back": "noWayBack", "no-date": "noDate", "future-date": "futureDate", "wrong-clock": "wrongClock", "just-seen": "tooNew",
-  "too-new": "tooNew", "group-waits": "groupWaits",
+  "too-new": "tooNew", "group-waits": "groupWaits", beta: "",
 };
 
 /** Why an automatic update waits: its first rule (they come in the order a player should hear them), else why it has no
  *  Update at all. Empty: nothing to say. */
 export function waitingSentence(t: TFunction, w: Pick<Waiting, "rules"> & Partial<Pick<Waiting, "with" | "blocked">>): string {
+  // (only the site has betas, so the word for it is the site's)
+  if (w.rules[0] === "beta") return siteT("wait.beta");
   const key = w.rules.length ? RULE_KEY[w.rules[0]] : "";
   if (key) return t(`modInstall.wait.${key}`, { other: w.with ?? "" });
   return w.blocked && w.blocked !== "not-newer" ? shortWhy(t, w.blocked) : "";
@@ -101,6 +116,8 @@ export function failedSentence(t: TFunction, f: Failed): { text: string; detail:
     const d = f.error.detail as { reason: string; name?: unknown; installed?: unknown; candidate?: unknown };
     const name = typeof d.name === "string" ? d.name : f.names.join(", ");
     if (d.reason === "authors") return { text: t("modInstall.ask.authors", { name, candidate: names(d.candidate), installed: names(d.installed) }), detail: null };
+    if (d.reason === "new-owner") return { text: `${siteT("owner.title", { name })}. ${siteT("owner.body")}`, detail: null };
+    if (d.reason === "new-source") return { text: siteT("owner.source"), detail: null };
     if (d.reason === "not-installed") return { text: t("modInstall.ask.notInstalled", { name }), detail: null };
     return { text: t("modInstall.ask.authorsUnknown", { name }), detail: null };
   }

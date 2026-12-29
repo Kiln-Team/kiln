@@ -88,6 +88,9 @@ impl UpdateProvider for Remembered<'_> {
     fn check_unsourced(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
         self.0.check_unsourced(targets, &CheckOptions { offline: true, refresh: false, automatic: false, ..opts.clone() }, progress)
     }
+    fn claim(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
+        self.0.claim(targets, &CheckOptions { offline: true, refresh: false, automatic: false, ..opts.clone() }, progress)
+    }
 }
 
 /// A provider that is asked about some of the mods; it answers for the others from what it remembers.
@@ -121,6 +124,11 @@ impl UpdateProvider for Only<'_> {
         let progress = std::cell::RefCell::new(progress);
         self.split(targets, |t| &t.library_ref, |l| self.0.check_unsourced(l, opts, &mut **progress.borrow_mut()),
             |l| Remembered(self.0).check_unsourced(l, opts, &mut **progress.borrow_mut()))
+    }
+    fn claim(&self, targets: &[coordinator::Target], opts: &CheckOptions, progress: &mut dyn Progress) -> kiln_manage::Result<Vec<Option<ModUpdateStatus>>> {
+        let progress = std::cell::RefCell::new(progress);
+        self.split(targets, |t| &t.library_ref, |l| self.0.claim(l, opts, &mut **progress.borrow_mut()),
+            |l| Remembered(self.0).claim(l, opts, &mut **progress.borrow_mut()))
     }
 }
 
@@ -242,7 +250,10 @@ fn check_now(request: &UpdatesRequest) -> Result<CheckReport, Error> {
     if let Some(p) = packs.as_ref().filter(|p| p.enabled()) {
         providers.push(p);
     }
-    run(&dirs, &providers, request, kiln_manage::util::now_unix())
+    match crate::program::get().mod_updates {
+        Some(u) => u.check(&dirs, &providers, request),
+        None => run(&dirs, &providers, request, kiln_manage::util::now_unix()),
+    }
 }
 
 /// The player's Install of an update a Crucible pack offers for a mod with no source of its own (a task; result

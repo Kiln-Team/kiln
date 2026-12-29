@@ -89,8 +89,10 @@ test.describe("Hearth Dusk", () => {
     await expect.poll(async () => (await paint(add)).outline).toBe("solid 2px rgb(255, 203, 112)");
     expect((await paint(add)).outlineOffset).toBe("2px");
 
-    // it still does its job: with Nexus on and no desktop file picker, the Catalog
+    // it still does its job: its menu, and in there the button's own way (with Nexus on and no desktop file picker, that
+    // page)
     await add.click();
+    await page.getByTestId("mods-add-menu").getByTestId("mods-add-file").click();
     await expect(page).toHaveURL(/#\/catalog/);
   });
 
@@ -107,8 +109,9 @@ test.describe("Hearth Dusk", () => {
     await page.mouse.up();
   });
 
-  test("+ Add switched off (no desktop file picker, no Nexus): the quiet tool button, dimmed, not a lit ember", async ({ page }) => {
-    await page.goto("/?look=new&nexus=disabled#/");
+  test("+ Add switched off (no desktop file picker, no Nexus, no menu): the quiet tool button, dimmed, not a lit ember", async ({ page }) => {
+    // (the launcher for Nexus Mods: the direct one's Add always has its menu)
+    await page.goto("/?look=new&nexus=disabled&dist=nexus#/");
     await page.locator(".k-splash").waitFor({ state: "detached" });
     const add = page.getByTestId("mods-add");
     await expect(add).toBeVisible({ timeout: 10_000 });

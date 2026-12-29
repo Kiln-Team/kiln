@@ -19,6 +19,7 @@ use crate::updates::apply::{in_library, is, name_of, needs};
 use crate::updates::history;
 use crate::{Error, ErrorCode, Result};
 use serde::{Deserialize, Serialize};
+use crate::updates::not_down;
 use std::path::{Path, PathBuf};
 
 pub use super::store::{stop_for_tests as stop_undo_for_tests, Step as UndoStep};
@@ -66,6 +67,20 @@ pub struct UndoPreview {
     pub mods: Vec<PreviewMod>,
     /// The names of mods the update brought along that leave the profile again.
     pub leaves: Vec<String>,
+    /// The names of mods the update took out that come back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub returns: Vec<String>,
+    /// A version it would go back to was taken down since: nothing is put back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub taken_down: Option<TakenDown>,
+}
+
+/// A version that was taken down since, by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TakenDown {
+    pub name: String,
+    pub version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,13 +130,16 @@ fn entry_of(kind: ModKind, m: &ProfileMod) -> LibraryRef {
     LibraryRef { kind, id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone() }
 }
 
+/// Whether a copy's version was taken down since, as far as the caller can tell without asking anybody.
+pub type Down<'a> = &'a dyn Fn(&LibraryRef) -> bool;
+
 /// The profile as it is after going back, or why it cannot.
 struct Back {
     after: Profile,
     notes: Vec<String>,
 }
 
-fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> {
+fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile, down: Down) -> Result<Back> {
     let mut after = profile.clone();
     let mut notes = Vec::new();
     for c in &e.changes {
@@ -135,6 +153,7 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
             return Err(Error::new(ErrorCode::Conflict, format!("{} was changed after this update (it is {} now). Undo the newer update first, or pick its version in the mod's menu.",
                 name_of(dirs, &c.to), now.version)));
         }
+        not_down(down, &c.from, || name_of(dirs, &c.to), "Update it, or remove it from this profile.")?;
         if !in_library(dirs, &c.from) {
             return Err(Error::not_found(format!("{} {} is no longer in the Library (Clean up removed it), so there is nothing to go back to. Nothing was changed.",
                 name_of(dirs, &c.to), c.from.version)));
@@ -144,17 +163,31 @@ fn back(dirs: &DataDirs, e: &history::Entry, profile: &Profile) -> Result<Back> 
             m.hash = c.from.hash.clone();
         }
     }
-    for added in &e.added {
-        if !current(&after, added.kind, &added.id).is_some_and(|m| is(m, added)) {
+    for gone in &e.removed {
+        // back in the profile since: that choice stands
+        if current(&after, gone.kind, &gone.id).is_some() {
             continue;
         }
-        let wanted = ModKind::ALL.iter().find_map(|k| after.mods.list(*k).iter()
-            .filter(|m| !(*k == added.kind && m.id == added.id) && m.enabled)
-            .map(|m| entry_of(*k, m)).find(|r| needs(dirs, r).iter().any(|(id, _)| *id == added.id)).map(|r| name_of(dirs, &r)));
-        match wanted {
-            Some(by) => notes.push(format!("{} stays: {by} needs it.", name_of(dirs, added))),
-            None => after.mods.list_mut(added.kind).retain(|m| m.id != added.id),
+        not_down(down, &gone.from, || gone.name.clone(), "Update the mods it came with, or leave it out.")?;
+        if !in_library(dirs, &gone.from) {
+            return Err(Error::not_found(format!("{} {} is no longer in the Library (Clean up removed it), so there is nothing to go back to. Nothing was changed.",
+                gone.name, gone.from.version)));
         }
+        after.mods.list_mut(gone.kind).push(ProfileMod { id: gone.id.clone(), version: gone.from.version.clone(), hash: gone.from.hash.clone(), enabled: gone.enabled });
+    }
+    // what came along goes together: one of them stays only for a mod that stays
+    let mut leaving: Vec<&LibraryRef> = e.added.iter().filter(|a| current(&after, a.kind, &a.id).is_some_and(|m| is(m, a))).collect();
+    loop {
+        let staying: Vec<LibraryRef> = ModKind::ALL.iter().flat_map(|k| after.mods.list(*k).iter().filter(|m| m.enabled).map(|m| entry_of(*k, m)))
+            .filter(|r| !leaving.iter().any(|a| a.kind == r.kind && a.id == r.id)).collect();
+        let wanted = leaving.iter().enumerate().find_map(|(at, a)| {
+            staying.iter().find(|r| needs(dirs, r).iter().any(|(id, _)| *id == a.id)).map(|by| (at, name_of(dirs, by)))
+        });
+        let Some((at, by)) = wanted else { break };
+        notes.push(format!("{} stays: {by} needs it.", name_of(dirs, leaving.remove(at))));
+    }
+    for a in leaving {
+        after.mods.list_mut(a.kind).retain(|m| m.id != a.id);
     }
     for key in &e.switched_on {
         for k in ModKind::ALL {
@@ -203,13 +236,30 @@ fn sharers(dirs: &DataDirs, profile: &Profile, games: &[PathBuf], id: &str) -> V
         .map(|p| p.name).collect()
 }
 
+/// The mod and version a refusal of [`not_down`] names.
+fn named_down(e: &Error) -> Option<TakenDown> {
+    let d = e.detail.as_ref()?;
+    (d.get("reason")?.as_str()? == "pulled").then(|| TakenDown {
+        name: d["name"].as_str().unwrap_or_default().into(),
+        version: d["version"].as_str().unwrap_or_default().into(),
+    })
+}
+
 /// What Undo of the update `history` would do. Changes nothing.
 pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
+    preview_unless(dirs, history, &|_| false)
+}
+
+/// [`preview`] for a caller that can tell which versions were taken down since.
+pub fn preview_unless(dirs: &DataDirs, history: u64, down: Down) -> Result<UndoPreview> {
     let e = entry(dirs, history)?;
     let profile = profile_of(dirs, &e)?;
-    let back = if e.undone { Err(Error::new(ErrorCode::Refused, "You already went back from this update.")) } else { back(dirs, &e, &profile) };
+    let back = if e.undone { Err(Error::new(ErrorCode::Refused, "You already went back from this update.")) } else { back(dirs, &e, &profile, down) };
     let leaves = back.iter().flat_map(|b| e.added.iter().filter(|a| current(&profile, a.kind, &a.id).is_some() && current(&b.after, a.kind, &a.id).is_none()))
         .map(|a| name_of(dirs, a)).collect();
+    let returns = back.iter().flat_map(|b| e.removed.iter().filter(|r| current(&profile, r.kind, &r.id).is_none() && current(&b.after, r.kind, &r.id).is_some()))
+        .map(|r| r.name.clone()).collect();
+    let taken_down = back.as_ref().err().and_then(named_down);
     let why_not = back.err().map(|x| x.message);
     let games = games_of(dirs, &profile, &e);
     // a mod the update only switched on has no other version to go back to
@@ -229,7 +279,7 @@ pub fn preview(dirs: &DataDirs, history: u64) -> Result<UndoPreview> {
         PreviewMod { kind: c.kind, id: c.id.clone(), name: name_of(dirs, &c.to), from: c.from.version.clone(), to: c.to.version.clone(),
             settings: set.is_some(), data, data_also: sharers(dirs, &profile, &games, &c.id) }
     }).collect();
-    Ok(UndoPreview { possible: why_not.is_none(), why_not, mods, leaves })
+    Ok(UndoPreview { possible: why_not.is_none(), why_not, mods, leaves, returns, taken_down })
 }
 
 /// The update Undo takes back for "Go back to <version>" in a mod's menu: the newest one that brought the version the
@@ -309,7 +359,8 @@ fn drop_journal(dirs: &DataDirs) -> Result<()> {
 fn mods_of(dirs: &DataDirs, e: &history::Entry, after: &Profile) -> Vec<UndoneMod> {
     let changed = e.changes.iter().map(|c| (c.kind, &c.id, &c.to));
     let added = e.added.iter().map(|a| (a.kind, &a.id, a));
-    changed.chain(added).map(|(kind, id, r)| UndoneMod { kind, id: id.clone(), name: name_of(dirs, r),
+    let removed = e.removed.iter().map(|r| (r.kind, &r.id, &r.from));
+    changed.chain(added).chain(removed).map(|(kind, id, r)| UndoneMod { kind, id: id.clone(), name: name_of(dirs, r),
         version: current(after, kind, id).map(|m| m.version.clone()) }).collect()
 }
 
@@ -318,6 +369,12 @@ fn mods_of(dirs: &DataDirs, e: &history::Entry, after: &Profile) -> Vec<UndoneMo
 /// older version is gone, when a file cannot be replaced or when there is no room to keep what is in use now.
 pub fn undo(dirs: &DataDirs, game: Option<&GameInstall>, running: &dyn Fn(&GameInstall) -> Result<bool>, history: u64,
             data_from_before: &[String]) -> Result<Undone> {
+    undo_unless(dirs, game, running, history, data_from_before, &|_| false)
+}
+
+/// [`undo`] for a caller that can tell which versions were taken down since: asked again now, not only in the preview.
+pub fn undo_unless(dirs: &DataDirs, game: Option<&GameInstall>, running: &dyn Fn(&GameInstall) -> Result<bool>, history: u64,
+                   data_from_before: &[String], down: Down) -> Result<Undone> {
     // an Undo that was cut off is finished first: one journal at a time
     let mut earlier = recover(dirs, running)?;
     let (e, after, mut notes) = {
@@ -327,7 +384,7 @@ pub fn undo(dirs: &DataDirs, game: Option<&GameInstall>, running: &dyn Fn(&GameI
             return Err(Error::new(ErrorCode::Refused, "You already went back from this update."));
         }
         let profile = profile_of(dirs, &e)?;
-        let Back { after, mut notes } = back(dirs, &e, &profile)?;
+        let Back { after, mut notes } = back(dirs, &e, &profile, down)?;
         let mut games = games_of(dirs, &profile, &e);
         games.extend(game.map(|g| g.path.clone()).filter(|g| !games.iter().any(|x| scope::same(x, g))));
         if one_runs(dirs, &games, game, running)? {
@@ -417,7 +474,8 @@ pub fn recover(dirs: &DataDirs, running: &dyn Fn(&GameInstall) -> Result<bool>) 
             Err(x) => return Err(x),
         };
         let list = e.names.join(", ");
-        let saved = e.changes.iter().all(|c| current(&profile, c.kind, &c.id).is_some_and(|m| is(m, &c.from)));
+        let saved = e.changes.iter().all(|c| current(&profile, c.kind, &c.id).is_some_and(|m| is(m, &c.from)))
+            && e.removed.iter().all(|r| current(&profile, r.kind, &r.id).is_some());
         let busy = |p: &Path| one_runs(dirs, &[p.to_path_buf()], None, running).unwrap_or(true);
         // what waits for a version the profile does not list is dropped here too
         let mut notes = super::restore::apply(dirs, &e.profile, None, &busy);

@@ -34,9 +34,16 @@ interface Layers {
   remove: (id: number) => void;
 }
 
+/** The stack with `l` in its place: a dialog on top, a screen under the dialogs that are open. (A link at the launcher's
+ *  start opens its window before the first screen is there; that screen must not take the controller from it.) */
+export function placed(stack: Layer[], l: Layer): Layer[] {
+  const at = l.modal ? -1 : stack.findIndex((x) => x.modal);
+  return at < 0 ? [...stack, l] : [...stack.slice(0, at), l, ...stack.slice(at)];
+}
+
 export const useLayers = create<Layers>((set, get) => ({
   stack: [],
-  add: (l) => set({ stack: [...get().stack, l] }),
+  add: (l) => set({ stack: placed(get().stack, l) }),
   patch: (id, p) => set({ stack: get().stack.map((l) => (l.id === id ? { ...l, ...p } : l)) }),
   remove: (id) => set({ stack: get().stack.filter((l) => l.id !== id) }),
 }));

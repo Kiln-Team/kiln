@@ -20,6 +20,8 @@ export interface SettingsCtx {
   dist: Distribution | null;
   nexus: boolean;
   crucible: boolean;
+  /** The site of mods is in this build ("installs are counted" says what is counted). */
+  site?: boolean;
   /** The desktop app (not the browser mock): the developer switch. */
   tauri: boolean;
   /** The selected game is a client (graphics, ShroudForge). */

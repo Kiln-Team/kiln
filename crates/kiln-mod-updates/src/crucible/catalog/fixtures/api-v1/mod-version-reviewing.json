@@ -1,0 +1,66 @@
+{
+  "id": "mv_m73yozlnr7mactbb4d7nyqv66j",
+  "project": {
+    "id": "prj_5floh4qbuelap22xr37bqifzxk",
+    "slug": "kettle-bridge",
+    "title": "Kettle Bridge"
+  },
+  "version": "0.1.0",
+  "channel": "release",
+  "state": "reviewing",
+  "stateAt": "2026-12-19T11:20:00.000Z",
+  "stateReason": "waiting",
+  "published": null,
+  "api": ">=0.2.60",
+  "builds": [
+    "any"
+  ],
+  "side": "client",
+  "changelog": "- First version.",
+  "files": [
+    {
+      "role": "primary",
+      "name": "kettle-bridge-0.1.0.kiln",
+      "sha256": "b44a77aea77fba0ffbd2b6337c43e5b94abc369714e6d5af166b24439659df97",
+      "size": 454179
+    }
+  ],
+  "parts": [],
+  "deps": [],
+  "downloads": 0,
+  "checks": {
+    "ok": true,
+    "complete": true,
+    "summary": {
+      "passed": 3,
+      "failed": 0,
+      "unknown": 0
+    },
+    "noCode": false
+  },
+  "compat": {
+    "state": "verified",
+    "kiln": "0.2.0-dev.33.19",
+    "api": "0.2.68",
+    "at": "2026-12-19T11:18:40.000Z"
+  },
+  "review": {
+    "state": "pending",
+    "scannedAt": "2026-12-19T11:19:10.000Z",
+    "reviewedAt": null,
+    "facts": [
+      {
+        "id": "network",
+        "label": "Can use the network"
+      },
+      {
+        "id": "programs",
+        "label": "Includes program files",
+        "names": [
+          "KettleBridge/tools/kettle-helper.exe"
+        ]
+      }
+    ]
+  },
+  "record": null
+}

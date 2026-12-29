@@ -125,7 +125,7 @@ impl World {
         let mods: Vec<ReadyMod> = to.into_iter().map(|to| ReadyMod { kind: to.kind, id: to.id.clone(), name: to.id.clone(),
             from: Some(self.now(to.kind, &to.id)), to, switch_on: false }).collect();
         let created = profile::get(&self.dirs, &self.pid()).unwrap().created;
-        Ready { profile: self.pid(), created, group: format!("{}/{}", mods[0].kind.as_str(), mods[0].id), mods, notes: Vec::new() }
+        Ready { profile: self.pid(), created, group: format!("{}/{}", mods[0].kind.as_str(), mods[0].id), mods, notes: Vec::new(), leaving: Vec::new(), from_site: Vec::new() }
     }
     /// A new version of each mod, downloaded (imported) but not switched to.
     fn downloaded(&self, mods: &[(&str, &str)]) -> Ready {
@@ -133,11 +133,11 @@ impl World {
         self.ready(to)
     }
     fn switch(&self, ready: &Ready) -> Outcome {
-        let ctx = Ctx { dirs: &self.dirs, game: Some(&self.g), github: &NoNet, nexus: None, crucible: None, running: &not_running };
+        let ctx = Ctx { dirs: &self.dirs, game: Some(&self.g), github: &NoNet, nexus: None, crucible: None, running: &not_running, #[cfg(feature = "catalog")] site: None };
         apply::switch(&ctx, ready).unwrap()
     }
     fn recover_update(&self) -> Vec<String> {
-        let ctx = Ctx { dirs: &self.dirs, game: Some(&self.g), github: &NoNet, nexus: None, crucible: None, running: &not_running };
+        let ctx = Ctx { dirs: &self.dirs, game: Some(&self.g), github: &NoNet, nexus: None, crucible: None, running: &not_running, #[cfg(feature = "catalog")] site: None };
         apply::recover(&ctx).unwrap()
     }
     /// Switches and returns the history id.
@@ -532,7 +532,7 @@ fn an_update_while_another_program_holds_a_file_ends_whole() {
                 _ => holding(&w.dirs.library(), "stacks 1.0.0").into_iter().find(|p| p.ends_with("M.dll")).expect("the old version's file"),
             };
             let file = held(&path, share);
-            let ctx = Ctx { dirs: &w.dirs, game: Some(&w.g), github: &NoNet, nexus: None, crucible: None, running: &not_running };
+            let ctx = Ctx { dirs: &w.dirs, game: Some(&w.g), github: &NoNet, nexus: None, crucible: None, running: &not_running, #[cfg(feature = "catalog")] site: None };
             let went = apply::switch(&ctx, &ready);
             drop(file);
             let now = w.version("stacks");

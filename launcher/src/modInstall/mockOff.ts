@@ -2,3 +2,4 @@
 import type * as On from "./mock";
 
 export const installMockHandlers: typeof On.installMockHandlers = () => ({});
+export const packMockHandlers: typeof On.packMockHandlers = () => ({});

@@ -4,7 +4,7 @@
 import type { AppInfo, DesktopInfo, ForceInfo, RenderInfo, SandboxInfo, SchemaSnapshot, SnapshotEntry, X11Info } from "../../api/commands";
 import { getPath } from "../../ui";
 import { inEnglish, t } from "../../i18n";
-import { dailyCheckHelp, settingsItems as autoUpdateItems } from "../../modInstall";
+import { dailyCheckHelp, settingsItems as autoUpdateItems, statsHint } from "../../modInstall";
 import { graphicsLabels, isGraphicsPath, UPSCALER_PATHS } from "../../components/GraphicsSettings";
 import { isShroudForgePath } from "../../components/ShroudForgeSettings";
 import { choiceOf } from "../../components/upscalerStatus";
@@ -237,7 +237,7 @@ function itemsOf(c: SettingsCtx): SearchItem[] {
   add("online", "community", "community.shown", t("community.settings.show"), t("community.settings.showHint"), undefined, ["Discord", "Community"]);
   add("online", "sends", "usageCounts", t("settings.usage.send"), t("settings.usage.sendHint"), t("settings.usage.sendMore"), ["privacy", "usage", "telemetry", "statistics"]);
   add("online", "sends", "usageLast", t("settings.usage.last"), t("settings.usage.lastHint"), undefined, ["privacy", "usage", "telemetry"]);
-  if (c.crucible) add("online", "sends", "crucibleStats", t("crucible.settings.stats"), t("crucible.settings.statsHint"), undefined, ["privacy", "count", "Crucible"]);
+  if (c.crucible) add("online", "sends", "crucibleStats", t("crucible.settings.stats"), statsHint(c.site === true), undefined, ["privacy", "count", "Crucible"]);
 
   // Advanced
   if (info?.render) {

@@ -5,6 +5,7 @@
 # the very sources they were made of.
 set -euo pipefail
 cd "$PIPE_SRC"
+python3 -I tools/release/lib/sitekey.py crates/kiln-mod-updates/src/crucible/catalog/keys.rs crates/kiln-manage/src/crucible/mod.rs
 # The files here are links into the store. Another step that gets the same file at this moment changes the link's count and time, not
 # what is in it: tar calls that "file changed as we read it" and ends with 1, a real fault with 2.
 find . -type f ! -path ./pipeline/run/rust-sources.sh -print0 | LC_ALL=C sort -z >"${TMPDIR:-/tmp}/names"

@@ -10,7 +10,7 @@
 # --launcher-only: a quick fix that ships only the launchers, the runtime, kilnctl and the server pack: no SDK
 #   packages, kiln CLI, VS Code extension, sample mods, modding site or NuGet feed (mod authors keep the previous
 #   release's SDK). The release checks need the SDK, so it implies --no-checks; the API record is not promoted.
-#                                    [--skip-windows] [--no-checks] [--force] [--host-build] [--no-nexus]
+#                                    [--skip-windows] [--no-checks] [--force] [--host-build] [--no-nexus] [--without-site]
 # --preflight-only: run the preflight and stop; nothing is built, --out is not touched, a build in --work stays
 #   resumable. The preflight is what can stop a release late, done first (every run does it, before compiling anything):
 #   the roadmap entry, the release notes (--notes FILE exists and is not empty), VERSION, a stable release's
@@ -57,6 +57,9 @@
 # --host-build: quick local tests only: build the Linux files on this machine instead (fast, no Docker). They run only
 #   on distros with this machine's glibc or newer; the glibc check fails, and such a folder must never be published.
 # --no-nexus: skip the Nexus Mods dry run at the end (test builds).
+# --without-site: build the direct launcher although kiln.nexus's key is not written into the commit (CATALOG_KEY in
+#   crates/kiln-mod-updates/src/crucible/catalog/keys.rs): its screens of kiln.nexus then stay off. Without this switch an
+#   empty key stops the release before anything is built (lib/sitekey.py); a wrong key or the pack key always does.
 #
 # The folder: README.txt, RELEASE-NOTES.md, SHA256SUMS, LICENSE, CREDITS.md, THIRD-PARTY-NOTICES.txt,
 #   linux/    the AppImage (+ .sig, the updater signature), .deb, .rpm
@@ -156,7 +159,7 @@ lib=$here/lib
 source "$here/linux-build/paths.sh"
 
 cmdline="$*"
-version="" commit=HEAD out="" work="" notes="" worktree=0 skip_windows=0 checks=1 force=0 host_build=0 nexus=1 beta="" want_channel="" launcher_only=0
+version="" commit=HEAD out="" work="" notes="" worktree=0 skip_windows=0 checks=1 force=0 host_build=0 nexus=1 beta="" want_channel="" launcher_only=0 without_site=0
 resume=0 preflight_only=0 to_publish=0
 while (($#)); do
   case $1 in
@@ -174,6 +177,7 @@ while (($#)); do
     --force) force=1; shift ;;
     --host-build) host_build=1; shift ;;
     --no-nexus) nexus=0; shift ;;
+    --without-site) without_site=1; shift ;;
     --beta) beta=$2; shift 2 ;;
     --channel) want_channel=$2; shift 2 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
@@ -392,6 +396,30 @@ die() {
   exit 1
 }
 quiet() { "$@" >>"$log" 2>&1 || { tail -40 "$log" >&2; die "failed: $*"; }; }
+# kiln.nexus (launcher/scripts/site-markers.ts): the Nexus Mods build and kilnctl hold nothing of it, and a direct build
+# does, in its built pages (catalog-off-check.ts) and in the finished programs (catalog-off-programs.ts). A commit
+# without the catalog client has no kiln.nexus to look for.
+site_client=crates/kiln-mod-updates/src/crucible/catalog
+site_check() {
+  [[ -d $src/$site_client ]] || return 0
+  [[ -f $src/launcher/scripts/$1 ]] || die "launcher/scripts/$1 is missing: nothing says what of kiln.nexus these builds hold"
+  (cd "$src/launcher" && quiet low bun "scripts/$1" "${@:2}")
+}
+# A program takes up to a minute, so it is checked beside what comes next; no stage is done before its own checks are
+# (site_checks_done). It has no stage of its own to mark as failed: the stage's next build may still be writing then.
+site_pids=()
+site_check_beside() { (cur_stage=""; site_check "$@") & site_pids+=($!); }
+site_checks_done() {
+  local pid bad=0
+  for pid in "${site_pids[@]}"; do wait "$pid" || bad=1; done
+  site_pids=()
+  ((bad == 0)) || die "a program is not as it should be about kiln.nexus (above, or in $log)"
+}
+# site_pages FROM NAME: a copy of built pages for such a check, as the next launcher is built over them; prints its folder
+site_pages() {
+  local to=$work/site-pages/$2
+  rm -rf -- "$to" && mkdir -p "${to%/*}" && cp -a -- "$1" "$to" && echo "$to"
+}
 # gates_seen [wait]: once the API index and the doc gate in the background (gates_pid) have ended, takes their log into $log and
 # stops the run when they were red. Every step looks; wait: waits for them. Only in the run's own shell, not in a job of it.
 gates_seen() {
@@ -450,6 +478,18 @@ step "preflight"
 # VERSION in the commit must be this release's (the export's VERSION is the full release version from here on)
 if ((worktree)); then committed_version=$(cat "$repo/VERSION"); else committed_version=$(git -C "$repo" show "$full:VERSION"); fi
 [[ $(sed 's/[-+].*//' <<<"$committed_version") == "${version%%-*}" ]] || die "VERSION in the export is $committed_version, not for $version"
+# kiln.nexus's key: a direct launcher without it refuses everything from the site, so that is asked for (--without-site),
+# never stumbled into. A commit without the catalog client has no kiln.nexus.
+committed() { if ((worktree)); then cat "$repo/$1"; else git -C "$repo" show "$full:$1"; fi; }
+has_site() { if ((worktree)); then [[ -d $repo/$site_client ]]; else git -C "$repo" cat-file -e "$full:$site_client" 2>/dev/null; fi; }
+if has_site; then
+  committed "$site_client/keys.rs" >"$work/site-keys.rs" || die "cannot read the file of kiln.nexus's key ($site_client/keys.rs)"
+  committed crates/kiln-manage/src/crucible/mod.rs >"$work/pack-keys.rs" || die "cannot read the pack key's file"
+  site_args=()
+  ((without_site)) && site_args=(--without-site)
+  python3 -I "$lib/sitekey.py" "$work/site-keys.rs" "$work/pack-keys.rs" "${site_args[@]}" 2>&1 | tee -a "$log" \
+    || die "kiln.nexus's key (above): nothing was built"
+fi
 # The API gate (tools/release/api-gate.sh), before any build: no line of a PublicAPI.Shipped.txt removed since the
 # previous v* release, and new API only with a raised API version (Kiln.Mods.ApiVersion), so a mod can ask for it.
 previous_release() {
@@ -1178,6 +1218,10 @@ if stage_run cli; then
     install -m 644 "$CARGO_TARGET_DIR/$win/release/$f.exe" "$win_bin/$f.exe"
   done
   ((skip_windows)) || sign_pe "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
+  for f in "$linux_bin/kilnctl" "$linux_bin/kiln" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"; do
+    site_check_beside catalog-off-programs.ts --absent --no-pages "$f"
+  done
+  site_checks_done
   stage_done cli -- "$linux_bin/kilnctl" "$linux_bin/kiln" "$linux_bin/runtime-pack" "$win_bin/kilnctl.exe" "$win_bin/kiln.exe"
 fi
 kilnctl=$linux_bin/kilnctl
@@ -1373,6 +1417,8 @@ rm -rf "$work/appimage-root"
 # the front end is packed compressed into the binary, where the check of the packages cannot read it: checked here
 quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
 install -D -m 755 "$lin/kiln-launcher" "$lin_program"
+site_check catalog-off-check.ts --present "$src/launcher/dist"
+site_check catalog-off-programs.ts --present --dist "$src/launcher/dist" "$lin_program"
 # its files: the notices, the program, the deb and the rpm (the AppImage is made again with the notices, in launcher-linux-final)
 mapfile -t made < <(ls "$lin"/*.deb "$lin"/*.rpm 2>/dev/null)
 stage_done launcher-linux -- "$notices" "$lin_program" "${made[@]}"
@@ -1413,7 +1459,7 @@ fi
 setup="" nexus_setup="" win_pid=""
 win_dist='{"build":{"beforeBuildCommand":"bun run build:web --outDir dist-windows","frontendDist":"../dist-windows"}}'
 windows_launchers() {
-  local log=$work/launcher-windows.log made
+  local log=$work/launcher-windows.log made pages site_pids=()
   : >"$log"
   step "launcher: Windows (NSIS)"
   wargs=(--version "$version" --config "$(resources "$notices")" --config "$win_dist")
@@ -1421,14 +1467,20 @@ windows_launchers() {
   rm -rf "$CARGO_TARGET_DIR/$win/release/bundle" "$KILN_OUT/bundles/windows" "$KILN_OUT/bundles/windows-nexus"
   (cd "$src" && quiet low "${win_env[@]}" "${direct[@]}" tools/launcher/build-windows.sh --runtime none "${wargs[@]}")
   quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --present
+  site_check catalog-off-check.ts --present "$src/launcher/dist-windows"
+  pages=$(site_pages "$src/launcher/dist-windows" windows)
+  site_check_beside catalog-off-programs.ts --present --dist "$pages" "$KILN_OUT/bundles/windows/kiln-launcher.exe"
   made=("$KILN_OUT/bundles/windows/kiln-launcher-setup.exe")
   if ((nexus_build)); then
     step "launcher: Nexus Mods build, Windows (no self-update)"
     rm -rf "$CARGO_TARGET_DIR/$win/release/bundle"
     (cd "$src" && quiet low "${win_env[@]}" tools/launcher/build-windows.sh --nexus --runtime "$runtime_zip" "${wargs[@]}")
     quiet python3 "$lib/release.py" frontend "$src/launcher/dist-windows" --absent
+    site_check catalog-off-check.ts "$src/launcher/dist-windows"
+    site_check_beside catalog-off-programs.ts --absent --dist "$src/launcher/dist-windows" "$KILN_OUT/bundles/windows-nexus/kiln-launcher.exe"
     made+=("$KILN_OUT/bundles/windows-nexus/kiln-launcher-setup.exe")
   fi
+  site_checks_done
   stage_done launcher-windows -- "${made[@]}"
 }
 if ((!skip_windows)) && stage_run launcher-windows; then
@@ -1459,7 +1511,12 @@ elif [[ ! -f $lin_program ]] || ! grep -aq __TAURI_BUNDLE_TYPE_VAR_UNK "$lin_pro
 fi
 (cd "$src" && quiet linux "${direct[@]}" tools/launcher/build-linux.sh --bundles appimage --runtime none --version "$version" --config "$(resources "$notices")" "${once[@]}")
 # compiled again: its pages are checked here too (a program only packed again was checked where it was compiled)
-((${#once[@]})) || quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
+if ((${#once[@]} == 0)); then
+  quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --present
+  site_check catalog-off-check.ts --present "$src/launcher/dist"
+  pages=$(site_pages "$src/launcher/dist" linux)
+  site_check_beside catalog-off-programs.ts --present --dist "$pages" "$lin/kiln-launcher"
+fi
 made=("$(ls -t "$lin"/*.AppImage | head -1)")
 if ((nexus_build)); then
 step "launcher: Nexus Mods build, Linux (no self-update)"
@@ -1468,8 +1525,11 @@ rm -rf "$lin_target/release/bundle" "$KILN_OUT/bundles/linux-nexus"
 (cd "$src" && quiet linux tools/launcher/build-linux.sh --nexus --bundles appimage,deb --runtime "$runtime_zip" --version "$version" \
   --config "$(resources "$notices")")
 quiet python3 "$lib/release.py" frontend "$src/launcher/dist" --absent
+site_check catalog-off-check.ts "$src/launcher/dist"
+site_check_beside catalog-off-programs.ts --absent --dist "$src/launcher/dist" "$KILN_OUT/bundles/linux-nexus/kiln-launcher"
 made+=("$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.AppImage | head -1)" "$(ls -t "$KILN_OUT"/bundles/linux-nexus/*.deb | head -1)")
 fi
+site_checks_done
 stage_done launcher-linux-final -- "${made[@]}"
 fi
 appimage=$(ls -t "$lin"/*.AppImage | head -1)

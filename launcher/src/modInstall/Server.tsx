@@ -15,6 +15,9 @@ import { closeWindow, goBack, openWindow, refresh, ROWS_KEY, setChoice, useModIn
 import { Frame } from "./Frame";
 import { handTaken, namesOf, serverGoBackNow, takeBack, useServerHandOver } from "./onServer";
 import { RowUpdate, rowSays } from "./RowUpdate";
+import { noteOf } from "./site/Notes";
+import { offWords, pulledWords } from "./site/server";
+import { siteT } from "./site/words";
 import { modInstallOf, type ModInstall, type RowMod } from "./useModInstall";
 import { serverError, serverSays } from "./words";
 import "./style.css";
@@ -80,7 +83,7 @@ function Loaded({ e }: { e: ServerEntry }) {
     <div className="k-mi-said" role="status">
       {loaded.length > 0 && <p>{t("modInstall.server.loaded", { names: namesOf(loaded) })}</p>}
       {quiet.length > 0 && <p>{t("modInstall.server.quiet", { names: namesOf(quiet) })}</p>}
-      {gone.length > 0 && <p>{t("modInstall.undo.leaves", { names: namesOf(gone) })}</p>}
+      {gone.length > 0 && <p>{offWords(t, e, namesOf(gone))}</p>}
     </div>
   );
 }
@@ -134,13 +137,13 @@ export function ServerUpdates({ mi }: { mi: ModInstall | null }) {
       )}
       {server.pending.map((e) => (
         <div key={e.id} className="k-mi-server-line" data-testid="server-pending">
-          <p role="status" className={e.part ? "k-mi-note warn" : undefined}><bdi>{namesOf(e.mods)}</bdi> · {t(e.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>
+          <p role="status" className={e.part || e.pulled ? "k-mi-note warn" : undefined}><bdi>{namesOf(e.mods)}</bdi> · {pulledWords(e) ?? t(e.part ? "modInstall.server.partWaiting" : "modInstall.server.live")}</p>
           <Button size="s" loading={busy === e.id} disabled={busy !== null} onClick={() => run(e.id, () => takeBack(qc, mi.at, e.id))}>{t("modInstall.server.takeBack")}</Button>
         </div>
       ))}
       {server.report.map((e) => (
         <div key={e.id} className="k-mi-server-line" data-testid="server-report" data-state={e.state}>
-          {e.state === "half" ? (
+          {e.pulled ? <p className="k-mi-note warn" role="status"><bdi>{namesOf(e.mods)}</bdi> · {pulledWords(e)}</p> : e.state === "half" ? (
             <>
               <NotLoaded problems={e.problems} of={e.mods.length} />
               {/* (a way back that came up half: forward again is What changed's to offer) */}
@@ -172,16 +175,18 @@ export function ServerRowUpdate({ mi, mod, players, disabled, fallback }: {
     const goes = pending.mods.find((m) => keyOf(m) === key && m.removed);
     return (
       <span className="k-mi-note k-mi-server-row" data-testid="row-pending" onClick={(e) => e.stopPropagation()}>
-        <span>{pending.part ? t("modInstall.server.partWaiting") : goes ? t("modInstall.undo.leaves", { names: goes.name }) : t("modInstall.server.live")}</span>
+        <span>{pulledWords(pending) ?? (pending.part ? t("modInstall.server.partWaiting") : goes ? offWords(t, pending, goes.name) : t("modInstall.server.live"))}</span>
         <button type="button" className="k-link" disabled={taking} onClick={() => { setTaking(true); void takeBack(qc, mi.at, pending.id).finally(() => setTaking(false)); }}>{t("modInstall.server.takeBack")}</button>
       </span>
     );
   }
   const state = mi.state(mod);
   const why = state?.is === "blocked" ? state.blocked.why : null;
-  if (why === "by-hand") return <>{fallback}</>;
+  // (what the mod's site says of this version is said whatever the update would do)
+  const note = noteOf(mi, mod);
+  if (why === "by-hand" && !note) return <>{fallback}</>;
   // (a version the player chose not to take, or went back from, is not offered by the old mark either)
-  if (why === "stays" || why === "undone") return null;
+  if ((why === "stays" || why === "undone") && !note) return null;
   if (!rowSays(mi, mod)) return <>{fallback}</>;
   return (
     // (one change at a time on a server: while another runs, its buttons wait)
@@ -223,7 +228,7 @@ export function ServerBackWindow({ win }: { win: Extract<Win, { kind: "server-ba
         <ul className="k-mi-list">
           {preview.entry.mods.map((m) => (
             <li key={keyOf(m)} className="k-mi-item">
-              <p>{m.from ? t("modInstall.undo.backTo", { name: m.name, version: m.from.version }) : t("modInstall.undo.leaves", { names: m.name })}</p>
+              <p>{m.removed ? siteT("undo.returns", { names: m.name }) : m.from ? t("modInstall.undo.backTo", { name: m.name, version: m.from.version }) : t("modInstall.undo.leaves", { names: m.name })}</p>
             </li>
           ))}
         </ul>
@@ -258,6 +263,7 @@ export function useRentedHandOver(server: ServerId) {
   return { ready: open ? undefined : ready, back: open ? undefined : back };
 }
 export const rentedTaken = handTaken;
+export const rentedCheck = (ready: api.Ready[]) => api.serverCheck(ready);
 
 /** The rented page wrote what was handed over, or put the backup back: the server's list of updates says so. */
 export async function rentedWrote(qc: QueryClient, server: ServerId, done: { ready: api.Ready[]; backup: string | null } | { history: number }) {

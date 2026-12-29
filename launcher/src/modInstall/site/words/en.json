@@ -1,0 +1,557 @@
+{
+  "from": "From kiln.nexus",
+  "row": {
+    "harmful": "May be harmful",
+    "pulled": "Taken down by kiln.nexus",
+    "newOwner": "New owner on kiln.nexus",
+    "gone": "No longer on kiln.nexus",
+    "outdated": "Failed a newer Kiln check"
+  },
+  "note": {
+    "harmful": "{name} {version} may be harmful, so kiln.nexus took it down.",
+    "pulled": "kiln.nexus took down {name} {version}.",
+    "update": "Update to {to}.",
+    "back": "Go back to {to}, or remove it.",
+    "backOnly": "Go back to {to}.",
+    "far": "Kiln can't take it off a server on another computer. Remove it there by hand.",
+    "remove": "Remove it.",
+    "stays": "Version {to} is out, but you chose to keep this one. To get it, choose “{ask}”.",
+    "itself": "Kiln doesn't remove it by itself.",
+    "gone": "kiln.nexus no longer offers {name}. The version you have stays.",
+    "outdated": "kiln.nexus checked {name} {version} again with a newer Kiln, and it didn't pass. It may not work.",
+    "newOwner": "{name} changed hands on kiln.nexus: someone else publishes it now. It doesn't update by itself.",
+    "with": "It came in one download with {names}."
+  },
+  "match": {
+    "strip": {
+      "one": "{count} mod looks like one on kiln.nexus.",
+      "other": "{count} mods look like ones on kiln.nexus."
+    },
+    "open": "Look",
+    "title": "Mods on kiln.nexus",
+    "intro": "Turn on the mods you want updated from kiln.nexus. Nothing is installed now.",
+    "sameFile": "The same file is on kiln.nexus.",
+    "sameName": "A project there goes by the same name. It may not be the same mod.",
+    "use": "Update {name} from kiln.nexus",
+    "save": "Save",
+    "later": "Not now",
+    "failed": "Couldn't save your answer",
+    "deck": {
+      "one": "{count} mod on kiln.nexus?",
+      "other": "{count} mods on kiln.nexus?"
+    },
+    "privacy": "Checking for updates never tells us which mods you have: the launcher downloads one public list."
+  },
+  "choice": {
+    "both": "Counts for both mods of {name}.",
+    "together": {
+      "one": "Counts for {count} mod of {name}.",
+      "other": "Counts for all {count} mods of {name}."
+    }
+  },
+  "owner": {
+    "title": "{name} changed hands",
+    "body": "Someone else publishes it on kiln.nexus now. Update it only if you trust them.",
+    "source": "This would update from somewhere else than your copy came from. Update it only if you trust it.",
+    "yes": "Update from the new owner",
+    "yesSource": "Update from there",
+    "said": "You said yes. It goes in with the Update button.",
+    "look": "Look at the update"
+  },
+  "plan": {
+    "beta": "This is a beta: the project has no release yet.",
+    "brings": "Also adds {name} {version}.",
+    "needs": "Also adds {name} {version}, which {by} needs.",
+    "leaves": "Takes out {name}: the new version no longer has it."
+  },
+  "undo": {
+    "returns": "Brought back, because the update took it out: {names}",
+    "takenDown": "{name} {version} was taken down, so Kiln doesn't put it back. Update it, or remove it.",
+    "takenDownPack": "{name} {version} was taken down, so Kiln doesn't go back. Update the pack, or remove the mod."
+  },
+  "server": {
+    "recalled": "This update was taken down before the server restarted, so Kiln took it back. The server stays as it is.",
+    "pulled": "This update was taken down. Take it back before the server restarts.",
+    "wentDown": "{name} {version} was taken down, so Kiln doesn't put it back on the server."
+  },
+  "wait": {
+    "beta": "It is a beta."
+  },
+  "install": {
+    "title": "Install from kiln.nexus",
+    "looking": "Looking up this mod…",
+    "notFound": "Kiln can't find it. The link may be old.",
+    "unchecked": "Couldn't check this mod. Nothing was installed.",
+    "tooOld": "This link needs a newer Kiln. Update Kiln first.",
+    "changed": "Something changed in the meantime. Nothing was installed yet.",
+    "onHold": "On hold while it is checked.",
+    "takenDown": "It was taken down.",
+    "withdrawn": "Its author withdrew this version.",
+    "newest": "Show the newest version",
+    "anyway": "Install anyway",
+    "by": "by {name}",
+    "version": "Version {version}",
+    "beta": "Beta",
+    "adult": "Adult content",
+    "checks": {
+      "title": "What the checks found",
+      "noCode": "No code: files and data only",
+      "incomplete": "Not every check could run",
+      "failed": "Some checks did not pass",
+      "nothing": "The checks raised nothing"
+    },
+    "fact": {
+      "network": "Can use the network",
+      "process": "Starts programs",
+      "registry": "Reads or writes the Windows registry",
+      "native-code": "Contains native code",
+      "scripts": "Contains scripts",
+      "files-outside": "Can read or write files outside the game and Kiln folders",
+      "programs": "Includes program files"
+    },
+    "into": "Goes into",
+    "servers": "Servers",
+    "otherServers": "These servers get their mods on their own pages: {names}",
+    "farServer": "Kiln can't add {name} to a server on another computer from here. That server's Mods page says how.",
+    "unread": "Kiln hasn't read this server yet. Open its page once, then try again.",
+    "row": {
+      "same": "You have this version.",
+      "inLibrary": "You already have it.",
+      "newer": "You have {have}, which is newer.",
+      "github": "Replaces your copy from GitHub. Updates then come from kiln.nexus.",
+      "nexus": "Replaces your copy from Nexus Mods. Updates then come from kiln.nexus.",
+      "file": "Replaces your copy from a file. Updates then come from kiln.nexus.",
+      "pack": "{pack} brings this mod and updates it.",
+      "kiln": "Needs Kiln {need}, this game has {has}.",
+      "kilnServer": "Needs Kiln {need}, this server has {has}.",
+      "newerKiln": "Needs a newer Kiln, this game has {has}.",
+      "newerKilnServer": "Needs a newer Kiln, this server has {has}.",
+      "olderKiln": "Made for an older Kiln. It doesn't load with Kiln {has}.",
+      "noKiln": "Install Kiln first.",
+      "noKilnServer": "This server has no Kiln."
+    },
+    "newOwner": "It comes from someone else now. Go on only if you trust them.",
+    "brings": {
+      "one": "Brings {count} mod:",
+      "other": "Brings {count} mods:"
+    },
+    "side": {
+      "both": "game and server",
+      "client": "game only",
+      "server": "server only"
+    },
+    "also": "Also installs:",
+    "neededBy": "needed by {by}",
+    "leaves": "No longer part of it, so it leaves the profile: {names}",
+    "leavesServer": "No longer part of it, so it comes off the server: {names}",
+    "players": "Players who join may need these too: {names}",
+    "gameOnly": "Only the game runs this mod, so it can't go on a server.",
+    "install": "Install",
+    "addMine": "Add to My mods",
+    "addServer": "Add to the server",
+    "show": "Show it",
+    "openPack": "Open the pack",
+    "replace": "Replace",
+    "keep": "Keep {version}",
+    "use": "Use {version} instead",
+    "installKiln": "Install Kiln",
+    "updateKiln": "Update Kiln, then install",
+    "comesBack": "This window comes back once Kiln is in.",
+    "running": "The game is running. It goes in when you close the game.",
+    "serverStaged": "The server keeps running. It goes live at its next restart.",
+    "working": "Installing…",
+    "done": "{name} installed",
+    "failed": "Nothing was installed"
+  },
+  "pack": {
+    "linked.one": "{count} mod comes from its own page on kiln.nexus.",
+    "linked.other": "{count} mods come from their own pages on kiln.nexus.",
+    "why.takenDown": "taken down",
+    "why.harmful": "it may be harmful",
+    "why.withdrawn": "its author withdrew it",
+    "why.onHold": "on hold",
+    "why.gone": "it isn't there any more",
+    "why.otherFile": "its file isn't the one the pack names",
+    "unavailable.one": "This pack needs a mod that can't be had: {list}. Nothing was changed.",
+    "unavailable.other": "This pack needs mods that can't be had: {list}. Nothing was changed.",
+    "offline.one": "{count} mod still has to come from kiln.nexus: go online to install this pack.",
+    "offline.other": "{count} mods still have to come from kiln.nexus: go online to install this pack.",
+    "updateKiln.one": "{count} mod still has to come from kiln.nexus, which needs a newer Kiln: update Kiln, then install this pack.",
+    "updateKiln.other": "{count} mods still have to come from kiln.nexus, which needs a newer Kiln: update Kiln, then install this pack.",
+    "unchecked.one": "{count} mod still has to come from kiln.nexus, and Kiln couldn't check it there just now. Try again.",
+    "unchecked.other": "{count} mods still have to come from kiln.nexus, and Kiln couldn't check them there just now. Try again.",
+    "wrong": "The file of {name} {version} from kiln.nexus doesn't hold what the pack names. Nothing was installed.",
+    "studio": {
+      "column": "Files",
+      "inPack": "Carry the file",
+      "link": "Link to its page",
+      "linkAll": "Link to all that have a page",
+      "choiceAria": "Where players get {name} from",
+      "goesIn": "This copy has no page, so it goes into the pack.",
+      "leaveOut": "Its author asks modpacks to leave it out.",
+      "lookFailed": "Couldn't ask kiln.nexus which mods have a page. {error}",
+      "changeFailed": "Couldn't change that.",
+      "byPage": "From its page",
+      "needsKiln.one": "Players need Kiln {version} or newer: this pack links to {count} mod.",
+      "needsKiln.other": "Players need Kiln {version} or newer: this pack links to {count} mods.",
+      "carried.one": "{list} goes into the pack now: this copy has no page to link to.",
+      "carried.other": "These go into the pack now, they have no page to link to: {list}.",
+      "pageNames": "Its page names the maker.",
+      "typeCredit": "Add a credit",
+      "lost.one": "{list} can't be linked any more and goes into the pack now. Publish again to go on.",
+      "lost.other": "These can't be linked any more and go into the pack now: {list}. Publish again to go on."
+    },
+    "refused": {
+      "title": "kiln.nexus didn't take the pack",
+      "cant": "These can't be linked:",
+      "choice": "A pack may not carry these:",
+      "off": "kiln.nexus doesn't take links in packs right now.",
+      "putIn.one": "Put its file in the pack",
+      "putIn.other": "Put their files in the pack",
+      "linkInstead.one": "Link to it instead",
+      "linkInstead.other": "Link to them instead",
+      "takeOut.one": "Take it out of the pack, then try again.",
+      "takeOut.other": "Take them out of the pack, then try again."
+    },
+    "reason": {
+      "missing": "it can't be had there",
+      "unpublished": "it isn't published yet",
+      "withdrawn": "its author withdrew it",
+      "pulled": "it was taken down",
+      "none": "its author asks modpacks to leave it out",
+      "mismatch": "the file there isn't this one",
+      "carry": "link to its page instead",
+      "linkOnly": "only link-only packs may carry it",
+      "closed": "packs may not carry it, and it has no page to link to",
+      "neither": "packs may not carry it, and it can't be linked right now either",
+      "otherCopy": "its page doesn't have this exact copy"
+    },
+    "down": "{name} {version} was taken down, so Kiln doesn't put it on the server. Nothing was changed."
+  },
+  "settings": {
+    "statsHint": "Crucible counts installs per day for each pack and mod. Nothing about you is sent."
+  },
+  "browse": {
+    "title": "Browse",
+    "tabsHint": "Browse starts visible. The separate Nexus Mods tab starts hidden.",
+    "tabs": {
+      "aria": "Mods or modpacks",
+      "mods": "Mods",
+      "packs": "Modpacks"
+    },
+    "search": {
+      "mods": "Search mods",
+      "packs": "Search modpacks",
+      "clear": "Clear the search"
+    },
+    "shape": {
+      "aria": "How the list looks",
+      "grid": "Cards",
+      "list": "Lines"
+    },
+    "sort": {
+      "label": "Sort by",
+      "relevance": "Best match",
+      "trending": "Trending",
+      "downloads": "Most downloaded",
+      "upvotes": "Most upvoted",
+      "updated": "Recently updated",
+      "new": "Newest",
+      "name": "Name"
+    },
+    "more": "Show more",
+    "moreFailed": "The next ones didn't load. Try again with the button.",
+    "filter": {
+      "title": "Filters",
+      "works": "Works with my Kiln",
+      "worksKiln": "Kiln {kiln}",
+      "worksUnknown": "Kiln can't tell which Kiln {place} has, so mods for every version are shown.",
+      "hideHave": "Hide what I have",
+      "hideAdult": "Hide Adult mods",
+      "side": "Runs on",
+      "category": "Category",
+      "kind": "Kind of mod",
+      "off": "Remove {name}",
+      "clear": "Clear",
+      "done": "Done"
+    },
+    "side": {
+      "client": "Your game",
+      "server": "Server"
+    },
+    "category": {
+      "qol": "Quality of life",
+      "building": "Building",
+      "combat": "Combat",
+      "creatures": "Creatures",
+      "companions": "Companions",
+      "items": "Items and loot",
+      "world": "World",
+      "ui": "Interface",
+      "server": "Server tools",
+      "library": "Library"
+    },
+    "kind": {
+      "kiln": "Kiln mod",
+      "native": "Native mod",
+      "plugin": "Kiln plugin",
+      "of": "{name} mod",
+      "server": "{name} server mod"
+    },
+    "kindNeeds": {
+      "native": "Runs native code inside the game",
+      "support": "Kiln runs it through its {name} support",
+      "xhl": "Needs a separate download to run (XHL-Core)",
+      "shroudlink": "Runs on a server, through Kiln's shroudlink support",
+      "ember": "Kiln keeps it but can't run it yet: Ember hasn't published its mod interface"
+    },
+    "nothing": {
+      "words": "No mods for “{q}”",
+      "filters": "No mods with these filters",
+      "have": "You have every mod that fits. Switch off Hide what I have to see them.",
+      "hint": "Try fewer filters or other words.",
+      "works": "Also show mods for other Kilns"
+    },
+    "by": "by {name}",
+    "back": "Back",
+    "toList": "Go to Browse",
+    "old": "{why}. This is from {when}.",
+    "trouble": {
+      "again": "Try again",
+      "offline": {
+        "title": "No connection to kiln.nexus",
+        "text": "Check your internet connection. Your mods and the game work without it."
+      },
+      "server": {
+        "title": "kiln.nexus has a problem",
+        "text": "It answered with an error. Try again in a few minutes. Your mods and the game work without it."
+      },
+      "closed": {
+        "title": "kiln.nexus isn't open yet",
+        "text": "There is nothing to browse right now. Your mods and the game work as always."
+      },
+      "wait": {
+        "title": "kiln.nexus asks for a short break",
+        "text": "Too many questions came at once. Try again now.",
+        "left": {
+          "one": "Too many questions came at once. You can try again in {count} second.",
+          "other": "Too many questions came at once. You can try again in {count} seconds."
+        }
+      },
+      "odd": {
+        "title": "Kiln can't read the answer",
+        "text": "kiln.nexus sent something this Kiln doesn't understand. Try again, or update Kiln if there is a newer one."
+      },
+      "updateKiln": {
+        "title": "Browse needs a newer Kiln",
+        "text": "kiln.nexus works with Kiln {min} and newer. Update Kiln to look around here."
+      },
+      "notFound": {
+        "title": "This page isn't there",
+        "text": "kiln.nexus has nothing under this name. It may have been renamed."
+      },
+      "gone": {
+        "title": "This one was taken down",
+        "text": "It is no longer on kiln.nexus. If you have it, it stays in your mods."
+      }
+    },
+    "adult": {
+      "chip": "Adult",
+      "hint": "Its makers say it is for adults only."
+    },
+    "channel": {
+      "beta": "Beta",
+      "alpha": "Alpha"
+    },
+    "stat": {
+      "downloads": {
+        "one": "{n} download",
+        "other": "{n} downloads"
+      },
+      "upvotes": {
+        "one": "{n} upvote",
+        "other": "{n} upvotes"
+      },
+      "updated": "Updated {when}"
+    },
+    "do": {
+      "install": "Install",
+      "installed": "Installed",
+      "waiting": "After the game",
+      "update": "Update {version}",
+      "updateKiln": "Update Kiln first",
+      "olderKiln": "Needs an older Kiln",
+      "unchecked": "Couldn't check",
+      "going": "Installing",
+      "goingPct": "Installing {pct}%",
+      "goingAria": "Installing {name}",
+      "bytes": "{done} of {total}",
+      "cancel": "Stop installing",
+      "aria": "{what}: {name}",
+      "hint": {
+        "install": "Add it to {place}",
+        "add": "Already downloaded. Add it to {place}",
+        "elsewhere": {
+          "github": "You have a copy from GitHub. Kiln asks before it takes its place.",
+          "nexus": "You have a copy from Nexus Mods. Kiln asks before it takes its place.",
+          "file": "You have a copy from a file. Kiln asks before it takes its place."
+        },
+        "waiting": "Downloaded. It goes in when the game closes.",
+        "pack": "Comes with the modpack {pack}",
+        "stays": "Stays on {version}, as you chose",
+        "off": "{version} is there, switched off",
+        "installed": "{version} is in {place}",
+        "update": "{place} has {version}",
+        "updateKiln": "{version} needs a newer Kiln",
+        "olderKiln": "It isn't made for your Kiln. Press to see why.",
+        "unchecked": "Kiln couldn't check this mod. Press to ask again."
+      }
+    },
+    "place": {
+      "word": "Adding to",
+      "pick": "Where mods go",
+      "aria": "Adding to {name}. Choose another place",
+      "profiles": "Profiles",
+      "servers": "Servers",
+      "inUse": "In use",
+      "none": "Make a profile first",
+      "silent": "{place} doesn't answer, so Kiln can't say what is on it."
+    },
+    "done": {
+      "server": "{name} is on {server}",
+      "asks": "{name} is downloaded. {server} has a question first.",
+      "look": "Look"
+    },
+    "failed": {
+      "install": "{name} wasn't installed"
+    },
+    "mod": {
+      "tabs": "Parts of this page",
+      "tab": {
+        "about": "Description",
+        "pictures": "Pictures",
+        "versions": "Versions",
+        "changes": "Changelog"
+      },
+      "noVersion": "There is no version to install yet.",
+      "noText": "Its makers haven't written about it yet.",
+      "aside": "Facts about it",
+      "needs": "What it needs",
+      "details": "Details",
+      "runsOn": "Runs on",
+      "version": "Version",
+      "api": "Mod API",
+      "builds": "Game update",
+      "size": "Download",
+      "published": "Published",
+      "updated": "Updated",
+      "licence": "Licence",
+      "makers": "Made by",
+      "links": "Links",
+      "open": "Open on kiln.nexus",
+      "report": "Report",
+      "reportHint": "Opens its page in your browser, where you can report it"
+    },
+    "version": {
+      "here": "You have this",
+      "api": "Mod API {version}",
+      "fits": "Works with your Kiln",
+      "fitsNot": "Not for your Kiln",
+      "fitsUnknown": "Can't tell if it fits",
+      "installAria": "Install {name} {version}"
+    },
+    "older": {
+      "title": "Install the older {version}?",
+      "cancel": "Cancel",
+      "go": "Install {version}",
+      "text": "{place} gets {name} {version}. The newest version is {newest}.",
+      "stay": "Stay on this version",
+      "stayOn": "Kiln leaves it alone until you say otherwise.",
+      "stayOff": "The next update takes it to {newest}.",
+      "later": "Kiln couldn't keep {name} on {version}. After installation, choose \"Stay on {version}\" in its details."
+    },
+    "change": {
+      "unread": "The notes for this version didn't load.",
+      "none": "Its makers wrote nothing about this version."
+    },
+    "need": {
+      "optional": "Optional",
+      "not": "Doesn't work together with it",
+      "byHand": "Get it by hand",
+      "gone": "No longer on kiln.nexus",
+      "along": "Installs along with it"
+    },
+    "link": {
+      "homepage": "Website",
+      "source": "Source code",
+      "issues": "Bug list",
+      "wiki": "Wiki",
+      "discord": "Discord",
+      "donate": "Support the makers"
+    },
+    "pictures": {
+      "nth": "Picture {n}",
+      "back": "Previous picture",
+      "next": "Next picture",
+      "of": "{n} of {count}"
+    },
+    "packs": {
+      "size": {
+        "lt10": "Under 10 mods",
+        "10-30": "10 to 30 mods",
+        "30+": "More than 30 mods"
+      },
+      "sizeTitle": "Size",
+      "server": "Also for servers",
+      "serverHint": "It has what a server needs too",
+      "withServer": "Server too",
+      "tags": "Tags",
+      "sort": {
+        "top": "Most upvoted",
+        "installs": "Most installed",
+        "updated": "Recently updated",
+        "new": "Newest"
+      },
+      "mods": {
+        "one": "{count} mod",
+        "other": "{count} mods"
+      },
+      "nothing": "No modpacks with these filters",
+      "nothingWords": "No modpacks for “{q}”",
+      "look": "Look inside",
+      "have": "Installed",
+      "haveHint": "You have it as {name}",
+      "install": "Install",
+      "newProfile": "It gets a profile of its own. Your others stay as they are.",
+      "modsUnread": "The list of its mods didn't load.",
+      "inside": "What is in it",
+      "all": {
+        "one": "The {count} mod",
+        "other": "All {count} mods"
+      },
+      "putServer": "Put on a server",
+      "showProfile": "Show my profiles"
+    },
+    "add": {
+      "menu": "Add mods",
+      "browse": "Browse mods",
+      "browseHint": "Find and install them here",
+      "file": "Add from a file",
+      "fileHint": "A .kiln, .zip or .dll you downloaded"
+    },
+    "deck": {
+      "search": "Search",
+      "open": "Open",
+      "keyboard": "Steam + X opens the keyboard.",
+      "andStay": "Install and stay on it"
+    },
+    "mine": {
+      "sign": "From kiln.nexus",
+      "signAria": "{name} is from kiln.nexus. Open its page",
+      "open": "Open its page",
+      "versions": "Other versions",
+      "show": "Show in my mods",
+      "showServer": "Show on the server"
+    }
+  }
+}

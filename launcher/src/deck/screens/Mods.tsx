@@ -23,7 +23,7 @@ import type { ModUpdateStatus } from "../../api/updates";
 import { cookAgain } from "../../shell/cook";
 import { BackgroundPrepBanner, useCookingAhead } from "../../shell/cookAhead";
 import { useEnsureProfile } from "../../shell/firstRun";
-import { DeckModUpdate, DeckUpdateButtons, deckHasPage, deckPageActions, deckRowBadge, deckRowWords, useAskedPage, useModInstall, type ModInstall } from "../../modInstall";
+import { DeckModUpdate, DeckUpdateButtons, deckHasPage, deckPageActions, deckRowBadge, deckRowWords, nexusName, useAskedPage, useAskedSite, useFindMods, useModInstall, type ModInstall } from "../../modInstall";
 import { ModIcon, iconRef } from "../../shell/modIcons";
 import { modUpdatesQueryOptions, noticeable, openUpdatePage, statusOf } from "../../shell/modUpdates";
 import { useNewLook } from "../../shell/newLook";
@@ -57,6 +57,7 @@ export default function Mods() {
   const [params] = useSearchParams();
   const newLook = useNewLook();
   const nexusEnabled = useNexusEnabled();
+  const find = useFindMods();
   const { game } = useGame();
   const status = useGameStatus(game?.id);
   const mods = useMods(game);
@@ -250,6 +251,15 @@ export default function Mods() {
   }, [companionMenuKey, mods.loading, companionMenuRow]);
   const detailRow = detailKey ? visibleRows.find((r) => r.key === detailKey) ?? mods.rows.find((r) => r.key === detailKey) ?? null : null;
   useAskedPage((key) => { setDetailKey(key); return true; });
+  useAskedSite((asked) => {
+    const r = mods.rows.find((x) => x.kind === asked.kind && x.id === asked.id);
+    if (!r) return;
+    if (asked.do === "version") { mods.setVersion(r, asked.version, asked.hash); return; }
+    if (running) { toast.info(t("deck.shared.closeGameFirst")); return; }
+    const comp = r.pairedCompanion;
+    setDetailKey(null);
+    setRemoving({ row: r, version: null, companion: comp && removable(comp) ? comp : null });
+  });
   useEffect(() => {
     if (detailKey && !mods.loading && !detailRow) setDetailKey(null);
   }, [detailKey, mods.loading, detailRow]);
@@ -330,12 +340,13 @@ export default function Mods() {
       {game && installed && !mods.error && <DeckUpdateButtons mi={mi} onFocus={() => setFocusKey(null)} />}
       {newLook && game && installed && !mods.error && (
         <div className="deck-places deck-nl-mods-quick" role="group" aria-label={t("deck.app.tabs.addMods")}>
-          <DeckButton id="mods-add-folder" primary={!visibleRows.length && !mods.loading} a={t("common.open")} onClick={() => nav("/deck/add")}>
+          {find && <DeckButton id="mods-find" primary={!visibleRows.length && !mods.loading} a={t("common.open")} onClick={() => nav(find.deck)}>{find.label}</DeckButton>}
+          <DeckButton id="mods-add-folder" primary={!find && !visibleRows.length && !mods.loading} a={t("common.open")} onClick={() => nav("/deck/add")}>
             <span className="deck-btn-inline"><FolderPlus size={18} aria-hidden="true" /><span>{t("newLook.deck.addFromFolder")}</span></span>
           </DeckButton>
           {nexusEnabled && (
             <DeckButton id="mods-browse-catalog" a={t("common.open")} onClick={() => nav("/deck/catalog")}>
-              <span className="deck-btn-inline"><Compass size={18} aria-hidden="true" /><span>{t("newLook.deck.browseCatalog")}</span></span>
+              <span className="deck-btn-inline"><Compass size={18} aria-hidden="true" /><span>{nexusName() ?? t("newLook.deck.browseCatalog")}</span></span>
             </DeckButton>
           )}
           {params.has("filter") && <DeckButton id="clear-filter" onClick={() => nav("/deck/mods")}>{t("deck.mods.showAll")}</DeckButton>}

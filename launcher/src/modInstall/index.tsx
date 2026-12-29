@@ -5,13 +5,23 @@ import type { GameId } from "../api/commands";
 import { t } from "../i18n";
 import type { Distribution } from "../api/commands";
 import { runAutomatic, applyWaitingBeforePlay } from "./flows";
+import { siteT } from "./site/words";
 
 export { DeckAutoUpdateRows, deckHasPage, DeckModUpdate, deckPageActions, deckRowBadge, deckRowWords, DeckUpdateButtons, DeckUpdateList, useAskedPage } from "./DeckUpdates";
 export { ModUpdateHost } from "./Host";
 export { historyItems, UpdateAll, UpdateNews } from "./ListStrip";
+export { packUndoError } from "./words";
+export { packAdultLabel, packLinkedError, packLinkedLine, packLinkedProblem, packLinkedWhy } from "./site/packWords";
+export {
+  creditOnPage, fixedLinks, notLinks, PackCreditByPage, PackCreditOnPage, PackLinkAll, PackLinkCell, PackLinkColumn, PackLinkPublish, PackLinkSource, packRefusal,
+  PackRefusalBanner, packRefusalFix, usePackLinks, type PackFix, type PackLinks, type PackRefusal,
+} from "./site/PackStudio";
 export { BackAfterFailure, DetailsUpdate, RowUpdate, rowButton, rowSays } from "./RowUpdate";
+export { useAskedSite } from "./site/Notes";
+export { AddMenu, deckRoutes, moreDeckTabs, morePages, nexusName, pageRoutes, useFindMods, usePageHere } from "./site/browse/door";
+export { ModName, RowHome } from "./site/browse/Mine";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
-export { rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall } from "./Server";
+export { rentedCheck, rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall } from "./Server";
 /** The Deck's daily check: that UI had none before mods could be updated in it. */
 export { ModUpdatesWatcher as DeckUpdatesWatcher } from "../shell/modUpdates";
 export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";
@@ -19,8 +29,15 @@ export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";
 /** Play's first step (shell/play.ts): what waited for the game goes in. */
 export const beforePlay = (gameId: GameId, qc?: QueryClient) => applyWaitingBeforePlay(gameId, qc);
 
+/** Under "Count my installs" (pages/settings/searchIndex.ts). `site`: the site is in the build, so mods are counted
+ *  too. */
+export const statsHint = (site: boolean) => (site ? siteT("settings.statsHint") : t("crucible.settings.statsHint"));
+
 /** After the daily check (shell/modUpdates.tsx). */
 export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
+
+/** The name of a mod's source when it is the site's (shell/modUpdates.tsx: the source dialog). */
+export const siteName = (source: { provider: string }) => (source.provider === "catalog" ? "kiln.nexus" : null);
 
 /** Under "3 mods have an update" after a check (shell/modUpdates.tsx). */
 export const foundDetail = () => t("modInstall.toast.found");

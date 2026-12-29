@@ -14,6 +14,9 @@ import { Frame } from "./Frame";
 import { cancelWaiting, cancelWork, closeWindow, goBack, notUpdated, openWindow, refresh, runPlan, sayResult, updateMany, updateNow, useModInstallStore,
   type Ended, type Win, type Work } from "./flows";
 import { blockedSentence, failedSentence, isQuestion, planReasons, plainNotes, questionAbout, serverError } from "./words";
+import { forSite, groupNeedsYes, SiteGroupNotes } from "./site/Plan";
+import { needsYes } from "./site/types";
+import { useSiteT } from "./site/words";
 
 type UpdateWin = Extract<Win, { kind: "update" }>;
 
@@ -48,6 +51,8 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   const [plan, setPlan] = useState<Plan | null>(win.plan ?? null);
   const [error, setError] = useState<string | null>(null);
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  /** Groups the player said yes to: a new owner or another source goes in only then. */
+  const [said, setSaid] = useState<ReadonlySet<string>>(new Set());
   const pressed = useRef(false);
 
   const load = useCallback(async () => {
@@ -63,7 +68,8 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   }, [at, mods, t]);
   useEffect(() => { if (!win.plan) void load(); }, [win, load]);
 
-  const chosen = plan?.groups.filter((g) => !off.has(g.id)) ?? [];
+  const waitsForYes = (g: Group) => groupNeedsYes(g) && !said.has(g.id);
+  const chosen = plan?.groups.filter((g) => !off.has(g.id) && !waitsForYes(g)) ?? [];
   const count = chosen.reduce((n, g) => n + g.mods.length, 0);
   const names = plan?.groups.flatMap((g) => g.mods).find((m) => keyOf(m) === single)?.name
     ?? plan?.blocked.find((b) => keyOf(b) === single)?.name;
@@ -73,11 +79,13 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
     if (!plan || pressed.current) return;
     pressed.current = true;
     const groups = chosen.map((g) => g.id);
+    // the engine takes a new owner only with the yes on the mod
+    const answered = said.size ? { ...plan, groups: plan.groups.map((g) => (said.has(g.id) ? { ...g, mods: g.mods.map((m) => (needsYes(m) ? { ...m, confirmed: true } : m)) } : g)) } : plan;
     if (mods) {
       // the window goes, the rows say what happens, and a message says how it ended
       closeWindow();
-      void updateNow(qc, at, plan, groups);
-    } else void updateMany(qc, at, plan, groups);
+      void updateNow(qc, at, answered, groups);
+    } else void updateMany(qc, at, answered, groups);
   };
 
   // a mod that is current, stays or was gone back from is not news here; asked about on its own, it says why
@@ -90,7 +98,8 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
   const unknownMods = unknown.reduce((n, g) => n + g.mods.filter((m) => m.fit === "unknown").length, 0);
   const footer = (
     <>
-      <Button variant="ghost" onClick={closeWindow}>{plan && plan.groups.length ? t("common.cancel") : t("common.close")}</Button>
+      {/* (while a new owner is asked about and nothing else is there to update, the start is here) */}
+      <Button variant="ghost" data-deck-autofocus={!count && plan?.groups.some(waitsForYes) ? "" : undefined} onClick={closeWindow}>{plan && plan.groups.length ? t("common.cancel") : t("common.close")}</Button>
       {error && <Button data-deck-autofocus="" onClick={() => void load()}>{t("modInstall.tryAgain")}</Button>}
       {plan && plan.groups.length > 0 && (
         <Button variant="primary" data-testid="update-go" disabled={!count} onClick={update}>
@@ -125,7 +134,8 @@ function PlanView({ win, sourceMoved }: { win: UpdateWin; sourceMoved: SourceMov
             {plan.groups.length > 0 && (
               <ul className="k-mi-list">
                 {plan.groups.map((g) => (
-                  <PlanGroup key={g.id} group={g} choose={!single} server={server} keepsNone={plan.keepsNone} on={!off.has(g.id)}
+                  <PlanGroup key={g.id} group={g} choose={!single} server={server} keepsNone={plan.keepsNone} on={!off.has(g.id) && !waitsForYes(g)} locked={waitsForYes(g)}
+                     said={said.has(g.id)} onYes={() => setSaid((s) => new Set([...s, g.id]))}
                     onChange={(on) => setOff((s) => { const n = new Set(s); if (on) n.delete(g.id); else n.add(g.id); return n; })} />
                 ))}
               </ul>
@@ -193,12 +203,15 @@ function Notes({ notes, version, open }: { notes: string; version: string; open:
   return open ? <div className="k-mi-notes-in">{text}</div> : <details className="k-mi-notes-in"><summary className="k-link" data-deck-focus="">{title}</summary>{text}</details>;
 }
 
-function PlanGroup({ group, choose, server, keepsNone, on, onChange }: { group: Group; choose: boolean; server: boolean; keepsNone: boolean; on: boolean; onChange: (on: boolean) => void }) {
+function PlanGroup({ group, choose, server, keepsNone, on, locked, said, onYes, onChange }: {
+  group: Group; choose: boolean; server: boolean; keepsNone: boolean; on: boolean; locked: boolean; said: boolean; onYes: () => void; onChange: (on: boolean) => void;
+}) {
   const t = useT();
+  const site = useSiteT();
   const names = group.mods.map((m) => m.name).join(", ");
   return (
-    <li className={"k-mi-item" + (choose ? " choose" : "") + (on ? "" : " off")} data-testid="update-group">
-      {choose && <Toggle checked={on} onChange={onChange} aria-label={t("modInstall.window.include", { name: names })} />}
+    <li className={"k-mi-item" + (choose ? " choose" : "") + (on || locked ? "" : " off")} data-testid="update-group">
+      {choose && <Toggle checked={on} disabled={locked} onChange={onChange} aria-label={t("modInstall.window.include", { name: names })} />}
       <div className="k-mi-mods">
         {group.mods.map((m) => (
           <div key={keyOf(m)} className="k-mi-mod">
@@ -210,7 +223,8 @@ function PlanGroup({ group, choose, server, keepsNone, on, onChange }: { group: 
             <p className="k-hint">
               {[m.size ? t("modInstall.window.size", { size: fmtBytes(m.size) }) : "",
                 m.published ? t("modInstall.window.published", { date: fmtDay(m.published) }) : "",
-                m.source.provider === "crucible" && m.source.packName ? t("modInstall.window.fromPack", { pack: m.source.packName }) : ""].filter(Boolean).join(" · ")}
+                m.source.provider === "crucible" && m.source.packName ? t("modInstall.window.fromPack", { pack: m.source.packName }) : "",
+                m.source.provider === "catalog" ? site("from") : ""].filter(Boolean).join(" · ")}
             </p>
             {planReasons(t, m, server).map((r) => <p key={r} className="k-mi-note warn">{r}</p>)}
             {!choose && m.fit === "unknown" && !keepsNone && <p className="k-mi-note">{t("modInstall.ask.canGoBack", { from: m.from.version })}</p>}
@@ -219,6 +233,7 @@ function PlanGroup({ group, choose, server, keepsNone, on, onChange }: { group: 
           </div>
         ))}
         {group.mods.length > 1 && <p className="k-mi-note">{t("modInstall.ask.together")}</p>}
+        <SiteGroupNotes group={group} said={said} onYes={onYes} />
       </div>
     </li>
   );
@@ -232,6 +247,7 @@ const without = (result: Ended, gone: Outcome): Ended => ({ ...result, outcomes:
  *  thing at a time: while one is tried again the other buttons wait. */
 function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: number; result: Ended; sourceMoved: SourceMoved }) {
   const t = useT();
+  const site = useSiteT();
   const qc = useQueryClient();
   const { at, plan } = win;
   const server = !!serverOf(at.profile);
@@ -267,7 +283,7 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
     if (!(await at.flush())) return;
     const fresh = await api.plan(at.gameId, at.profile, f.mods, [...agreed.current]);
     for (const m of plan?.groups.flatMap((g) => g.mods) ?? []) for (const r of planReasons(t, m, server)) told.current.add(r);
-    if (fresh.groups.flatMap((g) => g.mods).some((m) => planReasons(t, m, server).some((r) => !told.current.has(r)))) {
+    if (fresh.groups.some(groupNeedsYes) || fresh.groups.flatMap((g) => g.mods).some((m) => planReasons(t, m, server).some((r) => !told.current.has(r)))) {
       openWindow({ kind: "update", at, mods: f.mods, plan: fresh });
       return;
     }
@@ -343,8 +359,8 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
             {r.brings.length > 0 && <p>{t("modInstall.ask.brings", nameOfMods(r))}</p>}
             {r.joins?.map((j) => (
               <div key={j.id}>
-                <p className="k-mi-head">{joinTitle(t, j.name, j.world)}</p>
-                <p>{joinText(j.what, j.whatIn)}</p>
+                <p className="k-mi-head">{j.costs ? t("servers.mods.ask.costsTitle", { name: j.name }) : joinTitle(t, j.name, j.world)}</p>
+                <p>{j.costs ? t("servers.mods.ask.costsText") : joinText(j.what, j.whatIn)}</p>
               </div>
             ))}
             <div className="k-mi-actions">
@@ -368,7 +384,9 @@ function ResultView({ win, seq, result, sourceMoved }: { win: UpdateWin; seq: nu
                     {said.detail && <p className="k-hint">{said.detail}</p>}
                     <div className="k-mi-actions">
                       {retry && <Button size="s" data-deck-autofocus="" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{t("modInstall.tryAgain")}</Button>}
-                      {asks && <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>}
+                      {asks && (forSite(f)
+                        ? <Button size="s" data-testid="result-look" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, null)}>{site("owner.look")}</Button>
+                        : <Button size="s" loading={busy === f.group} disabled={waits(f.group)} onClick={() => void again(f, questionAbout(f))}>{t("modInstall.result.updateAnyway")}</Button>)}
                       {f.kiln && (
                         <BlockedActions at={at} blocked={{ kind: "kiln", id: f.group, name: f.names.join(", "), version: null, why: "needs-newer-kiln", message: "", api: f.api, pageUrl: null, kiln: f.kiln }} />
                       )}

@@ -67,6 +67,8 @@ pub enum Rule {
     NotChecked,
     /// The version is a higher one, not the same one published again.
     SameVersion,
+    /// It is a release, not a beta.
+    Beta,
     /// The new version loads here.
     NotCompatible,
     /// It comes from where the installed copy came from.
@@ -137,6 +139,7 @@ pub struct Facts {
     /// When the last successful check answered. None: never, or a later try failed.
     pub checked_at: Option<i64>,
     pub new_upload: bool,
+    pub beta: bool,
     pub fit: Compatibility,
     pub source: Match,
     pub owner: Match,
@@ -169,7 +172,7 @@ impl Facts {
 impl Rule {
     /// Every rule, in the order a player is told them: what they decided, what is in the way now, then what is the
     /// matter with the new version.
-    pub const ALL: [Rule; 25] = [
+    pub const ALL: [Rule; 26] = [
         Rule::SwitchedOff,
         Rule::NotChosen,
         Rule::ServerBound,
@@ -181,6 +184,7 @@ impl Rule {
         Rule::Busy,
         Rule::NotChecked,
         Rule::SameVersion,
+        Rule::Beta,
         Rule::NotCompatible,
         Rule::OtherSource,
         Rule::OtherOwner,
@@ -211,6 +215,7 @@ impl Rule {
             Rule::Busy => !f.busy,
             Rule::NotChecked => f.checked_at.is_some_and(|at| at <= f.now + CLOCK_SKEW_SECS && f.now - at <= super::STALE_AFTER_SECS),
             Rule::SameVersion => !f.new_upload,
+            Rule::Beta => !f.beta,
             Rule::NotCompatible => f.fit == Compatibility::Compatible,
             Rule::OtherSource => f.source == Match::Same,
             Rule::OtherOwner => f.owner == Match::Same,
@@ -275,6 +280,26 @@ pub(crate) fn owner_of(s: &SourceIdentity) -> (Provider, &str) {
     let mut parts = s.destination.split('/');
     let owner = if s.provider == Provider::Nexus { parts.nth(1) } else { parts.next() };
     (s.provider, owner.unwrap_or_default())
+}
+
+/// What the site itself says of a version of one of its projects stands for the comparisons other sources need: whose
+/// the project is, where the copy came from, and how long the version has been out by the site's own clock.
+#[cfg(feature = "catalog")]
+pub(crate) fn of_site(f: &mut Facts, m: &PlanMod) {
+    let apply::Source::Catalog { beta, signed, same_source, owner_changed, .. } = &m.source else { return };
+    f.beta = *beta;
+    let matched = |known: Option<bool>| match known {
+        Some(true) => Match::Same,
+        Some(false) => Match::Different,
+        None => Match::Unknown,
+    };
+    f.source = matched(*same_source);
+    f.owner = matched(owner_changed.map(|changed| !changed));
+    // The list the version was found in says when it was signed, so the version is at least `signed - published` old,
+    // whatever this PC's clock says. A list from the future says the clock is wrong.
+    let age = f.published.map(|p| (*signed - p).max(0));
+    f.published = age.map(|a| f.now - a);
+    f.server_time = Some(if *signed > f.now + CLOCK_SKEW_SECS { *signed } else { f.now });
 }
 
 // ------------------------------------------------------------------------------------------------ what a pass keeps
@@ -526,7 +551,8 @@ impl Judge<'_> {
         let new = status.and_then(checked_source);
         let old = came_from(self.dirs, &self.receipts, &m.from);
         let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
-        Facts {
+        #[allow(unused_mut)] // only the site's facts change them
+        let mut facts = Facts {
             scope: Scope::Profile { server_bound: self.plan.server_bound
                 || crate::profile::get(self.dirs, self.pass.profile).is_ok_and(|p| p.server.is_some()) },
             switched_on: self.choices.automatic,
@@ -538,6 +564,7 @@ impl Judge<'_> {
             busy: (self.pass.busy)(),
             checked_at: status.filter(|s| !s.stale).and_then(|s| s.checked_at.as_deref()).and_then(parse_rfc3339),
             new_upload: status.is_some_and(|s| s.state == UpdateState::NewUpload),
+            beta: false,
             fit: m.fit,
             source: same(old.as_ref(), new.as_ref()),
             owner: same(old.as_ref().map(owner_of), new.as_ref().map(owner_of)),
@@ -551,7 +578,10 @@ impl Judge<'_> {
             first_seen: known.map(|k| k.first_seen),
             group_waits: false,
             download: None,
-        }
+        };
+        #[cfg(feature = "catalog")]
+        of_site(&mut facts, m);
+        facts
     }
 
     /// The facts once the download is there. A date remembered from an earlier pass counts only for the very copy
@@ -572,7 +602,7 @@ impl Judge<'_> {
     fn judge(&self, ready: &Ready) -> Vec<(&PlanMod, Vec<Rule>)> {
         let planned: Vec<_> = ready.mods.iter()
             .filter_map(|r| self.plan.groups.iter().flat_map(|g| &g.mods).find(|m| m.kind == r.kind && m.id == r.id).map(|m| (m, r))).collect();
-        let brings_another = planned.len() < ready.mods.len() || planned.iter().any(|(_, r)| r.switch_on);
+        let brings_another = planned.len() < ready.mods.len() || planned.iter().any(|(_, r)| r.switch_on) || !ready.leaving.is_empty();
         planned.into_iter().map(|(m, r)| (m, waits_for(&self.downloaded(m, &r.to, brings_another)))).collect()
     }
 
@@ -603,14 +633,35 @@ impl Judge<'_> {
     }
 }
 
+/// The source is asked about this very mod, by its name, when its update is planned. The pass does that only for the
+/// mods set to Automatic and what goes with them.
+pub(crate) fn by_name(s: &ModUpdateStatus) -> bool {
+    #[cfg(feature = "catalog")]
+    {
+        s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog)
+    }
+    #[cfg(not(feature = "catalog"))]
+    {
+        let _ = s;
+        false
+    }
+}
+
+/// `s` needs one of `chosen`, or one of them needs it.
+pub(crate) fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
+    let needs = |a: &LibraryRef, b: &LibraryRef| a.kind == b.kind && apply::needs(dirs, a).iter().any(|(id, _)| *id == b.id);
+    chosen.any(|c| needs(&c.library_ref, &s.library_ref) || needs(&s.library_ref, &c.library_ref))
+}
+
 fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress,
             report: &mut Report) -> Result<()> {
     let choices = choice::load(dirs).choices;
     let chosen = |s: &ModUpdateStatus| choices.of(s.library_ref.kind, &s.library_ref.id) == Choice::Automatic;
     // Every newer version, so the plan sees what goes together; and a chosen mod whose newer version the Library
     // already has (a pass that was interrupted after its download).
+    let asked = |s: &ModUpdateStatus| chosen(s) || !by_name(s) || goes_with(dirs, s, statuses.iter().filter(|c| chosen(c)));
     let wanted: Vec<Wanted> = statuses.iter()
-        .filter(|s| matches!(s.state, UpdateState::Available | UpdateState::NewUpload) || (s.state == UpdateState::Current && chosen(s)))
+        .filter(|s| (matches!(s.state, UpdateState::Available | UpdateState::NewUpload) && asked(s)) || (s.state == UpdateState::Current && chosen(s)))
         .map(|s| Wanted { status: s.clone(), confirmed: false })
         .collect();
     if !choices.automatic || !wanted.iter().any(|w| chosen(&w.status)) {
@@ -645,7 +696,11 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
     }
     let mut eligible = Vec::new();
     for g in &plan.groups {
-        let judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
+        let mut judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
+        // the plan says already that mods come or go with it: nothing is downloaded to find that out
+        if !g.brings.is_empty() || !g.leaves.is_empty() {
+            judged.iter_mut().filter(|(_, rules)| !rules.contains(&Rule::BringsAnother)).for_each(|(_, rules)| rules.push(Rule::BringsAnother));
+        }
         // a group no rule is against is one the player chose as a whole (Rule::NotChosen)
         if !judge.hold(&judged, report) {
             eligible.push(g.id.clone());
@@ -657,9 +712,14 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
 
     let fetched = updates.fetch(&plan, &eligible, progress)?;
     for failed in &fetched.failed {
-        let other_authors = failed.error.detail.as_ref().is_some_and(|d| d["reason"] == "authors");
-        if let Some(g) = plan.groups.iter().find(|g| g.id == failed.group).filter(|_| other_authors) {
-            report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, vec![Rule::OtherAuthor], None)));
+        let asks = failed.error.detail.as_ref().and_then(|d| match d["reason"].as_str()? {
+            "authors" => Some(Rule::OtherAuthor),
+            // it changed hands between the plan and the download
+            "new-owner" => Some(Rule::OtherOwner),
+            _ => None,
+        });
+        if let Some((g, rule)) = plan.groups.iter().find(|g| g.id == failed.group).zip(asks) {
+            report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, vec![rule], None)));
         } else {
             crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", failed.names.join(", "), failed.error.message));
         }

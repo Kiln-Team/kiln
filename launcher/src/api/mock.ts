@@ -30,7 +30,7 @@ import type { DuplicateSpec, ServerAddItem, ServerAddPlan, ServerAddResult } fro
 import { communityMockHandlers, communityMockHooks } from "./mockCommunity";
 import { mockReportContents } from "./mockReport";
 import { updatesMockHandlers } from "./mockUpdates";
-import { installMockHandlers } from "../modInstall/mock";
+import { installMockHandlers, packMockHandlers } from "../modInstall/mock";
 import { MOCK_PREVIEW, vendorMockHandlers } from "./mockVendor";
 import { trayMockHandlers, trayMockHooks } from "./mockTray";
 import { mcpMockHandlers } from "./mockMcp";
@@ -4667,6 +4667,7 @@ Object.assign(handlers, crucibleMockHandlers({ handlers, emit: mockEmit, startTa
   rentedMods: (sid) => rentedMock.get(sid)?.mods.map((m) => ({ ...m })) ?? null }));
 // Pack Studio (./mockStudio.ts, `?studio=` flags): a pack source "Ember run" from the profile of that name
 Object.assign(handlers, studioMockHandlers({ handlers, startTask, profiles, library, slug, activate, seeded: !FRESH }));
+Object.assign(handlers, packMockHandlers(handlers));
 // the save editor: synthetic character saves in memory, or a local fixture with ?editor=fixture (mockEditor.ts). Loaded
 // at the first editor command: its saves bring hash and buffer code no other page of the mock needs, and loading that
 // with the mock made every first page of a cold dev server slower

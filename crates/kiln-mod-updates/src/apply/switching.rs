@@ -7,7 +7,7 @@
 
 use super::download::{self, changed};
 use super::env::{self, in_library, is};
-use super::{Ctx, Failed, Outcome, Plan, Ready, ReadyMod, Switched};
+use super::{Ctx, Failed, LeavingMod, Outcome, Plan, Ready, ReadyMod, Switched};
 use crate::library::LibraryRef;
 use crate::paths::DataDirs;
 use crate::profile::{Profile, ProfileMod};
@@ -157,12 +157,20 @@ fn unqueue(dirs: &DataDirs, ready: &Ready) -> Result<()> {
     if queue.groups.len() == had { Ok(()) } else { save_queue(dirs, &queue) }
 }
 
-/// The profile and the new version of every mod that waits, or whose switch a crash cut off. Changes nothing, and fails
-/// on a file it cannot read.
+/// The new version of every mod that waits, or whose switch a crash cut off, and what an update took out of a profile
+/// and Undo puts back: each with who needs it. Changes nothing, and fails on a file it cannot read.
 pub(super) fn needed(dirs: &DataDirs) -> Result<Vec<(String, LibraryRef)>> {
     let waiting = crate::util::read_json::<Queue>(&file(dirs, QUEUE_FILE))?.map(|q| q.groups).unwrap_or_default();
     let cut_off = crate::util::read_json::<Journal>(&file(dirs, JOURNAL_FILE))?.map(|j| j.ready);
-    Ok(waiting.into_iter().chain(cut_off).flat_map(|r| r.mods.into_iter().map(move |m| (r.profile.clone(), m.to))).collect())
+    let mut out: Vec<(String, LibraryRef)> = waiting.into_iter().chain(cut_off)
+        .flat_map(|r| r.mods.into_iter().map(move |m| (format!("{} (waiting update)", r.profile), m.to))).collect();
+    // (the earlier version of a mod that stayed is crate::kept's to keep)
+    if crate::kept::keep_count(dirs) > 0 {
+        out.extend(history::kept_out(dirs)?.into_iter().map(|(profile, r)| (format!("{profile} (undo)"), r)));
+    }
+    // (a server keeps its ways back whatever Settings says of earlier versions)
+    out.extend(super::server::kept_out(dirs)?.into_iter().map(|(server, r)| (format!("{server} (undo)"), r)));
+    Ok(out)
 }
 
 pub(super) fn queued(dirs: &DataDirs) -> Result<Vec<Ready>> {
@@ -197,9 +205,20 @@ fn profile_of(dirs: &DataDirs, ready: &Ready) -> Result<Option<Profile>> {
     }
 }
 
-/// The profile already has what the group brings.
+/// The profile already has what the group brings, and not what it takes out.
 fn done(profile: &Profile, ready: &Ready) -> bool {
     ready.mods.iter().all(|m| entry(profile, m).is_some_and(|e| is(e, &m.to) && (e.enabled || !m.switch_on)))
+        && ready.leaving.iter().all(|gone| there(profile, gone).is_none())
+}
+
+/// The profile's entry of a mod the group takes out.
+fn there<'a>(profile: &'a Profile, gone: &LeavingMod) -> Option<&'a ProfileMod> {
+    profile.mods.list(gone.kind).iter().find(|x| x.id == gone.id)
+}
+
+/// Every mod the group is about is in the profile as it was when the group was downloaded.
+fn as_before(profile: &Profile, ready: &Ready) -> bool {
+    ready.mods.iter().all(|m| untouched(profile, m)) && ready.leaving.iter().all(|gone| there(profile, gone).is_none_or(|e| is(e, &gone.from)))
 }
 
 /// The mod is in the profile as it was when the group was downloaded.
@@ -269,8 +288,11 @@ fn attempt(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Done> {
             return no(ErrorCode::Conflict, format!("The downloaded {} {} is no longer in the Library. Update again.", m.name, m.to.version));
         }
     }
+    if let Some(gone) = ready.leaving.iter().find(|gone| there(&profile, gone).is_some_and(|e| !is(e, &gone.from))) {
+        return no(ErrorCode::Conflict, format!("{} changed since the update was downloaded. Check for updates again.", gone.name));
+    }
     let games = env::games(ctx, &profile.id)?;
-    if let Some((error, api)) = download::obstacle(ctx, &games, &profile, &ready.mods)? {
+    if let Some((error, api)) = download::obstacle(ctx, &games, &profile, &ready.mods, &ready.leaving)? {
         return Ok(Done::Outcome(failed(ready, error, api)));
     }
     let changes: Vec<Change> = ready.mods.iter()
@@ -299,7 +321,7 @@ fn attempt(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Done> {
         return Err(e);
     }
     crash_point(Step::Journaled);
-    let after = changed(&profile, &ready.mods);
+    let after = changed(&profile, &ready.mods, &ready.leaving);
     let prepared = crate::kept::prepare_saved(ctx.dirs, &profile, &after);
     crash_point(Step::KeptPrepared);
     if let Err(e) = crate::profile::save(ctx.dirs, &after) {
@@ -314,14 +336,14 @@ fn attempt(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Done> {
     switched.notes.extend(journal.taken.notes.iter().cloned());
     crash_point(Step::Committed);
     switched.history = history;
-    if let Err(e) = finish(ctx.dirs, &journal) {
+    if let Err(e) = finish(ctx.dirs, &journal, &mut switched.notes) {
         switched.notes.push(format!("The update is in, but Kiln couldn't write it down yet: {}", e.message));
     }
     Ok(Done::Saved(switched))
 }
 
 /// The history entry, the queue and the journal of a saved switch. What fails stays in the journal for [`recover`].
-fn finish(dirs: &DataDirs, journal: &Journal) -> Result<()> {
+fn finish(dirs: &DataDirs, journal: &Journal, _notes: &mut Vec<String>) -> Result<()> {
     let entry = history::Entry {
         id: journal.history,
         at: crate::util::now_rfc3339(),
@@ -331,11 +353,29 @@ fn finish(dirs: &DataDirs, journal: &Journal) -> Result<()> {
         changes: journal.changes.clone(),
         added: journal.added.clone(),
         switched_on: journal.switched_on.clone(),
+        removed: journal.ready.leaving.clone(),
         taken: journal.taken.clone(),
         notes: journal.ready.notes.iter().chain(&journal.taken.notes).cloned().collect(),
         undone: false,
     };
     history::record(dirs, entry)?;
+    // This also runs on recovery after the profile save. A canceled or refused group never reaches it.
+    #[cfg(feature = "catalog")]
+    if journal.ready.from_site.iter().any(|v| v.stay) {
+        let ledger = crate::crucible::site::updates::ledger::Ledger::read(dirs);
+        let mut keep = Vec::new();
+        for v in journal.ready.from_site.iter().filter(|v| v.stay) {
+            for m in &journal.ready.mods {
+                if ledger.of(&m.to).is_some_and(|c| c.project == v.project && c.is(&v.version_id)) {
+                    keep.push((m.kind, m.id.clone()));
+                }
+            }
+        }
+        // A settings failure must not strand the journal and block every later update.
+        if keep.is_empty() || choice::set_mods(dirs, &keep, choice::Choice::Stay).is_err() {
+            _notes.push("Kiln couldn't save the update choice. Choose Stay in Mods.".into());
+        }
+    }
     crash_point(Step::Recorded);
     unqueue(dirs, &journal.ready)?;
     crash_point(Step::Unqueued);
@@ -356,10 +396,47 @@ fn activated(dirs: &DataDirs, done: Done, progress: &mut dyn Progress) -> Outcom
     }
 }
 
+/// What of the group came from the site is asked about again: a version pulled since it was downloaded does not go in.
+pub(super) fn still_offered(ctx: &Ctx, ready: &Ready) -> Result<()> {
+    if ready.from_site.is_empty() {
+        return Ok(());
+    }
+    #[cfg(feature = "catalog")]
+    if let Some(site) = ctx.site {
+        return site.check_again(ready);
+    }
+    let _ = ctx;
+    // (not a code that takes it off the waiting list: it waits for a Kiln that can ask)
+    Err(Error::new(ErrorCode::Network, "This Kiln can't ask the mod's site about this update, so it waits."))
+}
+
+/// Tells the site's client what went in.
+pub(super) fn went_in(ctx: &Ctx, ready: &Ready, outcome: &Outcome) {
+    #[cfg(feature = "catalog")]
+    if let Some(site) = ctx.site
+        && !ready.from_site.is_empty()
+        && matches!(outcome, Outcome::Updated(s) if s.history > 0)
+    {
+        site.switched(ready);
+    }
+    #[cfg(not(feature = "catalog"))]
+    let _ = (ctx, ready, outcome);
+}
+
 pub(super) fn switch(ctx: &Ctx, ready: &Ready, queue: bool) -> Result<Outcome> {
     recover(ctx)?;
+    if let Err(e) = still_offered(ctx, ready) {
+        // one that was pulled never goes in: it stops waiting, if it did
+        if e.code == ErrorCode::Refused {
+            let _quick = crate::quick::hold(ctx.dirs)?;
+            unqueue(ctx.dirs, ready)?;
+        }
+        return Ok(failed(ready, e, None));
+    }
     let done = attempt(ctx, ready, queue)?;
-    Ok(activated(ctx.dirs, done, &mut NoProgress))
+    let outcome = activated(ctx.dirs, done, &mut NoProgress);
+    went_in(ctx, ready, &outcome);
+    Ok(outcome)
 }
 
 pub(super) fn switch_each(ctx: &Ctx, ready: &[Ready], progress: &mut dyn Progress) -> Vec<Outcome> {
@@ -386,15 +463,19 @@ pub(super) fn apply_queued(ctx: &Ctx, profile: Option<&str>) -> Result<Vec<Outco
         if env::running(ctx, &ready.profile).is_ok_and(|g| g.is_some()) {
             continue;
         }
-        let done = match attempt(ctx, &ready, true) {
-            Ok(done) => done,
-            // the data folder: this one waits on, and what went in before it is still told
-            Err(e) => {
-                out.push(failed(&ready, e, None));
-                continue;
-            }
+        let done = match still_offered(ctx, &ready) {
+            Ok(()) => match attempt(ctx, &ready, true) {
+                Ok(done) => done,
+                // the data folder: this one waits on, and what went in before it is still told
+                Err(e) => {
+                    out.push(failed(&ready, e, None));
+                    continue;
+                }
+            },
+            Err(e) => Done::Outcome(failed(&ready, e, None)),
         };
         let outcome = activated(ctx.dirs, done, &mut NoProgress);
+        went_in(ctx, &ready, &outcome);
         // what can never go in stops waiting; a disk that failed is tried again at the next Play
         if let Outcome::Failed(f) = &outcome
             && matches!(f.error.code, ErrorCode::Conflict | ErrorCode::Refused | ErrorCode::Unsupported | ErrorCode::NotFound)
@@ -418,12 +499,13 @@ pub(super) fn recover(ctx: &Ctx) -> Result<Vec<String>> {
         match profile_of(ctx.dirs, &journal.ready)? {
             Some(p) if done(&p, &journal.ready) => {
                 // no other switch before this one is written down: it would take the journal's place
-                finish(ctx.dirs, &journal).map_err(|e| Error::new(e.code,
+                let mut notes = vec![format!("Kiln finished updating {list}.")];
+                finish(ctx.dirs, &journal, &mut notes).map_err(|e| Error::new(e.code,
                     format!("The update of {list} is in, but Kiln couldn't write it down yet, so it can't start another one: {}", e.message)))?;
-                (vec![format!("Kiln finished updating {list}.")], Some((p.id, journal.history)))
+                (notes, Some((p.id, journal.history)))
             }
             // its mods are neither as before nor as after: whoever changed them since had a reason, and the copy stays
-            Some(p) if !journal.ready.mods.iter().all(|m| untouched(&p, m)) => {
+            Some(p) if !as_before(&p, &journal.ready) => {
                 remove(ctx.dirs, JOURNAL_FILE)?;
                 (vec![format!("The update of {list} was cut off, and its mods were changed since. They stay as they are now.")], None)
             }

@@ -12,6 +12,8 @@ import { BlockedActions } from "./BlockedActions";
 import { closeWindow, sayNews, useModInstallStore, type Win } from "./flows";
 import { Frame } from "./Frame";
 import { HistoryWindow } from "./HistoryWindow";
+import { InstallHost } from "./site/InstallWindow";
+import { MatchWindow } from "./site/MatchWindow";
 import { ServerBackWindow } from "./Server";
 import { UndoWindow } from "./UndoWindow";
 import { UpdateWindow } from "./UpdateWindow";
@@ -61,20 +63,26 @@ function Direct() {
     last.current = win;
   }, [win]);
 
-  if (!win) return null;
-  const sourceMoved = (b: Blocked) => !!updates.data?.mods.some((s) => keyOf({ kind: s.libraryRef.kind, id: s.libraryRef.id }) === keyOf(b) && s.reason === "source_conflict");
-  if (win.kind === "update") return <UpdateWindow key={seq} seq={seq} win={win} sourceMoved={sourceMoved} />;
-  if (win.kind === "undo") return <UndoWindow key={seq} win={win} />;
-  if (win.kind === "history") return <HistoryWindow key={seq} win={win} />;
-  if (win.kind === "server-back") return <ServerBackWindow key={seq} win={win} />;
-  const b = win.blocked;
-  return (
-    <Frame onClose={closeWindow} title={t("modInstall.window.titleOne", { name: b.name })} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
-      <div className="k-mi" data-testid="kiln-window">
-        <p>{blockedSentence(t, b)}</p>
-        {!b.kiln && <p className="k-mi-note warn">{t("modInstall.noKilnYet")}</p>}
-        <BlockedActions at={win.at} blocked={b} />
-      </div>
-    </Frame>
-  );
+  // (the window of a mod's link stands beside this launcher's own windows)
+  return <><InstallHost />{open()}</>;
+
+  function open() {
+    if (!win) return null;
+    const sourceMoved = (b: Blocked) => !!updates.data?.mods.some((s) => keyOf({ kind: s.libraryRef.kind, id: s.libraryRef.id }) === keyOf(b) && s.reason === "source_conflict");
+    if (win.kind === "update") return <UpdateWindow key={seq} seq={seq} win={win} sourceMoved={sourceMoved} />;
+    if (win.kind === "undo") return <UndoWindow key={seq} win={win} />;
+    if (win.kind === "history") return <HistoryWindow key={seq} win={win} />;
+    if (win.kind === "match") return <MatchWindow key={seq} win={win} />;
+    if (win.kind === "server-back") return <ServerBackWindow key={seq} win={win} />;
+    const b = win.blocked;
+    return (
+      <Frame onClose={closeWindow} title={t("modInstall.window.titleOne", { name: b.name })} footer={<Button onClick={closeWindow}>{t("common.close")}</Button>}>
+        <div className="k-mi" data-testid="kiln-window">
+          <p>{blockedSentence(t, b)}</p>
+          {!b.kiln && <p className="k-mi-note warn">{t("modInstall.noKilnYet")}</p>}
+          <BlockedActions at={win.at} blocked={b} />
+        </div>
+      </Frame>
+    );
+  }
 }

@@ -13,6 +13,15 @@
 //! | `choice` | what the player chose for each mod: Automatic, Ask or Stay, and the switches for all of them |
 //! | `auto` | updates that install themselves: every rule they have to pass, one pass over a profile, why a mod waits |
 
+#[cfg(feature = "catalog")]
+pub mod crucible;
+#[cfg(not(feature = "catalog"))]
+use kiln_manage::crucible;
+#[cfg(feature = "catalog")]
+use kiln_manage::{mod_icons, winpath};
+#[cfg(all(feature = "catalog", test))]
+use kiln_manage::pe;
+
 pub mod apply;
 pub mod auto;
 pub mod before;
@@ -25,7 +34,7 @@ use kiln_manage::for_updates as mod_size;
 #[cfg(test)]
 use kiln_manage::CLIENT_APP_ID;
 use kiln_manage::{
-    admin, bundle, crucible, data_folder, engine_mods, fetch, game, hash, install, kept, library, logs, manifest, mod_package, mod_settings,
+    admin, bundle, data_folder, engine_mods, fetch, game, hash, install, kept, library, logs, manifest, mod_package, mod_settings,
     modpack, net, nexus, paths, proc, profile, publish, quick, release_binding, resolver, semver, server, settings_files, start_failures, state,
     steam, task, util, version, Error, ErrorCode, Result, SERVER_APP_ID,
 };
@@ -42,6 +51,16 @@ mod updates {
 struct Hooks;
 
 impl kiln_manage::updates::BeforeUpdate for Hooks {
+    #[cfg(feature = "catalog")]
+    fn mod_link(&self, link: &str) -> Option<String> {
+        crucible::site::ModLink::parse(link).map(|m| m.url())
+    }
+
+    #[cfg(feature = "catalog")]
+    fn bridge_link(&self, query: &str) -> Option<String> {
+        crucible::site::ModLink::from_query(query).map(|m| m.url())
+    }
+
     fn prune(&self, dirs: &kiln_manage::paths::DataDirs) {
         before::prune(dirs);
     }

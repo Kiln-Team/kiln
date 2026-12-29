@@ -5866,7 +5866,7 @@
       "mcpToken": "保存在只有你能读取的文件中。轮换后旧令牌立即失效。",
       "mcpConnect": "复制要粘贴的设置。助手会用 --mcp 启动 Kiln Launcher，连接到这个已打开的启动器。",
       "tabs": "选择哪些页面有标签页。隐藏的页面仍可从链接打开。",
-      "tabsMore": "配置方案、模组目录、运行时、冲突和社区默认隐藏。打开隐藏的页面时会显示它的标签页；Kiln 支持有新回复时，社区标签页会重新出现。启动器更新会保留你选择的标签页。"
+      "tabsMore": "你可以在这里显示或隐藏标签页。隐藏的标签页在使用时会显示。Kiln 支持团队回复时，社区标签页也会出现。启动器更新会保留你选择的标签页。"
     },
     "tag": {
       "nextStart": "下次启动生效",
@@ -7199,7 +7199,7 @@
       "modPage": "模组页面编号",
       "modPageHint": "即 nexusmods.com/enshrouded/mods/<number> 中的数字。",
       "fileId": "文件 ID",
-      "fileIdHint": "要跟踪更新的文件 ID。从模组目录安装的模组会使用你登录的 Nexus Mods 账号检查更新。"
+      "fileIdHint": "输入要在 Nexus Mods 上跟踪的文件 ID。Kiln 会使用你的 Nexus Mods 登录信息检查更新。"
     },
     "notFound": {
       "title": "暂无内容",
@@ -8814,6 +8814,31 @@
       "updated": "{name} 现在使用整合包的模组",
       "updatedDetail": "配置方案原样的副本位于 {path}。",
       "updateFailed": "无法更新 {name}"
+    },
+    "linked": {
+      "notCarried.one": "这个整合包没有附带其中的 {count} 个模组：{names}。请先把它添加到模组库，再重新安装。",
+      "notCarried.other": "这个整合包没有附带其中的 {count} 个模组：{names}。请先把它们添加到模组库，再重新安装。",
+      "libraryHas": "{name} {version}（模组库中是 {have}）",
+      "librarySame": "{name} {version}（模组库中有同一版本，但内容不同）",
+      "notInLibrary": "模组库中没有",
+      "notAvailable": "无法获取",
+      "addFirst": "请先添加缺少的模组",
+      "cantInstall": "有模组无法获取",
+      "cantUpdate": "无法更新：有模组无法获取",
+      "goOnline": "请先联网",
+      "updateKiln": "请先更新 Kiln",
+      "unchecked": "模组尚未检查",
+      "installWithout.one": "不带它安装",
+      "installWithout.other": "不带它们安装",
+      "playWithout.one": "不带它安装并开始游戏",
+      "playWithout.other": "不带它们安装并开始游戏",
+      "updateWithout.one": "不带它更新",
+      "updateWithout.other": "不带它们更新",
+      "leftOut.one": "{names} 无法获取，将不会安装。",
+      "leftOut.other": "{names} 无法获取，将不会安装。",
+      "waiting": "更新到 {version} 仍在等待。{why}",
+      "heldTitle": "整合包更新仍在等待",
+      "serverLeftOut": "无法获取，已略过：{names}"
     }
   },
   "studio": {

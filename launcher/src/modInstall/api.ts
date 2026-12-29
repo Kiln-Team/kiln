@@ -3,6 +3,7 @@
 // builds only. The browser mock answers from ./mock.ts.
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { isTauri, loadMock, toKilnError, type GameId, type KilnError, type LibraryRef, type ModKind, type ProfileId, type ServerId, type TaskId } from "../api/commands";
+import type { SiteSaid } from "./site/types";
 
 export const NEWS_EVENT = "kiln://mod-updates-news";
 
@@ -21,20 +22,26 @@ export interface Blocked {
 }
 export interface PlanMod {
   kind: ModKind; id: string; name: string; from: LibraryRef; version: string;
-  source: { provider: "github" | "nexus" | "crucible" | "library"; packName?: string };
+  /** `catalog`: kiln.nexus, which also says whose the project is and whether the copy came from it. */
+  source: { provider: "github" | "nexus" | "crucible" | "library" | "catalog"; packName?: string; beta?: boolean; ownerChanged?: boolean | null; sameSource?: boolean | null };
   fit: Fit; side: "server" | "client" | "both" | null; sharedWithServer: boolean; published: string | null; size: number | null;
   dataTooBig: boolean; confirmed: boolean; pageUrl: string | null;
   /** What its author wrote about this version: plain text, at most 20,000 characters. */
   notes: string | null;
 }
-export interface Group { id: string; mods: PlanMod[] }
+/** `brings`: what comes along that the profile does not have. `leaves`: what goes, being no part of the new version. */
+export interface Group { id: string; mods: PlanMod[]; brings?: { kind: ModKind; id: string; name: string; version: string; neededBy: string | null }[]; leaves?: { kind: ModKind; id: string; name: string }[] }
 export interface Plan {
   profile: ProfileId; groups: Group[]; blocked: Blocked[]; running: GameId | null; serverBound: boolean; keepsNone: boolean; downloadBytes: number;
   /** A server's plan: how it would go in. */
   live?: Reach;
 }
 export interface ReadyMod { kind: ModKind; id: string; name: string; from: LibraryRef | null; to: LibraryRef; switchOn: boolean }
-export interface Ready { profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[] }
+/** `leaving`: mods its new version no longer holds, which go (from a mod's site). */
+export interface Ready {
+  profile: ProfileId; created: string; group: string; mods: ReadyMod[]; notes: string[];
+  leaving?: { kind: ModKind; id: string; name: string; from: LibraryRef; enabled: boolean }[];
+}
 /** `mods`: the keys of its mods. A question (`conflict`) is about the one mod `error.detail.mod`. `kiln`: it needs a
  *  newer Kiln (`api`, or `error.detail.needsKiln`), and where that can be had; null: nowhere yet. */
 export interface Failed { group: string; names: string[]; mods: string[]; error: KilnError; api: string | null; kiln?: "game" | "launcher" | null }
@@ -57,8 +64,9 @@ export interface HistoryEntry {
   /** What the player has to know about it beside the versions (an entry of an older Kiln: none). */
   notes: string[];
   /** A server's entry: what became of it. */
-  server?: Pick<ServerEntry, "state" | "how" | "problems" | "automatic" | "backOf" | "backup" | "part" | "quiet"> & {
-    /** Names of the mods it takes off the server: a way back from an update that had added them. */
+  server?: Pick<ServerEntry, "state" | "how" | "problems" | "automatic" | "backOf" | "backup" | "part" | "quiet" | "pulled"> & {
+    /** Names of the mods it takes off the server: a way back what the update had added, an update what its new version
+     *  no longer holds. */
     removed: string[];
   };
 }
@@ -68,8 +76,8 @@ export interface PreviewMod {
   /** The other profiles that share this mod's data. */
   dataAlso: string[];
 }
-/** `leaves`: the names of mods the update had added, which go again. */
-export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[] }
+/** `leaves`: the names of mods the update had added, which go again; `returns`: of mods it had taken out. */
+export interface UndoPreview { possible: boolean; whyNot: string | null; mods: PreviewMod[]; leaves: string[]; returns?: string[]; takenDown?: { name: string; version: string } }
 export interface Undone {
   profile: ProfileId; history: number; mods: { kind: ModKind; id: string; name: string; version: string | null }[];
   notes: string[]; notActivated: string[];
@@ -77,12 +85,13 @@ export interface Undone {
 
 export type Rule = "switched-off" | "not-chosen" | "server-bound" | "server-elsewhere" | "pack-brings" | "pack-copy" | "from-nexus" | "game-open"
   | "busy" | "not-checked" | "same-version" | "not-compatible" | "other-source" | "other-owner" | "other-author" | "brings-another"
-  | "shared-with-server" | "data-too-big" | "no-way-back" | "no-date" | "future-date" | "wrong-clock" | "just-seen" | "too-new" | "group-waits";
+  | "shared-with-server" | "data-too-big" | "no-way-back" | "no-date" | "future-date" | "wrong-clock" | "just-seen" | "too-new" | "group-waits" | "beta";
 export interface Waiting { profile: ProfileId; kind: ModKind; id: string; name: string; version: string | null; rules: Rule[]; blocked: Why | null; with: string | null }
 
 export interface Choices { automatic: boolean; sharedToo: boolean; servers: string[]; mods: Record<string, ChoiceName> }
 export type Trouble = "newer" | "unreadable" | null;
-export interface Settings { choices: Choices; trouble: Trouble }
+/** `site`: the site is in this build (it has the key). */
+export interface Settings { choices: Choices; trouble: Trouble; site?: boolean }
 
 /** Everything the mod list says about updates for one profile. */
 export interface Rows {
@@ -98,10 +107,16 @@ export interface Rows {
   updates: number;
   /** Updates that went in by themselves and were not yet said. */
   news: HistoryEntry[];
+  /** What kiln.nexus says of the profile's mods, and the mods the player is asked about. */
+  site?: SiteSaid;
   server?: ServerState;
 }
 
-export interface AutoReport { updated: Switched[]; waiting: Waiting[]; servers?: { id: ServerId; name: string; count: number }[] }
+/** `recalled`: servers where an update waited for a restart that its site took down since; `mods` were taken back. */
+export interface AutoReport {
+  updated: Switched[]; waiting: Waiting[]; servers?: { id: ServerId; name: string; count: number }[];
+  recalled?: { id: ServerId; name: string; mods: string[] }[];
+}
 export type Change = { what: "automatic" | "sharedToo"; on: boolean } | { what: "mod"; kind: ModKind; id: string; choice: ChoiceName }
   | { what: "server"; id: ServerId; on: boolean };
 
@@ -132,6 +147,8 @@ export const told = (ids: number[]) => call<void>("mod_updates_told", { ids });
 export const manage = (profile: ProfileId, kind: ModKind, id: string, on: boolean) => call<void>("mod_updates_manage", { profile, kind, id, on });
 export const automatic = (gameId: GameId, profile: ProfileId) => call<TaskId>("mod_updates_auto", { gameId, profile });
 export const news = () => call<News>("mod_updates_news");
+/** The player's answer to "is this mod the one on kiln.nexus?". */
+export const match = (kind: ModKind, id: string, yes: boolean) => call<boolean>("mod_updates_match", { kind, id, yes });
 
 // ---------------------------------------------------------------- servers (kiln_manage::updates::apply::server)
 // A server stands where a profile does, as `@server.<id>`: rows, plan, update, switch, history and set answer for it.
@@ -154,6 +171,8 @@ export interface ServerEntry {
   part: boolean;
   /** After a start: names of the mods that are there, without the server saying that they loaded. */
   quiet: string[];
+  /** Its site took a version of it down before the server started with it: Kiln took it back, or tries to while it waits. */
+  pulled?: boolean;
   /** `removed`: it is taken off the server. */
   mods: { kind: ModKind; id: string; name: string; folder: string; from: LibraryRef | null; to: LibraryRef; switchedOn: boolean; removed: boolean }[];
 }
@@ -173,7 +192,8 @@ export interface ServerState {
  *  server on another computer). `settingsKept`: the folder on this PC that has them. */
 export interface ServerPreview { entry: ServerEntry; how: Reach; settingsDiffer: boolean; settingsBack: "now" | "stop" | "by-hand"; settingsKept: string }
 /** A mod that changes characters, or only the world, when players join. */
-export interface JoinAsk { id: string; name: string; what: string; whatIn?: Record<string, string> | null; world?: boolean | null }
+/** `costs`: a mod that goes, whose cheaper skills the players' talent trees rely on. */
+export interface JoinAsk { id: string; name: string; what: string; whatIn?: Record<string, string> | null; world?: boolean | null; costs?: boolean }
 
 export const serverTold = (serverId: ServerId, ids: number[]) => call<void>("mod_updates_server_told", { serverId, ids });
 export const serverPreview = (gameId: GameId, serverId: ServerId, history: number) =>
@@ -181,6 +201,8 @@ export const serverPreview = (gameId: GameId, serverId: ServerId, history: numbe
 /** `settings` null: take back what still waits for a start; else go back with those settings. */
 export const serverBack = (gameId: GameId, serverId: ServerId, history: number, settings: "keep" | "before" | null) =>
   call<ServerEntry>("mod_updates_server_back", { gameId, serverId, history, settings });
+/** Right before a rented server's page writes: fails for a version its site pulled meanwhile. */
+export const serverCheck = (ready: Ready[]) => call<void>("mod_updates_server_check", { ready });
 export const serverWritten = (serverId: ServerId, ready: Ready[], backup: string | null) =>
   call<void>("mod_updates_server_written", { serverId, ready, backup });
 export const serverWentBack = (serverId: ServerId, history: number) => call<void>("mod_updates_server_went_back", { serverId, history });

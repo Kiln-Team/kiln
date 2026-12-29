@@ -10,12 +10,14 @@ use crate::paths::DataDirs;
 use crate::server::instance::{ServerInstance, ServerRunner};
 use crate::task::Progress;
 use crate::updates::apply::{authors, shared_with_server, Ctx, Outcome, Plan, PlanMod, Ready, Source, Wanted, Why};
-use crate::updates::auto::{came_from, checked_source, keep_downloads, owner_of, remember, same, version_key, waits_for, Download, Facts,
-    Known, Pass, Report, Rule, Scope, ServerClock, Waiting};
+use crate::updates::auto::{by_name, came_from, checked_source, goes_with, keep_downloads, owner_of, remember, same, version_key, waits_for,
+    Download, Facts, Known, Pass, Report, Rule, Scope, ServerClock, Waiting};
 use crate::updates::choice::{self, Choice, Choices};
 use crate::updates::receipt::{self, ReceiptFile};
 use crate::updates::status::{ModUpdateStatus, Provider, UpdateState};
 use crate::util::parse_rfc3339;
+#[cfg(feature = "catalog")]
+use crate::updates::auto::of_site;
 use crate::Result;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -60,7 +62,8 @@ impl Judge<'_> {
         let new = status.and_then(checked_source);
         let old = came_from(self.dirs, &self.receipts, &m.from);
         let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
-        Facts {
+        #[allow(unused_mut)] // only the site's facts change it
+        let mut facts = Facts {
             scope: Scope::Server { local: true },
             switched_on: self.choices.server_on(self.server),
             choice: self.choices.of(m.kind, &m.id),
@@ -72,6 +75,7 @@ impl Judge<'_> {
             busy: (self.pass.busy)(),
             checked_at: status.filter(|s| !s.stale).and_then(|s| s.checked_at.as_deref()).and_then(parse_rfc3339),
             new_upload: status.is_some_and(|s| s.state == UpdateState::NewUpload),
+            beta: false,
             fit: m.fit,
             source: same(old.as_ref(), new.as_ref()),
             owner: same(old.as_ref().map(owner_of), new.as_ref().map(owner_of)),
@@ -85,7 +89,11 @@ impl Judge<'_> {
             first_seen: known.map(|k| k.first_seen),
             group_waits: false,
             download: None,
-        }
+        };
+        // the site's own rules: a version out for a day by its clock, the same owner
+        #[cfg(feature = "catalog")]
+        of_site(&mut facts, m);
+        facts
     }
 
     fn downloaded(&self, m: &PlanMod, to: &LibraryRef, brings_another: bool) -> Facts {
@@ -103,7 +111,8 @@ impl Judge<'_> {
     fn judge<'p>(&self, plan: &'p Plan, ready: &Ready) -> Vec<(&'p PlanMod, Vec<Rule>)> {
         let planned: Vec<_> = ready.mods.iter()
             .filter_map(|r| plan.groups.iter().flat_map(|g| &g.mods).find(|m| m.kind == r.kind && m.id == r.id).map(|m| (m, r))).collect();
-        let brings_another = planned.len() < ready.mods.len() || planned.iter().any(|(_, r)| r.switch_on);
+        // (a part that goes away is such a change too)
+        let brings_another = planned.len() < ready.mods.len() || planned.iter().any(|(_, r)| r.switch_on) || !ready.leaving.is_empty();
         planned.into_iter().map(|(m, r)| (m, waits_for(&self.downloaded(m, &r.to, brings_another)))).collect()
     }
 
@@ -145,8 +154,10 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
         return Ok(());
     }
     let chosen = |s: &ModUpdateStatus| choices.of(s.library_ref.kind, &s.library_ref.id) == Choice::Automatic;
+    // a source asked about a mod by its name is asked only about what was chosen and what goes with it
+    let asked = |s: &ModUpdateStatus| chosen(s) || !by_name(s) || goes_with(dirs, s, statuses.iter().filter(|c| chosen(c)));
     let wanted: Vec<Wanted> = statuses.iter()
-        .filter(|s| matches!(s.state, UpdateState::Available | UpdateState::NewUpload) || (s.state == UpdateState::Current && chosen(s)))
+        .filter(|s| (matches!(s.state, UpdateState::Available | UpdateState::NewUpload) && asked(s)) || (s.state == UpdateState::Current && chosen(s)))
         .map(|s| Wanted { status: s.clone(), confirmed: false })
         .collect();
     if !wanted.iter().any(|w| chosen(&w.status)) {
@@ -191,7 +202,11 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
             report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, Vec::new(), Some(Why::Undone), None)));
             continue;
         }
-        let judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
+        let mut judged: Vec<_> = g.mods.iter().map(|m| (m, waits_for(&judge.facts(m)))).collect();
+        // the plan says already that mods come or go with it: nothing is downloaded to find that out
+        if !g.brings.is_empty() || !g.leaves.is_empty() {
+            judged.iter_mut().filter(|(_, rules)| !rules.contains(&Rule::BringsAnother)).for_each(|(_, rules)| rules.push(Rule::BringsAnother));
+        }
         if !judge.hold(&judged, report) {
             eligible.push(g.id.clone());
         }
@@ -202,9 +217,14 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
 
     let fetched = fetch(ctx, host, &planned, Some(&eligible), progress)?;
     for failed in &fetched.failed {
-        let other_authors = failed.error.detail.as_ref().is_some_and(|d| d["reason"] == "authors");
-        if let Some(g) = planned.groups.iter().find(|g| g.id == failed.group).filter(|_| other_authors) {
-            report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, vec![Rule::OtherAuthor], None, None)));
+        let asks = failed.error.detail.as_ref().and_then(|d| match d["reason"].as_str()? {
+            "authors" => Some(Rule::OtherAuthor),
+            // it changed hands between the plan and the download
+            "new-owner" => Some(Rule::OtherOwner),
+            _ => None,
+        });
+        if let Some((g, rule)) = planned.groups.iter().find(|g| g.id == failed.group).zip(asks) {
+            report.waiting.extend(g.mods.iter().filter(|m| judge.chosen(m.kind, &m.id)).map(|m| judge.wait(m, vec![rule], None, None)));
         } else {
             crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", failed.names.join(", "), failed.error.message));
         }
@@ -219,7 +239,7 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
             continue;
         }
         let mine = |why| judged.iter().filter(|(m, _)| judge.chosen(m.kind, &m.id)).map(move |(m, _)| (*m, why));
-        if !put::joins(dirs, &installed::read(dirs, host)?, &ready.mods).is_empty() {
+        if !put::joins(dirs, &installed::read(dirs, host)?, &ready.mods, &ready.leaving).is_empty() {
             report.waiting.extend(mine(Why::AsksFirst).map(|(m, why)| judge.wait(m, Vec::new(), Some(why), None)));
             continue;
         }

@@ -1,0 +1,28 @@
+{
+  "builds": [
+    {
+      "id": "client-21469873",
+      "side": "client",
+      "steam": 21469873,
+      "label": "Game update 0.9.0.3 (client)",
+      "released": "2026-12-02T17:00:00.000Z",
+      "kilnSupport": "verified"
+    },
+    {
+      "id": "server-21469880",
+      "side": "server",
+      "steam": 21469880,
+      "label": "Game update 0.9.0.3 (server)",
+      "released": "2026-12-02T17:00:00.000Z",
+      "kilnSupport": "verified"
+    },
+    {
+      "id": "client-21311402",
+      "side": "client",
+      "steam": 21311402,
+      "label": "Game update 0.9.0.2 (client)",
+      "released": "2026-11-12T17:00:00.000Z",
+      "kilnSupport": "verified"
+    }
+  ]
+}

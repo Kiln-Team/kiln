@@ -30,7 +30,15 @@ impl LocalTransport {
         Ok(LocalTransport { map })
     }
 
-    fn send(&self, req: WireRequest) -> Result<(Response, Vec<u8>)> {
+    /// One more local origin.
+    #[doc(hidden)]
+    pub fn and(mut self, local: Local) -> Result<LocalTransport> {
+        self.map.push(local);
+        LocalTransport::new(self.map)
+    }
+
+    /// Sends the request and reads the answer's head; the body's first bytes come along.
+    fn start(&self, req: WireRequest) -> Result<(std::net::TcpStream, Response, Vec<u8>)> {
         let fail = || net::network_error(&req.url);
         let local = self.map.iter().find(|l| l.host == req.url.host).ok_or_else(|| {
             Error::new(ErrorCode::Refused, format!("{} is not a local Crucible host. Nothing was sent.", req.url.host))
@@ -58,27 +66,46 @@ impl LocalTransport {
             }
         }
         let mut raw = Vec::new();
-        c.take(req.max_response + 64 * 1024).read_to_end(&mut raw).map_err(|_| fail())?;
-        let end = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(fail)?;
+        let mut buf = [0u8; 8 * 1024];
+        let end = loop {
+            if let Some(end) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+                break end;
+            }
+            let n = c.read(&mut buf).map_err(|_| fail())?;
+            if n == 0 || raw.len() > 64 * 1024 {
+                return Err(fail());
+            }
+            raw.extend_from_slice(&buf[..n]);
+        };
         let text = String::from_utf8_lossy(&raw[..end]).into_owned();
         let mut lines = text.split("\r\n");
         let status: u16 = lines.next().and_then(|l| l.split(' ').nth(1)).and_then(|s| s.parse().ok()).ok_or_else(fail)?;
         let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_string(), v.trim().to_string())).collect();
-        let mut body = raw[end + 4..].to_vec();
-        let header = |n: &str| headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)).map(|(_, v)| v.clone());
-        if header("transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
+        Ok((c, Response { status, headers, body: Vec::new() }, raw[end + 4..].to_vec()))
+    }
+
+    fn send(&self, req: WireRequest) -> Result<(Response, Vec<u8>)> {
+        let (url, max) = (req.url.clone(), req.max_response);
+        let fail = || net::network_error(&url);
+        let (c, answer, mut body) = self.start(req)?;
+        c.take(max + 64 * 1024).read_to_end(&mut body).map_err(|_| fail())?;
+        if header(&answer, "transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked")) {
             body = dechunk(&body).ok_or_else(fail)?;
-        } else if let Some(n) = header("content-length").and_then(|v| v.parse::<usize>().ok()) {
+        } else if let Some(n) = header(&answer, "content-length").and_then(|v| v.parse::<usize>().ok()) {
             if body.len() < n {
                 return Err(fail());
             }
             body.truncate(n);
         }
-        if body.len() as u64 > req.max_response {
-            return Err(net::too_large(&req.url));
+        if body.len() as u64 > max {
+            return Err(net::too_large(&url));
         }
-        Ok((Response { status, headers, body: Vec::new() }, body))
+        Ok((answer, body))
     }
+}
+
+fn header<'a>(r: &'a Response, name: &str) -> Option<&'a str> {
+    r.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
 }
 
 fn dechunk(mut b: &[u8]) -> Option<Vec<u8>> {
@@ -105,12 +132,52 @@ impl Transport for LocalTransport {
         Ok(r)
     }
 
+    /// What arrives goes to `sink` at once, so a download a dying service breaks off leaves what it had (as with the
+    /// real transport). Even without a content length the body never has to fit in memory.
     fn download(&self, req: WireRequest, sink: &mut dyn Write) -> Result<Response> {
-        let (r, body) = self.send(req)?;
-        if (200..300).contains(&r.status) {
-            sink.write_all(&body)?;
+        let (url, max) = (req.url.clone(), req.max_response);
+        let fail = || net::network_error(&url);
+        let tail = req.tail();
+        let (mut c, answer, first) = self.start(req)?;
+        if !(200..300).contains(&answer.status) || tail.is_some_and(|(start, size)| !answer.is_tail(start, size)) {
+            return Ok(answer);
         }
-        Ok(r)
+        use std::io::{BufRead, BufReader};
+        let mut input = BufReader::with_capacity(64 << 10, first.as_slice().chain(&mut c));
+        let chunked = header(&answer, "transfer-encoding").is_some_and(|v| v.eq_ignore_ascii_case("chunked"));
+        let mut left = max;
+        loop {
+            let length = if chunked {
+                let mut line = String::new();
+                input.by_ref().take(1024).read_line(&mut line).map_err(|_| fail())?;
+                let line = line.strip_suffix("\r\n").ok_or_else(fail)?;
+                let n = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16).map_err(|_| fail())?;
+                if n == 0 { break; }
+                Some(n)
+            } else {
+                header(&answer, "content-length").map(str::parse::<u64>).transpose().map_err(|_| fail())?
+            };
+            if length.is_some_and(|n| n > left) { return Err(net::too_large(&url)); }
+            let mut remaining = length.unwrap_or(u64::MAX);
+            while remaining > 0 {
+                let buf = input.fill_buf().map_err(|_| fail())?;
+                if buf.is_empty() {
+                    if length.is_some() { return Err(fail()); }
+                    break;
+                }
+                let n = remaining.min(buf.len() as u64);
+                if n > left { return Err(net::too_large(&url)); }
+                sink.write_all(&buf[..n as usize])?;
+                input.consume(n as usize);
+                left -= n;
+                remaining -= n;
+            }
+            if !chunked { break; }
+            let mut end = [0; 2];
+            input.read_exact(&mut end).map_err(|_| fail())?;
+            if end != *b"\r\n" { return Err(fail()); }
+        }
+        Ok(answer)
     }
 }
 
@@ -127,6 +194,8 @@ pub fn from_spec(spec: &str) -> Result<(super::Endpoints, LocalTransport)> {
             Some(("api", v)) => api = Some(v.to_string()),
             Some(("cdn", v)) => cdn = Some(v.to_string()),
             Some(("key", v)) => keys.push(super::PublicKey::from_base64(v)?),
+            // read by the builds that have the mod site (catalog::dev)
+            Some(("catalog" | "catalog-api", _)) => {}
             _ => return Err(Error::invalid(format!("KILN_CRUCIBLE_DEV: unknown part {part:?}"))),
         }
     }

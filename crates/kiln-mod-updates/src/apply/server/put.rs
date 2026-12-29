@@ -3,7 +3,7 @@
 
 use super::back::{self, unit};
 use super::host::{files_in, lost, refused};
-use super::installed::{self, Here};
+use super::installed::{self, Here, Installed};
 use super::record::{self, Entry, Moved, State};
 use super::{fail, reach, settings, trouble, Host, Reach};
 use crate::library::{LibraryRef, TempDir};
@@ -12,10 +12,11 @@ use crate::paths::DataDirs;
 use crate::server::add::{self, AddOptions};
 use crate::server::effects;
 use crate::server::instance::{InstanceKind, ServerInstance, ServerRunner};
-use crate::server::manage::{self, SwitchOptions};
+use crate::server::manage::{self, ModTarget, RemoveOptions, SwitchOptions};
 use crate::task::Progress;
 use crate::updates::apply::env::{self, Runtime};
-use crate::updates::apply::{download, for_an_older_kiln, needs_newer_kiln, planning::canceled, Ctx, Failed, Fetched, Outcome, Plan, Ready, ReadyMod, Switched};
+use crate::updates::apply::{download, for_an_older_kiln, needs_newer_kiln, planning::canceled, switching, Ctx, Failed, Fetched, LeavingMod, Outcome, Plan,
+    Ready, ReadyMod, Switched};
 use crate::updates::choice;
 use crate::{Error, ErrorCode, Result};
 use serde_json::{json, Value};
@@ -49,24 +50,34 @@ pub fn fetch(ctx: &Ctx, host: &dyn Host, plan: &Plan, groups: Option<&[String]>,
     }
     for mut group in download::merged(ctx.dirs, got)? {
         canceled(progress)?;
-        let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new() };
-        let done = download::complete(ctx.dirs, &here.profile, &mut group).map_err(|e| (e, None)).and_then(|()| {
-            match obstacle(ctx.dirs, &here, &games, &group.mods) {
+        let own = Ready { profile: String::new(), created: String::new(), group: group.group.clone(), mods: group.mods.clone(), notes: Vec::new(),
+            leaving: Vec::new(), from_site: Vec::new() };
+        let done = download::complete(ctx, &here.profile, &mut group).map_err(|e| (e, None)).and_then(|()| {
+            match obstacle(ctx.dirs, &here, &games, &group.mods, &still_there(&here, &group.leaving)) {
                 Some(why) => Err(why),
                 None => Ok(()),
             }
         });
         match done {
-            Ok(()) => out.ready.push(Ready { profile: here.profile.id.clone(), created: String::new(), group: group.group, mods: group.mods, notes: group.notes }),
+            Ok(()) => out.ready.push(Ready { profile: here.profile.id.clone(), created: String::new(), group: group.group, mods: group.mods, notes: group.notes,
+                leaving: group.leaving, from_site: group.from_site }),
             Err((error, api)) => out.failed.push(Failed::of(&own, error, api)),
         }
     }
     Ok(out)
 }
 
+/// The parts the new version no longer has that the server still has.
+fn still_there<'a>(here: &Here, leaving: &'a [LeavingMod]) -> Vec<&'a LeavingMod> {
+    leaving.iter().filter(|gone| here.find(gone.kind, &gone.id).is_some()).collect()
+}
+
 /// What would not load on the server after the change: a new version that needs a newer Kiln or a mod the server does
-/// not have, and a mod on the server that the new version would no longer do for.
-fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod]) -> Option<(Error, Option<String>)> {
+/// not have (or loses with it), and a mod on the server that the new version or a part it takes off would no longer do
+/// for.
+fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod], leaving: &[&LeavingMod])
+            -> Option<(Error, Option<String>)> {
+    let goes = |kind: ModKind, id: &str| leaving.iter().any(|g| g.kind == kind && g.id == id);
     // (the server's loader refuses a version for an older Kiln as well)
     if let Some((m, asks)) = mods.iter().find_map(|m| Some((m, env::older_kiln(&env::manifest(dirs, &m.to)?, m.kind, games)?))) {
         return Some((Error::new(ErrorCode::Refused, for_an_older_kiln(&m.name, &m.to.version, &asks, true)), None));
@@ -79,7 +90,8 @@ fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod]) 
         }
         for (id, range) in env::needs(dirs, &m.to) {
             let have = mods.iter().find(|x| x.kind == m.kind && x.id == id).map(|x| x.to.version.as_str())
-                .or_else(|| here.find(m.kind, &id).filter(|x| x.enabled || mods.iter().any(|g| g.id == id)).map(|x| x.version.as_str()))
+                .or_else(|| here.find(m.kind, &id).filter(|x| !goes(m.kind, &id) && (x.enabled || mods.iter().any(|g| g.id == id)))
+                    .map(|x| x.version.as_str()))
                 .or_else(|| here.kilns.iter().find(|(kind, own, _)| *kind == m.kind && *own == id).map(|(_, _, v)| v.as_str()));
             if !have.is_some_and(|v| download::satisfies(v, &range)) {
                 let message = format!("{} {} needs {id} {range}, which this server doesn't have. It stays as it is.", m.name, m.to.version);
@@ -87,10 +99,17 @@ fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod]) 
             }
         }
     }
-    for other in here.mods.iter().filter(|o| o.enabled && !mods.iter().any(|m| m.kind == o.kind && m.id == o.id)) {
-        for (id, range) in env::needs(dirs, &other.from) {
-            if let Some(m) = mods.iter().find(|m| m.kind == other.kind && m.id == id)
-                && !download::satisfies(&m.to.version, &range)
+    for other in here.mods.iter().filter(|o| o.enabled && !mods.iter().any(|m| m.kind == o.kind && m.id == o.id) && !goes(o.kind, &o.id)) {
+        for (id, range) in &other.needs {
+            if let Some(gone) = leaving.iter().find(|g| g.kind == other.kind && g.id == *id)
+                && !mods.iter().any(|m| m.kind == other.kind && m.id == *id)
+            {
+                let name = env::name_of(dirs, &other.from);
+                let message = format!("The new version no longer has {}, which {name} needs. It waits.", gone.name);
+                return Some((Error::new(ErrorCode::Refused, message).with_detail(json!({ "stops": name })), None));
+            }
+            if let Some(m) = mods.iter().find(|m| m.kind == other.kind && m.id == *id)
+                && !download::satisfies(&m.to.version, range)
             {
                 let name = env::name_of(dirs, &other.from);
                 let message = format!("Updating {} would stop {name} from loading (it needs {id} {range}). It waits.", m.name);
@@ -107,7 +126,11 @@ fn obstacle(dirs: &DataDirs, here: &Here, games: &[Runtime], mods: &[ReadyMod]) 
 pub fn put(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bool, progress: &mut dyn Progress) -> Result<Outcome> {
     crate::server::run::check_local(host.instance())?;
     match put_in(ctx, host, ready, automatic, agreed, progress) {
-        Ok(done) => Ok(Outcome::Updated(done)),
+        Ok(done) => {
+            let outcome = Outcome::Updated(done);
+            switching::went_in(ctx, ready, &outcome);
+            Ok(outcome)
+        }
         Err(e) if e.code == ErrorCode::Canceled => Err(e),
         Err(e) => Ok(Outcome::Failed(Failed::of(ready, e, None))),
     }
@@ -129,18 +152,33 @@ fn moved(m: &ReadyMod, folder: String) -> Moved {
         switched_off: false, removed: false, since: None }
 }
 
-/// What [`put`] would ask a yes to before it puts `ready` in: [`joins`] for the server as it is now.
-pub fn consent(ctx: &Ctx, host: &dyn Host, ready: &Ready) -> Result<Vec<Value>> {
-    Ok(joins(ctx.dirs, &installed::read(ctx.dirs, host)?, &ready.mods))
+/// A part the new version no longer has, taken off the server. (One that was switched off is switched off again by the
+/// way back, as `switched_on` says.)
+fn removal(here: &Here, gone: &LeavingMod) -> Moved {
+    let now = here.find(gone.kind, &gone.id);
+    Moved { kind: gone.kind, id: gone.id.clone(), name: gone.name.clone(), folder: now.map_or_else(|| gone.id.clone(), |n| n.folder.clone()),
+        from: Some(gone.from.clone()), to: gone.from.clone(), switched_on: now.is_some_and(|n| !n.enabled), switched_off: false, removed: true,
+        since: None }
 }
 
-/// The mods of the group that change characters when players join, by the new version's words or the old one's.
-pub(super) fn joins(dirs: &DataDirs, here: &Here, mods: &[ReadyMod]) -> Vec<Value> {
-    mods.iter().filter_map(|m| {
+/// What [`put`] would ask a yes to before it puts `ready` in: [`joins`] for the server as it is now.
+pub fn consent(ctx: &Ctx, host: &dyn Host, ready: &Ready) -> Result<Vec<Value>> {
+    Ok(joins(ctx.dirs, &installed::read(ctx.dirs, host)?, &ready.mods, &ready.leaving))
+}
+
+/// The mods of the group that change characters when players join, by the new version's words or the old one's, and the
+/// parts it takes off whose skill costs go with them (`costs`, as removing such a mod asks).
+pub(super) fn joins(dirs: &DataDirs, here: &Here, mods: &[ReadyMod], leaving: &[LeavingMod]) -> Vec<Value> {
+    let changing = mods.iter().filter_map(|m| {
         Some(effects::of_entry(dirs, &m.to)).filter(|fx| fx.changes_characters.is_some())
             .or_else(|| here.find(m.kind, &m.id).map(|n| n.effects.clone()))
             .and_then(|fx| fx.ask_item(&m.id, &m.name))
-    }).collect()
+    });
+    // (a server over SSH says nothing of a mod's effects: the Library's copy does)
+    let costly = |gone: &LeavingMod, n: &Installed| !n.effects.skill_costs.is_empty() || !effects::of_entry(dirs, &gone.from).skill_costs.is_empty();
+    let costs = leaving.iter().filter(|gone| here.find(gone.kind, &gone.id).is_some_and(|n| costly(gone, n)))
+        .map(|gone| json!({ "id": gone.id, "name": gone.name, "what": manage::SKILL_COSTS_WARNING, "costs": true }));
+    changing.chain(costs).collect()
 }
 
 fn put_in(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bool, progress: &mut dyn Progress) -> Result<Switched> {
@@ -167,28 +205,52 @@ fn put_in(ctx: &Ctx, host: &dyn Host, ready: &Ready, automatic: bool, agreed: bo
             return Err(Error::new(ErrorCode::Refused, super::by_hand(&m.name)));
         }
     }
-    if how == Reach::Staged && ready.mods.iter().any(|m| m.kind != ModKind::Kiln || m.switch_on) {
-        return Err(fail(ErrorCode::GameRunning, trouble::NEEDS_STOP, "This update can only go in while the server is stopped. Stop it, then update."));
+    // (a part that is gone from the server already is no longer to be taken off)
+    let leaving = still_there(&here, &ready.leaving);
+    for gone in &leaving {
+        let now = here.find(gone.kind, &gone.id);
+        if now.is_some_and(|n| n.from.version != gone.from.version || n.from.hash != gone.from.hash) {
+            return Err(Error::new(ErrorCode::Conflict, format!("{} changed on the server meanwhile. Check for updates again.", gone.name)));
+        }
+        if now.is_some_and(|n| n.by_hand) {
+            return Err(Error::new(ErrorCode::Refused, super::by_hand(&gone.name)));
+        }
+    }
+    if how == Reach::Staged {
+        let needs_stop = || fail(ErrorCode::GameRunning, trouble::NEEDS_STOP,
+            "This update can only go in while the server is stopped. Stop it, then update.");
+        if ready.mods.iter().any(|m| m.kind != ModKind::Kiln || m.switch_on) || leaving.iter().any(|g| g.kind != ModKind::Kiln) {
+            return Err(needs_stop());
+        }
+        if !leaving.is_empty() && !host.admin()?.has("update_remove") {
+            return Err(needs_stop());
+        }
     }
     let games = here.runtime(ctx.dirs, host);
-    if let Some((error, _)) = obstacle(ctx.dirs, &here, &games, &ready.mods) {
+    if let Some((error, _)) = obstacle(ctx.dirs, &here, &games, &ready.mods, &leaving) {
         return Err(error);
     }
-    let asks = if agreed { Vec::new() } else { joins(ctx.dirs, &here, &ready.mods) };
+    let asks = if agreed { Vec::new() } else { joins(ctx.dirs, &here, &ready.mods, &ready.leaving) };
     if !asks.is_empty() {
         let said: Vec<String> = asks.iter().map(effects::said).collect();
         return Err(Error::new(ErrorCode::ConsentRequired, format!("Confirm first. {}.", said.join(". ")))
             .with_detail(json!({ "byHand": [], "changesCharacters": asks })));
     }
+    // right before it goes on: what the mod's site pulled since it was downloaded does not
+    switching::still_offered(ctx, ready)?;
     progress.stage("switch");
-    give_way(ctx, host, ready.mods.iter().map(|m| (m.kind, m.id.as_str())))?;
-    let planned = ready.mods.iter().map(|m| moved(m, here.find(m.kind, &m.id).map_or_else(|| m.id.clone(), |n| n.folder.clone()))).collect();
-    let id = record::add(ctx.dirs, instance, Entry { automatic, notes: ready.notes.clone(), ..Entry::waiting(how, planned) })?;
-    let ids: Vec<String> = ready.mods.iter().map(|m| m.id.clone()).collect();
+    give_way(ctx, host, ready.mods.iter().map(|m| (m.kind, m.id.as_str())).chain(leaving.iter().map(|g| (g.kind, g.id.as_str()))))?;
+    let gone: Vec<Moved> = leaving.iter().map(|g| removal(&here, g)).collect();
+    let planned = ready.mods.iter().map(|m| moved(m, here.find(m.kind, &m.id).map_or_else(|| m.id.clone(), |n| n.folder.clone())))
+        .chain(gone.iter().cloned()).collect();
+    let id = record::add(ctx.dirs, instance, Entry { automatic, notes: ready.notes.clone(), from_site: ready.from_site.clone(), ..Entry::waiting(how, planned) })?;
+    let ids: Vec<String> = ready.mods.iter().map(|m| m.id.clone()).chain(gone.iter().map(|m| m.id.clone())).collect();
     let mut left = false;
     let done = settings::keep(ctx.dirs, host, id, &ids, &here.ids()).and_then(|()| match how {
-        Reach::Staged => stage(ctx, host, &here, &ready.mods, &mut left, progress).map(|mods| (mods, None)),
-        _ => write(ctx, host, &here, &ready.mods, &mut left, progress),
+        Reach::Staged => stage(ctx, host, &here, &ready.mods, &mut left, progress)
+            .and_then(|staged| stage_removals(host, staged, &gone, &mut left))
+            .map(|mods| (mods, None)),
+        _ => write(ctx, host, &here, &ready.mods, &gone, &mut left, progress),
     });
     let (mods, backup) = match done {
         Ok(x) => x,
@@ -270,6 +332,9 @@ pub(super) fn by() -> String {
 /// Stages every mod of the group through Kiln.Admin. One that does not go in takes the group's earlier ones back.
 /// `left` is set when something may be waiting on the server all the same. -> what waits there now.
 pub(super) fn stage(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], left: &mut bool, progress: &mut dyn Progress) -> Result<Vec<Moved>> {
+    if mods.is_empty() {
+        return Ok(Vec::new());
+    }
     let root = crate::updates::root_of(ctx.dirs);
     std::fs::create_dir_all(&root).map_err(crate::util::io_at(&root, "creating"))?;
     let scratch_dir = TempDir::new(&root, "stage")?;
@@ -293,6 +358,27 @@ pub(super) fn stage(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], 
         }
     }
     Ok(out)
+}
+
+/// Asks a running server to take these parts off at its next start, after `staged`. One it does not take takes the
+/// whole group back.
+fn stage_removals(host: &dyn Host, mut staged: Vec<Moved>, gone: &[Moved], left: &mut bool) -> Result<Vec<Moved>> {
+    for m in gone {
+        let waits = || waits_since(host, &m.folder, |u| !u["staged"].is_null());
+        let answer = host.admin().and_then(|a| a.call("update_remove", json!({ "folder": m.folder, "id": m.id, "by": by() })));
+        if let Err(e) = answer
+            && !(lost(&e) && waits().is_some())
+        {
+            let mut folders: Vec<String> = staged.iter().map(|m| m.folder.clone()).collect();
+            if lost(&e) {
+                folders.push(m.folder.clone());
+            }
+            *left |= !unstage(host, &folders);
+            return Err(refused(e));
+        }
+        staged.push(Moved { since: waits().filter(|s| !s.is_empty()), ..m.clone() });
+    }
+    Ok(staged)
 }
 
 /// Takes back what was just asked of the server, over a new connection when the last one broke. -> whether all of it
@@ -368,34 +454,62 @@ fn stage_one(host: &dyn Host, scratch: &std::path::Path, m: &ReadyMod, unit: &Un
 
 /// The Mods page's own add on a stopped server, with what it replaces kept in the server's mod backups. All of it or
 /// nothing; `left` is set when neither could be had.
-fn write(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], left: &mut bool, progress: &mut dyn Progress) -> Result<(Vec<Moved>, Option<String>)> {
+fn write(ctx: &Ctx, host: &dyn Host, here: &Here, mods: &[ReadyMod], gone: &[Moved], left: &mut bool, progress: &mut dyn Progress)
+         -> Result<(Vec<Moved>, Option<String>)> {
     let instance = host.instance();
     // an update staged while it ran and never started would undo this one at the next start
-    back::clear_units(instance.local_dir()?, mods.iter().filter_map(|m| here.find(m.kind, &m.id)).map(|now| now.folder.as_str()))?;
+    let folders = mods.iter().filter_map(|m| here.find(m.kind, &m.id)).map(|now| now.folder.as_str()).chain(gone.iter().map(|m| m.folder.as_str()));
+    back::clear_units(instance.local_dir()?, folders)?;
     let refs: Vec<LibraryRef> = mods.iter().map(|m| m.to.clone()).collect();
     // (the player was asked above, with the same words the add would use)
     let yes = AddOptions { replace_by_hand: false, changes_characters: true };
-    let added = add::add_with(ctx.dirs, instance, &refs, yes, progress)?;
+    let (items, backup) = if refs.is_empty() {
+        (Vec::new(), None)
+    } else {
+        let added = add::add_with(ctx.dirs, instance, &refs, yes, progress)?;
+        (added.items, added.backup)
+    };
     let folder = |m: &ReadyMod| {
-        let item = added.items.iter().find(|i| i.entry.kind == m.kind && i.entry.id == m.id);
+        let item = items.iter().find(|i| i.entry.kind == m.kind && i.entry.id == m.id);
         item.and_then(|i| i.to.as_deref()).and_then(|to| to.rsplit('/').next()).map(str::to_string)
             .or_else(|| here.find(m.kind, &m.id).map(|n| n.folder.clone())).unwrap_or_else(|| m.id.clone())
     };
     let mut out: Vec<Moved> = mods.iter().map(|m| Moved { switched_on: false, ..moved(m, folder(m)) }).collect();
     for (i, _) in mods.iter().enumerate().filter(|(_, m)| m.switch_on) {
         if let Err(e) = manage::switch(instance, &out[i].folder, true, SwitchOptions { skill_costs: true, changes_characters: true }) {
-            *left = back::revert(ctx, host, &Entry { backup: added.backup, ..Entry::waiting(Reach::Direct, out) }, progress).is_err();
+            *left = back::revert(ctx, host, &Entry { backup, ..Entry::waiting(Reach::Direct, out) }, progress).is_err();
             return Err(e);
         }
         out[i].switched_on = true;
     }
-    Ok((out, added.backup))
+    out.extend(gone.iter().cloned());
+    let targets: Vec<ModTarget> = gone.iter().map(|m| ModTarget { kind: Some(m.kind), folder: m.folder.clone() }).collect();
+    if !targets.is_empty()
+        && let Err(e) = manage::remove(ctx.dirs, instance, &targets, RemoveOptions { by_hand: false, skill_costs: true }, progress)
+    {
+        *left = back::revert(ctx, host, &Entry { backup, ..Entry::waiting(Reach::Direct, out) }, progress).is_err();
+        return Err(e);
+    }
+    Ok((out, backup))
+}
+
+/// Right before a rented server's page writes what was downloaded for it: a version its site pulled meanwhile does not.
+pub fn still_offered(ctx: &Ctx, ready: &[Ready]) -> Result<()> {
+    ready.iter().try_for_each(|r| switching::still_offered(ctx, r))
 }
 
 /// What a rented server got through its own plan, for its "What changed". `backup`: the plan's.
-pub fn record_written(dirs: &DataDirs, host: &dyn Host, mods: &[ReadyMod], backup: Option<String>) -> Result<u64> {
-    let here = installed::read(dirs, host)?;
-    let mods = mods.iter().map(|m| moved(m, here.find(m.kind, &m.id).map_or_else(|| m.id.clone(), |n| n.folder.clone()))).collect();
+pub fn record_written(ctx: &Ctx, host: &dyn Host, ready: &[Ready], backup: Option<String>) -> Result<u64> {
+    let here = installed::read(ctx.dirs, host)?;
+    let mods = ready.iter().flat_map(|r| &r.mods).map(|m| moved(m, here.find(m.kind, &m.id).map_or_else(|| m.id.clone(), |n| n.folder.clone())));
+    let gone = ready.iter().flat_map(|r| &r.leaving).map(|g| removal(&here, g));
     // (file access shows nothing of a start, so there is nothing to wait for)
-    record::add(dirs, host.instance(), Entry { backup, state: State::Done, told: true, ..Entry::waiting(Reach::Rented, mods) })
+    let entry = Entry { backup, state: State::Done, told: true, ..Entry::waiting(Reach::Rented, mods.chain(gone).collect()) };
+    let history = record::add(ctx.dirs, host.instance(), entry)?;
+    for r in ready {
+        let done = Switched { profile: r.profile.clone(), group: r.group.clone(), mods: r.mods.clone(), notes: r.notes.clone(),
+            activated: Vec::new(), not_activated: Vec::new(), history };
+        switching::went_in(ctx, r, &Outcome::Updated(done));
+    }
+    Ok(history)
 }

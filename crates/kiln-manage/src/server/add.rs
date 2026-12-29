@@ -301,7 +301,7 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
     let file = zip.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let mut pack_skipped: Vec<PackSkipped> = Vec::new();
     let (dropped, refs) = match format {
-        2 => {
+        2 | 3 => {
             let (ix, present) = pack::peek_parts(zip)?;
             let named = |m: &PackMod| m.name.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| m.id.clone());
             let mut wanted: Vec<(ModKind, String)> = Vec::new();
@@ -311,7 +311,7 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
                     Some(PackSkip::Client)
                 } else if !m.on(&Default::default()) {
                     Some(PackSkip::Off)
-                } else if !present.contains(&(m.kind, m.id.clone())) {
+                } else if m.source.is_none() && !present.contains(&(m.kind, m.id.clone())) {
                     absent = true;
                     Some(PackSkip::Absent)
                 } else {
@@ -322,10 +322,33 @@ fn plan_pack(dirs: &DataDirs, server: &Path, zip: &Path, format: u32, running: b
                     None => wanted.push((m.kind, m.id.clone())),
                 }
             }
-            let refs: Vec<LibraryRef> = ix.mods.iter().filter(|m| wanted.contains(&(m.kind, m.id.clone()))).map(PackMod::library_ref).collect();
-            if !refs.is_empty() {
-                pack::import_pack_mods(dirs, zip, None, &|m| wanted.contains(&(m.kind, m.id.clone())), progress)?;
+            if !wanted.is_empty() {
+                let mut import = |wanted: &[(ModKind, String)]| {
+                    let goes = |m: &PackMod| wanted.contains(&(m.kind, m.id.clone()));
+                    // (also of what the Library has already, which is not looked up)
+                    let needs: Vec<_> = ix.mods.iter().filter(|m| goes(m)).map(|m| crate::modpack::linked::Need { m, had: false }).collect();
+                    crate::modpack::linked::check_again(&ix.name, &needs)?;
+                    pack::import_pack_mods(dirs, zip, None, &goes, progress).map(drop)
+                };
+                if let Err(e) = import(&wanted) {
+                    // an optional linked mod that can't be had stays off, as when the pack is put on the server; nothing
+                    // went in yet
+                    let gone = crate::modpack::linked::only_optional(&e);
+                    if gone.is_empty() {
+                        return Err(e);
+                    }
+                    for m in ix.mods.iter() {
+                        let Some(g) = gone.iter().find(|g| g.kind == m.kind && g.id == m.id) else { continue };
+                        wanted.retain(|(kind, id)| (*kind, id) != (m.kind, &m.id));
+                        let reason = Some(crate::modpack::linked::why_not_here(g));
+                        pack_skipped.push(PackSkipped { entry: m.library_ref(), name: g.name.clone(), pack: ix.name.clone(), why: PackSkip::Refused, reason });
+                    }
+                    if !wanted.is_empty() {
+                        import(&wanted)?;
+                    }
+                }
             }
+            let refs: Vec<LibraryRef> = ix.mods.iter().filter(|m| wanted.contains(&(m.kind, m.id.clone()))).map(PackMod::library_ref).collect();
             (DroppedPack { name: ix.name.clone(), version: ix.version.clone(), file, format, for_players: absent, not_applied: pack_extras(&ix) }, refs)
         }
         1 => {
@@ -658,6 +681,8 @@ pub fn add_with(dirs: &DataDirs, instance: &ServerInstance, refs: &[LibraryRef],
         progress.report(Some(1.0), "every mod is on the server already");
         return Ok(ServerAddResult { items, mods: control::mods(instance)?, live: false, backup: None });
     }
+    // a mod that came from a pack's link and was taken down since stays off the server
+    crate::modpack::linked::check_entries(&todo)?;
     let aside = super::manage::set_aside(dirs, instance, &items, progress)?;
     match control::sync_add_with(dirs, instance, &todo, &aside.keep_off, progress) {
         Ok((mods, live)) => Ok(ServerAddResult { items, mods, live: live && running, backup: aside.backup }),

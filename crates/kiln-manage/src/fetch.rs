@@ -140,8 +140,13 @@ pub fn fetch(folder: &Path, f: &PinnedFile, client: &Client, meter: Meter, progr
     for attempt in 0..2 {
         match std::fs::symlink_metadata(&part) {
             Ok(m) if !m.is_file() || crate::quick::import_is_link(&m) => return Err(Stop::NotPlain(part)),
-            Ok(m) if attempt > 0 || m.len() >= f.size => remove_plain(&part)?,
+            Ok(m) if attempt > 0 || m.len() > f.size => remove_plain(&part)?,
             _ => {}
+        }
+        if attempt > 0 {
+            // The caller budgeted only for missing bytes. A discarded prefix (possibly a sparse
+            // file) may not have freed enough space for the whole download.
+            crate::mod_size::room(folder, f.size, 0, false, 1).map_err(Stop::Disk)?;
         }
         let (outcome, n) = fetch_once(&part, f, client, meter, progress)?;
         fetched += n;
@@ -199,6 +204,16 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
             if crate::task::bytes(progress, "Checking download", have, n).is_err() { return Err(Stop::Canceled); }
         }
     }
+    if progress.canceled() { return Err(Stop::Canceled); }
+    // A stop can come after the last write but before the rename. Check the part here, before asking
+    // for a range past EOF (416). A shorter part can't be complete, even when a host answers 416.
+    if have >= f.size && have != 0 {
+        if have == f.size && crate::hash::hex(&hasher.finalize()) == f.sha256 {
+            file.sync_all().map_err(crate::util::io_at(part, "flushing"))?;
+            return Ok((Outcome::Verified, 0));
+        }
+        return Ok((Outcome::Restart, 0));
+    }
     let start = have;
     let mut req = Request::get(f.url).header("Accept-Encoding", "identity").max_response(f.size - start).allow_redirect_to(f.redirects);
     if start > 0 {
@@ -213,7 +228,7 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
             let _ = std::fs::remove_file(p);
         }
     };
-    if sink.canceled {
+    if sink.canceled || sink.progress.canceled() {
         let _ = sink.file.sync_all();
         return Err(Stop::Canceled);
     }
@@ -242,7 +257,7 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
     };
     match (r.status, start) {
         (200, 0) => {}
-        (206, s) if s > 0 && content_range_is(&r, s, f.size) => {}
+        (206, s) if s > 0 && r.is_tail(s, f.size) => {}
         // a resume the server did not continue (whole file, unsatisfiable, another range): from the start
         (200 | 206 | 416, s) if s > 0 => {
             drop(sink);
@@ -272,11 +287,6 @@ fn fetch_once(part: &Path, f: &PinnedFile, client: &Client, meter: Meter, progre
 
 pub fn remove_plain(p: &Path) -> Result<()> {
     std::fs::remove_file(p).map_err(crate::util::io_at(p, "removing"))
-}
-
-/// `Content-Range: bytes <start>-<size-1>/<size>`
-fn content_range_is(r: &Response, start: u64, size: u64) -> bool {
-    r.header("content-range").is_some_and(|v| v.trim() == format!("bytes {start}-{}/{size}", size - 1))
 }
 
 /// What an HTTP status that is not the file means, as the end of a sentence about the server.

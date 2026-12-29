@@ -1,0 +1,11 @@
+/* The small labels of a mod (its kind, its category, Adult): on the Browse pages, and in the windows that name a mod of
+   the site, which open before those pages have ever loaded. */
+.k-mi { --bw-f-xs: 14.5px; }
+:root[data-look="new"] .k-mi { --bw-f-xs: 12.5px; }
+.k-bw-chip { display: inline-flex; align-items: center; gap: 5px; min-height: 25px; max-width: 100%; padding: 2px 9px; border: 1px solid var(--k-line); border-radius: 99px; background: rgba(255, 220, 187, .035); color: var(--k-text-1); font: 500 var(--bw-f-xs)/1.2 var(--k-font-ui); white-space: nowrap; }
+.k-bw-chip svg { flex: none; width: 13px; height: 13px; color: var(--k-text-2); }
+.k-bw-chip.strong { background: rgba(255, 220, 187, .1); color: var(--k-text-0); }
+.k-bw-chip.ok { border-color: rgba(143, 214, 180, .35); color: var(--k-ok); }
+.k-bw-chip.ok svg { color: var(--k-ok); }
+.k-bw-chip.k-bw-adult { border-color: rgba(255, 125, 102, .45); color: #ffa594; }
+.k-bw-chip.k-bw-beta { border-color: rgba(140, 187, 227, .42); color: var(--k-info); }

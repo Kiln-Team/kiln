@@ -23,8 +23,8 @@ const settings = (page: Page) => page.evaluate(async () => {
 test("by default Profiles, Catalog, Runtime, Conflicts and Community have no tab; the pages still open", async ({ page }) => {
   await open(page, "/?mock=1#/");
   await expect(tab(page, "Logs")).toBeVisible();
-  for (const word of ["Play", "Logs", "Doctor", "Saves", "Editor", "Servers"]) await expect(tab(page, word)).toBeVisible();
-  for (const word of ["Profiles", "Catalog", "Runtime", "Conflicts"]) await expect(tab(page, word)).toHaveCount(0);
+  for (const word of ["Play", "Browse", "Logs", "Doctor", "Saves", "Editor", "Servers"]) await expect(tab(page, word)).toBeVisible();
+  for (const word of ["Profiles", "Nexus Mods", "Runtime", "Conflicts"]) await expect(tab(page, word)).toHaveCount(0);
   await expect(nav(page).getByRole("link", { name: /^Community\b/ })).toHaveCount(0);
   // Settings and About stay at the right
   for (const word of ["Settings", "About"]) await expect(page.locator(".k-head-link", { hasText: word })).toBeVisible();
@@ -52,7 +52,7 @@ test("a switch hides or shows a tab at once, kept as the player's choice; Reset 
   await expect(picker(page).getByRole("switch", { name: "Logs", exact: true })).toHaveAttribute("aria-checked", "false");
   await expect.poll(() => settings(page)).toEqual({ runtime: true, logs: false });
   // (Pack Studio's tab is there while Crucible is on)
-  expect((await headerWords(page)).filter((w) => w !== "Studio")).toEqual(["Play", "Runtime", "Doctor", "Saves", "Editor", "Servers"]);
+  expect((await headerWords(page)).filter((w) => w !== "Studio")).toEqual(["Play", "Browse", "Runtime", "Doctor", "Saves", "Editor", "Servers"]);
 
   // Reset: no choice left, the defaults again
   await group.getByRole("button", { name: "Reset to default" }).click();
@@ -62,7 +62,7 @@ test("a switch hides or shows a tab at once, kept as the player's choice; Reset 
 
   // Show all: every tab, each a choice of the player's
   await group.getByRole("button", { name: "Show all" }).click();
-  for (const word of ["Profiles", "Catalog", "Runtime", "Conflicts"]) await expect(tab(page, word)).toBeVisible();
+  for (const word of ["Profiles", "Nexus Mods", "Runtime", "Conflicts"]) await expect(tab(page, word)).toBeVisible();
   await expect(nav(page).getByRole("link", { name: /^Community\b/ })).toBeVisible();
   await expect(group.getByRole("button", { name: "Show all" })).toBeDisabled();
   await expect(page.getByTestId("nav-tabs-hidden")).toHaveCount(0);
@@ -98,7 +98,7 @@ test("a deep link into a hidden page opens it with its tab; the catalog's ?mod= 
   await expect(tab(page, "Conflicts")).toHaveAttribute("aria-current", "page");
   await open(page, "/?mock=1#/catalog?mod=301");
   await expect(page).toHaveURL(/#\/catalog\?mod=301$/);
-  await expect(tab(page, "Catalog")).toHaveAttribute("aria-current", "page");
+  await expect(tab(page, "Nexus Mods")).toHaveAttribute("aria-current", "page");
 });
 
 test("Community hidden by default: Send to Kiln support still works from the Logs page", async ({ page }) => {

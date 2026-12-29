@@ -10,5 +10,8 @@ for kind in direct nexus; do
   bun run build:web
   [[ -s dist/index.html ]] || { echo "launcher-web: no dist/index.html after the build" >&2; exit 1; }
   python3 -I "$src/tools/release/lib/release.py" frontend dist "--$want"
+  page_args=()
+  if [[ $kind == direct ]]; then page_args=(--present); fi
+  bun scripts/catalog-off-check.ts "${page_args[@]}" dist
   mv dist "$PIPE_OUT/$kind"
 done

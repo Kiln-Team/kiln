@@ -30,8 +30,10 @@ pub fn tools() -> Vec<ToolDef> {
             name: "package_inspect",
             title: "Look into a package",
             description: "What a .kiln mod or .kilnpack pack file on this PC holds (nothing installed): a pack's mods, those with code, what the \
-                Library lacks, the instance it would update; a mod's id and version. builtHere: Pack Studio on this PC built it (only packs can \
-                be); installAsks: package_install asks the player in the launcher.",
+                Library lacks, the instance it would update; a mod's id and version. A pack may link to a mod instead of holding it \
+                (index.mods[].source): linked.cant lists those the Library lacks that an install could not get (they stop it, but optional \
+                ones can be switched off). builtHere: Pack Studio on this PC built it (only packs can be); installAsks: package_install asks \
+                the player in the launcher.",
             schema: obj(json!({"path": st("The package file's absolute path.")}), &["path"]),
             // it only reads (the file, the Library, Pack Studio's kept versions), under the same path rules as
             // package_install: a reading tool (the owner's call, 12-10)
