@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.60, stable
+- Version: 0.1.61, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -703,6 +703,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterSceneReset` | Reset Water Scene | both | any | internal | before | `build.water_reset_keep` | `build/WaterSceneReset` | - |
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 | `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
+| `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
 
 ## Signatures and taps
 
@@ -8290,4 +8291,14 @@ Resets modified 4 m blocks inside a world-metre box of a VoxelWorld (Solid or Fo
 - Stability: internal; capability: `build.voxel_reset_keep`
 - Parameters: voxelWorld: opaquePtr (rcx), box: constOpaquePtr (rdx), excludeBoxes: constOpaquePtr (r8)
 - Returns: `void`
+
+### `build.sceneChunkLoadStep`
+
+Loads up to *budget baked placements of a server SceneChunk from its SceneEntityChunkResource, skipping placements whose destroyed bit is set (native/services/build/removed_props.cpp).
+
+- Stable id: `0x00360538`
+- Symbol: `build/SceneChunkLoadStep` (both, any, win64)
+- Stability: internal; capability: `build.prop_reset_keep`
+- Parameters: worldCtx: opaquePtr (rcx), sceneChunk: opaquePtr (rdx), sceneAsset: constOpaquePtr (r8), budget: opaquePtr (r9)
+- Returns: `u8`
 

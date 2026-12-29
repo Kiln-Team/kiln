@@ -8952,7 +8952,7 @@
     },
     "gameFunctions": {
       "id": 54,
-      "version": "0.1.60",
+      "version": "0.1.61",
       "since": "0.1.0",
       "history": [
         {
@@ -9137,6 +9137,9 @@
         },
         {
           "version": "0.1.60"
+        },
+        {
+          "version": "0.1.61"
         }
       ],
       "fields": {
@@ -27492,6 +27495,29 @@
             "excludeBoxes:constOpaquePtr@r8"
           ],
           "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "build.sceneChunkLoadStep": {
+          "id": 1336,
+          "since": "0.1.61",
+          "kind": "function",
+          "side": "both",
+          "stability": "internal",
+          "symbol": "build/SceneChunkLoadStep",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "any",
+          "params": [
+            "worldCtx:opaquePtr@rcx",
+            "sceneChunk:opaquePtr@rdx",
+            "sceneAsset:constOpaquePtr@r8",
+            "budget:opaquePtr@r9"
+          ],
+          "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
           "tapMasks": []
