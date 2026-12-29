@@ -320,6 +320,10 @@
           "members": 1
         },
         {
+          "name": "creatures.foot_lead",
+          "members": 1
+        },
+        {
           "name": "items.inventory_kinds",
           "members": 1
         },
@@ -1527,6 +1531,10 @@
       "capabilities": [
         {
           "name": "queries.cells",
+          "members": 2
+        },
+        {
+          "name": "queries.client_ray",
           "members": 2
         },
         {
