@@ -363,6 +363,42 @@
         "was": {"$ref": "#/$defs/name"}
       }
     },
+    "legHinge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minDegrees", "maxDegrees"],
+      "description": "How far one joint of a planned leg may bend. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "properties": {
+        "axis": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "[x, y, z] of the axis it bends about, as it lies in the standing rig (+x right, +y up, +z forward). It turns along with the joint above. Needed when the leg is straight there." },
+        "minDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Least bend, relative to the standing rig." },
+        "maxDegrees": { "type": "number", "minimum": -360, "maximum": 360, "description": "Largest bend, relative to the standing rig. Not below minDegrees." },
+        "foldWeight": { "type": "number", "minimum": -10, "maximum": 10, "description": "Its share when the leg gets shorter, with the sign of the direction. Left out: 1 in the direction of the resting bend." }
+      }
+    },
+    "legPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "How one leg may bend and step with \"mode\": \"planned\". See \"Legs that plan their steps\" in the animation docs. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83).",
+      "properties": {
+        "hinges": { "type": "object", "additionalProperties": { "$ref": "#/$defs/legHinge" }, "description": "Every joint between the leg's first and last, by its exact name. The first is a ball joint." },
+        "ankleIndex": { "type": "integer", "minimum": 1, "maximum": 15, "description": "Which joint of the leg the fold brings to its place, counted from 0. Left out: the last." },
+        "restFootHeightMetres": { "type": "number", "minimum": -100, "maximum": 100, "description": "The last joint's height in the standing rig. Left out: from the rig." },
+        "minReachMetres": { "type": "number", "minimum": 0, "maximum": 100, "description": "Shortest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig." },
+        "maxReachMetres": { "type": "number", "exclusiveMinimum": 0, "maximum": 100, "description": "Longest distance from the leg's first joint to its ankle, in rig metres. Left out: from the rig." },
+        "swingHeightMetres": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.06, "description": "Extra room over the ground in a step." },
+        "planAheadSeconds": { "type": "number", "minimum": 0.15, "maximum": 1, "default": 0.45, "description": "How long a step lasts before Kiln has measured one." },
+        "maxHipSwingDegrees": { "type": "number", "minimum": 0, "maximum": 180, "default": 40, "description": "How far the leg's first joint may turn away from the clip." },
+        "maxAimDegreesPerSecond": { "type": "number", "minimum": 0.001, "maximum": 3600, "default": 260, "description": "How fast that turn may change." },
+        "maxFootPitchDegrees": { "type": "number", "minimum": 0, "maximum": 90, "default": 24, "description": "How far a foot tilts forward or back with a slope." },
+        "maxFootRollDegrees": { "type": "number", "minimum": 0, "maximum": 90, "default": 14, "description": "How far a foot tilts sideways with a slope." },
+        "stanceDistalFoldScale": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.85, "description": "Share of the second hinge's fold while the foot stands." },
+        "blendInSeconds": { "type": "number", "minimum": 0.04, "maximum": 5, "default": 0.22, "description": "Seconds to take over from the game's pose." },
+        "blendOutSeconds": { "type": "number", "minimum": 0.04, "maximum": 5, "default": 0.14, "description": "Seconds to go back to the game's pose." },
+        "pairGroup": { "type": "integer", "minimum": 0, "maximum": 3, "description": "Legs of one pair share a group, front 0 and hind 1 for four legs. Left out: from the rig." },
+        "side": { "type": "integer", "minimum": 0, "maximum": 1, "description": "0 left, 1 right. Left out: from the rig." },
+        "sprawling": { "type": "boolean", "default": false, "description": "For a leg that reaches out to the side, as a crocodile's." }
+      }
+    },
     "animationFeet": {
       "type": "object",
       "required": [
@@ -426,6 +462,17 @@
           "type": "boolean",
           "default": false,
           "description": "Project from the swinging foot along the body's measured horizontal velocity. False follows the foot's own velocity. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["game", "planned"],
+          "default": "game",
+          "description": "\"game\": the game's own foot solver. \"planned\": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
+        },
+        "plans": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/legPlan" },
+          "description": "With mode \"planned\": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83)."
         },
         "settings": {
           "type": "object",

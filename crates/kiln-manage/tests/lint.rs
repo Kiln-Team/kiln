@@ -504,7 +504,13 @@ fn animation_feet_are_known() {
     let good = r#"{"legs": [["thigh", "shin", "toe"]], "along": {"hoof": "toe"}, "off": ["jump", "fall"], "strength": "hooves",
         "settings": {"raycastSettings": {"startOffset": 0.5}, "computeSettings": {"heightDifferenceSettings": {"maxFootHeightDifferenceAllowedStand": 1}}}}"#;
     assert_eq!(said(good), Vec::<String>::new());
+    let planned = r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 0.6,
+        "hinges": {"shin": {"axis": [-1, 0, 0], "minDegrees": -110, "maxDegrees": 0}}}}}"#;
+    assert_eq!(said(planned), Vec::<String>::new());
     for bad in [
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "walk"}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"hinges": {"shin": {"minDegrees": -110}}}}}"#,
+        r#"{"legs": [["thigh", "shin", "toe"]], "mode": "planned", "plans": {"toe": {"planAheadSeconds": 3}}}"#,
         r#"{"legs": [["thigh", "toe"]], "toes": 4}"#,
         r#"{"legs": [["thigh"]]}"#,
         r#"{"off": ["jump"]}"#,
