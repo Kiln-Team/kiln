@@ -649,6 +649,17 @@ internal static class BoneStrands
             return null;
         }
 
+        // Match the cook's bone hierarchy, which folds unnamed transform nodes into the next bone.
+        int OwnParent(int node)
+        {
+            for (var at = gltf.Parents[node]; at >= 0; at = gltf.Parents[at])
+            {
+                if (BoneGltf.PlayerJoint(gltf.Names[at]) != null) break;
+                if (gltf.IsOwn(at)) return at;
+            }
+            return -1;
+        }
+
         var owner = new Dictionary<int, int>();
         var rootNodes = new int[list.Count];
 
@@ -661,9 +672,9 @@ internal static class BoneStrands
             rootNodes[i] = root;
 
             var chain = new List<int>();
-            for (var at = tip; ; at = gltf.Parents[at])
+            for (var at = tip; ; at = OwnParent(at))
             {
-                if (at < 0 || !gltf.IsOwn(at) || chain.Count > gltf.Names.Length)
+                if (at < 0)
                     throw new BlockError(ctx.Block, $"{path}.tipJoint", $"\"{st.TipJoint}\" does not hang below \"{st.RootJoint}\" in {modelFile}, so choose a tip farther down the same branch");
                 chain.Add(at);
                 if (at == root) break;
@@ -685,7 +696,7 @@ internal static class BoneStrands
         for (var i = 0; i < list.Count; i++)
         {
             var st = list[i];
-            for (int anc = gltf.Parents[rootNodes[i]], steps = 0; anc >= 0 && gltf.IsOwn(anc) && steps < gltf.Names.Length; anc = gltf.Parents[anc], steps++)
+            for (var anc = OwnParent(rootNodes[i]); anc >= 0; anc = OwnParent(anc))
             {
                 if (owner.TryGetValue(anc, out var carrier) && carrier >= i)
                     throw new BlockError(ctx.Block, $"{listPath}[{i}]",
@@ -696,7 +707,7 @@ internal static class BoneStrands
         void CheckColliderOrder(int si, int joint, string field)
         {
             if (joint < BodyBoneNames.Joints) return;
-            for (int anc = joint - BodyBoneNames.Joints, steps = 0; anc >= 0 && gltf.IsOwn(anc) && steps < gltf.Names.Length; anc = gltf.Parents[anc], steps++)
+            for (var anc = joint - BodyBoneNames.Joints; anc >= 0; anc = OwnParent(anc))
             {
                 if (owner.TryGetValue(anc, out var carrier) && carrier >= si)
                     throw new BlockError(ctx.Block, field,
