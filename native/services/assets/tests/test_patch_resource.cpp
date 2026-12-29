@@ -112,10 +112,12 @@ int main() {
         std::memcpy(&a, res.data(), 16);
         std::memcpy(&b, res.data() + 32, 16);
         check(m.backed == std::vector<std::string>{"a.blob", "b.blob"}, "patches pass both original files to the store");
-        check(m.run(R"([{"blob":"a.blob"},{"blob":"a.blob","offset":16}])", &res) && m.reads == 2 && m.added == 2,
-              "a later patch reuses a served manifest blob without reading it again");
         check(ok && m.fails.empty() && m.added == 2 && a.size == 2 && a.h0 == 8 && b.size == 1 && b.h0 == 10 && res[16] == 0xEE,
               "a good list writes each blob's hash at its offset and serves both blobs");
+        auto next = blank;
+        check(m.run(R"([{"blob":"a.blob"},{"blob":"a.blob","offset":16}])", &next) && m.reads == 2 && m.added == 2 &&
+                  !std::memcmp(next.data(), &a, 16) && !std::memcmp(next.data() + 16, &a, 16),
+              "a later patch reuses a served manifest blob without reading it again");
     }
     {
         Mod m;
