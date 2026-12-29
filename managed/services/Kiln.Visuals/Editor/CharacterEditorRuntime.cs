@@ -767,14 +767,18 @@ internal static unsafe class CharacterEditorRuntime
     // The barber's Reset: the draft is what the page opened with, for the mods' part of it too.
     private static void OnReset(in CharacterEditorNative.EventStruct ev)
     {
+        var game = DecodeEventSetup(in ev);
         CharacterEditorPresets.Picked(0, ev.RowId);
         lock (Gate)
         {
             Staged.Remove(_openedDraft);
-            _cachedLook = DecodeEventSetup(in ev);
+            _cachedLook = game;
             SyncDraftOverlayPreview(null);
         }
         DraftChanged(ev.Mode == CharacterEditorNative.ModeBarber, staged: false);
+        // Use the snapshot from Reset even if another pick is already queued. A handler's new draft must survive.
+        if (Events.HasSubscribers<CharacterEditorDraftResetEvent>())
+            Events.Post(new CharacterEditorDraftResetEvent(ToMode(ev.Mode), DraftLook(ev.Mode, game, null, _host.OwnShape)));
     }
 
     private static void DraftChanged(bool barber, bool staged)
@@ -980,19 +984,25 @@ internal static unsafe class CharacterEditorRuntime
                 if (eff is null) Staged.Remove(key);
                 else Staged[key] = new Draft(eff, game);
             }
-            var look = eff is not null ? eff.Over(game) : game;
-            // The size the character has: a slider starts there. A draft made from this look names it only when a mod sets one.
-            if (st.Mode == CharacterEditorNative.ModeBarber && eff?.Shape is null && !own.IsNormal)
-                look = look with { Shape = own, ShapeNamed = false };
-            if (st.Mode != CharacterEditorNative.ModeBarber || !_host.IsHosting) return look;
-            // A picker can copy CurrentLook to change a colour or proportions.
-            // Keep the player's styles distinct from ones the mod supplied.
-            return look with
-            {
-                BarberHair = eff is { Hair: not 0 } ? eff.BarberHair : !CharacterCatalog.IsGameStyle(game.Hair),
-                BarberBeard = eff is { Beard: not 0 } ? eff.BarberBeard : !CharacterCatalog.IsGameStyle(game.Beard),
-            };
+            return DraftLook(st.Mode, game, eff, own);
         }
+    }
+
+    private static CharacterLook DraftLook(uint mode, CharacterLook game, LookOverlayValue? eff, BodyShape own)
+    {
+        var look = eff is not null ? eff.Over(game) : game;
+        if (mode != CharacterEditorNative.ModeBarber) return look;
+        // The size the character has: a slider starts there. A draft made from this look names it only when a mod sets one.
+        if (eff?.Shape is null && !own.IsNormal)
+            look = look with { Shape = own, ShapeNamed = false };
+        if (!_host.IsHosting) return look;
+        // A picker can copy CurrentLook to change a colour or proportions.
+        // Keep the player's styles distinct from ones the mod supplied.
+        return look with
+        {
+            BarberHair = eff is { Hair: not 0 } ? eff.BarberHair : !CharacterCatalog.IsGameStyle(game.Hair),
+            BarberBeard = eff is { Beard: not 0 } ? eff.BarberBeard : !CharacterCatalog.IsGameStyle(game.Beard),
+        };
     }
 
     // ---- Native tabs ----

@@ -12,9 +12,10 @@ namespace Kiln;
 /// Since 0.2.0-dev.33.18 (experimental).
 /// </summary>
 /// <remarks>
-/// <para>Lifecycle events (<see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorFinishedEvent"/>,
-/// <see cref="CharacterEditorTabChangedEvent"/>) are raised through <see cref="Events"/> on the client. They do not
-/// duplicate <see cref="CharacterLookChangingEvent"/> or <see cref="CharacterLookChangedEvent"/>.</para>
+/// <para>Lifecycle events (<see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorDraftResetEvent"/>,
+/// <see cref="CharacterEditorFinishedEvent"/>, <see cref="CharacterEditorTabChangedEvent"/>) are raised through
+/// <see cref="Events"/> on the client. They do not duplicate <see cref="CharacterLookChangingEvent"/> or
+/// <see cref="CharacterLookChangedEvent"/>.</para>
 /// <para>Preview overrides set with <see cref="SetPreview(CharacterLook?)"/> or <see cref="SetPreview(VisualOverride)"/>
 /// apply only to the editor's 3D preview model, beat body-slot <see cref="Visuals.SetLocalPreview(VisualOverride)"/>,
 /// and clear automatically when the creator or barber closes.</para>
