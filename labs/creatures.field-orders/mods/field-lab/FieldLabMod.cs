@@ -13,12 +13,18 @@ public sealed class FieldLabMod : Mod
     private static readonly SpawnOptions Temporary = new() { Tag = "field-lab", Flags = SpawnFlags.Transient };
     private readonly List<EntityRef> _made = [];
 
-    public override void OnLoad() => Commands.Register("field", c =>
+    private uint _clock;
+
+    public override void OnLoad()
     {
-        if (!c.Source.IsPlayer) return;
-        c.Reply("started");
-        _ = Run(c.Source.Player, c.Args.Count == 1 && c.Args[0] == "look");
-    });
+        Context.Tick.Post += (in TickInfo tick) => _clock = tick.Clock;
+        Commands.Register("field", c =>
+        {
+            if (!c.Source.IsPlayer) return;
+            c.Reply("started");
+            _ = Run(c.Source.Player, c.Args.Count == 1 && c.Args[0] == "look");
+        });
+    }
 
     private async Task Wait(int n)
     {
@@ -306,9 +312,11 @@ public sealed class FieldLabMod : Mod
         });
         var order = creature.Circle(CircleOrder.Of(p) with
             { Radius = 40, Height = 25, HoldFire = true, Direction = CircleDirection.Left });
+        // A dedicated server can advance two or three units of the 60 Hz clock in one step.
+        var start = _clock;
         for (int i = 0; i < 20; i++)
         {
-            await Wait(60);
+            while (_clock - start < (i + 1) * 60) await Wait(1);
             var s = creature.Circling;
             var at = World.Position(dragon.Id) ?? throw new InvalidOperationException("dragon gone");
             Note("TURN", new { i, ok = order.Ok, reason = order.Reason, phase = s?.Phase.ToString(),
