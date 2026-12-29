@@ -102,9 +102,15 @@ def read_bones(path):
         if len(order) != len(nodes):
             raise BoneSetError(f"{fname}: its nodes are not a tree")
         world = [SK._mirror(m) for m in gltf.world_matrices(nodes)]
-    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, struct.error, gltf.GltfError) as e:
-        raise BoneSetError(f"{fname}: not a glTF file the cook can read ({e})") from e
-    thing = [any(k in n for k in ("mesh", "camera")) or "KHR_lights_punctual" in (n.get("extensions") or {}) for n in nodes]
+        thing = [any(k in n for k in ("mesh", "camera")) or "KHR_lights_punctual" in (n.get("extensions") or {}) for n in nodes]
+        for skin in doc.get("skins", []):
+            joints = skin.get("joints")
+            if not isinstance(joints, list) or any(type(i) is not int or not 0 <= i < len(nodes) for i in joints):
+                raise BoneSetError(f"{fname}: a skin has invalid joints, so export the armature again")
+    except gltf.GltfError as e:  # Also a ValueError on newer cooks, which include the file and the remedy.
+        raise BoneSetError(str(e) if str(e).startswith(fname) else f"{fname}: {e}, so export the model again") from e
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, ArithmeticError, RecursionError, struct.error) as e:
+        raise BoneSetError(f"{fname}: not a glTF file the cook can read ({e}), so export the model again") from e
     joint = [player_bone(n) for n in names]
     player, own, bone, above = {}, [], [False] * len(nodes), [None] * len(nodes)
     stack = [(i, None, False) for i in reversed([i for i in range(len(nodes)) if parent[i] is None])]
@@ -428,9 +434,12 @@ def _read_rest_pose(rest_path, bind_file, bind_names, bind_parents, bind_world, 
     p = Path(rest_path)
     if not p.is_file():
         raise BoneSetError(f"{where}: {p.name} is not in the mod's folder: export the resting pose glTF there")
-    rb = read_bones(p)
+    try:
+        rb = read_bones(p)
+        moved = _check_players(rb, player)
+    except BoneSetError as e:
+        raise BoneSetError(f"{where}: {e}") from e
     _check_strand_transforms(rb, where)
-    moved = _check_players(rb, player)
     if moved:
         raise BoneSetError(f"{where}: {moved[0]}")
     by_name = {}
@@ -514,7 +523,12 @@ def read(path, player, mod, name, swing=(), was=None, where="", strands=(), rest
             if not isinstance(female["strands"], list | tuple) or not female["strands"]:
                 raise BoneSetError(f"{where}.female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
 
-    bones = read_bones(path)
+    try:
+        bones = read_bones(path)
+    except BoneSetError as e:
+        if not strands:
+            raise
+        raise BoneSetError(f"{where}.model: {e}") from e
     if strands:
         _check_strand_transforms(bones, f"{where}.model")
     warnings = _check_players(bones, player)
