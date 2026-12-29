@@ -64,7 +64,7 @@ public sealed partial class WaterWakeTestMod : Mod
     private string SitesPath => Path.Combine(Context.DataDirectory, "reset-sites.json");
 
     public override void OnLoad() =>
-        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | release-site | sites-clear | safe | plants | tree | tree-read", description: "water-wake-test (lab)");
+        _cmd = Commands.Register("ww", Run, CommandPermission.Everyone, usage: "ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | release-site | sites-clear | safe | plants | trees-clear | tree | release-tree | tree-read", description: "water-wake-test (lab)");
 
     public override void OnUnload() => _cmd?.Dispose();
 
@@ -92,9 +92,11 @@ public sealed partial class WaterWakeTestMod : Mod
             "sites-clear" => Task.FromResult(SitesClear()),
             "safe" => Task.FromResult(Safe(c.Source.Player)),
             "plants" => Task.FromResult(Plants(N(1), N(2), N(3))),
+            "trees-clear" => Task.FromResult(TreesClear()),
             "tree" => Tree(c.Args[1], N(2), N(3), N(4), N(5), N(6)),
+            "release-tree" => Task.FromResult(ReleaseTree(c.Args[1])),
             "tree-read" => Task.FromResult(TreeRead(c.Args[1])),
-            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | release-site | sites-clear | safe | plants | tree | tree-read"),
+            _ => throw new CommandException("ground | base | pits | pour | level | reset | basin | basins-level | basins-clear | site | sites-read | release-site | sites-clear | safe | plants | trees-clear | tree | release-tree | tree-read"),
         };
         _busy = true;
         _ = Finish(what, work);
