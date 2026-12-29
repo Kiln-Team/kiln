@@ -657,6 +657,157 @@
           "pattern": "48 89 54 24 10 53 48 83 EC 20 48 8B 01 48 8B DA 80 B8 ?? ?? ?? ?? 00 0F 85 ?? ?? ?? ?? 80 B8 ?? ?? ?? ?? 00 0F 84 ?? ?? ?? ?? 80 B8 {build/water.sim_mode:d32} 02"
         }
       ]
+    },
+    "build/WaterSceneReset": {
+      "comment": "u8 (WaterSimulation* sim, u64 scene_xz, const Span<AABB32>* boxes): resets one 256 m SceneChunk's water, deleting every WaterFlow and 8 m water chunk outside `boxes` (simulation-local metres: world + 0.5 * sim_origin) and clipping overlapping chunks cell-by-cell to `boxes` (stack SmallVector of at most build/water.reset_box_limit = 255 IntBox6 per 8 m chunk, no allocator -> fatal past 255), then queues the scene for static-water reload (docs/re/world.md \"The 30-minute SceneChunk reset\"). Its only caller (S:0x8f5f70 / C:0x118dd10 on 27410843 / 27410447) filters [sim + build/water.sim_world] + build/water.base_boxes into a stack span; WaterSceneReset never stores `boxes`. kiln.build's Before-hook hands it a thread-local span containing the game's boxes plus Kiln's kept 16 m chunks (build.water_reset_keep, 0.2.0-dev.33.44). find[0]: 27054986..27410843 / 27054636..27410447; find[1]: 26430253 / 26430625.",
+      "find": [
+        {
+          "pattern": "4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 54 41 55 41 56 41 57 48 8D AC 24 98 E6 FF FF B8 68 1A 00 00 E8 ?? ?? ?? ?? 48 2B E0"
+        },
+        {
+          "pattern": "4C 89 44 24 18 48 89 54 24 10 48 89 4C 24 08 55 53 56 57 41 56 48 8D AC 24 80 E6 FF FF B8 80 1A 00 00 E8 ?? ?? ?? ?? 48 2B E0 44 8B CA 48 8B C2"
+        }
+      ]
+    },
+    "@build/WaterSceneReset.fields": {
+      "comment": "WaterSceneReset's per-8m-chunk SmallVector<IntBox6> inline capacity (build/water.reset_box_limit, 255 on all 11 pinned builds; no allocator -> fatal overflow past it).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterSceneReset",
+            "size": 1600
+          },
+          "pattern": "48 C7 85 C0 00 00 00 {build/water.reset_box_limit:d32} 48 89 B5 C8 00 00 00"
+        }
+      ]
+    },
+    "build/WaterReloadChunk": {
+      "comment": "u8 (WaterSimulation* sim, const void* a, const void* b, const void* c, const void* d, u32 chunk_id): reloads one 8 m water chunk (wx = chunk_id / [sim + build/water.sim_chunks_z], wz = chunk_id % chunks_z) from the scene's baked static WaterChunkResource after a SceneChunk reset or at world load (called only by WaterReloadStaticScenes, S:0x8cfd80 / C:0x1167d40 on 27410843 / 27410447). Reads [sim + build/water.sim_world] + build/water.base_boxes (data +0, count +8) into a fixed build/water.reload_box_limit (32)-entry stack array (fatal past 32); if 0 boxes overlap this chunk, deletes any preserved water chunk and overwrites it with baked water, else merges preserved water inside the boxes with baked water outside (docs/re/world.md \"The 30-minute SceneChunk reset\"). kiln.build's Before/After hooks swap {data, count} at world + base_boxes for the duration of this call only when a Kiln kept chunk overlaps chunk_id (build.water_reset_keep, 0.2.0-dev.33.44). Same bytes on all 11 pinned builds.",
+      "find": [
+        {
+          "pattern": "48 8B C4 4C 89 48 20 4C 89 40 18 48 89 50 10 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 88 F9 FF FF 48 81 EC 38 07 00 00 F2 0F 10 41 70 48 8B"
+        }
+      ]
+    },
+    "@build/WaterReloadChunk.fields": {
+      "comment": "WaterReloadChunk's reads of sim + build/water.sim_chunks_z (0x78), sim + build/water.sim_world (0x40), and world + build/water.base_boxes / build/water.base_boxes_count (0x1330 / 0x1338 on 2705xxxx..2741xxxx, 0x12f0 / 0x12f8 on 26430253 / 26430625).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterReloadChunk",
+            "size": 320
+          },
+          "pattern": "C1 E1 04 41 8B C4 F7 ?? {build/water.sim_chunks_z:d8} 48 8B ?? {build/water.sim_world:d8} 4D 8B E8 C1 E2 04"
+        },
+        {
+          "scope": {
+            "symbol": "build/WaterReloadChunk",
+            "size": 320
+          },
+          "pattern": "48 89 44 24 50 4C 39 B0 {build/water.base_boxes_count:d32} 0F 86 ?? ?? 00 00"
+        },
+        {
+          "scope": {
+            "symbol": "build/WaterReloadChunk",
+            "size": 320
+          },
+          "pattern": "48 89 4C 24 68 48 8B 80 {build/water.base_boxes:d32} 0F 28 3C 01 44 0F 28 44"
+        }
+      ]
+    },
+    "build/WaterReloadBoxLimit": {
+      "comment": "WaterReloadChunk's per-8m-chunk fixed stack array capacity check (cmp dil/bl, build/water.reload_box_limit = 32; fatal SmallDynamicArray overflow past it). find[0]: 2705xxxx..2741xxxx (dil); find[1]: 26430253 / 26430625 (bl). Address only names the compare; nothing hooks it.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterReloadChunk",
+            "size": 640
+          },
+          "pattern": "44 3B C2 41 0F 42 D0 40 80 FF {build/water.reload_box_limit:d8} 0F 84 ?? ?? 00 00 40 0F B6 C7 48 8D 0C 40",
+          "offset": 7
+        },
+        {
+          "scope": {
+            "symbol": "build/WaterReloadChunk",
+            "size": 640
+          },
+          "pattern": "44 3B C2 41 0F 42 D0 80 FB {build/water.reload_box_limit:d8} 0F 84 ?? ?? 00 00 0F B6 C3 48 8D 0C 40",
+          "offset": 7
+        }
+      ]
+    },
+    "@build/WaterSaveRecord.origin": {
+      "comment": "WaterSaveRecord's read of the water simulation's i32[3] cell origin (sim + build/water.sim_origin = 0x84 for X,Y and sim + build/water.sim_origin_z = 0x8c for Z; sim_local_metres = world_metres + 0.5 * origin).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterSaveRecord",
+            "size": 256
+          },
+          "pattern": "F2 41 0F 10 80 {build/water.sim_origin:d32} F3 0F 10 75 0B F2 0F 11 45 E7"
+        },
+        {
+          "scope": {
+            "symbol": "build/WaterSaveRecord",
+            "size": 256
+          },
+          "pattern": "66 41 0F 6E 88 {build/water.sim_origin_z:d32} F3 0F 59 C2 0F 5B"
+        }
+      ]
+    },
+    "build/RetVoxelWorldResetScene": {
+      "comment": "Return address of SceneChunkReset's (S:0x68dd20 / C:0x9f4c10 on 27410843 / 27410447) call to build/VoxelWorldReset for the Solid VoxelWorld, right before it queues build/WaterSceneResetRequest. Captures build/VoxelWorldReset directly from that call site (avoiding client's unrelated 42-byte wrapper at another offset) and lets kiln.build's Before-hook intercept only SceneChunkReset while leaving the Fog callers and world-load caller untouched (docs/re/build.md).",
+      "find": [
+        {
+          "pattern": "F3 0F 11 44 24 20 F3 0F 11 5C 24 30 F3 0F 11 4C 24 28 F3 0F 11 54 24 38 E8 {build/VoxelWorldReset:rel32} 49 8B 8E ?? ?? ?? ?? 48 8B D3 E8 ?? ?? ?? ?? 45 33 C0 48 8D 4D C0",
+          "offset": 29
+        }
+      ]
+    },
+    "@build/VoxelWorldReset.body": {
+      "comment": "Verifies build/VoxelWorldReset's 42-byte wrapper shape: reads [rcx + build/world.store], copies Span<AABB32>{data, count} from [r8] and [r8+8] to a stack span (never retaining r8 or r8->data after return), and calls build/VoxelStoreReset; also votes for build/world.store (0x1220) and proves a 14-byte detour-safe prologue.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelWorldReset",
+            "size": 48
+          },
+          "pattern": "48 83 EC 38 49 8B 00 48 8B 89 {build/world.store:d32} 48 89 44 24 20 49 8B 40 08 4C 8D 44 24 20 48 89 44 24 28 E8 {build/VoxelStoreReset:rel32} 48 83 C4 38 C3"
+        }
+      ]
+    },
+    "@build/VoxelStoreReset.span": {
+      "comment": "Proves build/VoxelStoreReset iterates its Span<AABB32> exclude_boxes strictly by (data, u64 count) with stride 0x20 in both its per-16m-chunk loop and its per-4m-block loop, with no fixed stack array or 255-entry cap. If a game update introduces a fixed-size cap on exclude_boxes, this probe fails and build.voxel_reset_keep turns off cleanly.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "49 8B 7C 24 08 40 32 ED 33 C9 48 85 FF 0F 84 ?? ?? 00 00 49 8B 04 24 48 83 C0 04"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "40 0F B6 ED 41 0F 43 E9 48 FF C1 48 83 C0 20 48 3B CF 72 82"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "40 84 ED 74 ?? 33 C9 48 85 FF 74 ?? 49 8B 04 24"
+        },
+        {
+          "scope": {
+            "symbol": "build/VoxelStoreReset",
+            "size": 1536
+          },
+          "pattern": "0F 2F 68 08 73 70 48 FF C1 48 83 C0 20 48 3B CF 72 C4"
+        }
+      ]
     }
   },
   "constants": {
@@ -875,6 +1026,27 @@
     },
     "build/water.sim_mode": {
       "min_votes": 1
+    },
+    "build/water.sim_chunks_z": {
+      "min_votes": 1
+    },
+    "build/water.sim_origin": {
+      "min_votes": 1
+    },
+    "build/water.sim_origin_z": {
+      "min_votes": 1
+    },
+    "build/water.base_boxes": {
+      "min_votes": 1
+    },
+    "build/water.base_boxes_count": {
+      "min_votes": 1
+    },
+    "build/water.reset_box_limit": {
+      "min_votes": 1
+    },
+    "build/water.reload_box_limit": {
+      "min_votes": 1
     }
   },
   "features": {
@@ -1030,6 +1202,39 @@
         "build/water.wake_failed_bits",
         "build/water.wake_failed_capacity",
         "build/water.wake_retry_limit"
+      ]
+    },
+    "build.water_reset_keep": {
+      "symbols": [
+        "build/WaterSceneReset",
+        "@build/WaterSceneReset.fields",
+        "build/WaterReloadChunk",
+        "@build/WaterReloadChunk.fields",
+        "build/WaterReloadBoxLimit",
+        "build/WaterSaveRecord",
+        "@build/WaterSaveRecord.origin"
+      ],
+      "constants": [
+        "build/water.sim_world",
+        "build/water.sim_chunks_z",
+        "build/water.sim_origin",
+        "build/water.sim_origin_z",
+        "build/water.base_boxes",
+        "build/water.base_boxes_count",
+        "build/water.reset_box_limit",
+        "build/water.reload_box_limit"
+      ]
+    },
+    "build.voxel_reset_keep": {
+      "symbols": [
+        "build/VoxelWorldReset",
+        "build/RetVoxelWorldResetScene",
+        "@build/VoxelWorldReset.body",
+        "build/VoxelStoreReset",
+        "@build/VoxelStoreReset.span"
+      ],
+      "constants": [
+        "build/world.store"
       ]
     },
     "build.water_store_dynamic": {
