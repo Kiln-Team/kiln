@@ -823,7 +823,7 @@ as above. The returned count is zero on a server, without a matching final evalu
 buffer is too small. The call clears unused entries. For a single leg use `CreatureFeet.Landing(creature, leg)`,
 starting at leg 0. `State` is
 `FootPlanState.Stance`, `Swing` or `Fallback`. `SwingPhase` rises from 0 at lift-off to 1 at landing and reads
-0 in stance and fallback. `Point` is the planned surface in world metres, `Height` its Y
+0 in stance and fallback. A foot that has lost its ground reads `Fallback` while the other legs keep their plans. `Point` is the planned surface in world metres, `Height` its Y
 and `Normal` the world unit normal. All three are null during fallback, including the fade out, or without a fresh
 step. While the client tracks the leg, `Settings` resolves the defaults taken from the rig and keeps each
 optional walker setting as you wrote it, including null for an omitted override. `BlendWeight`

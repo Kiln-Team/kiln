@@ -98,7 +98,7 @@ void checks() {
             case 5: o.legs[7].land_world.x = nan_value; break;
             case 6: j[4].rot.w = 2; break;
             case 7: q(ctx, 0, 1, 0, 2); break;
-            case 8: o.legs[5].land_valid = false; break;
+            case 8: o.legs[5].land_normal = {}; break;
             case 9: s.legs[2].prev_foot_delta.x = nan_value; break;
             case 10: o.legs[1].swing_phase = 1.1f; break;
             }
@@ -106,6 +106,16 @@ void checks() {
         }));
         assert(c.casts == 8);
     }
+    // One foot without ground: the frame counts, whatever its landing says. Its turns still have to be legal.
+    for (const bool bent : {false, true})
+        assert(c.run([&](const RigConfig& r, CreatureState& s, const FrameInput& f, Joint* j, int n, GroundQueryFn q, void* ctx) {
+            auto o = step(r, s, f, j, n, q, ctx);
+            o.legs[5].land_valid = false;
+            o.legs[5].land_normal = {};
+            o.legs[5].land_world.y = nan_value;
+            if (bent) j[17].rot = turn({-1, 0, 0}, 30);
+            return o;
+        }) == !bent);
     c.mixed[4].parent = 2;
     assert(!c.run() && !c.casts);
     c.mixed[4].parent = 0;
@@ -325,15 +335,16 @@ void rejected_state_and_fades() {
         // Unknown right after rejection must stay inactive instead of reusing the pre-rejection landing.
         c.status = GroundStatus::Unknown;
         assert(!c.run());
-        // Recovery on Hit starts with fresh CreatureState (not 6x velocity spike), while still exposing previous turns.
+        // Recovery on Hit starts with fresh CreatureState (not 6x velocity spike) and without previous turns: the
+        // planner answers at full strength at once, and only the host's fade brings the visible turns there.
         c.status = GroundStatus::Hit;
-        bool saw_prev = false, fresh_state = false;
+        bool no_prev = false, fresh_state = false;
         assert(c.run([&](const RigConfig& r, CreatureState& s, const FrameInput& f, Joint* j, int n, GroundQueryFn q, void* ctx) {
-            saw_prev = f.has_previous && dot(j[2].previous, c.prev.turns[1]) > 0.999f;
+            no_prev = !f.has_previous && dot(j[2].previous, j[2].rot) > 0.999f;
             fresh_state = !s.initialized;
             return step(r, s, f, j, n, q, ctx);
         }));
-        assert(saw_prev && fresh_state);
+        assert(no_prev && fresh_state);
     }
 
     // 2. Moving clip on level ground (game == planner) during blend_in_s = 0.22 s does not freeze/lag.

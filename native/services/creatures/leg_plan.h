@@ -178,10 +178,11 @@ inline bool valid_output(const Rig& r, const Plan& p, const Joint* in, const Joi
     for (int i = 0; i < out.leg_count; ++i) {
         const auto& l = r.config.legs[i];
         const auto& a = out.legs[i];
-        if (!a.land_valid || !unit(a.land_normal) || !finite(a.land_world) || std::abs(a.land_world.x-body.x) > 100 ||
+        // A leg that lost its ground goes on without a landing, and the others keep theirs. Its turns are checked all the same.
+        if (a.land_valid && (!unit(a.land_normal) || !finite(a.land_world) || std::abs(a.land_world.x-body.x) > 100 ||
             std::abs(a.land_world.z-body.z) > 100 || std::abs(a.land_world.y-body.y) > 100 ||
-            !(std::abs(a.land_dy - (a.land_world.y-body.y)) < 0.01 && a.swing_phase >= 0 && a.swing_phase <= 1) ||
-            !legal(l, r.rest, solved, model(in, l.joints[0]).q)) return false;
+            !(std::abs(a.land_dy - (a.land_world.y-body.y)) < 0.01 && a.swing_phase >= 0 && a.swing_phase <= 1))) return false;
+        if (!legal(l, r.rest, solved, model(in, l.joints[0]).q)) return false;
     }
     return true;
 }
@@ -190,13 +191,13 @@ template<class Solve>
 bool propose(const Rig& r, const Stamp& key, FrameInput frame, Joint* mixed, Joint* scratch,
              const Plan& last, Plan& p, GroundQueryFn cast, void* context, Solve solve) {
     if (key.ns < 0 || !valid_input(r, frame, mixed)) return false;
-    frame.has_previous = continuous(last, key, frame.body_pos);
+    // Only an accepted step hands on its history and its turns. After a rejection or a release the planner starts
+    // fresh, and the fade in finish() alone brings the visible turns back: two fades on top of each other lag and jerk.
+    frame.has_previous = last.output.active && continuous(last, key, frame.body_pos);
     frame.dt_s = frame.has_previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns) * 1.e-9f) : 1.f/60;
     p.key = {};
     p.frame = frame;
-    // Carry planner history only from an accepted step. After a rejection or release,
-    // restart CreatureState while still exposing last committed turns in Joint::previous.
-    p.state = frame.has_previous && last.output.active ? last.state : CreatureState{};
+    p.state = frame.has_previous ? last.state : CreatureState{};
     for (int j = 0; j < r.count; ++j) {
         auto& m = mixed[j];
         m.rest = m.parent < 0 ? normalized(r.rest[j])
@@ -280,7 +281,8 @@ inline bool finish(const Rig& r, const Stamp& key, FrameInput frame, const Plan&
         for (int k = 0; k < l.joint_count; ++k) post[l.joints[k]].rot = game[k];
     }
     if (!previous && !accepted) return false;
-    frame.dt_s = previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns)*1.e-9f) : 1.f/60;
+    // The first frame's length is unknown: a short one never makes a fade start too fast.
+    frame.dt_s = previous ? std::min(0.1f, static_cast<float>(key.ns - last.key.ns)*1.e-9f) : 1.f/240;
     if (!accepted) p = {};
     p.key = key;
     p.frame = frame;
