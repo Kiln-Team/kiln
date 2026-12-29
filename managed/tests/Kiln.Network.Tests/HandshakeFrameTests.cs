@@ -169,7 +169,10 @@ public sealed partial class HandshakeLimitTests
         var hello = Wire.EncodeHello(HelloWith(mods: ModList(30)));
         Join(P, hello);
         NetEngine.OnFrame(P, hello);
-        Join(Q, hello);
+        // The server's vanilla timeout may have elapsed before the first HELLO arrived.
+        NetEngine.OnPeer(Q, true);
+        NetEngine.ServerPeers().Single(p => p.Id == Q).State = NetPeerState.Vanilla;
+        NetEngine.OnFrame(Q, hello);
         foreach (var peer in new[] { P, Q })
         {
             var rejected = NetEngine.ServerPeers().Single(p => p.Id == peer);
