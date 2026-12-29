@@ -8,8 +8,6 @@
 // On Linux (Wine, Proton) nothing refuses a write, so each read checks the size and the write time it opened with.
 #include "blob_file_win.h"
 #include <winioctl.h>
-#include <map>
-#include <mutex>
 
 namespace ka {
 namespace {
@@ -23,16 +21,11 @@ bool on_wine() {
 
 // Only the startup manifest pass probes a new volume. Using the final volume also handles mounted
 // folders and drive letters pointing elsewhere. Remote or inaccessible volumes keep the ordinary queue.
-Drive medium(HANDLE h, DWORD serial, bool boot) {
-    if (on_wine()) return Drive::Wine;
-    static std::mutex mu;
-    static std::map<DWORD, Drive> known;
-    std::lock_guard lock(mu);
-    if (auto it = known.find(serial); it != known.end()) return it->second;
-    if (!boot) return Drive::Unknown;
-    auto& result = known[serial];
+Drive probe_medium(HANDLE h) {
+    Drive result = Drive::Unknown;
     std::wstring path(32768, L'\0');
-    const DWORD n = GetFinalPathNameByHandleW(h, path.data(), static_cast<DWORD>(path.size()), VOLUME_NAME_GUID);
+    const DWORD n = GetFinalPathNameByHandleW(h, path.data(), static_cast<DWORD>(path.size()),
+                                               FILE_NAME_OPENED | VOLUME_NAME_GUID);
     if (!n || n >= path.size() || !path.starts_with(L"\\\\?\\Volume{")) return result;
     const auto end = path.find(L'}');
     if (end == std::wstring::npos) return result;
@@ -49,6 +42,12 @@ Drive medium(HANDLE h, DWORD serial, bool boot) {
         result = d.IncursSeekPenalty ? Drive::Rotating : Drive::Solid;
     CloseHandle(volume);
     return result;
+}
+
+Drive medium(HANDLE h, DWORD serial, bool boot) {
+    if (on_wine()) return Drive::Wine;
+    static DriveCache cache;
+    return cache.get(serial, boot, [h] { return probe_medium(h); });
 }
 
 bool unchanged(HANDLE h, const BY_HANDLE_FILE_INFORMATION& opened) {

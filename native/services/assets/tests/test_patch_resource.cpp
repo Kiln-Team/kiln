@@ -97,6 +97,19 @@ static int op_blob_add(KilnOwner mod, const void*, size_t, void*, std::shared_pt
 }
 
 int main() {
+    {
+        using ka::Drive;
+        ka::DriveCache cache;
+        int calls = 0;
+        auto other = [&] { ++calls; return Drive::Solid; };
+        check(cache.get(1, false, other) == Drive::Unknown && !calls, "no volume probe on reload");
+        auto first = cache.get(1, true, [&] {
+            check(cache.get(1, true, other) == Drive::Unknown && !calls, "an active probe is never repeated");
+            check(cache.get(2, true, other) == Drive::Solid, "another volume can finish during a probe");
+            return Drive::Rotating;
+        });
+        check(first == Drive::Rotating && cache.get(1, false, other) == first && calls == 1, "reuse the boot drive result");
+    }
     for (bool wine : {false, true}) {
         ka::BlobBudget budget;
         bool ok = true;

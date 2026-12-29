@@ -4,13 +4,35 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 
 namespace ka {
 
 enum class Drive { Unknown, Solid, Rotating, Wine };
+
+// A slow storage driver must not hold up a lookup on another volume (or a reload).
+// While the first boot probe is running, a second lookup uses the ordinary queue.
+class DriveCache {
+    std::mutex mu_;
+    std::map<uint32_t, Drive> known_;
+public:
+    template<class Probe>
+    Drive get(uint32_t serial, bool boot, Probe probe) {
+        {
+            std::lock_guard lock(mu_);
+            if (auto it = known_.find(serial); it != known_.end()) return it->second;
+            if (!boot) return Drive::Unknown;
+            known_.emplace(serial, Drive::Unknown);
+        }
+        const Drive result = probe();
+        std::lock_guard lock(mu_);
+        return known_.at(serial) = result;
+    }
+};
 
 struct BlobFile {
     explicit BlobFile(std::string what, Drive medium = Drive::Unknown) : name(std::move(what)), drive(medium) {}
