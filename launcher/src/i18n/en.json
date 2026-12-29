@@ -3194,7 +3194,7 @@
       "title": "{name}: folders and notes",
       "name": "Name",
       "modData": "Mod data",
-      "modDataHint": "Per-mod data folders. World data is always shared.",
+      "modDataHint": "Per-mod data folders. World data always goes with the saves.",
       "shared": "Shared",
       "thisProfile": "This profile",
       "dropins": "Drop-in folders",
