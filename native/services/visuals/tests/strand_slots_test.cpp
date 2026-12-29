@@ -114,15 +114,23 @@ std::shared_ptr<const kst::File> make_strand_file(uint32_t set_number, const std
     f->bind.resize(own);
     f->names.resize(own);
 
-    const float s = invalid_rest_scale ? 25.0f : 1.0f;
     for (uint32_t i = 0; i < own; ++i) {
-        f->set.parents[i] = i == 0 ? 17u : static_cast<uint16_t>(102u + i - 1u);
+        if (invalid_rest_scale && own == 4) {
+            // Two 2-bone strands: strand 0 (102..103, tip 103 scaled 25x in rest) and strand 1 (104..105) using collider on 103.
+            f->set.parents[i] = (i == 0 || i == 2) ? 17u : static_cast<uint16_t>(102u + i - 1u);
+        } else {
+            f->set.parents[i] = i == 0 ? 17u : static_cast<uint16_t>(102u + i - 1u);
+        }
         f->names[i] = "lock_" + std::to_string(i);
-        const kop::Joint bind_j = i == 0 ? kop::Joint{{0, 0, 0, 1}, {0.0f, 0.04f, -0.11f, 0.0f}, {1, 1, 1, 0}}
-                                         : kop::Joint{{0, 0, 0, 1}, {0.0f, -0.09f, -0.02f, 0.0f}, {1, 1, 1, 0}};
+        const kop::Joint bind_j = (f->set.parents[i] == 17u)
+                                      ? kop::Joint{{0, 0, 0, 1}, {0.0f, 0.04f, -0.11f - 0.02f * i, 0.0f}, {1, 1, 1, 0}}
+                                      : kop::Joint{{0, 0, 0, 1}, {0.0f, -0.09f, -0.02f, 0.0f}, {1, 1, 1, 0}};
         f->bind[i] = bind_j;
         f->set.rest[i] = bind_j;
-        f->set.rest[i].size[0] = f->set.rest[i].size[1] = f->set.rest[i].size[2] = s;
+    }
+    if (invalid_rest_scale && own == 4) {
+        // Scale only strand 0's tip joint 103 so check() passes and configure() refuses the >= 10 m collider capsule.
+        f->set.rest[1].size[0] = f->set.rest[1].size[1] = f->set.rest[1].size[2] = 25.0f;
     }
 
     auto make_body = [&](bool female) {
@@ -134,38 +142,44 @@ std::shared_ptr<const kst::File> make_strand_file(uint32_t set_number, const std
             b.rest[0].turn[0] = std::sin(h);
             b.rest[0].turn[3] = std::cos(h);
         }
-        kst::Strand st{};
-        st.root_joint = 102;
-        st.tip_joint = static_cast<uint16_t>(102 + own - 1);
-        st.collider_mask = invalid_rest_scale ? 1u : 0u;
-        st.body_shapes = kst::kAllBodyShapes;
-        st.settings_count = static_cast<uint16_t>(kst::kSettingsFloats);
-        st.support_kind = kst::kSupportNone;
-        st.support_index = 0;
-        st.outward = {0.0f, 0.0f, -1.0f};
-        st.settings.bend_stiffness = {10.0f, 8.0f, 6.0f};
-        st.settings.damping = {4.0f, 4.0f, 4.0f};
-        st.settings.lag = {0.5f, 0.6f, 0.7f};
-        st.settings.gravity_scale = {1.0f, 1.0f, 1.0f};
-        st.settings.inertia = {1.0f, 1.0f, 1.0f};
-        st.settings.wind = {0.5f, 0.7f, 1.0f};
-        st.settings.radius = {0.015f, 0.015f, 0.015f};
-        st.settings.cohesion = {0.0f, 0.0f, 0.0f};
-        st.settings.delay = 0.12f;
-        st.settings.drag = 0.8f;
-        st.settings.angular = 1.0f;
-        st.settings.max_slope = 1.5f;
-        st.settings.lift = 0.0f;
-        st.settings.axis_response = {1.0f, 1.0f, 1.0f};
-        b.strands.push_back(st);
-        if (invalid_rest_scale) {
+        auto base_strand = [&](uint16_t root_j, uint16_t tip_j, uint32_t col_mask) {
+            kst::Strand st{};
+            st.root_joint = root_j;
+            st.tip_joint = tip_j;
+            st.collider_mask = col_mask;
+            st.body_shapes = kst::kAllBodyShapes;
+            st.settings_count = static_cast<uint16_t>(kst::kSettingsFloats);
+            st.support_kind = kst::kSupportNone;
+            st.support_index = 0;
+            st.outward = {0.0f, 0.0f, -1.0f};
+            st.settings.bend_stiffness = {10.0f, 8.0f, 6.0f};
+            st.settings.damping = {4.0f, 4.0f, 4.0f};
+            st.settings.lag = {0.5f, 0.6f, 0.7f};
+            st.settings.gravity_scale = {1.0f, 1.0f, 1.0f};
+            st.settings.inertia = {1.0f, 1.0f, 1.0f};
+            st.settings.wind = {0.5f, 0.7f, 1.0f};
+            st.settings.radius = {0.015f, 0.015f, 0.015f};
+            st.settings.cohesion = {0.0f, 0.0f, 0.0f};
+            st.settings.delay = 0.12f;
+            st.settings.drag = 0.8f;
+            st.settings.angular = 1.0f;
+            st.settings.max_slope = 1.5f;
+            st.settings.lift = 0.0f;
+            st.settings.axis_response = {1.0f, 1.0f, 1.0f};
+            return st;
+        };
+        if (invalid_rest_scale && own == 4) {
+            b.strands.push_back(base_strand(102, 103, 0u));
+            b.strands.push_back(base_strand(104, 105, 1u));
             kst::Collider col{};
-            col.joint_a = 102;
-            col.joint_b = 102;
+            col.joint_a = 103;
+            col.joint_b = 103;
             col.a = {0, 0, 0};
             col.b = {0, 0, 0};
-            col.radius = 0.5f;  // times scale 25.0 = 12.5 m >= 10 m -> configure() refuses!
+            col.radius = 0.5f;  // times joint 103 rest scale 25.0 = 12.5 m >= 10 m -> configure() refuses!
             b.colliders.push_back(col);
+        } else {
+            b.strands.push_back(base_strand(102, static_cast<uint16_t>(102 + own - 1), 0u));
         }
         return b;
     };
@@ -285,7 +299,7 @@ struct FakeScene {
             return 0;
         }
         ++pose_creates;
-        if (refuse_pose_create) return 0;
+        if (refuse_pose_create && joints > kop::kGameJoints) return 0;
         uint32_t idx = 0;
         for (uint32_t i = 1; i < poses.size(); ++i) {
             if (!poses[i].alive) {
@@ -299,7 +313,7 @@ struct FakeScene {
         }
         FakePose& p = poses[idx];
         p.alive = true;
-        p.joint_count = force_wrong_pose_count ? (joints + 1) : joints;
+        p.joint_count = (force_wrong_pose_count && joints > kop::kGameJoints) ? (joints + 1) : joints;
         p.init_delay = default_pose_init_delay;
         p.locals.clear();
         if (p.init_delay == 0) {
@@ -1595,23 +1609,26 @@ void test_reload_despawn_world_change_and_pre_recovery() {
     CHECK(rt.stats().live_companions == 0 && rt.stats().live_poses == 0);
     CHECK(scene.live_inst(ch.eq.handles[1])->views == kss::kAllViews);
 
-    // 7c. Despawn: missed 1 pass -> kept; missed 2 full passes -> swept cleanly!
+    // 7c. Despawn: missed 1 complete pass -> kept; missed 2 complete passes -> swept cleanly!
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 11);
     tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 12);
     CHECK(rt.stats().live_companions == 2);
     std::vector<FakeCharacter*> empty_chars;
     tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 13);
-    CHECK(rt.stats().live_companions == 2);  // missed 1 pass: kept!
+    CHECK(rt.stats().live_companions == 2);  // pass 13 open (0 complete missed passes): kept!
     tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 14);
-    CHECK(rt.stats().live_companions == 0 && rt.stats().live_poses == 0);  // swept on 2nd missed pass!
+    CHECK(rt.stats().live_companions == 2);  // pass 13 completed (1 complete missed pass): kept!
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), empty_chars, 15);
+    CHECK(rt.stats().live_companions == 0 && rt.stats().live_poses == 0);  // pass 14 completed (2 missed passes): swept!
+    CHECK(scene.live_inst(ch.placed[0].handle)->views == kss::kAllViews);  // restored if still alive!
     CHECK(scene.release_with_links_errors == 0);
 
     // 7d. World change: old scene dies -> ZERO calls into gone scene; leftover held model refs released on new world!
     mgr.get(comp_v2).load_delay = 10;  // keep a held ref across world boundary
-    tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 15);
+    tick_frame(scene, mgr, game, rt, routes.snapshot(), chars, 16);
     CHECK(mgr.get(comp_v2).refs > 0);
     scene.alive = false;  // old world's scene is GONE!
-    CHECK(!rt.pre_check(2, 16, true, true));  // session changed 1 -> 2: forgets without touching dead scene!
+    CHECK(!rt.pre_check(2, 17, true, true));  // session changed 1 -> 2: forgets without touching dead scene!
     CHECK(scene.gone_scene_calls == 0);
 
     FakeScene scene_next(2);
@@ -1844,6 +1861,7 @@ void test_threads() {
             (void)rt.pose_stage_wanted();
             auto s = routes.snapshot();
             if (s) (void)s->find(src);
+            std::this_thread::yield();
         }
     });
 

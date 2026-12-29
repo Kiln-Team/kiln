@@ -655,7 +655,7 @@ public:
         }
 
         // 3. Record Stage 2 liveness for Pre watchdog.
-        last_stage2_pre_step_ = last_pre_step_;
+        stale_pre_ticks_ = 0;
         stage2_seen_ = true;
 
         // 4. Pass boundary detection (never double-advance across slices; advance once per real >60 Hz frame even on
@@ -1230,12 +1230,23 @@ public:
             world_gone_internal(models_mgr_);
             session_ = session;
             scene_ = 0;
+            has_pre_step_ = false;
+            last_pre_step_ = 0;
+            stale_pre_ticks_ = 0;
             return false;
         }
+        const bool advanced = !has_pre_step_ || pre_step != last_pre_step_;
+        has_pre_step_ = true;
         last_pre_step_ = pre_step;
-        if (!has_live_resources()) return false;
+        if (!has_live_resources()) {
+            stale_pre_ticks_ = 0;
+            return false;
+        }
         if (!stage1_healthy || !stage2_healthy) return true;
-        if (stage2_seen_ && pre_step >= last_stage2_pre_step_ + kStalePreSteps) return true;
+        if (stage2_seen_ && advanced) {
+            ++stale_pre_ticks_;
+            if (stale_pre_ticks_ >= kStalePreSteps) return true;
+        }
         return false;
     }
 
@@ -1288,6 +1299,7 @@ public:
         seen_in_pass_.clear();
         pass_started_ = false;
         stage2_seen_ = false;
+        stale_pre_ticks_ = 0;
         budget_.clear();
         {
             std::lock_guard lock(published_mu_);
@@ -1605,7 +1617,13 @@ private:
             auto eit = entities_.find(entity);
             if (eit != entities_.end()) {
                 for (auto& [key, sr] : eit->second.slots) {
-                    // Do NOT restore orig_handle: the despawned entity's RenderEquipment already destroyed its handles.
+                    // If the original handle is still alive (e.g. entity temporarily culled/skipped, or a placed part
+                    // whose cached visibility stayed true), restore our suppressed view bits before removing the
+                    // companion so neither version is left invisible. Dead despawned handles fail instance_alive.
+                    if (sr.suppressed_views != 0 && sr.orig_handle != 0 && game.instance_alive(sr.orig_handle)) {
+                        game.set_visibility(sr.orig_handle, sr.suppressed_views, true);
+                        if (game.faulted()) return;
+                    }
                     sr.suppressed_views = 0;
                     detach_and_remove_slot(game, sr);
                     if (game.faulted()) return;
@@ -1648,6 +1666,8 @@ private:
         has_prev_pass_ns_ = false;
         world_time_s_ = 0.0;
         stage2_seen_ = false;
+        stale_pre_ticks_ = 0;
+        has_pre_step_ = false;
         session_ = 0;
         scene_ = 0;
         models_mgr_ = nullptr;
@@ -1695,7 +1715,8 @@ private:
     std::set<uint32_t> seen_in_pass_;
 
     uint64_t last_pre_step_ = 0;
-    uint64_t last_stage2_pre_step_ = 0;
+    uint32_t stale_pre_ticks_ = 0;
+    bool has_pre_step_ = false;
     bool stage2_seen_ = false;
 
     std::map<uint32_t, EntityState> entities_;
