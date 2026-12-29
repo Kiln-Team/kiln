@@ -23,6 +23,8 @@ PRESETS = json.loads(_TABLE_PATH.read_text(encoding="utf-8"))
 
 FORMAT = 1
 SOLVER_VERSION = 1
+MIN_BODIES = 1
+MAX_BODIES = 2
 MIN_BONES = 2
 MAX_BONES = 153
 MAX_STRANDS = MAX_BONES // 2  # 76
@@ -34,6 +36,7 @@ MIN_COLLIDER_RADIUS = 0.01
 MAX_COLLIDER_RADIUS = 0.50
 MAX_COLLIDER_COORD = 100.0
 MAX_OUTWARD_COORD = 1000.0
+MAX_POSE_COORD = 1000.0
 MAX_LINK_LENGTH = 10.0
 
 DEFAULT_PRESET = "hair"
@@ -137,6 +140,20 @@ class StrandSupport:
             return f"collider:{self.index}"
         name = BODY_SHAPE_NAMES.get(self.index)
         return f"body:{self.index} ({name})" if name else f"body:{self.index}"
+
+
+@dataclass(frozen=True)
+class StrandBody:
+    """One body's resting pose, strands, colliders, supports and baked settings in a KST1 file."""
+    rest_local: tuple  # own x (pos, rot) relative to parent, game space
+    strands: tuple  # StrandSpec
+    strand_joints: tuple  # (root_joint_idx, tip_joint_idx) per strand
+    colliders: tuple  # (joint_a, joint_b, a_gltf, b_gltf, radius)
+    collider_masks: tuple  # u32 bitmask per strand
+    supports: tuple = ()  # StrandSupport per strand
+    baked_settings: tuple = ()  # 32-float tuples per strand
+    rest_world: tuple = ()  # own x 4x4 world matrix, game space (cook internal)
+    strand_chains: tuple = ()  # tuple of joint indices [root, ..., tip] per strand (cook internal)
 
 
 def from_game(v):
@@ -540,75 +557,105 @@ def _check_baked_settings(vals, where):
         pos += n
 
 
-def encode_kst1(strands, strand_joints, colliders, collider_masks, routes, strand_supports=None, baked_settings=None):
+def _pack_pose_joints(joints, where):
+    """Pack `own` x { f32 turn[4] (x, y, z, w), f32 place[3] (x, y, z) } in game space."""
+    if not 1 <= len(joints) <= MAX_BONES:
+        raise StrandError(f"{where}: own bone count {len(joints)} outside [1, {MAX_BONES}]")
+    out = bytearray()
+    for i, (pos, rot) in enumerate(joints):
+        if len(pos) != 3 or len(rot) != 4:
+            raise StrandError(f"{where}[{i}]: expected (pos[3], rot[4])")
+        vals = (*rot, *pos)
+        if any(not math.isfinite(float(v)) or abs(float(v)) > MAX_POSE_COORD for v in vals):
+            raise StrandError(f"{where}[{i}]: pose value is out of range")
+        norm2 = sum(float(v) * float(v) for v in rot)
+        if norm2 < 0.25:
+            raise StrandError(f"{where}[{i}]: pose rotation has no direction")
+        out += struct.pack("<4f3f", *(_canon(v) for v in vals))
+    return bytes(out)
+
+
+def encode_kst1(bind_local, bodies, routes):
     """Encode the KST1 tagged extension block appended after KBN1 bone names (FORMAT.md section 2).
 
-    strands:         sequence of StrandSpec (1..76)
-    strand_joints:   sequence of (root_joint_idx, tip_joint_idx) per strand
-    colliders:       sequence of (joint_a_idx, joint_b_idx, a_gltf, b_gltf, radius) (0..32, or 0..16 when any strand uses body)
-    collider_masks:  sequence of u32 bitmasks per strand
-    routes:          sequence of (source_guid_str, companion_guid_str), sorted by source GUID bytes ascending
-    strand_supports: optional sequence of StrandSupport per strand (defaults to StrandSupport(none, 0, s.outward))
-    baked_settings:  optional sequence of 32-float tuples per strand (post bendStiffness/delay expansion; float32 rounded here)
+    bind_local: own x (pos, rot) bind pose relative to parent in game space (always written).
+    bodies:     1 or 2 StrandBody entries ([0] default/male, whose rest is KBN1's own rows; [1] optional female,
+                whose own rest pose is written right after its body header).
+    routes:     sequence of (source_guid_str, companion_guid_str), sorted by source GUID bytes ascending.
     """
-    if not 1 <= len(strands) <= MAX_STRANDS:
-        raise StrandError(f"KST1 strand count {len(strands)} outside [1, {MAX_STRANDS}]")
-    any_body = any(s.uses_body for s in strands)
-    col_limit = MAX_OWN_COLLIDERS_WITH_BODY if any_body else MAX_COLLIDERS
-    if len(colliders) > col_limit:
-        raise StrandError(collider_limit_message("KST1", len(colliders), any_body))
+    if not MIN_BODIES <= len(bodies) <= MAX_BODIES:
+        raise StrandError(f"KST1 body count {len(bodies)} must be 1 or 2")
     if len(routes) > MAX_ROUTES:
         raise StrandError(f"KST1 route count {len(routes)} exceeds {MAX_ROUTES}")
-    if strand_supports is None:
-        strand_supports = tuple(StrandSupport(SUPPORT_NONE, 0, s.outward) for s in strands)
-    if len(strand_supports) != len(strands):
-        raise StrandError(f"KST1 strand_supports count {len(strand_supports)} != strand count {len(strands)}")
-    if baked_settings is None:
-        baked_settings = tuple(s.settings for s in strands)
-    if len(baked_settings) != len(strands):
-        raise StrandError(f"KST1 baked_settings count {len(baked_settings)} != strand count {len(strands)}")
 
+    own_count = len(bind_local)
     ordered_routes = sorted(((guid_bytes(src), guid_bytes(comp)) for src, comp in routes), key=lambda r: r[0])
 
-    payload = bytearray(struct.pack("<HHHHI", len(strands), len(colliders), len(ordered_routes), 0, 0))
-    for si, (s, (root_j, tip_j), mask, sup, vals) in enumerate(
-        zip(strands, strand_joints, collider_masks, strand_supports, baked_settings, strict=True)
-    ):
-        _check_baked_settings(vals, f"KST1.strands[{si}]")
-        body_shapes = int(s.body_shapes)
-        if not (0 <= body_shapes <= ALL_BODY_SHAPES):
-            raise StrandError(f"KST1 strand body_shapes mask {body_shapes:#x} outside [0, 0xffff]")
-        if sup.kind not in (SUPPORT_NONE, SUPPORT_OWN_COLLIDER, SUPPORT_BODY_SHAPE):
-            raise StrandError(f"KST1 strand support kind {sup.kind!r} must be 0, 1 or 2")
-        if sup.kind == SUPPORT_NONE and sup.index != 0:
-            raise StrandError("KST1 strand support index must be 0 when support kind is none")
-        if sup.kind == SUPPORT_OWN_COLLIDER and not (0 <= sup.index < len(colliders)):
-            raise StrandError("KST1 strand support index references a collider past collider_count")
-        if sup.kind == SUPPORT_BODY_SHAPE:
-            if body_shapes == 0:
-                raise StrandError("KST1 strand body support requires body_shapes != 0")
-            if not (0 <= sup.index < BODY_COLLIDER_SLOTS):
-                raise StrandError(f"KST1 strand body support index {sup.index} must be below {BODY_COLLIDER_SLOTS}")
-            if (body_shapes & (1 << sup.index)) == 0:
-                raise StrandError(f"KST1 strand body support {sup.index} is excluded by body_shapes {body_shapes:#06x}")
-        gout = FB.to_game(sup.outward)
-        if any(not math.isfinite(c) or abs(c) > MAX_OUTWARD_COORD for c in gout):
-            raise StrandError("KST1 strand outward vector is out of range")
-        payload += struct.pack(
-            "<HHIHHBBH3f",
-            root_j, tip_j, mask, body_shapes, len(vals),
-            sup.kind, sup.index, 0,
-            _canon(gout[0]), _canon(gout[1]), _canon(gout[2]),
-        )
-        # Round to IEEE-754 float32 last (PRESETS.md).
-        payload += struct.pack(f"<{len(vals)}f", *(_canon(v) for v in vals))
-    for ja, jb, a_gltf, b_gltf, radius in colliders:
-        ga = FB.to_game(a_gltf)
-        gb = FB.to_game(b_gltf)
-        payload += struct.pack(
-            "<HH3f3ff", ja, jb, _canon(ga[0]), _canon(ga[1]), _canon(ga[2]),
-            _canon(gb[0]), _canon(gb[1]), _canon(gb[2]), _canon(radius),
-        )
+    payload = bytearray(struct.pack("<HHII", len(bodies), len(ordered_routes), 0, 0))
+    payload += _pack_pose_joints(bind_local, "KST1.bind")
+
+    for bi, body in enumerate(bodies):
+        strands = body.strands
+        strand_joints = body.strand_joints
+        colliders = body.colliders
+        collider_masks = body.collider_masks
+        if not 1 <= len(strands) <= MAX_STRANDS:
+            raise StrandError(f"KST1 body {bi} strand count {len(strands)} outside [1, {MAX_STRANDS}]")
+        any_body = any(s.uses_body for s in strands)
+        col_limit = MAX_OWN_COLLIDERS_WITH_BODY if any_body else MAX_COLLIDERS
+        if len(colliders) > col_limit:
+            raise StrandError(collider_limit_message(f"KST1.bodies[{bi}]", len(colliders), any_body))
+        strand_supports = body.supports or tuple(StrandSupport(SUPPORT_NONE, 0, s.outward) for s in strands)
+        if len(strand_supports) != len(strands):
+            raise StrandError(f"KST1 body {bi} strand_supports count {len(strand_supports)} != strand count {len(strands)}")
+        baked_settings = body.baked_settings or tuple(s.settings for s in strands)
+        if len(baked_settings) != len(strands):
+            raise StrandError(f"KST1 body {bi} baked_settings count {len(baked_settings)} != strand count {len(strands)}")
+
+        payload += struct.pack("<HHI", len(strands), len(colliders), 0)
+        if bi > 0:
+            if len(body.rest_local) != own_count:
+                raise StrandError(f"KST1 body {bi} rest pose count {len(body.rest_local)} != own bone count {own_count}")
+            payload += _pack_pose_joints(body.rest_local, f"KST1.bodies[{bi}].rest")
+
+        for si, (s, (root_j, tip_j), mask, sup, vals) in enumerate(
+            zip(strands, strand_joints, collider_masks, strand_supports, baked_settings, strict=True)
+        ):
+            _check_baked_settings(vals, f"KST1.bodies[{bi}].strands[{si}]")
+            body_shapes = int(s.body_shapes)
+            if not (0 <= body_shapes <= ALL_BODY_SHAPES):
+                raise StrandError(f"KST1 strand body_shapes mask {body_shapes:#x} outside [0, 0xffff]")
+            if sup.kind not in (SUPPORT_NONE, SUPPORT_OWN_COLLIDER, SUPPORT_BODY_SHAPE):
+                raise StrandError(f"KST1 strand support kind {sup.kind!r} must be 0, 1 or 2")
+            if sup.kind == SUPPORT_NONE and sup.index != 0:
+                raise StrandError("KST1 strand support index must be 0 when support kind is none")
+            if sup.kind == SUPPORT_OWN_COLLIDER and not (0 <= sup.index < len(colliders)):
+                raise StrandError("KST1 strand support index references a collider past collider_count")
+            if sup.kind == SUPPORT_BODY_SHAPE:
+                if body_shapes == 0:
+                    raise StrandError("KST1 strand body support requires body_shapes != 0")
+                if not (0 <= sup.index < BODY_COLLIDER_SLOTS):
+                    raise StrandError(f"KST1 strand body support index {sup.index} must be below {BODY_COLLIDER_SLOTS}")
+                if (body_shapes & (1 << sup.index)) == 0:
+                    raise StrandError(f"KST1 strand body support {sup.index} is excluded by body_shapes {body_shapes:#06x}")
+            gout = FB.to_game(sup.outward)
+            if any(not math.isfinite(c) or abs(c) > MAX_OUTWARD_COORD for c in gout):
+                raise StrandError("KST1 strand outward vector is out of range")
+            payload += struct.pack(
+                "<HHIHHBBH3f",
+                root_j, tip_j, mask, body_shapes, len(vals),
+                sup.kind, sup.index, 0,
+                _canon(gout[0]), _canon(gout[1]), _canon(gout[2]),
+            )
+            # Round to IEEE-754 float32 last (PRESETS.md).
+            payload += struct.pack(f"<{len(vals)}f", *(_canon(v) for v in vals))
+        for ja, jb, a_gltf, b_gltf, radius in colliders:
+            ga = FB.to_game(a_gltf)
+            gb = FB.to_game(b_gltf)
+            payload += struct.pack(
+                "<HH3f3ff", ja, jb, _canon(ga[0]), _canon(ga[1]), _canon(ga[2]),
+                _canon(gb[0]), _canon(gb[1]), _canon(gb[2]), _canon(radius),
+            )
     for src_b, comp_b in ordered_routes:
         payload += src_b
         payload += comp_b

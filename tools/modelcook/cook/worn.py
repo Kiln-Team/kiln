@@ -96,19 +96,27 @@ def recipe_looks(own, others):
 
 
 def _files(look):
-    """The file of a look, its second body and its variants. In JSON a look's fields are as C# names them, in camel case."""
-    for f in (look.get("model"), look.get("female"), *(look.get("variants") or {}).values()):
+    """(role, file) for a look's main model, its female body and its variants. In JSON a look's fields are as C# names them, in camel case."""
+    for role, f in (
+        ("model", look.get("model")),
+        ("female", look.get("female")),
+        *(("variant", v) for v in (look.get("variants") or {}).values()),
+    ):
         if isinstance(f, str) and f.lower().endswith((".glb", ".gltf")):
-            yield f
+            yield role, f
 
 
 def steps_of_look(look):
     """The worn steps a look asks for. Its lods, attach and materials are its model's; another body takes attach and materials, the rest of it has one level."""
     out = []
-    for i, f in enumerate(_files(look)):
+    main = look.get("model")
+    main_norm = main.replace("\\", "/") if isinstance(main, str) else None
+    for i, (role, f) in enumerate(_files(look)):
         st = {"op": "worn", "model": f, "fromBlocks": True}
+        if role == "female" and f.replace("\\", "/") != main_norm:
+            st["femaleBody"] = True
         for k in LOOK_KEYS:
-            if k in look and (k not in ("lods", "pixelSizes") or (i == 0 and f == look.get("model"))):
+            if k in look and (k not in ("lods", "pixelSizes") or (i == 0 and f == main)):
                 st[k] = look[k]
         out.append(st)
     return out
@@ -144,7 +152,7 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
     said: the recipe's own worn steps, which a block's look of the same file has to agree with about "bones": a file is cooked on one skeleton.
     others: a list that takes the steps of the looks that wear a file in another way than the first look to name it: each with "look" (look_key),
     "where" it is and the "first" one. A file of the recipe's own steps has none: what the recipe says wins."""
-    out, seen, apart = [], {}, set()
+    out, seen, apart, non_female = [], {}, set(), set()
     recipes = {st.get("model") for st in said}
     on = {st.get("model"): (_set_name(st.get("bones")), "assets/cook.json") for st in said}
     for f, doc in J.block_documents(mod_dir) if blocks is None else blocks:
@@ -161,6 +169,8 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                     st["lods"] = [f for f in st["lods"] if _in_mod(mod_dir, f)]
                 if not _in_mod(mod_dir, st["model"]):
                     continue
+                if not st.get("femaleBody"):
+                    non_female.add(st["model"])
                 bones, first = on.setdefault(st["model"], (_set_name(st.get("bones")), f"blocks/{f.name}"))
                 if bones != _set_name(st.get("bones")):
                     raise WornError(f"{st['model']}: {first} wears it with {_said(bones)}, blocks/{f.name} with {_said(_set_name(st.get('bones')))}: "
@@ -176,6 +186,14 @@ def steps_from_blocks(mod_dir, said=(), *, blocks=None, others=None):
                 if (st["model"], key) not in apart:
                     apart.add((st["model"], key))
                     others.append(dict(extra, where=f"blocks/{f.name}, {name}", first=there))
+    # Any model file worn by a non-female look shares its GUID across bodies and must use body 0's resting pose.
+    for st in out:
+        if st["model"] in non_female:
+            st.pop("femaleBody", None)
+    if others:
+        for st in others:
+            if st["model"] in non_female:
+                st.pop("femaleBody", None)
     return out
 
 
@@ -190,7 +208,7 @@ def as_model_step(st, base_dir, mod_dir):
     rel = lambda f: os.path.relpath(Path(mod_dir) / f, base_dir)  # noqa: E731
     out = {"op": "model", "gltf": rel(st["model"]), "lods": [rel(f) for f in st.get("lods", [])], "skeleton": st.get("skeleton", "@player"),
            "name": name_of(st["model"]), "stem": stem_of(st["model"]), "mode": "new"}
-    for k in ("pixelSizes", "attach", "bones", "globalScale"):
+    for k in ("pixelSizes", "attach", "bones", "globalScale", "femaleBody"):
         if k in st:
             out[k] = st[k]
     mapping = dict(st.get("materials") or {})

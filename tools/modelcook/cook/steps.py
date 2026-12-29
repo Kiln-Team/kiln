@@ -179,10 +179,11 @@ def _target_id(target):
         return None
     bind = tuple(x for m in target.bind for row in m for x in row)
     base = (target.guid, tuple(target.names), bind, tuple(target.parents or ()), target.source, target.joint_count, (target.bone_set or {}).get("name"))
-    if target.fold_to is None and target.strand_bones is None and not target.strand_companion:
+    if target.fold_to is None and target.strand_bones is None and not target.strand_companion and target.rest_bake is None:
         return base
     fold = tuple(sorted(target.fold_to.items())) if target.fold_to else None
-    return (*base, fold, target.strand_bones, target.strand_companion)
+    rb = tuple((n, tuple(x for row in m for x in row)) for n, m in sorted(target.rest_bake.items())) if target.rest_bake else None
+    return (*base, fold, rb, target.strand_bones, target.strand_companion)
 
 
 def mesh_id(gltf_files, base=None, target=None, attach=None, pixel_sizes=None, bounds=None, global_scale=None, physics=None, features=frozenset(), mod=None,

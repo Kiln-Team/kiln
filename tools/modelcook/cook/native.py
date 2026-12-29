@@ -242,9 +242,11 @@ def start(k, t, jobs, wanted, sizes, python_files=None):
 
 
 def _known(kw):
-    """Whether the compiled maker knows what the step asks for: cloth is Python's, and so is every step that steps.model refuses."""
+    """Whether the compiled maker knows what the step asks for: cloth and rest-pose baked strand REST models are Python's, and so is every step that steps.model refuses."""
     physics, attach, target = kw.get("physics"), kw.get("attach"), kw.get("target")
     if physics is not None and (physics.cloth or physics.chains and target is None):
+        return False
+    if target is not None and target.rest_bake:
         return False
     if attach is not None and target is not None and (target.bone_set or {}).get("hasStrands"):
         return False

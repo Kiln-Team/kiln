@@ -356,6 +356,11 @@ def key(k, t, gltf_files, base, *, guid=None, mode=None, name=None, material=Non
                 [n, b"".join(struct.pack("<d", float(x)) for row in m for x in row).hex()]
                 for n, m in sorted(target.fold_bind.items())
             ]
+        if target.rest_bake is not None:
+            target_info["rest_bake"] = [
+                [n, b"".join(struct.pack("<d", float(x)) for row in m for x in row).hex()]
+                for n, m in sorted(target.rest_bake.items())
+            ]
         if target.strand_bones is not None:
             target_info["strand_bones"] = [[idx, label, list(ch)] for idx, label, ch in target.strand_bones]
         if target.strand_companion:

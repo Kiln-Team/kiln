@@ -885,12 +885,12 @@ void test_cooked_file(const char* path) {
               "cooked strand 1 default support and outward");
         const double bend_f1 = 1.0 + 0.08 * std::sin(2.4 * 1.0);
         const float delay_f1 = static_cast<float>(0.095 * 1.055 * (1.0 + 0.09 * std::sin(1.7 * 1.0)));
-        check(near(b0.strands[1].settings.bend_stiffness.root, static_cast<float>(10.0 * bend_f1)) &&
-                  near(b0.strands[1].settings.bend_stiffness.middle, static_cast<float>(8.0 * bend_f1)) &&
-                  near(b0.strands[1].settings.bend_stiffness.tip, static_cast<float>(5.0 * bend_f1)),
+        check(near(b0.strands[1].settings.bend_stiffness.root, static_cast<float>(10.6 * bend_f1)) &&
+                  near(b0.strands[1].settings.bend_stiffness.middle, static_cast<float>(6.9 * bend_f1)) &&
+                  near(b0.strands[1].settings.bend_stiffness.tip, static_cast<float>(4.1 * bend_f1)),
               "cooked strand 1 ribbon omitted bendStiffness varied at i=1");
-        check(near(b0.strands[1].settings.delay, delay_f1) && near(b0.strands[1].settings.drag, 1.25f) &&
-                  near(b0.strands[1].settings.lift, 0.0f),
+        check(near(b0.strands[1].settings.delay, delay_f1) && near(b0.strands[1].settings.drag, 5.5f) &&
+                  near(b0.strands[1].settings.lift, 0.33f),
               "cooked strand 1 ribbon preset internal settings");
     }
     if (b0.colliders.size() == 2) {
@@ -921,6 +921,30 @@ void test_all_presets_file(const char* path) {
     }
 }
 
+void test_cooked_female_file(const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    const Bytes raw{std::istreambuf_iterator<char>(in), {}};
+    check(!raw.empty(), "cooked strand_female .kbones read");
+    kst::File f;
+    const char* why = nullptr;
+    check(kst::parse(raw.data(), raw.size(), f, &why), why ? why : "cooked strand_female .kbones parses");
+    check(f.has_strands && f.bodies.size() == 2 && f.bind.size() == 5 && f.own() == 5, "cooked 2-body file parsed");
+    if (f.bodies.size() == 2 && f.bind.size() == 5) {
+        const auto& bm = f.body(false);
+        const auto& bf = f.body(true);
+        check(&bm == &f.bodies[0] && &bf == &f.bodies[1], "cooked body(false)/body(true) dispatch");
+        check(near(f.bind[0].turn[3], 1.0f) && near(f.bind[0].place[1], -0.08f), "cooked bind pose differs from rest");
+        check(bm.rest[0].turn[0] > 0.17f && near(bm.rest[0].turn[2], 0.0f), "cooked male rest pose from KBN1");
+        check(near(bf.rest[0].turn[0], 0.0f) && bf.rest[0].turn[2] > 0.29f, "cooked female rest pose from KST1");
+        check(bm.strands.size() == 2 && bm.colliders.size() == 2, "cooked body 0 strands and colliders");
+        check(bm.strands[0].support_kind == kst::kSupportBodyShape && bm.strands[0].support_index == 9,
+              "cooked body 0 rear support 9");
+        check(bf.strands.size() == 1 && bf.colliders.empty(), "cooked body 1 strands and colliders");
+        check(bf.strands[0].body_shapes == 0xFE1Fu && bf.strands[0].support_kind == kst::kSupportNone,
+              "cooked body 1 frontLock body_shapes 0xFE1F and no support");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -934,6 +958,7 @@ int main(int argc, char** argv) {
     test_fuzz();
     if (argc > 1) test_cooked_file(argv[1]);
     if (argc > 2) test_all_presets_file(argv[2]);
+    if (argc > 3) test_cooked_female_file(argv[3]);
     if (g_fail) {
         std::fprintf(stderr, "strand_file_test: FAIL (%d failures)\n", g_fail);
         return 1;

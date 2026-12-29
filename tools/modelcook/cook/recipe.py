@@ -223,6 +223,33 @@ def load(path, given=None, *, extra_looks=True):
                     ST.parse_strands(st["strands"], f"step {i} (boneSet).strands")
                 except ST.StrandError as e:
                     raise RecipeError(str(e)) from e
+            if st.get("rest") is not None:
+                if not isinstance(st["rest"], str) or not st["rest"]:
+                    raise RecipeError(f"step {i} (boneSet).rest: expected a glTF file path relative to the mod's folder")
+                if st.get("swing"):
+                    raise RecipeError(f"step {i} (boneSet).rest: rest cannot be used with swing: rest is only for bone sets with strands")
+                if not st.get("strands"):
+                    raise RecipeError(f"step {i} (boneSet).rest: rest is only for bone sets with strands: add \"strands\" or remove \"rest\"")
+            if st.get("female") is not None:
+                fem = st["female"]
+                if not isinstance(fem, dict):
+                    raise RecipeError(f"step {i} (boneSet).female: expected an object with \"rest\" and/or \"strands\"")
+                bad_f = [k for k in fem if k not in ("rest", "strands")]
+                if bad_f:
+                    raise RecipeError(f"step {i} (boneSet).female.{bad_f[0]}: not a field here (known: rest, strands)")
+                if st.get("swing"):
+                    raise RecipeError(f"step {i} (boneSet).female: female cannot be used with swing: female is only for bone sets with strands")
+                if not st.get("strands"):
+                    raise RecipeError(f"step {i} (boneSet).female: female is only for bone sets with strands: add \"strands\" or remove \"female\"")
+                if fem.get("rest") is not None and (not isinstance(fem["rest"], str) or not fem["rest"]):
+                    raise RecipeError(f"step {i} (boneSet).female.rest: expected a glTF file path relative to the mod's folder")
+                if fem.get("strands") is not None:
+                    if not isinstance(fem["strands"], list) or not fem["strands"]:
+                        raise RecipeError(f"step {i} (boneSet).female.strands: list at least one strand, or leave \"strands\" out to use the set's own")
+                    try:
+                        ST.parse_strands(fem["strands"], f"step {i} (boneSet).female.strands")
+                    except ST.StrandError as e:
+                        raise RecipeError(str(e)) from e
         if tool == TOOL and st.get("op") == "boneClip" and not all(isinstance(st.get(x), str) and st[x] for x in ("name", "gltf")):
             raise RecipeError(f"step {i} (boneClip): name and gltf, the file relative to the mod's folder")
     # what the mod's blocks ask for; a step of the recipe that names the same file says more, and wins
@@ -566,7 +593,14 @@ def sources_of(doc, path=None):
         if st.get("op") in ("worn", "boneSet", "boneClip") and path is not None:
             mod_dir = _mod_dir(path)
             base = Path(path).resolve().parent
-            for f in [st["gltf" if st["op"] == "boneClip" else "model"], *st.get("lods", [])]:
+            extra = []
+            if st["op"] == "boneSet":
+                if isinstance(st.get("rest"), str) and st["rest"]:
+                    extra.append(st["rest"])
+                fem = st.get("female")
+                if isinstance(fem, dict) and isinstance(fem.get("rest"), str) and fem["rest"]:
+                    extra.append(fem["rest"])
+            for f in [st["gltf" if st["op"] == "boneClip" else "model"], *st.get("lods", []), *extra]:
                 out.add(_rel(mod_dir / f, base))
             for f in sorted((mod_dir / "blocks").glob("*.json")):
                 out.add(_rel(f, base))  # the look's fields and its materials
@@ -731,8 +765,33 @@ def _bone_sets(doc, p, mod_dir, k, t):
         name = st["name"]
         if name in out:
             raise RecipeError(f"{where}: two steps name the bone set {name!r}")
+        rest_path = None
+        if st.get("rest") is not None:
+            if not isinstance(st["rest"], str) or not st["rest"]:
+                raise RecipeError(f"{where}.rest: expected a glTF file path relative to the mod's folder")
+            rp = (mod_dir / _name(st["rest"], mod_dir)).resolve()
+            if not rp.is_relative_to(mod_dir.resolve()):
+                raise RecipeError(f"{where}.rest: {st['rest']!r} leaves the mod's folder: use a relative path inside the mod")
+            rest_path = rp
+        female_arg = None
+        if st.get("female") is not None:
+            fem = st["female"]
+            if not isinstance(fem, dict):
+                raise RecipeError(f"{where}.female: expected an object with \"rest\" and/or \"strands\"")
+            female_arg = dict(fem)
+            if fem.get("rest") is not None:
+                if not isinstance(fem["rest"], str) or not fem["rest"]:
+                    raise RecipeError(f"{where}.female.rest: expected a glTF file path relative to the mod's folder")
+                fp = (mod_dir / _name(fem["rest"], mod_dir)).resolve()
+                if not fp.is_relative_to(mod_dir.resolve()):
+                    raise RecipeError(f"{where}.female.rest: {fem['rest']!r} leaves the mod's folder: use a relative path inside the mod")
+                female_arg["rest"] = fp
         try:
-            s = BS.read(mod_dir / _name(st["model"], mod_dir), player, mod, name, st.get("swing", []), st.get("was"), where, st.get("strands", ()))
+            s = BS.read(
+                mod_dir / _name(st["model"], mod_dir), player, mod, name,
+                st.get("swing", []), st.get("was"), where, st.get("strands", ()),
+                rest=rest_path, female=female_arg,
+            )
         except BS.BoneSetError as e:
             raise RecipeError(str(e) if str(e).startswith(where) else f"{where}: {e}") from e
         if s.number in numbers:
@@ -1080,9 +1139,10 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
                                      bounds=st.get("bounds"), physics=mine, features=turned_on, mod=_chain_mod(doc, p, mine), animated=None)
                     rest_kw = dict(guid=raw_guid, mode=st.get("mode"), name=st.get("name"), stem=st.get("stem"), **common_kw)
                     comp_kw = dict(guid=comp_guid, mode="new", name=comp_name, stem=comp_stem, **common_kw)
-                    step["strand_pending"] = ("rest", bone_set, comp_guid, gl, base_guid, rest_kw)
+                    use_female = bool(st.get("femaleBody")) and bone_set.has_female
+                    step["strand_pending"] = ("rest", bone_set, comp_guid, use_female, gl, base_guid, rest_kw)
                     comp_step = {"i": i, "op": op, "st": comp_st, "deferred": deferred, "blocks": step["blocks"], "warnings": [],
-                                 "strand_pending": ("companion", bone_set, source_guid, gl, base_guid, comp_kw)}
+                                 "strand_pending": ("companion", bone_set, source_guid, use_female, gl, base_guid, comp_kw)}
                     if own_look:
                         comp_step["own"] = {**own_look, "stem": comp_stem, "strandCompanion": True}
                     plan.append(step)
@@ -1126,16 +1186,22 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             st = step["st"]
             said = {"op": "boneSet", "name": s.full, "number": s.number, "bones": len(s.names), "swinging": len(s.swinging), "ok": True, "warnings": s.warnings}
             if s.has_strands:
-                said["strands"] = [
-                    {
-                        "rootJoint": st_s.root_joint,
-                        "tipJoint": st_s.tip_joint,
-                        "preset": st_s.preset,
-                        "support": sup.report_value,
-                        "leaveOut": list(st_s.leave_out),
-                    }
-                    for st_s, sup in zip(s.strands, s.strand_supports)
-                ]
+                def _strand_rows(body):
+                    return [
+                        {
+                            "rootJoint": st_s.root_joint,
+                            "tipJoint": st_s.tip_joint,
+                            "preset": st_s.preset,
+                            "support": sup.report_value,
+                            "leaveOut": list(st_s.leave_out),
+                        }
+                        for st_s, sup in zip(body.strands, body.supports)
+                    ]
+                bodies = s._effective_bodies()
+                said["strands"] = _strand_rows(bodies[0])
+                if len(bodies) > 1:
+                    said["bodies"] = len(bodies)
+                    said["female"] = {"strands": _strand_rows(bodies[1])}
                 said["routes"] = len(s.routes)
             made_files, made_entries = {f"{out}/{st['name']}.kbones": s.file()}, []
             if not s.swings_only:  # a pose of its own, and so a skeleton: a copy of the player's, made here from the game's data
@@ -1146,8 +1212,8 @@ def run(path, k, t, exe_sha256=None, update_manifest=False, given=None, jobs=1, 
             step["made"] = (made_files, made_entries, said)
     for step in plan:
         if "strand_pending" in step:
-            kind, bone_set, peer_guid, gl, base_guid, kwargs = step.pop("strand_pending")
-            target = bone_set.rest_target(player, peer_guid) if kind == "rest" else bone_set.companion_target(player, peer_guid)
+            kind, bone_set, peer_guid, use_female, gl, base_guid, kwargs = step.pop("strand_pending")
+            target = bone_set.rest_target(player, peer_guid, female=use_female) if kind == "rest" else bone_set.companion_target(player, peer_guid, female=use_female)
             kwargs["target"] = target
             mesh = S.mesh_id(gl, base=base_guid, **{x: kwargs[x] for x in ("target", "attach", "pixel_sizes", "bounds", "global_scale", "physics",
                                                                            "features", "mod", "animated")})
