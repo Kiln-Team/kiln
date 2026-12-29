@@ -94,9 +94,9 @@
     }
   },
   "declared": {
-    "symbols": 2860,
-    "constants": 3096,
-    "features": 596
+    "symbols": 2871,
+    "constants": 3101,
+    "features": 597
   },
   "features": {
     "abilities.attributes": true,
@@ -240,6 +240,7 @@
     "creatures.arsenals": true,
     "creatures.attacks": true,
     "creatures.commands": true,
+    "creatures.foot_lead": true,
     "creatures.hit_shapes": true,
     "creatures.ready": true,
     "creatures.reflection": true,
@@ -725,6 +726,9 @@
     "anim/ExportJoints": "0x92b3f0",
     "anim/FeetPlanes": "0x91bff0",
     "anim/FeetSides": "0x91c470",
+    "anim/FootRay": "0x38f6e0",
+    "anim/FootResult": "0x38f614",
+    "anim/GenericFeetRaycast": "0x38f220",
     "anim/GraphInstance": "0x941920",
     "anim/GraphPoseReady": "0x935c61",
     "anim/NodeFind": "0x936c40",
@@ -2462,6 +2466,11 @@
     "anim/feet.ground": "0x68",
     "anim/feet.left": "0x90",
     "anim/feet.right": "0xb8",
+    "anim/foot.cosine": "0x58",
+    "anim/foot.enabled": "0x54",
+    "anim/foot.ids": "0x318",
+    "anim/foot.state": "0x5d2bfb0a",
+    "anim/foot.time": "0x1b8",
     "anim/graph.node_count": "0xa0",
     "anim/graph.nodes": "0x9c",
     "anim/graph.root": "0x88",
@@ -8548,6 +8557,34 @@
       "features": {
         "render.fog_height": "static",
         "render.fog_live": "static"
+      }
+    },
+    "foot-lead": {
+      "level": "static",
+      "date": "2026-12-29",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@anim/FootLead.angle": "static",
+        "@anim/FootLead.enabled": "static",
+        "@anim/FootLead.state": "static",
+        "@anim/FootLead.time": "static",
+        "@anim/FootRay.frame": "static",
+        "@anim/FootRay.hit": "static",
+        "@anim/GenericFeetRaycast.joint": "static",
+        "@anim/GenericFeetRaycast.node": "static",
+        "anim/FootRay": "static",
+        "anim/FootResult": "static",
+        "anim/GenericFeetRaycast": "static"
+      },
+      "constants": {
+        "anim/foot.cosine": "static",
+        "anim/foot.enabled": "static",
+        "anim/foot.ids": "static",
+        "anim/foot.state": "static",
+        "anim/foot.time": "static"
+      },
+      "features": {
+        "creatures.foot_lead": "static"
       }
     },
     "gamedata": {

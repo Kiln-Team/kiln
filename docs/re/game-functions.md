@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.61, stable
+- Version: 0.1.62, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -704,6 +704,8 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
 | `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 | `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
+| `creatures.genericFeetRaycast` | Creature Foot Raycasts | client | jobWorker | internal | taps only | `creatures.foot_lead` | `anim/GenericFeetRaycast` | footResult |
+| `creatures.footRay` | Creature Foot Ray | client | jobWorker | internal | call | `creatures.foot_lead` | `anim/FootRay` | - |
 
 ## Signatures and taps
 
@@ -8301,4 +8303,28 @@ Loads up to *budget baked placements of a server SceneChunk from its SceneEntity
 - Stability: internal; capability: `build.prop_reset_keep`
 - Parameters: worldCtx: opaquePtr (rcx), sceneChunk: opaquePtr (rdx), sceneAsset: constOpaquePtr (r8), budget: opaquePtr (r9)
 - Returns: `u8`
+
+### `creatures.genericFeetRaycast`
+
+Collects the ground samples for a creature’s foot solver. The client program and a hosted server share it.
+
+- Stable id: `0x00360539`
+- Symbol: `anim/GenericFeetRaycast` (client, jobWorker, win64)
+- Stability: internal; capability: `creatures.foot_lead`
+- Parameters: entity: entityId (ecx), instance: opaquePtr (rdx), physics: opaquePtr (r8), solver: u32 (r9d)
+- Returns: `void`
+
+| Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
+|---|---|---|---|---|---|---|
+| `footResult` | `anim/FootResult` | observe (mutates memory) | no | `creatures.foot_lead` | frame:opaquePtr (rbp), instance:constOpaquePtr (r14), definition:constOpaquePtr (r13), index:u64 (rdi), count:u64 (rsi) | - |
+
+### `creatures.footRay`
+
+Casts one vertical ray for a foot using the game’s current physics world, collision mask and excluded entity.
+
+- Stable id: `0x0036053a`
+- Symbol: `anim/FootRay` (client, jobWorker, win64)
+- Stability: internal; capability: `creatures.foot_lead`
+- Parameters: hit: opaquePtr (rcx), ray: constOpaquePtr (rdx), radius: f32 (xmm2)
+- Returns: `void`
 
