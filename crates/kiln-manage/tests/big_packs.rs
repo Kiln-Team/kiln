@@ -121,6 +121,68 @@ fn a_pack_with_a_mod_over_512_mib_goes_all_the_way() {
     assert_eq!(kiln_in(&server.join("kiln/mods")), hash::sha256_file(&t.0.join("large-1.1.0.kiln")).unwrap().0);
 }
 
+/// Exercise the compressed-size decision without tripping any single-file or expanded-size limit.
+#[test]
+#[ignore = "writes a 2250 MiB pack and unpacks it again, needs 8 GiB of free scratch space"]
+fn a_pack_over_two_gib_asks_for_33_43() {
+    use kiln_manage::modpack::check::{self, CheckOptions, Input};
+    use kiln_manage::semver::{SemVersion, VersionRange};
+
+    let t = tmp("packed-size");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let mut p = profile::create(&dirs, "Packed size", None).unwrap();
+    // Repeating a pseudorandom MiB stays outside Deflate's 32 KiB window.
+    let mut block = vec![0u8; 1 << 20];
+    let mut state = 0x4a76_ee31_d609_803bu64;
+    for i in 0..5 {
+        let id = format!("asset{i}");
+        let src = t.0.join(&id);
+        std::fs::create_dir_all(src.join("assets")).unwrap();
+        std::fs::write(src.join("kiln.mod.json"), format!(
+            r#"{{"id":"{id}","name":"{id}","version":"1.0.0","apiVersion":"0.2","side":"both","clients":"mod"}}"#)).unwrap();
+        for chunk in block.chunks_exact_mut(8) {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            chunk.copy_from_slice(&state.to_le_bytes());
+        }
+        let mut f = std::fs::File::create(src.join("assets/data.bin")).unwrap();
+        for _ in 0..450 { f.write_all(&block).unwrap(); }
+        drop(f);
+        let r = library::import(&dirs, std::slice::from_ref(&src), &mut NoProgress).unwrap();
+        assert_eq!(r.imported.len(), 1, "{:?}", r.skipped);
+        let m = &r.imported[0];
+        p.mods.kiln.push(ProfileMod { id: m.id.clone(), version: m.version.clone(), hash: m.hash.clone(), enabled: true });
+        std::fs::remove_dir_all(src).unwrap();
+    }
+    profile::save(&dirs, &p).unwrap();
+    let out = t.0.join("out");
+    let mut copied = false;
+    let built = pack::build(&dirs, &request(&p, "1.0.0"), &out, &mut |_: Option<f32>, msg: &str| {
+        copied |= msg.starts_with("Finishing pack (");
+    }).unwrap();
+    assert!(copied);
+    assert!(built.size > 2 << 30);
+    assert_eq!(built.file.metadata().unwrap().len(), built.size);
+    let ix = pack::verify(&built.file, Some(&built.sha256)).unwrap();
+    assert_eq!(ix, built.index);
+    assert_eq!(ix.mods.len(), 5);
+    assert_eq!(ix.kiln.as_deref(), Some(">=0.2.0-dev.33.43"));
+    let range = VersionRange::parse(ix.kiln.as_deref().unwrap()).unwrap();
+    assert!(!range.satisfies(&SemVersion::parse("0.2.0-dev.33.42").unwrap()));
+    assert!(range.satisfies(&SemVersion::parse("0.2.0-dev.33.43").unwrap()));
+    let work = t.0.join("check");
+    let mut opts = CheckOptions { work: Some(work.clone()), kiln: Some("0.2.0-dev.33.43".into()), ..Default::default() };
+    opts.lint.no_catalog = true;
+    let report = check::check(Input::Pack(&built.file), &opts).unwrap();
+    assert!(report.ok && report.complete, "{:?}", report.findings);
+    assert_eq!(report.mods.len(), 5);
+    assert!(names(&work).is_empty());
+    assert_eq!(names(&out), [built.file.file_name().unwrap().to_str().unwrap()]);
+    println!("{} bytes, sha256 {}, kiln {}, {} mods, {} errors, staging clean",
+        built.size, built.sha256, ix.kiln.unwrap(), report.mods.len(), report.summary.errors);
+}
+
 #[test]
 fn a_broken_kiln_in_a_disabled_folder_mod_does_not_block_packing() {
     let t = tmp("broken-inner");
