@@ -28,6 +28,7 @@ struct Table {
     KilnResult(KILN_CALL* get)(KilnEntity, uint32_t, Target*);
     void(KILN_CALL* forget)(KilnOwner);
 };
+// kiln-game-value: not a game value: private Kiln.Blocks interop structures.
 static_assert(sizeof(LegRow) == 68 && sizeof(Link) == 28 && sizeof(Target) == 56);
 
 // One writer per track, from reservation to return. Only the identity, reservation
@@ -162,7 +163,7 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
     Query q{{}, cast, context};
     Guid guid;
     uintptr_t node;
-    // kiln-game-value: anim/FootResult and @anim/GenericFeetRaycast.node pin both RBP locals.
+    // kiln-game-value: sigdb anim/FootResult and @anim/GenericFeetRaycast.node pin both RBP locals.
     if (!read(stack - 0x20, q.ray) || q.ray.entity != entity || !q.ray.physics || !read(stack - 0x58, node) ||
         !foot_job::template_of(build, entity, guid)) return;
     Job job;

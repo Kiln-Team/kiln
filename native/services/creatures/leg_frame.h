@@ -70,7 +70,7 @@ struct Setup {
 struct Span { uintptr_t data; uint64_t count; };
 struct Row { Quat rot; Vec3 pos; float pw; Vec3 scale; float sw; };
 struct Body { int64_t x, y, z; Quat rot; Vec3 scale; };
-// kiln-game-value: 48-byte mixed locals (anim/Legs.mixed), and the 32.32 transform at anim/legs.body.
+// kiln-game-value: sigdb 48-byte mixed locals (@anim/Legs.mixed), and the 32.32 transform at anim/legs.body.
 static_assert(sizeof(Row) == 48 && offsetof(Body, scale) == 40 && sizeof(Span) == 16);
 struct Work {
     Joint mixed[max_joints], scratch[max_joints];
@@ -119,7 +119,7 @@ inline bool enabled(const Build& b, const Setup& s, uintptr_t inst, uintptr_t no
     for (int i = 0; i < c.off_state_count; ++i) if (c.off_states[i] == f.state_id) return false;
     f.weight = weight;
     if (!s.strength) return true;
-    // kiln-game-value: @anim/Legs.inputs pins sixteen 8-byte name/float pairs, terminated early by name 0.
+    // kiln-game-value: sigdb @anim/Legs.inputs pins sixteen 8-byte name/float pairs, terminated early by name 0.
     struct Number { uint32_t name; float value; } inputs[16];
     if (!read(inst + b.numbers, inputs)) return false;
     for (auto n : inputs) {
@@ -139,7 +139,7 @@ inline bool layout(const Build& b, const Setup& s, uintptr_t inst, uintptr_t def
     Span chains;
     uint32_t id, count;
     int32_t rel;
-    // kiln-game-value: definition+8 relative list / +12 count pinned by the generic worker and @anim/Legs.chains.
+    // kiln-game-value: sigdb definition+8 relative list / +12 count pinned by the generic worker and anim/LegChains.
     if (!def || !read(def, id) || id != s.solver || !read(def + 8, rel) || !rel || !read(def + 12, count) ||
         count != static_cast<uint32_t>(cfg.leg_count) || !read(inst + b.chains, chains) || !chains.data ||
         chains.count != count || chains.data > UINTPTR_MAX - count*b.stride) return false;

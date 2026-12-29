@@ -49,9 +49,9 @@ public sealed record LegPlanBlock
     /// <summary>Share of the second hinge's fold when standing, from zero to one.</summary>
     public double StanceDistalFoldScale { get; init; } = 0.85;
     /// <summary>Seconds to take over from the game.</summary>
-    public double BlendInSeconds { get; init; } = 0.22;
+    public double BlendInSeconds { get; init; } = 0.22; // kiln-game-value: not a game value: Kiln planner fade default in seconds.
     /// <summary>Seconds to return to the game.</summary>
-    public double BlendOutSeconds { get; init; } = 0.14;
+    public double BlendOutSeconds { get; init; } = 0.14; // kiln-game-value: not a game value: Kiln planner fade default in seconds.
     /// <summary>Longitudinal group, zero through three. Defaults to front or rear according to rest Z.</summary>
     public int? PairGroup { get; init; }
     /// <summary>Left (zero) or right (one). Defaults to the sign of rest X.</summary>
@@ -304,6 +304,7 @@ internal static unsafe class LegPlans
         {
             var prefix = (FootLeadRuntime.Table*)(FootLeadRuntime.TableForTests ?? BlocksBridge.ServiceTable("kiln.internal.foot_lead", 1));
             if (prefix == null || prefix->Version != 1 || prefix->Size < sizeof(FootLeadRuntime.Table) + sizeof(nint)) return null;
+            // kiln-game-value: not a game value: Kiln private table extension follows FootLeadRuntime.Table.
             var t = *(Table**)(prefix + 1);
             return t != null && t->Version == 1 && t->Size >= sizeof(Table) && t->Set != null && t->Get != null && t->Forget != null ? t : null;
         }
