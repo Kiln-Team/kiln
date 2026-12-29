@@ -1133,8 +1133,8 @@ internal static partial class NetEngine
     /// <summary>Server role: <paramref name="p"/> is the game of the player hosting this world (its machine slot 0, this process).</summary>
     internal static bool IsHostsOwnGame(NetPeer p) => !p.IsLab && !p.IsServer && (p.Id & 0x7F) == 0 && HostingHere;
 
-    /// <summary>The answer to <paramref name="p"/>'s HELLO. True when it went in one frame (or could go no way at all); false when it was
-    /// offered in parts, and <paramref name="delivered"/> runs once the client has all of it.</summary>
+    /// <summary>The answer to <paramref name="p"/>'s HELLO. True when sent in one frame. False on refusal or when offered
+    /// in parts (then <paramref name="delivered"/> runs once the client has all of it).</summary>
     private static bool SendWelcome(NetPeer p, uint nonce, IReadOnlyList<string> warnings, HandshakeForms? properties = null,
         IReadOnlyList<Wire.ModEntry>? serverMods = null, Action? delivered = null)
     {
@@ -1157,6 +1157,17 @@ internal static partial class NetEngine
         if (parts.TheyTake == true && differs)
             HandshakeFit.Warn("welcome over the limit", $"handshake: this server's WELCOME is {whole.Length} bytes, over the {HandshakeParts.MaxWhole}-byte limit " +
                 "of one in parts: it goes shortened to one frame");
+        // A joining client cannot learn even the channel ids without this answer. Never run the
+        // join handlers or release its admission hold as if it had received a WELCOME.
+        if (frame.Length > MaxFrameBytes && p.State == NetPeerState.Connecting)
+        {
+            LogPeer(LogLevel.Warn, $"{p.Name} (0x{p.Id:x}): this server's answer to the Kiln handshake is {frame.Length} bytes, over the transport's {MaxFrameBytes}-byte frame");
+            NetAdmission.RefusePeer(p, parts.TheyTake == true
+                ? "This server's mod and channel list is too large to send. Ask its owner to use fewer mods."
+                : "This server's mod and channel list is too large for your version of Kiln. Please update Kiln to 1.0 or later, or ask the server owner to use fewer mods.",
+                NetAdmission.Me);
+            return false;
+        }
         if (frame.Length > MaxFrameBytes && !p.TooBigLogged)
         {
             p.TooBigLogged = true;
