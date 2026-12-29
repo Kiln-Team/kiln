@@ -251,31 +251,27 @@ SourceOwner query_source_owner(const kpl::Guid& src) {
     }
 }
 
-CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& expected_skel, uint32_t) {
+CompanionCheck check_companion_model(const kpl::Guid& comp, const kop::Uuid& expected_skel, uint32_t,
+                                     const std::string& set_name) {
     uint8_t bytes[16];
     comp.put(bytes);
     kmr::Skeleton skel{};
     const KilnResult rc = kmr::skeleton(bytes, &skel);
     if (rc == KILN_ERR_UNAVAILABLE) return CompanionCheck::NotReady;
-    if (rc != KILN_OK) {
-        const std::string hex = guid_hex(comp);
+    if (rc == KILN_OK && std::memcmp(skel.guid, expected_skel.data(), 16) == 0 && skel.joints != 0)
+        return CompanionCheck::Ready;
+
+    // A file often has several variants using the same skeleton. Report the first failure once.
+    const char* why = rc == KILN_OK ? "does not use the extended skeleton" : "is not registered";
+    {
         std::lock_guard lock(g_warn_mu);
-        if (g_warned_companions.size() < kMaxCompanionWarns && g_warned_companions.insert(hex).second) {
-            logf(KILN_LOG_WARN, "strands: companion model %s is not registered in this game; showing rest model", hex.c_str());
-        }
-        return CompanionCheck::Invalid;
+        if (g_warned_companions.size() >= kMaxCompanionWarns ||
+            !g_warned_companions.insert(set_name + "|" + why).second)
+            return CompanionCheck::Invalid;
     }
-    if (std::memcmp(skel.guid, expected_skel.data(), 16) != 0 || skel.joints == 0) {
-        const std::string hex = guid_hex(comp);
-        std::lock_guard lock(g_warn_mu);
-        if (g_warned_companions.size() < kMaxCompanionWarns && g_warned_companions.insert(hex).second) {
-            logf(KILN_LOG_WARN,
-                 "strands: companion model %s does not use its bone set's extended skeleton (joints=%d); showing rest model",
-                 hex.c_str(), skel.joints);
-        }
-        return CompanionCheck::Invalid;
-    }
-    return CompanionCheck::Ready;
+    logf(KILN_LOG_WARN, "strands: %.200s.kbones companion %s %s. Showing the rest model.",
+         set_name.c_str(), guid_hex(comp).c_str(), why);
+    return CompanionCheck::Invalid;
 }
 
 void KILN_CALL on_resources_ready(void*);

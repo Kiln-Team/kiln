@@ -295,7 +295,13 @@ public:
             std::vector<const Candidate*> valid;
             valid.reserve(list.size());
             for (const Candidate& c : list) {
-                const CompanionCheck cc = check_companion(c.companion, c.rec->file->set.skeleton, c.rec->file->own());
+                const auto& skeleton = c.rec->file->set.skeleton;
+                const auto own = c.rec->file->own();
+                CompanionCheck cc;
+                if constexpr (requires { check_companion(c.companion, skeleton, own, c.rec->name); })
+                    cc = check_companion(c.companion, skeleton, own, c.rec->name);
+                else
+                    cc = check_companion(c.companion, skeleton, own);
                 if (cc == CompanionCheck::NotReady) {
                     needs_recheck = true;
                 } else if (cc == CompanionCheck::Ready) {
@@ -320,7 +326,7 @@ public:
                     ambiguous = true;
                     first_name = matches[0]->rec->name;
                     second_name = matches[1]->rec->name;
-                    why = "two strand sets in mod " + owner.mod + " claim the same model";
+                    why = first_name + ".kbones and " + second_name + ".kbones claim the same model";
                 }
                 // matches.empty(): another mod without a strand route replaced the source model -> keep REST as-is.
             } else if (owner.kind == SourceOwnerKind::Game) {
@@ -330,7 +336,7 @@ public:
                     ambiguous = true;
                     first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
                     second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
-                    why = "two strand sets claim the same game model and neither owns a replacement for it";
+                    why = list[0].rec->name + ".kbones and " + list[1].rec->name + ".kbones claim the same game model";
                 }
             } else {
                 // SourceOwnerKind::Unknown: kiln.assets cannot identify the served owner.
@@ -338,7 +344,8 @@ public:
                     ambiguous = true;
                     first_name = list[0].rec->mod.empty() ? list[0].rec->name : list[0].rec->mod;
                     second_name = list[1].rec->mod.empty() ? list[1].rec->name : list[1].rec->mod;
-                    why = "two strand sets claim the same model and Kiln cannot tell whose model is served";
+                    why = "cannot tell whether " + list[0].rec->name + ".kbones or " + list[1].rec->name +
+                          ".kbones owns this model";
                 }
             }
 
@@ -587,7 +594,7 @@ public:
                     pe.retry_in = std::min(pe.retry_in * 2, kMaxPoseRetrySteps);
                     if (told_pose_refused_.size() < kMaxLogEntries && told_pose_refused_.insert(pe.set_number).second && logs) {
                         logs->push_back({true, "strands: the game made no pose for bone set " + pe.set_name +
-                                                   " (no room, or a skeleton it can't open): showing rest model; Kiln keeps trying"});
+                                                   ".kbones (no room or inaccessible skeleton). Showing the rest model and retrying."});
                     }
                     continue;
                 }
@@ -1509,7 +1516,7 @@ private:
         if (!built && refusal_out) {
             const std::string dedup = route.set_name + "|" + (female ? "F" : "M") + "|" + std::to_string(route.set_revision);
             if (told_style_refused_.size() < kMaxLogEntries && told_style_refused_.insert(dedup).second) {
-                *refusal_out = "strands: bone set " + route.set_name + " (" + (female ? "female" : "default") +
+                *refusal_out = "strands: bone set " + route.set_name + ".kbones (" + (female ? "female" : "default") +
                                ") refused by solver (" + (why ? why : "unknown reason") + "): showing rest model";
             }
         }
@@ -1643,7 +1650,7 @@ private:
             sr.load_failed = true;
             if (told_load_failed_.size() < kMaxLogEntries && told_load_failed_.insert(guid_hex(route.companion)).second && logs) {
                 logs->push_back({true, "strands: companion model " + guid_hex(route.companion) + " of " + route.set_name +
-                                           " has not loaded yet: showing rest model; Kiln keeps waiting"});
+                                           ".kbones has not loaded yet. Showing the rest model while waiting."});
             }
         }
     }
