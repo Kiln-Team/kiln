@@ -133,7 +133,11 @@ worker thread issues `ReadFile` with an `OVERLAPPED` offset and drains completio
    same lock used for submission and close before copying to the game, updating `OVERLAPPED` and posting the completion.
    Closing either handle retires both, discards queued work and waits once for up to ten seconds. A blocked drive may
    keep a worker, the open mod file and private bytes alive. A late return discards the result. Kiln uses memory if it
-   could not install the close hook. See [the file policy](../kiln/services/assets.md#where-a-mods-blobs-are-10).
+   could not install the close hook. If a different hook owns the import when the game creates the queue, Kiln
+   tries to copy the held files into memory first. Once a read pends, losing that hook means Kiln cannot tell
+   whether the game still owns the buffers. It logs the loss and skips delivery. The reader can then wait indefinitely.
+   The slot check cannot detect a hook that comes and goes between checks.
+   See [the file policy](../kiln/services/assets.md#where-a-mods-blobs-are-10).
    How the game takes a read that pends (client 27410447 [server 27410843], the same in both) **[dis]**: the reader
    thread (0xf5f600 [server 0x5ac6b0]) issues each queued `ReadFile` without a byte-count pointer and with only the
    offset set in its `OVERLAPPED` (so no event), carries on when it fails with `ERROR_IO_PENDING`, then waits in

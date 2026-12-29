@@ -1092,15 +1092,29 @@ __declspec(noinline) bool stage_read(const FileRead& r, uint8_t* dst, bool* good
     }
 }
 
+// A late replacement may bypass our hook entirely. The port and buffers could already
+// belong to something else. A missing completion can stall the reader, so say what happened.
+void warn_close_hook_lost() {
+    static std::atomic<bool> said{false};
+    if (!said.exchange(true))
+        LOGW("assets: the close hook changed during a mod file read. The game may wait for a completion. "
+             "Set assets.blobs to memory in kiln.json and restart");
+}
+
 void answer_file_read(const FileRead& r) {
     auto& a = answers();
-    if (r.generation != g_read_generation.load() || !blob_close_hook_on()) return;
+    if (r.generation != g_read_generation.load()) return;
+    if (!blob_close_hook_on()) return warn_close_hook_lost();
     std::unique_ptr<uint8_t[]> bytes(new (std::nothrow) uint8_t[r.n]);
     bool good = false;
     const DWORD n = bytes && stage_read(r, bytes.get(), &good) ? r.n : 0;
     {
-        std::lock_guard lock(a.gate);
-        if (r.generation != g_read_generation.load() || !blob_close_hook_on()) return;
+        std::unique_lock lock(a.gate);
+        if (r.generation != g_read_generation.load()) return;
+        if (!blob_close_hook_on()) {
+            lock.unlock();
+            return warn_close_hook_lost();
+        }
         if (!deliver(r, bytes.get(), n, nullptr)) return;
     }
     if (good) note_read(r);

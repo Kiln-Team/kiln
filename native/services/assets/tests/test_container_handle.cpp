@@ -400,6 +400,8 @@ static void file_reads(HANDLE kiln, HANDLE port) {
         check(ka::answers().ordinary.finished(ka::g_read_generation.load(), std::chrono::steady_clock::now() + std::chrono::seconds(2)) &&
                   buf[0] == 0xEE && ov.Internal == 0x103 && posted.empty(),
               "file.hook: no delivery after another DLL removes the close hook");
+        check(logged.back().find("close hook changed") != std::string::npos,
+              "file.hook-lost: a pending read without a safe completion leaves a warning");
         ka::g_close_hook = true;
         a->throws = true;
         check(pends(kiln, 16384, buf.data(), 256, &ov) && eventually([&] { return completed(&ov, 256); }) &&
