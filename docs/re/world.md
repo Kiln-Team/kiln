@@ -231,6 +231,42 @@ What `GetTemplateComponent` answers, and when that is a template value at all.
   list's own value for t instead. Before 0.2.0-dev.33.33 a caller got whatever the slot held, and copying it ended the server.
   Lab: `mods/tests/template-read-test`.
 
+### Archetype lifetime and address reuse (0.2.0-dev.33.44; server 27410843, client 27410447)
+
+Why an archetype's address (`EntityStorage*`, `SliceInfo.Layout`) is not a stable key across a world session. Server
+`enshrouded_server.exe` (`8fbc801b…`) and client `enshrouded.exe` (`189a2b13…`) have the same code for every function
+below, with no `storage+8` (server / prediction / client) branch anywhere in the archetype lifecycle **[dis]**.
+
+| Role | Server 27410843 | Client 27410447 | Notes |
+|---|---|---|---|
+| `Ecs%c_EntityStorage` pool init | `0x623045`..`0x623104`, wired `0x62347d` | `0x98a245`..`0x98a304`, wired `0x98a67d` | `EcsBlockAllocator` at `World+0x400`, stored to `storage+0x30`: `0x514000` B = 1,300 slots × `0x1000` B, 64-byte aligned, flags `0` (heap fallback on overflow via S `0x599f00`/`0x59d130`, C `0x8c3a60`/`0x8c6b00`) |
+| `EcsBlockAllocator::{init,alloc,free}` | `0x61d0e0`, `0x602ab0`, `0x65ab30` | `0x9842e0`, `0x969f30`, `0x9c1d30` | LIFO freelist head (1-based slot index) at `pool+0x80`, next-link stored at `*(u32*)ptr` of freed block |
+| `getOrCreateArchetype(storage, bitset*)` | `0x653260` | `0x9ba460` | Looks up 80-byte bitset in `EntityStorageMap` (`storage+0xf0`); on miss allocates `0x1000` B, zeroes it, builds column layout (`layoutInit` S `0x607910` / C `0x96ed90`), registers in matching programs (`storage+0x3cc3b8`), inserts in map, increments live count `[storage+0x7dd428]` (peak `+0x7dd42c`) |
+| `removeFromChunk(storage, record)` | `0x65b720` (zero test `0x65b8d4`) | `0x9c2920` (zero test `0x9c2ad4`) | Called by `EntityRetire` (S `0x65ae20` @ `0x65b221`, C `0x9c2020` @ `0x9c2421`) and `changeEntityArchetype` (S `0x673ad0` @ `0x673e14`, C `0x9dac70` @ `0x9dafb4`); decrements `[arch+0x6c]` and immediately calls `destroyArchetype` when it hits 0 |
+| `destroyArchetype(storage, arch)` | `0x635570` | `0x99c770` | Removes `arch` from every matching program's list (`storage+0x3cc3b8`), erases it from `EntityStorageMap` (S `0x687900`, C `0x9ee9f0`), frees `arch` to `[storage+0x30]`, decrements `[storage+0x7dd428]`; also called on failed chunk alloc (S `0x628a84`/`0x63348e`/`0x673b5a`, C `0x98fc84`/`0x99a68e`/`0x9dacfa`) |
+| `chunkUpgrade` (small `0x2800` → big `0x10000`) | `0x6b2090` | `0xa180b0` | Updates the same `EntityStorage*` in place; live archetypes are never relocated |
+| `buildSlices` / `ProgramRunner` | `0x62d8e0` / `0x64ec30` | `0x994ae0` / `0x9b5e30` | Each 0x38-byte slice names one `EntityStorage*` (`+0x18`) and one `Chunk*` (`+0x20`); a slice never mixes archetypes |
+
+- **Immediate destruction and LIFO address reuse [dis].** As soon as an archetype's last entity is retired or changes
+  archetype, `removeFromChunk` sees `[arch+0x6c] == 0` and calls `destroyArchetype`, which frees the `0x1000`-byte
+  `EntityStorage` back to `[storage+0x30]`. `EcsBlockAllocator::free` pushes its slot index onto the LIFO freelist head
+  at `pool+0x80`. `EcsBlockAllocator::alloc` pops `pool+0x80` first, zeroes the block, and returns **that exact address**
+  to the very next new archetype (heap-fallback allocations above 1,300 live archetypes also reuse freed addresses).
+- **No id, version or generation on `EntityStorage` [dis].** Complete `0x1000`-byte layout: `+0x00..+0x4f` 640-bit
+  component bitset; `+0x50/+0x58/+0x60` first/last/count chunk pointers; `+0x68` u16 component count; `+0x6c` u32 entity
+  count; `+0x70` u16 entities per chunk; `+0x72` u8 isBigChunk; `+0x74` u16 upgrade threshold; `+0x76..+0x83` chunk
+  header offsets; `+0x84..+0x583` 640×u16 dynamic column offsets; `+0x584..+0xa83` 640×u16 template column offsets;
+  `+0xa84..+0xf83` 640×u16 dynamic column strides; `+0xf84..+0xfff` zero padding. On `Storage`, `+0x7dd428` is live
+  archetype count (increments and decrements, so values repeat) and `+0x7dd42c` is peak. `EcsBlockAllocator+0xd0` counts
+  pool allocations (S `0x602b60`, C `0x969fe0`) but skips heap-fallback allocations (S `0x602b7a`, C `0x969ffa`).
+- **What Kiln does.** Before 0.2.0-dev.33.44, `ProgramWrap.WhenArchetype` cached `(world session, layout address) -> bool`
+  for the whole session, so when an archetype emptied and a new one popped its address from the LIFO freelist, a cached
+  "yes" let an entity lacking the required component through (seen in Riders 12-29: entity 6969 with
+  `GenericFeetIKComponent` spawned and was destroyed 88 ms later, and 1 s later entity 6895 without it came through on
+  the cached "yes") and a cached "no" would silently skip a later matching archetype for the rest of the session.
+  `ProgramWrap.Accepts` now queries `game_archetype_has` against the live bitset on every slice, with no cache (no
+  allocation, no lock).
+
 ## Teleport
 
 | What | Value | Where | Tag |
