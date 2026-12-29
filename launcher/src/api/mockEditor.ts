@@ -280,6 +280,8 @@ export function editorMockHandlers(reject: Reject, gameRunning: () => boolean): 
     /** Replaces a save's carried data (the sidecar's text) before the editor opens that save: a mod race's look layer with
      *  body parts and a size (tests/editor-appearance.spec.ts, tests/char-editor-shots.spec.ts). */
     setSidecar: async (name: string, text: string) => { await prepare(); storageTexts.set(`${saveDir}/${name}`, text); },
+    /** Replaces a save's bytes in memory before the editor opens it (tests/editor-mod-skills.spec.ts). */
+    setSave: async (name: string, bytes: number[]) => { await prepare(); files.set(`${saveDir}/${name}`, { bytes: Uint8Array.from(bytes), modified: Date.now() }); },
   };
   return {
     editor_list_saves: async () => {

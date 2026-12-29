@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <vector>
 
 namespace kb::scene_reset {
@@ -52,6 +53,37 @@ struct Span {
 };
 // kiln-game-value: kept: keen Span<T> is {const T* data, u64 count} (16 bytes; loaded at [r8] and [r8+8] in @build/VoxelWorldReset.body).
 static_assert(sizeof(Span) == 16);
+
+// A second dispatch on the same thread can run while the game still has the outer data pointer. Count every
+// Before, even a no-op, until its matching After. Allocate only for calls that actually need storage and keep
+// the frames themselves stable when a deeper call grows the table.
+struct BoxFrameStorage {
+    std::vector<AABB32> boxes;
+    Span span{};
+    const Span* publish() noexcept {
+        span = {boxes.data(), static_cast<uint64_t>(boxes.size())};
+        return &span;
+    }
+};
+
+template <class Frame = BoxFrameStorage>
+struct CallFrames {
+    std::vector<std::unique_ptr<Frame>> slots;
+    size_t depth = 0;
+
+    void enter() noexcept { ++depth; }
+    Frame& current() {
+        if (slots.size() < depth) slots.resize(depth);
+        auto& frame = slots[depth - 1];
+        if (!frame) frame = std::make_unique<Frame>();
+        return *frame;
+    }
+    Frame* leave() noexcept {
+        if (!depth) return nullptr;
+        --depth;
+        return depth < slots.size() ? slots[depth].get() : nullptr;
+    }
+};
 
 // Inclusive 16 m Kiln chunk box.
 struct ChunkBox {
@@ -190,7 +222,7 @@ inline bool cells_covered_by_native(const int64_t lo[3], const int64_t hi[3], co
 // column into one box (directly minimizing overlaps per 8 m water chunk, which spans all Y), and then merges along X
 // and Z to collapse contiguous builds into a handful of boxes for VoxelStoreReset. Exact union: contains only input
 // chunks, no gaps, no overlapping output boxes.
-inline std::vector<ChunkBox> merge_chunks_yxz(std::vector<std::array<int32_t, 3>> chunks) {
+inline std::vector<ChunkBox> merge_chunks_yxz(std::vector<std::array<int32_t, 3>>& chunks) {
     if (chunks.empty()) return {};
     std::sort(chunks.begin(), chunks.end(), [](const auto& a, const auto& b) noexcept {
         if (a[0] != b[0]) return a[0] < b[0];
@@ -266,7 +298,8 @@ inline void sort_boxes_for_priority(std::vector<ChunkBox>& boxes) noexcept {
 template <typename Pred>
 inline std::vector<ChunkBox> plan_kept_boxes(const std::vector<std::array<int32_t, 3>>& kept_chunks,
                                              const BoxFrame& frame, const AABB32* native, size_t native_count,
-                                             Pred&& keep_chunk, size_t& covered_out) {
+                                             Pred&& keep_chunk, size_t& covered_out,
+                                             std::vector<std::array<int32_t, 3>>* points = nullptr) {
     covered_out = 0;
     std::vector<std::array<int32_t, 3>> uncovered;
     uncovered.reserve(kept_chunks.size());
@@ -281,7 +314,8 @@ inline std::vector<ChunkBox> plan_kept_boxes(const std::vector<std::array<int32_
         uncovered.push_back(c);
     }
     if (uncovered.empty()) return {};
-    std::vector<ChunkBox> merged = merge_chunks_yxz(std::move(uncovered));
+    std::vector<ChunkBox> merged = merge_chunks_yxz(uncovered);
+    if (points) *points = std::move(uncovered);
     sort_boxes_for_priority(merged);
     return merged;
 }

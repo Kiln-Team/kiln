@@ -1335,14 +1335,13 @@ std::vector<KeptChunk> regions_kept_chunks() {
     return out;
 }
 
-// Snapshot kept 16 m chunks in an X/Z slice for SceneChunk reset hooks (water_reset.cpp, voxel_reset.cpp). Takes g_mu
-// only for the copy and never holds it across a game call.
+// The tick's regions_flush binds the world's file every 24 steps, long before its first area reset. Keep and
+// Release update this set immediately and STOPPING clears it. Never call saves, format a GUID or do file I/O here.
 void regions_kept_chunks_in_xz(int32_t min_kx, int32_t max_kx, int32_t min_kz, int32_t max_kz,
                                std::vector<std::array<int32_t, 3>>& out) {
     out.clear();
     if (!F.persist || min_kx > max_kx || min_kz > max_kz) return;
     std::lock_guard lock(g_mu);
-    load_locked();
     if (g_chunks.empty()) return;
     auto it = g_chunks.lower_bound({min_kx, INT32_MIN, INT32_MIN});
     for (; it != g_chunks.end() && (*it)[0] <= max_kx; ++it) {

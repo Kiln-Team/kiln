@@ -1343,13 +1343,13 @@ pits taking water, and the 49 pits that were wet and took water without the fix 
 one pit 1.1 cells). The step, and so the write, ran on the server's tick thread. (Those runs used the fix before its
 once-a-second pacing, which emptied the set every step it was over 100; the paced fix has not been run in a lab yet.)
 
-**The 30-minute SceneChunk reset and static-water reload [read, server 27410843 and client 27410447; not seen in a
-game].** Every server step, `S:0x6cba40` (client `C:0xa32834`) scans 16 SceneChunks (256 m squares); when one has been
-unused for `>= 1,800,000,000,000 ns` (`S:0x6cc052`–`0x6cc05b`), `S:0x68dd20` (`C:0x9f4c10`) resets four subsystems in
-one pass:
+**The 30-minute SceneChunk reset and static-water reload [read, server 27410843 and client 27410447].**
+Each running server step, `S:0x6cba40` (client `C:0xa32220`) scans 16 SceneChunks (256 m squares). If a scene
+visited this session has been unused for at least 1,800 seconds (`S:0x6cc052`, `C:0xa32832`),
+`S:0x68dd20` (`C:0x9f4c10`) resets four subsystems in one pass.
 1. Entity-state / destroyed-object bitmaps on the SceneChunk (`[chunk + 0x98]`, `+0x38`, `+0x50 = 0`) so creatures, loot
    and props respawn.
-2. Placed props and block overlays in `[world + 0x480]` via `S:0x68d090`, skipping boxes in `[scene_mgr + 0x3268]` (the
+2. Player hammer snapping and placement overlays in `[world + 0x480]` via `S:0x68d090`, skipping boxes in `[scene_mgr + 0x3268]` (the
    game's own base boxes).
 3. Modified 16 m (`LOD 6`) terrain/block voxel chunks in `VoxelWorld` `[world + 0x490]` via `build/VoxelWorldReset`
    (`S:0x853820`, `C:0x10eca50`, return site `build/RetVoxelWorldResetScene` at `S:0x68e148`, `C:0x9f5038`) ->
@@ -1371,7 +1371,7 @@ count +8, capacity +0x10, grow_cb +0x18, alloc +0x20}`):
 - `sim_world + 0x1358` (`+0x1318` on `2643xxxx`) holds `base ∩ exclude` sub-boxes filled only by
   `queries/WaterServerUpdate` (`S:0x7c3490`, `C:0xe7da30` via `0x8f46e0`/`0x86f3e0`). `WaterSceneReset` does not read it;
   `WaterReloadChunk` reads it to restore baked water inside exclude sub-boxes.
-- All other readers of `+0x1330` run serialized on the water step thread (no worker thread reads `+0x1330`):
+- Readers found for `+0x1330` in the step and at initialization include
   `WaterSceneResetDispatch` (`0x8f5f70`), `WaterReloadChunk` (`0x8ccfc0`), lake keep-level suppression (`0x8c84e0`), 90%
   trim distance (`0x8e2ea0`), world-load init (`0x8c86c0`, `0x8ed860`), `WaterServerUpdate` (`0x86f3e0`) and
   `syncBaseBoxes` (`0x917e20`). Mutating `+0x1330` permanently would therefore affect lakes, trimming and base-box sync.
@@ -1409,17 +1409,19 @@ features so a build missing one keeps the other. For terrain and building blocks
 `build.voxel_reset_keep`), see [docs/re/build.md](build.md) §20. For water, `native/services/build/water_reset.{h,cpp}`
 hooks only the two water reset calls on the water simulation's own step thread (both dedicated server and hosting
 player's game; a joined client creates no `WaterSimulation` and does nothing):
-- `build/WaterSceneReset` (Before): snapshots Kiln's kept 16 m chunks overlapping `(scene_x, scene_z)` (`regions.cpp`
+- `build/WaterSceneReset` (Before and After) snapshots Kiln's kept 16 m chunks overlapping `(scene_x, scene_z)` (`regions.cpp`
   `regions_kept_chunks_in_xz`, releasing `g_mu` before returning), skips chunks already wholly covered by a native base
   box, merges the rest into exact 3D cuboids in **Y -> X -> Z** order (collapsing vertical stacks into one box per
   column), clamps to the scene and `[0, 8192)` Y with a `0.0625 m` (`2^-4` m, exact float) inset on both faces so
   adjacent unkept 8 m chunks never overlap while `floorf`/`ceilf` recover every half-metre cell, and replaces `r8` with
-  a 16-byte-aligned `thread_local` span containing all native boxes followed by Kiln's boxes up to `reset_box_limit`
-  (255) per 8 m chunk.
-- `build/WaterReloadChunk` (Before + After): when a kept chunk overlaps `chunk_id` (`wx = chunk_id / [sim+0x78]`,
-  `wz = chunk_id % [sim+0x78]`), builds the overlapping native boxes plus merged Kiln boxes clipped to `(wx, wz)` up to
-  `reload_box_limit` (32), temporarily substitutes `{data, count}` at `sim_world + base_boxes` for that single call, and
-  unconditionally restores the saved `{data, count}` in After (even on unwind or cancel).
+  a span of 16-byte-aligned boxes. Native boxes come first, then Kiln boxes up to `reset_box_limit` (255)
+  per 8 m chunk. Each call keeps its own storage until After.
+- `build/WaterReloadChunk` leaves initial loading alone. A live scene reset that supplied boxes enables the
+  reload hook for that simulation until server-world shutdown. For a kept chunk (`wx = chunk_id / [sim+0x78]`,
+  `wz = chunk_id % [sim+0x78]`), it substitutes overlapping bases plus clipped Kiln boxes up to
+  `reload_box_limit` (32) in `sim_world + base_boxes`. Nested calls plan from the original bases.
+  Each paired After restores the previous `{data, count}`, including on unwind. This assumes the game's
+  serialized access to the array. The pointer and count are not an atomic pair.
 - *5,000 kept chunks and overflow policy:* hooking `WaterSceneReset` directly bypasses `WaterSceneResetDispatch`'s
   256-box-per-scene cap. Because Y is merged first, even 5,000 kept chunks packed in one scene typically collapse to 1–20
   boxes per 8 m chunk with zero drops. If fragmented Y layers still exceed 255 (reset) or 32 (static-water reload) in

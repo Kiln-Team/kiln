@@ -94,7 +94,7 @@ server's does, and yours does not count.
 | Kiln's log: this start, and the one before | `<game folder>/kiln/logs/kiln.log`, `kiln.prev.log` |
 | The launcher's log | `logs/launcher.log` in the launcher's data folder |
 | The launcher's data folder: profiles, Library, backups | `%LOCALAPPDATA%\Kiln\` on Windows, `~/.local/share/kiln/` on Linux |
-| What Kiln keeps with your worlds. Never per profile: keep it together with the saves | `<game folder>/kiln/data/worlds/` |
+| What Kiln keeps with your worlds. It goes with the saves: shared by all profiles that share the saves, a profile's own with **Own saves**. **Mod data** never moves it | `<game folder>/kiln/data/worlds/` |
 | What mods keep for themselves | `<game folder>/kiln/data/<mod id>/`; when a profile's **Mod data** is set to **This profile**, `data/<mod id>/` next to that profile's settings folder |
 | How Kiln itself starts (not a mod's settings) | `<game folder>/kiln/kiln.json`, read at the start of the game |
 

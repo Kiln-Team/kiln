@@ -700,9 +700,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `visuals.chainWindDirect` | Swinging Line Wind: Pool | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindDirect` | - |
 | `visuals.chainWindQueued` | Swinging Line Wind: Queue | client | jobWorker | internal | call | `visuals.line_wind` | `models/ChainWindQueued` | - |
 | `visuals.breezeDirection` | Breeze Direction | client | any | internal | call | `visuals.line_wind` | `models/BreezeDirection` | - |
-| `build.waterSceneReset` | Reset Water Scene | both | any | internal | before | `build.water_reset_keep` | `build/WaterSceneReset` | - |
+| `build.waterSceneReset` | Reset Water Scene | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterSceneReset` | - |
 | `build.waterReloadChunk` | Reload Static Water Chunk | both | any | internal | before, after | `build.water_reset_keep` | `build/WaterReloadChunk` | - |
-| `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
+| `build.voxelWorldReset` | Reset Voxel World Box | both | any | internal | before, after | `build.voxel_reset_keep` | `build/VoxelWorldReset` | - |
 | `build.sceneChunkLoadStep` | Load Scene Chunk Placements Step | both | any | internal | before | `build.prop_reset_keep` | `build/SceneChunkLoadStep` | - |
 
 ## Signatures and taps

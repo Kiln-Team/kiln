@@ -25,25 +25,21 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   the tiles an edit needs (reading a tile makes the game load it in 1-3 s) and the async API waits for them
   (`BuildOptions.LoadTimeout`, default 20 s). Sync calls on a tile that is not loaded throw `BuildException` (and ask
   for it).
-- **Saving and area resets.** Outside player-base build zones, the game resets terrain, building blocks and water back
-  to generated world about **30 minutes after the last player leaves the area** (while the world is running with
-  someone online elsewhere, or when a hosting player travels away), or at a **restart**, whichever comes first. Kiln
-  remembers the 16 m chunks its own writes touch (`kiln/data/kiln.build/regions/<world GUID>.json`). When the game
-  saves the world, Kiln adds boxes to the list of regions that save writes, for the kept chunks the bases do not save
-  whole already, so Kiln's edits are saved like a base; since 0.2.0-dev.33.44, Kiln also spares those kept 16 m chunks
-  during the game's 30-minute area reset (`build.voxel_reset_keep` for terrain and building blocks,
-  `build.water_reset_keep` for water; before 0.2.0-dev.33.44, kept regions stayed only over a restart). Inside a Kiln
-  region the players' own digging is kept too; what players chop, mine, loot or kill stays gone over a restart (the
-  game saves it in the chunk's delta state) and comes back at the 30-minute area reset, also inside ground Kiln keeps.
-  Natural trees and baked world props removed through Kiln with default flags (`Build.RemoveProp` /
-  `Build.TryRemoveProp`, neither `GameSave` nor `Transient`) stay gone across both restarts and the 30-minute area
-  reset since 0.2.0-dev.33.44 (`build.prop_reset_keep`), stored per world beside the region list in
-  `kiln/data/kiln.build/regions/<world GUID>.removed-props.bin`; removals with `GameSave` or `Transient`, undone
-  removals (`Build.Undo`), and removals made before 0.2.0-dev.33.44 come back at the next 30-minute area reset.
-  `Build.Release(box)` forgets kept regions and mod-removed world props inside the box: their terrain, building blocks
-  and water revert at the next 30-minute area reset or restart, whichever comes first (unless a player base covers
-  them), and released removed props return at the next 30-minute area reset.
-  **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
+- **Saving and area resets.** Outside bases, terrain, blocks and water normally reset about **30 minutes of running
+  world time** after the last player leaves an area. Only areas visited since startup reset this way. An unpaused
+  dedicated server can reset them even after everyone logs out.
+  By default Kiln keeps the 16 m chunks its edits touch. The game saves changes there, including players' digging.
+  Since 0.2.0-dev.33.44 Kiln also protects them during area resets on dedicated servers and hosted games. Loot,
+  creatures and what players chop or mine still return, so a tree can grow back in a pit. Trees and other baked world
+  props that a mod removed stay gone ([below](#removed-world-props)).
+  Kiln remembers chunks by world, without an owner (`kiln/data/kiln.build/regions/<world GUID>.json`). Removing a mod
+  leaves its chunks on the list. `Build.Release(box)` removes every chunk the box touches, even one another mod uses.
+  It leaves the edits in place and lets the game reset them again. Trees and props a mod removed there come back too.
+- **Gaps between edits.** If the kept chunks in one 256 m area need more than 32 extra boxes, Kiln groups them to
+  keep the terrain reset fast. Ground and blocks in the gaps can then survive each reset, including released edits,
+  players' work and edits made with `GameSave` or `Transient`. Grouping adds no kept chunks and does not affect water,
+  building rights or the list of boxes to save. Saves can group boxes separately.
+- **Kiln leaves out boxes beyond the world's limits.** The save rounds each box's 0.05 m inset to exact chunk faces in
   0.5 m cells: `min = 32 * firstChunk`, `max = 32 * (lastChunk + 1)`. The loader requires `min < max` on every axis,
   every min and max strictly above -1000 cells (-500 m), both Y bounds strictly below 9192 cells (4596 m), and both
   X/Z bounds strictly below 21480 cells (10740 m). Thus a kept chunk can get a box only when X/Z are in **[-31, 670]**
@@ -61,9 +57,9 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   (neighbouring chunks can share one), and so does a kept chunk on a base's edge that reaches outside it, since the base's
   record drops the part outside its zone and Kiln knows only which 16 m chunks its edits touched, not where in them.
   The world list shows each box as one more altar: the save has no other place for terrain
-  ([RE notes](../../re/build.md) §12). The box is only in the save: the base areas the game groups stations, storage
-  and beds by, and sends to every client, are the real bases alone. (While a world loads, the game briefly treats
-  every saved record, a box too, as a build zone, until the altars' own zones replace them.) Kiln decides at each save
+  ([RE notes](../../re/build.md) §12). Only real bases group stations, storage and beds during play. While a world
+  loads the game briefly treats every saved record as a build zone, until the altars' own zones replace them.
+  Kiln decides at each save
   from the regions of that same save, even right after a load when an altar's zone is still its first size.
   When a base shrinks, moves, is abandoned or goes, Kiln plans boxes for its uncovered chunks at the next save; the
   JSON keeps every chunk either way. A world saved by 30.8 or earlier shows its extra altars until its next save.
@@ -91,9 +87,8 @@ result** and the game's save keeps it. Plus WorldEdit-style schematics (`.kschem
   (`ArgumentException`): the put-back needs the real earlier cells.
 - **The game's own save rule** (`BuildFlags.GameSave` since 0.2.0-dev.32.1; native `KILN_BUILD_F_GAME_SAVE`, which kiln.build
   has since 0.2.0-dev.31.18, so a mod built earlier passed `(BuildFlags)64`): the write adds no
-  Kiln region, so the game saves its cells inside base build zones (and in a chunk another Kiln edit keeps) and resets
-  them elsewhere about 30 minutes after the last player leaves the area or at the next restart, as for the game's own
-  tools and ShroudForge. Kiln's host for ShroudForge's `runtime.world.voxel.write` writes this way.
+  Kiln region. Cells outside bases and Kiln's boxes can revert at the next area reset or restart.
+  Kiln's host for ShroudForge's `runtime.world.voxel.write` writes this way.
   It needs no save-region hook, takes cells it sets out of the transient journal like a kept write, and is refused with
   `KILN_BUILD_F_TRANSIENT`.
 - **Crash behaviour.** The game writes the world when it saves (every 30 s, on a player leaving, on shutdown, on
@@ -264,28 +259,22 @@ Flame Altar trade-off. `GameSave` and `Transient` add no region. Unlike transien
 not restored by the disk voxel journal: water inside a base or an already kept box may still save. Water that flows
 outside the kept area is not guaranteed to survive a restart. Release regions with `Build.Release` as for voxels.
 The game saves each box's water with its terrain; kiln.build hands the game's water save of a Kiln box the box's chunk
-bounds (sigdb `build/WaterSaveRecord`, on all 7 builds), as the load reads them back. On a build where that name does
+bounds (sigdb `build/WaterSaveRecord`, on all 11 pinned builds), as the load reads them back. On a build where that name does
 not resolve (a kiln.log warning at start) the load drops that water as corrupt and only the terrain comes back.
 
-**Area resets outside bases (since 0.2.0-dev.33.44).** Outside Flame Altar bases, the game puts terrain, building
-blocks and water back about 30 minutes after everybody has left the area (its 256 m SceneChunk reset, plus the
-static-water reload that follows it), or at a restart, and the next autosave stores the loss. Since 0.2.0-dev.33.44,
-terrain, building blocks and water inside Kiln's kept 16 m regions (`Build.Keep`, including default voxel and water
-edits) are spared in the running world on dedicated servers and hosted games (`build.voxel_reset_keep` for terrain and
-building blocks, `build.water_reset_keep` for water; before 0.2.0-dev.33.44, kept regions stayed only over a restart),
-without turning those regions into base zones. Adjacent 4 m blocks outside a kept 16 m chunk, unkept areas, edits placed
-with `GameSave` or `Transient`, and regions released with `Build.Release` still reset at the next 30-minute area reset
-or restart, whichever comes first. What players chop, mine, loot or kill stays gone over a restart (in the game's own
-save) and comes back at the 30-minute area reset, also inside a kept region; natural trees and baked world props a
-mod removed with Kiln's default flags stay gone across both restarts and 30-minute area resets
-(`build.prop_reset_keep`, stored per world in `kiln/data/kiln.build/regions/<world GUID>.removed-props.bin`,
-verified by template and position within 0.25 m so a game update or map mod that shifts indices never removes a wrong
-prop). `Build.Undo` takes a removal off the list (and `Build.Redo` puts it back), `Build.Release(box)` releases
-removed props inside the box so they return at the next area reset, `GameSave` and `Transient` removals never enter
-the list, and removals made before 0.2.0-dev.33.44 are not on the list and come back once more at the next area
-reset. `build.voxel_reset_keep`, `build.water_reset_keep` and `build.prop_reset_keep` are separate features: on a
-build where any of them does not resolve, `kiln.log` says so once at start and only that part falls back to the
-game's own reset while the others and the rest of `kiln.build` stay on.
+**Water during area resets.** The game can handle 255 boxes per 8 m water chunk during the reset and 32 when
+reloading rivers and lakes. If they do not fit, Kiln keeps the base boxes first, then the largest remaining boxes,
+and warns once per world in `kiln.log`. Water in skipped boxes may be lost. On an unsupported game build the log
+names the unavailable feature at startup. Water (`build.water_reset_keep`) and terrain and blocks
+(`build.voxel_reset_keep`) can each work independently.
+
+<a id="removed-world-props"></a>**Trees and world props a mod removed (since 0.2.0-dev.33.44).** `Build.RemoveProp` and `Build.TryRemoveProp` with
+the default flags also keep a tree or another baked world prop gone when the game resets the area. Kiln writes it down
+per world beside the kept chunks (`<world GUID>.removed-props.bin`) and checks template and position (within 0.25 m)
+before it leaves the prop out, so a game update that moves things never removes another one. `Build.Undo` takes the
+removal off the list and `Build.Redo` puts it back. `Build.Release(box)` lets the props in the box return at the next
+area reset. Removals with `GameSave` or `Transient` and removals from before 0.2.0-dev.33.44 are not on the list. On an
+unsupported game build (`build.prop_reset_keep`) the log says so at startup and the props return as before.
 
 **Base water (`fixBaseWaterSave`, on by default, since 0.2.0-dev.32.17).** The game keeps a record's bounds in whole
 half metres, rounded, but saves its water from the unrounded bounds. So without a fix the water of a base whose edge

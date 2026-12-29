@@ -115,8 +115,7 @@ permission check. Kiln never writes a voxel itself.
 
 ## What it cannot do
 - **Take ground away again.** `Forget` and removing the mod do not undo the cells; indefinite retention through vanilla saves outside bases has not been established. A plan that should be reversible keeps
-  what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (reset outside bases and kept
-  regions ~30 minutes after players leave, or at the next restart, see below).
+  what it replaced itself (`Build.Read` before, `Build.Write` after), or uses `Transient` (see below).
 - **A mod's own materials.** A palette names the game's materials only (1 to 116, 128 to 212). Materials a mod adds
   with Kiln.Blocks get their cell number per world (117 to 127 for terrain, 213 and up for building blocks) and a
   player without the mod has no look for them, so an overlay refuses those numbers with `ArgumentException`. Such
@@ -170,13 +169,11 @@ public sealed record TerrainPatch(string Id, int Version, CellBox Region, Terrai
     `Replace`: below the height the column becomes matter, above it air, up to the region's top.
     `AddOnTop`: only cells that hold less matter than the patch wants are written; nothing is dug.
   - A signed-distance source is not declared in this version.
-- `Persistence`: `Kept` (saved with the world, recorded in the ledger, and since 0.2.0-dev.33.44 also spared across the
-  game's 30-minute area resets outside bases; before 0.2.0-dev.33.44, kept regions stayed only over a restart) or
-  `Transient` (no ledger record and no save region of its own; it may be applied again whenever the mod asks). Outside
-  bases and kept chunks, a transient overlay resets ~30 minutes after the last player leaves the area or at the next
-  restart; where the game keeps its cells anyway (inside a player base, or in a 32-cell chunk another, kept edit
-  keeps), kiln.build puts back what was there before at the next start (`BuildFlags.Transient` in
-  [build.md](build.md)). A cell someone changed since keeps that change.
+- `Persistence` defaults to `Kept`. Kiln records the patch in the ledger, saves it with the world and, since
+  0.2.0-dev.33.44, protects it during 30-minute area resets outside bases.
+  `Transient` adds no ledger entry or save region. The mod can apply it again. An area reset can clear it early.
+  At the next start Kiln restores the previous cells where a saved overlay still matches the transient write.
+  See [BuildFlags.Transient and gaps between edits](build.md).
 
 The same shape in JSON (`TerrainPatch.FromJson`, `ToJson`); a byte array is base64:
 

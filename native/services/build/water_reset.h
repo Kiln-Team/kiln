@@ -45,6 +45,40 @@ inline constexpr float kInsetMetres = scene_reset::kDefaultInsetMetres;
 // Sanity cap when reading sim_chunks_z in the hooks (a real game has <4096 Z chunks).
 inline constexpr uint32_t kMaxChunksZ = 65536;
 
+struct ReloadFrame {
+    std::vector<AABB32> boxes;
+    void* field = nullptr;
+    Span saved{};
+};
+
+struct ReloadFrames : scene_reset::CallFrames<ReloadFrame> {
+    // An outer call's list is clipped to its own chunk. Plan a nested call from the original bases instead.
+    const Span* native_for(void* field) const noexcept {
+        for (size_t i = 0; i + 1 < depth && i < slots.size(); ++i)
+            if (slots[i] && slots[i]->field == field) return &slots[i]->saved;
+        return nullptr;
+    }
+
+    using Copy = bool (*)(void*, const void*, size_t);
+    bool substitute(void* field, Span live, Span next, Copy copy) {
+        auto& frame = current();
+        frame.saved = live;
+        frame.field = field;
+        if (copy(field, &next, sizeof(next))) return true;
+        // A failed copy may have written a prefix. Roll back now and try again in After.
+        (void)copy(field, &live, sizeof(live));
+        return false;
+    }
+
+    bool restore(Copy copy) noexcept {
+        auto* frame = leave();
+        if (!frame || !frame->field) return true;
+        const bool ok = copy(frame->field, &frame->saved, sizeof(frame->saved));
+        frame->field = nullptr;
+        return ok;
+    }
+};
+
 // Sigdb-resolved offsets and per-8m-chunk box limits for build.water_reset_keep. -1: unavailable.
 struct Layout {
     int64_t sim_world = -1;         // [sim + sim_world] -> WaterSimWorld*
@@ -63,8 +97,10 @@ struct Layout {
         return off(sim_world, 8) && off(sim_chunks_z, 4) && off(sim_origin, 4) &&
                sim_origin_z == sim_origin + 8 && off(base_boxes, 8) &&
                base_boxes_count == base_boxes + 8 &&
-               reset_box_limit > 0 && reset_box_limit <= 4096 &&
-               reload_box_limit > 0 && reload_box_limit <= 4096;
+               // kiln-game-value: kept: verified reset stack capacity at S:0x8f4e37. A larger capture cannot prove the buffer grew.
+               reset_box_limit > 0 && reset_box_limit <= 255 &&
+               // kiln-game-value: kept: verified static reload stack capacity at S:0x8cd1a7.
+               reload_box_limit > 0 && reload_box_limit <= 32;
     }
 };
 
@@ -180,8 +216,8 @@ inline void scene_candidate_chunk_span(const AABB32& b, uint32_t scene_x, uint32
             hi = 0;
             return;
         }
-        lo = std::max(0, static_cast<int>(f0));
-        hi = std::min(kSceneWaterChunks - 1, static_cast<int>(f1));
+        lo = f0 <= 0.0 ? 0 : static_cast<int>(f0);
+        hi = f1 >= kSceneWaterChunks - 1 ? kSceneWaterChunks - 1 : static_cast<int>(f1);
     };
     axis_span(b.min[0], b.max[0], sx0, dx0, dx1);
     axis_span(b.min[2], b.max[2], sz0, dz0, dz1);

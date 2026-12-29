@@ -882,10 +882,9 @@ public static partial class Build
         return t->ItemTemplate(itemId, &g) == BuildNative.Ok ? BuildNative.ReadGuid(&g) : null;
     }
 
-    /// <summary>Adds a box to Kiln's kept 16 m regions: the game then saves every terrain, block and water change
-    /// there, players' digging included, and (since 0.2.0-dev.33.44) spares them across 30-minute area resets too (as
-    /// inside a base; what players chop, mine, loot or kill still comes back at the 30-minute area reset, while baked
-    /// world props removed through Kiln with default flags stay gone). Kiln's own edits are kept by default.</summary>
+    /// <summary>Keeps the 16 m chunks this box touches for saves and 30-minute area resets, including players'
+    /// digging. This is the default for Kiln edits. The list belongs to the world and survives mod removal.
+    /// Loot, creatures and what players chop or mine still return. Water can be lost if too many boxes overlap.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe void Keep(CellBox box)
@@ -897,9 +896,9 @@ public static partial class Build
         Check(t->Keep(o, d), "keep");
     }
 
-    /// <summary>Forgets the kept regions and mod-removed world props inside a box: their terrain, building blocks and
-    /// water revert at the next 30-minute area reset or restart, whichever comes first (unless a base covers them), and
-    /// released removed world props return at the next 30-minute area reset. Returns the 16 m chunks released.</summary>
+    /// <summary>Removes every 16 m chunk this box touches from the world's kept list. Returns the number removed.
+    /// Edits can revert at the next area reset or restart. A base or a box grouping nearby edits can still
+    /// protect them. Trees and world props a mod removed in the box return at the next area reset.</summary>
     [TickThreadOnly]
     [RequiresCapability("kiln.build")]
     public static unsafe long Release(CellBox box)

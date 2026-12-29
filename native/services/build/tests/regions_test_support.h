@@ -26,7 +26,8 @@ struct { bool persist = true; } F;
 std::string identity;
 std::string detail;
 void set_detail(const char* text) { detail = text; }
-std::string current_world() { return identity; }
+size_t identity_reads = 0;
+std::string current_world() { ++identity_reads; return identity; }
 // kiln.log: the newest line of each level as regions.cpp formatted it
 std::string last_info, last_warning;
 #if defined(__GNUC__) || defined(__clang__)

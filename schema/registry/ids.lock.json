@@ -27437,7 +27437,8 @@
           "stability": "internal",
           "symbol": "build/WaterSceneReset",
           "modes": [
-            "before"
+            "before",
+            "after"
           ],
           "taps": [],
           "thread": "any",
@@ -27485,7 +27486,8 @@
           "stability": "internal",
           "symbol": "build/VoxelWorldReset",
           "modes": [
-            "before"
+            "before",
+            "after"
           ],
           "taps": [],
           "thread": "any",

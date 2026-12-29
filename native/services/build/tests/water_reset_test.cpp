@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <map>
 #include <set>
 #include <vector>
@@ -125,6 +126,7 @@ ReloadModelResult run_game_reload_chunk(uint32_t wx, uint32_t wz, const Span& wo
 struct WorldHarness {
     Layout layout{0x40, 0x78, 0x84, 0x8c, 0x1330, 0x1338, 255, 32};
     bool feature_on = true;
+    const void* reset_sim = nullptr;
     bool drop_warned = false;
     int drop_warnings = 0;
     int32_t origin[3]{0, 0, 0};
@@ -138,6 +140,7 @@ struct WorldHarness {
     }
 
     void close_world() {
+        reset_sim = nullptr;
         kept_chunks.clear();
         sim_base_boxes.clear();
         sync_live_span();
@@ -172,6 +175,7 @@ struct WorldHarness {
                     ++drop_warnings;
                 }
                 if (st.kiln_boxes_added > 0 && !combined.empty()) {
+                    reset_sim = this;
                     span.data = combined.data();
                     span.count = static_cast<uint64_t>(combined.size());
                 }
@@ -187,7 +191,7 @@ struct WorldHarness {
         std::vector<AABB32> temp;
         Stats st{};
         bool swapped = false;
-        if (feature_on && layout.valid()) {
+        if (feature_on && layout.valid() && reset_sim == this) {
             const ChunkRangeXZ range = water_chunk_range_xz(wx, wz, origin);
             const auto kept = snapshot_xz(range);
             if (!kept.empty()) {
@@ -217,8 +221,72 @@ struct WorldHarness {
     }
 };
 
+void test_reload_restore() {
+    const auto copy = [](void* dst, const void* src, size_t n) {
+        std::memcpy(dst, src, n);
+        return true;
+    };
+    ReloadFrames calls;
+    AABB32 bases[2]{};
+    Span live{bases, 2}, other{};
+    calls.enter();
+    auto& outer = calls.current().boxes;
+    outer.resize(3);
+    check(calls.substitute(&live, live, {outer.data(), 3}, copy), "outer reload swaps");
+    calls.enter();
+    check(calls.restore(copy) && live.data == outer.data() && live.count == 3,
+          "a cancelled or skipped inner call cannot restore the outer swap");
+    calls.enter();
+    const Span* original = calls.native_for(&live);
+    check(original && original->data == bases && original->count == 2 && !calls.native_for(&other),
+          "nested planning sees the original bases for this world alone");
+    check(calls.substitute(&live, live, {bases, 2}, copy), "unkept nested chunk sees all bases");
+    calls.enter();
+    auto& nested = calls.current().boxes;
+    nested.resize(32);
+    check(calls.substitute(&live, live, {nested.data(), 32}, copy), "third call swaps independently");
+    check(calls.restore(copy) && live.data == bases && live.count == 2, "unwind to unkept call");
+    check(calls.restore(copy) && live.data == outer.data() && live.count == 3, "unwind to kept call");
+    check(calls.restore(copy) && live.data == bases && live.count == 2, "outer unwind restores game array");
+    calls.enter();
+    const auto partial = [](void* dst, const void* src, size_t) {
+        std::memcpy(dst, src, sizeof(void*));
+        return false;
+    };
+    check(!calls.substitute(&live, live, {outer.data(), 3}, partial) && live.data == bases,
+          "partial span copy rolls back before the game reads it");
+    check(calls.restore(copy) && live.data == bases && live.count == 2, "After retries the failed swap rollback");
+}
+
+void test_nested_spans() {
+    kb::scene_reset::CallFrames<> frames;
+    frames.enter();
+    frames.leave();
+    check(frames.slots.empty(), "an empty reset allocates no span storage");
+    frames.enter();
+    frames.current().boxes.resize(1);
+    frames.current().boxes.front().min[0] = 42;
+    const Span* outer = frames.current().publish();
+    const Span copied = *outer;  // the voxel wrapper makes this copy, the water reset reads the span directly
+    frames.enter();
+    frames.current().boxes.resize(1024);
+    (void)frames.current().publish();
+    frames.leave();
+    check(outer->data == copied.data && outer->count == 1 && copied.data[0].min[0] == 42,
+          "a larger nested reset leaves both the outer span and its buffer live");
+    frames.leave();
+    frames.enter();
+    check(frames.current().publish() == outer, "the next top-level call reuses storage");
+    frames.leave();
+}
+
 // 1. Box conversion: units, rounding, negative coordinates, chunk edges, unaligned origins, zero leakage.
 void test_box_conversion_and_edges() {
+    // A native box spanning the entire scene must count towards the cap even for out-of-int endpoints.
+    constexpr float huge = std::numeric_limits<float>::max();
+    int x0, x1, z0, z1;
+    scene_candidate_chunk_span(AABB32{{-huge, 0, -huge}, 0, {huge, 1, huge}, 0}, 1, 1, x0, x1, z0, z1);
+    check(x0 == 0 && x1 == 31 && z0 == 0 && z1 == 31, "clip before narrowing native chunk ranges");
     // Zero origin, positive chunk (kx=1, ky=2, kz=3) -> world metres [16,32]x[32,48]x[48,64], cells [32,64)x[64,96)x[96,128).
     const int32_t origin0[3] = {0, 0, 0};
     const int64_t scene_lo[3] = {0, 0, 0};
@@ -463,6 +531,7 @@ void test_five_thousand_and_caps() {
         h.kept_chunks.insert({0, 100, 0});
         h.kept_chunks.insert({0, 101, 0});
 
+        (void)h.scene_reset(0, 0);
         Stats rlst{};
         const ReloadModelResult rl = h.reload_chunk(0, 0, false, &rlst);
         check(!rl.overflowed, "WaterReloadChunk NEVER overflows its 32-box cap");
@@ -521,12 +590,16 @@ void test_world_change_and_unload() {
     WorldHarness h;
     // World A keeps chunk (2, 1, 2) and triggers a reload drop warning.
     for (int32_t i = 0; i < 34; ++i) h.kept_chunks.insert({2, i * 2, 2});
+    check(h.reload_chunk(4, 4).overwrote_whole_chunk && h.drop_warnings == 0,
+          "initial static load does not consult saved keeps");
+    (void)h.scene_reset(0, 0);
     (void)h.reload_chunk(4, 4);
     check(h.drop_warnings == 1, "World A logs its drop warning");
 
     // Unload World A -> load World B with a completely different kept chunk (10, 1, 10).
     h.close_world();
     h.kept_chunks.insert({10, 1, 10});
+    check(h.reload_chunk(20, 20).overwrote_whole_chunk, "reused simulation address stays vanilla during load");
 
     const ResetModelResult rr_b = h.scene_reset(0, 0);
     check(rr_b.kept_boxes.count({4, 4}) == 0, "World A's kept chunks do not survive into World B");
@@ -558,8 +631,12 @@ void test_missing_pattern_and_layout() {
     check(!bad.valid(), "zero reload_box_limit rejected");
 
     bad = good;
-    bad.reset_box_limit = 5000;
-    check(!bad.valid(), "implausible reset_box_limit > 4096 rejected");
+    bad.reset_box_limit = 256;
+    check(!bad.valid(), "reset limit above the verified stack capacity rejected");
+
+    bad = good;
+    bad.reload_box_limit = 33;
+    check(!bad.valid(), "reload limit above the verified stack capacity rejected");
 
     bad = good;
     bad.base_boxes = -1;
@@ -578,6 +655,8 @@ void test_missing_pattern_and_layout() {
 }  // namespace
 
 int main() {
+    test_reload_restore();
+    test_nested_spans();
     test_box_conversion_and_edges();
     test_none_and_some_in_same_scene();
     test_five_thousand_and_caps();
