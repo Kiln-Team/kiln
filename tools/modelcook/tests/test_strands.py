@@ -1144,6 +1144,32 @@ class StrandCookTests(unittest.TestCase):
         self.assertTrue(recipe.run(cook_path, self.k_client, self.types, update_manifest=True, cache=mc)["ok"])
         self.assertEqual((mc.last_hits, mc.last_total), (0, 2))
 
+        # A changed preset still changes the set hash without changing the tool version.
+        with mock.patch.dict(ST.PRESETS["hair"], wind=0.125):
+            self.assertTrue(recipe.run(cook_path, self.k_client, self.types, update_manifest=True, cache=mc)["ok"])
+            self.assertEqual((mc.last_hits, mc.last_total), (0, 2))
+
+    def test_swing_cache_is_independent_of_strand_presets(self):
+        mod = self.make_mod("legacy")
+        TB.rig(mod / "models/a.gltf", own=TB.LINE, weigh=("j17_Head", "a0", "a1", "a2"))
+        path = mod / "assets/cook.json"
+        path.write_text(json.dumps({"format": 1, "steps": [
+            {"op": "boneSet", "name": "a", "model": "models/a.gltf", "swing": [TB.CHAIN]},
+            {"op": "worn", "model": "models/a.gltf", "bones": "a", "materials": {"*": fakegame.MATERIAL}},
+        ]}))
+        sets, _ = recipe._bone_sets(recipe.load(path), path, mod, self.k_client, self.types)
+        self.assertEqual(sets["a"].where, "step 0 (boneSet)")  # part of the legacy physics cache key
+        mc = CA.ModelCache(mod / "_cache")
+        self.assertTrue(recipe.run(path, self.k_client, self.types, update_manifest=True, cache=mc)["ok"])
+        read = Path.read_bytes
+
+        def changed(p):
+            return read(p) + (b"\n" if p.name == "strand_presets.json" else b"")
+
+        with mock.patch.object(Path, "read_bytes", changed), mock.patch.object(CA, "_TOOL_FP", None):
+            self.assertTrue(recipe.run(path, self.k_client, self.types, update_manifest=True, cache=mc)["ok"])
+            self.assertEqual((mc.last_hits, mc.last_total), (1, 1))
+
     def test_cook_refusals(self):
         mod = self.make_mod("refuse")
         own = [
@@ -1487,7 +1513,7 @@ class StrandCookTests(unittest.TestCase):
                 }
                 verts_by_rest[label] = (v_rest, kb)
 
-            # Both rest_applied.glb and rest_unapplied.glb agree in cooked companion bytes, REST geometry (< 1 um), and KST1 poses (< 1e-5)
+            # Exact companion bytes, REST and KST1 positions within 1 µm, quaternion components within 1e-5.
             comp_bin_name = next(n for n in cooked_by_rest["applied"] if "-strand-" in n and n.endswith(".bin"))
             comp_blob_name = next(n for n in cooked_by_rest["applied"] if "-strand-" in n and n.endswith(".blob"))
             self.assertEqual(cooked_by_rest["applied"][comp_bin_name], cooked_by_rest["unapplied"][comp_bin_name])
@@ -1495,9 +1521,9 @@ class StrandCookTests(unittest.TestCase):
             v_app, kb_app = verts_by_rest["applied"]
             v_unapp, kb_unapp = verts_by_rest["unapplied"]
             diff_v = max(math.dist(a, b) for a, b in zip(v_app, v_unapp))
-            self.assertLess(diff_v, 1e-5, f"applied vs unapplied REST vertices differed by {diff_v * 1000:.5f} mm")
+            self.assertLess(diff_v, 1e-6, f"applied vs unapplied REST vertices differed by {diff_v * 1000:.5f} mm")
             for (pa, ra), (pu, ru) in zip(kb_app["bodies"][0]["rest"], kb_unapp["bodies"][0]["rest"]):
-                self.assertLess(math.dist(pa, pu), 1e-5)
+                self.assertLess(math.dist(pa, pu), 1e-6)
                 self.assertLess(max(abs(x - y) for x, y in zip(ra, ru)), 1e-5)
         finally:
             k_real.close()

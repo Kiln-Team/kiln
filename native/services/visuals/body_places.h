@@ -70,14 +70,7 @@ bool preview_has();
 uint32_t preview_gradient(const void* registry, uint32_t color);
 
 // ---- strand handoff hooks (registered by strand_slots.cpp; zero link dependency from body_places.cpp) ----
-struct PlacedDrawnRef {
-    uint32_t place = 0;
-    uint32_t handle = 0;
-    uint8_t model[16]{};
-    uint32_t color[3]{};
-    uint32_t gradient = 0;
-    int visible = -1;
-};
+class Runner;
 struct StrandEntityRaw {
     uint32_t entity = 0;
     uintptr_t equipment = 0;
@@ -90,13 +83,16 @@ struct StrandEntityRaw {
     const void* gradients = nullptr;
     uint32_t handles_off = 0, last_models_off = 0, colors_off = 0, blend_off = 0, pose_off = 0;
     uint32_t hair_color_off = 0, beard_color_off = 0;
-    const PlacedDrawnRef* placed_drawn = nullptr;
-    size_t placed_drawn_count = 0;
+    const Runner* runner = nullptr;  // stage only, for matching placed models before copying appearance
+    bool tracked = false;
+    uint32_t matched_slots = 0;
+    uint8_t models[24][16]{};  // same slots as PreviewFigure
 };
 struct StrandHooks {
     bool (*is_strand_set)(uint32_t set) = nullptr;
     bool (*stage_wanted)() = nullptr;
     void (*begin_slice)(KilnGameSlice* slice) = nullptr;
+    bool (*match_entity)(StrandEntityRaw& raw) = nullptr;
     void (*collect_entity)(const StrandEntityRaw& raw) = nullptr;
     void (*finish_slice)(KilnGameSlice* slice, void* scene, void* renderer, void* models, int* makes_budget,
                          int max_makes) = nullptr;

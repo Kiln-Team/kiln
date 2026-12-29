@@ -113,6 +113,7 @@ struct RestDraft {
 
 StrandHooks g_strand_hooks{};
 std::mutex g_strand_sets_mu;
+std::atomic<bool> g_has_strand_sets{false};
 std::map<KilnOwner, std::vector<uint32_t>>& g_strand_sets = *new std::map<KilnOwner, std::vector<uint32_t>>();
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
@@ -213,15 +214,12 @@ uint32_t KILN_CALL stage_entity(uint64_t* iter, uint32_t, KilnEntity entity, voi
         g_table.begin_step(p.game, p.slice->step, p.session, reinterpret_cast<uintptr_t>(p.game.scene));
     }
     const bool has_legacy = g_table.has(entity);
-    const bool has_strand = g_strand_hooks.needs_pose_prepare && g_strand_hooks.needs_pose_prepare(entity);
+    const bool has_strand = p.walk != Walk::Others && g_strand_hooks.needs_pose_prepare &&
+                            g_strand_hooks.needs_pose_prepare(entity);
     if (!has_legacy && !has_strand) return 0;
     if (has_strand && g_strand_hooks.prepare_entity) {
         p.game.component = reinterpret_cast<uintptr_t>(slot(KILN_GAME_LIST_WRITE, g_component_slot));
-        const uint32_t base_pose = p.game.normal_pose();
-        Joint finished[kGameJoints]{};
-        const uint32_t n = p.game.joints(finished, kGameJoints);
-        g_strand_hooks.prepare_entity(p.game.scene, p.session, entity, base_pose, finished, n == kGameJoints, kbr::clock_ms());
-        if (g_fault.load(std::memory_order_acquire)) return 1;
+        g_strand_hooks.prepare_entity(p.game.scene, p.session, entity, p.game.normal_pose(), kbr::clock_ms());
     }
     if (!has_legacy) return 0;
     g_table.seen(entity, p.slice->step);
@@ -292,7 +290,8 @@ void KILN_CALL on_stage(KilnGameSlice* slice, void*) {
     }
     (void)g_world->game_slice_iterate(slice, &stage_entity, &pass);
     if (g_fault.load(std::memory_order_acquire)) return post_sync();
-    if (pass.game.scene && g_strand_hooks.flush_retiring) g_strand_hooks.flush_retiring(pass.game.scene, pass.session);
+    if (strands_want && pass.game.scene && g_strand_hooks.flush_retiring)
+        g_strand_hooks.flush_retiring(pass.game.scene, pass.session);
     say_what_is_left_out(pass);
 }
 
@@ -452,6 +451,7 @@ KilnResult KILN_CALL set_sets(KilnOwner owner, const KilnOwnBonesFile* files, ui
         std::lock_guard slock(g_strand_sets_mu);
         if (strand_nums.empty()) g_strand_sets.erase(owner);
         else g_strand_sets[owner] = std::move(strand_nums);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     }
     if (g_strand_hooks.on_sets) g_strand_hooks.on_sets(owner, std::move(strand_files));
     return KILN_OK;
@@ -588,6 +588,7 @@ KilnResult KILN_CALL clear_owner(KilnOwner owner) {
     {
         std::lock_guard slock(g_strand_sets_mu);
         g_strand_sets.erase(owner);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     }
     if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
     return KILN_OK;
@@ -700,7 +701,7 @@ bool stage_healthy() {
 bool available() { return g_supported.load(std::memory_order_acquire); }
 
 bool is_strand_set(uint32_t set) {
-    if (!set) return false;
+    if (!set || !g_has_strand_sets.load(std::memory_order_acquire)) return false;
     std::lock_guard slock(g_strand_sets_mu);
     for (const auto& [owner, nums] : g_strand_sets) {
         if (std::find(nums.begin(), nums.end(), set) != nums.end()) return true;
@@ -745,6 +746,7 @@ void retire(KilnOwner owner) {
     {
         std::lock_guard slock(g_strand_sets_mu);
         g_strand_sets.erase(owner);
+        g_has_strand_sets.store(!g_strand_sets.empty(), std::memory_order_release);
     }
     if (g_strand_hooks.on_retire) g_strand_hooks.on_retire(owner);
 }
