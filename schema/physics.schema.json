@@ -55,7 +55,7 @@
         "stiffness": { "type": "number", "default": 0.8, "description": "One stiffness for stretch and bend. Known to work in (0, 1]; values outside warn." },
         "colliders": {
           "type": "array", "items": { "$ref": "#/$defs/collider" },
-          "description": "Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once. Up to 32 spheres work, a capsule counting as two; above that the game uses none of them (the cook warns)."
+          "description": "Spheres and capsules the cloth does not pass through, in bind pose (metres, glTF axes). The colliders of all cloth entries of a model are its one list, each once. The game allows up to 32 spheres per cloth mesh including the character's own (a capsule counting as two); above 32 the game uses none of them (the cook warns). A worn piece on the player needs no colliders for the body: the body's own 28 shapes are already there, leaving room for up to 4 spheres or 2 capsules more; with more, the cook warns and only the mod's own shapes should count."
         }
       }
     },
