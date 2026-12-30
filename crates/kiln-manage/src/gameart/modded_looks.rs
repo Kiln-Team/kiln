@@ -259,7 +259,7 @@ fn named_models(tree: &ModTree) -> Vec<Named> {
         }
     }
     let mut out = Vec::new();
-    let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
+    let recipe = read_jsonc(tree, "assets/cook.json", MAX_RECIPE);
     // the recipe first, from its end: a step that names the same file as a block or an earlier step wins in the cook (cook/recipe.py)
     for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten().rev() {
         match step.get("op").and_then(Value::as_str) {
@@ -311,7 +311,7 @@ fn bone_set_models(tree: &ModTree) -> HashMap<String, String> {
             }
         }
     }
-    let recipe = read_jsonc(tree, "assets/cook.json", MAX_BLOCKS);
+    let recipe = read_jsonc(tree, "assets/cook.json", MAX_RECIPE);
     for step in recipe.as_ref().and_then(|r| r.get("steps")).and_then(Value::as_array).into_iter().flatten() {
         let text = |k: &str| step.get(k).and_then(Value::as_str);
         if let (Some("boneSet"), Some(name), Some(m)) = (text("op"), text("name"), text("model")) {
@@ -669,8 +669,10 @@ fn names(v: Option<&Value>) -> Option<Value> {
 
 /// Kiln.Visuals' table of the game's looks (`kind  number  id  knowledge  debugName` rows).
 const TABLE: &str = include_str!("../../../../managed/services/Kiln.Visuals/Data/character-looks.tsv");
-/// The largest `blocks/*.json` and `kiln.mod.json` read, and the largest entry DLL looked into.
+/// The largest `blocks/*.json` and `kiln.mod.json` read, the largest `assets/cook.json` recipe read,
+/// and the largest entry DLL looked into.
 const MAX_BLOCKS: u64 = 4 << 20;
+const MAX_RECIPE: u64 = 32 << 20;
 const MAX_DLL: u64 = 64 << 20;
 /// The largest preview picture copied.
 const MAX_PICTURE: u64 = 8 << 20;
@@ -1731,6 +1733,28 @@ mod tests {
         assert_eq!(item["model"]["bones"], json!(true), "{item}");
         assert_eq!(v["items"].as_array().unwrap().len(), 1, "{v}");
         assert!(v["problems"].as_array().is_none_or(Vec::is_empty), "{}", v["problems"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn five_megabyte_cook_recipe_is_read_for_preview_models_and_bone_sets() {
+        let root = tmp("large-recipe");
+        let dir = root.join("mods/large");
+        let mut recipe = String::with_capacity(5_300_000);
+        recipe.push_str(r#"{"format":1,"tool":"modelcook","steps":["#);
+        let pad = r#"{"op":"worn","name":"pad","model":"models/pad.glb","note":"0123456789abcdef0123456789abcdef"},"#;
+        while recipe.len() < 5_278_000 {
+            recipe.push_str(pad);
+        }
+        recipe.push_str(r#"{"op":"boneSet","name":"mane_set","model":"models/mane.glb"},"#);
+        recipe.push_str(r#"{"op":"model","name":"mount","gltf":"models/mount.glb","bones":"mane_set"}]}"#);
+        assert!(recipe.len() > 5_000_000);
+        put(&dir.join("assets/cook.json"), recipe.as_bytes());
+        let tree = ModTree::Folder { dir: dir.clone(), root: std::fs::canonicalize(&dir).ok() };
+        let sets = bone_set_models(&tree);
+        assert_eq!(sets.get("mane_set").map(String::as_str), Some("models/mane.glb"));
+        let models = named_models(&tree);
+        assert!(models.iter().any(|(name, _, _, bones, _)| name == "mount" && bones.as_deref() == Some(Some("mane_set"))));
         let _ = std::fs::remove_dir_all(&root);
     }
 }

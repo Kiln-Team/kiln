@@ -372,14 +372,14 @@ internal static class ServerCookAnalyzer
                 kept = remainder.Length;
                 if (kept == buffer.Length)
                 {
-                    if (kept >= MaxJsonTokenBytes) throw new InvalidDataException("the recipe is too large to inspect safely");
-                    Array.Resize(ref buffer, Math.Min(kept * 2, MaxJsonTokenBytes));
+                    if (kept >= (int)MaxRecipeBytes) throw new InvalidDataException("the recipe is too large to inspect safely");
+                    Array.Resize(ref buffer, Math.Min(kept * 2, (int)MaxRecipeBytes));
                 }
             }
             if (!rootSeen) throw new InvalidDataException("the recipe is empty");
             return topTool;
         }
-        catch (JsonException e)
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
             throw new InvalidDataException($"the recipe is not valid JSON: {e.Message}", e);
         }
@@ -632,9 +632,9 @@ internal static class ServerCookAnalyzer
                 kept = remainder.Length;
                 if (kept == buffer.Length)
                 {
-                    if (kept >= MaxJsonTokenBytes)
+                    if (kept >= (int)MaxRecipeBytes)
                         return Fallback(recipePath, RecipeReadStatus.TooLarge);
-                    Array.Resize(ref buffer, Math.Min(kept * 2, MaxJsonTokenBytes));
+                    Array.Resize(ref buffer, Math.Min(kept * 2, (int)MaxRecipeBytes));
                 }
             }
 
@@ -694,7 +694,7 @@ internal static class ServerCookAnalyzer
             return new InspectedRecipe(recipePath, RecipeReadStatus.Ok, classification, hasBlockSounds,
                 stepsIsArray, stepCount, hasNonObjectStep, explicitTools);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
             // Malformed or unreadable cook.json: treat as server-needed so preflight logs why without claiming files were lost.
             return Fallback(recipePath, RecipeReadStatus.Unreadable);

@@ -316,31 +316,37 @@ internal static class ServerCookHash
     {
         try
         {
+            bool Matches(string candidate) =>
+                isWindows && !OperatingSystem.IsWindows()
+                    ? NormalizeWindowsFolderKey(candidate) == normalizedB
+                    : NormalizeFolderKey(candidate) == normalizedB;
+
             if (isWindows && a.StartsWith('/') && !a.StartsWith("//", StringComparison.Ordinal))
             {
                 // A native launcher on Linux writes /... . Wine presents the same path under Z:,
                 // even when the server's current directory is on a different drive.
-                if (normalizedB.StartsWith("z:\\", StringComparison.Ordinal))
-                    a = "Z:" + a;
+                if (normalizedB.StartsWith("z:\\", StringComparison.Ordinal) && Matches("Z:" + a))
+                    return true;
                 // A CLI run inside WSL writes /mnt/<drive>/... for a Windows folder <drive>:\... .
-                else if (TryWslToWindowsPath(a) is { } wsl)
-                    a = wsl;
+                if (TryWslToWindowsPath(a) is { } wsl)
+                    return Matches(wsl);
             }
-            if (isWindows && !OperatingSystem.IsWindows())
-                return NormalizeWindowsFolderKey(a) == normalizedB;
-            return NormalizeFolderKey(a) == normalizedB;
+            return Matches(a);
         }
         catch { return false; }
     }
 
     private static string? TryWslToWindowsPath(string path)
     {
-        if (path.Length < 6 || !path.StartsWith("/mnt/", StringComparison.Ordinal)) return null;
+        if (path.Length < 6 || !path.StartsWith("/mnt/", StringComparison.Ordinal) || path.Contains('\0')) return null;
         var drive = path[5];
         if (!char.IsAsciiLetter(drive)) return null;
         if (path.Length == 6) return $"{char.ToUpperInvariant(drive)}:\\";
         if (path[6] != '/') return null;
-        return $"{char.ToUpperInvariant(drive)}:{path[6..].Replace('/', '\\')}";
+        var rest = path[6..];
+        foreach (var part in rest.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            if (part is "." or "..") return null;
+        return $"{char.ToUpperInvariant(drive)}:{rest.Replace('/', '\\')}";
     }
 
     private static string NormalizeWindowsFolderKey(string path)

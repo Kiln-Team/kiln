@@ -165,8 +165,10 @@ internal static unsafe class ServerCookPreflight
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
             {
-                var problem = recovering ? "Cook recovery failed. Kept the journal for the next start." : "Cannot prepare its cook.";
-                Report(m.Id, $"{problem} {e.Message} Check write access and free space, then restart.");
+                if (recovering)
+                    Report(m.Id, $"Cook recovery failed. Kept the journal for the next start. {e.Message} Check write access and free space, then restart.");
+                else
+                    ReportLine(m.Id, $"cook: {m.Id} stays enabled. Cannot prepare its cook. {e.Message} Check read/write access and free space, then restart.");
             }
         }
         if (due.Count == 0) return Done();
@@ -187,6 +189,11 @@ internal static unsafe class ServerCookPreflight
         var jobs = new List<ServerCookJob>();
         foreach (var job in due)
         {
+            if (job.Reason == ServerCookReason.RecipeUnreadable)
+            {
+                ReportDue(job, "Existing cooked files were kept. Fix or shrink the recipe if you want the server to inspect it.");
+                continue;
+            }
             if (job.Reason == ServerCookReason.LastFailed && job.Last is { Ok: false, RetryKey: { } key } last)
             {
                 // The launcher already tried this exact mod and game. Remember both environments

@@ -14,7 +14,8 @@ internal sealed record ToolRunResult(
     string Stdout,
     string Tail,
     string? FirstErrorLine,
-    bool TimedOut = false);
+    bool TimedOut = false,
+    bool Started = true);
 
 /// <summary>Runs one cook-tool process inside a bounded process tree: on Windows a Win32 Job Object with
 /// <c>KILL_ON_JOB_CLOSE</c> and optional <c>JOB_MEMORY</c> limit (falling back cleanly to <c>KILL_ON_JOB_CLOSE</c> if
@@ -70,12 +71,12 @@ internal static class ServerCookJobRunner
             var msg = forbidden
                 ? $"this host forbids starting another program ({program}: {e.Message}, error {e.NativeErrorCode})"
                 : $"cannot start {program}: {e.Message}";
-            return new ToolRunResult(false, null, msg, forbidden, "", msg, msg);
+            return new ToolRunResult(false, null, msg, forbidden, "", msg, msg, Started: false);
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             var forbidden = e is UnauthorizedAccessException;
-            return new ToolRunResult(false, null, e.Message, forbidden, "", e.Message, e.Message);
+            return new ToolRunResult(false, null, e.Message, forbidden, "", e.Message, e.Message, Started: false);
         }
 
         using (process)

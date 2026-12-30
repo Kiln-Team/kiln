@@ -62,6 +62,7 @@ pub struct AuditReport {
 /// 100:1 and are no bomb.
 const RATIO_FLOOR: u64 = 64 * 1024;
 const CAPTURE_MAX: usize = 1024 * 1024;
+const RECIPE_CAPTURE_MAX: usize = 32 * 1024 * 1024;
 
 fn refuse<T>(reason: &'static str, member: Option<&str>, message: impl Into<String>) -> Result<T> {
     Err(Refusal::new(reason, member, message).into())
@@ -204,14 +205,14 @@ fn check_member_size(name: &str, bytes: u64) -> Result<()> {
     Ok(())
 }
 
-fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u64, capture: bool) -> Result<Read1> {
+fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u64, capture_limit: Option<usize>) -> Result<Read1> {
     let mut f = a.by_index(e.index).map_err(unreadable)?;
     let declared = f.size();
     check_member_size(&e.name, declared)?;
     let mut hasher = sha2::Sha256::new();
     let mut pem = PemScan::default();
     let mut head: Vec<u8> = Vec::with_capacity(4); // the member's first four bytes, whatever the chunking
-    let mut captured = capture.then(Vec::new);
+    let mut captured = capture_limit.map(|_| Vec::new());
     let mut bytes = 0u64;
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -237,9 +238,9 @@ fn read_member(a: &mut zip::ZipArchive<std::fs::File>, e: &Entry, total: &mut u6
         if head.len() < 4 {
             head.extend_from_slice(&buf[..n.min(4 - head.len())]);
         }
-        if let Some(c) = captured.as_mut() {
-            if c.len() + n > CAPTURE_MAX {
-                return refuse("member-too-large", Some(&e.name), "this file is read by the audit and is larger than 1 MiB");
+        if let (Some(c), Some(limit)) = (captured.as_mut(), capture_limit) {
+            if c.len() + n > limit {
+                return refuse("member-too-large", Some(&e.name), format!("this file is read by the audit and is larger than {} MiB", limit >> 20));
             }
             c.extend_from_slice(&buf[..n]);
         }
@@ -373,7 +374,14 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
         let is_manifest = rel == manifest_name;
         let is_cook = base == "cook.json";
         let is_default = lower.starts_with("config/defaults/");
-        let r = read_member(&mut a, e, &mut total, is_manifest || is_cook || is_default)?;
+        let capture_limit = if is_cook {
+            Some(RECIPE_CAPTURE_MAX)
+        } else if is_manifest || is_default {
+            Some(CAPTURE_MAX)
+        } else {
+            None
+        };
+        let r = read_member(&mut a, e, &mut total, capture_limit)?;
         if r.pem {
             return refuse("private-key", Some(&e.name), "it holds a private key");
         }
@@ -495,7 +503,7 @@ pub fn normalize_root(src: &Path, dst: &Path) -> Result<bool> {
     let top = entries.iter().find(|e| !e.is_dir && is_manifest_name(&e.name));
     let Some(top) = top else { return Ok(false) };
     let mut total = 0u64;
-    let r = read_member(&mut a, top, &mut total, true)?;
+    let r = read_member(&mut a, top, &mut total, Some(CAPTURE_MAX))?;
     let text = String::from_utf8_lossy(r.captured.as_deref().unwrap_or_default()).into_owned();
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let invalid = |e: Error| Error::from(Refusal::new("manifest-invalid", Some(&top.name), e.message));

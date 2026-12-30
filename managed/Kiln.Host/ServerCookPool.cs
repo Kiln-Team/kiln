@@ -165,11 +165,11 @@ internal sealed class ServerCookPool
                             try { outcome = cookOne(job, placesDir, ct); }
                             catch (OperationCanceledException) when (ct.IsCancellationRequested)
                             {
-                                outcome = new(job.Id, false, false, "cook canceled", false, Interrupted: true);
+                                outcome = new(job.Id, false, false, "cook canceled", false, Interrupted: true, Started: false);
                             }
                             catch (Exception e)
                             {
-                                outcome = new ModOutcome(job.Id, false, false, $"internal cook error: {e.Message}", false);
+                                outcome = new ModOutcome(job.Id, false, false, $"internal cook error: {e.Message}", false, Started: false);
                             }
                             doneQueue.Enqueue((planIdx, outcome));
                             doneSignal.Release();
@@ -431,26 +431,22 @@ internal sealed class ServerCookPool
         if (extraEnv is not null)
             foreach (var (k, v) in extraEnv) env[k] = v;
 
-        using var stage = new ServerCookTransaction(gameDir, job.Folder);
-        try { stage.Begin(job, ct); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            return new(job.Id, false, false, e.Message, false, Started: false);
-        }
-        env["KILN_SERVER_WORK"] = stage.Work;
-        env["KILN_SERVER_MOD"] = job.Folder;
-        env["KILN_SERVER_RECEIPTS"] = stage.Receipts;
-        env["KILN_COOK_REPLACED"] = stage.Replaced;
-        env.TryAdd("KILN_OUT", Path.Combine(stage.Replaced, "out"));
-
-        var allOk = true;
         var anyProcessStarted = false;
-        var timedOut = false;
-        var spawnForbidden = false;
-        string? firstFailure = null;
-
         try
         {
+            using var stage = new ServerCookTransaction(gameDir, job.Folder);
+            stage.Begin(job, ct);
+            env["KILN_SERVER_WORK"] = stage.Work;
+            env["KILN_SERVER_MOD"] = job.Folder;
+            env["KILN_SERVER_RECEIPTS"] = stage.Receipts;
+            env["KILN_COOK_REPLACED"] = stage.Replaced;
+            env.TryAdd("KILN_OUT", Path.Combine(stage.Replaced, "out"));
+
+            var allOk = true;
+            var timedOut = false;
+            var spawnForbidden = false;
+            string? firstFailure = null;
+
             // Validate existing recipes before starting any tool so an oversized or unreadable recipe
             // fails before any process starts (and never overwrites a matching good cook record).
             foreach (var existingRecipe in ServerCookAnalyzer.FindRecipes(stage.Work))
@@ -460,10 +456,10 @@ internal sealed class ServerCookPool
             if (job.HasSoundBlocks && !ct.IsCancellationRequested)
             {
                 var sc = Path.Combine(tools.Root, "tools", "soundcook", "soundcook.py");
-                anyProcessStarted = true;
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, ["-B", "-I", "-u", "-X", "utf8", sc, "blocks", stage.Work],
                     tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                anyProcessStarted |= res.Started;
                 timedOut |= res.TimedOut;
                 if (res.SpawnForbidden) { spawnForbidden = true; allOk = false; firstFailure = res.StoppedReason; }
                 else if (!res.Succeeded)
@@ -496,9 +492,9 @@ internal sealed class ServerCookPool
                 args.Add("--update-manifest");
 
                 log(LogLevel.Info, $"cook: cooking {job.Id} ({toolName}: {Path.GetRelativePath(stage.Work, recipe).Replace('\\', '/')})");
-                anyProcessStarted = true;
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, args, tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                anyProcessStarted |= res.Started;
                 timedOut |= res.TimedOut;
                 if (res.SpawnForbidden)
                 {
@@ -519,10 +515,10 @@ internal sealed class ServerCookPool
             {
                 var mc = Path.Combine(tools.Root, "tools", "modelcook", "modelcook.py");
                 log(LogLevel.Info, $"cook: cooking {job.Id} (blocks bodies)");
-                anyProcessStarted = true;
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, ["-B", "-I", "-u", "-X", "utf8", mc, "--game", gameDir, "looks", stage.Work, "--update-manifest"],
                     tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                anyProcessStarted |= res.Started;
                 timedOut |= res.TimedOut;
                 if (res.SpawnForbidden)
                 {
