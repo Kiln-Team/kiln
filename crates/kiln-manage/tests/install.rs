@@ -3540,6 +3540,24 @@ fn half_installed_update_with_shroudforge_beside_repairs_and_clears_mark() {
     }
 }
 
+/// An update that stopped halfway leaves the newer files, which differ from the receipt's. Uninstall keeps changed files,
+/// but not Kiln's `dinput8.dll`: with it the game would still start Kiln.
+#[test]
+fn uninstall_after_a_stopped_update_leaves_nothing_that_starts_kiln() {
+    let t = tmp("half-uninstall");
+    let (dirs, inst, b) = stopped::updating(&t);
+    stopped::half_update(&dirs, &inst, &b);
+    let game = inst.path.clone();
+    let newer = kiln_proxy("0.2.0-dev+newer");
+    put(&game, "dinput8.dll", &newer);
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert!(!game.join("dinput8.dll").exists(), "{report:?}");
+    assert!(!report.kept.contains(&"dinput8.dll".to_string()), "{report:?}");
+    assert!(in_backups(&game, "dinput8.dll").contains(&newer), "the file is not lost");
+    assert!(report.warnings.iter().any(|w| w.contains("so the game doesn't start Kiln any more")), "{report:?}");
+    assert!(install::half_refusal(&game).is_none() && install::read_receipt(&game).unwrap().is_none());
+}
+
 /// Uninstalling a half-installed Kiln beside ShroudForge clears `kiln/.install.changing` and puts ShroudForge back as
 /// `dinput8.dll` (including when ShroudForge was installed after Kiln and a stopped update left newer Kiln bytes at
 /// `dinput8.dll`, or when ShroudForge starts `kiln-loader.dll` and must not count as a changed Kiln file).
