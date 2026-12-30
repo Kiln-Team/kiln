@@ -102,6 +102,8 @@ native/services/ui/vk.cpp	raw_hook 6
 native/services/vfx/data_store_hook.cpp	raw_hook 1, symbol_lookup 4
 native/services/vfx/expand.cpp	symbol_lookup 1
 native/services/vfx/expand_runtime.cpp	raw_hook 1, symbol_lookup 2
+native/services/vfx/mesh_room.cpp	symbol_lookup 2
+native/services/vfx/mesh_room_runtime.cpp	raw_hook 3, symbol_lookup 6
 native/services/vfx/texture_pool_hook.cpp	raw_hook 1, symbol_lookup 2
 native/services/visuals/body_masks.cpp	raw_hook 2, symbol_lookup 2
 native/services/visuals/body_places.cpp	symbol_lookup 14

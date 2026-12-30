@@ -11,6 +11,7 @@
 
 namespace ka {
 constexpr uint32_t kVfxType = 0xe64ee036u;
+constexpr uint32_t kMeshType = 0x8e2c1e03u;
 constexpr uint32_t kVfxMetadataMaxKeys = 1u << 20;
 constexpr uint32_t kVfxMaxListedKeys = 65536;
 using VfxKeys = std::unordered_set<Key, KeyHash>;

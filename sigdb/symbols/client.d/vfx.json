@@ -161,6 +161,27 @@
     },
     "vfx/sys.idle_count": {
       "min_votes": 1
+    },
+    "vfx/mesh.gpu_bytes": {
+      "min_votes": 1
+    },
+    "vfx/mesh.store_bytes": {
+      "min_votes": 1
+    },
+    "vfx/mesh.blocks": {
+      "min_votes": 1
+    },
+    "vfx/sys.mesh_buf": {
+      "min_votes": 2
+    },
+    "vfx/sys.mesh_store": {
+      "min_votes": 2
+    },
+    "vfx/mesh_store.base_offset": {
+      "min_votes": 2
+    },
+    "vfx/mesh_store.alloc_offset": {
+      "min_votes": 2
     }
   },
   "symbols": {
@@ -616,6 +637,116 @@
           "pattern": "41 83 7E 30 00 0F 84 ?? ?? ?? ?? 83 7E 58 00 0F 85 ?? ?? ?? ?? 45 8B 46 30 48 8D 85 ?? ?? ?? ?? 41 B9 01 00 00 00 48 89 44 24 20 48 8D 54 24 30 C6 85 ?? ?? ?? ?? 00 48 8D 8F {vfx/sys.data_store:d32} E8 ?? ?? ?? ?? 80 7C 24 30 00 74 ?? 83 BF {vfx/sys.idle_count:d32} 00 74 ?? 8B 87 ?? ?? ?? ??"
         }
       ]
+    },
+    "vfx/MeshStoreInit": {
+      "comment": "Initializes the VFX mesh geometry sub-allocator wrapper (MeshStore) at sys+mesh_store from a MeshStoreDesc {u32 baseOffset, u32 size, u32 maxBlocks, ...}. Excludes vfx/OffsetAllocatorInit from vfx.mesh_room.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 41 54 41 55 41 56 41 57 48 83 EC 30 41 8B 00 49 8B E8 89 81 {vfx/mesh_store.base_offset:d32} 48 8B D9 45 8B 48 08 48 83 C1 {vfx/mesh_store.alloc_offset:d8} 45 8B 40 04 4C 8B E2 E8 ?? ?? ?? ?? 48 8B 93 40 05 00 00"
+        }
+      ]
+    },
+    "vfx/MeshAllocate": {
+      "comment": "Allocates a mesh payload slice from MeshStore; returns non-zero error byte on exhaustion.",
+      "find": [
+        {
+          "pattern": "4C 8B DC 49 89 5B 08 49 89 73 10 57 48 83 EC 50 48 8B 84 24 80 00 00 00 48 8B DA 48 8B F1 49 8D 53 D8 48 83 C1 {vfx/mesh_store.alloc_offset:d8} 41 8B F8 44 0F B7 10 49 8D 43 28 49 89 43 C8 66 45 89 53 28 E8 ?? ?? ?? ?? 0F B6 44 24 30 84 C0 74"
+        }
+      ]
+    },
+    "@vfx/MeshAllocate.base": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/MeshAllocate",
+            "size": 192
+          },
+          "pattern": "8B 96 {vfx/mesh_store.base_offset:d32} 8B 44 24 40 03 54 24 38 89 43 08 48 8B C3 89 53 0C 89 7B 10"
+        }
+      ]
+    },
+    "vfx/MeshLoad": {
+      "comment": "Streams a VfxMeshResource into the VFX mesh GPU buffer via MeshAllocate; aborts with \"out of vfx mesh memory\" on failure.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 57 41 54 48 8D 68 A8 48 81 EC 40 01 00 00 83 B9 F0 05 00 00 00 48 8B F9 0F 86 ?? ?? ?? ?? 48 83 B9 10 06 00 00 00 48 89 58 20 48 89 70 E0 4C 89 70 D0 4C 89 78 C8"
+        }
+      ]
+    },
+    "vfx/MeshGpuBytesSite": {
+      "comment": "First paired 17 MiB (0x1100000) operand in VfxCreateSystem: mov qword ptr [rsp+0x78], imm32 (+5) before vfx/GpuBufferCreate.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 78 {vfx/mesh.gpu_bytes:d32} 89 4D 80 0F 11 83 ?? ?? ?? ?? 0F 1F 80 00 00 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 ?? 89 4D 80 48 3B D0 75 EA 48 8B 8B ?? ?? ?? ?? 48 8D 54 24 78 44 88 6D 84 E8 {vfx/GpuBufferCreate:rel32} 48 8B 93 ?? ?? ?? ?? 48 8D 4C 24 78 41 B9 FE CF 1F 00 48 89 83 {vfx/sys.mesh_buf:d32}"
+        }
+      ]
+    },
+    "vfx/MeshBufferReturn": {
+      "comment": "Return address of the VFX mesh GPU buffer creation call to vfx/GpuBufferCreate inside VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 78 ?? ?? ?? ?? 89 4D 80 0F 11 83 ?? ?? ?? ?? 0F 1F 80 00 00 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 ?? 89 4D 80 48 3B D0 75 EA 48 8B 8B ?? ?? ?? ?? 48 8D 54 24 78 44 88 6D 84 E8 ?? ?? ?? ?? 48 8B 93 ?? ?? ?? ?? 48 8D 4C 24 78 41 B9 FE CF 1F 00 48 89 83 ?? ?? ?? ??",
+          "offset": 69
+        }
+      ]
+    },
+    "vfx/MeshStoreBytesSite": {
+      "comment": "Second paired 17 MiB (0x1100000) operand in VfxCreateSystem: mov dword ptr [rsp+0x7c], imm32 (+4) and 0x400 blocks before vfx/MeshStoreInit.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8D 8B {vfx/sys.mesh_store:d32} 48 8B D6 4C 8D 44 24 78 0F 10 00 44 89 6C 24 78 C7 44 24 7C {vfx/mesh.store_bytes:d32} 0F 11 83 ?? ?? ?? ?? C7 45 80 {vfx/mesh.blocks:d32} 4C 89 75 88 44 88 6D 90 E8 {vfx/MeshStoreInit:rel32}",
+          "offset": 23
+        }
+      ]
+    },
+    "vfx/MeshStoreReturn": {
+      "comment": "Return address of the VFX mesh store initialization call to vfx/MeshStoreInit inside VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8D 8B ?? ?? ?? ?? 48 8B D6 4C 8D 44 24 78 0F 10 00 44 89 6C 24 78 C7 44 24 7C ?? ?? ?? ?? 0F 11 83 ?? ?? ?? ?? C7 45 80 ?? ?? ?? ?? 4C 89 75 88 44 88 6D 90 E8 ?? ?? ?? ??",
+          "offset": 58
+        }
+      ]
+    },
+    "@vfx/MeshLoad.alloc": {
+      "comment": "MeshLoad reads [resource+8] (meshData.hash.size) and calls MeshAllocate(&sys+mesh_store, &out, size, align=1); nonzero error branches to \"out of vfx mesh memory\".",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/MeshLoad",
+            "size": 1024
+          },
+          "pattern": "45 8B 47 08 48 8D 45 ?? 48 8D 8F {vfx/sys.mesh_store:d32} 48 89 44 24 20 41 B9 01 00 00 00 C6 45 ?? 00 48 8D 55 ?? E8 {vfx/MeshAllocate:rel32} 80 7D ?? 00 0F 85 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@vfx/MeshLoad.transfer": {
+      "comment": "MeshLoad submits streaming GPU transfer to [sys+mesh_buf] at u64(u32 offset) for u32 size.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/MeshLoad",
+            "size": 1024
+          },
+          "pattern": "41 8B 47 08 48 8D 51 01 89 45 ?? 48 8B 87 {vfx/sys.mesh_buf:d32} 48 89 45 ?? 8B 43 1C 48 89 45 ?? 8B 43 20 89 45 00"
+        }
+      ]
     }
   },
   "features": {
@@ -801,6 +932,138 @@
         "vfx/vfx_slot.resource",
         "vfx/map.vals"
       ]
+    },
+    "vfx.mesh_room": {
+      "symbols": [
+        "caps/VfxCreateSystem",
+        "caps/VfxInitResources",
+        "@caps/VfxInitResources.state",
+        "vfx/GpuBufferCreate",
+        "vfx/MeshStoreInit",
+        "vfx/MeshLoad",
+        "vfx/MeshAllocate",
+        "@vfx/MeshAllocate.base",
+        "vfx/MeshGpuBytesSite",
+        "vfx/MeshBufferReturn",
+        "vfx/MeshStoreBytesSite",
+        "vfx/MeshStoreReturn",
+        "@vfx/MeshLoad.alloc",
+        "@vfx/MeshLoad.transfer"
+      ],
+      "constants": [
+        "caps/vfx.init_state",
+        "vfx/mesh.gpu_bytes",
+        "vfx/mesh.store_bytes",
+        "vfx/mesh.blocks",
+        "vfx/sys.mesh_buf",
+        "vfx/sys.mesh_store",
+        "vfx/mesh_store.base_offset",
+        "vfx/mesh_store.alloc_offset"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/mesh.gpu_bytes": 17825792,
+              "vfx/mesh.store_bytes": 17825792,
+              "vfx/mesh.blocks": 1024,
+              "vfx/sys.mesh_buf": 1560,
+              "vfx/sys.mesh_store": 1584,
+              "vfx/mesh_store.base_offset": 1184,
+              "vfx/mesh_store.alloc_offset": 8
+            }
+          }
+        ]
+      }
     }
   }
 }

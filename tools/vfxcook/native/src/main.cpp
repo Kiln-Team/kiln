@@ -35,6 +35,7 @@
 
 #include "vfxcook.h"
 #include "../shaders/kiln_vfx_params.h"
+#include "services/kiln_limits_util.hpp"
 
 namespace fs = std::filesystem;
 using namespace kvb;
@@ -67,7 +68,9 @@ std::string u8(const fs::path& p) {
 
 struct Args {
     std::vector<std::string> mods;
+    std::vector<std::string> raw_meshes;  // --raw-mesh MOD:GUID:BYTES[:ORIG_BYTES]
     std::string out, kfc, cache, pending, exe, gpc, counts, glslc, glslang, layout, bindings;
+    uint64_t mesh_bytes_cap = 0;          // 0: grow dynamically up to 0x7fff0000; >0: fixed upper bound (e.g. 17825792 stock)
     bool linked = false;
     std::vector<std::string> rest;
 };
@@ -83,6 +86,8 @@ Args parse(int argc, char** argv, int from) {
             return argv[++i];
         };
         if (s == "--mod") a.mods.push_back(next());
+        else if (s == "--raw-mesh") a.raw_meshes.push_back(next());
+        else if (s == "--mesh-bytes-cap") a.mesh_bytes_cap = std::stoull(next());
         else if (s == "--out") a.out = next();
         else if (s == "--kfc") a.kfc = next();
         else if (s == "--cache") a.cache = next();
@@ -206,6 +211,42 @@ int cmd_cook(const Args& a, bool write) {
     opt.game = counts_of(a);
     opt.cache = folder_cache(a.cache);
     if (!a.kfc.empty()) opt.game_has_blob = [path = a.kfc](const ContentHash& h) { return kfc_has_content(path, h); };
+    for (const std::string& spec : a.raw_meshes) {
+        // MOD:GUID:BYTES[:ORIG_BYTES]
+        std::vector<std::string> parts;
+        std::stringstream ss(spec);
+        for (std::string part; std::getline(ss, part, ':');) parts.push_back(part);
+        Guid g{};
+        if (parts.size() < 3 || parts.size() > 4 || !parse_guid(parts[1], &g)) {
+            std::fprintf(stderr, "--raw-mesh expects MOD:GUID:BYTES[:ORIG_BYTES], got %s\n", spec.c_str());
+            return 2;
+        }
+        StagedMesh sm{};
+        sm.mod = parts[0];
+        sm.guid = g;
+        sm.bytes = std::stoull(parts[2]);
+        if (parts.size() == 4) {
+            sm.override_game = true;
+            sm.replaced_bytes = std::stoull(parts[3]);
+        }
+        opt.existing_meshes.push_back(std::move(sm));
+    }
+    constexpr uint64_t kMaxMeshBytes = 0x7fff0000ull;  // max 64 KiB-aligned signed int32 GPU buffer size
+    constexpr uint64_t kMeshQuantum = 65536ull;
+    const uint64_t mesh_cap = a.mesh_bytes_cap ? std::min<uint64_t>(a.mesh_bytes_cap, kMaxMeshBytes) : kMaxMeshBytes;
+    opt.request_mesh_bytes = [mesh_cap, stock = opt.capacity.mesh_bytes, margin = opt.capacity.mesh_margin](
+                                 uint64_t total_mesh_bytes, uint64_t added_mesh_bytes, const std::string&) -> uint64_t {
+        kiln::limits_util::SizePolicy pol{};
+        pol.stock = stock;
+        pol.floor = stock;
+        pol.max_representable = mesh_cap;
+        pol.quantum = kMeshQuantum;
+        pol.added_bytes = added_mesh_bytes;
+        pol.changed = true;
+        pol.byte_heap_margin = true;
+        const auto sr = kiln::limits_util::compute_size(total_mesh_bytes, margin, pol);
+        return sr.status == kiln::limits_util::SizeStatus::Ok ? sr.capacity : stock;
+    };
     const CookResult r = cook_mods(mods, opt);
     ojson report = report_json(r);
     if (write) {

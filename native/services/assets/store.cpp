@@ -503,6 +503,40 @@ std::unordered_set<std::string> g_vfx_mod_names;  // interned for Served::mod; n
 // The listing limit (vfx_listing): read without a lock by the type-list hook.
 std::atomic<uint32_t> g_vfx_listed{2048};
 std::atomic<bool> g_vfx_live{false};
+// Active renderer's verified VFX mesh byte limit (mesh_listing): guarded by its own lightweight mutex (take g_mu first if both are needed).
+std::mutex g_mesh_limit_mu;
+MeshListing g_mesh_limit{};
+
+// Measured once at resource initialization if mods supplied meshes. Read original
+// handles downstream of Kiln, outside the store lock. Two GUIDs sharing a blob
+// still cause two allocations. An unreadable census never authorizes an addition.
+struct MeshCensus {
+    std::unordered_map<Key, uint32_t, KeyHash> sizes;
+    uint64_t bytes = 0;
+    bool known = false;
+};
+MeshCensus g_mesh_census;  // g_mu
+MeshCensus measure_meshes(uintptr_t S) {
+    const uint8_t* keys = nullptr;
+    uint64_t count = 0;
+    if (!game_type_list(S, kMeshType, &keys, &count) || !keys || !count || count > 1024) return {};
+    std::vector<uint8_t> raw(count * 32);
+    if (!game_copy(raw.data(), keys, raw.size())) return {};
+    MeshCensus result;
+    for (uint64_t i = 0; i < count; ++i) {
+        Key k{};
+        std::memcpy(&k, raw.data() + i * 32, sizeof k);
+        if (k.type != kMeshType) return {};
+        const uint32_t handle = game_handle(S, k);
+        DataSpan data{};
+        uint32_t size = 0;
+        if (!handle || !game_data(S, handle, &data) || !data.data || data.size < 12 ||
+            !game_copy(&size, data.data + 8, sizeof size) || !result.sizes.emplace(k, size).second) return {};
+        result.bytes += size;
+    }
+    result.known = true;
+    return result;
+}
 // kiln.vfx's answer for a larger table (set_room_request): asked once, with no store lock held.
 using VfxRoomFn = uint32_t(KILN_CALL*)(void*, uint32_t);
 KilnOwner g_vfx_room_owner = 0;
@@ -708,7 +742,10 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
     if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
     Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
-    if (it.key.type == kVfxType) sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(it.mod).first;
+    if (it.key.type == kVfxType || it.key.type == kMeshType) {
+        const std::string& m = !it.mod.empty() ? it.mod : it.ctx.mod;
+        sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(m).first;
+    }
     // the last bound item of a key is served, a generation-1 one over every generation-0 one (two stacks, owner Q1)
     auto serve = [&](Served& at, bool fresh) {
         if (fresh || sv.generation >= at.generation) at = sv;
@@ -724,7 +761,8 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     if (it.is_new) {
         if (!(known && known->ever_new.count(it.key)) && s->ever_new.emplace(it.key, true).second) ++s->ever_new_by_type[it.key.type];
         auto& keys = s->new_by_type[it.key.type];
-        if (it.key.type != kVfxType || std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
+        if ((it.key.type != kVfxType && it.key.type != kMeshType) ||
+            std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
         s->synth_keys[it.handle] = it.key;
     }
 }
@@ -789,6 +827,35 @@ void carry_sync_all_locked() {
     }
 }
 
+// A replacement is served through the game's own handle. Filtering added keys
+// cannot take it back. Keep the original visible until a renderer has the space.
+void fit_mesh_overrides_locked(ResSnap& b) {
+    const MeshListing ml = mesh_listing();
+    if (!ml.active) return;
+    uint64_t used = g_mesh_census.bytes;
+    const uint64_t ceiling = ml.live_bytes > ml.reserve_bytes ? ml.live_bytes - ml.reserve_bytes : 0;
+    // Apply reductions first. An earlier, larger replacement can fit thanks to a later smaller one.
+    for (const bool reductions : {true, false}) {
+        for (const auto& it : g_items) {
+            if (it.key.type != kMeshType || it.is_new || !it.bound || it.skipped) continue;
+            auto winner = b.keys.find(it.key);
+            if (winner == b.keys.end() || winner->second.registration != it.registration) continue;
+            auto orig = g_mesh_census.sizes.find(it.key);
+            uint32_t size = 0;
+            if (it.bytes && it.size >= 12) std::memcpy(&size, it.bytes + 8, sizeof size);
+            if (reductions != (orig != g_mesh_census.sizes.end() && size <= orig->second)) continue;
+            if (g_mesh_census.known && orig != g_mesh_census.sizes.end() && size && used >= orig->second &&
+                used - orig->second + size <= ceiling) {
+                used = used - orig->second + size;
+            } else {
+                b.handles.erase(it.handle);
+                b.keys.erase(winner);
+            }
+        }
+    }
+    b.mesh_base_bytes = g_mesh_census.known ? used : UINT64_MAX;
+}
+
 // Everything again: a new base from every bound item, an empty delta.
 void rebuild_resources_locked() {
     auto* b = new ResSnap();
@@ -800,6 +867,7 @@ void rebuild_resources_locked() {
     }
     for (const auto& it : g_items)
         if (it.bound) add_served(b, it, nullptr);
+    fit_mesh_overrides_locked(*b);
     FlatHandleTable* vh = nullptr;
     for (const auto& [h, sv] : b->handles) {
         if (h && h < kSynthBase) {
@@ -1448,6 +1516,31 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
     }
 }
 
+void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes) {
+    for (const MeshTrim& m : mods) {
+        std::string who = m.mod;
+        if (who.empty() && !m.omitted.empty()) {
+            std::vector<ResourceOmission> reports;
+            {
+                StoreLock lock;
+                drain_retired_locked();
+                queue_current_locked(m.omitted, "the game's VFX mesh memory is full", &reports);
+            }
+            if (!reports.empty()) {
+                std::string label;
+                who = !reports.front().mod.empty() ? reports.front().mod : owner_mod(reports.front().owner, &label);
+                if (who.empty())
+                    who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(reports.front().owner));
+            }
+        }
+        if (who.empty()) who = "unknown mod";
+        LOGW("assets: %s: %zu VFX mesh(es) not loaded (mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
+             who.c_str(), m.omitted.size(), static_cast<unsigned long long>(m.needed_bytes),
+             static_cast<unsigned long long>(m.room_bytes), static_cast<unsigned long long>(m.missing_bytes),
+             static_cast<unsigned long long>(live_bytes));
+    }
+}
+
 void vfx_required_mods(std::set<std::string> mods) {
     std::lock_guard lock(g_vfx_req_mu);
     g_vfx_required = std::move(mods);
@@ -1520,6 +1613,99 @@ uint32_t vfx_capacity() { return g_vfx_capacity.load(); }
 VfxListing vfx_listing() {
     const uint32_t listed = g_vfx_listed.load();
     return {listed, g_vfx_live.load() || g_vfx_capacity.load() <= listed};
+}
+MeshListing mesh_listing() {
+    std::lock_guard lock(g_mesh_limit_mu);
+    return g_mesh_limit;
+}
+void store_vfx_set_mesh_limit(KilnOwner owner, uint64_t live_bytes, uint64_t game_bytes, uint64_t reserve_bytes,
+                              uint32_t generation, bool active) {
+    if (!owner) return;
+    const uintptr_t S = g_S.load();
+    bool measure = false;
+    {
+        StoreLock lock;
+        if (!active && !mesh_listing().active) return;
+        measure = S && active && !g_mesh_census.known;
+    }
+    MeshCensus measured;
+    if (measure) measured = measure_meshes(S);
+    StoreLock lock;
+    {
+        std::lock_guard listing_lock(g_mesh_limit_mu);
+        g_mesh_limit = MeshListing{live_bytes, game_bytes, reserve_bytes, generation, active};
+    }
+    if (S) {
+        if (measure && !g_mesh_census.known) g_mesh_census = std::move(measured);
+        rebuild_resources_locked();
+    }
+}
+void store_vfx_mesh_layers(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user) {
+    if (!fn) return;
+    struct Snapshot {
+        Key key;
+        uint64_t mesh_bytes = 0;
+        bool is_override = false;
+        KilnOwner owner = 0;
+        std::string mod;
+        uint32_t gen = 0;
+        uint32_t original = 0;
+    };
+    uint64_t game_bytes = 0;
+    uint32_t game_count = 0;
+    std::vector<Snapshot> ordered;
+    std::unordered_map<Key, size_t, KeyHash> at;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kMeshType || it.key.part != 0 || it.skipped || !it.bytes || it.size < 12) continue;
+            uint32_t payload_bytes = 0;
+            // keen::VfxMeshResource: +0 indexCount (u32), +4 vertexCount (u32), +8 meshData.hash.size (u32).
+            // kiln-game-value: kept: keen::VfxMeshResource.meshData.hash.size offset +8 (verified by MeshLoad [r15+8])
+            std::memcpy(&payload_bytes, it.bytes + 8, sizeof payload_bytes);
+            std::string mod = !it.mod.empty() ? it.mod : it.ctx.mod;
+            const bool is_over = it.bound ? !it.is_new : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+            if (auto found = at.find(it.key); found != at.end()) {
+                Snapshot& cur = ordered[found->second];
+                if (it.gen >= cur.gen) {
+                    cur.mesh_bytes = payload_bytes;
+                    cur.is_override = is_over;
+                    cur.owner = it.owner;
+                    cur.mod = std::move(mod);
+                    cur.gen = it.gen;
+                }
+            } else {
+                at.emplace(it.key, ordered.size());
+                ordered.push_back(Snapshot{it.key, payload_bytes, is_over, it.owner, std::move(mod), it.gen});
+            }
+        }
+        if (g_mesh_census.known) {
+            game_bytes = g_mesh_census.bytes;
+            game_count = static_cast<uint32_t>(g_mesh_census.sizes.size());
+            for (Snapshot& s : ordered) {
+                auto original = g_mesh_census.sizes.find(s.key);
+                if (original != g_mesh_census.sizes.end()) s.original = original->second;
+            }
+        }
+    }
+    for (Snapshot& s : ordered) {
+        if (s.mod.empty()) {
+            std::string label;
+            s.mod = owner_mod(s.owner, &label);
+            if (s.mod.empty()) s.mod = label;
+        }
+        KilnAssetsMeshLayer out{};
+        std::memcpy(out.guid, s.key.g, 16);
+        out.mesh_bytes = s.mesh_bytes;
+        out.replaced_bytes = s.original;
+        out.game_bytes = game_bytes;
+        out.game_count = game_count;
+        out.is_override = s.is_override ? 1u : 0u;
+        out.owner = s.owner;
+        out.mod = KilnStr{s.mod.data(), s.mod.size()};
+        fn(&out, user);
+    }
 }
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity) {
     if (!owner || !capacity || capacity > 4096) return KILN_ERR_INVALID_ARGUMENT;
@@ -1643,8 +1829,11 @@ bool store_note_resource_system(uintptr_t S) {
 
 void on_resource_system_ready(uintptr_t S) {
     std::vector<ResourceOmission> reports;
+    MeshCensus measured;
+    if (mesh_listing().active) measured = measure_meshes(S);
     {
         StoreLock lock;
+        g_mesh_census = std::move(measured);
         g_vfx_ready_started = true;
         drain_retired_locked();
         bind_resources_locked(S, &reports);
@@ -1923,6 +2112,15 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     const RegCtx* scope = RegScope::current();
     const int own = owner_generation(owner, !mod.empty() ? std::string(mod) : scope ? scope->mod : std::string(), scope);
     uint32_t gen = own > 0 ? 1u : 0u;
+    if (k.type == kMeshType && g_client) {
+        // VfxMeshResource holds index count, vertex count, then the byte length.
+        // One unpadded blob misaligns every subsequent allocation (stride 28).
+        if (!data || len < 56) return KILN_ERR_INVALID_ARGUMENT;
+        uint32_t header[3]{};
+        std::memcpy(header, data, sizeof header);
+        if (!header[2] || header[2] % 28 || uint64_t{header[0]} * 2 + uint64_t{header[1]} * 28 > header[2])
+            return KILN_ERR_INVALID_ARGUMENT;
+    }
     if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE)) vfx_ask_room(k);
     StoreLock lock;
     drain_retired_locked();
@@ -2023,7 +2221,8 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     if (fresh) {
         ResItem& it = g_items.back();
         bind_item_locked(it, S, game, &reports);
-        if (it.bound) add_resource_locked(it);
+        if (it.bound && it.key.type == kMeshType && !it.is_new) rebuild_resources_locked();
+        else if (it.bound) add_resource_locked(it);
         if (it.vfx_refused) r = KILN_ERR_UNAVAILABLE;
     } else {  // a replaced resource, or another owner's under the same key: everything again, as the order of items decides
         bind_resources_locked(S, &reports);

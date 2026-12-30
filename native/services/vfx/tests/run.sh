@@ -27,6 +27,7 @@ bash "$here/run_model_particle.sh"
 bash "$here/run_data_store.sh"
 # its signatures on every stored client build (read-only; says so and passes where there are none)
 python3 -I "$here/data_store_sigdb_test.py"
+python3 -I "$here/mesh_room_sigdb_test.py"
 
 bash "$here/run_texture_pool.sh"
 # its signatures on every stored client build (read-only; says so and passes where there are none)
