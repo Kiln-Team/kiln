@@ -292,6 +292,10 @@ void core_rows(bool, bool, const std::string&) {}
 void boot_complete() {}
 void set_boot(const std::string&, const std::string&) {}
 }  // namespace caps
+namespace limits {
+void set_boot(const std::string&, const std::string&) {}
+void boot_complete(bool, bool) {}
+}  // namespace limits
 namespace gate::game_functions { inline void annotate_map_targets() {} }
 namespace emf_loader { inline constexpr wchar_t kRunningVar[] = L"KILN_INTERNAL_EMF_LOADER_RUNNING"; }
 namespace gates {
