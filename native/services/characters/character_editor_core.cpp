@@ -230,6 +230,7 @@ void Core::flush_logs(const LogFn& fn, const std::vector<std::string>& logs) con
 void Core::erase_owner_locked(KilnOwner owner, std::vector<uint64_t>* released_pool_keys) {
     std::erase_if(tabs_, [owner](const auto& item) { return item.first.first == owner; });
     std::erase_if(tab_orders_, [owner](const TabOrderWish& w) { return w.owner == owner; });
+    std::erase_if(hidden_tabs_, [owner](const HiddenTabsRule& h) { return h.owner == owner; });
     orders_ = {};
     for (auto& key : last_pill_) if (key.first == owner) key = {};
     previews_.erase(std::remove_if(previews_.begin(), previews_.end(), [owner](const PreviewEntry& p) { return p.owner == owner; }),
@@ -405,7 +406,7 @@ KilnResult Core::get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, 
         }
         const auto& order = resolve_mode_locked(eff_mode, logs);
         logger = log_fn_;
-        *out_count = static_cast<uint32_t>(order.layout.vanilla + order.mods.size());
+        *out_count = static_cast<uint32_t>(order.layout.visible_vanilla() + order.mods.size());
         uint32_t written = 0;
         for (size_t b = 0; b < order.layout.count && written < cap; ++b) {
             const auto page = static_cast<uint32_t>(order.layout.page_index(b));
@@ -436,6 +437,61 @@ KilnResult Core::get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, 
                 out[written++] = entry;
             }
         }
+    }
+    flush_logs(logger, logs);
+    return KILN_OK;
+}
+
+KilnResult Core::set_hidden_tabs(KilnOwner owner, const KilnCharEditorHiddenTabs* hide) {
+    if (!owner || !hide || hide->size < sizeof(KilnCharEditorHiddenTabs)) return KILN_ERR_INVALID_ARGUMENT;
+    if (hide->hide_id == 0) return KILN_ERR_INVALID_ARGUMENT;
+    const uint32_t modes = hide->modes & static_cast<uint32_t>(KILN_CHAR_EDITOR_SHOW_BOTH);
+    if (!modes || modes != hide->modes) return KILN_ERR_INVALID_ARGUMENT;
+    if ((hide->tab_mask & ~static_cast<uint32_t>(KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS)) != 0)
+        return KILN_ERR_INVALID_ARGUMENT;
+
+    std::lock_guard lk(mu_);
+    if (std::find(revoked_.begin(), revoked_.end(), owner) != revoked_.end()) return KILN_ERR_REVOKED;
+    const auto removed = std::erase_if(
+        hidden_tabs_, [&](const HiddenTabsRule& h) { return h.owner == owner && h.hide_id == hide->hide_id; });
+    if (hide->tab_mask == 0) {
+        if (removed) orders_ = {};
+        return KILN_OK;
+    }
+    if (hidden_tabs_.size() >= KILN_CHAR_EDITOR_MAX_HIDES) return KILN_ERR_BUFFER_TOO_SMALL;
+    hidden_tabs_.push_back(HiddenTabsRule{owner, hide->hide_id, modes, hide->tab_mask});
+    orders_ = {};
+    return KILN_OK;
+}
+
+KilnResult Core::remove_hidden_tabs(KilnOwner owner, uint64_t hide_id) {
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(mu_);
+    const auto removed = std::erase_if(hidden_tabs_, [&](const HiddenTabsRule& h) {
+        return h.owner == owner && (!hide_id || h.hide_id == hide_id);
+    });
+    if (removed) orders_ = {};
+    return removed || !hide_id ? KILN_OK : KILN_ERR_NOT_FOUND;
+}
+
+KilnResult Core::get_hidden_tabs(uint32_t mode, uint32_t* out_mask) {
+    if (!out_mask) return KILN_ERR_INVALID_ARGUMENT;
+    if (mode != KILN_CHAR_EDITOR_MODE_NONE && mode != KILN_CHAR_EDITOR_MODE_BARBER &&
+        mode != KILN_CHAR_EDITOR_MODE_CREATOR)
+        return KILN_ERR_INVALID_ARGUMENT;
+
+    std::vector<std::string> logs;
+    LogFn logger;
+    {
+        std::lock_guard lk(mu_);
+        const uint32_t eff_mode = (mode == KILN_CHAR_EDITOR_MODE_NONE) ? mode_ : mode;
+        if (eff_mode == KILN_CHAR_EDITOR_MODE_NONE) {
+            *out_mask = 0;
+            return KILN_OK;
+        }
+        const auto& order = resolve_mode_locked(eff_mode, logs);
+        if (!logs.empty()) logger = log_fn_;
+        *out_mask = order.layout.hidden_mask;
     }
     flush_logs(logger, logs);
     return KILN_OK;
@@ -985,8 +1041,10 @@ uint32_t Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], s
         uint64_t mod_tab_id = 0;
         if (current_tab >= kVanillaTabCount) {
             std::vector<SlotAssignment> slots;
+            const ResolvedMode* resolved = nullptr;
             if (!frame_slots) {
-                slots = slots_locked(mode, resolve_mode_locked(mode, logs));
+                resolved = &resolve_mode_locked(mode, logs);
+                slots = slots_locked(mode, *resolved);
                 frame_slots = &slots;
                 logger = log_fn_;
             }
@@ -998,7 +1056,18 @@ uint32_t Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], s
                     mod_tab_id = slot.tab_id;
                 }
             }
-            if (!mod_owner) current_tab = fallback_tab_index(mode);
+            if (!mod_owner) {
+                if (!resolved) {
+                    resolved = &resolve_mode_locked(mode, logs);
+                    if (!logs.empty()) logger = log_fn_;
+                }
+                current_tab = static_cast<uint32_t>(resolved->layout.fallback_page(mode));
+            }
+        } else if (!frame_slots) {
+            const auto& resolved = resolve_mode_locked(mode, logs);
+            if (!logs.empty()) logger = log_fn_;
+            if (resolved.layout.count && resolved.layout.button_index(current_tab) >= resolved.layout.count)
+                current_tab = static_cast<uint32_t>(resolved.layout.page_index(0));
         }
         // A live reorder can move a selected tab to another record without the
         // player switching tabs. Only a different selection merits a callback.
@@ -1249,10 +1318,29 @@ const Core::ResolvedMode& Core::resolve_mode_locked(uint32_t mode, std::vector<s
         if (sorted.size() == n) placed.swap(sorted);
     }
 
+    uint32_t hidden_mask = 0;
+    if (!default_order_only_) {
+        for (const auto& h : hidden_tabs_) {
+            if (h.modes & bit) hidden_mask |= (h.tab_mask & static_cast<uint32_t>(KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS));
+        }
+        // Never leave Barber with zero visible tabs: if all 9 game tabs are hidden and no mod tab is shown,
+        // keep Body visible until a mod tab is registered or another game tab is unhidden.
+        if (mode == KILN_CHAR_EDITOR_MODE_BARBER && mods.empty() &&
+            (hidden_mask & static_cast<uint32_t>(KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS)) ==
+                static_cast<uint32_t>(KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS)) {
+            hidden_mask &= ~(1u << kVanillaTabBody);
+            warn("All built-in Barber tabs are hidden with no mod tabs present. Keeping Body visible.");
+        }
+    }
+
     // Mod records keep slots 10..15. The first overflow tab determines More's position.
+    // Hidden game tabs are omitted only after Place and SetTabOrder resolve, so replacement tabs anchored
+    // Before/After a hidden tab stay where that tab stood and ordering lists keep transitive relative order.
     order.direct = pager_only_ ? 0 : (mods.size() <= kMaxDirectModTabs ? mods.size() : kMaxDirectModTabs - 1);
     order.layout.vanilla = vanilla;
+    order.layout.hidden_mask = hidden_mask;
     for (size_t node : placed) {
+        if (node < vanilla && ((hidden_mask >> node) & 1u)) continue;
         size_t page = node;
         if (node >= vanilla) {
             const auto& tab = *mods[node - vanilla];
@@ -1268,7 +1356,7 @@ const Core::ResolvedMode& Core::resolve_mode_locked(uint32_t mode, std::vector<s
 }
 
 std::vector<SlotAssignment> Core::slots_locked(uint32_t mode, const ResolvedMode& order) const {
-    std::vector<SlotAssignment> slots(order.layout.count - order.layout.vanilla);
+    std::vector<SlotAssignment> slots(order.layout.count - order.layout.visible_vanilla());
     for (size_t i = 0; i < slots.size(); ++i) {
         auto& slot = slots[i];
         slot.slot_index = kVanillaTabCount + static_cast<uint32_t>(i);
@@ -1316,8 +1404,9 @@ bool Core::build_tab_bar(const TabBarLayout& layout, const std::vector<SlotAssig
     if (!out_entries || !out_label_storage || !vanilla || vanilla_count < kVanillaTabCount - 1 ||
         vanilla_count > kVanillaTabCount || slots.size() > kMaxDirectModTabs)
         return false;
-    if (layout.vanilla != vanilla_count || layout.count != vanilla_count + slots.size() ||
-        layout.count > kMaxTabBarEntries)
+    const size_t visible_vanilla = layout.visible_vanilla();
+    if (layout.vanilla != vanilla_count || layout.count == 0 ||
+        layout.count != visible_vanilla + slots.size() || layout.count > kMaxTabBarEntries)
         return false;
     if (slots.empty() && layout.is_identity()) return false;
 
@@ -1369,17 +1458,38 @@ bool Core::build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarE
                          vanilla_count, out_entries, out_label_storage);
 }
 
-uint64_t Core::reconcile_selected_tab(uint32_t mode, uint64_t current_tab, const std::vector<SlotAssignment>& slots) {
-    if (current_tab < kVanillaTabCount)
-        return mode == KILN_CHAR_EDITOR_MODE_BARBER && current_tab == kVanillaTabName ? kVanillaTabBody : current_tab;
-    std::lock_guard lk(mu_);
-    if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_) {
-        for (const auto& slot : slots) {
-            if (slot.owner == active_mod_tab_owner_ && slot.tab_id == active_mod_tab_id_) return slot.slot_index;
+uint64_t Core::reconcile_selected_tab(uint32_t mode, uint64_t current_tab, const std::vector<SlotAssignment>& slots,
+                                      const TabBarLayout* frame_layout) {
+    std::vector<std::string> logs;
+    LogFn logger;
+    uint64_t result = current_tab;
+    {
+        std::lock_guard lk(mu_);
+        const TabBarLayout& layout =
+            frame_layout && frame_layout->count ? *frame_layout : resolve_mode_locked(mode, logs).layout;
+        if (!logs.empty()) logger = log_fn_;
+        if (current_tab < kVanillaTabCount) {
+            if (mode == KILN_CHAR_EDITOR_MODE_BARBER && current_tab == kVanillaTabName) {
+                result = layout.fallback_page(mode);
+            } else if (layout.count && layout.button_index(current_tab) >= layout.count) {
+                result = layout.page_index(0);
+            } else {
+                result = current_tab;
+            }
+        } else if (mode == mode_ && current_tab == active_tab_ && active_mod_tab_owner_) {
+            result = layout.fallback_page(mode);
+            for (const auto& slot : slots) {
+                if (slot.owner == active_mod_tab_owner_ && slot.tab_id == active_mod_tab_id_) {
+                    result = slot.slot_index;
+                    break;
+                }
+            }
+        } else {
+            result = current_tab - kVanillaTabCount < slots.size() ? current_tab : layout.fallback_page(mode);
         }
-        return fallback_tab_index(mode);
     }
-    return current_tab - kVanillaTabCount < slots.size() ? current_tab : fallback_tab_index(mode);
+    flush_logs(logger, logs);
+    return result;
 }
 
 // CustomizationOptionGrid's selected frame, synchronized to the current UI frame.

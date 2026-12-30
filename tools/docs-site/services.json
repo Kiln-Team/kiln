@@ -2367,7 +2367,7 @@
         },
         {
           "name": "ui.character_editor.native",
-          "members": 2
+          "members": 3
         },
         {
           "name": "ui.character_editor.preview",

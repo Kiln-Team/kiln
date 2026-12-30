@@ -25,6 +25,7 @@ pub const KILN_CHAR_EDITOR_EV_PRESET: i32 = 7;
 pub const KILN_CHAR_EDITOR_EV_RESET: i32 = 8;
 pub const KILN_CHAR_EDITOR_EV_ROW_ACTION: i32 = 4;
 pub const KILN_CHAR_EDITOR_EV_TAB_CHANGED: i32 = 5;
+pub const KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS: u32 = 511;
 pub const KILN_CHAR_EDITOR_ICON_BEARD: i32 = 4;
 pub const KILN_CHAR_EDITOR_ICON_BEARD_COLOR: i32 = 5;
 pub const KILN_CHAR_EDITOR_ICON_BODY: i32 = 0;
@@ -36,6 +37,7 @@ pub const KILN_CHAR_EDITOR_ICON_NAME: i32 = 9;
 pub const KILN_CHAR_EDITOR_ICON_SKIN: i32 = 1;
 pub const KILN_CHAR_EDITOR_ICON_VOICE: i32 = 8;
 pub const KILN_CHAR_EDITOR_ID_CAP: u32 = 64;
+pub const KILN_CHAR_EDITOR_MAX_HIDES: u32 = 256;
 pub const KILN_CHAR_EDITOR_MAX_MOD_TABS: u32 = 6;
 pub const KILN_CHAR_EDITOR_MAX_ORDERS: u32 = 256;
 pub const KILN_CHAR_EDITOR_MAX_ORDER_ENTRIES: u32 = 266;
@@ -184,6 +186,16 @@ pub struct KilnCharEditorTabOrderEntry {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCharEditorHiddenTabs {
+    pub size: u32,
+    pub modes: u32,
+    pub hide_id: u64,
+    pub tab_mask: u32,
+    pub reserved: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCharEditorTab {
     pub size: u32,
     pub modes: u32,
@@ -289,4 +301,7 @@ pub struct KilnCharacterEditorApi {
     pub remove_tab_order: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub get_tab_order: Option<unsafe extern "C" fn(u32, *mut KilnCharEditorTabOrderEntry, u32, *mut u32) -> KilnResult>,
     pub get_slots: Option<unsafe extern "C" fn(*mut u64, *mut u16, *mut KilnCharEditorSlot, u32, *mut u32) -> KilnResult>,
+    pub set_hidden_tabs: Option<unsafe extern "C" fn(KilnOwner, *const KilnCharEditorHiddenTabs) -> KilnResult>,
+    pub remove_hidden_tabs: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
+    pub get_hidden_tabs: Option<unsafe extern "C" fn(u32, *mut u32) -> KilnResult>,
 }

@@ -244,6 +244,50 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
     public static bool operator !=(EditorTabPlace? left, EditorTabPlace? right) => !Equals(left, right);
 }
 
+/// <summary>The result of <see cref="CharacterEditor.HideTabs"/>: <see cref="Ok"/> when the hide took effect, or
+/// <see cref="Reason"/> when a tab could not be hidden (such as <see cref="EditorTabRef.Name"/> or a mod tab).
+/// Dispose to bring back the tabs hidden by this call; unloading the mod also brings them back at once.
+/// Since 0.2.0-dev.33.45 (mod API 0.2.85, experimental).</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed class EditorTabHideResult : IKilnResult, IDisposable
+{
+    private Action? _release;
+
+    internal EditorTabHideResult(bool ok, string? reason, IReadOnlyList<EditorTabRef> tabs, CharacterEditorShow modes,
+        Action? release)
+    {
+        Ok = ok;
+        Reason = ok ? null : (string.IsNullOrWhiteSpace(reason) ? "Tabs could not be hidden." : reason);
+        Tabs = tabs;
+        Modes = modes;
+        _release = release;
+    }
+
+    /// <summary>True when the hide took effect; false when refused (nothing was hidden).</summary>
+    public bool Ok { get; }
+
+    /// <summary>Why the hide was refused, in plain words; null when <see cref="Ok"/>.</summary>
+    public string? Reason { get; }
+
+    /// <summary>The game's built-in tabs hidden by this handle, in built-in tab order (empty when <see cref="Ok"/> is
+    /// false or when no tabs were listed).</summary>
+    public IReadOnlyList<EditorTabRef> Tabs { get; }
+
+    /// <summary>Which editor screens this hide applies to.</summary>
+    public CharacterEditorShow Modes { get; }
+
+    /// <summary>Short description, never empty.</summary>
+    public string DisplayName => Ok
+        ? (Tabs.Count > 0 ? $"Hide {string.Join(", ", Tabs.Select(static t => t.DisplayName))} ({Modes})" : $"Hide none ({Modes})")
+        : $"Refused: {Reason}";
+
+    /// <summary>Brings back the tabs hidden by this call (safe no-op when refused or already disposed).</summary>
+    public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+
+    /// <summary>Returns <see cref="DisplayName"/>.</summary>
+    public override string ToString() => DisplayName;
+}
+
 /// <summary>An RGBA8 bitmap drawn on a tile (<see cref="EditorTile.Image"/>) or custom tab button
 /// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18
 /// (experimental).</summary>

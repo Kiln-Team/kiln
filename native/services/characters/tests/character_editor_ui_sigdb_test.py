@@ -490,6 +490,14 @@ def exe_cases(build, path):
             self.assertEqual(raw[bar_list+0x2d:bar_list+0x37], bytes.fromhex("0f b6 f2 48 8b d9 48 83 c6 09"))
             self.assertEqual(raw[bar_list+0x331:bar_list+0x339], bytes.fromhex("48 ff c7 48 3b fe 0f 82"))
 
+            # The icon loop iterates over entries->count ([rsi+8]) dynamically (never a hardcoded 9 or 10),
+            # and the heading reads entries->data[state->current_tab] without a bounds check (so count >= 1 is required).
+            bar = self.symbols["ui/CustomizationTabBar"]["rva"]
+            self.assertEqual(raw[bar+0x340:bar+0x346], bytes.fromhex("4c 39 6e 08 0f 86"))
+            self.assertEqual(raw[bar+0x476:bar+0x47c], bytes.fromhex("48 3b 7e 08 0f 82"))
+            self.assertEqual(raw[bar+0x672:bar+0x679], bytes.fromhex("49 8b 87 c0 00 00 00"))
+            self.assertEqual(raw[bar+0x685:bar+0x688], bytes.fromhex("48 8b 06"))
+
             # The inner horizontal stack gets 10 from xmm9. The icon loop reuses xmm6 for both dimensions.
             gap = size - 0x191
             self.assertEqual(raw[gap:gap+5], bytes.fromhex("f3 44 0f 10 0d"))
