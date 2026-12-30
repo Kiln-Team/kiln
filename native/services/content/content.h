@@ -16,6 +16,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -911,6 +912,15 @@ std::vector<PackFile> recipe_room_packs();
 void nc_recipe_census(const std::vector<PackFile>& packs,
                       std::unordered_map<std::string, uint32_t>& names, std::unordered_map<uint32_t, uint32_t>& ids,
                       std::vector<recipe_room::RecipeEntry>& recipes, std::vector<recipe_room::WorkshopInfo>& workshops);
+// Protected by store_mutex. A visibility layer is keyed by the address in its workshop bucket.
+struct RecipeVisibilitySlots {
+    KilnOwner owner = 0;
+    std::set<uintptr_t> addresses;
+};
+inline RecipeVisibilitySlots recipe_visibility_slots;
+bool store_publish_recipe_map(uintptr_t values, size_t bytes, size_t stride,
+                              const std::map<uintptr_t, uintptr_t>& moved, const std::function<bool()>& publish);
+
 struct RecipeRoomOps {
     bool (*kiln_sizes)(int64_t* stride, int64_t* count, int64_t* max) = nullptr;
     uint32_t (*admitted_ui_max)() = nullptr;

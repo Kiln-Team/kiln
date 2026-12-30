@@ -461,24 +461,7 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
 }
 
 bool read_map_header(WorkshopMapIo& io, uintptr_t map_addr, MapHeader* out) {
-    if (!map_addr || !out) return false;
-    // kiln-game-value: sigdb content/hmap.* (engine HashMap<u32, T> header layout verified on all 13 builds)
-    uint8_t raw[0x58]{};
-    if (!io.read(map_addr, raw, sizeof raw)) return false;
-    // kiln-game-value: kept: engine HashMap allocator pointer at +0x00 (verified in WorkshopMapRehash across all 13 builds)
-    std::memcpy(&out->allocator, raw + 0x00, 8);
-    // kiln-game-value: sigdb content/hmap.bits
-    std::memcpy(&out->bits, raw + 0x08, 8);
-    // kiln-game-value: sigdb content/hmap.capacity
-    std::memcpy(&out->capacity, raw + 0x10, 8);
-    // kiln-game-value: sigdb content/hmap.keys
-    std::memcpy(&out->keys, raw + 0x28, 8);
-    // kiln-game-value: sigdb content/hmap.values
-    std::memcpy(&out->values, raw + 0x40, 8);
-    // kiln-game-value: kept: engine HashMap rehash threshold at +0x50 (verified in WorkshopMapRehash across all 13 builds)
-    std::memcpy(&out->threshold, raw + 0x50, 4);
-    // kiln-game-value: sigdb content/hmap.count
-    std::memcpy(&out->count, raw + 0x54, 4);
+    if (!map_addr || !out || !io.read(map_addr, out, sizeof *out)) return false;
     return out->capacity != 0 && is_power_of_two(out->capacity) && out->capacity <= kMaxMapBuckets &&
            out->bits != 0 && out->keys != 0 && out->values != 0 && out->count <= out->capacity;
 }
@@ -957,6 +940,16 @@ bool verify_rehash_matches_sizes(Code& code, const rl::Sizes& sizes, std::string
         if (why) *why = "invalid workshop list sizes";
         return false;
     }
+    // kiln-game-value: sigdb content/WorkshopMapRehash and content/WorkshopMapRelease, 13 archives.
+    uintptr_t rehash = 0, release = 0;
+    if (!code.symbol("content/WorkshopMapRehash", &rehash) ||
+        !code.symbol("content/WorkshopMapRelease", &release) ||
+        !matches_bytes(code, rehash, {0x40, 0x55, 0x57, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xb9, 0x48, 0x81, 0xec}) ||
+        !matches_bytes(code, release, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20}) ||
+        !matches_bytes(code, release + 20, {0x39, 0x71, 0x54, 0x74, 0x03, 0x89, 0x71, 0x54, 0x48, 0x8b, 0x51, 0x08})) {
+        if (why) *why = "workshop map rehash or release entry changed";
+        return false;
+    }
     // Check the same instructions as startup, including both sides of each migration.
     ListLayout live{};
     live.ws_stride = static_cast<uint32_t>(sizes.stride);
@@ -1059,21 +1052,26 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
                 std::to_string(eff_max) + ")";
         return r;
     }
-    uint64_t new_val_bytes = 0;
-    if (!checked_mul(hsr.buckets, static_cast<uint64_t>(sizes.stride), &new_val_bytes) ||
-        (memory_budget_bytes > 0 && new_val_bytes > memory_budget_bytes)) {
+    // The live map, private clone and candidate coexist during engine migration.
+    const uint64_t stride = static_cast<uint64_t>(sizes.stride);
+    const auto bytes = [stride](uint64_t n) { return n * (stride + 4) + ((n + 63) / 64) * 8; };
+    const uint64_t peak_bytes = 2 * bytes(hdr.capacity) + bytes(hsr.buckets);
+    if (memory_budget_bytes && peak_bytes > memory_budget_bytes) {
         r.status = GrowStatus::ExceedsMax;
-        r.why = "workshop map growth to " + std::to_string(hsr.buckets) + " buckets (" +
-                std::to_string(new_val_bytes) + " B) exceeds memory budget";
+        r.why = "workshop map growth needs " + std::to_string(peak_bytes) + " B during migration";
+        return r;
+    }
+    if (hdr.threshold != hdr.capacity / 2 || hdr.key_bytes != hdr.capacity * 4 ||
+        hdr.value_bytes != hdr.capacity * stride) {
+        r.status = GrowStatus::Unreadable;
+        r.why = "workshop map backing disagrees with its capacity or live stride";
         return r;
     }
 
-    // Snapshot every occupied entry BEFORE calling WorkshopMapRehash so we can verify every probe afterwards.
     struct SavedEntry {
         uint32_t key = 0;
         uint16_t count = 0;
-        uint64_t first_ptr = 0;
-        uint64_t last_ptr = 0;
+        uintptr_t values = 0;
     };
     std::vector<SavedEntry> saved;
     saved.reserve(hdr.count);
@@ -1095,14 +1093,7 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
             r.why = "occupied workshop map slot unreadable or count past limit before rehash";
             return r;
         }
-        if (se.count > 0) {
-            if (!io.read(arr, &se.first_ptr, 8) ||
-                !io.read(arr + static_cast<uint64_t>(se.count - 1u) * 8u, &se.last_ptr, 8)) {
-                r.status = GrowStatus::Unreadable;
-                r.why = "occupied workshop list pointers unreadable before rehash";
-                return r;
-            }
-        }
+        se.values = arr;
         saved.push_back(se);
     }
     if (saved.size() != hdr.count) {
@@ -1113,7 +1104,8 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
     }
 
     // Invoke the engine's own WorkshopMapRehash(map, target_buckets) in the world's exclusive phase.
-    if (!io.call_rehash(map_addr, hsr.buckets)) {
+    const uintptr_t staged = io.stage_rehash(hdr, hsr.buckets);
+    if (!staged || staged == map_addr) {
         r.status = GrowStatus::RehashFailed;
         r.why = "engine WorkshopMapRehash to " + std::to_string(hsr.buckets) + " buckets failed";
         return r;
@@ -1121,7 +1113,9 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
 
     // Verify the rehashed map: header, vacant bitset masks, and exact linear-probe lookup of every old entry.
     MapHeader after{};
-    if (!read_map_header(io, map_addr, &after) || after.capacity < hsr.buckets || after.count != hdr.count ||
+    if (!read_map_header(io, staged, &after) || after.capacity != hsr.buckets || after.count != hdr.count ||
+        after.allocator != hdr.allocator || after.keys == hdr.keys || after.values == hdr.values || after.bits == hdr.bits ||
+        after.key_bytes != after.capacity * 4 || after.value_bytes != after.capacity * stride ||
         after.threshold != after.capacity / 2) {
         r.status = GrowStatus::VerifyFailed;
         r.why = "post-rehash workshop map header verification failed";
@@ -1157,6 +1151,7 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
 
     // Probe every saved entry in the new table using the game's exact linear probe sequence.
     const uint64_t mask = after.capacity - 1u;
+    std::map<uintptr_t, uintptr_t> moved;
     for (const SavedEntry& se : saved) {
         uint64_t slot = static_cast<uint64_t>(se.key) & mask;
         bool matched = false;
@@ -1167,12 +1162,15 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
             if (k == se.key) {
                 const uintptr_t arr = after.values + slot * static_cast<uint64_t>(sizes.stride);
                 uint16_t cnt = 0;
-                uint64_t first = 0, last = 0;
-                if (io.read(arr + static_cast<uint64_t>(sizes.count), &cnt, 2) && cnt == se.count &&
-                    (cnt == 0 ||
-                     (io.read(arr, &first, 8) && first == se.first_ptr &&
-                      io.read(arr + static_cast<uint64_t>(cnt - 1u) * 8u, &last, 8) && last == se.last_ptr))) {
-                    matched = true;
+                matched = io.read(arr + static_cast<uint64_t>(sizes.count), &cnt, 2) && cnt == se.count;
+                // The old map is still live. Check the middle of long lists as well as both ends.
+                uint8_t old_chunk[512], new_chunk[512];
+                moved.emplace(se.values, arr);
+                const size_t bytes_in_use = static_cast<size_t>(cnt) * 8;
+                for (size_t i = 0; matched && i < bytes_in_use; i += sizeof old_chunk) {
+                    const size_t n = std::min(sizeof old_chunk, bytes_in_use - i);
+                    matched = io.read(se.values + i, old_chunk, n) && io.read(arr + i, new_chunk, n) &&
+                              std::memcmp(old_chunk, new_chunk, n) == 0;
                 }
                 break;
             }
@@ -1186,6 +1184,11 @@ GrowResult grow_workshop_map(WorkshopMapIo& io, uintptr_t map_addr, const rl::Si
         ++r.entries_verified;
     }
 
+    if (!io.publish(map_addr, hdr, moved)) {
+        r.status = GrowStatus::VerifyFailed;
+        r.why = "workshop map changed before the verified copy could be installed";
+        return r;
+    }
     r.status = GrowStatus::Rehashed;
     r.new_capacity = after.capacity;
     return r;

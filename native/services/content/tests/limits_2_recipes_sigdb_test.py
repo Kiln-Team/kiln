@@ -261,6 +261,14 @@ def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records, la
         check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want}")
 
     # Verify WorkshopMapInitSite growth=1 and request=0x40
+    release = syms["content/WorkshopMapRelease"]["rva"]
+    rehash = syms["content/WorkshopMapRehash"]["rva"]
+    check(img.img[release:release+32] == bytes.fromhex(
+            "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 33 f6 48 8b d9 39 71 54 74 03 89 71 54 48 8b 51 08")
+          and img.img[release+0x7a:release+0x80] == bytes.fromhex("48 89 33 89 73 50"),
+          f"{side} {steam}: WorkshopMapRelease clears count, storage, allocator and threshold")
+    check(img.img[rehash:rehash+17] == bytes.fromhex("40 55 57 41 57 48 8d 6c 24 b9 48 81 ec 90 00 00 00"),
+          f"{side} {steam}: WorkshopMapRehash entry")
     ws_init = syms["content/WorkshopMapInitSite"]["rva"]
     check(bytes(img.img[ws_init:ws_init + 3]) == b"\x41\xb1\x01", f"{side} {steam}: WorkshopMapInitSite growth=1")
     check(struct.unpack_from("<I", img.img, ws_init + 10)[0] == 0x40, f"{side} {steam}: WorkshopMapInitSite req=0x40")

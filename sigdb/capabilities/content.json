@@ -854,7 +854,8 @@
           "what": "the workshop ID map's initial bucket request in RecipeFinishLoading when staged workshops exceed 64, and checked live WorkshopMapRehash calls in exclusive world-load phases when direct Kiln additions pass the three-quarter ceiling",
           "via": [
             "content/WorkshopMapInitSite",
-            "content/WorkshopMapRehash"
+            "content/WorkshopMapRehash",
+            "content/WorkshopMapRelease"
           ],
           "constants": [
             "content/recipes.workshops",

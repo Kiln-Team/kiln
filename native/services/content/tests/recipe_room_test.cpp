@@ -26,6 +26,7 @@
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -99,6 +100,9 @@ struct SyntheticImage final : public Code {
         consts["content/recipes.ws_init_req"] = kStockMapRequest;
 
         size_t cur = 0x100;
+        emit("content/WorkshopMapRehash", {0x40, 0x55, 0x57, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xb9, 0x48, 0x81, 0xec}, &cur);
+        emit("content/WorkshopMapRelease", {0x48, 0x89, 0x5c, 0x24, 8, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20,
+                                            0x33, 0xf6, 0x48, 0x8b, 0xd9, 0x39, 0x71, 0x54, 0x74, 3, 0x89, 0x71, 0x54, 0x48, 0x8b, 0x51, 8}, &cur);
 
         // WorkshopMapInitSite: 41 B1 01 4C 89 6C 24 60 41 B8 <u32 0x40>
         {
@@ -475,18 +479,10 @@ struct SyntheticImage final : public Code {
 // =============================================================================
 struct FakeWorkshopMap final : public WorkshopMapIo {
     ListLayout layout{};
-    struct Header {
-        uintptr_t allocator = 0xDEADBEEFull;
-        uintptr_t bits = 0;
-        uint64_t capacity = 0;
-        uintptr_t pad18 = 0, pad20 = 0;
-        uintptr_t keys = 0;
-        uintptr_t pad30 = 0, pad38 = 0;
-        uintptr_t values = 0;
-        uintptr_t pad48 = 0;
-        uint32_t threshold = 0;
-        uint32_t count = 0;
-    } hdr{};
+    MapHeader hdr{};
+    std::unique_ptr<FakeWorkshopMap> staged;
+    bool corrupt_middle = false;
+    bool refuse_publish = false;
 
     std::vector<uint64_t> bits_buf;
     std::vector<uint32_t> keys_buf;
@@ -507,6 +503,9 @@ struct FakeWorkshopMap final : public WorkshopMapIo {
         vals_buf.assign(cap * layout.ws_stride, 0);
         hdr.bits = reinterpret_cast<uintptr_t>(bits_buf.data());
         hdr.capacity = cap;
+        hdr.allocator = 0xDEADBEEFull;
+        hdr.key_bytes = cap * 4;
+        hdr.value_bytes = cap * layout.ws_stride;
         hdr.keys = reinterpret_cast<uintptr_t>(keys_buf.data());
         hdr.values = reinterpret_cast<uintptr_t>(vals_buf.data());
         hdr.threshold = static_cast<uint32_t>(cap / 2);
@@ -541,49 +540,40 @@ struct FakeWorkshopMap final : public WorkshopMapIo {
         return true;
     }
 
-    bool call_rehash(uintptr_t addr, uint64_t new_buckets) override {
-        if (addr != map_addr() || fail_rehash) return false;
-        std::vector<uint64_t> nb((new_buckets + 63u) / 64u, 0);
-        std::vector<uint32_t> nk(new_buckets, 0);
-        std::vector<uint8_t> nv(new_buckets * layout.ws_stride, 0);
-        const uint64_t mask = new_buckets - 1u;
-        uint32_t moved = 0;
+    uintptr_t stage_rehash(const MapHeader&, uint64_t new_buckets) override {
+        if (fail_rehash) return 0;
+        staged = std::make_unique<FakeWorkshopMap>(layout, new_buckets);
         for (uint64_t s = 0; s < hdr.capacity; ++s) {
             if (((bits_buf[s >> 6] >> (s & 63u)) & 1u) == 0) continue;
-            if (drop_one_entry_on_rehash && moved == 0) {
-                ++moved;
+            if (drop_one_entry_on_rehash && !staged->hdr.count) {
+                drop_one_entry_on_rehash = false;
                 continue;
             }
-            const uint32_t key = keys_buf[s];
-            uint64_t dst = key & mask;
-            while (((nb[dst >> 6] >> (dst & 63u)) & 1u) != 0) dst = (dst + 1u) & mask;
-            nb[dst >> 6] |= (uint64_t{1} << (dst & 63u));
-            nk[dst] = key;
-            const uint8_t* src_arr = vals_buf.data() + s * layout.ws_stride;
-            uint8_t* dst_arr = nv.data() + dst * layout.ws_stride;
+            const auto* arr = vals_buf.data() + s * layout.ws_stride;
             uint16_t cnt = 0;
-            std::memcpy(&cnt, src_arr + layout.ws_count, 2);
-            if (cnt > 0) std::memcpy(dst_arr, src_arr, static_cast<size_t>(cnt) * 8u);
-            std::memcpy(dst_arr + layout.ws_count, &cnt, 2);
-            ++moved;
+            std::memcpy(&cnt, arr + layout.ws_count, 2);
+            std::vector<uint64_t> ptrs(cnt);
+            if (cnt) std::memcpy(ptrs.data(), arr, static_cast<size_t>(cnt) * 8);
+            if (corrupt_middle && cnt >= 3) ptrs[cnt / 2] ^= 1;
+            if (!staged->insert_workshop(keys_buf[s], ptrs)) return 0;
         }
+        // Keep the reported count constant even if migration lost a key.
+        staged->hdr.count = hdr.count;
         if (corrupt_vacant_bit) {
-            // Flip an unoccupied slot's occupancy bit to simulate a dirty vacant bitset.
-            for (uint64_t s = 0; s < new_buckets; ++s) {
-                if (((nb[s >> 6] >> (s & 63u)) & 1u) == 0) {
-                    nb[s >> 6] |= (uint64_t{1} << (s & 63u));
-                    break;
-                }
+            for (auto& word : staged->bits_buf) {
+                if (~word) { word |= word + 1; break; }
             }
         }
-        bits_buf = std::move(nb);
-        keys_buf = std::move(nk);
-        vals_buf = std::move(nv);
-        hdr.bits = reinterpret_cast<uintptr_t>(bits_buf.data());
-        hdr.capacity = new_buckets;
-        hdr.keys = reinterpret_cast<uintptr_t>(keys_buf.data());
-        hdr.values = reinterpret_cast<uintptr_t>(vals_buf.data());
-        hdr.threshold = static_cast<uint32_t>(new_buckets / 2);
+        return staged->map_addr();
+    }
+    bool publish(uintptr_t addr, const MapHeader& original, const std::map<uintptr_t, uintptr_t>& moved) override {
+        check(moved.size() == hdr.count, "publication includes a destination for every old workshop");
+        if (refuse_publish || addr != map_addr() || std::memcmp(&original, &hdr, sizeof hdr)) return false;
+        std::swap(hdr, staged->hdr);
+        bits_buf.swap(staged->bits_buf);
+        keys_buf.swap(staged->keys_buf);
+        vals_buf.swap(staged->vals_buf);
+        staged.reset();
         return true;
     }
 };
@@ -1060,6 +1050,20 @@ void test_workshop_map_95_96_97_and_forced_rehash() {
               "failed rehash preserves old map header");
     }
 
+    for (int fault : {0, 1, 2}) {
+        ListLayout l{};
+        FakeWorkshopMap map(l, 128);
+        for (uint32_t w = 1; w <= 96; ++w) map.insert_workshop(w, {1, w + 2u, 100});
+        const auto original = map.hdr;
+        const auto values = map.vals_buf;
+        map.corrupt_middle = fault == 0;
+        map.refuse_publish = fault == 1;
+        const auto result = grow_workshop_map(map, map.map_addr(), l.ws_sizes(), 1, kMaxMapBuckets,
+                                              fault == 2 ? 256 * kStockWsStride : kDefaultMemoryBudgetBytes);
+        check(result.status == (fault == 2 ? GrowStatus::ExceedsMax : GrowStatus::VerifyFailed) &&
+                  !std::memcmp(&original, &map.hdr, sizeof original) && values == map.vals_buf,
+              "a corrupt middle pointer, stale header or insufficient peak budget leaves the live table untouched");
+    }
     // Dirty vacant bitset caught by post-rehash verification
     {
         ListLayout l{};
@@ -1068,7 +1072,7 @@ void test_workshop_map_95_96_97_and_forced_rehash() {
         for (uint32_t w = 1; w <= 96; ++w) fmap.insert_workshop(w, {0x1000ull + w});
         fmap.corrupt_vacant_bit = true;
         const GrowResult gr = grow_workshop_map(fmap, fmap.map_addr(), l.ws_sizes(), 1);
-        check(gr.status == GrowStatus::VerifyFailed, "dirty post-rehash vacant bitset caught");
+        check(gr.status == GrowStatus::VerifyFailed && fmap.hdr.capacity == 128, "dirty post-rehash vacant bitset caught");
     }
 
     // Missing migrated entry caught by post-rehash linear-probe verification

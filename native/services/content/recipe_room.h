@@ -282,17 +282,28 @@ struct MapHeader {
     uintptr_t allocator = 0;   // +0x00
     uintptr_t bits = 0;        // +0x08
     uint64_t capacity = 0;     // +0x10
+    uintptr_t bit_allocator = 0, key_allocator = 0;
     uintptr_t keys = 0;        // +0x28
+    uint64_t key_bytes = 0;
+    uintptr_t value_allocator = 0;
     uintptr_t values = 0;      // +0x40
+    uint64_t value_bytes = 0;
     uint32_t threshold = 0;    // +0x50
     uint32_t count = 0;        // +0x54
 };
 
-// Abstract memory + rehash interface for host testing and live runtime.
+// kiln-game-value: sigdb content/hmap.* and WorkshopMapRehashAlloc on all 13 archives.
+static_assert(sizeof(MapHeader) == 0x58 && offsetof(MapHeader, keys) == 0x28 &&
+              offsetof(MapHeader, values) == 0x40 && offsetof(MapHeader, count) == 0x54);
+
+// The engine consumes its input. Stage against private storage, then swap ownership
+// only after verification. The implementation releases whichever storage it retains.
 class WorkshopMapIo {
 public:
     virtual bool read(uintptr_t addr, void* out, size_t n) = 0;
-    virtual bool call_rehash(uintptr_t map_addr, uint64_t new_buckets) = 0;
+    virtual uintptr_t stage_rehash(const MapHeader& original, uint64_t new_buckets) = 0;
+    virtual bool publish(uintptr_t map_addr, const MapHeader& original,
+                         const std::map<uintptr_t, uintptr_t>& moved) = 0;
 
 protected:
     ~WorkshopMapIo() = default;

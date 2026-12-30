@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder definitions (runtime coordinator for workshop recipe lists, client UI unlocked recipe lists, and workshop map; writes via recipe_room.cpp PatchGroup and checked live WorkshopMapRehash)
-// gate: raw-function mid-hook on content/UnlockedRecipeUpdateDone (installed only when client UI lists expand past stock) and SEH-guarded call to content/WorkshopMapRehash (only after live operand verification)
+// gate: raw-function mid-hook on content/UnlockedRecipeUpdateDone (installed only when client UI lists expand past stock) and SEH-guarded calls to content/WorkshopMapRehash and content/WorkshopMapRelease for verified private map growth
 #include "recipe_room_runtime.h"
 
 #include <windows.h>
@@ -115,7 +115,7 @@ bool g_map_qualified = false;
 bool g_ws_qualified = false;
 bool g_ui_qualified = false;
 
-uintptr_t g_rehash_rva = 0;
+uintptr_t g_rehash_rva = 0, g_release_rva = 0;
 uintptr_t g_uru_done_rva = 0;
 uintptr_t g_hand_rst_rva = 0;
 uintptr_t g_hand_lea_rva = 0;
@@ -134,7 +134,7 @@ ListLayout g_hook_layout{};
 #if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
 __declspec(noinline)
 #endif
-bool write_inline_hand_seh(uintptr_t dst, const uint8_t* src, size_t n) {
+bool write_bytes_seh(uintptr_t dst, const void* src, size_t n) {
     __try {
         std::memcpy(reinterpret_cast<void*>(dst), src, n);
         return true;
@@ -151,7 +151,7 @@ void on_uru_done(KilnRegisters& r) {
     uint8_t mirror[kStockUiStride]{};
     if (!kc::rd(inline_at, mirror, sizeof mirror)) return;
     if (!sync_hand_list_to_inline(hand, g_hook_layout, mirror)) return;
-    (void)write_inline_hand_seh(inline_at, mirror, sizeof mirror);
+    (void)write_bytes_seh(inline_at, mirror, sizeof mirror);
 }
 
 // SEH-guarded call to engine WorkshopMapRehash(map_addr, target_buckets).
@@ -167,16 +167,63 @@ bool call_rehash_seh(uintptr_t fn_addr, uintptr_t map_addr, uint64_t new_buckets
     }
 }
 
+#if defined(_MSC_VER) || (defined(__clang__) && defined(_WIN32))
+__declspec(noinline)
+#endif
+bool release_map_seh(MapHeader* map) {
+    using Release = void(__fastcall*)(MapHeader*);
+    __try {
+        reinterpret_cast<Release>(g_release_rva)(map);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 class LiveMapIo final : public WorkshopMapIo {
+    MapHeader private_map{};
+
 public:
-    explicit LiveMapIo(uintptr_t rehash_fn) : rehash_fn_(rehash_fn) {}
+    ~LiveMapIo() {
+        if ((private_map.bits || private_map.keys || private_map.values) && !release_map_seh(&private_map))
+            LOGE("recipe room: engine failed to release retired workshop map");
+    }
     bool read(uintptr_t addr, void* out, size_t n) override { return kc::rd(addr, out, n); }
-    bool call_rehash(uintptr_t map_addr, uint64_t new_buckets) override {
-        return rehash_fn_ != 0 && call_rehash_seh(rehash_fn_, map_addr, new_buckets);
+
+    uintptr_t stage_rehash(const MapHeader& src, uint64_t new_buckets) override {
+        // With count zero the engine allocates empty storage. With nonzero count it migrates
+        // and frees the input, so give it a complete engine-owned copy, never a borrowed header.
+        const auto at = reinterpret_cast<uintptr_t>(&private_map);
+        private_map.allocator = src.allocator;
+        if (!call_rehash_seh(g_rehash_rva, at, src.capacity) ||
+            private_map.capacity != src.capacity || private_map.key_bytes != src.key_bytes ||
+            private_map.value_bytes != src.value_bytes || !private_map.bits || !private_map.keys || !private_map.values ||
+            !read(src.bits, reinterpret_cast<void*>(private_map.bits), ((src.capacity + 63) / 64) * 8) ||
+            !read(src.keys, reinterpret_cast<void*>(private_map.keys), src.key_bytes) ||
+            !read(src.values, reinterpret_cast<void*>(private_map.values), src.value_bytes)) return 0;
+        private_map.count = src.count;
+        return call_rehash_seh(g_rehash_rva, at, new_buckets) ? at : 0;
+    }
+
+    bool publish(uintptr_t addr, const MapHeader& original, const std::map<uintptr_t, uintptr_t>& moved) override {
+        return store_publish_recipe_map(original.values, original.value_bytes, original.value_bytes / original.capacity,
+                                        moved, [&] { return swap_header(addr, original); });
     }
 
 private:
-    uintptr_t rehash_fn_;
+    bool swap_header(uintptr_t addr, const MapHeader& original) {
+        MapHeader live{};
+        if (!read(addr, &live, sizeof live) || std::memcmp(&live, &original, sizeof live)) return false;
+        if (!write_bytes_seh(addr, &private_map, sizeof private_map)) {
+            if (!write_bytes_seh(addr, &original, sizeof original)) {
+                // Never free potentially live buckets after an unrecoverable header write fault.
+                private_map = {};
+            }
+            return false;
+        }
+        private_map = original;
+        return true;
+    }
 };
 
 // ---- Pre-construction census: served archive + staged definitions + data packs ----
@@ -562,7 +609,7 @@ uint32_t rt_admitted_ui_max() {
 }
 
 bool rt_can_grow_workshop_map() {
-    return g_map_qualified && g_ws_qualified && g_rehash_rva &&
+    return g_map_qualified && g_ws_qualified && g_rehash_rva && g_release_rva &&
            (!g_is_client || (g_installed.load(std::memory_order_acquire) && g_tx_state.enable_ui_map_growth));
 }
 
@@ -570,6 +617,10 @@ bool rt_grow_workshop_map(uintptr_t map_addr, int64_t stride, int64_t count, int
                           std::string* why) {
     const auto* api = g_rt_api;
     const auto owner = g_rt_owner;
+    if (store_locked_here()) {
+        if (why) *why = "workshop map growth requires an exclusive world Pre outside the content store";
+        return false;
+    }
     if (!rt_can_grow_workshop_map()) {
         if (why) *why = "workshop map live growth is not qualified on this build";
         return false;
@@ -578,7 +629,7 @@ bool rt_grow_workshop_map(uintptr_t map_addr, int64_t stride, int64_t count, int
     LiveCode code(api, owner);
     if (!verify_rehash_matches_sizes(code, sizes, why)) return false;
 
-    LiveMapIo io(g_rehash_rva);
+    LiveMapIo io;
     const GrowResult gr = grow_workshop_map(io, map_addr, sizes, batch_add, kMaxMapBuckets, kDefaultMemoryBudgetBytes);
     if (gr.status == GrowStatus::AlreadyFits) return true;
     if (gr.status != GrowStatus::Rehashed) {
@@ -644,6 +695,7 @@ void boot(const KilnApi* api, KilnOwner owner) {
 
     LiveCode code(api, owner);
     (void)code.symbol("content/WorkshopMapRehash", &g_rehash_rva);
+    (void)code.symbol("content/WorkshopMapRelease", &g_release_rva);
     if (g_is_client) {
         (void)code.symbol("content/UnlockedRecipeUpdateDone", &g_uru_done_rva);
         (void)code.symbol("content/UruHandResetSite", &g_hand_rst_rva);

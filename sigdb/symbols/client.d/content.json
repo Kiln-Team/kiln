@@ -792,6 +792,8 @@
         "content/WorkshopMapRehash",
         "@content/WorkshopMapRehash.helpers",
         "content/WorkshopMapRehashAlloc",
+        "@content/WorkshopMapRehashAlloc.release",
+        "content/WorkshopMapRelease",
         "content/WorkshopMapMigrate"
       ],
       "constants": [

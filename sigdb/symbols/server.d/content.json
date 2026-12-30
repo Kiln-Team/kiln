@@ -282,6 +282,18 @@
         }
       ]
     },
+    "@content/WorkshopMapRehashAlloc.release": {
+      "comment": "The allocator resets a prior 0x58-byte workshop map before reuse. Release the private copy or retired map with the same helper.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapRehashAlloc",
+            "size": 64
+          },
+          "pattern": "48 8B F2 48 8B D9 E8 {content/WorkshopMapRelease:rel32} 41 BA 10 00 00 00"
+        }
+      ]
+    },
     "content/WorkshopMapRehashStrideSite": {
       "find": [
         {
@@ -662,6 +674,8 @@
         "content/WorkshopMapRehash",
         "@content/WorkshopMapRehash.helpers",
         "content/WorkshopMapRehashAlloc",
+        "@content/WorkshopMapRehashAlloc.release",
+        "content/WorkshopMapRelease",
         "content/WorkshopMapMigrate"
       ],
       "constants": [

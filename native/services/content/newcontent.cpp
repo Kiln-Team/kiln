@@ -437,15 +437,12 @@ rl::List ws_list(uintptr_t rreg, uint32_t workshop, uintptr_t arr, const rl::Siz
     return list;
 }
 
-bool drop_visibility_for_rehash(uintptr_t values_lo, uintptr_t values_hi);
-void reapply_visibility_after_rehash();
-
 // The list of a workshop the game's data doesn't know: a new entry of the workshop map. The game reserves it once at load
 // (0x923700: 0x40 asked, so 0x80 slots of keys and values, 46 taken) and never inserts after that, so its threshold of half
 // the slots doesn't apply here. A quarter stays free so that a lookup, which stops at the first clear bit, stays short.
 // When direct Kiln additions pass the three-quarter ceiling, grow via the engine's checked WorkshopMapRehash in the
 // world's exclusive phase (recipe_room_runtime.cpp) and re-read map_view without caching any bucket pointer across rehash.
-uintptr_t ws_create(uintptr_t rreg, uint32_t workshop, const rl::Sizes& sizes, std::string* why) {
+uintptr_t ws_create(uintptr_t rreg, uint32_t workshop, const rl::Sizes& sizes, std::string* why, uint64_t batch = 0) {
     const uintptr_t map = rreg + N.ws_map;
     MapView m;
     if (!map_view(map, &m)) {
@@ -462,33 +459,13 @@ uintptr_t ws_create(uintptr_t rreg, uint32_t workshop, const rl::Sizes& sizes, s
         return reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(s) * static_cast<uintptr_t>(sizes.stride);
     }
     if (!recipe_room::fits_direct_three_quarters(m.count, 1, m.cap)) {
-        if (g_recipe_room_ops && g_recipe_room_ops->grow_workshop_map) {
-            const uintptr_t old_lo = reinterpret_cast<uintptr_t>(m.values);
-            const uintptr_t old_hi = old_lo + static_cast<uintptr_t>(m.cap) * static_cast<uintptr_t>(sizes.stride);
-            const bool dropped_vis = drop_visibility_for_rehash(old_lo, old_hi);
-            std::string grow_why;
-            const bool grown = g_recipe_room_ops->grow_workshop_map(map, sizes.stride, sizes.count, sizes.max, 1, &grow_why);
-            if (!map_view(map, &m)) {
-                if (dropped_vis) reapply_visibility_after_rehash();
+        if (batch && g_recipe_room_ops && g_recipe_room_ops->grow_workshop_map) {
+            if (!g_recipe_room_ops->grow_workshop_map(map, sizes.stride, sizes.count, sizes.max, batch, why)) return 0;
+            if (!map_view(map, &m) || (s = map_slot(m, workshop, &found)) < 0) {
                 *why = "the workshop map is not readable after growth";
                 return 0;
             }
-            if (dropped_vis) reapply_visibility_after_rehash();
-            if (!grown) {
-                *why = grow_why.empty()
-                           ? ("the game has room for " + std::to_string(m.cap * 3 / 4) + " workshops, and all " +
-                              std::to_string(m.count) + " are taken")
-                           : grow_why;
-                return 0;
-            }
-            s = map_slot(m, workshop, &found);
-            if (s < 0) {
-                *why = "the workshop map is full";
-                return 0;
-            }
-            if (found) {
-                return reinterpret_cast<uintptr_t>(m.values) + static_cast<uintptr_t>(s) * static_cast<uintptr_t>(sizes.stride);
-            }
+            if (found) return reinterpret_cast<uintptr_t>(m.values) + s * sizes.stride;
         }
         if (!recipe_room::fits_direct_three_quarters(m.count, 1, m.cap)) {
             *why = "the game has room for " + std::to_string(m.cap * 3 / 4) + " workshops, and all " + std::to_string(m.count) + " are taken";
@@ -2553,12 +2530,12 @@ void wr_add(WorldState& ws, uint32_t kind, uintptr_t world, uint32_t wid, const 
 
 std::atomic<bool> g_any_kitbash_retry{false};  // lock-free hint so retry_kitbash skips store_mutex when idle
 
-bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work = nullptr, bool try_only = false);
+bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work = nullptr, bool try_only = false, bool pre = false);
 // Inserts every definition into `world`'s registries (its thread). Returns true when everything is settled. A required boot mod's
 // definition that did not register stops the start afterwards (boot_late_check).
-bool sync_world(uint32_t kind, uintptr_t world, bool try_only = false) {
+bool sync_world(uint32_t kind, uintptr_t world, bool try_only = false, bool pre = false) {
     bool did_work = false;
-    const bool settled = sync_world_pass(kind, world, &did_work, try_only);
+    const bool settled = sync_world_pass(kind, world, &did_work, try_only, pre);
     if (did_work) boot_late_check();
     return settled;
 }
@@ -2569,7 +2546,7 @@ void game_texts_stop(WorldState& ws);
 
 constexpr uint8_t kIdentityWaits = 4;
 
-bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_only) {
+bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_only, bool pre) {
     if (!N.on || !world || kind >= KILN_WORLD_KINDS || kind == KILN_WORLD_PREDICTION) return false;
     PhaseTimer pt(PH_SYNC);
     KilnSessionInfo si{};
@@ -2828,6 +2805,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             // (client) UI list capacity BEFORE mutating any map so a failed recipe leaves ZERO ID-only entry,
             // ZERO menu reference, and ZERO unlock record behind.
             const rl::Sizes& sizes = list_sizes(ws);
+            uint64_t batch = 0;
             if (need_id_put || (want && !already_listed_same_ptr)) {
                 recipe_room::RecipeAdmitInput admit{};
                 admit.recipe_id = d.id;
@@ -2877,6 +2855,26 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                     }
                 }
                 const recipe_room::RecipeAdmitResult ar = recipe_room::check_recipe_admission(admit);
+                if (ar.need_workshop_grow && ar.admit) {
+                    // A definition callback, early bind or reload may be nested inside another
+                    // reader. Leave the version pending until this world's exclusive Pre.
+                    if (!pre) {
+                        settled = false;
+                        continue;
+                    }
+                    // Only a crossing pays for a scan. Reserve for every remaining distinct
+                    // new workshop before taking any pointer into the replacement buckets.
+                    std::set<uint32_t> pending{wid};
+                    for (const auto& next : defs) {
+                        if (next->kind != KILN_CONTENT_RECIPES || next->orphan || next->at <= d.at ||
+                            !next->station.starts_with("workshop:")) continue;
+                        uint8_t guid[16];
+                        if (!guid_parse(lower(next->station.substr(9)), guid)) continue;
+                        const uint32_t id = fnv1a(guid, 16);
+                        if (!ws_array(ws.rreg, id, sizes)) pending.insert(id);
+                    }
+                    batch = pending.size();
+                }
                 if (!ar.admit) {
                     if (g_recipe_room_ops && g_recipe_room_ops->note_runtime_overflow &&
                         (admit.workshop_list_count >= admit.workshop_list_max ||
@@ -2900,7 +2898,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::string why;
                 uintptr_t arr = ws_array(ws.rreg, wid, sizes);
                 if (!arr && d.station.rfind("workshop:", 0) == 0) {
-                    arr = ws_create(ws.rreg, wid, sizes, &why);
+                    arr = ws_create(ws.rreg, wid, sizes, &why, batch);
                     if (!arr) {
                         fail_once(ws, kind, d, why);
                         continue;
@@ -3778,7 +3776,7 @@ pre_parts::Part g_part_sync{"kiln.content: new content world sync"}, g_part_owne
 void world_tick(uint32_t kind, uintptr_t world, uint64_t step) {
     if (!world) return;
     pre_parts::Laps laps;
-    sync_world(kind, world);
+    sync_world(kind, world, false, true);
     laps.lap(g_part_sync);
     if (step % 25 == 24) probe_owners(kind);
     laps.lap(g_part_owners);
@@ -5140,7 +5138,7 @@ void KILN_CALL on_client_pre(const KilnTickInfo* t, void*) {
     if (!w) return;
     client_diag(w);
     // Defer client-side store_mutex() work by 1 frame via try_lock if the server or a job thread holds store_mutex().
-    sync_world(KILN_WORLD_CLIENT, w, true);
+    sync_world(KILN_WORLD_CLIENT, w, true, true);
     game_texts_sync(KILN_WORLD_CLIENT, g_ws[KILN_WORLD_CLIENT], true);
     item_names_step(w);  // item_name()'s copy (since 0.2.0-dev.32.17): only when the items, the language or a table changed
     missing_prepare_step();  // the lacking set and the null item's copies (once a second, when the index or the registry changed)
@@ -8394,12 +8392,11 @@ bool nc_registry_game_text_support(const std::string& registry, std::string* why
 }
 
 namespace {
-KilnOwner g_visibility_owner = 0;
+auto& g_visibility_owner = recipe_visibility_slots.owner;
 std::shared_ptr<const registry::Visibility> g_pending_visibility;
-std::set<uintptr_t> g_visibility_slots;
+auto& g_visibility_slots = recipe_visibility_slots.addresses;
 uintptr_t g_visibility_world = 0;
 uint32_t g_visibility_session = 0;
-bool (*g_reapply_visibility_fn)(std::string*) = nullptr;
 }
 void nc_registry_visibility(std::shared_ptr<const registry::Visibility> visibility) {
     std::lock_guard lock(store_mutex());
@@ -8433,7 +8430,6 @@ std::string nc_registry_verify_visibility(const std::vector<uintptr_t>& unwritte
 
 bool nc_registry_apply_visibility(std::string* why) {
     std::lock_guard lock(store_mutex());
-    g_reapply_visibility_fn = &nc_registry_apply_visibility;
     const auto visibility = g_pending_visibility ? g_pending_visibility : g_visibility.load();
     if (visibility->recipes.empty()) return true;
     const uint32_t kind = active_kind();
@@ -8491,39 +8487,6 @@ bool nc_registry_apply_visibility(std::string* why) {
     }
     return true;
 }
-
-namespace {
-bool drop_visibility_for_rehash(uintptr_t values_lo, uintptr_t values_hi) {
-    std::lock_guard lock(store_mutex());
-    if (!g_visibility_owner || g_visibility_slots.empty()) return false;
-    std::vector<uintptr_t> overlap;
-    for (uintptr_t addr : g_visibility_slots) {
-        if (addr >= values_lo && addr < values_hi) overlap.push_back(addr);
-    }
-    if (overlap.empty()) return false;
-    // Revert overlapping live bytes before WorkshopMapRehash frees the old values buffer so store_flush never touches freed memory.
-    for (uintptr_t addr : overlap) {
-        store_drop(g_visibility_owner, addr);
-        g_visibility_slots.erase(addr);
-    }
-    std::string ferr;
-    store_flush(&ferr);
-    return true;
-}
-
-void reapply_visibility_after_rehash() {
-    if (!g_reapply_visibility_fn) return;
-    std::string why;
-    if (g_reapply_visibility_fn(&why)) {
-        std::string ferr;
-        std::lock_guard lock(store_mutex());
-        store_flush(&ferr);
-    } else if (!why.empty()) {
-        LOGW("new content: could not re-apply recipe visibility after workshop map rehash: %s", why.c_str());
-    }
-}
-
-}  // namespace
 
 namespace {
 // One mod's pack application (nc_pack_mark .. nc_pack_unmark, content.h): each definition the owner's packs added or
