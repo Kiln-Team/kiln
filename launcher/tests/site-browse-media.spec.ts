@@ -10,6 +10,7 @@ const video = "https://cdn.frostdev.io/im/" + "c".repeat(64);
 const id = "img_" + "a".repeat(26);
 const clip = { id, video, url, thumb: url, width: 96, height: 64, caption: "A lantern", durationMs: 600 };
 const still = { id: "img_" + "b".repeat(26), url, thumb: url, width: 96, height: 64, caption: "Still" };
+const clips = { [video]: bytes };
 const invalid = { ...clip, id: "img_" + "d".repeat(26), video: "https://untrusted.example/file.webm" };
 const path = "/browse/mod/busy-hands";
 const seed = {
@@ -17,19 +18,54 @@ const seed = {
   gallery: { "busy-hands": [clip, still, invalid] },
 };
 
-test("controlled playback in the description and the gallery, only on demand and from the gallery", async ({ page }) => {
+const state = (el: HTMLVideoElement) => ({ playing: !el.paused && el.currentTime > 0, loop: el.loop, muted: el.muted, controls: el.controls });
+const running = { playing: true, loop: true, muted: true, controls: true };
+
+test("clips play by themselves on screen, silent and in a loop, until the player pauses them", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  const tall = { ...seed, body: { "busy-hands": `![Demo](media:${id})\n\n${"Text.\n\n".repeat(60)}![Demo two](media:${id})` } };
+  const left = await open(page, { path, seed: tall, clips });
+  const players = page.getByTestId("browse-tab-about").locator("video");
+  const [first, second] = [players.first(), players.last()];
+  await expect(players).toHaveCount(2);
+  await first.scrollIntoViewIfNeeded();
+  await expect.poll(() => first.evaluate(state)).toEqual(running);
+  expect(await second.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
+  // the fixture is 0.6 s long: it still runs well after its end
+  await page.waitForTimeout(1500);
+  expect(await first.evaluate((el: HTMLVideoElement) => el.paused || el.ended)).toBe(false);
+  // off screen it rests, back on screen it goes on
+  await second.scrollIntoViewIfNeeded();
+  await expect.poll(() => second.evaluate(state)).toEqual(running);
+  await expect.poll(() => first.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
+  await first.scrollIntoViewIfNeeded();
+  await expect.poll(() => first.evaluate(state)).toEqual(running);
+  // the player's own pause stays
+  await first.evaluate((el: HTMLVideoElement) => el.pause());
+  await second.scrollIntoViewIfNeeded();
+  await expect.poll(() => second.evaluate(state)).toEqual(running);
+  await first.scrollIntoViewIfNeeded();
+  await expect.poll(() => second.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
+  expect(await first.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
+  // the viewer starts the clip it opens
+  await page.getByRole("tab", { name: /Pictures/ }).click();
+  await page.getByTestId("browse-shot").first().click();
+  await expect.poll(() => page.getByTestId("browse-viewer").locator("video").evaluate(state)).toEqual(running);
+  expect(left).toEqual([]);
+});
+
+test("with reduced motion a clip waits for Play, and only the project's own media is shown", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  const left = await open(page, { path, seed });
   let loads = 0;
-  await page.route(video, (route) => {
-    loads++;
-    return route.fulfill({ status: 200, contentType: "video/webm", body: bytes });
-  });
+  page.on("request", (r) => { if (r.url() === video) loads++; });
+  const left = await open(page, { path, seed, clips });
   const about = page.getByTestId("browse-tab-about");
   const player = about.locator("video");
   await expect(player).toHaveCount(1);
   await expect(player).toHaveAttribute("aria-label", "Demo");
   await expect(player).toHaveAttribute("preload", "none");
+  await player.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
   await expect(about).toContainText("Hidden");
   await expect(about.locator("code")).toContainText("![Code]");
   await expect(about.locator("img")).toHaveCount(1);
@@ -67,9 +103,9 @@ test("a webview without VP8 gets the poster and an explicit browser action", asy
 });
 
 test("Deck controls start both players and the description limits repeated embeds", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const repeated = Array(13).fill(`![Demo](media:${id})`).join("\n\n");
-  const left = await open(page, { path: "/deck" + path, seed: { ...seed, body: { "busy-hands": repeated } }, deck: true });
-  await page.route(video, (route) => route.fulfill({ status: 200, contentType: "video/webm", body: bytes }));
+  const left = await open(page, { path: "/deck" + path, seed: { ...seed, body: { "busy-hands": repeated } }, deck: true, clips });
   const players = page.locator(".deck-bw-text video");
   await expect(players).toHaveCount(12);
   const button = page.getByRole("button", { name: "Play clip" }).first();
@@ -92,5 +128,19 @@ test("Deck controls start both players and the description limits repeated embed
   await expect(viewer.locator("video")).toBeInViewport();
   await play.click();
   await expect.poll(() => viewer.locator("video").evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0);
+  expect(left).toEqual([]);
+});
+
+test("on the Deck a clip plays by itself and its button pauses it", async ({ page }) => {
+  const left = await open(page, { path: "/deck" + path, seed, deck: true, clips });
+  const player = page.locator(".deck-bw-text video");
+  await player.scrollIntoViewIfNeeded();
+  await expect.poll(() => player.evaluate(state)).toEqual(running);
+  const button = page.getByRole("button", { name: "Pause clip" });
+  await button.focus();
+  await press(page, "a");
+  await expect(page.getByRole("button", { name: "Play clip" })).toBeVisible();
+  await page.waitForTimeout(400);
+  expect(await player.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
   expect(left).toEqual([]);
 });

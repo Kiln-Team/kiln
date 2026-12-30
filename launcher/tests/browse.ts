@@ -8,14 +8,17 @@ interface W {
   __kilnBrowseMock: { calls: () => Call[]; set: (patch: unknown) => void };
   __kilnMock: { emit: (n: string, v: unknown) => void; opened: () => string[] };
 }
-export interface Open { path?: string; look?: "new" | "classic"; seed?: Record<string, unknown>; query?: string; deck?: boolean }
+export interface Open { path?: string; look?: "new" | "classic"; seed?: Record<string, unknown>; query?: string; deck?: boolean;
+  /** Clips the CDN serves in this test, by address. Any other request off this computer is refused. */
+  clips?: Record<string, Buffer> }
 
 /** -> what tried to leave this computer (nothing should). */
-export async function open(page: Page, { path = "/browse", look = "new", seed = {}, query = "", deck = false }: Open = {}): Promise<string[]> {
+export async function open(page: Page, { path = "/browse", look = "new", seed = {}, query = "", deck = false, clips = {} }: Open = {}): Promise<string[]> {
   const left: string[] = [];
   await page.route("**/*", (route) => {
     const url = route.request().url();
     if (/^(data:|blob:|https?:\/\/(localhost|127\.0\.0\.1)[:/])/.test(url)) return route.continue();
+    if (clips[url]) return route.fulfill({ status: 200, contentType: "video/webm", body: clips[url] });
     left.push(url);
     return route.abort();
   });

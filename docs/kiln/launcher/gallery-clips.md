@@ -1,8 +1,13 @@
 # Gallery clips
 
-In a mod's description or Pictures tab, use the player controls to start a clip. On Steam Deck you can
-use the Play and Pause buttons. Clips start muted and never play automatically. The thumbnail, card and
-banner are still images. If the system webview cannot decode VP8, use **Open clip in browser**.
+In a mod's description and in the opened picture, a clip plays by itself like a GIF: silent, in a loop and
+only while it is on screen. Pause and Play are in the player controls and, on Steam Deck, on their own button.
+What the player chose stays. With reduced motion, without a graphics card or while the window is in the background
+a clip waits for Play. The thumbnail, card and banner are still images. If the system webview cannot decode VP8,
+use **Open clip in browser**.
+
+On Linux the AppImage carries the GStreamer plugins that decode the clips (`tools/launcher/appimage-media.sh`).
+The deb and rpm use the system's: `gstreamer1.0-plugins-good`, on Fedora `gstreamer1-plugins-good`.
 
 Creators upload animated GIFs, VP8 or VP9 WebM and H.264 MP4 under **Pictures** on kiln.nexus.
 Use **Page text** to insert a processed item at the cursor, preview it and save. The site strips audio.
