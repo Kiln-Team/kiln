@@ -56,6 +56,7 @@ struct PagedPoolConfig {
     uint8_t group_index = 3;  // 2=Terrain, 3=Wall/custom non-roof, 4=Roof/custom roof, 5=Overgrowth
     std::string name;
     std::vector<uint32_t> items;  // deterministic served item order from pools.merged
+    bool shared_group_full = false;
 };
 
 struct GatherFrame {
@@ -114,7 +115,7 @@ public:
         const uint32_t psize = page_size();
         for (auto& p : pools) {
             if (p.group_index < kFirstMaterialGroup || p.group_index > kLastMaterialGroup) continue;
-            if (p.items.size() <= psize) continue;
+            if (p.items.size() <= psize && !p.shared_group_full) continue;
             groups_[p.group_index].paged = true;
             pools_.push_back(std::move(p));
         }

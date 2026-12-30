@@ -27,6 +27,7 @@
 #include "kiln_boot_collector.hpp"
 #include "merge.h"
 #include "pool_pager.h"
+#include "pool_lists.h"
 #include "pool_room.h"
 #include "pool_store.h"
 #include "preview.h"
@@ -240,68 +241,6 @@ void probe_pool_room_locked() {
         WT_W("worldtables: building material pools: keeping %u-entry baseline (%s)",
              kPoolCapacity, g_pool_room.resolved.reason.c_str());
     }
-}
-
-std::vector<pool_pager::PagedPoolConfig> extract_paged_pools(const Bytes& pools_bytes, const Layouts& L,
-                                                             const std::vector<MaterialPool>& custom_pools,
-                                                             uint32_t native_width) {
-    std::vector<pool_pager::PagedPoolConfig> out;
-    ArrayView rows;
-    if (!array_at(pools_bytes, L.pools, L.pool_stride, &rows)) return out;
-
-    uint32_t terrain_slot = UINT32_MAX, roof_slot = UINT32_MAX;
-    auto read_u32 = [&](size_t off) {
-        uint32_t v = 0;
-        std::memcpy(&v, pools_bytes.data() + off, sizeof v);
-        return v;
-    };
-    auto read_i32 = [&](size_t off) {
-        int32_t v = 0;
-        std::memcpy(&v, pools_bytes.data() + off, sizeof v);
-        return v;
-    };
-    auto pool_name = [&](size_t rec) -> std::string {
-        const int32_t rel = read_i32(rec + L.pool_name);
-        const uint32_t len = read_u32(rec + L.pool_name + 4);
-        const int64_t at = int64_t(rec + L.pool_name) + rel;
-        if (!rel || at <= 0 || static_cast<uint64_t>(at) + len > pools_bytes.size()) return {};
-        return std::string(reinterpret_cast<const char*>(pools_bytes.data() + at), len);
-    };
-
-    for (uint32_t i = 0; i < rows.count; ++i) {
-        const size_t rec = static_cast<size_t>(rows.base - pools_bytes.data()) + size_t{i} * L.pool_stride;
-        const std::string name = pool_name(rec);
-        if (name == kTerrainPool) terrain_slot = read_u32(rec + L.pool_slot);
-        else if (name == kRoofPool) roof_slot = read_u32(rec + L.pool_slot);
-    }
-
-    for (uint32_t i = 0; i < rows.count; ++i) {
-        const size_t rec = static_cast<size_t>(rows.base - pools_bytes.data()) + size_t{i} * L.pool_stride;
-        ArrayView items;
-        if (!array_at(pools_bytes, static_cast<uint32_t>(rec + L.pool_materials), 4, &items)) continue;
-        if (items.count <= native_width) continue;
-
-        pool_pager::PagedPoolConfig cfg;
-        cfg.pool_id = L.pool_id != UINT32_MAX ? read_u32(rec + L.pool_id) : 0;
-        cfg.name = pool_name(rec);
-        const uint32_t slot = read_u32(rec + L.pool_slot);
-        if (cfg.name == kTerrainPool) cfg.group_index = 2;
-        else if (cfg.name == kWallPool) cfg.group_index = 3;
-        else if (cfg.name == kRoofPool) cfg.group_index = 4;
-        else if (cfg.name == "OvergrowthMaterials") cfg.group_index = 5;
-        else {
-            auto cp = std::find_if(custom_pools.begin(), custom_pools.end(),
-                                   [&](const MaterialPool& p) { return item_id_of(p.guid) == cfg.pool_id; });
-            if (cp != custom_pools.end()) cfg.group_index = cp->roof ? 4 : 3;
-            else if (slot == terrain_slot) cfg.group_index = 2;
-            else if (slot == roof_slot) cfg.group_index = 4;
-            else cfg.group_index = 3;
-        }
-        cfg.items.resize(items.count);
-        std::memcpy(cfg.items.data(), items.base, size_t{items.count} * sizeof(uint32_t));
-        out.push_back(std::move(cfg));
-    }
-    return out;
 }
 
 void observe_pool_limits_locked() {
@@ -1452,7 +1391,7 @@ void merge_locked() {
     // publishing overridden resources so an unpaged client can never observe an oversized pool.
     // Clean / unpressured games (every pool <= g_pool_stock_capacity) arm zero hooks and allocate zero paging memory.
     if (g_client) {
-        auto paged_pools = extract_paged_pools(outputs[pools_output_idx].merged, L, g_custom_pools, g_pool_stock_capacity);
+        auto paged_pools = extract_paged_pools(outputs[pools_output_idx].merged, L, g_pool_stock_capacity);
         const bool any_over =
             std::any_of(g_pool_served.begin(), g_pool_served.end(),
                         [](const auto& kv) { return kv.second > g_pool_stock_capacity; }) ||

@@ -11,6 +11,7 @@
 
 #include "merge.h"
 #include "pool_room.h"
+#include "pool_lists.h"
 #include "terrain.h"
 
 using namespace kwt;
@@ -222,6 +223,22 @@ void test_width_64_vs_105_admission() {
     std::string why;
     check("pool_counts reads synthetic pools", pool_counts(game_pools, L, &game_counts, &why));
     check("wall=61 roof=14 terrain=56", game_counts[kWallPool] == 61 && game_counts[kRoofPool] == 14 && game_counts[kTerrainPool] == 56);
+
+    auto no_custom=L;
+    no_custom.pool_id=no_custom.pool_slot=UINT32_MAX;
+    check("optional fields missing on unpaged game", extract_paged_pools(game_pools,no_custom,64).empty());
+    for (uint32_t width : {64u,105u}) {
+        auto shared=pool_registry({{kWallPool,1,width-1},{"other:bricks",2,2},{kRoofPool,3,width}});
+        wr<uint32_t>(shared,8+24,1); // Two separate wall pools, same equipment slot.
+        auto lists=extract_paged_pools(shared,L,width);
+        pool_pager::Pager pager;
+        check("two fitting pools need one larger selector", lists.size()==2 &&
+              pager.configure(width,width,std::move(lists)) && pager.is_group_paged(3) && !pager.is_group_paged(4));
+        ArrayView second;
+        check("second list reads",array_at(shared,8+24+8,4,&second));
+        wr<uint32_t>(shared,size_t(second.base-shared.data()),0x10001);
+        check("shared item counts once, exact union needs no pager",extract_paged_pools(shared,L,width).empty());
+    }
 
     // Clean game (no mods): byte-identical at both 64 and 105.
     {
