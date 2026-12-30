@@ -392,9 +392,11 @@ sys.exit(2)
 
         # Restore known good archive in cache and write server trust file
         (self.d / "images.json").unlink()
+        archive.unlink()
         r_good = self.run_script("image.sh", KILN_IMAGE_CACHE_DIR=str(self.cache), BUILD_NONCE="good")
         self.assertEqual(0, r_good.returncode, r_good.stderr)
         good_sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+        good_id = json.loads((self.d / "images.json").read_text())[tag]["id"]
         trust_file = self.d / "trusted-shared.json"
         trust_file.write_text(json.dumps({"schema": 1, "images": {arch_name: {"sha256": good_sha, "image_id": good_id}}}))
 
