@@ -511,7 +511,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     private static byte StepOverMenuFrame(GameUiState state, HudScreen hud, bool available = true, bool hudHidden = false)
     {
         var prevHudReady = UiEngine.HudReady;
-        var prevRenderStarted = RenderDispatch.SetStartedForTests(0);
+        RenderDispatch.SetStartedForTests(0);
         var prevFrame = UiEngine.DrawContext.Frame;
         var prevGetScreen = FakeUi.FakeUiTable.Table->Base.Base.Base.GetScreen;
         var hadTypes = FakeUi.FakeUiTable.Other.TryGetValue("kiln.types", out var prevTypes);
@@ -538,7 +538,7 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
             UiHudNativePanels.SurfaceOverMenu = prevSurfaceOverMenu;
             UiNative.HudHiddenOverride = prevHudHidden;
             UiEngine.HudReady = prevHudReady;
-            RenderDispatch.SetStartedForTests(prevRenderStarted);
+            RenderDispatch.SetStartedForTests(1); // never the 0 of a process without a subscription yet: see HideHudTests.Dispose
             UiEngine.DrawContext.Frame = prevFrame;
             FakeUi.FakeUiTable.Table->Base.Base.Base.GetScreen = prevGetScreen;
             if (hadTypes) FakeUi.FakeUiTable.Other["kiln.types"] = prevTypes;
