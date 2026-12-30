@@ -234,11 +234,13 @@ test("canceling either file dialog sends no file command, and malformed files le
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   expect(await commands(page, "blueprint_save")).toEqual([]);
   await page.getByTestId("bp-share").click();
-  await page.getByTestId("bp-file").click();
+  const file = page.getByTestId("bp-file");
+  await file.click();
+  await expect(file).toBeEnabled(); // the canceled dialog has answered: only then may the next one's answer be set
   await expect(page.getByTestId("bp-submit")).toBeDisabled();
   expect(await commands(page, "blueprint_inspect")).toEqual([]);
   await page.evaluate(() => Object.assign(window, { __kilnBlueprintSeed: { files: { kschem: "/mock/bad.kschem" } } }));
-  await page.getByTestId("bp-file").click();
+  await file.click();
   await expect(page.getByTestId("bp-creator").getByRole("alert")).toContainText("8 MiB");
   await expect(page.getByTestId("bp-submit")).toBeDisabled();
   expect(await commands(page, "blueprint_share")).toEqual([]);
