@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../../build}/world-host-test
 mkdir -p "$out"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -D__fastcall= \
-    -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../core/src" -I"$here/../../../core/src/services" \
+    -I"$here/host" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
     -I"$here/../../../third_party" "$here/programs_test.cpp" "$here/../../../core/src/services/game_functions_core.cpp" \
     -o "$out/programs_test"
 "$out/programs_test"

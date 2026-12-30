@@ -41,12 +41,13 @@ reserve server programs; profile entries take precedence over drop-ins, includin
 A mod may declare 32 programs in one file of at most 64 KiB (eight before 0.2.0-dev.29). The file uses strict JSON: duplicate keys, unknown
 fields and repeated access names are refused. The schema is [kiln-programs.schema.json](../../../schema/kiln-programs.schema.json).
 `kiln lint` discovers it alongside the manifest. The native service also checks engine limits (template slots 8,
-read/write slots 42, other-template slots 9, other accessors 92, total event inputs/outputs 24). Programs share the
-world service's 64 slots (32 before 0.2.0-dev.29) with Kiln's own services, and the game's remaining scheduler capacity
-(its table of 896, which kiln.world checks live before each registration); mods' declarations leave the last 8 slots to
-Kiln's services, and one slot is kept for Kiln's write program (`kiln_world_writes`) until the first server world makes
-it, so `World.Write` works with a full table too (`World.GetProgramBudget` counts that slot as `Reserved`). Refusals
-appear in `kiln.log` and in a support report. kiln.log "kiln.world program slots: 21 of 64 taken, … by Kiln's
+read/write slots 42, other-template slots 9, other accessors 92, total event inputs/outputs 24). Programs share the world service's callback bank (starts at 64 slots and grows on demand up to 896 on a dedicated
+server or 1,792 on a hosting client, matching the game's physical program tables) with Kiln's own services, and each
+world's remaining scheduler capacity (its fixed table of 896, which kiln.world checks live before each registration);
+mods' declarations leave the last 8 slots per table to Kiln's services, and one slot is kept for Kiln's write program
+(`kiln_world_writes`) until the first server world makes it, so `World.Write` works with a full table too
+(`World.GetProgramBudget` and `Limits.GetRoom("world.callbacks")` count that slot as `Reserved`). Refusals appear in
+`kiln.log` and in a support report. kiln.log "kiln.world program slots: 21 of 64 taken (grows up to 896), … by Kiln's
 services and loaders, … by mods' declarations: kiln_world, …, writer x1" names who holds each slot.
 
 Access lists are `tpl`, `tplOptional`, `read`, `readOptional`, `write`, `writeOptional`, `singletonsRead`,

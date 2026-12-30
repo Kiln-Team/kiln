@@ -7,6 +7,7 @@
 #include <algorithm>
 
 #include "boot_programs.h"
+#include "../../core/src/limits_internal.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_capacity_util.hpp"
 #include "services/kiln_world_budget.h"
@@ -27,6 +28,14 @@ kiln::capacity::Revision g_rev;
 
 uint64_t mix(uint64_t h, uint64_t v) { return (h ^ v) * 0x100000001b3ull; }
 
+const KilnLimitsInternalApi* budget_limits_internal() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* api = static_cast<const KilnLimitsInternalApi*>(
+        g_api->service(kstr(KILN_LIMITS_INTERNAL_SERVICE), KILN_LIMITS_INTERNAL_VERSION));
+    if (!api || api->header.size < sizeof(KilnLimitsInternalApi)) return nullptr;
+    return api;
+}
+
 bool live_world(uint32_t kind, uintptr_t* world, uint32_t* generation) {
     KilnSessionInfo s{};
     s.size = sizeof s;
@@ -38,6 +47,50 @@ bool live_world(uint32_t kind, uintptr_t* world, uint32_t* generation) {
     *world = kind == KILN_WORLD_SERVER ? g_api->server_world() : 0;  // a core without sessions: one server world
     *generation = *world ? 1 : 0;
     return true;
+}
+
+struct WorldProgramSnapshot {
+    uint32_t readiness = KILN_CAPACITY_VALID;
+    uint32_t generation = 0;
+    uint64_t count = 0;
+    uint64_t game = 0;
+    uint64_t kiln = 0;
+    uint64_t other = 0;
+    uint64_t capacity = 0;
+    ProgramLedger ledger;
+};
+
+WorldProgramSnapshot sample_world_programs(uint32_t kind) {
+    WorldProgramSnapshot snap;
+    uintptr_t world = 0;
+    live_world(kind, &world, &snap.generation);
+    KilnGameProgramsStatus st{};
+    st.size = sizeof st;
+    if (!world) snap.readiness = KILN_CAPACITY_NO_WORLD;
+    else if (!F.programs || L.programs_max <= 0) snap.readiness = KILN_CAPACITY_NOT_READY;  // no program table on this build
+    else if (game_programs_status(&st) != KILN_OK || !st.directory[kind]) snap.readiness = KILN_CAPACITY_NOT_READY;  // not read yet
+
+    snap.ledger = program_ledger();
+    snap.capacity = L.programs_max > 0 ? static_cast<uint64_t>(L.programs_max) : 0;
+    if (snap.readiness == KILN_CAPACITY_VALID) {
+        snap.count = st.programs[kind];
+        snap.game = st.game_programs[kind];
+        for (uint32_t i = 0; i < snap.count; ++i) {
+            ProgramRef r;
+            if (game_program_at(kind, static_cast<int32_t>(i), &r) &&
+                std::binary_search(snap.ledger.descs.begin(), snap.ledger.descs.end(), r.desc))
+                ++snap.kiln;
+        }
+        // the world must still be the one asked about (a world that stopped or started meanwhile is not answered for)
+        uintptr_t again = 0;
+        uint32_t gen2 = 0;
+        live_world(kind, &again, &gen2);
+        if (again != world || gen2 != snap.generation) snap.readiness = KILN_CAPACITY_NOT_READY;
+    }
+    if (snap.readiness == KILN_CAPACITY_VALID) {
+        snap.other = snap.count >= snap.game + snap.kiln ? snap.count - snap.game - snap.kiln : UINT64_MAX;  // another loader's direct entries
+    }
+    return snap;
 }
 
 }  // namespace
@@ -53,38 +106,17 @@ KilnResult KILN_CALL program_budget(uint32_t kind, KilnProgramBudgetReply* out) 
     out->access = kAccess;
     out->kiln_slots.size = out->engine_slots.size = sizeof(KilnCapacityInfo);
 
-    uintptr_t world = 0;
-    uint32_t gen = 0;
-    live_world(kind, &world, &gen);
-    const auto scope = kiln::capacity::Scope::world(kind, gen);
+    const WorldProgramSnapshot snap = sample_world_programs(kind);
+    const uint32_t quota = snap.ledger.quota ? snap.ledger.quota : program_quota();
+    const bool kiln_expanded = quota > kInitialProgramQuota;
+    const auto scope = kiln::capacity::Scope::world(kind, snap.generation);
     const auto process = kiln::capacity::Scope::process();
-    uint32_t readiness = KILN_CAPACITY_VALID;
-    KilnGameProgramsStatus st{};
-    st.size = sizeof st;
-    if (!world) readiness = KILN_CAPACITY_NO_WORLD;
-    else if (!F.programs || L.programs_max <= 0) readiness = KILN_CAPACITY_NOT_READY;  // no program table on this build
-    else if (game_programs_status(&st) != KILN_OK || !st.directory[kind]) readiness = KILN_CAPACITY_NOT_READY;  // not read yet
-
-    const ProgramLedger ledger = program_ledger();
-    uint64_t count = 0, game = 0, kiln = 0;
-    if (readiness == KILN_CAPACITY_VALID) {
-        count = st.programs[kind];
-        game = st.game_programs[kind];
-        for (uint32_t i = 0; i < count; ++i) {
-            ProgramRef r;
-            if (game_program_at(kind, static_cast<int32_t>(i), &r) && std::binary_search(ledger.descs.begin(), ledger.descs.end(), r.desc))
-                ++kiln;
-        }
-        // the world must still be the one asked about (a world that stopped or started meanwhile is not answered for)
-        uintptr_t again = 0;
-        uint32_t gen2 = 0;
-        live_world(kind, &again, &gen2);
-        if (again != world || gen2 != gen) readiness = KILN_CAPACITY_NOT_READY;
-    }
+    uint32_t readiness = snap.readiness;
 
     uint64_t print = 0xcbf29ce484222325ull;
-    for (uint64_t v : {uint64_t{kind}, uint64_t{readiness}, uint64_t{gen}, count, game, kiln, uint64_t{ledger.taken}, uint64_t{ledger.active},
-                       uint64_t{ledger.kept}, static_cast<uint64_t>(L.programs_max)})
+    for (uint64_t v : {uint64_t{kind}, uint64_t{readiness}, uint64_t{snap.generation}, snap.count, snap.game, snap.kiln,
+                       uint64_t{quota}, uint64_t{snap.ledger.taken}, uint64_t{snap.ledger.active},
+                       uint64_t{snap.ledger.kept}, snap.capacity})
         print = mix(print, v);
     uint64_t rev;
     {
@@ -94,22 +126,72 @@ KilnResult KILN_CALL program_budget(uint32_t kind, KilnProgramBudgetReply* out) 
     }
 
     if (readiness == KILN_CAPACITY_VALID) {
-        const uint64_t other = count >= game + kiln ? count - game - kiln : UINT64_MAX;  // another loader's direct entries
-        const bool engine_ok = kiln::capacity::publish(&out->engine_slots, static_cast<uint64_t>(L.programs_max), game, kiln, other, scope, rev, false);
+        const bool engine_ok =
+            kiln::capacity::publish(&out->engine_slots, snap.capacity, snap.game, snap.kiln, snap.other, scope, rev, false);
         // Reserved: the slots of programs that cannot run, and a free slot kept for Kiln's write program until it is made
         // (kiln#364): no mod can have it, so it is not Available
-        const bool kiln_ok = kiln::capacity::publish(&out->kiln_slots, program_quota(), 0, ledger.active,
-                                                     uint64_t{ledger.taken} - ledger.active + ledger.kept, process, rev, true);
+        const uint64_t kiln_reserved =
+            snap.ledger.taken >= snap.ledger.active ? uint64_t{snap.ledger.taken} - snap.ledger.active + snap.ledger.kept : UINT64_MAX;
+        const bool kiln_ok =
+            kiln::capacity::publish(&out->kiln_slots, quota, 0, snap.ledger.active, kiln_reserved, process, rev, kiln_expanded);
         if (!engine_ok || !kiln_ok) readiness = KILN_CAPACITY_ACCOUNTING_MISMATCH;
     }
     if (readiness != KILN_CAPACITY_VALID) {
         // the pair makes no partial promise: both cleared, also when the process-wide ledger alone could be counted
         kiln::capacity::not_ready(&out->engine_slots, readiness, scope, rev, false);
-        kiln::capacity::not_ready(&out->kiln_slots, readiness, process, rev, true);
+        kiln::capacity::not_ready(&out->kiln_slots, readiness, process, rev, kiln_expanded);
     }
     out->readiness = readiness;
-    out->generation = gen;
+    out->generation = snap.generation;
     return KILN_OK;
+}
+
+void program_budget_observe_world(uint32_t kind) {
+    if (kind != KILN_WORLD_SERVER && kind != KILN_WORLD_CLIENT) return;
+    const auto* limits = budget_limits_internal();
+    if (!limits || !limits->observe) return;
+    const WorldProgramSnapshot snap = sample_world_programs(kind);
+    if (snap.generation == 0) return;
+    KilnLimitObserve obs{};
+    obs.size = sizeof obs;
+    obs.owner = g_owner;
+    obs.key = kstr("world.programs");
+    obs.scope = {KILN_LIMIT_SCOPE_WORLD, kind, snap.generation, 0};
+    obs.stock_capacity = snap.capacity;
+    obs.effective_capacity = snap.capacity;
+    if (snap.readiness == KILN_CAPACITY_VALID) {
+        obs.readiness = KILN_CAPACITY_VALID;
+        obs.game_used = snap.game;
+        obs.kiln_used = snap.kiln;
+        obs.reserved = snap.other;
+        obs.phase = kstr("directory");
+    } else {
+        obs.readiness = snap.readiness;
+        obs.phase = kstr("not-ready");
+    }
+    (void)limits->observe(&obs, nullptr);
+}
+
+void program_budget_world_event(const KilnWorldEvent* event) {
+    if (!event || (event->kind != KILN_WORLD_SERVER && event->kind != KILN_WORLD_CLIENT) || event->session == 0) return;
+    const auto* limits = budget_limits_internal();
+    if (!limits) return;
+    const KilnLimitScope sc = {KILN_LIMIT_SCOPE_WORLD, event->kind, event->session, 0};
+    if (event->event == KILN_WORLD_STARTED && limits->observe) {
+        KilnLimitObserve obs{};
+        obs.size = sizeof obs;
+        obs.owner = g_owner;
+        obs.key = kstr("world.programs");
+        obs.scope = sc;
+        obs.readiness = KILN_CAPACITY_NOT_READY;
+        const uint64_t cap = L.programs_max > 0 ? static_cast<uint64_t>(L.programs_max) : 0;
+        obs.stock_capacity = cap;
+        obs.effective_capacity = cap;
+        obs.phase = kstr("world-started");
+        (void)limits->observe(&obs, nullptr);
+    } else if (event->event == KILN_WORLD_STOPPING && limits->end) {
+        (void)limits->end(g_owner, kstr("world.programs"), &sc);
+    }
 }
 
 namespace {
@@ -126,7 +208,7 @@ bool program_budget_register() {
         caps && caps->report) {
         static constexpr char kRow[] = "world.program_budget";
         const std::string text = !ok ? std::string("kiln.world.budget could not be published")
-                                 : F.programs ? std::string("kiln.world.budget v1: Kiln's 64 program slots and the world's table")
+                                 : F.programs ? std::string("kiln.world.budget v1: Kiln's growing program callback bank and the world's program table")
                                               : std::string("kiln.world.budget v1: programs are off on this build (world.programs), so it answers NotReady");
         caps->report(g_owner, KilnStr{kRow, sizeof kRow - 1}, ok ? KILN_CAP_AVAILABLE : KILN_CAP_UNAVAILABLE,
                      ok ? KILN_CAP_REASON_NONE : KILN_CAP_REASON_FAULTED, KilnStr{text.data(), text.size()});

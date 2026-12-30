@@ -24,11 +24,13 @@ public sealed record ProgramAccessLimits(uint Templates, uint ReadWrite, uint Si
 /// <c>AccountingMismatch</c>).</param>
 /// <param name="World">The world the answer is for while it lives (also when it is not ready yet); null when there is no
 /// world of that kind. A receipt for this process only: never save or send it.</param>
-/// <param name="KilnSlots">Kiln's own quota, for the process: 64 programs for Kiln's services, compat loaders and mods
-/// together. <see cref="CapacityInfo.KilnUsed"/> the programs that run or wait for a world, <see cref="CapacityInfo.Reserved"/>
-/// the slots of programs that cannot run (refused, faulted, a declaration no loaded mod bound: a slot is never freed in
-/// a process) and the free slot kept for Kiln's write program until it is made (on a game client, until it hosts a
-/// world), which no mod can have. Its counts are 0 whenever <paramref name="Ok"/> is false.</param>
+/// <param name="KilnSlots">Kiln's own callback bank, for the process: starts at 64 programs and grows on demand up to
+/// what the process's physical world tables hold (896 on a dedicated server, 1,792 on a hosting client) for Kiln's
+/// services, compat loaders and mods together. <see cref="CapacityInfo.KilnUsed"/> the programs that run or wait for a
+/// world, <see cref="CapacityInfo.Reserved"/> the slots of programs that cannot run (refused, faulted, a declaration no
+/// loaded mod bound: a slot is never freed in a process) and the free slot kept for Kiln's write program until it is
+/// made (on a game client, until it hosts a world), which no mod can have. Its counts are 0 whenever <paramref name="Ok"/>
+/// is false.</param>
 /// <param name="EngineSlots">The world's own program table (896 entries): <see cref="CapacityInfo.GameUsed"/> the game's
 /// programs, <see cref="CapacityInfo.KilnUsed"/> those Kiln registered there, <see cref="CapacityInfo.Reserved"/> another
 /// loader's direct registrations. Its counts are 0 whenever <paramref name="Ok"/> is false.</param>
@@ -114,15 +116,16 @@ internal static unsafe class ProgramBudgetNative
 public static unsafe partial class World
 {
     /// <summary>
-    /// The room for world programs, for the live world of <paramref name="kind"/>: Kiln's own 64 program slots (process
-    /// wide: Kiln's services, compat loaders and mods together) and that world's program table of 896 entries (the
-    /// game's, Kiln's and another loader's), as one answer with one revision, plus the limits of a declaration file and of
-    /// one program's access lists. A cached answer: kiln.world counts what it already keeps (its slot ledger and its
-    /// directory of the world's table, read in the world's own step), never the game's memory, and nothing runs for it
-    /// while nobody asks. <c>NoWorld</c> when there is no world of that kind (a client world on a dedicated server),
-    /// <c>NotReady</c> while a world's table is not read yet; then both budgets are 0 and promise nothing. Works on both
-    /// sides (the class is otherwise server-side). Any thread. Registration itself still happens at a world's start only,
-    /// and is checked against the live table then: a budget read earlier is not a promise.
+    /// The room for world programs, for the live world of <paramref name="kind"/>: Kiln's own callback bank (process
+    /// wide: starts at 64 slots and grows on demand up to the process's physical table ceiling, for Kiln's services,
+    /// compat loaders and mods together) and that world's program table of 896 entries (the game's, Kiln's and another
+    /// loader's), as one answer with one revision, plus the limits of a declaration file and of one program's access
+    /// lists. A cached answer: kiln.world counts what it already keeps (its slot ledger and its directory of the world's
+    /// table, read in the world's own step), never the game's memory, and nothing runs for it while nobody asks.
+    /// <c>NoWorld</c> when there is no world of that kind (a client world on a dedicated server), <c>NotReady</c> while
+    /// a world's table is not read yet; then both budgets are 0 and promise nothing. Works on both sides (the class is
+    /// otherwise server-side). Any thread. Registration itself still happens at a world's start only, and is checked
+    /// against the live table then: a budget read earlier is not a promise.
     /// </summary>
     /// <param name="kind">The server world (default) or the client world.</param>
     /// <exception cref="ArgumentException"><paramref name="kind"/> is not Server or Client.</exception>

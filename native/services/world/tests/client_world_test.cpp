@@ -245,10 +245,7 @@ int state_of(KilnHandle h, uint32_t kind, std::string* why = nullptr) {
 }
 
 void reset_programs() {
-    for (Program* p : g_programs) delete p;
-    g_programs.clear();
-    std::fill(std::begin(g_by_slot), std::end(g_by_slot), nullptr);
-    g_side_programs = 0;
+    reset_program_bank_for_test();
     g_closing = 0;
     g_table_live = false;
     g_table_stopping = false;
@@ -567,8 +564,10 @@ int main(int argc, char** argv) {
                   bind_program_world(11, kstr("writer"), kstr("cw_prediction"), KILN_WORLD_PREDICTION, look, nullptr,
                                      &seen_mod_prediction, &bmp) == KILN_OK,
               "world slots: their callbacks bind");
-        seen_mod.program = bmc & 0xFFu;  // the program's handle, as Kiln.Api asks program_slot with it
-        seen_mod_prediction.program = bmp & 0xFFu;
+        seen_mod.program = bmc & 0xFFFFu;  // the program's handle, as Kiln.Api asks program_slot with it
+        seen_mod_prediction.program = bmp & 0xFFFFu;
+        check((bmc & kHandleWideBit) != 0 && (bmp & kHandleWideBit) != 0,
+              "world slots: client and prediction binding handles carry the wide bit");
         auto reserved = [](const char* key) {
             for (Program* q : g_programs) if (q->reserved_key == key) return KilnHandle(q->slot + 1);
             return KilnHandle(0);
@@ -1153,7 +1152,7 @@ int main(int argc, char** argv) {
     check(std::binary_search(ledger.descs.begin(), ledger.descs.end(), client.entry_desc(817)) &&
               std::binary_search(ledger.descs.begin(), ledger.descs.end(), reinterpret_cast<uintptr_t>(&p_both->desc)),
           "the ledger lists the client-table descriptors next to the server ones");
-    check(ledger.taken == 9, "a both program holds one slot of the 64 (nine programs, nine slots)");
+    check(ledger.taken == 9, "a both program holds one slot of the callback bank (nine programs, nine slots)");
 
     // ---- the client world's table is full: the live count is checked before each registration ----
     client_stops(client.at());
@@ -1503,6 +1502,64 @@ int main(int argc, char** argv) {
     check(g_world == 0x20000 && g_world_live, "another world's stop cannot clear the live server");
     world_event(KILN_WORLD_STOPPING, KILN_WORLD_SERVER, 0x20000);
     check(!g_world && !g_world_live, "the host drops its stopped server pointer before returning to the menu");
+
+    // ---- Batch 2 (plan 2d): >64 and >256 client/prediction callbacks, atomic CLIENT|PREDICTION refusal at 895/896,
+    // ---- wide binding handles past slot 255 and up to slot 1791 (handle slot 1792) ----
+    {
+        reset_programs();
+        unlatch();
+        g_client_on = true;
+        // 1. Atomic CLIENT|PREDICTION registration when client table has 895 of 896 (room for 1, needs 2):
+        //    ZERO entries written to engine table, BOTH sides refused with named reason!
+        KilnProgramDesc dual = system_desc("kiln_dual_cp");
+        check(reserve_program_world("writer", "dual_cp", &dual, kWorldBitClient | kWorldBitPrediction) == KILN_OK,
+              "dual CLIENT|PREDICTION declaration reserves one callback slot");
+        client.make(KILN_WORLD_CLIENT, 895);
+        engine_calls = 0;
+        on_world(client.at());
+        std::string wc, wp;
+        check(engine_calls == 0 && client.count() == 895 &&
+                  state_of(1, KILN_WORLD_CLIENT, &wc) == KILN_PROGRAM_REFUSED &&
+                  state_of(1, KILN_WORLD_PREDICTION, &wp) == KILN_PROGRAM_REFUSED &&
+                  wc.find("room for 1 of 2 entries") != std::string::npos && wc == wp,
+              "895/896 client table refuses dual CLIENT|PREDICTION atomically without partial installation");
+        client_stops(client.at());
+
+        // 2. Client + prediction growth past 64 and past 256 (testing slot 256 & wide handles & dispatch):
+        reset_programs();
+        unlatch();
+        g_client_on = true;
+        for (int i = 0; i < 270; ++i) {
+            KilnProgramDesc d = system_desc("grow_cli_" + std::to_string(i));
+            const uint32_t bit = (i % 2 == 0) ? kWorldBitClient : kWorldBitPrediction;
+            check(reserve_program_world("grow-mod", "k" + std::to_string(i), &d, bit) == KILN_OK,
+                  "grow past 64 and 256 client/prediction declarations");
+        }
+        check(programs_registered() == 270 && program_quota() == 512, "270 client/prediction declarations grow bank to 512");
+        Probe p256{}, p269{};
+        KilnHandle bh256 = 0, bh269 = 0;
+        // Slot index 255 -> 1-based slot 256 (exact 8-bit overflow point!) and slot 269 -> 1-based slot 270.
+        check(bind_program_world(11, kstr("grow-mod"), kstr("k255"), KILN_WORLD_PREDICTION, &probe_each, nullptr, &p256, &bh256) == KILN_OK &&
+                  (bh256 & kHandleWideBit) != 0 && (bh256 & 0xFFFFu) == 256,
+              "wide binding handle at slot 255 carries full 16-bit slot 256 (no 8-bit truncation to 0)");
+        check(bind_program_world(11, kstr("grow-mod"), kstr("k269"), KILN_WORLD_PREDICTION, &probe_each, nullptr, &p269, &bh269) == KILN_OK &&
+                  (bh269 & kHandleWideBit) != 0 && (bh269 & 0xFFFFu) == 270,
+              "wide binding handle at slot 269 carries full 16-bit slot 270");
+        client.make(KILN_WORLD_CLIENT, 600);
+        on_world(client.at());
+        check(client.count() == 870 && state_of(bh256, KILN_WORLD_PREDICTION) == KILN_PROGRAM_ACTIVE &&
+                  state_of(bh269, KILN_WORLD_PREDICTION) == KILN_PROGRAM_ACTIVE,
+              "all 270 client/prediction declarations register into a 600/896 client world");
+        Job pred_job(prediction.mem.data(), {77});
+        slice(g_programs[255], pred_job);
+        slice(g_programs[269], pred_job);
+        check(p256.calls[KILN_WORLD_PREDICTION].load() == 1 && p269.calls[KILN_WORLD_PREDICTION].load() == 1,
+              "bound prediction callbacks at slots 256 and 270 execute via their own trampolines");
+        check(unbind_program_world(bh256) == KILN_OK && !g_programs[255]->side[KILN_WORLD_PREDICTION].open.load() &&
+                  unbind_program_world(bh269) == KILN_OK && !g_programs[269]->side[KILN_WORLD_PREDICTION].open.load(),
+              "wide binding handles at slots 256 and 270 unbind cleanly");
+        client_stops(client.at());
+    }
     reset_programs();
     std::printf("client world programs: %s %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
