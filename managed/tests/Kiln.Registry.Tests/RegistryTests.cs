@@ -240,11 +240,13 @@ public class RegistryTests
     [Fact]
     public void DifficultyUiRegistryIsTyped()
     {
-        // 47: the world settings menu's slider steps (one entry, 29 ordered lists; day, night and starving in minutes); 0.2.0 since
-        // 0.2.0-dev.33.17: each list holds at most 32 steps, the menu's own limit (a longer one closed the game)
+        // 47: the world settings menu's slider steps (one entry, 29 ordered lists; day, night and starving in minutes); 0.2.1:
+        // 27 verified sliders accept up to 4,096 candidate steps while durability and worldRefreshTime stay at 32
         Assert.Equal(typeof(DifficultyUiEntry), typeof(RegistryStage).GetProperty("DifficultyUi")!.PropertyType);
-        ClientLook("difficultyUi", 29, "0.2.0");
-        Assert.All(RegistrySchema.Fields.Where(f => f.Registry == "difficultyUi"), f => Assert.Equal(32, f.MaxItems));
+        ClientLook("difficultyUi", 29, "0.2.1");
+        var untraced = new HashSet<string> { "difficultyUi.durability", "difficultyUi.worldRefreshTime" };
+        Assert.All(RegistrySchema.Fields.Where(f => f.Registry == "difficultyUi"),
+            f => Assert.Equal(untraced.Contains(f.Field) ? 32 : 4096, f.MaxItems));
         Assert.Equal("min", RegistrySchema.Find("difficultyUi.dayTime")!.Unit);
         Assert.Null(RegistrySchema.Find("difficultyUi.enemyDamage")!.Unit);
         Assert.Equal(RegistryFieldType.List, RegistrySchema.Find("difficultyUi.enemyDamage")!.Type);

@@ -10,6 +10,7 @@
 #include <string>
 
 #include "../registry/compose.h"
+#include "../registry/difficulty_steps.h"
 #include "../registry/report.h"
 #include "../registry/schema_ir.h"
 
@@ -125,7 +126,7 @@ int main() {
         // loot.slotsCap: the container's slot count); creatures 0.1.3 (the same read-only loot.slotsCap), 0.1.4 (visibilityRange)
         CHECK(r.version == (n == "items" ? "0.1.11" : n == "balance" ? "0.1.5" : n == "creatures" ? "0.1.4" : n == "buffs" || n == "skills" || n == "storage" ? "0.1.2"
                             : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.4" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1"
-                            : n == "difficultyUi" ? "0.2.0" : "0.1.0") &&
+                            : n == "difficultyUi" ? "0.2.1" : "0.1.0") &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials" && n != "lore"));  // lore: no fields, texts alone
     }
@@ -470,18 +471,20 @@ int main() {
         CHECK(over == 1 && on == 0);
     }
 
-    // ---- difficultyUi 0.2.0 (0.2.0-dev.33.17, HadToRegister's report): the world settings menu copies each slider's steps into a
-    // list of 32 places that cannot grow, and the game closes to the desktop ("No allocator set in BaseDynamicArray") when Detailed
-    // Settings opens with a longer one (docs/re/world-settings.md). Every list holds at most 32: a longer list, by replace, by
-    // "op" or {"set": ...}, is refused with the mod, the field, its length and the limit in kiln.log's line; 32 is taken; an
-    // append past 32 is refused when it composes. The other edits of the same file still apply.
+    // ---- difficultyUi 0.2.1 (Row 39): the 27 verified sliders allow 1..4,096 candidate steps while durability and
+    // worldRefreshTime keep maxItems 32 permanently. Clamping to stock 32 (unqualified builds / fallback replay) restores
+    // 33.17's 32-step refusal on all 29 fields.
     {
         const RegistrySpec* ui = s.registry("difficultyUi");
-        CHECK(ui && ui->version == "0.2.0" && ui->fields.size() == 29);
-        size_t capped = 0;
-        if (ui)
-            for (const auto& [name, f] : ui->fields) capped += f.type == FieldType::List && f.max_items == 32;
-        CHECK(capped == 29);
+        CHECK(ui && ui->version == "0.2.1" && ui->fields.size() == 29);
+        size_t candidate4096 = 0, capped32 = 0;
+        if (ui) {
+            for (const auto& [name, f] : ui->fields) {
+                if (name == "durability" || name == "worldRefreshTime") capped32 += f.type == FieldType::List && f.max_items == 32;
+                else candidate4096 += f.type == FieldType::List && f.max_items == 4096;
+            }
+        }
+        CHECK(candidate4096 == 27 && capped32 == 2);
         auto steps = [](size_t n, double from) {
             json a = json::array();
             for (size_t i = 0; i < n; ++i) a.push_back(from + 0.01 * double(i));
@@ -490,8 +493,27 @@ int main() {
         auto edit = [](const char* field, const std::string& how) {
             return std::string(R"({"registry": "difficultyUi", "select": "game:difficulty_ui", "field": ")") + field + R"(", )" + how + "}";
         };
+        // Candidate schema: verified sliders accept 166 and 4096, refuse 4097; durability & worldRefreshTime refuse 33.
+        {
+            std::vector<Refusal> rf_cand;
+            const Batch bc = batch(s, "fine-difficulty-sliders", "alter",
+                                   "[" + edit("enemyDamage", R"("list": {"replace": )" + steps(166, 0.25) + "}") + ", " +
+                                       edit("dayTime", R"("list": {"replace": )" + steps(4096, 1) + "}") + ", " +
+                                       edit("nightTime", R"("list": {"replace": )" + steps(4097, 1) + "}") + ", " +
+                                       edit("durability", R"("list": {"replace": )" + steps(33, 0.5) + "}") + ", " +
+                                       edit("worldRefreshTime", R"("op": )" + steps(33, 0.5)) + "]",
+                                   &rf_cand);
+            CHECK(bc.edits.size() == 2 && bc.edits[0].list_values.size() == 166 && bc.edits[1].list_values.size() == 4096);
+            CHECK(rf_cand.size() == 3);
+            CHECK(refused_with(rf_cand, 2, "at most 4096 values"));
+            CHECK(refused_with(rf_cand, 3, "difficultyUi.durability holds at most 32 values, not 33"));
+            CHECK(refused_with(rf_cand, 4, "worldRefreshTime: at most 32 values, not 33"));
+        }
+        // Stock-clamped schema (unqualified builds / replay): every slider enforces 32 steps with 33.17's refusals.
+        Schema stock_s = s;
+        kc::registry::difficulty_steps::clamp_to_stock(&stock_s);
         std::vector<Refusal> rf;
-        const Batch b = batch(s, "fine-difficulty-sliders", "alter",
+        const Batch b = batch(stock_s, "fine-difficulty-sliders", "alter",
                               "[" + edit("enemyDamage", R"("list": {"replace": )" + steps(166, 0.25) + "}") + ", " +
                                   edit("dayTime", R"("list": {"replace": )" + steps(32, 1) + "}") + ", " +
                                   edit("nightTime", R"("op": )" + steps(33, 1)) + ", " +
@@ -509,7 +531,7 @@ int main() {
         const auto lines = report_log(shown);
         CHECK(!lines.empty() && lines[0] == "registry: refused fine-difficulty-sliders content/fine-difficulty-sliders.json #0 (alter): "
                                              "difficultyUi.enemyDamage holds at most 32 values, not 166");
-        // an append that would make the game's list (here 30 steps) longer than 32: refused when it composes; 2 more fit
+        // an append that would make the game's list (here 30 steps) longer than 32 under stock spec: refused when it composes; 2 more fit
         BaseModel bm;
         BaseModel::Entry e;
         e.id = "game:difficulty_ui";
@@ -520,12 +542,12 @@ int main() {
         std::vector<Refusal> rf2;
         ModInput m;
         m.id = "more-steps";
-        m.batches.push_back(batch(s, "more-steps", "alter",
+        m.batches.push_back(batch(stock_s, "more-steps", "alter",
                                   "[" + edit("enemyDamage", R"("list": {"append": )" + steps(3, 9) + "}") + ", " +
                                       edit("enemyHealth", R"("list": {"append": )" + steps(2, 9) + "}") + "]",
                                   &rf2));
         CHECK(rf2.empty());
-        const Result x = compose(s, bm, {}, {m});
+        const Result x = compose(stock_s, bm, {}, {m});
         const FieldOutcome* dmg = field(x, "difficultyUi", "game:difficulty_ui", "enemyDamage");
         const FieldOutcome* hp = field(x, "difficultyUi", "game:difficulty_ui", "enemyHealth");
         CHECK(hp && hp->result.list.size() == 32);

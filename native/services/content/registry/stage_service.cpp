@@ -55,6 +55,7 @@
 #include "game_texts.h"
 #include "base_early.h"
 #include "base_parts.h"
+#include "difficulty_steps.h"
 #include "stage.h"
 #include "stage_owner.h"
 #include "live_table.h"
@@ -572,6 +573,7 @@ Env make_env() {
     e.names = &report_name;  // state/registry.json's names (dev.32): kiln.registry set_names' callback
     e.prepare_live = true;
     e.template_span_overflow = [] { return gd::span_arena::active(); };  // asked at the journal read, after on_ready armed it
+    e.difficulty_steps_qualified = [] { return difficulty_steps::qualified(); };
     e.owner_gone = [](uint64_t owner) {
         nc_game_text_owner_gone(owner);
         registry_live_owner_gone(owner);
@@ -1387,6 +1389,7 @@ void bind_service() {
         },
         &boothook::write,
         [](const std::vector<BootOutcome>& o) {
+            difficulty_steps::mark_published();
             // the altar rule's two values (limits.h altar_notes): a table above the cap in effect is said, with what to raise
             json game;
             std::string why;

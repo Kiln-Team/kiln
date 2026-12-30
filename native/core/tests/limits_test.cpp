@@ -155,15 +155,36 @@ void test_catalogue_validation() {
     check(lookup_descriptor("recipes.workshop.*") == kLimitCount, "literal wildcard rejected at runtime");
     check(lookup_descriptor("unknown.key") == kLimitCount, "unknown key rejected");
 
-    // Verify ONLY the finished extenders of batches 1, 2 and 4 are marked active writers (no callable future placeholders).
+    // Only finished writers can be active.
     std::set<std::string> active;
     for (size_t i = 0; i < kLimitCount; ++i)
         if ((kLimitDescriptors[i].flags & DescActiveWriter) != 0) active.emplace(kLimitDescriptors[i].key);
     check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options",
                                           "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds",
                                           "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops",
-                                          "recipes.ui.state", "recipes.ui.seen", "knowledge.items"},
-          "only the finished writers of batches 1, 2 and 4 have DescActiveWriter");
+                                          "recipes.ui.state", "recipes.ui.seen", "knowledge.items",
+                                          "ui.difficulty.steps", "ui.altar.rows"},
+          "only the finished writers have DescActiveWriter");
+    {
+        const auto& diff = kLimitDescriptors[lookup_descriptor("ui.difficulty.steps")];
+        check(diff.element_size == 4 && diff.stock_default == 32 && diff.max_value == 4096 &&
+                  diff.scope == ScopeKind::Process && diff.binding == BindingMethod::GrowOwnedStorage &&
+                  (diff.flags & (DescActiveWriter | DescPow2 | DescDoubleOnGrow | DescPeakOnly)) ==
+                      (DescActiveWriter | DescPow2 | DescDoubleOnGrow | DescPeakOnly),
+              "ui.difficulty.steps descriptor matches menus lane contract");
+        const auto& rows = kLimitDescriptors[lookup_descriptor("ui.altar.rows")];
+        check(rows.element_size == 72 && rows.stock_default == 32 && rows.max_value == 255 &&
+                  rows.class_mask == ClassB && rows.binding == BindingMethod::GrowOwnedStorage &&
+                  (rows.flags & (DescActiveWriter | DescPeakOnly | DescPow2)) == (DescActiveWriter | DescPeakOnly) &&
+                  rows.site_group == "ui.altar_paging" && rows.sibling_key.empty(),
+              "ui.altar.rows descriptor matches menus lane contract");
+        const auto& borders = kLimitDescriptors[lookup_descriptor("ui.altar.borders")];
+        check(borders.stock_default == 32 && borders.max_value == 32 && borders.class_mask == ClassC &&
+                  borders.decision == Decision::CannotExtend && borders.binding == BindingMethod::None &&
+                  (borders.flags & DescActiveWriter) == 0 && (borders.flags & DescPeakOnly) != 0 &&
+                  borders.site_group == "ui.altar_borders" && borders.sibling_key.empty(),
+              "ui.altar.borders descriptor is read-only fixed 32/32 and decoupled from ui.altar.rows");
+    }
 
     // Negative compile/runtime catalogue validation tests.
     LimitDescriptor base_d = kLimitDescriptors[0];
