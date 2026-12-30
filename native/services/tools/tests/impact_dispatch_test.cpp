@@ -287,6 +287,18 @@ int main(){
     family.tool=99;family.brushes=&brush;family.brush_count=1;family.materials=&material;family.material_count=1;
     family.primary.mode=KILN_TOOL_MODE_REMOVE;family.primary.program=100;family.primary.flags=KILN_TOOL_TERRAIN_ONLY;family.primary.remove_cells[1]=1;
     family.secondary.mode=KILN_TOOL_MODE_ADD;family.secondary.program=101;family.secondary.flags=KILN_TOOL_TERRAIN_ONLY;
+    {
+        std::array<KilnToolPoolMaterial,128> materials{};
+        for(uint32_t i=0;i<127;++i)materials[i]={1000+i,i+1,16,0};
+        auto wide=family;wide.materials=materials.data();
+        for(uint32_t count:{65u,105u,127u}){
+            wide.material_count=count;
+            check(kiln_tools_bind_programs(2,wide));
+            kiln_tools_unbind_programs(2,wide.tool);
+        }
+        wide.material_count=128;
+        check(!kiln_tools_bind_programs(2,wide));
+    }
     check(kiln_tools_bind_programs(2,family));check(!kiln_tools_bind_programs(3,family));
     check(kiln_tools_bound_programs()==2);
     // With a family bound, a context that cannot be read is refused (its program cannot be known)
