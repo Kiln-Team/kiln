@@ -61,9 +61,10 @@ Layout make_layout() {
 struct LimitsBridge {
     kiln::limits::LimitsEngine engine{
         [](KilnOwner o) { return o != 0; },
-        [](KilnOwner) { return std::string("characters"); },
+        nullptr,
     };
     bool force_refuse = false;
+    bool fail_commit = false;
     static inline LimitsBridge* active = nullptr;
 
     static KilnResult KILN_CALL fn_lookup(KilnStr k, KilnLimitDescriptor* out) { return active->engine.lookup(k, out); }
@@ -79,7 +80,7 @@ struct LimitsBridge {
         }
         return active->engine.prepare(r, out);
     }
-    static KilnResult KILN_CALL fn_commit(const KilnLimitCommit* r, uint64_t* rev) { return active->engine.commit(r, rev); }
+    static KilnResult KILN_CALL fn_commit(const KilnLimitCommit* r, uint64_t* rev) { return active->fail_commit ? static_cast<KilnResult>(KILN_ERR_REVOKED) : active->engine.commit(r, rev); }
     static KilnResult KILN_CALL fn_cancel(KilnOwner o, uint64_t t, uint32_t c, KilnStr why) {
         return active->engine.cancel(o, t, c, why);
     }
@@ -153,6 +154,8 @@ struct SimWorld {
     uint64_t double_releases = 0;
     int fail_acquire_after = -1;  // if >= 0, fail when acquires_in_call reaches this
     int acquires_since_reset = 0;
+    uintptr_t fail_write_at = 0;
+    bool unknown_pool = false;
 
     // Backing bytes for simulated RenderSystem + RenderTextureLoader (so read_texture_room reads real engine offsets!).
     std::vector<uint8_t> render_sys_mem;
@@ -407,7 +410,12 @@ struct SimWorld {
             std::memcpy(d, reinterpret_cast<const void*>(a), n);
             return true;
         };
-        ops.write_mem = [](uintptr_t a, const void* s, size_t n, void*) {
+        ops.write_mem = [](uintptr_t a, const void* s, size_t n, void* u) {
+            auto* w = static_cast<CallCtx*>(u)->world;
+            if (w->fail_write_at == a) {
+                w->fail_write_at = 0;
+                return false;
+            }
             if (!a || !s) return false;
             std::memcpy(reinterpret_cast<void*>(a), s, n);
             return true;
@@ -423,7 +431,6 @@ struct SimWorld {
             return static_cast<CallCtx*>(u)->world->map_create(m, a, req, g);
         };
         ops.map_dtor = [](uintptr_t m, void* u) { static_cast<CallCtx*>(u)->world->map_dtor(m); };
-        ops.reg_clear = [](uintptr_t r, void* u) { static_cast<CallCtx*>(u)->world->reg_clear(r); };
         ops.tex_acquire = [](uintptr_t /*rs*/, const TexResourceKey& k, void* u) {
             return static_cast<CallCtx*>(u)->world->tex_acquire(k);
         };
@@ -442,7 +449,7 @@ struct SimWorld {
                 std::memcpy(d, reinterpret_cast<const void*>(a), n);
                 return true;
             };
-            if (!read_texture_room(ro, lay, rs, out, &c->resident)) return false;
+            if (c->world->unknown_pool || !read_texture_room(ro, lay, rs, out, &c->resident)) return false;
             out->is_guid_resident = [](const uint8_t g[16], void* ru) {
                 for (const auto& r : *static_cast<const std::vector<std::array<uint8_t, 16>>*>(ru))
                     if (std::memcmp(r.data(), g, 16) == 0) return true;
@@ -657,6 +664,25 @@ void test_rollback_after_partial_acquisition_and_alloc_failure() {
     CHECK(st.outcome == RefillOutcome::AllocationFailed && w.version_of(reg) == 1);
     CHECK(w.live_handles.size() == 35 && w.live_maps.size() == 1);
     for (uint32_t i = 1; i <= 35; ++i) CHECK(w.lookup(reg, 500 + i) == v1_handles[500 + i]);
+
+    // The old map is still the only owner if any step of publication fails.
+    for (auto off : {w.L.reg_map, w.L.reg_version}) {
+        w.fail_write_at = reinterpret_cast<uintptr_t>(reg.bytes) + off;
+        st = w.refill(eng, reg);
+        CHECK(st.outcome == RefillOutcome::Unreadable && w.version_of(reg) == 1);
+        CHECK(w.live_handles.size() == 35 && w.live_maps.size() == 1 && !w.double_releases);
+        for (uint32_t i = 1; i <= 35; ++i) CHECK(w.lookup(reg, 500 + i) == v1_handles[500 + i]);
+    }
+    lb.fail_commit = true;
+    st = w.refill(eng, reg);
+    CHECK(st.outcome == RefillOutcome::RefusedByLimits && w.version_of(reg) == 1);
+    CHECK(w.live_handles.size() == 35 && w.live_maps.size() == 1 && !w.double_releases);
+    lb.fail_commit = false;
+    w.unknown_pool = true;
+    const auto before = w.total_acquires;
+    st = w.refill(eng, reg);
+    CHECK(st.outcome == RefillOutcome::RefusedTextureRoom && w.total_acquires == before);
+    w.unknown_pool = false;
 
     // Retry v2 now succeeds!
     st = w.refill(eng, reg);

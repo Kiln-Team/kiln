@@ -118,7 +118,6 @@ struct Ops {
     bool (*get_rows)(uintptr_t source, ColorRowSpan* out_span, uint32_t* out_version, void* user) = nullptr;
     bool (*map_create_fallible)(uintptr_t map_addr, uintptr_t allocator, uint64_t request, uint8_t allow_grow, void* user) = nullptr;
     void (*map_dtor)(uintptr_t map_addr, void* user) = nullptr;
-    void (*reg_clear)(uintptr_t reg_addr, void* user) = nullptr;
     uint32_t (*tex_acquire)(uintptr_t render_sys, const TexResourceKey& key, void* user) = nullptr;
     void (*tex_release)(uintptr_t render_sys, uint32_t* handle, void* user) = nullptr;
     bool (*call_original)(void* user) = nullptr;
@@ -223,6 +222,26 @@ inline uint32_t lookup_in_map(const Ops& ops, const Layout& L, uintptr_t map_add
         idx = (idx + 1) & mask;
     }
     return 0;
+}
+
+// Releases every texture handle a map holds, once each. For a map no registry points at any more.
+inline void release_handles(const Ops& ops, const Layout& L, uintptr_t render_sys, uintptr_t map_addr) noexcept {
+    uint64_t cap = 0;
+    uintptr_t bits = 0, values = 0;
+    if (!ops.tex_release || !detail::rd(ops, map_addr + static_cast<uintptr_t>(L.map_capacity), &cap) ||
+        cap > 2 * kMaxGradientCapacity || !detail::rd(ops, map_addr + static_cast<uintptr_t>(L.map_bits), &bits) || !bits ||
+        !detail::rd(ops, map_addr + static_cast<uintptr_t>(L.map_values), &values) || !values)
+        return;
+    for (uint64_t w = 0; w < (cap + 63) / 64; ++w) {
+        uint64_t word = 0;
+        if (!detail::rd(ops, bits + static_cast<uintptr_t>(w * 8), &word)) return;
+        for (; word; word &= word - 1) {
+            const uint64_t idx = (w << 6) + static_cast<unsigned>(std::countr_zero(word));
+            uint32_t h = 0;
+            if (idx < cap && detail::rd(ops, values + static_cast<uintptr_t>(idx * 4), &h) && h != 0)
+                ops.tex_release(render_sys, &h, ops.user);
+        }
+    }
 }
 
 // Helper to query live RenderTextureLoader + TexHandlePool room directly from RenderSystem memory via Ops::read_mem.
@@ -422,7 +441,7 @@ public:
         }
 
         // Replacement-map path requires the engine map & texture ops.
-        if (!allocator || !ops.map_create_fallible || !ops.map_dtor || !ops.reg_clear ||
+        if (!allocator || !ops.map_create_fallible || !ops.map_dtor ||
             (distinct > 0 && (!ops.tex_acquire || !ops.tex_release))) {
             st.outcome = RefillOutcome::Unreadable;
             return st;
@@ -485,29 +504,32 @@ public:
         // 2. Check RenderTextureLoader and TexHandlePool room BEFORE acquiring any texture.
         if (distinct > 0 && ops.query_texture_room) {
             TextureRoom tr{};
-            if (ops.query_texture_room(render_sys, L, &tr, ops.user) && tr.known) {
-                // Count distinct new GUIDs not already resident in RenderTextureLoader.
-                uint64_t new_guids = 0;
-                try {
-                    std::unordered_map<detail::GuidKey, bool, detail::GuidHash> uniq_guids;
-                    uniq_guids.reserve(entries.size());
-                    for (const auto& e : entries) {
-                        detail::GuidKey gk{e.guid};
-                        if (uniq_guids.emplace(gk, true).second) {
-                            const bool resident = tr.is_guid_resident && tr.is_guid_resident(e.guid.data(), tr.resident_user);
-                            if (!resident) ++new_guids;
-                        }
+            if (!ops.query_texture_room(render_sys, L, &tr, ops.user) || !tr.known) {
+                cancel_ticket(KILN_LIMIT_REFUSAL_PREREQUISITE_FAILED, "render texture room unreadable");
+                st.outcome = RefillOutcome::RefusedTextureRoom;
+                return st;
+            }
+            // Count distinct new GUIDs not already resident in RenderTextureLoader.
+            uint64_t new_guids = 0;
+            try {
+                std::unordered_map<detail::GuidKey, bool, detail::GuidHash> uniq_guids;
+                uniq_guids.reserve(entries.size());
+                for (const auto& e : entries) {
+                    detail::GuidKey gk{e.guid};
+                    if (uniq_guids.emplace(gk, true).second) {
+                        const bool resident = tr.is_guid_resident && tr.is_guid_resident(e.guid.data(), tr.resident_user);
+                        if (!resident) ++new_guids;
                     }
-                } catch (...) {
-                    cancel_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "gradient refill scratch allocation failed");
-                    st.outcome = RefillOutcome::AllocationFailed;
-                    return st;
                 }
-                if (tr.handle_free < distinct || tr.loader_free < new_guids || tr.loader_map_free < new_guids) {
-                    cancel_ticket(KILN_LIMIT_REFUSAL_PREREQUISITE_FAILED, "render texture pool lacks room");
-                    st.outcome = RefillOutcome::RefusedTextureRoom;
-                    return st;
-                }
+            } catch (...) {
+                cancel_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "gradient refill scratch allocation failed");
+                st.outcome = RefillOutcome::AllocationFailed;
+                return st;
+            }
+            if (tr.handle_free < distinct || tr.loader_free < new_guids || tr.loader_map_free < new_guids) {
+                cancel_ticket(KILN_LIMIT_REFUSAL_PREREQUISITE_FAILED, "render texture pool lacks room");
+                st.outcome = RefillOutcome::RefusedTextureRoom;
+                return st;
             }
         }
 
@@ -637,13 +659,23 @@ public:
             return st;
         }
 
-        // 5. Commit swap: release old handles, destroy old map storage, transfer tmp_map bytes once, update version last.
-        ops.reg_clear(reg_addr, ops.user);
-        ops.map_dtor(reg_map_addr, ops.user);
-        if (!ops.write_mem(reg_map_addr, tmp_map, sizeof(tmp_map), ops.user) ||
-            !detail::wr(ops, reg_addr + static_cast<uintptr_t>(L.reg_version), new_version)) {
-            // reg_map_addr was already cleared; attempt cleanup of tmp_map handles to avoid leaks.
+        // 5. Publish: the new map's bytes, the version, then the reservation. The old map keeps its handles and storage until
+        // all three hold, so a step that fails puts its bytes back and the game goes on with it.
+        alignas(16) uint8_t old_map[kGradientMapBytes]{};
+        if (!ops.read_mem(reg_map_addr, old_map, sizeof(old_map), ops.user)) {
             rollback_tmp();
+            cancel_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "gradient map read failed");
+            st.outcome = RefillOutcome::Unreadable;
+            return st;
+        }
+        const uintptr_t version_addr = reg_addr + static_cast<uintptr_t>(L.reg_version);
+        const auto restore_old = [&]() noexcept {
+            (void)ops.write_mem(reg_map_addr, old_map, sizeof(old_map), ops.user);
+            (void)detail::wr(ops, version_addr, cur_version);
+            rollback_tmp();
+        };
+        if (!ops.write_mem(reg_map_addr, tmp_map, sizeof(tmp_map), ops.user) || !detail::wr(ops, version_addr, new_version)) {
+            restore_old();
             cancel_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "gradient map publish write failed");
             st.outcome = RefillOutcome::Unreadable;
             return st;
@@ -661,9 +693,18 @@ public:
             cm.actual_kiln_used = kiln_add;
             cm.actual_reserved = 0;
             cm.phase = detail::kstr("refill");
-            limits->commit(&cm, nullptr);
+            if (limits->commit(&cm, nullptr) != KILN_OK) {
+                restore_old();
+                cancel_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "gradient map reservation expired");
+                st.outcome = RefillOutcome::RefusedByLimits;
+                return st;
+            }
             ticket = 0;
         }
+
+        // The old map has no reader now: its handles go one by one, then its storage.
+        release_handles(ops, L, render_sys, reinterpret_cast<uintptr_t>(old_map));
+        ops.map_dtor(reinterpret_cast<uintptr_t>(old_map), ops.user);
 
         st.outcome = RefillOutcome::Replaced;
         st.installed_capacity = tmp_threshold;

@@ -129,11 +129,6 @@ void op_map_dtor(uintptr_t map_addr, void* user) {
     (void)gf::characters::gradientMapDtor::call(ctx->gf, g_owner, reinterpret_cast<void*>(map_addr));
 }
 
-void op_reg_clear(uintptr_t reg_addr, void* user) {
-    auto* ctx = static_cast<RefillCtx*>(user);
-    (void)gf::characters::gradientClear::call(ctx->gf, g_owner, reinterpret_cast<void*>(reg_addr));
-}
-
 uint32_t op_tex_acquire(uintptr_t render_sys, const TexResourceKey& key, void* user) {
     auto* ctx = static_cast<RefillCtx*>(user);
     const auto r = gf::characters::gradientTexAcquire::call(ctx->gf, g_owner, reinterpret_cast<void*>(render_sys), &key);
@@ -189,7 +184,6 @@ void hk_gradient_refill(gf::characters::gradientRefill::OverrideEvent& ev) {
     ops.get_rows = &op_get_rows;
     ops.map_create_fallible = &op_map_create_fallible;
     ops.map_dtor = &op_map_dtor;
-    ops.reg_clear = &op_reg_clear;
     ops.tex_acquire = &op_tex_acquire;
     ops.tex_release = &op_tex_release;
     ops.call_original = &op_call_original;
@@ -300,7 +294,6 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         !gf::characters::gradientGetRows::is_resolved(gf) ||
         !gf::characters::gradientMapCreateFallible::is_resolved(gf) ||
         !gf::characters::gradientMapDtor::is_resolved(gf) ||
-        !gf::characters::gradientClear::is_resolved(gf) ||
         !gf::characters::gradientTexAcquire::is_resolved(gf) ||
         !gf::characters::gradientTexRelease::is_resolved(gf)) {
         logf(KILN_LOG_WARN, "body.gradients: required kiln.gate.functions entries unresolved; keeping stock 32-colour map");
