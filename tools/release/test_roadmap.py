@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -65,6 +66,23 @@ class LiveSource(unittest.TestCase):
         text = LIVE_SOURCE.read_text(encoding="utf-8")
         self.assertEqual(roadmap.dump(json.loads(text)), text)
         roadmap.validate(json.loads(text))
+
+
+class FinalZeroApi(unittest.TestCase):
+    """Kiln 1.x loads a mod that asks for a bare 0.x mod API up to the recorded last one (Kiln.Host's ApiRequirement.cs, semver.rs and
+    this fixture, which their own tests keep equal). A 0.x release that raises the API has to raise that number here too."""
+
+    def test_the_last_zero_api_is_not_older_than_any_0x_release_here(self):
+        root = HERE.parent.parent
+        final = json.loads((root / "schema/fixtures/semver/api-requirement.json").read_text(encoding="utf-8"))["finalZeroApi"]
+        if final is None:
+            self.skipTest("the mod API is still 0.x")
+        number = lambda v: tuple(map(int, v.split(".")))
+        apis = {f.stem: tomllib.loads(f.read_text(encoding="utf-8")).get("api", "") for f in (root / "docs/kiln/release-notes").glob("0.*.toml")}
+        newest = max((v for v in apis if apis[v].startswith("0.")), key=lambda v: number(apis[v]))
+        self.assertGreaterEqual(number(final), number(apis[newest]),
+                                f"{newest} has mod API {apis[newest]}: Kiln 1.x would refuse its mods until ApiRequirement.FinalZeroApi, "
+                                "semver.rs FINAL_ZERO_API and api-requirement.json name it")
 
 
 class Format(unittest.TestCase):
