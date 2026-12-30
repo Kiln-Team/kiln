@@ -382,6 +382,21 @@
     "native/services/content/newcontent.cpp#text_language_boot": [
       "void text_language_boot"
     ],
+    "native/services/content/recipe_room.cpp#apply_transaction": [
+      "PatchOutcome apply_transaction"
+    ],
+    "native/services/content/recipe_room.cpp#grow_workshop_map": [
+      "GrowResult grow_workshop_map"
+    ],
+    "native/services/content/recipe_room.cpp#sync_hand_list_to_inline": [
+      "bool sync_hand_list_to_inline"
+    ],
+    "native/services/content/recipe_room_runtime.cpp#plan_and_apply_before_load": [
+      "void plan_and_apply_before_load"
+    ],
+    "native/services/content/recipe_room_runtime.cpp#rt_grow_workshop_map": [
+      "bool rt_grow_workshop_map"
+    ],
     "native/services/content/registry/altar_ui_guard.cpp#fill": [
       "void fill(gf::limits"
     ],
