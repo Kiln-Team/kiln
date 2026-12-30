@@ -569,6 +569,17 @@ bool can_load_pixels() {
 bool upload(Decoded& d, std::vector<KilnHandle>* out, size_t* placed) {
     out->clear();
     *placed = 0;
+    struct Rollback {
+        std::vector<KilnHandle>* out;
+        size_t* placed;
+        bool keep = false;
+        ~Rollback() {
+            if (keep) return;
+            *placed = out->size();
+            for (auto x : *out) S.ui->image_free(x);
+            out->clear();
+        }
+    } rollback{out, placed};
     try {
         out->reserve(d.frames.size());  // no allocation between receiving a handle and recording it
         for (auto& px : d.frames) {
@@ -578,13 +589,13 @@ bool upload(Decoded& d, std::vector<KilnHandle>* out, size_t* placed) {
             out->push_back(h);
             std::vector<uint8_t>().swap(px);  // kiln.ui now holds its own copy
         }
-        if (out->size() == d.frames.size()) return true;
+        if (out->size() == d.frames.size()) {
+            rollback.keep = true;
+            return true;
+        }
     } catch (const std::bad_alloc&) {
         // Same rollback as kiln.ui reporting no memory.
     }
-    *placed = out->size();
-    for (auto x : *out) S.ui->image_free(x);
-    out->clear();
     return false;
 }
 
@@ -909,6 +920,27 @@ uint32_t api_image_load(const char* path) {
     initial.resolving = true;
     const auto handle = static_cast<uint32_t>(g_images.size() + 1);
     g_images.push_back(std::move(initial));
+    struct Pending {
+        std::unique_lock<std::mutex>& lock;
+        const std::string& key;
+        uint32_t handle;
+        uint64_t bytes = 0;
+        bool active = true;
+        ~Pending() {
+            if (!active) return;
+            if (!lock.owns_lock()) lock.lock();
+            if (g_shutdown) return;
+            g_image_bytes -= std::min(g_image_bytes, bytes);
+            const auto it = g_image_keys.find(key);
+            if (it != g_image_keys.end() && it->second == handle) g_image_keys.erase(it);
+            if (handle && handle <= g_images.size()) {
+                Image& im = g_images[handle - 1];
+                im.resolving = false;
+                im.want_bytes = 0;
+                if (!im.shared && handle == g_images.size()) g_images.pop_back();
+            }
+        }
+    } pending{lock, key, handle};
     bool reserved = false;
     try {
         g_image_keys.emplace(key, handle);
@@ -917,15 +949,18 @@ uint32_t api_image_load(const char* path) {
         // No frames have been handed out. All bookkeeping allocations precede the charge.
     }
     if (!reserved) {
+        pending.active = false;
         g_image_keys.erase(key);
         g_images.pop_back();
         return refused("the 64 MB for pictures are used up");
     }
+    pending.bytes = d.bytes;
     lock.unlock();
     std::vector<KilnHandle> frames;
     size_t placed = 0;
     const bool ok = upload(d, &frames, &placed);
     lock.lock();
+    pending.active = false;
     if (g_shutdown) {
         for (auto h : frames) S.ui->image_free(h);
         return 0;

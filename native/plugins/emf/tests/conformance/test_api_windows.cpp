@@ -190,6 +190,7 @@ std::vector<KilnHandle> g_freed;  // freed ones, in order
 std::vector<KilnHandle> g_shown;  // the pictures kiln.ui drew in the last frame
 std::function<void()> g_on_upload;
 size_t g_fail_at = SIZE_MAX;
+size_t g_fault_at = SIZE_MAX;
 size_t g_room = SIZE_MAX;         // how many pictures kiln.ui takes (960 for all mods in the game)
 int g_linger = 0;                 // a freed picture keeps its place for this many more image_load_rgba calls
 std::vector<int> g_dying;         // the places freed pictures still keep
@@ -258,6 +259,7 @@ void wire_ui() {
     g_ui.image_load_rgba = [](KilnOwner, const uint8_t* rgba, uint32_t w, uint32_t h) -> KilnHandle {
         if (auto action = std::exchange(g_on_upload, {})) action();
         if (g_loaded.size() == g_fail_at) throw std::bad_alloc();
+        if (g_loaded.size() == g_fault_at) throw std::runtime_error("simulated upload fault");
         for (int& d : g_dying) --d;
         g_dying.erase(std::remove_if(g_dying.begin(), g_dying.end(), [](int d) { return d <= 0; }), g_dying.end());
         if (!rgba || !w || !h || g_live.size() + g_dying.size() >= g_room) return 0;
@@ -818,6 +820,8 @@ struct Pictures {
         g_dying.clear();
         g_live.clear();
         g_room = SIZE_MAX;
+        g_fail_at = SIZE_MAX;
+        g_fault_at = SIZE_MAX;
         g_linger = 0;
         g_io.clear();
         g_now = 1000;
@@ -1193,6 +1197,63 @@ TEST_CASE("image_load: an exception on a later frame returns the reservation and
     g_fail_at = SIZE_MAX;
     CHECK(g_live.empty());
     CHECK(windows_test_bytes() == 0);
+}
+
+TEST_CASE("image_load: a fault during upload frees partial frames, budget and handle so the next load works") {
+    Fixture f;
+    Pictures pics("upload-fault");
+    pics.add("two/a.png", png(16, 16));
+    pics.add("two/b.png", png(16, 16));
+    g_fault_at = 1;
+    bool faulted = false;
+    try {
+        (void)f.table.image_load("two");
+    } catch (const std::runtime_error&) {
+        faulted = true;
+    }
+    g_fault_at = SIZE_MAX;
+    REQUIRE(faulted);
+    CHECK(g_live.empty());
+    CHECK(g_freed.size() == 1u);
+    CHECK(windows_test_bytes() == 0u);
+    const uint32_t handle = f.table.image_load("two");
+    CHECK(handle == 1u);
+    CHECK(windows_test_frames(handle) == 2u);
+    CHECK(g_live.size() == 2u);
+    CHECK(windows_test_bytes() == 2u * 16u * 16u * 4u);
+}
+
+TEST_CASE("image_load: a fault during a shared upload clears resolving and returns budget while preserving the shared slot") {
+    Fixture f;
+    Pictures pics("upload-fault-shared");
+    pics.add("two/a.png", png(16, 16));
+    pics.add("two/b.png", png(16, 16));
+    uint32_t shared_handle = 0;
+    g_on_upload = [&] {
+        std::thread second([&] { shared_handle = f.table.image_load("two"); });
+        second.join();
+    };
+    g_fault_at = 1;
+    bool faulted = false;
+    try {
+        (void)f.table.image_load("two");
+    } catch (const std::runtime_error&) {
+        faulted = true;
+    }
+    g_fault_at = SIZE_MAX;
+    REQUIRE(faulted);
+    CHECK(shared_handle == 1u);
+    CHECK(g_live.empty());
+    CHECK(g_freed.size() == 1u);
+    CHECK(windows_test_bytes() == 0u);
+    KilnHandle borrowed = 0;
+    CHECK_FALSE(image_native(shared_handle, &borrowed));
+    CHECK(borrowed == 0u);
+    const uint32_t next = f.table.image_load("two");
+    CHECK(next == 2u);
+    CHECK(windows_test_frames(next) == 2u);
+    CHECK(g_live.size() == 2u);
+    CHECK(windows_test_bytes() == 2u * 16u * 16u * 4u);
 }
 
 TEST_CASE("image_load: without a disk thread there is no eviction or decode during a draw") {
