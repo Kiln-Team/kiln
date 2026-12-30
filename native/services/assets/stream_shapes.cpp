@@ -46,7 +46,7 @@ void on_list(KilnRegisters& r) {
         const auto* list = reinterpret_cast<const uint8_t* const*>(r.rbx);
         for (size_t i = 0; i < r.rax; ++i) totals.note(list[i], source);
         const std::string line = totals.line(g_wide);
-        g_api->log(g_self, g_wide ? KILN_LOG_INFO : KILN_LOG_WARN, {line.data(), line.size()});
+        g_api->log(g_self, (g_wide && !totals.saturated()) ? KILN_LOG_INFO : KILN_LOG_WARN, {line.data(), line.size()});
     } catch (...) {
         LOGW("streamed texture shapes: count unavailable, %u rows", g_wide ? kTextures : kPage);
     }

@@ -286,15 +286,27 @@ void test_budget_duplicate_blobs_and_guid_replacement() {
     check(b.used_meshes() == 2 && b.total_mesh_bytes() == kGameMeshBytes + 49152 - 10000,
           "shrinking override reduces total below previous total accurately");
 
-    // 1,024-record guard remains fatal (NOT only_mesh_bytes_over).
-    kvb::GameCounts full_recs{};
-    full_recs.meshes = 1024;
-    kvb::Budget rec_b(full_recs);
+    // 1,023 usable record guard (slot 0 reserved): 1,022 fits +1 -> 1,023; 1,023 refuses +1 -> 1,024 independently of bytes.
+    kvb::GameCounts almost_full{};
+    almost_full.meshes = 1022;
+    kvb::Budget b1022(almost_full);
     kvb::BudgetNeed one;
     one.mesh_entries.push_back({make_guid(5), 140, false, 0, "m"});
+    const auto c1022 = b1022.check_add(one);
+    check(c1022.ok && b1022.commit_add(one, &c1022) && b1022.room_meshes() == 0,
+          "1,022 + 1 = 1,023 usable mesh records fits cleanly");
+    kvb::BudgetNeed over1024;
+    over1024.mesh_entries.push_back({make_guid(6), 140, false, 0, "m2"});
+    const auto c1024 = b1022.check_add(over1024);
+    check(!c1024.ok && !c1024.only_mesh_bytes_over && c1024.why.find("meshes: needs 1, 0 left") != std::string::npos,
+          "1,023 + 1 = 1,024 mesh records refuses independently of mesh bytes");
+
+    kvb::GameCounts full_recs{};
+    full_recs.meshes = 1023;
+    kvb::Budget rec_b(full_recs);
     const auto cr = rec_b.check_add(one);
     check(!cr.ok && !cr.only_mesh_bytes_over && cr.why.find("meshes: needs 1, 0 left") != std::string::npos,
-          "1,024-record guard still refuses independently of mesh bytes");
+          "1,023-record guard refuses 1,024th mesh independently of mesh bytes");
 }
 
 void test_paired_patch_and_rollback() {
@@ -390,13 +402,26 @@ void test_retraction_and_late_admission() {
         {"tiny_tail", {{{{4}}, 5000, false, 0}}},
     };
     std::vector<ModRefusal> refusals;
-    const auto dropped =
-        plan_retraction(groups, kGameMeshBytes, kStockMeshBytes, kMeshReserveBytes, kGameMeshes, kStockMeshBlocks, &refusals);
+    const auto dropped = plan_retraction(groups, kGameMeshBytes, kStockMeshBytes, kMeshReserveBytes, kGameMeshes,
+                                         kStockUsableMeshRecords, &refusals);
     check(dropped.size() == 1 && dropped[0] == "huge_mod",
           "retraction drops only huge_mod while keeping small_mod and tiny_tail (15,000 <= 19,860)");
     check(refusals.size() == 1 && refusals[0].mod == "huge_mod" && refusals[0].needed_bytes == 80000 &&
-              refusals[0].room_bytes == 9860 && refusals[0].missing_bytes == 70140,
+              refusals[0].room_bytes == 9860 && refusals[0].missing_bytes == 70140 && !refusals[0].records_over,
           "retraction reports exact mod, needed bytes, room left, and missing bytes");
+
+    // Retraction at the 1,022 / 1,023 / 1,024 record boundary: records_over is set and missing_bytes stays 0.
+    std::vector<ModMeshGroup> rec_groups{
+        {"fit_1023", {{{{10}}, 140, false, 0}}},
+        {"over_1024", {{{{11}}, 140, false, 0}}},
+    };
+    std::vector<ModRefusal> rec_refusals;
+    const auto rec_drop = plan_retraction(rec_groups, kGameMeshBytes, kStockMeshBytes, kMeshReserveBytes, 1022u,
+                                          kStockUsableMeshRecords, &rec_refusals);
+    check(rec_drop.size() == 1 && rec_drop[0] == "over_1024" && rec_refusals.size() == 1 &&
+              rec_refusals[0].records_over && rec_refusals[0].needed_records == 1 && rec_refusals[0].room_records == 0 &&
+              rec_refusals[0].missing_bytes == 0 && rec_refusals[0].needed_bytes == 0,
+          "retraction fits 1,022+1=1,023 and refuses 1,024th as records_over (not missing bytes)");
 
     // Late admission cases.
     LateInput li{};

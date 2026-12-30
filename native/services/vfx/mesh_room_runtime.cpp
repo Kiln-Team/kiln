@@ -145,8 +145,8 @@ void observe_records(const KilnLimitsInternalApi* lim, KilnOwner owner, uint32_t
     obs.scope = scope_for(gen);
     obs.readiness = archive_known ? KILN_CAPACITY_VALID : KILN_CAPACITY_UNKNOWN_EXTERNAL;
     if (!archive_known) obs.flags = KILN_LIMIT_OBSERVE_EXTERNAL_UNKNOWN;
-    obs.stock_capacity = kStockMeshBlocks;
-    obs.effective_capacity = kStockMeshBlocks;
+    obs.stock_capacity = kStockUsableMeshRecords;
+    obs.effective_capacity = kStockUsableMeshRecords;
     obs.game_used = game_meshes;
     obs.kiln_used = kiln_meshes;
     obs.phase = ks("boot");
@@ -521,7 +521,7 @@ void KILN_CALL on_resources_ready(void*) {
         if (g_written) return;  // observe after the constructor confirms both allocations
     }
     const auto* lim = limits_api(start.api);
-    if (usage.records <= kStockMeshBlocks && usage.added <= kStockMeshBlocks - usage.records &&
+    if (usage.records <= kStockUsableMeshRecords && usage.added <= kStockUsableMeshRecords - usage.records &&
         usage.game <= kStockMeshBytes - kMeshReserveBytes &&
         usage.mods <= kStockMeshBytes - kMeshReserveBytes - usage.game) {
         observe_records(lim, start.owner, gen, usage.records, usage.added, true);
@@ -606,6 +606,10 @@ RoomAnswer request_room(const RoomRequest& req) {
     bool qualified = false;
     bool foreign = false;
     std::string off_why;
+    const bool records_over =
+        req.mod_new_meshes != 0 &&
+        (req.game_meshes >= kStockUsableMeshRecords || req.mod_new_meshes > kStockUsableMeshRecords - req.game_meshes);
+    bool was_written = false;
     {
         std::lock_guard lock(g_mu);
         if (!g_started) {
@@ -617,6 +621,7 @@ RoomAnswer request_room(const RoomRequest& req) {
         gen = g_generation;
         max_override = g_start.max_override_bytes;
         dev_vram = g_device_vram;
+        was_written = g_written;
         if (g_written && g_resources.load(std::memory_order_acquire)) {
             ans.capacity = g_committed_capacity;
             ans.why = "mesh construction has ended for this start";
@@ -633,24 +638,43 @@ RoomAnswer request_room(const RoomRequest& req) {
         qualified = g_qualified;
         foreign = g_foreign;
         off_why = g_off_why;
-        g_game_bytes = req.game_bytes;
-        g_game_meshes = req.game_meshes;
-        g_archive_known = req.archive_known;
+        if (!records_over) {
+            g_game_bytes = req.game_bytes;
+            g_game_meshes = req.game_meshes;
+            g_archive_known = req.archive_known;
 
-        // If already written in this boot and new demand fits the already-staged capacity, reuse it without repatching.
-        if (g_written) {
-            uint64_t occ = 0, dem = 0;
-            if (req.archive_known && kiln::limits_util::checked_add(req.game_bytes, req.mod_added_bytes, &occ) &&
-                kiln::limits_util::checked_add(occ, kMeshReserveBytes, &dem) && dem <= g_target_bytes) {
-                g_committed_mod_bytes = req.mod_added_bytes;
-                g_mod_new_meshes = req.mod_new_meshes;
-                g_staged_contribs = req.contributors;
-                ans.ok = true;
-                ans.expanded = g_target_bytes > kStockMeshBytes;
-                ans.capacity = g_target_bytes;
-                return ans;
+            // If already written in this boot and new demand fits the already-staged capacity, reuse it without repatching.
+            if (g_written) {
+                uint64_t occ = 0, dem = 0;
+                if (req.archive_known && kiln::limits_util::checked_add(req.game_bytes, req.mod_added_bytes, &occ) &&
+                    kiln::limits_util::checked_add(occ, kMeshReserveBytes, &dem) && dem <= g_target_bytes) {
+                    g_committed_mod_bytes = req.mod_added_bytes;
+                    g_mod_new_meshes = req.mod_new_meshes;
+                    g_staged_contribs = req.contributors;
+                    ans.ok = true;
+                    ans.expanded = g_target_bytes > kStockMeshBytes;
+                    ans.capacity = g_target_bytes;
+                    return ans;
+                }
             }
         }
+    }
+
+    const KilnLimitsInternalApi* lim = limits_api(api);
+
+    // Until state zero verifies the buffer, the listing must remain safe at stock.
+    // This also covers mixed raw and cooked packs, refused growth and excess records.
+    if (!was_written && (req.mod_added_bytes || req.mod_new_meshes))
+        push_assets_mesh_limit(api, owner, kStockMeshBytes, req.game_bytes, kMeshReserveBytes, gen, true);
+    if (records_over) {
+        const uint32_t room_records =
+            req.game_meshes < kStockUsableMeshRecords ? kStockUsableMeshRecords - req.game_meshes : 0;
+        ans.why = "the effect mesh record table is full (meshes: needs " + std::to_string(req.mod_new_meshes) + ", " +
+                  std::to_string(room_records) + " left of " + std::to_string(kStockUsableMeshRecords) + " usable)";
+        if (!was_written)
+            observe_records(lim, owner, gen, req.game_meshes, 0,
+                            req.archive_known && req.game_meshes <= kStockUsableMeshRecords);
+        return ans;
     }
 
     PlanInput pi{};
@@ -664,19 +688,6 @@ RoomAnswer request_room(const RoomRequest& req) {
     pi.qualified = qualified;
     pi.foreign = foreign;
     const PlanResult plan = compute_plan(pi);
-
-    const KilnLimitsInternalApi* lim = limits_api(api);
-
-    // Until state zero verifies the buffer, the listing must remain safe at stock.
-    // This also covers mixed raw and cooked packs, refused growth and excess records.
-    if (req.mod_added_bytes || req.mod_new_meshes)
-        push_assets_mesh_limit(api, owner, kStockMeshBytes, req.game_bytes, kMeshReserveBytes, gen, true);
-    if (req.mod_new_meshes && (req.game_meshes >= kStockMeshBlocks ||
-                               req.mod_new_meshes > kStockMeshBlocks - req.game_meshes)) {
-        ans.why = "the effect mesh record table is full";
-        observe_records(lim, owner, gen, req.game_meshes, 0, false);
-        return ans;
-    }
     // Clean or fitting stock: zero patches, zero hooks!
     if (plan.status == PlanStatus::Stock) {
         {

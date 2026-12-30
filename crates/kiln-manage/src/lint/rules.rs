@@ -4091,7 +4091,7 @@ mod vfx_limits {
     pub const VFX: u64 = 2048; // the table the game makes
     pub const VFX_LARGER: u64 = 4096; // the one Kiln can make it make (native/services/vfx/expand.h)
     pub const VFX_LARGER_SINCE: &str = "0.2.0-dev.33.29";
-    pub const MESHES: u64 = 1024;
+    pub const MESHES: u64 = 1023; // 1,024 slots less reserved slot 0
     pub const SOUNDS: u64 = 16;
     pub const MESH_BYTES: u64 = 0x110_0000;
     pub const MESH_MARGIN: u64 = 16_384;
@@ -5416,16 +5416,16 @@ mod tests {
         use vfx_limits::*;
         let need = |vfx, meshes, mesh_bytes, sounds| VfxNeed { vfx, meshes, mesh_bytes, sounds };
         let room = MESH_BYTES - GAME_MESH_BYTES - MESH_MARGIN;
-        assert!(vfx_over_budget(&need(2485, 369, room, 10), GAME_VFX).is_empty(), "exactly full fits");
+        assert!(vfx_over_budget(&need(2485, 368, room, 10), GAME_VFX).is_empty(), "exactly full fits");
         assert!(vfx_over_budget(&need(2486, 0, 0, 0), GAME_VFX)[0].contains("2486 new VFX"));
         assert!(vfx_needs_larger_table(437, GAME_VFX).is_none(), "the game's own table holds them");
         assert!(vfx_needs_larger_table(438, GAME_VFX).unwrap().contains("needs Kiln 0.2.0-dev.33.29 or newer"));
         assert!(vfx_needs_larger_table(2485, GAME_VFX).is_some());
         assert!(vfx_needs_larger_table(2486, GAME_VFX).is_none(), "past every table it is the error that speaks");
-        assert!(vfx_over_budget(&need(0, 370, 0, 0), GAME_VFX)[0].contains("370 new meshes"));
+        assert!(vfx_over_budget(&need(0, 369, 0, 0), GAME_VFX)[0].contains("369 new meshes"));
         assert!(vfx_over_budget(&need(0, 0, room + 1, 0), GAME_VFX)[0].contains("VFX mesh memory"));
         assert!(vfx_over_budget(&need(0, 0, 0, 11), GAME_VFX)[0].contains("11 sounds"));
-        assert_eq!(vfx_over_budget(&need(2486, 370, room + 1, 11), GAME_VFX).len(), 4);
+        assert_eq!(vfx_over_budget(&need(2486, 369, room + 1, 11), GAME_VFX).len(), 4);
         // the catalog's count decides when there is one: a game with more VFX leaves less room
         assert!(vfx_over_budget(&need(2485, 0, 0, 0), GAME_VFX + 1)[0].contains("room for 2484"));
         assert_eq!(room, 19_860, "about 20 KB for all mods");

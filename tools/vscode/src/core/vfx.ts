@@ -7,7 +7,7 @@ import { Catalog, CatalogEntry } from "./catalog";
 export const VFX_LIMITS = {
   // capacity: the table the game makes; larger: the one Kiln can make it make (native/services/vfx/expand.h)
   vfx: { capacity: 2048, larger: 4096, game: 1611 },
-  meshes: { capacity: 1024, game: 655 },
+  meshes: { capacity: 1023, game: 655 },
   meshBytes: { capacity: 17_825_792, game: 17_789_548, margin: 16_384 },
   sounds: { capacity: 16, game: 6 },
   quadBytes: 140,

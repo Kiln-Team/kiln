@@ -17,8 +17,10 @@ namespace kvx::mesh_room {
 
 // kiln-game-value: sigdb vfx/mesh.gpu_bytes (verified equal to vfx/mesh.store_bytes and live bytes before patching)
 inline constexpr uint32_t kStockMeshBytes = 0x1100000u;
-// kiln-game-value: sigdb vfx/mesh.blocks (verified against live build before patching)
+// kiln-game-value: sigdb vfx/mesh.blocks (verified against live build before patching; physical table has 1,024 slots)
 inline constexpr uint32_t kStockMeshBlocks = 0x400u;
+// Slot 0 of VfxMeshLoader's 1,024-entry record table is reserved as the null record; 1,023 slots hold meshes.
+inline constexpr uint32_t kStockUsableMeshRecords = kStockMeshBlocks - 1u;
 inline constexpr uint64_t kMeshReserveBytes = 16384u;
 inline constexpr uint64_t kMeshQuantumBytes = 65536u;
 // Largest 64 KiB-aligned positive signed 32-bit immediate (mov qword ptr [rsp+0x78], imm32 sign-extends int32).
