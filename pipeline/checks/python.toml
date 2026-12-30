@@ -80,7 +80,7 @@ why      = "the scripts beside lab mods: {name}"
 discover = ["tools/animcook/tests/test_*.py"]
 run      = "pipeline/run/python-test.py --python python3.14 --git {path}"
 src      = ["tools/animcook/**", "tools/kfc/**", "tools/modelcook/**", "docs/kiln/modding/**", "mods/samples/Paperwing/**",
-            "mods/tests/npc-motion-contract/**", "schema/*", "templates/kiln-body/**"]
+            "mods/tests/npc-motion-contract/**", "native/services/playeranim/tests/gen_posestack_cases.py", "schema/*", "templates/kiln-body/**"]
 needs    = ["python3.14", "git"]
 tier     = "full"
 class    = "pure"
