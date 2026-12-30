@@ -958,7 +958,7 @@
           ]
         },
         {
-          "what": "createBuildingItemAction (slot byte at +4, item id at +8, version stamp at +0) and buildingStockCycleAction (two material ids at +4, version at +0) for a building Select",
+          "what": "createBuildingItemAction (slot byte at +4, item id at +8, version stamp at +0) and buildingStockCycleAction (one material id, terrain at +4, wall at +8 or roof at +12 by the shape's own pool, version at +0) for a building Select",
           "via": [
             "client/InputObserved"
           ],
@@ -970,7 +970,7 @@
           ],
           "literals": [
             "native/core/src/services/client_building_input.cpp#apply +4 slot, +8 item inside createBuildingItemAction",
-            "native/core/src/services/client_building_input.cpp#apply +4 materials inside buildingStockCycleAction"
+            "native/core/src/services/client_building_input.cpp#apply +4, +8 and +12 materials inside buildingStockCycleAction"
           ],
           "at": "native/core/src/services/client_building_input.cpp#apply",
           "layouts": [
