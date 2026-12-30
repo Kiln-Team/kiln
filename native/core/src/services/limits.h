@@ -603,10 +603,11 @@ public:
         std::lock_guard lock(mu_);
         meta_ = meta;
     }
-    void set_boot(std::string boot_id, std::string boot_started) {
+    void set_boot(std::string boot_id, std::string boot_started, uint32_t side = KILN_SIDE_CLIENT) {
         std::lock_guard lock(mu_);
         ++boot_epoch_;
         meta_ = {};
+        meta_.side = side;
         reporting_enabled_ = dirty_ = false;
         entries_.clear();
         tickets_.clear();  // ticket numbers never repeat, including across a boot rollback

@@ -108,7 +108,7 @@ void owner_gone(KilnOwner owner) {
 
 void set_boot(const std::string& id, const std::string& started) {
     try {
-        engine().set_boot(id, started);
+        engine().set_boot(id, started, image().side);
     } catch (...) {
     }
 }

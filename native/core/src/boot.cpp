@@ -1005,7 +1005,6 @@ void boot() {
     g_boot_id = f.boot_id;
     f.boot_started = started_utc;
     caps::set_boot(f.boot_id, f.boot_started);
-    limits::set_boot(f.boot_id, f.boot_started);
     const std::string kiln_build = std::string(kVersion) + KILN_BUILD;
     log::start();
     if (f.boot_id.empty()) KLOG_W("boot: system random sources failed; reports have no bootId (run pairing unavailable)");
@@ -1018,7 +1017,9 @@ void boot() {
     hooks::add_map_extension(&sigdb::code_patch_map);  // state/hooks.json "codePatches": who changed which code (inbox 39)
     if (profile::state().mode == KILN_PROFILE_INVALID)
         f.errors.push_back("profile " + profile::state().file + " is invalid (" + profile::state().error + "): no mods loaded");
-    if (!init_image()) {
+    const bool image_ready = init_image();
+    limits::set_boot(f.boot_id, f.boot_started);  // the process side is known before any service can publish
+    if (!image_ready) {
         progress_state::begin(kiln_build, side_by_name(), f.started_ms, started_utc, start_plan());
         KLOG_E("cannot parse the game image; staying idle");
         f.safe_idle = "the game image cannot be parsed";

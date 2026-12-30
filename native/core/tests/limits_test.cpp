@@ -515,12 +515,12 @@ void test_retirement() {
           "malformed public key rejected");
     check(eng.get_room(ks("unknown.key"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
               initial.readiness == KILN_CAPACITY_NOT_FOUND, "unknown key is a structured refusal");
-    eng.set_boot("first", "1");
-    eng.set_runtime("test", 1, KILN_SIDE_SERVER, "", false, false);
+    eng.set_boot("first", "1", KILN_SIDE_SERVER);
     check(eng.get_room(ks("body.gradients"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
               initial.readiness == KILN_CAPACITY_NOT_FOUND, "client-only key absent on dedicated server");
     check(eng.get_room(ks("world.programs"), KILN_WORLD_CLIENT, &initial) == KILN_OK &&
               initial.readiness == KILN_CAPACITY_NO_WORLD, "dedicated server cannot have client world");
+    eng.set_runtime("test", 1, KILN_SIDE_SERVER, "", false, false);
     check(eng.get_room(ks("animation.pose.bytes"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
               initial.readiness == KILN_CAPACITY_NOT_READY, "unmeasured server build cannot grant room");
     KilnLimitObserve obs{};
