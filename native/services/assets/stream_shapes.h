@@ -98,6 +98,8 @@ struct Census {
     std::unordered_map<Shape, std::string, ShapeHash> owners;
     uint32_t textures = 0;
 
+    bool saturated() const noexcept { return textures >= kTextures; }
+
     template <class Source>
     void note(const uint8_t* descriptor, Source source) {
         Hash hash;
@@ -131,8 +133,10 @@ struct Census {
         }
         std::string out = "streamed texture shapes: " + std::to_string(owners.size()) + "/" +
                           std::to_string(wide ? kTextures : kPage) + (wide ? " (game limit 128)" : " (game limit unchanged)") +
+                          (saturated() ? " [partial]" : "") +
                           ", game or unknown " + std::to_string(stock);
         for (const auto& [name, count] : mods) out += ", " + name + " +" + std::to_string(count);
+        if (saturated()) return out + ", at least 16,384, 16,383 usable texture hashes";
         return out + ", " + std::to_string(textures) + "/" + std::to_string(kTextures - 1) + " texture hashes";
     }
 };

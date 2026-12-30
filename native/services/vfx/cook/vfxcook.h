@@ -74,7 +74,7 @@ struct GameCounts {
     uint64_t mesh_bytes = 17789548;  // the sum of every VfxMeshResource blob, all loaded at init. Not in the directory's tables: measured per build
     uint64_t curve_bytes = 0;        // sum of vanilla VfxCurveResource sample bytes (measured live at resources_ready; 0 when unsampled offline)
     uint32_t materials = 3403;            // RenderMaterialResources on the Pbr effect: the directory's count less kOtherEffectMaterials
-    uint32_t streamed_textures = 13930;   // svn 1287369: distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
+    uint32_t streamed_textures = 14169;   // client 27410447 (svn 1326332): distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
 };
 struct Capacity {
     uint32_t vfx = 2048, meshes = 1023, curves = 16, sounds = 16;  // meshes: 1,024 slots less reserved slot 0

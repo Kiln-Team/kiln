@@ -102,8 +102,37 @@ void census() {
     assert(c.textures == 9 && c.owners.size() == 6);
     assert(c.line(false) == "streamed texture shapes: 6/128 (game limit unchanged), game or unknown 2, pack1 +3, pack2 +1, 9/16383 texture hashes");
     for (uint32_t i = 0; i < 123; ++i) add({static_cast<uint16_t>(100 + i), 32, 1, 0x91}, 10 + i, "pack3");
+    assert(!c.saturated());
     assert(c.line(true).find("129/16384 (game limit 128)") != std::string::npos);
+    assert(c.line(true).find("[partial]") == std::string::npos);
     assert(c.line(false).find("pack3 +123") != std::string::npos);
+
+    // Saturation boundary: 16,382 and 16,383 stay unsaturated; 16,384 and 16,385 mark partial and warn usable cap.
+    Census cap;
+    auto push = [&](uint32_t id, uint16_t w) {
+        uint8_t descriptor[88]{};
+        put(descriptor, Shape{w, 32, 7, 0x91});
+        put(descriptor + 8, Hash{1024u, id, id ^ 0x5a5au, 13u});
+        put(descriptor + 0x4c, uint32_t{0});
+        cap.note(descriptor, [](const Hash&, const uint8_t*) { return std::string(); });
+    };
+    for (uint32_t i = 1; i <= 16382; ++i) push(i, 64);
+    assert(cap.textures == 16382 && !cap.saturated());
+    assert(cap.line(true) == "streamed texture shapes: 1/16384 (game limit 128), game or unknown 1, 16382/16383 texture hashes");
+    push(16383, 64);
+    assert(cap.textures == 16383 && !cap.saturated());
+    assert(cap.line(true) == "streamed texture shapes: 1/16384 (game limit 128), game or unknown 1, 16383/16383 texture hashes");
+    push(16384, 64);
+    assert(cap.textures == 16384 && cap.saturated());
+    assert(cap.line(true) ==
+           "streamed texture shapes: 1/16384 (game limit 128) [partial], game or unknown 1, at least 16,384, 16,383 usable texture hashes");
+    assert(cap.line(false) ==
+           "streamed texture shapes: 1/128 (game limit unchanged) [partial], game or unknown 1, at least 16,384, 16,383 usable texture hashes");
+    // Extra hashes past 16,384 are skipped safely and never add shapes past the saturated stop.
+    push(16385, 128);
+    assert(cap.textures == 16384 && cap.saturated() && cap.owners.size() == 1);
+    assert(cap.line(true).find("[partial]") != std::string::npos);
+    assert(cap.line(true).find("at least 16,384, 16,383 usable") != std::string::npos);
 }
 
 int main() {

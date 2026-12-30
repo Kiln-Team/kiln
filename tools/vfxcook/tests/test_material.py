@@ -930,7 +930,7 @@ class Budget(Base):
     def test_the_room_is_what_the_game_leaves(self):
         b = json.loads(run("budget").stdout)
         self.assertEqual(b["materials"], {"game": 3403, "capacity": 4096, "room": 693})
-        self.assertEqual(b["streamedTextures"], {"game": 13930, "capacity": 16383, "room": 2453})
+        self.assertEqual(b["streamedTextures"], {"game": 14169, "capacity": 16383, "room": 2214})
 
     def test_the_last_material_fits_and_the_next_does_not(self):
         one = {"a": {"tint": "#112233"}}
