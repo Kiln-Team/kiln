@@ -562,6 +562,37 @@ fn a_cloak_is_a_slot_of_both_kinds() {
     assert!(!bare("cloak").is_empty());
 }
 
+#[test]
+fn animation_state_owners_must_be_required_in_blocks_and_graph_steps() {
+    let dir = tmp("state-owners");
+    for sub in ["blocks", "assets"] { std::fs::create_dir_all(dir.join(sub)).unwrap(); }
+    std::fs::write(dir.join("blocks/moves.json"), r#"{
+      "format":1, "animations":{"moves":{"clips":"body.glb","idle":"Idle",
+        "states":{"base:wave":{"clip":"Wave","then":"ext:rest"},"ext:rest":"Rest"},
+        "layers":[{"name":"upper","states":{"base:wave":"Wave"}}],
+        "gaits":[{"state":"base:wave","enterAt":1,"leaveBelow":0.5}],
+        "feet":{"legs":[["leg","foot"]],"off":["base:wave"]}}},
+      "npcs":{"one":{"behaviour":{"attacks":[{"plays":"base:wave"}]},"motions":{"optionalFallback":"base:wave"}}}
+    }"#).unwrap();
+    std::fs::write(dir.join("assets/cook.json"), r#"{"format":1,"tool":"animcook","steps":[
+      {"op":"graph","name":"moves","skeleton":"body","from":"@game","add":{"base:wave":{"like":"Walk","clip":"Wave"}}}
+    ]}"#).unwrap();
+    let check = |deps: &str| {
+        std::fs::write(dir.join("kiln.mod.json"), format!(r#"{{"id":"ext","version":"1.0.0","apiVersion":"1.0","dependencies":{deps}}}"#)).unwrap();
+        run(std::slice::from_ref(&dir), &opts()).diagnostics.into_iter()
+            .filter(|d| d.message.contains("required dependency")).collect::<Vec<_>>()
+    };
+    for deps in [r#"{"base":"*"}"#, r#"[{"id":"base","version":"*"}]"#] {
+        let found = check(deps);
+        assert!(found.is_empty(), "{found:?}");
+    }
+    for deps in ["{}", r#"{"base":{"optional":true,"version":"*"}}"#, r#"[{"id":"base","version":"*","optional":true}]"#] {
+        let found = check(deps);
+        assert_eq!(found.len(), 7, "{found:?}");
+        assert!(found.iter().all(|d| d.severity == Severity::Error && d.message.contains("base:wave")));
+    }
+}
+
 /// An animation's "feet" (the game's foot solver, since 0.2.0-dev.33.28) is a word the lint knows, its settings the game's fields.
 #[test]
 fn animation_feet_are_known() {

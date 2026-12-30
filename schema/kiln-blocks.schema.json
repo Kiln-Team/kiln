@@ -2352,7 +2352,7 @@
         "states": { "type": "object", "description": "States of your own, by name (\"name\", or \"mod-id:name\" for a state owned by a required dependency, since 0.2.0-dev.33.45).", "additionalProperties": { "$ref": "#/$defs/animClip" }, "propertyNames": {"not": {"anyOf": [{"pattern": "^(?:[iI][dD][lL][eE]|[wW][aA][lL][kK]|[rR][uU][nN]|[sS][pP][rR][iI][nN][tT]|[iI][dD][lL][eE][cC][oO][mM][bB][aA][tT]|[fF][aA][lL][lL]|[iI][dD][lL][eE][sS][nN][eE][aA][kK]|[sS][nN][eE][aA][kK]|[dD][eE][aA][dD]|[sS][tT][uU][nN])$"}, {"pattern": "^(?:0[xX]|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$)"}, {"const": "Stagger"}]}} },
         "flightRoles": {
           "type": "object",
-          "description": "Exact cooked state names for native flight animation roles.",
+          "description": "Exact cooked state keys for flight roles, including \"mod-id:name\".",
           "required": ["grounded"],
           "additionalProperties": false,
           "if": { "required": ["looks"], "properties": { "looks": { "const": "mod" } } },
@@ -2741,7 +2741,7 @@
       "description": "An attack: the state it plays, its reach, what its blow does.",
       "properties": {
         "name": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
-        "plays": { "type": "string" },
+        "plays": { "type": "string", "description": "The state the attack plays. A custom graph can share a required mod’s state as \"mod-id:name\". A game graph needs a game state with a GUID." },
         "range": { "type": "number", "description": "Metres.", "maximum": 200, "exclusiveMinimum": 0 },
         "minRange": { "type": "number", "description": "Metres, at least 0 and strictly less than range (default range 2.5); kiln lint checks the relationship.", "minimum": 0 },
         "cooldown": { "type": "number", "description": "Seconds.", "minimum": 0 },
@@ -2880,7 +2880,7 @@
               },
               "state": {
                 "type": "string",
-                "description": "A GUID-bearing state in this body's cooked graph. A hash-only engine state cannot be a sequence target.",
+                "description": "A GUID-bearing state in this body's cooked graph, including \"mod-id:name\". A hash-only engine state cannot be a sequence target.",
                 "minLength": 1
               },
               "interactionKey": {
@@ -2936,7 +2936,7 @@
         },
         "optionalFallback": {
           "type": "string",
-          "description": "Explicit GUID-bearing graph state for omitted optional motions. Fallbacks are clamped and non-looping; required roles never fall back.",
+          "description": "Explicit GUID-bearing graph state for omitted optional motions, including \"mod-id:name\". Fallbacks are clamped and non-looping; required roles never fall back.",
           "minLength": 1
         }
       }

@@ -2187,9 +2187,110 @@ fn assets(out: &mut Out, m: &LMod, f: &LFile, cat: Option<&Catalog>) {
 
 // --------------------------------------------------------------------------------------------- cook ----
 
+// Only a required manifest dependency can supply a custom state. deps_of also includes
+// optional dependencies and load-order hints, which do not guarantee the state owner.
+struct StateOwners<'a> {
+    own: Option<&'a str>,
+    required: HashSet<&'a str>,
+}
+
+impl<'a> StateOwners<'a> {
+    fn new(m: &'a LMod, recipe_mod: Option<&'a str>) -> Self {
+        let mut required = HashSet::new();
+        let deps = manifest_root(m).and_then(|r| r.get("dependencies"));
+        let needed = |n: &Node| n.get("optional").and_then(Node::as_bool) != Some(true);
+        for entry in deps.and_then(Node::as_object).into_iter().flatten() {
+            if needed(&entry.value) { required.insert(entry.key.as_str()); }
+        }
+        for entry in deps.and_then(Node::as_array).into_iter().flatten() {
+            if needed(entry) && let Some(id) = entry.str_of("id") { required.insert(id); }
+        }
+        required.remove("kiln");
+        Self { own: recipe_mod.or(m.id.as_deref()), required }
+    }
+
+    fn check(&self, name: &str, span: Span, missing: &mut Vec<(String, Span)>) {
+        let Some((owner, local)) = name.split_once(':') else { return };
+        if owner.is_empty() || local.is_empty() || owner.trim() != owner || local.trim() != local {
+            missing.push((format!("state \"{name}\": write \"name\" or \"mod-id:name\""), span));
+        } else if self.own.is_some_and(|id| id != owner) && !self.required.contains(owner) {
+            missing.push((format!("state \"{name}\": mod \"{owner}\" is not a required dependency in kiln.mod.json"), span));
+        }
+    }
+
+    fn reference(&self, value: Option<&Node>, missing: &mut Vec<(String, Span)>) {
+        if let Some(n) = value && let Some(name) = n.as_str() { self.check(name, n.span, missing); }
+    }
+
+    fn graph(&self, graph: &Node, recipe: bool, missing: &mut Vec<(String, Span)>) {
+        let states = graph.get("states");
+        let explicit = |n: &Node| recipe && (n.get("engine").is_some() || n.get("id").is_some());
+        let reference = |n: Option<&Node>, missing: &mut Vec<_>| {
+            if let Some(name) = n.and_then(Node::as_str) && !states.and_then(|s| s.get(name)).is_some_and(explicit) {
+                self.reference(n, missing);
+            }
+        };
+        for state in states.and_then(Node::as_object).into_iter().flatten() {
+            if !explicit(&state.value) { self.check(&state.key, state.key_span, missing); }
+            reference(state.value.get("then"), missing);
+        }
+        for addition in graph.get("add").and_then(Node::as_object).into_iter().flatten() {
+            self.check(&addition.key, addition.key_span, missing);
+        }
+        reference(graph.get("entry"), missing);
+        for field in graph.as_object().into_iter().flatten() {
+            if matches!(field.key.as_str(), "idle" | "walk" | "run" | "sprint" | "idleCombat" | "fall" | "idleSneak" | "sneak" | "dead" | "stun" | "stagger") {
+                reference(field.value.get("then"), missing);
+            }
+        }
+        for layer in graph.get("layers").and_then(Node::as_array).into_iter().flatten() {
+            for key in layer.get("states").and_then(Node::as_object).into_iter().flatten() {
+                if !states.and_then(|s| s.get(&key.key)).is_some_and(explicit) { self.check(&key.key, key.key_span, missing); }
+            }
+        }
+        for gait in graph.get("gaits").and_then(Node::as_array).into_iter().flatten() {
+            reference(gait.get("state"), missing);
+        }
+        for role in graph.get("flightRoles").and_then(Node::as_object).into_iter().flatten() {
+            if role.key != "looks" { reference(Some(&role.value), missing); }
+        }
+        for off in graph.get("feet").and_then(|f| f.get("off")).and_then(Node::as_array).into_iter().flatten() {
+            reference(Some(off), missing);
+        }
+    }
+
+    fn actors(&self, doc: &Node, missing: &mut Vec<(String, Span)>) {
+        let behaviour = |b: &Node, missing: &mut Vec<_>| {
+            for attack in b.get("attacks").and_then(Node::as_array).into_iter().flatten() {
+                self.reference(attack.get("plays"), missing);
+            }
+        };
+        let motions = |m: &Node, missing: &mut Vec<_>| {
+            self.reference(m.get("optionalFallback"), missing);
+            for binding in m.get("bindings").and_then(Node::as_array).into_iter().flatten() {
+                self.reference(binding.get("state"), missing);
+            }
+        };
+        for section in ["attacks", "behaviours", "npcMotions", "creatures", "npcs"] {
+            for block in doc.get(section).and_then(Node::as_object).into_iter().flatten() {
+                match section {
+                    "attacks" => self.reference(block.value.get("plays"), missing),
+                    "behaviours" => behaviour(&block.value, missing),
+                    "npcMotions" => motions(&block.value, missing),
+                    _ => {
+                        if let Some(b) = block.value.get("behaviour") { behaviour(b, missing); }
+                        if let Some(m) = block.value.get("motions") { motions(m, missing); }
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn cook(out: &mut Out, m: &LMod, f: &LFile) {
     let Some(r) = &f.root else { return };
     let file_tool = r.str_of("tool").unwrap_or("modelcook");
+    let owners = StateOwners::new(m, r.str_of("mod"));
     let impact = file_tool == "impact";
     let inputs: HashMap<&str, &str> = r.get("inputs").and_then(Node::as_object).into_iter().flatten().map(|x| (x.key.as_str(), x.value.str_of("type").unwrap_or(if impact { "keen::ImpactProgram" } else { "" }))).collect();
     let mut stems: HashMap<&str, Span> = HashMap::new();
@@ -2232,6 +2333,13 @@ fn cook(out: &mut Out, m: &LMod, f: &LFile) {
         }
         let mut refs = Vec::new();
         if tool == "animcook" {
+            if op == "graph" {
+                let mut missing = vec![];
+                owners.graph(s, true, &mut missing);
+                for (message, span) in missing {
+                    out.push(Diagnostic::new(&f.display, codes::BLOCK_REF, span, &message).severity(Severity::Error));
+                }
+            }
             // Animation and joint names may begin with '@'; only resource references name recipe inputs.
             for key in ["skeleton", "guid"] {
                 if let Some(n) = s.get(key) { at_refs(n, &mut refs); }
@@ -3348,7 +3456,10 @@ fn blocks(out: &mut Out, m: &LMod, code: &Code, cat: Option<&Catalog>) {
         if let Some(r) = &f.root {
             let mut found = vec![];
             graphs(r, &mut found);
+            let owners = StateOwners::new(m, None);
+            owners.actors(r, &mut missing);
             for graph in found {
+                owners.graph(graph, false, &mut missing);
                 clip_states(graph, &mut states, &mut missing);
             }
         }

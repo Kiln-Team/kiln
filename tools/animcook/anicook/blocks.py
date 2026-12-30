@@ -265,6 +265,7 @@ def _check_actor_states(doc, check):
     for name, block in objects(doc.get("npcMotions")):
         motions(block, f"npcMotions.{name}")
     for name, npc in objects(doc.get("npcs")):
+        behaviour(npc.get("behaviour"), f"npcs.{name}.behaviour")
         motions(npc.get("motions"), f"npcs.{name}.motions")
 
 
