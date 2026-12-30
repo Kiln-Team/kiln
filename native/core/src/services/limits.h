@@ -774,9 +774,13 @@ public:
             uint64_t total_kiln = 0, total_occ = 0, total_demand = 0;
             const uint64_t eff_reserved =
                 (req->flags & KILN_LIMIT_PREPARE_OVERRIDE_RESERVE) ? req->reserved : std::max(req->reserved, desc.reserve);
-            if (!limits_util::checked_add(req->kiln_used, req->requested_add, &total_kiln) ||
+            uint64_t sizing_reserve = eff_reserved;
+            if ((entry.generation == req->scope.generation &&
+                 !limits_util::checked_add3(eff_reserved, entry.committed_prereq_reserved,
+                                            entry.pending_prereq_reserved, &sizing_reserve)) ||
+                !limits_util::checked_add(req->kiln_used, req->requested_add, &total_kiln) ||
                 !limits_util::checked_add(req->game_used, total_kiln, &total_occ) ||
-                !limits_util::checked_add(total_occ, eff_reserved, &total_demand)) {
+                !limits_util::checked_add(total_occ, sizing_reserve, &total_demand)) {
                 record_refusal(KILN_LIMIT_REFUSAL_OVERFLOW, "checked 64-bit demand arithmetic overflow");
                 return KILN_OK;
             }
@@ -811,7 +815,8 @@ public:
                     record_refusal(code, std::move(msg));
                     return KILN_OK;
                 }
-                proposed_cap = base_cap;
+                eff_max = std::min(base_cap, eff_max);
+                proposed_cap = eff_max;
                 needs_ext = false;
             } else {
                 limits_util::SizePolicy pol{};
@@ -838,7 +843,7 @@ public:
                     rule.unavailable_slots = (desc.flags & DescExcludesNullSlot) ? 1u : 0u;
                     rule.leave_one_empty = (desc.flags & DescLeaveOneEmpty) != 0;
                     rule.request_is_half_buckets = (rule.load_num == 1 && rule.load_den == 2);
-                    const auto hr = limits_util::compute_hash_size(total_occ, eff_reserved, pol, rule);
+                    const auto hr = limits_util::compute_hash_size(total_occ, sizing_reserve, pol, rule);
                     if (hr.status != limits_util::SizeStatus::Ok) {
                         record_refusal(hr.status == limits_util::SizeStatus::Overflow ? KILN_LIMIT_REFUSAL_OVERFLOW
                                                                                       : KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
@@ -850,7 +855,7 @@ public:
                     proposed_buckets = hr.buckets;
                     needs_ext = hr.expanded;
                 } else {
-                    const auto sr = limits_util::compute_size(total_occ, eff_reserved, pol);
+                    const auto sr = limits_util::compute_size(total_occ, sizing_reserve, pol);
                     if (sr.status != limits_util::SizeStatus::Ok) {
                         record_refusal(sr.status == limits_util::SizeStatus::Overflow ? KILN_LIMIT_REFUSAL_OVERFLOW
                                                                                       : KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
@@ -888,13 +893,17 @@ public:
                     }
                     sorted.push_back({pek, dep.scope.generation, dep.needed_additional});
                 }
-                std::sort(sorted.begin(), sorted.end(), [](const AcquiredPrereq& a, const AcquiredPrereq& b) {
+                std::stable_sort(sorted.begin(), sorted.end(), [](const AcquiredPrereq& a, const AcquiredPrereq& b) {
                     return a.key < b.key;
                 });
                 // Merge duplicate entries in sorted dependency list (checked).
                 std::vector<AcquiredPrereq> merged;
                 for (const auto& p : sorted) {
                     if (!merged.empty() && merged.back().key == p.key) {
+                        if (merged.back().generation != p.generation) {
+                            record_refusal(KILN_LIMIT_REFUSAL_PREREQUISITE_FAILED, "conflicting prerequisite generations");
+                            return KILN_OK;
+                        }
                         uint64_t sum = 0;
                         if (!limits_util::checked_add(merged.back().amount, p.amount, &sum)) {
                             record_refusal(KILN_LIMIT_REFUSAL_OVERFLOW, "prerequisite reservation overflow");
@@ -914,13 +923,14 @@ public:
                         prereq_why = "prerequisite not ready: " + p.key.key;
                         break;
                     }
-                    if (p.generation != 0 && it->second.has_generation && it->second.generation != p.generation) {
+                    if (!it->second.has_generation || it->second.generation != p.generation) {
                         prereq_ok = false;
                         prereq_why = "prerequisite generation mismatch: " + p.key.key;
                         break;
                     }
                     uint64_t used_now = 0, room = 0;
-                    if (!limits_util::checked_add(it->second.reserved, it->second.pending_prereq_reserved, &used_now) ||
+                    if (!limits_util::checked_add3(it->second.reserved, it->second.committed_prereq_reserved,
+                                                    it->second.pending_prereq_reserved, &used_now) ||
                         !limits_util::checked_room(it->second.effective_capacity, it->second.game_used,
                                                    it->second.kiln_used, used_now, &room) ||
                         p.amount > room) {
@@ -929,25 +939,12 @@ public:
                                      ", room " + std::to_string(room) + ")";
                         break;
                     }
-                    uint64_t new_pending = 0;
-                    if (!limits_util::checked_add(it->second.pending_prereq_reserved, p.amount, &new_pending)) {
-                        prereq_ok = false;
-                        prereq_why = "prerequisite pending reservation overflow: " + p.key.key;
-                        break;
-                    }
-                    it->second.pending_prereq_reserved = new_pending;
-                    acquired.push_back(p);
                 }
                 if (!prereq_ok) {
-                    // Release acquired prerequisites in REVERSE order.
-                    for (size_t i = acquired.size(); i-- > 0;) {
-                        auto it = entries_.find(acquired[i].key);
-                        if (it != entries_.end() && it->second.pending_prereq_reserved >= acquired[i].amount)
-                            it->second.pending_prereq_reserved -= acquired[i].amount;
-                    }
                     record_refusal(KILN_LIMIT_REFUSAL_PREREQUISITE_FAILED, std::move(prereq_why));
                     return KILN_OK;
                 }
+                acquired = std::move(merged);
             }
 
             // Issue ticket!
@@ -974,7 +971,10 @@ public:
             t.contributors = collect_contributors(req->contributions, req->contribution_count, &t.total_contributors,
                                                   &t.omitted_contributors, &t.omitted_quantity);
             t.prereqs = std::move(acquired);
-            tickets_.emplace(ticket_id, std::move(t));
+            // All checks and allocations precede the first pending charge.
+            const auto issued = tickets_.emplace(ticket_id, std::move(t)).first;
+            for (const auto& p : issued->second.prereqs)
+                entries_.at(p.key).pending_prereq_reserved += p.amount;
 
             out->admitted = 1;
             out->refusal_code = KILN_LIMIT_REFUSAL_NONE;
@@ -1032,30 +1032,43 @@ public:
             const uint64_t final_res =
                 req->actual_reserved == KILN_LIMIT_KEEP_PREPARED ? t.reserved : req->actual_reserved;
             const uint64_t final_cap = req->actual_capacity;
-            const LimitDescriptor& desc = kLimitDescriptors[t.desc_index];
-            const uint64_t cat_max = desc.max_value ? desc.max_value : UINT64_MAX;
-            uint64_t room = 0;
-            if (final_cap > cat_max || !limits_util::checked_room(final_cap, final_game, final_kiln, final_res, &room))
+            const bool fresh = entry.has_generation && t.generation > entry.generation;
+            uint64_t room = 0, charged = final_res;
+            if (final_cap > t.max_capacity ||
+                (!fresh && !limits_util::checked_add3(final_res, entry.committed_prereq_reserved,
+                                                       entry.pending_prereq_reserved, &charged)) ||
+                !limits_util::checked_room(final_cap, final_game, final_kiln, charged, &room))
                 return KILN_ERR_INVALID_ARGUMENT;
 
-            // Transfer prerequisite reservations from pending to committed.
+            // Validate the whole set before transferring even one reservation.
             for (const auto& p : t.prereqs) {
-                auto pit = entries_.find(p.key);
-                if (pit != entries_.end()) {
-                    if (pit->second.pending_prereq_reserved >= p.amount)
-                        pit->second.pending_prereq_reserved -= p.amount;
-                    uint64_t new_res = 0;
-                    if (limits_util::checked_add(pit->second.reserved, p.amount, &new_res)) {
-                        pit->second.reserved = new_res;
-                        ++pit->second.revision;
-                    }
+                const auto pit = entries_.find(p.key);
+                uint64_t reserved = 0;
+                if (pit == entries_.end() || pit->second.generation != p.generation ||
+                    pit->second.ended || pit->second.readiness != KILN_CAPACITY_VALID ||
+                    pit->second.pending_prereq_reserved < p.amount ||
+                    !limits_util::checked_add3(pit->second.reserved, pit->second.committed_prereq_reserved,
+                                               pit->second.pending_prereq_reserved, &reserved) ||
+                    !limits_util::checked_room(pit->second.effective_capacity, pit->second.game_used,
+                                               pit->second.kiln_used, reserved, &room)) {
+                    cancel_ticket_locked(req->ticket);
+                    return KILN_ERR_INVALID_ARGUMENT;
                 }
             }
-
-            // A recreated instance or new world generation starts with a fresh census.
-            if (entry.has_generation && t.generation > entry.generation) {
-                release_committed_prereqs_locked(entry);
+            auto phase = req->phase.ptr && req->phase.len
+                             ? sanitize_text(std::string_view(req->phase.ptr, req->phase.len), 64)
+                             : t.phase;
+            entry.held_prereqs.reserve(entry.held_prereqs.size() + t.prereqs.size());
+            if (fresh) {
+                retire_prereqs_locked(t.entry_key, entry);
                 entry.peak_used = 0;
+            }
+            for (auto& p : t.prereqs) {
+                auto& dep = entries_.at(p.key);
+                dep.pending_prereq_reserved -= p.amount;
+                dep.committed_prereq_reserved += p.amount;
+                ++dep.revision;
+                entry.held_prereqs.push_back(std::move(p));
             }
             // Atomically commit all counters on this entry.
             entry.owner = req->owner;
@@ -1076,15 +1089,12 @@ public:
             entry.unknown_usage = false;
             entry.external_unknown = false;
             entry.readiness = entry.peak_only ? KILN_CAPACITY_NOT_READY : KILN_CAPACITY_VALID;
-            entry.phase = req->phase.ptr && req->phase.len
-                              ? sanitize_text(std::string_view(req->phase.ptr, req->phase.len), 64)
-                              : t.phase;
+            entry.phase = std::move(phase);
             entry.reason.clear();
             entry.contributors = std::move(t.contributors);
             entry.total_contributors = t.total_contributors;
             entry.omitted_contributors = t.omitted_contributors;
             entry.omitted_quantity = t.omitted_quantity;
-            for (const auto& p : t.prereqs) entry.held_prereqs.push_back(p);
             rev = ++entry.revision;
             ++snapshot_revision_;
             tickets_.erase(tit);
@@ -1161,8 +1171,9 @@ public:
                 break;
             }
             if (!keep_counts) {
-                if (entry.has_generation && req->scope.generation > entry.generation) {
-                    release_committed_prereqs_locked(entry);
+                if ((entry.has_generation && req->scope.generation > entry.generation) ||
+                    req->readiness == KILN_CAPACITY_WORLD_ENDED) {
+                    retire_prereqs_locked(ek, entry);
                     entry.peak_used = 0;
                 }
                 entry.owner = req->owner;
@@ -1190,8 +1201,10 @@ public:
                 } else if (entry.unknown_usage || entry.peak_only) {
                     entry.readiness = KILN_CAPACITY_NOT_READY;
                 } else if (req->readiness == KILN_CAPACITY_VALID) {
-                    entry.readiness = limits_util::checked_room(entry.effective_capacity, entry.game_used,
-                                                                entry.kiln_used, entry.reserved, &room)
+                    uint64_t reserved = 0;
+                    entry.readiness = limits_util::checked_add(entry.reserved, entry.committed_prereq_reserved, &reserved) &&
+                                              limits_util::checked_room(entry.effective_capacity, entry.game_used,
+                                                                        entry.kiln_used, reserved, &room)
                                           ? KILN_CAPACITY_VALID
                                           : KILN_CAPACITY_ACCOUNTING_MISMATCH;
                 } else if (req->readiness <= KILN_CAPACITY_NOT_FOUND) {
@@ -1199,6 +1212,8 @@ public:
                 } else {
                     entry.readiness = KILN_CAPACITY_ACCOUNTING_MISMATCH;
                 }
+                if (entry.readiness != KILN_CAPACITY_VALID || room < entry.pending_prereq_reserved)
+                    cancel_dependents_locked(ek);
                 entry.phase = req->phase.ptr && req->phase.len
                                   ? sanitize_text(std::string_view(req->phase.ptr, req->phase.len), 64)
                                   : std::string();
@@ -1269,7 +1284,7 @@ public:
                     ek.instance_id != scope->instance_id)
                     continue;
                 if (e.generation != scope->generation) continue;
-                release_committed_prereqs_locked(e);
+                retire_prereqs_locked(ek, e);
                 e.ended = true;
                 e.readiness = ek.scope_kind == KILN_LIMIT_SCOPE_WORLD ? KILN_CAPACITY_WORLD_ENDED : KILN_CAPACITY_NOT_READY;
                 ++e.revision;
@@ -1298,7 +1313,7 @@ public:
             }
             for (auto& [ek, e] : entries_) {
                 if (e.owner != owner) continue;
-                release_committed_prereqs_locked(e);
+                retire_prereqs_locked(ek, e);
                 const auto revision = e.revision + 1;
                 e = EntryState{};
                 e.revision = revision;
@@ -1370,9 +1385,9 @@ public:
                                 sc, best->revision, best->expanded);
             return KILN_OK;
         }
-        // Include pending prerequisite reservations in reserved so concurrent readers see honest remaining room.
+        // Only committed charges belong to the public revision. Pending ones constrain prepare().
         uint64_t eff_reserved = 0;
-        if (!limits_util::checked_add(best->reserved, best->pending_prereq_reserved, &eff_reserved)) {
+        if (!limits_util::checked_add(best->reserved, best->committed_prereq_reserved, &eff_reserved)) {
             capacity::not_ready(out, KILN_CAPACITY_ACCOUNTING_MISMATCH, sc, best->revision, best->expanded);
             return KILN_OK;
         }
@@ -1426,6 +1441,7 @@ private:
         uint64_t kiln_used = 0;
         uint64_t reserved = 0;
         uint64_t pending_prereq_reserved = 0;
+        uint64_t committed_prereq_reserved = 0;
         uint64_t peak_used = 0;
         uint64_t requested_add = 0;
         uint32_t readiness = KILN_CAPACITY_NOT_READY;
@@ -1625,14 +1641,30 @@ private:
         tickets_.erase(it);
     }
 
-    void release_committed_prereqs_locked(EntryState& e) {
+    void cancel_dependents_locked(const EntryKey& key) {
+        for (auto it = tickets_.begin(); it != tickets_.end();) {
+            const auto& t = (it++)->second;
+            if (std::any_of(t.prereqs.begin(), t.prereqs.end(), [&](const auto& p) { return p.key == key; }))
+                cancel_ticket_locked(t.id);
+        }
+    }
+
+    void retire_prereqs_locked(const EntryKey& key, EntryState& e) {
+        cancel_dependents_locked(key);
+        // A consumer from this generation must never free a later generation's room.
+        if (e.committed_prereq_reserved) {
+            for (auto& [_, consumer] : entries_) {
+                std::erase_if(consumer.held_prereqs, [&](const auto& p) { return p.key == key; });
+            }
+            e.committed_prereq_reserved = 0;
+        }
         for (size_t i = e.held_prereqs.size(); i-- > 0;) {
             const auto& p = e.held_prereqs[i];
             auto pit = entries_.find(p.key);
-            if (pit != entries_.end()) {
-                const uint64_t drop = std::min(pit->second.reserved, p.amount);
-                pit->second.reserved -= drop;
-                if (drop > 0) ++pit->second.revision;
+            if (pit != entries_.end() && pit->second.generation == p.generation &&
+                pit->second.committed_prereq_reserved >= p.amount) {
+                pit->second.committed_prereq_reserved -= p.amount;
+                if (p.amount > 0) ++pit->second.revision;
             }
         }
         e.held_prereqs.clear();
@@ -1698,7 +1730,7 @@ private:
             if (!first) j += ",";
             first = false;
             const uint64_t eff_res =
-                (e.reserved <= UINT64_MAX - e.pending_prereq_reserved) ? (e.reserved + e.pending_prereq_reserved) : UINT64_MAX;
+                (e.reserved <= UINT64_MAX - e.committed_prereq_reserved) ? (e.reserved + e.committed_prereq_reserved) : UINT64_MAX;
             uint64_t room = 0;
             const bool have_room = !e.ended && !e.unknown_usage && !e.external_unknown && !e.peak_only &&
                                    e.readiness == KILN_CAPACITY_VALID &&

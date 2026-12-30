@@ -641,12 +641,25 @@ void test_engine_transactions_and_concurrency() {
               prep.proposed_capacity == 64 && prep.proposed_buckets == 128 && prep.ticket != 0,
           "prepare body.gradients 33 -> 64/128 with prerequisite");
 
-    // While in flight, prerequisite room drops from 208 to 198!
+    // A pending charge blocks competing admission but does not change the committed revision.
     KilnCapacityInfo ci{};
     ci.size = sizeof ci;
     check(eng.get_room(ks("render.texture.records"), KILN_CAPACITY_NO_WORLD_KIND, &ci) == KILN_OK &&
-              ci.readiness == KILN_CAPACITY_VALID && ci.reserved == 10 && (ci.capacity - ci.game_used - ci.reserved) == 198,
-          "in-flight prerequisite reservation visible in get_room");
+              ci.readiness == KILN_CAPACITY_VALID && ci.reserved == 0 && ci.revision == rev,
+          "in-flight prerequisite stays out of the public snapshot");
+    auto competitor = preq;
+    competitor.scope.instance_id = 3;
+    auto competing_dep = grad_dep;
+    competing_dep.needed_additional = 199;
+    competitor.dependencies = &competing_dep;
+    KilnLimitPrepareReply other{};
+    other.size = sizeof other;
+    check(eng.prepare(&competitor, &other) == KILN_OK && !other.admitted &&
+              other.refusal_code == KILN_LIMIT_REFUSAL_PREREQUISITE_FAILED,
+          "pending prerequisite prevents double admission");
+    competing_dep.needed_additional = 198;
+    check(eng.prepare(&competitor, &other) == KILN_OK && other.admitted &&
+              eng.cancel(1, other.ticket, 0, {}) == KILN_OK, "exact remaining prerequisite balance fits");
 
     // Conflicting concurrent prepare on same entry is BUSY.
     KilnLimitPrepareReply busy{};
@@ -702,6 +715,12 @@ void test_engine_transactions_and_concurrency() {
     check(eng.get_room(ks("world.programs"), KILN_WORLD_PREDICTION, &ci) == KILN_ERR_INVALID_ARGUMENT,
           "prediction world selector rejected");
 
+    tex.reserved = 2;
+    check(eng.observe(&tex, nullptr) == KILN_OK && eng.get_room(tex.key, KILN_CAPACITY_NO_WORLD_KIND, &ci) == KILN_OK &&
+              ci.reserved == 12, "owner observation preserves committed prerequisite charges");
+    tex.reserved = 0;
+    check(eng.observe(&tex, nullptr) == KILN_OK, "owner can release its separate reserve");
+
     // 4. Second renderer instance (instance_id = 1) + end(instance 0) retires instance 0 while instance 1 lives!
     KilnLimitPrepareRequest r2 = preq;
     r2.scope.instance_id = 1;
@@ -721,6 +740,46 @@ void test_engine_transactions_and_concurrency() {
     check(eng.get_room(ks("body.gradients"), KILN_CAPACITY_NO_WORLD_KIND, &ci) == KILN_OK &&
               ci.readiness == KILN_CAPACITY_VALID && ci.capacity == 64,
           "second renderer remains live after first ended");
+
+    // A prerequisite disappears during preparation, then is replaced under the same key.
+    auto later = preq;
+    later.scope.instance_id = 4;
+    check(eng.prepare(&later, &prep) == KILN_OK && prep.admitted, "prepare before prerequisite end");
+    com.ticket = prep.ticket;
+    check(eng.end(tex.owner, tex.key, &tex.scope) == KILN_OK && eng.commit(&com, nullptr) != KILN_OK,
+          "cannot commit against a retired prerequisite");
+    tex.scope.generation = 2;
+    check(eng.observe(&tex, nullptr) == KILN_OK && eng.prepare(&later, &prep) == KILN_OK && !prep.admitted,
+          "old prerequisite generation cannot be used after rebuild");
+    grad_dep.scope.generation = 2;
+    KilnLimitDependency duplicates[]{grad_dep, grad_dep};
+    duplicates[1].scope.generation = 1;
+    later.dependencies = duplicates;
+    later.dependency_count = 2;
+    check(eng.prepare(&later, &prep) == KILN_OK && !prep.admitted, "duplicate prerequisite generation conflict");
+    duplicates[1].scope.generation = 2;
+    later.max_capacity = 64;
+    check(eng.prepare(&later, &prep) == KILN_OK && prep.admitted, "matching duplicate reservations merge");
+    com.ticket = prep.ticket;
+    com.actual_capacity = 128;
+    check(eng.commit(&com, nullptr) == KILN_ERR_INVALID_ARGUMENT, "commit enforces caller's tighter maximum");
+    com.actual_capacity = 64;
+    check(eng.commit(&com, nullptr) == KILN_OK && eng.get_room(tex.key, KILN_CAPACITY_NO_WORLD_KIND, &ci) == KILN_OK &&
+              ci.reserved == 20, "combined reservation survives a corrected commit");
+    tex.scope.generation = 3;
+    tex.reserved = 8;
+    check(eng.observe(&tex, nullptr) == KILN_OK && eng.end(1, later.key, &later.scope) == KILN_OK &&
+              eng.get_room(tex.key, KILN_CAPACITY_NO_WORLD_KIND, &ci) == KILN_OK && ci.reserved == 8,
+          "retiring old consumer never frees new renderer reserve");
+    grad_dep.scope.generation = 3;
+    later.dependencies = &grad_dep;
+    later.dependency_count = 1;
+    check(eng.prepare(&later, &prep) != KILN_OK, "ended consumer stays retired");
+    ++later.scope.generation;
+    check(eng.prepare(&later, &prep) == KILN_OK && prep.admitted, "prepare before prerequisite revocation");
+    eng.owner_gone(tex.owner);
+    com.ticket = prep.ticket;
+    check(eng.commit(&com, nullptr) != KILN_OK, "revoking provider cancels dependent ticket");
 
     // 5. World-scoped entry: world.base.areas safety gate (16 ok, 17 refused, world ended -> WorldEnded, gen 2 fresh).
     KilnLimitPrepareRequest base_req{};
