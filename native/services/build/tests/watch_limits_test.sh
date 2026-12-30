@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# Host test for kiln.build read-only watch limits (row 75 animation.graph.bytes) against LimitsEngine.
+# Host test for kiln.build read-only watch limits (row 75 animation.graph.bytes, row 89 water.display.messages) against LimitsEngine.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${KILN_OUT:-$here/../../../build}/build-tests

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder worldState (read-only watch of LIMITS.md row 75 animation.graph.bytes; writes zero bytes to game memory)
+// gate: binder worldState (read-only watch of LIMITS.md row 75 animation.graph.bytes and row 89 water.display.messages; writes zero bytes to game memory)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -15,7 +15,9 @@
 #include "../../core/src/limits_internal.h"
 #include "animation_graph_watch.h"
 #include "internal.h"
+#include "store_growth.h"
 #include "voxel_store_dynamic.h"
+#include "water_display_watch.h"
 
 namespace kb {
 namespace {
@@ -49,6 +51,19 @@ AnimGraphWatchSlot g_srv_slot{AnimRole::Server};
 AnimGraphWatchSlot g_cli_slot{AnimRole::ClientDisplay};
 AnimGraphWatchSlot g_pred_slot{AnimRole::ClientPrediction};
 
+struct WaterQueueWatchLayout {
+    int64_t cap_off = -1;
+    int64_t write_off = -1;
+    int64_t read_off = -1;
+    uint64_t stock = 0;
+    bool ok = false;
+};
+
+WaterQueueWatchLayout g_water_q_l{};
+std::atomic<bool> g_water_q_on{false};
+std::mutex g_water_q_mu;
+WaterDisplayWatch g_water_q_watch{};
+
 KilnHandle g_client_tick_sub = 0;
 KilnHandle g_world_sub = 0;
 
@@ -61,6 +76,10 @@ const KilnLimitsInternalApi* limits_internal() noexcept {
 
 bool read_cst(const char* name, int64_t& dst) noexcept {
     return g_api && g_api->constant && g_api->constant(kstr(name), &dst) == KILN_OK;
+}
+
+bool api_has_worlds() noexcept {
+    return g_api && g_api->size >= offsetof(KilnApi, session) + sizeof(g_api->session);
 }
 
 bool verify_heap_name_ro(const void* alloc, std::string_view expected) noexcept {
@@ -136,7 +155,7 @@ void end_anim_slot(AnimGraphWatchSlot& slot) noexcept {
 
 void sample_server_anim_graph() noexcept {
     if (!g_anim_watch_on.load(std::memory_order_acquire) || !g_anim_l.server_ok) return;
-    if (!g_api || !g_api->session || !g_api->singleton) return;
+    if (!api_has_worlds() || !g_api->session || !g_api->singleton) return;
 
     KilnSessionInfo sess{};
     sess.size = sizeof sess;
@@ -178,7 +197,7 @@ void sample_server_anim_graph() noexcept {
 
 void sample_client_anim_graphs() noexcept {
     if (!g_anim_watch_on.load(std::memory_order_acquire) || !g_anim_l.client_ok) return;
-    if (!g_api || !g_api->session || !g_api->singleton) return;
+    if (!api_has_worlds() || !g_api->session || !g_api->singleton) return;
 
     KilnSessionInfo sess{};
     sess.size = sizeof sess;
@@ -241,9 +260,112 @@ void sample_client_anim_graphs() noexcept {
     deliver_anim_action(a_pred);
 }
 
+void deliver_water_queue_action(const WaterQueueAction& act) noexcept {
+    const KilnLimitsInternalApi* lim = limits_internal();
+    if (act.need_end_prev && lim && lim->end) {
+        const KilnLimitScope prev = WaterDisplayWatch::scope(act.prev_generation);
+        (void)lim->end(g_owner, kstr("water.display.messages"), &prev);
+    }
+    if (act.warn_high) {
+        KB_W("water display message queue: reached %llu of %llu messages (85%%); if it fills, water updates from the "
+             "server may be skipped until water changes or you rejoin",
+             static_cast<unsigned long long>(act.peak), static_cast<unsigned long long>(act.capacity));
+    }
+    if (act.warn_full) {
+        KB_W("water display message queue: %s (%llu of %llu messages); some water updates from the server may be "
+             "skipped so water may look out of date until it changes or you rejoin",
+             act.dropped ? "filled and dropped updates" : "filled", static_cast<unsigned long long>(act.peak),
+             static_cast<unsigned long long>(act.capacity));
+    }
+    if (act.should_observe && lim && lim->observe) {
+        const KilnLimitObserve obs = WaterDisplayWatch::build_observe(g_owner, act);
+        (void)lim->observe(&obs, nullptr);
+    }
+}
+
+void end_water_queue_watch() noexcept {
+    uint32_t prev = 0;
+    {
+        std::lock_guard<std::mutex> lk(g_water_q_mu);
+        prev = g_water_q_watch.on_world_stop();
+    }
+    if (prev == 0) return;
+    if (const KilnLimitsInternalApi* lim = limits_internal(); lim && lim->end) {
+        const KilnLimitScope sc = WaterDisplayWatch::scope(prev);
+        (void)lim->end(g_owner, kstr("water.display.messages"), &sc);
+    }
+}
+
+bool read_water_display_queue_ro(WaterQueueSample* out) noexcept {
+    if (!out) return false;
+    for (size_t i = 0, cap = store_growth_capacity(); i < cap; ++i) {
+        InstanceSlot* sp = store_growth_slot(i);
+        if (!sp) continue;
+        InstanceSlot& slot = *sp;
+        SlotPin pin;
+        void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
+        if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water ||
+            slot.side.load(std::memory_order_acquire) != StoreSide::Client) {
+            continue;
+        }
+        const auto* base = static_cast<const uint8_t*>(alloc);
+        for (int tries = 0; tries < 2; ++tries) {
+            uint64_t qcap = 0, r1 = 0, w = 0, r2 = 0;
+            if (!seh_copy(&qcap, base + g_water_q_l.cap_off, sizeof(qcap)) ||
+                !seh_copy(&r1, base + g_water_q_l.read_off, sizeof(r1)) ||
+                !seh_copy(&w, base + g_water_q_l.write_off, sizeof(w)) ||
+                !seh_copy(&r2, base + g_water_q_l.read_off, sizeof(r2))) {
+                return false;
+            }
+            if (water_queue_snapshot(qcap, r1, w, r2, g_water_q_l.stock, out)) return true;
+        }
+        return false;
+    }
+    return false;
+}
+
+void sample_water_display_queue() noexcept {
+    if (!g_water_q_on.load(std::memory_order_acquire) || !g_water_q_l.ok) return;
+    if (!api_has_worlds() || !g_api->session) return;
+
+    KilnSessionInfo sess{};
+    sess.size = sizeof sess;
+    if (g_api->session(&sess) != KILN_OK) return;
+    const uintptr_t cw = sess.worlds[KILN_WORLD_CLIENT];
+    const uint32_t gen = cw ? sess.sessions[KILN_WORLD_CLIENT] : 0u;
+    const uint64_t now = GetTickCount64();
+
+    {
+        std::lock_guard<std::mutex> lk(g_water_q_mu);
+        if (!g_water_q_watch.due_to_read(gen, now)) return;
+    }
+
+    if (!cw || gen == 0) {
+        WaterQueueAction act{};
+        {
+            std::lock_guard<std::mutex> lk(g_water_q_mu);
+            act = g_water_q_watch.note_unreadable(0, now);
+        }
+        deliver_water_queue_action(act);
+        return;
+    }
+
+    WaterQueueSample sample{};
+    const bool ok = read_water_display_queue_ro(&sample);
+
+    WaterQueueAction act{};
+    {
+        std::lock_guard<std::mutex> lk(g_water_q_mu);
+        act = ok ? g_water_q_watch.update(gen, g_water_q_l.stock, sample, now)
+                 : g_water_q_watch.note_unreadable(gen, now);
+    }
+    deliver_water_queue_action(act);
+}
+
 void KILN_CALL on_client_pre(const KilnTickInfo*, void*) {
     try {
         sample_client_anim_graphs();
+        sample_water_display_queue();
     } catch (...) {
     }
 }
@@ -256,6 +378,7 @@ void KILN_CALL on_watch_world(const KilnWorldEvent* e, void*) {
         } else if (e->kind == KILN_WORLD_CLIENT) {
             end_anim_slot(g_cli_slot);
             end_anim_slot(g_pred_slot);
+            end_water_queue_watch();
         }
     } catch (...) {
     }
@@ -266,7 +389,8 @@ void KILN_CALL on_watch_world(const KilnWorldEvent* e, void*) {
 void watch_limits_install() noexcept {
     try {
         if (!g_api || !g_api->feature || !g_api->constant) return;
-        const bool is_client = g_api->side && g_api->side() == KILN_SIDE_CLIENT;
+        const bool has_worlds = api_has_worlds();
+        const bool is_client = has_worlds && g_api->side && g_api->side() == KILN_SIDE_CLIENT;
 
         if (g_api->feature(kstr("qualified/build.watch_anim_graph"))) {
             AnimWatchLayout l{};
@@ -313,11 +437,27 @@ void watch_limits_install() noexcept {
             }
         }
 
-        if (is_client && g_api->subscribe_world_tick && g_anim_l.client_ok) {
+        if (is_client && g_api->feature(kstr("qualified/build.watch_water_display"))) {
+            WaterQueueWatchLayout wl{};
+            int64_t stock = 0;
+            if (read_cst("build/water.msg_queue_cap", wl.cap_off) &&
+                read_cst("build/water.msg_queue_write", wl.write_off) &&
+                read_cst("build/water.msg_queue_read", wl.read_off) &&
+                read_cst("build/water.msg_queue_stock", stock) && wl.cap_off > 0 && wl.write_off > wl.cap_off &&
+                wl.read_off > wl.write_off && wl.read_off <= 0x2000 && stock > 0 && stock <= 65536) {
+                wl.stock = static_cast<uint64_t>(stock);
+                wl.ok = true;
+                g_water_q_l = wl;
+                g_water_q_on.store(true, std::memory_order_release);
+            }
+        }
+
+        if (is_client && g_api->subscribe_world_tick && (g_anim_l.client_ok || g_water_q_l.ok)) {
             (void)g_api->subscribe_world_tick(g_owner, KILN_WORLD_CLIENT, KILN_TICK_PRE, &on_client_pre, nullptr,
                                               &g_client_tick_sub);
         }
-        if (g_api->subscribe_world && g_anim_watch_on.load(std::memory_order_acquire)) {
+        if (has_worlds && g_api->subscribe_world &&
+            (g_anim_watch_on.load(std::memory_order_acquire) || g_water_q_on.load(std::memory_order_acquire))) {
             (void)g_api->subscribe_world(g_owner, &on_watch_world, nullptr, &g_world_sub);
         }
     } catch (...) {
@@ -330,5 +470,7 @@ void watch_limits_server_pre() noexcept {
     } catch (...) {
     }
 }
+
+void watch_limits_note_water_queue_dropped() noexcept { g_water_q_watch.note_dropped(); }
 
 }  // namespace kb

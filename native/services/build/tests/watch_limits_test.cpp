@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// Host unit tests for kiln.build read-only watch limits (row 75 animation.graph.bytes) against kiln::limits::LimitsEngine.
+// Host unit tests for kiln.build read-only watch limits (row 75 animation.graph.bytes, row 89 water.display.messages) against kiln::limits::LimitsEngine.
 #include "../animation_graph_watch.h"
+#include "../water_display_watch.h"
 #include "services/limits.h"
 
 #include <cstdio>
@@ -127,10 +128,96 @@ void test_animation_graph_watch() {
     CHECK(!s_next.need_end_prev && s_next.warn_high && !s_next.warn_full && s_next.generation == 2);
 }
 
+void test_water_display_queue_watch() {
+    constexpr uint64_t kStock = 1024ULL;
+    WaterQueueSample snap{};
+
+    // Snapshot validation rejects torn reads (r1 != r2), bad capacities, write < read, and pending > cap.
+    CHECK(water_queue_snapshot(kStock, 500, 620, 500, kStock, &snap));
+    CHECK(snap.pending == 120 && snap.capacity == kStock);
+    CHECK(!water_queue_snapshot(kStock, 500, 620, 501, kStock, &snap));
+    CHECK(!water_queue_snapshot(kStock - 1, 500, 620, 500, kStock, &snap));
+    CHECK(!water_queue_snapshot(kStock, 621, 620, 621, kStock, &snap));
+    CHECK(!water_queue_snapshot(kStock, 100, 100 + kStock + 1, 100, kStock, &snap));
+    CHECK(water_queue_snapshot(kStock, 100, 100 + kStock, 100, kStock, &snap));
+    CHECK(snap.pending == kStock && snap.capacity == kStock);
+
+    std::string last_json;
+    kiln::limits::LimitsEngine eng([](KilnOwner) { return true; },
+                                   [&](std::string j) { last_json = std::move(j); },
+                                   []() { return std::string("2026-01-01T00:00:00Z"); });
+    eng.set_runtime("0.2.0-test", 1, KILN_SIDE_CLIENT, "0000", true, true);
+    eng.enable_reporting();
+
+    constexpr KilnOwner kOwner = 12;
+    WaterDisplayWatch w;
+
+    // 1 Hz throttle, peak tracking, and LimitsEngine observation.
+    CHECK(w.due_to_read(1, 1000));
+    auto a1 = w.update(1, kStock, {120, kStock}, 1000);
+    CHECK(a1.should_observe && !a1.warn_high && !a1.warn_full && a1.peak == 120 && a1.pending == 120);
+    CHECK(!w.due_to_read(1, 1500));
+    CHECK(w.due_to_read(1, 2000));
+
+    const KilnLimitObserve o1 = WaterDisplayWatch::build_observe(kOwner, a1);
+    CHECK(eng.observe(&o1, nullptr) == KILN_OK);
+    CHECK(last_json.find("\"key\":\"water.display.messages\"") != std::string::npos);
+    CHECK(last_json.find("\"peak_used\":120") != std::string::npos);
+
+    // Unchanged peak at next second emits no redundant observe.
+    auto a2 = w.update(1, kStock, {40, kStock}, 2000);
+    CHECK(!a2.should_observe && !a2.warn_high && !a2.warn_full && a2.peak == 120);
+
+    // Exact 85% threshold of 1,024 is 871 -> warn_high once only.
+    const uint64_t high = watch_85_threshold(kStock);
+    CHECK(high == 871);
+    auto a3 = w.update(1, kStock, {870, kStock}, 3000);
+    CHECK(a3.should_observe && !a3.warn_high && !a3.warn_full);
+    auto a4 = w.update(1, kStock, {871, kStock}, 4000);
+    CHECK(a4.should_observe && a4.warn_high && !a4.warn_full);
+    auto a5 = w.update(1, kStock, {900, kStock}, 5000);
+    CHECK(a5.should_observe && !a5.warn_high && !a5.warn_full);
+
+    // Drop notice wakes immediately even inside the 1 s window, warns full once, and records refusal.
+    w.note_dropped();
+    CHECK(w.due_to_read(1, 5100));
+    auto a6 = w.update(1, kStock, {50, kStock}, 5100);
+    CHECK(a6.should_observe && !a6.warn_high && a6.warn_full && a6.dropped && a6.peak == kStock);
+    CHECK(!w.due_to_read(1, 5200));
+    const KilnLimitObserve o6 = WaterDisplayWatch::build_observe(kOwner, a6);
+    CHECK(eng.observe(&o6, nullptr) == KILN_OK);
+    CHECK(last_json.find("water display message queue filled and dropped updates") != std::string::npos);
+
+    // Subsequent tick does not repeat full warning.
+    auto a7 = w.update(1, kStock, {kStock, kStock}, 6200);
+    CHECK(!a7.warn_high && !a7.warn_full);
+
+    // Unreadable drop while never attached stays throttled at 1 Hz.
+    WaterDisplayWatch w_unattached;
+    auto u1 = w_unattached.note_unreadable(1, 1000);
+    CHECK(!u1.need_end_prev && !u1.should_observe);
+    w_unattached.note_dropped();
+    CHECK(w_unattached.due_to_read(1, 1100));
+    (void)w_unattached.note_unreadable(1, 1100);
+    CHECK(!w_unattached.due_to_read(1, 1200));
+    CHECK(w_unattached.due_to_read(1, 2100));
+    CHECK(w_unattached.on_world_stop() == 0);
+
+    // World stop ends generation 1; generation 2 resets warnings cleanly.
+    const uint32_t ended_gen = w.on_world_stop();
+    CHECK(ended_gen == 1);
+    const KilnLimitScope sc1 = WaterDisplayWatch::scope(ended_gen);
+    CHECK(eng.end(kOwner, KilnStr{"water.display.messages", 22}, &sc1) == KILN_OK);
+
+    auto b1 = w.update(2, kStock, {871, kStock}, 7000);
+    CHECK(!b1.need_end_prev && b1.warn_high && !b1.warn_full && !b1.dropped && b1.generation == 2);
+}
+
 }  // namespace
 
 int main() {
     test_animation_graph_watch();
+    test_water_display_queue_watch();
     std::printf("watch_limits_test: PASS (%d checks)\n", g_checks);
     return 0;
 }

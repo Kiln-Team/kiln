@@ -532,11 +532,13 @@ bool resolve_water_offsets() noexcept {
 KilnHandle g_client_log = 0;
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
-    if (!text.ptr || (g_display_full_said.load(std::memory_order_relaxed) &&
-                      g_message_full_said.load(std::memory_order_relaxed) && g_queue_full_said.load(std::memory_order_relaxed)))
-        return;
+    if (!text.ptr) return;
     const ClientWaterFull what = client_water_full(std::string_view(text.ptr, text.len));
     if (what == ClientWaterFull::None) return;
+    if (what == ClientWaterFull::Queue) watch_limits_note_water_queue_dropped();
+    if (g_display_full_said.load(std::memory_order_relaxed) &&
+        g_message_full_said.load(std::memory_order_relaxed) && g_queue_full_said.load(std::memory_order_relaxed))
+        return;
     say_display_note(display_full_note(what, g_display_growth.load(std::memory_order_acquire),
                                        g_display_reserve.load(std::memory_order_acquire)));
 }
