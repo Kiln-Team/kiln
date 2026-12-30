@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 1544,
-    "constants": 1630,
-    "features": 358
+    "symbols": 1546,
+    "constants": 1632,
+    "features": 360
   },
   "features": {
     "abilities.attributes": true,
@@ -86,6 +86,7 @@
     "build.voxel_reset_keep": true,
     "build.voxel_save": true,
     "build.voxel_store_dynamic": true,
+    "build.watch_anim_graph": true,
     "build.water_reset_keep": true,
     "build.water_store_dynamic": true,
     "build.water_wake_retry": true,
@@ -297,6 +298,7 @@
     "quests.npc_pages": true,
     "quests.objects": true,
     "quests.quest_rewards": true,
+    "quests.watch_triggers": true,
     "repl.filter": true,
     "repl.loopback": true,
     "repl.messages.server": true,
@@ -1464,6 +1466,8 @@
     "body/graph.input_new_proportions": "0xcbfe8470",
     "body/setup.new_proportions": "0x28",
     "body/transform.scale": "0x28",
+    "build/anim_graph.server_size": "0x2c00000",
+    "build/anim_sys.alloc": "0x0",
     "build/base_column.compressed": "0x50",
     "build/base_column.data": "0x20",
     "build/base_column.decode_count": "0x200",
@@ -7427,6 +7431,23 @@
       "features": {
         "visuals.equipment": "static",
         "visuals.glider": "static"
+      }
+    },
+    "watch-limits": {
+      "level": "static",
+      "date": "2026-12-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@build/AnimGraphServer.size": "static",
+        "@build/AnimSystem.alloc": "static"
+      },
+      "constants": {
+        "build/anim_graph.server_size": "static",
+        "build/anim_sys.alloc": "static"
+      },
+      "features": {
+        "build.watch_anim_graph": "static",
+        "quests.watch_triggers": "static"
       }
     },
     "water-lakes": {
