@@ -137,3 +137,42 @@ fn cancel_overwrite_and_stale_confirmations_preserve_original() {
     assert!(matches!(export(&dirs, &next.base, out, Some(&fingerprint)), Ok(Export::Saved { .. })));
     assert_eq!(mod_package::manifest(&file).unwrap().name, "Updated");
 }
+
+#[test]
+fn private_data_can_be_saved_and_repaired_but_never_exported() {
+    let (root, dirs) = workspace();
+    let hook = "https://discord.com/api/webhooks/1/example";
+    let mut base = None;
+    for text in [format!(r#"{{"format":1,"comment":"{hook}"}}"#), format!("{{\n // {hook}\n \"format\":1\n}}")] {
+        let mut draft = example();
+        draft.files.insert("content/notes.json".into(), text);
+        let saved = save(&dirs, base.as_ref(), draft).unwrap();
+        assert_eq!(open(&dirs, &saved.base.key).unwrap().base.revision, saved.base.revision);
+        let error = export(&dirs, &saved.base, root.path(), None).unwrap_err();
+        assert_eq!(error.code, ErrorCode::Refused, "{}", error.message);
+        assert!(error.message.contains("content/notes.json"), "{}", error.message);
+        assert!(!root.path().join("camp-gear-1.2.3-beta.2.kiln").exists());
+        base = Some(saved.base);
+    }
+    let repaired = save(&dirs, base.as_ref(), example()).unwrap();
+    assert!(matches!(export(&dirs, &repaired.base, root.path(), None), Ok(Export::Saved { .. })));
+}
+
+#[test]
+fn a_deleted_draft_goes_to_the_backups_even_when_it_cannot_be_read() {
+    let (_root, dirs) = workspace();
+    let kept = save(&dirs, None, example()).unwrap().base.key;
+    let gone = save(&dirs, None, example()).unwrap().base.key;
+    let broken = "f".repeat(32);
+    fs::write(path(&dirs, &broken).unwrap(), b"{").unwrap();
+    let bytes = fs::read(path(&dirs, &gone).unwrap()).unwrap();
+    delete(&dirs, &gone).unwrap();
+    delete(&dirs, &broken).unwrap();
+    assert_eq!(list(&dirs).unwrap().into_iter().map(|r| r.key).collect::<Vec<_>>(), [kept]);
+    let backups: BTreeMap<_, _> = fs::read_dir(dirs.backups().join("studio/datapacks")).unwrap()
+        .map(|e| e.unwrap()).map(|e| (e.file_name().into_string().unwrap()[..32].to_string(), fs::read(e.path()).unwrap())).collect();
+    assert_eq!(backups, BTreeMap::from([(gone.clone(), bytes), (broken, b"{".to_vec())]));
+    for key in [gone.as_str(), "../other", ""] {
+        assert!(delete(&dirs, key).is_err(), "{key}");
+    }
+}

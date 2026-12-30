@@ -555,6 +555,7 @@ pub fn run(program: &'static program::Program) {
             commands::datapack_studio::datapack_drafts,
             commands::datapack_studio::datapack_open,
             commands::datapack_studio::datapack_save,
+            commands::datapack_studio::datapack_delete,
             commands::datapack_studio::datapack_pick,
             commands::datapack_studio::datapack_export,
             commands::studio::studio_list,

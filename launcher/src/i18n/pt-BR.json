@@ -9097,6 +9097,7 @@
       "replaceTitle": "Substituir este arquivo?",
       "replace": "Substituir arquivo",
       "openFailed": "Não foi possível abrir o rascunho",
+      "deleteText": "O rascunho vai para os backups do Kiln. Os arquivos que você exportou ficam.",
       "saveFailed": "Não foi possível salvar o rascunho",
       "exportFailed": "Não foi possível exportar o mod",
       "unsaved": "Salve ou descarte as alterações antes de exportar. Os pontos indicam abas com alterações não salvas.",

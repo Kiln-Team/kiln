@@ -4215,7 +4215,7 @@ export const COMMANDS = [
   "pack_inspect", "pack_install", "pack_instance", "pack_instances", "pack_lacking", "pack_update_plan", "pack_update", "pack_queued", "pack_apply_queued", "pack_undo", "pack_uninstall", "pack_build", "pack_verify", "pack_diff", "pack_secret_scan", "pack_peek_format", "pack_local_files", "pack_local_write", "pack_local_save", "pack_check", "crucible_status", "crucible_open", "crucible_install", "crucible_updates", "crucible_update_plan", "crucible_update", "crucible_repair", "crucible_own_update", "crucible_share", "crucible_shared", "server_players_pack", "server_players_pack_set", "crucible_share_server", "crucible_server_shared", "crucible_server_preview", "crucible_server_put", "crucible_trust", "crucible_trust_set", "crucible_links", "crucible_resume", "crucible_clipboard",
   "datapack_links", "datapack_preview", "datapack_target", "datapack_add",
   "mod_links", "mod_link_info", "mod_link_fetch", "mod_link_ready", "mod_link_discard",
-  "datapack_drafts", "datapack_open", "datapack_save", "datapack_pick", "datapack_export",
+  "datapack_drafts", "datapack_open", "datapack_save", "datapack_delete", "datapack_pick", "datapack_export",
   "studio_list", "studio_create", "studio_get", "studio_save", "studio_delete", "studio_credits_set", "studio_capture", "studio_capture_set", "studio_take_settings", "studio_order", "studio_layer_files", "studio_layer_read", "studio_layer_write", "studio_layer_delete", "studio_layer_set", "studio_layer_lint", "studio_pick", "studio_fields", "studio_categories", "studio_catalog_status", "studio_catalog_ensure", "studio_analyze", "studio_test", "studio_test_report", "studio_test_end", "studio_build", "studio_publish_check", "studio_publish", "studio_set_visibility", "studio_links", "studio_link_set", "studio_server_pack", "studio_server_pack_plan",
   // the check before Play and the restore's BASE
   "launch_prepare", "launch_confirm", "launch_cancel", "eml_data_base",
@@ -5020,6 +5020,7 @@ export type DatapackExport = { status: "exists"; file: string; fingerprint: stri
 export const datapackDrafts = () => call<DatapackListing[]>("datapack_drafts");
 export const datapackOpen = (key: string) => call<DatapackProject>("datapack_open", { key });
 export const datapackSave = (base: DatapackBase | null, draft: DatapackDraft) => call<DatapackProject>("datapack_save", { base, draft });
+export const datapackDelete = (key: string) => call<null>("datapack_delete", { key });
 export const datapackPick = (key: string, section: string, query: string, hidden: boolean) =>
   call<StudioPickHit[]>("datapack_pick", { key, section, query, hidden });
 export const datapackExport = (base: DatapackBase, outDir: string, replace: string | null) =>

@@ -479,6 +479,7 @@ pub const NAMES: &[&str] = &[
     "datapack_drafts",
     "datapack_open",
     "datapack_save",
+    "datapack_delete",
     "datapack_pick",
     "datapack_export",
     "studio_list",

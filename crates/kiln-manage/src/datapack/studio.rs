@@ -164,13 +164,22 @@ impl Draft {
         Ok(text)
     }
 
-    fn check(self, base: Base) -> Result<Project> {
+    /// What leaves this computer holds no token or password. A draft with one can still be saved and repaired.
+    fn check_private(&self) -> Result<()> {
         let manifest = self.manifest()?;
         for (name, text) in self.files.iter().map(|(k, v)| (k.as_str(), v)).chain([(KILN_MANIFEST, &manifest)]) {
-            if let Some(finding) = pack::secret_findings(name, text).first() {
-                return Err(Error::new(ErrorCode::Refused, format!("{name} may hold private data ({finding}).")));
+            // The exported file keeps its comments, which the check by key does not see.
+            let finding = pack::secret_findings(name, text).into_iter().next()
+                .or_else(|| text.lines().zip(1..).find_map(|(line, n)| pack::secret_shape(line).map(|what| format!("line {n}: {what}"))));
+            if let Some(finding) = finding {
+                return Err(Error::new(ErrorCode::Refused, format!("{name} may hold private data ({finding}). Remove it before exporting.")));
             }
         }
+        Ok(())
+    }
+
+    fn check(self, base: Base) -> Result<Project> {
+        let manifest = self.manifest()?;
         let lint = crate::lint::lint_datapack(&manifest, &self.files);
         let has_changes = self.files.values().any(|text| {
             let Ok(tree) = crate::jsonc::parse_tree(text) else { return false };
@@ -203,6 +212,24 @@ fn current(dirs: &DataDirs, base: &Base) -> Result<Draft> {
     Ok(draft)
 }
 
+fn lock(dirs: &DataDirs) -> Result<util::LockedFile> {
+    let root = folder(dirs);
+    fs::create_dir_all(&root).map_err(util::io_at(&root, "creating"))?;
+    let lock = util::LockedFile(fs::File::options().create(true).truncate(false).write(true).open(root.join(".lock"))?);
+    lock.0.lock()?;
+    Ok(lock)
+}
+
+/// Moves a draft to Kiln's backups, as deleting a modpack's draft does. One that cannot be read goes the same way.
+pub fn delete(dirs: &DataDirs, key: &str) -> Result<()> {
+    let file = path(dirs, key)?;
+    let _lock = lock(dirs)?;
+    let to = dirs.backups().join("studio").join("datapacks");
+    fs::create_dir_all(&to).map_err(util::io_at(&to, "creating"))?;
+    let dest = to.join(format!("{key}-{}.json", util::now_rfc3339().replace([':', '-'], "")));
+    fs::rename(&file, &dest).map_err(util::io_at(&file, "moving"))
+}
+
 pub fn save(dirs: &DataDirs, base: Option<&Base>, draft: Draft) -> Result<Project> {
     draft.check_shape()?;
     let bytes = serde_json::to_vec(&draft)?;
@@ -216,10 +243,7 @@ pub fn save(dirs: &DataDirs, base: Option<&Base>, draft: Draft) -> Result<Projec
     let file = path(dirs, &key)?;
     let project = draft.check(Base { key, revision: hash::sha256_hex(&bytes) })?;
     // Compare and replace under one lock. Two editors cannot silently discard one another's saves.
-    let root = folder(dirs);
-    fs::create_dir_all(&root).map_err(util::io_at(&root, "creating"))?;
-    let lock = util::LockedFile(fs::File::options().create(true).truncate(false).write(true).open(root.join(".lock"))?);
-    lock.0.lock()?;
+    let _lock = lock(dirs)?;
     if let Some(b) = base {
         current(dirs, b)?;
     } else if file.try_exists()? {
@@ -260,6 +284,7 @@ pub fn export(dirs: &DataDirs, base: &Base, out: &Path, replace: Option<&str>) -
     if !project.has_changes {
         return Err(Error::invalid("Add at least one change before exporting."));
     }
+    project.draft.check_private()?;
     let draft = project.draft;
     let d = &draft.details;
     let file = out.join(format!("{}-{}.kiln", d.id, d.version));

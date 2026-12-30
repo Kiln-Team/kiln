@@ -8862,6 +8862,7 @@
       "replaceTitle": "替换此文件？",
       "replace": "替换文件",
       "openFailed": "无法打开草稿",
+      "deleteText": "草稿会移到 Kiln 的备份中。已导出的文件会保留。",
       "saveFailed": "无法保存草稿",
       "exportFailed": "无法导出模组",
       "unsaved": "导出前请保存或放弃更改。圆点表示该选项卡有未保存的更改。",

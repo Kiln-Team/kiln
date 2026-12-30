@@ -7,7 +7,7 @@ import { useT } from "../../i18n";
 import { Banner, Button, Field, Modal, Page, PageHeader, Spinner, TextArea, TextInput, pickPaths, toast } from "../../ui";
 import DataTab from "../data/DataTab";
 import { Standalone, useDraft, useDrafts } from "../data/store";
-import { DatapackShelf, draftUrl, shelfKey } from "./Shelf";
+import { DatapackShelf, DeleteDraft, draftUrl, shelfKey } from "./Shelf";
 
 const initial: api.DatapackDetails = { name: "", id: "", version: "1.0.0", author: "", description: "", license: "" };
 const projectKey = (key: string) => ["studio_layer_lint", "datapack:" + key, "project"] as const;
@@ -32,6 +32,7 @@ export default function DatapackPage({ draftKey, back }: { draftKey: string; bac
   const [busy, setBusy] = useState<"details" | "files" | "exporting" | null>(null);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [confirm, setConfirm] = useState<Confirmation | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [result, setResult] = useState<{ revision: string; file: string } | null>(null);
 
   if (draftKey === "list") return <Page wide><PageHeader title={t("studio.title")} /><DatapackShelf /></Page>;
@@ -45,6 +46,7 @@ export default function DatapackPage({ draftKey, back }: { draftKey: string; bac
   const id = details.id;
   const valid = !!details.name.trim() && !!details.author.trim() && safeId(id) && !!details.version.trim();
   const save = async (draft: api.DatapackDraft, kind: "details" | "files") => {
+    const at = document.activeElement;
     setBusy(kind);
     setError(null);
     setResult(null);
@@ -56,7 +58,13 @@ export default function DatapackPage({ draftKey, back }: { draftKey: string; bac
       void qc.invalidateQueries({ queryKey: shelfKey });
       void qc.invalidateQueries({ queryKey: ["studio_pick", packId] });
       return saved;
-    } finally { setBusy(null); }
+    } finally {
+      setBusy(null);
+      // The locked editor drops the focus. Saving with the keyboard goes on where it was.
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body && at instanceof HTMLElement && at.isConnected) at.focus({ preventScroll: true });
+      });
+    }
   };
   const saveDetails = async () => {
     if (!valid || busy) return;
@@ -112,8 +120,11 @@ export default function DatapackPage({ draftKey, back }: { draftKey: string; bac
 
   return (
     <Page wide className="kdp-page">
-      <PageHeader title={project?.draft.details.name ?? t("studio.datapack.new")} sub={t("studio.datapack.scope")} actions={backButton} />
-      <fieldset className="kdp-editor kst-section" disabled={!!busy || query.isFetching}>
+      <PageHeader title={project?.draft.details.name ?? t("studio.datapack.new")} sub={t("studio.datapack.scope")} actions={<>
+        {backButton}
+        {project && <Button variant="ghost" disabled={!!busy} onClick={() => setDeleting(true)} data-testid="datapack-delete">{t("common.delete")}</Button>}
+      </>} />
+      <fieldset className="kdp-editor kst-section" disabled={!!busy}>
         <form className="kdp-details" data-testid="datapack-details" onSubmit={(e) => { e.preventDefault(); void saveDetails(); }}>
           {input("name", t("studio.newName"))}
           {input("id", t("studio.datapack.id"))}
@@ -150,6 +161,8 @@ export default function DatapackPage({ draftKey, back }: { draftKey: string; bac
           </Standalone.Provider>
         </>}
       </fieldset>
+      {project && deleting && <DeleteDraft draftKey={draftKey} name={project.draft.details.name} word={project.draft.details.id}
+        onClose={() => setDeleting(false)} onDeleted={() => { nav(back, { replace: true }); qc.removeQueries({ queryKey: projectKey(draftKey) }); }} />}
       {confirm && <Modal open title={t("studio.datapack.replaceTitle")} onClose={() => setConfirm(null)} footer={<>
         <Button data-autofocus onClick={() => setConfirm(null)}>{t("common.cancel")}</Button>
         <Button variant="danger" data-testid="datapack-replace" onClick={() => { setConfirm(null); void exportFile(confirm); }}>{t("studio.datapack.replace")}</Button>

@@ -9071,6 +9071,7 @@
       "replaceTitle": "Replace this file?",
       "replace": "Replace file",
       "openFailed": "Could not open the draft",
+      "deleteText": "The draft goes to Kiln's backups. Files you exported stay.",
       "saveFailed": "Could not save the draft",
       "exportFailed": "Could not export the mod",
       "unsaved": "Save or discard your edits before exporting. Dots mark unsaved tabs.",

@@ -9097,6 +9097,7 @@
       "replaceTitle": "Diese Datei ersetzen?",
       "replace": "Datei ersetzen",
       "openFailed": "Entwurf konnte nicht geöffnet werden",
+      "deleteText": "Der Entwurf kommt in Kilns Sicherungen. Exportierte Dateien bleiben.",
       "saveFailed": "Entwurf konnte nicht gespeichert werden",
       "exportFailed": "Mod konnte nicht exportiert werden",
       "unsaved": "Speichere oder verwirf Änderungen vor dem Export. Punkte markieren Tabs mit ungespeicherten Änderungen.",

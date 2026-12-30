@@ -1,11 +1,15 @@
 // Browser fixture only. Real package bytes and reader compatibility are covered in kiln-manage.
 import type { DatapackBase, DatapackDraft, DatapackProject, LintReport, StudioPickHit } from "./commands";
 
+/** ?studio=...,baddraft: one draft on the shelf cannot be read. */
+const isBroken = () => typeof location !== "undefined" && !!new URLSearchParams(location.search).get("studio")?.split(",").includes("baddraft");
+
 type Args = Record<string, unknown>;
 type Layer = { layer: Map<string, string> };
 export function mockDatapackStudio(lint: (s: Layer) => LintReport, pick: (args: Args, s: Layer) => StudioPickHit[]) {
   const records = new Map<string, DatapackProject>();
   const files = new Map<string, string>();
+  const broken = new Set(isBroken() ? ["f".repeat(32)] : []);
   let next = 0;
   const fail = (message: string): never => { throw { code: "invalid_argument", message }; };
   const layer = (draft: DatapackDraft) => ({ layer: new Map(Object.entries(draft.files)) });
@@ -15,7 +19,8 @@ export function mockDatapackStudio(lint: (s: Layer) => LintReport, pick: (args: 
     return p.base.revision === base.revision ? p : fail("Draft changed");
   };
   return {
-    datapack_drafts: () => [...records.values()].reverse().map((p) => ({ key: p.base.key, details: p.draft.details, error: null })),
+    datapack_drafts: () => [...[...records.values()].reverse().map((p) => ({ key: p.base.key, details: p.draft.details, error: null })),
+      ...[...broken].map((key) => ({ key, details: null, error: "expected value at line 1 column 1" }))],
     datapack_open: (a: Args) => {
       const p = read(String(a.key));
       return { ...p, lint: lint(layer(p.draft)) };
@@ -31,6 +36,10 @@ export function mockDatapackStudio(lint: (s: Layer) => LintReport, pick: (args: 
       const saved = { base: { key, revision: String(++next) }, draft, lint: lint(layer(draft)), hasChanges };
       records.set(key, saved);
       return saved;
+    },
+    datapack_delete: (a: Args) => {
+      if (!broken.delete(String(a.key))) { read(String(a.key)); records.delete(String(a.key)); }
+      return null;
     },
     datapack_export: (a: Args) => {
       const p = current(a.base as DatapackBase);

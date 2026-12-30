@@ -9095,6 +9095,7 @@
       "replaceTitle": "Sostituire questo file?",
       "replace": "Sostituisci file",
       "openFailed": "Impossibile aprire la bozza",
+      "deleteText": "La bozza va nei backup di Kiln. I file che hai esportato restano.",
       "saveFailed": "Impossibile salvare la bozza",
       "exportFailed": "Impossibile esportare la mod",
       "unsaved": "Salva o scarta le modifiche prima di esportare. I punti indicano le schede con modifiche non salvate.",

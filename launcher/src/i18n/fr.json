@@ -8981,6 +8981,7 @@
       "replaceTitle": "Remplacer ce fichier ?",
       "replace": "Remplacer le fichier",
       "openFailed": "Impossible d’ouvrir le brouillon",
+      "deleteText": "Le brouillon va dans les sauvegardes de Kiln. Les fichiers que vous avez exportés restent.",
       "saveFailed": "Impossible d’enregistrer le brouillon",
       "exportFailed": "Impossible d’exporter le mod",
       "unsaved": "Enregistrez ou annulez les modifications avant l’export. Un point signale les onglets non enregistrés.",

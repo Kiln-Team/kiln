@@ -9551,6 +9551,7 @@
       "replaceTitle": "Zastąpić ten plik?",
       "replace": "Zastąp plik",
       "openFailed": "Nie udało się otworzyć szkicu",
+      "deleteText": "Szkic trafi do kopii zapasowych Kilna. Wyeksportowane pliki zostają.",
       "saveFailed": "Nie udało się zapisać szkicu",
       "exportFailed": "Nie udało się wyeksportować moda",
       "unsaved": "Przed eksportem zapisz lub odrzuć zmiany. Kropki wskazują karty z niezapisanymi zmianami.",

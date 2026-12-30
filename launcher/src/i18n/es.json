@@ -9097,6 +9097,7 @@
       "replaceTitle": "¿Reemplazar este archivo?",
       "replace": "Reemplazar archivo",
       "openFailed": "No se pudo abrir el borrador",
+      "deleteText": "El borrador va a las copias de seguridad de Kiln. Los archivos que exportaste se quedan.",
       "saveFailed": "No se pudo guardar el borrador",
       "exportFailed": "No se pudo exportar el mod",
       "unsaved": "Guarda o descarta los cambios antes de exportar. Los puntos indican pestañas con cambios sin guardar.",

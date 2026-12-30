@@ -21,6 +21,11 @@ pub async fn datapack_save(base: Option<Base>, draft: Draft) -> Result<Project, 
 }
 
 #[tauri::command]
+pub async fn datapack_delete(key: String) -> Result<(), Error> {
+    blocking(move || studio::delete(&dirs()?, &key)).await
+}
+
+#[tauri::command]
 pub async fn datapack_pick(key: String, section: String, query: String, hidden: bool) -> Result<Vec<PickHit>, Error> {
     blocking(move || studio::pick(&dirs()?, &key, &section, &query, hidden)).await
 }

@@ -93,6 +93,7 @@ test("local mode without Crucible or a catalog keeps failed edits and reports ex
   await expect(raw).toHaveValue("{");
   await raw.press("Control+s");
   await expect(page.getByTestId("data-lint")).toContainText("1 error");
+  await expect(raw).toBeFocused();
   await expect(page.getByTestId("datapack-export")).toBeDisabled();
   await page.getByTestId("datapack-back").click();
   await page.getByTestId("datapack-drafts").getByRole("link").click();
@@ -120,4 +121,43 @@ test("standalone files use the runtime JSON extension even when the author enter
   await page.getByTestId("data-raw-rename-ok").click();
   await expect(page.getByTestId("data-raw-file-content/renamed.json")).toBeVisible();
   await expect(page.getByTestId("data-raw-file-content/extra.json")).toHaveCount(0);
+});
+
+test("a draft and one that cannot be read are deleted after a confirmation, with their unsaved edits", async ({ page }) => {
+  await create(page);
+  await page.getByTestId("datapack-description").fill("Never saved");
+  await page.getByTestId("datapack-delete").click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("backups");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByTestId("datapack-description")).toHaveValue("Never saved");
+  await page.getByTestId("datapack-delete").click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByTestId("datapack-new")).toBeVisible();
+  await expect(page.getByTestId("datapack-drafts")).toHaveCount(0);
+  expect((await requests(page)).filter((r) => r.cmd === "datapack_delete")).toHaveLength(1);
+
+  await page.goto("/?mock=1&studio=empty,baddraft#/studio");
+  await expect(page.getByTestId("datapack-drafts")).toContainText("Could not open the draft");
+  await page.getByTestId("datapack-delete-broken").click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(page.getByTestId("datapack-drafts")).toHaveCount(0);
+});
+
+test("checking the draft again leaves the editor open for typing", async ({ page }) => {
+  await create(page);
+  type Mock = { planCommand: (cmd: string, plan: unknown) => void; openGate: (name: string) => void };
+  await page.evaluate(() => (window as unknown as { __kilnMock: Mock }).__kilnMock.planCommand("datapack_open", { gate: "recheck" }));
+  const opens = async () => (await requests(page)).filter((r) => r.cmd === "datapack_open").length;
+  await page.getByRole("button", { name: "Check again" }).click();
+  const field = page.getByTestId("datapack-description");
+  expect(await field.isEnabled()).toBe(true);
+  await field.fill("Sup");
+  await page.evaluate(() => (window as unknown as { __kilnMock: Mock }).__kilnMock.openGate("recheck"));
+  await expect.poll(opens).toBeGreaterThan(0);
+  await expect(field).toBeFocused();
+  await field.pressSequentially("plies for camp");
+  await expect(field).toHaveValue("Supplies for camp");
+  await page.getByTestId("datapack-save").click();
+  await expect(page.getByTestId("datapack-export")).toBeEnabled();
 });

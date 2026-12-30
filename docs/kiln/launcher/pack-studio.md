@@ -20,6 +20,8 @@ It uses Gate 1, mod API 0.2.33 and requires the mod on both players and servers.
 also requests boot processing.
 
 The launcher stores standalone drafts in `<data>/studio/.datapacks/<key>.json`, separately from modpacks.
+**Delete** moves a draft to `<data>/backups/studio/datapacks/`, also one that cannot be read. Exported files stay.
+Kiln refuses to export a token, webhook or password, in a comment too. The draft itself can still be saved.
 Changing the mod ID keeps the draft key. The launcher limits a draft to 128 content files, 4 MiB per file and
 16 MiB for the serialized draft. Content .json files support comments. Remove trailing commas before export.
 
