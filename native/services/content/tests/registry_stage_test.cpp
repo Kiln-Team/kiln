@@ -16,6 +16,7 @@
 
 #include "services/kiln_caps.h"
 #include "../registry/boot_hooks.h"
+#include "../registry/difficulty_steps.h"
 #include "../registry/plan_cache.h"
 #include <cstdlib>
 #include "../registry/replay.h"
@@ -3125,6 +3126,40 @@ void raw_enum_and_shared_resource_conflicts(const std::string& dir) {
         check(rep["counts"]["refused"] == 0 && conflicts.size() == 1 && conflicts[0].value("field", "") == "difficultyUi[game:difficulty_ui].enemyDamage" &&
                   conflicts[0].value("winner", "") == "mod-b" && conflicts[0].value("loser", "") == "mod-a",
               "mapZoom raw element vs difficultyUi typed list reports conflict naming both mods: " + conflicts.dump());
+    }
+    // 3b2. The same two mods with 40 steps, beside a typed edit of intro: with the menu's room both edits of the slider are written.
+    // Without it only the 40 steps are refused; the raw edit then writes the game's own list, and the other registry's edit stays.
+    for (const bool room : {true, false}) {
+        size_t asked = 0;
+        difficulty_steps::expander() = [&](const difficulty_steps::PlanRequest& need) {
+            ++asked;
+            return difficulty_steps::PlanOutcome{room && need.max_steps == 40, 64, 0, "no room in this test"};
+        };
+        json steps = json::array();
+        for (int i = 0; i < 40; ++i) steps.push_back(1.0 + i);
+        const auto [rep, copy] = run_live(
+            "client", kUiType, kUiGuid, ui_base,
+            {{"mod-a", json::array({{{"registry", "difficultyUi"}, {"select", "game:difficulty_ui"}, {"field", "enemyDamage"}, {"op", steps}}})},
+             {"mod-b", json::array({{{"registry", "mapZoom"}, {"select", "game:map_zoom"},
+                                     {"raw", {{"difficultySettings.settingValues.enemyDamage.steps[0]", 0.25}}}}})},
+             {"mod-c", json::array({{{"registry", "intro"}, {"select", "game:intro"}, {"field", "logoFade"}, {"op", 0.5}}})}});
+        difficulty_steps::expander() = {};
+        json was, got, fade_was, fade;
+        std::string why;
+        const char* path = "difficultySettings.settingValues.enemyDamage.steps";
+        const bool read = model::bytes_member(ui_base.data(), ui_base.size(), kUiType, path, &was, &why) &&
+                          model::bytes_member(copy.data(), copy.size(), kUiType, path, &got, &why) &&
+                          model::bytes_member(ui_base.data(), ui_base.size(), kUiType, "preGame.startUpSequence.logoFadeDuration", &fade_was, &why) &&
+                          model::bytes_member(copy.data(), copy.size(), kUiType, "preGame.startUpSequence.logoFadeDuration", &fade, &why);
+        json want = room ? steps : was;
+        if (want.is_array() && !want.empty()) want[0] = 0.25;
+        const json refused = rep.value("refused", json::array());
+        const std::string said = std::string(room ? "with" : "without") + " room: " + refused.dump() + " " + got.dump() + " " + why;
+        check(read && asked == 1 && got == want && fade != fade_was, "40 typed steps and another mod's raw step on one slider, " + said);
+        check(room ? rep["counts"]["refused"] == 0 && rep["counts"]["conflicts"] == 1
+                   : rep["counts"]["refused"] == 1 && rep["counts"]["conflicts"] == 0 && refused[0].value("mod", "") == "mod-a" &&
+                         refused[0].value("reason", "").find("at most 32 values, not 40") != std::string::npos,
+              "only the 40 steps are refused, and only " + said);
     }
     // 3c. mapZoom levels[0].scale (typed element, mod-a) vs intro raw menu.map.zoomConfigs[0].zoomScale (mod-b) conflicts;
     //     levels[1].scale vs zoomConfigs[0].zoomScale does not false-conflict.

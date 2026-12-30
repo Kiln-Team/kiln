@@ -267,9 +267,9 @@ KILN_LIMIT(38, "ui.dialog.voices", "Dialogue parallel voiceovers per line",
     "", "ui.dialog.texts", "line", -1LL, "")
 
 KILN_LIMIT(39, "ui.difficulty.steps", "Difficulty slider choices",
-    Client, Instance, Menu, Steps, 0, ClassB, Extend3, GrowOwnedStorage,
+    Client, Process, Process, Steps, 4, ClassB, Extend3, GrowOwnedStorage,
     "content", "steps_in_difficulty_setting", Peak, "difficulty_ui_step_count", "sigdb:ui/DifficultyStepsGrow", "ui.difficulty_steps",
-    32ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    32ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescActiveWriter | DescPow2 | DescDoubleOnGrow | DescPeakOnly,
     "", "", "setting", 17LL, "reported max 17 stock steps")
 
 KILN_LIMIT(40, "ui.crafting.tabs", "Entity crafting navigation tabs",
@@ -646,16 +646,16 @@ KILN_LIMIT(95, "world.base.zones", "Base zone list",
     "", "world.base.areas", "base_zone", -1LL, "")
 
 KILN_LIMIT(96, "ui.altar.rows", "Altar screen visible entries",
-    Client, Instance, Menu, Rows, 0, ClassC, Extend3, ReplaceFixedLayout,
+    Client, Instance, Menu, Rows, 72, ClassB, Extend3, GrowOwnedStorage,
     "content", "visible_altar_entries", Peak, "altar_ui_guard", "sigdb:limits/AltarUiFill", "ui.altar_paging",
-    16ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescPeakOnly,
-    "", "ui.altar.borders", "altar", -1LL, "")
+    32ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescActiveWriter | DescPeakOnly,
+    "", "", "altar", -1LL, "")
 
 KILN_LIMIT(96, "ui.altar.borders", "Altar screen border entries",
-    Client, Instance, Menu, Entries, 0, ClassC, Extend3, ReplaceFixedLayout,
-    "content", "visible_altar_borders", Peak, "altar_border_fill", "sigdb:ui/AltarBorderFill", "ui.altar_paging",
-    32ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescPeakOnly,
-    "", "ui.altar.rows", "altar", -1LL, "")
+    Client, Instance, Menu, Entries, 32, ClassC, CannotExtend, None,
+    "content", "visible_altar_borders", Unsampled, "altar_border_fill", "sigdb:ui/AltarBorderFill", "ui.altar_borders",
+    32ULL, 0ULL, 1ULL, 32ULL, 0, 0, DescUnsampled | DescPeakOnly,
+    "", "", "altar", -1LL, "")
 
 KILN_LIMIT(97, "net.receive.bytes", "Session receive allocator",
     Both, Process, Process, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
