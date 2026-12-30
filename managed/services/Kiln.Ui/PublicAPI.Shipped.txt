@@ -1563,6 +1563,7 @@ Kiln.SurfaceDraw.Update(Kiln.SceneSurface! surface, Kiln.SurfacePass! pass) -> K
 Kiln.SurfaceDrawOutcome
 Kiln.SurfaceDrawOutcome.Drawn = 0 -> Kiln.SurfaceDrawOutcome
 Kiln.SurfaceDrawOutcome.Ended = 7 -> Kiln.SurfaceDrawOutcome
+Kiln.SurfaceDrawOutcome.GameMenu = 9 -> Kiln.SurfaceDrawOutcome
 Kiln.SurfaceDrawOutcome.Gpu = 8 -> Kiln.SurfaceDrawOutcome
 Kiln.SurfaceDrawOutcome.Hidden = 2 -> Kiln.SurfaceDrawOutcome
 Kiln.SurfaceDrawOutcome.NoCamera = 6 -> Kiln.SurfaceDrawOutcome
@@ -1599,6 +1600,8 @@ Kiln.SurfacePass.DisplayName.init -> void
 Kiln.SurfacePass.Equals(Kiln.SurfacePass? other) -> bool
 Kiln.SurfacePass.Hidden.get -> bool
 Kiln.SurfacePass.Hidden.init -> void
+Kiln.SurfacePass.OverMenus.get -> bool
+Kiln.SurfacePass.OverMenus.init -> void
 Kiln.SurfacePass.Priority.get -> int
 Kiln.SurfacePass.Priority.init -> void
 Kiln.SurfacePass.SurfacePass(Kiln.Color Tint, Kiln.WorldFaceDepth Depth, System.Numerics.Vector4 UvTransform, string! DisplayName) -> void
