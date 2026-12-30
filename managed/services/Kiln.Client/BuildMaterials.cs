@@ -1,44 +1,44 @@
 // SPDX-License-Identifier: MIT
-// Kiln.BuildMaterials: per-mod additions to the build menu's material list for wall, roof or terrain shapes
+// Kiln.BuildMaterials: a mod's own materials in the build menu's list for wall, roof or terrain shapes
 // (kiln.build.materials, native/core/abi/services/kiln_build_materials.h, served by kiln-tools). Since 0.2.0-dev.33.45.
 using System.Runtime.InteropServices;
 
 namespace Kiln;
 
-/// <summary>Which shape kind's build-menu material list to extend (<see cref="BuildMaterials"/>;
-/// <c>kiln_build_materials.h</c>'s <c>KILN_BUILD_SHAPE_*</c>). Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+/// <summary>A kind of building shape: each has its own list of materials in the build menu (<see cref="BuildMaterials"/>).
+/// Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
 public enum BuildShapeKind : uint
 {
-    /// <summary>Terrain shapes (the terrain material list).</summary>
+    /// <summary>Terrain shapes, and the terrain materials.</summary>
     Terrain = 0,
 
-    /// <summary>Wall and general building-block shapes (the default building material list).</summary>
+    /// <summary>Walls, floors, stairs and every other building shape that is no roof.</summary>
     Wall = 1,
 
-    /// <summary>Roof shapes (the roof material list).</summary>
+    /// <summary>Roof shapes, and the roof materials.</summary>
     Roof = 2,
 }
 
 /// <summary>
-/// Adds and removes building materials in the list the game client's build menu offers for a shape kind (wall, roof or
-/// terrain), per mod, with a read beside it. Client only. Since 0.2.0-dev.33.45 (mod API 0.2.85).
+/// Puts more materials into the list the build menu offers for a kind of shape (wall, roof or terrain), also ones the
+/// player doesn't have, and takes them out again. Client only. Since 0.2.0-dev.33.45 (mod API 0.2.85).
 /// </summary>
 /// <remarks>
-/// <para>Game client only, on game builds whose material selector Kiln has qualified (capability
-/// <c>client.build_materials</c>; <see cref="Available"/>). Materials added here should appear in the build menu and
-/// HUD wheel (at stock 0 when the player does not already own them) and should stay selected when chosen through
-/// <see cref="BuildingInput.Select"/> or the menu instead of reverting. Owned rows from backpack, base stock and linked
-/// storage keep their real count and position.</para>
-/// <para>Mechanism only: Kiln does not filter which non-zero <see cref="ItemId"/> a mod adds. Building costs, owned
-/// stock, entitlements and the server's own checks stay the game's. On wall and roof shapes, the game's
-/// <c>ResolveSelectedMaterial</c> checks that the selected item belongs to the held shape's
-/// <c>VoxelBlueprintMaterialPool</c> for both client preview and server placement; an item outside that pool stays
-/// listed in the menu, but the game refuses to preview or place it unless the mod handles placement on the server
-/// (for example <c>HammerMaterials.Set</c> with a pool-accepted material selected, a <c>BuildingMaterialPoolBlock</c>
-/// for a custom shape at boot, or <c>Kiln.Build</c>).</para>
-/// <para>Each mod owns its own additions. Removing a material (or unloading the mod) takes out only that mod's entry;
-/// an item another live mod still lists remains until that mod removes it too. Every member may be called from any
-/// thread and never waits for the game. Not checked in a real game yet: tell us what you see.</para>
+/// <para>The game keeps a selected material only while this list has it, so add a material before you select it with
+/// <see cref="BuildingInput.Select"/>. A material the player doesn't have should show with the count 0, behind the
+/// player's own, in every tab of the list. One the player has stays where it is, with its count.</para>
+/// <para><b>What the game accepts is not changed.</b> A wall or roof shape takes only the materials of its own group (its
+/// <c>VoxelBlueprintMaterialPool</c>): wall materials on walls, roof materials on roofs. Any other material can stand in
+/// the list, but once it is selected the game shows no preview and places nothing. The cost, the player's stock and
+/// materials the player has no right to (a DLC's) stay the game's too: a server mod can make building free
+/// (<c>PlayerRules.BuildCost = 0</c>). The guide has the other ways: docs/kiln/modding/building-input.md.</para>
+/// <para><b>Room.</b> The game's list has 105 places, 64 on game builds 26404966 and 26430625. The player's own materials
+/// come first, then the added ones in the order they were added; a few places stay free for the game. What doesn't fit
+/// isn't shown, and kiln.log says so once. <c>GameInput.AmmoOf(AmmoKinds.BuildingMaterial)</c> (Kiln.Ui) reads what the
+/// list shows.</para>
+/// <para>Each mod has its own list. A material stays while any mod lists it, and a mod's list ends when the mod unloads.
+/// Kiln doesn't check the item: an id that is no material does nothing useful, and breaks nothing. Any thread; nothing here
+/// waits for the game. Not checked in a real game yet: tell us what you see.</para>
 /// </remarks>
 /// <example><code>
 /// if (!BuildMaterials.Available) { Log.Info(Capabilities.Why(BuildMaterials.Capability)); return; }
@@ -49,30 +49,27 @@ public enum BuildShapeKind : uint
 [AnyThread]
 public static unsafe class BuildMaterials
 {
-    /// <summary>The capability row: available on a game client whose build has qualified material selector taps.</summary>
+    /// <summary>The capability row: on in a game client whose material list Kiln knows; off on a dedicated server.</summary>
     public const string Capability = "client.build_materials";
-
-    /// <summary>Maximum number of materials one mod may add for one <see cref="BuildShapeKind"/>.</summary>
-    public const int MaxMaterialsPerMod = 512;
 
     internal static readonly ServiceCapRows Rows = new(BuildMaterialsNative.Service, ReportRows);
 
     static BuildMaterials() => Rows.Ensure();
 
-    /// <summary>True when build-menu material additions work here: the capability row is available and
-    /// <c>kiln.build.materials</c> is present. Any thread; never throws.</summary>
+    /// <summary>Materials can be added here: a game client, and <see cref="Capability"/> is on. Any thread; never
+    /// throws.</summary>
     [CapabilityGuard(Capability)]
     public static bool Available => BuildMaterialsNative.Members != null && Capabilities.Is(Capability);
 
-    /// <summary>Adds <paramref name="material"/> to the build menu's list for <paramref name="shape"/> on behalf of the
-    /// calling mod. Idempotent when this mod already added it. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
-    /// <param name="shape">Which shape kind's material list to extend.</param>
-    /// <param name="material">The material item id to list; must not be <see cref="ItemId.None"/>.</param>
-    /// <returns>True when the material is listed for this mod; false when this mod already reached
-    /// <see cref="MaxMaterialsPerMod"/> for <paramref name="shape"/> or is unloading.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is not a valid <see cref="BuildShapeKind"/>.</exception>
+    /// <summary>Lists <paramref name="material"/> for <paramref name="shape"/> until this mod removes it or unloads. Any
+    /// thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// <param name="shape">The kind of shape whose list gets the material.</param>
+    /// <param name="material">The material's item, as the player carries it.</param>
+    /// <returns>True when this mod lists the material now, also when it did before; false only while the mod unloads.
+    /// Whether the menu has room for it: <see cref="BuildMaterials"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="material"/> is <see cref="ItemId.None"/>.</exception>
-    /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here.</exception>
+    /// <exception cref="KilnUnavailableException"><see cref="Capability"/> is off here; the message says why.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
     [RequiresCapability(Capability)]
     public static bool Add(BuildShapeKind shape, ItemId material)
@@ -81,24 +78,20 @@ public static unsafe class BuildMaterials
         if (material.IsNone) throw new ArgumentException("a material item is required", nameof(material));
         var t = Require();
         var mod = RequireMod("BuildMaterials.Add");
-        var rc = t->Add(mod.Owner, (uint)shape, material.Value);
-        return rc switch
+        return t->Add(mod.Owner, (uint)shape, material.Value) switch
         {
             BuildMaterialsNative.Ok => true,
-            BuildMaterialsNative.BufferTooSmall or BuildMaterialsNative.Revoked => false,
             BuildMaterialsNative.Unavailable => throw ServiceCaps.Unavailable(Capability, "kiln.build.materials answered unavailable"),
-            BuildMaterialsNative.InvalidArgument => throw new ArgumentException("kiln.build.materials refused the arguments"),
-            _ => false,
+            _ => false,  // the mod is unloading
         };
     }
 
-    /// <summary>Removes <paramref name="material"/> from the calling mod's additions for <paramref name="shape"/>.
-    /// Does not affect other mods' additions or the player's own owned stock. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
-    /// <param name="shape">Which shape kind's material list to update.</param>
-    /// <param name="material">The material item id to remove; must not be <see cref="ItemId.None"/>.</param>
-    /// <returns>True when this mod had added <paramref name="material"/> for <paramref name="shape"/> and it was removed;
-    /// false when this mod had not added it or the service is unavailable.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is not a valid <see cref="BuildShapeKind"/>.</exception>
+    /// <summary>Takes <paramref name="material"/> out of this mod's list for <paramref name="shape"/>. Another mod's entry
+    /// and what the player carries stay. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// <param name="shape">The kind of shape.</param>
+    /// <param name="material">The material's item.</param>
+    /// <returns>True when this mod listed it; false when it did not, or Kiln has no such list here.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="material"/> is <see cref="ItemId.None"/>.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
     public static bool Remove(BuildShapeKind shape, ItemId material)
@@ -110,11 +103,11 @@ public static unsafe class BuildMaterials
         return t != null && t->Remove(mod.Owner, (uint)shape, material.Value) == BuildMaterialsNative.Ok;
     }
 
-    /// <summary>Removes every material the calling mod added for <paramref name="shape"/>. Does not affect other mods'
-    /// additions. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
-    /// <param name="shape">Which shape kind's material list to clear for this mod.</param>
-    /// <returns>True when at least one entry of this mod was removed; false when none or unavailable.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is not a valid <see cref="BuildShapeKind"/>.</exception>
+    /// <summary>Takes every material of this mod out of the list for <paramref name="shape"/>. Any thread. Since
+    /// 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// <param name="shape">The kind of shape.</param>
+    /// <returns>True when this mod listed at least one.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
     public static bool Clear(BuildShapeKind shape)
     {
@@ -124,10 +117,10 @@ public static unsafe class BuildMaterials
         return t != null && t->Remove(mod.Owner, (uint)shape, 0) == BuildMaterialsNative.Ok;
     }
 
-    /// <summary>Returns the materials the calling mod currently adds for <paramref name="shape"/>, in add order.
-    /// Empty when none or when the service is unavailable. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
-    /// <param name="shape">Which shape kind's additions to read.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is not a valid <see cref="BuildShapeKind"/>.</exception>
+    /// <summary>The materials this mod lists for <paramref name="shape"/>, in the order it added them; empty when none, or
+    /// when Kiln has no such list here. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// <param name="shape">The kind of shape.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     /// <exception cref="InvalidOperationException">Called outside mod code.</exception>
     public static IReadOnlyList<ItemId> Get(BuildShapeKind shape)
     {
@@ -136,11 +129,10 @@ public static unsafe class BuildMaterials
         return ReadItems(mod.Owner, shape);
     }
 
-    /// <summary>Returns the deduplicated union of materials currently added by all mods for <paramref name="shape"/>,
-    /// in registration order. Empty when none or when the service is unavailable. Any thread. Since 0.2.0-dev.33.45
-    /// (mod API 0.2.85).</summary>
-    /// <param name="shape">Which shape kind's combined additions to read.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is not a valid <see cref="BuildShapeKind"/>.</exception>
+    /// <summary>The materials all mods together list for <paramref name="shape"/>, each once, in the order they were added:
+    /// the order the menu shows them in. Any thread. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    /// <param name="shape">The kind of shape.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="shape"/> is no <see cref="BuildShapeKind"/>.</exception>
     public static IReadOnlyList<ItemId> GetAll(BuildShapeKind shape)
     {
         CheckShape(shape);
@@ -151,27 +143,16 @@ public static unsafe class BuildMaterials
     {
         var t = BuildMaterialsNative.Members;
         if (t == null) return [];
-        uint total = 0;
-        var rc = t->Get(owner, (uint)shape, null, 0, &total);
-        if ((rc != BuildMaterialsNative.Ok && rc != BuildMaterialsNative.BufferTooSmall) || total == 0) return [];
-        // Retry once if entries grew concurrently between the sizing call and the fill call.
-        for (var attempt = 0; attempt < 2; attempt++)
+        var raw = Array.Empty<uint>();
+        while (true)
         {
-            var cap = Math.Min(total, 4096u);
-            var raw = new uint[cap];
-            uint next = 0;
-            fixed (uint* p = raw) rc = t->Get(owner, (uint)shape, p, cap, &next);
-            if (rc == BuildMaterialsNative.Ok || (rc == BuildMaterialsNative.BufferTooSmall && (attempt == 1 || cap >= 4096u)))
-            {
-                var n = (int)Math.Min(next, cap);
-                var result = new ItemId[n];
-                for (var i = 0; i < n; i++) result[i] = new ItemId(raw[i]);
-                return result;
-            }
-            if (rc != BuildMaterialsNative.BufferTooSmall || next <= cap) break;
-            total = next;
+            uint total = 0;
+            int rc;
+            fixed (uint* p = raw) rc = t->Get(owner, (uint)shape, p, (uint)raw.Length, &total);
+            if (rc == BuildMaterialsNative.Ok) return Array.ConvertAll(raw[..(int)total], v => new ItemId(v));
+            if (rc != BuildMaterialsNative.BufferTooSmall || total <= raw.Length) return [];
+            raw = new uint[total];
         }
-        return [];
     }
 
     private static void CheckShape(BuildShapeKind shape)

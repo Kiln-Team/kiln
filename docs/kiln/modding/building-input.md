@@ -33,48 +33,9 @@ r = BuildingInput.Place(at, Quaternion.Identity);
 Since 0.2.0-dev.33.44, `Select` changes only the material for the shape you select (terrain, wall or roof). If Kiln
 can't identify the shape's pool, or you omit `material`, it still selects the item and leaves all materials alone.
 
-**Materials not already in the build menu (`BuildMaterials`, since 0.2.0-dev.33.45, mod API 0.2.85).** The game's
-client selection sync (`client_cycle_inventory_stock`) keeps a selected material only when it is listed in the active
-build-menu selector group for that shape; otherwise the game writes its previous choice back within about 50 ms
-(whether or not the player owns the item). `Queued` says that the input was sent, not that the game kept it.
-
-To list extra or unowned materials for a shape kind (wall, roof or terrain) so that the build menu, HUD wheel and
-`BuildingInput.Select` should keep them, add them with `BuildMaterials.Add` (Kiln.Client, client only, capability
-`client.build_materials`; [../services/build-materials.md](../services/build-materials.md)):
-
-```csharp
-using Kiln;
-
-if (BuildMaterials.Available && BuildingInput.Available)
-{
-    BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
-    var listed = BuildMaterials.Get(BuildShapeKind.Wall);
-    var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
-    if (!r.Ok) Log.Info(r.Reason!);
-    // Later, when your mod no longer wants to offer it:
-    // BuildMaterials.Remove(BuildShapeKind.Wall, palmWoodBlock);
-}
-```
-
-- **Per mod, owned by the caller.** `Add`, `Remove`, `Clear` and `Get` scope to the calling mod (`GetAll` reads the
-  combined union across all mods). Entries are removed automatically when your mod unloads. Owned materials from
-  backpack, base stock and linked storage keep their real counts and positions; added unowned materials should appear
-  at count 0.
-- **Mechanism only; the game's cost, stock and server checks stay the game's.** Kiln does not filter which non-zero
-  `ItemId` a mod adds, and does not work around the server's checks:
-  - **In-pool material the player does not own (e.g. another wall block on a wall shape, or a terrain material on a
-    terrain shape):** the game's `ResolveSelectedMaterial` should accept it for preview and selection, while placement
-    still runs the game's normal cost, stock and entitlement checks. On the server, supply stock or relax build cost
-    (for example with `PlayerRules.BuildCost` or `Creative` in `Kiln.Rules`) if the player should place without stock.
-  - **Out-of-pool / cross-type material (e.g. a terrain or roof material selected while holding a wall shape):** the
-    menu and `BuildingInput.Select` should list and keep it selected, but the game's `ResolveSelectedMaterial` checks
-    that a wall or roof shape's `VoxelBlueprintMaterialPool` contains the selected item and refuses anything outside
-    that pool on both client preview and server placement. If your mod needs to place a material the held shape's pool
-    does not accept, handle it on the server: use `HammerMaterials.Set` (Kiln.Gameplay) while keeping a pool-accepted
-    material selected, define a `BuildingMaterialPoolBlock` at boot (both sides) for a custom shape, or place directly
-    with `Kiln.Build`.
-- **Not checked in a real game yet:** covered by static verification across all client and server builds, native host
-  tests and C# tests; live in-game verification is still pending.
+**A material the build menu doesn't list doesn't stay.** The game puts its previous choice back within about 50 ms, also
+when the player owns the material. `Queued` says that the input was sent, not that the game kept it. A mod can put more
+materials into that list: [below](#materials-the-build-menu-doesnt-list-buildmaterials).
 
 Each takes `expectedSession` last: 0 for the live client world, or `Client.ClientWorldSession` to refuse when the
 world changed. Positions are world metres, rotations quaternions (normalized for you), each scale component in
@@ -111,6 +72,72 @@ A submit answers a `BuildingInputResult`: `Ok` means queued, never "built". Read
   `Normal` when the spot came from the crosshair, else `Queries.GroundBelow` around it on the server) and refuse a wall
   or a slope your item should not stand on. On a game build without the sigdb feature `client.cursor_verdict` the
   player's crosshair still counts, as before ([the player's crosshair](../services/client-building-input.md#the-players-crosshair-since-020-dev322)).
+
+## Materials the build menu doesn't list (`BuildMaterials`)
+
+Since 0.2.0-dev.33.45 (mod API 0.2.85). The build menu has one list of materials for terrain shapes, one for walls and
+every other building shape, and one for roofs. `BuildMaterials` (Kiln.Client, client only) puts materials into one of
+them, also ones the player doesn't have. The menu and the wheel should then show them, and `Select` should keep them.
+
+```csharp
+if (!BuildMaterials.Available) { Log.Info(Capabilities.Why(BuildMaterials.Capability)); return; }
+BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
+var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
+if (!r.Ok) Log.Info(r.Reason!);
+```
+
+| Member | Does |
+|---|---|
+| `Add(shape, material)` | lists the material until your mod removes it or unloads |
+| `Remove(shape, material)`, `Clear(shape)` | takes one, or all, of your mod's out |
+| `Get(shape)`, `GetAll(shape)` | what your mod lists; what all mods list together, each once |
+
+- **Whose.** Each mod has its own list. When two mods add the same material, it stays until both have taken it out.
+- **Where.** Added materials come after the player's own, with the count 0, in every tab of the list. One the player has
+  stays where it is, with its count. While the player holds a digging tool that a mod made, the list is that tool's.
+- **Room.** The list has 105 places (64 on game builds 26404966 and 26430625), and a few stay free for the game. The
+  player's own materials come first, then the added ones in the order they were added. What doesn't fit isn't shown;
+  kiln.log says so once. `GameInput.AmmoOf(AmmoKinds.BuildingMaterial)` (`RoofMaterial`, `TerrainMaterial`) reads what
+  the list shows.
+- **Not checked in a real game yet.** Tell us what you see.
+
+### What the game builds with
+
+The list is only what the player can choose from. Whether the game builds with the choice is its own check, on the
+player's game and again on the server, and Kiln doesn't change it:
+
+| The material | What should happen |
+|---|---|
+| of the shape's own group (a wall material on a wall, a roof material on a roof, a terrain material on a terrain shape), the player has none | It stays selected and has a preview. Placing needs the stock as always. A server mod can make building free: `PlayerRules.BuildCost = 0` (Kiln.Rules) also takes away the "missing materials" of the cursor. |
+| of another group (a terrain or roof material on a wall) | **The game refuses it.** It stands in the list and stays selected, but there is no preview and nothing is placed. Don't select it. |
+| of a DLC the player doesn't own | The game refuses it. |
+
+**A wall made of a terrain or roof material** needs the server's help. Leave a wall material selected, and let your mod's
+server side choose what the hammer really places with [`HammerMaterials`](../services/gameplay-hammer.md) (Kiln.Gameplay).
+The menu, the preview and the cost stay those of the selected material; the wall that is built is made of yours:
+
+```csharp
+// on the server (or the host), when your mod's client asks for it; `material` is the item the player chose in your mod
+var catalog = await Content.LoadVoxelMaterialsAsync();
+var chosen = catalog.FirstOrDefault(m => m.PlacingItems.Contains(material));
+if (chosen is null || !HammerMaterials.Available) return;
+var r = HammerMaterials.Set(player, chosen.CellId);   // until HammerMaterials.Clear(player)
+if (!r.Ok) Log.Info(r.Reason!);
+```
+
+**A shape of your own** can have its own group instead, with the building materials you name: yours, and the game's. All
+of them are wall materials, or all roof materials; terrain materials can't be in it. The group belongs to your new shape
+only: the game's shapes keep theirs. Every player needs the mod, and a shape or group defined in code is there from the
+next start ([custom pools](world-blocks.md#custom-pools-for-new-shapes-dev29)):
+
+```csharp
+Blocks.Define("cold-walls", new BuildingMaterialPoolBlock
+{
+    Name = "Cold Walls",
+    Materials = [new(GameMaterial: "WoodRough"), new(GameMaterial: "StoneRough")],
+});
+Blocks.Define("cold-wall", new BlueprintBlock { Name = "Cold Wall", Cells = [["########"], ["########"]], MaterialPool = "cold-walls" });
+```
 
 ## Testing
 

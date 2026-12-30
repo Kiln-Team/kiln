@@ -142,7 +142,7 @@
       ],
       "writes": [
         {
-          "what": "strips previously appended zero-stock mod rows at MaterialSelectorBody and appends per-mod build materials at stock 0 into selector groups 2..4 (terrain, wall, roof) at MaterialSelectorDone, bounded by capacity",
+          "what": "takes Kiln's marked rows out of selector groups 2..4 (terrain, wall, roof) at MaterialSelectorBody and adds a stock 0 row for each material a mod lists at MaterialSelectorDone, leaving four rows free for the game",
           "via": [
             "tools/MaterialSelector",
             "tools/MaterialSelectorBody",

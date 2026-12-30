@@ -45,7 +45,6 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
         Assert.Equal(16, Offset(&t, &t.Remove));
         Assert.Equal(24, Offset(&t, &t.Get));
         Assert.Equal(new uint[] { 0, 1, 2 }, Enum.GetValues<BuildShapeKind>().Select(v => (uint)v));
-        Assert.Equal(512, BuildMaterials.MaxMaterialsPerMod);
         Assert.Equal("client.build_materials", BuildMaterials.Capability);
     }
 
@@ -119,11 +118,9 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
     }
 
     [Fact]
-    public void Unavailable_and_cap_refusals_follow_contract()
+    public void Every_way_it_can_be_off_answers_plainly()
     {
         ModContext.CurrentMod = _modA;
-        FakeBuildMaterialsTable.NextAddResult = BuildMaterialsNative.BufferTooSmall;
-        Assert.False(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(10)));
         FakeBuildMaterialsTable.NextAddResult = BuildMaterialsNative.Revoked;
         Assert.False(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(10)));
         FakeBuildMaterialsTable.NextAddResult = BuildMaterialsNative.Unavailable;
@@ -155,7 +152,17 @@ public sealed unsafe class BuildMaterialsTests : IDisposable
     }
 
     [Fact]
-    public void Get_retries_when_list_grows_between_sizing_and_fill()
+    public void A_mod_lists_as_many_as_it_likes_and_reads_them_all_back()
+    {
+        ModContext.CurrentMod = _modA;
+        var all = Enumerable.Range(1, 5000).Select(i => new ItemId((uint)i)).ToArray();
+        foreach (var item in all) Assert.True(BuildMaterials.Add(BuildShapeKind.Wall, item));
+        Assert.Equal(all, BuildMaterials.Get(BuildShapeKind.Wall));
+        Assert.Equal(all, BuildMaterials.GetAll(BuildShapeKind.Wall));
+    }
+
+    [Fact]
+    public void Get_reads_again_when_the_list_grew_meanwhile()
     {
         ModContext.CurrentMod = _modA;
         Assert.True(BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(1001)));

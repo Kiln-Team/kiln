@@ -1,63 +1,61 @@
 # kiln.build.materials (BuildMaterials)
 
-`kiln.build.materials` v1 (`native/core/abi/services/kiln_build_materials.h`, served by `kiln-tools`, C# face
-`Kiln.BuildMaterials` in `Kiln.Client`, since 0.2.0-dev.33.45, mod API 0.2.85) lets a mod add and remove item ids in
-the build menu's material selector list for a shape kind (terrain, wall or roof), per mod, with a read beside it.
+A mod adds materials to the lists the build menu offers for terrain, wall and roof shapes, and takes them out again:
+`kiln.build.materials` v1 (`native/core/abi/services/kiln_build_materials.h`, registered by `kiln-tools`), in C#
+`Kiln.BuildMaterials` (Kiln.Client). Client only. Since 0.2.0-dev.33.45, mod API 0.2.85. For mods, with examples and what
+the game builds with: [../modding/building-input.md](../modding/building-input.md#materials-the-build-menu-doesnt-list-buildmaterials).
 
-> **Not checked in a real game yet.** Covered by static binary verification across all 7 archived clients and 6 servers,
-> native host tests over the real selector hooks and pool pager, C# ABI/unit tests and Windows x64 cross-builds.
+> **Not checked in a real game yet.** Checked so far: the game's code on all 7 clients and 6 servers, host tests of the
+> real hooks and of the lists with pages, C# tests, and the Windows build.
 
-## Native ABI
+## The table
 
-Service name `kiln.build.materials`, version 1 (`KilnBuildMaterialsApi`, 32 bytes):
+`KilnBuildMaterialsApi`, 32 bytes. Any thread; nothing waits for the game.
 
-| Offset | Member | Behaviour |
+| Offset | Member | Does |
 |---:|---|---|
-| 8 | `add(owner, shape, item)` | Adds `item` (nonzero) for `owner` to `shape` (`KILN_BUILD_SHAPE_TERRAIN` 0, `WALL` 1, `ROOF` 2). Idempotent; bounded to 512 per owner per shape. |
-| 16 | `remove(owner, shape, item)` | Removes `item` from `owner`'s list for `shape`, or all of `owner`'s entries for `shape` when `item == 0`. |
-| 24 | `get(owner, shape, out_items, capacity, out_count)` | Reads `owner`'s additions in add order (`owner != 0`) or the deduplicated union across all owners (`owner == 0`). |
+| 8 | `add(owner, shape, item)` | lists `item` (not 0) for `owner`; `shape` is `KILN_BUILD_SHAPE_TERRAIN` 0, `WALL` 1 or `ROOF` 2. Again is fine. |
+| 16 | `remove(owner, shape, item)` | takes `item` out of `owner`'s list, or all of them when `item` is 0 |
+| 24 | `get(owner, shape, out_items, capacity, out_count)` | `owner`'s items in the order added; with `owner` 0 every mod's, each once |
 
-All members may be called from any thread and never wait for the game. Owner retirement drops all entries for that
-owner automatically.
+An owner's items go when it retires. There is no limit on how many a mod lists.
 
-## How it works on the client
+## How it works
 
-The game client's `player_ui` rebuilds two 7-group selector arrays (`groups1` for HUD/input/selection sync, `groups2`
-for the build menu) via `tools/MaterialSelector` on every HUD update. `kiln-tools` already hooks that function through
-two checked mid-function taps (`tools/MaterialSelectorBody` and `tools/MaterialSelectorDone`) without touching the
-function's entry bytes or finalizer call, preserving compatibility with Building Tools.
+The game makes its seven selector lists anew at every HUD update, in `tools/MaterialSelector`: a set for the wheel, the
+input and the selection, and a set for the build menu, which mostly copies the first. `kiln-tools` has two checked taps
+inside that function already (`tools/MaterialSelectorBody` and `tools/MaterialSelectorDone`); its first bytes and the call
+Building Tools changes stay as they are.
 
-1. At `tools/MaterialSelectorBody` (before vanilla runs), `kiln-tools` strips only the zero-stock rows it previously
-   appended to that group, so modes that preserve rows across frames (active Mode 0 and Mode 3) drop removed or retired
-   mod entries cleanly on the next build.
-2. Vanilla `MaterialSelector` runs unchanged (backpack, base stock, `kiln-items` linked storage, Mode 2 amount sort,
-   `ui/AmmoFinalizer`).
-3. At `tools/MaterialSelectorDone`, missing mod-added items are appended at stock 0 (without duplicating or altering
-   owned vanilla rows) up to the group's capacity (`64` on clients 26404966/26430625, `105` on clients
-   27054636..27410447). When `kiln-worldtables`'s pool pager is armed, mod additions are applied onto the full expanded
-   gather buffer before paging and preserved as zero-stock entries in Modes 0 and 2 so they page past native width.
-4. `client_cycle_inventory_stock` (`ui/AmmoSelectAction`) keeps any selected item that is present in `groups1[active]`,
-   even at stock 0, so `BuildingInput.Select` and menu clicks should stick instead of reverting within ~50 ms.
+1. **At its start** Kiln takes its own rows out again. Some tabs keep their rows from one update to the next, so a removed
+   material would stay otherwise. The game then works on its own rows only.
+2. **At its end** Kiln adds a row with stock 0 for each listed material that has none, behind the game's rows.
 
-## What stays the game's (and what a mod must do on the server)
+**Which rows are Kiln's.** Each added row carries a mark in seven bytes the game leaves unused (row + 9 to + 0xf). Stock 0
+without a container would not do: Sample Material adds just such a row to the list itself.
 
-Kiln does not filter which non-zero items a mod adds, and does not work around the server's checks:
+**Some rows stay free** (`kRowsLeftForGame`, 4). Lists have a fixed size: 105 rows, 64 on 26404966 and 26430625.
+Sample Material (game builds from 27054636 on) adds its row to a full list too, and that stops the game. The pages of `kiln-worldtables` leave the same rows free
+([worldtables.md](worldtables.md#build-menu-pools)).
 
-- **Cost, owned stock and entitlements** stay the game's. Unowned materials added here should appear at count 0 and
-  fail placement outside Creative / zero-cost rules unless a server mod supplies stock or adjusts build cost (for
-  example `PlayerRules.BuildCost` or `Creative` in `Kiln.Rules`).
-- **Pool validation (`ResolveSelectedMaterial`)** runs on both the client cursor (`client_cursor`) and the server
-  (`server_cursor_no_prediction`, `player_building_blueprints`). For wall and roof shapes it checks
-  `PoolContainsItemForShape` against the held shape's `VoxelBlueprintMaterialPool` and refuses any item outside that
-  pool (status `0x1f`, returning null) before cost or placement runs. For terrain shapes, standard terrain material
-  items with `placeVoxelMaterial` set skip that pool check.
-- If the server refuses an out-of-pool or cross-type material, handle placement on the server: use
-  `HammerMaterials.Set` (`Kiln.Gameplay`) while keeping a pool-accepted material selected, define a
-  `BuildingMaterialPoolBlock` at boot on both sides for a custom shape, or write directly with `Kiln.Build`.
+**Lists with pages.** When a building-material mod makes the list too long, `kiln-worldtables` pages it. The added rows go
+into the whole list before the page is chosen, so all of them are shown, on the last pages.
 
-## Capability row
+**The selection.** The game keeps a selected item that its list has, also with stock 0 (`ui/AmmoSelectAction`). While Kiln's
+rows are out, it remembers a selected one and selects it again.
 
-`client.build_materials` (produced by `kiln-tools`, client only): available when the client build qualifies the
-material selector taps (`qualified/ui.ammo.list`) and both checked taps (`tools/MaterialSelectorBody`,
-`tools/MaterialSelectorDone`) installed without faulting. Dedicated servers report `wrong-side`; unqualified builds
-report `symbol-missing` (or `conflict`/`faulted` if refused) and leave vanilla behaviour unchanged.
+With no mod listing a material, an update costs two reads of a flag: no lock, no memory, no row touched.
+
+## What stays the game's
+
+`ResolveSelectedMaterial` decides, on the client for the preview and on the server for the placement. On a wall or roof
+shape it takes only the items of the held shape's `VoxelBlueprintMaterialPool`, and answers "no material" (status `0x1f`)
+for any other. On a terrain shape it takes items that place a voxel material. Then come the player's right to the item,
+the cost and the stock. Kiln changes none of it.
+
+## The capability row
+
+`client.build_materials` (kiln-tools, client only) is on when both taps and the list's layout fit this game build
+(`qualified/ui.ammo.list`). Otherwise `BuildMaterials.Add` throws with the reason: `wrong-side` on a dedicated server,
+`policy` on a game build Kiln doesn't know or with hooks off, `symbol-missing`, `conflict` when another program changed the
+same place, `faulted`. The menu is the game's own then.

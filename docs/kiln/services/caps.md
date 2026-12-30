@@ -1183,7 +1183,7 @@ sides and its inputs.
 
 | Row | Kind | Reported by | Unconfirmed | What it says |
 |---|---|---|---|---|
-| `client.build_materials` | service row, client (unavailable `wrong-side` on a dedicated server) | `kiln.tools` (`kiln-tools.dll`) | host tests and static binary checks across all 7 clients and 6 servers, not run in a game | A mod can add and remove building materials in the client build menu's material list per shape kind (`BuildShapeKind.Terrain`, `Wall`, `Roof`) via `BuildMaterials` / `kiln.build.materials` ([build-materials.md](build-materials.md), [building-input.md](../modding/building-input.md)). Needs a qualified client build (`qualified/ui.ammo.list`) and both checked selector taps (`tools/MaterialSelectorBody`, `tools/MaterialSelectorDone`); unavailable `policy` (unverified build or hooks off), `symbol-missing`, `hook-conflict`, `faulted`, `wrong-side` (server), or `offline` (test kit) |
+| `client.build_materials` | service row, client (unavailable `wrong-side` on a dedicated server) | `kiln.tools` (`kiln-tools.dll`) | host tests, and the game's code on all 7 clients and 6 servers; not run in a game | A mod can add materials to the build menu's lists for terrain, wall and roof shapes and take them out again (`BuildMaterials`, `kiln.build.materials`: [build-materials.md](build-materials.md)). Needs a client whose material list Kiln knows (`qualified/ui.ammo.list`) and both taps in `tools/MaterialSelector`; else `policy` (unknown build, hooks off), `symbol-missing`, `conflict`, `faulted`, `wrong-side` or `offline` (test kit) |
 
 ## Rows added in 0.2.0-dev.33.42
 

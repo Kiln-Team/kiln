@@ -96,9 +96,10 @@ together. A placeable material also needs room in a [build menu pool](#build-men
 ## Build menu pools
 
 The client copies each pool into a fixed array. Kiln checks the cache, selector and preview on the running build
-and uses the smallest verified width. The older clients hold 64 items per page and the newer clients hold 105.
+and uses the smallest verified width: 64 items on the older clients, 105 on the newer ones. A page is four items shorter
+(60 and 101), because the game's Sample Material adds a row to the list itself and stops the game when the list is full.
 The [original 64-item cache](../../re/building.md)
-includes the game's own items. For example, a pool with 61 wall items has room for three more on a 64-item page.
+includes the game's own items. For example, a pool with 61 wall items has room for three more before a 64-item list needs pages.
 
 Kiln leaves lists that fit in place. Several pools can feed one selector, so it also counts distinct items across
 pools sharing an equipment slot. When an extra page is needed, the game gathers and sorts the full list before

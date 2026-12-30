@@ -5,9 +5,9 @@
 namespace kiln::tools {
 // Same-build services only. The pager must apply mod build materials and the held tool's policy to the
 // whole gather before choosing a page. The selector frame owns both.
-// Rows left empty at the end of one of the game's lists. Sample Material (the input writer, client 27410447 at 0x3b4791)
+// Rows left empty at the end of one of the game's lists. Sample Material (clients from 27054636 on, in the input writer)
 // adds the material under the cursor to the list itself when it is not in it, and a full list has no allocator to grow
-// with: the game stops. One row is enough, because each pass of the list builder makes the list anew.
+// with: the game stops. One row would do, because each pass of the list builder starts without Kiln's rows.
 inline constexpr uint32_t kRowsLeftForGame = 4;
 inline constexpr char material_paging_service[] = "kiln.internal.tools.material_paging";
 struct MaterialPaging {
