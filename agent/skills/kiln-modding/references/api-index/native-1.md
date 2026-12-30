@@ -314,7 +314,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
 ## services/kiln_character_editor.h — service `kiln.character_editor`
-### KilnCharacterEditorApi — 168 bytes
+### KilnCharacterEditorApi — 192 bytes
 - kiln_character_editor.h `KilnCharacterEditorApi.status` @8 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.state` @16 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.set_tab` @24 `0.2.68`
@@ -335,6 +335,9 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_character_editor.h `KilnCharacterEditorApi.remove_tab_order` @144 `0.2.83`
 - kiln_character_editor.h `KilnCharacterEditorApi.get_tab_order` @152 `0.2.83`
 - kiln_character_editor.h `KilnCharacterEditorApi.get_slots` @160 `0.2.85` — 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check...
+- kiln_character_editor.h `KilnCharacterEditorApi.set_hidden_tabs` @168 `0.2.85` — 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= sizeof(KilnCharacterEditorApi))....
+- kiln_character_editor.h `KilnCharacterEditorApi.remove_hidden_tabs` @176 `0.2.85`
+- kiln_character_editor.h `KilnCharacterEditorApi.get_hidden_tabs` @184 `0.2.85`
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 112 bytes

@@ -1853,7 +1853,7 @@
           "size": 32
         }
       },
-      "sha256": "f9c5de48b36e24763b8268b93aaba99e96335c29e1f40a06a295654cd0b55083"
+      "sha256": "2e784e76ce54aa8bbaa4680f78d4abc6ee870db8444894460f864d501cb31715"
     },
     "native/core/abi/services/kiln_camera.h": {
       "function_macros": [],
@@ -18252,7 +18252,7 @@
     "src/services/kiln_boot.rs": "0b39658851db27fcdc6b7b5345ebd269fedaed2e7f837df0dd00be2e17ef501d",
     "src/services/kiln_buff_room.rs": "60e6cb8c609bb18816dc3327eff62af36bd2e2fbb0237fc79de4dff30adf5d97",
     "src/services/kiln_build.rs": "f1dd43d0d4f943d3dcf77a4338dde88a39facc06f8f992487cefa3d03f4ecc83",
-    "src/services/kiln_build_materials.rs": "9812730a91550545793211e848b2d4509c8ed08a3a784d2a50cd30ad542e91fc",
+    "src/services/kiln_build_materials.rs": "f8653c12dfe4f84efb9b2cc9c3e1a3b01803fe27965773bf0142f8e5941ee030",
     "src/services/kiln_camera.rs": "8af97302b7e427983ef469bca79e3bc026b8cf49eea82f26b3c028d59bca053a",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
