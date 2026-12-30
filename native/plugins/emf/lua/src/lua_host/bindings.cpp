@@ -1,6 +1,5 @@
 // gate: binder hosted (EMF's Lua host, an EMF mod on kiln-emf's EmfApi table; kiln-emf attributes in-place component writes by diff under emf:<mod> and supplies EmfApi::singleton)
 #include "host_impl.h"
-#include "lua_seh.h"
 
 #include <algorithm>
 #include <cctype>
@@ -557,10 +556,7 @@ void items_cb_body(EmfWorld* w, uint32_t entity, uint32_t item, uint32_t request
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void items_cb(EmfWorld* w, uint32_t entity, uint32_t item, uint32_t requested, uint32_t done, void* user) {
-    try {
-        items_cb_body(w, entity, item, requested, done, user);
-    } catch (...) {
-    }
+    run_callback([&] { items_cb_body(w, entity, item, requested, done, user); });
 }
 
 // A take callback handed `n` of `item` on (emf.put, emf.give): what it raises with no longer goes back.
@@ -720,16 +716,16 @@ void move_drop(MoveJob* j, EmfWorld* w, uint32_t n) {
 
 void move_back_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t back, void* user) {
     auto* j = static_cast<MoveJob*>(user);
-    try {
+    bool report = true;
+    run_callback([&] {
         if (!move_same_session(j, "give back")) {
-            move_finish(j, w, false);
+            report = false;
             return;
         }
         j->returned = back;
         if (back < j->back_want) move_drop(j, w, j->back_want - back);
-    } catch (...) {
-    }
-    move_finish(j, w, true);
+    });
+    move_finish(j, w, report);
 }
 
 void move_give_back(MoveJob* j, EmfWorld* w, uint32_t n) {
@@ -753,24 +749,26 @@ void move_give_back(MoveJob* j, EmfWorld* w, uint32_t n) {
 
 void move_put_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t added, void* user) {
     auto* j = static_cast<MoveJob*>(user);
-    try {
+    bool finish = true;
+    run_callback([&] {
         if (!move_same_session(j, "put")) {
+            finish = false;
             move_finish(j, w, false);
             return;
         }
         j->moved = added;
         if (added < j->taken) {
+            finish = false;
             move_give_back(j, w, j->taken - added);
             return;
         }
-    } catch (...) {
-    }
-    move_finish(j, w, true);
+    });
+    if (finish) move_finish(j, w, true);
 }
 
 void move_take_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t taken, void* user) {
     auto* j = static_cast<MoveJob*>(user);
-    try {
+    const bool ok = run_callback([&] {
         if (!move_same_session(j, "take")) {
             move_finish(j, w, false);
             return;
@@ -794,9 +792,8 @@ void move_take_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t taken, voi
         r.user = j;
         if (j->host->api->put_items_ex && j->host->api->put_items_ex(w, &r)) return;
         move_give_back(j, w, taken);  // the put was refused at once: everything goes back
-    } catch (...) {
-        move_finish(j, w, false);
-    }
+    });
+    if (!ok) move_finish(j, w, false);
 }
 
 // emf.move(world, from, to, item, count [, {slot =, exact =, fallback =, level =, rarity =}] [, fn]): takes count of item
@@ -1167,10 +1164,7 @@ void component_cb_body(EmfWorld* w, uint32_t status, const char* why, void* user
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void component_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t status, const char* why, void* user) {
-    try {
-        component_cb_body(w, status, why, user);
-    } catch (...) {
-    }
+    run_callback([&] { component_cb_body(w, status, why, user); });
 }
 
 // The fields of `data` (a table: field name = value) written by name into a zeroed component of type t.
@@ -1396,10 +1390,7 @@ void chat_cb_body(EmfWorld* w, uint64_t account, uint32_t entity, const char* te
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void chat_cb(EmfWorld* w, uint64_t account, uint32_t entity, const char* text, void* user) {
-    try {
-        chat_cb_body(w, account, entity, text, user);
-    } catch (...) {
-    }
+    run_callback([&] { chat_cb_body(w, account, entity, text, user); });
 }
 
 // emf.on_chat(fn): fn(world, account, entity, text) for every player's chat line that is no EMF command (read-only), on
@@ -1486,10 +1477,7 @@ void player_cb_body(EmfWorld* w, const EmfPlayerEvent* e, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void player_cb(EmfWorld* w, const EmfPlayerEvent* e, void* user) {
-    try {
-        player_cb_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { player_cb_body(w, e, user); });
 }
 
 // emf.on_player_joined / _left / _died(fn): fn(world, {player, account, name, host, killer (died)}) on the server world
@@ -1605,10 +1593,7 @@ void teleport_cb_body(EmfWorld* w, const EmfTeleportResult* r, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void teleport_cb(EmfWorld* w, const EmfTeleportResult* r, void* user) {
-    try {
-        teleport_cb_body(w, r, user);
-    } catch (...) {
-    }
+    run_callback([&] { teleport_cb_body(w, r, user); });
 }
 
 // emf.teleport(world, id, x, y, z [, opts] [, fn(moved, x, y, z, info, world)]): true when queued. opts: ground = true
@@ -1821,10 +1806,7 @@ void event_cb_body(EmfWorld* w, const void* event, uint32_t size, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void event_cb(EmfWorld* w, const void* event, uint32_t size, void* user) {
-    try {
-        event_cb_body(w, event, size, user);
-    } catch (...) {
-    }
+    run_callback([&] { event_cb_body(w, event, size, user); });
 }
 
 int l_emits(lua_State* L) {
@@ -1978,10 +1960,7 @@ void program_cb_body(void* ctx, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void program_cb(void* ctx, void* user) {
-    try {
-        program_cb_body(ctx, user);
-    } catch (...) {
-    }
+    run_callback([&] { program_cb_body(ctx, user); });
 }
 
 // ---- the wheel ----
@@ -2012,10 +1991,7 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void wheel_cb(EmfWorld* w, int choice, void* user) {
-    try {
-        wheel_cb_body(w, choice, user);
-    } catch (...) {
-    }
+    run_callback([&] { wheel_cb_body(w, choice, user); });
 }
 
 int l_wheel(lua_State* L) {
@@ -2113,10 +2089,7 @@ void window_cb_body(EmfWorld* w, const EmfUiEvent* e, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void window_cb(EmfWorld* w, const EmfUiEvent* e, void* user) {
-    try {
-        window_cb_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { window_cb_body(w, e, user); });
 }
 
 // A window description built from a Lua table; the strings live as long as it does.
@@ -2349,7 +2322,7 @@ int l_window(lua_State* L) {
     w.def.user = slot;
     const bool ok = a->window_open(&w.def);
     if (ok) {
-        s->windows.insert(w.id);
+        if (s->L) s->windows.insert(w.id);  // the replaced window's CLOSED may have faulted and closed this one
     } else {  // refused at once: no event comes
         if (s->L) luaL_unref(L, LUA_REGISTRYINDEX, slot->ref);
         delete slot;
@@ -2537,10 +2510,7 @@ void ws_cb_body(const char* key, double value, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void ws_cb(const char* key, double value, void* user) {
-    try {
-        ws_cb_body(key, value, user);
-    } catch (...) {
-    }
+    run_callback([&] { ws_cb_body(key, value, user); });
 }
 
 // emf.on_world_setting_changed(fn): fn(key, value) for each world setting the core wrote (anyone's change, or a kept
@@ -2651,10 +2621,7 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void group_cb(EmfWorld* w, int choice, void* user) {
-    try {
-        group_cb_body(w, choice, user);
-    } catch (...) {
-    }
+    run_callback([&] { group_cb_body(w, choice, user); });
 }
 
 int l_wheel_group(lua_State* L) {
@@ -2746,10 +2713,7 @@ void offer_cb_body(EmfWorld* w, uint32_t player, uint32_t entity, void* user) {
 
 // Called by EMF: nothing may escape into the game.
 void offer_cb(EmfWorld* w, uint32_t player, uint32_t entity, void* user) {
-    try {
-        offer_cb_body(w, player, entity, user);
-    } catch (...) {
-    }
+    run_callback([&] { offer_cb_body(w, player, entity, user); });
 }
 
 void free_offer_slot(OfferSlot* slot) {
@@ -3083,16 +3047,10 @@ void net_cb_body(EmfWorld* w, const EmfNetFrom* f, const void* data, uint32_t n,
 
 // Called by EMF: nothing may escape into the game.
 void net_server_cb(EmfWorld* w, const EmfNetFrom* f, const void* d, uint32_t n, void* u) {
-    try {
-        net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), true);
-    } catch (...) {
-    }
+    run_callback([&] { net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), true); });
 }
 void net_player_cb(EmfWorld* w, const EmfNetFrom* f, const void* d, uint32_t n, void* u) {
-    try {
-        net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), false);
-    } catch (...) {
-    }
+    run_callback([&] { net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), false); });
 }
 
 uint32_t opt_uint(lua_State* L, int t, const char* key, uint32_t def) {

@@ -90,10 +90,7 @@ void move_cb_body(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
 }
 
 void move_cb(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
-    try {
-        move_cb_body(w, id, status, user);
-    } catch (...) {
-    }
+    run_callback([&] { move_cb_body(w, id, status, user); });
 }
 
 

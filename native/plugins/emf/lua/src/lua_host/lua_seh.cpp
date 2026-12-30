@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Structured-exception guards for the Lua host. Compiled alone with /EHa (CMakeLists.txt) so the rest of
-// emf-lua-host stays /EHsc (callback catch(...) catches only C++ exceptions, never hardware faults).
+// Structured-exception guards for the Lua host. The VM and the callback catch-all are compiled with /EHsc.
 // Every function here that holds a __try keeps no C++ object with a destructor in its frame.
 #include "lua_seh.h"
 

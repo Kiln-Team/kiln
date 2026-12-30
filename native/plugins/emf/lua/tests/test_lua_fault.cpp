@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "lua_host/host.h"
+#include "lua_host/lua_seh.h"
 
 using emf::lua::Host;
 
@@ -327,7 +328,11 @@ TEST_CASE("lua host fault: nested callback fault unwinds outer call without re-e
                "  emf.log('inner after fault')\n"
                "end)\n"
                "emf.command('outer', '', function(w)\n"
-               "  emf.set_setting('k', '1')\n"
+               "  local co = coroutine.create(function()\n"
+               "    pcall(emf.set_setting, 'k', '1')\n"
+               "    emf.log('coroutine resumed after fault')\n"
+               "  end)\n"
+               "  coroutine.resume(co)\n"
                "  emf.log('outer after fault')\n"
                "end)\n"
                "emf.command('work', '', function(w)\n"
@@ -410,6 +415,7 @@ TEST_CASE("lua host fault: nested callback fault unwinds outer call without re-e
     g_arm_lua_fault.store(true, std::memory_order_release);
     CHECK(run_guarded([&] { rig->run_command("nest.outer"); }));
     CHECK_FALSE(logged("inner after fault"));
+    CHECK_FALSE(logged("coroutine resumed after fault"));
     CHECK_FALSE(logged("outer after fault"));
     CHECK(host->status("nest").find("paused") == 0);
     CHECK(count_log(rig->fake.log, "the mod is paused until one of its files changes") == 1u);
@@ -803,14 +809,197 @@ TEST_CASE("lua host: bounded client wait with bus messages keeps FIFO order for 
         CHECK(slog.count_both("gave up waiting", "slow_sub") == 1u);
         hold.let_go();
     }
-    // Verify slow_sub recovers and receives the next bus messages in order once free again.
+    // The missed messages precede the next batch for slow_sub. No replay for fast_sub.
     {
         SyncHeldStep hold(slog, host, "hold_sub");
         REQUIRE(hold.ok);
         hold.let_go();
     }
     host.tick(kClient);
-    CHECK(r.fake.hud["slow_sub.got"] == "a1,b1,a3,b3");
+    CHECK(r.fake.hud["slow_sub.got"] == "a1,b1,a2,b2,a3,b3");
+    CHECK(r.fake.hud["fast_sub.got"] == "a1,b1,a2,b2,a3,b3");
+    host.tick(kClient);
+    CHECK(r.fake.hud["slow_sub.got"] == "a1,b1,a2,b2,a3,b3");
     CHECK(r.fake.hud["fast_sub.got"] == "a1,b1,a2,b2,a3,b3");
     g_sync_log = nullptr;
+}
+
+TEST_CASE("lua host: automatic reload checks cannot block a client step after the server heartbeat expires") {
+    SyncLog slog;
+    g_sync_log = &slog;
+    Rig r(L"busy_reload");
+    r.api.log = f_sync_log;
+    add_script(r.dir, "held", "emf.on_tick(function(w) if w:is_server() then emf.log('hold_reload') end end)");
+    add_script(r.dir, "other", "emf.on_tick(function(w) if w:is_client() then emf.log('other_step') end end)");
+    Host host(&r.api, r.dir);
+    SUBCASE("save worker checks the files") { REQUIRE(host.start_saves()); }
+    SUBCASE("inline file check") {}
+    host.load_all();
+    SyncHeldStep hold(slog, host, "hold_reload");
+    REQUIRE(hold.ok);
+    Sleep(1100);  // client now owns the once-a-second reload check, even though the server is still in its tick
+    HANDLE pending = nullptr;
+    const bool done = run_on_other_thread([&] { host.tick(kClient); }, 1500, nullptr, &pending);
+    CHECK(done);
+    CHECK(slog.count("other_step") == 1);
+    hold.let_go();
+    if (pending) {
+        WaitForSingleObject(pending, 5000);
+        CloseHandle(pending);
+    }
+    host.stop_saves(5000);
+    g_sync_log = nullptr;
+}
+
+TEST_CASE("lua host: missed client messages respect the publisher and subscriber load boundaries") {
+    SyncLog slog;
+    g_sync_log = &slog;
+    Rig r(L"busy_bus_reload");
+    r.api.log = f_sync_log;
+    add_script(r.dir, "sender",
+               "emf.command('send', '', function(w, args) emf.bus.publish('x', args[1], 'client') end)\n"
+               "emf.command('fill', '', function() for i=1,256 do assert(emf.bus.publish('x', 'fill', 'client')) end end)");
+    add_script(r.dir, "reader", R"(
+        emf.bus.subscribe('x', function(w, src, p) emf.log('read ' .. p) end, 'client')
+        emf.on_tick(function(w) if w:is_server() then emf.log('hold_reader') end end)
+    )");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    {
+        SyncHeldStep hold(slog, host, "hold_reader");
+        REQUIRE(hold.ok);
+        r.run_command("sender.send one");
+        host.tick(kClient);
+        r.run_command("sender.send two");
+        host.tick(kClient);
+        CHECK(slog.count("gave up waiting") == 1);
+        CHECK(slog.count("read ") == 0);
+        SUBCASE("a stalled listener cannot grow its history forever") {
+            for (int i = 0; i < 17; ++i) {
+                r.run_command("sender.fill");
+                host.tick(kClient);
+            }
+            CHECK(slog.count("backlog for reader is full") == 1);
+            hold.let_go();
+            host.tick(kClient);
+            CHECK(slog.count("read fill") == 4096);
+            CHECK(slog.count("read one") == 0);
+            g_sync_log = nullptr;
+            return;
+        }
+    }
+    SUBCASE("no new publication required for delivery") {
+        host.tick(kClient);
+        CHECK(slog.count("read one") == 1);
+        CHECK(slog.count("read two") == 1);
+    }
+    SUBCASE("publisher reloaded") {
+        rewrite_main_bump(r.dir, "sender", "emf.bus.publish('x', 'new', 'client')", 1);
+        host.check_reload_now();
+        host.tick(kClient);
+        CHECK(slog.count("read ") == 1);
+        CHECK(slog.count("read new") == 1);
+    }
+    SUBCASE("subscriber reloaded") {
+        rewrite_main_bump(r.dir, "reader",
+                          "emf.bus.subscribe('x', function(w, src, p) emf.log('read ' .. p) end, 'client')", 1);
+        host.check_reload_now();
+        r.run_command("sender.send new");
+        host.tick(kClient);
+        CHECK(slog.count("read ") == 1);
+        CHECK(slog.count("read new") == 1);
+    }
+    g_sync_log = nullptr;
+}
+
+TEST_CASE("lua host: a fault releases the script's HUD, window and offers without waiting for a file edit") {
+    HookReset reset;
+    Rig r(L"fault_ui");
+    with_world_settings(r.api);
+    with_windows(r.api);
+    with_offers(r.api);
+    r.api.world_setting_info = fault_ws_info;
+    add_script(r.dir, "owner", R"(
+        emf.command('go', '', function(w)
+            emf.hud('line', 'busy')
+            emf.window('panel', {rows={{text='ready'}}}, function() emf.log('old window') end)
+            emf.offer(w, 42, function() emf.log('old offer') end)
+            emf.world_settings.list()
+        end)
+    )");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    g_arm_lua_fault = true;
+    REQUIRE(run_guarded([&] { r.run_command("owner.go"); }));
+    REQUIRE(host.status("owner").find("paused: hardware fault") == 0);
+    REQUIRE(r.fake.windows.size() == 1);
+    REQUIRE(r.fake.offers.size() == 1);
+    CHECK_FALSE(r.fake.hud.count("owner.line"));
+    CHECK(r.fake.windows_closed == std::vector<std::string>{"owner.panel"});
+    const auto& win = r.fake.windows.front();
+    EmfUiEvent closed{};
+    closed.size = sizeof closed;
+    closed.kind = EMF_UI_CLOSED;
+    win.cb(kClient, &closed, win.user);
+    const auto& offer = r.fake.offers.front();
+    offer.cb(kServer, 1, 42, offer.user);
+    CHECK_FALSE(logged("old window"));
+    CHECK_FALSE(logged("old offer"));
+    host.tick(kServer);
+    CHECK(r.fake.offers_removed == std::vector<uint32_t>{42});
+    rewrite_main_bump(r.dir, "owner", "emf.hud('line', 'back')", 1);
+    host.check_reload_now();
+    host.tick(kServer);
+    CHECK(r.fake.hud["owner.line"] == "back");
+    CHECK(r.fake.windows_closed.size() == 1);
+    CHECK(r.fake.offers_removed.size() == 1);
+}
+
+TEST_CASE("lua host: a fault during command registration releases the host lock before pause") {
+    auto r = std::make_unique<Rig>(L"fault_register");
+    r->api.register_command_ex = [](const EmfCommandDef* d) {
+        if (std::strcmp(d->name, "bad.boom") == 0) RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr);
+        return f_register_command_ex(d);
+    };
+    add_script(r->dir, "bad", "emf.command('boom', '', function() end)");
+    add_script(r->dir, "good", "emf.command('ping', '', function() emf.reply('pong') end)");
+    auto host = std::make_unique<Host>(&r->api, r->dir);
+    bool loaded = false;
+    const bool done = run_on_other_thread([h = host.get(), &loaded] { loaded = run_guarded([&] { h->load_all(); }); }, 3000);
+    CHECK((done && loaded));
+    if (!done || !loaded) {
+        host.release();
+        r.release();
+        return;
+    }
+    CHECK(host->status("bad").find("paused: hardware fault") == 0);
+    CHECK(host->status("good") == "running");
+    r->run_command("good.ping");
+    REQUIRE_FALSE(r->fake.replies.empty());
+    CHECK(r->fake.replies.back() == "pong");
+}
+
+TEST_CASE("lua host: C++ exceptions stay distinct from hardware faults at the callback boundary") {
+    unsigned long code = 0;
+    CHECK(run_guarded([] { emf::lua::run_callback([] { throw 42; }); }, &code));
+    CHECK(code == 0);
+    CHECK_FALSE(run_guarded([] {
+        emf::lua::run_callback([] { RaiseException(EXCEPTION_ACCESS_VIOLATION, 0, 0, nullptr); });
+    }, &code));
+    CHECK(code == EXCEPTION_ACCESS_VIOLATION);
+
+    Rig r(L"fault_errors");
+    with_world_settings(r.api);
+    r.api.world_setting_info = [](uint32_t, EmfWorldSettingInfo*) -> bool { throw 42; };
+    add_script(r.dir, "errors", R"(
+        assert(not pcall(function() error('ordinary error') end))
+        assert(not pcall(emf.world_settings.list))
+        emf.command('fail', '', function() error('expected Lua error') end)
+    )");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    REQUIRE(host.status("errors") == "running");
+    r.run_command("errors.fail");
+    CHECK(host.status("errors").find("expected Lua error") != std::string::npos);
+    CHECK_FALSE(logged("hardware fault"));
 }

@@ -135,10 +135,7 @@ void path_cb_body(EmfWorld* w, uint32_t, const EmfPathResult* r, const EmfPathPo
 }
 
 void path_cb(EmfWorld* w, uint32_t id, const EmfPathResult* r, const EmfPathPoint* pts, void* user) {
-    try {
-        path_cb_body(w, id, r, pts, user);
-    } catch (...) {
-    }
+    run_callback([&] { path_cb_body(w, id, r, pts, user); });
 }
 
 }  // namespace

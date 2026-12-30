@@ -124,10 +124,7 @@ void buff_done_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
 }
 
 void buff_done(EmfWorld* w, const EmfBuffEvent* e, void* user) {
-    try {
-        buff_done_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { buff_done_body(w, e, user); });
 }
 
 void buff_event_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
@@ -150,10 +147,7 @@ void buff_event_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
 }
 
 void buff_event(EmfWorld* w, const EmfBuffEvent* e, void* user) {
-    try {
-        buff_event_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { buff_event_body(w, e, user); });
 }
 
 int slot_arg(lua_State* L, int index, const char* fn) {

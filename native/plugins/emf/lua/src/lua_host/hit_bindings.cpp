@@ -121,10 +121,7 @@ void hit_cb_body(EmfWorld* w, const EmfHit* hit, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void hit_cb(EmfWorld* w, const EmfHit* hit, void* user) {
-    try {
-        hit_cb_body(w, hit, user);
-    } catch (...) {
-    }
+    run_callback([&] { hit_cb_body(w, hit, user); });
 }
 
 // from / to: nil (anyone), an entity id, or "players", "creatures", "objects"
