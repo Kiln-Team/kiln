@@ -70,7 +70,9 @@ There is one request slot for the whole client. Ids start at 1, grow by one and 
 | `CANCELLED` 5 | cancelled, its owner was revoked, its client world stopped, the producer stopped, or a guarded copy faulted |
 
 **Rules:**
-- A selection is dispatched at once: slot, item and material, each block's version stamp written last.
+- A selection is dispatched at once, each block's version stamp written last. Since 0.2.0-dev.33.44 the selected
+  shape's material pool decides which single material to set (terrain, wall or roof). If the pool is unknown or
+  unsupported, or the material is zero, only the actionbar slot and item are sent.
 - PLACE, REMOVE and UNDO are pressed, then released at a later input version. PLACE adds `MainhandAction_Release`.
 - DISMANTLE is held for 1.2 s, with its bits and transform written again at every visit.
 - Wherever the transform is written (the press and the release of a PLACE or a REMOVE, every visit of a DISMANTLE), the

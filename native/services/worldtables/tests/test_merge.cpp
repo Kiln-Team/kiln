@@ -14,6 +14,7 @@
 #include "preview.h"
 #include "terrain.h"
 #include "reflect.h"
+#include "shape_stock.h"
 #include "pool_registration.h"
 #include "../../../core/abi/services/kiln_worldtables.h"
 static_assert(offsetof(KilnWorldTablesApi,material_budget)==144);
@@ -486,6 +487,30 @@ void custom_pools_test() {
     Layouts L = layouts();
     L.pool_id = 4; L.pool_slot = 0;
     Bytes game = pool_registry({{kWallPool, 61}, {kRoofPool, 14}, {"TerrainMaterials", 56}, {"OvergrowthMaterials", 5}});
+    {
+        using namespace kiln::building_input;
+        Bytes source = game;
+        std::vector<GameShape> shapes(5);
+        for (uint32_t i = 0; i < 5; ++i) {
+            shapes[i].entry.item_id = 10 + i;
+            shapes[i].pool = derive_guid("test", "pool", std::to_string(i));
+            if (i < 4) wr<uint32_t>(source, 12 + i * 24, item_id_of(shapes[i].pool));
+        }
+        std::map<std::string, uint32_t> counts;
+        std::map<uint32_t, std::string> pools;
+        std::string why;
+        check("shape.pool-ids", pool_counts(source, L, &counts, &why, &pools) && pools.size() == 4, why);
+        static std::map<uint32_t, Stock> seen;
+        ShapeStockApi client{{sizeof(ShapeStockApi), 1}, [](uint32_t item, Stock slot) { seen[item] = slot; }};
+        Shape scaled, brush, roof;
+        scaled.scale = 2; scaled.item_id = 20; scaled.base_item_id = 11;
+        brush.terrain_brush = true; brush.item_id = 21;
+        roof.roof = true; roof.item_id = 22;
+        publish_shape_stock(client, pools, shapes, {scaled, brush, roof});
+        check("shape.stock-from-pool", seen[10] == Stock::Wall && seen[11] == Stock::Roof && seen[12] == Stock::Terrain &&
+              seen[13] == Stock::Unknown && seen[14] == Stock::Unknown);
+        check("shape.stock-scaled-and-added", seen[20] == Stock::Roof && seen[21] == Stock::Terrain && seen[22] == Stock::Roof);
+    }
     for (size_t i = 0; i < 4; ++i) {
         wr<uint32_t>(game, 8 + i * 24, 100 + i);
         wr<uint32_t>(game, 12 + i * 24, 200 + i);

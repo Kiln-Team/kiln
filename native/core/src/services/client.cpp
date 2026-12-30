@@ -441,3 +441,5 @@ bool init() {
 }  // namespace kiln
 
 KILN_SERVICE(client, KILN_CLIENT_SERVICE, KILN_CLIENT_VERSION, &kiln::kTable, &kiln::init);
+KILN_SERVICE_ON(shape_stock, kiln::building_input::kShapeStock, 1, &kiln::building_input::shape_stock, nullptr,
+                kiln::svc::kClientSide);

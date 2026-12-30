@@ -133,6 +133,9 @@ void fresh() {
     bi::set_clock_for_tests(&fake_clock);
     g_now = 1000;
     bi::bind(&kLayout);
+    bi::shape_stock.add(4242, bi::Stock::Wall);
+    bi::shape_stock.add(4243, bi::Stock::Terrain);
+    bi::shape_stock.add(4244, bi::Stock::Roof);
 }
 
 uint32_t state_of(KilnOwner owner, uint32_t id) {
@@ -371,16 +374,32 @@ void select_sequence() {
     check(r.bytes[kLayout.create + 4] == 7 && r.u32(kLayout.create + 8) == 4242 && r.u32(kLayout.create) == 0x55 &&
               r.bytes[kLayout.create + 5] == 0xab,
           "select: slot, item and the version stamp");
-    check(r.u32(kLayout.stock + 4) == 31 && r.u32(kLayout.stock + 8) == 31 && r.u32(kLayout.stock) == 0x55 &&
+    check(r.u32(kLayout.stock + 4) == 0 && r.u32(kLayout.stock + 8) == 31 && r.u32(kLayout.stock) == 0x55 &&
               r.u32(kLayout.stock + 12) == 0x44332211u,
-          "select: terrain and default material with the version stamp, roof untouched");
+          "select: wall material with the version stamp, terrain and roof untouched");
     bool order = m.writes.size() == 5 && m.writes[2] == std::pair<size_t, size_t>{kLayout.create, 4} &&
                  m.writes[4] == std::pair<size_t, size_t>{kLayout.stock, 4};
     for (const auto& w : m.writes)
         order = order && (w.first < kLayout.digital || w.first >= kLayout.digital + 8) &&
                 (w.first < kLayout.cursor || w.first >= kLayout.cursor + 112);
     check(order, "select: each version stamp is written after its data; no bits, no transform");
+    // The very same material on different shapes. A missing shape still selects the item without a stock action.
+    for (auto [item, offset] : {std::pair{4242u, 8u}, {4243u, 4u}, {4244u, 12u}, {4245u, 0u}}) {
+        in.item_id = item;
+        const uint32_t picked = submit_ok(A, in);
+        Record before;
+        for (uint32_t at = 0; at <= 16; at += 4) before.set_u32(kLayout.stock + at, 100 + at);
+        Mem log;
+        log.log = true;
+        visit(before, 7, &log);
+        bool ok = state_of(A, picked) == KILN_BUILDING_INPUT_DISPATCHED && before.u32(kLayout.create + 8) == item &&
+                  before.u32(kLayout.stock) == (offset ? 7u : 100u) && log.writes.size() == (offset ? 5u : 3u);
+        for (uint32_t at = 4; at <= 16; at += 4)
+            ok = ok && before.u32(kLayout.stock + at) == (at == offset ? 31u : 100 + at);
+        check(ok, "select: only the shape's material changes, unknown leaves all four alone", std::to_string(item));
+    }
     fresh();
+    in.item_id = 4242;
     in.material_item_id = 0;
     submit_ok(A, in);
     Record q;
@@ -1282,6 +1301,10 @@ void names_per_build() {
     far.digital = 1540;
     why = bi::resolve_names(fake_types::types(), &far, &missing, &vwhy);
     check(why != nullptr, "names: digitalInput outside the reflected ClientPlayerInput (1544) leaves building input off");
+    far = from_sigdb(0x10501);
+    far.stock = 1532;
+    check(bi::resolve_names(fake_types::types(), &far, &missing, &vwhy) != nullptr,
+          "names: the roof word must fit inside the reflected ClientPlayerInput too");
     bi::Layout far_flags = from_sigdb(0x10501);
     far_flags.cursor_flags = 1540;
     why = bi::resolve_names(fake_types::types(), &far_flags, &missing, &vwhy);
