@@ -58,6 +58,7 @@ SERVERS = {
 
 ARCHIVE = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 LIMITS_MENU_JSON = ROOT / "sigdb/symbols/client.d/limits-menu.json"
+ALTAR_GUARD_JSON = ROOT / "sigdb/symbols/client.d/altar-ui-guard.json"
 UNREAD_DIFFICULTY = {"durability", "worldRefreshTime"}
 NO_ALLOCATOR = b"No allocator set in BaseDynamicArray"
 
@@ -255,12 +256,76 @@ def audit_row39_server(im: Image, build: int) -> None:
     assert len(fields) == 0, f"server-{build}: expected empty FbUiBundle, got {len(fields)} fields"
 
 
-def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
-    """In-memory byte mutations on the latest client image: every critical byte / constant must fail ui.difficulty_steps."""
-    base_syms, base_consts, base_feats = Resolver(im, doc).run()
-    assert base_feats["ui.difficulty_steps"], f"baseline failed on client-{build}"
+def audit_row96_client(im: Image, build: int, syms: dict, consts: dict, guard_doc: dict) -> None:
+    # 1. Cross-verify against altar-ui-guard.json: Grow and Resize match limits/AltarUiGrow & limits/AltarUiGrowTail.
+    gsyms, gconsts, gfeats = Resolver(im, guard_doc).run()
+    assert gfeats["limits.altar_ui_layout"], f"client-{build}: limits.altar_ui_layout failed"
+    assert syms["ui/AltarRowsGrow"]["rva"] == gsyms["limits/AltarUiGrow"]["rva"], (
+        f"client-{build}: AltarRowsGrow != limits/AltarUiGrow"
+    )
+    assert syms["ui/AltarRowsResize"]["rva"] == gsyms["limits/AltarUiGrowTail"]["rva"], (
+        f"client-{build}: AltarRowsResize != limits/AltarUiGrowTail"
+    )
+    assert gconsts["limits/ui.allocator"]["value"] == consts["ui/altararr.alloc"]["value"] == 0x20
 
-    def mutate_and_check(label: str, offset: int, new_byte: int) -> None:
+    # 2. Cross-verify engine allocator helpers agree with Row 39.
+    assert syms["ui/AltarRowsAllocFallible"]["rva"] == syms["ui/DifficultyStepsAllocFallible"]["rva"]
+    assert syms["ui/AltarRowsAllocFatal"]["rva"] == syms["ui/DifficultyStepsAllocFatal"]["rva"]
+    assert syms["ui/AltarRowsFree"]["rva"] == syms["ui/DifficultyStepsFree"]["rva"]
+
+    # 3. Verify AltarRowsResize references 'No allocator set in BaseDynamicArray' in its cold tail.
+    res_rva = syms["ui/AltarRowsResize"]["rva"]
+    grow_rva = syms["ui/AltarRowsGrow"]["rva"]
+    tva, txt = im.text_va, im.text
+    found_msg = False
+    for off in range(res_rva, min(res_rva + 560, tva + len(txt) - 7)):
+        if im.img[off : off + 3] == b"\x48\x8d\x15":
+            disp = struct.unpack_from("<i", im.img, off + 3)[0]
+            tgt = off + 7 + disp
+            if 0 <= tgt < len(im.img) - len(NO_ALLOCATOR) and im.img[tgt : tgt + len(NO_ALLOCATOR)] == NO_ALLOCATOR:
+                found_msg = True
+                break
+    assert found_msg, f"client-{build}: AltarRowsResize @ {res_rva:#x} missing No allocator string"
+
+    # 4. Verify exact caller count (17) of AltarRowsResize: 1 GrowLeaf, 8 dtor(0), 8 copy/assign sites.
+    n_grow = 0
+    n_dtor = 0
+    n_copy = 0
+    for op in (0xE8, 0xE9):
+        pos = 0
+        while True:
+            i = txt.find(bytes([op]), pos)
+            if i < 0 or i + 5 > len(txt):
+                break
+            rva = tva + i
+            rel = struct.unpack_from("<i", txt, i + 1)[0]
+            if rva + 5 + rel == res_rva:
+                if grow_rva <= rva < grow_rva + 80:
+                    n_grow += 1
+                elif b"\x33\xd2" in im.img[max(tva, rva - 22) : rva]:
+                    n_dtor += 1
+                else:
+                    n_copy += 1
+            pos = i + 1
+    assert (n_grow, n_dtor, n_copy) == (1, 8, 8), (
+        f"client-{build}: AltarRowsResize caller breakdown {(n_grow, n_dtor, n_copy)} != (1, 8, 8)"
+    )
+
+    # 5. Verify AltarBorderFill GPU buffer ABI constants: 1024 B = 512 B + 512 B = 2 * 32 * float4.
+    assert consts["ui/border.gpu_bytes"]["value"] == 0x400
+    assert consts["ui/border.extents_off"]["value"] == 0x200
+    assert consts["ui/border.cap"]["value"] == 32
+    assert consts["ui/border.gpu_bytes"]["value"] == consts["ui/border.extents_off"]["value"] * 2
+    assert consts["ui/border.extents_off"]["value"] == consts["ui/border.cap"]["value"] * 16
+
+
+def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
+    """In-memory byte mutations: every critical byte / constant must fail its owning feature."""
+    base_syms, base_consts, base_feats = Resolver(im, doc).run()
+    assert base_feats["ui.difficulty_steps"], f"baseline ui.difficulty_steps failed on client-{build}"
+    assert base_feats["ui.altar_paging"], f"baseline ui.altar_paging failed on client-{build}"
+
+    def mutate_and_check(feat: str, label: str, offset: int, new_byte: int) -> None:
         buf = bytearray(im.img)
         assert buf[offset] != new_byte, f"no-op mutation for {label}"
         buf[offset] = new_byte
@@ -268,9 +333,9 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
         fake.img = bytes(buf)
         fake.text = fake.img[im.text_va : im.text_va + len(im.text)]
         _, _, feats = Resolver(fake, doc).run()
-        assert not feats["ui.difficulty_steps"], f"mutation '{label}' at {offset:#x} did NOT fail ui.difficulty_steps"
+        assert not feats[feat], f"mutation '{label}' at {offset:#x} did NOT fail {feat}"
 
-    # 1. Corrupt first opcode byte of CopyCtor, Copy, Grow, Resize, Assign, AllocFatal, Free.
+    # --- Row 39 (ui.difficulty_steps) mutations ---
     for sym_name in (
         "ui/DifficultyStepsCopyCtor",
         "ui/DifficultyStepsCopy",
@@ -281,42 +346,76 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
         "ui/DifficultyStepsFree",
     ):
         rva = base_syms[sym_name]["rva"]
-        mutate_and_check(f"opcode:{sym_name}", rva, im.img[rva] ^ 0xFF)
+        mutate_and_check("ui.difficulty_steps", f"opcode:{sym_name}", rva, im.img[rva] ^ 0xFF)
 
-    # 2. Corrupt the imm32 room constant (0x20 -> 0x21) in Resize (`BA 20 00 00 00`).
     res_rva = base_syms["ui/DifficultyStepsResize"]["rva"]
     room32_off = im.img.find(b"\xba\x20\x00\x00\x00", res_rva, res_rva + 120)
-    assert room32_off > 0, "could not locate mov edx, 0x20 in Resize"
-    mutate_and_check("const:room32", room32_off + 1, 0x21)
+    assert room32_off > 0
+    mutate_and_check("ui.difficulty_steps", "const:diff_room32", room32_off + 1, 0x21)
 
-    # 3. Corrupt the imm8 room constant (0x20 -> 0x21) in Resize (`49 83 FE 20`).
     room8_off = im.img.find(b"\x49\x83\xfe\x20", res_rva, res_rva + 160)
-    assert room8_off > 0, "could not locate cmp r14, 0x20 in Resize"
-    mutate_and_check("const:room8", room8_off + 3, 0x21)
+    assert room8_off > 0
+    mutate_and_check("ui.difficulty_steps", "const:diff_room8", room8_off + 3, 0x21)
 
-    # 4. Corrupt the engine allocator allocate slot (+0x08 -> +0x18) in AllocFatal (`41 FF 52 08`).
     af_rva = base_syms["ui/DifficultyStepsAllocFatal"]["rva"]
     aslot_off = im.img.find(b"\x41\xff\x52\x08", af_rva, af_rva + 48)
-    assert aslot_off > 0, "could not locate call [r10+8] in AllocFatal"
-    mutate_and_check("const:alloc_slot", aslot_off + 3, 0x18)
+    assert aslot_off > 0
+    mutate_and_check("ui.difficulty_steps", "const:diff_alloc_slot", aslot_off + 3, 0x18)
 
-    # 5. Corrupt the engine allocator free slot (+0x10 -> +0x18) in Free (`48 FF 60 10`).
     fr_rva = base_syms["ui/DifficultyStepsFree"]["rva"]
     fslot_off = im.img.find(b"\x48\xff\x60\x10", fr_rva, fr_rva + 16)
-    assert fslot_off > 0, "could not locate jmp [rax+0x10] in Free"
-    mutate_and_check("const:free_slot", fslot_off + 3, 0x18)
+    assert fslot_off > 0
+    mutate_and_check("ui.difficulty_steps", "const:diff_free_slot", fslot_off + 3, 0x18)
 
-    # 6. Corrupt SliderConfig.steps displacement in CopyCtorTail (+0x78 or +0x88) -> disagreeing votes!
     tail_rva = base_syms["ui/DifficultyStepsCopyCtorTail"]["rva"]
     if im.img[tail_rva + 6] == 0x78:
-        mutate_and_check("const:cfg_steps_disagree_d8", tail_rva + 6, 0x7C)
+        mutate_and_check("ui.difficulty_steps", "const:cfg_steps_disagree_d8", tail_rva + 6, 0x7C)
     else:
-        # 26404966/26430625: `48 8B 97 88 00 00 00` inside CopyCtorTail
         off88 = im.img.find(b"\x48\x8b\x97\x88\x00\x00\x00", tail_rva, tail_rva + 80)
-        assert off88 > 0, "could not locate mov rdx,[rdi+0x88] in CopyCtorTail"
-        mutate_and_check("const:cfg_steps_disagree_d32", off88 + 3, 0x8C)
+        assert off88 > 0
+        mutate_and_check("ui.difficulty_steps", "const:cfg_steps_disagree_d32", off88 + 3, 0x8C)
 
-    print(f"OK    negative byte-mutation checks on client-{build} (12/12 mutations dropped feature to False)")
+    # --- Row 96 (ui.altar_paging) mutations ---
+    for sym_name in (
+        "ui/AltarRowsInit",
+        "ui/AltarRowsGrow",
+        "ui/AltarRowsResize",
+        "ui/AltarRowsAllocFatal",
+        "ui/AltarRowsFree",
+        "ui/AltarBorderUpload",
+    ):
+        rva = base_syms[sym_name]["rva"]
+        mutate_and_check("ui.altar_paging", f"opcode:{sym_name}", rva, im.img[rva] ^ 0xFF)
+
+    ar_rva = base_syms["ui/AltarRowsResize"]["rva"]
+    ar_room32 = im.img.find(b"\xba\x20\x00\x00\x00", ar_rva, ar_rva + 120)
+    assert ar_room32 > 0
+    mutate_and_check("ui.altar_paging", "const:altar_room32", ar_room32 + 1, 0x21)
+
+    ar_room8 = im.img.find(b"\x49\x83\xff\x20", ar_rva, ar_rva + 160)
+    assert ar_room8 > 0
+    mutate_and_check("ui.altar_paging", "const:altar_room8", ar_room8 + 3, 0x21)
+
+    bu_rva = base_syms["ui/AltarBorderUpload"]["rva"]
+    gpu400 = im.img.find(b"\x41\xb9\x00\x04\x00\x00", bu_rva, bu_rva + 1350)
+    assert gpu400 > 0
+    mutate_and_check("ui.altar_paging", "const:border_gpu_bytes", gpu400 + 3, 0x08)
+
+    bf_rva = base_syms["ui/AltarBorderFill"]["rva"]
+    ext200 = im.img.find(b"\x48\x8d\x87\x00\x02\x00\x00", bf_rva, bf_rva + 300)
+    assert ext200 > 0
+    mutate_and_check("ui.altar_paging", "const:border_extents_off", ext200 + 4, 0x04)
+
+    bcap = im.img.find(b"\x48\xc7\x44\x24\x30\x20\x00\x00\x00", bf_rva, bf_rva + 400)
+    assert bcap > 0
+    mutate_and_check("ui.altar_paging", "const:border_cap", bcap + 5, 0x21)
+
+    ba_rva = base_syms["ui/AltarBorderAppend"]["rva"]
+    bcall = im.img.find(b"\x44\x8b\xcd\x4d\x8b\xc6\x48\x8b\xd7\x48\x8b\xcb\xe8", ba_rva, ba_rva + 220)
+    assert bcall > 0
+    mutate_and_check("ui.altar_paging", "rel32:AltarBorderPack", bcall + 13, im.img[bcall + 13] ^ 0x01)
+
+    print(f"OK    negative byte-mutation checks on client-{build} (24/24 mutations dropped owning feature to False)")
 
 
 def main() -> int:
@@ -325,6 +424,7 @@ def main() -> int:
     args = ap.parse_args()
 
     doc = json.loads(LIMITS_MENU_JSON.read_text(encoding="utf-8"))
+    guard_doc = json.loads(ALTAR_GUARD_JSON.read_text(encoding="utf-8"))
     check_side_isolation(doc)
 
     checked_clients = 0
@@ -344,19 +444,21 @@ def main() -> int:
         assert feats["ui.difficulty_steps"], (
             f"FAIL  client-{build}: ui.difficulty_steps=False syms={syms} consts={consts}"
         )
+        assert feats["ui.altar_paging"], (
+            f"FAIL  client-{build}: ui.altar_paging=False syms={syms} consts={consts}"
+        )
         audit_row39_client(im, build, syms, consts)
+        audit_row96_client(im, build, syms, consts, guard_doc)
         checked_clients += 1
         if earliest_client is None:
             earliest_client = (build, im)
         latest_client = (build, im)
         print(
-            f"OK    client-{build}: ui.difficulty_steps=True "
-            f"Copy={syms['ui/DifficultyStepsCopy']['rva']:#x} "
-            f"Grow={syms['ui/DifficultyStepsGrow']['rva']:#x} "
-            f"Resize={syms['ui/DifficultyStepsResize']['rva']:#x} "
-            f"CopyCtor={syms['ui/DifficultyStepsCopyCtor']['rva']:#x} "
-            f"Assign={syms['ui/DifficultyStepsAssign']['rva']:#x} "
-            f"cfg_steps={consts['ui/diffarr.cfg_steps']['value']:#x}"
+            f"OK    client-{build}: diff={feats['ui.difficulty_steps']} altar={feats['ui.altar_paging']} "
+            f"DiffResize={syms['ui/DifficultyStepsResize']['rva']:#x} "
+            f"AltarResize={syms['ui/AltarRowsResize']['rva']:#x} "
+            f"BorderFill={syms['ui/AltarBorderFill']['rva']:#x} "
+            f"BorderUpload={syms['ui/AltarBorderUpload']['rva']:#x}"
         )
 
     for build, sha in sorted(SERVERS.items()):
@@ -369,11 +471,12 @@ def main() -> int:
         im = Image(p)
         syms, consts, feats = Resolver(im, doc).run()
         assert not feats["ui.difficulty_steps"], f"FAIL  server-{build}: ui.difficulty_steps unexpectedly True"
+        assert not feats["ui.altar_paging"], f"FAIL  server-{build}: ui.altar_paging unexpectedly True"
         matched = [k for k, v in syms.items() if v.get("ok")]
         assert not matched, f"FAIL  server-{build}: unexpected matched symbols {matched}"
         audit_row39_server(im, build)
         checked_servers += 1
-        print(f"OK    server-{build}: ui.difficulty_steps=False (0 symbols matched, empty FbUiBundle)")
+        print(f"OK    server-{build}: diff=False altar=False (0 symbols matched, empty FbUiBundle)")
 
     if earliest_client is not None:
         check_negative_mutations(earliest_client[1], doc, earliest_client[0])

@@ -110,6 +110,134 @@
           "pattern": "48 8B 01 45 33 C0 48 FF 60 {ui/diffarr.free_slot:d8}"
         }
       ]
+    },
+    "ui/AltarRowsInit": {
+      "comment": "Row 96a (ui.altar.rows): UiBaseEntry initializer loop inside UiCollectionUpdateBases (27410447 0x320f40, 26404966 0x31cf50). Initializes UiBaseEntry.altars (BaseDynamicArray<UiAltarInfo, 32>, stride 0x48, cap 32, alloc 0, grow = ui/AltarRowsGrow == limits/AltarUiGrow).",
+      "find": [
+        {
+          "pattern": "4C 8D 0D {ui/AltarRowsGrow:rel32} 49 8B D7 4C 8D 05 ?? ?? ?? ?? 48 89 69 F8 33 C0 48 89 29 48 89 41 08 48 8D 41 38 48 89 41 10 48 8D 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 8D 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 89 69 30 48 89 69 18 48 C7 41 20 {ui/altararr.room:d32} 4C 89 49 28"
+        }
+      ]
+    },
+    "@ui/AltarRowsGrow.tail": {
+      "comment": "Leaf grow callback for UiBaseEntry.altars (27410447 0x2fc090, 26404966 0x2f8ac0): doubles capacity until requested count fits and tail-jumps to ui/AltarRowsResize (== limits/AltarUiGrowTail).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsGrow",
+            "size": 80
+          },
+          "pattern": "45 0F B6 C8 48 8B C2 48 85 D2 79 32 4C 8B 41 {ui/altararr.cap:d8} 48 F7 D8 41 BA 01 00 00 00 49 8B D0 4D 3B C2 49 0F 42 D2 48 3B D0 73 08 48 03 D2 48 3B D0 72 F8 49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {ui/AltarRowsResize:rel32}"
+        }
+      ]
+    },
+    "@ui/AltarRowsResize.body": {
+      "comment": "Pins BaseDynamicArray<UiAltarInfo, 32> layout (+0x10 cap, +0x20 tagged alloc, +0x28 inline buf, 32 inline altars, 0x48-byte stride via lea rdx,[rsi+rsi*8]; shl rdx,3), null-allocator failfast path, and fallible/fatal allocator + free helpers.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsResize",
+            "size": 460
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {ui/altararr.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {ui/altararr.alloc:d8} 01 49 8B D7 74 05 BA {ui/altararr.room:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 83 FF {ui/altararr.room8:d8} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {ui/altararr.cap:d8} 48 8D 41 {ui/altararr.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB ?? 48 3B F2 77 06 48 8D 59 {ui/altararr.buf:d8} EB ?? 48 8B 41 {ui/altararr.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? 48 8D 14 F6 48 C1 E2 03 45 84 C0 41 B8 10 00 00 00 74 1E 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {ui/AltarRowsAllocFallible:rel32} 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {ui/AltarRowsAllocFatal:rel32} 48 8B D8"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsResize",
+            "size": 460
+          },
+          "pattern": "48 85 ED 74 ?? 49 83 FF {ui/altararr.room8:d8} 76 ?? 48 8B 4F {ui/altararr.alloc:d8} 48 8B D5 48 83 E1 FE E8 {ui/AltarRowsFree:rel32} 48 89 1F"
+        }
+      ]
+    },
+    "@ui/AltarRowsAllocFatal.slot": {
+      "comment": "Captures engine allocator allocate vtable slot (+0x08) for ui/AltarRowsResize.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsAllocFatal",
+            "size": 48
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {ui/altararr.alloc_slot:d8} 48 85 C0"
+        }
+      ]
+    },
+    "@ui/AltarRowsFree.slot": {
+      "comment": "Captures engine allocator free vtable slot (+0x10) for ui/AltarRowsResize and inline FindBase destructors.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsFree",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {ui/altararr.free_slot:d8}"
+        }
+      ]
+    },
+    "ui/AltarBorderUpload": {
+      "comment": "Row 96b (ui.altar.borders): builds and uploads the 1024-byte (0x400 B) build-zone border GPU buffer (float4 centerAndRadiusSq[32] + float4 halfExtentAndKind[32]) and 0x90-byte border shader parameters (27410447 0x218670, 26404966 0x215fa0).",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 56 41 57 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B B5 ?? ?? ?? ?? 49 8B D9 0F 29 70 D8 4C 8B FA 48 8B F9 0F 29 78 C8 4C 8B CE 44 0F 29 40 B8 48 8D 55 40 4D 8B F0 48 8D 4D 30 E8 {ui/AltarBorderFill:rel32}"
+        }
+      ]
+    },
+    "@ui/AltarBorderUpload.gpu": {
+      "comment": "Pins the 0x400-byte (1024 B) GPU buffer size and element stride bound to the build-zone border shader.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderUpload",
+            "size": 1350
+          },
+          "pattern": "41 B9 {ui/border.gpu_bytes:d32} C6 44 24 30 07 0F 28 45 30 41 B0 04"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderUpload",
+            "size": 1350
+          },
+          "pattern": "C7 44 24 50 {ui/border.gpu_bytes:d32}"
+        }
+      ]
+    },
+    "@ui/AltarBorderFill.body": {
+      "comment": "Pins ui/AltarBorderFill (27410447 0x218d20, 26404966 0x216650): splits the 0x400-byte payload at +0x200 into two 32-slot fixed slices (grow=NULL), appends active zones via ui/AltarBorderAppend, then visualization zones via ui/AltarBorderPack, silently stopping at 32.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          },
+          "pattern": "48 8D 87 {ui/border.extents_off:d32} 4C 89 B4 24 90 04 00 00 4C 89 BC 24 98 04 00 00 45 33 FF 41 8B DF 48 89 7C 24 20 41 8B FF 4C 89 7C 24 38 4C 89 7C 24 58 48 89 5C 24 28 48 C7 44 24 30 {ui/border.cap:d32} 48 89 44 24 40 4C 89 7C 24 48 48 C7 44 24 50 {ui/border.cap:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          },
+          "pattern": "48 8B 56 10 48 8D 4C 24 20 48 03 D3 45 33 C0 E8 {ui/AltarBorderAppend:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          },
+          "pattern": "41 B9 01 00 00 00 4D 8B C7 48 8B CB E8 {ui/AltarBorderPack:rel32}"
+        }
+      ]
+    },
+    "@ui/AltarBorderAppend.body": {
+      "comment": "Pins ui/AltarBorderAppend (27410447 0x218500, 26404966 0x215e30): checks both 32-slot slices with allowFail=1 and packs one zone via ui/AltarBorderPack.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderAppend",
+            "size": 220
+          },
+          "pattern": "44 8B CD 4D 8B C6 48 8B D7 48 8B CB E8 {ui/AltarBorderPack:rel32}"
+        }
+      ]
     }
   },
   "constants": {
@@ -144,6 +272,46 @@
     "ui/diffarr.free_slot": {
       "value": 16,
       "comment": "Engine allocator interface free vtable byte offset (+0x10)"
+    },
+    "ui/altararr.cap": {
+      "value": 16,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> capacity offset (+0x10, u64)"
+    },
+    "ui/altararr.alloc": {
+      "value": 32,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> tagged allocator word offset (+0x20, bit 0 = grow enabled)"
+    },
+    "ui/altararr.room": {
+      "value": 32,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> stock inline altar count (32, imm32)"
+    },
+    "ui/altararr.room8": {
+      "value": 32,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> stock inline altar count (32, imm8 compare)"
+    },
+    "ui/altararr.buf": {
+      "value": 40,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> inline storage offset (+0x28)"
+    },
+    "ui/altararr.alloc_slot": {
+      "value": 8,
+      "comment": "Engine allocator interface allocate vtable byte offset (+0x08)"
+    },
+    "ui/altararr.free_slot": {
+      "value": 16,
+      "comment": "Engine allocator interface free vtable byte offset (+0x10)"
+    },
+    "ui/border.gpu_bytes": {
+      "value": 1024,
+      "comment": "Compiled build-zone border GPU buffer byte size (0x400 = float4[32] centers + float4[32] extents)"
+    },
+    "ui/border.extents_off": {
+      "value": 512,
+      "comment": "Byte offset of halfExtentAndKind[32] inside the 0x400-byte build-zone border GPU buffer (+0x200)"
+    },
+    "ui/border.cap": {
+      "value": 32,
+      "comment": "Compiled shader zone border count ceiling (32 entries per half of the 0x400-byte GPU buffer)"
     }
   },
   "features": {
@@ -209,6 +377,75 @@
           }
         ],
         "runtime_requirement": "static only: difficulty slider steps copy, copy-ctor, assign, grow leaf, resize, and engine allocator vtable slot anchors verified across all seven measured client builds."
+      }
+    },
+    "ui.altar_paging": {
+      "comment": "Merged-base altar UI list growth (ui.altar.rows, LIMITS.md row 96) and 32-zone border counting/prioritization (ui.altar.borders, Class D 0x400-byte GPU shader struct). Grows UiBaseEntry.altars (BaseDynamicArray<UiAltarInfo, 32>) past 32 via a pooled tagged allocator while keeping Kiln 32.14's altar_ui_guard.cpp as last safety; counts and prioritizes frustum borders within the shader's fixed 32-slot buffer.",
+      "symbols": [
+        "ui/AltarRowsInit",
+        "ui/AltarRowsGrow",
+        "@ui/AltarRowsGrow.tail",
+        "ui/AltarRowsResize",
+        "@ui/AltarRowsResize.body",
+        "ui/AltarRowsAllocFallible",
+        "ui/AltarRowsAllocFatal",
+        "@ui/AltarRowsAllocFatal.slot",
+        "ui/AltarRowsFree",
+        "@ui/AltarRowsFree.slot",
+        "ui/AltarBorderUpload",
+        "@ui/AltarBorderUpload.gpu",
+        "ui/AltarBorderFill",
+        "@ui/AltarBorderFill.body",
+        "ui/AltarBorderAppend",
+        "@ui/AltarBorderAppend.body",
+        "ui/AltarBorderPack"
+      ],
+      "constants": [
+        "ui/altararr.cap",
+        "ui/altararr.alloc",
+        "ui/altararr.room",
+        "ui/altararr.room8",
+        "ui/altararr.buf",
+        "ui/altararr.alloc_slot",
+        "ui/altararr.free_slot",
+        "ui/border.gpu_bytes",
+        "ui/border.extents_off",
+        "ui/border.cap"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "static only: UiBaseEntry.altars resize/allocator layout and 0x400-byte 32-zone border fill/upload anchors verified across all seven measured client builds."
       }
     }
   }
