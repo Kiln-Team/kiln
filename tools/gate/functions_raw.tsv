@@ -125,3 +125,4 @@ native/services/world/area.cpp	symbol_lookup 2
 native/services/world/relevance_range.cpp	fn_cast 2, raw_hook 1
 native/services/world/teleport.cpp	symbol_lookup 1
 native/services/world/wraps.cpp	fn_cast 1
+native/services/worldtables/pool_room.cpp	symbol_lookup 1
