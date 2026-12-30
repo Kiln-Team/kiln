@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -3020,6 +3021,53 @@ void test_kick_edges() {
 
 }  // namespace
 
+// A mod turns a FIXED_WORLD view evenly, with a Preserve update and a short blend per client step (60 a second). With
+// more frames than steps every frame turns, by about the same angle, and the view stays close behind. Before, each
+// update eased in from a standstill: its first frame did not turn at all, and the view fell far behind.
+void test_steered_view_turns_evenly() {
+    constexpr double kRate = 60, kTick = 1000.0 / 60;  // degrees a second, ms
+    for (const double fps : {60.0, 90.0, 120.0, 144.0, 165.0, 240.0}) {
+        Rig g(kAllLocal);
+        g.set_stock(98, 1, 0);
+        g.source.put(5, 100, 0, 0), g.source.put(1, 100, 1, 0);
+        KilnCameraRequest q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FIXED_WORLD, yaw_q(0)), 60000);
+        Result r;
+        const KilnCameraLease lease = g.apply(30, q, &r);
+        g.pre();
+        g.frame(0);
+        for (int i = 0; i < 5; ++i) g.later(16);
+        CHECK(r.seen && r.r.ok);
+        const double frame = 1000 / fps;
+        double ms = 0, last = 0, asked = 0, slowest = 1e9, fastest = -1e9, behind = 0;
+        int ticks = 0;
+        std::vector<std::unique_ptr<Result>> results;
+        while (ms < 1500) {
+            ms += frame;
+            if (ms >= (ticks + 1) * kTick - 1e-6) {
+                asked = kRate * ++ticks * kTick / 1000;
+                q = follow_request(g, profile_of(5, 4, KILN_CAMERA_FIXED_WORLD, yaw_q(asked * kPi / 180)), 60000);
+                q.blend_in_ms = 40;
+                results.push_back(std::make_unique<Result>());
+                CHECK(g.core.update(30, lease, KILN_CAMERA_PRESERVE_TIMELINE, &q, &on_done, results.back().get(), kOnClient) == KILN_OK);
+                g.later(frame);
+            } else {
+                g.frame(frame);
+            }
+            const Vec3 back = Vec3{100, 0, 0} - g.position();
+            const double at = std::atan2(back.x, back.z) * 180 / kPi;
+            if (ms > 300) {
+                slowest = std::min(slowest, at - last), fastest = std::max(fastest, at - last);
+                behind = std::max(behind, (asked - at) / kRate * 1000);
+            }
+            last = at;
+        }
+        const double even = kRate / fps;
+        std::printf("  steered view, %.0f frames a second: a frame turns %.0f to %.0f %% of an even turn, at most %.0f ms behind\n", fps, slowest / even * 100,
+                    fastest / even * 100, behind);
+        if (!std::getenv("KILN_SHOW")) CHECK(slowest > 0.75 * even && fastest < 1.25 * even && behind < 45);
+    }
+}
+
 int main(int argc, char** argv) {
     // with a name: only that test (the red-first runs)
     const struct {
@@ -3035,6 +3083,7 @@ int main(int argc, char** argv) {
                  {"render_refresh", test_render_refresh_follow_target},
                  {"rejoin_blend", test_follow_rejoin_blend},
                  {"blend_keeps_up", test_follow_blend_keeps_up},
+                 {"steered_view", test_steered_view_turns_evenly},
                  {"closer_tight", test_closer_tight_and_wide},
                  {"closer_rock", test_closer_never_in_rock},
                  {"closer_pivot", test_closer_turning_point_in_rock},
@@ -3078,6 +3127,7 @@ int main(int argc, char** argv) {
     test_math();
     test_timeline();
     test_lens_only();
+    test_steered_view_turns_evenly();
     test_path_writes_only_the_pose();
     test_frame_must_confirm();
     test_no_frame_deadline();
