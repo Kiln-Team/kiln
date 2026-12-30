@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -35,7 +36,7 @@ sys.path.insert(0, str(ROOT / "tools/sigport"))
 
 from peimg import Image  # noqa: E402
 from sides import compose, merged  # noqa: E402
-from sigdb_check import Resolver, parse  # noqa: E402
+from sigdb_check import Resolver  # noqa: E402
 
 CLIENTS = {
     26404966: "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
@@ -149,110 +150,180 @@ def check_side_isolation(doc: dict) -> None:
     print("OK    side composition & isolation (client-only, zero duplicates)")
 
 
-def audit_row39_client(im: Image, build: int, syms: dict, consts: dict) -> None:
-    expected_cfg = 0x88 if build in (26404966, 26430625) else 0x78
-    assert consts["ui/diffarr.cfg_steps"]["value"] == expected_cfg, (
-        f"client-{build}: cfg_steps={consts['ui/diffarr.cfg_steps']['value']:#x}, expected {expected_cfg:#x}"
-    )
+def rel32(im: Image, operand: int) -> int:
+    return operand + 4 + struct.unpack_from("<i", im.img, operand)[0]
 
-    # 1. Verify keen::FbUiBundle reflection has 29 step options: 27 traced + 2 unread.
-    bundle = refl_fields(im, refl_record(im, "keen::FbUiBundle"))
-    ds_off, ds_rec = bundle["difficultySettings"]
-    sv_off, sv_rec = refl_fields(im, ds_rec)["settingValues"]
+
+def sites(im: Image, pattern: bytes, lo=None, hi=None):
+    lo = im.text_va if lo is None else lo
+    hi = im.text_va + len(im.text) if hi is None else hi
+    while (lo := im.img.find(pattern, lo, hi)) != -1:
+        yield lo
+        lo += 1
+
+
+def direct_refs(im: Image, targets: dict) -> dict:
+    # Census of direct E8 calls and E9 tail jumps. Grow callbacks are indirect.
+    result = {key: [] for key in targets}
+    names = {addr: key for key, addr in targets.items()}
+    for opcode in (b"\xe8", b"\xe9"):
+        for site in sites(im, opcode):
+            name = names.get(rel32(im, site + 1))
+            if name:
+                result[name].append(site)
+    return {k: sorted(v) for k, v in result.items()}
+
+
+def check_fatal(im: Image, resize: int) -> None:
+    # Check the null-allocator branch itself, not just a string in a nearby function.
+    assert im.img[resize + 160:resize + 162] == b"\x0f\x84"
+    cold = rel32(im, resize + 162)
+    assert im.img[cold:cold + 3] == b"\x48\x8d\x15"
+    assert im.img.startswith(NO_ALLOCATOR, rel32(im, cold + 3))
+
+
+def u32(n: int) -> bytes:
+    return struct.pack("<I", n)
+
+
+# Resource option -> byte offset of the corresponding scalar in GameSettings.
+# Section order here is the order of the four calls in the panel.
+READERS = {
+    "Production": {"productionTime": 60, "plantGrowTime": 52, "weaponUpgradeCost": 68,
+                   "perkUpgradeRecyclingFactor": 64, "miningDamage": 48, "dropAmount": 56},
+    "World": {"starvingTime": 32, "shroudTime": 40, "flameLevelFogRemoval": 137,
+              "dayTime": 120, "nightTime": 128, "foodDuration": 24},
+    "Player": {"playerHealth": 0, "playerMana": 4, "playerStamina": 8, "bodyHeat": 12,
+               "playerDivingTime": 16, "miningXp": 76, "questXp": 80, "combatXp": 72},
+    "Enemy": {"enemyDamage": 88, "bossDamage": 104, "enemyHealth": 92, "bossHealth": 108,
+              "enemyStamina": 96, "enemyPerceptionRange": 100, "enemyAttackFrequency": 112},
+}
+
+
+def audit_settings(im: Image, build: int, client: bool) -> None:
+    rec = refl_record(im, "keen::ecs::GameSettings")
+    assert im.img[rec + 0x40:rec + 0x44] == u32(144)
+    fields = refl_fields(im, rec)
+    assert len(fields) == (38 if build < 27000000 else 37)
+    offsets = {off for off, _ in fields.values()}
+    assert all(set(group.values()) <= offsets for group in READERS.values())
+    # Session settings publish: nine 16-byte loads/stores. Client receive copies the same 144 bytes.
+    send = bytes.fromhex(
+        "48 8b 83 58 17 00 00 0f 10 00 0f 11 45 48 0f 10 48 10 0f 11 4d 58 0f 10 40 20 0f 11 45 68 "
+        "0f 10 48 30 0f 11 4d 78 0f 10 40 40 0f 11 85 88 00 00 00 0f 10 48 50 0f 11 8d 98 00 00 00 "
+        "0f 10 40 60 0f 11 85 a8 00 00 00 0f 10 48 70 0f 11 8d b8 00 00 00 0f 10 80 80 00 00 00 b0 "
+        "01 88 45 40 0f 11 85 c8 00 00 00"
+    )
+    assert im.text.count(send) == 1
+    if client:
+        receive = bytes.fromhex(
+            "0f 11 02 0f 10 85 28 02 00 00 0f 11 4a 10 0f 10 8d 38 02 00 00 0f 11 42 20 0f 10 85 "
+            "48 02 00 00 0f 11 4a 30 0f 10 8d 58 02 00 00 0f 11 42 40 0f 10 85 68 02 00 00 0f 11 "
+            "4a 50 0f 10 8d 78 02 00 00 0f 11 42 60 0f 10 85 88 02 00 00 0f 11 4a 70 0f 11 82 80 00 00 00"
+        )
+        assert im.text.count(receive) == 1
+
+
+def audit_row39_client(im: Image, build: int, syms: dict, consts: dict) -> None:
+    d = im.img
+    old = build in (26404966, 26430625)
+    assert consts["ui/diffarr.cfg_steps"]["value"] == (0x88 if old else 0x78)
+    addr = {k.removeprefix("ui/DifficultySteps"): v["rva"] for k, v in syms.items()
+            if k.startswith("ui/DifficultySteps") and "rva" in v}
+    calls = direct_refs(im, {k: v for k, v in addr.items() if not k.endswith("Body")})
+    for k, expected in {
+        "Copy": 34 if old else 33, "CopyCtor": 19, "Assign": 18, "OptAssign": 13,
+        "ItemInit": 21 if old else 20, "ItemAssign": 38 if old else 37, "Default": 24 if old else 23,
+        "Widget": 57 if old else 53, "Float": 26, "Int": 1, "Resize": 91,
+    }.items():
+        assert len(calls[k]) == expected, (build, k, calls[k])
+    assert calls["Panel"] == sorted(addr[k] for k in ("Edit", "System", "View"))
+    for i, section in enumerate(READERS):
+        assert calls[section] == [addr["Dispatch"] + 13 + 20 * i]
+    for k, frame in {"Panel": (7544, 7560), "Enemy": (43928, 43688), "Player": (27528, 27304),
+                     "Production": (19704, 19544), "World": (70696, 63672)}.items():
+        assert b"\xb8" + u32(frame[0 if old else 1]) + b"\xe8" in d[addr[k]:addr[k] + 40], k
+    for k in ("Widget", "Float", "Int"):
+        frame = (1592 if old else 1640) if k == "Widget" else 984
+        assert b"\x48\x81\xec" + u32(frame) in d[addr[k]:addr[k] + 32]
+    present = u32(5984 if old else 6000)
+    assert b"\x44\x88\xad" + present in d[addr["Panel"]:addr["Dispatch"]]
+    assert d.startswith(b"\x80\xbd" + present + b"\0", addr["PanelEnd"])
+    assert addr["PanelEnd"] + 21 in calls["Resize"]
+
+    ds, ds_rec = refl_fields(im, refl_record(im, "keen::FbUiBundle"))["difficultySettings"]
+    assert ds == (0x13420 if old else 0x13A78)
+    difficulty = refl_fields(im, ds_rec)
+    sv, sv_rec = difficulty["settingValues"]
     values = refl_fields(im, sv_rec)
-    step_headers: dict[str, int] = {}
+    assert sv == 0 and len(values) == 40
+    presets = ("presetDefault", "presetBuilder", "presetSurvivalist", "presetCombatChallenge", "custom")
+    for i, name in enumerate(presets):
+        off, rec = difficulty[name]
+        assert off == 360 + i * 232 and refl_fields(im, rec)["settings"][0] == 88
+    headers = {}
     for name, (off, rec) in values.items():
         sub = refl_fields(im, rec)
         if "steps" in sub:
-            step_headers[name] = ds_off + sv_off + off + sub["steps"][0]
-    assert len(step_headers) == 29, f"client-{build}: expected 29 step options, got {len(step_headers)}"
+            assert sub["isAvailable"][0] == 0 and sub["steps"][0] == 4
+            headers[name] = ds + off + 4
+    assert sorted(headers.values()) == [ds + 4 + i * 12 for i in range(29)]
+    readers = {k for group in READERS.values() for k in group}
+    assert set(headers) == readers | UNREAD_DIFFICULTY
+    assert {k.split(".")[1] for k in syms if k.startswith("ui/DifficultyRead.")} == readers
+    starts = {k: list(sites(im, b"\x48\x81\xc1" + u32(off))) for k, off in headers.items()}
+    assert all(not starts[name] for name in UNREAD_DIFFICULTY)
 
-    # Confirm 27 options are addressed by `add ecx, <hdr>` (81 C1 <imm32>) or `lea ..., [r..+<hdr>]`
-    # followed within 96 bytes by a direct `call ui/DifficultyStepsCopy`, and the 2 unread options have 0 hits.
-    copy_rva = syms["ui/DifficultyStepsCopy"]["rva"]
-    tva = im.text_va
-    txt = im.text
-    traced = set()
-    unread = set()
-    for name, hdr in step_headers.items():
-        raw = struct.pack("<I", hdr)
-        pos = 0
-        found_copy = False
-        while True:
-            i = txt.find(raw, pos)
-            if i < 0:
-                break
-            rva = tva + i
-            # Search forward up to 96 bytes for E8 <rel32> targeting copy_rva.
-            win_end = min(len(txt), i + 100)
-            j = i + 4
-            while j + 5 <= win_end:
-                if txt[j] == 0xE8:
-                    rel = struct.unpack_from("<i", txt, j + 1)[0]
-                    if (tva + j + 5 + rel) == copy_rva:
-                        found_copy = True
-                        break
-                j += 1
-            if found_copy:
-                break
-            pos = i + 1
-        if found_copy:
-            traced.add(name)
-        else:
-            unread.add(name)
-    assert unread == UNREAD_DIFFICULTY, f"client-{build}: unexpected unread options {sorted(unread)}"
-    assert len(traced) == 27, f"client-{build}: expected 27 traced options, got {len(traced)}"
+    # Follow every individual resource read through item construction, four presets, the
+    # widget, optional focus assignment, then both destructors. Treat a changed path as drift.
+    flow = ("Assign", "CopyCtor", "ItemInit", "OptAssign", "Float", "Int", "ItemAssign", "Resize", "Free")
+    events = sorted((site, k) for k in flow for site in calls[k])
+    seen = set()
+    for section, group in READERS.items():
+        for i, (name, scalar) in enumerate(group.items()):
+            site = syms["ui/DifficultyRead." + name]["rva"]
+            assert len(starts[name]) == 1 and 44 <= site - starts[name][0] <= 50, name
+            assert site in calls["Copy"] and d[site] == 0xE8 and site not in seen
+            seen.add(site)
+            inline = i < (3 if section == "World" else 4)
+            if inline or (name == "miningDamage" and not old):
+                assert any(rel32(im, x + 3) == addr["Grow"]
+                           for x in sites(im, b"\x48\x8d\x05", site - 300, site)), name
+                assert any(d.startswith(struct.pack("<QQ", 0, 32), rel32(im, x + 4))
+                           for x in sites(im, b"\x66\x0f\x6f\x05", site - 300, site)), name
+            else:
+                assert any(site - 150 < x < site for x in calls["Default"]), name
+            path = [(p, k) for p, k in events if site < p < site + 1600][:6]
+            init = ["Assign", "CopyCtor"] if inline else ["ItemInit", "OptAssign"]
+            widget = "Int" if name == "flameLevelFogRemoval" else "Float"
+            drop = "Free" if i < (2 if section == "World" else 3) else "Resize"
+            assert [k for _, k in path] == init + [widget, "ItemAssign", "Resize", drop], (name, path)
+            if inline:
+                flag = path[3][0] + 5
+                assert d.startswith(b"\x80\xbd", flag)
+                assert b"\xc6\x85" + d[flag + 2:flag + 6] + b"\0" in d[site:path[0][0]], name
+            before_widget = d[site:path[2][0]]
+            for i_preset in range(4):
+                settings = ds + 448 + 232 * i_preset
+                assert u32(settings + scalar) in before_widget, (name, i_preset)
+                if name == "starvingTime":
+                    assert u32(settings + 21) in before_widget
+            assert path[5][0] - path[4][0] <= 110
+            if drop == "Free":
+                assert d[path[5][0] - 4:path[5][0]] == b"\x48\x83\xe1\xfe"
 
-    # 2. Confirm Resize references the exact 'No allocator set in BaseDynamicArray' string in its cold tail.
-    resize_rva = syms["ui/DifficultyStepsResize"]["rva"]
-    # Scan Resize body (up to 560 B) for 48 8D 15 <disp32> pointing to NO_ALLOCATOR.
-    found_msg = False
-    for off in range(resize_rva, min(resize_rva + 560, tva + len(txt) - 7)):
-        if im.img[off : off + 3] == b"\x48\x8d\x15":
-            disp = struct.unpack_from("<i", im.img, off + 3)[0]
-            tgt = off + 7 + disp
-            if 0 <= tgt < len(im.img) - len(NO_ALLOCATOR) and im.img[tgt : tgt + len(NO_ALLOCATOR)] == NO_ALLOCATOR:
-                found_msg = True
-                break
-    assert found_msg, f"client-{build}: Resize @ {resize_rva:#x} does not reference '{NO_ALLOCATOR.decode()}'"
-
-    # 3. Confirm every direct call/jmp to Resize in .text is either GrowLeaf, CopyCtor, Assign, or a dtor(0) (xor edx, edx).
-    grow_rva = syms["ui/DifficultyStepsGrow"]["rva"]
-    copyctor_rva = syms["ui/DifficultyStepsCopyCtor"]["rva"]
-    assign_rva = syms["ui/DifficultyStepsAssign"]["rva"]
-    allowed_ranges = [
-        (grow_rva, grow_rva + 80),
-        (copyctor_rva, copyctor_rva + 400),
-        (assign_rva, assign_rva + 140),
-    ]
-    n_total = 0
-    n_dtor = 0
-    for op in (0xE8, 0xE9):
-        pos = 0
-        while True:
-            i = txt.find(bytes([op]), pos)
-            if i < 0 or i + 5 > len(txt):
-                break
-            rva = tva + i
-            rel = struct.unpack_from("<i", txt, i + 1)[0]
-            if rva + 5 + rel == resize_rva:
-                n_total += 1
-                in_known = any(lo <= rva < hi for lo, hi in allowed_ranges)
-                if not in_known:
-                    # Must be a zero-capacity destructor: `33 D2` (xor edx, edx) in preceding 20 bytes.
-                    prev = im.img[max(tva, rva - 20) : rva]
-                    assert b"\x33\xd2" in prev, (
-                        f"client-{build}: unexpected non-dtor caller of Resize at {rva:#x}: {prev.hex()}"
-                    )
-                    n_dtor += 1
-            pos = i + 1
-    assert n_total >= 50 and n_dtor == n_total - 3, (
-        f"client-{build}: unexpected Resize caller breakdown total={n_total}, dtor={n_dtor}"
-    )
+    check_fatal(im, addr["Resize"])
+    resizes = calls["Resize"]
+    assert [x for x in resizes if d[x] == 0xE9] == [addr["Grow"] + 62]
+    nonzero = [x for x in resizes if b"\x33\xd2" not in d[x - 22:x]]
+    assert len(nonzero) == 3 and addr["Grow"] + 62 in nonzero
+    assert addr["CopyCtorTail"] + (6 if old else 7) in nonzero and addr["Assign"] + 83 in nonzero
+    assert all(b"\x45\x33\xc0" in d[x - 42:x] for x in resizes if x not in nonzero)
 
 
 def audit_row39_server(im: Image, build: int) -> None:
     rec = refl_record(im, "keen::FbUiBundle")
+    assert im.img[rec + 0x40:rec + 0x44] == u32(1)
     fields = refl_fields(im, rec)
     assert len(fields) == 0, f"server-{build}: expected empty FbUiBundle, got {len(fields)} fields"
 
@@ -326,7 +397,11 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     assert base_feats["ui.difficulty_steps"], f"baseline ui.difficulty_steps failed on client-{build}"
     assert base_feats["ui.altar_paging"], f"baseline ui.altar_paging failed on client-{build}"
 
+    checked = 0
+
     def mutate_and_check(feat: str, label: str, offset: int, new_byte: int) -> None:
+        nonlocal checked
+        checked += 1
         buf = bytearray(im.img)
         assert buf[offset] != new_byte, f"no-op mutation for {label}"
         buf[offset] = new_byte
@@ -338,6 +413,14 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
 
     # --- Row 39 (ui.difficulty_steps) mutations ---
     for sym_name in (
+        "ui/DifficultyRead.enemyDamage",
+        "ui/DifficultyStepsDefaultTail",
+        "ui/DifficultyStepsTag",
+        "ui/DifficultyStepsOptTail",
+        "ui/DifficultyStepsPanelEnd",
+        "ui/DifficultyStepsSystem",
+        "ui/DifficultyStepsRight",
+        "ui/DifficultyStepsAllocFallible",
         "ui/DifficultyStepsCopyCtor",
         "ui/DifficultyStepsCopy",
         "ui/DifficultyStepsGrow",
@@ -348,6 +431,11 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     ):
         rva = base_syms[sym_name]["rva"]
         mutate_and_check("ui.difficulty_steps", f"opcode:{sym_name}", rva, im.img[rva] ^ 0xFF)
+
+    empty = base_syms["ui/DifficultyStepsItemInit"]["rva"] + 159
+    mutate_and_check("ui.difficulty_steps", "initial has_value", empty, 1)
+    read = base_syms["ui/DifficultyRead.starvingTime"]["rva"]
+    mutate_and_check("ui.difficulty_steps", "rel32:Copy", read + 1, im.img[read + 1] ^ 1)
 
     res_rva = base_syms["ui/DifficultyStepsResize"]["rva"]
     room32_off = im.img.find(b"\xba\x20\x00\x00\x00", res_rva, res_rva + 120)
@@ -416,7 +504,7 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     assert bcall > 0
     mutate_and_check("ui.altar_paging", "rel32:AltarBorderPack", bcall + 13, im.img[bcall + 13] ^ 0x01)
 
-    print(f"OK    negative byte-mutation checks on client-{build} (24/24 mutations dropped owning feature to False)")
+    print(f"OK    negative byte-mutation checks on client-{build} ({checked} mutations dropped owning feature to False)")
 
 
 def main() -> int:
@@ -441,7 +529,9 @@ def main() -> int:
                 raise SystemExit(f"FAIL  missing client-{build} ({sha})")
             print(f"SKIP  client-{build} (not cached)")
             continue
+        assert hashlib.sha256(p.read_bytes()).hexdigest() == sha, p
         im = Image(p)
+        audit_settings(im, build, build in CLIENTS)
         syms, consts, feats = Resolver(im, doc).run()
         assert feats["ui.difficulty_steps"], (
             f"FAIL  client-{build}: ui.difficulty_steps=False syms={syms} consts={consts}"
@@ -478,7 +568,9 @@ def main() -> int:
                 raise SystemExit(f"FAIL  missing server-{build} ({sha})")
             print(f"SKIP  server-{build} (not cached)")
             continue
+        assert hashlib.sha256(p.read_bytes()).hexdigest() == sha, p
         im = Image(p)
+        audit_settings(im, build, build in CLIENTS)
         syms, consts, feats = Resolver(im, doc).run()
         assert not feats["ui.difficulty_steps"], f"FAIL  server-{build}: ui.difficulty_steps unexpectedly True"
         assert not feats["ui.altar_paging"], f"FAIL  server-{build}: ui.altar_paging unexpectedly True"
