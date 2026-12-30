@@ -35,6 +35,8 @@ bool fall_gravity_armed();
 bool any_tool_radius();  // some snapshot carries a tool radius other than 1 now (tuning.cpp's fast path)
 // The local player's entity id in this game (kiln.client's state), 0 when there is none (a dedicated server, no world).
 uint32_t local_entity();
+// ... only while this game has joined another's server: it then runs no server world, and local_rules() can decide nothing real.
+uint32_t joined_entity();
 void set_local_rules_hook(void (*fn)());
 }  // namespace kiln_rules_bridge
 

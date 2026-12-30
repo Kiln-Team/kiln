@@ -2447,5 +2447,11 @@ bool cursor_rules(void* cursor_ctx, KilnRulesPlayer* out) { return cursor_rules_
 bool program_rules(void* program_ctx, KilnRulesPlayer* out) { return glide_rules(program_ctx, out); }
 bool actor_gliding(void* actor) { return actor_state_of(actor, kHangGliding); }
 uint32_t local_entity() { return local_player(); }
+uint32_t joined_entity() {
+    if (!g_client) return 0;
+    KilnClientState st{};
+    st.size = sizeof st;
+    return g_client->state(&st) == KILN_OK && st.session == KILN_SESSION_REMOTE ? st.local_player : 0;
+}
 #endif
 }  // namespace kiln_rules_bridge
