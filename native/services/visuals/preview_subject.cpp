@@ -51,7 +51,8 @@ bool current(KilnCharEditorState* state) {
 
 // Resolve a raw slot while filling or a copied display key while drawing. The snapshot contains no game pointers.
 const KilnCharEditorSlot* selection(uint16_t key, bool by_display_id) {
-    if (g_editor->header.size < sizeof(KilnCharacterEditorApi) || !g_editor->get_slots) return nullptr;
+    if (g_editor->header.size < offsetof(KilnCharacterEditorApi, get_slots) + sizeof g_editor->get_slots ||
+        !g_editor->get_slots) return nullptr;
     thread_local KilnCharEditorSlot slots[KILN_CHAR_EDITOR_MAX_SLOTS]{};
     thread_local uint64_t generation = 0;
     thread_local uint32_t count = 0;

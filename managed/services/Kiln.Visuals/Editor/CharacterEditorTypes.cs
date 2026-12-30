@@ -235,6 +235,47 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
     public static bool operator !=(EditorTabPlace? left, EditorTabPlace? right) => !Equals(left, right);
 }
 
+/// <summary>The result of <see cref="CharacterEditor.HideTabs"/>. Dispose to release this request.
+/// Unloading the mod releases all its requests. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+public sealed class EditorTabHideResult : IKilnResult, IDisposable
+{
+    private Action? _release;
+
+    internal EditorTabHideResult(bool ok, string? reason, IReadOnlyList<EditorTabRef> tabs, CharacterEditorShow modes,
+        Action? release)
+    {
+        Ok = ok;
+        Reason = ok ? null : (string.IsNullOrWhiteSpace(reason) ? "Tabs could not be hidden." : reason);
+        Tabs = tabs;
+        Modes = modes;
+        _release = release;
+    }
+
+    /// <summary>True if Kiln accepted the request. A refusal changes no tabs.</summary>
+    public bool Ok { get; }
+
+    /// <summary>Why the request was refused, or null when <see cref="Ok"/>.</summary>
+    public string? Reason { get; }
+
+    /// <summary>The accepted tabs in game order, or empty on refusal. Read <see cref="CharacterEditor.HiddenTabs"/>
+    /// for the actual list, which can differ when the barber has to keep Body visible.</summary>
+    public IReadOnlyList<EditorTabRef> Tabs { get; }
+
+    /// <summary>Which editor screens this hide applies to.</summary>
+    public CharacterEditorShow Modes { get; }
+
+    /// <summary>Short description, never empty.</summary>
+    public string DisplayName => Ok
+        ? (Tabs.Count > 0 ? $"Hide {string.Join(", ", Tabs.Select(static t => t.DisplayName))} ({Modes})" : $"Hide none ({Modes})")
+        : $"Refused: {Reason}";
+
+    /// <summary>Releases just this request. Does nothing if refused or already disposed.</summary>
+    public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
+
+    /// <summary>Returns <see cref="DisplayName"/>.</summary>
+    public override string ToString() => DisplayName;
+}
+
 /// <summary>An RGBA8 bitmap drawn on a tile (<see cref="EditorTile.Image"/>) or custom tab button
 /// (<see cref="EditorTab.IconImage"/>) inside the native character editor. Immutable. Since 0.2.0-dev.33.18.</summary>
 public sealed class EditorImage
