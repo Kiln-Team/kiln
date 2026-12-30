@@ -5871,6 +5871,7 @@
       "sends": "Co wysyła Kiln",
       "drawing": "Rysowanie launchera",
       "drawingHint": "Jak WebKit rysuje to okno na Linuksie. Zmiana działa od następnego uruchomienia.",
+      "drawingHintWindows": "Jak WebView2 rysuje to okno w systemie Windows. Zmiana działa od następnego uruchomienia.",
       "protection": "Ochrona",
       "steam": "Foldery Steam",
       "kilnjson": "Plik Kiln",

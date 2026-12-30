@@ -2559,6 +2559,7 @@ const handlers: Record<string, Handler> = {
   app_close_unsaved: () => null,
   app_render_frame: (a) => a.painted && a.visible && NVIDIA_Q === "recovery" ? "The previous normal NVIDIA startup never confirmed a visible frame. Kiln is trying shared-memory GPU drawing." : null,
   app_render_report: () => null,
+  app_render_stall: () => "stop",
   app_render_set: (a) => {
     render = { ...render, marker: !!a.software, markerWhy: a.software ? `Turned on in Settings (${new Date().toISOString()})` : undefined };
     return { ...render };

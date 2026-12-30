@@ -32,8 +32,8 @@ export function AdvancedSection() {
   );
 }
 
-/** On Linux: "Draw the launcher without the GPU" (the render marker, render.rs), on Wayland "Switch to X11 when drawing
- *  is slow on Wayland" (render.rs' X11 switch), and "Force GPU drawing on NVIDIA" (past Ubuntu WebKit's NVIDIA block). */
+/** On Linux and Windows: "Draw the launcher without the GPU" (the render marker, render.rs); on Linux Wayland also
+ *  "Switch to X11 when drawing is slow on Wayland" and "Force GPU drawing on NVIDIA" (past Ubuntu WebKit's NVIDIA block). */
 function DrawingGroup() {
   const t = useT();
   const qc = useQueryClient();
@@ -53,8 +53,9 @@ function DrawingGroup() {
     toast.ok(on ? t("settings.render.forceNextOn") : t("settings.render.forceNextOff"));
   }).catch((e) => toast.error(e));
   const next = t("settings.tag.nextStart");
+  const hint = info.data?.platform === "windows" ? t("settings.groups.drawingHintWindows") : t("settings.groups.drawingHint");
   return (
-    <Group id="drawing" items={["noGpu", "x11", "forceDmabuf"]} hint={t("settings.groups.drawingHint")}>
+    <Group id="drawing" items={["noGpu", "x11", "forceDmabuf"]} hint={hint}>
       <SettingRow id="noGpu" htmlFor="st-no-gpu" tag={next}
         control={<Toggle id="st-no-gpu" checked={render.marker} onChange={(on) => void setRender(on)} />} />
       {render.x11 && (

@@ -4509,12 +4509,15 @@
       "mcpToken": "Guardado em um arquivo que só você pode ler. Renovar: o token antigo para de funcionar na hora.",
       "mcpConnect": "Copia a configuração para colar. O assistente inicia o Kiln Launcher com --mcp, que chega a este launcher aberto.",
       "tabs": "Escolha quais páginas têm aba. Uma página oculta ainda abre pelos links dela.",
-      "tabsMore": "Perfis, Catálogo, Runtime, Conflitos e Comunidade começam ocultas. A aba de uma página oculta aparece enquanto essa página está aberta, e a de Comunidade volta enquanto o suporte do Kiln tiver uma resposta nova para você. As atualizações do launcher mantêm as abas que você escolheu."
+      "tabsMore": "Perfis, Catálogo, Runtime, Conflitos e Comunidade começam ocultas. A aba de uma página oculta aparece enquanto essa página está aberta, e a de Comunidade volta enquanto o suporte do Kiln tiver uma resposta nova para você. As atualizações do launcher mantêm as abas que você escolheu.",
+      "noGpu": "Para uma janela que fica preta."
     },
     "groups": {
       "tray": "Bandeja e notificações",
       "assistants": "Assistentes de IA",
-      "tabs": "Abas"
+      "tabs": "Abas",
+      "drawing": "Desenho do launcher",
+      "drawingHintWindows": "Como o WebView2 desenha esta janela no Windows. Uma alteração vale no próximo início."
     },
     "tray": {
       "keep": "Continuar na bandeja ao fechar",

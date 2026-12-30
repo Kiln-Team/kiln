@@ -882,6 +882,11 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
         }
     }
 
+    #[cfg(windows)]
+    if let Some(browser_args) = crate::render::win_browser_args(cfg.additional_browser_args.as_deref()) {
+        cfg.additional_browser_args = Some(browser_args);
+    }
+
     let w = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
     if let Some((x, y)) = plan.position {
         let target_pos = startup_position_for_platform(x, y, plan.target_scale_factor, cfg!(target_os = "macos"));
@@ -914,6 +919,7 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
             if plan.maximized {
                 let _ = w.maximize();
             }
+            crate::winframes::sync_webview_after_show(&w);
         }
     } else if !(plan.deck_mode && deck.gamescope)
         && monitors.is_empty()

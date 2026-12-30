@@ -406,8 +406,16 @@ fn write_force_state(path: &Path, value: &impl Serialize) -> Result<(), Error> {
 
 fn write_startup_guard(path: &Path, context: &str, visible: bool, why: &str) -> Result<(), Error> {
     write_force_state(path, &StartupGuard {
-        marker: Marker { format: 1, why: why.into(), at: kiln_manage::util::now_rfc3339(), version: env!("CARGO_PKG_VERSION").into() },
-        context: context.into(), visible,
+        marker: Marker {
+            format: 1,
+            why: why.into(),
+            at: kiln_manage::util::now_rfc3339(),
+            version: env!("CARGO_PKG_VERSION").into(),
+            webview_version: None,
+            gpu_driver: None,
+        },
+        context: context.into(),
+        visible,
     })?;
     Ok(())
 }
@@ -906,10 +914,160 @@ struct Marker {
     why: String,
     at: String,
     version: String,
+    /// Automatic Windows fallback only (absent for manual Settings switches and Linux markers): when WebView2 or the
+    /// graphics driver updates, GPU drawing gets one fresh try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    webview_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    gpu_driver: Option<String>,
+}
+
+/// How an existing Windows `software-render.json` marker matches the current WebView2 runtime and graphics driver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkerMatch {
+    /// Manual marker (no versions recorded) or every recorded version still matches.
+    Active,
+    /// Recorded WebView2 runtime version differs from the installed runtime: try GPU drawing again.
+    WebViewChanged { was: String, now: String },
+    /// Recorded graphics driver signature differs from the active display driver: try GPU drawing again.
+    GpuDriverChanged { was: String, now: String },
+}
+
+/// Checks whether a marker's recorded WebView2 and GPU driver versions still match the current machine.
+/// A missing current value never invalidates the marker (avoids flapping if a transient query fails).
+pub fn marker_matches_env(
+    saved_webview: Option<&str>,
+    saved_driver: Option<&str>,
+    cur_webview: Option<&str>,
+    cur_driver: Option<&str>,
+) -> MarkerMatch {
+    if let (Some(was), Some(now)) = (saved_webview, cur_webview)
+        && was != now
+    {
+        return MarkerMatch::WebViewChanged { was: was.into(), now: now.into() };
+    }
+    if let (Some(was), Some(now)) = (saved_driver, cur_driver)
+        && was != now
+    {
+        return MarkerMatch::GpuDriverChanged { was: was.into(), now: now.into() };
+    }
+    MarkerMatch::Active
+}
+
+/// WebView2's own environment variable for extra browser arguments.
+pub const WEBVIEW2_ARGS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
+/// wry 0.57.1's default WebView2 browser arguments (`wry/src/webview2/mod.rs:311`). Setting
+/// `additional_browser_args` replaces these instead of appending, so we always keep them.
+pub const WRY_DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
+const WRY_DEFAULT_DISABLED_FEATURES: [&str; 3] = ["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"];
+
+/// Splits a Chromium/WebView2 browser-arguments string on ASCII whitespace while keeping double-quoted values intact.
+pub fn split_browser_args(raw: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    for ch in raw.chars() {
+        match ch {
+            '"' => {
+                in_quotes = !in_quotes;
+                cur.push(ch);
+            }
+            c if c.is_ascii_whitespace() && !in_quotes => {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// True when `raw` already contains `--disable-gpu` as its own switch (not e.g. `--disable-gpu-vsync`).
+pub fn has_disable_gpu(raw: &str) -> bool {
+    split_browser_args(raw).iter().any(|tok| tok.trim_matches('"') == "--disable-gpu")
+}
+
+/// Builds WebView2 `additional_browser_args` preserving wry's default `--disable-features=...` list, any flags in
+/// `base_config` and the user's `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, and adding `--disable-gpu` when requested.
+/// Duplicate `--disable-features=` switches are merged into one (Chromium's CommandLine keeps only the last switch of
+/// a given name).
+pub fn merge_browser_args(base_config: Option<&str>, user_env: Option<&str>, add_disable_gpu: bool) -> String {
+    let mut disabled: Vec<String> = WRY_DEFAULT_DISABLED_FEATURES.iter().map(|s| (*s).to_string()).collect();
+    let mut other: Vec<String> = Vec::new();
+    let mut has_gpu_flag = false;
+
+    for src in [base_config, user_env].into_iter().flatten() {
+        for tok in split_browser_args(src) {
+            let unquoted = tok.trim_matches('"');
+            if let Some(rest) = unquoted.strip_prefix("--disable-features=") {
+                for feat in rest.split(',').map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()) {
+                    if !disabled.iter().any(|d| d == feat) {
+                        disabled.push(feat.to_string());
+                    }
+                }
+            } else if unquoted == "--disable-gpu" {
+                if !has_gpu_flag {
+                    has_gpu_flag = true;
+                    other.push("--disable-gpu".into());
+                }
+            } else {
+                other.push(tok);
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(other.len() + 2);
+    out.push(format!("--disable-features={}", disabled.join(",")));
+    out.extend(other);
+    if add_disable_gpu && !has_gpu_flag {
+        out.push("--disable-gpu".into());
+    }
+    out.join(" ")
+}
+
+/// Windows startup render decision (reuses [`decide`], also recognizing a user-supplied `--disable-gpu` in
+/// `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`).
+pub fn win_decide(
+    args: &[String],
+    env: Option<&str>,
+    user_webview_args: Option<&str>,
+    restarted: bool,
+    active_marker: bool,
+) -> (Choice, bool) {
+    let c = decide(args, env, restarted, active_marker);
+    let env_disable_gpu = user_webview_args.is_some_and(has_disable_gpu);
+    if env_disable_gpu && !matches!(c.why, Why::Argument | Why::Environment) {
+        return (Choice { mode: Mode::Software, why: Why::Environment, ignored: c.ignored }, true);
+    }
+    let from_wv_env = env_disable_gpu && c.mode == Mode::Software && c.why == Why::Environment;
+    (c, from_wv_env)
 }
 
 pub fn write_marker(d: &DataDirs, why: &str) -> Result<(), Error> {
     write_marker_file(&marker(d), why)
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn write_versioned_marker(
+    d: &DataDirs,
+    why: &str,
+    webview_version: Option<String>,
+    gpu_driver: Option<String>,
+) -> Result<(), Error> {
+    let m = Marker {
+        format: 1,
+        why: why.into(),
+        at: kiln_manage::util::now_rfc3339(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        webview_version,
+        gpu_driver,
+    };
+    kiln_manage::util::write_json_atomic(&marker(d), &m)?;
+    Ok(())
 }
 
 pub fn clear_marker(d: &DataDirs) -> Result<(), Error> {
@@ -923,7 +1081,14 @@ fn marker_why(d: &DataDirs) -> Option<String> {
 
 /// A start's marker file (`{format, why, at, version}`): this one, and crate::sandbox's `state/webkit-sandbox.json`.
 pub(crate) fn write_marker_file(path: &Path, why: &str) -> Result<(), Error> {
-    let m = Marker { format: 1, why: why.into(), at: kiln_manage::util::now_rfc3339(), version: env!("CARGO_PKG_VERSION").into() };
+    let m = Marker {
+        format: 1,
+        why: why.into(),
+        at: kiln_manage::util::now_rfc3339(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        webview_version: None,
+        gpu_driver: None,
+    };
     kiln_manage::util::write_json_atomic(path, &m)?;
     Ok(())
 }
@@ -1035,6 +1200,7 @@ static DMABUF: OnceLock<Dmabuf> = OnceLock::new();
 static X11_CHOICE: OnceLock<X11> = OnceLock::new();
 /// What X11 taught this start, for the data folder: written once the beta copy's gate is open (`.0`), whichever
 /// comes first ([`x11_note`]).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static X11_NOTE: Mutex<(bool, Option<X11Note>)> = Mutex::new((false, None));
 
 #[derive(Debug, Clone)]
@@ -1053,8 +1219,10 @@ static FORCE: OnceLock<ForceDmabuf> = OnceLock::new();
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static FORCE_PENDING: Mutex<Option<PathBuf>> = Mutex::new(None);
 /// A forced start's guard an earlier start left: its path and the note's sentence, for [`after_gate`].
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static FORCE_LEFT: OnceLock<(PathBuf, String)> = OnceLock::new();
 /// Why this start could not arm its guard: the switch goes off once the data folder opens.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static FORCE_GUARD_ERROR: OnceLock<String> = OnceLock::new();
 #[cfg(target_os = "linux")]
 static RENDER_LOCK: OnceLock<std::fs::File> = OnceLock::new();
@@ -1067,7 +1235,25 @@ static FORCE_RESTARTED_SEEN: OnceLock<String> = OnceLock::new();
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static NVIDIA_BLOCK: OnceLock<bool> = OnceLock::new();
 /// A pending marker an earlier start left: its path and the sticky marker's sentence, for [`after_gate`].
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 static LEFT: OnceLock<(PathBuf, String)> = OnceLock::new();
+/// Windows: set in `prepare_restart()` before threads start when this process was launched by a GPU-fallback restart.
+#[cfg(windows)]
+static WIN_RESTARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Windows: original user `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` when `prepare()` cleared it from this process's
+/// environment so `options.AdditionalBrowserArguments` could merge wry's defaults, the user's flags and `--disable-gpu`.
+#[cfg(windows)]
+static WIN_USER_BROWSER_ARGS: OnceLock<String> = OnceLock::new();
+/// Windows: `(webview_version, gpu_driver)` probed cheaply at startup before creating the window.
+#[cfg(windows)]
+static WIN_ENV_VERSIONS: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
+/// Windows: `true` if `prepare()` ignored a stale automatic `software-render.json` because WebView2 or the GPU driver
+/// updated, so `after_gate()` can clear it once the data folder is open.
+#[cfg(windows)]
+static WIN_STALE_MARKER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Windows: `true` when `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` itself supplied `--disable-gpu`.
+#[cfg(windows)]
+static WIN_ENV_DISABLE_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// This start's choice (Linux, after [`prepare`]).
 pub fn choice() -> Option<&'static Choice> {
@@ -1100,6 +1286,7 @@ fn clear_force_pending(when: &str) {
 }
 
 /// Keeps `note` for the data folder and writes the newest one once the gate is open (`gate`: it opened now).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn x11_note(note: Option<X11Note>, gate: bool) {
     let mut g = X11_NOTE.lock().unwrap_or_else(|e| e.into_inner());
     g.0 |= gate;
@@ -1140,35 +1327,68 @@ fn clear_pending(when: &str) {
 /// earlier start left (then that one goes), or for this start's watchdog restart when its marker could not be written
 /// then. Before the gate a start only reads the data folder (and writes its own pending marker).
 pub fn after_gate() {
-    if RENDER_OWNER.get() == Some(&false) { return; }
-    x11_note(None, true);
-    force_after_gate();
-    if WATCH.has_painted() { finish_frame("the data folder opened after a visible frame"); }
-    let Some(d) = dmabuf() else { return };
-    let Ok(dirs) = crate::state::dirs() else { return };
-    let off = dmabuf_marker(&dirs);
-    if let Some((pending, why)) = LEFT.get() {
-        if !off.is_file() {
+    #[cfg(windows)]
+    {
+        win_after_gate();
+        return;
+    }
+    #[cfg(not(windows))]
+    {
+        if RENDER_OWNER.get() == Some(&false) { return; }
+        x11_note(None, true);
+        force_after_gate();
+        if WATCH.has_painted() { finish_frame("the data folder opened after a visible frame"); }
+        let Some(d) = dmabuf() else { return };
+        let Ok(dirs) = crate::state::dirs() else { return };
+        let off = dmabuf_marker(&dirs);
+        if let Some((pending, why)) = LEFT.get() {
+            if !off.is_file() {
+                match write_marker_file(&off, why) {
+                    Ok(()) => log(&format!("wrote {} ({why})", off.display())),
+                    // the pending marker stays: the next start finds it again
+                    Err(e) => { log(&format!("could not write {}: {}", off.display(), e.message)); return; }
+                }
+            }
+            if let Err(e) = clear_marker_file(pending) {
+                log(&format!("could not remove {}: {}", pending.display(), e.message));
+            }
+        } else if d.why == DmabufWhy::Restart && !off.is_file() {
+            let why = "The launcher turned this on by itself: the page did not start in time with WebKit's DMA-BUF renderer (the start before this one)";
             match write_marker_file(&off, why) {
-                Ok(()) => log(&format!("wrote {} ({why})", off.display())),
-                // the pending marker stays: the next start finds it again
-                Err(e) => { log(&format!("could not write {}: {}", off.display(), e.message)); return; }
+                Ok(()) => log(&format!("wrote {} (the watchdog's restart)", off.display())),
+                Err(e) => log(&format!("could not write {}: {}", off.display(), e.message)),
             }
         }
-        if let Err(e) = clear_marker_file(pending) {
-            log(&format!("could not remove {}: {}", pending.display(), e.message));
+    }
+}
+
+#[cfg(windows)]
+fn win_after_gate() {
+    let Ok(dirs) = crate::state::dirs() else { return };
+    if WIN_STALE_MARKER.swap(false, std::sync::atomic::Ordering::SeqCst) {
+        let p = marker(&dirs);
+        // Only remove if it is still a stale automatic marker (never undo a manual choice the player just turned on).
+        if let Ok(Some(m)) = kiln_manage::util::read_json::<Marker>(&p) {
+            let (wv, drv) = win_env_versions();
+            if marker_matches_env(m.webview_version.as_deref(), m.gpu_driver.as_deref(), wv, drv) != MarkerMatch::Active {
+                if let Err(e) = clear_marker(&dirs) {
+                    log(&format!("could not remove stale software-render marker: {}", e.message));
+                }
+            }
         }
-    } else if d.why == DmabufWhy::Restart && !off.is_file() {
-        let why = "The launcher turned this on by itself: the page did not start in time with WebKit's DMA-BUF renderer (the start before this one)";
-        match write_marker_file(&off, why) {
-            Ok(()) => log(&format!("wrote {} (the watchdog's restart)", off.display())),
-            Err(e) => log(&format!("could not write {}: {}", off.display(), e.message)),
+    }
+    if choice().is_some_and(|c| c.why == Why::Restart) && !marker_active(&dirs) {
+        let why = "The launcher turned this on by itself: frames stopped with GPU drawing (the start before this one)";
+        let (wv, drv) = win_env_versions();
+        if let Err(e) = write_versioned_marker(&dirs, why, wv.map(str::to_string), drv.map(str::to_string)) {
+            log(&format!("could not write software-render marker after restart: {}", e.message));
         }
     }
 }
 
 /// After the gate: a forced start's guard an earlier start left, or this start's restart after a late page, turns the
 /// switch off with its note ([`force_gave_up`]; then the guard goes).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn force_after_gate() {
     let Ok(dirs) = crate::state::dirs() else { return };
     let why = match (FORCE_LEFT.get(), FORCE_GUARD_ERROR.get(), FORCE_RESTARTED_SEEN.get()) {
@@ -1201,6 +1421,7 @@ pub fn leaving() {
 /// Page navigation/readiness is not proof of painting. Visibility updates suspend the failure breadcrumb for an
 /// intentionally hidden page; the frontend acknowledges painting only after two visible animation frames.
 pub fn frame_painted(painted: bool, visible: bool) -> Option<String> {
+    if !cfg!(target_os = "linux") { return None; }
     choice()?; // Only Linux has renderer startup guards.
     if RENDER_OWNER.get() == Some(&false) { return None; }
     // a held folder: no visibility update and no confirmation; the page reports its frames again once the hold ends
@@ -1533,14 +1754,44 @@ pub struct DmabufInfo {
     pub marker_why: Option<String>,
 }
 
+#[cfg(windows)]
+fn win_env_versions() -> (Option<&'static str>, Option<&'static str>) {
+    match WIN_ENV_VERSIONS.get() {
+        Some((wv, drv)) => (wv.as_deref(), drv.as_deref()),
+        None => (None, None),
+    }
+}
+
+fn marker_active(d: &DataDirs) -> bool {
+    let p = marker(d);
+    if !p.is_file() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(Some(m)) = kiln_manage::util::read_json::<Marker>(&p) {
+            let (wv, drv) = win_env_versions();
+            return marker_matches_env(m.webview_version.as_deref(), m.gpu_driver.as_deref(), wv, drv) == MarkerMatch::Active;
+        }
+    }
+    true
+}
+
+fn active_marker_why(d: &DataDirs) -> Option<String> {
+    if !marker_active(d) {
+        return None;
+    }
+    marker_why(d)
+}
+
 pub fn info() -> Option<RenderInfo> {
     let c = choice()?;
     let d = crate::state::dirs().ok();
     Some(RenderInfo {
         mode: c.mode,
         why: c.why,
-        marker: d.as_ref().is_some_and(|d| marker(d).is_file()),
-        marker_why: d.as_ref().and_then(marker_why),
+        marker: d.as_ref().is_some_and(marker_active),
+        marker_why: d.as_ref().and_then(active_marker_why),
         dmabuf: dmabuf().map(|m| DmabufInfo {
             on: m.on,
             why: m.why,
@@ -1566,7 +1817,7 @@ pub fn info() -> Option<RenderInfo> {
 
 /// Settings, "Force GPU drawing on NVIDIA": the switch for the next start ([`force_switch_files`]).
 pub fn set_force(on: bool) -> Result<RenderInfo, Error> {
-    if choice().is_none() {
+    if !cfg!(target_os = "linux") || choice().is_none() {
         return Err(Error::new(kiln_manage::ErrorCode::Unsupported, "Only the Linux launcher has this."));
     }
     let d = crate::state::dirs()?;
@@ -1582,7 +1833,7 @@ pub fn set_force(on: bool) -> Result<RenderInfo, Error> {
 /// Settings, "Switch to X11 when drawing is slow on Wayland": off writes `state/x11-auto-off.json` and removes the X11
 /// marker (the next start stays on Wayland); on removes it and the no-help marker (X11 may be tried again).
 pub fn set_x11_auto(on: bool) -> Result<RenderInfo, Error> {
-    if choice().is_none() {
+    if !cfg!(target_os = "linux") || choice().is_none() {
         return Err(Error::new(kiln_manage::ErrorCode::Unsupported, "Only the Linux launcher has this."));
     }
     let d = crate::state::dirs()?;
@@ -1597,20 +1848,24 @@ pub fn set_x11_auto(on: bool) -> Result<RenderInfo, Error> {
     info().ok_or_else(|| Error::new(kiln_manage::ErrorCode::Internal, "no render state"))
 }
 
-/// Settings, "Draw the launcher without the GPU": the marker for the next start.
+/// Settings, "Draw the launcher without the GPU": the marker for the next start (Linux and Windows).
 pub fn set_next(software: bool) -> Result<RenderInfo, Error> {
     if choice().is_none() {
-        return Err(Error::new(kiln_manage::ErrorCode::Unsupported, "Only the Linux launcher has this."));
+        return Err(Error::new(kiln_manage::ErrorCode::Unsupported, "Only the Linux and Windows launchers have this."));
     }
     let d = crate::state::dirs()?;
     if software {
         write_marker(&d, "Turned on in Settings")?;
     } else {
         clear_marker(&d)?;
+        #[cfg(target_os = "linux")]
         // GPU drawing back on means "try the default again": WebKit's DMA-BUF renderer too
         clear_marker_file(&dmabuf_marker(&d))?;
     }
+    #[cfg(target_os = "linux")]
     log(&format!("Settings: the next start draws {}", if software { "without the GPU" } else { "with the GPU (and tries WebKit's DMA-BUF renderer again)" }));
+    #[cfg(not(target_os = "linux"))]
+    log(&format!("Settings: the next start draws {}", if software { "without the GPU" } else { "with the GPU" }));
     info().ok_or_else(|| Error::new(kiln_manage::ErrorCode::Internal, "no render state"))
 }
 
@@ -1944,7 +2199,160 @@ fn prepare_for_driver(args: &[String], nvidia: bool) {
     let _ = FORCE.set(f);
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+/// Windows, in `main` before `instance::entry` and before any thread exists: reads and clears [`RESTARTED`] so a
+/// GPU-fallback replacement waits for the previous launcher to finish closing before touching its locks, and never
+/// loops or leaks the sentinel to child processes.
+pub fn prepare_restart() {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+
+    let Some(parent) = std::env::var_os(RESTARTED) else { return };
+    // SAFETY: main calls this before starting threads.
+    unsafe { std::env::remove_var(RESTARTED) };
+    if parent.is_empty() {
+        return;
+    }
+    WIN_RESTARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+    if let Some(pid) = parent.to_str().and_then(|s| s.parse::<u32>().ok())
+        && pid != std::process::id()
+        && let Ok(handle) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }
+    {
+        // SAFETY: our process handle stays open until the wait completes. A stuck parent still owns the folder.
+        let ended = unsafe { WaitForSingleObject(handle, 15_000) };
+        let _ = unsafe { CloseHandle(handle) };
+        if ended != WAIT_OBJECT_0 {
+            std::process::exit(1);
+        }
+    }
+}
+
+/// Windows, in `main` before any thread exists and before Tauri creates WebView2: decides GPU vs software (`--disable-gpu`)
+/// using `--software-render`/`--gpu-render`, `KILN_LAUNCHER_RENDER`, user's `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`,
+/// `KILN_LAUNCHER_RENDER_RESTARTED`, and `<data>/state/software-render.json` (re-trying GPU once when WebView2 or the
+/// graphics driver updated).
+#[cfg(windows)]
+pub fn prepare(args: &[String]) {
+    let restarted = WIN_RESTARTED.load(std::sync::atomic::Ordering::SeqCst);
+    let user_webview_args = std::env::var(WEBVIEW2_ARGS_ENV).ok().filter(|v| !v.trim().is_empty());
+    let cur_webview = tauri::webview_version().ok().and_then(|v| crate::webproc::runtime_version(&v));
+    let cur_driver = crate::winframes::read_gpu_driver();
+    let _ = WIN_ENV_VERSIONS.set((cur_webview.clone(), cur_driver.clone()));
+
+    // Read only before the data-folder gate opens (same as Linux).
+    let dirs = crate::folder::found_dirs();
+    let mut stale_note: Option<String> = None;
+    let active_marker = match dirs.as_ref().map(marker) {
+        Some(p) if p.is_file() => match kiln_manage::util::read_json::<Marker>(&p) {
+            Ok(Some(m)) => match marker_matches_env(
+                m.webview_version.as_deref(),
+                m.gpu_driver.as_deref(),
+                cur_webview.as_deref(),
+                cur_driver.as_deref(),
+            ) {
+                MarkerMatch::Active => true,
+                MarkerMatch::WebViewChanged { was, now } => {
+                    WIN_STALE_MARKER.store(true, std::sync::atomic::Ordering::SeqCst);
+                    stale_note = Some(format!("software-render marker was for WebView2 {was}, now {now}: trying GPU drawing again"));
+                    false
+                }
+                MarkerMatch::GpuDriverChanged { was, now } => {
+                    WIN_STALE_MARKER.store(true, std::sync::atomic::Ordering::SeqCst);
+                    stale_note = Some(format!("software-render marker was for GPU driver {was}, now {now}: trying GPU drawing again"));
+                    false
+                }
+            },
+            _ => true,
+        },
+        _ => false,
+    };
+
+    let (c, env_disable_gpu) = win_decide(
+        args,
+        std::env::var(ENV).ok().as_deref(),
+        user_webview_args.as_deref(),
+        restarted,
+        active_marker,
+    );
+    WIN_ENV_DISABLE_GPU.store(env_disable_gpu, std::sync::atomic::Ordering::SeqCst);
+
+    if c.mode == Mode::Software
+        && let Some(raw) = user_webview_args
+    {
+        // Keep the user's original env value so we merge it into `additional_browser_args` alongside wry's defaults
+        // and `--disable-gpu`, and remove it from this process's env so WebView2 does not let the raw env var replace
+        // `options.AdditionalBrowserArguments`.
+        let _ = WIN_USER_BROWSER_ARGS.set(raw);
+        // SAFETY: main calls prepare() before any thread exists.
+        unsafe { std::env::remove_var(WEBVIEW2_ARGS_ENV) };
+    }
+
+    if let Some(note) = stale_note {
+        log(&note);
+    }
+    let mut line = if env_disable_gpu {
+        format!("drawing without the GPU (software mode): {WEBVIEW2_ARGS_ENV} has --disable-gpu")
+    } else {
+        says(&c)
+    };
+    if let Some(i) = &c.ignored {
+        line += &format!("; {i}");
+    }
+    if let Some(wv) = &cur_webview {
+        line += &format!("; WebView2 {wv}");
+    }
+    if let Some(drv) = &cur_driver {
+        line += &format!("; GPU driver {drv}");
+    }
+    if c.mode == Mode::Software {
+        line += "; WebView2 browser args: --disable-gpu (keeping wry defaults and user env args)";
+    }
+    log(&line);
+    let _ = CHOICE.set(c);
+}
+
+#[cfg(windows)]
+/// Browser arguments to pass to `WebviewWindowBuilder::additional_browser_args` when this Windows start draws without
+/// the GPU (`None` when drawing with the GPU so wry's defaults and WebView2 stay untouched).
+pub fn win_browser_args(base_config: Option<&str>) -> Option<String> {
+    if choice()?.mode != Mode::Software {
+        return None;
+    }
+    let user_env = WIN_USER_BROWSER_ARGS.get().map(String::as_str);
+    Some(merge_browser_args(base_config, user_env, true))
+}
+
+#[cfg(not(windows))]
+pub fn win_browser_args(_base_config: Option<&str>) -> Option<String> {
+    None
+}
+
+#[cfg(windows)]
+/// Original user `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` value if `prepare()` captured and removed it from this
+/// process's env, so a restarted launcher can inherit the user's own value cleanly.
+pub(crate) fn win_user_browser_args() -> Option<&'static str> {
+    WIN_USER_BROWSER_ARGS.get().map(String::as_str)
+}
+
+#[cfg(windows)]
+pub(crate) fn win_restarted() -> bool {
+    WIN_RESTARTED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(windows)]
+/// Persists `<data>/state/software-render.json` tied to this start's WebView2 runtime and GPU driver versions.
+/// Never writes while the data folder is held.
+pub(crate) fn win_write_auto_marker(why: &str) -> Result<bool, Error> {
+    if folder_held() {
+        return Ok(false);
+    }
+    let dirs = crate::state::dirs()?;
+    let (wv, drv) = win_env_versions();
+    write_versioned_marker(&dirs, why, wv.map(str::to_string), drv.map(str::to_string))?;
+    Ok(true)
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 pub fn prepare(_args: &[String]) {}
 
 /// Linux, in `main` after [`prepare`] and crate::sandbox's start (its message may have been up): the watchdog. Its
@@ -3309,5 +3717,108 @@ mod tests {
         let long = glib_line(Some("Gtk"), LogLevel::Message, &"y\n".repeat(400)).unwrap();
         assert!(long.starts_with("Gtk MESSAGE: y y") && long.ends_with("...") && !long.contains('\n'), "{long}");
         assert!(long.len() <= "Gtk MESSAGE: ".len() + GLIB_LINE_MAX + "...".len(), "{}", long.len());
+    }
+
+    #[test]
+    fn win_browser_args_keeps_wry_defaults_user_flags_and_adds_disable_gpu() {
+        assert_eq!(
+            merge_browser_args(None, None, true),
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu"
+        );
+        // Preserves user flags, merges --disable-features without overwriting wry's defaults, keeps quoted values
+        assert_eq!(
+            merge_browser_args(
+                None,
+                Some(r#"--disable-features=CustomFeature,msWebOOUI --proxy-server="http://my proxy:8080" --remote-debugging-port=9222"#),
+                true,
+            ),
+            r#"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CustomFeature --proxy-server="http://my proxy:8080" --remote-debugging-port=9222 --disable-gpu"#
+        );
+        // Deduplicates --disable-gpu when user already supplied it
+        assert_eq!(
+            merge_browser_args(None, Some("--disable-gpu --lang=en"), true),
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --lang=en"
+        );
+        // Does NOT mistake --disable-gpu-vsync for --disable-gpu
+        assert!(!has_disable_gpu("--disable-gpu-vsync --disable-gpu-sandbox"));
+        assert!(has_disable_gpu("--foo --disable-gpu --bar"));
+        assert_eq!(
+            merge_browser_args(None, Some("--disable-gpu-vsync"), true),
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu-vsync --disable-gpu"
+        );
+    }
+
+    #[test]
+    fn win_marker_retries_gpu_when_webview_or_driver_updates_but_keeps_manual_choice() {
+        // Manual Settings marker (no versions recorded) stays active across any update
+        assert_eq!(
+            marker_matches_env(None, None, Some("132.0.0.1"), Some("1002:7550=32.0.14000.1")),
+            MarkerMatch::Active
+        );
+        // Matching automatic marker stays active
+        assert_eq!(
+            marker_matches_env(
+                Some("131.0.2903.112"),
+                Some("1002:7550=32.0.13031.3015"),
+                Some("131.0.2903.112"),
+                Some("1002:7550=32.0.13031.3015"),
+            ),
+            MarkerMatch::Active
+        );
+        // Missing current probe never invalidates the marker transiently
+        assert_eq!(
+            marker_matches_env(Some("131.0.2903.112"), Some("1002:7550=32.0.13031.3015"), None, None),
+            MarkerMatch::Active
+        );
+        // WebView2 runtime update gives GPU one fresh try
+        assert_eq!(
+            marker_matches_env(
+                Some("131.0.2903.112"),
+                Some("1002:7550=32.0.13031.3015"),
+                Some("132.0.2957.127"),
+                Some("1002:7550=32.0.13031.3015"),
+            ),
+            MarkerMatch::WebViewChanged { was: "131.0.2903.112".into(), now: "132.0.2957.127".into() }
+        );
+        // GPU driver update gives GPU one fresh try
+        assert_eq!(
+            marker_matches_env(
+                Some("131.0.2903.112"),
+                Some("1002:7550=32.0.13031.3015"),
+                Some("131.0.2903.112"),
+                Some("1002:7550=32.0.14000.1001"),
+            ),
+            MarkerMatch::GpuDriverChanged {
+                was: "1002:7550=32.0.13031.3015".into(),
+                now: "1002:7550=32.0.14000.1001".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn win_decide_and_versioned_marker_round_trip() {
+        let a = |xs: &[&str]| std::iter::once("kiln").chain(xs.iter().copied()).map(String::from).collect::<Vec<_>>();
+        assert_eq!(win_decide(&a(&[]), None, None, false, false), (Choice { mode: Mode::Gpu, why: Why::Default, ignored: None }, false));
+        assert_eq!(win_decide(&a(&[]), None, Some("--disable-gpu"), false, false), (Choice { mode: Mode::Software, why: Why::Environment, ignored: None }, true));
+        assert_eq!(win_decide(&a(&[]), None, Some("--disable-gpu-vsync"), false, false), (Choice { mode: Mode::Gpu, why: Why::Default, ignored: None }, false));
+        assert_eq!(win_decide(&a(&[]), None, None, true, false), (Choice { mode: Mode::Software, why: Why::Restart, ignored: None }, false));
+        assert_eq!(win_decide(&a(&[]), None, None, false, true), (Choice { mode: Mode::Software, why: Why::Marker, ignored: None }, false));
+        assert_eq!(win_decide(&a(&[ARG_GPU]), None, None, true, true), (Choice { mode: Mode::Gpu, why: Why::Argument, ignored: None }, false));
+
+        // Versioned marker serializes cleanly and manual marker omits version fields
+        let t = std::env::temp_dir().join(format!("kl-win-marker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let d = DataDirs::at(&t);
+        write_versioned_marker(&d, "auto", Some("131.0.2903.112".into()), Some("1002:7550=32.0.13031.3015".into())).unwrap();
+        let raw = std::fs::read_to_string(marker(&d)).unwrap();
+        assert!(raw.contains("\"webviewVersion\": \"131.0.2903.112\"") && raw.contains("\"gpuDriver\": \"1002:7550=32.0.13031.3015\""), "{raw}");
+        let back: Marker = kiln_manage::util::read_json(&marker(&d)).unwrap().unwrap();
+        assert_eq!(back.webview_version.as_deref(), Some("131.0.2903.112"));
+        assert_eq!(back.gpu_driver.as_deref(), Some("1002:7550=32.0.13031.3015"));
+
+        write_marker(&d, "Turned on in Settings").unwrap();
+        let manual = std::fs::read_to_string(marker(&d)).unwrap();
+        assert!(!manual.contains("webviewVersion") && !manual.contains("gpuDriver"), "{manual}");
+        let _ = std::fs::remove_dir_all(&t);
     }
 }

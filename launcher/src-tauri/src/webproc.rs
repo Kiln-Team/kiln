@@ -867,7 +867,7 @@ pub fn sanitize_description(s: &str) -> Option<String> {
 }
 
 /// BrowserVersionString is a dotted version and can have a preview channel suffix.
-fn runtime_version(s: &str) -> Option<String> {
+pub(crate) fn runtime_version(s: &str) -> Option<String> {
     let s = s.trim();
     let (version, channel) = s.split_once(' ').unwrap_or((s, ""));
     (s.len() <= 64 && matches!(channel, "" | "beta" | "dev" | "canary")
@@ -1317,7 +1317,7 @@ mod windows {
 
     /// If tao/WebView2 teardown stalls after `app.exit(0)` on a dead or hung WebView2, end the process after a few
     /// seconds (matching Unix's `leave_for_sure` in lib.rs).
-    pub(super) fn exit_failsafe() {
+    pub(crate) fn exit_failsafe() {
         let _ = std::thread::Builder::new().name("kiln-exit".into()).spawn(|| {
             std::thread::sleep(Duration::from_secs(5));
             std::process::exit(0);
@@ -1501,7 +1501,7 @@ mod windows {
         }
     }
 
-    fn current_running_work() -> RunningWork {
+    pub(crate) fn current_running_work() -> RunningWork {
         let (servers, server_restart) = crate::supervise::active_servers();
         let updating = state().life.updating;
         RunningWork {
@@ -1514,6 +1514,48 @@ mod windows {
             game_starting: crate::commands::launch::start_tracked(),
             folder_held: crate::folder::current().hold() != crate::folder::Hold::Free,
         }
+    }
+
+    /// Snapshot of lifecycle flags shared with `crate::winframes` so GPU-fallback recovery never races an active quit,
+    /// browser-crash restart, native fallback dialog, or Windows installer handoff.
+    pub(crate) fn lifecycle_flags() -> (bool, bool, bool) {
+        let s = state();
+        let dead_or_quitting = s.life.dead || s.life.quitting || s.restarting || s.recovery.fallback;
+        let updating = s.life.updating;
+        let dialog_open = FALLBACK_OPEN.load(Ordering::SeqCst);
+        (dead_or_quitting, updating, dialog_open)
+    }
+
+    /// Atomically reserves process exit for a Windows GPU-fallback restart under the same `begin_alone` lock as
+    /// `BrowserProcessExited` restarts, rechecking tasks, writes, data-folder holds, installer handoff, and unsaved
+    /// changes (`allow_unsaved`: true only after explicit player confirmation on the native dialog).
+    pub(crate) fn reserve_gpu_fallback_exit(manual: bool, work: &RunningWork, allow_unsaved: bool) -> bool {
+        crate::commands::app::begin_alone(|tasks| {
+            let mut s = state();
+            if s.life.quitting || s.restarting || s.life.updating {
+                return false;
+            }
+            if !allow_unsaved && s.life.unsaved {
+                return false;
+            }
+            let blocked = if manual { work.blocks_manual_restart() } else { work.blocks_auto_restart() };
+            if blocked
+                || !tasks.is_empty()
+                || crate::folder::current().hold() != crate::folder::Hold::Free
+                || crate::state::in_flight() != 0
+            {
+                return false;
+            }
+            s.restarting = true;
+            s.life.begin_quit()
+        })
+    }
+
+    /// Rolls back a reserved GPU-fallback exit if spawning the replacement executable failed.
+    pub(crate) fn abort_gpu_fallback_exit() {
+        let mut s = state();
+        s.life.quitting = false;
+        s.restarting = false;
     }
 
     /// Only the silent-page timers and double click come here. Never turn a slow save or a tray hide into a quit.
@@ -1611,8 +1653,12 @@ mod windows {
 
         // All WebView2 calls are dispatched back to the UI thread.
         match action {
-            WinAction::LogOnly
-            | WinAction::Unresponsive
+            WinAction::LogOnly => {
+                if kind == WinKind::GpuProcessExited {
+                    crate::winframes::on_gpu_process_exited(app, now);
+                }
+            }
+            WinAction::Unresponsive
             | WinAction::AlreadyRestarting
             | WinAction::FallbackBrowser(BrowserNoRestart::AlreadyInFallback) => {}
             WinAction::Reload => reload_page(app),
@@ -1673,7 +1719,12 @@ mod windows {
             return;
         }
         let child = std::env::current_exe().and_then(|exe| {
-            std::process::Command::new(exe).args(args).env(WEBVIEW_RESTARTED, std::process::id().to_string()).spawn()
+            let mut cmd = std::process::Command::new(exe);
+            cmd.args(args).env(WEBVIEW_RESTARTED, std::process::id().to_string());
+            if let Some(user_args) = crate::render::win_user_browser_args() {
+                cmd.env(crate::render::WEBVIEW2_ARGS_ENV, user_args);
+            }
+            cmd.spawn()
         });
         match child {
             Ok(_) => {
@@ -1829,6 +1880,10 @@ mod windows {
 
 #[cfg(windows)]
 pub use windows::{prepare, watch_window};
+#[cfg(windows)]
+pub(crate) use windows::{
+    abort_gpu_fallback_exit, current_running_work, exit_failsafe, lifecycle_flags, reserve_gpu_fallback_exit,
+};
 
 #[cfg(test)]
 mod tests {

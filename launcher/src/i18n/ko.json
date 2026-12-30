@@ -4620,6 +4620,7 @@
       "sends": "Kiln이 보내는 정보",
       "drawing": "런처 그리기",
       "drawingHint": "Linux에서 WebKit이 이 창을 그리는 방식입니다. 바꾸면 다음 시작부터 적용됩니다.",
+      "drawingHintWindows": "Windows에서 WebView2가 이 창을 그리는 방식입니다. 바꾸면 다음 시작부터 적용됩니다.",
       "protection": "보호",
       "steam": "Steam 폴더",
       "kilnjson": "Kiln 파일",

@@ -62,6 +62,8 @@ pub mod watch;
 /// The page's web process ending (Linux WebKitGTK and Windows WebView2: recover once, then a native fallback) and a
 /// close that never waits for a dead or silent page (0.2.0-dev.31.13; Windows added later).
 pub mod webproc;
+/// Windows WebView2 frame-stall detection, one-shot controller nudge, and guarded `--disable-gpu` fallback.
+pub mod winframes;
 /// Remembers the desktop window size, position, and maximized state across restarts (`<data>/state/window.json`).
 pub mod window;
 /// (0.2.0-dev.32.35) "Let AI assistants manage Kiln": the launcher's MCP server on 127.0.0.1 and `--mcp`'s stdio bridge.
@@ -440,6 +442,7 @@ pub fn run(program: &'static program::Program) {
             commands::app::app_render_x11_set,
             commands::app::app_render_force_set,
             commands::app::app_render_report,
+            commands::app::app_render_stall,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
             commands::app::app_desktop_set,
@@ -726,9 +729,13 @@ fn panic_to_log() {
 
 fn gated<R: tauri::Runtime>(handler: impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        // the close path's commands always get through: closing never waits for the folder (webproc.rs)
+        // the close path's commands and the Windows frame-stall probe always get through: closing and frame recovery
+        // never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held folder)
         let cmd = invoke.message.command();
-        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd)).then(|| folder::current().command_refusal(cmd)).flatten() {
+        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd) && cmd != "app_render_stall")
+            .then(|| folder::current().command_refusal(cmd))
+            .flatten()
+        {
             invoke.resolver.reject(e);
             return true;
         }

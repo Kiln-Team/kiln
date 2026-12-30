@@ -4790,6 +4790,7 @@
       "sends": "Kiln 发送的数据",
       "drawing": "启动器渲染",
       "drawingHint": "设置 Linux 上 WebKit 渲染启动器窗口的方式。下次启动生效。",
+      "drawingHintWindows": "设置 Windows 上 WebView2 渲染启动器窗口的方式。下次启动生效。",
       "protection": "安全",
       "steam": "Steam 文件夹",
       "kilnjson": "Kiln 配置文件",

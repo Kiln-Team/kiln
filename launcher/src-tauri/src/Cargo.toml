@@ -79,13 +79,16 @@ rustix = "1"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-# webproc.rs: WebView2's ProcessFailed event and runtime version, plus the native fallback dialog and memory reads
-# (the exact crates, versions and features wry and tauri already pull on Windows)
+# webproc.rs and winframes.rs: WebView2's ProcessFailed event, controller probe/nudge, occlusion/cloaking checks,
+# runtime/GPU driver versions, plus the native fallback dialog and memory reads
+# (the exact crates, versions and features tao, wry and tauri already pull on Windows)
 [target.'cfg(target_os = "windows")'.dependencies]
 webview2-com = "0.39"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",
     "Win32_UI_Controls",

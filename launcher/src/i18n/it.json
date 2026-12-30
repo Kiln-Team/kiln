@@ -5545,6 +5545,7 @@
       "sends": "Cosa invia Kiln",
       "drawing": "Disegno del launcher",
       "drawingHint": "Come WebKit disegna questa finestra su Linux. Una modifica vale dal prossimo avvio.",
+      "drawingHintWindows": "Come WebView2 disegna questa finestra su Windows. Una modifica vale dal prossimo avvio.",
       "protection": "Protezione",
       "steam": "Cartelle di Steam",
       "kilnjson": "Il file di Kiln",

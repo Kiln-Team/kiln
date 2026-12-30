@@ -5031,12 +5031,15 @@
       "mcpToken": "Gardé dans un fichier que vous seul pouvez lire. Renouveler : l'ancien jeton cesse de fonctionner aussitôt.",
       "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert.",
       "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
-      "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
+      "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis.",
+      "noGpu": "Pour une fenêtre qui reste noire."
     },
     "groups": {
       "tray": "Zone de notification et notifications",
       "assistants": "Assistants IA",
-      "tabs": "Onglets"
+      "tabs": "Onglets",
+      "drawing": "Affichage du lanceur",
+      "drawingHintWindows": "Comment WebView2 affiche cette fenêtre sous Windows. Un changement s'applique au prochain démarrage."
     },
     "tray": {
       "keep": "Rester dans la zone de notification à la fermeture",

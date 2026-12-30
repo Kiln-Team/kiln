@@ -2186,9 +2186,22 @@ export const appCloseSeen = (asking: boolean) => call<null>("app_close_seen", { 
 export const appCloseUnsaved = (unsaved: boolean) => call<null>("app_close_unsaved", { unsaved });
 /** Visibility alone does not prove painting. Two visible animation frames can confirm a renderer startup. */
 export const appRenderFrame = (painted: boolean, visible: boolean) => call<string | null>("app_render_frame", { painted, visible });
+/** What the Windows frame-stall watch reports (`app_render_stall`, src-tauri/src/winframes.rs). */
+export interface FrameStallReport {
+  stage: "stalled" | "afterNudge";
+  visibilityState: string;
+  pageHidden: boolean;
+  anyFrame: boolean;
+  framesSeen: number;
+  resumed?: boolean;
+}
+export type StallAction = "skip" | "check" | "watch" | "stop";
+
 /** What the page measured about its drawing (shell/renderReport.ts), into launcher.log: at most two lines a start. */
 export const appRenderReport = (report: PageRender) => call<null>("app_render_report", { report });
-/** Settings, "Draw the launcher without the GPU": sets or clears the marker for the next start (Linux). */
+/** Windows WebView2 frame-stall report (shell/frameWatch.ts, src-tauri/src/winframes.rs). */
+export const appRenderStall = (report: FrameStallReport) => call<StallAction>("app_render_stall", { report });
+/** Settings, "Draw the launcher without the GPU": sets or clears the marker for the next start (Linux and Windows). */
 export const appRenderSet = (software: boolean) => call<RenderInfo>("app_render_set", { software });
 /** Settings, "Switch to X11 when drawing is slow on Wayland": on lets the launcher switch by itself, off keeps Wayland (Linux). */
 export const appRenderX11Set = (on: boolean) => call<RenderInfo>("app_render_x11_set", { on });
@@ -3988,7 +4001,7 @@ export const COMMANDS = [
   "report_save", "report_summary", "report_preview", "report_note",
   "data_folder_get", "data_folder_size", "data_folder_check", "data_folder_move", "data_folder_use", "data_folder_reset",
   "data_folder_notice_ack", "data_folder_restart",
-  "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report",
+  "app_started", "app_close_seen", "app_close_unsaved", "app_render_frame", "app_render_set", "app_render_x11_set", "app_render_force_set", "app_render_report", "app_render_stall",
   "updates_check",
   "updates_crucible_install",
   "app_desktop_set",
@@ -4054,6 +4067,8 @@ export interface KilnEvents {
   "kiln://status-feed": StatusFeedSnapshot;
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */
   "kiln://mcp-confirm": (McpAsk & { state: "ask" }) | { state: "gone"; id: string };
+  /** Windows only: wakes the frame-stall watcher immediately after WebView2 `GpuProcessExited` (winframes.rs). */
+  "kiln://render-probe": { afterNudge?: boolean };
 }
 export type KilnEventName = keyof KilnEvents;
 

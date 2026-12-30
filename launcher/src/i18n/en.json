@@ -5782,6 +5782,7 @@
       "sends": "What Kiln sends",
       "drawing": "Drawing the launcher",
       "drawingHint": "How WebKit draws this window on Linux. A change applies at the next start.",
+      "drawingHintWindows": "How WebView2 draws this window on Windows. A change applies at the next start.",
       "protection": "Protection",
       "steam": "Steam folders",
       "kilnjson": "Kiln's file",
