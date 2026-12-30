@@ -64,7 +64,7 @@ namespace DocSnippets.docs_modding_building_input_3
     {
         public async Task Run()
         {
-#line 120 "docs/kiln/modding/building-input.md"
+#line 123 "docs/kiln/modding/building-input.md"
 // on the server (or the host), when your mod's client asks for it; `material` is the item the player chose in your mod
 var catalog = await Content.LoadVoxelMaterialsAsync();
 var chosen = catalog.FirstOrDefault(m => m.PlacingItems.Contains(material));
@@ -82,7 +82,7 @@ namespace DocSnippets.docs_modding_building_input_4
     {
         public async Task Run()
         {
-#line 134 "docs/kiln/modding/building-input.md"
+#line 137 "docs/kiln/modding/building-input.md"
 Blocks.Define("cold-walls", new BuildingMaterialPoolBlock
 {
     Name = "Cold Walls",

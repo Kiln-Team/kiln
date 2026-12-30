@@ -99,6 +99,9 @@ if (!r.Ok) Log.Info(r.Reason!);
   player's own materials come first, then the added ones in the order they were added. What doesn't fit isn't shown;
   kiln.log says so once. `GameInput.AmmoOf(AmmoKinds.BuildingMaterial)` (`RoofMaterial`, `TerrainMaterial`) reads what
   the list shows.
+- **On a server.** The list is in the player's own game, so it works the same for a player who joined one. A dedicated
+  server has no build menu: `Available` is false there, and `Add` throws with that reason.
+- **Overgrowth** has a fourth list, which `BuildMaterials` doesn't change.
 - **Not checked in a real game yet.** Tell us what you see.
 
 ### What the game builds with
