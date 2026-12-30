@@ -260,7 +260,8 @@ void run() {
         check(define_recipe(kA, kR, "Rope", "Wood"), "before: a's pack defines the recipe R");
         kc::nc_packs_end();
         const kc::DefPtr r = recipe(kR);
-        r->info = 0x7300, r->info_version = r->version;
+        r->info = r->published_recipe = 0x7300, r->info_version = r->version;
+        kc::g_ws[KILN_WORLD_CLIENT].listed[r->id] = r->info;
         r->loot_entry = 0, r->loot_version = ~0ull;
         def(kY)->loot_entry = 0x7400, def(kY)->loot_version = def(kY)->version;
     }
@@ -294,6 +295,10 @@ void run() {
           "rollback: Z, taken over, gets b's pack's clone back, with b's rules on it");
     check(r->version == r_version + 2 && r->info == 0x7300 && r->info_version == r->version,
           "rollback: R gets the recipe it had back (built for this version: not built again)");
+    auto& client = kc::g_ws[KILN_WORLD_CLIENT];
+    check(client.previous_menu.at(r->id)->info == 0x7300 && r->published_recipe == 0x7300,
+          "a rejected replacement retains the admitted recipe and its menu");
+    client = {};
     check(y->loot_entry == 0x7400 && y->loot_version == y->version, "rollback: Y gets its random-loot entry back");
     check(!y->seen && !y->orphan, "rollback: Y not seen in this application yet (the packs from before define it again, or it is orphaned)");
     check(z->owner == kB && z->owner_label == "pack b" && z->text == z_text && z->seen, "rollback: Z is b's pack's again, seen in this application");
@@ -514,6 +519,7 @@ void recipe_census() {
         {"guid":"11111111-0000-4000-8000-000000000004","name":"Taken","station":"hand","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000005","name":"Miss","base":"absent","station":"hand","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000006","name":17,"station":"hand"},
+        {"guid":"11111111-0000-4000-8000-000000000008","name":"Two","station":"hand","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000007","name":"Hand","station":"player","inputs":["a"],"outputs":["b"]}
     ]}})";
     uint8_t guid[16]{};

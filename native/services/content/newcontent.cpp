@@ -485,6 +485,43 @@ uintptr_t ws_create(uintptr_t rreg, uint32_t workshop, const rl::Sizes& sizes, s
     return arr;
 }
 
+// Mirror map_put's no-op case even when a fresh WorldState has not seen this registry before.
+void inspect_recipe_id(uintptr_t map, uint32_t id, uintptr_t info, bool ours,
+                       recipe_room::RecipeAdmitInput& admit, uint64_t& other) {
+    MapView m{};
+    if (!map_view(map, &m)) return;
+    bool found = false;
+    const auto slot = map_slot(m, id, &found);
+    if (slot < 0) return;
+    admit.recipes_map_count = m.count;
+    admit.recipes_map_cap = m.cap;
+    if (!found) return;
+    rdv(reinterpret_cast<uintptr_t>(m.values) + slot * 8, other);
+    admit.recipe_id_exists_ours = ours || other == info;
+    admit.recipe_id_exists_foreign = !admit.recipe_id_exists_ours;
+}
+
+// rl::add accepts a pointer already present even in a full list. A replacement only
+// saves a slot if its previous pointer really is there (a visibility layer may hide it).
+bool inspect_recipe_list(const rl::List& list, uintptr_t info, uintptr_t previous, recipe_room::RecipeAdmitInput& admit) {
+    GameListIo io;
+    uint16_t count = 0;
+    admit.workshop_list_checked = false;
+    if (!rl::checks_out(io, list) || !rdv(list.at + list.sizes.count, count) || count > list.sizes.max) return false;
+    admit.workshop_list_checked = true;
+    admit.workshop_list_count = admit.ui_list_count = count;
+    if (!previous && count < admit.workshop_list_max && (!admit.is_client || count < admit.ui_list_max)) return false;
+    for (uint16_t i = 0; i < count; ++i) {
+        uint64_t entry = 0;
+        if (!rdv(list.at + i * 8ull, entry)) continue;
+        if (entry == info || (previous && entry == previous)) {
+            admit.already_listed = true;
+            return entry == previous;
+        }
+    }
+    return false;
+}
+
 // 1 appended, 2 already there, 0 failure; nothing is written to a list that does not check out
 int ws_add(const rl::List& list, uint64_t ptr, std::string* why) {
     GameListIo io;
@@ -1120,6 +1157,7 @@ struct Def {
     std::unordered_map<uintptr_t, CloneRec> clones;
     uintptr_t info = 0;
     uint64_t info_version = ~0ull;
+    uintptr_t published_recipe = 0;  // only an admitted ID can survive owner removal or a later world
     uintptr_t loot_entry = 0;           // its LootableItemInfo (a copy of `like`'s), in the loot map and the rolls
     uint64_t loot_version = ~0ull;
     uint8_t base_guid[16] = {};
@@ -1246,6 +1284,9 @@ struct WorldState {
     std::unordered_map<uint32_t, uintptr_t> items;    // id -> the ItemInfo we put into this world's map
     std::unordered_map<uint32_t, uintptr_t> recipes;  // id -> RecipeInfo in the map
     std::unordered_map<uint32_t, uintptr_t> listed;   // id -> RecipeInfo in its workshop list
+    // Keep the admitted menu while its replacement is pending or refused. Only reloads need a snapshot.
+    std::unordered_map<uint32_t, DefPtr> previous_menu;
+    uint64_t menu_revision = 0;
     std::unordered_map<uint32_t, uint32_t> recipe_ws; // id -> workshop of the listed RecipeInfo
     std::unordered_map<uint32_t, std::vector<uint8_t>> categories;  // input category id -> GUID
     std::set<std::string> logged;                     // failures logged for this world
@@ -2440,8 +2481,11 @@ void own_workshops_sync(WorldState& ws, const std::vector<DefPtr>& defs) {
     if (!wr_view(reg, &m)) return own_workshops_clear();
     std::vector<std::vector<uint8_t>> records;
     std::set<uint32_t> seen;
-    for (const auto& d : defs) {
-        if (d->kind != KILN_CONTENT_RECIPES || d->orphan || !d->menu_workshop || !d->station.starts_with("workshop:") ||
+    for (const auto& current : defs) {
+        if (current->kind != KILN_CONTENT_RECIPES) continue;
+        const auto old = ws.previous_menu.find(current->id);
+        const auto& d = old == ws.previous_menu.end() ? current : old->second;
+        if (d->orphan || !d->menu_workshop || !d->station.starts_with("workshop:") ||
             !ws.listed.count(d->id)) continue;
         const auto it = ws.recipe_ws.find(d->id);
         if (it == ws.recipe_ws.end() || !seen.insert(it->second).second) continue;
@@ -2771,16 +2815,21 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         for (const DefPtr& dp : defs) {
             Def& d = *dp;
             if (d.kind != KILN_CONTENT_RECIPES) continue;
-            if (!d.lab_refuse.empty()) {
+            const auto had = ws.recipes.find(d.id);
+            if (!d.orphan && !d.lab_refuse.empty()) {
                 fail_once(ws, kind, d, d.lab_refuse);
                 continue;
             }
             std::string dependency;
-            if (!registry_dependencies_ready(d, ws, &dependency)) { fail_once(ws, kind, d, dependency); continue; }
+            if (!d.orphan && !registry_dependencies_ready(d, ws, &dependency)) { fail_once(ws, kind, d, dependency); continue; }
             uintptr_t info = 0;
             {
                 std::lock_guard lock(store_mutex());
-                if (d.info && d.info_version == d.version) info = d.info;
+                if (d.orphan) {
+                    // Never make an ID-only entry for a refused recipe, or revive a refused replacement.
+                    info = had != ws.recipes.end() ? had->second : d.published_recipe;
+                    if (!info) continue;
+                } else if (d.info && d.info_version == d.version) info = d.info;
                 else {
                     std::string why;
                     info = build_recipe(d, ws, &why);
@@ -2793,7 +2842,6 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             }
             uint32_t wid = 0;
             rdv(info + L.r_wid, wid);
-            const auto had = ws.recipes.find(d.id);
             const bool need_id_put = (had == ws.recipes.end() || had->second != info);
             auto lit = ws.listed.find(d.id);
             // registry visibility owns list layers; never mutate its compacted view here
@@ -2806,32 +2854,25 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             // ZERO menu reference, and ZERO unlock record behind.
             const rl::Sizes& sizes = list_sizes(ws);
             uint64_t batch = 0;
+            uintptr_t target = 0;
+            bool replace_in_place = same_ws_listed;
             if (need_id_put || (want && !already_listed_same_ptr)) {
                 recipe_room::RecipeAdmitInput admit{};
                 admit.recipe_id = d.id;
                 admit.workshop_id = wid;
-                admit.recipe_id_exists_ours = (had != ws.recipes.end());
-                MapView rm{};
-                if (map_view(ws.rreg + E.recipes_map, &rm)) {
-                    admit.recipes_map_count = rm.count;
-                    admit.recipes_map_cap = rm.cap;
-                    bool found_id = false;
-                    const int64_t rslot = map_slot(rm, d.id, &found_id);
-                    if (found_id && !admit.recipe_id_exists_ours) {
-                        uint64_t other = 0;
-                        if (rslot >= 0) rdv(reinterpret_cast<uintptr_t>(rm.values) + static_cast<uintptr_t>(rslot) * 8u, other);
-                        admit.recipe_id_exists_foreign = true;
-                        char b[96];
-                        std::snprintf(b, sizeof b, "id 0x%08x is taken by recipe %s", d.id,
-                                      read_blob_string(static_cast<uintptr_t>(other) + L.r_dbg).c_str());
-                        fail_once(ws, kind, d, b);
-                        continue;
-                    }
+                uint64_t other = 0;
+                if (!need_id_put) admit.recipe_id_exists_ours = true;
+                else inspect_recipe_id(ws.rreg + E.recipes_map, d.id, info, had != ws.recipes.end(), admit, other);
+                if (admit.recipe_id_exists_foreign) {
+                    char b[96];
+                    std::snprintf(b, sizeof b, "id 0x%08x is taken by recipe %s", d.id,
+                                  read_blob_string(static_cast<uintptr_t>(other) + L.r_dbg).c_str());
+                    fail_once(ws, kind, d, b);
+                    continue;
                 }
                 admit.want_workshop_list = want;
-                admit.already_listed = same_ws_listed;  // same workshop update swaps in place (0 extra slots)
-                const uintptr_t existing_arr = ws_array(ws.rreg, wid, sizes);
-                admit.workshop_exists = (existing_arr != 0);
+                target = want ? ws_array(ws.rreg, wid, sizes) : 0;
+                admit.workshop_exists = target != 0;
                 admit.can_create_workshop = (d.station.rfind("workshop:", 0) == 0);
                 MapView wm{};
                 if (map_view(ws.rreg + N.ws_map, &wm)) {
@@ -2845,14 +2886,9 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 admit.ui_list_max = (g_recipe_room_ops && g_recipe_room_ops->admitted_ui_max)
                                         ? g_recipe_room_ops->admitted_ui_max()
                                         : recipe_room::kStockUiMax;
-                if (existing_arr) {
-                    GameListIo io;
-                    admit.workshop_list_checked = rl::checks_out(io, ws_list(ws.rreg, wid, existing_arr, sizes));
-                    uint16_t cnt = 0;
-                    if (rdv(existing_arr + sizes.count, cnt)) {
-                        admit.workshop_list_count = cnt;
-                        admit.ui_list_count = cnt;
-                    }
+                if (target) {
+                    replace_in_place = inspect_recipe_list(ws_list(ws.rreg, wid, target, sizes), info,
+                                                           same_ws_listed ? lit->second : 0, admit);
                 }
                 const recipe_room::RecipeAdmitResult ar = recipe_room::check_recipe_admission(admit);
                 if (ar.need_workshop_grow && ar.admit) {
@@ -2896,7 +2932,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
             uintptr_t ws_target_arr = 0;
             if (want && !already_listed_same_ptr) {
                 std::string why;
-                uintptr_t arr = ws_array(ws.rreg, wid, sizes);
+                uintptr_t arr = target;
                 if (!arr && d.station.rfind("workshop:", 0) == 0) {
                     arr = ws_create(ws.rreg, wid, sizes, &why, batch);
                     if (!arr) {
@@ -2912,7 +2948,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                     continue;
                 }
                 ws_target_arr = arr;
-                if (same_ws_listed) {
+                if (replace_in_place) {
                     ws_old_ptr = lit->second;
                     if (!ws_swap(ws_list(ws.rreg, wid, arr, sizes), ws_old_ptr, info, &why)) {
                         fail_once(ws, kind, d, why.empty() ? "could not replace recipe in workshop list" : why);
@@ -2959,6 +2995,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::lock_guard store_lock(store_mutex());
                 std::lock_guard lock(g_ui_mu);
                 ws.recipes[d.id] = info;
+                d.published_recipe = info;
                 ++g_export_changes;
                 d.error.clear();
                 if (active) add_kc_entry(KILN_CONTENT_RECIPES, d, info);
@@ -2975,6 +3012,9 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                     LOGW("new content: recipe %s stays in workshop 0x%08x's list: %s", d.name.c_str(), at, why.c_str());
                 std::lock_guard lock(g_ui_mu);
                 ws.listed.erase(lit);
+                ws.recipe_ws.erase(d.id);
+                ws.previous_menu.erase(d.id);
+                ++ws.menu_revision;
                 ++unlisted;
             }
             if (want && !already_listed_same_ptr) {
@@ -2982,6 +3022,8 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::lock_guard lock(g_ui_mu);
                 ws.listed[d.id] = info;
                 ws.recipe_ws[d.id] = wid;
+                ws.previous_menu.erase(d.id);
+                ++ws.menu_revision;
                 ++listed;
             }
         }
@@ -3915,11 +3957,13 @@ void menu_sync(const WorldState& ws) {
     if (!N.menu || !ws.rreg || !ws.ireg) return;
     const uint64_t version = g_version.load();
     std::vector<std::pair<uint32_t, uintptr_t>> listed;
+    uint64_t revision = 0;
     {
         std::lock_guard lock(g_ui_mu);
+        revision = ws.menu_revision;
         for (auto& [id, info] : ws.listed) listed.emplace_back(id, info);
     }
-    const uint64_t key = version ^ (static_cast<uint64_t>(listed.size()) << 48) ^ ws.rreg ^ (ml::version() * 0x9E3779B97F4A7C15ull);
+    const uint64_t key = version ^ (revision << 17) ^ (static_cast<uint64_t>(listed.size()) << 48) ^ ws.rreg ^ (ml::version() * 0x9E3779B97F4A7C15ull);
     if (key == g_menu_done) return;
     uintptr_t app = 0, cfg = 0;
     if (!rdv(N.ui_app, app) || !app || !rdv(app + N.app_config, cfg) || !cfg) return;  // UI not up yet: retry later
@@ -3980,7 +4024,9 @@ void menu_sync(const WorldState& ws) {
         {
             const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only; Post lands what waits
             std::lock_guard lock(store_mutex());
-            if (const auto* defs = g_index.with_id(KILN_CONTENT_RECIPES, id)) def = defs->back();
+            std::lock_guard ui_lock(g_ui_mu);
+            if (const auto it = ws.previous_menu.find(id); it != ws.previous_menu.end()) def = it->second;
+            else if (const auto* defs = g_index.with_id(KILN_CONTENT_RECIPES, id)) def = defs->back();
         }
         // the menu it shows in: its own workshop's, or the one its definition names (a workshop of its own that opens another's menu)
         uint32_t wid = 0;
@@ -8832,13 +8878,14 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
         uint32_t id;
         std::string guid, name, base, station, mod;
         bool pack;
+        uint32_t menu;
     };
     std::vector<Staged> staged;
     {
         std::lock_guard lock(store_mutex());
         for (const auto& d : g_defs)
             if (d->kind == KILN_CONTENT_RECIPES && !d->orphan)
-                staged.push_back({d->id, d->guid_s, d->name, d->base, d->station, def_mod(*d), d->pack});
+                staged.push_back({d->id, d->guid_s, d->name, d->base, d->station, def_mod(*d), d->pack, d->menu_workshop});
     }
     for (const auto& file : packs) {
         std::ifstream stream(std::filesystem::path(std::u8string(file.path.begin(), file.path.end())), std::ios::binary);
@@ -8851,7 +8898,7 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
             Def d;
             if (!item.is_object() || definition_fields(KILN_CONTENT_RECIPES, item, &d, true,
                     [](const std::string&) { return KILN_ERR_INVALID_ARGUMENT; }) != KILN_OK) continue;
-            staged.push_back({d.id, d.guid_s, d.name, d.base, d.station, file.mod, true});
+            staged.push_back({d.id, d.guid_s, d.name, d.base, d.station, file.mod, true, d.menu_workshop});
         }
     }
 
@@ -8872,9 +8919,12 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
         }
         return true;
     };
+    std::unordered_map<std::string, uint32_t> named;
     std::unordered_map<uint32_t, std::pair<const Staged*, size_t>> published;
     for (const auto& d : staged) {
         const auto prior = published.find(d.id);
+        const auto name = lower(d.name);
+        if (const auto n = named.find(name); n != named.end() && n->second != d.id) continue;
         if (prior == published.end()) {
             if (ids.contains(d.id)) continue;  // map_put refuses an ID belonging to a game recipe
         } else if (!d.pack || !prior->second.first->pack || prior->second.first->guid != d.guid) {
@@ -8886,7 +8936,7 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
             uint8_t guid[16];
             if (!guid_parse(lower(d.station.substr(9)), guid)) continue;
             wid = fnv1a(guid, 16);
-            workshops.push_back({wid, true, d.mod, false});
+            if (d.menu) workshops.push_back({wid, true, d.mod, false});  // wr_add requires a menu template
         } else if (hex_id(d.station)) {
             wid = static_cast<uint32_t>(std::strtoul(d.station.c_str() + 2, nullptr, 16));
         } else if (lower(d.station) == "hand" || lower(d.station) == "player") {
@@ -8897,6 +8947,7 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
         size_t index = recipes.size();
         if (prior != published.end()) {
             index = prior->second.second;
+            named.erase(lower(prior->second.first->name));
             names.erase(lower(prior->second.first->name));
         } else {
             recipes.emplace_back();
@@ -8904,7 +8955,8 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
         recipes[index] = {d.id, wid, d.mod, false};
         published[d.id] = {&d, index};
         ids[d.id] = wid;
-        names[lower(d.name)] = wid;
+        named[name] = d.id;
+        names[name] = wid;
     }
 }
 
@@ -9028,6 +9080,13 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
                 d->owner = owner;
                 const std::string was = cur->name;
                 d->at = cur->at;
+                if (kind == KILN_CONTENT_RECIPES) {
+                    d->published_recipe = cur->published_recipe;
+                    auto& ws = g_ws[KILN_WORLD_CLIENT];
+                    std::lock_guard ui_lock(g_ui_mu);
+                    if (ws.listed.contains(cur->id) && !ws.previous_menu.contains(cur->id))
+                        ws.previous_menu.emplace(cur->id, std::make_shared<Def>(*cur));
+                }
                 *cur = std::move(*d);
                 g_index.rename(cur, was);
                 cur->clones.clear();

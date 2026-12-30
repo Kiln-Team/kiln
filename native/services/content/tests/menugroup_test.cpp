@@ -1307,6 +1307,30 @@ void recipe_lists() {
 
     bool unreadable = false;
     check(kc::first_recipe_of(ws, kTwo, &unreadable) == entry(1, 0) && !unreadable, "a workshop's first recipe");
+    {
+        // Re-entering an existing game registry with a fresh WorldState must be idempotent.
+        kc::recipe_room::RecipeAdmitInput a{};
+        a.workshop_exists = true;
+        a.workshop_list_max = a.ui_list_max = 700;
+        a.is_client = true;
+        uint64_t other = 0;
+        kc::inspect_recipe_id(ws.rreg + kc::E.recipes_map, keys[5], values[5], false, a, other);
+        const auto list = kc::ws_list(ws.rreg, kBig, first_list, sizes);
+        const bool swap = kc::inspect_recipe_list(list, values[5], 0, a);
+        check(a.recipe_id_exists_ours && a.already_listed && !swap && kc::recipe_room::check_recipe_admission(a).admit,
+              "a repeated pointer needs no room in a full recipe map or list");
+        kc::inspect_recipe_id(ws.rreg + kc::E.recipes_map, keys[5], values[6], false, a, other);
+        check(a.recipe_id_exists_foreign && other == values[5] && !kc::recipe_room::check_recipe_admission(a).admit,
+              "the same ID pointing at a different game recipe stays occupied");
+        a = {};
+        a.workshop_exists = a.recipe_id_exists_ours = true;
+        a.workshop_list_max = 700;
+        check(kc::inspect_recipe_list(list, values[701], values[5], a) && kc::recipe_room::check_recipe_admission(a).admit,
+              "replacing a listed recipe keeps its slot even in a full list");
+        a.already_listed = false;
+        check(!kc::inspect_recipe_list(list, values[701], values[702], a) && !kc::recipe_room::check_recipe_admission(a).admit,
+              "an absent pointer cannot supply a replacement slot");
+    }
     const uintptr_t two = kc::ws_array(ws.rreg, kTwo, sizes);
     check(two == first_list + kStride, "the second list lies the longer stride on");
     std::string why;
