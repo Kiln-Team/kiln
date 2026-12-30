@@ -403,11 +403,22 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         r.follow = p.follow();
         r.mode = q.profile.rotation_mode;
         r.commit_ns = now;
+        r.blend_in_ms = q.blend_in_ms;
         r.from = !natural_had_override ? natural : r.follow ? last_view() : last_out_;
         r.from_held = natural_had_override ? last_held_ : 0;
         r.from_opened = natural_had_override && last_opened_;
         // a Preserve update of the same lease with the same target and rotation mode keeps the heading it had
-        if (p.update && !p.restart && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode) r.heading = run_active_.heading;
+        if (p.update && !p.restart && run_active_.lease == p.lease && run_active_.follow == r.follow && run_active_.mode == r.mode) {
+            r.heading = run_active_.heading;
+            // A mod that turns a FIXED_WORLD view sends the next turn before the last blend is over, once a client step.
+            // An eased blend would start from a standstill each time, and its first frame would not turn at all: with
+            // more frames than steps the view stutters. So it goes on evenly, from the time of the last frame. A blend
+            // that nothing interrupts keeps its curve.
+            const int64_t since = now - last_frame_ns_;
+            const bool interrupts = static_cast<double>(last_frame_ns_ - run_active_.commit_ns) / 1e6 < run_active_.blend_in_ms;
+            r.glides = r.follow && r.mode == KILN_CAMERA_FIXED_WORLD && q.blend_in_ms && interrupts && natural_had_override && since > 0 && since <= 100'000'000;
+            if (r.glides) r.commit_ns = last_frame_ns_;
+        }
     }
     int64_t t0 = p.first_ns.load(std::memory_order_acquire);
     if (!t0) t0 = p.restart || !p.t0_ns ? now : p.t0_ns;
@@ -529,7 +540,8 @@ LocalBackend::Eval LocalBackend::evaluate(Plan& p, Run& run, const View& natural
         a = pushed(a);
         if (q.lens_source == KILN_CAMERA_LENS_CONSTANT) a.fov = radians(q.fov_y_degrees);
         if (p.opens()) a.fov = std::clamp(a.fov + radians(out->motion.degrees), radians(1), radians(179));
-        const double in_w = blend_in_weight(static_cast<double>(now - r.commit_ns) / 1e6, q.blend_in_ms);
+        const double since_ms = static_cast<double>(now - r.commit_ns) / 1e6;
+        const double in_w = r.glides ? clamp01(since_ms / q.blend_in_ms) : blend_in_weight(since_ms, q.blend_in_ms);
         const double out_w = blend_out_weight(elapsed, q.duration_ms, q.blend_out_ms);
         View in = mix(r.from, a, in_w);
         // then the way from there to the camera. The game's own view keeps clear by itself.
@@ -761,6 +773,7 @@ void LocalBackend::on_select(const Renderer& r, uint64_t selection, float* fov) 
     }
     frames_->expect(selection, ex);
     last_out_ = out.view;
+    last_frame_ns_ = now;
     last_hold_ = out.hold;
     last_held_ = out.held;
     last_opened_ = out.opened;
