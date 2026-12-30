@@ -159,16 +159,28 @@ internal static unsafe class ServerCookPreflight
                     c.Package is not null ? c.SourcePath : null, shipsCooked, kilnDep, runtimeKilnVersion, gameBuild, cookedState, c.Package);
                 if (inspection.Kind == ServerCookKind.ClientOnly) { clientOnly++; continue; }
                 if (inspection.DueJob is not { } job) continue;
-                locks.Acquire(folder);
-                transaction.CheckLocation();
+                if (job.Reason != ServerCookReason.RecipeUnreadable)
+                {
+                    locks.Acquire(folder);
+                    transaction.CheckLocation();
+                }
                 due.Add(job);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
             {
                 if (recovering)
+                {
                     Report(m.Id, $"Cook recovery failed. Kept the journal for the next start. {e.Message} Check write access and free space, then restart.");
-                else
+                }
+                else if (cookedState.Mods.TryGetValue(m.Id, out var good) && good.Ok && good.GameBuild == gameBuild &&
+                    ServerCookHash.CheckReceipts(gameDir, folder) is { Listed: > 0, Intact: true })
+                {
                     ReportLine(m.Id, $"cook: {m.Id} stays enabled. Cannot prepare its cook. {e.Message} Check read/write access and free space, then restart.");
+                }
+                else
+                {
+                    Report(m.Id, $"Cannot prepare its cook. {e.Message} Check write access and free space, then restart.");
+                }
             }
         }
         if (due.Count == 0) return Done();

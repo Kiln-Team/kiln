@@ -1965,6 +1965,17 @@ public sealed class ServerCookTests : IDisposable
         var (game, _, mods, data, config, _) = MakeServer("prep-unreadable");
         var mod = WriteMod(mods, "locked");
         var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var cooked = Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName;
+        File.WriteAllText(Path.Combine(cooked, "ok.bin"), "ok");
+        var build = ServerCookHash.GameBuild(game);
+        ServerCookHash.RecordCookedMod(game, "locked", new() { Ok = true, Files = true, Identity = "kdh1:prior", GameBuild = build, Kiln = "1.0.0" });
+        var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+        File.WriteAllText(Path.Combine(receipts, "444444444444444444444444.json"), JsonSerializer.Serialize(new
+        {
+            format = 1, mod, tool = "impact", recipe = "assets/cook.json",
+            files = new Dictionary<string, string> { ["cooked/ok.bin"] = ServerCookHash.Sha256Hex("ok"u8) },
+        }));
+
         var target = Path.Combine(_root, "outside-cook.json");
         File.WriteAllText(target, """{"tool":"impact"}""");
         var link = Path.Combine(assets, "cook.json");

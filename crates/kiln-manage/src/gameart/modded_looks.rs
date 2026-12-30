@@ -1754,7 +1754,7 @@ mod tests {
         let sets = bone_set_models(&tree);
         assert_eq!(sets.get("mane_set").map(String::as_str), Some("models/mane.glb"));
         let models = named_models(&tree);
-        assert!(models.iter().any(|(name, _, _, bones, _)| name == "mount" && bones.as_deref() == Some(Some("mane_set"))));
+        assert!(models.iter().any(|(name, _, _, bones, _)| name == "mount" && bones.as_ref().and_then(Option::as_deref) == Some("mane_set")));
         let _ = std::fs::remove_dir_all(&root);
     }
 }
