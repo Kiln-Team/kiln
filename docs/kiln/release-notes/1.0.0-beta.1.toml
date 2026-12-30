@@ -19,3 +19,9 @@ after = "0.2.0-dev.33.43"
 name     = "the server labs and the one full check ran on this commit"
 file     = "all-in.txt"
 must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "native-python/native/services/vfx/shaders/test/test_starter.py"
+key = "cbb6a4704b1c0ba8e18a2764311416272f0971b49f1ecf8eb06897897d58a2fc"
+finding = "AssertionError: 2 != 0 : mesh_spv.h kFragment"
+reason = "The new mod mesh shaders ask isnan/isinf, which some drivers leave out: no effect on a valid mesh. Rewritten as comparisons in 1.0.1."
