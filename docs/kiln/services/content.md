@@ -819,6 +819,11 @@ public override void OnLoad()   // register early: the registries take them when
   ```
 
 ### New marks (since 0.2.0-dev.32.3)
+**Large recipe menus.** On qualified clients the two menu tables should grow together above 2,700 distinct
+recipe IDs. Kiln counts the served registry and staged recipes at startup. A recipe added during play that crosses
+the limit should wait for the next client step if the tables still need room. The separate limits for recipe IDs,
+workshops and lists still apply.
+
 **A mod's recipes clear their "new" mark like the game's own.** The game's crafting menus put a yellow mark on a recipe
 until the player hovers it, and the same goes for the recipe's tab and the journal's recipe book. The hover writes flag 0
 of the player's knowledge of the recipe's id, and the mark reads that flag. The game keeps the flag only for ids in the

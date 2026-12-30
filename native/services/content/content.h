@@ -927,6 +927,9 @@ struct RecipeRoomOps {
     bool (*can_grow_workshop_map)() = nullptr;
     bool (*grow_workshop_map)(uintptr_t map_addr, int64_t stride, int64_t count, int64_t max, uint64_t batch_add,
                               std::string* why) = nullptr;
+    // Only Pre can change existing headers. An early bind can use already patched constructors.
+    bool (*enable_recipe_maps)(uintptr_t world, uint32_t demand, uint32_t mods, bool pre) = nullptr;
+    void (*note_recipe_count)(uint32_t count, uint32_t mods, bool ready) = nullptr;
     void (*note_construction_started)() = nullptr;
     void (*note_runtime_overflow)(uint32_t wid, uint64_t list_need, uint64_t ws_need) = nullptr;
 };

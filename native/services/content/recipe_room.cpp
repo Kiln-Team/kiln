@@ -132,6 +132,23 @@ bool collect_ui_recipe_map_sites(Code& code, std::vector<PatchSite>* out, bool* 
         if (missing) *missing = "content/UiPlayDataInitRecipeSeenSite instructions";
         return false;
     }
+    // A loader can redirect the call without changing the request or the growth flag.
+    auto calls = [&](uintptr_t site, const char* name, uintptr_t& ctor) {
+        int32_t rel = 0;
+        // kiln-game-value: sigdb UiPlayDataInitRecipeStateSite and RecipeSeenSite rel32, bytes 20..23
+        return code.symbol(name, &ctor) && ctor && code.read_bytes(site + 20, &rel, sizeof rel) &&
+               site + 24 + static_cast<intptr_t>(rel) == ctor;
+    };
+    uintptr_t state_ctor = 0, seen_ctor = 0;
+    if (!calls(state_site, "content/UiRecipeStateMapCreate", state_ctor) ||
+        !calls(seen_site, "content/UiRecipeSeenMapCreate", seen_ctor) ||
+        // kiln-game-value: sigdb @content/UiRecipeStateMapCreate.grow on all seven clients
+        !matches_bytes(code, state_ctor + 338, {0x45,0x84,0xff,0x74,0x0a,0xd1,0xed,0x89,0x6f,0x50,0x48,0x89,0x37}) ||
+        // kiln-game-value: sigdb @content/UiRecipeSeenMapCreate.grow on all seven clients
+        !matches_bytes(code, seen_ctor + 342, {0x45,0x84,0xff,0x74,0x0c,0x41,0xd1,0xee,0x44,0x89,0x77,0x50,0x48,0x89,0x37})) {
+        if (missing) *missing = "UI recipe map constructors";
+        return false;
+    }
     uint32_t state_req = 0, seen_req = 0;
     // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, mov r8d imm32 at +15
     if (!code.read_bytes(state_site + 15, &state_req, sizeof state_req) ||
@@ -872,15 +889,14 @@ PlanResult compute_plan(const PlanInput& in) {
                        std::to_string(kMaxUiRecipeMapMax);
             return r;
         }
-        chosen_recipe_buckets = hsr.buckets;
-        chosen_recipe_admissible = hsr.admissible;
-        trimmed = trimmed || hsr.trimmed_headroom;
-
         uint64_t live_buckets = kStockUiRecipeMapBuckets;
         while (live_buckets / 2u < recipe_demand && live_buckets < kMaxUiRecipeMapMax * 2u) {
             // kiln-game-value: kept: client find_or_insert grows 4x below 0x20000 buckets, then 2x (7 archived clients)
             live_buckets = live_buckets < 0x20000u ? live_buckets * 4u : live_buckets * 2u;
         }
+        // Only the allowGrow bit changes. The game doesn't allocate the planner's 12.5% margin.
+        chosen_recipe_buckets = live_buckets;
+        chosen_recipe_admissible = live_buckets / 2;
         if (live_buckets > kStockUiRecipeMapBuckets) {
             const uint64_t added = live_buckets - kStockUiRecipeMapBuckets;
             // Both maps combined: (4B key + 1B val + 1/8B bit) + (4B key + 2B val + 1/8B bit) = 11.25 B/bucket.

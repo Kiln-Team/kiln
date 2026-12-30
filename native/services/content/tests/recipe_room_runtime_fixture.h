@@ -24,6 +24,8 @@ struct Archive {
 unsigned hooks_live = 0, allocations = 0, prepared = 0, committed = 0, cancelled = 0, observations = 0;
 unsigned reject = 0, extra = 0, extra_workshops = 0, spread_recipes = 0;
 bool unknown = false;
+unsigned reject_prepare = 0;
+std::vector<uint32_t> served;
 std::string str(KilnStr name) { return {name.ptr, name.len}; }
 // Keep differences between synthetic instruction addresses and the host hand buffer in rel32 range.
 uintptr_t base() { return reinterpret_cast<uintptr_t>(hand) + 0x10000; }
@@ -34,6 +36,7 @@ void setup() {
     api.size = sizeof api;
     api.side = []() -> uint32_t { return KILN_SIDE_CLIENT; };
     api.feature = [](KilnStr) { return true; };
+    api.singleton = [](uintptr_t world, KilnStr name) -> uintptr_t { return str(name) == "G38UiPlayData" ? world : 0; };
     api.service = [](KilnStr name, uint32_t) -> const void* {
         if (str(name) == KILN_HOOKS_SERVICE) return &hooks;
         if (str(name) == KILN_ASSETS_SERVICE) return &assets;
@@ -72,6 +75,11 @@ void setup() {
         return cap ? KILN_OK : KILN_ERR_BUFFER_TOO_SMALL;
     };
     assets.resource_data = [](const KilnAssetKey*, const void** ptr, size_t* len) -> KilnResult {
+        if (!served.empty()) {
+            *ptr = served.data();
+            *len = served.size() * sizeof(uint32_t);
+            return KILN_OK;
+        }
         *ptr = &archive;
         *len = unknown ? 4 : sizeof archive;
         return KILN_OK;
@@ -195,19 +203,21 @@ void use_real_limits() {
     engine->set_meta(meta);
     prepared = committed = cancelled = observations = 0;
     limits.prepare = [](const KilnLimitPrepareRequest* r, KilnLimitPrepareReply* out) -> KilnResult {
+        if (++prepared == reject_prepare) return KILN_ERR_INVALID_ARGUMENT;
         const KilnResult rc = engine->prepare(r, out);
-        const bool ok = rc == KILN_OK && out->admitted && out->ticket && out->proposed_capacity == r->max_capacity;
+        const bool ok = rc == KILN_OK && out->admitted && out->ticket && out->proposed_capacity <= r->max_capacity && out->proposed_capacity >= r->game_used + r->requested_add;
         if (!ok)
             std::printf("  %s: rc %d admitted %u proposed %llu of %llu: %s\n", str(r->key).c_str(), int(rc),
                         unsigned(out->admitted), static_cast<unsigned long long>(out->proposed_capacity),
                         static_cast<unsigned long long>(r->max_capacity), out->reason);
-        check(ok, "the real limits service reserves exactly the planned size");
-        ++prepared;
+        check(ok, "real limits proposal fits the native growth step");
         return rc;
     };
     limits.commit = [](const KilnLimitCommit* cm, uint64_t* rev) -> KilnResult {
-        check(engine->commit(cm, rev) == KILN_OK, "the real limits service accepts the size that was built");
-        return ++committed == reject ? KILN_ERR_INVALID_ARGUMENT : KILN_OK;
+        if (++committed == reject) return KILN_ERR_INVALID_ARGUMENT;
+        const auto rc = engine->commit(cm, rev);
+        check(rc == KILN_OK, "the real limits service accepts the size that was built");
+        return rc;
     };
     limits.cancel = [](KilnOwner o, uint64_t ticket, uint32_t code, KilnStr why) -> KilnResult {
         ++cancelled;
@@ -243,13 +253,15 @@ void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original)
              {0, 0, 2699, 0},  // 2,700 total -> Stock (zero patches, zero prepares)
              {0, 0, 2700, 2},  // 2,701 total -> UI recipe state & seen maps only (4,096)
              {0, 0, 2758, 2},  // 2,759 total (observed player start) -> UI recipe state & seen maps only (4,096)
-             {0, 0, 4095, 2},  // 4,096 total -> UI recipe state & seen maps only (8,192)
-             {0, 0, 4096, 2},  // 4,097 total -> UI recipe state & seen maps only (8,192)
-             {0, 0, 5999, 2},  // 6,000 total -> UI recipe state & seen maps only (8,192)
+             {0, 0, 4095, 2},  // 4,096 total -> UI recipe state & seen maps only (4,096)
+             {0, 0, 4096, 2},  // 4,097 total -> UI recipe state & seen maps only (16,384)
+             {0, 0, 5999, 2},  // 6,000 total -> UI recipe state & seen maps only (16,384)
              // Combined with more workshops (> 64) and longer lists (> 512):
              // archive (wid 0) + spread (20 wids) + extra_workshops (disjoint wids 1001..): total wids = 21 + workshops.
              {0, 44, 2656, 3},    // 2,701 total, 65 workshops, lists <= 512 -> workshops + 2 UI recipe maps
              {512, 0, 2188, 4},   // 2,701 total, 21 workshops, list 513 -> ws list + ui list + 2 UI recipe maps
+             {512, 44, 2142, 3},  // 2,699, only workshops and lists
+             {512, 44, 2143, 3},  // 2,700, only workshops and lists
              {512, 44, 2144, 5},  // 2,701 total, 65 workshops, list 513 -> all 5 rows
              {512, 44, 3539, 5},  // 4,096 total, 65 workshops, list 513 -> all 5 rows
              {512, 44, 3540, 5},  // 4,097 total, 65 workshops, list 513 -> all 5 rows
@@ -273,6 +285,13 @@ void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original)
         // Test refusal at EVERY step 1..c.rows for the new UI recipe map cases, and last step for legacy cases.
         const unsigned first_reject = c.spread ? 1u : c.rows;
         for (unsigned step = first_reject; step <= c.rows; ++step) {
+            use_real_limits();
+            reject_prepare = step;
+            reject = 0;
+            on_resources_ready(nullptr);
+            check(prepared == step && cancelled == step - 1 && !committed && !hooks_live && image.mem == original,
+                  "failed reservation cancels every earlier ticket before any code changes");
+            reject_prepare = 0;
             use_real_limits();
             reject = step;
             on_resources_ready(nullptr);
@@ -331,7 +350,7 @@ void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original)
         on_resources_ready(nullptr);
         check(prepared == 5 && committed == 5 && hooks_live == 1 && image.mem != original &&
                   g_installed.load() && g_tx_state.sites.size() == 87 &&
-                  room("recipes.ui.state") == 8192 && room("recipes.ui.seen") == 8192 &&
+                  room("recipes.ui.state") == 16384 && room("recipes.ui.seen") == 16384 &&
                   room("recipes.workshops") == 128 && room("recipes.workshop.0") == 578,
               "6,000 recipes with workshops and lists commits all 5 rows and 87 sites together");
         g_uru_done_hook.revoke();
@@ -347,6 +366,72 @@ void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original)
     extra_workshops = 64;
     spread_recipes = 0;
     allocations = 0;
+}
+
+void served_and_late(const std::vector<uint8_t>& original) {
+    extra = extra_workshops = spread_recipes = reject = 0;
+    // EML's served array alone, including one repeated ID. The workshop lists still fit.
+    for (unsigned distinct : {2700u, 2701u, 2650u}) {
+        served = {8, distinct + 1};
+        for (unsigned i = 0; i <= distinct; ++i) {
+            served.push_back(i % distinct + 1);
+            served.push_back(i % 20);
+        }
+        use_real_limits();
+        on_resources_ready(nullptr);
+        if (distinct > 2700) {
+            check(committed == 2 && g_installed.load() && room("recipes.ui.seen") == 4096, "served IDs alone grow both");
+            LiveCode code(&api, 1);
+            check(restore_transaction(code, g_tx_state), "restore served pair");
+            g_installed.store(false);
+        } else check(!prepared && image.mem == original, "duplicate archive rows do not grow UI maps");
+    }
+    served.clear();
+    struct Ui {
+        uint8_t prefix[0x2188]{};
+        MapHeader seen{}, state{};
+    } ui;
+    static_assert(offsetof(Ui, state) == 0x21e0);
+    for (auto* map : {&ui.seen, &ui.state}) {
+        map->capacity = 8192;
+        map->threshold = 2700;
+        map->count = 2650;
+        map->keys = 1;
+        map->bits = 2;
+        map->values = 3;
+        map->bit_allocator = map->key_allocator = map->value_allocator = 4;
+        map->key_bytes = 8192 * 4;
+        map->value_bytes = map == &ui.seen ? 16384 : 8192;
+    }
+    const auto stock = ui;
+    const auto w = reinterpret_cast<uintptr_t>(&ui);
+    check(!rt_enable_recipe_maps(w, 2701, 51, false) && !prepared, "non-Pre defers without writes");
+    g_ui_recipe_maps_qualified = false;
+    check(!rt_enable_recipe_maps(w, 2701, 51, true) && !prepared, "unqualified client cannot modify live data");
+    g_ui_recipe_maps_qualified = true;
+    ui.seen.threshold = 2800;
+    check(!rt_enable_recipe_maps(w, 2701, 51, true) && !ui.state.allocator && ui.seen.threshold == 2800,
+          "foreign seen header leaves state alone");
+    ui = stock;
+    for (reject = 1; reject <= 2; ++reject) {
+        use_real_limits();
+        check(!rt_enable_recipe_maps(w, 2701, 51, true) && cancelled == 3 - reject &&
+                  !std::memcmp(&ui, &stock, sizeof ui), "either live commit refusal restores both headers");
+    }
+    reject = 0;
+    use_real_limits();
+    for (unsigned world = 0; world < 2; ++world) {
+        ui = stock;
+        for (unsigned added = 1; added <= 100; ++added) {
+            if (2650 + added == 2701) check(rt_enable_recipe_maps(w, 2701, added, true), "late crossing grows both");
+            if (added <= 50) check(!std::memcmp(&ui, &stock, sizeof ui), "through 2700 the live pair stays stock");
+        }
+        rt_note_recipe_count(2750, 100, true);
+        check(ui.state.allocator == 4 && ui.seen.allocator == 4 && ui.state.threshold == 4096 &&
+                  ui.seen.threshold == 4096 && ui.state.count == 2650 && ui.seen.count == 2650 &&
+                  room("recipes.ui.state") == 4096 && room("recipes.ui.seen") == 4096 &&
+                  image.mem == original && !hooks_live, "each world's pair grows without code edits or moving buckets");
+    }
 }
 
 void run() {
@@ -379,6 +464,7 @@ void run() {
                   !hooks_live && image.mem == original && rt_admitted_ui_max() == 512,
               "a rejection at any commit restores instructions, hand hook and published capacity");
     }
+    served_and_late(original);
     real_limits_accept_every_planned_size(original);
     use_real_limits();
     on_resources_ready(nullptr);

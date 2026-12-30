@@ -78,6 +78,8 @@ UI_CONSTS = {
 }
 
 UI_RECIPE_MAP_CONSTS = {
+    "content/ui.recipe_state_map": 0x21e0,
+    "content/ui.recipe_seen_map": 0x2188,
     "content/ui.recipe_state_init_req": 2700,
     "content/ui.recipe_seen_init_req": 2700,
 }
@@ -217,7 +219,7 @@ def compare_build_record(side, sha, syms, consts, feats, full_doc):
 
 def exercise_layouts(program, img, syms, side, steam):
     # Feed bytes as data, never a game file path. Run all four plans through the actual C++ writer.
-    payload = "".join(f"{name} {at} {img.img[at:at+80].hex()}\n" for name, sym in syms.items()
+    payload = "".join(f"{name} {at} {img.img[at:at+400].hex()}\n" for name, sym in syms.items()
                       if name.startswith("content/") for at in [sym["rva"]])
     proc = subprocess.run([program, side], input=payload, text=True, stdout=subprocess.PIPE, check=True)
     written = {int(addr) for addr in proc.stdout.split()}
@@ -314,6 +316,33 @@ def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records, la
         check(bytes(img.text).count(sn_bytes) == 1, f"client {steam}: RecipeSeenSite unique in .text")
         check(syms["content/UiRecipeStateMapCreate"]["rva"] != syms["content/UiRecipeSeenMapCreate"]["rva"],
               f"client {steam}: state and seen constructors are distinct functions")
+
+        # The live verifier checks the branch at the exact offset, not just anywhere in the constructor.
+        for site, name, off, grow in (
+                (st_site, "State", 338, "45 84 ff 74 0a d1 ed 89 6f 50 48 89 37"),
+                (sn_site, "Seen", 342, "45 84 ff 74 0c 41 d1 ee 44 89 77 50 48 89 37")):
+            ctor = syms[f"content/UiRecipe{name}MapCreate"]["rva"]
+            check(site + 24 + struct.unpack_from("<i", img.img, site + 20)[0] == ctor and
+                  img.img.startswith(bytes.fromhex(grow), ctor + off), f"client {steam}: {name} live probe")
+        # The two unlocked-recipe writes find a slot using the same state helper. Pin the rehash
+        # and migration paths, including the value width and post-call reloads in both helpers.
+        def call(at):
+            check(img.img[at] == 0xe8, f"client {steam}: expected call at {at:#x}")
+            return at + 5 + struct.unpack_from("<i", img.img, at + 1)[0]
+
+        update = syms["content/UnlockedRecipeUpdate"]["rva"]
+        state = call(update + 0x2c7)
+        check(call(update + 0x3f7) == state, f"client {steam}: both state inserts")
+        seen = call(call(update + 0x210) + 0x87)
+        for helper, migration, copy in ((state, state + 0x74e, "41 0f b6 0c 0c 88 0c 10"),
+                                        (seen, state + 0xd5e, "0f b7 0c 69 66 89 0c 42")):
+            grow = call(helper + 0xb5)
+            check(img.img.startswith(bytes.fromhex("48 8b 11 48 85 d2 75 0e"), grow + 23) and
+                  img.img.startswith(bytes.fromhex("4c 8b 4f 10 84 c0"), helper + 0xba),
+                  f"client {steam}: grow uses the saved allocator, then reloads capacity")
+            check(call(migration) == helper and
+                  img.img.startswith(bytes.fromhex("48 8b 4b 40 4c 8b c8 48 8b 56 40 " + copy), migration + 5),
+                  f"client {steam}: migration copies corresponding value after insert")
 
         # Full .text sweep: ZERO unaccounted imul r64, r64, 0x818!
         expected_ui_imuls = {syms[name]["rva"] + off for name, off in UI_STRIDE_SYMS}

@@ -352,6 +352,22 @@
         }
       ]
     },
+    "@content/UiRecipeState.offset": {
+      "find": [
+        {
+          "scope": { "symbol": "content/UnlockedRecipeUpdate", "size": 512 },
+          "pattern": "48 8B 7D C0 45 33 FF 48 81 C7 {content/ui.recipe_state_map:d32} 49 BE"
+        }
+      ]
+    },
+    "@content/UiRecipeSeen.offset": {
+      "find": [
+        {
+          "scope": { "symbol": "content/UnlockedRecipeUpdate", "size": 512 },
+          "pattern": "4D 8D 4D 50 48 81 C2 {content/ui.recipe_seen_map:d32} 4C 89 B5"
+        }
+      ]
+    },
     "content/UiPlayDataInitRecipeStateSite": {
       "comment": "G38UiPlayData initializer: creates the recipe state map (+0x23d0 relative to enclosing struct, G38UiPlayData+0x21e0, HashMap<u32, u8>) with stock xor r9d,r9d (growth OFF) and request 2700 (0xa8c). Matches uniquely on all 7 clients, absent on all 6 servers.",
       "find": [
@@ -714,6 +730,8 @@
     "content/ui.unlocked_unread": { "min_votes": 1 },
     "content/ui.unlocked_max": { "min_votes": 1 },
     "content/ui.map_init_req": { "min_votes": 2 },
+    "content/ui.recipe_state_map": { "min_votes": 1 },
+    "content/ui.recipe_seen_map": { "min_votes": 1 },
     "content/ui.recipe_state_init_req": { "min_votes": 1 },
     "content/ui.recipe_seen_init_req": { "min_votes": 1 }
   },
@@ -1236,6 +1254,9 @@
     "content.recipe_ui_state_maps": {
       "comment": "Client UiPlayDataInit recipe state map (G38UiPlayData+0x21e0, LIMITS.md row 249, recipes.ui.state) and recipe unlock-seen tracker (G38UiPlayData+0x2188, LIMITS.md row 250, recipes.ui.seen): stock xor r9d,r9d growth-off sites with 2,700 request and constructor growth branches.",
       "symbols": [
+        "content/UnlockedRecipeUpdate",
+        "@content/UiRecipeState.offset",
+        "@content/UiRecipeSeen.offset",
         "content/UiPlayDataInitRecipeStateSite",
         "content/UiRecipeStateMapCreate",
         "@content/UiRecipeStateMapCreate.grow",
@@ -1244,6 +1265,8 @@
         "@content/UiRecipeSeenMapCreate.grow"
       ],
       "constants": [
+        "content/ui.recipe_state_map",
+        "content/ui.recipe_seen_map",
         "content/ui.recipe_state_init_req",
         "content/ui.recipe_seen_init_req"
       ],
@@ -1255,6 +1278,8 @@
             "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
             "steam_build": 26404966,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }
@@ -1263,6 +1288,8 @@
             "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
             "steam_build": 26430625,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }
@@ -1271,6 +1298,8 @@
             "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
             "steam_build": 27054636,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }
@@ -1279,6 +1308,8 @@
             "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
             "steam_build": 27063612,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }
@@ -1287,6 +1318,8 @@
             "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
             "steam_build": 27093864,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }
@@ -1295,6 +1328,8 @@
             "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
             "steam_build": 27234833,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }
@@ -1303,6 +1338,8 @@
             "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
             "steam_build": 27410447,
             "constants": {
+              "content/ui.recipe_state_map": 8672,
+              "content/ui.recipe_seen_map": 8584,
               "content/ui.recipe_state_init_req": 2700,
               "content/ui.recipe_seen_init_req": 2700
             }

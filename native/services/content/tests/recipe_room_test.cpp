@@ -210,6 +210,8 @@ struct SyntheticImage final : public Code {
         consts["content/ui.unlocked_unread"] = kStockUiUnread;
         consts["content/ui.unlocked_max"] = kStockUiMax;
         consts["content/ui.map_init_req"] = kStockMapRequest;
+        consts["content/ui.recipe_state_map"] = 0x21e0;
+        consts["content/ui.recipe_seen_map"] = 0x2188;
         consts["content/ui.recipe_state_init_req"] = kStockUiRecipeMapMax;
         consts["content/ui.recipe_seen_init_req"] = kStockUiRecipeMapMax;
 
@@ -228,13 +230,19 @@ struct SyntheticImage final : public Code {
             std::vector<uint8_t> b = {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0xD0, 0x23, 0x00, 0x00, 0x45, 0x33, 0xC9, 0x41, 0xB8};
             push_u32(b, kStockUiRecipeMapMax);
             b.insert(b.end(), {0xE8, 0x00, 0x00, 0x00, 0x00});
-            emit("content/UiPlayDataInitRecipeStateSite", b, &cur);
+            const auto site = emit("content/UiPlayDataInitRecipeStateSite", b, &cur);
+            syms["content/UiRecipeStateMapCreate"] = site + b.size();
+            cur += 330;
+            emit(nullptr, {0x45,0x84,0xff,0x74,0x0a,0xd1,0xed,0x89,0x6f,0x50,0x48,0x89,0x37}, &cur);
         }
         {
             std::vector<uint8_t> b = {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0x78, 0x23, 0x00, 0x00, 0x45, 0x33, 0xC9, 0x41, 0xB8};
             push_u32(b, kStockUiRecipeMapMax);
             b.insert(b.end(), {0xE8, 0x00, 0x00, 0x00, 0x00});
-            emit("content/UiPlayDataInitRecipeSeenSite", b, &cur);
+            const auto site = emit("content/UiPlayDataInitRecipeSeenSite", b, &cur);
+            syms["content/UiRecipeSeenMapCreate"] = site + b.size();
+            cur += 334;
+            emit(nullptr, {0x45,0x84,0xff,0x74,0x0c,0x41,0xd1,0xee,0x44,0x89,0x77,0x50,0x48,0x89,0x37}, &cur);
         }
         emit("content/UnlockedRecipeUpdateDone",
              {0x4c, 0x8b, 0xa4, 0x24, 0x98, 1, 0, 0, 0x4c, 0x8b, 0xb4, 0x24, 0x90, 1, 0, 0}, &cur);
@@ -979,12 +987,12 @@ void test_ui_recipe_state_and_seen_maps_boundaries_and_both_or_neither() {
     {
         const PlanResult p4096 = plan_recipes(4096, true);
         check(p4096.status == PlanStatus::Expand && p4096.enable_ui_recipe_maps_growth &&
-                  p4096.ui_recipe_map_admissible == 8192 && p4096.estimated_extra_bytes == 0,
-              "client 4,096 recipes plans 8,192 admissible with 0 extra bytes");
+                  p4096.ui_recipe_map_admissible == 4096 && p4096.estimated_extra_bytes == 0,
+              "client 4,096 recipes plans 4,096 admissible with 0 extra bytes");
         for (uint64_t n : {4097ull, 6000ull}) {
             const PlanResult p = plan_recipes(n, true);
             check(p.status == PlanStatus::Expand && p.enable_ui_recipe_maps_growth && !p.patch_lists &&
-                      !p.patch_map_init && p.ui_recipe_map_admissible == 8192 &&
+                      !p.patch_map_init && p.ui_recipe_map_admissible == 16384 &&
                       p.estimated_extra_bytes == 276480u,
                   "client 4,097 / 6,000 recipes budgets 8,192 -> 32,768 bucket rehash");
         }
@@ -1042,6 +1050,18 @@ void test_ui_recipe_state_and_seen_maps_boundaries_and_both_or_neither() {
             check(fpo.status == PatchStatus::Foreign && img.mem == before,
                   "foreign 2,700 immediate refuses both sites without writing");
             img.mem[req_off] ^= 1;
+        }
+
+        for (const auto& [name, offset] : {std::pair{"content/UiPlayDataInitRecipeStateSite", 20u},
+                                           {"content/UiPlayDataInitRecipeSeenSite", 20u},
+                                           {"content/UiRecipeStateMapCreate", 338u},
+                                           {"content/UiRecipeSeenMapCreate", 342u}}) {
+            const auto at = img.syms.at(name) - SyntheticImage::kBase + offset;
+            img.mem.at(at) ^= 1;
+            const auto before = img.mem;
+            check(apply_transaction(img, plan, true, 0, false, nullptr).status == PatchStatus::Differs &&
+                      img.mem == before, "redirected call or changed constructor refuses both");
+            img.mem.at(at) ^= 1;
         }
 
         // Missing either symbol refuses both with zero writes.
@@ -1433,10 +1453,10 @@ void test_image(bool client) {
     std::string name, hex;
     size_t rva = 0;
     while (std::cin >> name >> rva >> hex) {
-        check(rva < (1u << 26) && hex.size() == 160, "image window");
-        if (img.mem.size() < rva + 80) img.mem.resize(rva + 80);
+        check(rva < (1u << 26) && hex.size() == 800, "image window");
+        if (img.mem.size() < rva + 400) img.mem.resize(rva + 400);
         img.syms[name] = SyntheticImage::kBase + rva;
-        for (size_t i = 0; i < 80; ++i)
+        for (size_t i = 0; i < 400; ++i)
             img.mem[rva + i] = static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
     }
     const auto stock = img.mem;
