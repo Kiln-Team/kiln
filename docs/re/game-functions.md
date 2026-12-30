@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.66, stable
+- Version: 0.1.67, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -715,6 +715,15 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `ui.registerNavigationNode` | Register navigation node | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/RegisterNavigationNode` | - |
 | `ui.frameFocused` | UI frame focus | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameFocused` | - |
 | `ui.frameAction` | UI frame action | client | clientMain | internal | call | `ui.character_editor.controller` | `ui/FrameAction` | - |
+| `characters.gradientRefill` | Color Gradient Registry Refill | client | clientMain | internal | override | `body.gradient_room` | `body/GradientRefill` | - |
+| `characters.gradientDestroy` | Color Gradient Registry Destroy | client | clientMain | internal | before | `body.gradient_room` | `body/GradientDestroy` | - |
+| `characters.gradientGetRows` | Color Gradient Get Rows | client | clientMain | internal | call | `body.gradient_room` | `body/GradientGetRows` | - |
+| `characters.gradientMapCreateFallible` | Color Gradient Map Create Fallible | client | clientMain | internal | call | `body.gradient_room` | `body/GradientMapCreateFallible` | - |
+| `characters.gradientMapDtor` | Color Gradient Map Destroy | client | clientMain | internal | call | `body.gradient_room` | `body/GradientMapDtor` | - |
+| `characters.gradientClear` | Color Gradient Registry Clear | client | clientMain | internal | call | `body.gradient_room` | `body/GradientClear` | - |
+| `characters.gradientTexAcquire` | Color Gradient Texture Acquire | client | clientMain | internal | call | `body.gradient_room` | `body/GradientTexAcquire` | - |
+| `characters.gradientTexRelease` | Color Gradient Texture Release | client | clientMain | internal | call | `body.gradient_room` | `body/GradientTexRelease` | - |
+| `ui.optionArrayResize` | Customization Option Array Resize | client | clientMain | internal | call, override | `ui.creator_options` | `ui/OptionArrayResize` | - |
 
 ## Signatures and taps
 
@@ -8427,5 +8436,95 @@ Read a bound action in a native frame's input context. Consuming it keeps enclos
 - Symbol: `ui/FrameAction` (client, clientMain, win64)
 - Stability: internal; capability: `ui.character_editor.controller`
 - Parameters: frame: opaquePtr (rcx), action: u8 (rdx), consume: u8 (r8), repeat: u8 (r9)
+- Returns: `u8`
+
+### `characters.gradientRefill`
+
+Refills a client ColorGradientRegistry from the colour source when its version advances; Kiln builds an expanded replacement map when distinct gradient colours exceed the stock 32-entry table.
+
+- Stable id: `0x00360544`
+- Symbol: `body/GradientRefill` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: registry: opaquePtr (rcx)
+- Returns: `void`
+
+### `characters.gradientDestroy`
+
+Destroys a client ColorGradientRegistry instance; Kiln observes teardown to retire its kiln.internal.limits instance record.
+
+- Stable id: `0x00360545`
+- Symbol: `body/GradientDestroy` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: registry: opaquePtr (rcx)
+- Returns: `u8`
+
+### `characters.gradientGetRows`
+
+Reads the CustomizationColorResource row span and version from a ColorGradientRegistry's colour source.
+
+- Stable id: `0x00360546`
+- Symbol: `body/GradientGetRows` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: outSpan: opaquePtr (rcx), outVersion: opaquePtr (rdx), source: constOpaquePtr (r8)
+- Returns: `u8`
+
+### `characters.gradientMapCreateFallible`
+
+Fallibly initializes a HashMap<u32, u32> using the registry's own engine allocator and exact bucket layout.
+
+- Stable id: `0x00360547`
+- Symbol: `body/GradientMapCreateFallible` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: map: opaquePtr (rcx), allocator: opaquePtr (rdx), request: u64 (r8), allowGrow: u8 (r9b)
+- Returns: `u8`
+
+### `characters.gradientMapDtor`
+
+Frees the bitset, key and value buffers of a HashMap<u32, u32> through its owning engine allocator.
+
+- Stable id: `0x00360548`
+- Symbol: `body/GradientMapDtor` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: map: opaquePtr (rcx)
+- Returns: `void`
+
+### `characters.gradientClear`
+
+Releases every live gradient texture handle held by a ColorGradientRegistry and empties its occupancy bits.
+
+- Stable id: `0x00360549`
+- Symbol: `body/GradientClear` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: registry: opaquePtr (rcx)
+- Returns: `void`
+
+### `characters.gradientTexAcquire`
+
+Acquires a RenderSystem texture handle for a 32-byte colour gradient ResourceKey.
+
+- Stable id: `0x0036054a`
+- Symbol: `body/GradientTexAcquire` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: renderSystem: opaquePtr (rcx), resourceKey: constOpaquePtr (rdx)
+- Returns: `u32`
+
+### `characters.gradientTexRelease`
+
+Releases a RenderSystem texture handle acquired for a colour gradient and zeroes the handle slot.
+
+- Stable id: `0x0036054b`
+- Symbol: `body/GradientTexRelease` (client, clientMain, win64)
+- Stability: internal; capability: `body.gradient_room`
+- Parameters: renderSystem: opaquePtr (rcx), handlePtr: opaquePtr (rdx)
+- Returns: `void`
+
+### `ui.optionArrayResize`
+
+Changes the capacity of a creator or barber tab's embedded BaseDynamicArray<Option56, 64>; Kiln supplies a pooled tagged allocator when growing past 64 options and returns false cleanly on refusal or OOM.
+
+- Stable id: `0x0036054c`
+- Symbol: `ui/OptionArrayResize` (client, clientMain, win64)
+- Stability: internal; capability: `ui.creator_options`
+- Parameters: list: opaquePtr (rcx), newCapacity: u64 (rdx), canFail: u8 (r8b)
 - Returns: `u8`
 
