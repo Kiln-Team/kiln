@@ -2,6 +2,10 @@
 // one that Kiln has no words for (a later one) keeps the site's own label.
 import type { TFunction } from "../../../i18n";
 
+export function worksUnknown(st: TFunction, place?: string): string {
+  return place?.trim() ? st("browse.filter.worksUnknown", { place }) : st("browse.filter.worksUnknownNoGame");
+}
+
 const CATEGORIES = ["qol", "building", "combat", "creatures", "companions", "items", "world", "ui", "server", "library"];
 export const categoryName = (st: TFunction, c: { id: string; label?: string }): string => (CATEGORIES.includes(c.id) ? st(`browse.category.${c.id}`) : c.label ?? c.id);
 

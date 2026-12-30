@@ -567,7 +567,7 @@ fn stash_live_saves(
             backup_relative(&label)?;
             backup_relative(&rel)?;
             let out_path = staging.join(&label).join(&rel);
-            let (size, sha256) = copy_verified(&abs, &out_path)?;
+            let (size, sha256) = super::copy_world_file(&label, &abs, &out_path)?;
             crate::durable::flush_file(&out_path)?;
             copied_wf.push((label.clone(), rel.clone(), abs, size, sha256.clone()));
             world_files.push(SaveSetEntry { dir: label, rel, size, sha256 });

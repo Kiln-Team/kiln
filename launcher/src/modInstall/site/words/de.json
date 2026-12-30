@@ -266,6 +266,7 @@
       "works": "Läuft mit meinem Kiln",
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln kann nicht erkennen, welches Kiln {place} hat. Deshalb werden Mods für jede Version angezeigt.",
+      "worksUnknownNoGame": "Es ist unklar, welche Kiln-Version dein Spiel verwendet. Deshalb werden Mods für alle Versionen angezeigt.",
       "hideHave": "Vorhandene ausblenden",
       "hideAdult": "Mods ab 18 ausblenden",
       "side": "Läuft auf",

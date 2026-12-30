@@ -886,6 +886,8 @@ fn backup_into_checked(
     std::fs::create_dir_all(&partial)?;
     let mut entries = Vec::new();
     let mut world_files = Vec::new();
+    const WORLD_FILE_TRIES: usize = 3;
+    let mut rewrites = 0;
     let mut run = || -> Result<()> {
         #[cfg(test)]
         let mut write_idx = 0usize;
@@ -914,7 +916,7 @@ fn backup_into_checked(
             }
         }
         if !store.omit_world_files {
-            for attempt in 1..=3 {
+            for attempt in 1..=WORLD_FILE_TRIES {
                 world_files.clear();
                 let mut copied_wf = Vec::new();
                 let wf_res = (|| -> Result<()> {
@@ -930,16 +932,24 @@ fn backup_into_checked(
                             write_idx += 1;
                         }
                         let dst = partial.join(&label).join(&rel);
-                        let (size, sha256) = copy_verified(&src, &dst)?;
+                        let (size, sha256) = copy_world_file(&label, &src, &dst)?;
                         crate::durable::flush_file(&dst)?;
                         copied_wf.push((label.clone(), rel.clone(), src.clone(), size, sha256.clone()));
                         world_files.push(BackupEntry { dir: label, rel, source: src.display().to_string(), size, sha256 });
                     }
-                    verify_transient_pairs(&copied_wf)
+                    // Only a complete, independently checked copy can be kept like a server tarball.
+                    // A short read, a bad staged file or a changing spawn file still fails the backup.
+                    match verify_transient_pairs(&copied_wf) {
+                        Err(e) if e.code == ErrorCode::HashMismatch && store.world_files_root.is_none() => {
+                            rewrites += 1;
+                            if rewrites == WORLD_FILE_TRIES { Ok(()) } else { Err(e) }
+                        }
+                        result => result,
+                    }
                 })();
                 match wf_res {
                     Ok(()) => break,
-                    Err(e) if e.code == ErrorCode::HashMismatch && attempt < 3 => {
+                    Err(e) if e.code == ErrorCode::HashMismatch && attempt < WORLD_FILE_TRIES => {
                         let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_TRANSIENT));
                         let _ = std::fs::remove_dir_all(partial.join(WORLD_FILE_SPAWN));
                         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -982,7 +992,14 @@ fn backup_into_checked(
         reason,
         profile_id: store.profile.clone(),
         fingerprint: fingerprint.map(str::to_string),
-        note: note.map(str::to_string),
+        note: if rewrites == WORLD_FILE_TRIES {
+            Some(match note {
+                Some(s) if !s.is_empty() => format!("{s}\n{TRANSIENT_KEPT_CHANGING}"),
+                _ => TRANSIENT_KEPT_CHANGING.to_string(),
+            })
+        } else {
+            note.map(str::to_string)
+        },
         files: (entries.len() + world_files.len()) as u32,
         bytes: entries.iter().chain(&world_files).map(|e| e.size).sum(),
         without_mods,
@@ -1285,6 +1302,13 @@ fn collect_world_files_in_labeled_root(
 pub const TRANSIENT_KEPT_CHANGING: &str = "Kiln's journal of temporary blocks was rewritten during every try; the backup is \
     kept, and in it that journal can be a moment older or newer than the world";
 
+fn log_header(file: &std::fs::File) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut header = Vec::new();
+    file.take(24).read_to_end(&mut header)?;
+    Ok(header)
+}
+
 /// What tells a rewritten journal of temporary blocks (`kiln/data/kiln.build/transient/<world>.bin/.log` under `server`)
 /// from an untouched one: the snapshots' sha256 and the logs' first 24 bytes, which name their generation. Callers
 /// wrapping `tar` compare it before and after: a file replaced by a rename is one tar does not notice. A log that only
@@ -1306,9 +1330,7 @@ pub fn transient_state(server: &Path) -> Option<Vec<(String, String)>> {
             continue;
         }
         let mark = if log {
-            let mut head = Vec::new();
-            std::io::Read::read_to_end(&mut std::io::Read::take(std::fs::File::open(&path).ok()?, 24), &mut head).ok()?;
-            hash::sha256_hex(&head)
+            hash::sha256_hex(&log_header(&std::fs::File::open(&path).ok()?).ok()?)
         } else {
             hash::sha256_file(&path).ok()?.0
         };
@@ -1322,6 +1344,43 @@ pub fn transient_state(server: &Path) -> Option<Vec<(String, String)>> {
 pub fn flush_backup(file: &Path) -> Result<()> {
     crate::durable::flush_file(file)?;
     file.parent().map_or(Ok(()), crate::durable::flush_dir)
+}
+
+/// Stream exactly the bytes present at the start. Never chase an appending writer.
+fn journal_prefix(file: std::fs::File, size: u64, mut out: impl std::io::Write) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+    let mut input = file.take(size);
+    let mut digest = Sha256::new();
+    let mut buf = vec![0; 64 * 1024];
+    while input.limit() != 0 {
+        let n = input.read(&mut buf)?;
+        if n == 0 {
+            return Err(Error::new(ErrorCode::HashMismatch, "temporary block journal shrank while being read"));
+        }
+        digest.update(&buf[..n]);
+        out.write_all(&buf[..n])?;
+    }
+    Ok(hash::hex(&digest.finalize()))
+}
+
+/// Check the staged bytes against the open file. The pair check below reopens the live paths
+/// to catch a compaction that replaced either file while this handle was open.
+fn copy_world_file(label: &str, src: &Path, dst: &Path) -> Result<(u64, String)> {
+    if label != WORLD_FILE_TRANSIENT {
+        return copy_verified(src, dst);
+    }
+    let input = std::fs::File::open(src)?;
+    let size = input.metadata()?.len();
+    if let Some(dir) = dst.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let sha = journal_prefix(input, size, std::fs::File::create_new(dst)?)?;
+    let (got, len) = hash::sha256_file(dst)?;
+    if got != sha || len != size {
+        return Err(Error::new(ErrorCode::HashMismatch, format!("{} failed copy verification", dst.display())));
+    }
+    Ok((size, sha))
 }
 
 /// Ensures every copied `kiln-transient` `.bin`/`.log` pair still matches the live disk after both were copied
@@ -1349,8 +1408,21 @@ pub(super) fn verify_transient_pairs(copied: &[(String, String, PathBuf, u64, St
     }
     for ((parent, stem), parts) in transient_seen {
         for (ext, (src, want_size, want_sha)) in &parts {
-            let (got_sha, got_size) = hash::sha256_file(src)?;
-            if got_size != *want_size || !got_sha.eq_ignore_ascii_case(want_sha) {
+            let matches = if ext == "log" {
+                use std::io::Seek;
+                let mut file = std::fs::File::open(src)?;
+                let header = log_header(&file)?;
+                file.rewind()?;
+                // The prefix includes the generation. Check the path again after hashing in
+                // case a rename left us reading an old handle. A partial header must stay put.
+                header.len() as u64 <= *want_size
+                    && journal_prefix(file, *want_size, std::io::sink())?.eq_ignore_ascii_case(want_sha)
+                    && log_header(&std::fs::File::open(src)?)? == header
+            } else {
+                let (got_sha, got_size) = hash::sha256_file(src)?;
+                got_size == *want_size && got_sha.eq_ignore_ascii_case(want_sha)
+            };
+            if !matches {
                 return Err(Error::new(
                     ErrorCode::HashMismatch,
                     format!("{} ({stem}.{ext}) changed while its transient journal pair was copied", src.display()),

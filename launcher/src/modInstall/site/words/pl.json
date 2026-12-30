@@ -296,6 +296,7 @@
       "works": "Działa z moim Kiln",
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln nie potrafi stwierdzić, jaką wersję Kiln ma {place}, więc widać mody dla wszystkich wersji.",
+      "worksUnknownNoGame": "Nie wiadomo, z której wersji Kiln korzysta Twoja gra, więc widać mody dla wszystkich wersji.",
       "hideHave": "Ukryj to, co mam",
       "hideAdult": "Ukryj mody 18+",
       "side": "Działa na",

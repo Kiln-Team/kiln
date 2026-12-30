@@ -1190,7 +1190,7 @@ pub fn archive_slot_in(
                     #[cfg(test)]
                     super::tests::check_fault(super::tests::RestoreStep::BackupWrite(_i))?;
                     let dst = partial.join(label).join(rel);
-                    let (size, sha256) = copy_verified(abs, &dst)?;
+                    let (size, sha256) = super::copy_world_file(label, abs, &dst)?;
                     crate::durable::flush_file(&dst)?;
                     copied_wf.push((label.clone(), rel.clone(), abs.clone(), size, sha256.clone()));
                     world_file_entries.push(ArchiveEntry {

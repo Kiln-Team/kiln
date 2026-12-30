@@ -11,7 +11,7 @@ import { useSiteT } from "../words";
 import { bk, type FacetCount, type Mark, type ModCard, type PackCard, type PackSort, type SideId, type Sort } from "./api";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton, KindChip, PlacePicker, Upvotes, short } from "./parts";
-import { categoryName, kindName } from "./siteNames";
+import { categoryName, kindName, worksUnknown } from "./siteNames";
 import { Cover, ModIcon, PackPicture } from "./Picture";
 import { Picker } from "./PopMenu";
 import { usePressFeed } from "./press";
@@ -200,7 +200,7 @@ function ModsTab({ places, there }: { places: Places; there: boolean }) {
             </div>
           )}
           <OldLine of={list.data?.pages.find((p) => p.asOf)} retry={again} busy={list.isFetching} />
-          {filters.works && answer && !answer.data.works && <p className="k-bw-note" role="status">{st("browse.filter.worksUnknown", { place: places.now?.name ?? "" })}</p>}
+          {filters.works && answer && !answer.data.works && <p className="k-bw-note" role="status">{worksUnknown(st, places.now?.name)}</p>}
           {marks.silent && <p className="k-bw-note" role="status">{st("browse.place.silent", { place: places.now?.name ?? "" })}</p>}
           {trouble && !list.data ? <TroublePanel trouble={trouble} busy={list.isFetching} retry={() => void list.refetch()} />
             : first ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
