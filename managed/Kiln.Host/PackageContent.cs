@@ -229,7 +229,10 @@ internal sealed partial class ModManager
         {
             if (!_startComplete) return false;
             var manifest = c.Manifest!;
-            if (manifest.Libraries is null &&
+            // A pack refused by a running boot author must stay out of the native index too.
+            // Active versions replace their disk rows below.
+            var blockedPack = Find(c.Id) is null && BootPackRefusal(c.Id, c) is not null;
+            if (!blockedPack && manifest.Libraries is null &&
                 (managed is null || !manifest.Dependencies.Any(d => !d.Optional && managed.Contains(d.Id)))) return false;
             (managed ??= new(StringComparer.Ordinal)).Add(c.Id);
             return true;

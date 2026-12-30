@@ -632,7 +632,7 @@ class Run:
         where = f"graph {name}"
         source = self.input_guid(st["from"], GRAPH)
         value, warnings = FR.read_source(self.game(f"{where}, from {st['from']}"), self.t, source)
-        adds = FR.states(self.mod, st["add"])
+        adds = FR.states(self.mod, st["add"], self.required_mods)
         mine = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
         for s in adds:
             if s.clip_ref.startswith("@"):

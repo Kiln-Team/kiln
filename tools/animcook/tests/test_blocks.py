@@ -725,6 +725,18 @@ class Blocks(unittest.TestCase):
             self.assertEqual(ext_clips[clip_name]["guid"], G.derive("ext-mod", "clip", clip_name))
             self.assertNotEqual(ext_clips[clip_name]["guid"], base_clips[clip_name]["guid"])
 
+    def test_creature_and_motion_state_references_also_require_the_owner(self):
+        attack = {"plays": "absent:kick"}
+        behaviour = {"attacks": [attack]}
+        for section, block in (("attacks", attack), ("behaviours", behaviour),
+                               ("creatures", {"behaviour": behaviour, "animation": ANIM}),
+                               ("npcMotions", {"optionalFallback": "absent:rest"}),
+                               ("npcs", {"motions": {"bindings": [{"state": "absent:rest"}]}})):
+            with self.subTest(section=section):
+                self.write({"format": 1, section: {"test": block}})
+                with self.assertRaisesRegex(B.BlocksError, "absent.*required dependency"):
+                    B.plan(self.mod)
+
     def test_qualified_states_require_declared_dependency_or_self_and_valid_spelling(self):
         # Self-qualified state is allowed and matches unqualified state id; duplicate state id is refused
         self.write({"format": 1, "animations": {"a": dict(ANIM, states={"golem-mod:slam": {"clip": "Slam", "then": "golem-mod:rest"}, "golem-mod:rest": "Step"})}})

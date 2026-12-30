@@ -1118,6 +1118,7 @@ internal static class NetEngine
         NetChannelReady.RaisePending(server: true);
         if (KicksPending) RunDueKicks(DateTime.UtcNow);
         VoxelStoreGate.ServerTick();
+        NetAdmission.RefreshListeners();
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
         PlayerHoldProjection.PumpServer();
         if (AfterServerDispatch is { } after)
@@ -1143,7 +1144,8 @@ internal static class NetEngine
             RefreshInfo(p);
             PlayerGate.Check(p);  // the ban list and PlayerLoginEvent, once the connection names its player
             if (!TestFreezeVanillaDecisions && p.Kick is null &&
-                VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config) && !NetAdmission.IsLocalMachine(p))
+                VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config) && !NetAdmission.IsLocalMachine(p) &&
+                !NetAdmission.WaitingForHello(p, now, _config))
             {
                 var held = p.HeldSince != null;
                 p.State = NetPeerState.Vanilla;

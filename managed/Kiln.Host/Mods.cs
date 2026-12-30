@@ -440,9 +440,6 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _startGenerations.TryAdd(manifest.Id, GateGeneration.Of(manifest));
             }
             _hostedWaiting.Clear();
-            foreach (var c in ResolveProcess(candidates).Order)
-                if (c.Manifest is { Side: ManifestSide.Server } sm)
-                    _hostedWaiting[sm.Id] = (sm, c.Directory, c, null);
         }
         PublishContentSources();
         step.Dispose();  // from here the mods' code runs
@@ -609,6 +606,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var count = (ulong)result.Order.Count;
         if (_reportStart)
         {
+            // Boot selected the union of the menu and hosted graphs. A both-side pack can be
+            // exclusive to the latter when one of its other requirements is a server mod.
+            if (_options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting)
+                foreach (var c in ResolveProcess(candidates).Order.Except(result.Order))
+                    _hostedWaiting[c.Id] = (c.Manifest!, c.Directory, c, null);
             StartProgress.Step("mods", "Loading the mods", "", 0, count);
             foreach (var c in result.Order)
                 if (c.Manifest is { } sm)
@@ -870,6 +872,12 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (candidate.Package is null) _host.Log(LogLevel.Error, error);  // a package's failure is logged once, by its caller
             return false;
         }
+        if (BootPackRefusal(manifest.Id, candidate) is { } pack)
+        {
+            error = pack;
+            if (candidate.Package is null) _host.Log(LogLevel.Warn, pack);
+            return false;
+        }
         ModFiles files;
         try { files = preparedFiles ?? ContentFiles(candidate, staging: provisional); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -948,7 +956,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _mods.Add(mod);
             _tickView = null;
             _byId[mod.Id] = mod;
-            if (manifest.Side == ManifestSide.Server && _options.Side == ManifestSide.Client && _options.HostedServerMods)
+            if (Hosting && (manifest.Side == ManifestSide.Server || _hostedWaiting.ContainsKey(manifest.Id)))
                 _hostedWaiting[manifest.Id] = (manifest, directory, null, files);
             foreach (var d in manifest.Dependencies)
                 if (!d.Optional && d.Id != Manifest.KilnId && Find(d.Id) is { Disabled: false } target)
@@ -1542,7 +1550,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // running versions stay (before, the reload unloaded them and the new one was refused, until a restart)
             if (NewBootRefusal(directories, packageSnapshots) is { } boot)
             {
-                _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
+                if (packageSnapshots.ContainsKey(directories[0])) ReportPackageFailure(directories[0], boot);
+                else _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
                 return new ModOperationResult(false, boot, [id]);
             }
             // nor can one that changes its side: the side holds for the process (registry-fixes item 1)
@@ -1675,7 +1684,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         foreach (var dir in directories)
         {
-            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is not { Boot: not ManifestBoot.None } m) continue;
+            var candidate = snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir);
+            if (candidate.Manifest is not { } m) continue;
+            if (BootPackRefusal(m.Id, candidate) is { } pack) return pack;
+            if (m.Boot == ManifestBoot.None) continue;
             if (BootGeneration.Report(m.Id) is { State: BootModState.Committed })
             {
                 if (BootLoadRefusal(m, dir) is { } changed) return changed;
@@ -2489,6 +2501,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             case ModOperation.Unload:
             {
                 if (PendingLibraryUpdate(arg, RecordById(arg)?.Directory) is { } pending) return new(false, pending, []);
+                if (Find(arg) is { } target)
+                    foreach (var leaving in Dependents(arg).Prepend(target))
+                        if (BootPackRefusal(leaving.Id, null) is { } pack) return new(false, pack, []);
                 if (UnloadLibraryByRequest(arg) is { } result) return result;
                 var ok = Unload(arg, ModState.Unloaded, "unloaded by request", out _, out var affected);
                 return new ModOperationResult(ok, ok ? $"unloaded {string.Join(", ", affected)}" : $"mod {arg} is not loaded", affected);
@@ -2587,9 +2602,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
     }
 
-    private bool IsHostedWaiting(string id) =>
-        _options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting &&
-        RecordById(id) is { Mod: null, State: ModState.Skipped, Error: HostedReason };
+    private bool IsHostedWaiting(Manifest manifest, string directory) =>
+        _records.Exists(r => r.Mod is null && SourceComparer.Equals(r.Directory, directory) &&
+            (manifest.Side == ManifestSide.Server ? r.State == ModState.Skipped && r.Error == HostedReason
+                                                 : r.State == ModState.Failed));
 
     private DependentMod[] BuildDependentsFor(string baseId)
     {
@@ -2604,7 +2620,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                     (found ??= new(StringComparer.Ordinal))[id] = new DependentMod(pm.Id, pm.Name, pm.Version, files);
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting && _hostedWaiting.Count > 0)
             foreach (var (id, entry) in _hostedWaiting.ToArray())
-                if ((found is null || !found.ContainsKey(id)) && DirectRequires(entry.Manifest, baseId) && IsHostedWaiting(id) &&
+                if ((found is null || !found.ContainsKey(id)) && DirectRequires(entry.Manifest, baseId) && IsHostedWaiting(entry.Manifest, entry.Directory) &&
                     FilesForHostedWaiting(id, entry.Manifest, entry.Directory, entry.Candidate, entry.Files) is { } files)
                     (found ??= new(StringComparer.Ordinal))[id] = new DependentMod(entry.Manifest.Id, entry.Manifest.Name, entry.Manifest.Version, files);
         if (found is null) return [];
@@ -2634,7 +2650,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                     Add(pm, files);
         if (_options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting && _hostedWaiting.Count > 0)
             foreach (var (id, entry) in _hostedWaiting.ToArray())
-                if (IsHostedWaiting(id) && entry.Manifest.Dependencies.Any(d => !d.Optional && _byId.ContainsKey(d.Id)) &&
+                if (IsHostedWaiting(entry.Manifest, entry.Directory) && entry.Manifest.Dependencies.Any(d => !d.Optional && _byId.ContainsKey(d.Id)) &&
                     FilesForHostedWaiting(id, entry.Manifest, entry.Directory, entry.Candidate, entry.Files) is { } files)
                     Add(entry.Manifest, files);
         foreach (var m in _mods)

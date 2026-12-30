@@ -370,12 +370,13 @@ internal sealed class BootDependentInputs
     public ModFiles.IObserver ObserverFor(string id) => new Observer(this, _byId[id]);
 
     /// <summary>What differs between this frozen observation and <paramref name="current"/>, in ordinal order.</summary>
-    public List<string> Compare(IReadOnlyList<DependentMod> current)
+    public List<string> Compare(IReadOnlyList<DependentMod> current, string? onlyId = null)
     {
         var changes = new HashSet<string>(StringComparer.Ordinal);
         var nowById = current.ToDictionary(d => d.Id, StringComparer.Ordinal);
         foreach (var entry in Entries)
         {
+            if (onlyId is not null && entry.Id != onlyId) continue;
             if (!nowById.TryGetValue(entry.Id, out var now))
             {
                 changes.Add($"{entry.Id} {entry.Version} removed");

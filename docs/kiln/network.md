@@ -556,7 +556,9 @@ limit for a held peer; it is never extended.
 in mode `KILN_NET_GATE_HOLD_ALL` (`kiln_net.h`, kiln.net since 0.2.0-dev.28): every Gameplay Ready is held, a proved
 one's too, and only Kiln.Network's release (or a kick, a lower mode, the 30 s limit) ends it. The controller looks at the
 held peers every step while a requirement lives and lets a peer in as soon as no hold is left on it: a compatible client
-waits at most one step for that. When the last requirement goes, the gate returns to its default mode and kiln.net lets the
+waits at most one step for that. If the only requirement is a handshake listener and the gate would otherwise be off,
+a client without proof goes through on that step. A proved client waiting for HELLO gets `handshakeTimeoutSeconds`
+(at least `vanillaHoldSeconds`, at most 25 seconds). When the last requirement goes, the gate returns to its default mode and kiln.net lets the
 proved peers it holds go by itself. A kiln.net without the mode (`KILN_NET_GATE_CAN_HOLD_ALL` missing) makes `HoldJoins`,
 `HoldPeer` and `OnJoin` throw `KilnUnavailableException("net.gate.hold_all")`; a build without the gate hook makes them
 throw for `net.gate`, and `SetMandatoryProtocol` answers `Ok=false`. Capability rows: `net.admission`, `net.gate.hold_all`.

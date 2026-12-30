@@ -681,9 +681,33 @@ internal sealed partial class ModManager
         IReadOnlyList<DependentMod> current = !_startComplete && _pendingBatch is not null
             ? BuildDependentsFor(m.Id)
             : DirectDependentsOf(m.Id, CurrentProcessSelected());
-        var changes = frozen.Compare(current);
+        return DependentChanges(m.Id, frozen.Compare(current));
+    }
+
+    // A runtime operation on a pack does not reload its base. Compare just that candidate against
+    // each live author's frozen inputs before replacing anything or publishing new package files.
+    private string? BootPackRefusal(string id, ModCandidate? next)
+    {
+        if (!_startComplete) return null;
+        foreach (var (author, inputs) in _bootInputs)
+        {
+            if (inputs.Dependents is not { } frozen || Find(author) is not { Disabled: false }) continue;
+            DependentMod[] current = [];
+            if (next?.Manifest is { } m && DirectRequires(m, author))
+            {
+                var files = next.Package?.CreateFiles(next.Directory, m.Name) ?? new ModFiles(next.Directory, m.Name);
+                current = [new DependentMod(m.Id, m.Name, m.Version, files)];
+            }
+            else if (!frozen.Entries.Any(e => e.Id == id)) continue;
+            if (DependentChanges(author, frozen.Compare(current, id)) is { } reason) return reason;
+        }
+        return null;
+    }
+
+    private static string? DependentChanges(string author, List<string> changes)
+    {
         if (changes.Count == 0) return null;
-        return $"RestartRequiredBoot: mod {m.Id}'s dependents changed since this process's boot generation committed its boot content " +
+        return $"RestartRequiredBoot: mod {author}'s dependents changed since this process's boot generation committed its boot content " +
                $"({string.Join(", ", changes.Take(3))}{(changes.Count > 3 ? $", {changes.Count - 3} more" : "")}); " +
                "restart the game (or the server) to load it";
     }
@@ -776,7 +800,7 @@ internal sealed partial class ModManager
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             // Lazy: a base that never reads Context.Dependents in OnBoot pays nothing and records no dependent boot inputs.
             var depGate = new object();
-            DependentMod[]? cachedDependents = null;
+            IReadOnlyList<DependentMod>? cachedDependents = null;
             BootDependentInputs? depTracker = null;
             context.SetDependentsProvider(() =>
             {
@@ -794,7 +818,7 @@ internal sealed partial class ModManager
                             .ToArray();
                     depTracker = new BootDependentInputs(raw.Select(r => (r.Manifest.Id, r.Manifest.Version)));
                     cachedDependents = raw.Select(r => new DependentMod(
-                        r.Manifest.Id, r.Manifest.Name, r.Manifest.Version, r.Files.Observe(depTracker.ObserverFor(r.Manifest.Id)))).ToArray();
+                        r.Manifest.Id, r.Manifest.Name, r.Manifest.Version, r.Files.Observe(depTracker.ObserverFor(r.Manifest.Id)))).ToList().AsReadOnly();
                     return cachedDependents;
                 }
             });
@@ -814,7 +838,7 @@ internal sealed partial class ModManager
                 ModContext.CurrentMod = previous;
                 ModAttribution.Restore(previousFlow);
                 BootDependentInputs? recorded;
-                DependentMod[]? snapshot;
+                IReadOnlyList<DependentMod>? snapshot;
                 lock (depGate)
                 {
                     depTracker?.Freeze();

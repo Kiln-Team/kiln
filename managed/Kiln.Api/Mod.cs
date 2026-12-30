@@ -249,7 +249,7 @@ public sealed class ModContext
     internal void SetDependents(IReadOnlyList<DependentMod> dependents)
     {
         _dependentsProvider = null;
-        _dependents = dependents;
+        _dependents = dependents is DependentMod[] array ? Array.AsReadOnly(array) : dependents;
     }
 
     internal void SetDependentsProvider(Func<IReadOnlyList<DependentMod>> provider) => _dependentsProvider = provider;
