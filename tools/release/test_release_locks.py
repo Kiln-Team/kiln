@@ -350,7 +350,8 @@ sys.exit(2)
     def run_script(self, script, *args, **env):
         full_env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("KILN_IMAGE_", "PIPE_TRUST"))}
-        full_env.update(PATH=f"{self.d}:{os.environ['PATH']}", S=str(self.d), KILN_LINUX_BUILD_LOCK=str(self.d / "lock"))
+        full_env.update(PATH=f"{self.d}:{os.environ['PATH']}", S=str(self.d),
+                        KILN_LINUX_BUILD_LOCK=str(self.d / "lock"), KILN_START_IMAGE_LOCK=str(self.d / "start-lock"))
         full_env.update(env)
         return subprocess.run([HERE / "linux-build" / script, *args], env=full_env, capture_output=True, text=True, timeout=60)
 
