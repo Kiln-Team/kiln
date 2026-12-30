@@ -28,6 +28,7 @@ import os
 from pathlib import Path
 import re
 import struct
+import subprocess
 import sys
 
 sys.dont_write_bytecode = True
@@ -207,7 +208,42 @@ def compare_build_record(side, sha, syms, consts, feats):
         check(got == v["value"], f"{side} {sha[:12]}: record constant {k} matches {v['value']} (got {rec_c})")
 
 
-def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records):
+def exercise_layouts(program, img, syms, side, steam):
+    # Feed bytes as data, never a game file path. Run all four plans through the actual C++ writer.
+    payload = "".join(f"{name} {at} {img.img[at:at+80].hex()}\n" for name, sym in syms.items()
+                      if name.startswith("content/") for at in [sym["rva"]])
+    proc = subprocess.run([program, side], input=payload, text=True, stdout=subprocess.PIPE, check=True)
+    written = {int(addr) for addr in proc.stdout.split()}
+    counts = {k: 0 for k in (0x1008, 0x1000, 0x818, 0x800, 0x804, 0x808, 0x810)}
+    for at in written:
+        v = struct.unpack_from("<I", img.img, at)[0]
+        if v in counts:
+            counts[v] += 1
+    check((counts[0x1008], counts[0x1000]) == (8, 10), f"{side} {steam}: workshop strides and counts")
+    if side == "client":
+        check([counts[k] for k in (0x818, 0x800, 0x804, 0x808, 0x810)] == [14, 18, 7, 11, 5],
+              f"client {steam}: all UI strides and tail fields {counts}")
+        # Independent sweep of 16-bit list length reads and writes. Exclude the two standalone
+        # reset stubs (xor eax,eax / mov [rcx+800],ax / ret) and rbp-relative stack locals.
+        pattern = re.compile(rb"(?:\x66[\x40-\x47]?[\x39\x3b\x83\x89\xff]|[\x40-\x47]?\x0f\xb7)"
+                             rb"[\x80-\xbf]\x00\x08\x00\x00")
+        fields = {img.text_va + m.end() - 4 for m in pattern.finditer(img.text)
+                  if (img.text[m.end()-5] & 7) != 5 and
+                  img.text[m.end()-9:m.end()+1] != bytes.fromhex("33 c0 66 89 81 00 08 00 00 c3")}
+        check(len(fields) == 18 and fields <= written,
+              f"client {steam}: unaccounted count operands {sorted(hex(x) for x in fields - written)}")
+        # Both extra reads bracket a recipe-ID loop, independently of how the symbols were located.
+        start = syms["content/UiExtKnowledgeCount0Site"]["rva"]
+        end = syms["content/UiExtKnowledgeCount1Site"]["rva"]
+        check(start < end and end - start < 256 and
+              any(img.img[x] == 0xe8 and x + 5 + struct.unpack_from("<i", img.img, x+1)[0] ==
+                  syms["content/RecipeFind"]["rva"] for x in range(start, end)),
+              f"client {steam}: knowledge loop calls RecipeFind")
+    print(f"PASS layouts {side} {steam}: stock / map / lists / both restored, {len(written)} combined sites",
+          flush=True)
+
+
+def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records, layout_test):
     path = find_exe(side, steam, sha)
     if path is None:
         return None
@@ -255,6 +291,9 @@ def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records):
     else:
         check("content.recipe_ui_lists" not in full_doc["features"],
               f"server {steam}: content.recipe_ui_lists explicitly absent on server")
+
+    if layout_test:
+        exercise_layouts(layout_test, img, syms, side, steam)
 
     # Verify qualification table records this build
     for f in feats:
@@ -338,6 +377,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--require-all", action="store_true")
     ap.add_argument("--compare-records", action="store_true")
+    ap.add_argument("--layout-test", help="host recipe-room-test binary built by recipe_room_test.sh")
     args = ap.parse_args()
 
     srv_full = merged(ROOT / "sigdb/symbols/server.json")
@@ -352,7 +392,7 @@ def main():
     newest_cli = None
 
     for steam, sha in SERVERS.items():
-        res = verify_build("server", steam, sha, srv_full, srv_sub, srv_feats, args.compare_records)
+        res = verify_build("server", steam, sha, srv_full, srv_sub, srv_feats, args.compare_records, args.layout_test)
         if res is None:
             if args.require_all:
                 raise SystemExit(f"FAIL server {steam}: executable absent")
@@ -362,7 +402,7 @@ def main():
         newest_srv = (steam, res[0], res[1])
 
     for steam, sha in CLIENTS.items():
-        res = verify_build("client", steam, sha, cli_full, cli_sub, cli_feats, args.compare_records)
+        res = verify_build("client", steam, sha, cli_full, cli_sub, cli_feats, args.compare_records, args.layout_test)
         if res is None:
             if args.require_all:
                 raise SystemExit(f"FAIL client {steam}: executable absent")

@@ -219,7 +219,7 @@ bool collect_ws_list_sites(Code& code, const ListLayout& layout, std::vector<Pat
     return true;
 }
 
-// Appends all 58 non-bound client UI list sites (5 hand-list redirects + 14 strides + 39 tails including all 11
+// Appends all 60 non-bound client UI list sites (5 hand-list redirects + 14 strides + 41 tails including all 13
 // external readers) to `out`, and places `ui_max` into `out_bound` to be appended LAST.
 bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_list_buf, bool build_hand_repl,
                            std::vector<PatchSite>* out, PatchSite* out_bound, const char** missing) {
@@ -235,6 +235,7 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
     uintptr_t ucreate_s = 0, urehash_s = 0, uralloc_s = 0, umig_s = 0, umig_c0 = 0, umig_tail = 0;
     uintptr_t uins_s = 0, uins_tail = 0, ufind_s = 0, st_m1 = 0, st_m2 = 0, j_flg = 0, j_new_s = 0, j_new_c = 0;
     uintptr_t ext_fc = 0, ext_fn = 0, ext_an0 = 0, ext_ac0 = 0, ext_ac1 = 0, ext_ac2 = 0;
+    uintptr_t knowledge0 = 0, knowledge1 = 0;
     uintptr_t ext_an1 = 0, ext_hc0 = 0, ext_hc1 = 0, ext_an2 = 0, ext_an3 = 0;
 
     if (!sym("content/UruHandResetSite", &hand_rst) || !sym("content/UruHandLeaSite", &hand_lea) ||
@@ -260,6 +261,7 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
         !sym("content/UiExtActiveCount1Site", &ext_ac1) || !sym("content/UiExtActiveCount2Site", &ext_ac2) ||
         !sym("content/UiExtActiveNew1Site", &ext_an1) || !sym("content/UiExtHelperCount0Site", &ext_hc0) ||
         !sym("content/UiExtHelperCount1Site", &ext_hc1) || !sym("content/UiExtActiveNew2Site", &ext_an2) ||
+        !sym("content/UiExtKnowledgeCount0Site", &knowledge0) || !sym("content/UiExtKnowledgeCount1Site", &knowledge1) ||
         !sym("content/UiExtActiveNew3Site", &ext_an3)) {
         return false;
     }
@@ -325,6 +327,8 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
         !matches_bytes(code, ext_hc0, {0x66, 0x3B, 0xAA}) ||
         !matches_bytes(code, ext_hc1, {0x0F, 0xB7, 0x86}) ||
         !matches_bytes(code, ext_an2, {0x48, 0x83, 0xB9}) ||
+        !matches_bytes(code, knowledge0, {0x66, 0x3B, 0xB2}) ||
+        !matches_bytes(code, knowledge1, {0x0F, 0xB7, 0x87}) ||
         !matches_bytes(code, ext_an3, {0x48, 0x83, 0xB9})) {
         if (missing) *missing = "client UI list instruction opcodes";
         return false;
@@ -406,7 +410,7 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
     out->push_back(PatchSite::u32("ui journal flag stride", j_flg + 3, kStockUiStride, st));
     out->push_back(PatchSite::u32("ui journal new stride", j_new_s + 3, kStockUiStride, st));
 
-    // All 39 UI tail sites (+0x800, +0x804, +0x808, +0x810).
+    // All 41 UI tail sites (+0x800, +0x804, +0x808, +0x810).
     // UnlockedRecipeUpdate (11 sites)
     out->push_back(PatchSite::u32("ui uru init unread", tail_init + 3, kStockUiUnread, un));
     out->push_back(PatchSite::u32("ui uru init new", tail_init + 10, kStockUiNew, nw));
@@ -439,7 +443,7 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
     // Journal checks (2 sites)
     out->push_back(PatchSite::u32("ui journal flag", j_flg + 11, kStockUiFlag, fl));
     out->push_back(PatchSite::u32("ui journal new", j_new_c + 3, kStockUiNew, nw));
-    // External readers (11 sites)
+    // External readers (13 sites)
     out->push_back(PatchSite::u32("ui ext find count", ext_fc + 3, kStockUiCount, ct));
     out->push_back(PatchSite::u32("ui ext find new", ext_fn + 3, kStockUiNew, nw));
     out->push_back(PatchSite::u32("ui ext active new 0", ext_an0 + 3, kStockUiNew, nw));
@@ -451,6 +455,9 @@ bool collect_ui_list_sites(Code& code, const ListLayout& layout, uintptr_t hand_
     out->push_back(PatchSite::u32("ui ext helper count 1", ext_hc1 + 3, kStockUiCount, ct));
     out->push_back(PatchSite::u32("ui ext active new 2", ext_an2 + 3, kStockUiNew, nw));
     out->push_back(PatchSite::u32("ui ext active new 3", ext_an3 + 3, kStockUiNew, nw));
+
+    out->push_back(PatchSite::u32("ui knowledge first count", knowledge0 + 3, kStockUiCount, ct));
+    out->push_back(PatchSite::u32("ui knowledge loop count", knowledge1 + 3, kStockUiCount, ct));
 
     // Admitting UI bound (written LAST by caller).
     *out_bound = PatchSite::u32("ui uru max", uru_mx + 8, kStockUiMax, layout.max_entries);

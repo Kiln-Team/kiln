@@ -955,7 +955,7 @@
       ],
       "writes": [
         {
-          "what": "all 14 client UI unlocked-list stride immediates, all 39 tail-field immediates (including all 11 external readers), all 5 inline hand-list redirects, UiPlayDataInit Map 1/Map 2 growth flags and requests, and UnlockedRecipeUpdate ui_max bound as one transaction with content.recipe_lists",
+          "what": "all 14 client UI unlocked-list stride immediates, all 41 tail-field immediates (including all 13 external readers), all 5 inline hand-list redirects, UiPlayDataInit Map 1/Map 2 growth flags and requests, and UnlockedRecipeUpdate ui_max bound as one transaction with content.recipe_lists",
           "via": [
             "content/UiPlayDataInitMapsSite",
             "content/UruHandResetSite",
@@ -993,6 +993,8 @@
             "content/UiExtActiveNew1Site",
             "content/UiExtHelperCount0Site",
             "content/UiExtHelperCount1Site",
+            "content/UiExtKnowledgeCount0Site",
+            "content/UiExtKnowledgeCount1Site",
             "content/UiExtActiveNew2Site",
             "content/UiExtActiveNew3Site"
           ],

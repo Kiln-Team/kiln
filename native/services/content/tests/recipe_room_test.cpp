@@ -24,6 +24,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <iostream>
 #include <map>
 #include <string>
 #include <unordered_map>
@@ -396,7 +397,7 @@ struct SyntheticImage final : public Code {
             push_u32(b, kStockUiNew);
             emit("content/UiJournalNewCountSite", b, &cur);
         }
-        // 11 external UI tail readers
+        // 13 external UI tail readers
         auto emit_ext = [&](const char* nm, std::vector<uint8_t> pfx, uint32_t imm) {
             push_u32(pfx, imm);
             emit(nm, pfx, &cur);
@@ -410,6 +411,8 @@ struct SyntheticImage final : public Code {
         emit_ext("content/UiExtActiveNew1Site", {0x48, 0x83, 0xB8}, kStockUiNew);
         emit_ext("content/UiExtHelperCount0Site", {0x66, 0x3B, 0xAA}, kStockUiCount);
         emit_ext("content/UiExtHelperCount1Site", {0x0F, 0xB7, 0x86}, kStockUiCount);
+        emit_ext("content/UiExtKnowledgeCount0Site", {0x66, 0x3B, 0xB2}, kStockUiCount);
+        emit_ext("content/UiExtKnowledgeCount1Site", {0x0F, 0xB7, 0x87}, kStockUiCount);
         emit_ext("content/UiExtActiveNew2Site", {0x48, 0x83, 0xB9}, kStockUiNew);
         emit_ext("content/UiExtActiveNew3Site", {0x48, 0x83, 0xB9}, kStockUiNew);
     }
@@ -830,7 +833,7 @@ void test_transaction_server_and_client_and_every_rollback_prefix() {
             // Full apply succeeds as ONE PatchGroup
             TransactionState tx{};
             const PatchOutcome ok = apply_transaction(img, plan, is_client, hand_buf, false, &tx);
-            const size_t expected_sites = is_client ? (1 + 4 + 19 + 59) : (1 + 19);  // 83 client, 20 server
+            const size_t expected_sites = is_client ? (1 + 4 + 19 + 61) : (1 + 19);  // 85 client, 20 server
             check(ok.status == PatchStatus::Installed && ok.site_count == expected_sites,
                   "full transaction installs every site");
 
@@ -1246,9 +1249,55 @@ void test_category_only_stale_owner_change_and_second_world() {
     }
 }
 
+// A pipe from limits_2_recipes_sigdb_test.py. Use the production transaction on a private copy of
+// the actual instruction windows, retaining their relative addresses. No executable code is called.
+void test_image(bool client) {
+    SyntheticImage img(client);
+    img.syms.clear();
+    img.mem.clear();
+    std::string name, hex;
+    size_t rva = 0;
+    while (std::cin >> name >> rva >> hex) {
+        check(rva < (1u << 26) && hex.size() == 160, "image window");
+        if (img.mem.size() < rva + 80) img.mem.resize(rva + 80);
+        img.syms[name] = SyntheticImage::kBase + rva;
+        for (size_t i = 0; i < 80; ++i)
+            img.mem[rva + i] = static_cast<uint8_t>(std::stoul(hex.substr(i * 2, 2), nullptr, 16));
+    }
+    const auto stock = img.mem;
+    const auto fp = probe_live_code(img, client);
+    check(fp.ws_resolved && fp.map_resolved && (!client || fp.ui_resolved) &&
+          !fp.ws_foreign && !fp.map_foreign && !fp.ui_foreign, "live code agrees with stock");
+    for (const bool lists : {false, true}) for (const bool maps : {false, true}) {
+        PlanInput in{};
+        in.is_client = client;
+        in.census.worst_list_demand = lists ? 513 : 512;
+        in.census.game_workshops = maps ? 65 : 64;
+        const auto plan = compute_plan(in);
+        TransactionState tx;
+        const auto po = apply_transaction(img, plan, client, SyntheticImage::kBase + 0x4000000, false, &tx);
+        const size_t n = (maps ? (client ? 5 : 1) : 0) + (lists ? (client ? 80 : 19) : 0) +
+                         (client && lists && !maps ? 2 : 0);
+        if (!n) {
+            check(po.status == PatchStatus::NothingToDo && img.mem == stock, "stock unchanged");
+            continue;
+        }
+        if (po.status != PatchStatus::Installed) std::cerr << "transaction refused at " << po.what << '\n';
+        check(po.status == PatchStatus::Installed && po.site_count == n, "archived layout installed");
+        check(verify_rehash_matches_sizes(img, plan.layout.ws_sizes()), "archived rehash agrees");
+        if (lists && maps) {
+            for (const auto& site : tx.sites) std::cout << (site.address - SyntheticImage::kBase) << ' ';
+        }
+        check(restore_transaction(img, tx) && img.mem == stock, "archived layout restored");
+    }
+}
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2) {
+        test_image(std::string(argv[1]) == "client");
+        return 0;
+    }
     test_layout_derivation_and_even_rounding();
     test_census_duplicates_zero_and_all_three_ui_families();
     test_plan_boundaries_511_512_513_and_63_64_65();

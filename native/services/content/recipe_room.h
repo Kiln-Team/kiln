@@ -4,7 +4,7 @@
 //  - staged census counting exactly as RecipeFinishLoading and UnlockedRecipeUpdate count;
 //  - process-lifetime even-rounded sizing N (512..65534) and hash-map bucket sizing;
 //  - single transactional PatchGroup across all 19 workshop-list sites, map init, all 14 UI stride sites,
-//    all 39 UI tail sites (including the 11 external readers), all 5 inline hand-list redirects, and both
+//    all 41 UI tail sites (including the 13 external readers), all 5 inline hand-list redirects, and both
 //    UiPlayDataInit growth/request sites (with admitting bounds ws_max and ui_max written LAST);
 //  - checked live WorkshopMapRehash wrapper with full pre/post probe + vacant-mask verification;
 //  - inline hand-list mirror helper (sync_hand_list_to_inline) for G38UiPlayData +0x22f0..+0x2b08;

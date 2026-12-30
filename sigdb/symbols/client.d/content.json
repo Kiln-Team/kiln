@@ -585,6 +585,24 @@
         }
       ]
     },
+    "content/UiExtKnowledgeCount0Site": {
+      "comment": "Recipe knowledge check, initial list length before the u32 ID loop calling RecipeFind.",
+      "find": [
+        {
+          "pattern": "33 F6 8B DE 66 3B B2 {content/ui.unlocked_count:d32} 0F 83 BE 00 00 00",
+          "offset": 4
+        }
+      ]
+    },
+    "content/UiExtKnowledgeCount1Site": {
+      "comment": "Recipe knowledge check, end of the same loop.",
+      "find": [
+        {
+          "pattern": "84 C0 75 25 0F B7 87 {content/ui.unlocked_count:d32} 48 FF C3 48 3B D8 0F 82",
+          "offset": 4
+        }
+      ]
+    },
     "content/UiExtActiveNew2Site": {
       "find": [
         {
@@ -990,7 +1008,7 @@
       }
     },
     "content.recipe_ui_lists": {
-      "comment": "All 14 UI unlocked-list stride sites, 39 tail sites (incl. all 11 external readers), 5 inline hand-list redirects, UiPlayDataInit Map 1 & Map 2 growth/request sites, and UnlockedRecipeUpdateDone sync point (LIMITS.md row 10, recipes.unlocked.*).",
+      "comment": "All 14 UI unlocked-list stride sites, 41 tail sites (incl. all 13 external readers), 5 inline hand-list redirects, UiPlayDataInit Map 1 & Map 2 growth/request sites, and UnlockedRecipeUpdateDone sync point (LIMITS.md row 10, recipes.unlocked.*).",
       "symbols": [
         "content/RecipeAll",
         "content/WorkshopAll",
@@ -1043,6 +1061,8 @@
         "content/UiExtActiveNew1Site",
         "content/UiExtHelperCount0Site",
         "content/UiExtHelperCount1Site",
+        "content/UiExtKnowledgeCount0Site",
+        "content/UiExtKnowledgeCount1Site",
         "content/UiExtActiveNew2Site",
         "content/UiExtActiveNew3Site"
       ],
