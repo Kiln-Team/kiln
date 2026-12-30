@@ -40,7 +40,52 @@ std::vector<uint32_t> make_items(uint32_t base, uint32_t count) {
     return v;
 }
 
-void gather_all(Pager& p, GatherFrame& f, uint32_t group, uint8_t mode, const std::vector<uint32_t>& items,
+// Host substitute for native MaterialRowAdd and the native amount sort.
+// Keep the original stock/mode checks without simulating either in the game.
+struct SimulatedPager : Pager {
+    // Mirrors build/client.MaterialRowAdd + its count helper (0xeb4380) without overflowing inline_rows.
+    // Returns true when handled (caller cancels native MaterialRowAdd).
+    bool record_row_add(GatherFrame& f, uint32_t g, uint8_t mode, uint32_t item, uint32_t raw_count,
+                        uint32_t has_instance, uint32_t container_key, uint8_t slot, uint8_t pool_row) {
+        if (!is_group_paged(g) || !f.rebuilding[g]) return false;
+        if (item == 0) return true;
+        const uint64_t amount = has_instance ? 1ull : static_cast<uint64_t>(raw_count);
+        auto& rows = f.staged[g];
+        for (auto& r : rows) {
+            if (r.item == item) {
+                r.stock = amount > UINT64_MAX - r.stock ? UINT64_MAX : r.stock + amount;
+                return true;
+            }
+        }
+        // Modes 1 (Last Used) and 4 (Favorites) only append when pool_row != 0.
+        if (pool_row == 0 && (mode == 1 || mode == 4)) return true;
+        if (rows.size() >= kMaxBackingRows) return true;
+        SelectorRow row{};
+        row.item = item;
+        row.container_key = container_key;
+        row.slot = slot;
+        row.stock = amount;
+        rows.push_back(row);
+        return true;
+    }
+
+    void finalize_group(const GatherFrame& f, uint32_t g, uint8_t mode, SelectorRow* out_rows, uint32_t out_cap,
+                        uint32_t* out_count, uint64_t* out_selected, uint8_t* out_has_selected,
+                        const std::vector<uint32_t>* allowed_items = nullptr) {
+        auto rows = f.staged[g];
+        if (allowed_items) std::erase_if(rows, [&](const auto& r) {
+            return std::find(allowed_items->begin(), allowed_items->end(), r.item) == allowed_items->end();
+        });
+        if (mode == 2) std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+            return a.stock > b.stock;
+        });
+        const auto id = group(g).remembered_item;
+        finish(g, mode, rows, id ? id : f.entry_selected_item[g], allowed_items != nullptr,
+               out_rows, out_cap, out_count, out_selected, out_has_selected);
+    }
+};
+
+void gather_all(SimulatedPager& p, GatherFrame& f, uint32_t group, uint8_t mode, const std::vector<uint32_t>& items,
                 uint32_t cur_selected_item, const std::vector<uint32_t>* stocks = nullptr) {
     f.reset(0x10000, false);
     p.begin_group(f, group, mode, cur_selected_item);
@@ -55,7 +100,7 @@ void gather_all(Pager& p, GatherFrame& f, uint32_t group, uint8_t mode, const st
 int main() {
     // 1. Clean / unpressured games: 63/64 on old build and 104/105 on new build never arm paging.
     {
-        Pager p;
+        SimulatedPager p;
         check("old 63 unpaged", !p.configure(64, 64, {{1, 3, "BuildingDefaultMaterials", make_items(10000, 63)}}));
         check("old 63 has_paged_pools false", !p.has_paged_pools());
         check("old 64 unpaged", !p.configure(64, 64, {{1, 3, "BuildingDefaultMaterials", make_items(10000, 64)}}));
@@ -90,7 +135,7 @@ int main() {
     // 2. Old build 65 boundary (2 pages: 64 + 1) and lookup/selector/cycle wraparound.
     {
         auto items65 = make_items(10000, 65);
-        Pager p;
+        SimulatedPager p;
         check("old 65 paged", p.configure(64, 64, {{1, 3, "BuildingDefaultMaterials", items65}}));
         check("old 65 group 3 paged", p.is_group_paged(3));
         check("old 65 group 4 unpaged", !p.is_group_paged(4));
@@ -140,7 +185,7 @@ int main() {
     // 3. New build 106 boundary (2 pages: 105 + 1).
     {
         auto items106 = make_items(20000, 106);
-        Pager p;
+        SimulatedPager p;
         check("new 106 paged", p.configure(105, 105, {{1, 3, "BuildingDefaultMaterials", items106}}));
         check("new 106 page_size 105", p.page_size() == 105);
 
@@ -174,7 +219,7 @@ int main() {
     {
         auto items250 = make_items(30000, 250);
         for (uint32_t width : {64u, 105u}) {
-            Pager p;
+            SimulatedPager p;
             check("multi-page configured", p.configure(width, width, {{1, 3, "BuildingDefaultMaterials", items250}}));
             GatherFrame f;
             gather_all(p, f, 3, 3, items250, 30000);
@@ -230,7 +275,7 @@ int main() {
     // 5. Removal of selected item, shrinking pages, off-page preservation, direct pick.
     {
         auto items140 = make_items(40000, 140);
-        Pager p;
+        SimulatedPager p;
         p.configure(64, 64, {{1, 3, "BuildingDefaultMaterials", items140}});
         GatherFrame f;
         gather_all(p, f, 3, 3, items140, 40000);
@@ -277,7 +322,7 @@ int main() {
     // 6. Inventory + magic-chest + linked building stock totals, duplicate dedupe, saturating add, modes 0/1/2/3/4.
     {
         auto items80 = make_items(50000, 80);
-        Pager p;
+        SimulatedPager p;
         p.configure(64, 64, {{1, 3, "BuildingDefaultMaterials", items80}});
         GatherFrame f;
         f.reset(0x20000, false);
@@ -349,7 +394,7 @@ int main() {
     // 7. Tool filter on paged TerrainMaterials (group 2): items on page 1 pack cleanly onto page 0.
     {
         auto terrain80 = make_items(60000, 80);
-        Pager p;
+        SimulatedPager p;
         check("terrain 80 paged", p.configure(64, 64, {{851579436u, 2, "TerrainMaterials", terrain80}}));
         GatherFrame f;
         gather_all(p, f, 2, 3, terrain80, 60070);
@@ -374,7 +419,7 @@ int main() {
     // 8. Custom pool override (group 4), zero/stale counts, unrecognized lookup fallback, and preview bounding.
     {
         auto roof120 = make_items(70000, 120);
-        Pager p;
+        SimulatedPager p;
         // Narrow preview_cap (50 < native_width 105) clamps page_size to 50 so preview never overflows.
         check("custom roof pool paged", p.configure(105, 50, {{0xabcd1234u, 4, "mod:roofs", roof120}}));
         check("page_size respects narrow preview_cap", p.page_size() == 50);
@@ -414,7 +459,7 @@ int main() {
         for (uint32_t i = 0; i < 110; ++i) bricks111.push_back(20000 + i);
         std::set<uint32_t> bricks_set(bricks111.begin(), bricks111.end());
 
-        Pager p;
+        SimulatedPager p;
         check("two group-3 paged pools configured",
               p.configure(105, 105,
                           {{1, 3, "BuildingDefaultMaterials", walls120}, {2, 3, "mod:bricks", bricks111}}));

@@ -1,21 +1,12 @@
 // SPDX-License-Identifier: MIT
 // gate: binder materials (pages building-material pools past 64/105 on clients via kiln.gate.functions; never entry-hooks MaterialSelector; armed only when a served pool exceeds native_width)
-// See pool_pager.h.
-// Hook topology (client-only, installed ONLY when at least one served building-material pool exceeds native_width):
-//  - build.materialPoolLookup (after): rewrites {data, count} span before MaterialPoolCacheFill's stack loop to a
-//    thread_local active-page slice (<= native_width).
-//  - tools.materialSelector (tap_body / tap_done paired by RSP; NEVER entry-hooked so Building Tools 0.34.0/0.35.2
-//    sees original entry bytes): brackets gather frames and syncs selection after AmmoFinalizer.
-//  - build.clientMaterialRowAdd (before + cancel): intercepts all appends/stock merges into paged groups 2..5 before
-//    SelectorGroup's inline overflow trap (including stations.cpp linked building stock via StockRowsRet).
-//  - ui.ammoFinalizer (before): finalizes staged rows for rebuilt paged groups 2..5 and writes the active page slice.
-//  - ui.ammoCycle (before + cancel): steps across the full backing list across page boundaries and returns the real
-//    unchanged ItemId in {status=0, 0, item}.
-//  - ui.ammoPick (observe): tracks direct picks (including crosshair eyedropper) and flips active_page to that item.
-//  - tools.materialPreview (before / after): defensively bounds group->count to preview_cap if any caller passes more.
 #include "pool_pager.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
+#include "../tools/material_paging.h"
+#include "services/kiln_client.h"
 
 #include <algorithm>
 #include <array>
@@ -41,14 +32,6 @@ struct PoolSpan {
 };
 // kiln-game-value: sigdb build/MaterialPoolLookup return span ({const uint32_t*, uint64_t})
 static_assert(sizeof(PoolSpan) == 16);
-
-struct RowRecord {
-    uint32_t item;
-    uint32_t count;
-    uint32_t has_instance;
-};
-// kiln-game-value: sigdb build/client.MaterialRowAdd record ({item, count, has_instance})
-static_assert(sizeof(RowRecord) == 12);
 
 struct GroupHeader {
     SelectorRow* data;
@@ -86,12 +69,15 @@ struct ManualSub {
 };
 
 std::mutex g_mu;
-Pager g_pager;
+Pager g_pager, g_current;  // input and current-only HUD passes have independent rows and order
+const KilnClientApi* g_client{};
+const kiln::tools::MaterialPaging* g_tools{};
+uint32_t g_generation{};
 pool_room::Layout g_layout{};
 int64_t g_group_active_off = 0;
-std::array<uintptr_t, 2> g_known_bases{};  // address tokens only; never dereferenced outside hooks
+std::array<uintptr_t, 2> g_bases{};  // address tokens only; never dereferenced outside hooks
 std::atomic<bool> g_armed{false};
-std::atomic<bool> g_faulted{false};
+std::atomic<bool> g_warned{false};
 std::atomic<uint32_t> g_native_width{pool_room::kFallbackCapacity};
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -102,70 +88,37 @@ ManualSub g_preview_before_sub;
 ManualSub g_preview_after_sub;
 ManualSub g_pick_observe_sub;
 ManualSub g_cycle_before_sub;
-ManualSub g_finalizer_before_sub;
 ManualSub g_selector_done_sub;
 ManualSub g_selector_body_sub;
 ManualSub g_row_add_before_sub;
 
-struct GatherSlot;
-thread_local GatherSlot* t_gather_head = nullptr;
-
-struct GatherSlot {
-    GatherFrame frame;
-    GatherSlot* prev = nullptr;
-
-    GatherSlot(uintptr_t ptr, bool cur_only) noexcept : prev(t_gather_head) {
-        frame.reset(ptr, cur_only);
-        t_gather_head = this;
-    }
-    ~GatherSlot() noexcept {
-        if (t_gather_head == this) t_gather_head = prev;
-    }
-    GatherSlot(const GatherSlot&) = delete;
-    GatherSlot& operator=(const GatherSlot&) = delete;
-};
-
-thread_local kiln::MidFrames<GatherSlot> t_gather;
 thread_local std::array<uint32_t, kMaxActiveSlice + 1> t_lookup_slice{};
 thread_local std::vector<uint32_t> t_lookup_copy;
-
-struct PreviewClamp {
-    void* group{};
-    uint64_t saved_count{};
-};
-struct PreviewClampStack {
-    std::array<PreviewClamp, 8> items{};
-    size_t depth = 0;
-    void push(void* g, uint64_t c) noexcept {
-        if (depth < items.size()) items[depth++] = {g, c};
-    }
-    PreviewClamp* top() noexcept { return depth ? &items[depth - 1] : nullptr; }
-    void pop() noexcept {
-        if (depth) --depth;
-    }
-};
-thread_local PreviewClampStack t_preview_clamps;
 
 KilnStr ks(const char* s) noexcept { return KilnStr{s, std::strlen(s)}; }
 
 void log_fault_once(const char* where) noexcept {
-    if (g_faulted.exchange(true, std::memory_order_acq_rel)) return;
+    if (g_warned.exchange(true, std::memory_order_acq_rel)) return;
     if (!g_api || !g_api->log || !g_owner) return;
     char buf[256];
     const int n = std::snprintf(
         buf, sizeof buf,
-        "worldtables: material pool paging faulted in %s; falling back to native unpaged selector behavior", where);
+        "worldtables: some building materials may be missing (%s). Keeping the menu within its page size.", where);
     if (n > 0) g_api->log(g_owner, KILN_LOG_WARN, KilnStr{buf, std::min<size_t>(size_t(n), sizeof buf - 1)});
 }
 
 bool safe_copy(void* dst, const void* src, size_t len) noexcept {
     if (!dst || !src) return false;
+#ifdef _WIN32
     __try {
+#endif
         std::memcpy(dst, src, len);
         return true;
+#ifdef _WIN32
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
     }
+#endif
 }
 
 template <class T>
@@ -182,13 +135,6 @@ uint8_t* group_ptr(uintptr_t base, uint32_t g) noexcept {
     return reinterpret_cast<uint8_t*>(base + static_cast<uintptr_t>(g) * static_cast<uintptr_t>(g_layout.selector_stride));
 }
 
-void remember_base_locked(uintptr_t base) noexcept {
-    if (!base) return;
-    if (g_known_bases[0] == base || g_known_bases[1] == base) return;
-    g_known_bases[1] = g_known_bases[0];
-    g_known_bases[0] = base;
-}
-
 bool group_index_from_ptr(uintptr_t group_addr, uintptr_t base, uint32_t* out_group) noexcept {
     const uintptr_t stride = static_cast<uintptr_t>(g_layout.selector_stride);
     if (!base || !stride || group_addr < base) return false;
@@ -200,70 +146,6 @@ bool group_index_from_ptr(uintptr_t group_addr, uintptr_t base, uint32_t* out_gr
     return true;
 }
 
-bool find_known_group_locked(uintptr_t group_addr, uint32_t* out_group) noexcept {
-    for (uintptr_t base : g_known_bases) {
-        if (group_index_from_ptr(group_addr, base, out_group)) return true;
-    }
-    return false;
-}
-
-bool read_selected_item(const uint8_t* grp, uint32_t* out_item, uint64_t* out_sel = nullptr,
-                        uint8_t* out_valid = nullptr) noexcept {
-    GroupHeader hdr{};
-    uint64_t sel = 0;
-    uint8_t valid = 0;
-    if (!safe_read(hdr, grp) || !safe_read(sel, grp + g_layout.selector_selected) ||
-        !safe_read(valid, grp + g_layout.selector_valid))
-        return false;
-    if (out_sel) *out_sel = sel;
-    if (out_valid) *out_valid = valid;
-    if (!valid || !hdr.data || sel >= hdr.count || hdr.count > 4096) {
-        if (out_item) *out_item = 0;
-        return true;
-    }
-    uint32_t item = 0;
-    if (!safe_read(item, &hdr.data[sel].item)) return false;
-    if (out_item) *out_item = item;
-    return true;
-}
-
-bool write_group_slice(uint8_t* grp, const SelectorRow* rows, uint32_t count, uint64_t sel, uint8_t valid) noexcept {
-    GroupHeader hdr{};
-    if (!safe_read(hdr, grp)) return false;
-    if (count > hdr.capacity || (count && !hdr.data)) return false;
-    if (count && !safe_copy(hdr.data, rows, static_cast<size_t>(count) * sizeof(SelectorRow))) return false;
-    const uint64_t cnt = count;
-    return safe_write(&reinterpret_cast<GroupHeader*>(grp)->count, cnt) &&
-           safe_write(grp + g_layout.selector_selected, sel) &&
-           safe_write(grp + g_layout.selector_valid, valid);
-}
-
-void finalize_frame_locked(GatherFrame& f) noexcept {
-    if (f.finalized || !f.groups_ptr) return;
-    f.finalized = true;
-    std::array<SelectorRow, kMaxActiveSlice + 1> slice{};
-    for (uint32_t g = kFirstMaterialGroup; g <= kLastMaterialGroup; ++g) {
-        if (!f.rebuilding[g]) continue;
-        uint8_t* const grp = group_ptr(f.groups_ptr, g);
-        GroupHeader hdr{};
-        uint8_t mode = f.mode[g];
-        if (!safe_read(hdr, grp)) {
-            log_fault_once("finalize");
-            return;
-        }
-        (void)safe_read(mode, grp + g_layout.selector_mode);
-        const uint32_t cap = static_cast<uint32_t>(std::min<uint64_t>(hdr.capacity, kMaxActiveSlice));
-        uint32_t written = 0;
-        uint64_t sel = 0;
-        uint8_t valid = 0;
-        g_pager.finalize_group(f, g, mode, slice.data(), cap, &written, &sel, &valid);
-        if (!write_group_slice(grp, slice.data(), written, sel, valid)) {
-            log_fault_once("finalize_write");
-            return;
-        }
-    }
-}
-
 bool code_clean(const KilnHooksApi* hooks, uintptr_t addr, size_t span) noexcept {
     if (!hooks || !hooks->code_state || !addr) return false;
     uint32_t state = KILN_CODE_UNKNOWN;
@@ -272,222 +154,290 @@ bool code_clean(const KilnHooksApi* hooks, uintptr_t addr, size_t span) noexcept
     return state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED;
 }
 
-// ---- hook callbacks -------------------------------------------------------------------------------------------------
+// The selector and its finalizer work on a dynamic array. Lend them room for
+// the whole gather, including station stock and other mods' rows. Restore the
+// caller's actual storage before the parent copies the list or renders it.
+struct Source {
+    uintptr_t caller;
+    uint32_t group, item, container;
+    uint64_t slot;
+    bool operator==(const Source&) const = default;
+};
+struct Work {
+    GatherFrame frame;
+    std::vector<Source> sources;
+};
+thread_local std::array<Work, 4> t_work;
+struct GatherSlot;
+thread_local GatherSlot* t_head{};
+struct GatherSlot {
+    GatherSlot* prev = t_head;
+    size_t level = prev ? prev->level + 1 : 0;
+    Work& work = t_work[level];
+    std::array<GroupHeader, kSelectorGroups> saved{};
+    GatherSlot(uintptr_t ptr, bool current) noexcept {
+        work.frame.reset(ptr, current);
+        work.sources.clear();
+        t_head = this;
+    }
+    ~GatherSlot() noexcept {
+        // A dropped mid-frame (unwind) must not leave a pointer into scratch.
+        auto& f = work.frame;
+        for (uint32_t g = kFirstMaterialGroup; g <= kLastMaterialGroup; ++g) {
+            if (!f.rebuilding[g]) continue;
+            auto* grp = group_ptr(f.groups_ptr, g);
+            GroupHeader live{};
+            if (safe_read(live, grp) && live.data == f.staged[g].data()) safe_write(grp, saved[g]);
+        }
+        t_head = prev;
+    }
+};
+thread_local kiln::MidFrames<GatherSlot, 4> t_gather;
+
+bool read_selection(uint8_t* group, const GroupHeader& h, uint32_t& item) noexcept {
+    uint64_t sel{};
+    uint8_t valid{};
+    item = 0;
+    if (!safe_read(sel, group + g_layout.selector_selected) || !safe_read(valid, group + g_layout.selector_valid))
+        return false;
+    return !valid || sel >= h.count || safe_read(item, &h.data[sel].item);
+}
+
+bool write_slice(uint8_t* group, const GroupHeader& h, const SelectorRow* rows, uint32_t count,
+                 uint64_t sel, uint8_t valid) noexcept {
+    if (count > h.capacity || (count && !safe_copy(h.data, rows, count * sizeof(SelectorRow)))) return false;
+    return safe_write(group + g_layout.selector_selected, sel) && safe_write(group + g_layout.selector_valid, valid) &&
+           safe_write(&reinterpret_cast<GroupHeader*>(group)->count, uint64_t(count));
+}
 
 void on_lookup_after(gf::build::materialPoolLookup::AfterEvent& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    if (ev.cancelled() || ev.unwinding()) return;
-    auto* span = static_cast<PoolSpan*>(ev.result());
-    if (!span) span = static_cast<PoolSpan*>(ev.out);
-    if (!span) return;
-
+    if (!g_armed.load(std::memory_order_acquire) || ev.unwinding()) return;
+    auto* span = static_cast<PoolSpan*>(ev.result() ? ev.result() : ev.out);
     PoolSpan raw{};
-    if (!safe_read(raw, span)) {
+    if (!span || !safe_read(raw, span)) return;
+    const auto width = g_native_width.load(std::memory_order_relaxed);
+    if (raw.data && raw.count <= width) return;
+    // The caller is about to copy to its stack. Bound the original first, even
+    // on cancelled calls and even when a previous gather or this copy failed.
+    if (!safe_write(&span->count, raw.data ? uint64_t(width) : uint64_t(0))) {
         log_fault_once("MaterialPoolLookup");
         return;
     }
-    const uint32_t nw = g_native_width.load(std::memory_order_relaxed);
-    if (!raw.data || raw.count <= nw) return;
-
-    // Copy raw pool item IDs safely into reusable thread_local buffer (zero heap alloc after warmup).
-    const size_t n_raw = static_cast<size_t>(std::min<uint64_t>(raw.count, kMaxBackingRows));
-    t_lookup_copy.resize(n_raw);
-    if (!safe_copy(t_lookup_copy.data(), raw.data, n_raw * sizeof(uint32_t))) {
+    if (!raw.data || raw.count > kMaxBackingRows) return;
+    try {
+        t_lookup_copy.resize(size_t(raw.count));
+    } catch (...) { log_fault_once("MaterialPoolLookup_room"); return; }
+    if (!safe_copy(t_lookup_copy.data(), raw.data, size_t(raw.count) * sizeof(uint32_t))) {
         log_fault_once("MaterialPoolLookup_read");
         return;
     }
-
-    uint64_t out_count = 0;
-    bool sliced = false;
+    PoolSpan bounded{t_lookup_slice.data(), 0};
     {
         std::lock_guard lock(g_mu);
-        sliced = g_pager.slice_for_pool_lookup(t_lookup_copy.data(), n_raw, t_lookup_slice.data(),
-                                               static_cast<uint32_t>(t_lookup_slice.size()), &out_count);
+        if (!g_pager.slice_for_pool_lookup(t_lookup_copy.data(), raw.count, t_lookup_slice.data(), width,
+                                           &bounded.count)) return;
     }
-    if (!sliced) return;
-
-    const PoolSpan bounded{t_lookup_slice.data(), out_count};
     if (!safe_write(span, bounded)) log_fault_once("MaterialPoolLookup_write");
 }
 
 void on_selector_body(const gf::tools::materialSelector::tap_body::Event& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    const uintptr_t groups_addr = reinterpret_cast<uintptr_t>(ev.groups);
-    const uintptr_t frame_rsp = reinterpret_cast<uintptr_t>(ev.frameRsp);
-    if (!groups_addr) return;
-
-    uint8_t active = 7;
-    if (ev.currentOnly) {
-        if (!safe_read(active, reinterpret_cast<const uint8_t*>(groups_addr) + g_group_active_off)) {
-            log_fault_once("MaterialSelectorBody_active");
-            return;
-        }
-    }
-
-    GatherSlot* slot = t_gather.enter(frame_rsp, groups_addr, ev.currentOnly != 0);
+    if (!g_armed.load(std::memory_order_acquire) || !ev.groups) return;
+    const auto base = reinterpret_cast<uintptr_t>(ev.groups);
+    auto* slot = t_gather.enter(reinterpret_cast<uintptr_t>(ev.frameRsp), base, ev.currentOnly != 0);
     if (!slot) return;
-    GatherFrame* f = &slot->frame;
-
-    std::lock_guard lock(g_mu);
-    remember_base_locked(groups_addr);
-    for (uint32_t g = kFirstMaterialGroup; g <= kLastMaterialGroup; ++g) {
-        if (!g_pager.is_group_paged(g)) continue;
-        if (ev.currentOnly && active != g) continue;
-        uint8_t* const grp = group_ptr(groups_addr, g);
-        uint8_t mode = 0;
-        uint32_t cur_item = 0;
-        if (!safe_read(mode, grp + g_layout.selector_mode) || !read_selected_item(grp, &cur_item)) {
-            log_fault_once("MaterialSelectorBody_read");
-            return;
+    auto& f = slot->work.frame;
+    uint8_t active{};
+    if (!safe_read(active, reinterpret_cast<uint8_t*>(base) + g_group_active_off)) return;
+    KilnClientState state{};
+    state.size = sizeof state;
+    bool have_world = g_client && g_client->state(&state) == KILN_OK;
+    bool failed = false;
+    try {
+        std::lock_guard lock(g_mu);
+        if (have_world && state.generation != g_generation) {
+            g_generation = state.generation;
+            g_pager.reset_selection();
+            g_current.reset_selection();
+            g_bases = {};
         }
-        g_pager.begin_group(*f, g, mode, cur_item);
-        // Zero live count before vanilla gather so vanilla's pre-zero loop does nothing and stations.cpp sees room.
-        const uint64_t zero_count = 0;
-        if (!safe_write(&reinterpret_cast<GroupHeader*>(grp)->count, zero_count)) {
-            log_fault_once("MaterialSelectorBody_zero");
-            return;
+        auto& pager = f.current_only ? g_current : g_pager;
+        auto& prior = g_bases[f.current_only];
+        if (prior && prior != base) pager.reset_selection();
+        prior = base;
+        for (uint32_t g = kFirstMaterialGroup; g <= kLastMaterialGroup; ++g) {
+            if (!pager.is_group_paged(g) || (f.current_only && g != active)) continue;
+            auto* grp = group_ptr(base, g);
+            auto& h = slot->saved[g];
+            uint8_t mode{};
+            uint32_t item{};
+            if (!safe_read(h, grp) || !h.data || h.capacity < pager.page_size() || h.count > h.capacity ||
+                h.count > kMaxBackingRows || !safe_read(mode, grp + g_layout.selector_mode) ||
+                !read_selection(grp, h, item)) { failed = true; continue; }
+            const auto& st = pager.group(g);
+            auto& rows = f.staged[g];
+            // Full passes keep the All Materials list and the active bag list
+            // between calls. Only expand a previous page if it is still ours.
+            const size_t start = size_t(st.active_page) * pager.page_size();
+            bool resume = !f.current_only && (mode == 3 || (mode == 0 && active == g)) &&
+                          mode == st.last_mode && h.count && start + h.count <= st.backing.size() &&
+                          h.count == std::min<size_t>(pager.page_size(), st.backing.size() - start);
+            const size_t room = std::min<size_t>(kMaxBackingRows, st.room + std::max<size_t>(h.count, pager.page_size()));
+            rows.resize(std::max(room, st.backing.size()));
+            if (h.count && !safe_copy(rows.data(), h.data, size_t(h.count) * sizeof(SelectorRow))) {
+                failed = true; continue;
+            }
+            for (size_t i = 0; resume && i < h.count; ++i) resume = rows[i].item == st.backing[start+i].item;
+            if (resume) std::copy(st.backing.begin(), st.backing.end(), rows.begin());
+            const GroupHeader full{rows.data(), resume ? st.backing.size() : h.count, rows.size()};
+            if (!safe_write(grp, full)) { failed = true; continue; }
+            f.rebuilding[g] = true;
+            f.mode[g] = mode;
+            f.entry_selected_item[g] = item ? item : st.remembered_item;
+            // A page-local index is meaningless until the game's finalizer
+            // locates the equipped item by ID in this full, newly sorted list.
+            safe_write(grp + g_layout.selector_valid, uint8_t(0));
         }
-    }
+    } catch (...) { failed = true; }
+    if (failed) log_fault_once("MaterialSelectorBody");
 }
 
 void on_row_add_before(gf::build::clientMaterialRowAdd::BeforeEvent& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    GatherSlot* slot = t_gather_head;
-    GatherFrame* f = slot ? &slot->frame : nullptr;
-    if (!f || !f->groups_ptr || !ev.group || !ev.record) return;
-
-    uint32_t g = 0;
-    if (!group_index_from_ptr(reinterpret_cast<uintptr_t>(ev.group), f->groups_ptr, &g)) return;
-    if (!f->rebuilding[g]) return;
-
-    RowRecord rec{};
-    uint8_t mode = f->mode[g];
-    if (!safe_read(rec, ev.record)) {
-        log_fault_once("MaterialRowAdd_read");
-        return;
+    if (!g_armed.load(std::memory_order_acquire) || !ev.group || !ev.record || ev.cancelled()) return;
+    GroupHeader h{};
+    if (!safe_read(h, ev.group)) return;
+    uint32_t g{}, item{};
+    auto* slot = t_head;
+    const bool known = slot && group_index_from_ptr(reinterpret_cast<uintptr_t>(ev.group),
+                                                    slot->work.frame.groups_ptr, &g);
+    if (known && (g < kFirstMaterialGroup || g > kLastMaterialGroup)) return;
+    const bool paged = known && slot->work.frame.rebuilding[g];
+    if (!paged && h.count < h.capacity) return;
+    if (!safe_read(item, ev.record)) { ev.cancel(); return; }
+    if (paged && ev.caller() && !ev.poolRow) {
+        // Two pools may name the same item. The native inventory and chest
+        // loops revisit it with the same source. Distinct slots still add.
+        const Source source{ev.caller(), g, item, ev.containerKey, ev.slot};
+        auto& seen = slot->work.sources;
+        if (std::find(seen.begin(), seen.end(), source) != seen.end()) { ev.cancel(); return; }
+        try { seen.push_back(source); } catch (...) { log_fault_once("MaterialRowAdd"); }
     }
-    (void)safe_read(mode, reinterpret_cast<const uint8_t*>(ev.group) + g_layout.selector_mode);
-
-    bool handled = false;
-    {
-        std::lock_guard lock(g_mu);
-        handled = g_pager.record_row_add(*f, g, mode, rec.item, rec.count, rec.has_instance, ev.containerKey,
-                                         static_cast<uint8_t>(ev.slot & 0xffu), ev.poolRow);
+    if (h.count < h.capacity) return;
+    // Includes missed body taps and a group already full at entry. A merge
+    // needs no new storage, an append would call the null allocator.
+    if (h.data && h.count == h.capacity && h.count <= kMaxBackingRows) {
+        for (size_t i = 0; i < h.count; ++i) {
+            uint32_t id{};
+            if (safe_read(id, &h.data[i].item) && id == item) return;
+        }
     }
-    if (handled) ev.cancel();
-}
-
-void on_finalizer_before(gf::ui::ammoFinalizer::BeforeEvent& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    GatherSlot* slot = t_gather_head;
-    GatherFrame* f = slot ? &slot->frame : nullptr;
-    if (!f || !ev.groups || reinterpret_cast<uintptr_t>(ev.groups) != f->groups_ptr) return;
-    std::lock_guard lock(g_mu);
-    finalize_frame_locked(*f);
+    ev.cancel();
 }
 
 void on_selector_done(const gf::tools::materialSelector::tap_done::Event& ev) {
-    const uintptr_t frame_rsp = reinterpret_cast<uintptr_t>(ev.frameRsp);
-    GatherSlot* slot = t_gather.leave(frame_rsp);
+    const auto frame = reinterpret_cast<uintptr_t>(ev.frameRsp);
+    auto* slot = t_gather.leave(frame);
     if (!slot) return;
-    GatherFrame* f = &slot->frame;
-    const uintptr_t groups_addr = reinterpret_cast<uintptr_t>(ev.selectorState);
-    if (g_armed.load(std::memory_order_acquire) && !g_faulted.load(std::memory_order_acquire) &&
-        groups_addr == f->groups_ptr) {
+    auto& f = slot->work.frame;
+    const bool match = f.groups_ptr == reinterpret_cast<uintptr_t>(ev.selectorState);
+    bool failed = !match;
+    if (match && g_armed.load(std::memory_order_acquire)) {
+        const bool filtered = f.rebuilding[2] && g_tools && g_tools->filter_terrain(frame, ev.selectorState);
         std::lock_guard lock(g_mu);
-        if (!f->finalized) {
-            // Fallback when AmmoFinalizer was skipped or redirected (e.g. Building Tools).
-            finalize_frame_locked(*f);
-        } else {
-            // Sync selection reconciled by ui/AmmoFinalizer.
-            for (uint32_t g = kFirstMaterialGroup; g <= kLastMaterialGroup; ++g) {
-                if (!f->rebuilding[g]) continue;
-                uint32_t item = 0;
-                uint8_t valid = 0;
-                if (read_selected_item(group_ptr(groups_addr, g), &item, nullptr, &valid))
-                    g_pager.sync_selection(g, item, valid != 0);
-            }
+        auto& pager = f.current_only ? g_current : g_pager;
+        std::array<SelectorRow, kMaxActiveSlice> slice;
+        for (uint32_t g = kFirstMaterialGroup; g <= kLastMaterialGroup; ++g) {
+            if (!f.rebuilding[g]) continue;
+            auto* grp = group_ptr(f.groups_ptr, g);
+            auto& rows = f.staged[g];
+            const auto& original = slot->saved[g];
+            GroupHeader live{};
+            uint32_t selected{};
+            if (!safe_read(live, grp) || live.count > live.capacity || live.count > rows.size() ||
+                (live.count && !live.data) || !read_selection(grp, live, selected) ||
+                (live.data != rows.data() && live.count && !safe_copy(rows.data(), live.data, live.count * sizeof(SelectorRow))) ||
+                !safe_write(grp, original)) { failed = true; continue; }
+            f.rebuilding[g] = false;
+            rows.resize(size_t(live.count));
+            if (!selected && !(g == 2 && filtered)) selected = f.entry_selected_item[g];
+            uint32_t count{};
+            uint64_t sel{};
+            uint8_t valid{};
+            pager.finish(g, f.mode[g], rows, selected, g == 2 && filtered, slice.data(), pager.page_size(),
+                         &count, &sel, &valid);
+            if (!write_slice(grp, original, slice.data(), count, sel, valid)) failed = true;
         }
     }
     t_gather.pop();
+    if (failed) log_fault_once("MaterialSelectorDone");
 }
 
 void on_cycle_before(gf::ui::ammoCycle::BeforeEvent& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    if (!ev.out || !ev.group) return;
-    const uintptr_t grp_addr = reinterpret_cast<uintptr_t>(ev.group);
-    uint8_t* const grp = static_cast<uint8_t*>(ev.group);
-
-    std::array<SelectorRow, kMaxActiveSlice + 1> slice{};
-    CycleOutcome outcome{};
-    bool handled = false;
-    {
-        std::lock_guard lock(g_mu);
-        uint32_t g = 0;
-        if (!find_known_group_locked(grp_addr, &g) || !g_pager.is_group_paged(g)) return;
-        GroupHeader hdr{};
-        uint64_t cur_sel = 0;
-        uint8_t cur_valid = 0;
-        if (!safe_read(hdr, grp) || !safe_read(cur_sel, grp + g_layout.selector_selected) ||
-            !safe_read(cur_valid, grp + g_layout.selector_valid)) {
-            log_fault_once("AmmoCycle_read");
-            return;
-        }
-        const uint32_t cap = static_cast<uint32_t>(std::min<uint64_t>(hdr.capacity, kMaxActiveSlice));
-        outcome = g_pager.cycle_group(g, ev.delta, cur_sel, cur_valid != 0, slice.data(), cap);
-        handled = true;
-    }
-    if (!handled) return;
-
-    if (outcome.status == kCycleStatusOk) {
-        if (!write_group_slice(grp, slice.data(), outcome.slice_count, outcome.local_selected,
-                               outcome.has_selected ? 1 : 0)) {
-            log_fault_once("AmmoCycle_write");
-            return;
-        }
-    }
-    const CycleResult res{outcome.status, {0, 0, 0}, 0, outcome.item};
-    if (!safe_write(ev.out, res)) {
-        log_fault_once("AmmoCycle_out");
+    if (!g_armed.load(std::memory_order_acquire) || !ev.out || !ev.group || ev.cancelled()) return;
+    auto* grp = static_cast<uint8_t*>(ev.group);
+    std::array<SelectorRow, kMaxActiveSlice> slice;
+    uint32_t g{};
+    std::unique_lock lock(g_mu);
+    if (!group_index_from_ptr(reinterpret_cast<uintptr_t>(grp), g_bases[0], &g) || !g_pager.is_group_paged(g)) return;
+    GroupHeader h{};
+    uint64_t sel{};
+    uint8_t valid{};
+    if (!safe_read(h, grp) || h.capacity < g_pager.page_size() || !safe_read(sel, grp + g_layout.selector_selected) ||
+        !safe_read(valid, grp + g_layout.selector_valid)) return;
+    const auto result = g_pager.cycle_group(g, ev.delta, sel, valid && sel < h.count, slice.data(), g_pager.page_size());
+    const CycleResult res{result.status, {0, 0, 0}, 0, result.item};
+    if ((result.status == kCycleStatusOk && !write_slice(grp, h, slice.data(), result.slice_count,
+                                                        result.local_selected, result.has_selected)) ||
+        !safe_write(ev.out, res)) {
+        lock.unlock();
+        log_fault_once("AmmoCycle");
         return;
     }
     ev.cancel(ev.out);
 }
 
 void on_pick_observe(const gf::ui::ammoPick::Event& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    const uint32_t g = ev.category;
-    if (g < kFirstMaterialGroup || g > kLastMaterialGroup || ev.item == 0) return;
+    if (!g_armed.load(std::memory_order_acquire) || ev.cancelled() || !ev.groups || !ev.item) return;
     std::lock_guard lock(g_mu);
-    if (ev.groups) remember_base_locked(reinterpret_cast<uintptr_t>(ev.groups));
-    g_pager.on_pick(g, ev.item);
+    const auto base = reinterpret_cast<uintptr_t>(ev.groups);
+    const uint32_t g = ev.category;
+    if (!g_pager.is_group_paged(g) || (g_bases[0] && base != g_bases[0])) return;
+    if (!g_pager.on_pick(g, ev.item) || !g_bases[0]) return;
+    auto* grp = group_ptr(base, g);
+    GroupHeader h{};
+    if (!safe_read(h, grp) || h.capacity < g_pager.page_size()) return;
+    std::array<SelectorRow, kMaxActiveSlice> slice;
+    uint32_t count{};
+    uint64_t sel{};
+    uint8_t valid{};
+    g_pager.set_page(g, g_pager.group(g).active_page, slice.data(), g_pager.page_size(), &count, &sel, &valid);
+    write_slice(grp, h, slice.data(), count, sel, valid);
 }
 
+struct PreviewClamp { void* group; uint64_t count; };
+thread_local std::array<PreviewClamp, 8> t_preview{};
+thread_local size_t t_depth{};
 void on_preview_before(gf::tools::materialPreview::BeforeEvent& ev) {
-    if (!g_armed.load(std::memory_order_acquire) || g_faulted.load(std::memory_order_acquire)) return;
-    if (!ev.group) return;
-    auto* hdr = static_cast<GroupHeader*>(ev.group);
-    uint64_t cnt = 0;
-    if (!safe_read(cnt, &hdr->count)) return;
-    const uint64_t bounded = g_pager.bound_preview_count(cnt);
-    if (cnt > bounded) {
-        if (safe_write(&hdr->count, bounded)) t_preview_clamps.push(ev.group, cnt);
-    }
+    if (!g_armed.load(std::memory_order_acquire)) return;
+    auto* save = t_depth < t_preview.size() ? &t_preview[t_depth] : nullptr;
+    ++t_depth;
+    if (save) *save = {ev.group, 0};
+    auto* h = static_cast<GroupHeader*>(ev.group);
+    uint64_t count{};
+    if (!h || !safe_read(count, &h->count)) return;
+    const uint64_t bound = g_pager.bound_preview_count(count);
+    if (bound < count && safe_write(&h->count, bound) && save) save->count = count;
 }
 
 void on_preview_after(gf::tools::materialPreview::AfterEvent& ev) {
-    PreviewClamp* top = t_preview_clamps.top();
-    if (!top || top->group != ev.group) return;
-    auto* hdr = static_cast<GroupHeader*>(ev.group);
-    (void)safe_write(&hdr->count, top->saved_count);
-    t_preview_clamps.pop();
+    if (!t_depth || --t_depth >= t_preview.size()) return;
+    const auto& save = t_preview[t_depth];
+    if (save.group == ev.group && save.count) safe_write(&static_cast<GroupHeader*>(ev.group)->count, save.count);
 }
 
 void reset_all_subs() noexcept {
     g_row_add_before_sub.reset();
     g_selector_body_sub.reset();
     g_selector_done_sub.reset();
-    g_finalizer_before_sub.reset();
     g_cycle_before_sub.reset();
     g_pick_observe_sub.reset();
     g_preview_after_sub.reset();
@@ -535,11 +485,10 @@ HookProbe probe_hooks(const KilnApi* api, const pool_room::Probe& room) {
     const uintptr_t sel_body = gf::tools::materialSelector::tap_body::address(gf_api);
     const uintptr_t sel_done = gf::tools::materialSelector::tap_done::address(gf_api);
     const uintptr_t preview = gf::tools::materialPreview::address(gf_api);
-    const uintptr_t finalizer = gf::ui::ammoFinalizer::address(gf_api);
     const uintptr_t pick = gf::ui::ammoPick::address(gf_api);
     const uintptr_t cycle = gf::ui::ammoCycle::address(gf_api);
 
-    if (!lookup || !cache_fill || !row_add || !sel_body || !sel_done || !preview || !finalizer || !pick || !cycle) {
+    if (!lookup || !cache_fill || !row_add || !sel_body || !sel_done || !preview || !pick || !cycle) {
         out.reason = "one or more paging hook symbols did not resolve through kiln.gate.functions";
         return out;
     }
@@ -554,7 +503,7 @@ HookProbe probe_hooks(const KilnApi* api, const pool_room::Probe& room) {
 
     const std::pair<uintptr_t, size_t> checks[] = {
         {lookup, 32},    {cache_fill, 32}, {row_add, 32}, {sel_body, 7}, {sel_done, 8},
-        {preview, 32},   {finalizer, 32},  {pick, 32},    {cycle, 32},
+        {preview, 32},   {pick, 32},    {cycle, 32},
     };
     for (const auto& [addr, span] : checks) {
         if (!code_clean(hooks, addr, span)) {
@@ -586,24 +535,30 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
         std::lock_guard lock(g_mu);
         g_layout = room.layout;
         g_group_active_off = hooks_probe.group_active_offset;
-        g_known_bases = {0, 0};
+        g_bases = {0, 0};
         if (!g_pager.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools))) {
             // No pool exceeds native_width: clean/unpressured path installs zero hooks.
             return true;
         }
+        g_current = g_pager;
         g_native_width.store(g_pager.native_width(), std::memory_order_relaxed);
     }
 
+    g_client = static_cast<const KilnClientApi*>(api->service(ks(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
+    if (g_client && (g_client->header.size < sizeof(KilnClientApi) || !g_client->state)) g_client = nullptr;
+    g_tools = static_cast<const kiln::tools::MaterialPaging*>(api->service(ks(kiln::tools::material_paging_service), 1));
+    if (g_tools && (g_tools->header.size < sizeof(*g_tools) || !g_tools->enable || !g_tools->filter_terrain)) g_tools = nullptr;
     g_api = api;
     g_owner = owner;
-    g_faulted.store(false, std::memory_order_release);
+    g_warned.store(false, std::memory_order_release);
 
     auto fail = [&](const char* what) {
         reset_all_subs();
         {
             std::lock_guard lock(g_mu);
             g_pager.clear();
-            g_known_bases = {0, 0};
+            g_current.clear();
+            g_bases = {0, 0};
         }
         g_armed.store(false, std::memory_order_release);
         if (why) *why = std::string("failed to subscribe ") + what;
@@ -631,10 +586,6 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
         gf_api, gf::ui::ammoCycle::before(gf_api, owner, &on_cycle_before, 0, 0, "worldtables/PoolCycle"));
     if (!g_cycle_before_sub) return fail("ui.ammoCycle");
 
-    g_finalizer_before_sub.assign(
-        gf_api, gf::ui::ammoFinalizer::before(gf_api, owner, &on_finalizer_before, 100, 0, "worldtables/PoolFinalizer"));
-    if (!g_finalizer_before_sub) return fail("ui.ammoFinalizer");
-
     // NEVER entry-hook tools/MaterialSelector! Always use its checked RSP-paired mid-function taps.
     g_selector_done_sub.assign(gf_api, gf::tools::materialSelector::tap_done::observe(
                                            gf_api, owner, &on_selector_done, 100, KILN_GF_SUB_CHECKED,
@@ -651,6 +602,7 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
                                                         "worldtables/PoolRowAdd"));
     if (!g_row_add_before_sub) return fail("build.clientMaterialRowAdd");
 
+    if (g_tools) g_tools->enable(true);
     g_armed.store(true, std::memory_order_release);
     return true;
 }
@@ -658,11 +610,13 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
 void disarm() noexcept {
     g_armed.store(false, std::memory_order_release);
     reset_all_subs();
+    if (g_tools) g_tools->enable(false);
     std::lock_guard lock(g_mu);
     g_pager.clear();
-    g_known_bases = {0, 0};
+    g_current.clear();
+    g_bases = {0, 0};
 }
 
-bool armed() noexcept { return g_armed.load(std::memory_order_acquire) && !g_faulted.load(std::memory_order_acquire); }
+bool armed() noexcept { return g_armed.load(std::memory_order_acquire); }
 
 }  // namespace kwt::pool_pager

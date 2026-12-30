@@ -33,3 +33,6 @@ KILN_OUT="$KILN_OUT" bash "$here/pool_store_test.sh"
 # Paging past 64 / 105 (LIMITS.md rows 5-6, PLAN-2.md part 2a step 2).
 "${cxx[@]}" "$here/test_pool_pager.cpp" "$out/merge.o" "$out/terrain.o" "$out/surfacecheck.o" -o "$out/test_pool_pager"
 "$out/test_pool_pager"
+# Paired selector taps, cache, preview, direct picks and cycling on real typed events.
+"${cxx[@]}" -D__fastcall= -I"$here/../../../core/abi" -pthread "$here/test_pool_hooks.cpp" -o "$out/test_pool_hooks"
+"$out/test_pool_hooks"

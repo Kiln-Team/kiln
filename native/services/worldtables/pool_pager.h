@@ -62,7 +62,6 @@ struct PagedPoolConfig {
 struct GatherFrame {
     uintptr_t groups_ptr = 0;
     bool current_only = false;
-    bool finalized = false;
     std::array<bool, kSelectorGroups> rebuilding{};
     std::array<uint8_t, kSelectorGroups> mode{};
     std::array<uint32_t, kSelectorGroups> entry_selected_item{};
@@ -71,7 +70,6 @@ struct GatherFrame {
     void reset(uintptr_t ptr = 0, bool cur_only = false) noexcept {
         groups_ptr = ptr;
         current_only = cur_only;
-        finalized = false;
         rebuilding.fill(false);
         mode.fill(0);
         entry_selected_item.fill(0);
@@ -96,6 +94,8 @@ public:
         uint32_t active_page = 0;
         uint32_t remembered_item = 0;
         uint8_t last_mode = 0xff;
+        size_t room = 0;
+        bool filtered = false;
         std::vector<SelectorRow> backing;
     };
 
@@ -116,7 +116,9 @@ public:
         for (auto& p : pools) {
             if (p.group_index < kFirstMaterialGroup || p.group_index > kLastMaterialGroup) continue;
             if (p.items.size() <= psize && !p.shared_group_full) continue;
-            groups_[p.group_index].paged = true;
+            auto& st = groups_[p.group_index];
+            st.paged = true;
+            st.room = std::min<size_t>(kMaxBackingRows, st.room + p.items.size());
             pools_.push_back(std::move(p));
         }
         return !pools_.empty();
@@ -153,91 +155,37 @@ public:
             groups_[g].remembered_item = cur_selected_item;
     }
 
-    // Mirrors build/client.MaterialRowAdd + its count helper (0xeb4380) without overflowing inline_rows.
-    // Returns true when handled (caller cancels native MaterialRowAdd).
-    bool record_row_add(GatherFrame& f, uint32_t g, uint8_t mode, uint32_t item, uint32_t raw_count,
-                        uint32_t has_instance, uint32_t container_key, uint8_t slot, uint8_t pool_row) {
-        if (!is_group_paged(g) || !f.rebuilding[g]) return false;
-        if (item == 0) return true;
-        const uint64_t amount = has_instance ? 1ull : static_cast<uint64_t>(raw_count);
-        auto& rows = f.staged[g];
-        for (auto& r : rows) {
-            if (r.item == item) {
-                r.stock = amount > UINT64_MAX - r.stock ? UINT64_MAX : r.stock + amount;
-                return true;
-            }
+    void reset_selection() noexcept {
+        for (auto& st : groups_) {
+            st.active_page = st.remembered_item = 0;
+            st.last_mode = 0xff;
+            st.filtered = false;
+            st.backing.clear();
         }
-        // Modes 1 (Last Used) and 4 (Favorites) only append when pool_row != 0.
-        if (pool_row == 0 && (mode == 1 || mode == 4)) return true;
-        if (rows.size() >= kMaxBackingRows) return true;
-        SelectorRow row{};
-        row.item = item;
-        row.container_key = container_key;
-        row.slot = slot;
-        row.stock = amount;
-        rows.push_back(row);
-        return true;
     }
 
-    // Finalizes a staged paged group, applies mode filtering/sorting (and optional tool-policy filter),
-    // reconciles or clears focus by original item ID, and writes the active page slice (<= min(page_size(), out_cap)).
-    void finalize_group(const GatherFrame& f, uint32_t g, uint8_t mode, SelectorRow* out_rows, uint32_t out_cap,
-                        uint32_t* out_count, uint64_t* out_selected, uint8_t* out_has_selected,
-                        const std::vector<uint32_t>* allowed_items = nullptr) {
-        if (out_count) *out_count = 0;
-        if (out_selected) *out_selected = 0;
-        if (out_has_selected) *out_has_selected = 0;
-        if (!is_group_paged(g) || !f.rebuilding[g]) return;
-
+    // The game's own gather, amount sort and finalizer have run on the entire list.
+    // Take ownership of its order and translate the selected ID to a page-local index.
+    void finish(uint32_t g, uint8_t mode, std::vector<SelectorRow>& rows, uint32_t selected, bool filtered,
+                SelectorRow* out_rows, uint32_t out_cap, uint32_t* out_count, uint64_t* out_selected,
+                uint8_t* out_has_selected) noexcept {
         auto& st = groups_[g];
-        std::vector<SelectorRow> next;
-        next.reserve(f.staged[g].size());
-        for (const auto& r : f.staged[g]) {
-            if (allowed_items != nullptr &&
-                std::find(allowed_items->begin(), allowed_items->end(), r.item) == allowed_items->end())
-                continue;
-            // Modes 0 (Backpack & Magic Chests) and 2 (By Amount) drop zero-stock entries.
-            if ((mode == 0 || mode == 2) && r.stock == 0) continue;
-            next.push_back(r);
-        }
-        if (mode == 2) {
-            std::stable_sort(next.begin(), next.end(),
-                             [](const SelectorRow& a, const SelectorRow& b) { return a.stock > b.stock; });
-        }
-
-        const uint32_t eff_ps = std::max<uint32_t>(1, std::min(page_size(), out_cap ? out_cap : page_size()));
-        const uint32_t want_item = st.remembered_item ? st.remembered_item : f.entry_selected_item[g];
-        const bool mode_changed = (st.last_mode != 0xff && st.last_mode != mode);
-        const bool filter_applied = (allowed_items != nullptr);
-
-        st.backing = std::move(next);
+        if (mode == 0 || mode == 2)
+            std::erase_if(rows, [](const SelectorRow& r) { return !r.stock; });
+        st.backing.swap(rows);
         st.last_mode = mode;
-
+        st.filtered = filtered;
+        const uint32_t eff_ps = std::min(page_size(), out_cap);
         const size_t total = st.backing.size();
-        const uint32_t pages = total ? static_cast<uint32_t>((total + eff_ps - 1) / eff_ps) : 0;
-
-        size_t focus_idx = SIZE_MAX;
-        if (want_item != 0) {
-            for (size_t i = 0; i < total; ++i) {
-                if (st.backing[i].item == want_item) {
-                    focus_idx = i;
-                    break;
-                }
-            }
-        }
-
-        if (focus_idx == SIZE_MAX) {
-            // Selected item was removed, depleted in mode 0/2, or filtered out: clear focus.
+        const auto it = std::find_if(st.backing.begin(), st.backing.end(),
+                                     [selected](const SelectorRow& r) { return selected && r.item == selected; });
+        if (it == st.backing.end() || !eff_ps) {
             st.remembered_item = 0;
-            if (pages == 0) st.active_page = 0;
-            else if (st.active_page >= pages) st.active_page = pages - 1;
+            st.active_page = total && eff_ps ? std::min<size_t>(st.active_page, (total - 1) / eff_ps) : 0;
         } else {
-            st.remembered_item = st.backing[focus_idx].item;
-            if (mode_changed || filter_applied || st.active_page >= pages) {
-                st.active_page = static_cast<uint32_t>(focus_idx / eff_ps);
-            }
+            st.remembered_item = selected;
+            st.active_page = static_cast<uint32_t>((it - st.backing.begin()) / eff_ps);
         }
-
         write_active_slice(st, eff_ps, out_rows, out_cap, out_count, out_selected, out_has_selected);
     }
 
@@ -263,7 +211,7 @@ public:
         if (st.active_page >= pages) st.active_page = pages - 1;
 
         size_t start_idx = SIZE_MAX;
-        if (cur_has_selected) {
+        if (cur_has_selected && cur_selected_idx < eff_ps) {
             const size_t cand = static_cast<size_t>(st.active_page) * eff_ps + static_cast<size_t>(cur_selected_idx);
             if (cand < total) start_idx = cand;
         }
@@ -325,30 +273,26 @@ public:
     bool on_pick(uint32_t g, uint32_t item) {
         if (!is_group_paged(g) || item == 0) return false;
         auto& st = groups_[g];
-        st.remembered_item = item;
-        const uint32_t ps = page_size();
-        for (size_t i = 0; i < st.backing.size(); ++i) {
-            if (st.backing[i].item == item) {
-                st.active_page = static_cast<uint32_t>(i / ps);
-                return true;
-            }
+        const auto it = std::find_if(st.backing.begin(), st.backing.end(),
+                                     [item](const SelectorRow& r) { return r.item == item; });
+        if (it != st.backing.end()) {
+            st.remembered_item = item;
+            st.active_page = static_cast<uint32_t>((it - st.backing.begin()) / page_size());
+            return true;
         }
-        for (const auto& p : pools_) {
-            if (p.group_index != g) continue;
-            for (size_t i = 0; i < p.items.size(); ++i) {
-                if (p.items[i] == item) {
-                    st.active_page = static_cast<uint32_t>(i / ps);
-                    return true;
-                }
+        // A pick before the next gather can affect the cache, but must never
+        // change which list a live index refers to or bypass the tool filter.
+        if (!st.filtered) {
+            for (const auto& p : pools_) {
+                if (p.group_index != g) continue;
+                auto pos = std::find(p.items.begin(), p.items.end(), item);
+                if (pos == p.items.end()) continue;
+                st.remembered_item = item;
+                if (st.backing.empty()) st.active_page = static_cast<uint32_t>((pos - p.items.begin()) / page_size());
+                break;
             }
         }
         return false;
-    }
-
-    // Syncs remembered_item after ui/AmmoFinalizer without disturbing active_page.
-    void sync_selection(uint32_t g, uint32_t item, bool has_selected) {
-        if (!is_group_paged(g)) return;
-        if (has_selected && item != 0) groups_[g].remembered_item = item;
     }
 
     // Intercepts build/MaterialPoolLookup's {data, count} span BEFORE MaterialPoolCacheFill's stack loop.
@@ -397,7 +341,12 @@ public:
             }
             // 2. Include remembered_item when it belongs to this pool and room remains (e.g. direct pick before gather).
             if (st.remembered_item != 0 && in_pool(st.remembered_item)) {
+                if (n == cap && std::find(slice_buf, slice_buf + n, st.remembered_item) == slice_buf + n) --n;
                 emit_unique(st.remembered_item);
+            }
+            if (st.filtered) {
+                *out_count = n;
+                return true;
             }
             // 3. Fill remaining room (or the full active page before first gather) from this pool's own active page so
             //    MaterialPoolCacheFill always caches real members of this pool and never returns cross-pool items.
@@ -461,7 +410,7 @@ private:
     std::array<GroupState, kSelectorGroups> groups_{};
 };
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(KWT_PAGER_HOST_TEST)
 struct HookProbe {
     bool ready = false;
     int64_t group_active_offset = 0;
