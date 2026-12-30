@@ -1,0 +1,1127 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "LIMITS.md rows 128 and 129. Client-only observation of stock display lists, four submenus and the seen set. Allocator and screen-layer patterns document the two different overflow paths. They authorize no detours or growth. The counters have private votes so a failed observer cannot change existing marker or UI resolution. See native/services/markers/tests/limits_5_map_sigdb_test.py.",
+  "symbols": {
+    "ui/MapListsGrowRef": {
+      "comment": "The sole LEA of ui/MapEntryGrow and normal inline-payload address inside G38UiPlayData::MapListsCtor (26404966 0x837444, 27410447 0x83d813). Two mutually exclusive strategies for the 270+ vs 264 struct layouts.",
+      "find": [
+        {
+          "comment": "Clients 27054636..27410447.",
+          "pattern": "48 8D 0D {ui/MapEntryGrow:rel32} 48 89 BB 60 1F 37 00 48 8D 83 {maplist/normal.inline:d32} 48 89 BB 68 1F 37 00 45 33 C9 48 89 BB 70 1F 37 00 45 33 C0"
+        },
+        {
+          "comment": "Clients 26404966 and 26430625.",
+          "pattern": "48 8D 0D {ui/MapEntryGrow:rel32} 48 89 BB 90 E9 36 00 48 8D 83 {maplist/normal.inline:d32} 48 89 BB 98 E9 36 00 48 89 BB A0 E9 36 00 48 89 BB A8 E9 36 00"
+        }
+      ]
+    },
+    "ui/MapListsInit": {
+      "comment": "The four 1,024-entry display headers. Capture the count stores separately from markers/Clear and check them against the screen's qword loads. Keep the anchor on the first capacity store.",
+      "find": [
+        {
+          "comment": "Clients 27054636..27410447 (normal.cap 0x371fe0 .. special.cap 0x3ea058; grow stores hoisted earlier).",
+          "scope": {
+            "symbol": "ui/MapListsGrowRef",
+            "size": 512
+          },
+          "pattern": "48 89 BB {maplist/normal.count:d32} 48 C7 83 {maplist/normal.cap:d32} {maplist/stock.cap:d32} 48 89 BB {maplist/custom.alloc:d32} 48 89 BB {maplist/custom.count:d32} 48 C7 83 {maplist/custom.cap:d32} {maplist/stock.cap:d32} 48 89 BB {maplist/labels.alloc:d32} 48 89 BB {maplist/labels.count:d32} 48 C7 83 {maplist/labels.cap:d32} {maplist/stock.cap:d32} 48 89 BB {maplist/special.alloc:d32} 48 89 BB {maplist/special.count:d32} 48 C7 83 {maplist/special.cap:d32} {maplist/stock.cap:d32} 40 88 BB",
+          "offset": 7
+        },
+        {
+          "comment": "Clients 26404966 and 26430625 (normal.cap 0x36ea10 .. special.cap 0x3e6a88; inline grow stores after each cap).",
+          "scope": {
+            "symbol": "ui/MapListsGrowRef",
+            "size": 512
+          },
+          "pattern": "48 89 BB {maplist/normal.count:d32} 48 C7 83 {maplist/normal.cap:d32} {maplist/stock.cap:d32} 48 89 8B ?? ?? ?? ?? 48 89 BB {maplist/custom.alloc:d32} 48 89 BB {maplist/custom.count:d32} 48 C7 83 {maplist/custom.cap:d32} {maplist/stock.cap:d32} 48 89 8B ?? ?? ?? ?? 48 89 BB {maplist/labels.alloc:d32} 48 89 BB {maplist/labels.count:d32} 48 C7 83 {maplist/labels.cap:d32} {maplist/stock.cap:d32} 48 89 8B ?? ?? ?? ?? 48 89 BB {maplist/special.alloc:d32} 48 89 BB {maplist/special.count:d32} 48 C7 83 {maplist/special.cap:d32} {maplist/stock.cap:d32}",
+          "offset": 7
+        }
+      ]
+    },
+    "ui/MapListsDtor": {
+      "comment": "G38UiPlayData::MapListsDtor (26404966 0x83c6c0, 27410447 0x842d60; sole caller G38UiPlayData::dtor): calls ui/MapEntryResize(list, 0, 0) in reverse order on special (+0x780a8), labels (+0x50080), custom (+0x28058) and normal (+0x30) relative to MapMarkerUiData, then zeroes alloc and grow.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F9 45 33 C0 48 81 C1 A8 80 07 00 33 D2 E8 {ui/MapEntryResize:rel32} 33 F6 48 8D 8F 80 00 05 00 45 33 C0 48 89 B7 C8 80 07 00 33 D2 48 89 B7 C0 80 07 00 E8 {ui/MapEntryResize:rel32} 45 33 C0 48 89 B7 A0 00 05 00 33 D2 48 89 B7 98 00 05 00 48 8D 8F 58 80 02 00 E8 {ui/MapEntryResize:rel32} 45 33 C0 48 89 B7 78 80 02 00 33 D2 48 89 B7 70 80 02 00 48 8D 4F 30 E8 {ui/MapEntryResize:rel32} 48 8B 5C 24 30 48 89 77 50 48 89 77 48"
+        }
+      ]
+    },
+    "@ui/MapEntryGrow.body": {
+      "comment": "Doubling grow thunk for BaseDynamicArray<MapEntry, 1024> (26404966 0x840c60, 27410447 0x847710): doubles negative target capacity and tail-jumps to ui/MapEntryResize (5th vote).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapEntryGrow",
+            "size": 80
+          },
+          "pattern": "45 0F B6 C8 48 8B C2 48 85 D2 79 32 4C 8B 41 10 48 F7 D8 41 BA 01 00 00 00 49 8B D0 4D 3B C2 49 0F 42 D2 48 3B D0 73 08 48 03 D2 48 3B D0 72 F8 49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {ui/MapEntryResize:rel32}"
+        }
+      ]
+    },
+    "@ui/MapEntryResize.body": {
+      "comment": "BaseDynamicArray<MapEntry, 1024>::resize (26404966 0x86af90, 27410447 0x8719b0): verifies inline ceiling 0x400, header layout (+0x10 cap, +0x20 tagged alloc, +0x28 inline buf), stride 0xa0 (n*5<<5), alignment 0x10, and captures the shared fallible alloc, fatal alloc and free helpers.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapEntryResize",
+            "size": 160
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {maplist/hdr.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {maplist/hdr.alloc:d8} 01 49 8B D7 74 05 BA {maplist/stock.cap:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 81 FF {maplist/stock.cap:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {maplist/hdr.cap:d8} 48 8D 41 {maplist/hdr.buf:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapEntryResize",
+            "size": 464
+          },
+          "pattern": "48 8D 14 B6 48 C1 E2 05 45 84 C0 41 B8 {maplist/alloc.align:d32} 74 1E 4C 8D 4C 24 50 C6 44 24 50 00 E8 {ui/MapAllocFallible:rel32} 48 8B D8 48 85 C0 75 19 32 C0 E9 8D 00 00 00 4C 8D 4C 24 58 C6 44 24 58 00 E8 {ui/MapAllocFatal:rel32} 48 8B D8 4F 8D 04 B6 49 C1 E0 05"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapEntryResize",
+            "size": 464
+          },
+          "pattern": "48 85 ED 74 19 49 81 FF {maplist/stock.cap:d32} 76 10 48 8B 4F {maplist/hdr.alloc:d8} 48 8B D5 48 83 E1 FE E8 {ui/MapFree:rel32} 48 89 1F 4C 89 77 08 48 89 77 {maplist/hdr.cap:d8} B0 01"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapEntryResize",
+            "size": 200
+          },
+          "pattern": "48 8B 41 20 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 E7 00 00 00 EB 39 A8 01 75 0B 45 84 C0 0F 84 F9 00 00 00 EB 2A"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapEntryResize",
+            "size": 433
+          },
+          "pattern": "48 8D 15 ?? ?? ?? ?? 33 C9 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? C7 00 2A 00 00 00 E8 ?? ?? ?? ?? CC"
+        }
+      ]
+    },
+    "ui/MapEntryAppend": {
+      "comment": "replicate_map_markers_for_ui's sole MapEntry append helper (26404966 0x302890, 27410447 0x305ee0): passes allowFail = 1 (41 B0 01) into [rcx+0x18] grow callback and returns null cleanly when full, stride 0xa0 (index*5<<5).",
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 48 8B 51 08 48 8B D9 48 FF C2 48 3B 51 {maplist/hdr.cap:d8} 76 1D 48 8B 41 18 48 85 C0 74 0C 48 F7 DA 41 B0 01 FF D0 84 C0 75 08 33 C0 48 83 C4 20 5B C3 48 8B 43 08 33 D2 48 8D 0C 80 48 8B 03 48 C1 E1 05 48 03 C1"
+        }
+      ]
+    },
+    "ui/MapScreenHolderCtor": {
+      "comment": "MapScreenHolder widget-state allocation of MapScreenState (26404966 0xc2e261, 27410447 0xc3bc34): anchored on mapRoot's #ff2b2b2b background and MapScreenState type hash, registers ui/MapScreenDtor, allocates mapscreen/state.size (0x58318 B), and invokes ui/MapScreenInit once on creation. Two mutually exclusive strategies for 270+ (rdi) vs 264 (rsi).",
+      "find": [
+        {
+          "comment": "Clients 27054636..27410447 (uses rdi).",
+          "offset": 23,
+          "pattern": "2B 2B 2B FF C7 85 BC 00 00 00 00 00 80 3F E8 ?? ?? ?? ?? 48 8B 4D 10 4C 8D 0D {ui/MapScreenDtor:rel32} 48 BA 20 A0 FA 97 F2 19 05 00 C7 44 24 20 01 00 00 00 41 B8 {mapscreen/state.size:d32} E8 ?? ?? ?? ?? 48 8B C8 48 8B F8 E8 ?? ?? ?? ?? 84 C0 74 0B 48 8B CF E8 {ui/MapScreenInit:rel32} 48 8B F8 48 89 37"
+        },
+        {
+          "comment": "Clients 26404966 and 26430625 (uses rsi).",
+          "offset": 23,
+          "pattern": "2B 2B 2B FF C7 85 AC 00 00 00 00 00 80 3F E8 ?? ?? ?? ?? 48 8B 4D 00 4C 8D 0D {ui/MapScreenDtor:rel32} 48 BA 65 1B 3D D0 A7 DF DF 5F C7 44 24 20 01 00 00 00 41 B8 {mapscreen/state.size:d32} E8 ?? ?? ?? ?? 48 8B C8 48 8B F0 E8 ?? ?? ?? ?? 84 C0 74 0B 48 8B CE E8 {ui/MapScreenInit:rel32} 48 8B F0 48 89 3E"
+        }
+      ]
+    },
+    "@ui/MapScreenInit.layers": {
+      "comment": "MapScreenCtor (26404966 0xb20680, 27410447 0xb272c0): verifies the four paired MarkerLayerItem72 inline arrays (layer_normal +0xc1e0, layer_custom +0x1e208, layer_special +0x30230, layer_labels +0x42258), their 0x400 capacities, zero allocators, and captures ui/MarkerLayerGrow.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapScreenInit",
+            "size": 736
+          },
+          "pattern": "48 8D 15 {ui/MarkerLayerGrow:rel32} 4C 89 81 30 01 00 00 4C 89 81 18 01 00 00 48 C7 81 20 01 00 00 {maplist/stock.cap:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapScreenInit",
+            "size": 736
+          },
+          "pattern": "C6 81 B4 C1 00 00 01 4C 89 81 B8 C1 00 00 4C 89 81 C0 C1 00 00 4C 89 81 C8 C1 00 00 4C 89 81 D0 C1 00 00 4C 89 81 D8 C1 00 00 4C 89 81 00 C2 00 00 4C 89 81 E8 C1 00 00 48 C7 81 F0 C1 00 00 {maplist/stock.cap:d32} 48 89 91 F8 C1 00 00 4C 89 81 28 E2 01 00 4C 89 81 10 E2 01 00 48 C7 81 18 E2 01 00 {maplist/stock.cap:d32} 48 89 91 20 E2 01 00 4C 89 81 50 02 03 00 4C 89 81 38 02 03 00 48 C7 81 40 02 03 00 {maplist/stock.cap:d32} 48 89 91 48 02 03 00 48 8D 81 80 22 04 00 4C 89 81 78 22 04 00 48 89 81 58 22 04 00"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapScreenInit",
+            "size": 736
+          },
+          "pattern": "48 C7 81 68 22 04 00 {maplist/stock.cap:d32} 48 89 91 70 22 04 00"
+        }
+      ]
+    },
+    "@ui/MapScreenDtor.body": {
+      "comment": "MapScreenDtor (26404966 0xacbf10, 27410447 0xad3010; sole LEA in MapScreenHolder): destroys all 10 inline BaseDynamicArrays on MapScreenState in reverse order, calling ui/MarkerLayerResize(layer, 0, 0) on layer_labels (+0x42258), layer_special (+0x30230), layer_custom (+0x1e208) and layer_normal (+0xc1e0), and ui/MapSubmenuPtrResize on the 3 pointer submenus.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapScreenDtor",
+            "size": 352
+          },
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 57 48 83 EC 20 48 8B F9 45 33 C0 48 81 C1 F0 42 05 00 33 D2 E8 ?? ?? ?? ?? 33 F6 48 8D 8F 80 42 05 00 45 33 C0 48 89 B7 10 43 05 00 33 D2 48 89 B7 08 43 05 00 E8 ?? ?? ?? ?? 45 33 C0 48 89 B7 A0 42 05 00 33 D2 48 89 B7 98 42 05 00 48 8D 8F {maplayer/labels.hdr:d32} E8 {ui/MarkerLayerResize:rel32} 45 33 C0 48 89 B7 78 22 04 00 33 D2 48 89 B7 70 22 04 00 48 8D 8F {maplayer/special.hdr:d32} E8 {ui/MarkerLayerResize:rel32} 45 33 C0 48 89 B7 50 02 03 00 33 D2 48 89 B7 48 02 03 00 48 8D 8F {maplayer/custom.hdr:d32} E8 {ui/MarkerLayerResize:rel32} 45 33 C0 48 89 B7 28 E2 01 00 33 D2 48 89 B7 20 E2 01 00 48 8D 8F {maplayer/normal.hdr:d32} E8 {ui/MarkerLayerResize:rel32} 45 33 C0 48 89 B7 00 C2 00 00 33 D2 48 89 B7 F8 C1 00 00 48 8D 8F {mapmenu/npcs.hdr:d32} E8 ?? ?? ?? ?? 45 33 C0 48 89 B7 A8 61 00 00 33 D2 48 89 B7 A0 61 00 00 48 8D 8F {mapmenu/water.hdr:d32} E8 {ui/MapSubmenuPtrResize:rel32} 45 33 C0 48 89 B7 80 41 00 00 33 D2 48 89 B7 78 41 00 00 48 8D 8F {mapmenu/towers.hdr:d32} E8 {ui/MapSubmenuPtrResize:rel32} 45 33 C0 48 89 B7 58 21 00 00 33 D2 48 89 B7 50 21 00 00 48 8D 8F {mapmenu/altars.hdr:d32} E8 {ui/MapSubmenuPtrResize:rel32} 48 8B 5C 24 30 48 89 B7 30 01 00 00 48 89 B7 28 01 00 00 48 8B 74 24 38 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "@ui/MarkerLayerGrow.body": {
+      "comment": "Doubling grow thunk for BaseDynamicArray<MarkerLayerItem72, 1024> (26404966 0xb2fdb0, 27410447 0xb36c10): doubles negative target capacity and tail-jumps to ui/MarkerLayerResize (5th vote).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MarkerLayerGrow",
+            "size": 80
+          },
+          "pattern": "45 0F B6 C8 48 8B C2 48 85 D2 79 32 4C 8B 41 10 48 F7 D8 41 BA 01 00 00 00 49 8B D0 4D 3B C2 49 0F 42 D2 48 3B D0 73 08 48 03 D2 48 3B D0 72 F8 49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {ui/MarkerLayerResize:rel32}"
+        }
+      ]
+    },
+    "@ui/MarkerLayerResize.body": {
+      "comment": "BaseDynamicArray<MarkerLayerItem72, 1024>::resize (26404966 0xd8a400, 27410447 0xda42f0): verifies inline ceiling 0x400, header layout (+0x10 cap, +0x20 tagged alloc, +0x28 inline buf), stride 0x48 (n*9<<3), alignment 0x10, and confirms identical fallible alloc, fatal alloc and free helpers as ui/MapEntryResize.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MarkerLayerResize",
+            "size": 160
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {maplist/hdr.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {maplist/hdr.alloc:d8} 01 49 8B D7 74 05 BA {maplist/stock.cap:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 81 FF {maplist/stock.cap:d32} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {maplist/hdr.cap:d8} 48 8D 41 {maplist/hdr.buf:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MarkerLayerResize",
+            "size": 464
+          },
+          "pattern": "48 8D 14 F6 48 C1 E2 03 45 84 C0 41 B8 {maplist/alloc.align:d32} 74 1E 4C 8D 4C 24 50 C6 44 24 50 00 E8 {ui/MapAllocFallible:rel32} 48 8B D8 48 85 C0 75 19 32 C0 E9 8D 00 00 00 4C 8D 4C 24 58 C6 44 24 58 00 E8 {ui/MapAllocFatal:rel32} 48 8B D8 4F 8D 04 F6 49 C1 E0 03"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MarkerLayerResize",
+            "size": 464
+          },
+          "pattern": "48 85 ED 74 19 49 81 FF {maplist/stock.cap:d32} 76 10 48 8B 4F {maplist/hdr.alloc:d8} 48 8B D5 48 83 E1 FE E8 {ui/MapFree:rel32} 48 89 1F 4C 89 77 08 48 89 77 {maplist/hdr.cap:d8} B0 01"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MarkerLayerResize",
+            "size": 200
+          },
+          "pattern": "48 8B 41 20 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 E7 00 00 00 EB 39 A8 01 75 0B 45 84 C0 0F 84 F9 00 00 00 EB 2A"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MarkerLayerResize",
+            "size": 433
+          },
+          "pattern": "48 8D 15 ?? ?? ?? ?? 33 C9 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? C7 00 2A 00 00 00 E8 ?? ?? ?? ?? CC"
+        }
+      ]
+    },
+    "@ui/MapAllocHelpers.vtable": {
+      "comment": "Engine MemoryAllocator vtable contract shared by both MapEntryResize and MarkerLayerResize: vtable[+0x08] allocate(self, size, align, flags=4|0, outErr), vtable[+0x10] free(self, ptr, flags=0).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapAllocFallible",
+            "size": 48
+          },
+          "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 {maplist/alloc.vtable_alloc:d8} 41 B1 04 41 FF D2 48 83 C4 38 C3"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapAllocFatal",
+            "size": 80
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {maplist/alloc.vtable_alloc:d8} 48 85 C0 74 06 48 83 C4 30 5B C3"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapFree",
+            "size": 32
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {maplist/alloc.vtable_free:d8}"
+        }
+      ]
+    },
+    "@ui/MapRebuildMarkers.ctx": {
+      "comment": "Pointer chain from the global UiApp pointer (ui/MapUiApp) -> +0xd0 GameUiData* (map/uiapp.data_off) -> [0] GameUiPlayState* -> +0x38 G38UiPlayData* (map/play.uidata_off), cross-voted independently in both ui/MapRebuildMarkers and ui/MapScreenCanvas.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 80
+          },
+          "pattern": "48 8B 05 {ui/MapUiApp:rel32} 4C 8B E9 48 8B 90 {map/uiapp.data_off:d32} 48 8B 02 48 85 C0 75 05 45 33 E4 EB 04 4C 8B 60 {map/play.uidata_off:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapScreenCanvas",
+            "size": 192
+          },
+          "pattern": "48 8B 05 {ui/MapUiApp:rel32} 4C 8B A0 {map/uiapp.data_off:d32} 4C 89 65 60 4D 8B 34 24 4C 89 B5 ?? 06 00 00 4D 85 F6 75 09 48 89 B5 ?? 06 00 00 EB 0B 49 8B 46 {map/play.uidata_off:d8}"
+        }
+      ]
+    },
+    "@ui/MapRebuildMarkers.layers": {
+      "comment": "All four marker-layer append sites inside ui/MapRebuildMarkers (normal via ui/NormalLayerAppend, custom/special/labels inlined): every one passes allowFail = 0 (45 33 C0; fatal 0x2a without an installed allocator).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "pattern": "49 8D 8D {maplayer/normal.hdr:d32} E8 {ui/NormalLayerAppend:rel32} 48 8B D7 48 8D 4C 24 20 48 8B D8 F3 0F 11 70 10 48 89 38 48 89 70 08"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "pattern": "4D 8D B5 {maplayer/custom.hdr:d32} 49 8B 56 08 4D 8D 46 10 48 FF C2 48 89 55 38 49 3B 10 76 20 49 8B 46 18 48 85 C0 0F 84 ?? ?? 00 00 48 F7 DA 45 33 C0 49 8B CE FF D0 84 C0 75 04 33 DB EB 5B 49 8B 46 08 0F 57 C9 0F 10 05 ?? ?? ?? ?? 48 8D 0C C0"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "pattern": "49 8D 9D {maplayer/special.hdr:d32} 48 8B 53 08 4C 8D 43 10 48 FF C2 48 89 55 48 49 3B 10 76 20 48 8B 43 18 48 85 C0 0F 84 ?? ?? 00 00 48 F7 DA 45 33 C0 48 8B CB FF D0 84 C0 75 04 33 F6 EB 5B 48 8B 43 08 0F 57 C9 0F 10 05 ?? ?? ?? ?? 48 8D 0C C0"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "pattern": "49 8D BD {maplayer/labels.hdr:d32} 48 8B 57 08 4C 8D 47 10 48 FF C2 48 89 55 38 49 3B 10 76 20 48 8B 47 18 48 85 C0 0F 84 ?? ?? 00 00 48 F7 DA 45 33 C0 48 8B CF FF D0 84 C0 75 04 33 F6 EB 5B 48 8B 47 08 0F 57 C9 0F 10 05 ?? ?? ?? ?? 48 8D 0C C0"
+        }
+      ]
+    },
+    "@ui/NormalLayerAppend.body": {
+      "comment": "NormalLayerAppend (26404966 0xd6cd90, 27410447 0xd86700; sole caller ui/MapRebuildMarkers): passes allowFail = 0 (45 33 C0) into [rcx+0x18] grow callback and initializes a 0x48-byte MarkerLayerItem72.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/NormalLayerAppend",
+            "size": 128
+          },
+          "pattern": "40 53 48 83 EC 40 48 8B 51 08 4C 8D 41 {maplist/hdr.cap:d8} 48 FF C2 48 8B D9 48 89 54 24 50 49 3B 10 76 1D 48 8B 41 18 48 85 C0 74 75 48 F7 DA 45 33 C0 FF D0 84 C0 75 08 33 C0 48 83 C4 40 5B C3 48 8B 43 08 0F 57 C9 0F 10 05 ?? ?? ?? ?? 48 8D 0C C0"
+        }
+      ]
+    },
+    "ui/MapScreenCanvas": {
+      "comment": "MapScreenCanvas (26404966 0xc35f90, 27410447 0xc43c20; sole caller of ui/MapRebuildMarkers): populates mapRelevantNpcs, syncs SeenMapMarkers, triggers ui/MapRebuildMarkers and draws all four marker layers. Two mutually exclusive strategies for the 270+ (0x788) vs 264 (0x778) stack frames.",
+      "find": [
+        {
+          "comment": "Clients 27054636..27410447.",
+          "pattern": "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 38 F9 FF FF 48 81 EC 88 07 00 00 0F 29 70 A8 33 F6 0F 29 78 98 48 8B D9 44 0F 29 40 88"
+        },
+        {
+          "comment": "Clients 26404966 and 26430625.",
+          "pattern": "48 8B C4 55 53 56 57 41 54 41 55 41 56 41 57 48 8D A8 48 F9 FF FF 48 81 EC 78 07 00 00 0F 29 70 A8 33 F6 0F 29 78 98 48 8B D9 44 0F 29 40 88"
+        }
+      ]
+    },
+    "ui/MapSubmenuBuild": {
+      "comment": "Row 129 watch anchor inside ui/MapRebuildMarkers (26404966 0xda4930, 27410447 0xdbe7e0): submenuTowerMarkers append gated by tower-type hash compare (0xa17072be), allowFail = 1 (41 B0 01), skip-with-warning fallback.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "offset": 24,
+          "pattern": "81 F9 B3 C5 56 6A 0F 84 AD 00 00 00 81 F9 BE 72 70 A1 0F 85 D2 01 00 00 49 8D 9D {mapmenu/towers.hdr:d32} 48 8B 53 08 48 FF C2 48 3B 53 10 76 18 48 8B 43 18 48 85 C0 74 31 48 F7 DA 41 B0 01 48 8B CB FF D0 84 C0 74 22 48 8B 4B 08 48 8B 03 48 89 3C C8 48 FF 43 08"
+        }
+      ]
+    },
+    "@ui/MapSubmenuBuild.lists": {
+      "comment": "Row 129 submenuAltarMarkers (+0x110) and submenuWaterSourcesMarkers (+0x4160) appends inside ui/MapRebuildMarkers, each anchored by its unique preceding type/branch guard (both allowFail = 1, 8-byte MapEntry* stride, warning on fail).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "pattern": "41 80 BD 00 01 00 00 02 0F 85 9F 00 00 00 B3 01 E9 31 01 00 00 49 8D 9D {mapmenu/altars.hdr:d32} 48 8B 53 08 48 FF C2 48 3B 53 10 76 18 48 8B 43 18 48 85 C0 74 31 48 F7 DA 41 B0 01 48 8B CB FF D0 84 C0 74 22 48 8B 4B 08 48 8B 03 48 89 3C C8 48 FF 43 08"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 3840
+          },
+          "pattern": "32 DB E9 92 00 00 00 81 F9 E5 EA 93 42 0F 85 86 00 00 00 49 8D 9D {mapmenu/water.hdr:d32} 48 8B 53 08 48 FF C2 48 3B 53 10 76 18 48 8B 43 18 48 85 C0 74 31 48 F7 DA 41 B0 01 48 8B CB FF D0 84 C0 74 22 48 8B 4B 08 48 8B 03 48 89 3C C8 48 FF 43 08"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 512
+          },
+          "pattern": "49 C7 85 18 01 00 00 00 00 00 00 49 C7 85 40 21 00 00 00 00 00 00 49 C7 85 68 41 00 00 00 00 00 00"
+        }
+      ]
+    },
+    "@ui/MapScreenInit.submenus": {
+      "comment": "Row 129 capacity witness inside MapScreenCtor: verifies all four MapScreenState submenu/NPC arrays (altars +0x110, towers +0x2138, water +0x4160, npcs +0x6188) initialize with stock capacity 0x400 and zero allocator.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapScreenInit",
+            "size": 736
+          },
+          "pattern": "4C 89 81 30 01 00 00 4C 89 81 18 01 00 00 48 C7 81 20 01 00 00 {mapmenu/stock.cap:d32} 4C 89 81 58 21 00 00 4C 89 81 40 21 00 00 48 C7 81 48 21 00 00 {mapmenu/stock.cap:d32} 4C 89 81 80 41 00 00 4C 89 81 68 41 00 00 48 C7 81 70 41 00 00 {mapmenu/stock.cap:d32} 4C 89 81 A8 61 00 00 4C 89 81 90 61 00 00 48 C7 81 98 61 00 00 {mapmenu/stock.cap:d32}"
+        }
+      ]
+    },
+    "@ui/MapScreenCanvas.npcs": {
+      "comment": "Both mapRelevantNpcs fills. The screen canvas and a separate helper each append 24-byte records to the same array.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapScreenCanvas",
+            "size": 1024
+          },
+          "pattern": "48 8D BB {mapmenu/npcs.hdr:d32} 48 8B 57 08 48 FF C2 48 3B 57 10 76 19 4C 8B 4F 18 4D 85 C9 74 3F 48 F7 DA 41 B0 01 48 8B CF 41 FF D1 84 C0 74 2F 48 8B 47 08 48 8D 0C 40 48 8B 07 48 8D 14 C8"
+        },
+        {
+          "pattern": "49 8D BD {mapmenu/npcs.hdr:d32} 48 8B 57 08 48 FF C2 48 3B 57 10 76 18 48 8B 47 18 48 85 C0 74 3F 48 F7 DA 41 B0 01 48 8B CF FF D0 84 C0 74 30 48 8B 47 08 48 8D 0C 40 48 8B 07 4C 89 24 C8 4C 89 64 C8 08 4C 89 64 C8 10 48 FF 47 08"
+        }
+      ]
+    },
+    "@ui/MapScreenCanvas.seen_sync": {
+      "comment": "The canvas clears and refills seen on a new normal high water mark. It then calls the rebuild function even on steady passes. Keep the call target separate from the existing UI hook's symbol.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapScreenCanvas",
+            "size": 1024
+          },
+          "pattern": "49 8D 84 24 {mapmenu/seen.uidata_off:d32} 4D 85 F6 B9 {mapmenu/seen.play_off:d32} 48 0F 45 C8 E8 {ui/MapSeenClear:rel32} E8 {ui/MapSeenSync:rel32} 48 8B 87 ?? ?? ?? ?? 48 89 43 18 C6 83 B4 C1 00 00 01 8B 87 ?? ?? ?? ?? 39 83 BC C1 00 00 74 0D 89 83 BC C1 00 00 C6 83 B4 C1 00 00 01 48 8B CB E8 {ui/MapCanvasRebuild:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapSeenClear",
+            "size": 64
+          },
+          "pattern": "40 53 48 83 EC 20 83 79 {mapmenu/seen.count_off:d8} 00 48 8B D9 74 2B 4C 8B 41 {mapmenu/seen.buckets_off:d8} 48 B8 F8 FF FF FF FF FF FF 1F 48 8B 49 08 49 83 C0 3F 49 C1 E8 03 33 D2 4C 23 C0 E8 ?? ?? ?? ?? C7 43 {mapmenu/seen.count_off:d8} 00 00 00 00 48 83 C4 20 5B C3"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapSeenSync",
+            "size": 80
+          },
+          "pattern": "40 53 48 83 EC 20 48 8B 05 {ui/MapUiApp:rel32} 48 8B 88 D0 00 00 00 48 8B 19 48 85 DB 74 04 48 8B 5B 38 48 8D 8B ?? ?? ?? ?? E8 {ui/MapSeenVisit:rel32} 48 8D 8B ?? ?? ?? ?? E8 {ui/MapSeenVisit:rel32} 48 8D 8B ?? ?? ?? ?? 48 83 C4 20 5B E9 {ui/MapSeenVisit:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapSeenVisit",
+            "size": 224
+          },
+          "pattern": "80 78 19 00 75 20 4D 85 FF 49 8D 86 {mapmenu/seen.uidata_off:d32} B9 {mapmenu/seen.play_off:d32} 48 8D 54 24 40 48 0F 45 C8 4C 8B C5 E8 {ui/MapSeenInsert:rel32} 48 FF C3 48 81 C7 A0 00 00 00 48 3B 5E 08 73 09"
+        }
+      ]
+    },
+    "@ui/MapSeenInit": {
+      "comment": "Row 129 SeenMapMarkers HashSet<u32> initialization in GameUi::init (26404966 0x8462f0, 27410447 0x84cdb0): reserves 0x800 (2048) buckets at GameUi + mapmenu/seen.gameui_off (0x14818 on 264, 0x14d70 on 270+), clears u32 count at +0x38, and then zeroes [rbx] (allocator = nullptr) to cap occupancy at 1,024 keys.",
+      "find": [
+        {
+          "pattern": "49 8B B7 80 05 00 00 49 8D 9F {mapmenu/seen.gameui_off:d32} 48 39 33 74 08 48 8B CB E8 ?? ?? ?? ?? 48 89 33 44 39 6B {mapmenu/seen.count_off:d8} 74 28 4C 8B 43 10 48 B8 F8 FF FF FF FF FF FF 1F 48 8B 4B 08 49 83 C0 3F 49 C1 E8 03 33 D2 4C 23 C0 E8 ?? ?? ?? ?? 44 89 6B {mapmenu/seen.count_off:d8} BA {mapmenu/seen.buckets:d32} 48 8B CB E8 ?? ?? ?? ?? 4C 89 2B"
+        }
+      ]
+    },
+    "@ui/MapCanvasItemDraw.seen": {
+      "comment": "Draw checks the insertion result and warns on overflow. The holder also inserts with the same set offset and helper.",
+      "find": [
+        {
+          "pattern": "48 05 {mapmenu/seen.uidata_off:d32} 4C 8B C7 48 83 7D 08 00 4C 0F 45 F8 49 8B CF E8 {ui/MapSeenInsert:rel32} 44 38 A5 88 02 00 00 75 2D"
+        },
+        {
+          "pattern": "48 8B 05 {ui/MapUiApp:rel32} 48 8D 95 C0 02 00 00 41 B9 {mapmenu/seen.play_off:d32} 4C 8B C7 48 8B 88 D0 00 00 00 48 83 39 00 48 8D 81 {mapmenu/seen.uidata_off:d32} 4C 0F 45 C8 49 8B C9 E8 {ui/MapSeenInsert:rel32}"
+        }
+      ]
+    },
+    "@ui/MapSeenInsert.load": {
+      "comment": "Read the bucket count, halve it for the load limit, refuse rehash without an allocator and increment the u32 count on insertion.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapSeenInsert",
+            "size": 448
+          },
+          "pattern": "49 8B C2 48 D1 E8 39 45 {mapmenu/seen.count_off:d8} 0F 82 8B 00 00 00 49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CD 48 0F 43 D0 E8 {ui/MapSeenRehash:rel32} 84 C0 75 05 66 89 3E"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapSeenInsert",
+            "size": 72
+          },
+          "pattern": "45 8B 18 33 FF 4C 8B 51 {mapmenu/seen.buckets_off:d8} 41 8B C3 C1 E8 10 48 8B E9"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapSeenInsert",
+            "size": 448
+          },
+          "pattern": "FF 45 {mapmenu/seen.count_off:d8} 48 8B 4D 28 41 8B 04 24 89 04 99"
+        },
+        {
+          "scope": {
+            "symbol": "ui/MapSeenRehash",
+            "size": 40
+          },
+          "pattern": "40 55 57 41 56 48 8B EC 48 83 EC 70 48 8B 01 4C 8B F2 48 8B F9 48 85 C0 75 09 48 83 C4 70 41 5E 5F 5D C3 83 79 {mapmenu/seen.count_off:d8} 00"
+        }
+      ]
+    },
+    "@ui/MapRebuildMarkers.counts": {
+      "comment": "The four live count loads and equality tests before the dirty check. Unchanged counts can skip all work.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/MapRebuildMarkers",
+            "size": 160
+          },
+          "pattern": "4D 8B 94 24 {maplist/normal.count:d32} 49 8B 94 24 {maplist/special.count:d32} 4D 8B 84 24 {maplist/labels.count:d32} 4D 8B 8C 24 {maplist/custom.count:d32} 4C 89 65 30 4C 39 91 C0 C1 00 00 75 2E 48 39 91 C8 C1 00 00 75 25 4C 39 81 D0 C1 00 00 75 1C 4C 39 89 D8 C1 00 00 75 13"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "maplist/stock.cap": {
+      "value": 1024,
+      "min_votes": 15
+    },
+    "maplist/hdr.cap": {
+      "value": 16,
+      "min_votes": 8
+    },
+    "maplist/hdr.alloc": {
+      "value": 32,
+      "min_votes": 4
+    },
+    "maplist/hdr.buf": {
+      "value": 40,
+      "min_votes": 2
+    },
+    "maplist/alloc.align": {
+      "value": 16,
+      "min_votes": 2
+    },
+    "maplist/alloc.vtable_alloc": {
+      "value": 8,
+      "min_votes": 2
+    },
+    "maplist/alloc.vtable_free": {
+      "value": 16,
+      "min_votes": 1
+    },
+    "maplist/normal.cap": {
+      "min_votes": 1
+    },
+    "maplist/custom.cap": {
+      "min_votes": 1
+    },
+    "maplist/labels.cap": {
+      "min_votes": 1
+    },
+    "maplist/special.cap": {
+      "min_votes": 1
+    },
+    "maplist/custom.count": {
+      "min_votes": 2
+    },
+    "maplist/custom.alloc": {
+      "min_votes": 1
+    },
+    "maplist/labels.alloc": {
+      "min_votes": 1
+    },
+    "maplist/special.alloc": {
+      "min_votes": 1
+    },
+    "maplist/normal.inline": {
+      "min_votes": 1
+    },
+    "mapscreen/state.size": {
+      "value": 361240,
+      "min_votes": 1
+    },
+    "maplayer/normal.hdr": {
+      "value": 49632,
+      "min_votes": 2
+    },
+    "maplayer/custom.hdr": {
+      "value": 123400,
+      "min_votes": 2
+    },
+    "maplayer/special.hdr": {
+      "value": 197168,
+      "min_votes": 2
+    },
+    "maplayer/labels.hdr": {
+      "value": 270936,
+      "min_votes": 2
+    },
+    "map/uiapp.data_off": {
+      "value": 208,
+      "min_votes": 2
+    },
+    "map/play.uidata_off": {
+      "value": 56,
+      "min_votes": 2
+    },
+    "mapmenu/stock.cap": {
+      "value": 1024,
+      "min_votes": 4
+    },
+    "mapmenu/altars.hdr": {
+      "value": 272,
+      "min_votes": 2
+    },
+    "mapmenu/towers.hdr": {
+      "value": 8504,
+      "min_votes": 2
+    },
+    "mapmenu/water.hdr": {
+      "value": 16736,
+      "min_votes": 2
+    },
+    "mapmenu/npcs.hdr": {
+      "value": 24968,
+      "min_votes": 3
+    },
+    "mapmenu/seen.buckets": {
+      "value": 2048,
+      "min_votes": 1
+    },
+    "mapmenu/seen.count_off": {
+      "value": 56,
+      "min_votes": 7
+    },
+    "mapmenu/seen.uidata_off": {
+      "min_votes": 4
+    },
+    "mapmenu/seen.play_off": {
+      "min_votes": 3
+    },
+    "mapmenu/seen.gameui_off": {
+      "min_votes": 1
+    },
+    "maplist/normal.count": {
+      "min_votes": 2
+    },
+    "maplist/special.count": {
+      "min_votes": 2
+    },
+    "maplist/labels.count": {
+      "min_votes": 2
+    },
+    "mapmenu/seen.buckets_off": {
+      "value": 16,
+      "min_votes": 2
+    }
+  },
+  "features": {
+    "markers.map_lists": {
+      "symbols": [
+        "markers/Clear",
+        "ui/MapRebuildMarkers",
+        "ui/MapScreenCanvas",
+        "@map/MarkerCacheDirty",
+        "ui/MapUiApp",
+        "@ui/MapRebuildMarkers.ctx",
+        "ui/MapListsGrowRef",
+        "ui/MapListsInit",
+        "ui/MapListsDtor",
+        "ui/MapEntryGrow",
+        "@ui/MapEntryGrow.body",
+        "ui/MapEntryResize",
+        "@ui/MapEntryResize.body",
+        "ui/MapEntryAppend",
+        "ui/MapScreenHolderCtor",
+        "ui/MapScreenInit",
+        "@ui/MapScreenInit.layers",
+        "ui/MapScreenDtor",
+        "@ui/MapScreenDtor.body",
+        "ui/MarkerLayerGrow",
+        "@ui/MarkerLayerGrow.body",
+        "ui/MarkerLayerResize",
+        "@ui/MarkerLayerResize.body",
+        "ui/NormalLayerAppend",
+        "@ui/NormalLayerAppend.body",
+        "@ui/MapRebuildMarkers.layers",
+        "ui/MapAllocFallible",
+        "ui/MapAllocFatal",
+        "ui/MapFree",
+        "@ui/MapAllocHelpers.vtable",
+        "@ui/MapRebuildMarkers.counts"
+      ],
+      "constants": [
+        "maplist/stock.cap",
+        "maplist/hdr.cap",
+        "maplist/hdr.alloc",
+        "maplist/hdr.buf",
+        "maplist/alloc.align",
+        "maplist/alloc.vtable_alloc",
+        "maplist/alloc.vtable_free",
+        "maplist/normal.cap",
+        "maplist/custom.cap",
+        "maplist/labels.cap",
+        "maplist/special.cap",
+        "maplist/custom.count",
+        "maplist/custom.alloc",
+        "maplist/labels.alloc",
+        "maplist/special.alloc",
+        "maplist/normal.inline",
+        "mapscreen/state.size",
+        "maplayer/normal.hdr",
+        "maplayer/custom.hdr",
+        "maplayer/special.hdr",
+        "maplayer/labels.hdr",
+        "map/uiapp.data_off",
+        "map/play.uidata_off",
+        "map/cache.dirty",
+        "markers/main.count",
+        "markers/special.count",
+        "markers/labels.count",
+        "maplist/normal.count",
+        "maplist/special.count",
+        "maplist/labels.count"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3598864,
+              "maplist/custom.cap": 3762744,
+              "maplist/labels.cap": 3926624,
+              "maplist/special.cap": 4090504,
+              "maplist/custom.count": 3762736,
+              "maplist/custom.alloc": 3762760,
+              "maplist/labels.alloc": 3926640,
+              "maplist/special.alloc": 4090520,
+              "maplist/normal.inline": 3598888,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3598856,
+              "markers/special.count": 4090496,
+              "markers/labels.count": 3926616,
+              "maplist/normal.count": 3598856,
+              "maplist/special.count": 4090496,
+              "maplist/labels.count": 3926616
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3598864,
+              "maplist/custom.cap": 3762744,
+              "maplist/labels.cap": 3926624,
+              "maplist/special.cap": 4090504,
+              "maplist/custom.count": 3762736,
+              "maplist/custom.alloc": 3762760,
+              "maplist/labels.alloc": 3926640,
+              "maplist/special.alloc": 4090520,
+              "maplist/normal.inline": 3598888,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3598856,
+              "markers/special.count": 4090496,
+              "markers/labels.count": 3926616,
+              "maplist/normal.count": 3598856,
+              "maplist/special.count": 4090496,
+              "maplist/labels.count": 3926616
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3612640,
+              "maplist/custom.cap": 3776520,
+              "maplist/labels.cap": 3940400,
+              "maplist/special.cap": 4104280,
+              "maplist/custom.count": 3776512,
+              "maplist/custom.alloc": 3776536,
+              "maplist/labels.alloc": 3940416,
+              "maplist/special.alloc": 4104296,
+              "maplist/normal.inline": 3612664,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3612632,
+              "markers/special.count": 4104272,
+              "markers/labels.count": 3940392,
+              "maplist/normal.count": 3612632,
+              "maplist/special.count": 4104272,
+              "maplist/labels.count": 3940392
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3612640,
+              "maplist/custom.cap": 3776520,
+              "maplist/labels.cap": 3940400,
+              "maplist/special.cap": 4104280,
+              "maplist/custom.count": 3776512,
+              "maplist/custom.alloc": 3776536,
+              "maplist/labels.alloc": 3940416,
+              "maplist/special.alloc": 4104296,
+              "maplist/normal.inline": 3612664,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3612632,
+              "markers/special.count": 4104272,
+              "markers/labels.count": 3940392,
+              "maplist/normal.count": 3612632,
+              "maplist/special.count": 4104272,
+              "maplist/labels.count": 3940392
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3612640,
+              "maplist/custom.cap": 3776520,
+              "maplist/labels.cap": 3940400,
+              "maplist/special.cap": 4104280,
+              "maplist/custom.count": 3776512,
+              "maplist/custom.alloc": 3776536,
+              "maplist/labels.alloc": 3940416,
+              "maplist/special.alloc": 4104296,
+              "maplist/normal.inline": 3612664,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3612632,
+              "markers/special.count": 4104272,
+              "markers/labels.count": 3940392,
+              "maplist/normal.count": 3612632,
+              "maplist/special.count": 4104272,
+              "maplist/labels.count": 3940392
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3612640,
+              "maplist/custom.cap": 3776520,
+              "maplist/labels.cap": 3940400,
+              "maplist/special.cap": 4104280,
+              "maplist/custom.count": 3776512,
+              "maplist/custom.alloc": 3776536,
+              "maplist/labels.alloc": 3940416,
+              "maplist/special.alloc": 4104296,
+              "maplist/normal.inline": 3612664,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3612632,
+              "markers/special.count": 4104272,
+              "markers/labels.count": 3940392,
+              "maplist/normal.count": 3612632,
+              "maplist/special.count": 4104272,
+              "maplist/labels.count": 3940392
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "maplist/stock.cap": 1024,
+              "maplist/hdr.cap": 16,
+              "maplist/hdr.alloc": 32,
+              "maplist/hdr.buf": 40,
+              "maplist/alloc.align": 16,
+              "maplist/alloc.vtable_alloc": 8,
+              "maplist/alloc.vtable_free": 16,
+              "maplist/normal.cap": 3612640,
+              "maplist/custom.cap": 3776520,
+              "maplist/labels.cap": 3940400,
+              "maplist/special.cap": 4104280,
+              "maplist/custom.count": 3776512,
+              "maplist/custom.alloc": 3776536,
+              "maplist/labels.alloc": 3940416,
+              "maplist/special.alloc": 4104296,
+              "maplist/normal.inline": 3612664,
+              "mapscreen/state.size": 361240,
+              "maplayer/normal.hdr": 49632,
+              "maplayer/custom.hdr": 123400,
+              "maplayer/special.hdr": 197168,
+              "maplayer/labels.hdr": 270936,
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "map/cache.dirty": 49588,
+              "markers/main.count": 3612632,
+              "markers/special.count": 4104272,
+              "markers/labels.count": 3940392,
+              "maplist/normal.count": 3612632,
+              "maplist/special.count": 4104272,
+              "maplist/labels.count": 3940392
+            }
+          }
+        ],
+        "runtime_requirement": "Read counts only on the qualified client build with live, guarded stock headers and matching offsets. Never resize either display or screen arrays. Existing map writers are independent."
+      }
+    },
+    "markers.map_submenus": {
+      "symbols": [
+        "ui/MapRebuildMarkers",
+        "ui/MapScreenCanvas",
+        "ui/MapUiApp",
+        "@ui/MapRebuildMarkers.ctx",
+        "ui/MapScreenHolderCtor",
+        "ui/MapScreenInit",
+        "ui/MapScreenDtor",
+        "@ui/MapScreenDtor.body",
+        "ui/MapSubmenuPtrResize",
+        "ui/MapSubmenuBuild",
+        "@ui/MapSubmenuBuild.lists",
+        "@ui/MapScreenInit.submenus",
+        "@ui/MapScreenCanvas.npcs",
+        "@ui/MapScreenCanvas.seen_sync",
+        "@ui/MapSeenInit",
+        "@ui/MapCanvasItemDraw.seen",
+        "ui/MapSeenInsert",
+        "@ui/MapSeenInsert.load",
+        "ui/MapCanvasRebuild",
+        "ui/MapSeenClear",
+        "ui/MapSeenSync",
+        "ui/MapSeenVisit",
+        "ui/MapSeenRehash"
+      ],
+      "constants": [
+        "map/uiapp.data_off",
+        "map/play.uidata_off",
+        "mapmenu/stock.cap",
+        "mapmenu/altars.hdr",
+        "mapmenu/towers.hdr",
+        "mapmenu/water.hdr",
+        "mapmenu/npcs.hdr",
+        "mapmenu/seen.buckets",
+        "mapmenu/seen.count_off",
+        "mapmenu/seen.uidata_off",
+        "mapmenu/seen.play_off",
+        "mapmenu/seen.gameui_off",
+        "mapmenu/seen.buckets_off"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 82152,
+              "mapmenu/seen.play_off": 82136,
+              "mapmenu/seen.gameui_off": 83992,
+              "mapmenu/seen.buckets_off": 16
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 82152,
+              "mapmenu/seen.play_off": 82136,
+              "mapmenu/seen.gameui_off": 83992,
+              "mapmenu/seen.buckets_off": 16
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 83520,
+              "mapmenu/seen.play_off": 83504,
+              "mapmenu/seen.gameui_off": 85360,
+              "mapmenu/seen.buckets_off": 16
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 83520,
+              "mapmenu/seen.play_off": 83504,
+              "mapmenu/seen.gameui_off": 85360,
+              "mapmenu/seen.buckets_off": 16
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 83520,
+              "mapmenu/seen.play_off": 83504,
+              "mapmenu/seen.gameui_off": 85360,
+              "mapmenu/seen.buckets_off": 16
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 83520,
+              "mapmenu/seen.play_off": 83504,
+              "mapmenu/seen.gameui_off": 85360,
+              "mapmenu/seen.buckets_off": 16
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "map/uiapp.data_off": 208,
+              "map/play.uidata_off": 56,
+              "mapmenu/stock.cap": 1024,
+              "mapmenu/altars.hdr": 272,
+              "mapmenu/towers.hdr": 8504,
+              "mapmenu/water.hdr": 16736,
+              "mapmenu/npcs.hdr": 24968,
+              "mapmenu/seen.buckets": 2048,
+              "mapmenu/seen.count_off": 56,
+              "mapmenu/seen.uidata_off": 83520,
+              "mapmenu/seen.play_off": 83504,
+              "mapmenu/seen.gameui_off": 85360,
+              "mapmenu/seen.buckets_off": 16
+            }
+          }
+        ],
+        "runtime_requirement": "Watch only on the qualified client build. At the existing before callback, sample retained screen counters and the current seen set at data + seen.uidata_off, where data = *(*ui/MapUiApp + uiapp.data_off). Require data and *data, 2,048 buckets and at most 1,024 keys."
+      }
+    }
+  }
+}

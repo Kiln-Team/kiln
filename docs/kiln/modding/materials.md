@@ -454,7 +454,7 @@ slots below still count different content hashes.
 | What | Room | Over it |
 |---|---|---|
 | Pbr materials | 4,096 alive at once, and the game has 3,471: 625 for all mods | A warning, and the mod loads. Once the table is full, models that need another material do not draw, whichever mod or game model it is |
-| Streamed textures | 16,384 slots, and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
+| Streamed textures | 16,384 slots (16,383 usable), and the game uses 14,169: 2,214 for all mods. A texture shared by materials counts once | The whole mod is refused, by name |
 
 For example, `vfx: built 5 Kiln material(s): Pbr 3471+4 of 4096, Grid 1 (shared pool of 128), streamed textures 14169+12 of 16383` counts four new Pbr materials and one transparent material. The log names a refused mod with `vfx: <mod>: over the game's limits, ...`. Without the refusal the textures would stop the game at boot. A game update that changes a material's layout turns new materials off with a line naming the type, and models that name one don't draw until Kiln is updated.
 

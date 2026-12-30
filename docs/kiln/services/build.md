@@ -1521,6 +1521,8 @@ growth as the VoxelStore above, but only when something asks: `kiln.playeranim` 
 
 A world tick reports growth and failures together. Once the peak reaches 85% of the original size, it includes a sample
 of up to 256 occupied records. Peak use includes the initial space check. Graph sizes are estimates from record pointers.
+Since 1.0.2-beta.1 a warning should come before a failure, once a world for each heap: it is 95% full and nothing adds memory
+to it, because growth is off, nothing asked for it, or the machine has less than 32 MiB to give (`watch_limits.cpp`).
 No running game has been tested.
 
 The table is `native/core/abi/services/kiln_bodies.h`: `state`, `why`, `store` (one world's numbers), `kinds` (its bodies by graph),

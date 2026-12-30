@@ -1,0 +1,641 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/watch-limits.json",
+  "comment": "Client watch definitions for LIMITS.md rows 125, 75, 89, and 131 (since 0.2.0-dev.33.45). Rows 128 and 129 live in sigdb/symbols/client.d/limits-map.json. All symbols and constants are verified across all 7 pinned clients; unqualified builds stay unknown.",
+  "symbols": {
+    "@build/AnimGraphClient.pair": {
+      "comment": "Client initialization creates AnimationGraph_Client (name len 0x15, 25 MiB = 0x1900000) immediately followed by AnimationGraph_Prediction (name len 0x19, 16 MiB = 0x1000000) at pred_off - client_off = 0x110.",
+      "find": [
+        {
+          "pattern": "48 8B 17 48 8D 05 ?? ?? ?? ?? 48 89 45 C7 48 8D 8F {build/anim_graph.client_off:d32} 48 8D 45 C7 48 C7 45 CF 15 00 00 00 44 0F B6 CB 48 89 44 24 20 41 B8 {build/anim_graph.client_size:d32} E8 ?? ?? ?? ?? 48 8B 17 48 8D 05 ?? ?? ?? ?? 48 89 45 C7 48 8D 8F {build/anim_graph.pred_off:d32} 48 8D 45 C7 48 C7 45 CF 19 00 00 00 44 0F B6 CB 48 89 44 24 20 41 B8 {build/anim_graph.pred_size:d32} E8"
+        }
+      ]
+    },
+    "@build/WaterDisplayQueue.fields": {
+      "comment": "Inside build/WaterDisplayCreate: SPSC message ring capacity (+0x388 = 1024), write index (+0x390), and read index (+0x398).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/WaterDisplayCreate",
+            "size": 800
+          },
+          "pattern": "4C 89 B6 {build/water.msg_queue_cap:d32} 4C 89 B6 {build/water.msg_queue_write:d32} 41 B1 08 4C 89 B6 {build/water.msg_queue_read:d32} BA 00 60 00 00 48 8B 06 41 B8 08 00 00 00 48 8B CE 44 88 74 24 20 FF 50 08 48 8B 5C 24 50 48 8B 6C 24 58 48 8B 7C 24 68 48 89 86 ?? ?? ?? ?? 48 8B C6 48 89 B6 ?? ?? ?? ?? 48 C7 86 {build/water.msg_queue_cap:d32} {build/water.msg_queue_stock:d32}"
+        }
+      ]
+    },
+    "@ui/SysContext.endFrame": {
+      "comment": "GameUiSystem::update invokes the frame callback with GameUiSystem+ui/sys.frame_arg (0x10), then loads UiContext* from [GameUiSystem + ui/sys.context] (0xe90) for EndFrame.",
+      "find": [
+        {
+          "pattern": "45 33 C9 45 33 C0 48 8B D5 48 8B CB E8 ?? ?? ?? ?? 48 8B 8B {ui/sys.context:d32} 48 8B D5 E8"
+        }
+      ]
+    },
+    "@ui/WidgetMaps.init": {
+      "comment": "UiContext initialization of the four inline fixed widget hash maps: press (+0x71b0, 128), records (+0x7100, 256), hit (+0x7158, 256), and layout (+0x1f220, 1024).",
+      "find": [
+        {
+          "pattern": "48 8B 16 48 8D 8E {ui/ctx.map_press:d32} 45 33 C9 41 B8 {ui/widgets.cap_press:d32} E8 ?? ?? ?? ?? 48 8B 16 48 8D 8E {ui/ctx.map_records:d32} 45 33 C9 41 B8 {ui/widgets.cap_records:d32} E8 {ui/WidgetMapCreate:rel32} 48 8B 16 48 8D 8E {ui/ctx.map_hit:d32} 45 33 C9 41 B8 {ui/widgets.cap_hit:d32} E8 ?? ?? ?? ?? 48 8D 8E {ui/ctx.map_layout:d32} 45 33 C9 41 B8 {ui/widgets.cap_layout:d32} 49 8B D5 E8"
+        }
+      ]
+    },
+    "@ui/WidgetMaps.stylesObj": {
+      "comment": "UiContext holds the styles sub-object pointer at +0x1f280.",
+      "find": [
+        {
+          "pattern": "4D 8B 46 1C 48 8D 54 24 38 48 8B 8E {ui/ctx.styles_obj:d32} E8 ?? ?? ?? ?? 4D 8B 4E 10 4C 8D 86"
+        }
+      ]
+    },
+    "@ui/WidgetMaps.stylesMap": {
+      "comment": "Styles object initializes its fixed widget styles hash map at +0x2e270 with max 1,025 (0x401).",
+      "find": [
+        {
+          "pattern": "48 8D 05 ?? ?? ?? ?? 45 33 C9 48 8D 8F {ui/styles.map:d32} 48 89 43 18 41 B8 {ui/widgets.cap_styles:d32} 49 8B D4 E8"
+        }
+      ]
+    },
+    "@ui/WidgetMapCreate.max": {
+      "comment": "Inside ui/WidgetMapCreate: writes the fixed hash map's maximum entry count at +0x50 (ui/hmap.max).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/WidgetMapCreate",
+            "size": 400
+          },
+          "pattern": "45 84 FF 74 0A D1 ED 89 6F {ui/hmap.max:d8} 48 89 37 EB 04 44 89 77 {ui/hmap.max:d8}"
+        }
+      ]
+    },
+    "@ui/WidgetMaps.clear": {
+      "comment": "UiContext destructor clears hit, records (capturing ui/WidgetMapClear), and press maps.",
+      "find": [
+        {
+          "pattern": "48 8D 8F 58 71 00 00 E8 ?? ?? ?? ?? 48 8D 8F 00 71 00 00 E8 {ui/WidgetMapClear:rel32} 48 8D 8F B0 71 00 00 E8"
+        }
+      ]
+    },
+    "@ui/WidgetMapClear.count": {
+      "comment": "Inside ui/WidgetMapClear: reads and clears the live entry count at +0x54 (ui/hmap.count).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/WidgetMapClear",
+            "size": 48
+          },
+          "pattern": "33 F6 48 8B D9 39 71 {ui/hmap.count:d8} 74 03 89 71 {ui/hmap.count:d8} 48 8B 51 08"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "build/anim_graph.client_off": {
+      "min_votes": 1,
+      "comment": "Offset of embedded AnimationGraph_Client TlsfAllocator inside the client session object"
+    },
+    "build/anim_graph.client_size": {
+      "min_votes": 1,
+      "comment": "Stock AnimationGraph_Client TLSF capacity in bytes (25 MiB = 0x1900000)"
+    },
+    "build/anim_graph.pred_off": {
+      "min_votes": 1,
+      "comment": "Offset of embedded AnimationGraph_Prediction TlsfAllocator inside the client session object (client_off + 0x110)"
+    },
+    "build/anim_graph.pred_size": {
+      "min_votes": 1,
+      "comment": "Stock AnimationGraph_Prediction TLSF capacity in bytes (16 MiB = 0x1000000)"
+    },
+    "build/water.msg_queue_cap": {
+      "min_votes": 2,
+      "comment": "WaterDisplay +0x388: SPSC message ring capacity (u64 = 1,024)"
+    },
+    "build/water.msg_queue_write": {
+      "min_votes": 1,
+      "comment": "WaterDisplay +0x390: SPSC message ring write index (u64)"
+    },
+    "build/water.msg_queue_read": {
+      "min_votes": 1,
+      "comment": "WaterDisplay +0x398: SPSC message ring read index (u64)"
+    },
+    "build/water.msg_queue_stock": {
+      "min_votes": 1,
+      "comment": "Stock WaterDisplay message ring capacity (1,024 = 0x400)"
+    },
+    "ui/sys.context": {
+      "min_votes": 1,
+      "comment": "GameUiSystem +0xe90: UiContext* pointer"
+    },
+    "ui/ctx.map_press": {
+      "min_votes": 1,
+      "comment": "UiContext +0x71b0: fixed widget press map (128)"
+    },
+    "ui/ctx.map_records": {
+      "min_votes": 1,
+      "comment": "UiContext +0x7100: fixed widget record map (256)"
+    },
+    "ui/ctx.map_hit": {
+      "min_votes": 1,
+      "comment": "UiContext +0x7158: fixed widget hit map (256)"
+    },
+    "ui/ctx.map_layout": {
+      "min_votes": 1,
+      "comment": "UiContext +0x1f220: fixed widget layout map (1,024)"
+    },
+    "ui/ctx.styles_obj": {
+      "min_votes": 1,
+      "comment": "UiContext +0x1f280: pointer to styles object holding fixed styles map"
+    },
+    "ui/styles.map": {
+      "min_votes": 1,
+      "comment": "Styles object +0x2e270: fixed widget styles map (1,025)"
+    },
+    "ui/widgets.cap_press": {
+      "min_votes": 1,
+      "comment": "Stock ui.widgets.press capacity (128)"
+    },
+    "ui/widgets.cap_records": {
+      "min_votes": 1,
+      "comment": "Stock ui.widgets.records capacity (256)"
+    },
+    "ui/widgets.cap_hit": {
+      "min_votes": 1,
+      "comment": "Stock ui.widgets.hit capacity (256)"
+    },
+    "ui/widgets.cap_layout": {
+      "min_votes": 1,
+      "comment": "Stock ui.widgets.layout capacity (1,024)"
+    },
+    "ui/widgets.cap_styles": {
+      "min_votes": 1,
+      "comment": "Stock ui.widgets.styles capacity (1,025)"
+    },
+    "ui/hmap.max": {
+      "min_votes": 2,
+      "comment": "UI fixed HashMap +0x50: uint32_t max_entries"
+    },
+    "ui/hmap.count": {
+      "min_votes": 2,
+      "comment": "UI fixed HashMap +0x54: uint32_t live count"
+    }
+  },
+  "features": {
+    "quests.watch_triggers": {
+      "comment": "Read-only watch on KnowledgeTriggerQueue peak burst and drops (LIMITS.md row 125, knowledge.triggers).",
+      "symbols": [
+        "quests/KnowledgeApplyQueue"
+      ],
+      "constants": [
+        "quests/queue.count",
+        "quests/queue.capacity"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          }
+        ]
+      }
+    },
+    "build.watch_anim_graph": {
+      "comment": "Read-only watch on AnimationGraph TLSF heaps (LIMITS.md row 75, animation.graph.bytes).",
+      "symbols": [
+        "@build/AnimSystem.alloc",
+        "@build/AnimGraphServer.size",
+        "@build/AnimGraphClient.pair"
+      ],
+      "constants": [
+        "build/anim_sys.alloc",
+        "build/anim_graph.server_size",
+        "build/anim_graph.client_off",
+        "build/anim_graph.client_size",
+        "build/anim_graph.pred_off",
+        "build/anim_graph.pred_size",
+        "build/tlsf.heap",
+        "build/tlsf.stats_live_count",
+        "build/tlsf.stats_used",
+        "build/heap.name_ptr",
+        "build/heap.name_len",
+        "build/heap.pool_count",
+        "build/heap.committed",
+        "build/heap.capacity"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4616008,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4616280,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4616008,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4616280,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          }
+        ]
+      }
+    },
+    "build.watch_water_display": {
+      "comment": "Read-only watch on WaterDisplay SPSC message queue (LIMITS.md row 89, water.display.messages).",
+      "symbols": [
+        "build/WaterDisplayCreate",
+        "@build/WaterDisplayQueue.fields"
+      ],
+      "constants": [
+        "build/water.msg_queue_cap",
+        "build/water.msg_queue_write",
+        "build/water.msg_queue_read",
+        "build/water.msg_queue_stock"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "build/water.msg_queue_cap": 904,
+              "build/water.msg_queue_write": 912,
+              "build/water.msg_queue_read": 920,
+              "build/water.msg_queue_stock": 1024
+            }
+          }
+        ]
+      }
+    },
+    "ui.watch_widgets": {
+      "comment": "Read-only watch on UiContext five fixed widget hash maps (LIMITS.md row 131, ui.widgets.*).",
+      "symbols": [
+        "@ui/SysContext.endFrame",
+        "@ui/WidgetMaps.init",
+        "@ui/WidgetMaps.stylesObj",
+        "@ui/WidgetMaps.stylesMap",
+        "@ui/WidgetMapCreate.max",
+        "@ui/WidgetMaps.clear",
+        "@ui/WidgetMapClear.count"
+      ],
+      "constants": [
+        "ui/sys.frame_arg",
+        "ui/sys.context",
+        "ui/ctx.map_press",
+        "ui/ctx.map_records",
+        "ui/ctx.map_hit",
+        "ui/ctx.map_layout",
+        "ui/ctx.styles_obj",
+        "ui/styles.map",
+        "ui/widgets.cap_press",
+        "ui/widgets.cap_records",
+        "ui/widgets.cap_hit",
+        "ui/widgets.cap_layout",
+        "ui/widgets.cap_styles",
+        "ui/hmap.max",
+        "ui/hmap.count"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "ui/sys.frame_arg": 16,
+              "ui/sys.context": 3728,
+              "ui/ctx.map_press": 29104,
+              "ui/ctx.map_records": 28928,
+              "ui/ctx.map_hit": 29016,
+              "ui/ctx.map_layout": 127520,
+              "ui/ctx.styles_obj": 127616,
+              "ui/styles.map": 189040,
+              "ui/widgets.cap_press": 128,
+              "ui/widgets.cap_records": 256,
+              "ui/widgets.cap_hit": 256,
+              "ui/widgets.cap_layout": 1024,
+              "ui/widgets.cap_styles": 1025,
+              "ui/hmap.max": 80,
+              "ui/hmap.count": 84
+            }
+          }
+        ]
+      }
+    }
+  }
+}

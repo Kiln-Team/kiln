@@ -687,7 +687,7 @@ Only blocks in `blocks/*.json` are counted: a `VfxBlock` defined in code isn't, 
 | What | Limit | The game uses | Left for all mods |
 |---|---|---|---|
 | VFX | 4,096 (the game's own table: 2,048) | 1,611 (from the catalog when there is one) | 2,485 (437) |
-| Meshes | 1,024 | 655 | 369 |
+| Meshes | 1,023 usable (1,024 slots, slot 0 reserved) | 655 | 368 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and 16 KB is kept free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 

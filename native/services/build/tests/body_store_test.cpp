@@ -261,7 +261,7 @@ void logf(int, const char*, ...) { ++logs; }
 #define KB_W(...) logf(KILN_LOG_WARN, __VA_ARGS__)
 [[maybe_unused]] uint64_t GetTickCount64() { return 50000; }
 const Offsets& store_growth_offsets() { return heap->off; }
-size_t store_growth_index(const InstanceSlot&) { return 0; }
+size_t store_growth_slots() noexcept { return 1; }
 InstanceSlot& store_growth_slot(size_t) { return heap->slot; }
 void store_growth_yield() noexcept { mock_yield(); }
 OsMemBudget store_growth_os_budget(uint64_t) { return heap->ops.budget; }
@@ -327,7 +327,7 @@ void test_demand() {
     CHECK(api_want({"mod", 3}, {"graph", 5}, graph.data()) == KILN_OK && api_state() == KILN_BODIES_ON);
     CHECK(api_want({"mod", 3}, {}, graph.data()) == KILN_OK && api_state() == KILN_BODIES_GAME);
     CHECK(installs == 1);
-    body_store_closing(0);
+    body_store_closing(h.slot);
     g_tried = false;
     qualified = false;
     CHECK(api_ask(0, 0) == KILN_OK && api_state() == KILN_BODIES_OFF && g_why == "unmeasured");
@@ -339,7 +339,7 @@ using kb::StoreAttach;
 using hooks::seh_copy;
 Offsets g_off = make_mock_offsets();
 std::mutex g_reg_mu;
-std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
+SlotTable g_slots;
 std::atomic<void*> g_orig_vtable_ptr{nullptr};
 TlsfVtable g_dyn_vtable{};
 bool verify_five_slot_vtable(const TlsfVtable& vt) { return vt.alloc == &game_alloc && vt.free == &game_free; }
@@ -355,7 +355,12 @@ void* body_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint8
 void body_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Bodies); }
 void* water_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint8_t) { return route(st, a, StoreKind::Water); }
 void water_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Water); }
+void report_open_stores(bool = false) noexcept {}
 #include "body_store_dispatch.inc"
+using hooks::world_of;
+size_t store_growth_slots() noexcept { return g_slots.size(); }
+InstanceSlot& store_growth_slot(size_t index) noexcept { return g_slots[index]; }
+#include "body_store_walk.inc"
 
 void test_registry() {
     MockHostOps ops;
@@ -396,6 +401,67 @@ void test_registry() {
             CHECK(a.vtable == &g_game_vt);
         }
     }
+    CHECK(g_slots.size() == kTrackedInstancesStep);  // <= 20 stores allocates no extra chunk
+
+    // Past 20 stores: the 21st..25th grow the table to 40, keep every store's notes in its slot, and route Bodies past slot 20.
+    std::array<FakeTlsfAllocator, 25> more{};
+    std::atomic<bool> done{false};
+    std::thread reader([&] {  // a mod reads the body stores while the table grows and the stores close
+        while (!done.load()) {
+            SlotPin pin;
+            void* alloc = nullptr;
+            const InstanceSlot* st = pin_world(World::Client, pin, alloc);
+            CHECK(!st || (st->kind == StoreKind::Bodies && st->alloc_ptr.load() == alloc));
+        }
+    });
+    for (size_t i = 0; i < more.size(); ++i) {
+        auto& a = more[i];
+        a.vtable = &g_game_vt;
+        a.control = &control;
+        a.primary_ptr = &a;
+        a.primary_size = kMiB;
+        const StoreKind k = i >= kTrackedInstancesStep ? StoreKind::Bodies : static_cast<StoreKind>(i % 4);
+        CHECK(attach_store(&a, &a, k, StoreSide::Server, kMiB, nullptr) == StoreAttach::Attached);
+    }
+    CHECK(g_slots.size() == 2 * kTrackedInstancesStep);
+    // The newest open store of a world counts, wherever it lies; one whose bodies are not made yet does not.
+    for (const size_t i : {19, 20, 21, 22, 23, 24}) {
+        BodySlotNotes& n = g_slots[i].bodies;
+        n.world.store(static_cast<uint8_t>(i % 2 ? World::Client : World::Server));
+        n.order.store(static_cast<uint32_t>(i));
+        if (i != 24) n.system.store(&more[i]);
+    }
+    {
+        SlotPin client, server, prediction;
+        void *at_client = nullptr, *at_server = nullptr, *none = nullptr;
+        CHECK(pin_world(World::Client, client, at_client) == &g_slots[23] && at_client == &more[23]);
+        CHECK(pin_world(World::Server, server, at_server) == &g_slots[22] && at_server == &more[22]);
+        CHECK(!pin_world(World::Prediction, prediction, none));
+    }
+    for (size_t i = 0; i < more.size(); ++i) {
+        auto& a = more[i];
+        const StoreKind k = i >= kTrackedInstancesStep ? StoreKind::Bodies : static_cast<StoreKind>(i % 4);
+        expected = k;
+        calls = 0;
+        CHECK(a.vtable == &g_dyn_vtable && g_dyn_vtable.alloc(&a, 8, 8, 0, 0) == &a);
+        g_dyn_vtable.free(&a, &a, 0);
+        CHECK(calls == 2);
+        InstanceSlot* st;
+        { SlotPin pin; st = pin_slot(&a, pin); }
+        CHECK(st && st->index == i && dynamic_destroy_impl(*st, &a, g_off, ops).kind == k);
+        if (k == StoreKind::Bodies) {
+            st->bodies.world.store(static_cast<uint8_t>(World::Client));
+            st->bodies.refused.store(3);
+            const auto closed = hooks::body_store_closing(*st);
+            CHECK(closed.world == static_cast<uint8_t>(World::Client) && closed.refused == 3 && !st->bodies.refused.load() &&
+                  !st->bodies.system.load());
+        }
+        st->alloc_ptr.store(nullptr);
+        st->store_ptr.store(nullptr);
+        restore_after_destroy(&a, &g_dyn_vtable, &g_game_vt);
+    }
+    done.store(true);
+    reader.join();
 }
 }  // namespace mixed
 
@@ -627,7 +693,7 @@ void test_lifetime() {
     hooks::body_store_free(h.slot, &h.alloc, m.data, 0);
     hooks::body_store_free(h.slot, &h.alloc, m.system, 0);
     CHECK(!notes.system.load());
-    hooks::body_store_closing(0);
+    hooks::body_store_closing(h.slot);
 }
 
 void test_torn_bounds() {

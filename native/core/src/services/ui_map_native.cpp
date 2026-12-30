@@ -32,6 +32,7 @@
 
 #include "game_functions/rules.g.h"
 #include "game_functions/ui.g.h"
+#include "map_menu_watch.h"
 #include "services/kiln_map.h"
 #include "ui_map_native.h"
 #include "ui_values_internal.h"
@@ -57,6 +58,7 @@ struct FogPlan {
     uintptr_t discover = 0;
     int64_t tiles = 0, depth = 0, texels = 0, edge_shift = 0, tile_shift = 0;
     float texel = 0;  // metres a texel (1 / the game's texels per metre)
+    mapmenu::Layout menu;  // the filter lists this build is counted on
 };
 FogPlan g_plan;                       // nmu
 std::atomic<bool> g_read_on{false};   // map.fog now (a faulted read turns it off for the session)
@@ -128,7 +130,55 @@ MapNativeGfSubs& map_native_gf_subs() {
     return *s;
 }
 
+uint64_t client_session_now() {
+    ClientNow now;
+    return env().client && env().client(&now) ? now.session : 0;
+}
+
+// How full the map's filter lists get (LIMITS.md row 129). The game rebuilds them on the UI thread while the map is open;
+// at most once a second they are counted before that, and only read.
+constexpr limits::WatchText menu_text(const char* what) {
+    return {what, "", 1, nullptr, "Some of them may be missing there."};
+}
+limits::Watch g_menu_watch[mapmenu::kLists] = {
+    {"map.menu.altars", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for Flame Altars")},
+    {"map.menu.towers", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for towers")},
+    {"map.menu.water", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for water")},
+    {"map.menu.npcs", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for NPCs")},
+    // A well explored world comes near the end of this set by itself, and nobody saw yet what a full one does: no line.
+    {"map.menu.seen", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT},
+};
+limits::EverySecond g_menu_second;
+uint32_t g_menu_world = 0;  // UI thread: the client world counted last
+
+void count_menu_lists(void* screen) {
+    if (!screen || !env().tick_ms || !env().read || !env().limits_host) return;
+    const uint64_t now = env().tick_ms();
+    if (!g_menu_second.due(now)) return;
+    mapmenu::Layout l;
+    {
+        std::lock_guard lk(nmu());
+        l = g_plan.menu;
+    }
+    limits::WatchHost host;
+    const auto world = static_cast<uint32_t>(client_session_now());
+    if (!l.ok || !world || !env().limits_host(&host)) return;
+    g_menu_world = world;
+    const auto counts = mapmenu::read_lists(l, reinterpret_cast<uintptr_t>(screen), env().read);
+    bool reported = false;
+    for (size_t i = 0; i < counts.size(); ++i)
+        reported = g_menu_watch[i].note(host, world, counts[i], now, !reported) || reported;
+}
+
+void end_menu_lists() {
+    limits::WatchHost host;
+    if (env().limits_host && env().limits_host(&host))
+        for (limits::Watch& w : g_menu_watch) w.end(host, g_menu_world);
+    g_menu_world = 0;
+}
+
 void marker_rebuild_before_impl(void* state) {
+    count_menu_lists(state);
     if (t_marker_frame.active && t_marker_frame.pending && g_marker_refresh_on.load()) {
         int64_t offset = 0;
         uint8_t value = 0;
@@ -170,11 +220,6 @@ void reveal_end_locked(const Reveal& q, uint32_t status, uint32_t why, const cha
     e.user = q.user;
     e.owner = q.owner;
     g_rev_ended.push_back(e);
-}
-
-uint64_t client_session_now() {
-    ClientNow now;
-    return env().client && env().client(&now) ? now.session : 0;
 }
 
 bool on_ui_thread() {
@@ -377,6 +422,10 @@ void map_native_plan() {
         if (env().row_off) env().row_off(kMarkerRefreshRow, p.why_refresh.c_str());
         logf(KILN_LOG_WARN, "kiln.map: %s; marker rule changes are refused", p.why_refresh.c_str());
     }
+    p.menu = mapmenu::layout(
+        [](const char* row) { return env().feature_open && env().feature_open(row) && env().qualified &&
+                                     env().qualified(row, nullptr); },
+        &sig_symbol, &sig_constant);
     std::lock_guard lk(nmu());
     g_plan = p;
     g_read_on = p.read;
@@ -486,6 +535,7 @@ KilnResult KILN_CALL map_invalidate_markers(uint32_t request) {
 // too long, their done calls.
 void map_native_tick(bool installed) {
     const uint64_t session = client_session_now();
+    if (!session && g_menu_world) end_menu_lists();
     KilnMapFog f{};
     f.size = sizeof f;
     f.session = session;

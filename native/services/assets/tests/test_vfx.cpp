@@ -163,6 +163,32 @@ void mesh_listing_test() {
     TypeList list{};
     vfx_hook::hk_by_type(&list, 1, kMeshType, nullptr);
     check(list.count == 1 && read(mesh(1)) == payload(280), "unverified census grants no extra space");
+
+    // 1,022 / 1,023 / 1,024 record boundary (slot 0 reserved): 1,022 fits, 1,023 fits, 1,024 trims naming records, not 0 B.
+    for (uint32_t i = 10; i < 10 + 1019; ++i) g_game[mesh(i)] = {3000 + i, payload(28)};
+    on_resource_system_ready(1);
+    store_vfx_set_mesh_limit(100, 1u << 20, 1020u * 28u + 280u, 16, 8, true);
+    TypeList rec_list{};
+    vfx_hook::hk_by_type(&rec_list, 1, kMeshType, nullptr);
+    check(rec_list.count == 1022, "mesh listing admits 1,020 originals + 2 existing mod meshes = 1,022");
+    check(put(106, mesh(2001), payload(28), KILN_ASSET_PUT_NEW) == KILN_OK, "1,023rd mesh staged");
+    store_vfx_set_mesh_limit(100, 1u << 20, 1020u * 28u + 280u, 16, 9, true);
+    vfx_hook::hk_by_type(&rec_list, 1, kMeshType, nullptr);
+    check(rec_list.count == 1023, "mesh listing admits 1,023rd mesh (exact usable ceiling)");
+    check(put(107, mesh(2002), payload(28), KILN_ASSET_PUT_NEW) == KILN_OK, "1,024th mesh staged");
+    store_vfx_set_mesh_limit(100, 1u << 20, 1020u * 28u + 280u, 16, 10, true);
+    vfx_hook::hk_by_type(&rec_list, 1, kMeshType, nullptr);
+    check(rec_list.count == 1023, "mesh listing trims 1,024th mesh past 1,023 usable slots");
+    {
+        std::lock_guard lock(g_log_mu);
+        bool saw_records = false, saw_zero_bytes = false;
+        for (const std::string& l : g_log) {
+            if (l.find("meshes: needs 1, 0 left of 1023 usable") != std::string::npos) saw_records = true;
+            if (l.find("missing 0 B") != std::string::npos) saw_zero_bytes = true;
+        }
+        check(saw_records && !saw_zero_bytes,
+              "record-only mesh trim names 1,023 usable records and never logs missing 0 B");
+    }
 }
 // Supply a downstream list with the first key repeated, as in the KFC alias fixture.
 uint64_t listed_with_alias(uint32_t type) {

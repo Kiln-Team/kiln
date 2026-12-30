@@ -65,25 +65,13 @@ bool is_client() noexcept { return g_api && g_api->side && g_api->side() != KILN
 bool read_game(uintptr_t at, void* out, size_t n) noexcept { return seh_copy(out, reinterpret_cast<const void*>(at), n); }
 unsigned long long mib(uint64_t bytes) noexcept { return static_cast<unsigned long long>(bytes >> 20); }
 
-// Per slot, beside the engine's state. Indexed as the registry's slots; reset as the slot closes.
-struct Notes {
-    std::atomic<void*> system{nullptr};  // the game's store object, once it is made
-    std::atomic<void*> slots{nullptr};
-    std::mutex records;  // only for readers and the first structural free
-    std::atomic<uint64_t> asked{0};
-    std::atomic<unsigned> events{0};
-    std::atomic<uint8_t> world{0};
-    std::atomic<uint32_t> order{0};      // the newest of two stores of one world (a world switch)
-    std::atomic<bool> near_full_said{false};
-    std::atomic<uint32_t> refused{0};
-};
-std::array<Notes, kMaxTrackedInstances> g_notes{};
 std::atomic<uint32_t> g_order{0};
 constexpr unsigned kCheck = 1, kGrew = 2, kReserve = 4, kDenied = 8;
 std::atomic<bool> g_pending{false};
 std::array<std::atomic<bool>, bd::kWorlds> g_attach_said{};
 
-Notes& notes_of(const InstanceSlot& st) noexcept { return g_notes[store_growth_index(st)]; }
+BodySlotNotes& notes_of(InstanceSlot& st) noexcept { return st.bodies; }
+const BodySlotNotes& notes_of(const InstanceSlot& st) noexcept { return st.bodies; }
 World world_of(const InstanceSlot& st) noexcept { return static_cast<World>(notes_of(st).world.load(std::memory_order_acquire)); }
 
 void refresh_needed_locked() noexcept {
@@ -116,10 +104,10 @@ std::string inside_text(InstanceSlot& st, void* alloc) {
 // Only publish bits on allocator threads. Sample the peak under the allocator lock on the next tick.
 void report_pending() noexcept {
     if (!g_pending.exchange(false, std::memory_order_acq_rel)) return;
-    for (size_t i = 0; i < g_notes.size(); ++i) {
-        Notes& n = g_notes[i];
-        if (!n.events.load(std::memory_order_acquire)) continue;
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
         InstanceSlot& st = store_growth_slot(i);
+        BodySlotNotes& n = notes_of(st);
+        if (!n.events.load(std::memory_order_acquire)) continue;
         void* a = st.alloc_ptr.load(std::memory_order_acquire);
         SlotPin pin;
         if (!pin.acquire(st, a) || st.kind != StoreKind::Bodies || !n.system.load()) continue;
@@ -232,7 +220,7 @@ void before_create(void* params) {
         ask = g_ask;
         from = bd::sources_text(g_sources, g_ask);
     }
-    Notes& notes = notes_of(*st);
+    BodySlotNotes& notes = notes_of(*st);
     notes.world.store(static_cast<uint8_t>(world), std::memory_order_release);
     t_creating.order = g_order.fetch_add(1, std::memory_order_relaxed) + 1;
     notes.order.store(t_creating.order, std::memory_order_release);
@@ -272,7 +260,7 @@ void after_create(void* system, bool made) noexcept {
     SlotPin pin;
     InstanceSlot* st = store_growth_pin(c.alloc, pin);
     if (!st || st->kind != StoreKind::Bodies) return;
-    Notes& n = notes_of(*st);
+    BodySlotNotes& n = notes_of(*st);
     if (n.order.load() != c.order) return;
     void* slots = nullptr;
     if (!seh_copy(&slots, static_cast<uint8_t*>(system) + g_boff.records + g_boff.records_slots, sizeof slots) || !slots) return;
@@ -372,21 +360,20 @@ void ensure_on(bool check_only = false) {
 // ---- kiln.bodies ----
 // The newest open store of a world, pinned; its allocator in *alloc.
 InstanceSlot* pin_world(World world, SlotPin& pin, void*& alloc) noexcept {
-    size_t best = kMaxTrackedInstances;
+    InstanceSlot* best = nullptr;
     uint32_t order = 0;
-    for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         void* a = slot.alloc_ptr.load(std::memory_order_acquire);
         SlotPin probe;
-        if (!probe.acquire(slot, a) || slot.kind != StoreKind::Bodies || world_of(slot) != world || !g_notes[i].system.load()) continue;
-        const uint32_t o = g_notes[i].order.load(std::memory_order_acquire);
-        if (best == kMaxTrackedInstances || o > order) best = i, order = o;
+        if (!probe.acquire(slot, a) || slot.kind != StoreKind::Bodies || world_of(slot) != world || !slot.bodies.system.load()) continue;
+        const uint32_t o = slot.bodies.order.load(std::memory_order_acquire);
+        if (!best || o > order) best = &slot, order = o;
     }
-    if (best == kMaxTrackedInstances) return nullptr;
-    InstanceSlot& slot = store_growth_slot(best);
-    alloc = slot.alloc_ptr.load(std::memory_order_acquire);
-    return pin.acquire(slot, alloc) && slot.kind == StoreKind::Bodies && world_of(slot) == world &&
-                   g_notes[best].order.load() == order && g_notes[best].system.load() ? &slot : nullptr;
+    if (!best) return nullptr;
+    alloc = best->alloc_ptr.load(std::memory_order_acquire);
+    return pin.acquire(*best, alloc) && best->kind == StoreKind::Bodies && world_of(*best) == world &&
+                   best->bodies.order.load() == order && best->bodies.system.load() ? best : nullptr;
 }
 
 KilnResult put_text(const std::string& s, char* out, size_t capacity, size_t* out_len) noexcept {
@@ -576,7 +563,7 @@ void debug_ballast(uint64_t want_mib) {
 void* body_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align, uint8_t flags, uint8_t tag) noexcept {
     StoreOps ops{};
     const bd::AllocOutcome r = bd::alloc(st, self, size, align, flags, tag, off(), ops);
-    Notes& n = notes_of(st);
+    BodySlotNotes& n = notes_of(st);
     unsigned events = n.near_full_said.load(std::memory_order_relaxed) ? 0 : kCheck;
     if (r.engine.expanded) events |= kGrew;
     if (r.from_reserve) events |= kReserve;
@@ -590,7 +577,7 @@ void* body_store_alloc(InstanceSlot& st, void* self, size_t size, size_t align, 
 
 void body_store_free(InstanceSlot& st, void* self, void* ptr, uint8_t tag) noexcept {
     StoreOps ops{};
-    Notes& n = notes_of(st);
+    BodySlotNotes& n = notes_of(st);
     if (ptr && (n.slots.load() == ptr || n.system.load() == ptr)) {
         // The slot list is freed before the system, sometimes long before TLSF teardown.
         std::lock_guard lock(n.records);
@@ -600,10 +587,9 @@ void body_store_free(InstanceSlot& st, void* self, void* ptr, uint8_t tag) noexc
     bd::free(st, self, ptr, tag, off(), ops);
 }
 
-BodyStoreNotes body_store_closing(size_t index) noexcept {
-    if (index >= g_notes.size()) return {};
-    bd::release_reserve(store_growth_slot(index));  // dynamic_destroy_impl already returned the mappings
-    Notes& n = g_notes[index];
+BodyStoreNotes body_store_closing(InstanceSlot& st) noexcept {
+    bd::release_reserve(st);  // dynamic_destroy_impl already returned the mappings
+    BodySlotNotes& n = st.bodies;
     n.slots.store(nullptr);
     n.events.store(0);
     n.system.store(nullptr, std::memory_order_release);
