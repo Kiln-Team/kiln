@@ -135,7 +135,8 @@ def ready(here=HERE):
         raise NotHere(f"the build image {tag(b['contents'])} is not on this machine: {AGAIN}, or docker load it from a "
                       "machine that has it") from None
     try:
-        rec = json.loads(note(found, "json").read_text())
+        # A release checks the pinned contents on this run, independent of earlier jobs' records.
+        rec = {} if os.environ.get("PIPE_TRUST") == "release" else json.loads(note(found, "json").read_text())
     except (FileNotFoundError, ValueError):
         rec = {}
     if rec.get("schema") != RECORD:
@@ -320,6 +321,7 @@ def _build(d, r, want):
         name = f"kiln-build:recipe-{r[:16]}"
         try:
             run("docker", "buildx", "build", "--load", "--platform", "linux/amd64", "--progress", "plain", "--provenance", "false",
+                *(["--no-cache", "--pull"] if os.environ.get("PIPE_TRUST") == "release" else []),
                 "--build-arg", f"BASE={d['base']['image']}", "--build-arg", f"APT_SNAPSHOT={d['base']['apt_snapshot']}",
                 "--build-arg", f"JOBS={jobs}", *cgroup_parent(build=True), "--build-context", f"dl={tmp}", "--build-context", f"tools={HERE / 'tools'}",
                 "--label", f"kiln.image.recipe={r}", "--tag", name, "-f", HERE / "Dockerfile", HERE / "tools")
