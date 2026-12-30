@@ -711,8 +711,13 @@ inline StepOutput step(
         auto& p = probes[li];
         const float lock_limit_s = std::max(ls.est_swing_dur_s, lt.plan_ahead_s) + 0.5f;
         const double lock_dist = std::hypot(ls.land_world.x - f.body_pos.x, ls.land_world.z - f.body_pos.z);
+        // A creature that brakes late in a step does not get as far as the locked spot. On a slope the foot would hang over
+        // ground it never reaches, until after the stop. Behind the prediction the spot stays: the clip is only late.
+        const double stride_x = ls.land_world.x - ls.lift_world_x, stride_z = ls.land_world.z - ls.lift_world_z;
+        const double beyond = (ls.land_world.x - lw.pred_land_world.x) * stride_x + (ls.land_world.z - lw.pred_land_world.z) * stride_z;
         p.locked = !ls.planted && ls.land_valid && ls.has_smooth_ground &&
-                   lw.swing_u >= lt.lock_phase && ls.swing_time_s <= lock_limit_s && lock_dist <= 5.5;
+                   lw.swing_u >= lt.lock_phase && ls.swing_time_s <= lock_limit_s && lock_dist <= 5.5 &&
+                   beyond <= 0.2 * std::hypot(stride_x, stride_z);
         const Vec3d& point = ls.planted ? lw.clip_foot_world : (p.locked ? ls.land_world : lw.pred_land_world);
         p.x = std::clamp(point.x, f.body_pos.x - 90.0, f.body_pos.x + 90.0);
         p.z = std::clamp(point.z, f.body_pos.z - 90.0, f.body_pos.z + 90.0);
@@ -927,7 +932,11 @@ inline StepOutput step(
             const float fade = (lt.lock_phase > 1e-5f && lw.swing_u < lt.lock_phase)
                 ? std::max(0.0f, 1.0f - lw.swing_u / lt.lock_phase) : 1.0f;
             const float a = ls.land_valid && ls.has_smooth_ground ? exp_alpha(lt.target_smooth_rate * fade, dt) : 1.0f;
-            ls.land_world = {p.x, ls.land_world.y + (hit.y - ls.land_world.y) * a, p.z};
+            // When the spot moves on, its height moves along the ground. Only what the ground has more than that is eased.
+            double y = ls.land_world.y;
+            if (ls.land_normal.y > 0.5f)
+                y -= ((p.x - ls.land_world.x) * ls.land_normal.x + (p.z - ls.land_world.z) * ls.land_normal.z) / ls.land_normal.y;
+            ls.land_world = {p.x, y + (hit.y - y) * a, p.z};
             ls.land_normal = norm_or(add(ls.land_normal, mul(sub(hit.normal, ls.land_normal), a)), {0, 1, 0});
             ls.has_smooth_ground = true;
         }
