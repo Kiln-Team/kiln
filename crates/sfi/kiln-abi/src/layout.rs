@@ -1645,6 +1645,13 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorTabOrderEntry, tab_id) == 32);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorTabOrderEntry, mod_id) == 40);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorTabOrderEntry, tab_name) == 104);
+    assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharEditorHiddenTabs>() == 24);
+    assert!(core::mem::align_of::<crate::services::kiln_character_editor::KilnCharEditorHiddenTabs>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorHiddenTabs, size) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorHiddenTabs, modes) == 4);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorHiddenTabs, hide_id) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorHiddenTabs, tab_mask) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorHiddenTabs, reserved) == 20);
     assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharEditorTab>() == 176);
     assert!(core::mem::align_of::<crate::services::kiln_character_editor::KilnCharEditorTab>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorTab, size) == 0);
@@ -1713,7 +1720,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, character_guid) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, setup) == 24);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, display_id) == 68);
-    assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 168);
+    assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 192);
     assert!(core::mem::align_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, status) == 8);
@@ -1736,6 +1743,9 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, remove_tab_order) == 144);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, get_tab_order) == 152);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, get_slots) == 160);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, set_hidden_tabs) == 168);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, remove_hidden_tabs) == 176);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, get_hidden_tabs) == 184);
     assert!(core::mem::size_of::<crate::services::kiln_chat::KilnChatPlayer>() == 96);
     assert!(core::mem::align_of::<crate::services::kiln_chat::KilnChatPlayer>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_chat::KilnChatPlayer, size) == 0);
