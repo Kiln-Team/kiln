@@ -87,15 +87,20 @@ bool select(const Ray& ray, const Contact* hits, uint64_t count, Hit& out, Class
     return true;
 }
 
-// The worker lends its live system, not a reader lock: the game has already
-// released it. Try once like queries/client_ray.cpp. Never wait behind a writer.
+// FootRay has released its reader. Other feet can change the count between
+// load and exchange. A failed exchange refreshes v, including any pending writer.
+inline bool try_reader(auto& lock) {
+    uint32_t v = lock.load();
+    for (int i = 0; i < 8 && v < UINT16_MAX; ++i)
+        if (lock.compare_exchange_strong(v, v + 1)) return true;
+    return false;
+}
 inline bool acquire(uint32_t* word) {
 #ifdef _WIN32
     __try {
 #endif
         std::atomic_ref<uint32_t> lock(*word);
-        uint32_t v = lock.load();
-        return v < UINT16_MAX && lock.compare_exchange_strong(v, v + 1);
+        return try_reader(lock);
 #ifdef _WIN32
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 #endif
