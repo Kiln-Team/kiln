@@ -553,6 +553,9 @@
       "donate": "Support the makers"
     },
     "pictures": {
+      "play": "Play clip",
+      "pause": "Pause clip",
+      "browser": "Open clip in browser",
       "nth": "Picture {n}",
       "back": "Previous picture",
       "next": "Next picture",

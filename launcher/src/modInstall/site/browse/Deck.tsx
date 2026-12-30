@@ -22,6 +22,7 @@ import { DeckMine } from "./Mine";
 import { copyDetails, hasCopy, useCurrentCopy } from "./detail";
 import { openPack, usePackInside } from "./Pack";
 import { byName, doWords, many, PlaceMark, short } from "./parts";
+import { GalleryMedia, MediaMark } from "./GalleryMedia";
 import { Cover, Img, ModIcon, PackPicture } from "./Picture";
 import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
 import {
@@ -389,12 +390,12 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
       </div>
       {part === "about" && (
         <>
-          <div className="deck-bw-text">{mod.body.trim() ? <Markdown text={mod.body} /> : <p className="deck-note">{st("browse.mod.noText")}</p>}</div>
+          <div className="deck-bw-text">{mod.body.trim() ? <Markdown text={mod.body} pictures={mod.images} deck /> : <p className="deck-note">{st("browse.mod.noText")}</p>}</div>
           {!!version?.deps.length && <><h3 className="deck-bw-h">{st("browse.mod.needs")}</h3><div className="deck-list">{version.deps.map((d) => needRow(st, d, nav))}</div></>}
           {version && <><h3 className="deck-bw-h">{st("install.checks.title")}</h3><ul className="k-bw-found">{findings(st, version).map((f) => <li key={f.id}><span dir="auto">{f.text}</span></li>)}</ul></>}
         </>
       )}
-      {part === "pictures" && <div className="deck-bw-shots">{mod.images.map((p, i) => <button key={p.id} type="button" className="deck-bw-shot" data-deck-id={`bw-pic-${i}`} data-deck-a={st("browse.deck.open")} aria-label={p.caption ?? st("browse.pictures.nth", { n: i + 1 })} onClick={() => setViewing(i)}><Img src={p.thumb} /></button>)}</div>}
+      {part === "pictures" && <div className="deck-bw-shots">{mod.images.map((p, i) => <button key={p.id} type="button" className="deck-bw-shot" data-deck-id={`bw-pic-${i}`} data-deck-a={st("browse.deck.open")} aria-label={p.caption ?? st("browse.pictures.nth", { n: i + 1 })} onClick={() => setViewing(i)}><Img src={p.thumb} /><MediaMark item={p} /></button>)}</div>}
       {part === "versions" && <Versions key={places.now && placeKey(places.now.target)} mod={mod} mark={mark} places={places} />}
       {part === "changes" && <Changes id={mod.id} />}
       {ask === "place" && <PlaceDialog places={places} onClose={() => setAsk(null)} />}
@@ -403,7 +404,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
           buttons={mod.images.length > 1 ? <>
             <DeckButton id="bw-prev" onClick={() => setViewing((viewing - 1 + mod.images.length) % mod.images.length)}>{st("browse.pictures.back")}</DeckButton>
             <DeckButton id="bw-next" primary onClick={() => setViewing((viewing + 1) % mod.images.length)}>{st("browse.pictures.next")}</DeckButton></> : undefined}>
-          <span className="deck-bw-big"><Img key={mod.images[viewing].id} src={mod.images[viewing].url} eager /></span>
+          <span className="deck-bw-big"><GalleryMedia key={mod.images[viewing].id} item={mod.images[viewing]} deck /></span>
         </Dialog>
       )}
     </div>

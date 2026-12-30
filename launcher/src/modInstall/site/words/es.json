@@ -553,6 +553,9 @@
       "donate": "Apoyar a los creadores"
     },
     "pictures": {
+      "play": "Reproducir clip",
+      "pause": "Pausar clip",
+      "browser": "Abrir clip en el navegador",
       "nth": "Imagen {n}",
       "back": "Imagen anterior",
       "next": "Imagen siguiente",

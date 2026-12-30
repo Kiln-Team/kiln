@@ -553,6 +553,9 @@
       "donate": "Soutenir les créateurs"
     },
     "pictures": {
+      "play": "Lire la vidéo",
+      "pause": "Mettre en pause",
+      "browser": "Ouvrir la vidéo dans le navigateur",
       "nth": "Image {n}",
       "back": "Image précédente",
       "next": "Image suivante",

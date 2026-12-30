@@ -332,6 +332,11 @@ pub struct Picture {
     pub thumb: String,
     pub width: u32,
     pub height: u32,
+    /// Older servers and static images have only the still fields.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub video: Option<String>,
+    #[serde(default, rename = "durationMs", skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u32>,
     #[serde(default)]
     pub caption: Option<String>,
 }
@@ -942,6 +947,14 @@ impl Client<'_> {
         Ok(got.map(|mut p| {
             p.page = format!("https://kiln.nexus/mods/{}", p.card.slug);
             p.images.retain(|i| is_picture(&i.url) && is_picture(&i.thumb));
+            for image in &mut p.images {
+                let valid = image.video.as_deref().and_then(|v| v.strip_prefix(super::PICTURES))
+                    .is_some_and(crate::release_binding::is_sha256_hex);
+                if !valid || !matches!(image.duration_ms, Some(100..=15_000)) {
+                    image.video = None;
+                    image.duration_ms = None;
+                }
+            }
             p.links.retain(|name, url| LINKS.contains(&name.as_str()) && url.as_deref().is_some_and(is_link));
             p
         }))

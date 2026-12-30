@@ -22,6 +22,8 @@ export interface BrowseSeed {
   installMs?: number;
   /** Real pictures by mod or pack, instead of drawn ones. */
   art?: Record<string, { icon?: string; cover?: string; banner?: string; images?: string[] }>;
+  /** Visible gallery rows including optional clips, keyed by slug. */
+  gallery?: Record<string, Project["images"]>;
   /** The makers' texts, by mod. */
   body?: Record<string, string>;
   /** Over what the target has: by slug for every target, or by `<kind>/<id> <slug>` of one. */
@@ -140,7 +142,7 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     const pictures = art?.images ?? Array.from({ length: m.pictures ?? 0 }, (_, i) => scene(`${m.slug} ${i}`, 1280, 720));
     return {
       ...card(m), body: body(m), banner: art?.banner ? { url: art.banner, width: 1600, height: 400 } : null,
-      images: pictures.map((url, i) => ({ id: `img_${m.slug}${i}`, url, thumb: url, width: 1280, height: 720, caption: i === 0 ? "The first evening" : i === 2 ? "Seen from the old watchtower, just before the storm" : null })),
+      images: seed.gallery?.[m.slug] ?? pictures.map((url, i) => ({ id: `img_${m.slug}${i}`, url, thumb: url, width: 1280, height: 720, caption: i === 0 ? "The first evening" : i === 2 ? "Seen from the old watchtower, just before the storm" : null })),
       links: { source: `https://github.com/example/${m.slug}`, issues: `https://github.com/example/${m.slug}/issues`, ...(m.up > 1000 ? { discord: "https://discord.gg/example", donate: "https://ko-fi.com/example" } : {}) },
       licence: { spdx: "MIT", name: "MIT", url: "https://spdx.org/licenses/MIT.html" }, members: [{ user: { id: `u_${m.by}`, name: m.by }, role: "owner", credit: null }, ...(m.team ? [{ user: { id: "u_wren", name: "Wren" }, role: "member", credit: "Sounds" }] : [])],
       latestRelease: release, latestBeta: beta, created: ago(m.days + 200), page: `https://kiln.nexus/mods/${m.slug}`,

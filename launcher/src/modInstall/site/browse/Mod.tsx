@@ -116,7 +116,7 @@ function Loaded({ mod, mark, known, places }: { mod: Project; mark: Mark | undef
             { id: "changes", label: st("browse.mod.tab.changes") },
           ]} />
           <div role="tabpanel" className="k-bw-panel" data-testid={`browse-tab-${tab}`}>
-            {tab === "about" && (mod.body.trim() ? <Markdown text={mod.body} /> : <p className="k-bw-note">{st("browse.mod.noText")}</p>)}
+            {tab === "about" && (mod.body.trim() ? <Markdown text={mod.body} pictures={mod.images} /> : <p className="k-bw-note">{st("browse.mod.noText")}</p>)}
             {tab === "pictures" && <PictureGrid pictures={mod.images} onOpen={setViewing} />}
             {tab === "versions" && <Versions key={places.now && placeKey(places.now.target)} mod={mod} mark={mark} places={places} />}
             {tab === "changes" && <Changes mod={mod} />}

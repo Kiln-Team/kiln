@@ -553,6 +553,9 @@
       "donate": "Die Macher unterstützen"
     },
     "pictures": {
+      "play": "Clip abspielen",
+      "pause": "Clip pausieren",
+      "browser": "Clip im Browser öffnen",
       "nth": "Bild {n}",
       "back": "Vorheriges Bild",
       "next": "Nächstes Bild",

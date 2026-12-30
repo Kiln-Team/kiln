@@ -1,9 +1,10 @@
 // A mod's text as its maker wrote it, shown safely: React text only. HTML in it is dropped, never markup; a link opens in
-// the browser after a click, and only a plain https address does; a picture in the text is not loaded, it shows as a link.
+// the browser after a click, and only a plain https address does; only media ids in the current project can embed a picture or clip.
 import { Fragment, type ReactNode } from "react";
 import * as commands from "../../../api/commands";
 import { toast } from "../../../ui";
-import { linkOf } from "./api";
+import { GalleryMedia } from "./GalleryMedia";
+import { linkOf, type Picture } from "./api";
 
 export function openLink(url: string | null | undefined) {
   const ok = linkOf(url);
@@ -25,7 +26,7 @@ function noComments(s: string): string {
   return out + s.slice(at);
 }
 
-function inline(text: string, key: string): ReactNode[] {
+function renderInline(text: string, key: string, media: (id: string) => Picture | undefined, deck: boolean): ReactNode[] {
   const out: ReactNode[] = [];
   const re = /(\*\*([^*]+)\*\*|__([^_]+)__|\*([^*\s][^*]*)\*|_([^_\s][^_]*)_|`([^`]+)`|!?\[([^\[\]]{1,300})\]\(([^)\s]{1,400})\))/g;
   let last = 0;
@@ -37,6 +38,13 @@ function inline(text: string, key: string): ReactNode[] {
     else if (m[4] ?? m[5]) out.push(<em key={k}>{plain(m[4] ?? m[5])}</em>);
     else if (m[6]) out.push(<code key={k}>{m[6]}</code>);
     else if (m[7]) {
+      const id = m[0].startsWith("!") && /^media:(img_[a-z2-7]{26})$/.exec(m[8])?.[1];
+      const item = id && media(id);
+      if (item) {
+        out.push(<GalleryMedia key={`${k}-${item.id}`} item={item} label={plain(m[7])} inline deck={deck} />);
+        last = m.index + m[0].length;
+        continue;
+      }
       const url = linkOf(m[8]);
       out.push(url ? <button key={k} type="button" className="k-link" title={url} onClick={() => openLink(url)}>{plain(m[7])}</button> : <Fragment key={k}>{plain(m[7])}</Fragment>);
     }
@@ -48,7 +56,11 @@ function inline(text: string, key: string): ReactNode[] {
 
 const BULLET = /^\s*[-*+]\s+/;
 const NUMBER = /^\s*\d+[.)]\s+/;
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, pictures = [], deck = false }: { text: string; pictures?: Picture[]; deck?: boolean }) {
+  const gallery = new Map(pictures.map((item) => [item.id, item]));
+  let count = 0;
+  const media = (id: string) => gallery.has(id) && ++count <= 12 ? gallery.get(id) : undefined;
+  const inline = (s: string, k: string) => renderInline(s, k, media, deck);
   const blocks: ReactNode[] = [];
   const lines = noComments(text).replace(/\r\n?/g, "\n").split("\n");
   let i = 0;

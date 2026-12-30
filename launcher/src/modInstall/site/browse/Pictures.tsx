@@ -3,7 +3,8 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { IconButton, Modal } from "../../../ui";
 import { useSiteT } from "../words";
-import type { Picture } from "./api";
+import { GalleryMedia, MediaMark } from "./GalleryMedia";
+import { clipSrc, type Picture } from "./api";
 import { Img } from "./Picture";
 
 export function PictureGrid({ pictures, onOpen }: { pictures: Picture[]; onOpen: (at: number) => void }) {
@@ -11,8 +12,9 @@ export function PictureGrid({ pictures, onOpen }: { pictures: Picture[]; onOpen:
   return (
     <div className="k-bw-shots">
       {pictures.map((p, i) => (
-        <button key={p.id} type="button" className="k-bw-shot" onClick={() => onOpen(i)} data-testid="browse-shot" aria-label={p.caption ?? st("browse.pictures.nth", { n: i + 1 })} style={{ aspectRatio: `${p.width} / ${p.height}` }}>
+        <button key={p.id} type="button" className="k-bw-shot" onClick={() => onOpen(i)} data-testid="browse-shot" aria-label={(clipSrc(p) ? st("browse.pictures.play") + " · " : "") + (p.caption ?? st("browse.pictures.nth", { n: i + 1 }))} style={{ aspectRatio: `${p.width} / ${p.height}` }}>
           <Img src={p.thumb} />
+          <MediaMark item={p} />
           {p.caption && <span dir="auto">{p.caption}</span>}
         </button>
       ))}
@@ -27,6 +29,7 @@ export function Viewer({ pictures, at, onMove, onClose }: { pictures: Picture[];
   move.current = onMove;
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.target instanceof HTMLVideoElement) return;
       const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
       if (!step) return;
       e.preventDefault();
@@ -39,7 +42,7 @@ export function Viewer({ pictures, at, onMove, onClose }: { pictures: Picture[];
   return (
     <Modal open onClose={onClose} width={1120} title={<span dir="auto">{p.caption ?? st("browse.pictures.nth", { n: at + 1 })}</span>}>
       <div className="k-bw-viewer" data-testid="browse-viewer">
-        <div className="k-bw-viewer-pic" style={{ aspectRatio: `${p.width} / ${p.height}` }}><Img key={p.id} src={p.url} eager alt={p.caption ?? ""} /></div>
+        <div className="k-bw-viewer-pic" style={{ aspectRatio: `${p.width} / ${p.height}` }}><GalleryMedia key={p.id} item={p} /></div>
         {pictures.length > 1 && (
           <div className="k-bw-viewer-nav">
             <IconButton label={st("browse.pictures.back")} icon={<ChevronLeft />} onClick={() => onMove((at - 1 + pictures.length) % pictures.length)} />

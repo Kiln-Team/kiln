@@ -101,7 +101,11 @@ export interface Category { id: string; label: string; parent: string | null }
 export interface GameBuild { id: string; side: SideId | (string & {}); steam: number; label: string; released: string | null; kilnSupport: "verified" | "unverified" | "unsupported" | (string & {}) }
 export interface Lists { kinds: KindLabel[]; categories: Category[]; builds: GameBuild[] }
 
-export interface Picture { id: string; url: string; thumb: string; width: number; height: number; caption: string | null }
+export interface Picture {
+  id: string; url: string; thumb: string; width: number; height: number; caption: string | null;
+  /** Optional cleaned WebM. url and thumb always remain stills. */
+  video?: string; durationMs?: number;
+}
 export interface VersionShort {
   id: string; version: string; channel: Channel; published: string | null;
   /** The mod API it needs. */
@@ -340,6 +344,11 @@ const PICTURE = /^https:\/\/cdn\.frostdev\.io\/(?:im|i)\/[0-9a-f]{64}$/;
 /** A picture address the page may load: the site's own two forms (`im/`, and `i/` for a modpack's icon); in the browser mock also its `data:image/` placeholders. */
 export const pictureSrc = (url: string | null | undefined): string | null =>
   url && (PICTURE.test(url) || (!isTauri() && url.startsWith("data:image/"))) ? url : null;
+
+export function clipSrc(item: Picture): string | null {
+  return item.video && /^https:\/\/cdn\.frostdev\.io\/im\/[0-9a-f]{64}$/.test(item.video)
+    && Number.isInteger(item.durationMs) && item.durationMs! >= 100 && item.durationMs! <= 15000 ? item.video : null;
+}
 
 /** An address out of an author's text that a click may open: plain https with a host, no name or password in it. */
 export function linkOf(url: string | null | undefined): string | null {

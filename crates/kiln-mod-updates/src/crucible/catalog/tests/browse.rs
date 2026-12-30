@@ -293,6 +293,25 @@ fn pictures_and_links_from_elsewhere_are_left_out() {
 }
 
 #[test]
+fn cleaned_clips_keep_the_still_and_only_the_catalog_video_host() {
+    let b = bench("clips");
+    let mut p = json("project.json");
+    let url = format!("https://cdn.frostdev.io/im/{}", "a".repeat(64));
+    let movie = format!("https://cdn.frostdev.io/im/{}", "b".repeat(64));
+    let items = [&movie, &format!("{movie}?x"), &movie.replace("/im/", "/i/"), &movie.replace("cdn.frostdev.io", "other.test"), &movie];
+    p["images"] = items.iter().enumerate().map(|(i, src)| json!({
+        "id": i.to_string(), "url": url, "thumb": url, "width": 96, "height": 64,
+        "video": src, "durationMs": if i == 4 { 15_001 } else { 600 }
+    })).collect::<Vec<_>>().into();
+    b.site.put(&format!("{NEXUS}/projects/{PROJECT}"), ok(p.to_string()));
+    let page = b.client().browse_project(PROJECT).unwrap().data;
+    assert_eq!(page.images.len(), 5);
+    assert_eq!(page.images[0].video.as_ref(), Some(&movie));
+    assert_eq!(serde_json::to_value(&page.images[0]).unwrap()["durationMs"], 600);
+    assert!(page.images[1..].iter().all(|x| x.url == url && x.video.is_none() && x.duration_ms.is_none()));
+}
+
+#[test]
 fn an_answer_about_something_else_is_none() {
     let b = bench("other");
     let other = "mv_aaaaaaaaaaaaaaaaaaaaaaaaaa";

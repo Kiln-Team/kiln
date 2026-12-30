@@ -589,6 +589,9 @@
       "donate": "Wesprzyj autorów"
     },
     "pictures": {
+      "play": "Odtwórz klip",
+      "pause": "Wstrzymaj klip",
+      "browser": "Otwórz klip w przeglądarce",
       "nth": "Obraz {n}",
       "back": "Poprzedni obraz",
       "next": "Następny obraz",
