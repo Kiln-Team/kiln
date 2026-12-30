@@ -100,7 +100,34 @@ struct FootScene {
 };
 FootScene scene;
 
+void reader_contention() {
+    // Change the word between the load and exchange, without relying on thread timing.
+    struct Lock {
+        uint32_t word, change;
+        int races, attempts = 0;
+        uint32_t load() const { return word; }
+        bool compare_exchange_strong(uint32_t& expected, uint32_t desired) {
+            if (++attempts <= races) word += change;
+            if (word != expected) {
+                expected = word;
+                return false;
+            }
+            word = desired;
+            return true;
+        }
+    };
+    Lock readers{0, 1, 7};
+    assert(ground::try_reader(readers) && readers.word == 8 && readers.attempts == 8);
+    Lock busy{0, 1, 9};
+    assert(!ground::try_reader(busy) && busy.attempts == 8 && busy.word == 8);
+    Lock writer{1, 1u << 16, 1};
+    assert(!ground::try_reader(writer) && writer.attempts == 1 && writer.word == (1u << 16) + 1);
+    Lock full{UINT16_MAX - 1, 1, 1};
+    assert(!ground::try_reader(full) && full.attempts == 1 && full.word == UINT16_MAX);
+}
+
 void rider_ground() {
+    reader_contention();
     KilnGateFunctionsApi gate{};
     gate.header.size = sizeof gate;
     gate.state = [](uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
