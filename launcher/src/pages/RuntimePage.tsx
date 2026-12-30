@@ -482,7 +482,8 @@ function ChainView({ st, boot, live, build }: { st: InstallState | undefined; bo
   const t = useT();
   const chained = st?.receipt?.replaced.filter((r) => r.action === "chained") ?? [];
   const backed = st?.receipt?.replaced.filter((r) => r.action === "backed-up") ?? [];
-  const chain = boot?.chain ?? [];
+  // the last start's list: without Kiln nothing reads it any more
+  const chain = st?.installed ? boot?.chain ?? [] : [];
   type Node = { file: string; what: string; kind: "game" | "kiln" | "other" | "bad" | "end" };
   const nodes: Node[] = [{ file: "enshrouded.exe", what: buildLine(build, "runtime.chain") ?? t("runtime.chain.game"), kind: "game" }];
   // ShroudForge's loader first, starting Kiln's proxy beside it; or in Kiln's place, and then Kiln doesn't start
@@ -494,7 +495,10 @@ function ChainView({ st, boot, live, build }: { st: InstallState | undefined; bo
   const seen = new Set<string>();
   for (const c of chain) {
     seen.add(c.path.toLowerCase());
-    nodes.push({ file: c.path.split(/[\\/]/).pop() ?? c.path, what: `${c.source}, ${c.status}`, kind: c.status === "refused" || c.status === "failed" ? "bad" : "other" });
+    const file = c.path.split(/[\\/]/).pop() ?? c.path;
+    // ShroudForge's loader is named in the chain file EMF brought ("emf"), and is no part of EMF
+    const from = file.toLowerCase() === "shroudforge-loader.dll" ? "ShroudForge" : c.source;
+    nodes.push({ file, what: `${from}, ${c.status}`, kind: c.status === "refused" || c.status === "failed" ? "bad" : "other" });
   }
   for (const r of chained) {
     const name = (r.chainPath ?? r.path).split(/[\\/]/).pop() ?? r.path;

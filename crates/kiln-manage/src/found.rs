@@ -280,7 +280,8 @@ fn loader_kinds(e: Engine) -> Vec<ModKind> {
 }
 
 /// The engines' loaders under a proxy name next to the game (`engines::scan_proxies`) and the ones Kiln's proxy chains
-/// from `kiln/chain.ini [chain]`. Also: is Kiln's own proxy there.
+/// from `kiln/chain.ini [chain]` and the shared `dinput8-chain.ini` (ShroudForge's `shroudforge-loader.dll` beside Kiln,
+/// kiln#517). Also: is Kiln's own proxy there.
 fn own_loaders(game: &Path) -> (Vec<OwnLoader>, bool) {
     let mut out: Vec<OwnLoader> = Vec::new();
     let mut kiln = false;
@@ -316,7 +317,22 @@ fn own_loaders(game: &Path) -> (Vec<OwnLoader>, bool) {
             }
         }
     }
+    for (rel, file) in crate::own_loaders::emf_chained(game).into_iter().take(MAX_CHAIN) {
+        if let Ok(class) = crate::pe::classify_proxy(&file)
+            && crate::own_loaders::starts_chained(&class)
+            && let Some(e) = Engine::of_proxy(class.kind).filter(|e| *e != Engine::Kiln)
+            && !addon_only(e, &file)
+        {
+            push(e, rel);
+        }
+    }
     (out, kiln)
+}
+
+/// The loader lies next to the game under a name the game imports: under Wine and Proton it runs only with a DLL override.
+/// One Kiln's proxy chains always runs, also from the game folder (`shroudforge-loader.dll`).
+fn needs_override(l: &OwnLoader) -> bool {
+    !l.file.contains('/') && crate::engines::is_proxy_name(&l.file)
 }
 
 // ---- each plugin's rule ----
@@ -584,7 +600,7 @@ fn found_loads(cx: &Ctx, kind: ModKind, mut m: FoundMod) -> FoundMod {
     let loader = cx.loaders.iter().find(|l| l.kinds.contains(&kind));
     // A chained loader always runs. One under a proxy name always runs on Windows (the game imports those names);
     // under Wine and Proton only with a DLL override, which the launcher cannot see.
-    let maybe = loader.filter(|l| cx.wine && !l.file.contains('/'));
+    let maybe = loader.filter(|l| cx.wine && needs_override(l));
     if let Some(l) = loader.filter(|_| maybe.is_none()) {
         m.state = FoundState::Loads;
         m.via = Some(FoundVia::OwnLoader);
@@ -624,7 +640,7 @@ fn found_loads(cx: &Ctx, kind: ModKind, mut m: FoundMod) -> FoundMod {
 /// own loader runs (as [`found_loads`] tells it), that folder counts first: EMF reads emf/mods itself, whatever the
 /// profile says, and Kiln copies the profile's entry there when it is on.
 fn emf_lua_host(cx: &Ctx) -> Option<bool> {
-    let own = cx.loaders.iter().any(|l| l.kinds.contains(&ModKind::Emf) && !(cx.wine && !l.file.contains('/')));
+    let own = cx.loaders.iter().any(|l| l.kinds.contains(&ModKind::Emf) && !(cx.wine && needs_override(l)));
     let listed = cx.profile.mods.emf.iter().find(|m| m.id == EMF_LUA_HOST).map(|m| m.enabled);
     if !own && listed.is_some() {
         return listed;

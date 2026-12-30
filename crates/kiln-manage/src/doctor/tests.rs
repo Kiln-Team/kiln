@@ -2461,6 +2461,34 @@ fn standalone_eml_preserves_healthy_installs_ambiguous_ownership_and_306_recover
     }
 }
 
+/// kiln#517, seen on a real game with ShroudForge 1.9.0 beside Kiln: ShroudForge's first start rewrites both data files,
+/// with no mod too, and keeps a copy of the header only. Neither the page nor the check before Play calls that a fault or
+/// asks for Steam's check; without the loader the same files are one, as before.
+#[test]
+fn shroudforges_own_loader_beside_kiln_writes_the_data_files_and_nothing_warns() {
+    let fx = Fx::new("sf-beside-data", Platform::Windows);
+    let clean = kfc4_header(128, b"1326332|release_1.0|2026-12-15");
+    fx.steam_lists(&clean, 64);
+    fx.write(DATA_FILES[0], &kfc4_header(192, b"1326332|release_1.0|2026-12-15"));
+    fx.write(DATA_FILES[1], &[7u8; 96]);
+    fx.write(BACKUP_FILES[0], &clean);
+    let quick = |fx: &Fx| quick::check(&fx.input(), quick::TEST_BUDGET);
+    assert!(fx.finding(MIXED_ID).is_some() && quick(&fx).findings.iter().any(|f| f.id == MIXED_ID), "no loader: a fault");
+
+    let loader = crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "KfcRuntimeInitialize", "ShroudforgeChainInfo"], b"");
+    fx.write(crate::shroudforge::CHAINED_LOADER, &loader);
+    assert!(fx.finding(MIXED_ID).is_some(), "nothing starts it");
+    fx.write(crate::paths::game::EMF_CHAIN, b"[Kiln]\nshroudforge-loader.dll\n");
+    let page = fx.scan();
+    assert!(page.findings.iter().all(|f| f.id != MIXED_ID), "{:?}", page.findings);
+    assert!(page.skipped.iter().any(|s| s == SHROUDFORGE_WRITES_DATA), "{:?}", page.skipped);
+    let before_play = quick(&fx);
+    assert!(before_play.findings.iter().all(|f| f.id != MIXED_ID), "{:?}", before_play.findings);
+    // a data file that is gone is a fault whoever writes them
+    std::fs::remove_file(fx.game.join(DATA_FILES[1])).unwrap();
+    assert_eq!(fx.finding(MIXED_ID).unwrap().args["reason"], "missing");
+}
+
 // ---------------------------------------------------------------- stale backup + separate loader repeat-Verify loop
 
 fn shroudforge_loader() -> Vec<u8> {

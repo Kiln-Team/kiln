@@ -141,7 +141,7 @@ fn profile_chained(game_dir: &Path) -> Vec<PathBuf> {
 
 /// `dinput8-chain.ini` `[Chain]`, `[Kiln]` and `[EMF]` entries and the lines before any section, read as the proxy reads them
 /// (relative to the game folder, EMF's rule; `chain::shared_chain_value`).
-fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
     let p = game_dir.join(crate::paths::game::EMF_CHAIN);
     let Ok(bytes) = std::fs::read(&p) else { return Vec::new() };
     if bytes.len() > crate::chain::MAX_BYTES { return Vec::new(); }
@@ -163,7 +163,7 @@ fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
 
 /// Kiln's proxy refuses every ShroudForge file in a chain list but the loader made for it (kiln#517): an older one named
 /// there runs nothing.
-fn starts_chained(class: &crate::pe::ProxyClass) -> bool {
+pub(crate) fn starts_chained(class: &crate::pe::ProxyClass) -> bool {
     class.kind != ProxyKind::ShroudForge || class.chainable
 }
 
