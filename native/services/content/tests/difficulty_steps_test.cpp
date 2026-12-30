@@ -232,7 +232,7 @@ struct CountingBacking {
 
 // ---- Exact native BaseDynamicArray<float, 32> & SliderConfig / Item / Focus simulation ----
 // Layout verified by limits_3_menus_sigdb_test.py: +0 data, +8 count, +16 cap, +24 grow, +32 alloc, +40 float[32].
-struct alignas(16) NativeFloatArray {
+struct NativeFloatArray {
     float* data = nullptr;
     uint64_t count = 0;
     uint64_t capacity = 32;

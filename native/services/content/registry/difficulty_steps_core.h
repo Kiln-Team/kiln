@@ -562,7 +562,8 @@ public:
         const KilnResult prc = limits_->prepare(&prep, &reply);
         if (prc != KILN_OK || !reply.admitted || reply.ticket == 0 || reply.proposed_capacity < req.max_steps ||
             reply.proposed_capacity != cap) {
-            const uint32_t code = reply.refusal_code ? reply.refusal_code : KILN_LIMIT_REFUSAL_BACKING_FAILED;
+            const uint32_t code = reply.refusal_code ? reply.refusal_code
+                                                     : static_cast<uint32_t>(KILN_LIMIT_REFUSAL_BACKING_FAILED);
             std::string why = reply.reason[0] ? std::string(reply.reason)
                                               : "kiln.internal.limits refused ui.difficulty.steps expansion";
             if (reply.ticket != 0) limits_->cancel(owner_, reply.ticket, code, detail::kstr(why));
@@ -663,8 +664,9 @@ private:
         if (!limits_ || !limits_->observe || owner_ == 0) return;
         KilnLimitObserve obs{};
         obs.size = sizeof obs;
-        obs.flags = KILN_LIMIT_OBSERVE_PEAK_ONLY | (expanded ? KILN_LIMIT_OBSERVE_EXPANDED : 0u) |
-                    (refusal_code ? KILN_LIMIT_OBSERVE_REFUSAL : 0u);
+        obs.flags = static_cast<uint32_t>(KILN_LIMIT_OBSERVE_PEAK_ONLY) |
+                    (expanded ? static_cast<uint32_t>(KILN_LIMIT_OBSERVE_EXPANDED) : 0u) |
+                    (refusal_code ? static_cast<uint32_t>(KILN_LIMIT_OBSERVE_REFUSAL) : 0u);
         obs.owner = owner_;
         obs.key = detail::kstr("ui.difficulty.steps");
         obs.scope = KilnLimitScope{KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0u, 0u};
