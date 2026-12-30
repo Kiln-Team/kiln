@@ -12,7 +12,8 @@
 //       1. Verifies all B constructed rows (1 <= B <= 16): checked outer bounds, inline pointers, count <= 32,
 //          cap == 32, expected Grow, and null allocator on EVERY row (no extension if any sibling is foreign).
 //       2. Admits expansion through kiln.internal.limits ("ui.altar.rows", Instance/Client, stock 32, demand 33,
-//          max 255, no Pow2 on logical capacity) and caches the successful reservation for the active world/owner.
+//          max 255, no Pow2 on logical capacity), once per world: the answer, a refusal too, holds until the next one
+//          (the game fills these lists again on every client step).
 //       3. Acquires or reuses a pre-reserved BatchSlab of (2 * B + 3) independent 16-aligned blocks of
 //          256 * 72 = 18,432 bytes (90 KiB at B=1, 630 KiB at B=16). Zero fallback OS allocations from copies.
 //       4. Leases 1 private block, copies the 32 existing 72-byte records (2,304 bytes) in order, commits 255
@@ -341,15 +342,10 @@ public:
         RowLayout row_layout{};
         uintptr_t expected_grow = 0;
         uintptr_t expected_resize = 0;
-        bool serialized_ui_owner = false;
     };
 
     bool qualify(const Qualification& q, const KilnLimitsInternalApi* limits, KilnOwner owner,
                  Backing backing = {}, std::string* why = nullptr) noexcept {
-        if (!q.serialized_ui_owner) {
-            if (why) *why = "UI owner serialization is not confirmed";
-            return false;
-        }
         if (!q.row_layout.valid(q.guard_layout)) {
             if (why) *why = "altar row layout constants failed cross-check";
             return false;
@@ -368,7 +364,10 @@ public:
         desc.size = sizeof desc;
         if (limits->lookup(detail::kstr(kLimitKey), &desc) != KILN_OK ||
             !(desc.flags & KILN_LIMIT_DESC_ACTIVE_WRITER) || desc.element_size != kRowStride ||
-            desc.max_representable < kLogicalMaxRows || desc.stock_default != kStockRows) return false;
+            desc.max_representable < kLogicalMaxRows || desc.stock_default != kStockRows) {
+            if (why) *why = "ui.altar.rows is not active in kiln.internal.limits";
+            return false;
+        }
         std::lock_guard lk(mu_);
         if (qualified_) return false;
         qual_ = q;
@@ -479,7 +478,7 @@ public:
                 last_session_ = session;
             } else if (session != world_gen_) return;
             end_gen = world_gen_;
-            if (admitted_world_gen_ || in_fill_ || reported_refusal_) {
+            if (admitted_world_gen_ || in_fill_ || reported_refusal_ || refused_world_gen_ == end_gen) {
                 limits = limits_;
                 owner = owner_;
             }
@@ -501,74 +500,21 @@ public:
         if (reported_peak_ > flushed_peak_) observe_new_peak();
     }
 
-    // Diagnostic/test queries (read-only).
-    size_t batch_count() const noexcept {
+    // What the batches hold and did, over the whole process (for the tests).
+    struct Stats {
+        size_t batches = 0;
+        uint64_t leases = 0, blocks = 0, allocs = 0, frees = 0, refused = 0, os_allocs = 0, os_frees = 0;
+    };
+    Stats stats() const noexcept {
         std::lock_guard lk(mu_);
-        return batch_count_;
-    }
-
-    uint64_t total_active_leases() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->active_leases.load(std::memory_order_acquire);
-        return sum;
-    }
-
-    uint64_t total_os_allocs() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->os_allocs.load(std::memory_order_relaxed);
-        return sum;
-    }
-
-    uint64_t total_os_frees() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->os_frees.load(std::memory_order_relaxed);
-        return sum;
-    }
-
-    uint64_t total_live_blocks_reserved() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->slot_count;
-        return sum;
-    }
-
-    uint64_t total_allocs() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->total_allocs.load(std::memory_order_relaxed);
-        return sum;
-    }
-
-    uint64_t total_frees() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->total_frees.load(std::memory_order_relaxed);
-        return sum;
-    }
-
-    uint64_t total_refused_allocs() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->refused_allocs.load(std::memory_order_relaxed);
-        return sum;
-    }
-
-    uint64_t total_ignored_frees() const noexcept {
-        std::lock_guard lk(mu_);
-        uint64_t sum = 0;
-        for (size_t i = 0; i < batch_count_; ++i)
-            if (batches_[i]) sum += batches_[i]->ignored_frees.load(std::memory_order_relaxed);
-        return sum;
+        Stats s;
+        s.batches = batch_count_;
+        for (size_t i = 0; i < batch_count_; ++i) {
+            const BatchSlab& b = *batches_[i];
+            s.leases += b.active_leases, s.blocks += b.slot_count, s.allocs += b.total_allocs, s.frees += b.total_frees;
+            s.refused += b.refused_allocs, s.os_allocs += b.os_allocs, s.os_frees += b.os_frees;
+        }
+        return s;
     }
 
     uint64_t reported_peak() const noexcept { return reported_peak_.load(std::memory_order_relaxed); }
@@ -855,6 +801,7 @@ private:
         KilnOwner owner = 0;
         uint32_t wgen = 0;
         uint32_t admitted_gen = 0;
+        bool refused = false;
         {
             std::lock_guard lk(mu_);
             q = qual_;
@@ -862,11 +809,17 @@ private:
             owner = owner_;
             wgen = world_gen_;
             admitted_gen = admitted_world_gen_;
+            refused = wgen && refused_world_gen_ == wgen;
         }
 
-        if (!qualified_.load(std::memory_order_acquire) || !q.serialized_ui_owner || !limits || !owner || !wgen) {
+        if (!qualified_.load(std::memory_order_acquire) || !limits || !owner || !wgen) {
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             return {reject_index, FillAction::SkippedStockUnqualified};
+        }
+
+        if (refused) {
+            skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
+            return {reject_index, FillAction::SkippedRefusedLimits};
         }
 
         // Require 1 <= B <= 16 and exact first pressure (used == cap == 32).
@@ -926,6 +879,15 @@ private:
         // Admit with real kiln.internal.limits on first pressure in this world generation (cached thereafter).
         uint64_t ticket = 0;
         const bool need_admit = (admitted_gen != wgen);
+        struct RefusedUnlessPublished {
+            AltarRowsController& c;
+            uint32_t world;  // 0: nothing to note
+            ~RefusedUnlessPublished() {
+                if (!world) return;
+                std::lock_guard lk(c.mu_);
+                c.refused_world_gen_ = world;
+            }
+        } admission{*this, need_admit ? wgen : 0};
         const KilnLimitScope scope{KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, wgen, kInstanceId};
         if (need_admit) {
             KilnLimitPrepareRequest req{};
@@ -1083,6 +1045,7 @@ private:
             return {reject_index, FillAction::SkippedWriteFailed};
         }
 
+        admission.world = 0;
         admitted_world_gen_ = wgen;
         if (need_admit) reported_peak_ = flushed_peak_ = kStockRows + 1;
         return {base, FillAction::ExpandedFirstPressure};
@@ -1098,6 +1061,7 @@ private:
     uint32_t last_session_ = 0;
     uint32_t world_gen_ = 0;
     uint32_t admitted_world_gen_ = 0;
+    uint32_t refused_world_gen_ = 0;  // sessions are never reused, so this needs no reset
     bool reported_refusal_ = false;
     std::atomic<bool> qualified_{false};
     std::atomic<bool> in_fill_{false};

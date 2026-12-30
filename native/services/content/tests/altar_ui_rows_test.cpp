@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Host test for LIMITS.md row 96 (ui.altar.rows inner list + ui.altar.borders read-only diagnostic):
+// Host test for LIMITS.md row 96 (ui.altar.rows inner list):
 //   - real kiln::limits::LimitsEngine (no stand-in)
 //   - real altar_ui_guard.cpp (arm, tap_fillGuard callback, on_world_event) + altar_ui_rows_core.h
 //   - faithful native BaseDynamicArray<UiAltarInfo, 32> Resize / Grow / Copy / Assign / InsertionSort /
@@ -7,8 +7,7 @@
 //   - all counts (0, 1, 16, 17, 31, 32, 33, 34, 35, 59, 64, 65, 97, 127, 128, 129, 217, 254, 255, attempted 256)
 //   - topologies (17+16, 33+1, two long groups, 16 mixed groups, reverse insertion sort, 64->256 assign,
 //     old snapshot across rebuild, second world reusing identical UI address)
-//   - all failure injections & borders diagnostic cases (0+0, 16+16, 31+2, 32+0, 32+1, 33+0, 0+33, 128+1,
-//     disabled, unreadable, checked overflow, guard canaries, unchanged 144-byte preview).
+//   - all failure injections, and a refusal that holds until the next world.
 #define __except(x) catch (...)
 #include "../registry/altar_ui_guard.cpp"
 #undef __except
@@ -26,64 +25,6 @@
 #include <string>
 #include <string_view>
 #include <vector>
-
-namespace kc::registry::altar_ui {
-// ---- Row 96b (ui.altar.borders): read-only diagnostic calculation over fixed 32-slot CPU upload ----
-namespace borders {
-
-inline constexpr uint64_t kBorderUploadCap = 32;
-inline constexpr size_t kBorderUploadBytes = 0x400;     // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: 32 x 2 float4 fixed border upload)
-inline constexpr size_t kBorderExtentsOffset = 0x200;   // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: second 32-float4 slice offset)
-inline constexpr size_t kBorderPreviewBytes = 0x90;     // kiln-game-value: not a game value: host diagnostic fixture constant for separate 144 B placement preview
-
-struct BorderViewInput {
-    bool readable = false;
-    bool config_enabled = false;
-    uint64_t active_count = 0;
-    uint64_t viz_count = 0;
-};
-
-struct BorderBudget {
-    bool known = false;
-    bool enabled = false;
-    bool overflow = false;
-    uint64_t demand = 0;
-    uint64_t active_accepted = 0;
-    uint64_t viz_accepted = 0;
-    uint64_t accepted = 0;
-    uint64_t skipped = 0;
-};
-
-// Computes border demand at the input spans without inferring from the capped 32-slot upload output.
-// Disabled views consume 0; unreadable or overflowing inputs remain unknown.
-inline BorderBudget compute_border_budget(const BorderViewInput& in) noexcept {
-    BorderBudget out{};
-    if (!in.readable) return out;
-    if (!in.config_enabled) {
-        out.known = true;
-        out.enabled = false;
-        return out;
-    }
-    uint64_t total = 0;
-    if (!kiln::limits_util::checked_add(in.active_count, in.viz_count, &total)) {
-        out.known = false;
-        out.enabled = true;
-        out.overflow = true;
-        return out;
-    }
-    out.known = true;
-    out.enabled = true;
-    out.demand = total;
-    out.active_accepted = std::min(in.active_count, kBorderUploadCap);
-    out.viz_accepted = std::min(in.viz_count, kBorderUploadCap - out.active_accepted);
-    out.accepted = out.active_accepted + out.viz_accepted;
-    out.skipped = out.demand - out.accepted;
-    return out;
-}
-
-}  // namespace borders
-
-}  // namespace kc::registry::altar_ui
 
 namespace {
 
@@ -580,7 +521,7 @@ void test_counts_and_real_limits() {
     RealLimitsFixture lim;
     AltarRowsController ctrl;
     ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-    AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+    AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
     std::string why;
     check(ctrl.qualify(q, &lim.api, 7, {}, &why), "controller qualifies cleanly");
 
@@ -604,7 +545,7 @@ void test_counts_and_real_limits() {
         check(ui->bases[0].altars.count == n && ui->bases[0].altars.capacity == 32 &&
                   ui->bases[0].altars.alloc == 0 && ui->bases[0].altars.data == ui->bases[0].altars.inline_buf,
               "clean count " + std::to_string(n) + " stays inline with null allocator");
-        check(ctrl.total_os_allocs() == 0 && ctrl.batch_count() == 0 && lim.prepares == 0 && lim.observes == 0,
+        check(ctrl.stats().os_allocs == 0 && ctrl.stats().batches == 0 && lim.prepares == 0 && lim.observes == 0,
               "clean count " + std::to_string(n) + " makes zero allocations and zero limits calls");
         native_teardown_bases(*ui);
     }
@@ -624,7 +565,7 @@ void test_counts_and_real_limits() {
         (void)native_fill_one(ctrl, *ui, 1, a, g.data(), 1, mem);
     }
     check(ui->bases[0].altars.count == 17 && ui->bases[1].altars.count == 16 &&
-              ctrl.total_os_allocs() == 0 && lim.prepares == 0,
+              ctrl.stats().os_allocs == 0 && lim.prepares == 0,
           "17+16 split stays completely clean (zero allocs, zero IPC)");
     native_teardown_bases(*ui);
 
@@ -686,13 +627,13 @@ void test_counts_and_real_limits() {
                   "LimitsEngine report records exceeds_max refusal for 256th attempt");
         }
         native_teardown_bases(*ui);
-        check(ctrl.total_active_leases() == 0, "zero leases remain after teardown");
+        check(ctrl.stats().leases == 0, "zero leases remain after teardown");
     }
     // Warm reuse: B=1 across all 13 ladder runs used ONLY 1 batch of 5 slots = 5 OS allocs (90 KiB)!
-    check(ctrl.batch_count() == 1 && ctrl.total_os_allocs() == 5 && lim.prepares == 1 && lim.commits == 1,
+    check(ctrl.stats().batches == 1 && ctrl.stats().os_allocs == 5 && lim.prepares == 1 && lim.commits == 1,
           "repeated builds reuse warmed 5-slot (90 KiB) batch with cached single admission");
     ctrl.on_world_event(KILN_WORLD_STOPPING, 1);
-    check(ctrl.total_os_allocs() == 5 && ctrl.total_os_frees() == 5, "all OS blocks freed cleanly on world end");
+    check(ctrl.stats().os_allocs == 5 && ctrl.stats().os_frees == 5, "all OS blocks freed cleanly on world end");
     ctrl.drain_all_idle_for_test();
 }
 
@@ -701,7 +642,7 @@ void test_topologies_sort_snapshots_and_consumers() {
     RealLimitsFixture lim;
     AltarRowsController ctrl;
     ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-    AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+    AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
     check(ctrl.qualify(q, &lim.api, 8), "qualify topology controller");
 
     auto ui = std::make_unique<UiCollection>();
@@ -796,7 +737,7 @@ void test_topologies_sort_snapshots_and_consumers() {
               "larger GUID leaves minimum GUID and revision unchanged");
     }
     native_teardown_bases(*ui);
-    check(ctrl.total_active_leases() == 0, "zero leases after 33+1 teardown");
+    check(ctrl.stats().leases == 0, "zero leases after 33+1 teardown");
 
     // 2b. Two long groups (45 + 65): tests ExpandedFirstPressure + ExpandedSibling + per-group peak == 65 (NOT 110!).
     native_rebuild_bases(*ui, 2);
@@ -817,7 +758,7 @@ void test_topologies_sort_snapshots_and_consumers() {
     check(ui->bases[0].altars.count == 45 && ui->bases[1].altars.count == 65 && ctrl.reported_peak() == 65,
           "two long groups (45 + 65) publish per-group peak 65 (not sum 110)");
     native_teardown_bases(*ui);
-    check(ctrl.total_active_leases() == 0, "zero leases after two long groups");
+    check(ctrl.stats().leases == 0, "zero leases after two long groups");
 
     // 2c. 16 mixed groups + reverse insertion sort with previously inline destinations & 64 -> 256 assignment!
     native_rebuild_bases(*ui, 16);
@@ -835,7 +776,7 @@ void test_topologies_sort_snapshots_and_consumers() {
             (void)native_fill_one(ctrl, *ui, b, a, g.data(), 0, mem);
         }
     }
-    check(ctrl.total_live_blocks_reserved() == 35, "16 mixed groups reserve exactly 2*16+3 = 35 blocks (630 KiB)");
+    check(ctrl.stats().blocks == 35, "16 mixed groups reserve exactly 2*16+3 = 35 blocks (630 KiB)");
     check(g_fatal_traps == 0, "zero fatal traps filling 16 mixed groups");
 
     // Take journal snapshot, run reverse insertion sort, and also explicitly test 64 -> 256 assignment on an inline dest!
@@ -854,7 +795,7 @@ void test_topologies_sort_snapshots_and_consumers() {
         native_insertion_sort(
             *snap, [](const UiBaseEntry& a, const UiBaseEntry& b) { return std::memcmp(a.guid, b.guid, 16) < 0; },
             &pivot_ptrs);
-        check(g_fatal_traps == 0 && ctrl.total_refused_allocs() == 0,
+        check(g_fatal_traps == 0 && ctrl.stats().refused == 0,
               "reverse insertion sort across 16 mixed groups completes with zero OOM/traps");
         check(!pivot_ptrs.empty(), "insertion sort exercised heap pivot blocks");
         for (size_t b = 0; b < 16; ++b)
@@ -875,7 +816,7 @@ void test_topologies_sort_snapshots_and_consumers() {
         native_destroy_entry(dest);
 
         // Keep `snap` ALIVE through a FULL UI rebuild (source clears old leases, acquires distinct Batch #1)!
-        const size_t batches_before_rebuild = ctrl.batch_count();
+        const size_t batches_before_rebuild = ctrl.stats().batches;
         native_rebuild_bases(*ui, 2);
         for (uint32_t i = 0; i < 40; ++i) {
             UiAltarInfo a{};
@@ -883,7 +824,7 @@ void test_topologies_sort_snapshots_and_consumers() {
             const auto g = make_guid(0x60, i + 1);
             (void)native_fill_one(ctrl, *ui, 0, a, g.data(), 0, mem);
         }
-        check(ctrl.batch_count() == batches_before_rebuild + 1,
+        check(ctrl.stats().batches == batches_before_rebuild + 1,
               "rebuild while old snapshot is live acquires a distinct batch without disturbing old batch");
         check(snap->bases[0].altars.count == 255 && snap->bases[0].altars.data[254].entity_id == 15 * 1000 + 254,
               "old snapshot retains its exact old count and bytes through rebuild");
@@ -892,11 +833,11 @@ void test_topologies_sort_snapshots_and_consumers() {
     }
     // Old snapshot just dropped! All its leases returned cleanly.
     native_teardown_bases(*ui);
-    check(ctrl.total_active_leases() == 0 && ctrl.total_allocs() == ctrl.total_frees(),
+    check(ctrl.stats().leases == 0 && ctrl.stats().allocs == ctrl.stats().frees,
           "zero leases left and one release per block after snapshot + rebuild teardown");
 
     // Repeated frames in same world: bounded warm memory (zero new OS allocs after warm batches exist!).
-    const uint64_t os_allocs_warm = ctrl.total_os_allocs();
+    const uint64_t os_allocs_warm = ctrl.stats().os_allocs;
     for (int frame = 0; frame < 5; ++frame) {
         native_rebuild_bases(*ui, 3);
         for (uint32_t i = 0; i < 40; ++i) {
@@ -909,8 +850,21 @@ void test_topologies_sort_snapshots_and_consumers() {
         (void)native_lookup_by_id(ui->bases[0], 8039, nullptr);
     }
     native_teardown_bases(*ui);
-    check(ctrl.total_os_allocs() == os_allocs_warm && ctrl.total_active_leases() == 0,
+    check(ctrl.stats().os_allocs == os_allocs_warm && ctrl.stats().leases == 0,
           "repeated frames reuse warmed batches with zero extra OS allocations");
+
+    // The count falls again: the rebuilt list is the game's own once more.
+    native_rebuild_bases(*ui, 1);
+    for (uint32_t i = 0; i < 10; ++i) {
+        UiAltarInfo a{};
+        a.entity_id = 8500 + i;
+        const auto g = make_guid(0x23, i + 1);
+        (void)native_fill_one(ctrl, *ui, 0, a, g.data(), 0, mem);
+    }
+    check(ui->bases[0].altars.count == 10 && ui->bases[0].altars.alloc == 0 &&
+              ui->bases[0].altars.data == ui->bases[0].altars.inline_buf && ctrl.stats().leases == 0,
+          "a base that falls back to 32 or fewer altars leaves the list untouched");
+    native_teardown_bases(*ui);
 
     // Second world reusing the EXACT SAME UiCollection address:
     // Case A: live snapshot from World 1 STILL alive across world transition -> World 2 gets distinct batch!
@@ -944,13 +898,13 @@ void test_topologies_sort_snapshots_and_consumers() {
         check(w1_snap->bases[0].altars.count == 50 && w1_snap->bases[0].altars.data[49].entity_id == 9049,
               "world 1 snapshot survives world 2 reuse with intact data");
     }
-    check(ctrl.total_live_blocks_reserved() == 5,
+    check(ctrl.stats().blocks == 5,
           "the last old journal free releases all buffers before world 2 stops");
     ctrl.on_world_event(KILN_WORLD_STOPPING, 2);
-    check(ctrl.total_live_blocks_reserved() == 5, "the source is still owned during world teardown");
+    check(ctrl.stats().blocks == 5, "the source is still owned during world teardown");
     native_teardown_bases(*ui);
-    check(ctrl.total_active_leases() == 0 && ctrl.total_allocs() == ctrl.total_frees() &&
-              ctrl.total_os_allocs() == ctrl.total_os_frees() && ctrl.total_os_allocs() > 0,
+    check(ctrl.stats().leases == 0 && ctrl.stats().allocs == ctrl.stats().frees &&
+              ctrl.stats().os_allocs == ctrl.stats().os_frees && ctrl.stats().os_allocs > 0,
           "zero leases and zero OS buffer leaks across two worlds");
     ctrl.drain_all_idle_for_test();
 }
@@ -964,7 +918,7 @@ void test_failure_injections() {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
         ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
         check(ctrl.qualify(q, &lim.api, 11), "qualify write-fail " + std::to_string(fail_w));
         native_rebuild_bases(*ui, 2);
         FaultMem ok_mem;
@@ -987,7 +941,7 @@ void test_failure_injections() {
         check(std::memcmp(&ui->bases[0], &snap0, sizeof snap0) == 0 &&
                   std::memcmp(&ui->bases[1], &snap1, sizeof snap1) == 0,
               "write failure #" + std::to_string(fail_w) + " rolls back all headers byte-for-byte");
-        check(ctrl.total_active_leases() == 0, "write failure #" + std::to_string(fail_w) + " releases staged lease");
+        check(ctrl.stats().leases == 0, "write failure #" + std::to_string(fail_w) + " releases staged lease");
         ctrl.drain_all_idle_for_test();
     }
 
@@ -996,7 +950,7 @@ void test_failure_injections() {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
         ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
         check(ctrl.qualify(q, &lim.api, 12), "qualify sibling write-fail");
         native_rebuild_bases(*ui, 2);
         FaultMem ok_mem;
@@ -1012,7 +966,7 @@ void test_failure_injections() {
             const auto g = make_guid(0x20, i + 1);
             (void)native_fill_one(ctrl, *ui, 1, a, g.data(), 0, ok_mem);
         }
-        const uint64_t leases_before = ctrl.total_active_leases();
+        const uint64_t leases_before = ctrl.stats().leases;
         FaultMem bad_mem;
         bad_mem.fail_write_on = fail_w;
         UiAltarInfo a33{};
@@ -1022,7 +976,7 @@ void test_failure_injections() {
         check(res.index == 2 && res.action == FillAction::SkippedOwnedFull,
               "sibling write failure #" + std::to_string(fail_w) + " explicitly skips without Grow");
         check(ui->bases[1].altars.capacity == 32 && ui->bases[1].altars.data == ui->bases[1].altars.inline_buf &&
-                  ctrl.total_active_leases() == leases_before,
+                  ctrl.stats().leases == leases_before,
               "sibling write failure rolls back sibling header and releases lease");
         native_teardown_bases(*ui);
         ctrl.drain_all_idle_for_test();
@@ -1035,7 +989,7 @@ void test_failure_injections() {
         lim.force_stale_commit = stale_commit;
         AltarRowsController ctrl;
         ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
         check(ctrl.qualify(q, &lim.api, 13), "qualify limits failure");
         native_rebuild_bases(*ui, 1);
         FaultMem mem;
@@ -1051,11 +1005,29 @@ void test_failure_injections() {
         const auto res = native_fill_one(ctrl, *ui, 0, a33, g33.data(), 0, mem);
         check(res.index == 1 && res.action == FillAction::SkippedRefusedLimits &&
                   ui->bases[0].altars.count == 32 && ui->bases[0].altars.alloc == 0 &&
-                  ctrl.total_active_leases() == 0,
+                  ctrl.stats().leases == 0,
               stale_commit ? "stale commit cancels ticket, releases lease, and skips at 32"
                            : "prepare denial allocates nothing and skips at 32");
-        if (!stale_commit) check(ctrl.total_os_allocs() == 0, "prepare denial allocates zero OS blocks");
+        if (!stale_commit) check(ctrl.stats().os_allocs == 0, "prepare denial allocates zero OS blocks");
         if (stale_commit) check(lim.cancels == 1, "stale commit cancels open ticket");
+        // The game refills the list on every client step: a refusal holds for this world, the next one asks again.
+        const auto again = native_fill_one(ctrl, *ui, 0, a33, g33.data(), 0, mem);
+        check(again.index == 1 && again.action == FillAction::SkippedRefusedLimits && lim.prepares == 1,
+              "a refused world does not ask the limits service again");
+        native_teardown_bases(*ui);
+        ctrl.on_world_event(KILN_WORLD_STOPPING, 1);
+        ctrl.on_world_event(KILN_WORLD_STARTED, 2);
+        lim.force_prepare_deny = lim.force_stale_commit = false;
+        native_rebuild_bases(*ui, 1);
+        for (uint32_t i = 0; i < 33; ++i) {
+            UiAltarInfo a{};
+            a.entity_id = i + 1;
+            const auto g = make_guid(0x10, i + 1);
+            (void)native_fill_one(ctrl, *ui, 0, a, g.data(), 0, mem);
+        }
+        check(ui->bases[0].altars.count == 33 && lim.prepares == 2, "the next world asks again and gets the room");
+        native_teardown_bases(*ui);
+        ctrl.on_world_event(KILN_WORLD_STOPPING, 2);
         ctrl.drain_all_idle_for_test();
     }
 
@@ -1063,7 +1035,7 @@ void test_failure_injections() {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
         ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
         check(ctrl.qualify(q, &lim.api, 13), "qualify stop/rebuild during commit");
         native_rebuild_bases(*ui, 1);
         ui->bases[0].altars.count = 32;
@@ -1071,8 +1043,8 @@ void test_failure_injections() {
         else lim.rebuild_on_commit = ui.get();
         FaultMem mem;
         auto r = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
-        check(r.index == 1 && !mem.writes && ctrl.total_active_leases() == 0 &&
-              !ctrl.total_live_blocks_reserved() && !ui->bases[0].altars.alloc,
+        check(r.index == 1 && !mem.writes && ctrl.stats().leases == 0 &&
+              !ctrl.stats().blocks && !ui->bases[0].altars.alloc,
               "stop or same-address rebuild during admission leaves no stale writes, leases or buffers");
         if (stop) {
             r = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
@@ -1086,7 +1058,7 @@ void test_failure_injections() {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
         ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
         check(ctrl.qualify(q, &lim.api, 14), "qualify invariant refusal checks");
         FaultMem mem;
 
@@ -1094,7 +1066,7 @@ void test_failure_injections() {
         native_rebuild_bases(*ui, 1, kGrowAddr + 0x10);
         ui->bases[0].altars.count = 32;
         const auto r_grow = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
-        check(r_grow.index == 1 && r_grow.action == FillAction::SkippedStockUnqualified && ctrl.total_os_allocs() == 0,
+        check(r_grow.index == 1 && r_grow.action == FillAction::SkippedStockUnqualified && ctrl.stats().os_allocs == 0,
               "unexpected Grow pointer refuses expansion and skips cleanly");
 
         // Foreign sibling allocator -> entire batch refused!
@@ -1104,7 +1076,7 @@ void test_failure_injections() {
         const auto r_sib = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
         check(r_sib.index == 2 && r_sib.action == FillAction::SkippedStockUnqualified &&
                   ui->bases[0].altars.alloc == 0 && ui->bases[1].altars.alloc == 0x2001ULL &&
-                  ctrl.total_os_allocs() == 0,
+                  ctrl.stats().os_allocs == 0,
               "foreign sibling allocator blocks batch expansion and keeps 32.14 skip");
 
         // Foreign target allocator -> retains original path (returns base)!
@@ -1117,7 +1089,7 @@ void test_failure_injections() {
         native_rebuild_bases(*ui, 17);
         ui->bases[0].altars.count = 32;
         const auto r_b17 = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
-        check(r_b17.index == 17 && r_b17.action == FillAction::SkippedStockUnqualified && ctrl.total_os_allocs() == 0,
+        check(r_b17.index == 17 && r_b17.action == FillAction::SkippedStockUnqualified && ctrl.stats().os_allocs == 0,
               "B = 17 exceeds verified 16-group bound and stays on 32.14 skip");
         native_teardown_bases(*ui);
     }
@@ -1145,7 +1117,7 @@ void test_failure_injections() {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
         ctrl.on_world_event(KILN_WORLD_STARTED, 1);
-        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr};
         check(ctrl.qualify(q, &lim.api, 15, bk), "qualify OOM test");
         native_rebuild_bases(*ui, 16);
         ui->bases[0].altars.count = 32;
@@ -1154,6 +1126,9 @@ void test_failure_injections() {
         check(r.index == 16 && r.action == FillAction::SkippedRefusedBacking &&
                   ui->bases[0].altars.alloc == 0 && lim.cancels == 1 && oom.live == 0,
               "OOM at block #" + std::to_string(fail_at) + " rolls back all blocks, cancels ticket, and skips at 32");
+        const int calls = oom.calls;
+        (void)ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
+        check(oom.calls == calls && lim.prepares == 1, "a failed reservation is not tried again in this world");
     }
 
     // 3f. Ignored foreign/inline/duplicate frees on BatchSlab never corrupt active_leases!
@@ -1349,114 +1324,12 @@ void test_guard_arm_and_tap_integration() {
           "live tap fills 255 altars, skips 256..260, and logs once-only notice");
     native_teardown_bases(*ui);
     on_world_event(KILN_WORLD_STOPPING, 1);
-    check(rows_controller().total_active_leases() == 0 && rows_controller().total_os_allocs() == rows_controller().total_os_frees(),
+    check(rows_controller().stats().leases == 0 && rows_controller().stats().os_allocs == rows_controller().stats().os_frees,
           "world stop drains idle buffers cleanly through altar_ui::on_world_event");
     rows_controller().drain_all_idle_for_test();
     altar_subs().fill.reset();
     active.store(false);
     paging_active.store(false);
-}
-
-// ---- Test 5: Row 96b (ui.altar.borders) diagnostic cases, 0x400 upload guard canaries & unchanged 144 B preview ----
-void test_borders_diagnostic() {
-    using namespace kc::registry::altar_ui::borders;
-
-    // Real LimitsEngine descriptor check: Class C fixed 32/32, Unsampled | PeakOnly, NOT ActiveWriter.
-    RealLimitsFixture lim;
-    KilnLimitDescriptor desc{};
-    desc.size = sizeof desc;
-    check(lim.engine->lookup(KilnStr{"ui.altar.borders", 16}, &desc) == KILN_OK, "ui.altar.borders descriptor exists");
-    check(desc.stock_default == 32 && desc.max_representable == 32 &&
-              (desc.flags & kiln::limits::DescActiveWriter) == 0 &&
-              (desc.flags & kiln::limits::DescUnsampled) != 0 &&
-              (desc.flags & kiln::limits::DescPeakOnly) != 0 &&
-              std::string_view(desc.site_group.ptr, desc.site_group.len) == "ui.altar_borders",
-          "ui.altar.borders is 32/32 read-only unsampled peak-only with independent site group");
-
-    // Exact diagnostic matrix from PROOF-menus.md: 0+0, 16+16, 31+2, 32+0, 32+1, 33+0, 0+33, 128+1.
-    struct Case {
-        uint64_t active, viz, demand, act_acc, viz_acc, skipped;
-    };
-    const Case cases[] = {
-        {0, 0, 0, 0, 0, 0},
-        {16, 16, 32, 16, 16, 0},
-        {31, 2, 33, 31, 1, 1},
-        {32, 0, 32, 32, 0, 0},
-        {32, 1, 33, 32, 0, 1},
-        {33, 0, 33, 32, 0, 1},
-        {0, 33, 33, 0, 32, 1},
-        {128, 1, 129, 32, 0, 97},
-    };
-
-    // Simulate the fixed 0x400-byte CPU upload layout with guard canaries and untouched 144-byte preview.
-    struct alignas(16) BorderUploadFrame {
-        uint8_t pre_guard[64];
-        uint8_t upload[kBorderUploadBytes];  // +0..+0x1FF: float4[32] centers; +0x200..+0x3FF: float4[32] extents/kind
-        uint8_t post_guard[64];
-        uint8_t preview[kBorderPreviewBytes];  // separate 144-byte placement preview
-    };
-
-    for (const Case& c : cases) {
-        const BorderBudget b = compute_border_budget({true, true, c.active, c.viz});
-        check(b.known && b.enabled && !b.overflow && b.demand == c.demand && b.active_accepted == c.act_acc &&
-                  b.viz_accepted == c.viz_acc && b.accepted == c.act_acc + c.viz_acc && b.skipped == c.skipped,
-              "border budget " + std::to_string(c.active) + "+" + std::to_string(c.viz));
-
-        BorderUploadFrame frame{};
-        std::memset(frame.pre_guard, 0xCC, sizeof frame.pre_guard);
-        std::memset(frame.upload, 0x00, sizeof frame.upload);
-        std::memset(frame.post_guard, 0xDD, sizeof frame.post_guard);
-        for (size_t i = 0; i < sizeof frame.preview; ++i) frame.preview[i] = static_cast<uint8_t>(0xA0 ^ i);
-        const std::array<uint8_t, kBorderPreviewBytes> preview_before = [&] {
-            std::array<uint8_t, kBorderPreviewBytes> arr{};
-            std::memcpy(arr.data(), frame.preview, sizeof frame.preview);
-            return arr;
-        }();
-
-        // Pack active boxes first (kind 0), then visualization boxes (kind 1), preserving exact input order, capped at 32.
-        uint64_t written = 0;
-        auto pack = [&](uint64_t id, uint32_t kind) {
-            if (written >= kBorderUploadCap) return;
-            const float center[4] = {static_cast<float>(id), 1.0f, 2.0f, 3.0f};
-            const float extent[4] = {10.0f, 10.0f, 10.0f, static_cast<float>(kind)};
-            std::memcpy(frame.upload + written * 16, center, 16);
-            std::memcpy(frame.upload + kBorderExtentsOffset + written * 16, extent, 16);
-            ++written;
-        };
-        for (uint64_t i = 0; i < c.active; ++i) pack(i + 1, 0);
-        for (uint64_t i = 0; i < c.viz; ++i) pack(1000 + i + 1, 1);
-
-        check(written == b.accepted && written <= kBorderUploadCap, "upload packs exact accepted count <= 32");
-        // Verify original order (active first, then viz) and non-overlap of centers & extents.
-        for (uint64_t i = 0; i < written; ++i) {
-            float c0 = 0.0f, kind_f = -1.0f;
-            std::memcpy(&c0, frame.upload + i * 16, 4);
-            std::memcpy(&kind_f, frame.upload + kBorderExtentsOffset + i * 16 + 12, 4);
-            if (i < b.active_accepted) {
-                check(c0 == static_cast<float>(i + 1) && kind_f == 0.0f, "active order & kind preserved");
-            } else {
-                const uint64_t vi = i - b.active_accepted;
-                check(c0 == static_cast<float>(1000 + vi + 1) && kind_f == 1.0f, "viz order & kind preserved");
-            }
-        }
-        // Guard canaries and 144-byte preview untouched!
-        for (uint8_t v : frame.pre_guard) check(v == 0xCC, "pre-upload guard untouched");
-        for (uint8_t v : frame.post_guard) check(v == 0xDD, "post-upload guard untouched");
-        check(std::memcmp(frame.preview, preview_before.data(), sizeof frame.preview) == 0,
-              "separate 144-byte placement preview untouched");
-        // Demand came from inputs, never inferred from capped `written == 32`.
-        if (c.demand > 32) check(b.demand == c.demand && written == 32, "demand measured at input, not capped output");
-    }
-
-    // Configuration absent (disabled view consumes 0), unreadable view remains unknown, checked overflow!
-    const BorderBudget disabled = compute_border_budget({true, false, 40, 10});
-    check(disabled.known && !disabled.enabled && disabled.demand == 0 && disabled.accepted == 0 && disabled.skipped == 0,
-          "disabled border view consumes zero");
-    const BorderBudget unreadable = compute_border_budget({false, true, 10, 5});
-    check(!unreadable.known, "unreadable border inputs remain unknown");
-    const BorderBudget ovf1 = compute_border_budget({true, true, UINT64_MAX, 1});
-    const BorderBudget ovf2 = compute_border_budget({true, true, (UINT64_MAX / 2) + 1, (UINT64_MAX / 2) + 1});
-    check(!ovf1.known && ovf1.overflow && !ovf2.known && ovf2.overflow, "checked overflow fails safely to unknown");
 }
 
 }  // namespace
@@ -1466,7 +1339,6 @@ int main() {
     test_topologies_sort_snapshots_and_consumers();
     test_failure_injections();
     test_guard_arm_and_tap_integration();
-    test_borders_diagnostic();
     std::printf("altar-ui-rows-test: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

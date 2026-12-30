@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MIT
-# kiln.content: LIMITS.md row 96 (ui.altar.rows inner list + ui.altar.borders diagnostic) host test under ASan/UBSan
+# kiln.content: LIMITS.md row 96 (ui.altar.rows inner list) host test under ASan/UBSan
 # against real kiln::limits::LimitsEngine and real altar_ui_guard.cpp.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)

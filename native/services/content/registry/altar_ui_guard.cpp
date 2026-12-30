@@ -88,14 +88,16 @@ void fill(gf::limits::altarUiFill::tap_fillGuard::ModifyEvent& ev) {
     if (!active.load(std::memory_order_acquire) || ev.index > UINT8_MAX || ev.index != ev.count) return;
     const auto ui = reinterpret_cast<uintptr_t>(ev.altarList);
     uintptr_t base = static_cast<uintptr_t>(ev.index);
-    // Until the first actual overflow, take exactly the existing guard path.
-    // on_ready and the game's synchronous menu builders share the client main thread.
+    // Until the first actual overflow, take exactly the existing guard path. The game's programs that fill and rebuild
+    // these lists are pinned to the client world's thread (docs/re/world.md), the main thread on_ready runs on. Anywhere
+    // else the guard's skip is all that happens.
     if (!paging_active.load(std::memory_order_acquire)) {
         if (!seh_checked_base(layout, ui, base, &base) || base == ev.index) return;
         if (GetCurrentThreadId() == main_thread && rows_controller().world_gen() &&
             !paging_checked.test_and_set(std::memory_order_acq_rel)) {
-            if (try_arm_paging(notice_api, notice_owner, layout, nullptr))
-                paging_active.store(true, std::memory_order_release);
+            std::string why;
+            if (try_arm_paging(notice_api, notice_owner, layout, &why)) paging_active.store(true, std::memory_order_release);
+            else notice_api->log(notice_owner, KILN_LOG_INFO, str(("registry: the base menus keep 32 altars per base: " + why).c_str()));
         }
     }
     if (paging_active.load(std::memory_order_acquire)) {
@@ -142,7 +144,10 @@ bool verified_fill(const KilnHooksApi* hooks, uintptr_t site, uintptr_t next, co
 // Independently qualifies row 96a (ui.altar.rows) over the already-active 32.14 backstop.
 // Never queries or depends on ui.altar_borders; failure leaves the 32.14 skip guard intact.
 bool try_arm_paging(const KilnApi* api, KilnOwner owner, const Layout& l, std::string* why) {
-    if (!api || !api->feature || !api->symbol || !api->constant || !api->service) return false;
+    if (!api || !api->feature || !api->symbol || !api->constant || !api->service) {
+        if (why) *why = "the core API is incomplete";
+        return false;
+    }
     if (!api->feature(str(kPagingFeature))) {
         if (why) *why = "feature ui.altar_paging is not qualified on this build";
         return false;
@@ -187,7 +192,6 @@ bool try_arm_paging(const KilnApi* api, KilnOwner owner, const Layout& l, std::s
     q.row_layout = rl;
     q.expected_grow = grow;
     q.expected_resize = resize;
-    q.serialized_ui_owner = main_thread != 0 && GetCurrentThreadId() == main_thread;
     return rows_controller().qualify(q, limits, owner, {}, why);
 }
 
