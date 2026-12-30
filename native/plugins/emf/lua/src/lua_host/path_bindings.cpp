@@ -130,7 +130,6 @@ void path_cb_body(EmfWorld* w, uint32_t, const EmfPathResult* r, const EmfPathPo
         lua_pop(L, 1);
     }
     call_lua(*s, 3);
-    ++s->generation;
     if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
 }
 
