@@ -44,7 +44,7 @@ public sealed class LateCallVisualsTests : IDisposable
     private static CharacterLook Look() => CharacterCatalog.Presets.First(p => p.Offered).Look;
 
     private string State() => string.Join(" ", _host.EntryCount, _host.BroadcastMessages.Count, _editor.Tabs.Count,
-        _editor.HiddenTabHolds.Count, _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _editor.Opens.Count,
+        _editor.TabOrders.Count, _editor.HiddenTabHolds.Count, _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _editor.Opens.Count,
         _glow.NativeGlows.Count, _glow.BroadcastMessages.Count, _colors.Drawn.Count, _colors.Broadcasts.Count, Visuals.ModelColorsOf(Player));
 
     /// <summary>Every member that changes something, as a mod's code calls it.</summary>
@@ -66,6 +66,8 @@ public sealed class LateCallVisualsTests : IDisposable
         CharacterEditor.SetTab(Tab()).Dispose();
         CharacterEditor.RemoveTab("late-tab");
         CharacterEditor.ClearTabs();
+        CharacterEditor.SetTabOrder([EditorTabRef.Hair, EditorTabRef.Body]).Dispose();
+        CharacterEditor.ClearTabOrder();
         CharacterEditor.HideTabs([EditorTabRef.Body]).Dispose();
         CharacterEditor.ClearHiddenTabs();
         CharacterEditor.SetPreview(Look());
@@ -100,6 +102,8 @@ public sealed class LateCallVisualsTests : IDisposable
             ("SetTab", () => CharacterEditor.SetTab(Tab()).Dispose()),
             ("RemoveTab", () => CharacterEditor.RemoveTab("late-tab")),
             ("ClearTabs", () => CharacterEditor.ClearTabs()),
+            ("SetTabOrder", () => _ = CharacterEditor.SetTabOrder([EditorTabRef.Hair, EditorTabRef.Body])),
+            ("ClearTabOrder", () => CharacterEditor.ClearTabOrder()),
             ("HideTabs", () => Assert.False(CharacterEditor.HideTabs([EditorTabRef.Body]).Ok)),
             ("ClearHiddenTabs", () => CharacterEditor.ClearHiddenTabs()),
             ("SetPreview look", () => CharacterEditor.SetPreview(Look())),
@@ -201,6 +205,7 @@ public sealed class LateCallVisualsTests : IDisposable
         Assert.IsType<InvalidOperationException>(Own(() => CharacterEditor.SetDraft(Look())));  // no editor open
         _editor.NativeTabsAvailable = false;
         Assert.IsType<KilnUnavailableException>(Own(() => CharacterEditor.SetTab(Tab())));
+        Assert.IsType<KilnUnavailableException>(Own(() => CharacterEditor.SetTabOrder([EditorTabRef.Body])));
         _editor.PreviewAvailable = false;
         Assert.IsType<KilnUnavailableException>(Own(() => CharacterEditor.SetPreview(Look())));
         _editor.NativeTabsAvailable = _editor.PreviewAvailable = true;

@@ -1487,6 +1487,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static IDisposable SetTabOrder(IReadOnlyList<EditorTabRef> order, CharacterEditorShow modes, Assembly callerAssembly)
     {
         const string api = "CharacterEditor.SetTabOrder";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return InertTab();
         ArgumentNullException.ThrowIfNull(order);
         if (modes == 0 || (modes & ~CharacterEditorShow.Both) != 0)
             throw new ArgumentException($"{api}: modes must be Creation, Barber or Both", nameof(modes));
@@ -1502,7 +1503,7 @@ internal static unsafe class CharacterEditorRuntime
         if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
             throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
 
-        WatchMod(mod);
+        if (Unloaded(api, mod) || !WatchMod(mod)) return InertTab();
         var orderId = (ulong)Interlocked.Increment(ref _nextToken);
         var modId = ResolveModId(owner, mod);
         var rc = _host.SetTabOrder(owner, modId, orderId, modes, copy);
@@ -1514,9 +1515,11 @@ internal static unsafe class CharacterEditorRuntime
     internal static void ClearTabOrder(Assembly callerAssembly)
     {
         const string api = "CharacterEditor.ClearTabOrder";
+        if (!ModContext.TryCallerOrRetired(api, out _)) return;
         RequireClientSide(api);
         EnsureStarted();
-        var owner = RequireOwner(api, callerAssembly, out _);
+        var owner = RequireOwner(api, callerAssembly, out var mod);
+        if (Unloaded(api, mod)) return;
         if (_host.NativeAvailable) _host.RemoveTabOrder(owner, 0);
     }
 
