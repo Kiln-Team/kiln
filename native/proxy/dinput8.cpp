@@ -751,6 +751,22 @@ bool log_chain_swap(uint32_t source, const wchar_t* asked, const wchar_t* asked_
     return true;
 }
 
+// Whether Windows takes this file as a program now, without running any of it: opened and mapped as LoadLibrary does
+// it, never viewed. A file a security program blocks, or a damaged one, fails here already.
+bool image_opens(const wchar_t* path, DWORD* error) {
+    const HANDLE file = CreateFileW(path, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        *error = GetLastError();
+        return false;
+    }
+    const HANDLE image = CreateFileMappingW(file, nullptr, PAGE_EXECUTE_READ | SEC_IMAGE, 0, 0, nullptr);
+    *error = image ? 0 : GetLastError();
+    if (image) CloseHandle(image);
+    CloseHandle(file);
+    return image != nullptr;
+}
+
 // The core loads ShroudForge's own loader itself, after Kiln's boot (boot_with_chain.h).
 bool core_takes_shroudforge() {
     wchar_t v[4] = L"";
@@ -825,8 +841,17 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
         return;
     }
     if (sf_late) {
-        e->status = KILN_CHAIN_LATE;
         e->detail = kShroudforgeChained;
+        // Checked now: Kiln's ShroudForge engines can still take the mods. Once they stood aside for it, they can't.
+        DWORD error = 0;
+        if (!image_opens(shown, &error)) {
+            e->status = KILN_CHAIN_FAILED;
+            e->error = static_cast<int32_t>(error);
+            plog(L"chain: %s: %s is ShroudForge's own loader, and Windows can't load it (error %lu): the ShroudForge mods are "
+                 L"left to Kiln in this start", source_name(source), shown, error);
+            return;
+        }
+        e->status = KILN_CHAIN_LATE;
         plog(L"chain: %s: %s is ShroudForge's own loader: it runs the ShroudForge mods, and the core loads it last, after the "
              L"plugins", source_name(source), shown);
         return;

@@ -745,8 +745,9 @@ the native loader renames an older `reserved` field, layout unchanged). `source`
 `KfcRuntimeAbi` and `DirectInput8Create` is loaded last, by the core's late phase. It does its work when the game's
 entry point runs and ends the game when that takes more than 30 seconds after its own load; loaded before Kiln's boot,
 a long first start would run into that. The core sets `KILN_INTERNAL_SHROUDFORGE_LATE=1` only while it asks the proxy
-for the chain. The proxy then lists the DLL as `late` with `detail` 9 instead of loading it; with an older core, or none,
-it loads the DLL in its place in the list. Until its plugins have started, the core keeps the file's path in
+for the chain. The proxy then lists the DLL as `late` with `detail` 9 instead of loading it. When Windows can't load the
+file (the proxy opens and maps it as a program without running it), the entry is `failed` with `detail` 9, no engine stands
+aside and Kiln runs the mods. With an older core, or none, the proxy loads the DLL in its place in the list. Until its plugins have started, the core keeps the file's path in
 `KILN_INTERNAL_SHROUDFORGE_LOADER`: kiln-shroudforge, the interpreter (kiln-sfi) and kiln-eml stand aside for it as they
 do for a ShroudForge that is already in the process. Both variables are Kiln's own and may change. A Kiln boot that
 fails still loads the DLL.

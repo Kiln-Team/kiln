@@ -24,7 +24,8 @@ run() {  # run <WINEDLLOVERRIDES> [<KILN_TEST_EXPECT_SWAP: 1 or 0>]
   scratches+=("$scratch")
   echo "== $version, WINEDLLOVERRIDES=$1${2:+, KILN_TEST_EXPECT_SWAP=$2}"
   env WINEDLLOVERRIDES="$1" ${2:+KILN_TEST_EXPECT_SWAP=$2} "$wine" "$KILN_OUT/cmake/bin/proxy-chain-test.exe" "$scratch" \
-    "$KILN_OUT/cmake/bin/proxy-test-addon.dll" "$KILN_OUT/cmake/bin/proxy-test-plain.dll"
+    "$KILN_OUT/cmake/bin/proxy-test-addon.dll" "$KILN_OUT/cmake/bin/proxy-test-plain.dll" \
+    "$KILN_OUT/cmake/bin/proxy-test-shroudforge.dll"
 }
 run 'winedbg.exe=d'
 run 'winedbg.exe=d;xinput9_1_0=b' 1

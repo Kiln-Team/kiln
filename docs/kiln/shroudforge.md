@@ -38,8 +38,9 @@ Kiln's own ShroudForge, its interpreter and its EML support leave those mods alo
 switches in a Kiln profile work as before, because ShroudForge reads the same `mods/` folder.
 
 **When ShroudForge starts:** last, after Kiln's services and mods, just before the game itself. `kiln.log` has the line
-`late: loading ...shroudforge-loader.dll`. If it can't be loaded, no ShroudForge mod runs in that start, and `kiln.log`
-says so with what to do.
+`late: loading ...shroudforge-loader.dll`. Before that, Kiln checks that Windows takes the file at all. If not (a security
+program blocks it, or the file is damaged), Kiln should run the ShroudForge mods itself in that start. If the file only
+fails later, while it starts, no ShroudForge mod runs in that start. `kiln.log` says which of the two it was and what to do.
 
 **ShroudForge first:** ShroudForge also describes the other way round, with its file as `dinput8.dll` and Kiln's renamed
 to `kiln-loader.dll` and named under `[Chain]` in `dinput8-chain.ini`. That works too, and the launcher doesn't call it a

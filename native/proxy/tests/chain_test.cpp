@@ -13,7 +13,7 @@ static unsigned checks = 0;
 #define CHECK(test) do { ++checks; if (!(test)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #test); return 1; } } while (0)
 
 int main(int argc, char** argv) {
-    if (argc != 4) return 2; // scratch folder, addon DLL, ordinary proxy DLL
+    if (argc != 5) return 2; // scratch folder, addon DLL, ordinary proxy DLL, a DLL with ShroudForge's exports
     namespace fs = std::filesystem;
     const auto root = fs::absolute(argv[1]);
     fs::create_directories(root);
@@ -99,21 +99,37 @@ int main(int argc, char** argv) {
         fixture({"DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"}, "KilnProxy/ kiln-loader.dll");
         CHECK(classify(file.c_str()) == kAccept);
         // The core is told to load it last (every list, [late] or not); refused, missing and skipped entries stay so.
+        const auto real_file = root / L"sf-loader.dll";
+        fs::copy_file(fs::absolute(argv[4]), real_file, fs::copy_options::overwrite_existing);
         for (uint32_t source : {KILN_CHAIN_SOURCE_CHAIN, KILN_CHAIN_SOURCE_PROFILE, KILN_CHAIN_SOURCE_EMF}) {
             for (const bool named_late : {false, true}) {
-                late = named_late ? Late{nullptr, file.c_str(), canonical(file.c_str()), false} : Late{nullptr, L"-", nullptr, false};
+                late = named_late ? Late{nullptr, real_file.c_str(), canonical(real_file.c_str()), false} : Late{nullptr, L"-", nullptr, false};
                 SetEnvironmentVariableW(kShroudforgeLateVar, L"1");
                 g_count = 0;
-                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, nullptr);
+                chain_one(source, root.c_str(), L"sf-loader.dll", kAccept, nullptr);
                 CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_LATE && g_chain[0].detail == kShroudforgeChained);
                 CHECK(!g_chain[0].module && late.used == named_late);
                 KilnBootInfo info{};
                 info.chain = g_chain;
                 info.chain_count = g_count;
                 CHECK(deferred_shroudforge(info) == &g_chain[0]);
+                CHECK(!GetModuleHandleW(L"sf-loader.dll"));  // checked, not loaded
                 g_count = 0;
-                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, L"Kiln is idle");
+                chain_one(source, root.c_str(), L"sf-loader.dll", kAccept, L"Kiln is idle");
                 CHECK(g_chain[0].status == KILN_CHAIN_SKIPPED && !deferred_shroudforge(info));
+                // A file Windows can't load (the fixture has its exports and no program): no engine stands aside for it.
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, nullptr);
+                CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_FAILED && g_chain[0].error != 0);
+                CHECK(g_chain[0].detail == kShroudforgeChained && !deferred_shroudforge(info));
+                {   // one that another program holds back
+                    const HANDLE held = CreateFileW(real_file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                    CHECK(held != INVALID_HANDLE_VALUE);
+                    DWORD error = 0;
+                    CHECK(!image_opens(real_file.c_str(), &error) && error == ERROR_SHARING_VIOLATION);
+                    CloseHandle(held);
+                    CHECK(image_opens(real_file.c_str(), &error) && error == 0);
+                }
                 // An older core does not know it: loaded in its place (this fixture is no real DLL, so that fails).
                 SetEnvironmentVariableW(kShroudforgeLateVar, nullptr);
                 g_count = 0;
