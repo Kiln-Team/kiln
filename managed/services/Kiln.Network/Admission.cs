@@ -398,6 +398,8 @@ internal static class NetAdmission
             if (!_modListKnown) list.Add(new(AdmissionKind.BuiltIn, Me, "the mod list is not known yet", null, 0));
             if (_builtInRefuse) list.Add(new(AdmissionKind.BuiltIn, Me, "clients without Kiln are refused", null, 0));
             else if (_kilnTemplates > 0) list.Add(new(AdmissionKind.BuiltIn, Me, "clients without Kiln wait for proof", null, 0));
+            if (Events.HasSubscribers<NetClientHandshakeEvent>())
+                list.Add(new(AdmissionKind.BuiltIn, Me, "holding Kiln clients until their handshake is decided", null, 0));
             lock (Lock)
             {
                 list.AddRange(Protocols.Select(p => new AdmissionEntry(AdmissionKind.MandatoryProtocol, p.Name, $"{p.Version}: {p.Reason}", null, 0)));
@@ -469,7 +471,8 @@ internal static class NetAdmission
         get
         {
             // Ending a hold can lower the native mode between ticks. Both lower modes release proved peers.
-            if (VoxelStoreGate.HoldForCompatibility || VoxelStoreGate.OverVanillaEnvelope) return true;
+            if (VoxelStoreGate.HoldForCompatibility || VoxelStoreGate.OverVanillaEnvelope ||
+                Events.HasSubscribers<NetClientHandshakeEvent>()) return true;
             lock (Lock)
                 if (JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0) return true;
             var now = DateTime.UtcNow;
@@ -583,7 +586,7 @@ internal static class NetAdmission
     {
         get
         {
-            if (VoxelStoreGate.HoldForCompatibility) return true;
+            if (VoxelStoreGate.HoldForCompatibility || Events.HasSubscribers<NetClientHandshakeEvent>()) return true;
             lock (Lock) return JoinHolds.Count > 0 || PeerHolds.Count > 0 || Deciders.Count > 0 || Protocols.Count > 0 || PendingVanilla.Count > 0;
         }
     }
