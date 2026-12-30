@@ -1563,9 +1563,15 @@ void figure_selection_slots() {
     assert(g_layer->header.size >= offsetof(KilnBoneLayerApi, preview_slot) + sizeof(void*));
     assert(g_layer->preview_slot(kMod, 0, 1.2f, thick0.data(), 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
     assert(g_layer->preview_slot(kMod, 1, 0.9f, thick1.data(), 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
-    // Two distinct selection slots rendered concurrently never collide or leak.
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    // The order-only table has no slots. The next version ends after get_slots and still supports previews.
+    g_editor.header.size = offsetof(KilnCharacterEditorApi, get_slots);
     update(card0, kFromTheGame, nullptr, kSelection, 0);
+    assert(as_the_game_has_it(card0.figure) && std::fabs(axis_length(card0.matrices() + 40 * 16, 1) - 1.0f) < 1e-3f);
+    // Two distinct selection slots rendered concurrently never collide or leak.
+    g_editor.header.size = offsetof(KilnCharacterEditorApi, set_hidden_tabs);
+    update(card0, kFromTheGame, nullptr, kSelection, 0);
+    g_editor.header.size = sizeof g_editor;
     update(card1, kFromTheGame, nullptr, kSelection, 1);
     assert(std::fabs(axis_length(card0.matrices() + 40 * 16, 1) - 2.4f) < 1e-3f);
     assert(std::fabs(axis_length(card1.matrices() + 40 * 16, 1) - 1.26f) < 1e-3f);
