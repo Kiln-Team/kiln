@@ -6,10 +6,10 @@ installed only for a value that is not the game's. Both fields apply at the next
 - `"field": "maxAltars", "op": 20`: the most Flame Altars at any Flame level. The game's own is 16, and its altar check answers the
   smaller of `balance.altarsPerFlameLevel` at the world's flame level and this, so raise both to allow more (`balance.altarsPerFlameLevel[n]`).
   Past 16 the game's bases still count 16: altars past the 16th give build zones without the base features.
-  On verified Kiln clients, when a merged base exceeds 32 altars its base-menu altar list should grow on first pressure
-  up to 255 altars per base in Kiln-owned storage (clean bases with 32 or fewer altars add no memory), while keeping the
-  menu guard as the last safety to skip surplus entries above 255 or on unverified builds (not yet seen in a real game).
-  Build-zone border rendering stays capped at 32 entries.
+  On a Kiln client the base menus should list up to 255 altars of one base (since 0.2.0-dev.33.45, not yet seen in a real game);
+  32 was the most before. Such a base comes from joining bases that were built apart. Altars past the most are left out of the
+  list, and the game keeps running. Where Kiln cannot make the room (a game version it does not know well enough), 32 stays the
+  most. The game draws the borders of at most 32 build zones at a time; that has not changed.
   The guard arms before loading a world because saved and joined bases can exceed the client’s placement limits.
   Kiln logs the first time a full menu list skips an altar. The guard reads the list's layout, its allocator word
   included (`limits/ui.allocator`, since 0.2.0-dev.32.16), from each game version's own code; when one of them is not
