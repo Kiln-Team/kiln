@@ -153,6 +153,42 @@ and active client session are required. Callbacks run after the chest builder on
 faults remove a button. No gameplay state is written. Placement and native controller navigation have not been
 observed in a real game ([chest buttons](../ui.md#native-chest-row-buttons-since-0217)).
 
+## Checking room at runtime and offline (since 0.2.0-dev.33.45)
+
+`Kiln.Limits.GetRoom(string name, CapacityWorldKind? world = null)` returns the owner's last committed `CapacityQueryResult`
+snapshot for any key in Kiln's limit catalogue (capability `kiln.limits`, thread-safe). Process-scoped keys pass
+`world: null`; world-scoped keys pass `CapacityWorldKind.Server` or `CapacityWorldKind.Client` (prediction shares its
+existing owner). The query is observational, reserves nothing and makes no promise about future growth; `Budget.Available`
+gives room left in the key's unit (`null` when not ready, ended, unknown external usage, mismatch or not found).
+
+Offline, `kiln limits [--game DIR] [--json]` reads `<game>/kiln/state/limits.json` against `boot.json` without launching
+or attaching to the game. Support reports include `limits.txt` (rendered with the same formatter) and the redacted
+`game/kiln/state/limits.json`. Refusals and limits under pressure appear first, followed by key, world and instance:
+
+```text
+server  recipes.workshop.42  used 512 of 512  room 0  unchanged  game 498  Pantry +14  refused Feast +1  client list size unverified
+client  body.gradients  used 33 of 64 colours  room 31  extended 32 → 64  game 23  Indigo +7  Ochre +3
+client  vfx.mesh.bytes  used ? of 17825792 B  room ?  unchanged  waiting for final resources
+```
+
+### Key and unit reference
+
+| Key | Scope | Unit | What it measures |
+|---|---|---|---|
+| `vfx.mesh.bytes` | client instance (renderer) | bytes (`B`) | Resident VFX mesh payload across effective mesh resources (16,384 B reserved) |
+| `vfx.mesh.records` | client instance (renderer) | meshes | VFX mesh offset-allocator records |
+| `animation.pose.bytes` | process (client & server) | bytes (`B`) | Maximum simultaneous pose-stack scratch in any one graph evaluation |
+| `body.gradients` | client instance (renderer) | colours | Distinct eligible hair/beard colour IDs with nonzero gradient |
+| `creator.options` | client instance (menu, peak) | entries | Largest filtered/emitted option list in one character creator or barber tab |
+| `building.materials.*` | process (client & server) | items | Ordered unique item IDs in one blueprint material pool (`building.materials.0`, …) |
+| `world.programs` | world (`Server` / `Client`) | programs | Occupied ECS program rows in the engine table |
+| `world.callbacks` | process (client & server) | callbacks | Registered Kiln ECS program callbacks |
+| `recipes.workshop.<id>` | process (`recipes.workshop.*`) | recipes | Recipe pointers attached to workshop `<id>` (e.g. `recipes.workshop.42`) |
+| `assets.kfc.bytes` | process (client & server) | bytes (`B`) | Unpacked KFC resource data area (16 MiB reserved) |
+| `render.stream.shapes` | client instance (renderer) | shapes | Streamed texture-shape table entries (kiln#524) |
+| `render.stream.hashes` | client instance (renderer) | hashes | Distinct non-empty streamed texture content hashes |
+| `save.knowledge` | save (read/refuse only) | records | Serialized world knowledge records (hard game save bound, 10,240) |
+
 ## Known to work, and above it
 
 For the settings in this table a number may be more than Kiln has tested: Kiln runs what the mod asked for and logs a

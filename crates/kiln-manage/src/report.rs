@@ -1476,6 +1476,7 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
     match path {
         "summary.txt" => return (Kiln, "summary"),
         "report.json" => return (Kiln, "findings"),
+        "limits.txt" => return (Kiln, "limits"),
         "launcher/launcher.log" => return (Kiln, "launcher-log"),
         "launcher/game-start.log" => return (Kiln, "game-start"),
         "game/kiln/logs/kiln.log" => return (Kiln, "kiln-log"),
@@ -4749,6 +4750,10 @@ pub fn build(input: &ReportInput) -> Report {
     }
     // (owner 12-10) Kiln's small files and the listings before the game's log: a large log is cut, never them
     let early_state = add_early_files(&mut cx, game);
+    let limits_report = crate::limits::inspect_with(game, boot.as_ref(), Some(facts.running));
+    if limits_report.exists() {
+        cx.add_text("limits.txt", &crate::limits::format_text(&limits_report), None);
+    }
     if let Some(logs) = &game_logs {
         check_game_logs(&mut cx, &mut ls, game, logs);
     }
@@ -6413,7 +6418,7 @@ const ALLOCATOR_FATAL: &str = "No allocator set in BaseDynamicArray";
 /// that side's game data ([`crate::sf_startup::applied`]) is the warning `allocator-fatal-startup-mods`; otherwise a line in
 /// "The last start" ([`allocator_fatal`]). In Kiln's interpreter mode ShroudForge's record is not read (as for `sf-startup-failed`).
 /// The state files that say what the last start did, read before the game's log ([`add_early_files`]).
-const EARLY_STATE: [&str; 4] = ["boot.json", "mods.json", "native.json", "progress.json"];
+const EARLY_STATE: [&str; 5] = ["boot.json", "mods.json", "native.json", "progress.json", "limits.json"];
 /// registry.json goes in with them when it is at most this large on disk (HTR's, 12-08: 925 KB, so it waits).
 const EARLY_REGISTRY_MAX: u64 = 256 * 1024;
 

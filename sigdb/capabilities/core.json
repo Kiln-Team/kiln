@@ -2186,7 +2186,7 @@
       "evidence": [
         "native/core/abi/services/kiln_limits.h",
         "native/core/abi/services/kiln_limits.h#KILN_LIMITS_SERVICE",
-        "native/core/src/services/limits.cpp#get_room"
+        "native/core/src/services/limits.cpp#api_get_room"
       ],
       "confidence": "checked",
       "note": "read-only snapshot of the room left in Kiln's limit catalogue; reads only Kiln's own committed ledger, never game memory"

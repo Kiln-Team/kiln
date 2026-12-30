@@ -60,6 +60,7 @@
 //! | [`jsonc`] | JSONC CST value edits |
 //! | [`saves`] | save slots, save backups, the save editor's commands |
 //! | [`logs`] | log files, tail/follow, crash reports |
+//! | [`limits`] | offline reader and formatter for `kiln/state/limits.json` (`kiln limits`, `limits.txt`) |
 //! | [`tick_compare`] | before/after tick-cost report from two `tick-stats.jsonl` files (T12) |
 //! | [`report`] | support reports: summary, findings, redacted files, the zip (`zip`) |
 //! | [`control`] | `kiln/control/*.cmd`, `kiln/control/console/*.cmd` |
@@ -190,6 +191,7 @@ pub mod semver;
 pub mod config;
 pub mod control;
 pub mod jsonc;
+pub mod limits;
 pub mod logs;
 pub mod registry_restart;
 pub mod report;

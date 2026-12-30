@@ -4670,6 +4670,17 @@ fn a_real_report_passes_the_relays_zip_check() {
     f.w("kiln/data/kiln-auto-loot/kiln-auto-loot.log.old", busy_log("auto-loot", 800));
     // Kiln's overlay start guard (.guard), the logs and state beside it
     f.w("kiln/state/overlay-start.guard", "5 1 3 3 1 0 0.2.0-dev.32.27 w2-1f2e\n");
+    f.w("kiln/state/limits.json", serde_json::json!({
+        "format": 1, "kiln": "0.2.0-dev.33.45", "pid": 412, "written": "2026-12-30T10:00:00Z",
+        "side": "client", "hooks": true, "closed": false, "revision": 1,
+        "limits": [{
+            "key": "body.gradients", "unit": "colours", "scope": "instance", "generation": 1,
+            "readiness": "valid", "expanded": true, "stockCapacity": 32, "effectiveCapacity": 64,
+            "gameUsed": 23, "kilnUsed": 10, "reserved": 0, "room": 31,
+            "contributors": [{"name": "Indigo", "quantity": 7}, {"name": "Ochre", "quantity": 3}]
+        }],
+        "refusals": []
+    }).to_string());
     // Include a completed repair so the relay sees the Doctor history produced by the report builder.
     f.w(crate::doctor::HISTORY, serde_json::json!({"format": 1, "records": [{
         "id": "fixture-repair", "action": "chain-off", "finding": "chain-missing",
@@ -7629,4 +7640,69 @@ fn shroudforge_client_log_reasons_keep_their_own_caps() {
     let out = finalize_sf_client_log(&sf, &Redactor::new(Some(HOME), Some("frostling"), None));
     assert_eq!((out.kept, out.startup, out.issues, out.stop), (SF_STARTUP_MAX_LINES + SF_ISSUE_MAX_LINES, SF_STARTUP_MAX_LINES, SF_ISSUE_MAX_LINES, 0));
     assert!(out.notable.as_deref().is_some_and(|n| n.contains("a warning")), "{:?}", out.notable);
+}
+
+#[test]
+fn report_includes_limits_txt_identical_to_offline_formatter_and_redacts_json() {
+    let f = Fx::healthy("limits-report");
+    let boot = crate::state::read_boot(&f.game).unwrap().unwrap();
+    let limits_doc = serde_json::json!({
+        "format": 1,
+        "kiln": boot.kiln,
+        "pid": boot.pid,
+        "written": boot.written,
+        "bootId": boot.boot_id,
+        "bootStarted": boot.boot_started,
+        "side": "client",
+        "exe": boot.exe.as_ref().map(|e| serde_json::json!({"sha256": e.sha256, "verified": e.verified})),
+        "hooks": true,
+        "closed": true,
+        "revision": 4,
+        "limits": [
+            {
+                "key": "body.gradients", "unit": "colours", "scope": "instance", "generation": 1, "instance": 0,
+                "ended": false, "revision": 2, "readiness": "valid", "expanded": true,
+                "peakOnly": false, "unknownUsage": false, "stockCapacity": 32, "effectiveCapacity": 64,
+                "gameUsed": 23, "kilnUsed": 10, "reserved": 0, "room": 31,
+                "contributors": [{"name": "Indigo", "quantity": 7}, {"name": "Ochre", "quantity": 3}]
+            },
+            {
+                "key": "recipes.workshop.42", "unit": "entries", "scope": "world", "world": "server",
+                "generation": 1, "instance": 42, "ended": false, "revision": 3, "readiness": "valid",
+                "expanded": false, "peakOnly": false, "unknownUsage": false, "stockCapacity": 512, "effectiveCapacity": 512,
+                "gameUsed": 498, "kilnUsed": 14, "reserved": 0, "room": 0,
+                "contributors": [{"name": "Pantry", "quantity": 14}]
+            },
+            {
+                "key": "vfx.mesh.bytes", "unit": "bytes", "scope": "instance", "generation": 0, "instance": 0,
+                "ended": false, "revision": 1, "readiness": "not_ready", "expanded": false,
+                "peakOnly": false, "unknownUsage": true, "stockCapacity": 17825792, "effectiveCapacity": 17825792,
+                "gameUsed": 0, "kilnUsed": 0, "reserved": 16384, "room": null,
+                "phase": "waiting for final resources", "contributors": []
+            }
+        ],
+        "refusals": [{
+            "key": "recipes.workshop.42", "owner": "content", "scope": "world", "world": "server",
+            "generation": 1, "instance": 42, "code": "unqualified_peer",
+            "reason": "client list size unverified", "requestedAdd": 1, "occurrences": 1,
+            "contributors": [{"name": "Feast", "quantity": 1}]
+        }]
+    });
+    f.w(crate::paths::game::LIMITS_JSON, limits_doc.to_string());
+
+    let r = build(&f.input());
+    assert_eq!(file_kind("limits.txt"), (FileGroup::Kiln, "limits"));
+    let txt = file(&r, "limits.txt").expect("limits.txt must be in report");
+    let expected = crate::limits::format_text(&crate::limits::inspect_with(&f.game, Some(&boot), Some(false)));
+    assert_eq!(txt, expected, "report limits.txt must match offline formatter verbatim");
+    assert!(file(&r, "game/kiln/state/limits.json").is_some(), "sanitized limits.json must be in report");
+
+    // Redaction still applies when a path or user name appears inside limits.json.
+    let mut dirty = limits_doc;
+    dirty["limits"][0]["reason"] = serde_json::json!(format!("path {HOME}/secret/file.dat"));
+    f.w(crate::paths::game::LIMITS_JSON, dirty.to_string());
+    let r2 = build(&f.input());
+    let txt2 = file(&r2, "limits.txt").unwrap();
+    let json2 = file(&r2, "game/kiln/state/limits.json").unwrap();
+    assert!(!txt2.contains(HOME) && !json2.contains(HOME), "home path must be redacted in limits report");
 }
