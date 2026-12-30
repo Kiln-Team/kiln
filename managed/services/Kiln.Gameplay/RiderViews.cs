@@ -107,6 +107,7 @@ internal static unsafe partial class RiderViews
             Network.SetHandshakeProperty(RiderBlows.Property, static () => RiderBlows.Able);
             Network.SetHandshakeProperty(EaseProperty, static () => Eases);
             SeatedRiders.Somebody += RiderSplash.Want;
+            SeatedRiders.Somebody += RiderFeet.Want;
             Network.Disconnected += static _ => { SeatedRiders.Clear(); ForgetArrivals(); };
         }
         catch (Exception e)
