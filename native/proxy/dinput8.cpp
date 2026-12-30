@@ -1424,22 +1424,26 @@ void apply_staged() {
     // This runs BEFORE load_chain fills g_self_canon, and gate_entry has already closed the log.
     wchar_t self[kPath], root_path[kPath], self_path[kPath];
     const DWORD n = GetModuleFileNameW(g_self, self, kPath);
-    if (!n || n >= kPath || (!wieq(self, root_proxy) &&
-            (!canonical(self, self_path) || !canonical(root_proxy, root_path) || !wieq(self_path, root_path)))) {
-        log_after_boot(L"staged: this Kiln proxy is chained; keeping runtime updates staged to protect the root loader. Use the Kiln installer with the game closed");
-        return;
-    }
+    const bool chained = !n || n >= kPath || (!wieq(self, root_proxy) &&
+            (!canonical(self, self_path) || !canonical(root_proxy, root_path) || !wieq(self_path, root_path)));
     using kiln::staged::Level;
     std::vector<std::pair<Level, std::string>> lines;
     const uint64_t pid = GetCurrentProcessId();
     try {
-        kiln::staged::Env env;
-        env.game = g_game;
-        env.by = "proxy";
-        env.kiln = KILN_VERSION;
-        env.pid = pid;
-        env.log = [&lines](Level level, const std::string& text) { lines.emplace_back(level, text); };
-        kiln::staged::boot_kiln(env);
+        if (chained) {
+            if (!kiln::staged::kiln_update_waiting(g_game)) return;
+            lines.emplace_back(Level::Warn, "staged: a Kiln update waits. This start does not apply it: Kiln runs behind another "
+                                            "loader, whose dinput8.dll the update would replace; keeping runtime updates staged. "
+                                            "Update Kiln with the launcher or kilnctl while the server is stopped");
+        } else {
+            kiln::staged::Env env;
+            env.game = g_game;
+            env.by = "proxy";
+            env.kiln = KILN_VERSION;
+            env.pid = pid;
+            env.log = [&lines](Level level, const std::string& text) { lines.emplace_back(level, text); };
+            kiln::staged::boot_kiln(env);
+        }
     } catch (const std::exception& e) {
         lines.emplace_back(Level::Error, std::string("staged: the Kiln update step stopped: ") + e.what() + " (the next start tries again)");
     } catch (...) {
