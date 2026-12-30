@@ -4,7 +4,7 @@ api      = "1.0.0"
 channels = ["beta"]
 sdk_site = true
 headline = "Add mods to any pack or server from their page, browse blueprints, make data packs in the launcher and watch short clips. Back up your worlds before testing."
-summary  = "A beta update for the Kiln 1.0 launcher: clearer mod pages, blueprints, standalone data packs and moving pictures. Characters show their own bodies in the main menu, and more mods fit side by side. Mod API 1.0.0."
+summary  = "A beta update for the Kiln 1.0 launcher: clearer mod pages, blueprints, standalone data packs and moving pictures. Characters should show their own bodies in the main menu, many more mods should fit side by side, and new versions of ShroudForge should run beside Kiln. Mod API 1.0.0."
 hold     = ""
 
 [nexus]
