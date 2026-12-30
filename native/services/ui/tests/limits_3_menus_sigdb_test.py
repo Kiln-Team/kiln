@@ -36,7 +36,7 @@ sys.path.insert(0, str(ROOT / "tools/sigport"))
 
 from peimg import Image  # noqa: E402
 from sides import compose, merged  # noqa: E402
-from sigdb_check import Resolver  # noqa: E402
+from sigdb_check import ANCHORS, Resolver  # noqa: E402
 
 CLIENTS = {
     26404966: "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
@@ -328,6 +328,14 @@ def audit_row39_server(im: Image, build: int) -> None:
     assert len(fields) == 0, f"server-{build}: expected empty FbUiBundle, got {len(fields)} fields"
 
 
+def audit_zones(im: Image) -> None:
+    # BuildingZones sizes 7 + 24 * sum before the 0x400 comparison. It writes
+    # three separate byte counts. This is independent of the UI and GPU buffer.
+    size, = sites(im, bytes.fromhex("8d 04 40 8d 04 c5 07 00 00 00 89 84 24 d8 00 00 00 3d 00 04 00 00"))
+    for delta in (0x2E5, 0x331, 0x37D):
+        assert im.img.startswith(b"\x40\x88\x3c\x01", size - 0x81 + delta)
+
+
 def audit_row96_client(im: Image, build: int, syms: dict, consts: dict, guard_doc: dict) -> None:
     # 1. Cross-verify against altar-ui-guard.json: Grow and Resize match limits/AltarUiGrow & limits/AltarUiGrowTail.
     gsyms, gconsts, gfeats = Resolver(im, guard_doc).run()
@@ -345,43 +353,52 @@ def audit_row96_client(im: Image, build: int, syms: dict, consts: dict, guard_do
     assert syms["ui/AltarRowsAllocFatal"]["rva"] == syms["ui/DifficultyStepsAllocFatal"]["rva"]
     assert syms["ui/AltarRowsFree"]["rva"] == syms["ui/DifficultyStepsFree"]["rva"]
 
-    # 3. Verify AltarRowsResize references 'No allocator set in BaseDynamicArray' in its cold tail.
-    res_rva = syms["ui/AltarRowsResize"]["rva"]
-    grow_rva = syms["ui/AltarRowsGrow"]["rva"]
-    tva, txt = im.text_va, im.text
-    found_msg = False
-    for off in range(res_rva, min(res_rva + 560, tva + len(txt) - 7)):
-        if im.img[off : off + 3] == b"\x48\x8d\x15":
-            disp = struct.unpack_from("<i", im.img, off + 3)[0]
-            tgt = off + 7 + disp
-            if 0 <= tgt < len(im.img) - len(NO_ALLOCATOR) and im.img[tgt : tgt + len(NO_ALLOCATOR)] == NO_ALLOCATOR:
-                found_msg = True
-                break
-    assert found_msg, f"client-{build}: AltarRowsResize @ {res_rva:#x} missing No allocator string"
-
-    # 4. Verify exact caller count (17) of AltarRowsResize: 1 GrowLeaf, 8 dtor(0), 8 copy/assign sites.
-    n_grow = 0
-    n_dtor = 0
-    n_copy = 0
-    for op in (0xE8, 0xE9):
-        pos = 0
-        while True:
-            i = txt.find(bytes([op]), pos)
-            if i < 0 or i + 5 > len(txt):
-                break
-            rva = tva + i
-            rel = struct.unpack_from("<i", txt, i + 1)[0]
-            if rva + 5 + rel == res_rva:
-                if grow_rva <= rva < grow_rva + 80:
-                    n_grow += 1
-                elif b"\x33\xd2" in im.img[max(tva, rva - 22) : rva]:
-                    n_dtor += 1
-                else:
-                    n_copy += 1
-            pos = i + 1
-    assert (n_grow, n_dtor, n_copy) == (1, 8, 8), (
-        f"client-{build}: AltarRowsResize caller breakdown {(n_grow, n_dtor, n_copy)} != (1, 8, 8)"
-    )
+    # The guard intercepts before the row is loaded. A failed native grow still reaches
+    # the ID store with a null destination. A full owned row must take the guard skip.
+    d = im.img
+    addr = {k.removeprefix("ui/AltarRows"): v["rva"] for k, v in syms.items()
+            if k.startswith("ui/AltarRows") and "rva" in v}
+    assert addr["Write"] == gsyms["limits/AltarUiFill"]["rva"]
+    assert gsyms["limits/AltarUiNext"]["rva"] == addr["Write"] + 0x25E
+    outer = 0x44B810 if build in (26404966, 26430625) else 0x44EDE0
+    for key, value in {"array": outer, "count": outer + 8, "stride": 0xBC8,
+                       "list": 40, "used": 48, "capacity": 56, "grow": 64}.items():
+        assert gconsts["limits/ui." + key]["value"] == value
+    assert im.text.count(u32(outer)) == 18 and im.text.count(u32(outer + 8)) == 20
+    check_fatal(im, addr["Resize"])
+    refs = direct_refs(im, {k: addr[k] for k in ("Copy", "Assign", "Sort", "Swap", "Resize", "Free")})
+    assert refs["Copy"] == [addr["Journal"] + 23]
+    assert len(refs["Sort"]) == 3 and addr["Journal"] + 90 in refs["Sort"]
+    assert len(refs["Swap"]) == 2 and addr["Move"] + 32 in refs["Swap"]
+    assert len(refs["Assign"]) == 12
+    assert sum(d[x] == 0xE9 for x in refs["Assign"]) == 1
+    # These are direct references, counted separately from the 16 RIP-relative Grow pointers.
+    grow = [i for i in sites(im, b"\x8d") if d[i + 1] & 0xC7 == 5 and rel32(im, i + 2) == addr["Grow"]]
+    assert len(grow) == 16 and addr["Init"] + 1 in grow
+    resize = refs["Resize"]
+    assert len(resize) == 17
+    assert [x for x in resize if d[x] == 0xE9] == [addr["Grow"] + 62]
+    drops = [x for x in resize if b"\x33\xd2" in d[x - 22:x]]
+    copies = [x for x in resize if d[x] == 0xE8 and x not in drops]
+    assert len(drops) == len(copies) == 8
+    assert copies[0] == addr["Pivot"] + 80 and copies[3] == addr["Assign"] + 83
+    assert copies[4] == addr["CopyBody"] + 53 and copies[-1] == addr["Lookup"] + 55
+    # Every copy constructor calls Assign after Resize. Assign itself keeps the
+    # destination tag, and may have to grow a row which was previously inline.
+    for site in copies:
+        if site != copies[3]:
+            assert any(site < x <= site + 64 for x in refs["Assign"]), hex(site)
+    # Inline destructor exits bypass Resize(0). The two sort exits are on different
+    # sides of the 16-base insertion/partition branch. The lookups each copy one base.
+    frees = []
+    for site, window, expected in ((copies[0], 0x800, 2), (copies[5], 0x300, 1),
+                                   (copies[6], 0x200, 2), (copies[7], 0x220, 2)):
+        found = [x for x in refs["Free"] if site < x < site + window and d[x - 4:x] == b"\x48\x83\xe1\xfe"]
+        assert len(found) == expected, (hex(site), found)
+        assert all(b"\x20" in d[x - 21:x - 8] for x in found)
+        frees.extend(found)
+    assert frees[:2] == [addr["PivotDrop"] + 29, addr["PartitionDrop"] + 29]
+    assert frees[-2:] == [addr["MissDrop"] + 31, addr["HitDrop"] + 31]
 
     # 5. Verify AltarBorderFill GPU buffer ABI constants: 1024 B = 512 B + 512 B = 2 * 32 * float4.
     assert consts["ui/border.gpu_bytes"]["value"] == 0x400
@@ -397,6 +414,29 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     assert base_feats["ui.difficulty_steps"], f"baseline ui.difficulty_steps failed on client-{build}"
     assert base_feats["ui.altar_paging"], f"baseline ui.altar_paging failed on client-{build}"
 
+    # One byte changes. Reuse baseline matches outside its possible overlap and rescan
+    # the full overlap (including newly created matches). Ambiguous baseline scans
+    # are truncated by Resolver, so always run those again over their entire range.
+    original = Resolver(im, doc)
+    cache = {}
+
+    class SingleByteResolver(Resolver):
+        def scan(self, rx, lo, hi, limit=2):
+            if rx.pattern not in ANCHORS:
+                return super().scan(rx, lo, hi, limit)
+            key = rx.pattern, lo, hi, limit
+            if key not in cache:
+                cache[key] = original.scan(rx, lo, hi, limit)
+            hits = cache[key]
+            if not lo <= self.changed < hi:
+                return hits
+            if len(hits) == limit:
+                return super().scan(rx, lo, hi, limit)
+            width = ANCHORS[rx.pattern][2]
+            keep = [x for x in hits if not x <= self.changed < x + width]
+            overlap = super().scan(rx, max(lo, self.changed - width + 1), min(hi, self.changed + width), limit)
+            return sorted(keep + overlap)[:limit]
+
     checked = 0
 
     def mutate_and_check(feat: str, label: str, offset: int, new_byte: int) -> None:
@@ -408,7 +448,9 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
         fake = copy.copy(im)
         fake.img = bytes(buf)
         fake.text = fake.img[im.text_va : im.text_va + len(im.text)]
-        _, _, feats = Resolver(fake, doc).run()
+        resolver = SingleByteResolver(fake, doc)
+        resolver.changed = offset
+        _, _, feats = resolver.run()
         assert not feats[feat], f"mutation '{label}' at {offset:#x} did NOT fail {feat}"
 
     # --- Row 39 (ui.difficulty_steps) mutations ---
@@ -466,6 +508,19 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
 
     # --- Row 96 (ui.altar_paging) mutations ---
     for sym_name in (
+        "ui/AltarRowsAssignBody",
+        "ui/AltarRowsCopyBody",
+        "ui/AltarRowsPivotDrop",
+        "ui/AltarRowsPartitionDrop",
+        "ui/AltarRowsLookupBody",
+        "ui/AltarRowsMissDrop",
+        "ui/AltarRowsHitDrop",
+        "ui/AltarRowsSwapTag",
+        "ui/AltarRowsGuidStore",
+        "ui/AltarRowsTitle",
+        "ui/AltarRowsMap",
+        "ui/AltarRowsCount",
+        "ui/AltarRowsAllocFallible",
         "ui/AltarRowsInit",
         "ui/AltarRowsGrow",
         "ui/AltarRowsResize",
@@ -475,6 +530,9 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     ):
         rva = base_syms[sym_name]["rva"]
         mutate_and_check("ui.altar_paging", f"opcode:{sym_name}", rva, im.img[rva] ^ 0xFF)
+
+    write = base_syms["ui/AltarRowsWrite"]["rva"] + 0x93
+    mutate_and_check("ui.altar_paging", "ID store", write, im.img[write] ^ 1)
 
     ar_rva = base_syms["ui/AltarRowsResize"]["rva"]
     ar_room32 = im.img.find(b"\xba\x20\x00\x00\x00", ar_rva, ar_rva + 120)
@@ -532,6 +590,7 @@ def main() -> int:
         assert hashlib.sha256(p.read_bytes()).hexdigest() == sha, p
         im = Image(p)
         audit_settings(im, build, build in CLIENTS)
+        audit_zones(im)
         syms, consts, feats = Resolver(im, doc).run()
         assert feats["ui.difficulty_steps"], (
             f"FAIL  client-{build}: ui.difficulty_steps=False syms={syms} consts={consts}"
@@ -571,6 +630,7 @@ def main() -> int:
         assert hashlib.sha256(p.read_bytes()).hexdigest() == sha, p
         im = Image(p)
         audit_settings(im, build, build in CLIENTS)
+        audit_zones(im)
         syms, consts, feats = Resolver(im, doc).run()
         assert not feats["ui.difficulty_steps"], f"FAIL  server-{build}: ui.difficulty_steps unexpectedly True"
         assert not feats["ui.altar_paging"], f"FAIL  server-{build}: ui.altar_paging unexpectedly True"

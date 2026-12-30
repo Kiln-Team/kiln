@@ -1120,6 +1120,271 @@
           "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 56 41 54 41 56 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 0F B6 82 91 00 00 00 4D 8B F0 88 41 01 48 8B F2 0F B6 82 90 00 00 00 4C 8B E1 88 41 02 C6 01 01 4D 85 C0"
         }
       ]
+    },
+    "ui/AltarRowsWrite": {
+      "find": [
+        {
+          "pattern": "48 F7 DA 48 8D 4F 28 45 33 C0 FF D0 84 C0 75 04 33 DB EB 30 48 8B 47 30 48 8D 0C C0 48 8B 47 28 48 8D 1C C8 33 C9 48 89 4B 08 33 C0 48 89 4B 10 48 89 43 18 48 89 4B 28 48 89 4B 30 48 89 4B 38 48 FF 47 30 48 8D 55 6F 49 8B CC E8 ?? ?? ?? ?? 8B 08 89 0B 48 8B 45 97 0F B7 08 89 4B 20",
+          "offset": -65
+        }
+      ]
+    },
+    "ui/AltarRowsGuid": {
+      "find": [
+        {
+          "pattern": "0F 10 47 08 4C 8D 47 08 41 0F B6 D7 41 0F 11 04 36 48 8B 4D B7 E8 {ui/AltarRowsSetGuid:rel32} 48 8B 7C 24 38 0F B7 47 28 41 89 84 36 B0 0B 00 00",
+          "scope": {
+            "symbol": "ui/AltarRowsWrite",
+            "size": 620
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsGuidStore": {
+      "find": [
+        {
+          "pattern": "0F B6 C2 4C 69 C8 30 01 00 00 49 8B 00 49 8B 94 09 18 01 00 00 49 33 50 08 49 33 84 09 10 01 00 00 48 0B D0 74 13 FF 81 DC 16 00 00 41 0F 10 00 41 0F 11 84 09 10 01 00 00 C3",
+          "scope": {
+            "symbol": "ui/AltarRowsSetGuid",
+            "size": 64
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsAssignBody": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 C7 41 08 00 00 00 00 49 8B D8 48 8B F2 48 8B F9 4D 85 C0 74 33 48 8B 41 10 B9 01 00 00 00 48 3B C1 48 8B D0 48 0F 42 D1 48 3B D3 73 0B 0F 1F 00 48 03 D2 48 3B D3 72 F8 48 3B D0 76 0B 45 33 C0 48 8B CF E8 {ui/AltarRowsResize:rel32} 48 8B 0F 4C 8D 04 DB 49 C1 E0 03",
+          "scope": {
+            "symbol": "ui/AltarRowsAssign",
+            "size": 110
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsCopyBody": {
+      "find": [
+        {
+          "pattern": "44 0F B6 3B 48 8B 03 41 80 E7 01 48 8B 53 F0 48 83 E0 FE 48 89 04 1F 4D 89 6E E0 4C 89 6C 1F F0 4C 89 6C 1F F8 74 07 48 FF C0 48 89 04 1F 45 33 C0 49 8D 4E E0 E8 {ui/AltarRowsResize:rel32} 48 8B 04 1F 48 85 C0 74 0C 45 84 FF 75 07 48 FF C8 48 89 04 1F 48 89 74 1F F8 49 8D 4E E0 4C 8B 43 E8 48 8B 53 E0 E8 {ui/AltarRowsAssign:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsCopy",
+            "size": 360
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsInsertion": {
+      "find": [
+        {
+          "pattern": "49 83 FF 10 0F 87 6F 03 00 00 41 BE 01 00 00 00 4D 3B F7 0F 83 F1 07 00 00 48 8D B9 10 0C 00 00 45 33 E4 48 8D 35 {ui/AltarRowsGrow:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 170
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsPivot": {
+      "find": [
+        {
+          "pattern": "0F 10 47 B8 0F B6 1F 0F 10 4F C8 48 8B 07 80 E3 01 0F 11 44 24 78 48 83 E0 FE F2 0F 10 47 D8 F2 0F 11 45 98 0F 57 C0 0F 11 4D 88 48 89 45 C0 0F 57 C9 F3 0F 7F 45 A0 F3 0F 7F 4D B0 74 07 48 FF C0 48 89 45 C0 48 8B 57 F0 48 8D 4D A0 45 33 C0 E8 {ui/AltarRowsResize:rel32} 48 8B 45 C0 48 85 C0 74 0B 84 DB 75 07 48 FF C8 48 89 45 C0 4C 8B 47 E8 48 8D 4D A0 48 8B 57 E0 48 89 75 B8 E8 {ui/AltarRowsAssign:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 280
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsPivotDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F8 21 72 1C 48 8B 55 A0 48 85 D2 74 13 48 83 F8 20 76 0D 48 8B 4D C0 48 83 E1 FE E8 {ui/AltarRowsFree:rel32} 49 FF C6",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 1000
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsPartitionDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F8 21 72 1C 48 8B 55 A0 48 85 D2 74 13 48 83 F8 20 76 0D 48 8B 4D C0 48 83 E1 FE E8 {ui/AltarRowsFree:rel32} 4C 8B A5 78 17 00 00 4D 3B EC",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 2048
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsMove": {
+      "find": [
+        {
+          "pattern": "48 8D 56 28 F2 0F 11 4D 20 4C 89 79 20 48 89 01 4C 89 79 08 48 C7 41 10 20 00 00 00 4C 89 41 18 E8 {ui/AltarRowsSwap:rel32}"
+        }
+      ]
+    },
+    "ui/AltarRowsSwapBody": {
+      "find": [
+        {
+          "pattern": "48 3B CA 0F 84 02 02 00 00 48 89 5C 24 18 41 56 48 83 EC 30 48 8B 42 10 48 8B D9 48 8B 49 10 48 FF C8 48 FF C9 48 89 74 24 40 48 89 7C 24 48 4C 8B F2 48 83 F9 1F 76 4B 48 83 F8 1F 0F 86 26 01 00 00",
+          "scope": {
+            "symbol": "ui/AltarRowsSwap",
+            "size": 76
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsSwapTag": {
+      "find": [
+        {
+          "pattern": "49 89 06 49 89 4E 08 49 89 56 10 48 89 3B 48 89 73 08 48 C7 43 10 20 00 00 00 48 8B 4B 20 49 8B 46 20 48 8B 7C 24 48 48 8B 74 24 40 48 89 43 20 48 8B 5C 24 50 49 89 4E 20 48 83 C4 30 41 5E C3",
+          "scope": {
+            "symbol": "ui/AltarRowsSwap",
+            "size": 540
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsLookup": {
+      "find": [
+        {
+          "pattern": "48 85 D2 74 22 4C 8B 44 24 48 49 8B C0 66 0F 1F 44 00 00 39 18 0F 84 B2 00 00 00 48 FF C1 48 83 C0 48 48 3B CA 72 EC",
+          "offset": -244
+        }
+      ]
+    },
+    "ui/AltarRowsId": {
+      "find": [
+        {
+          "pattern": "39 18 0F 84 B2 00 00 00 48 FF C1 48 83 C0 48 48 3B CA 72 EC",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 380
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsFlag": {
+      "find": [
+        {
+          "pattern": "48 8D 04 C9 33 D2 41 0F B6 5C C0 40",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 530
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsMissDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F8 21 72 1E 48 8B 54 24 48 48 85 D2 74 14 48 83 F8 20 76 0E 48 8B 4C 24 68 48 83 E1 FE E8 {ui/AltarRowsFree:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 580
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsHitDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F9 21 72 1E 48 8B 54 24 48 48 85 D2 74 14 48 83 F9 20 76 0E 48 8B 4C 24 68 48 83 E1 FE E8 {ui/AltarRowsFree:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 580
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsJournal": {
+      "find": [
+        {
+          "pattern": "48 8D 8D 10 07 00 00 4C 8B 43 08 48 8B 13 44 0F 29 8C 24 50 81 01 00 E8 {ui/AltarRowsCopy:rel32} 48 8B 85 18 07 00 00 48 85 C0 75 09 45 88 65 08 E9 D2 0A 00 00 48 8B 8D 10 07 00 00 44 0F B6 85 E8 80 01 00 48 69 D0 C8 0B 00 00 0F 29 B4 24 80 81 01 00 0F 29 BC 24 70 81 01 00 48 03 D1 E8 {ui/AltarRowsSort:rel32}"
+        },
+        {
+          "pattern": "48 8D 8D 30 07 00 00 4C 8B 43 08 48 8B 13 44 0F 29 8C 24 70 81 01 00 E8 {ui/AltarRowsCopy:rel32} 48 8B 85 38 07 00 00 48 85 C0 75 09 41 88 7D 08 E9 BE 0A 00 00 48 8B 8D 30 07 00 00 44 0F B6 85 08 81 01 00 48 69 D0 C8 0B 00 00 0F 29 B4 24 A0 81 01 00 0F 29 BC 24 90 81 01 00 48 03 D1 E8 {ui/AltarRowsSort:rel32}"
+        },
+        {
+          "pattern": "48 8D 8D 10 07 00 00 4C 8B 43 08 48 8B 13 44 0F 29 8C 24 50 81 01 00 E8 {ui/AltarRowsCopy:rel32} 48 8B 85 18 07 00 00 48 85 C0 75 09 45 88 65 08 E9 C2 0A 00 00 48 8B 8D 10 07 00 00 44 0F B6 85 E8 80 01 00 48 69 D0 C8 0B 00 00 0F 29 B4 24 80 81 01 00 0F 29 BC 24 70 81 01 00 48 03 D1 E8 {ui/AltarRowsSort:rel32}"
+        }
+      ]
+    },
+    "ui/AltarRowsTitle": {
+      "find": [
+        {
+          "pattern": "48 39 44 3E 30 76 45 48 8B 54 3E 28 90 48 83 7A 10 00 74 2A 80 7A 40 00 0F 85 94 01 00 00 8B 42 20 49 3B C0 76 18 0F 10 4A 08 0F 11 4C 24 38 F2 0F 10 42 18 F2 0F 11 44 24 48 44 8B 42 20 48 FF C1 48 83 C2 48 48 3B 4C 3E 30 72 C1",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2100
+          }
+        },
+        {
+          "pattern": "49 39 7C 36 30 76 43 49 8B 54 36 28 48 39 7A 10 74 2A 40 38 7A 40 0F 85 8A 01 00 00 8B 42 20 49 3B C0 76 18 0F 10 4A 08 0F 11 4C 24 30 F2 0F 10 42 18 F2 0F 11 44 24 40 44 8B 42 20 48 FF C1 48 83 C2 48 49 3B 4C 36 30 72 C2",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2100
+          }
+        },
+        {
+          "pattern": "48 39 44 3E 30 76 45 48 8B 54 3E 28 90 48 83 7A 10 00 74 2A 80 7A 40 00 0F 85 91 01 00 00 8B 42 20 49 3B C0 76 18 0F 10 4A 08 0F 11 4C 24 38 F2 0F 10 42 18 F2 0F 11 44 24 48 44 8B 42 20 48 FF C1 48 83 C2 48 48 3B 4C 3E 30 72 C1",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2100
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsMap": {
+      "find": [
+        {
+          "pattern": "48 8B 53 28 48 8D 86 28 46 01 00 48 85 FF B9 18 46 01 00 48 0F 45 C8 48 8D 86 F0 23 03 00 0F 10 42 28 0F 11 01 F2 0F 10 4A 38 B2 05 F2 0F 11 49 10",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2850
+          }
+        },
+        {
+          "pattern": "48 8B 53 28 49 8D 86 D0 40 01 00 48 85 F6 B9 C0 40 01 00 48 0F 45 C8 49 8D 86 88 1E 03 00 0F 10 42 28 0F 11 01 F2 0F 10 4A 38 B2 05 F2 0F 11 49 10",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2850
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsCount": {
+      "find": [
+        {
+          "pattern": "48 8B 57 30 45 33 C0 48 8B 88 C8 00 00 00 0F 10 81 E0 C5 00 00 48 8D 4C 24 30 0F 29 44 24 30 E8 ?? ?? ?? ??"
+        },
+        {
+          "pattern": "48 8B 57 30 45 33 C0 48 8B 88 C8 00 00 00 0F 10 81 50 C1 00 00 48 8D 4C 24 30 0F 29 44 24 30 E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "ui/AltarRowsLookupBody": {
+      "find": [
+        {
+          "pattern": "44 0F B6 77 48 48 8B 47 48 41 80 E6 01 48 8B 57 38 48 83 E0 FE 48 89 44 24 68 4C 89 64 24 48 F3 0F 7F 44 24 58 74 08 48 FF C0 48 89 44 24 68 45 33 C0 48 8D 4C 24 48 E8 {ui/AltarRowsResize:rel32} 48 8B 44 24 68 48 85 C0 74 0D 45 84 F6 75 08 48 FF C8 48 89 44 24 68 48 8D 05 {ui/AltarRowsGrow:rel32} 48 89 44 24 60 48 8D 4C 24 48 4C 8B 47 30 48 8B 57 28 E8 {ui/AltarRowsAssign:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 125
+          }
+        }
+      ]
+    },
+    "@ui/AltarRowsAllocFallible.slot": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsAllocFallible",
+            "size": 48
+          },
+          "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 {ui/altararr.alloc_slot:d8} 41 B1 04 41 FF D2 48 83 C4 38 C3"
+        }
+      ]
     }
   },
   "constants": {
@@ -1321,7 +1586,7 @@
       }
     },
     "ui.altar_paging": {
-      "comment": "Merged-base altar UI list growth (ui.altar.rows, LIMITS.md row 96) and 32-zone border counting/prioritization (ui.altar.borders, Class D 0x400-byte GPU shader struct). Grows UiBaseEntry.altars (BaseDynamicArray<UiAltarInfo, 32>) past 32 via a pooled tagged allocator while keeping Kiln 32.14's altar_ui_guard.cpp as last safety; counts and prioritizes frustum borders within the shader's fixed 32-slot buffer.",
+      "comment": "Inner altar arrays in existing groups. Qualify the writer, copy and assignment, both sort paths, moves, lookup, count and journal consumers independently of border rendering.",
       "symbols": [
         "ui/AltarRowsInit",
         "ui/AltarRowsGrow",
@@ -1339,7 +1604,35 @@
         "@ui/AltarBorderFill.body",
         "ui/AltarBorderAppend",
         "@ui/AltarBorderAppend.body",
-        "ui/AltarBorderPack"
+        "ui/AltarBorderPack",
+        "ui/AltarRowsWrite",
+        "ui/AltarRowsGuid",
+        "ui/AltarRowsGuidStore",
+        "ui/AltarRowsAssignBody",
+        "ui/AltarRowsCopyBody",
+        "ui/AltarRowsInsertion",
+        "ui/AltarRowsPivot",
+        "ui/AltarRowsPivotDrop",
+        "ui/AltarRowsPartitionDrop",
+        "ui/AltarRowsMove",
+        "ui/AltarRowsSwapBody",
+        "ui/AltarRowsSwapTag",
+        "ui/AltarRowsLookup",
+        "ui/AltarRowsId",
+        "ui/AltarRowsFlag",
+        "ui/AltarRowsMissDrop",
+        "ui/AltarRowsHitDrop",
+        "ui/AltarRowsJournal",
+        "ui/AltarRowsTitle",
+        "ui/AltarRowsMap",
+        "ui/AltarRowsCount",
+        "ui/AltarRowsLookupBody",
+        "ui/AltarRowsSetGuid",
+        "ui/AltarRowsCopy",
+        "ui/AltarRowsAssign",
+        "ui/AltarRowsSort",
+        "ui/AltarRowsSwap",
+        "@ui/AltarRowsAllocFallible.slot"
       ],
       "constants": [
         "ui/altararr.cap",
@@ -1386,7 +1679,7 @@
             "steam_build": 27410447
           }
         ],
-        "runtime_requirement": "static only: UiBaseEntry.altars resize/allocator layout and 0x400-byte 32-zone border fill/upload anchors verified across all seven measured client builds."
+        "runtime_requirement": "Requires the active limits.altar_ui_guard, matching limits.altar_ui_layout, owned reserve and proven group bound before changing any list. Preserve the skip path."
       }
     }
   }
