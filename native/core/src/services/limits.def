@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Single source of truth for Kiln's limit catalogue (all 248 rows of LIMITS.md, expanded into independent descriptors
+// Single source of truth for Kiln's limit catalogue (all 250 rows of LIMITS.md, expanded into independent descriptors
 // where a register row bundles independent storage). Compiled into kiln-core once and validated at build time via
 // consteval (limits.h): rejects cycles, duplicate keys/bindings, unsupported units, missing measurement/stock sources,
 // growable E rows, or missing register rows.
@@ -844,7 +844,7 @@ KILN_LIMIT(126, "knowledge.world", "World knowledge map",
     "save.knowledge", "", "state", 566LL, "lab 566 live states / 5,825 static defs")
 
 KILN_LIMIT(127, "knowledge.items", "Item knowledge for new marks",
-    Both, Process, Process, Rows, 5, ClassB, Extend2, GrowOwnedStorage,
+    Both, Process, Process, Rows, 5, ClassB, Extend4, GrowOwnedStorage,
     "quests", "item_discovery_mark_rows", Live, "quests_auto_item_rows", "sigdb:quests/ItemKnowledgeMapInitSite", "quests.item_knowledge",
     5000ULL, 0ULL, 1ULL, 16384ULL, 1, 2, DescActiveWriter | DescPow2,
     "", "", "item", 4607LL, "4,607 stock item knowledge rows")
@@ -1665,13 +1665,13 @@ KILN_LIMIT(248, "kiln.cook.shader_bytes", "Shader validation and cook workers",
 
 // ---- Additional client recipe UI maps found after the initial 248-row register (rows 249..250) ----
 KILN_LIMIT(249, "recipes.ui.state", "UI recipe state map",
-    Client, Process, Process, Recipes, 5, ClassB | ClassC, Extend2, GrowOwnedStorage,
+    Client, Process, Process, Recipes, 5, ClassB | ClassC, Extend4, GrowOwnedStorage,
     "content", "distinct_recipe_id_in_ui_state", Live, "recipe_ui_census", "sigdb:content/UiPlayDataInitRecipeStateSite", "content.recipe_ui_state_maps",
     2700ULL, 0ULL, 1ULL, 16777216ULL, 1, 2, DescActiveWriter | DescPow2,
-    "", "recipes.ui.seen", "recipe", 2570LL, "clean client lowest observed 2,570 / 2,700")
+    "", "recipes.ui.seen", "recipe", -1LL, "2,570 registered IDs observed, live unlock count unknown")
 
 KILN_LIMIT(250, "recipes.ui.seen", "UI recipe unlock tracker",
-    Client, Process, Process, Recipes, 6, ClassB | ClassC, Extend2, GrowOwnedStorage,
+    Client, Process, Process, Recipes, 6, ClassB | ClassC, Extend4, GrowOwnedStorage,
     "content", "distinct_recipe_id_in_ui_seen", Live, "recipe_ui_census", "sigdb:content/UiPlayDataInitRecipeSeenSite", "content.recipe_ui_state_maps",
     2700ULL, 0ULL, 1ULL, 16777216ULL, 1, 2, DescActiveWriter | DescPow2,
-    "", "recipes.ui.state", "recipe", 2570LL, "clean client lowest observed 2,570 / 2,700")
+    "", "recipes.ui.state", "recipe", -1LL, "2,570 registered IDs observed, live unlock count unknown")

@@ -11,7 +11,7 @@ Checks:
      - every register row 1..=250 is represented;
      - unique keys, acyclic prerequisite/sibling links, non-empty owners/sources;
      - zero growable ClassE rows;
-     - only the finished writers of batches 1 and 2 carry DescActiveWriter.
+     - only the finished writers of batches 1, 2 and 4 carry DescActiveWriter.
   2. Exact supported build-record matrix in sigdb/builds/{client,server}/:
      - 7 clients: 26404966, 26430625, 27054636, 27063612, 27093864, 27234833, 27410447
      - 6 servers: 26404334, 26430253, 27054986, 27094742, 27235125, 27410843
@@ -68,6 +68,7 @@ SERVERS = {
 }
 
 CLIENT_ONLY_GROUPS = (
+    "content.recipe_ui_state_maps",
     "assets.stream_shapes",
     "assets.stream_shape_count",
     "caps.vfx.expansion_sites",
@@ -78,6 +79,7 @@ CLIENT_ONLY_GROUPS = (
 )
 
 SHARED_GROUPS = (
+    "quests.item_knowledge",
     "world.programs",
     "assets.resource_room",
 )
@@ -225,6 +227,10 @@ def check_catalogue() -> int:
     missing_rows = sorted(set(range(1, 251)) - rows)
     assert not missing_rows, f"limits.def missing register rows: {missing_rows}"
 
+    local = [(e["row"], e["key"]) for e in entries
+             if e["decision"] == "Extend4" and "DescActiveWriter" in e["flags"]]
+    assert local == [(127, "knowledge.items"), (249, "recipes.ui.state"), (250, "recipes.ui.seen")]
+    assert [e["row"] for e in entries[-2:]] == [249, 250]
     key_set = set(keys)
     active = set()
     prereqs: dict[str, str] = {}
@@ -339,7 +345,7 @@ def verify_build(side: str, build: int, sha: str, path: Path, doc: dict, run_neg
     )
 
     # Compare every symbol/constant/feature present in the committed build record for our checked groups.
-    groups_to_compare = list(SHARED_GROUPS) + (list(CLIENT_ONLY_GROUPS[:3]) if side == "client" else [])
+    groups_to_compare = list(SHARED_GROUPS) + (list(CLIENT_ONLY_GROUPS[:4]) if side == "client" else [])
     for group in groups_to_compare:
         if group in rec.get("features", {}):
             assert features[group] == rec["features"][group], (side, build, group, features[group], rec["features"][group])
