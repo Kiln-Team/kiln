@@ -1,16 +1,8 @@
 // SPDX-License-Identifier: MIT
 // gate: exempt kiln record (pure live knowledge-map warning thresholds, mod attribution and message formatting; touches no game memory)
-// Live-count pressure tracking for Enshrouded's runtime world and player knowledge maps (6,050 world / 11,000 player):
-//  - Static GameKnowledgeResource definition counts do not fill the runtime maps; only entries actually unlocked in a
-//    loaded world or player block occupy slots (e.g. a modded start with 5,950/11,077 static definitions held 1,211
-//    live world entries at first update).
-//  - Warns once per world/player when live entries reach 85% of the game's map reservation (5,143 / 6,050 world;
-//    9,350 / 11,000 player) and escalates once if full capacity is reached, naming the mods contributing the most
-//    live entries. Never refuses anything.
-// Zero Windows headers; runs directly in host tests under ASan/UBSan.
+// One warning per severity per world, based on occupied keys in the live maps.
 #pragma once
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -25,7 +17,6 @@ inline constexpr uint32_t kPlayerReserved = 11000u;
 inline constexpr uint32_t kWarnPercent = 85u;
 inline constexpr uint32_t kWorldWarnThreshold = (kWorldReserved * kWarnPercent + 99u) / 100u;    // 5,143 (85%)
 inline constexpr uint32_t kPlayerWarnThreshold = (kPlayerReserved * kWarnPercent + 99u) / 100u;  // 9,350 (85%)
-inline constexpr size_t kMaxPlayers = 64u;
 inline constexpr size_t kMaxTopMods = 5u;
 
 enum class Level : uint8_t {
@@ -39,6 +30,19 @@ inline constexpr Level classify(uint32_t live_count, uint32_t capacity, uint32_t
     if (live_count >= warn_threshold) return Level::Near;
     return Level::Ok;
 }
+
+// Only successfully published definitions with a known owner. An ID can exist in just one scope.
+struct Owners {
+    std::unordered_map<uint32_t, std::string> world, player;
+
+    void add(uint32_t id, const std::string& name, bool in_world, bool in_player) {
+        const auto colon = name.find(':');
+        if (!id || !colon || colon == std::string::npos) return;
+        const auto mod = name.substr(0, colon);
+        if (in_world) world.emplace(id, mod);
+        if (in_player) player.emplace(id, mod);
+    }
+};
 
 struct ModShare {
     std::string mod;
@@ -85,59 +89,34 @@ inline std::string format_warning(bool is_world, uint32_t player_slot_1based, ui
     const uint64_t pct = capacity ? (uint64_t{live_count} * 100u) / capacity : 0u;
     std::string msg = is_world ? "live world knowledge map "
                                : ("live player knowledge map (slot " + std::to_string(player_slot_1based) + ") ");
-    msg += level == Level::Full ? "reached capacity: " : "is near capacity: ";
+    msg += level == Level::Full ? "reached capacity at " : "is near capacity at ";
     msg += std::to_string(live_count) + " / " + std::to_string(capacity) + " entries (" + std::to_string(pct) + "%)";
 
     if (!attr.top.empty()) {
-        msg += "; mods bringing most live entries: ";
+        msg += ". Largest identified contributors include ";
         for (size_t i = 0; i < attr.top.size(); ++i) {
             if (i) msg += ", ";
             msg += attr.top[i].mod + " (" + std::to_string(attr.top[i].count) + ")";
         }
         if (attr.omitted_mods > 0) msg += ", and " + std::to_string(attr.omitted_mods) + " more";
-        msg += " (game/other: " + std::to_string(attr.other_total) + ")";
+        msg += " (unattributed " + std::to_string(attr.other_total) + ")";
     } else if (attr.other_total > 0) {
-        msg += "; no mod entries active (game/other: " + std::to_string(attr.other_total) + ")";
+        msg += ". Entries without a known mod (" + std::to_string(attr.other_total) + ")";
     }
     return msg;
 }
 
 struct Tracker {
-    Level world_warned = Level::Ok;
-    std::array<Level, kMaxPlayers> player_warned{};
+    Level warned = Level::Ok;
+    void reset() noexcept { warned = Level::Ok; }
 
-    void reset() noexcept {
-        world_warned = Level::Ok;
-        player_warned.fill(Level::Ok);
-    }
-
-    void note_player_gone(uint32_t slot_index) noexcept {
-        if (slot_index < kMaxPlayers) player_warned[slot_index] = Level::Ok;
-    }
-
-    bool should_warn_world(uint32_t live_count, Level* out_level = nullptr) noexcept {
-        const Level lvl = classify(live_count, kWorldReserved, kWorldWarnThreshold);
-        if (lvl == Level::Ok) {
-            world_warned = Level::Ok;
-            return false;
-        }
-        if (static_cast<uint8_t>(lvl) <= static_cast<uint8_t>(world_warned)) return false;
-        world_warned = lvl;
-        if (out_level) *out_level = lvl;
-        return true;
-    }
-
-    bool should_warn_player(uint32_t slot_index, uint32_t live_count, Level* out_level = nullptr) noexcept {
-        if (slot_index >= kMaxPlayers) return false;
-        const Level lvl = classify(live_count, kPlayerReserved, kPlayerWarnThreshold);
-        if (lvl == Level::Ok) {
-            player_warned[slot_index] = Level::Ok;
-            return false;
-        }
-        if (static_cast<uint8_t>(lvl) <= static_cast<uint8_t>(player_warned[slot_index])) return false;
-        player_warned[slot_index] = lvl;
-        if (out_level) *out_level = lvl;
-        return true;
+    // Compare the world with the fullest valid player. A dip, leave or slot change cannot re-arm a warning.
+    Level next(uint32_t world, uint32_t player) noexcept {
+        const Level level = std::max(classify(world, kWorldReserved, kWorldWarnThreshold),
+                                     classify(player, kPlayerReserved, kPlayerWarnThreshold));
+        if (level <= warned) return Level::Ok;
+        warned = level;
+        return level;
     }
 };
 

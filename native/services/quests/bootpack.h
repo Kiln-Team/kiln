@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "questpack.h"
+#include "knowledge_pressure.h"
 
 namespace kiln::qb::bootpack {
 using Owner = uint64_t;
@@ -57,7 +58,7 @@ struct Result {
     std::vector<uint32_t> roster_boot_ids, roster_kiln_ids;
     size_t knowledge = 0, quests = 0, npcs = 0, templates = 0, texts = 0;
     size_t item_rows = 0;  // the items' ItemKnowledge rows the last layer added (tracked or recorded)
-    std::vector<std::pair<uint32_t, std::string>> knowledge_owners;  // added knowledge id -> owning mod id
+    knowledge_pressure::Owners knowledge_owners;
     // 16f S5: one row per authored-body NPC of the build (state "ready" or "failed"; docs/kiln/services/npcs.md "Body status")
     ojson bodies = ojson::array();
     uint64_t generation = 0;

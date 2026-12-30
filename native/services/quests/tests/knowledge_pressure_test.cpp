@@ -66,47 +66,22 @@ Bytes knowledge_of(uint32_t world_n, uint32_t player_n) {
     return b;
 }
 
-void test_thresholds_and_krmfp6_silence() {
+void test_thresholds() {
     Tracker t;
-    Level lvl = Level::Ok;
-
-    // Clean lab world (566 / 6,050) and real player log KR-MFP6 (1,211 / 6,050 live world entries despite
-    // 5,950 / 11,077 static definitions): ZERO warnings!
-    check(!t.should_warn_world(566, &lvl), "clean lab 566 live world entries stays silent");
-    check(!t.should_warn_world(1211, &lvl), "KR-MFP6 1,211 live world entries stays silent");
-    check(!t.should_warn_world(kWorldWarnThreshold - 1, &lvl), "5,142 live world entries stays silent");
-
-    // Crossing 85% (5,143 / 6,050) warns ONCE (Near), does not spam while climbing below 6,050.
-    check(t.should_warn_world(kWorldWarnThreshold, &lvl) && lvl == Level::Near, "5,143 warns Near");
-    check(!t.should_warn_world(kWorldWarnThreshold, &lvl), "5,143 does not repeat");
-    check(!t.should_warn_world(5800, &lvl), "5,800 does not repeat Near");
-    check(!t.should_warn_world(kWorldReserved - 1, &lvl), "6,049 does not repeat Near");
-
-    // Reaching full capacity (6,050 / 6,050) escalates ONCE (Full), then stays quiet.
-    check(t.should_warn_world(kWorldReserved, &lvl) && lvl == Level::Full, "6,050 escalates to Full");
-    check(!t.should_warn_world(kWorldReserved, &lvl), "6,050 does not repeat");
-    check(!t.should_warn_world(6100, &lvl), "6,100 does not repeat Full");
-
-    // Player thresholds (85% = 9,350; 100% = 11,000), tracked per slot independently.
-    check(!t.should_warn_player(0, 2500, &lvl), "2,500 live player entries stays silent");
-    check(!t.should_warn_player(0, kPlayerWarnThreshold - 1, &lvl), "9,349 live player entries stays silent");
-    check(t.should_warn_player(0, kPlayerWarnThreshold, &lvl) && lvl == Level::Near, "9,350 warns Near for slot 1");
-    check(!t.should_warn_player(0, 10500, &lvl), "10,500 does not repeat Near");
-    check(t.should_warn_player(1, kPlayerWarnThreshold, &lvl) && lvl == Level::Near, "slot 2 tracked independently");
-    check(t.should_warn_player(0, kPlayerReserved, &lvl) && lvl == Level::Full, "11,000 escalates to Full");
-    check(!t.should_warn_player(0, kPlayerReserved, &lvl), "11,000 does not repeat Full");
-
-    // Player leaves slot 1 -> slot resets so next player in slot 1 is warned cleanly if near cap.
-    t.note_player_gone(0);
-    check(t.should_warn_player(0, kPlayerWarnThreshold, &lvl) && lvl == Level::Near,
-          "after player leaves slot 1, new player near threshold warns again");
-
-    // World reset clears world + all player slots.
+    static_assert(kWorldReserved == kReservedWorld && kPlayerReserved == kReservedPlayer);
+    static_assert(kWorldWarnThreshold == 5143 && kPlayerWarnThreshold == 9350);
+    for (uint32_t n : {566u, 1211u, 3737u, 5142u})
+        check(t.next(n, 9349) == Level::Ok, "below both thresholds stays quiet");
+    check(t.next(5143, 9349) == Level::Near, "first near world");
+    check(t.next(5800, 9350) == Level::Ok, "second map reaching near does not repeat");
+    check(t.next(0, 0) == Level::Ok && t.next(5143, 10500) == Level::Ok, "dip and rejoin do not re-arm");
+    check(t.next(6049, 11000) == Level::Full, "full player escalates once");
+    check(t.next(6050, 0) == Level::Ok && t.next(6100, 11000) == Level::Ok, "full is final");
     t.reset();
-    check(t.should_warn_world(kWorldWarnThreshold, &lvl) && lvl == Level::Near,
-          "new world warns cleanly after reset");
-    check(t.should_warn_player(1, kPlayerWarnThreshold, &lvl) && lvl == Level::Near,
-          "slot 2 warns cleanly after world reset");
+    check(t.next(0, 9350) == Level::Near && t.next(6050, 0) == Level::Full, "new world, opposite order");
+    t.reset();
+    check(t.next(6050, 9350) == Level::Full && t.next(5143, 0) == Level::Ok,
+          "simultaneous levels produce only the highest, with no later downgrade");
 }
 
 void test_attribution_and_formatting() {
@@ -139,15 +114,15 @@ void test_attribution_and_formatting() {
     check(a.top[4].mod == "mod-fifth" && a.top[4].count == 30, "top 5");
 
     const std::string wmsg = format_warning(true, 0, 5290, kWorldReserved, Level::Near, a);
-    check(wmsg.find("live world knowledge map is near capacity: 5290 / 6050 entries (87%)") != std::string::npos,
+    check(wmsg.find("live world knowledge map is near capacity at 5290 / 6050 entries (87%)") != std::string::npos,
           "world warning carries live count, cap, percent");
     check(wmsg.find("mod-top (420), mod-second (180), mod-third (90), mod-fourth (50), mod-fifth (30), and 2 more") !=
               std::string::npos,
           "world warning lists top 5 mods and omitted count");
-    check(wmsg.find("(game/other: 4500)") != std::string::npos, "world warning reports game/other count");
+    check(wmsg.find("(unattributed 4500)") != std::string::npos, "world warning reports unattributed count");
 
     const std::string pmsg = format_warning(false, 2, 11000, kPlayerReserved, Level::Full, a);
-    check(pmsg.find("live player knowledge map (slot 2) reached capacity: 11000 / 11000 entries (100%)") !=
+    check(pmsg.find("live player knowledge map (slot 2) reached capacity at 11000 / 11000 entries (100%)") !=
               std::string::npos,
           "player warning uses slot index (never player name) and Full text");
 
@@ -160,11 +135,11 @@ void test_attribution_and_formatting() {
     // Zero mod entries active
     const Attribution vanilla = attribute_live_ids({1, 2, 3}, owners);
     const std::string vmsg = format_warning(true, 0, 5200, kWorldReserved, Level::Near, vanilla);
-    check(vmsg.find("no mod entries active (game/other: 3)") != std::string::npos, "zero mod entries formatted cleanly");
+    check(vmsg.find("Entries without a known mod (3)") != std::string::npos, "unmatched IDs do not imply absence of mods");
 }
 
 void test_no_static_definition_warning_and_owner_capture() {
-    // Reproduce KR-MFP6 / trimmed-pack static definition counts (> 6,050 world and > 11,000 player static defs!):
+    // Synthetic static definition counts (> 6,050 world and > 11,000 player static defs!):
     // compile_pack and bootpack::build MUST produce ZERO static-definition warning and MUST never refuse!
     Bytes base = knowledge_of(6055, 11080);
     Guid gk{};
@@ -241,29 +216,25 @@ void test_no_static_definition_warning_and_owner_capture() {
                   w.find("untested beyond") == std::string::npos,
               "bootpack emits no static-definition reservation warning");
     }
-    std::unordered_map<uint32_t, std::string> owners;
-    for (const auto& [id, owner] : res.knowledge_owners) owners.emplace(id, owner);
-
-    const uint32_t flag_one_id = derive_id("pack-core", "know", "flag_one");
-    const uint32_t flag_two_id = derive_id("pack-core", "know", "flag_two");
-    check(owners[flag_one_id] == "pack-core" && owners[flag_two_id] == "pack-core",
-          "explicit mod knowledge attributed to pack-core");
-    check(owners[0x00cc0001u] == "pack-core" && owners[0x00cc0002u] == "pack-core",
-          "auto recipe knowledge attributed to pack-core");
-    check(owners[0x00dd0001u] == "pack-extra", "auto item knowledge attributed to pack-extra");
-    check(!owners.contains(0x00100000u) && !owners.contains(0x00200000u),
-          "vanilla static knowledge IDs are never attributed to a mod");
-    for (const auto& [id, owner] : owners) {
-        (void)id;
-        check(owner != "pack-broken", "refused mod contributes no knowledge owners");
-    }
+    const auto& world = res.knowledge_owners.world;
+    const auto& player = res.knowledge_owners.player;
+    const uint32_t both = derive_id("pack-core", "know", "flag_one");
+    const uint32_t world_only = derive_id("pack-core", "know", "flag_two");
+    check(world.at(both) == "pack-core" && player.at(both) == "pack-core", "both scopes attributed");
+    check(world.at(world_only) == "pack-core" && !player.contains(world_only), "world-only ID never blames a player");
+    check(player.at(0x00cc0001u) == "pack-core" && player.at(0x00cc0002u) == "pack-core" &&
+              player.at(0x00dd0001u) == "pack-extra", "auto IDs use the original mod");
+    check(world.size() == 2 && player.size() == 4, "no game, wrong-scope or refused IDs");
+    Owners unknown;
+    unknown.add(12, "unqualified", true, true);
+    check(unknown.world.empty() && unknown.player.empty(), "no guess for unnamed entries");
 }
 
 }  // namespace
 
 int main() {
     quest_fixture::use();
-    test_thresholds_and_krmfp6_silence();
+    test_thresholds();
     test_attribution_and_formatting();
     test_no_static_definition_warning_and_owner_capture();
     std::printf("knowledge_pressure_test: %d checks passed\n", g_checks);
