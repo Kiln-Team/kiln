@@ -63,7 +63,6 @@ struct RealLimitsFixture {
     uint32_t prepares = 0;
     uint32_t commits = 0;
     uint32_t cancels = 0;
-    uint32_t observes = 0;
 
     static RealLimitsFixture*& active() {
         static RealLimitsFixture* cur = nullptr;
@@ -108,7 +107,6 @@ struct RealLimitsFixture {
             return active()->engine->cancel(o, ticket, code, why);
         };
         api.observe = [](const KilnLimitObserve* obs, uint64_t* rev) -> KilnResult {
-            ++active()->observes;
             return active()->engine->observe(obs, rev);
         };
         api.end = [](KilnOwner o, KilnStr key, const KilnLimitScope* sc) -> KilnResult {
@@ -136,7 +134,6 @@ struct SyntheticCodeFixture {
     bool fail_install = false;
     bool foreign_after_install = false;
     bool corrupt_site_during_install = false;
-    bool owner_alive = true;
     uint32_t install_calls = 0;
     uint32_t revoke_calls = 0;
 
@@ -184,9 +181,6 @@ struct SyntheticCodeFixture {
             f->hook_installed = false;
             f->code_states[kCopyAddr] = Controller::kCodeOriginal;
         };
-        h.owner_alive = [](KilnOwner o, void* u) -> bool {
-            return o != 0 && static_cast<SyntheticCodeFixture*>(u)->owner_alive;
-        };
         return h;
     }
 
@@ -196,7 +190,6 @@ struct SyntheticCodeFixture {
         q.copy_addr = kCopyAddr;
         q.grow_addr = kGrowAddr;
         q.call_sites = sites;
-        q.serialized_ui_owner = true;
         return q;
     }
 };
@@ -467,10 +460,10 @@ void test_edge_numbers_and_real_limits() {
         check(ctrl.qualify(code.qual(), code.ops(), &lim.api, 7, back.ops(), &why),
               "qualify succeeds for n=" + std::to_string(tc.n) + " (" + why + ")");
 
-        StageRequest req{};
+        PlanRequest req{};
         req.max_steps = tc.n;
         req.contributors.push_back({"fine-sliders", tc.n});
-        const StageResult res = ctrl.stage_and_commit(req);
+        const PlanOutcome res = ctrl.stage_and_commit(req);
         check(res.ok == tc.want_ok && res.capacity == tc.want_cap,
               "edge n=" + std::to_string(tc.n) + ": ok=" + std::to_string(res.ok) + " cap=" + std::to_string(res.capacity));
         check(code.hook_installed == tc.want_hook && ctrl.active() == tc.want_hook,
@@ -507,7 +500,7 @@ void test_native_panel_lifecycle_and_four_blocks() {
     CountingBacking back;
     Controller ctrl;
     check(ctrl.qualify(code.qual(), code.ops(), &lim.api, 7, back.ops()), "qualify panel lifecycle");
-    const StageResult sr = ctrl.stage_and_commit({217, {{"fine-sliders", 217}}, false});
+    const PlanOutcome sr = ctrl.stage_and_commit({217, {{"fine-sliders", 217}}, false});
     check(sr.ok && sr.capacity == 256 && back.allocs == 4, "staged 256-step slab (4 x 1 KiB)");
 
     // Verify all 27 verified call sites seed the allocator word, and 7 excluded callers pass straight through.
@@ -706,7 +699,7 @@ void test_failure_injections() {
         check(!sr.ok && !ctrl.active() && !code.hook_installed && back.live.empty() && lim.cancels == 1 && lim.commits == 0,
               "hook failure mode " + std::to_string(mode) + " unwinds hook, slab and ticket cleanly");
     }
-    // 3e. Stale commit -> unwinds hook, frees slab, observes stock 32 refusal.
+    // 3e. Stale commit -> unwinds hook, frees slab.
     {
         RealLimitsFixture lim;
         SyntheticCodeFixture code;
@@ -716,8 +709,8 @@ void test_failure_injections() {
         lim.force_stale_commit = true;
         const auto sr = ctrl.stage_and_commit({217, {{"mod", 217}}, false});
         check(!sr.ok && !ctrl.active() && !code.hook_installed && code.revoke_calls == 1 && back.live.empty() &&
-                  lim.cancels == 1 && lim.observes == 1,
-              "stale commit unwinds hook and slab, cancels ticket, observes stock 32");
+                  lim.cancels == 1,
+              "stale commit unwinds hook and slab, cancels ticket");
     }
     // 3f. Late install after resource exposure & owner revoked.
     {
@@ -738,9 +731,8 @@ void test_failure_injections() {
         Controller ctrl;
         check(ctrl.qualify(code.qual(), code.ops(), &lim.api, 7, back.ops()), "qualify owner-gone");
         lim.owner_alive = false;
-        code.owner_alive = false;
         const auto sr = ctrl.stage_and_commit({64, {{"mod", 64}}, false});
-        check(!sr.ok && !ctrl.active() && back.allocs == 0, "revoked owner is refused");
+        check(!sr.ok && !ctrl.active() && back.allocs == 0 && !code.hook_installed, "revoked owner is refused by the limits service");
     }
 }
 
@@ -757,14 +749,7 @@ void test_boot_bridge_preview_expand_and_replay() {
     KilnAssetKey key{};
 
     auto bind_ctrl = [](Controller& ctrl) {
-        set_runtime(true, [&ctrl](const PlanRequest& preq) -> PlanOutcome {
-            StageRequest sreq{};
-            sreq.max_steps = preq.max_steps;
-            sreq.external_unknown = preq.external_unknown;
-            for (const auto& [w, q] : preq.contributors) sreq.contributors.push_back({w, q});
-            const StageResult sr = ctrl.stage_and_commit(sreq);
-            return {sr.ok, sr.capacity, sr.refusal_code, sr.reason};
-        });
+        expander() = [&ctrl](const PlanRequest& req) { return ctrl.stage_and_commit(req); };
     };
 
     // 4a. All 27 verified sliders individually (65 steps) and full pack together (up to 4096) + durability/worldRefreshTime at 32/33!
@@ -854,7 +839,7 @@ void test_boot_bridge_preview_expand_and_replay() {
             (void)boothook::write(key, type, &eq0, rb0, &out0, &notes0);
             check(out0.size() == 1 && !out0[0].ok && eq0 == copy, "0-step replace is refused without modifying blob");
             // Without expansion armed, equal-length 256-step replace is refused before touching bytes!
-            set_runtime(false, {});
+            expander() = {};
             std::vector<uint8_t> eq_no = copy;
             std::vector<stage::BootOutcome> no_out;
             std::vector<std::string> no_notes;
@@ -863,7 +848,7 @@ void test_boot_bridge_preview_expand_and_replay() {
                   "equal-length >32 replacement is refused when expansion is not armed");
         }
 
-        set_runtime(false, {});
+        expander() = {};
         check(release_idle_slab(ctrl.slab()) && back.live.empty(), "cleanup full pack slab");
     }
 
@@ -925,10 +910,56 @@ void test_boot_bridge_preview_expand_and_replay() {
         for (const auto& o : out)
             if (o.rejected_writer) ++rejected_writers;
         check(rejected_writers == 4, "exact 4 rejected writers emitted (31+2 append, clear, append 50, lone 217)");
-        set_runtime(false, {});
+        for (const auto& o : out)
+            if (o.ok && o.field.field == "enemyDamage")
+                check(o.written.list.size() == 31 && o.writer_values.size() == 1 && o.writer_values[0].list.size() == 31,
+                      "the report gets the value after each row that stayed");
+        expander() = {};
     }
 
-    // 4c. Bad relative offset in served blob & equal-length > 32 check before split.
+    // 4c. Edits of 32 or fewer never ask for room, and a resource patch's own long list on another slider does not cost them.
+    {
+        const auto edit = [&](const char* field, size_t n) {
+            stage::BootResource rb;
+            rb.key = key, rb.type = type, rb.side = "client";
+            rb.fields.push_back({FieldRef{"difficultyUi", "game:difficulty_ui", field}, &diff_reg, &diff_reg.rows.at(field),
+                                 diff_rs.fields.at(field), {replace_row("m", float_list(n))}});
+            return rb;
+        };
+        const auto count = [&](const std::vector<uint8_t>& blob, const char* field) -> size_t {
+            nlohmann::json got;
+            std::string why;
+            return model::bytes_member(blob.data(), blob.size(), type, std::string("difficultySettings.settingValues.") + field + ".steps", &got, &why)
+                       ? got.size() : 0;
+        };
+        std::vector<PlanRequest> asked;
+        bool room = true;
+        expander() = [&](const PlanRequest& req) {
+            asked.push_back(req);
+            return PlanOutcome{room, room ? uint64_t{64} : uint64_t{32}, 0, {}};
+        };
+        std::vector<uint8_t> blob = base;
+        std::vector<stage::BootOutcome> out;
+        std::vector<std::string> notes;
+        (void)boothook::write(key, type, &blob, edit("dayTime", 32), &out, &notes);
+        check(asked.empty() && out.size() == 1 && out[0].ok && count(blob, "dayTime") == 32, "32 steps are written without asking for room");
+        blob = base, out.clear();
+        (void)boothook::write(key, type, &blob, edit("enemyDamage", 40), &out, &notes);
+        check(asked.size() == 1 && asked[0].max_steps == 40 && !asked[0].external_unknown && asked[0].contributors.size() == 1 &&
+                  asked[0].contributors[0] == std::pair<std::string, uint64_t>("m", 40),
+              "40 steps ask for room once, under the mod's name");
+        for (const bool with_room : {true, false}) {  // the 40 steps stand for a resource patch's list below this edit
+            room = with_room, asked.clear(), out.clear();
+            std::vector<uint8_t> served = blob;
+            (void)boothook::write(key, type, &served, edit("dayTime", 10), &out, &notes);
+            check(asked.size() == 1 && asked[0].max_steps == 40 && asked[0].contributors.empty() && out.size() == 1 && out[0].ok &&
+                      count(served, "dayTime") == 10 && count(served, "enemyDamage") == 40,
+                  std::string("a short edit beside a resource patch's 40 steps is written ") + (with_room ? "with" : "without") + " the room");
+        }
+        expander() = {};
+    }
+
+    // 4d. Bad relative offset in served blob & equal-length > 32 check before split.
     {
         RealLimitsFixture lim;
         SyntheticCodeFixture code;
@@ -980,52 +1011,16 @@ void test_boot_bridge_preview_expand_and_replay() {
             check(out3.size() == 1 && !out3[0].ok && !ctrl.active() && c3 == corrupt,
                   "external_unknown grants no extra room above 32");
         }
-        set_runtime(false, {});
+        expander() = {};
     }
 }
 
-// ---- Test 5: Slider UI indexing (keyboard/controller/pointer/dense/off-list current value/session 144 B unchanged) ----
-void test_slider_navigation_and_peer_invariants() {
-    // Reproduces native float-slider scan + left/right/pointer index logic on 1, 217 and 4096 steps.
-    auto scan_index = [](const std::vector<float>& steps, float current) -> size_t {
-        if (steps.empty()) return 0;
-        for (size_t i = 0; i < steps.size(); ++i)
-            if (std::fabs(steps[i] - current) < 1e-6f) return i;
-        // Off-list current value (e.g. joined client viewing host setting not in local list): nearest step, clamped!
-        size_t best = 0;
-        float best_d = std::fabs(steps[0] - current);
-        for (size_t i = 1; i < steps.size(); ++i) {
-            const float d = std::fabs(steps[i] - current);
-            if (d < best_d) best_d = d, best = i;
-        }
-        return best;
-    };
-    std::vector<float> dense(4096);
-    for (size_t i = 0; i < dense.size(); ++i) dense[i] = 0.01f * static_cast<float>(i + 1);
-    check(scan_index(dense, dense.front()) == 0 && scan_index(dense, dense.back()) == 4095,
-          "first/last step selection on 4,096 dense ticks");
-    check(scan_index(dense, 12.345f) < dense.size(), "off-list host value resolves in-bounds on joined client");
-    // Keyboard/controller left/right clamping at ends (including single-step list!).
-    const auto step_left = [](size_t idx) { return idx > 0 ? idx - 1 : 0; };
-    const auto step_right = [](size_t idx, size_t n) { return (idx + 1 < n) ? idx + 1 : (n - 1); };
-    check(step_left(0) == 0 && step_right(0, 1) == 0, "1-step slider clamps both directions");
-    check(step_left(0) == 0 && step_right(4095, 4096) == 4095 && step_right(0, 4096) == 1,
-          "4,096-step slider clamps both ends");
-    // Pointer selection fraction [0, 1] -> [0, n-1].
-    const auto pointer_idx = [](float frac, size_t n) -> size_t {
-        if (n <= 1) return 0;
-        const float clamped = std::clamp(frac, 0.0f, 1.0f);
-        return static_cast<size_t>(std::lround(clamped * static_cast<float>(n - 1)));
-    };
-    check(pointer_idx(0.0f, 217) == 0 && pointer_idx(1.0f, 217) == 216 && pointer_idx(0.5f, 217) == 108,
-          "pointer selection maps across 217 steps in bounds");
-    // Session wire GameSettings remains 144 bytes; difficultyUi is strictly client-only/localOnly.
+// ---- Test 5: a player's own menu, never a server's or a save's ----
+void test_peer_invariants() {
     const Schema s = generated_schema();
-    const auto& ui = s.registries.at("difficultyUi");
-    for (const auto& [name, f] : ui.fields) {
+    for (const auto& [name, f] : s.registries.at("difficultyUi").fields)
         check(f.side == "client" && f.joined_client == "localOnly",
               "difficultyUi." + name + " remains client/localOnly (never serialized to server/save)");
-    }
 }
 
 }  // namespace
@@ -1036,7 +1031,7 @@ int main() {
         test_native_panel_lifecycle_and_four_blocks();
         test_failure_injections();
         test_boot_bridge_preview_expand_and_replay();
-        test_slider_navigation_and_peer_invariants();
+        test_peer_invariants();
     } catch (const std::exception& e) {
         std::fprintf(stderr, "FAIL exception: %s\n", e.what());
         ++g_failures;

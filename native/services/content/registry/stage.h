@@ -148,8 +148,8 @@ struct Env {
     // resources-ready run, after kiln.content's on_ready armed it), never when the Env is made (kiln_plugin_main, before
     // on_ready). Unset or false: the warning stays (overflow held, unavailable on this build, or not armed).
     std::function<bool()> template_span_overflow;
-    // Row 39 (ui.difficulty.steps): true only when the running client image qualified all 27 verified sliders,
-    // layout constants, original code and limits service. Unset or false clamps difficultyUi to stock 32 steps.
+    // The world settings sliders can get room for more than 32 steps on this client build (difficulty_steps.h). Unset or
+    // false: a client's difficultyUi lists hold at most 32, as the game's own.
     std::function<bool()> difficulty_steps_qualified;
 };
 

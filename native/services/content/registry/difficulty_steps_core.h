@@ -16,18 +16,19 @@
 #include <utility>
 #include <vector>
 
+#include "difficulty_steps.h"
 #include "../../../core/src/limits_internal.h"
 #include "services/kiln_limits_util.hpp"
 
 namespace kc::registry::difficulty_steps {
 
-inline constexpr uint64_t kStockSteps = 32;
-inline constexpr uint64_t kMaxSteps = 4096;  // matches ir.h kMaxListValues and limits.def row 39 max_value
+inline constexpr uint64_t kStockSteps = kStockMaxSteps;
+inline constexpr uint64_t kMaxSteps = kCandidateMaxSteps;  // matches ir.h kMaxListValues and limits.def row 39 max_value
 inline constexpr uint64_t kStepStride = 4;   // kiln-game-value: not a game value: sizeof(float), C++ IEEE-754 float element width
 inline constexpr size_t kBlockCount = 4;     // 4 concurrent allocations during 59 -> 217 focus replacement
 inline constexpr size_t kBlockAlign = 16;    // native Resize alignment argument (r8d = 0x10)
 inline constexpr size_t kVtableSlots = 8;
-inline constexpr size_t kVerifiedSiteCount = 27;
+inline constexpr size_t kVerifiedSiteCount = kVerifiedFields.size();
 inline constexpr uintptr_t kMinUserAddr = 0x10000;  // kiln-game-value: not a game value: Win64 null-guard floor
 
 // Verified BaseDynamicArray<float, 32> layout constants from sigdb/symbols/client.d/limits-menu.json.
@@ -44,13 +45,10 @@ struct Layout {
     bool valid() const noexcept {
         // Header: {data +0, count +8, cap +0x10, grow +0x18, alloc +0x20, inline float[32] +0x28}
         // kiln-game-value: sigdb ui/diffarr.* (verified per build against all 7 clients)
-        if (cfg_steps < 0x40 || cfg_steps > 0x200 || (cfg_steps % 8) != 0) return false;
+        if (cfg_steps != 0x78 && cfg_steps != 0x88) return false;  // kiln-game-value: sigdb ui/diffarr.cfg_steps
         if (cap != 0x10 || alloc != cap + 0x10 || buf != alloc + 8) return false;  // kiln-game-value: sigdb ui/diffarr.{cap,alloc,buf} cross-check
         if (room != static_cast<int64_t>(kStockSteps) || room8 != room) return false;
-        const auto word = static_cast<int64_t>(sizeof(void*));
-        const auto end = static_cast<int64_t>(kVtableSlots) * word;
-        const auto ok_slot = [&](int64_t s) { return s >= word && s < end && (s % word) == 0; };
-        return ok_slot(alloc_slot) && ok_slot(free_slot) && alloc_slot != free_slot;
+        return alloc_slot == 8 && free_slot == 16;
     }
 };
 
@@ -356,26 +354,7 @@ struct HookOps {
     bool (*code_state_is)(uintptr_t addr, size_t n, uint32_t expected_state, void* user) = nullptr;
     bool (*install_copy_hook)(uintptr_t target, void* user) = nullptr;
     void (*revoke_copy_hook)(void* user) = nullptr;
-    bool (*owner_alive)(KilnOwner owner, void* user) = nullptr;
     void* user = nullptr;
-};
-
-struct ExpandContributor {
-    std::string name;
-    uint64_t quantity = 0;
-};
-
-struct StageRequest {
-    uint64_t max_steps = 0;
-    std::vector<ExpandContributor> contributors;
-    bool external_unknown = false;
-};
-
-struct StageResult {
-    bool ok = false;
-    uint64_t capacity = kStockSteps;
-    uint32_t refusal_code = KILN_LIMIT_REFUSAL_NONE;
-    std::string reason;
 };
 
 // Portable coordinator for Row 39 (ui.difficulty.steps). Holds NO local lock across external calls
@@ -391,21 +370,22 @@ public:
         uintptr_t copy_addr = 0;
         uintptr_t grow_addr = 0;
         std::array<uintptr_t, kVerifiedSiteCount> call_sites{};
-        bool serialized_ui_owner = true;
     };
 
     bool qualify(const Qualification& q, const HookOps& hooks, const KilnLimitsInternalApi* limits, KilnOwner owner,
                  Backing backing = {}, std::string* why = nullptr) {
+        if (active() || readers_started()) return false;
         qualified_ = false;
-        if (!q.layout.valid() || !q.copy_addr || !q.grow_addr || !q.serialized_ui_owner) {
-            if (why) *why = "difficulty slider layout, symbols or UI serialization could not be verified";
+        if (!q.layout.valid() || !q.copy_addr || !q.grow_addr) {
+            if (why) *why = "difficulty slider layout or symbols could not be verified";
             return false;
         }
         if (!hooks.read_original || !hooks.code_state_is || !hooks.install_copy_hook || !hooks.revoke_copy_hook) {
             if (why) *why = "checked hook operations are unavailable";
             return false;
         }
-        if (!limits || limits->header.size < sizeof(KilnLimitsInternalApi) || !limits->lookup || !limits->prepare ||
+        if (!limits || limits->header.version != KILN_LIMITS_INTERNAL_VERSION ||
+            limits->header.size < sizeof(KilnLimitsInternalApi) || !limits->lookup || !limits->prepare ||
             !limits->commit || !limits->cancel || !limits->observe || owner == 0) {
             if (why) *why = "kiln.internal.limits v1 is unavailable";
             return false;
@@ -413,7 +393,8 @@ public:
         KilnLimitDescriptor desc{};
         desc.size = sizeof desc;
         if (limits->lookup(detail::kstr("ui.difficulty.steps"), &desc) != KILN_OK ||
-            (desc.flags & KILN_LIMIT_DESC_ACTIVE_WRITER) == 0 || desc.max_representable < kMaxSteps) {
+            (desc.flags & KILN_LIMIT_DESC_ACTIVE_WRITER) == 0 || desc.max_representable < kMaxSteps ||
+            desc.stock_default != kStockSteps || desc.element_size != kStepStride) {
             if (why) *why = "ui.difficulty.steps is not active in kiln.internal.limits";
             return false;
         }
@@ -458,15 +439,9 @@ public:
 
     bool qualified() const noexcept { return qualified_; }
     bool active() const noexcept { return active_.load(std::memory_order_acquire); }
-    bool hook_installed() const noexcept { return hook_installed_; }
     uint64_t active_capacity() const noexcept { return active_capacity_.load(std::memory_order_acquire); }
     uint64_t active_peak() const noexcept { return active_peak_.load(std::memory_order_acquire); }
-    const Layout& layout() const noexcept { return layout_; }
-    uintptr_t copy_addr() const noexcept { return copy_addr_; }
-    uintptr_t grow_addr() const noexcept { return grow_addr_; }
-    const std::array<uintptr_t, kVerifiedSiteCount>& sorted_return_pcs() const noexcept { return sorted_pcs_; }
     SlabAllocator& slab() noexcept { return slab_; }
-    const SlabAllocator& slab() const noexcept { return slab_; }
 
     // Runs on every ui/DifficultyStepsCopy entry once the checked mid-hook is installed.
     EntryDecision handle_copy_entry(uintptr_t caller_pc, uintptr_t cfg_addr, const MemoryOps& mem) noexcept {
@@ -477,7 +452,7 @@ public:
 
     // Stages backing, checked Copy hook and kiln.internal.limits transaction before publication.
     // Clean game (max_steps <= 32): zero hooks, zero reserves, zero limits calls.
-    StageResult stage_and_commit(const StageRequest& req) {
+    PlanOutcome stage_and_commit(const PlanRequest& req) {
         if (req.max_steps <= kStockSteps) return {true, kStockSteps, KILN_LIMIT_REFUSAL_NONE, {}};
         if (req.external_unknown) {
             return {false, kStockSteps, KILN_LIMIT_REFUSAL_EXTERNAL_UNKNOWN,
@@ -496,44 +471,28 @@ public:
             return {false, kStockSteps, KILN_LIMIT_REFUSAL_UNQUALIFIED,
                     "difficulty slider expansion is not qualified on this build"};
         }
-        if (hooks_.owner_alive && !hooks_.owner_alive(owner_, hooks_.user)) {
-            return {false, kStockSteps, KILN_LIMIT_REFUSAL_OWNER_REVOKED, "service owner is no longer alive"};
-        }
 
-        const bool already_active = active_.load(std::memory_order_acquire);
-        const uint64_t cur_cap = active_capacity_.load(std::memory_order_acquire);
-        if (already_active) {
-            if (cur_cap >= cap) {
-                if (req.max_steps > active_peak_.load(std::memory_order_relaxed)) {
-                    observe_state(cur_cap, req.max_steps, true, KILN_LIMIT_REFUSAL_NONE, "boot", {});
-                    active_peak_.store(req.max_steps, std::memory_order_release);
-                }
-                return {true, cur_cap, KILN_LIMIT_REFUSAL_NONE, {}};
-            }
-            if (readers_started_.load(std::memory_order_acquire) || active_leases(slab_) != 0) {
-                return {false, cur_cap, KILN_LIMIT_REFUSAL_BUSY,
-                        "cannot grow slider slab after resource exposure or while leases are live"};
-            }
-        } else {
-            if (readers_started_.load(std::memory_order_acquire)) {
-                return {false, kStockSteps, KILN_LIMIT_REFUSAL_BUSY,
-                        "late slider expansion refused after resource exposure"};
-            }
-            // Re-verify code state immediately before taking a ticket or installing the hook.
-            if (!verify_sites_original() || !hooks_.code_state_is(copy_addr_, kCopyEntrySpan, kCodeOriginal, hooks_.user)) {
-                return {false, kStockSteps, KILN_LIMIT_REFUSAL_UNQUALIFIED,
-                        "ui/DifficultyStepsCopy or call sites changed before installation"};
-            }
+        // The boot writer can compare two encodings of the same resource.
+        // A comparison may reuse the first reservation but never replace it.
+        const uint64_t cur_cap = active_capacity();
+        if (readers_started())
+            return {false, cur_cap, KILN_LIMIT_REFUSAL_BUSY, "the slider resource is already published"};
+        if (!verify_sites_original() ||
+            !hooks_.code_state_is(copy_addr_, kCopyEntrySpan, active() ? kCodeManaged : kCodeOriginal, hooks_.user))
+            return {false, cur_cap, KILN_LIMIT_REFUSAL_UNQUALIFIED, "the slider copy code changed before publication"};
+        if (active()) {
+            if (cap <= cur_cap) return {true, cur_cap, KILN_LIMIT_REFUSAL_NONE, {}};
+            return {false, cur_cap, KILN_LIMIT_REFUSAL_BUSY, "a different slider resource is already staged"};
         }
 
         // Build contributor list (each winning contributor counted once).
         std::vector<KilnLimitContribution> contribs;
         contribs.reserve(req.contributors.size());
-        for (const auto& c : req.contributors) {
-            if (c.name.empty() || c.quantity == 0) continue;
+        for (const auto& [name, quantity] : req.contributors) {
+            if (name.empty() || quantity == 0) continue;
             KilnLimitContribution row{};
-            row.contributor = detail::kstr(c.name);
-            row.quantity = c.quantity;
+            row.contributor = detail::kstr(name);
+            row.quantity = quantity;
             row.flags = KILN_LIMIT_CONTRIB_CANDIDATE;
             contribs.push_back(row);
         }
@@ -546,8 +505,8 @@ public:
         prep.key = detail::kstr("ui.difficulty.steps");
         prep.scope = scope;
         prep.stock_capacity = kStockSteps;
-        prep.current_capacity = already_active ? cur_cap : kStockSteps;
-        prep.floor_capacity = already_active ? cur_cap : kStockSteps;
+        prep.current_capacity = kStockSteps;
+        prep.floor_capacity = kStockSteps;
         prep.max_capacity = cap;  // cap proposal at C = next_pow2(N) so only spare +1/8 headroom trims
         prep.game_used = 0;
         prep.kiln_used = 0;
@@ -567,7 +526,7 @@ public:
             std::string why = reply.reason[0] ? std::string(reply.reason)
                                               : "kiln.internal.limits refused ui.difficulty.steps expansion";
             if (reply.ticket != 0) limits_->cancel(owner_, reply.ticket, code, detail::kstr(why));
-            return {false, already_active ? cur_cap : kStockSteps, code, std::move(why)};
+            return {false, kStockSteps, code, std::move(why)};
         }
         const uint64_t ticket = reply.ticket;
 
@@ -575,36 +534,20 @@ public:
         if (!reserve_slab(slab_, cap)) {
             const std::string why = "could not pre-reserve four 16-aligned difficulty slider slab blocks";
             limits_->cancel(owner_, ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, detail::kstr(why));
-            return {false, already_active ? cur_cap : kStockSteps, KILN_LIMIT_REFUSAL_BACKING_FAILED, why};
+            return {false, kStockSteps, KILN_LIMIT_REFUSAL_BACKING_FAILED, why};
         }
 
-        // Install the single checked entry hook on ui/DifficultyStepsCopy (only on first activation).
-        bool installed_now = false;
-        if (!hook_installed_) {
-            if (!hooks_.install_copy_hook(copy_addr_, hooks_.user)) {
-                (void)release_idle_slab(slab_);
-                const std::string why = "checked entry hook on ui/DifficultyStepsCopy could not be installed";
-                limits_->cancel(owner_, ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, detail::kstr(why));
-                return {false, kStockSteps, KILN_LIMIT_REFUSAL_BACKING_FAILED, why};
-            }
-            installed_now = true;
-            hook_installed_ = true;
-            // Post-install verification: entry must read MANAGED and all 27 E8 sites must still read ORIGINAL.
-            if (!hooks_.code_state_is(copy_addr_, kCopyEntrySpan, kCodeManaged, hooks_.user) ||
-                !verify_sites_original()) {
-                unwind_staging(installed_now, already_active, ticket, KILN_LIMIT_REFUSAL_UNQUALIFIED,
-                               "ui/DifficultyStepsCopy or call sites changed during hook installation");
-                return {false, kStockSteps, KILN_LIMIT_REFUSAL_UNQUALIFIED,
-                        "ui/DifficultyStepsCopy or call sites changed during hook installation"};
-            }
+        if (!hooks_.install_copy_hook(copy_addr_, hooks_.user)) {
+            const std::string why = "could not install the checked difficulty slider hook";
+            unwind_staging(ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
+            return {false, kStockSteps, KILN_LIMIT_REFUSAL_BACKING_FAILED, why};
         }
-
-        // Recheck ownership and pre-exposure state right before commit.
-        if (readers_started_.load(std::memory_order_acquire) ||
-            (hooks_.owner_alive && !hooks_.owner_alive(owner_, hooks_.user))) {
-            const std::string why = "owner revoked or readers started before ui.difficulty.steps commit";
-            unwind_staging(installed_now, already_active, ticket, KILN_LIMIT_REFUSAL_STALE_GENERATION, why);
-            return {false, already_active ? cur_cap : kStockSteps, KILN_LIMIT_REFUSAL_STALE_GENERATION, why};
+        hook_installed_ = true;
+        if (!hooks_.code_state_is(copy_addr_, kCopyEntrySpan, kCodeManaged, hooks_.user) ||
+            !verify_sites_original() || readers_started()) {
+            const std::string why = "the slider copy code changed during installation";
+            unwind_staging(ticket, KILN_LIMIT_REFUSAL_UNQUALIFIED, why);
+            return {false, kStockSteps, KILN_LIMIT_REFUSAL_UNQUALIFIED, why};
         }
 
         KilnLimitCommit cm{};
@@ -622,9 +565,8 @@ public:
         uint64_t rev = 0;
         if (limits_->commit(&cm, &rev) != KILN_OK) {
             const std::string why = "kiln.internal.limits commit failed for ui.difficulty.steps";
-            unwind_staging(installed_now, already_active, ticket, KILN_LIMIT_REFUSAL_STALE_GENERATION, why);
-            if (!already_active) observe_state(kStockSteps, req.max_steps, false, KILN_LIMIT_REFUSAL_STALE_GENERATION, "boot", why);
-            return {false, already_active ? cur_cap : kStockSteps, KILN_LIMIT_REFUSAL_STALE_GENERATION, why};
+            unwind_staging(ticket, KILN_LIMIT_REFUSAL_STALE_GENERATION, why);
+            return {false, kStockSteps, KILN_LIMIT_REFUSAL_STALE_GENERATION, why};
         }
 
         active_capacity_.store(cap, std::memory_order_release);
@@ -645,43 +587,13 @@ private:
         return true;
     }
 
-    void unwind_staging(bool installed_now, bool already_active, uint64_t ticket, uint32_t code,
-                        std::string_view why) noexcept {
-        // Unwind in strict reverse order: deactivate -> revoke hook -> release idle slab -> cancel ticket.
-        if (!already_active) active_.store(false, std::memory_order_release);
-        if (installed_now) {
+    void unwind_staging(uint64_t ticket, uint32_t code, std::string_view why) noexcept {
+        if (hook_installed_) {
             hooks_.revoke_copy_hook(hooks_.user);
             hook_installed_ = false;
         }
-        if (!already_active) (void)release_idle_slab(slab_);
-        if (ticket != 0 && limits_ && limits_->cancel) {
-            (void)limits_->cancel(owner_, ticket, code, detail::kstr(why));
-        }
-    }
-
-    void observe_state(uint64_t eff_cap, uint64_t peak, bool expanded, uint32_t refusal_code, const char* phase,
-                       std::string_view reason) noexcept {
-        if (!limits_ || !limits_->observe || owner_ == 0) return;
-        KilnLimitObserve obs{};
-        obs.size = sizeof obs;
-        obs.flags = static_cast<uint32_t>(KILN_LIMIT_OBSERVE_PEAK_ONLY) |
-                    (expanded ? static_cast<uint32_t>(KILN_LIMIT_OBSERVE_EXPANDED) : 0u) |
-                    (refusal_code ? static_cast<uint32_t>(KILN_LIMIT_OBSERVE_REFUSAL) : 0u);
-        obs.owner = owner_;
-        obs.key = detail::kstr("ui.difficulty.steps");
-        obs.scope = KilnLimitScope{KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0u, 0u};
-        obs.readiness = KILN_CAPACITY_NOT_READY;
-        obs.refusal_code = refusal_code;
-        obs.stock_capacity = kStockSteps;
-        obs.effective_capacity = eff_cap;
-        obs.game_used = 0;
-        obs.kiln_used = expanded ? peak : 0;
-        obs.peak_used = expanded ? peak : 0;
-        obs.requested_add = refusal_code ? peak : 0;
-        obs.phase = detail::kstr(phase);
-        obs.reason = detail::kstr(reason);
-        uint64_t rev = 0;
-        (void)limits_->observe(&obs, &rev);
+        (void)release_idle_slab(slab_);
+        (void)limits_->cancel(owner_, ticket, code, detail::kstr(why));
     }
 
     Layout layout_{};

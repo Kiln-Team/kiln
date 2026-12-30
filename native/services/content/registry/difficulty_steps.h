@@ -6,7 +6,6 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,16 +52,7 @@ inline constexpr std::array<std::string_view, 27> kVerifiedFields = {
     "weaponUpgradeCost",
 };
 
-inline bool is_verified_field(std::string_view field) noexcept {
-    return std::binary_search(kVerifiedFields.begin(), kVerifiedFields.end(), field);
-}
-
-inline bool is_untraced_field(std::string_view field) noexcept {
-    return field == "durability" || field == "worldRefreshTime";
-}
-
-// Clamps every difficultyUi list field in `schema` to the stock 32-step ceiling (used on unqualified builds,
-// servers, and failure replay so 33.17's refusal applies without touching unrelated registries).
+// A client build that cannot get the room: every difficultyUi list holds at most the menu's own 32 steps (33.17's refusal).
 inline void clamp_to_stock(Schema* schema) {
     if (!schema) return;
     const auto it = schema->registries.find("difficultyUi");
@@ -75,9 +65,9 @@ inline void clamp_to_stock(Schema* schema) {
 }
 
 struct PlanRequest {
-    uint64_t max_steps = 0;  // largest effective list length across the 27 verified sliders (once per winner)
-    std::vector<std::pair<std::string, uint64_t>> contributors;  // winning mod -> max step count contributed
-    bool external_unknown = false;  // true if an external override on another slider could not be counted
+    uint64_t max_steps = 0;  // the longest list of the 27 verified sliders, whoever wrote it
+    std::vector<std::pair<std::string, uint64_t>> contributors;  // whose registry edits that list's steps are
+    bool external_unknown = false;  // a slider's list could not be read
 };
 
 struct PlanOutcome {
@@ -89,40 +79,17 @@ struct PlanOutcome {
 
 using ExpandFn = std::function<PlanOutcome(const PlanRequest&)>;
 
-namespace detail {
-struct HookState {
-    std::mutex mu;
-    bool qualified = false;
-    ExpandFn expand;
-};
-inline HookState& hook_state() {
-    static auto* s = new HookState;
-    return *s;
-}
-}  // namespace detail
-
-// Set by difficulty_steps.cpp when the running client image qualifies (and by host tests).
-inline void set_runtime(bool is_qualified, ExpandFn fn) {
-    auto& st = detail::hook_state();
-    std::lock_guard lk(st.mu);
-    st.qualified = is_qualified;
-    st.expand = std::move(fn);
+// Installed once on the main thread before the restart stage. Cleared at
+// publication. The menu hook only uses the committed allocator, never this bridge.
+inline ExpandFn& expander() {
+    static ExpandFn fn;
+    return fn;
 }
 
-inline bool qualified() {
-    auto& st = detail::hook_state();
-    std::lock_guard lk(st.mu);
-    return st.qualified;
-}
+inline bool qualified() { return static_cast<bool>(expander()); }
 
-inline ExpandFn expander() {
-    auto& st = detail::hook_state();
-    std::lock_guard lk(st.mu);
-    return st.expand;
-}
-
-// Qualifies the running client image at service ready (before resources-ready). Installs ZERO hooks and
-// allocates ZERO bytes: backing and entry interception are staged only if composed sliders exceed 32 steps.
+// Check the measured build at service ready. Defer all code reads, limits
+// calls, storage and hook installation until an actual list exceeds 32.
 void arm(const KilnApi* api, KilnOwner owner);
 
 // Marks that the resources-ready pass has finished exposing resources to game readers.

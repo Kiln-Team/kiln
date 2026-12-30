@@ -7,12 +7,11 @@
 #include <windows.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <string>
-#include <vector>
+#include <type_traits>
 
 #include "kiln_hook.hpp"
 #include "services/kiln_caps.h"
@@ -21,25 +20,25 @@
 namespace kc::registry::difficulty_steps {
 namespace {
 
-constexpr char kFeature[] = "ui.difficulty_steps";
+constexpr char kFeature[] = "qualified/ui.difficulty_steps";
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnHooksApi* g_hooks = nullptr;
-std::atomic<bool> g_staging{false};
-std::atomic<bool> g_warned_once{false};
+bool g_asked = false;  // resources-ready thread only
 
-// Process-lifetime controller & hook: trivially destructible / leaked on purpose so active slabs and tags
-// outlive every game release, including process shutdown.
 Controller& controller() {
-    static auto* c = new Controller();
-    return *c;
+    static Controller c;
+    return c;
 }
 
 kiln::MidHook2& copy_hook() {
-    static auto* h = new kiln::MidHook2();
-    return *h;
+    static kiln::MidHook2 h;
+    return h;
 }
+// A list of the menu can hold the slab's address until the game closes, so neither object may go away at process exit.
+static_assert(std::is_trivially_destructible_v<Controller> &&
+              std::is_trivially_destructible_v<std::remove_reference_t<decltype(copy_hook())>>);
 
 KilnStr ks(const char* s) noexcept { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -143,7 +142,6 @@ bool load_qualification(const KilnApi* api, Controller::Qualification* out, std:
     q.layout = L;
     q.copy_addr = copy_addr;
     q.grow_addr = grow_addr;
-    q.serialized_ui_owner = true;
     for (size_t i = 0; i < kVerifiedFields.size(); ++i) {
         const std::string name = std::string("ui/DifficultyRead.") + std::string(kVerifiedFields[i]);
         if (!sym(name.c_str(), q.call_sites[i])) {
@@ -158,7 +156,10 @@ bool load_qualification(const KilnApi* api, Controller::Qualification* out, std:
 bool check_caps(const KilnApi* api, std::string* why) {
     const auto* caps = static_cast<const KilnCapsApi*>(
         api->service(ks(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
-    if (!caps || caps->header.size < offsetof(KilnCapsApi, find) + sizeof(void*) || !caps->find) return true;
+    if (!caps || caps->header.size < offsetof(KilnCapsApi, find) + sizeof(void*) || !caps->find) {
+        if (why) *why = "hook capabilities are unavailable";
+        return false;
+    }
     for (const char* name : {"kiln.hooks", "hooks.read_original", "hooks.code_state"}) {
         KilnCapRow row{};
         row.size = sizeof row;
@@ -170,65 +171,23 @@ bool check_caps(const KilnApi* api, std::string* why) {
     return true;
 }
 
-PlanOutcome expand_runtime(const PlanRequest& req) {
-    // Hold no local lock across kiln.internal.limits or kiln.hooks calls; fail fast on concurrent re-entry.
-    if (g_staging.exchange(true, std::memory_order_acq_rel)) {
-        return PlanOutcome{false, kStockMaxSteps, KILN_LIMIT_REFUSAL_BUSY,
-                           "concurrent difficulty slider staging refused"};
-    }
-    struct Release {
-        ~Release() { g_staging.store(false, std::memory_order_release); }
-    } release;
-
-    StageRequest sreq{};
-    sreq.max_steps = req.max_steps;
-    sreq.external_unknown = req.external_unknown;
-    sreq.contributors.reserve(req.contributors.size());
-    for (const auto& [name, qty] : req.contributors) sreq.contributors.push_back({name, qty});
-
-    const StageResult sr = controller().stage_and_commit(sreq);
-    if (!sr.ok && !g_warned_once.exchange(true, std::memory_order_relaxed)) {
-        logf(KILN_LOG_WARN,
-             "registry: difficulty slider expansion to %llu steps refused (%s); keeping stock 32-step cap",
-             static_cast<unsigned long long>(req.max_steps), sr.reason.c_str());
-    } else if (sr.ok && sr.capacity > kStockSteps) {
-        logf(KILN_LOG_INFO,
-             "registry: difficulty slider slab active (capacity %llu steps, peak %llu, 4 x %llu B pre-reserved)",
-             static_cast<unsigned long long>(sr.capacity), static_cast<unsigned long long>(req.max_steps),
-             static_cast<unsigned long long>(sr.capacity * kStepStride));
-    }
-    return PlanOutcome{sr.ok, sr.capacity, sr.refusal_code, sr.reason};
-}
-
-}  // namespace
-
-void arm(const KilnApi* api, KilnOwner owner) {
-    set_runtime(false, {});
-    if (!api || !api->side || api->side() != KILN_SIDE_CLIENT) return;
-    if (!api->service) return;
-    g_api = api;
-    g_owner = owner;
-
-    std::string why;
-    if (!check_caps(api, &why)) {
-        logf(KILN_LOG_INFO, "registry: difficulty slider expansion stays at stock 32 (%s)", why.c_str());
-        return;
-    }
+bool qualify_on_demand(const KilnApi* api, KilnOwner owner, std::string& why) {
+    if (!check_caps(api, &why)) return false;
     const KilnHooksApi* hooks = kiln::hooks_v2(api);
     if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(void*) || !hooks->mid2_checked ||
-        !hooks->caller || !hooks->read_original || !hooks->code_state) {
-        return;
+        !hooks->caller || !hooks->revoke || !hooks->read_original || !hooks->code_state) {
+        why = "the checked hook service is unavailable";
+        return false;
     }
     const auto* limits = static_cast<const KilnLimitsInternalApi*>(
         api->service(ks(KILN_LIMITS_INTERNAL_SERVICE), KILN_LIMITS_INTERNAL_VERSION));
-    if (!limits || limits->header.size < sizeof(KilnLimitsInternalApi)) return;
+    if (!limits || limits->header.size < sizeof(KilnLimitsInternalApi)) {
+        why = "the limits service is unavailable";
+        return false;
+    }
 
     Controller::Qualification q{};
-    if (!load_qualification(api, &q, &why)) {
-        logf(KILN_LOG_INFO, "registry: difficulty slider expansion unavailable on this build (%s); keeping stock 32",
-             why.c_str());
-        return;
-    }
+    if (!load_qualification(api, &q, &why)) return false;
 
     g_hooks = hooks;
 
@@ -238,14 +197,39 @@ void arm(const KilnApi* api, KilnOwner owner) {
     hops.install_copy_hook = &op_install_copy_hook;
     hops.revoke_copy_hook = &op_revoke_copy_hook;
 
-    if (!controller().qualify(q, hops, limits, owner, {}, &why)) {
-        logf(KILN_LOG_WARN, "registry: difficulty slider qualification failed (%s); keeping stock 32", why.c_str());
-        return;
-    }
-    // Qualified ONLY: zero hooks installed and zero memory reserved until composed sliders exceed 32 steps.
-    set_runtime(true, &expand_runtime);
+    return controller().qualify(q, hops, limits, owner, {}, &why);
 }
 
-void mark_published() { controller().mark_readers_started(); }
+PlanOutcome expand_runtime(const PlanRequest& req) {
+    // The boot writer asks up to twice for the UI resource (gamedata_bootpatch.cpp compares two ways to write it): one line.
+    const bool first = !g_asked;
+    g_asked = true;
+    PlanOutcome sr{};
+    if (controller().qualified() || qualify_on_demand(g_api, g_owner, sr.why)) sr = controller().stage_and_commit(req);
+    if (!first) return sr;
+    if (sr.ok)
+        logf(KILN_LOG_INFO, "registry: the world settings sliders have room for %llu steps (the longest list has %llu)",
+             static_cast<unsigned long long>(sr.capacity), static_cast<unsigned long long>(req.max_steps));
+    else
+        logf(KILN_LOG_WARN, "registry: no room for %llu steps on a world settings slider (%s); 32 stay the most",
+             static_cast<unsigned long long>(req.max_steps), sr.why.c_str());
+    return sr;
+}
+
+}  // namespace
+
+void arm(const KilnApi* api, KilnOwner owner) {
+    if (!api || !api->side || api->side() != KILN_SIDE_CLIENT || !api->service ||
+        !api->feature || !api->feature(ks(kFeature))) return;
+    g_api = api;
+    g_owner = owner;
+    expander() = &expand_runtime;
+}
+
+void mark_published() {
+    if (!qualified()) return;
+    expander() = {};
+    controller().mark_readers_started();
+}
 
 }  // namespace kc::registry::difficulty_steps
