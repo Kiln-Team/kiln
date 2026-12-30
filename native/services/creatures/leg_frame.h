@@ -3,7 +3,7 @@
 #pragma once
 #include <atomic>
 #include "anim_time.h"
-#include "foot_job.h"
+#include "leg_ground.h"
 #include "leg_plan.h"
 
 namespace kcr::legs {
@@ -14,6 +14,7 @@ using foot_job::read_bytes;
 using foot_lead::Hit;
 
 struct Build {
+    ground::Profile ground{};
     record_read::Layout records{};
     anim_time::Layout nodes{};
     uint8_t solver_kind{};
@@ -63,6 +64,7 @@ inline bool resolve_fields(Build& b) {
         !enum_value(types, "GenericFeetIKSolver", &solver_kind) || solver_kind < 0 || solver_kind > UINT8_MAX)
         return false;
     b.solver_kind = static_cast<uint8_t>(solver_kind);
+    b.ground = ground::resolve();
     r.bits = a.map_bits;
     r.keys = a.map_keys;
     return a.map_cap == r.cap && a.map_values == r.values && a.node_defs + 4 == count && b.stride >= b.hash + 4 &&
