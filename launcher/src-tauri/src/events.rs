@@ -17,6 +17,9 @@ pub const ACTIVATION: &str = "kiln://activation";
 /// `mod_package_files`. Sent by the watcher each second until they are taken.
 pub const MOD_FILES: &str = "kiln://mod-files";
 pub const STATUS_FEED: &str = crate::status_feed::EVENT;
+/// `kiln://render-probe` (Windows only): wakes the frontend's light frame watcher immediately after
+/// `GpuProcessExited` (src-tauri/src/winframes.rs).
+pub const RENDER_PROBE: &str = "kiln://render-probe";
 
 /// `kiln://task` carries a whole [`crate::commands::app::Task`].
 pub type TaskEvent = crate::commands::app::Task;

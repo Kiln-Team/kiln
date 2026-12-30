@@ -349,6 +349,7 @@ pub const NAMES: &[&str] = &[
     "app_render_x11_set",
     "app_render_force_set",
     "app_render_report",
+    "app_render_stall",
     "updates_check",
     "updates_crucible_install",
     "app_desktop_set",

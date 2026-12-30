@@ -17,7 +17,7 @@
 //!     once (guarded by [`WEBVIEW_RESTARTED`] against a loop), NEVER while the backend has a running install, download,
 //!     cook, game start, data-folder move, or a server it started: then it shows the native fallback instead;
 //!   - Windows GPU / utility / frame / sandbox / plugin / unknown process exited: WebView2 recovers those by itself, so
-//!     only a log line is written;
+//!     Kiln logs the exit. A GPU exit also wakes the frame watch without triggering recovery itself;
 //! - **always close** (Linux and Windows, [`FORCES_CLOSE`]; macOS closes through Tauri as before): a close while the page
 //!   is dead quits at once; else the page has [`CLOSE_ANSWER_WITHIN`] to say it took the close (`app_close_seen`), a
 //!   second close before it answered quits at once, and a page that said it closes the window but did not quits too
@@ -867,7 +867,7 @@ pub fn sanitize_description(s: &str) -> Option<String> {
 }
 
 /// BrowserVersionString is a dotted version and can have a preview channel suffix.
-fn runtime_version(s: &str) -> Option<String> {
+pub(crate) fn runtime_version(s: &str) -> Option<String> {
     let s = s.trim();
     let (version, channel) = s.split_once(' ').unwrap_or((s, ""));
     (s.len() <= 64 && matches!(channel, "" | "beta" | "dev" | "canary")
@@ -950,9 +950,10 @@ pub fn says_win_end(
 
 /// Arguments to keep when restarting the launcher on Windows after `BrowserProcessExited`: drops one-shot link and
 /// file invocations (`--nxm <url>`, `--link <url>`, bare URLs and mod files) while keeping mode flags (`--deck`,
-/// `--desktop`).
+/// `--desktop` and the explicit render mode).
 pub fn restart_args(args: &[std::ffi::OsString]) -> Vec<std::ffi::OsString> {
-    args.iter().filter(|a| *a == "--deck" || *a == "--desktop").cloned().collect()
+    args.iter().filter(|a| *a == "--deck" || *a == "--desktop"
+        || *a == crate::render::ARG_GPU || *a == crate::render::ARG_SOFTWARE).cloned().collect()
 }
 
 #[cfg(any(test, all(windows, debug_assertions)))]
@@ -1284,21 +1285,30 @@ mod windows {
     use ::windows::Win32::UI::WindowsAndMessaging::{IDNO, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW};
     use windows_core::{Interface, PCWSTR, PWSTR};
 
-    /// Set at startup when this process was launched by a previous start's `BrowserProcessExited` recovery.
-    static RESTARTED_FROM_CRASH: AtomicBool = AtomicBool::new(false);
+    /// One shared restart budget. Alternating browser crashes and GPU stalls must not bypass either guard.
+    static REPLACEMENT: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn is_replacement() -> bool {
+        REPLACEMENT.load(Ordering::SeqCst)
+    }
     /// Ensures at most one native fallback dialog is open at a time.
     static FALLBACK_OPEN: AtomicBool = AtomicBool::new(false);
 
     /// Called from `main` before any thread exists: reads and clears [`WEBVIEW_RESTARTED`] so only this start sees
     /// the loop guard and child processes (games, servers, later update restarts) never inherit it.
     pub fn prepare() {
-        let Some(parent) = std::env::var_os(WEBVIEW_RESTARTED) else { return };
+        let crash = std::env::var_os(WEBVIEW_RESTARTED).filter(|v| !v.is_empty());
+        let gpu = std::env::var_os(crate::render::RESTARTED).filter(|v| !v.is_empty());
         // SAFETY: main calls this before starting threads.
-        unsafe { std::env::remove_var(WEBVIEW_RESTARTED) };
-        if parent.is_empty() {
-            return;
+        unsafe {
+            std::env::remove_var(WEBVIEW_RESTARTED);
+            std::env::remove_var(crate::render::RESTARTED);
         }
-        RESTARTED_FROM_CRASH.store(true, Ordering::SeqCst);
+        if gpu.is_some() {
+            crate::render::mark_win_restart();
+        }
+        let Some(parent) = crash.or(gpu) else { return };
+        REPLACEMENT.store(true, Ordering::SeqCst);
         // Keep the old instance and data-folder locks through RunEvent::Exit, including the final window save and
         // supervisor handoff. Never enter the normal "show the running launcher" path while it is still closing.
         if let Some(pid) = parent.to_str().and_then(|s| s.parse::<u32>().ok())
@@ -1317,7 +1327,7 @@ mod windows {
 
     /// If tao/WebView2 teardown stalls after `app.exit(0)` on a dead or hung WebView2, end the process after a few
     /// seconds (matching Unix's `leave_for_sure` in lib.rs).
-    pub(super) fn exit_failsafe() {
+    pub(crate) fn exit_failsafe() {
         let _ = std::thread::Builder::new().name("kiln-exit".into()).spawn(|| {
             std::thread::sleep(Duration::from_secs(5));
             std::process::exit(0);
@@ -1419,6 +1429,7 @@ mod windows {
     /// Hooks WebView2's `ProcessFailed` event on the main window, starts the memory sampler, and logs one start line
     /// with the WebView2 runtime version (called from `lib.rs` setup right after `create_main_window`).
     pub fn watch_window(app: &tauri::AppHandle) {
+        crate::winframes::watch_display();
         {
             let mut s = state();
             let now = Instant::now();
@@ -1501,7 +1512,7 @@ mod windows {
         }
     }
 
-    fn current_running_work() -> RunningWork {
+    pub(crate) fn current_running_work() -> RunningWork {
         let (servers, server_restart) = crate::supervise::active_servers();
         let updating = state().life.updating;
         RunningWork {
@@ -1514,6 +1525,43 @@ mod windows {
             game_starting: crate::commands::launch::start_tracked(),
             folder_held: crate::folder::current().hold() != crate::folder::Hold::Free,
         }
+    }
+
+    /// Snapshot of lifecycle flags shared with `crate::winframes` so GPU-fallback recovery never races an active quit,
+    /// browser-crash restart, native fallback dialog, or Windows installer handoff.
+    pub(crate) fn lifecycle_flags() -> (bool, bool, bool) {
+        let s = state();
+        let dead_or_quitting = s.life.dead || s.life.quitting || s.restarting || s.recovery.fallback;
+        let updating = s.life.updating;
+        let dialog_open = FALLBACK_OPEN.load(Ordering::SeqCst);
+        (dead_or_quitting, updating, dialog_open)
+    }
+
+    /// Reserve under the same task-table and lifecycle locks used by the crash path. A live
+    /// page never has a manual bypass for edits, tasks, writes, or supervised servers.
+    pub(crate) fn reserve_gpu_fallback_exit(work: &RunningWork) -> bool {
+        crate::commands::app::begin_alone(|tasks| {
+            let mut s = state();
+            if s.life.dead || s.life.quitting || s.restarting || s.life.updating || s.life.unsaved
+                || s.recovery.fallback || FALLBACK_OPEN.load(Ordering::SeqCst)
+                || is_replacement() || crate::render::win_gpu_requested()
+                || work.blocks_auto_restart() || !tasks.is_empty()
+                || crate::folder::current().hold() != crate::folder::Hold::Free
+                || crate::snapshot::startup::refusal().is_some()
+                || crate::state::in_flight() != 0
+            {
+                return false;
+            }
+            s.restarting = true;
+            s.life.begin_quit()
+        })
+    }
+
+    /// Rolls back a reserved GPU-fallback exit if spawning the replacement executable failed.
+    pub(crate) fn abort_gpu_fallback_exit() {
+        let mut s = state();
+        s.life.quitting = false;
+        s.restarting = false;
     }
 
     /// Only the silent-page timers and double click come here. Never turn a slow save or a tray hide into a quit.
@@ -1584,7 +1632,7 @@ mod windows {
         } else {
             String::new()
         };
-        let already_restarted = RESTARTED_FROM_CRASH.load(Ordering::SeqCst);
+        let already_restarted = is_replacement();
 
         let (line, action) = {
             let mut guard = state();
@@ -1611,8 +1659,12 @@ mod windows {
 
         // All WebView2 calls are dispatched back to the UI thread.
         match action {
-            WinAction::LogOnly
-            | WinAction::Unresponsive
+            WinAction::LogOnly => {
+                if kind == WinKind::GpuProcessExited {
+                    crate::winframes::on_gpu_process_exited(app);
+                }
+            }
+            WinAction::Unresponsive
             | WinAction::AlreadyRestarting
             | WinAction::FallbackBrowser(BrowserNoRestart::AlreadyInFallback) => {}
             WinAction::Reload => reload_page(app),
@@ -1829,6 +1881,10 @@ mod windows {
 
 #[cfg(windows)]
 pub use windows::{prepare, watch_window};
+#[cfg(windows)]
+pub(crate) use windows::{
+    abort_gpu_fallback_exit, current_running_work, exit_failsafe, is_replacement, lifecycle_flags, reserve_gpu_fallback_exit,
+};
 
 #[cfg(test)]
 mod tests {
@@ -2321,6 +2377,8 @@ mod tests {
     fn win_restart_args_keeps_mode_flags_and_drops_one_shot_links_and_files() {
         let os = |xs: &[&str]| xs.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
         assert_eq!(restart_args(&os(&["--deck"])), os(&["--deck"]));
+        assert_eq!(restart_args(&os(&["--desktop", "--gpu-render", "--software-render"])),
+                   os(&["--desktop", "--gpu-render", "--software-render"]));
         assert_eq!(restart_args(&os(&["--desktop", "--nxm", "nxm://enshrouded/mods/1/files/2"])), os(&["--desktop"]));
         assert_eq!(restart_args(&os(&["--link", "kiln://crucible/H7QK-3MZP"])), os(&[]));
         assert_eq!(restart_args(&os(&[r"C:\Users\Alice\Downloads\mod.kiln"])), os(&[]));

@@ -4761,6 +4761,8 @@
       "noGpuRestart": "Ce démarrage affiche sans le GPU : la page n'avait pas démarré avec.",
       "gpuRestart": "Ce démarrage affiche avec le GPU : la page n'avait pas démarré sans.",
       "noGpuEnv": "Ce démarrage affiche sans le GPU : KILN_LAUNCHER_RENDER est défini et l'emporte sur cet interrupteur.",
+      "noGpuWebviewEnv": "WebView2 affiche la fenêtre sans le GPU. L’option --disable-gpu de WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS est prioritaire sur ce réglage.",
+      "windowsAutomatic": "Kiln a activé cette option quand la fenêtre est restée noire. Kiln réessaiera d’utiliser le GPU après une mise à jour de WebView2 ou du pilote graphique.",
       "gpuEnv": "Ce démarrage affiche avec le GPU : KILN_LAUNCHER_RENDER est défini et l'emporte sur cet interrupteur.",
       "noGpuArg": "Ce démarrage affiche sans le GPU : {flag} a été donné et l'emporte sur cet interrupteur.",
       "gpuArg": "Ce démarrage affiche avec le GPU : {flag} a été donné et l'emporte sur cet interrupteur.",
@@ -5031,12 +5033,15 @@
       "mcpToken": "Gardé dans un fichier que vous seul pouvez lire. Renouveler : l'ancien jeton cesse de fonctionner aussitôt.",
       "mcpConnect": "Copie la configuration à coller. L'assistant lance Kiln Launcher avec --mcp, qui rejoint ce launcher ouvert.",
       "tabs": "Choisissez les pages qui ont un onglet. Une page masquée s'ouvre toujours depuis ses liens.",
-      "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis."
+      "tabsMore": "Profils, Catalogue, Runtime, Conflits et Communauté sont masqués au départ. L'onglet d'une page masquée s'affiche tant que cette page est ouverte, et celui de Communauté revient tant que l'assistance Kiln a une nouvelle réponse pour vous. Les mises à jour du launcher gardent les onglets choisis.",
+      "noGpu": "Pour une fenêtre qui reste noire."
     },
     "groups": {
       "tray": "Zone de notification et notifications",
       "assistants": "Assistants IA",
-      "tabs": "Onglets"
+      "tabs": "Onglets",
+      "drawing": "Affichage du lanceur",
+      "drawingHintWindows": "Comment WebView2 affiche cette fenêtre sous Windows. Un changement s'applique au prochain démarrage."
     },
     "tray": {
       "keep": "Rester dans la zone de notification à la fermeture",

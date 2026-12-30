@@ -4239,6 +4239,8 @@
       "noGpuRestart": "Este inicio dibuja sin la GPU: la página no arrancó con ella.",
       "gpuRestart": "Este inicio dibuja con la GPU: la página no arrancó con ella.",
       "noGpuEnv": "Este inicio dibuja sin la GPU: KILN_LAUNCHER_RENDER está definida y tiene prioridad sobre este interruptor.",
+      "noGpuWebviewEnv": "WebView2 dibuja sin la GPU. La opción --disable-gpu de WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS tiene prioridad sobre este ajuste.",
+      "windowsAutomatic": "Kiln activó esta opción cuando la ventana se quedó en negro. Volverá a probar la GPU cuando se actualice WebView2 o el controlador gráfico.",
       "gpuEnv": "Este inicio dibuja con la GPU: KILN_LAUNCHER_RENDER está definida y tiene prioridad sobre este interruptor.",
       "noGpuArg": "Este inicio dibuja sin la GPU: se indicó {flag} y tiene prioridad sobre este interruptor.",
       "gpuArg": "Este inicio dibuja con la GPU: se indicó {flag} y tiene prioridad sobre este interruptor.",
@@ -4509,12 +4511,15 @@
       "mcpToken": "Guardado en un archivo que solo tú puedes leer. Renovar: el token anterior deja de funcionar al instante.",
       "mcpConnect": "Copia la configuración para pegarla. El asistente inicia Kiln Launcher con --mcp, que llega a este launcher abierto.",
       "tabs": "Elige qué páginas tienen pestaña. Una página oculta se sigue abriendo desde sus enlaces.",
-      "tabsMore": "Perfiles, Catálogo, Runtime, Conflictos y Comunidad empiezan ocultas. La pestaña de una página oculta aparece mientras esa página está abierta, y la de Comunidad vuelve mientras el soporte de Kiln tenga una respuesta nueva para ti. Las actualizaciones del launcher mantienen las pestañas que elegiste."
+      "tabsMore": "Perfiles, Catálogo, Runtime, Conflictos y Comunidad empiezan ocultas. La pestaña de una página oculta aparece mientras esa página está abierta, y la de Comunidad vuelve mientras el soporte de Kiln tenga una respuesta nueva para ti. Las actualizaciones del launcher mantienen las pestañas que elegiste.",
+      "noGpu": "Para una ventana que se queda en negro."
     },
     "groups": {
       "tray": "Bandeja y notificaciones",
       "assistants": "Asistentes de IA",
-      "tabs": "Pestañas"
+      "tabs": "Pestañas",
+      "drawing": "Dibujo del launcher",
+      "drawingHintWindows": "Cómo dibuja WebView2 esta ventana en Windows. El cambio se aplica en el siguiente inicio."
     },
     "tray": {
       "keep": "Seguir en la bandeja al cerrar",

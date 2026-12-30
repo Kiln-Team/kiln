@@ -4239,6 +4239,8 @@
       "noGpuRestart": "Este início desenha sem a GPU: a página não iniciou com ela.",
       "gpuRestart": "Este início desenha com a GPU: a página não iniciou com ela.",
       "noGpuEnv": "Este início desenha sem a GPU: KILN_LAUNCHER_RENDER está definido e vale mais que esta chave.",
+      "noGpuWebviewEnv": "O WebView2 desenha sem a GPU. A opção --disable-gpu em WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS tem prioridade sobre essa configuração.",
+      "windowsAutomatic": "O Kiln ativou esta opção quando a janela ficou preta. Ele tentará usar a GPU de novo após uma atualização do WebView2 ou do driver de vídeo.",
       "gpuEnv": "Este início desenha com a GPU: KILN_LAUNCHER_RENDER está definido e vale mais que esta chave.",
       "noGpuArg": "Este início desenha sem a GPU: {flag} foi passado e vale mais que esta chave.",
       "gpuArg": "Este início desenha com a GPU: {flag} foi passado e vale mais que esta chave.",
@@ -4509,12 +4511,15 @@
       "mcpToken": "Guardado em um arquivo que só você pode ler. Renovar: o token antigo para de funcionar na hora.",
       "mcpConnect": "Copia a configuração para colar. O assistente inicia o Kiln Launcher com --mcp, que chega a este launcher aberto.",
       "tabs": "Escolha quais páginas têm aba. Uma página oculta ainda abre pelos links dela.",
-      "tabsMore": "Perfis, Catálogo, Runtime, Conflitos e Comunidade começam ocultas. A aba de uma página oculta aparece enquanto essa página está aberta, e a de Comunidade volta enquanto o suporte do Kiln tiver uma resposta nova para você. As atualizações do launcher mantêm as abas que você escolheu."
+      "tabsMore": "Perfis, Catálogo, Runtime, Conflitos e Comunidade começam ocultas. A aba de uma página oculta aparece enquanto essa página está aberta, e a de Comunidade volta enquanto o suporte do Kiln tiver uma resposta nova para você. As atualizações do launcher mantêm as abas que você escolheu.",
+      "noGpu": "Para uma janela que fica preta."
     },
     "groups": {
       "tray": "Bandeja e notificações",
       "assistants": "Assistentes de IA",
-      "tabs": "Abas"
+      "tabs": "Abas",
+      "drawing": "Desenho do launcher",
+      "drawingHintWindows": "Como o WebView2 desenha esta janela no Windows. Uma alteração vale no próximo início."
     },
     "tray": {
       "keep": "Continuar na bandeja ao fechar",
