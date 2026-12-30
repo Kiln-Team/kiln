@@ -1,0 +1,21 @@
+schema   = 1
+version  = "1.0.2-beta.1"
+api      = "1.0.0"
+channels = ["beta"]
+sdk_site = true
+headline = "Add mods to any pack or server from their page, browse blueprints, make data packs in the launcher and watch short clips. Back up your worlds before testing."
+summary  = "A beta update for the Kiln 1.0 launcher: clearer mod pages, blueprints, standalone data packs and moving pictures. Mod API 1.0.0."
+hold     = ""
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.43"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
