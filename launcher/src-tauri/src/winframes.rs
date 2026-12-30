@@ -971,7 +971,16 @@ mod win_impl {
                         log(&says_after_nudge(true, &report, &probe, "continuing to watch frames"));
                         StallAction::Watch
                     }
-                    AfterNudgeStep::HiddenDuringCheck => StallAction::Skip,
+                    AfterNudgeStep::HiddenDuringCheck => {
+                        // A hidden document in an otherwise visible window is one of the
+                        // original symptoms. Record the outcome once without escalating it.
+                        static HIDDEN: std::sync::Once = std::sync::Once::new();
+                        if !probe.is_hidden_or_covered() && report.resumed == Some(false) {
+                            HIDDEN.call_once(|| log(&says_after_nudge(false, &report, &probe,
+                                "page visibility unconfirmed, keeping this window")));
+                        }
+                        StallAction::Skip
+                    }
                     AfterNudgeStep::Fallback => {
                         run_gpu_fallback(app, w, &report, &probe);
                         StallAction::Stop
@@ -1314,6 +1323,10 @@ mod tests {
         ] {
             assert!(line.contains(part), "{part:?} in {line}");
         }
+
+        let result = says_after_nudge(false, &rep, &p, "page visibility unconfirmed, keeping this window");
+        assert!(result.contains("visibilityState=other") && result.contains("keeping this window"));
+        assert!(!result.contains("Alice") && !result.contains("Users") && !result.contains("secret"));
 
         // First-frame never arrived phrasing
         let never = FrameStallReport { any_frame: false, frames_seen: 0, visibility_state: "visible".into(), ..rep };

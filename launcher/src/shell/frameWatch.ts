@@ -125,13 +125,13 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
 
   // A single overdue timeout can run before a pending rAF after a long task or sleep. Only count
   // consecutive, timely timer ticks. Healthy probes cancel the very first tick when their frame arrives.
-  const runProbe = (checking = false) => {
+  const runProbe = (checking = false, recoveryOnly = false) => {
     clearPending();
     if (stopped || deps.paused()) {
       phase = "dormant";
       return;
     }
-    phase = checking ? "checking_nudge" : "probing";
+    phase = checking || recoveryOnly ? "checking_nudge" : "probing";
     const myGen = ++gen;
     const hidden = deps.pageHidden();
     raf = deps.frame(() => {
@@ -140,7 +140,7 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
       clearPending();
       anyFrame = true;
       framesSeen += 1;
-      if (checking) sendReport("afterNudge", true, myGen);
+      if (checking || recoveryOnly) sendReport("afterNudge", true, myGen);
       else scheduleProbe(PROBE_EVERY_MS);
     });
     const tickMs = 1_000;
@@ -189,8 +189,12 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
     },
     fresh() {
       if (stopped || phase === "reporting") return;
+      // WebView2 can deliver the nudge's visibility events after the IPC reply. Still
+      // acknowledge a frame, but never use an interrupted check to authorize a restart.
+      const recoveryOnly = phase === "checking_nudge";
       this.pause();
-      this.wake(true);
+      activeUntil = deps.now() + WATCH_ACTIVE_MS;
+      runProbe(false, recoveryOnly);
     },
     pause() {
       gen += 1;

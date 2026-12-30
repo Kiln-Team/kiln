@@ -261,6 +261,30 @@ describe("watchFrames", () => {
     ctl.stop();
   });
 
+  test("late visibility events from the nudge can confirm recovery but never confirm failure", async () => {
+    for (const recovered of [true, false]) {
+      const h = harness({ answer: () => "check" });
+      const ctl = watchFrames(h.deps);
+      h.paintFrame();
+      await h.advance(PROBE_EVERY_MS + 2 * STALL_TIMEOUT_MS - 1);
+      ctl.fresh();
+      ctl.fresh();
+      await h.advance(1);
+      expect(h.reports).toHaveLength(1);
+      if (recovered) {
+        h.paintFrame();
+        await h.flushMicrotasks();
+        expect(h.reports[1]).toMatchObject({ stage: "afterNudge", resumed: true });
+      } else {
+        await h.advance(STALL_TIMEOUT_MS - 1);
+        expect(h.reports[1].stage).toBe("stalled");
+        await h.advance(STALL_TIMEOUT_MS);
+        expect(h.reports[2]).toMatchObject({ stage: "afterNudge", resumed: false });
+      }
+      ctl.stop();
+    }
+  });
+
   test("wake(true) during an active probe does not reset the 5 s stall timer", async () => {
     const h = harness({ answer: () => "stop" });
     const ctl = watchFrames(h.deps);
