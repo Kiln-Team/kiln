@@ -82,7 +82,7 @@ One scoped probe inside `preview/Update` (`size: 4815`), zero new function addre
 |---|---|---|---|
 | `@preview/Update.finished` | `preview/Update` (`0x2464a0`, size `4815`) | `preview/figure.locals = +0xe8` (232), `preview/figure.count = +0xf0` (240), cross-checks `preview/figure.pose = +0xf8` (248) | The paired `r14` loads (`mov rcx, [r14+0xe8]; mov rax, [r14+0xf0]`), stack span stores, null test, and `mov edx, [r14+0xf8]` immediately preceding `@preview/Update.figure_submit`. |
 
-- Client `26430625` stays OFF for `visuals.strands_figure` because its barber and character creator producers differ
-  (missing `ui/BarberAppearancePrefixRet` and `ui/CharSelAppearancePrefixRet`), matching `visuals.preview_parts`.
+- Client `26430625` is outside the qualification list for `visuals.strands_figure`. The shared probes resolve there.
+  Each screen also needs its own producer anchor. This build lacks the barber and character creator anchors.
 - Clients `27054636`, `27063612`, `27093864`, `27234833`, and `27410447` are statically qualified in
   `sigdb/symbols/client.d/strands-figure.json`.

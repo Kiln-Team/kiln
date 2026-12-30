@@ -29,7 +29,7 @@ struct Subject {
     bool operator==(const Subject&) const = default;
 };
 
-// False: a place in the game is missing on this build. Each user asks once, before it links anything.
+// False if the shared layout or every producer is missing on this build. Each user asks once, before it links anything.
 bool ready(const KilnApi* api, KilnOwner owner);
 // The link that marks is in while one of them uses it. What was marked before it went out counts for nobody. KILN_OK, or why
 // it could not be made.

@@ -1102,7 +1102,7 @@ void figure_ready(const KilnCapsApi* caps) {
     }
     if (!g_api->feature || !g_api->feature(ks("qualified/visuals.strands_figure"))) {
         report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING,
-               "character preview strand probes or barber/creator subject anchors are not verified on this game build");
+               "character preview strand probes are not verified on this game build");
         return;
     }
     if (!g_api->feature(ks("qualified/visuals.body_places_blend")) ||

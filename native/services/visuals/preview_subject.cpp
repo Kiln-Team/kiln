@@ -111,7 +111,10 @@ void on_prefix(gf::preview::appearancePrefix::AfterEvent& ev) {
 }
 
 bool resolve(const KilnApi* api) {
-    const auto address = [api](const char* name, uintptr_t* out) { return api->symbol(ks(name), out) == KILN_OK && *out; };
+    const auto address = [api](const char* name) {
+        uintptr_t at = 0;
+        return api->symbol(ks(name), &at) == KILN_OK ? at : uintptr_t{};
+    };
     const auto cst = [api](const char* name, uint32_t* out) {
         int64_t v = -1;
         if (api->constant(ks(name), &v) != KILN_OK || v < 0 || v > UINT32_MAX) return false;
@@ -121,14 +124,16 @@ bool resolve(const KilnApi* api) {
     if (!api->service || !api->symbol || !api->constant) return false;
     g_at = {};
     g_editor = static_cast<const KilnCharacterEditorApi*>(api->service(ks(KILN_CHARACTER_EDITOR_SERVICE), KILN_CHARACTER_EDITOR_VERSION));
-    // Optional on older/future builds: missing tinting keeps the game's figure on the dye screen while all other places work.
-    (void)address("ui/TintingAppearancePrefixRet", &g_at.tinting);
+    // Each producer is independent. Only the selection caller needs the enclosing entry layout.
+    g_at.local = address("preview/LocalAppearancePrefixRet");
+    g_at.tinting = address("ui/TintingAppearancePrefixRet");
+    g_at.barber = address("ui/BarberAppearancePrefixRet");
+    if (cst("ui/selection_preview.records", &g_at.records) && cst("ui/selection_preview.slot", &g_at.slot) &&
+        uint64_t{g_at.slot} + sizeof(uint16_t) <= g_at.records)
+        g_at.selection = address("ui/CharSelAppearancePrefixRet");
     uint32_t base, flag, bytes, valid;
     return g_editor && g_editor->header.size >= offsetof(KilnCharacterEditorApi, state) + sizeof g_editor->state && g_editor->state &&
-           gf::preview::appearancePrefix::is_resolved() && address("preview/LocalAppearancePrefixRet", &g_at.local) &&
-           address("ui/BarberAppearancePrefixRet", &g_at.barber) && address("ui/CharSelAppearancePrefixRet", &g_at.selection) &&
-           cst("ui/selection_preview.records", &g_at.records) && cst("ui/selection_preview.slot", &g_at.slot) &&
-           uint64_t{g_at.slot} + sizeof(uint16_t) <= g_at.records &&
+           gf::preview::appearancePrefix::is_resolved() && (g_at.local || g_at.tinting || g_at.barber || g_at.selection) &&
            cst("preview/prefix.stride", &g_at.stride) && cst("preview/prefix.base", &base) && cst("preview/prefix.flag_disp", &flag) &&
            cst("preview/play.prefix_bytes", &bytes) && cst("preview/options.valid", &valid) &&
            uint64_t{base} + flag + 4 == g_at.stride && g_at.stride <= bytes / 6 && bytes <= valid;
@@ -169,7 +174,7 @@ KilnResult use(User user, bool on, Lost tell) {
 
 bool produced(uintptr_t caller, const void* records, Subject* out, KilnCharEditorState* state) {
     if (out) *out = {};
-    if (!current(state)) return false;
+    if (!caller || !current(state)) return false;
     if (caller == g_at.local) {
         if (state->mode != KILN_CHAR_EDITOR_MODE_NONE) return false;
         if (out) *out = {Kind::Own, 0, false};

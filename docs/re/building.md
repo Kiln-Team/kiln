@@ -887,7 +887,7 @@ Both world rendering (`body/EquipmentWorker`) and the in-game character preview 
 ### 3.2.5 The body of the game's own character preview (since 0.2.0-dev.33.42, `visuals.preview_parts`) **[dis]**
 
 Client 27410447; offsets are captured in `sigdb/symbols/client.d/preview-parts.json` and checked on every measured client by
-`preview_parts_sigdb_test.py` (off on 26430625, whose creator and barber are others).
+`preview_parts_sigdb_test.py` (26430625 lacks the creator and barber anchors, so those two screens keep the game's figure).
 
 - `preview/AppearancePrefix` (`0x1250770`) takes the 15 body slots from the character's preset record, not from what the
   world resolved: `PresetFind` (`0xeaf3c0`) looks the setup's preset id (setup + 8) up in the registry's list (+ 0x20; records

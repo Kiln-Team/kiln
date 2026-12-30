@@ -65,7 +65,7 @@ BINS = bin_dir()
 
 
 def subdoc(doc):
-    symbols, pending = {}, [*doc["features"][FEATURE]["symbols"], "ui/TintingAppearancePrefixRet", THUNK, "anim/PoseSubmit"]
+    symbols, pending = {}, [*doc["features"][FEATURE]["symbols"], "preview/LocalAppearancePrefixRet", "ui/TintingAppearancePrefixRet", THUNK, "anim/PoseSubmit"]
     while pending:
         name = pending.pop()
         if name in symbols or name not in doc["symbols"]:

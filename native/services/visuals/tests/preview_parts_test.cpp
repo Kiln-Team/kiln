@@ -15,6 +15,7 @@
 #include "body_places.h"
 #include "game_functions/preview.g.h"
 #include "preview_parts.h"
+#include "preview_subject.h"
 #include "seh.h"
 #include "services/kiln_character_editor.h"
 #include "preview_slots.h"
@@ -836,7 +837,15 @@ int main(int argc, char** argv) {
         };
         reject("preview/play.prefix_bytes", g_constants.at("preview/play.prefix_bytes") - 1);
         reject("preview/selection.stride", 3);
-        reject("ui/selection_preview.slot", g_constants.at("ui/selection_preview.records") - 1);
+        const auto saved = g_constants.at("ui/selection_preview.slot");
+        g_constants["ui/selection_preview.slot"] = g_constants.at("ui/selection_preview.records") - 1;
+        CHECK(kpw::ready(&g_api, 1));
+        KilnCharEditorState state{};
+        kpw::Subject subject{};
+        CHECK(!kpw::produced(kCreator, &state, &subject, &state));
+        CHECK(kpw::produced(kOwn, nullptr, &subject, &state) && subject.kind == kpw::Kind::Own);
+        CHECK(!kpw::produced(0, nullptr, &subject, &state));
+        g_constants["ui/selection_preview.slot"] = saved;
     }
     kpp::parts_ready(&g_api, 1, &g_caps,
                      {[](uint32_t v, uint32_t* slot) {

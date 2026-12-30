@@ -55,7 +55,6 @@
     "visuals.body_preview": {
       "comment": "Height, lengths and thickness of the character in the game's own character preview.",
       "symbols": [
-        "preview/LocalAppearancePrefixRet",
         "preview/AppearancePrefix",
         "@preview/AppearancePrefix.pin",
         "@preview/AppearancePrefix.contract",
