@@ -1708,18 +1708,22 @@ __declspec(dllexport) const KilnProxyInfoData* KILN_CALL KilnProxyInfo() { retur
 
 }  // extern "C"
 
+// One Kiln proxy per process: another loader may start a second copy of the file under another name. False only when a
+// first copy is there for certain. Where Windows gives no mutex at all this one starts: refused, the game would not.
+HANDLE instance_guard = nullptr;
+bool first_in_process() {
+    wchar_t name[96]{};
+    wsprintfW(name, L"Local\\Kiln.Proxy.%lu", GetCurrentProcessId());
+    instance_guard = CreateMutexW(nullptr, FALSE, name);
+    if (!instance_guard || GetLastError() != ERROR_ALREADY_EXISTS) return true;
+    CloseHandle(instance_guard);
+    instance_guard = nullptr;
+    return false;
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
-    static HANDLE instance_guard{};
     if (reason == DLL_PROCESS_ATTACH) {
-        wchar_t name[96]{};
-        wsprintfW(name, L"Local\\Kiln.Proxy.%lu", GetCurrentProcessId());
-        instance_guard = CreateMutexW(nullptr, FALSE, name);
-        if (!instance_guard) return FALSE;
-        if (GetLastError() == ERROR_ALREADY_EXISTS) {
-            CloseHandle(instance_guard);
-            instance_guard = nullptr;
-            return FALSE;
-        }
+        if (!first_in_process()) return FALSE;
         g_self = inst;
         DisableThreadLibraryCalls(inst);
         attach();

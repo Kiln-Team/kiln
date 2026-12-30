@@ -24,6 +24,19 @@ int main(int argc, char** argv) {
     Late late{};
     g_late = &late;
     g_late_count = 1;
+    // A second copy of the proxy in one process is refused. No mutex (its name is taken by something else) is no second
+    // copy: refused then, the game would not start.
+    {
+        wchar_t name[96]{};
+        wsprintfW(name, L"Local\\Kiln.Proxy.%lu", GetCurrentProcessId());
+        const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, name);
+        CHECK(event && first_in_process() && !instance_guard);
+        CloseHandle(event);
+        CHECK(first_in_process() && instance_guard);
+        const HANDLE first = instance_guard;
+        CHECK(!first_in_process() && !instance_guard);
+        CloseHandle(first);
+    }
     // Classification-only PE fixtures: never load these bytes. Match kiln-manage's ShroudForge rules even when a
     // helper or runtime is renamed in a chain file, and leave a DLL mod that merely mentions ShroudForge alone.
     {
