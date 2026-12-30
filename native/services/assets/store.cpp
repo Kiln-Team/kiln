@@ -953,18 +953,8 @@ void fit_mesh_overrides_locked(ResSnap& b) {
 void fit_curve_overrides_locked(ResSnap& b) {
     const CurveListing cl = curve_listing();
     if (!cl.active) return;
-    if (!g_curve_census.known) {
-        for (const auto& it : g_items) {
-            if (it.key.type != kCurveType || it.is_new || !it.bound || it.skipped) continue;
-            if (auto winner = b.keys.find(it.key); winner != b.keys.end() && winner->second.registration == it.registration) {
-                b.handles.erase(it.handle);
-                b.keys.erase(winner);
-            }
-        }
-        b.curve_base_bytes = UINT64_MAX;
-        b.curve_base_max_slack = 0;
-        return;
-    }
+    // An unreadable original is not evidence against a previously working replacement.
+    // Count the bytes we can prove, and leave the unmeasured portion out of admission.
     std::unordered_map<Key, uint32_t, KeyHash> active_sizes = g_curve_census.sizes;
     uint64_t used = g_curve_census.bytes;
     auto current_max_slack = [&]() {
@@ -981,13 +971,15 @@ void fit_curve_overrides_locked(ResSnap& b) {
             uint32_t size = 0;
             const bool valid = curve_payload_bytes(it.bytes, it.size, &size);
             if (reductions != (valid && orig != g_curve_census.sizes.end() && size <= orig->second)) continue;
+            if (!valid) continue;
+            const uint32_t old_bytes = orig == g_curve_census.sizes.end() ? 0 : orig->second;
             bool ok = false;
-            if (valid && orig != g_curve_census.sizes.end() && used >= orig->second) {
-                const uint64_t next_used = used - orig->second + size;
+            if (used >= old_bytes) {
+                const uint64_t next_used = used - old_bytes + size;
                 const uint32_t old_sz = active_sizes[it.key];
                 active_sizes[it.key] = size;
                 const uint32_t next_slack = current_max_slack();
-                if (next_used <= cl.live_bytes && uint64_t{next_slack} <= cl.live_bytes - next_used) {
+                if (size <= old_bytes || (next_used <= cl.live_bytes && uint64_t{next_slack} <= cl.live_bytes - next_used)) {
                     used = next_used;
                     ok = true;
                 } else {
@@ -1932,7 +1924,10 @@ void store_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t l
         measure = S && active && !g_curve_census.known;
     }
     CurveCensus measured;
-    if (measure) measured = measure_curves(S);
+    if (measure) {
+        measured = measure_curves(S);
+        if (!measured.known) LOGW("assets: original VFX curve sizes unreadable, checking only known demand");
+    }
     StoreLock lock;
     {
         std::lock_guard listing_lock(g_curve_limit_mu);
@@ -2041,7 +2036,10 @@ void store_vfx_set_sound_limit(KilnOwner owner, uint32_t live_sounds, uint32_t g
         measure = S && active && !g_sound_census.known;
     }
     SoundCensus measured;
-    if (measure) measured = measure_sounds(S);
+    if (measure) {
+        measured = measure_sounds(S);
+        if (!measured.known) LOGW("assets: original VFX sounds unreadable, checking only known demand");
+    }
     StoreLock lock;
     {
         std::lock_guard listing_lock(g_sound_limit_mu);

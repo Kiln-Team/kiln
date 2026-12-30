@@ -213,13 +213,18 @@ void curve_listing_test() {
     check(layer_ov.game_count == 1 && layer_ov.game_bytes == 256 && layer_ov.replaced_bytes == 256 &&
               layer_ov.curve_bytes == 2048,
           "vfx_curve_layers reports exact stock census, replaced bytes, and new curve bytes");
-    // Unverified census grants no extra curve space!
+    // An unreadable original size does not prove that the mods overflow.
     g_fake_type_list_readable = false;
     on_resource_system_ready(1);
     g_fake_type_list_readable = true;
     TypeList list{};
     vfx_hook::hk_by_type(&list, 1, kCurveType, nullptr);
-    check(list.count == 1 && read(curve(1)) == cpayload(64), "unverified curve census grants no extra space");
+    check(list.count == 3 && read(curve(1)) == cpayload(512), "unknown original sizes keep fitting curves and overrides");
+    g_fake_type_list_readable = false;
+    store_vfx_set_curve_limit(100, 2, 3584, 1, 256, 8, true);
+    g_fake_type_list_readable = true;
+    vfx_hook::hk_by_type(&list, 1, kCurveType, nullptr);
+    check(list.count == 2, "a known record limit still applies with unknown original sizes");
 }
 void sound_listing_test() {
     // Build a valid keen::VfxResource header with BlobArray<VfxSoundPatchPoint> at +0x5c (stride 20 B, 16-byte GUID at +4).
@@ -276,6 +281,12 @@ void sound_listing_test() {
     check(list_at(2, 3) == 1576, "live_sounds=2 admits only zero-new-sound mod C beside originals");
     // Renderer recreation with live_sounds=5 restores all 3 mod VFX!
     check(list_at(5, 4) == 1578, "renderer recreation restores all 3 mod VFX");
+    g_fake_type_list_readable = false;
+    on_resource_system_ready(1);
+    g_fake_type_list_readable = true;
+    TypeList list{};
+    vfx_hook::hk_by_type(&list, 1, vtype, nullptr);
+    check(list.count == 1578, "an unknown game sound set does not reject fitting effects");
 }
 void retries() {
     check(put(100, vk(10000), "A", 0) == KILN_OK && put(101, vk(10000), "B", 0) == KILN_OK,

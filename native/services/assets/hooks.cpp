@@ -356,7 +356,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                     }
                     vfx_list(*s, original, added, listing.capacity, &merged, &trim);
                     if (!listing.final) trim.mods.clear();  // the table may still turn out to hold them
-                    if (sl.active && merged.size() > original.size()) {
+                    if (sl.active && !added.empty()) {
                         // Filter whole mod VFX groups whose new non-zero sound GUIDs would exceed verified live_sounds.
                         VfxKeys orig_set(original.begin(), original.end());
                         std::vector<Key> added_kept;
@@ -365,10 +365,8 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                         const auto groups = vfx_by_mod(*s, added_kept);
                         std::set<std::array<uint8_t, 16>> used_sounds(s->base->sound_baseline.begin(),
                                                                       s->base->sound_baseline.end());
-                        const uint32_t base_count =
-                            s->base->sound_baseline_known ? static_cast<uint32_t>(used_sounds.size()) : sl.game_sounds;
-                        uint32_t added_sound_count = 0;
-                        std::vector<Key> sound_ok_merged = original;
+                        // Preserve the deduplicated original prefix that vfx_list already built.
+                        std::vector<Key> sound_ok_merged(merged.begin(), merged.begin() + orig_set.size());
                         std::vector<std::array<uint8_t, 16>> vfx_sounds;
                         for (const auto& grp : groups) {
                             std::set<std::array<uint8_t, 16>> grp_new;
@@ -383,17 +381,16 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                                     }
                                 }
                             }
-                            const uint32_t cur_total = base_count + added_sound_count;
+                            const size_t cur_total = used_sounds.size();
                             const uint32_t room = sl.live_sounds > cur_total ? (sl.live_sounds - cur_total) : 0u;
-                            if (grp_new.empty() || (s->base->sound_baseline_known && grp_new.size() <= room)) {
+                            if (grp_new.size() <= room) {
                                 used_sounds.insert(grp_new.begin(), grp_new.end());
-                                added_sound_count += static_cast<uint32_t>(grp_new.size());
                                 sound_ok_merged.insert(sound_ok_merged.end(), grp.begin(), grp.end());
                             } else {
                                 SoundTrim st{};
                                 st.mod = mod_name;
                                 st.needed_sounds = static_cast<uint32_t>(grp_new.size());
-                                st.room_sounds = s->base->sound_baseline_known ? room : 0u;
+                                st.room_sounds = room;
                                 for (const Key& k : grp) {
                                     if (const Served* sv = s->key(k); sv && sv->is_new) {
                                         st.omitted.push_back({k, sv->registration});
@@ -565,19 +562,19 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                             groups[it->second].max_slack = std::max(groups[it->second].max_slack, curve_oa_slack(payload));
                         }
                         std::vector<Key> merged = original;
-                        uint64_t used_bytes = s->base->curve_base_bytes.value_or(cl.game_bytes);
+                        uint64_t used_bytes = s->base->curve_base_bytes.value_or(0);
                         uint32_t cur_slack = s->base->curve_base_max_slack.value_or(0u);
                         for (const Group& grp : groups) {
                             const uint32_t next_slack = std::max(cur_slack, grp.max_slack);
                             const uint64_t room_bytes =
-                                (used_bytes != UINT64_MAX && used_bytes < cl.live_bytes &&
+                                (used_bytes < cl.live_bytes &&
                                  uint64_t{next_slack} <= cl.live_bytes - used_bytes)
                                     ? (cl.live_bytes - used_bytes - next_slack)
                                     : 0u;
                             const uint32_t room_curves =
                                 cl.live_curves > merged.size() ? cl.live_curves - static_cast<uint32_t>(merged.size()) : 0u;
                             const bool rec_ok = grp.keys.size() <= room_curves;
-                            if (rec_ok && used_bytes != UINT64_MAX && grp.bytes <= room_bytes) {
+                            if (rec_ok && grp.bytes <= room_bytes) {
                                 used_bytes += grp.bytes;
                                 cur_slack = next_slack;
                                 merged.insert(merged.end(), grp.keys.begin(), grp.keys.end());
