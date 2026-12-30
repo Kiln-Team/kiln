@@ -4,38 +4,6 @@
   "extends": "server.d/bone-layer.json",
   "comment": "kiln.visuals bone layer and body proportions (client only, 0.2.0-dev.33.34): the graph instance's fields, the pose stack, the hierarchy, the render scene's poses and the program that turns a pose's local joints into model matrices. Every offset is captured from the instruction that uses it.",
   "symbols": {
-    "anim/PoseStackTop": {
-      "comment": "Leaf that gives the arrays of a pose stack's top frame (27410447 0x93e370): depth 0 reads static tables (the rest pose), else buffer + (depth - 1) x frame size with turns at 0, places at 16n, sizes at 32n (n = ModelPose.alignedJointCount, 104 for the 102-joint player skeleton).",
-      "find": [
-        {
-          "pattern": "4C 8B C1 4C 8B CA 48 8B 4A ?? 48 85 C9 75 ?? 48 8D 05 ?? ?? ?? ?? 49 89 00 48 8D 05 ?? ?? ?? ?? 49 C7 40 08 00 01 00 00"
-        }
-      ]
-    },
-    "@anim/PoseStackTop.depth": {
-      "comment": "The depth field, tested for 0 first.",
-      "find": [
-        {
-          "scope": {
-            "symbol": "anim/PoseStackTop",
-            "size": 24
-          },
-          "pattern": "48 8B 4A {anim/stack.depth:d8} 48 85 C9 75"
-        }
-      ]
-    },
-    "@anim/PoseStackTop.fields": {
-      "comment": "The top frame: joints, frame size and buffer.",
-      "find": [
-        {
-          "scope": {
-            "symbol": "anim/PoseStackTop",
-            "size": 160
-          },
-          "pattern": "49 8B 41 {anim/stack.joints:d8} 48 8D 51 FF 49 0F AF 51 {anim/stack.frame:d8} 49 03 51 {anim/stack.buffer:d8} 49 89 10"
-        }
-      ]
-    },
     "@anim/Evaluator.two_pass": {
       "comment": "The evaluator: an instance whose graph has a second (post process) root is evaluated twice; the first run stops here unless it is a state the events need (instance + two_pass).",
       "find": [

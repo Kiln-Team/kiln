@@ -1,0 +1,441 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Animation pose-stack scratch initialization, release sites, and live TaskSystem worker counts (LIMITS.md row 2, animation.pose.bytes, since 0.2.0-dev.33.45). JointStackInit allocates 0x20000 B (128 KiB) with 16-byte alignment and stores stack->capacity = 0x20000; none of the push helpers, PoseStackTop, or ExportJoints checks stack->capacity. Exactly two call sites (PoseWorkerEval and PoseSyncEval, zero tail jumps) and three matching free sites (PoseWorkerFree, PoseSyncFree, PoseInstanceDtorFree) all route through stack->allocator->vtable[2] (PoseStackFreeHelper). Verified across all 6 dedicated servers and 7 clients.",
+  "symbols": {
+    "anim/PoseStackInit": {
+      "comment": "void JointStackInit(JointStack* rcx, IAllocator* rdx, const JointStackInitDesc* r8) (server 27410843 0x758690, client 27410447 0x920670). Frees any existing buffer via stack->allocator->vtable[2], allocates 0x20000 bytes aligned to 0x10, writes stack->capacity = 0x20000, stride = 48*J+16, and optionally copies the default pose into frame 0.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 20 55 56 57 41 54 41 55 48 83 EC 20 49 8B 40 08 48 8B F2 48 8B 51 18 49 8B F8 41 0F B6 68 10 48 8B D9 44 8B 68 08 48 85 D2 74 09 48 8B 49 10 E8 ?? ?? ?? ?? 45 33 E4 48 89 73 10 4C 89 63 18 4C 89 63 20 48 85 F6 0F 84 00 01 00 00 4C 8D 4C 24 50 44 88 64 24 50 BA 00 00 02 00"
+        }
+      ]
+    },
+    "@anim/PoseStackInit.desc": {
+      "comment": "Inside JointStackInit: reads JointStackInitDesc.defaultPose (+0x08), JointStackInitDesc.pushDefaultPose (+0x10), and ModelPose.alignedJointCount (+0x08).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackInit",
+            "size": 48
+          },
+          "pattern": "49 8B 40 {anim/desc.default_pose:d8} 48 8B F2 48 8B 51 18 49 8B F8 41 0F B6 68 {anim/desc.push_default:d8} 48 8B D9 44 8B 68 {anim/dpose.joints:d8}"
+        }
+      ]
+    },
+    "@anim/PoseStackInit.free": {
+      "comment": "Inside JointStackInit: frees existing buffer via stack->allocator (+0x10) and PoseStackFreeHelper.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackInit",
+            "size": 64
+          },
+          "pattern": "48 85 D2 74 09 48 8B 49 {anim/stack.allocator:d8} E8 {anim/PoseStackFreeHelper:rel32}"
+        }
+      ]
+    },
+    "@anim/PoseStackFreeHelper.vtable": {
+      "comment": "PoseStackFreeHelper(IAllocator* rcx, void* rdx): tail-jumps to allocator->vtable[2](allocator, ptr, 0) at vtable +0x10.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackFreeHelper",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {anim/alloc.free_vslot:d8}"
+        }
+      ]
+    },
+    "@anim/PoseStackInit.alloc": {
+      "comment": "Inside JointStackInit: stock allocation size (0x20000), alignment (0x10), and stack->buffer (+0x18) store.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackInit",
+            "size": 144
+          },
+          "pattern": "BA {anim/pose.alloc:d32} 41 B8 {anim/pose.align:d32} 48 8B CE E8 ?? ?? ?? ?? 48 89 43 {anim/stack.buffer:d8}"
+        }
+      ]
+    },
+    "@anim/PoseStackInit.capacity": {
+      "comment": "Inside JointStackInit: writes stack->capacity (+0x20) = 0x20000.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackInit",
+            "size": 160
+          },
+          "pattern": "48 C7 43 {anim/stack.capacity:d8} {anim/pose.capacity:d32}"
+        }
+      ]
+    },
+    "@anim/PoseStackInit.fields": {
+      "comment": "Inside JointStackInit: writes defaultPose (+0x08), depth (+0x30), poseStride (+0x28), alignedJointCount (+0x38), and valid (+0x40).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseStackInit",
+            "size": 192
+          },
+          "pattern": "48 89 43 {anim/stack.default_pose:d8} 4C 89 63 {anim/stack.depth:d8} 48 8D 41 10 48 89 43 {anim/stack.frame:d8} 4C 89 6B {anim/stack.joints:d8} C6 43 {anim/stack.valid:d8} 01"
+        }
+      ]
+    },
+    "anim/PoseWorkerEval": {
+      "comment": "Worker task call to JointStackInit (server 27410843 0x787c7e, client 27410447 0x94e57e), paired with PoseWorkerFree.",
+      "find": [
+        {
+          "pattern": "48 8D 46 34 48 89 74 24 30 48 8D BB E0 05 00 00 48 89 44 24 38 48 8B CF 44 88 64 24 40 4C 8D 44 24 30 48 8D 54 24 68 E8 ?? ?? ?? ?? 0F 28 DE C6 44 24 20 01",
+          "offset": 39
+        }
+      ]
+    },
+    "anim/PoseWorkerFree": {
+      "comment": "Worker task release call to PoseStackFreeHelper (server 27410843 0x787ce2, client 27410447 0x94e5e2).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseWorkerEval",
+            "size": 160
+          },
+          "pattern": "48 8B 57 18 48 85 D2 74 09 48 8B 4F 10 E8 ?? ?? ?? ?? 4C 89 67 10",
+          "offset": 13
+        }
+      ]
+    },
+    "anim/PoseSyncEval": {
+      "comment": "Synchronous evaluation call to JointStackInit (server 27410843 0x7872ab, client 27410447 0x94dbab), paired with PoseSyncFree.",
+      "find": [
+        {
+          "pattern": "48 8D 8F E0 05 00 00 48 89 44 24 38 4C 8D 44 24 30 C6 44 24 40 00 48 8D 54 24 48 E8 ?? ?? ?? ?? 48 8B 87 B8 01 00 00",
+          "offset": 27
+        }
+      ]
+    },
+    "anim/PoseSyncFree": {
+      "comment": "Synchronous evaluation release call to PoseStackFreeHelper (server 27410843 0x7873ab, client 27410447 0x94dcab).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "anim/PoseSyncEval",
+            "size": 320
+          },
+          "pattern": "48 8B 53 18 48 85 D2 74 09 48 8B 4B 10 E8 ?? ?? ?? ?? 4C 89 7B 10",
+          "offset": 13
+        }
+      ]
+    },
+    "anim/PoseInstanceDtorFree": {
+      "comment": "AnimationGraphInstance destructor release call to PoseStackFreeHelper on instance+0x5e0 JointStack.",
+      "find": [
+        {
+          "pattern": "48 8B 97 F8 05 00 00 48 85 D2 74 0C 48 8B 8F F0 05 00 00 E8 ?? ?? ?? ?? 48 8D 8F B0 04 00 00 48 89 AF F0 05 00 00",
+          "offset": 19
+        }
+      ]
+    },
+    "@anim/TaskSystemPools": {
+      "comment": "Inside TaskSystem::create: captures the three worker pool count fields (+0x28, +0x60, +0x98) used to read the exact live worker thread count.",
+      "find": [
+        {
+          "pattern": "4C 89 70 18 4C 89 70 20 4C 89 70 {anim/ts.pool0_count:d8} 4C 89 70 50 4C 89 70 58 4C 89 70 {anim/ts.pool1_count:d8} 4C 89 B0 88 00 00 00 4C 89 B0 90 00 00 00 4C 89 B0 {anim/ts.pool2_count:d32}"
+        }
+      ]
+    },
+    "@anim/PoseWorkerCount.site": {
+      "comment": "Dedicated server: stores the created TaskSystem* at (*g_server_ctx) + 0x78. Captures g_server_ctx (anim/PoseWorkerCount) and anim/server.task_system.",
+      "find": [
+        {
+          "pattern": "E8 ?? ?? ?? ?? 48 8B 0D {anim/PoseWorkerCount:rel32} 48 89 41 {anim/server.task_system:d8} 48 8B 05 ?? ?? ?? ?? 48 8B 50"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "anim/pose.alloc": {
+      "min_votes": 1,
+      "comment": "Stock JointStack allocation byte size (0x20000 = 131,072 B)"
+    },
+    "anim/pose.align": {
+      "min_votes": 1,
+      "comment": "Stock JointStack allocation alignment (0x10 = 16 B)"
+    },
+    "anim/pose.capacity": {
+      "min_votes": 1,
+      "comment": "Stock JointStack capacity field literal (0x20000 = 131,072 B)"
+    },
+    "anim/stack.allocator": {
+      "min_votes": 1,
+      "comment": "JointStack +0x10: IAllocator* owning the pose stack buffer"
+    },
+    "anim/stack.buffer": {
+      "min_votes": 2,
+      "comment": "JointStack +0x18: uint8_t* pose stack scratch buffer"
+    },
+    "anim/stack.capacity": {
+      "min_votes": 1,
+      "comment": "JointStack +0x20: uint64_t pose stack byte capacity"
+    },
+    "anim/stack.default_pose": {
+      "min_votes": 1,
+      "comment": "JointStack +0x08: const ModelPose* default pose pointer"
+    },
+    "anim/stack.depth": {
+      "min_votes": 2,
+      "comment": "JointStack +0x30: uint64_t active pose depth"
+    },
+    "anim/stack.frame": {
+      "min_votes": 2,
+      "comment": "JointStack +0x28: uint64_t bytes per pose frame (48*J + 16)"
+    },
+    "anim/stack.joints": {
+      "min_votes": 2,
+      "comment": "JointStack +0x38: uint64_t alignedJointCount (align4(joints))"
+    },
+    "anim/stack.valid": {
+      "min_votes": 1,
+      "comment": "JointStack +0x40: uint8_t initialized flag"
+    },
+    "anim/desc.default_pose": {
+      "min_votes": 1,
+      "comment": "JointStackInitDesc +0x08: const ModelPose* defaultPose"
+    },
+    "anim/desc.push_default": {
+      "min_votes": 1,
+      "comment": "JointStackInitDesc +0x10: uint8_t pushDefaultPose"
+    },
+    "anim/dpose.joints": {
+      "min_votes": 1,
+      "comment": "ModelPose +0x08: uint32_t alignedJointCount"
+    },
+    "anim/alloc.free_vslot": {
+      "min_votes": 1,
+      "comment": "IAllocator vtable offset for free(allocator, ptr, 0) = 0x10 (slot 2)"
+    },
+    "anim/ts.pool0_count": {
+      "min_votes": 1,
+      "comment": "TaskSystem +0x28: uint64_t worker count for pool 0"
+    },
+    "anim/ts.pool1_count": {
+      "min_votes": 1,
+      "comment": "TaskSystem +0x60: uint64_t worker count for pool 1"
+    },
+    "anim/ts.pool2_count": {
+      "min_votes": 1,
+      "comment": "TaskSystem +0x98: uint64_t worker count for pool 2"
+    },
+    "anim/server.task_system": {
+      "min_votes": 1,
+      "comment": "ServerContext +0x78: TaskSystem* pointer"
+    }
+  },
+  "features": {
+    "anim.pose_stack": {
+      "comment": "Per-lane enlarged animation pose-stack buffers for graphs exceeding 131,072 B (LIMITS.md row 2, animation.pose.bytes).",
+      "symbols": [
+        "speed/GraphEval",
+        "anim/GraphPoseReady",
+        "anim/ExportJoints",
+        "@anim/GraphEval.exportSlots",
+        "anim/PoseStackTop",
+        "@anim/PoseStackTop.depth",
+        "@anim/PoseStackTop.fields",
+        "anim/PoseStackInit",
+        "@anim/PoseStackInit.desc",
+        "@anim/PoseStackInit.free",
+        "@anim/PoseStackFreeHelper.vtable",
+        "@anim/PoseStackInit.alloc",
+        "@anim/PoseStackInit.capacity",
+        "@anim/PoseStackInit.fields",
+        "anim/PoseStackFreeHelper",
+        "anim/PoseWorkerEval",
+        "anim/PoseWorkerFree",
+        "anim/PoseSyncEval",
+        "anim/PoseSyncFree",
+        "anim/PoseInstanceDtorFree",
+        "@anim/TaskSystemPools",
+        "@anim/PoseWorkerCount.site",
+        "anim/PoseWorkerCount"
+      ],
+      "constants": [
+        "anim/pose.alloc",
+        "anim/pose.align",
+        "anim/pose.capacity",
+        "anim/stack.allocator",
+        "anim/stack.buffer",
+        "anim/stack.capacity",
+        "anim/stack.default_pose",
+        "anim/stack.depth",
+        "anim/stack.frame",
+        "anim/stack.joints",
+        "anim/stack.valid",
+        "anim/desc.default_pose",
+        "anim/desc.push_default",
+        "anim/dpose.joints",
+        "anim/alloc.free_vslot",
+        "anim/ts.pool0_count",
+        "anim/ts.pool1_count",
+        "anim/ts.pool2_count",
+        "anim/server.task_system"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/server.task_system": 120
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/server.task_system": 120
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/server.task_system": 120
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/server.task_system": 120
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/server.task_system": 120
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/server.task_system": 120
+            }
+          }
+        ]
+      }
+    }
+  }
+}

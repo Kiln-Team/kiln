@@ -62,8 +62,19 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # villager merge's lifecycle on the synthetic graphs, and PlayerAnimStates.Define's OnBoot states through the boot merge of the
 # synthetic player graph (gen_cases.py's synth4.bin).
 g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" \
-  "$here/test_service.cpp" "$here/../playback.cpp" "$here/../numbers.cpp" "${src[@]:1}" -o "$out/test_service"
+  "$here/test_service.cpp" "$here/../playback.cpp" "$here/../numbers.cpp" "$here/../pose_room.cpp" "${src[@]:1}" -o "$out/test_service"
 timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json" "$out/cases" "$out/posestack-cases"
+
+# Per-lane pose-stack pool (pose_room.cpp): canaries, allocator ownership, OOM refusal, re-entry, concurrent generation swaps (ASan+UBSan, TSan, and -O2 microbenchmark).
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" \
+  "$here/test_pose_room.cpp" "$here/../pose_room.cpp" -o "$out/test_pose_room" -pthread
+"$out/test_pose_room"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=thread "${inc[@]}" \
+  "$here/test_pose_room.cpp" "$here/../pose_room.cpp" -o "$out/test_pose_room_tsan" -pthread
+TSAN_OPTIONS=halt_on_error=1 "$out/test_pose_room_tsan" --concurrent
+g++ -std=c++20 -O2 -Wall -Wextra "${inc[@]}" \
+  "$here/test_pose_room.cpp" "$here/../pose_room.cpp" -o "$out/bench_pose_room" -pthread
+"$out/bench_pose_room" --bench
 
 # A pose's own numbers (numbers.cpp) through a copy of the game's animation step.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" -I"$here/platform" \
