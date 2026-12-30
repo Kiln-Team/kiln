@@ -727,6 +727,15 @@ void models_not_asked_for_go() {
     CHECK(loads.any());
     for (int i = 0; i < 3; ++i) step();
     CHECK(!loads.any() && game.held == 0 && !failed);
+    loads.bind(&game);
+    CHECK(!loads.want(guid(900)));
+    step();
+    CHECK(loads.want(guid(900)));
+    Models next;
+    loads.bind(&next);
+    CHECK(!loads.want(guid(900)));  // a new scene cannot borrow a previous manager's ready pointer
+    loads.drop(next);
+    CHECK(next.held == 0);
 }
 
 void selection_slots() {

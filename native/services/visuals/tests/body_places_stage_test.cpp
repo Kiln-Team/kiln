@@ -1222,12 +1222,15 @@ static void owner_gone() {
 
 static void preview_cleanup() {
     set_defs({{100, kPlaceA, kPartA}, {101, kPlaceB, kPartB}});
-    set_list(12, {{kPlaceA, 100}});
+    set_list(12, {{kPlaceA, 100}}, {g_top});
     g_scene.renderer = g_renderer.get();
     g_in_program = true;
     alignas(16) kpl::Transform transform{};
     kpl::PreviewFigure f;
     f.scene = &g_scene;
+    f.preview = &f;
+    f.handles[kHead] = head_of(1);
+    std::memcpy(f.models[kHead], g_head, 16);
     f.pose = g_renderer->make_pose();
     f.transform = &transform;
     f.list = 12;
@@ -1240,14 +1243,21 @@ static void preview_cleanup() {
     CHECK(kpl::preview_step(f, loads, &masks));
     CHECK(model_of(kPartA).refs == 1 && model_of(kPartB).refs == 1);
     g_scene_full = false;
+    CHECK(raised(head_of(1)) == std::vector<Guid>{g_top});
     // Device reset between Update and emptying the page. No live scene until the next update.
     kpl::preview_drop(f.preview, nullptr, loads);
     kpl::preview_drop(f.preview, &g_scene, loads);
     CHECK(!loads.any() && !kpl::preview_has());
+    CHECK(raised(head_of(1)).empty());
     CHECK(model_of(kPartA).refs == 0 && model_of(kPartB).refs == 0);
     CHECK(kpl::preview_step(f, loads, &masks));
     CHECK(kpl::preview_step(f, loads, &masks));
     CHECK(part_of(kPartA) && part_of(kPartA)->pose == f.pose);
+    std::vector<kpl::PreviewPlacedRef> placed;
+    kpl::preview_placed_drawn(&masks, g_scene.renderer, placed);
+    CHECK(placed.empty());
+    kpl::preview_placed_drawn(f.preview, g_scene.renderer, placed);
+    CHECK(placed.size() == 1 && placed.front().place == kPlaceA);
     // Managed fills the same list for another creator slot, then names the new
     // figure. An Update already in flight still belongs to the old slot.
     set_list(12, {{kPlaceB, 101}});

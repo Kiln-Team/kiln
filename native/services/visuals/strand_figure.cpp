@@ -790,7 +790,7 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
 
         // Placed parts drawn on this preview by body_places::preview_step (shares the same scene-local strand pose).
         std::vector<kpl::PreviewPlacedRef> placed;
-        kpl::preview_placed_drawn(renderer, placed);
+        kpl::preview_placed_drawn(ev.preview, renderer, placed);
         for (const kpl::PreviewPlacedRef& d : placed) {
             if (!d.handle) continue;
             const kpl::Guid model = kpl::Guid::of(d.model);

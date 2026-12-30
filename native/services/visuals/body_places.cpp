@@ -886,6 +886,8 @@ struct Preview {
     void* models = nullptr;
     uint32_t pose = 0;
     bool raised = false;     // a slot carries a region's shape
+    uint32_t handles[kSlots]{};
+    uint8_t models_raised[kSlots][16]{};
     bool failed = false;     // only cleanup may call the renderer after a preview fault
 };
 std::map<const void*, Preview>& g_previews = *new std::map<const void*, Preview>();
@@ -1138,11 +1140,11 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
         game.resolved = f.items.get();
         if (!game.models) return false;
+        loads.bind(game.models);
         if (p.renderer != game.renderer || p.models != game.models) {  // a new scene or device
             p.runner.world_gone([&](const void* model) {
                 if (p.models == game.models) game.release(model);
             });
-            if (p.models && p.models != game.models) loads.forget();
             p.renderer = game.renderer;
             p.models = game.models;
             p.pose = 0;
@@ -1203,9 +1205,14 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         p.pose = f.pose;
         if (kbr::regions_active() && (p.raised || !regions.empty())) {
             p.raised = false;
-            for (uint32_t s = 0; s < kSlots && !game.faulted; ++s)
-                if (f.handles[s])
-                    p.raised |= kbr::regions_apply(game.renderer, f.handles[s], f.models[s], regions, &game.faulted, &game.fault);
+            for (uint32_t s = 0; s < kSlots && !game.faulted; ++s) {
+                p.handles[s] = 0;
+                if (f.handles[s] && kbr::regions_apply(game.renderer, f.handles[s], f.models[s], regions, &game.faulted, &game.fault)) {
+                    p.raised = true;
+                    p.handles[s] = f.handles[s];
+                    std::memcpy(p.models_raised[s], f.models[s], 16);
+                }
+            }
         }
         if (game.faulted) {
             p.failed = true;
@@ -1226,32 +1233,38 @@ bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, boo
         game.in_world = false;
         game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
         game.models = game.renderer ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models)) : nullptr;
+        if (game.models) loads.bind(game.models);
+        else if (loads.any()) return false;
         if (it == g_previews.end()) {
             if (game.models) loads.drop(game, replacing);
-            else if (!loads.any()) loads.forget();
             return true;
         }
         Preview& p = it->second;
         // A temporary loss of the scene is not proof the manager is gone. Retain both sets of
         // references until another Update supplies a live renderer, as on a world change.
         if (p.models && !game.models) return false;
-        if (game.renderer && game.renderer == p.renderer && p.models == game.models) p.runner.drop_all(game);
-        else p.runner.world_gone([&](const void* model) {
+        if (game.renderer && game.renderer == p.renderer && p.models == game.models) {
+            p.runner.drop_all(game);
+            // The game can keep the slot instance for the next subject, including an unmodified one.
+            if (p.raised && kbr::regions_active())
+                for (uint32_t s = 0; s < kSlots && !game.faulted; ++s)
+                    if (p.handles[s])
+                        kbr::regions_apply(game.renderer, p.handles[s], p.models_raised[s], {}, &game.faulted, &game.fault);
+        } else p.runner.world_gone([&](const void* model) {
             if (p.models == game.models) game.release(model);
         });
-        if (game.models && (!p.models || game.models == p.models)) loads.drop(game, replacing);
-        else loads.forget();
+        if (game.models) loads.drop(game, replacing);
         p.plan.list.clear();
         p.version = 0;
         p.list = p.pose = 0;
         p.renderer = nullptr;
-        p.models = loads.any() ? game.models : nullptr;
+        p.models = nullptr;
         p.raised = false;
         if (game.faulted) {
             p.failed = true;
             g_preview_failed.store(true, std::memory_order_release);
             say_fault(faulted, game);
-        } else if (!p.models) {
+        } else {
             g_previews.erase(it);
         }
     }
@@ -1274,12 +1287,14 @@ void set_figure_strand_hooks(const FigureStrandHooks* hooks) {
     g_figure_strand_hooks = hooks ? *hooks : FigureStrandHooks{};
 }
 
-void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out) {
+void preview_placed_drawn(const void* preview, const void* renderer, std::vector<PreviewPlacedRef>& out) {
     out.clear();
     if (!renderer) return;
     std::lock_guard lock(g_stage_mu);
-    for (const auto& [_, p] : g_previews) {
-        if (p.failed || p.renderer != renderer) continue;
+    const auto it = g_previews.find(preview);
+    if (it == g_previews.end()) return;
+    const auto& p = it->second;
+    if (!p.failed && p.renderer == renderer) {
         const auto* drawn = p.runner.drawn_of(kPreviewCharacter);
         if (!drawn) return;
         out.reserve(drawn->size());

@@ -113,7 +113,7 @@ struct FigureStrandHooks {
     uint32_t (*preview_pose_for)(const void* scene, uint32_t set, uint32_t base_pose) = nullptr;
 };
 void set_figure_strand_hooks(const FigureStrandHooks* hooks);
-void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out);
+void preview_placed_drawn(const void* preview, const void* renderer, std::vector<PreviewPlacedRef>& out);
 void wake_stage();
 bool stage_healthy();
 bool layout_resolved();
