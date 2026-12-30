@@ -133,8 +133,6 @@ fn main() {
     // A WebView2 crash or GPU-fallback recovery waits for the previous launcher to finish before touching its locks or inboxes.
     #[cfg(windows)]
     kiln_launcher_lib::webproc::prepare();
-    #[cfg(windows)]
-    kiln_launcher_lib::render::prepare_restart();
     // One launcher per data folder: a launcher that runs comes forward, with this start's link or file, and this process
     // ends (instance.rs)
     let carries = nxm.is_some() || link.is_some() || file.is_some();

@@ -293,10 +293,14 @@ mod tests {
             f.write_all(format!("{me} {what}\n").as_bytes()).unwrap();
         };
         #[cfg(windows)]
-        if var(crate::webproc::WEBVIEW_RESTARTED).is_some() {
+        if var(crate::webproc::WEBVIEW_RESTARTED).is_some() || var(crate::render::RESTARTED).is_some() {
+            let gpu = var(crate::render::RESTARTED).is_some();
             say("waiting for previous launcher");
             crate::webproc::prepare();
             assert!(var(crate::webproc::WEBVIEW_RESTARTED).is_none());
+            assert!(var(crate::render::RESTARTED).is_none());
+            assert!(crate::webproc::is_replacement());
+            assert_eq!(crate::render::win_restarted(), gpu);
             say("restart ready");
         }
         folder::replace(Arc::new(folder::Folder::open(kiln_manage::paths::DataEnv { kiln_data_dir: Some(root.clone().into()), ..Default::default() })));
@@ -512,7 +516,18 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn webview_replacement_waits_for_the_old_launcher_before_taking_its_locks() {
-        let mut d = Desk::new("webview");
+        replacement_handoff("webview", crate::webproc::WEBVIEW_RESTARTED);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn webview_replacement_after_frame_stall_also_waits_and_consumes_its_guard() {
+        replacement_handoff("frame-stall", crate::render::RESTARTED);
+    }
+
+    #[cfg(windows)]
+    fn replacement_handoff(tag: &str, restart: &str) {
+        let mut d = Desk::new(tag);
         // A WebView2 restart is the same installed build, with the first start's migration already complete.
         let root = d.at.join("data");
         let marker = root.join(crate::snapshot::LAST_BUILD);
@@ -526,7 +541,7 @@ mod tests {
         d.does(first, "window ready");
         check_locks();
         let mut c = d.command(None);
-        let next = d.start(c.env(crate::webproc::WEBVIEW_RESTARTED, first.to_string()));
+        let next = d.start(c.env(restart, first.to_string()));
         d.does(next, "waiting for previous launcher");
         d.tell(first, "leave"); // cleanup holds the locks for another second
         d.does(next, "restart ready");

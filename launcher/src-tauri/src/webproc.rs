@@ -17,7 +17,7 @@
 //!     once (guarded by [`WEBVIEW_RESTARTED`] against a loop), NEVER while the backend has a running install, download,
 //!     cook, game start, data-folder move, or a server it started: then it shows the native fallback instead;
 //!   - Windows GPU / utility / frame / sandbox / plugin / unknown process exited: WebView2 recovers those by itself, so
-//!     only a log line is written;
+//!     Kiln logs the exit. A GPU exit also wakes the frame watch without triggering recovery itself;
 //! - **always close** (Linux and Windows, [`FORCES_CLOSE`]; macOS closes through Tauri as before): a close while the page
 //!   is dead quits at once; else the page has [`CLOSE_ANSWER_WITHIN`] to say it took the close (`app_close_seen`), a
 //!   second close before it answered quits at once, and a page that said it closes the window but did not quits too
@@ -1285,21 +1285,30 @@ mod windows {
     use ::windows::Win32::UI::WindowsAndMessaging::{IDNO, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW};
     use windows_core::{Interface, PCWSTR, PWSTR};
 
-    /// Set at startup when this process was launched by a previous start's `BrowserProcessExited` recovery.
-    static RESTARTED_FROM_CRASH: AtomicBool = AtomicBool::new(false);
+    /// One shared restart budget. Alternating browser crashes and GPU stalls must not bypass either guard.
+    static REPLACEMENT: AtomicBool = AtomicBool::new(false);
+
+    pub(crate) fn is_replacement() -> bool {
+        REPLACEMENT.load(Ordering::SeqCst)
+    }
     /// Ensures at most one native fallback dialog is open at a time.
     static FALLBACK_OPEN: AtomicBool = AtomicBool::new(false);
 
     /// Called from `main` before any thread exists: reads and clears [`WEBVIEW_RESTARTED`] so only this start sees
     /// the loop guard and child processes (games, servers, later update restarts) never inherit it.
     pub fn prepare() {
-        let Some(parent) = std::env::var_os(WEBVIEW_RESTARTED) else { return };
+        let crash = std::env::var_os(WEBVIEW_RESTARTED).filter(|v| !v.is_empty());
+        let gpu = std::env::var_os(crate::render::RESTARTED).filter(|v| !v.is_empty());
         // SAFETY: main calls this before starting threads.
-        unsafe { std::env::remove_var(WEBVIEW_RESTARTED) };
-        if parent.is_empty() {
-            return;
+        unsafe {
+            std::env::remove_var(WEBVIEW_RESTARTED);
+            std::env::remove_var(crate::render::RESTARTED);
         }
-        RESTARTED_FROM_CRASH.store(true, Ordering::SeqCst);
+        if gpu.is_some() {
+            crate::render::mark_win_restart();
+        }
+        let Some(parent) = crash.or(gpu) else { return };
+        REPLACEMENT.store(true, Ordering::SeqCst);
         // Keep the old instance and data-folder locks through RunEvent::Exit, including the final window save and
         // supervisor handoff. Never enter the normal "show the running launcher" path while it is still closing.
         if let Some(pid) = parent.to_str().and_then(|s| s.parse::<u32>().ok())
@@ -1528,22 +1537,17 @@ mod windows {
         (dead_or_quitting, updating, dialog_open)
     }
 
-    /// Atomically reserves process exit for a Windows GPU-fallback restart under the same `begin_alone` lock as
-    /// `BrowserProcessExited` restarts, rechecking tasks, writes, data-folder holds, installer handoff, and unsaved
-    /// changes (`allow_unsaved`: true only after explicit player confirmation on the native dialog).
-    pub(crate) fn reserve_gpu_fallback_exit(manual: bool, work: &RunningWork, allow_unsaved: bool) -> bool {
+    /// Reserve under the same task-table and lifecycle locks used by the crash path. A live
+    /// page never has a manual bypass for edits, tasks, writes, or supervised servers.
+    pub(crate) fn reserve_gpu_fallback_exit(work: &RunningWork) -> bool {
         crate::commands::app::begin_alone(|tasks| {
             let mut s = state();
-            if s.life.quitting || s.restarting || s.life.updating {
-                return false;
-            }
-            if !allow_unsaved && s.life.unsaved {
-                return false;
-            }
-            let blocked = if manual { work.blocks_manual_restart() } else { work.blocks_auto_restart() };
-            if blocked
-                || !tasks.is_empty()
+            if s.life.dead || s.life.quitting || s.restarting || s.life.updating || s.life.unsaved
+                || s.recovery.fallback || FALLBACK_OPEN.load(Ordering::SeqCst)
+                || is_replacement() || crate::render::win_gpu_requested()
+                || work.blocks_auto_restart() || !tasks.is_empty()
                 || crate::folder::current().hold() != crate::folder::Hold::Free
+                || crate::snapshot::startup::refusal().is_some()
                 || crate::state::in_flight() != 0
             {
                 return false;
@@ -1628,7 +1632,7 @@ mod windows {
         } else {
             String::new()
         };
-        let already_restarted = RESTARTED_FROM_CRASH.load(Ordering::SeqCst);
+        let already_restarted = is_replacement();
 
         let (line, action) = {
             let mut guard = state();
@@ -1879,7 +1883,7 @@ mod windows {
 pub use windows::{prepare, watch_window};
 #[cfg(windows)]
 pub(crate) use windows::{
-    abort_gpu_fallback_exit, current_running_work, exit_failsafe, lifecycle_flags, reserve_gpu_fallback_exit,
+    abort_gpu_fallback_exit, current_running_work, exit_failsafe, is_replacement, lifecycle_flags, reserve_gpu_fallback_exit,
 };
 
 #[cfg(test)]

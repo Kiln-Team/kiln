@@ -172,6 +172,19 @@ pub fn select_gpu_driver_signature(
     (!matched.is_empty()).then(|| matched.join(", "))
 }
 
+/// Validate the exact signature we write before treating a disk record as a Windows fallback.
+pub fn valid_driver_signature(raw: &str) -> bool {
+    raw.len() <= 256 && raw.split(", ").count() <= 4 && raw.split(", ").all(|entry| {
+        let version = if let Some((id, version)) = entry.split_once('=') {
+            if id.len() != 9 || !id.bytes().enumerate().all(|(i, b)| if i == 4 { b == b':' } else { b.is_ascii_hexdigit() }) {
+                return false;
+            }
+            version
+        } else { entry };
+        sanitize_driver_version(version).as_deref() == Some(version)
+    })
+}
+
 // ---------------------------------------------------------------- IPC contract & pure state machine
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -335,9 +348,9 @@ pub enum GpuFallback {
     AlreadySoftware,
     /// The user explicitly forced GPU drawing (`--gpu-render` or `KILN_LAUNCHER_RENDER=gpu`): log only.
     UserAskedGpu,
-    /// Safe to persist the version-tied marker and restart once without the GPU.
+    /// Safe to restart once. Only the replacement writes the marker after taking the data-folder lock.
     Restart,
-    /// Unsaved edits or active backend work forbid an automatic restart: persist marker and ask via native dialog.
+    /// Ask only about the next normal start. There is no immediate restart while work is active.
     Ask { unsaved: bool, work_desc: String },
 }
 
@@ -350,7 +363,7 @@ pub fn decide_gpu_fallback(
     unsaved: bool,
     work: &RunningWork,
 ) -> GpuFallback {
-    if page_dead_or_quitting || updating || dialog_open {
+    if choice.is_none() || page_dead_or_quitting || updating || work.updating || dialog_open {
         return GpuFallback::Nothing;
     }
     if already_restarted || choice.is_some_and(|c| c.mode == Mode::Software) {
@@ -452,18 +465,12 @@ pub fn says_after_nudge(resumed: bool, report: &FrameStallReport, probe: &WinPro
 }
 
 /// One `render:` log line for the GPU-fallback outcome.
-pub fn says_gpu_fallback(fb: &GpuFallback, marker_written: bool) -> String {
+pub fn says_gpu_fallback(fb: &GpuFallback) -> String {
     match fb {
         GpuFallback::Nothing => "GPU fallback skipped (exit, update, or dialog already active)".into(),
-        GpuFallback::AlreadySoftware => "already drawing without the GPU: not restarting again".into(),
-        GpuFallback::UserAskedGpu => "not falling back without the GPU: GPU drawing was explicitly requested".into(),
-        GpuFallback::Restart => {
-            if marker_written {
-                "remembered software mode for this WebView2 and GPU driver; restarting once without the GPU (--disable-gpu)".into()
-            } else {
-                "restarting once without the GPU (--disable-gpu; marker will be written once the data folder opens)".into()
-            }
-        }
+        GpuFallback::AlreadySoftware => "already restarted or drawing without the GPU, keeping this window".into(),
+        GpuFallback::UserAskedGpu => "GPU drawing was explicitly requested, keeping this window".into(),
+        GpuFallback::Restart => "restarting once without the GPU (--disable-gpu)".into(),
         GpuFallback::Ask { unsaved, work_desc } => {
             let mut reasons = Vec::new();
             if *unsaved {
@@ -473,8 +480,7 @@ pub fn says_gpu_fallback(fb: &GpuFallback, marker_written: bool) -> String {
                 reasons.push(work_desc.as_str());
             }
             let why = if reasons.is_empty() { "active work".into() } else { reasons.join("; ") };
-            let saved = if marker_written { "; next start will draw without the GPU" } else { "" };
-            format!("not restarting automatically ({why}): asking the player to restart without the GPU{saved}")
+            format!("keeping this window open ({why}), asking about the next start")
         }
     }
 }
@@ -484,9 +490,8 @@ pub fn says_gpu_fallback(fb: &GpuFallback, marker_written: bool) -> String {
 #[cfg(windows)]
 mod win_impl {
     use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
-    use tauri::{Emitter, Manager};
+    use tauri::Emitter;
     use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, POINT, RECT};
     use windows::Win32::System::Power::{
         DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING, PowerSettingRegisterNotification,
@@ -498,10 +503,6 @@ mod win_impl {
     use windows::Win32::Graphics::Gdi::{
         ClientToScreen, MonitorFromWindow, MONITOR_DEFAULTTONULL, EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_MIRRORING_DRIVER,
     };
-    use windows::Win32::UI::Controls::{
-        TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
-        TD_WARNING_ICON,
-    };
     use windows::Win32::UI::WindowsAndMessaging::{
         DEVICE_NOTIFY_CALLBACK, GetForegroundWindow, GetSystemMetrics, SM_REMOTESESSION,
         GetClientRect, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible,
@@ -512,7 +513,6 @@ mod win_impl {
     use windows_core::{BOOL, PCWSTR};
 
     static WATCH: Mutex<FrameWatch> = Mutex::new(FrameWatch::new());
-    static ASK_OPEN: AtomicBool = AtomicBool::new(false);
 
     fn log(msg: &str) {
         crate::commands::app::launcher_log("render", msg);
@@ -973,8 +973,7 @@ mod win_impl {
                     }
                     AfterNudgeStep::HiddenDuringCheck => StallAction::Skip,
                     AfterNudgeStep::Fallback => {
-                        log(&says_after_nudge(false, &report, &probe, "falling back without the GPU"));
-                        run_gpu_fallback(app);
+                        run_gpu_fallback(app, w, &report, &probe);
                         StallAction::Stop
                     }
                 }
@@ -991,180 +990,69 @@ mod win_impl {
 
     // ---- guarded one-shot --disable-gpu restart & native Windows question ----
 
-    fn persist_auto_marker() -> bool {
-        let why = "The launcher turned this on by itself: the window stopped drawing frames with GPU acceleration";
-        match crate::render::win_write_auto_marker(why) {
-            Ok(written) => written,
-            Err(e) => {
-                log(&format!("could not write software-render marker: {}", e.message));
-                false
-            }
-        }
-    }
-
-    fn run_gpu_fallback(app: &tauri::AppHandle) {
+    fn run_gpu_fallback(app: &tauri::AppHandle, w: &tauri::WebviewWindow, report: &FrameStallReport, probe: &WinProbe) {
         let work = crate::webproc::current_running_work();
-        let (dead_or_quitting, updating, webproc_dialog) = crate::webproc::lifecycle_flags();
-        let dialog_open = webproc_dialog || ASK_OPEN.load(Ordering::SeqCst);
-        let unsaved = crate::webproc::unsaved();
-        let fb = decide_gpu_fallback(
-            crate::render::choice(),
-            crate::render::win_restarted(),
-            dead_or_quitting,
-            updating,
-            dialog_open,
-            unsaved,
-            &work,
-        );
-        match &fb {
-            GpuFallback::Nothing => {}
-            GpuFallback::AlreadySoftware | GpuFallback::UserAskedGpu => {
-                log(&says_gpu_fallback(&fb, false));
-            }
-            GpuFallback::Restart => {
-                let written = persist_auto_marker();
-                log(&says_gpu_fallback(&fb, written));
-                let app = app.clone();
-                let _ = std::thread::Builder::new().name("kiln-gpu-restart".into()).spawn(move || {
-                    restart_without_gpu(&app, false, false, written);
-                });
-            }
-            GpuFallback::Ask { unsaved, work_desc } => {
-                let written = persist_auto_marker();
-                log(&says_gpu_fallback(&fb, written));
-                ask_restart_without_gpu(app, *unsaved, work_desc.clone(), written, None);
-            }
+        let (dead, updating, dialog) = crate::webproc::lifecycle_flags();
+        let fb = if crate::render::win_gpu_requested() {
+            GpuFallback::UserAskedGpu
+        } else {
+            decide_gpu_fallback(
+                crate::render::choice(), crate::webproc::is_replacement(), dead, updating, dialog,
+                crate::webproc::unsaved(), &work,
+            )
+        };
+        log(&says_after_nudge(false, report, probe, &says_gpu_fallback(&fb)));
+        // Commands already run on the blocking pool. Do not schedule another worker with a
+        // stale window or work snapshot. A queued hide, desktop switch or lock cancels this.
+        if !matches!(fb, GpuFallback::Restart | GpuFallback::Ask { .. })
+            || probe_window_and_webview(app, w).is_none_or(|p| p.is_hidden_or_covered())
+        {
+            return;
         }
-    }
-
-    fn restart_without_gpu(app: &tauri::AppHandle, manual: bool, allow_unsaved: bool, marker_written: bool) {
+        if let GpuFallback::Ask { unsaved, work_desc } = fb {
+            ask_about_next_start(unsaved, &work_desc);
+            return;
+        }
         let args = crate::webproc::restart_args(&std::env::args_os().skip(1).collect::<Vec<_>>());
-        let work = crate::webproc::current_running_work();
-        if !crate::webproc::reserve_gpu_fallback_exit(manual, &work, allow_unsaved) {
-            let (dead_or_quitting, updating, _) = crate::webproc::lifecycle_flags();
-            if dead_or_quitting || updating {
-                return;
-            }
-            let note = if manual {
-                Some("Kiln is still working. Wait for it to finish, then choose Restart without GPU again.".to_string())
-            } else {
-                None
-            };
-            log("the launcher has unsaved changes or active work. Asking the player before restarting without the GPU.");
-            ask_restart_without_gpu(app, crate::webproc::unsaved(), work.describe(), marker_written, note);
+        if !crate::webproc::reserve_gpu_fallback_exit(&crate::webproc::current_running_work()) {
+            log("launcher state changed during recovery, keeping the window open");
             return;
         }
         let child = std::env::current_exe().and_then(|exe| {
-            let mut cmd = std::process::Command::new(exe);
-            cmd.args(args).env(crate::render::RESTARTED, std::process::id().to_string());
-            cmd.spawn()
+            std::process::Command::new(exe).args(args)
+                .env(crate::render::RESTARTED, std::process::id().to_string()).spawn()
         });
         match child {
             Ok(_) => {
-                log("started the replacement launcher without the GPU. It will wait for this launcher to exit.");
                 crate::webproc::exit_failsafe();
                 app.exit(0);
             }
             Err(e) => {
                 crate::webproc::abort_gpu_fallback_exit();
                 log(&format!("PROBLEM: could not restart the launcher without the GPU ({:?}).", e.kind()));
-                ask_restart_without_gpu(
-                    app,
-                    crate::webproc::unsaved(),
-                    work.describe(),
-                    marker_written,
-                    Some("Could not restart the launcher automatically. Close and open Kiln again to draw without the GPU.".into()),
-                );
             }
         }
     }
 
-    fn ask_body(unsaved: bool, work_desc: &str, marker_written: bool, note: Option<&str>) -> String {
-        let mut parts = vec![
-            "The launcher's window stopped drawing with GPU acceleration, and nudging the window did not bring the picture back. \
-             Restarting without the GPU avoids this."
-                .to_string(),
-        ];
-        if unsaved {
-            parts.push("You have unsaved changes. Restarting now will discard them.".into());
-        }
-        if !work_desc.is_empty() {
-            parts.push(format!("Kiln currently has active work ({work_desc}), so it did not restart on its own."));
-        }
-        if marker_written {
-            parts.push("If you keep waiting, the next time you open Kiln it will start without the GPU automatically.".into());
-        }
-        if let Some(extra) = note
-            && !extra.is_empty()
-        {
-            parts.push(extra.to_string());
-        }
-        parts.join("\n\n")
-    }
-
-    fn ask_restart_without_gpu(
-        app: &tauri::AppHandle,
-        unsaved: bool,
-        work_desc: String,
-        marker_written: bool,
-        note: Option<String>,
-    ) {
-        if ASK_OPEN.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        let app = app.clone();
-        let spawn = std::thread::Builder::new().name("kiln-gpu-ask".into()).spawn(move || {
-            let body = ask_body(unsaved, &work_desc, marker_written, note.as_deref());
-            let restart = show_native_question("The launcher's window stopped drawing.", &body);
-            ASK_OPEN.store(false, Ordering::SeqCst);
-            if restart {
-                log("the player chose \"Restart without GPU\"");
-                restart_without_gpu(&app, true, true, marker_written);
-            } else {
-                log("the player chose \"Keep waiting\"");
-            }
-        });
-        if spawn.is_err() {
-            ASK_OPEN.store(false, Ordering::SeqCst);
-        }
-    }
-
-    /// Shows a native Windows question off the UI thread. Default button is always "Keep waiting" so an accidental
-    /// Enter never discards unsaved edits or interrupts running work.
-    fn show_native_question(instruction: &str, body: &str) -> bool {
-        const ID_RESTART: i32 = 200;
-        const ID_WAIT: i32 = 201;
-        let app_title_w = wide("Kiln Launcher");
-        let title_w = wide(instruction);
-        let body_w = wide(body);
-        let restart_w = wide("Restart without GPU");
-        let wait_w = wide("Keep waiting");
-        let buttons = [
-            TASKDIALOG_BUTTON { nButtonID: ID_RESTART, pszButtonText: PCWSTR(restart_w.as_ptr()) },
-            TASKDIALOG_BUTTON { nButtonID: ID_WAIT, pszButtonText: PCWSTR(wait_w.as_ptr()) },
-        ];
-        let mut cfg = TASKDIALOGCONFIG::default();
-        cfg.cbSize = core::mem::size_of::<TASKDIALOGCONFIG>() as u32;
-        cfg.hwndParent = HWND::default();
-        cfg.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION;
-        cfg.pszWindowTitle = PCWSTR(app_title_w.as_ptr());
-        cfg.Anonymous1 = TASKDIALOGCONFIG_0 { pszMainIcon: TD_WARNING_ICON };
-        cfg.pszMainInstruction = PCWSTR(title_w.as_ptr());
-        cfg.pszContent = PCWSTR(body_w.as_ptr());
-        cfg.cButtons = buttons.len() as u32;
-        cfg.pButtons = buttons.as_ptr();
-        cfg.nDefaultButton = ID_WAIT;
-        let mut clicked = 0i32;
-        // SAFETY: all wide buffers and `buttons` live across TaskDialogIndirect.
-        if unsafe { TaskDialogIndirect(&cfg, Some(&mut clicked), None, None) }.is_ok() {
-            return clicked == ID_RESTART;
-        }
-        let msg = wide(&format!("{instruction}\n\n{body}\n\nChoose Yes to restart without the GPU, or No to keep waiting."));
-        // SAFETY: both wide buffers are NUL-terminated and live across MessageBoxW.
-        let r = unsafe {
-            MessageBoxW(None, PCWSTR(msg.as_ptr()), PCWSTR(app_title_w.as_ptr()), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2)
+    /// A black page cannot display an in-page question. Even a Yes here never authorizes a
+    /// restart, discarding edits, or overriding a Settings change while the question was open.
+    fn ask_about_next_start(unsaved: bool, work: &str) {
+        let reason = if unsaved { "You have unsaved changes.".to_owned() } else { format!("Kiln is still working ({work}).") };
+        let title = wide("Kiln Launcher");
+        let body = wide(&format!(
+            "The window stopped drawing. {reason} Kiln will stay open.\n\nDraw without the GPU the next time you open Kiln?"
+        ));
+        // SAFETY: Both buffers live across MessageBoxW. No UI-thread wait or default Yes.
+        let answer = unsafe {
+            MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2)
         };
-        r == IDYES
+        if answer == IDYES && crate::webproc::lifecycle_flags() == (false, false, false) {
+            match crate::render::win_write_auto_marker("Windows GPU drawing stopped") {
+                Ok(true) => log("the player chose software drawing for the next start"),
+                Ok(false) => log("keeping the current drawing preference"),
+                Err(_) => log("could not remember software drawing for the next start"),
+            }
+        }
     }
 }
 
@@ -1357,6 +1245,9 @@ mod tests {
         let sw = Choice { mode: Mode::Software, why: Why::Restart, ignored: None };
         let idle = RunningWork::default();
 
+        assert_eq!(decide_gpu_fallback(None, false, false, false, false, false, &idle), GpuFallback::Nothing);
+        let updating = RunningWork { updating: true, ..Default::default() };
+        assert_eq!(decide_gpu_fallback(Some(&default_gpu), false, false, false, false, false, &updating), GpuFallback::Nothing);
         // Clean default GPU start: auto-restarts once
         assert_eq!(decide_gpu_fallback(Some(&default_gpu), false, false, false, false, false, &idle), GpuFallback::Restart);
         // Already restarted or already in software mode: never loops
@@ -1383,10 +1274,9 @@ mod tests {
             (RunningWork { game_starting: true, ..Default::default() }, "game starting"),
             (RunningWork { folder_held: true, ..Default::default() }, "data folder move"),
         ] {
-            assert_eq!(
-                decide_gpu_fallback(Some(&default_gpu), false, false, false, false, false, &work),
-                GpuFallback::Ask { unsaved: false, work_desc: expected.into() }
-            );
+            let fb = decide_gpu_fallback(Some(&default_gpu), false, false, false, false, false, &work);
+            assert_eq!(fb, GpuFallback::Ask { unsaved: false, work_desc: expected.into() });
+            assert!(!says_gpu_fallback(&fb).contains("Alice"));
         }
     }
 
