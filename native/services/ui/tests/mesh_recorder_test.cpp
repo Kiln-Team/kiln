@@ -26,12 +26,13 @@ struct Fake {
     unsigned starts{}, ends{}, binds{}, layouts{}, pipelines{}, images{}, uploads{}, sampled{}, read{}, freed{};
     bool inside{};
     uint64_t next_image{70};
+    bool motion{};
     std::string order;
     bool current(const Target&) { ++read; return fail != device; }
     Space space() { return {{reserve + spare + 128,0,0,16,spare}, 1, fail == pressure ? 130u : 131u, 130}; }
     bool preflight(uint64_t size) { return fail != preflight_ && chunk.room(size); }
     Word bindings(std::span<const Entry> e) {
-        assert(e.size() == 1 && e[0].type == 3 && e[0].stages == 2);
+        assert(e.size() == (motion ? 2 : 1) && e[0].type == 3 && e[0].stages == 2);
         if (fail == bindings_) return 0;
         ++binds; return 11;
     }
@@ -46,7 +47,8 @@ struct Fake {
     }
     size_t stride(Word v) { assert(v == 13); return fail == stride_ ? 255 : sizeof(Vertex); }
     Word pipeline(const Pipeline& p) {
-        assert(p.data[120] == 97 && p.data[96] == 13 && p.data[88] == 12 && p.data[124] == 5);
+        assert(p.data[120] == (motion ? 78 : 97) && p.data[96] == 13 && p.data[88] == 12 && p.data[124] == (motion ? 0 : 5));
+        assert(!p.data[106]); // no culling: turning clip space over also turns the triangles
         if (fail == pipeline_) return 0;
         ++pipelines; return 14;
     }
@@ -70,7 +72,7 @@ struct Fake {
     }
     uint64_t buffer(const Range& r) { assert(r.id == 15); return fail == buffer_ ? 0 : 16; }
     Word descriptor(Word b, Image i) { assert(b == 11); sampled = unsigned(i.id); return fail == descriptor_ ? 0 : 17; }
-    bool declare(Image i) { assert(!inside && i.id == sampled); order += 'D'; return fail != declare_; }
+    bool declare(Image i) { assert(!inside && (i.id == sampled || (motion && i.id == 5))); order += 'D'; return fail != declare_; }
     bool begin(Image i) { assert(i.id == 4 && !inside); if (fail == begin_) return false;
         order += 'B'; ++starts; return inside = true; }
     bool flush() { assert(inside); order += 'F'; return fail != flush_; }
@@ -206,6 +208,52 @@ void final_frame() {
     assert(!r.pending() && g.freed == 1);
     g.clean();
 }
+// kiln#528: a model stood upside down and moved against the look. The game's camera has y up (projection[5] = cot(fov/2)),
+// every pass starts with the viewport 0, 0, width, height, where clip y = -1 is the top row, and the game's own scene
+// programs turn y over just before they write the position.
+void upright() {
+    constexpr float cot = 1.5f, near = .1f, far = 1000;
+    auto t = target;
+    auto& p = t.camera.projection.v;
+    p.fill(0);
+    p[0] = cot * float(t.height) / float(t.width); p[5] = cot; p[11] = 1;
+    p[10] = -near / (far - near); p[14] = near * far / (far - near);
+    const auto row = [&](const Vertex& v) { return (v.clip[1] / v.clip[3] * .5f + .5f) * float(t.height); };
+    auto data = std::make_shared<Geometry>();
+    auto model = triangle(0,data);
+    // 1 m above the look, on it and 1 m below it, all 5 m ahead
+    data->vertices = {{{0,1,5,1},{0,0},{1,1,1,1}},{{1,0,5,1},{1,0},{1,1,1,1}},{{0,-1,5,1},{0,1},{1,1,1,1}}};
+    data->indices = {0,1,2};
+    const auto drawn = [&](const Target& to) {
+        Fake g;
+        g.motion = to.pass == Pass::motion;
+        Recorder r;
+        Draw d(1,1,1,0,model);
+        assert(r.record(g,d,to,stock) == Reason::ready);
+        std::array<Vertex,3> out{};
+        std::memcpy(out.data(),g.memory,sizeof out);
+        r.closing(g,3,1,2);
+        g.clean();
+        return out;
+    };
+    const auto level = drawn(t);
+    const float high = row(level[0]), middle = row(level[1]), low = row(level[2]);
+    std::printf("mesh: 1 m above, on and below the look: rows %.0f, %.0f and %.0f of %u\n",high,middle,low,t.height);
+    assert(std::abs(high - 252) < .01f && std::abs(middle - 360) < .01f && std::abs(low - 468) < .01f);
+    // The look goes up by 0.1: what stands in the world goes down on the screen.
+    auto up = t;
+    auto& v = up.camera.view.v;
+    v[5] = v[10] = std::cos(.1f); v[6] = std::sin(.1f); v[9] = -v[6];
+    assert(row(drawn(up)[1]) > middle + 50);
+    // Nothing moved: mesh.frag's velocity (previous minus current, both from the top left) is 0. The previous position stays y up.
+    auto still = t;
+    still.pass = Pass::motion; still.format = 78; still.depth = {3,5}; still.previous = still.camera;
+    for (const auto& m : drawn(still)) {
+        const float x = m.tint[0] / m.tint[2] * .5f + .5f, y = m.tint[1] / m.tint[2] * -.5f + .5f;
+        assert(std::abs(x - (m.clip[0] / m.clip[3] * .5f + .5f)) < 1e-5f && std::abs(y - row(m) / float(t.height)) < 1e-5f);
+    }
+    std::puts("mesh: models stand upright, move with the world and keep still in the motion picture");
+}
 void replacement() {
     Fake g;
     Recorder r;
@@ -224,7 +272,9 @@ void replacement() {
         assert(g.out[16]==56 && g.out[18]==7 && g.out[24]==12 && g.out[32]==17 && g.out[64]==1);
         assert(g.out[72]==32 && g.out[74]==9 && g.out[80]==16 && g.out[88]==128 && g.out[96]==120);
         assert(g.out[104]==24 && g.out[106]==13 && g.out[108]==3 && g.out[112]==1);
-        assert(!std::memcmp(g.memory,&m->geometry->vertices[2],sizeof(Vertex)));
+        auto want = m->geometry->vertices[2];
+        want.clip[1] = -want.clip[1];
+        assert(!std::memcmp(g.memory,&want,sizeof want));
     };
     q.each(t.number,run);
     assert((ids==std::vector<unsigned>{71,72}));
@@ -250,6 +300,6 @@ void replacement() {
 }
 }
 int main() {
-    idle(); check_inputs(); faults(); replacement(); final_frame();
+    idle(); check_inputs(); upright(); faults(); replacement(); final_frame();
     std::puts("mesh: 128 byte draw, 18 failure sites, concurrent replacement, ordered owners and completion passed");
 }

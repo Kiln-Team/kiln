@@ -64,6 +64,7 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
         v.clip[2]=.5f;
         if (motion || depth) v.tint[3]=1;
         if (motion) { v.tint[0]=v.clip[0]+.25f; v.tint[1]=v.clip[1]; }
+        v.clip[1]=-v.clip[1]; // as Recorder::record hands it over, for the game's viewport 0, 0, width, height
     }
     std::memcpy(data,verts,sizeof verts);
     // Two columns, opaque red and green. The readback at 256 ends before this range.
@@ -141,8 +142,6 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     if (depth) { pipe.pDepthStencilState=&ds; bs.attachmentCount=0; }
     if (motion) {
         blend.blendEnable=VK_FALSE;
-        viewport.y=float(side);
-        viewport.height=-float(side);
     }
     VkPipeline pipeline{};
     OK(vkCreateGraphicsPipelines(d,VK_NULL_HANDLE,1,&pipe,nullptr,&pipeline));

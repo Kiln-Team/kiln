@@ -552,6 +552,10 @@ public:
                 v.tint[2] = old.clip[3];
             } else if (!material) for (unsigned j = 0; j < 3; ++j) v.tint[j] *= t.exposure;
             for (float c : v.tint) if (!std::isfinite(c)) return Reason::input;
+            // The camera has y up, but a pass starts with the viewport 0, 0, width, height: clip y = -1 is the top row. The
+            // game's own scene programs turn y over last (kiln#528). The previous position in the tint stays y up: mesh.frag
+            // turns that one itself.
+            v.clip[1] = -v.clip[1];
             // Depth and motion only ask whether the model covers a pixel. A picture of the world does, everywhere, but
             // the plain programs know nothing of the part used: they read its first texel.
             if (scene && !material) v.uv[0]=v.uv[1]=0;
