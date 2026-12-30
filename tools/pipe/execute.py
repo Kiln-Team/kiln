@@ -939,6 +939,7 @@ class Engine:
     def _bring_step_images(self, step):
         """Prepare container images declared in step.images BEFORE limit_s starts counting, using the engine's own environment
         (so shared cache helper, trust file, and PIPE_TRUST apply, and failures are INFRA rather than FAIL/UNSURE)."""
+        ds = self._docker_slice() if "docker" in step.needs else ""
         prepared = getattr(self, "_prepared_images", None)
         if prepared is None:
             prepared = self._prepared_images = set()
@@ -958,11 +959,9 @@ class Engine:
                     raise infra(f"preparing container image {img}: {cmd[0]} is not in the checkout")
                 env = dict(os.environ)
                 env.setdefault("KILN_IMAGE_SESSION_TRUST", f"{self.run.path}/trusted-images.txt")
-                if "docker" in step.needs:
-                    ds = self._docker_slice()
-                    if ds:
-                        env["PATH"] = f"{HERE}/shims:{env.get('PATH', '/usr/bin:/bin')}"
-                        env["PIPE_DOCKER_SLICE"] = ds
+                if ds:
+                    env["PATH"] = f"{HERE}/shims:{env.get('PATH', '/usr/bin:/bin')}"
+                    env["PIPE_DOCKER_SLICE"] = ds
                 r = subprocess.run([script, *cmd[1:]], cwd=f"{self.run.path}/src", env=env,
                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
                 if r.returncode != 0:
