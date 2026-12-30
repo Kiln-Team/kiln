@@ -441,6 +441,9 @@ enum: Pass, Allow, Deny
 - `static Phase { get; } -> ServerPhase` — Where the server is in its life now.
 - `static StartedAtStep { get; } -> ulong` — Server-world step at which `ServerStartedEvent` fired (0 before).
 
+## Limits `1.0.0` — Observational queries for the room left in Kiln's tracked game and framework limits.
+- `static GetRoom(string name, CapacityWorldKind? world = null) -> CapacityQueryResult` — Reads a consistent snapshot of the room left in the limit named by `name`.
+
 ## Logger — Writes to `kiln/logs/kiln.log`, tagged with the mod's id.
 - `Debug(string message) -> void` — Writes a `LogLevel.Debug` line.
 - `Error(Exception e, string message) -> void` — Writes an `LogLevel.Error` line: the message, then the exception (its type, message and stack).

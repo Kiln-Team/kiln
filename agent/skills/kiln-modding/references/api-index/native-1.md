@@ -232,7 +232,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_body_physics.h `KilnBodyPhysicsApi.clear_owner` @16 `0.2.68` — Removes every row owned by 'owner' in both scopes.
 
 ## services/kiln_bone_layer.h — service `kiln.internal.bone_layer`
-### KilnBoneLayerApi — 72 bytes
+### KilnBoneLayerApi — 80 bytes
 - kiln_bone_layer.h `KilnBoneLayerApi.clips` @8 `0.2.79` — The clips of all loaded mods.
 - kiln_bone_layer.h `KilnBoneLayerApi.playing` @16 `0.2.79` — The clips one character plays.
 - kiln_bone_layer.h `KilnBoneLayerApi.turns` @24 `0.2.79` — The bones turned by code on one character.
@@ -241,6 +241,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_bone_layer.h `KilnBoneLayerApi.status` @48 `0.2.79`
 - kiln_bone_layer.h `KilnBoneLayerApi.silhouette` @56 `0.2.82` — Since 1.0.
 - kiln_bone_layer.h `KilnBoneLayerApi.preview` @64 `0.2.82` — Since 0.2.0-dev.33.42.
+- kiln_bone_layer.h `KilnBoneLayerApi.preview_slot` @72 `1.0.0` — Since 0.2.0-dev.33.45.
 
 ## services/kiln_boot.h — service `kiln.boot`
 ### KilnBootApiV1 — 104 bytes
@@ -321,7 +322,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_caps.h `KilnCapsApi.generation` @56 `0.2.1` — Counts the changes a reader can see, from 1.
 
 ## services/kiln_character_editor.h — service `kiln.character_editor`
-### KilnCharacterEditorApi — 160 bytes
+### KilnCharacterEditorApi — 168 bytes
 - kiln_character_editor.h `KilnCharacterEditorApi.status` @8 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.state` @16 `0.2.68`
 - kiln_character_editor.h `KilnCharacterEditorApi.set_tab` @24 `0.2.68`
@@ -341,6 +342,7 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_character_editor.h `KilnCharacterEditorApi.set_tab_order` @136 `0.2.83` — 0.2.0-dev.33.43: tab order (check header.size >= sizeof(KilnCharacterEditorApi)). set_tab_order: register...
 - kiln_character_editor.h `KilnCharacterEditorApi.remove_tab_order` @144 `0.2.83`
 - kiln_character_editor.h `KilnCharacterEditorApi.get_tab_order` @152 `0.2.83`
+- kiln_character_editor.h `KilnCharacterEditorApi.get_slots` @160 `1.0.0` — 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check...
 
 ## services/kiln_chat.h — service `kiln.chat`
 ### KilnChatApi — 160 bytes

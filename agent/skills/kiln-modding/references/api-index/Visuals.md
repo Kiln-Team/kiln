@@ -234,6 +234,9 @@ enum: Unknown, Skin, Hair, Eyes, EyeBrows, Beard
 - `static Of(Guid color) -> CharacterColorRef` — The id the game gives the colour preset with this GUID.
 - `Value { get; init; } -> uint` — The id; 0 is none.
 
+## CharacterDisplayPlace `1.0.0` — Where the game is about to draw a character outside a world (`CharacterLookDisplayingEvent.Place`).
+enum: CharacterList
+
 ## CharacterEditor `1.0.0` — Hooks, 3D draft preview, and native UI tabs inside the game's character creator and in-game barber (client-only).
 - `static Available { get; } -> bool` — True on a game client when character editor lifecycle hooks are active.
 - `static CanOpen { get; } -> bool` — True on a game client when `CharacterEditor.Open` can ask the game for its barber screen...
@@ -373,6 +376,13 @@ enum: Body, Skin, Hair, HairColor, Beard, BeardColor, Eyes, EyeBrows, Voice, Nam
 - `Look { get; set; } -> CharacterLook` — The look the character gets.
 - `Old { get; } -> CharacterLook?` — The look before the change (with the overlay); null at a player's first `LookChangeSource.Join` (not when the...
 - `Source { get; } -> LookChangeSource` — What is changing the look.
+
+## CharacterLookDisplayingEvent `1.0.0` — A character is about to be drawn outside a world (for example in the main menu's character list).
+- `CharacterId { get; } -> Guid` — The character's unique identifier from its save slot.
+- `DisplayName { get; } -> string` — A short description, never empty: the place and the look.
+- `Look { get; set; } -> CharacterLook` — The look Kiln is about to draw (the save slot's look with any saved or cached look layer applied).
+- `Place { get; } -> CharacterDisplayPlace` — Where the character is being drawn.
+- `TryGetCarried<T>(string key, out T? value) -> bool` — Reads a copy of the calling mod's `Carried` value from this character's local file as it was when the event was raised.
 
 ## CharacterPresetInfo `1.0.0` — One of the game's character presets: the body parts it draws and the voice, styles and colours the creator gives a character made from it.
 - `Base { get; } -> CharacterPresetRef` — The game's preset the game's bytes keep for a mod's preset: what players without Kiln, and the game itself, draw the...
