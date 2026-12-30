@@ -601,7 +601,7 @@
         {
           "symbol": "caps/VfxInitResources",
           "mode": "observe",
-          "at": "native/services/vfx/effect_room_runtime.cpp#install_init_hook_locked"
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_init_hook"
         }
       ],
       "writes": [
@@ -643,17 +643,17 @@
         {
           "symbol": "vfx/GpuBufferCreate",
           "mode": "steer",
-          "at": "native/services/vfx/effect_room_runtime.cpp#install_curve_guards_locked"
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_curve_guards"
         },
         {
           "symbol": "vfx/OffsetAllocatorInit",
           "mode": "steer",
-          "at": "native/services/vfx/effect_room_runtime.cpp#install_curve_guards_locked"
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_curve_guards"
         },
         {
           "symbol": "caps/VfxInitResources",
           "mode": "observe",
-          "at": "native/services/vfx/effect_room_runtime.cpp#install_init_hook_locked"
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_init_hook"
         }
       ],
       "writes": [
