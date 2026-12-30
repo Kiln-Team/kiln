@@ -22,6 +22,8 @@
 #include "character_editor.h"
 #include "character_editor_core.h"
 #include "tile_picture.h"
+#include "creator_options.h"
+#include "creator_options_core.h"
 #include "game_functions/characters.g.h"
 #include "game_functions/preview.g.h"
 #include "game_functions/save.g.h"
@@ -1139,18 +1141,66 @@ void sync_vanilla_selections_from_draft(void* state_ptr, const SmallArrayHeader*
 
     const auto tabs_base = reinterpret_cast<uintptr_t>(tabs_hdr->data);
     const auto sel_base = reinterpret_cast<uintptr_t>(sel_hdr.data);
+    const auto rd_u32 = [](uintptr_t addr, uint32_t* out) -> bool { return out && rd(addr, *out); };
     for (uint32_t ti = 0; ti < 9 && ti < tabs_hdr->count; ++ti) {
         const uintptr_t tab_addr = tabs_base + static_cast<uintptr_t>(ti) * static_cast<uintptr_t>(g_l.tab_stride);
         SmallArrayHeader opt_hdr{};
         if (!rd(tab_addr + kTabOptionsOff, opt_hdr) || !opt_hdr.data || opt_hdr.count > opt_hdr.cap) continue;
-        const uint64_t opt_count = std::min<uint64_t>(opt_hdr.count, kTabOptionsInlineCap);
-        const auto opts_base = reinterpret_cast<uintptr_t>(opt_hdr.data);
-        for (uint64_t oi = 0; oi < opt_count; ++oi) {
-            uint32_t id = 0;
-            if (rd(opts_base + static_cast<uintptr_t>(oi) * kTabOptionStride + kTabOptionIdOff, id) && id == want_by_tab[ti]) {
-                wr(sel_base + static_cast<uintptr_t>(ti) * sizeof(uint64_t), oi);
-                break;
-            }
+        const creatoropts::OptionSpan span{reinterpret_cast<uintptr_t>(opt_hdr.data), opt_hdr.count, opt_hdr.cap};
+        const uint64_t oi =
+            creatoropts::find_option_by_id(span, kTabOptionStride, kTabOptionIdOff, want_by_tab[ti], rd_u32);
+        if (oi < span.count) wr(sel_base + static_cast<uintptr_t>(ti) * sizeof(uint64_t), oi);
+    }
+}
+
+// Rebinds any vanilla tab selection whose index fell past the current frame's option count (for example after an
+// expanded list shrank or a mod unloaded). CommitSelections reads Tab 0 options.data[selected[0]] without a bounds
+// check, so keeping every vanilla selection in range before grid/commit prevents out-of-bounds reads.
+void reconcile_vanilla_selections_on_shrink(void* state_ptr) {
+    if (!state_ptr || !t_page.draft || !t_page.tabs_data || !t_page.tab_count) return;
+    const auto st = reinterpret_cast<uintptr_t>(state_ptr);
+    SmallArrayHeader sel_hdr{};
+    if (!rd(st, sel_hdr) || !sel_hdr.data || sel_hdr.count > sel_hdr.cap || sel_hdr.count < kVanillaTabCount) return;
+    uint8_t draft_b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
+    if (!seh_read(draft_b, reinterpret_cast<uintptr_t>(t_page.draft) + static_cast<uintptr_t>(g_l.draft_shown),
+                  sizeof(draft_b)))
+        return;
+
+    const auto read_u32_le = [](const uint8_t* p) {
+        uint32_t v = 0;
+        std::memcpy(&v, p, 4);
+        return v;
+    };
+    const uint32_t want_by_tab[9] = {
+        read_u32_le(draft_b + kSetupPresetOff),      // 0 BodyType
+        read_u32_le(draft_b + kSetupSkinColorOff),   // 1 Skin
+        read_u32_le(draft_b + kSetupHairOff),        // 2 Hair
+        read_u32_le(draft_b + kSetupHairColorOff),   // 3 HairColor
+        read_u32_le(draft_b + kSetupBeardOff),       // 4 Beard
+        read_u32_le(draft_b + kSetupBeardColorOff),  // 5 BeardColor
+        read_u32_le(draft_b + kSetupEyeColorOff),    // 6 Eye
+        read_u32_le(draft_b + kSetupEyeBrowColorOff),// 7 EyeBrow
+        read_u32_le(draft_b + kSetupVoiceOff),       // 8 Voice
+    };
+
+    uint64_t cur_tab = UINT64_MAX;
+    (void)rd(st + static_cast<uintptr_t>(g_l.page_current_tab), cur_tab);
+    const auto sel_base = reinterpret_cast<uintptr_t>(sel_hdr.data);
+    const auto rd_u32 = [](uintptr_t addr, uint32_t* out) -> bool { return out && rd(addr, *out); };
+    for (uint32_t ti = 0; ti < 9 && ti < t_page.tab_count; ++ti) {
+        const uintptr_t tab_addr =
+            t_page.tabs_data + static_cast<uintptr_t>(ti) * static_cast<uintptr_t>(g_l.tab_stride);
+        SmallArrayHeader opt_hdr{};
+        if (!rd(tab_addr + kTabOptionsOff, opt_hdr) || !opt_hdr.data || opt_hdr.count == 0) continue;
+        uint64_t cur_sel = 0;
+        if (!rd(sel_base + static_cast<uintptr_t>(ti) * sizeof(uint64_t), cur_sel)) continue;
+        if (cur_sel < opt_hdr.count) continue;
+        const creatoropts::OptionSpan span{reinterpret_cast<uintptr_t>(opt_hdr.data), opt_hdr.count, opt_hdr.cap};
+        uint64_t next_sel = cur_sel;
+        if (creatoropts::reconcile_selection_on_shrink(span, kTabOptionStride, kTabOptionIdOff, cur_sel,
+                                                       want_by_tab[ti], rd_u32, &next_sel)) {
+            wr(sel_base + static_cast<uintptr_t>(ti) * sizeof(uint64_t), next_sel);
+            if (cur_tab == ti && g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
         }
     }
 }
@@ -1379,6 +1429,9 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     // Now that the page's draft is the one the pick or the Reset left.
     if (t_page.reset_pick) g_core.push_pick(KILN_CHAR_EDITOR_EV_RESET, 0, t_page.reset_pick);
     if (g_tiles && g_tiles->picked) g_core.push_pick(KILN_CHAR_EDITOR_EV_PRESET, g_tiles->key, g_tiles->pick);
+    uint8_t page_finished = 0;
+    if (ev.resultOut && rd(reinterpret_cast<uintptr_t>(ev.resultOut), page_finished) && page_finished != 0)
+        creatoropts::on_menu_ended();
 }
 
 void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
@@ -1391,7 +1444,25 @@ void hk_build_tabs_after(gf::ui::buildCustomizationTabs::AfterEvent& ev) {
     // Recorded even when Kiln appends nothing (faulted, no mod tabs): the tab bar hook moves a stale Kiln index back.
     t_page.tabs_data = reinterpret_cast<uintptr_t>(hdr.data);
     t_page.tab_count = hdr.count;
-    if (g_tiles && g_tiles->on) g_tiles->page.append(t_page.tabs_data, hdr.count, g_core.presets().list());
+    if (g_tiles && g_tiles->on) {
+        const auto grow_cb = [](uintptr_t arr, uint64_t min_cap, void*) -> bool {
+            return creatoropts::grow_option_list(arr, min_cap);
+        };
+        g_tiles->page.append(t_page.tabs_data, hdr.count, g_core.presets().list(),
+                             creatoropts::active() ? +grow_cb : nullptr, nullptr);
+    }
+    if (creatoropts::active() && g_l.tab_stride > 0) {
+        uint64_t peak_opts = 0, peak_cap = kTabOptionsInlineCap;
+        for (uint64_t ti = 0; ti < hdr.count && ti < kVanillaTabCount; ++ti) {
+            SmallArrayHeader opt{};
+            const uintptr_t tab_addr = t_page.tabs_data + static_cast<uintptr_t>(ti) * static_cast<uintptr_t>(g_l.tab_stride);
+            if (rd(tab_addr + kTabOptionsOff, opt) && opt.count <= opt.cap && opt.cap <= creatoropts::kMaxOptionsCapacity) {
+                if (opt.count > peak_opts) peak_opts = opt.count;
+                if (opt.cap > peak_cap) peak_cap = opt.cap;
+            }
+        }
+        creatoropts::observe_tab_peak(peak_opts, peak_cap);
+    }
     if (g_native_faulted.load(std::memory_order_relaxed) || hdr.count != kVanillaTabCount || hdr.cap < kMaxInlineTabs)
         return;
 
@@ -1520,6 +1591,7 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
     if (!t_page.has_custom_layout) t_page.tab_slots.clear();
     select_page_before_bar(ev.state);
     sync_page_to_draft(ev.state);
+    reconcile_vanilla_selections_on_shrink(ev.state);
     if (g_tiles && g_tiles->on)
         g_tiles->page.before_grid(reinterpret_cast<uintptr_t>(ev.state), reinterpret_cast<uintptr_t>(t_page.draft),
                                   g_core.presets().marked());

@@ -397,6 +397,25 @@ void room() {
         g.selected[0] = now;
         CHECK(q.after_grid(reinterpret_cast<uintptr_t>(g.draft), 1000).refused && g.selected[0] == 3);
     }
+
+    // Heap-backed expanded Tab 0 (> 64 options) accepts mod tiles cleanly without tripping the inline guard.
+    Game expanded;
+    expanded.build_tabs();
+    std::vector<uint8_t> heap_opts(128 * 0x38, 0);
+    for (size_t i = 0; i < 70; ++i) {
+        const uint32_t id = i < kPresets ? preset_id(i) : (0x90000000u + static_cast<uint32_t>(i));
+        Game::put(heap_opts.data() + i * 0x38 + 0x18, id);
+        heap_opts[i * 0x38 + 0x2c] = 1;
+    }
+    Game::put(expanded.tab(0) + 0x20, uint64_t{reinterpret_cast<uintptr_t>(heap_opts.data())});
+    Game::put(expanded.tab(0) + 0x28, uint64_t{70});
+    Game::put(expanded.tab(0) + 0x30, uint64_t{128});
+    PresetPage ep{Mem{&mem_read, &mem_write}, kLayout};
+    ep.begin();
+    std::vector<PresetTile> extra;
+    for (uint32_t i = 0; i < 10; ++i) extra.push_back({0xA1A2000000000000ull + i, preset_id(3), 0u, 0, "Expanded"});
+    CHECK(ep.append(reinterpret_cast<uintptr_t>(expanded.tabs), kTabs, extra) == 10);
+    CHECK(expanded.count(0) == 80 && ep.count() == 80 && ep.tile(79)->key == extra[9].key);
 }
 
 // Everything at once, in any order.

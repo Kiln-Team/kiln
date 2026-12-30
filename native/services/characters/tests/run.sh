@@ -15,6 +15,8 @@ python3 -I "$here/character_editor_sigdb_test.py"
 python3 -I "$here/character_editor_ui_sigdb_test.py"
 # Hair and beard colour gradient room anchors (body.gradients, LIMITS.md row 3; all 7 clients + 6 servers when present).
 python3 -I "$here/gradient_room_sigdb_test.py"
+# Creator and barber option-list room anchors (creator.options, LIMITS.md row 4; all 7 clients + 6 servers when present).
+python3 -I "$here/creator_options_sigdb_test.py"
 flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all)
 g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/server_transport_test.cpp" "$here/../server_transport.cpp" -o "$out/transport"
 # kiln::RawHook intentionally retains each continuation until process exit (kiln_hook.hpp).
@@ -34,3 +36,6 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -fno-sani
 # Dynamic colour gradient room host tests under ASan/UBSan (wired to real LimitsEngine).
 g++ "${flags[@]}" -isystem "$here/../../../core/abi" -I"$here/../../../core/src" "$here/gradient_room_test.cpp" -o "$out/gradient_room"
 "$out/gradient_room"
+# Dynamic creator/barber option-list room host tests under ASan/UBSan (wired to real LimitsEngine).
+g++ "${flags[@]}" -isystem "$here/../../../core/abi" -I"$here/../../../core/src" "$here/creator_options_test.cpp" -o "$out/creator_options"
+"$out/creator_options"

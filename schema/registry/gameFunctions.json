@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.66",
+  "version": "0.1.67",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -27223,6 +27223,39 @@
         }
       ],
       "returns": "void"
+    },
+    {
+      "id": "ui.optionArrayResize",
+      "displayName": "Customization Option Array Resize",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/OptionArrayResize",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "override"
+      ],
+      "capability": "ui.creator_options",
+      "doc": "Changes the capacity of a creator or barber tab's embedded BaseDynamicArray<Option56, 64>; Kiln supplies a pooled tagged allocator when growing past 64 options and returns false cleanly on refusal or OOM.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8"
     }
   ]
 }

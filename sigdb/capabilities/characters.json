@@ -293,6 +293,63 @@
       ],
       "confidence": "checked",
       "note": "Client-only local render table sizing (LIMITS.md row 3). Queries kiln.internal.limits when available and keeps the stock 32-colour map if absent or refusing. Never alters CharacterSetup, saves, or network traffic."
+    },
+    "ui.creator_options": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.creator_options"
+        ],
+        "constants": [
+          "ui/optarr.cap",
+          "ui/optarr.alloc",
+          "ui/optarr.room",
+          "ui/optarr.room8",
+          "ui/optarr.buf",
+          "ui/optarr.stride",
+          "ui/optarr.alloc_slot",
+          "ui/optarr.free_slot"
+        ],
+        "capabilities": [
+          "kiln.gate.functions"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/OptionArrayResize",
+          "mode": "steer",
+          "at": "native/services/characters/creator_options.cpp#initialize"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Install Kiln's pooled tagged allocator on creator and barber BaseDynamicArray<Option56, 64> lists growing past 64 options after pre-warming paired temp+copy buffers and kiln.internal.limits admission, returning false cleanly before mutation on refusal or OOM.",
+          "via": [
+            "ui/OptionArrayResize"
+          ],
+          "constants": [
+            "ui/optarr.cap",
+            "ui/optarr.alloc",
+            "ui/optarr.room",
+            "ui/optarr.buf",
+            "ui/optarr.stride",
+            "ui/optarr.alloc_slot",
+            "ui/optarr.free_slot"
+          ],
+          "at": "native/services/characters/creator_options.cpp#hk_option_array_resize"
+        }
+      ],
+      "evidence": [
+        "native/services/characters/creator_options.cpp#initialize",
+        "native/services/characters/creator_options_core.h#OptionsController"
+      ],
+      "confidence": "checked",
+      "note": "Client-only local UI list growth (LIMITS.md row 4). Queries kiln.internal.limits when available and keeps the stock 64-option tabs if absent or refusing. Never changes CharacterSetup, saves, or barber commands."
     }
   }
 }
