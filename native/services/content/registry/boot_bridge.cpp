@@ -1047,10 +1047,6 @@ size_t write_slider_steps(const KilnAssetKey& key, const std::string& type_name,
     std::string longest;
     const auto slider = std::find_if(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return f.field.registry == "difficultyUi"; });
     for (const std::string_view name : kVerifiedFields) {
-        if (slider == rb.fields.end() || !slider->reg) {
-            need.external_unknown = true;
-            break;
-        }
         const auto row = slider->reg->rows.find(std::string(name));
         json steps;
         std::string why;
