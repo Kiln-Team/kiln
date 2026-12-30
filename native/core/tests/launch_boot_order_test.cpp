@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -55,6 +56,7 @@ bool g_throw_other = false;   // throw something that is no std::exception
 bool g_profile_seen = false;  // allow_profile of the last chain call
 bool g_error_log_fails = false;
 bool g_native_never = false;  // kiln.json native.policy never
+bool g_takes_shroudforge = false;  // the last chain call was told that run_late takes ShroudForge's own loader
 
 void maybe_throw(const char* at) {
     if (g_throw_at != at) return;
@@ -91,7 +93,12 @@ LPWSTR* CommandLineToArgvW(const wchar_t*, int* count) {
 }
 void LocalFree(LPWSTR*) {}
 inline DWORD GetCurrentProcessId() { return 1; }
-inline int SetEnvironmentVariableW(const wchar_t*, const wchar_t*) { return 1; }  // boot.cpp drops EMF's handoff when it ends
+std::map<std::wstring, std::wstring> environment;  // boot.cpp's handoffs (EMF's loader, ShroudForge's own loader)
+inline int SetEnvironmentVariableW(const wchar_t* name, const wchar_t* value) {
+    if (value) environment[name] = value;
+    else environment.erase(name);
+    return 1;
+}
 
 namespace kiln {
 enum class BuildPolicy { Ask, VerifiedOnly, Any };
@@ -362,6 +369,19 @@ size_t count(const std::string& what) {
 void KILN_CALL record_chain(bool allow_mods, bool allow_profile) {
     calls.push_back(allow_mods ? "chain allowed" : "chain skipped");
     g_profile_seen = allow_profile;
+    g_takes_shroudforge = environment.count(kShroudforgeLateVar) == 1;
+}
+// ShroudForge's own loader (boot_with_chain.h): the proxy is told that the core loads it late, only while it is asked,
+// and whatever became of the boot, the late phase comes after the chain; its handoff never outlives the boot.
+void check_shroudforge(const std::string& name) {
+    check(g_takes_shroudforge && !environment.count(kShroudforgeLateVar), name + ": the proxy leaves ShroudForge's own loader to the core");
+    size_t chain = calls.size(), late = calls.size();
+    for (size_t i = 0; i < calls.size(); ++i) {
+        if (calls[i] == "chain allowed" || calls[i] == "chain skipped") chain = i;
+        if (calls[i].rfind("chain [late]", 0) == 0) late = i;
+    }
+    check(chain < late && late < calls.size(), name + ": the late phase runs after the chain");
+    check(!environment.count(kShroudforgeLoaderVar), name + ": the handoff is gone when the game starts");
 }
 void reset(bool image_ok, bool verified, bool policy_any, bool kiln, bool ask, bool yes, bool server, bool no_mods,
            bool launcher = false) {
@@ -463,7 +483,8 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
     g_native_never = native_never;
     g_throw_at = stage;
     g_throw_other = other;
-    g_profile_seen = false;
+    g_profile_seen = g_takes_shroudforge = false;
+    environment[kShroudforgeLoaderVar] = L"left by log_proxy";
     KilnBootInfo info{};
     const KilnResult rc = kiln_boot_with_chain(&info, record_chain);
     std::string seen;
@@ -472,6 +493,7 @@ void run_failure(const char* stage, bool before, bool other = false, bool declin
     check(at("throw at " + std::string(stage)) < calls.size(), name + ": the stub threw: " + seen);
     check(count("chain allowed") + count("chain skipped") == 1, name + ": the chain is asked for exactly once: " + seen);
     check(at("progress failed") < calls.size(), name + ": progress.json says failed: " + seen);
+    check_shroudforge(name);
     check(count("modded worlds copied: safe-idle, failed, after a failure") == 1 &&
               at("boot failed") < at("modded worlds copied: safe-idle, failed, after a failure"),
           name + ": the worlds with mod content are copied after the error, before the game runs: " + seen);

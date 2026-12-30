@@ -30,7 +30,8 @@ void run_boot();
 // Hooks on: subscribes to the first world start (phase world). Hooks off: world mods become "skipped".
 void arm_world(bool hooks);
 
-// chain.ini [late] (dev.21): the chain entries the proxy checked but left to the core (KILN_CHAIN_LATE). run_late() loads them
+// chain.ini [late] (dev.21) and ShroudForge's own loader (dev.33.45, boot_with_chain.h): the chain entries the proxy
+// checked but left to the core (KILN_CHAIN_LATE). run_late() loads them
 // in the proxy's list order after Kiln's plugins, native boot mods and the managed host started (also in safe idle: they
 // are the player's own chain DLLs). A dllmain native mod whose DLL is late finishes loading here; a DLL whose native mod
 // is disabled, on the wrong side or refused by the policy is not loaded, and one that another loader started first is

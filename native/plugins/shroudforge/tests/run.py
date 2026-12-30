@@ -439,6 +439,11 @@ with tempfile.TemporaryDirectory(prefix='kiln-sf-fixtures-', dir=build.parent) a
     case('menu-helper-exited', extra_env=dict(client, KILN_SF_HELPER_EXIT='1'), helper=True, verify=menu_is('kiln'))
     case('menu-disabled', extra_env=dict(client, KILN_SF_MENU_OFF='1'), menu_off=True, verify=menu_is('off'))
     case('menu-self-hosted', extra_env=dict(client, KILN_SF_SELF_HOSTED='1'), self_hosted=True)
+    # kiln#517: its own loader beside Kiln (shroudforge-loader.dll in the chain) starts after Kiln, so it is no module yet:
+    # kiln-core's handoff (boot_with_chain.h kShroudforgeLoaderVar) keeps both of the adapter's steps out
+    chained = 'C:\\Game\\shroudforge-loader.dll'
+    for name, early in (('chained-own-loader', False), ('chained-own-loader-early', True)):
+        case(name, extra_env=dict(KILN_INTERNAL_SHROUDFORGE_LOADER=chained), self_hosted=True, early=early)
 
     # ---- 0.2.0-dev.33.17: ShroudForge's helpers start with the game's own rights (src/elevation.h; MrIngramm: "Modloader
     # window could not be started (error 740)" at every start). Kiln's two windows get an environment block with

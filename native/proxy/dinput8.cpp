@@ -40,6 +40,8 @@
 //      play-once mode=profile). A [late] line that names no entry loads nothing (proxy.log says so). An older proxy
 //      ignores the unknown section and loads the entry as before. shroudlink's client addon
 //      (shroudlink_shutdown + DirectInput8Create exports) is never deferred: its live-code scans must finish before Kiln hooks. A late DLL may patch the entry (step 4).
+//      ShroudForge's own loader (1.8.6 and newer, export ShroudforgeChainInfo) is always deferred like a [late] entry when the
+//      core asks for that (boot_with_chain.h kShroudforgeLateVar); with no core or an older one it loads in its place.
 //      A chained DLL that patches the entry point saves the restored bytes. Its patch runs when the gate continues
 //      into the entry point, before the game starts.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -448,7 +450,7 @@ const wchar_t* refusal_text(uint32_t r) {
         case kSelf: return L"this proxy itself";
         case kSystem: return L"the system dinput8";
         case kKiln: return L"a Kiln proxy or core";
-        case kShroudForge: return L"ShroudForge helper or bootstrap without the shared-chain capability";
+        case kShroudForge: return L"a ShroudForge file that cannot run in a chain (its loader can from ShroudForge 1.8.6)";
         case kNotDll: return L"not a 64-bit PE DLL";
         case kOutside: return L"outside the game folder (dinput8-chain.ini takes relative paths only)";
         case kTooMany: return L"more than 256 entries";
@@ -606,7 +608,8 @@ void view_close(FileView* v) {
 }
 
 // `gated_addon`: same two-export identity as kiln-manage's is_gated_addon; never defer its live-code scans.
-uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr) {
+// `sf_loader`: ShroudForge's own loader that can run in a chain (kiln-manage pe.rs is_chainable_shroudforge).
+uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr, bool* sf_loader = nullptr) {
     const wchar_t* leaf = path;
     for (const wchar_t* p = path; *p; ++p) if (*p == L'\\' || *p == L'/') leaf = p + 1;
     if (wieq(leaf, L"emf_core.dll")) return kEmf;
@@ -617,17 +620,20 @@ uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr) {
         const size_t n = v.size;
         unsigned flags = 0;
         if (export_flags(b, n, &flags)) {
-            if (gated_addon) *gated_addon = (flags & (8 | 16)) == (8 | 16)
-                || (flags & (16 | 32 | 64 | 128)) == (16 | 32 | 64 | 128);
+            if (gated_addon) *gated_addon = (flags & (8 | 16)) == (8 | 16);
             static const wchar_t kCore[] = L"\\kiln\\kiln-core.dll";
             static const char kWine[] = "Wine builtin DLL";
             if (memcmp(b + 0x40, kWine, sizeof kWine - 1) == 0) result = kSystem;
+            // before the text scans: its loader is one file of 40 MB and more
+            else if (!(flags & (1 | 2)) && (flags & (16 | 32 | 64 | 128)) == (16 | 32 | 64 | 128)) {
+                result = kAccept;
+                if (sf_loader) *sf_loader = true;
+            }
             else if ((flags & 1) || contains(b, n, kCore, sizeof kCore - sizeof(wchar_t)) || marker(b, n, "KilnProxy/"))
                 result = kKiln;
             else if ((flags & 2) || marker(b, n, "EMF-LOADER-7d3c9f")) result = kEmf;
             // ShroudForge's own files (kiln-manage pe.rs SHROUDFORGE_MARKERS): their exports or the paths its bridge reads,
             // never the word alone (Loot Rarity Leveler's dinput8.dll names ShroudForge and is a DLL mod)
-            else if ((flags & (16 | 32 | 64 | 128)) == (16 | 32 | 64 | 128)) result = kAccept;
             else if ((flags & 4) || marker(b, n, "shroudforge/config/modloader-config.json")
                      || marker(b, n, "shroudforge/shroudforge-runtime.dll")) result = kShroudForge;
             else result = kAccept;
@@ -745,6 +751,12 @@ bool log_chain_swap(uint32_t source, const wchar_t* asked, const wchar_t* asked_
     return true;
 }
 
+// The core loads ShroudForge's own loader itself, after Kiln's boot (boot_with_chain.h).
+bool core_takes_shroudforge() {
+    wchar_t v[4] = L"";
+    return GetEnvironmentVariableW(kShroudforgeLateVar, v, 4) == 1 && v[0] == L'1';
+}
+
 // One DLL of a list. `base` resolves relative paths. `skip_reason` lists the DLL without loading it.
 void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_t pre_refusal, const wchar_t* skip_reason) {
     wchar_t full[kPath];
@@ -794,13 +806,15 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
             return;
         }
     }
-    bool gated_addon = false;
-    if (refusal == kAccept) refusal = classify(shown, &gated_addon);
+    bool gated_addon = false, sf_loader = false;
+    if (refusal == kAccept) refusal = classify(shown, &gated_addon, &sf_loader);
     if (late_at >= 0 && refusal == kAccept && gated_addon) {
-        plog(L"chain: %s: %s is a gated addon or standalone bootstrap: it must load before Kiln plugins, so chain.ini [late] "
+        plog(L"chain: %s: %s is shroudlink's client addon: its scans must finish before Kiln hooks, so chain.ini [late] "
              L"does not defer it; loaded now", source_name(source), shown);
         late_at = -1;
     }
+    const bool sf_late = sf_loader && core_takes_shroudforge();
+    if (sf_loader && !sf_late) late_at = -1;  // no core that tells Kiln's ShroudForge engines about it: they must find it loaded
     KilnChainEntry* e = add(source, shown, KILN_CHAIN_LOADED);
     if (!e) return;
     g_canon[g_count - 1] = canon;
@@ -808,6 +822,13 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
         e->status = KILN_CHAIN_REFUSED;
         e->detail = refusal;
         plog(L"chain: %s: %s refused: %s", source_name(source), shown, refusal_text(refusal));
+        return;
+    }
+    if (sf_late) {
+        e->status = KILN_CHAIN_LATE;
+        e->detail = kShroudforgeChained;
+        plog(L"chain: %s: %s is ShroudForge's own loader: it runs the ShroudForge mods, and the core loads it last, after the "
+             L"plugins", source_name(source), shown);
         return;
     }
     if (late_at >= 0) {

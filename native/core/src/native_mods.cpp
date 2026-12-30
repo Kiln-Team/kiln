@@ -16,6 +16,7 @@
 
 #include "../../proxy/image_match.h"
 #include "api.h"
+#include "boot_with_chain.h"
 #include "chain_copy.h"
 #include "chain_status.h"
 #include "config.h"
@@ -1952,7 +1953,8 @@ void run_late() {
     g_late_ran = true;
     if (!g_late_collected) collect_late();  // safe idle before discover() (the game image cannot be parsed)
     if (g_late.empty()) return;
-    KLOG_I("native: loading %zu chain DLL(s) named in kiln/chain.ini [late], after the plugins", g_late.size());
+    KLOG_I("native: loading %zu chain DLL(s) left for the end of the start (kiln/chain.ini [late], ShroudForge's own loader)",
+           g_late.size());
     for (LateDll& l : g_late) {
         const fs::path path = to_wide(l.row.path);
         std::error_code ec;
@@ -1993,7 +1995,9 @@ void run_late() {
         }
         // its name in kiln.log and progress.json first: a DLL that ends the game in its start leaves nothing else behind
         KLOG_I("late: loading %s (if the log ends here, the game ended while this DLL started)", l.row.path.c_str());
-        progress_state::late_dll(u8(path.filename()));
+        const bool sf = boot_info().chain[l.row.chain_index].detail == kShroudforgeChained;
+        if (sf) progress_state::late_dll(u8(path.filename()), "ShroudForge's own loader");
+        else progress_state::late_dll(u8(path.filename()));
         log::settle(1000);
         const double t0 = now_ms();
         DWORD error = 0;
@@ -2005,6 +2009,9 @@ void run_late() {
             l.row.error = static_cast<int32_t>(error);
             KLOG_W("late: %s failed to load (error %lu%s)", l.row.path.c_str(), error,
                    error == ERROR_DLL_INIT_FAILED ? ": its DllMain failed" : "");
+            if (sf)
+                KLOG_E("ShroudForge's own loader did not start, so no ShroudForge mod runs this time. Update ShroudForge, or "
+                       "remove this file: then Kiln runs the ShroudForge mods itself");
             continue;
         }
         l.module = h;
