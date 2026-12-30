@@ -161,6 +161,7 @@ struct World {
 
     std::map<KilnHandle, std::pair<uintptr_t, std::vector<uint8_t>>> backups;
     KilnHandle next_h = 1;
+    int reentrant_queries = 0;
     int patches = 0, patch_fail_at = -1;
     int gpu_hooks = 0, oa_hooks = 0, init_hooks = 0;
 
@@ -320,6 +321,8 @@ KilnApi g_api{};
 void wire_tables() {
     g_hooks.header = {sizeof g_hooks, 2};
     g_hooks.read = [](uintptr_t a, void* out, size_t n) -> KilnResult {
+        (void)kvx::effect_room::active_state();
+        ++w.reentrant_queries;
         if (uint8_t* p = w.mem(a, n)) {
             std::memcpy(out, p, n);
             return KILN_OK;
@@ -342,6 +345,8 @@ void wire_tables() {
         return KILN_ERR_NOT_FOUND;
     };
     g_hooks.patch = [](KilnOwner, uintptr_t a, const void* in, size_t n, KilnHandle* out) -> KilnResult {
+        (void)kvx::effect_room::active_state();
+        ++w.reentrant_queries;
         if (w.patches++ == w.patch_fail_at) return KILN_ERR_INTERNAL;
         uint8_t* p = w.mem(a, n);
         if (!p) return KILN_ERR_NOT_FOUND;
@@ -351,6 +356,8 @@ void wire_tables() {
         return KILN_OK;
     };
     g_hooks.unpatch = [](KilnHandle h) -> KilnResult {
+        (void)kvx::effect_room::active_state();
+        ++w.reentrant_queries;
         auto it = w.backups.find(h);
         if (it == w.backups.end()) return KILN_ERR_NOT_FOUND;
         std::memcpy(w.mem(it->second.first, it->second.second.size()), it->second.second.data(), it->second.second.size());
@@ -483,6 +490,8 @@ void wire_tables() {
         return KILN_OK;
     };
     g_api.service = [](KilnStr name, uint32_t) -> const void* {
+        (void)kvx::effect_room::active_state();
+        ++w.reentrant_queries;
         const std::string n = s_of(name);
         if (n == KILN_HOOKS_SERVICE) return &g_hooks;
         if (n == KILN_HOOKS_INTERNAL_SERVICE) return &g_ihooks;
@@ -674,6 +683,7 @@ void test_sound_only_and_curve_only_and_unrolled_init() {
     run_renderer(kSysBase);
     check(w.sound_retracts.empty() && active_state().committed_sounds == 24,
           "sound-only renderer verifies at 24 sounds with zero retractions");
+    check(w.reentrant_queries > 0, "services and memory callbacks can query effect state during construction");
     // Unmodified core LimitsEngine received live observe() -> get_room reports 24!
     KilnCapacityInfo cap{};
     cap.size = sizeof cap;

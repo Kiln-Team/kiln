@@ -89,6 +89,7 @@ private:
 std::mutex g_mu;
 RuntimeStart g_start{};
 bool g_started = false;
+bool g_starting = false;
 bool g_told_ready = false;
 
 bool g_sound_qualified = false;
@@ -438,23 +439,26 @@ void verify_renderer(uintptr_t sys) {
 
     bool second_renderer = false;
     uint32_t gen = 0, prev_gen = 0;
-    const KilnLimitsInternalApi* lim = nullptr;
-
     {
         std::lock_guard lock(g_mu);
         if (!g_started) return;
         start_copy = g_start;
-        lim = limits_api(g_start.api);
-        HookCode code(g_start);
-
+        check_sounds = g_sound_written;
+        check_curves = g_curve_written;
+    }
+    // Offsets are fixed before installing the guards. Neither a service lookup
+    // nor a memory read may re-enter the owner while its state lock is held.
+    const auto* lim = limits_api(start_copy.api);
+    HookCode code(start_copy);
+    const auto ls = check_sounds ? read_live_sounds(code, sys, g_sound_live_offsets) : LiveSoundSystem{};
+    const auto lc = check_curves ? read_live_curves(code, sys, g_curve_live_offsets) : LiveCurveSystem{};
+    {
+        std::lock_guard lock(g_mu);
         ++g_renderer_count;
         second_renderer = g_renderer_count > 1;
         prev_gen = g_generation;
         if (second_renderer) ++g_generation;
         gen = g_generation;
-
-        check_sounds = g_sound_written;
-        check_curves = g_curve_written;
 
         target_sounds = g_target_sounds;
         game_sounds = g_game_sounds;
@@ -478,7 +482,6 @@ void verify_renderer(uintptr_t sys) {
         prev_bytes_ticket = std::exchange(g_curve_bytes_ticket, 0);
 
         if (check_sounds) {
-            const LiveSoundSystem ls = read_live_sounds(code, sys, g_sound_live_offsets);
             live_sounds = verified_live_sounds(ls);
             uint64_t need_s = 0;
             const bool calc_ok = kiln::limits_util::checked_add(uint64_t{game_sounds}, uint64_t{mod_sounds}, &need_s);
@@ -498,7 +501,6 @@ void verify_renderer(uintptr_t sys) {
         }
 
         if (check_curves) {
-            const LiveCurveSystem lc = read_live_curves(code, sys, g_curve_live_offsets);
             const uint32_t gpu_bytes = (lc.gpu_buf && lc.gpu_buf == g_gpu_buffer) ? g_gpu_made_bytes : 0u;
             live_curves = g_alloc_backing_failed ? 0u : verified_live_curves(lc, g_curve_records_inited);
             live_curve_bytes = g_alloc_backing_failed ? 0u : verified_live_curve_bytes(lc, gpu_bytes);
@@ -729,7 +731,7 @@ void on_vfx_init(KilnRegisters& r) {
     verify_renderer(sys);
 }
 
-bool install_init_hook_locked(std::string* why) {
+bool install_init_hook(std::string* why) {
     if (g_init_hook_installed) return true;
     if (!g_init_rva) {
         if (why) *why = "caps/VfxInitResources unavailable";
@@ -744,8 +746,8 @@ bool install_init_hook_locked(std::string* why) {
     return true;
 }
 
-bool install_curve_guards_locked(std::string* why) {
-    if (g_curve_hooks_installed) return install_init_hook_locked(why);
+bool install_curve_guards(std::string* why) {
+    if (g_curve_hooks_installed) return install_init_hook(why);
     if (!g_init_rva || !g_buf_create_rva || !g_curve_buf_ret_rva || !g_alloc_init_rva || !g_curve_alloc_ret_rva) {
         if (why) *why = "vfx.curve_room hook targets unavailable";
         return false;
@@ -765,7 +767,7 @@ bool install_curve_guards_locked(std::string* why) {
         if (why) *why = std::string("could not hook vfx/GpuBufferCreate: ") + g_buf_hook.error();
         return false;
     }
-    if (!install_init_hook_locked(why)) {
+    if (!install_init_hook(why)) {
         g_buf_hook.revoke();
         g_alloc_hook.revoke();
         return false;
@@ -883,9 +885,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
     bool sound_qual = false, sound_for = false;
     bool curve_qual = false, curve_for = false;
     std::string sound_off_why, curve_off_why;
-    bool sound_already_fits = false, curve_already_fits = false;
-    uint32_t cur_target_sounds = kStockSounds, cur_target_curves = kStockCurves, cur_target_bytes = kStockCurveBytes;
-
     {
         std::lock_guard lock(g_mu);
         if (!g_started) {
@@ -900,7 +899,7 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
         max_bytes_ov = g_start.max_curve_bytes_override;
         dev_vram = g_device_vram;
 
-        if (g_resources.load(std::memory_order_acquire)) {
+        if (g_resources.load(std::memory_order_acquire) || g_sound_written || g_curve_written) {
             ans.sounds_capacity = g_committed_sounds;
             ans.curves_capacity = g_committed_curves;
             ans.curve_bytes_capacity = g_committed_curve_bytes;
@@ -908,16 +907,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
             return ans;
         }
 
-        // Re-check live code bytes before planning in case another loader modified bytes between start() and on_ready().
-        HookCode code(g_start);
-        if (g_sound_qualified && !g_sound_written && sound_group_foreign(code)) {
-            g_sound_foreign = true;
-            g_sound_off_why = "VFX sound constructor operands were already modified by another loader";
-        }
-        if (g_curve_qualified && !g_curve_written && curve_group_foreign(code)) {
-            g_curve_foreign = true;
-            g_curve_off_why = "VFX curve constructor operands were already modified by another loader";
-        }
         sound_qual = g_sound_qualified;
         sound_for = g_sound_foreign;
         sound_off_why = g_sound_off_why;
@@ -931,54 +920,21 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
         g_game_curve_bytes = req.game_curve_bytes;
         g_curves_archive_known = req.curves_archive_known;
         g_curve_bytes_archive_known = req.curve_bytes_archive_known;
-
-        cur_target_sounds = g_target_sounds;
-        cur_target_curves = g_target_curves;
-        cur_target_bytes = g_target_curve_bytes;
-
-        // Reuse already-staged targets if new demand fits without re-patching.
-        if (g_sound_written) {
-            uint64_t dem = 0;
-            if (req.sounds_archive_known &&
-                kiln::limits_util::checked_add(uint64_t{req.game_sounds}, uint64_t{req.mod_added_sounds}, &dem) &&
-                dem <= g_target_sounds) {
-                g_committed_mod_sounds = req.mod_added_sounds;
-                g_staged_sound_contribs = req.sound_contributors;
-                sound_already_fits = true;
-            }
-        }
-        if (g_curve_written) {
-            uint64_t dem_c = 0, raw_b = 0, dem_b = 0;
-            if (req.curves_archive_known && req.curve_bytes_archive_known &&
-                kiln::limits_util::checked_add(uint64_t{req.game_curves}, uint64_t{req.mod_added_curves}, &dem_c) &&
-                dem_c <= g_target_curves &&
-                kiln::limits_util::checked_add(req.game_curve_bytes, req.mod_added_curve_bytes, &raw_b) &&
-                oa_min_buffer_bytes(raw_b, req.max_curve_slack, &dem_b) && dem_b <= g_target_curve_bytes) {
-                g_committed_mod_curves = req.mod_added_curves;
-                g_committed_mod_curve_bytes = req.mod_added_curve_bytes;
-                g_committed_max_curve_slack = req.max_curve_slack;
-                g_staged_curve_contribs = req.curve_contributors;
-                g_staged_curve_byte_contribs = req.curve_byte_contributors;
-                curve_already_fits = true;
-            }
-        }
     }
 
-    const KilnLimitsInternalApi* lim = limits_api(api);
-
-    // ======== PART A: vfx.sounds (independent table) ========
-    if (sound_already_fits) {
-        ans.sounds_ok = true;
-        ans.sounds_expanded = cur_target_sounds > kStockSounds;
-        ans.sounds_capacity = cur_target_sounds;
-    } else {
+    // The final ready callback is the only construction writer. Recheck the
+    // live sites before installing any guard and again at the write itself.
+    HookCode code(g_start);
+    const auto* lim = limits_api(api);
+    {
         SoundPlanInput sp{};
         sp.game_sounds = req.game_sounds;
         sp.mod_added_sounds = req.mod_added_sounds;
         sp.max_override = max_sounds_ov;
         sp.archive_known = req.sounds_archive_known;
         sp.qualified = sound_qual;
-        sp.foreign = sound_for;
+        sp.foreign = sound_for || (sound_qual && uint64_t{req.game_sounds} + req.mod_added_sounds > kStockSounds &&
+                                    sound_group_foreign(code));
         const SoundPlanResult plan = plan_sounds(sp);
 
         if (plan.demand > kStockSounds || req.mod_added_sounds > kStockSounds) {
@@ -1041,29 +997,9 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                 ans.sounds_why = "vfx.sounds is absent from kiln.internal.limits catalogue; staying at stock";
                 KV_W("vfx: %s", ans.sounds_why.c_str());
             } else {
-                uint64_t restage_ticket = 0;
-                bool restage_ok = true;
-                {
-                    std::lock_guard lock(g_mu);
-                    if (g_sound_written) {
-                        HookCode code(g_start);
-                        if (!restore_sound_group(code, g_target_sounds, g_sound_handles)) {
-                            restage_ok = false;
-                            ans.sounds_why = "could not re-stage sound constructor group cleanly";
-                        } else {
-                            g_sound_written = false;
-                            g_target_sounds = kStockSounds;
-                            restage_ticket = std::exchange(g_sound_ticket, 0);
-                        }
-                    }
-                }
-                if (restage_ticket && lim->cancel) {
-                    lim->cancel(owner, restage_ticket, KILN_LIMIT_REFUSAL_NONE, ks("re-staging larger sound table"));
-                }
-
                 uint32_t target = plan.capacity;
                 uint64_t ticket = 0;
-                bool prepared_ok = restage_ok;
+                bool prepared_ok = true;
 
                 if (prepared_ok && active_writer) {
                     if (!lim->prepare || !lim->commit || !lim->cancel) {
@@ -1115,17 +1051,16 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                     std::string guard_why;
                     PatchOutcome po{};
                     {
-                        std::lock_guard lock(g_mu);
                         if (g_resources.load(std::memory_order_acquire)) {
                             po = {PatchStatus::Late, "resources already started", 0};
-                        } else if (!install_init_hook_locked(&guard_why)) {
+                        } else if (!install_init_hook(&guard_why)) {
                             po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
                         } else {
-                            HookCode code(g_start);
                             po = apply_sound_group(code, target,
                                                    g_resources.load(std::memory_order_acquire),
                                                    g_sound_handles);
                             if (po.status == PatchStatus::Installed) {
+                                std::lock_guard lock(g_mu);
                                 g_sound_written = true;
                                 g_target_sounds = target;
                                 g_committed_mod_sounds = req.mod_added_sounds;
@@ -1161,14 +1096,7 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
         }
     }
 
-    // ======== PART B: vfx.curves + vfx.curve.bytes (independent dimensions, one checked curve constructor group) ========
-    if (curve_already_fits) {
-        ans.curves_ok = true;
-        ans.curves_expanded = cur_target_curves > kStockCurves;
-        ans.curve_bytes_expanded = cur_target_bytes > kStockCurveBytes;
-        ans.curves_capacity = cur_target_curves;
-        ans.curve_bytes_capacity = cur_target_bytes;
-    } else {
+    {
         CurvePlanInput cp{};
         cp.game_curves = req.game_curves;
         cp.mod_added_curves = req.mod_added_curves;
@@ -1182,7 +1110,11 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
         cp.bytes_archive_known = req.curve_bytes_archive_known;
         cp.qualified = curve_qual;
         cp.foreign = curve_for;
-        const CurvePlanResult plan = plan_curves(cp);
+        CurvePlanResult plan = plan_curves(cp);
+        if (plan.status == PlanStatus::Expand && curve_group_foreign(code)) {
+            cp.foreign = true;
+            plan = plan_curves(cp);
+        }
 
         if (plan.curves_demand > kStockCurves || plan.bytes_demand > kStockCurveBytes ||
             req.mod_added_curves > kStockCurves || req.mod_added_curve_bytes > kStockCurveBytes) {
@@ -1263,33 +1195,10 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                 ans.curves_why = "vfx.curves or vfx.curve.bytes absent from kiln.internal.limits catalogue; staying at stock";
                 KV_W("vfx: %s", ans.curves_why.c_str());
             } else {
-                uint64_t old_c_ticket = 0, old_b_ticket = 0;
-                bool restage_ok = true;
-                {
-                    std::lock_guard lock(g_mu);
-                    if (g_curve_written) {
-                        HookCode code(g_start);
-                        if (!restore_curve_group(code, g_target_curves, g_target_curve_bytes, g_curve_handles)) {
-                            restage_ok = false;
-                            ans.curves_why = "could not re-stage curve constructor group cleanly";
-                        } else {
-                            g_curve_written = false;
-                            g_target_curves = kStockCurves;
-                            g_target_curve_bytes = kStockCurveBytes;
-                            old_c_ticket = std::exchange(g_curves_ticket, 0);
-                            old_b_ticket = std::exchange(g_curve_bytes_ticket, 0);
-                        }
-                    }
-                }
-                if (old_c_ticket && lim->cancel)
-                    lim->cancel(owner, old_c_ticket, KILN_LIMIT_REFUSAL_NONE, ks("re-staging curve table"));
-                if (old_b_ticket && lim->cancel)
-                    lim->cancel(owner, old_b_ticket, KILN_LIMIT_REFUSAL_NONE, ks("re-staging curve byte buffer"));
-
                 uint32_t target_c = plan.curves_capacity;
                 uint32_t target_b = plan.bytes_capacity;
                 uint64_t c_ticket = 0, b_ticket = 0;
-                bool prepared_ok = restage_ok;
+                bool prepared_ok = true;
 
                 if (prepared_ok && plan.curves_expanded && c_active) {
                     if (!lim->prepare || !lim->commit || !lim->cancel) {
@@ -1391,17 +1300,16 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                     std::string guard_why;
                     PatchOutcome po{};
                     {
-                        std::lock_guard lock(g_mu);
                         if (g_resources.load(std::memory_order_acquire)) {
                             po = {PatchStatus::Late, "resources already started", 0};
-                        } else if (!install_curve_guards_locked(&guard_why)) {
+                        } else if (!install_curve_guards(&guard_why)) {
                             po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
                         } else {
-                            HookCode code(g_start);
                             po = apply_curve_group(code, target_c, target_b,
                                                    g_resources.load(std::memory_order_acquire),
                                                    g_curve_handles);
                             if (po.status == PatchStatus::Installed) {
+                                std::lock_guard lock(g_mu);
                                 g_curve_written = true;
                                 g_target_curves = target_c;
                                 g_target_curve_bytes = target_b;
@@ -1465,9 +1373,12 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
 void start(const RuntimeStart& s) {
     {
         std::lock_guard lock(g_mu);
-        if (g_started || !s.api) return;
+        if (g_started || g_starting || !s.api) return;
+        g_starting = true;
+    }
+    // One startup writer. Publish the completed configuration in a single step.
+    {
         g_start = s;
-        g_started = true;
         g_hooks_atomic.store(kiln::hooks_v2(s.api), std::memory_order_release);
 
         HookCode code(s);
@@ -1527,6 +1438,11 @@ void start(const RuntimeStart& s) {
             }
         }
     }
+    {
+        std::lock_guard lock(g_mu);
+        g_started = true;
+        g_starting = false;
+    }
     watch_resources();
 }
 
@@ -1551,6 +1467,7 @@ RoomAnswer request_room(const RoomRequest& req) { return request_room_internal(r
 ActiveState active_state() {
     std::lock_guard lock(g_mu);
     ActiveState st{};
+    if (!g_started) return st;
     st.committed_sounds = g_committed_sounds;
     st.game_sounds = g_game_sounds;
     st.committed_mod_sounds = g_committed_mod_sounds;
@@ -1588,29 +1505,32 @@ void forget() {
     KilnOwner owner = 0;
     uint64_t s_ticket = 0, c_ticket = 0, b_ticket = 0;
     uint32_t gen = 0;
+    bool sounds = false, curves = false;
     {
         std::lock_guard lock(g_mu);
-        if (!g_started) return;
+        if (!g_started || g_resources.load(std::memory_order_acquire)) return;
         api = g_start.api;
         owner = g_start.owner;
         s_ticket = std::exchange(g_sound_ticket, 0);
         c_ticket = std::exchange(g_curves_ticket, 0);
         b_ticket = std::exchange(g_curve_bytes_ticket, 0);
         gen = g_generation;
-        if (!g_resources.load(std::memory_order_acquire)) {
-            HookCode code(g_start);
-            if (g_sound_written && restore_sound_group(code, g_target_sounds, g_sound_handles)) {
-                g_sound_written = false;
-                g_target_sounds = kStockSounds;
-                g_committed_sounds = kStockSounds;
-            }
-            if (g_curve_written && restore_curve_group(code, g_target_curves, g_target_curve_bytes, g_curve_handles)) {
-                g_curve_written = false;
-                g_target_curves = kStockCurves;
-                g_target_curve_bytes = kStockCurveBytes;
-                g_committed_curves = kStockCurves;
-                g_committed_curve_bytes = kStockCurveBytes;
-            }
+        sounds = g_sound_written;
+        curves = g_curve_written;
+    }
+    HookCode code(g_start);
+    const bool restored_curves = curves && restore_curve_group(code, g_target_curves, g_target_curve_bytes, g_curve_handles);
+    const bool restored_sounds = sounds && restore_sound_group(code, g_target_sounds, g_sound_handles);
+    {
+        std::lock_guard lock(g_mu);
+        if (restored_sounds) {
+            g_sound_written = false;
+            g_target_sounds = g_committed_sounds = kStockSounds;
+        }
+        if (restored_curves) {
+            g_curve_written = false;
+            g_target_curves = g_committed_curves = kStockCurves;
+            g_target_curve_bytes = g_committed_curve_bytes = kStockCurveBytes;
         }
         g_committed_mod_sounds = 0;
         g_committed_mod_curves = 0;
@@ -1633,7 +1553,7 @@ void forget() {
 void reset_for_test() {
     std::lock_guard lock(g_mu);
     g_start = {};
-    g_started = g_told_ready = false;
+    g_started = g_starting = g_told_ready = false;
     g_sound_qualified = g_sound_foreign = g_sound_written = false;
     g_sound_off_why.clear();
     g_curve_qualified = g_curve_foreign = g_curve_written = false;

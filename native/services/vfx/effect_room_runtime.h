@@ -100,7 +100,7 @@ struct ActiveState {
 
 // Client only, once per process. Installs ZERO hooks and writes ZERO bytes on clean startup.
 void start(const RuntimeStart& s);
-// Retries watching kiln.assets when_resources_ready if kiln.assets was not loaded during start().
+// Retries registering after the regular kiln.assets ready callbacks if kiln.assets was not loaded during start().
 bool watch_resources();
 // Computes, coordinates with kiln.internal.limits, installs backing guards and checked patch groups when mods exceed stock.
 // Clean / fitting inputs stay stock with zero patches and zero hooks.

@@ -1652,26 +1652,29 @@ void build_forget() {
     datastore::set_mods({});
     mesh_room::forget();
     effect_room::forget();
-    std::lock_guard lk(g_mu);
+    std::vector<Reskin> reskins;
+    {
+        std::lock_guard lk(g_mu);
+        reskins.swap(g_reskins);
+        g_built.clear();
+        g_served_mesh_mods.clear();
+        g_committed_meshes.clear();
+        g_subsurface_count = 0;
+        g_reskin_defs.clear();
+        g_material_records.clear();
+        g_file_records.clear();
+        g_foreign.clear();
+        g_own_checks.store(0);
+        g_reskin_watch.store(false);
+        g_late_done.store(true);
+        g_off.store(false);
+        g_status = "{}";
+    }
     if (g_assets) {
         g_assets->revert_owner(g_self);
-        for (const Reskin& r : g_reskins)
+        for (const Reskin& r : reskins)
             if (r.owner) g_assets->revert_owner(r.owner);
     }
-    g_built.clear();
-    g_served_mesh_mods.clear();
-    g_committed_meshes.clear();
-    g_subsurface_count = 0;
-    g_reskins.clear();
-    g_reskin_defs.clear();
-    g_material_records.clear();
-    g_file_records.clear();
-    g_foreign.clear();
-    g_own_checks.store(0);
-    g_reskin_watch.store(false);
-    g_late_done.store(true);
-    g_off.store(false);
-    g_status = "{}";
     ledger::forget();
     kvx::mp::forget();
     KV_I("vfx: the boot generation's prepared VFX and materials are taken back");
