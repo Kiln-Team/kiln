@@ -33,6 +33,7 @@ import supervise
 from formats import PipeError, infra
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+IMAGE_ENV = ("KILN_IMAGE_CACHE_HELPER", "KILN_IMAGE_TRUST_FILE")
 LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
 LEAST_GB, LEAST_CORES = 0.5, 0.5   # minimum reservations, capped at the step limit
@@ -480,6 +481,9 @@ class Engine:
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
         self.far = far           # other machines and their store (far.Far), or None
+        self.release_cache = store.trust == "release"
+        self.session = f"{run.path}/work/session-{os.urandom(12).hex()}"
+        self.image_session = f"{self.session}/trusted-images"
         self.packs = None        # what other machines have in their object caches (packs.Packs), or None
         self.saved = None        # the build image as another machine saved it (saved.Saved), or None
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
@@ -944,7 +948,7 @@ class Engine:
             with self.sealing:
                 if img in prepared:
                     continue
-                if img == "linux-build" and os.environ.get("KILN_LINUX_IMAGE"):
+                if not self.release_cache and img == "linux-build" and os.environ.get("KILN_LINUX_IMAGE"):
                     chk = subprocess.run(["docker", "image", "inspect", os.environ["KILN_LINUX_IMAGE"]],
                                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     if chk.returncode == 0:
@@ -955,7 +959,10 @@ class Engine:
                 if not os.path.exists(script):
                     raise infra(f"preparing container image {img}: {cmd[0]} is not in the checkout")
                 env = dict(os.environ)
-                env.setdefault("KILN_IMAGE_SESSION_TRUST", f"{self.run.path}/trusted-images.txt")
+                env["KILN_IMAGE_SESSION_TRUST"] = self.image_session
+                if self.release_cache:
+                    env["PIPE_TRUST"] = "release"
+                    env.pop("KILN_IMAGE_CACHE_DIR", None)
                 if ds:
                     env["PATH"] = f"{HERE}/shims:{env.get('PATH', '/usr/bin:/bin')}"
                     env["PIPE_DOCKER_SLICE"] = ds
@@ -991,8 +998,9 @@ class Engine:
         """The folder of an object cache. What was compiled in the image and outside it never meet, nor what two machines compiled outside it."""
         import seal as seals
         sealed = seals.sealed(step)
-        if self.fresh:  # nothing from the store, so nothing out of its caches either: one of them may be what is wrong
-            path = f"{self.run.path}/cache/{'image' if sealed else 'here'}/{name}"
+        if self.fresh or self.release_cache:  # earlier jobs' writable object caches are not release inputs
+            root = self.session if self.release_cache else self.run.path
+            path = f"{root}/cache/{'image' if sealed else 'here'}/{name}"
             os.makedirs(path, exist_ok=True)
             return path
         return self.store.cache(name, self.cache_image(step))
@@ -1030,7 +1038,7 @@ class Engine:
                             caches={c: self._cache(s, c) for c in s.cache}, tmp=f"{work}/tmp",
                             home=f"{work}/home", report=f"{work}/report.json", stop=self.cut, net=s.net, alive=self.run.alive_path,
                             parts=f"{self.store.root}/part" if s.kind == "lab" else "")
-            for c, folder in limits.caches.items() if self.packs and not self.fresh else ():
+            for c, folder in limits.caches.items() if self.packs and not self.fresh and not self.release_cache else ():
                 self.packs.fill(c, self.cache_image(s), folder)
             start = self._runner(s)
             began = formats.now()
@@ -1060,7 +1068,7 @@ class Engine:
                     bad_outputs = (f"{e.left} processes that it had started were still at work when it had ended, so an output may be half written: "
                                    "let the script wait for them or end them (their names are in the log)")
             verdict, message = judge(e, report, limits, bad_report, bad_outputs)
-            for c, folder in limits.caches.items() if self.packs and not self.fresh and verdict == "PASS" else ():
+            for c, folder in limits.caches.items() if self.packs and not self.fresh and not self.release_cache and verdict == "PASS" else ():
                 self.packs.keep(c, self.cache_image(s), folder)
             if e.note.startswith("verify") and verdict == "FAIL":
                 message = f"{e.note} ({message})"
@@ -1083,6 +1091,13 @@ class Engine:
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
         env.update({n: os.environ[n] for n in (*s.env, *s.private, *(LAB_ENV if s.kind == "lab" else ())) if n in os.environ})
+        if getattr(s, "images", ()):
+            env.update({k: os.environ[k] for k in IMAGE_ENV if k in os.environ})
+            env["KILN_IMAGE_SESSION_TRUST"] = self.image_session
+            if self.release_cache:
+                env["PIPE_TRUST"] = "release"
+                for k in ("KILN_LINUX_IMAGE", "KILN_GLIBC_DIR", "KILN_IMAGE_CACHE_DIR"):
+                    env.pop(k, None)
         if "docker" in s.needs and self._docker_slice():
             env.update(PATH=f"{HERE}/shims:{env['PATH']}", PIPE_DOCKER_SLICE=self._docker_slice())
         if s.out:

@@ -174,6 +174,27 @@ class WhoGetsIt(unittest.TestCase):
 class StepImages(MadeUp):
     """Steps with images = [...] prepare container images before limit_s starts counting, and fail as INFRA if prep fails."""
 
+    def test_detached_engine_and_image_steps_share_the_server_policy(self):
+        import hold
+        cfg = {"KILN_IMAGE_TRUST_FILE": f"{self.home}/list.json", "KILN_IMAGE_CACHE_HELPER": "/usr/lib/helper"}
+        with mock.patch.dict(os.environ, PIPE_DETACH="process", PIPE_TRUST="release", **cfg), mock.patch("hold.subprocess.Popen") as popen:
+            hold.start("test", self.home, [], f"{self.home}/log")
+        env = popen.call_args.kwargs["env"]
+        self.assertEqual({**cfg, "PIPE_TRUST": "release"}, {k: env.get(k) for k in (*cfg, "PIPE_TRUST")})
+
+    def test_release_object_caches_belong_to_the_engine(self):
+        run = types.SimpleNamespace(path=f"{self.home}/run")
+        step = types.SimpleNamespace(kind="check")
+        with mock.patch.dict(os.environ, PIPE_TRUST="release"), mock.patch("seal.sealed", return_value=False):
+            engine = execute.Engine(run, None, {}, Store(self.store), types.SimpleNamespace(name="box"), cores=1, ram_gb=1)
+            with mock.patch.object(engine, "cache_image", return_value="box"):
+                for name in ("cargo", "nuget", "xwin", "sccache"):
+                    folder = engine._cache(step, name)
+                    self.assertTrue(folder.startswith(run.path + "/"), folder)
+                    self.assertEqual(folder, engine._cache(step, name))
+                    again = execute.Engine(run, None, {}, Store(self.store), types.SimpleNamespace(name="box"), cores=1, ram_gb=1)
+                    self.assertNotEqual(folder, again._cache(step, name))
+
     def test_graph_validates_images_field(self):
         import graph as graphs
         ok = graphs.parse({"pipeline/steps.toml": """schema = 1
@@ -212,7 +233,7 @@ sleep 1.2
 [ ! -e "{self.home}/fail-prep" ] || {{ echo "network broken" >&2; exit 1; }}
 echo kiln-linux-build:000000000000
 """, 0o755)
-        self.write("run/fast.sh", "#!/bin/sh\necho ok\n", 0o755)
+        self.write("run/fast.sh", "#!/bin/sh\n[ \"$PIPE_TRUST\" = release ] && [ -n \"$KILN_IMAGE_SESSION_TRUST\" ] || exit 1\necho ok\n", 0o755)
         self.write("pipeline/steps.toml", """schema = 1
 [target.both]
 why = "two steps sharing one image"
@@ -238,11 +259,12 @@ images = ["linux-build"]
 limit_s = 0.8
 """)
         self.commit()
-        env = {"PATH": f"{self.home}/bin:{os.environ['PATH']}", "PIPE_SCOPES": "none"}
+        env = {"PIPE_TRUST": "release", "PATH": f"{self.home}/bin:{os.environ['PATH']}", "PIPE_SCOPES": "none"}
         # Even though image.sh sleeps 1.2s (> limit_s 0.8s), both steps pass and image.sh runs only once!
         r = self.pipe("run", "both", want=0, **env)
         self.assertIn("PASS", r.stdout)
-        self.assertEqual("call\n", open(f"{self.home}/prep-calls").read())
+        with open(f"{self.home}/prep-calls") as calls:
+            self.assertEqual("call\n", calls.read())
         # When image.sh fails, the step ends INFRA (exit 3), never FAIL (exit 1)
         open(f"{self.home}/fail-prep", "w").close()
         r2 = self.pipe("run", "a", "--fresh", want=3, **env)
