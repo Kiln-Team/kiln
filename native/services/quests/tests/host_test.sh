@@ -72,4 +72,5 @@ par summon_room_sigdb t_summon_room_sigdb
 # ... and the journal's list grow (64 NPCs), the same way
 par directory_room_sigdb python3 -I "$here/directory_room_sigdb_test.py"
 par local_journal_sigdb python3 -I "$here/local_journal_sigdb_test.py"
+par item_knowledge_room_sigdb python3 -I "$here/item_knowledge_room_sigdb_test.py"
 par_wait

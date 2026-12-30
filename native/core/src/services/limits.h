@@ -265,7 +265,7 @@ inline constexpr LimitCensus kLimitCensus[] = {
 
 inline constexpr size_t kLimitCount = sizeof(kLimitDescriptors) / sizeof(kLimitDescriptors[0]);
 static_assert(kLimitCount == sizeof(kLimitCensus) / sizeof(kLimitCensus[0]), "census count matches descriptor count");
-inline constexpr uint16_t kRegisterRowCount = 248;
+inline constexpr uint16_t kRegisterRowCount = 250;
 
 // ---- Build-time (consteval / constexpr) catalogue validation ----
 
@@ -384,9 +384,15 @@ inline constexpr CatalogueValidation validate_catalogue(const LimitDescriptor* l
                 d.decision == Decision::Extend3 || d.decision == Decision::Extend4)
                 return {false, CatalogueError::GrowableClassE, i};
         }
-        // Only the extenders of the finished batches (1 and 2) may be active writers (no callable future placeholders).
+        // Batch 4 currently implements only these three local caches. In particular, keep the
+        // world and save descriptors inactive even though some carry the same batch number.
+        const bool local_knowledge = d.decision == Decision::Extend4 &&
+            ((d.register_row == 127 && d.key == "knowledge.items") ||
+             (d.register_row == 249 && d.key == "recipes.ui.state") ||
+             (d.register_row == 250 && d.key == "recipes.ui.seen"));
         if ((d.flags & DescActiveWriter) != 0 &&
-            ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2) || d.binding == BindingMethod::None))
+            ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2 && !local_knowledge) ||
+             d.binding == BindingMethod::None))
             return {false, CatalogueError::InactivePlaceholder, i};
         if ((d.load_num == 0) != (d.load_den == 0) || d.load_num > d.load_den)
             return {false, CatalogueError::InvalidLoadRule, i};

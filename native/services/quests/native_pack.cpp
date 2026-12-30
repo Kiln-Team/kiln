@@ -95,6 +95,8 @@ std::mutex g_mu;
 bool g_built = false;
 std::string g_manifest = "{\"mods\":[],\"errors\":[]}";
 std::unordered_map<std::string, uint32_t> g_names;  // "<mod>:<name>" (lower case) -> knowledge id
+// Readers acquire a snapshot only for an actual warning, without taking the pack builder's mutex.
+std::atomic<std::shared_ptr<const knowledge_pressure::Owners>> g_id_owners;
 const KilnAssetsApi* A = nullptr;
 // The shared tables and templates are the bytes beneath with values changed in place and the new data appended past them
 // (questbuild.cpp: rebuild_knowledge, rebuild_map, compact_knowledge's retained prefix, grow_array, edit_template): they keep
@@ -1102,6 +1104,8 @@ void build_per_mod(const std::vector<qb::ModInput>& mods, const qb::GameData& ga
     g_pack_applied = std::move(result.applied);
     g_served = built(result.manifest["mods"]);
     g_names.clear();
+    if (!result.stopped)
+        g_id_owners.store(std::make_shared<const knowledge_pressure::Owners>(std::move(result.knowledge_owners)));
     for (const auto& mod : result.manifest["mods"]) {
         if (!mod.value("ok", false)) {
             if (required && left_out && required->count(mod.value("id", ""))) {
@@ -1137,6 +1141,15 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     if (g_built) return;
     g_built = true;
     ensure_layout();
+    // This once-only build runs at ResourceInit or the held boot barrier. An earlier loader can
+    // already have served a large resource, even without a single Kiln mod or eligible new row.
+    qb::Guid items{};
+    const uint8_t* item_data = nullptr;
+    size_t length = 0;
+    uint32_t rows = 0;
+    if (qb::parse_guid(qb::kGuidItemKnowledge, &items) && res_read(items, qb::kTypeItemKnowledge, &item_data, &length) &&
+        qb::item_knowledge_count(item_data, length, &rows) && rows > qb::kItemRowCap)
+        (void)item_row_max(rows, {}, nullptr);
     const auto bridge = content_boot_bridge();
     g_pack_used = bridge != nullptr;  // even an empty early plan must not withdraw the shared knowledge owner
     g_pack_applied.clear();
@@ -1191,6 +1204,7 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
         game.read = &res_read;
     game.template_by_name = &template_by_name;
     game.roster_max = &roster_max;  // 64, or 128 with the second unlock page (installed only when a roster needs it)
+    game.item_row_max = &item_row_max;  // 5,000, or up to 16,384 once ItemKnowledgeDatabase+0x40 growth is active
     game.body_layout = &body_layout_ok;  // 16f: asked only when an admitted authored body is built
     if (const auto copy = combat_bridge()) {
         game.combat = [copy](const std::string& block, const qb::Guid& base, const uint8_t* data, size_t len,
@@ -1277,6 +1291,11 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     if (!whole.empty()) whole_stop(stop, whole, built(manifest_mods));
     else g_served = built(manifest_mods);
     // names for Knowledge.Resolve: "<mod>:<name>"
+    if (whole.empty()) {
+        auto owners = std::make_shared<knowledge_pressure::Owners>();
+        for (const qb::KnowledgeDef& d : p.knowledge) owners->add(d.id, d.name, d.world, d.player);
+        g_id_owners.store(std::move(owners));
+    }
     for (const auto& m : p.manifest["mods"]) {
         if (!m.value("ok", false)) continue;
         const std::string mod = m.value("id", "");
@@ -1447,6 +1466,7 @@ void KILN_CALL destroy_boot(const void* p) {
     const auto clear_built = [&] {
         g_built = false;
         g_names.clear();
+        g_id_owners.store(nullptr);
         g_served.clear();
         g_template_names.clear();
         g_manifest = g_pack_failure.set
@@ -1604,6 +1624,10 @@ bool native_pack_resolve(const std::string& lower_name, uint32_t* id) {
     if (it == g_names.end()) return false;
     *id = it->second;
     return true;
+}
+
+std::shared_ptr<const knowledge_pressure::Owners> native_pack_knowledge_owners() {
+    return g_id_owners.load();
 }
 
 }  // namespace kiln::knowledge

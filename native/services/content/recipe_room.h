@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MIT
 // gate: binder definitions (paired sizing and code patching of workshop recipe lists, client UI unlocked recipe lists, and workshop map; recipe_room.cpp writes via kiln::limits_util::PatchGroup)
-// Pure portable logic for LIMITS.md rows 9, 10 and 11 (recipes.workshop.*, recipes.unlocked.*, recipes.workshops):
+// Pure portable logic for LIMITS.md rows 9, 10, 11, 249 and 250 (recipes.workshop.*, recipes.unlocked.*,
+// recipes.workshops, recipes.ui.state, recipes.ui.seen):
 //  - staged census counting exactly as RecipeFinishLoading and UnlockedRecipeUpdate count;
 //  - process-lifetime even-rounded sizing N (512..65534) and hash-map bucket sizing;
 //  - single transactional PatchGroup across all 19 workshop-list sites, map init, all 14 UI stride sites,
-//    all 41 UI tail sites (including the 13 external readers), all 5 inline hand-list redirects, and both
-//    UiPlayDataInit growth/request sites (with admitting bounds ws_max and ui_max written LAST);
+//    all 41 UI tail sites (including the 13 external readers), all 5 inline hand-list redirects,
+//    UiPlayDataInit Map 1/Map 2 growth/request sites, and UiPlayDataInit recipe state/seen growth sites
+//    (with admitting bounds ws_max and ui_max written LAST);
 //  - checked live WorkshopMapRehash wrapper with full pre/post probe + vacant-mask verification;
 //  - inline hand-list mirror helper (sync_hand_list_to_inline) for G38UiPlayData +0x22f0..+0x2b08;
 //  - per-recipe admission check preventing ID-only entries, menu refs, or unlocks on failure.
@@ -50,6 +52,13 @@ inline constexpr uint32_t kStockUiStride = 0x818u;
 inline constexpr uint32_t kStockMapRequest = 0x40u;
 // kiln-game-value: kept: constructor allocates 2 * next_pow2(0x40) = 128 buckets at stock
 inline constexpr uint64_t kStockMapBuckets = 128u;
+
+// kiln-game-value: sigdb content/ui.recipe_state_init_req and content/ui.recipe_seen_init_req (2700 on all 7 clients)
+inline constexpr uint32_t kStockUiRecipeMapMax = 2700u;
+// kiln-game-value: kept: constructor allocates 2 * next_pow2(2700) = 8192 buckets at stock
+inline constexpr uint64_t kStockUiRecipeMapBuckets = 8192u;
+// kiln-game-value: not a game value: Kiln's admissible ceiling for UI recipe state/seen maps matching limits.def rows 249-250
+inline constexpr uint64_t kMaxUiRecipeMapMax = 16777216u;
 
 // Even u16 ceiling from limits.def rows 9 and 10 (keeps 4*N 8-byte aligned for UI u64 tail fields).
 // kiln-game-value: not a game value: Kiln's even u16 ceiling matching limits.def rows 9-10
@@ -132,8 +141,12 @@ struct CensusSummary {
     // Client UI Map 1 (Journal) & Map 2 (Station) distinct workshop counts
     uint64_t ui_journal_workshops = 0;
     uint64_t ui_station_workshops = 0;
-    // Recipe ID map distinct count (replacements charged once, separate from per-workshop pointer appends)
+    // Recipe ID map & client UI recipe state/seen maps distinct count (replacements charged once,
+    // separate from per-workshop pointer appends).
     uint64_t unique_recipe_ids = 0;
+    uint64_t game_recipe_ids = 0;
+    uint64_t mod_recipe_ids = 0;
+    std::map<std::string, uint64_t> recipe_contributors;
     uint64_t duplicate_recipe_appends = 0;
     // Peak list counts
     uint32_t max_workshop_id = 0;
@@ -171,8 +184,10 @@ struct PlanInput {
     bool ws_qualified = true;
     bool ui_qualified = true;
     bool map_qualified = true;
+    bool ui_recipe_maps_qualified = true;
     bool foreign_ws = false;
     bool foreign_ui = false;
+    bool foreign_ui_recipe_maps = false;
     kiln::recipe_list::Sizes foreign_ws_sizes{};
     bool foreign_ui_verified = false;  // client requires independent UI proof to admit past 512 on foreign ws loader
     uint32_t max_list_override = 0;    // 0 = kMaxListEntries
@@ -190,9 +205,12 @@ struct PlanResult {
     uint64_t map_buckets = kStockMapBuckets;  // 2 * next_pow2(map_request)
     uint64_t map_admissible = kStockMapRequest;
     uint32_t admitted_list_max = kStockListMax;  // effective admission ceiling (incl. verified foreign)
+    uint64_t ui_recipe_map_buckets = kStockUiRecipeMapBuckets;
+    uint64_t ui_recipe_map_admissible = kStockUiRecipeMapMax;
     bool patch_lists = false;             // true iff layout.max_entries > kStockListMax
     bool patch_map_init = false;          // true iff map_request > 64 or client UI map growth enabled
     bool enable_ui_map_growth = false;    // client: flip UiPlayDataInit Map 1 & Map 2 r9b 0 -> 1
+    bool enable_ui_recipe_maps_growth = false;  // client: flip +0x21e0 & +0x2188 r9b 0 -> 1 (both or neither)
     bool trimmed_headroom = false;
     uint64_t estimated_extra_bytes = 0;   // total added bucket storage (all buckets incl. empty)
     std::string reason;
@@ -236,6 +254,7 @@ struct TransactionState {
     bool patch_lists = false;
     bool patch_map_init = false;
     bool enable_ui_map_growth = false;
+    bool enable_ui_recipe_maps_growth = false;
     uintptr_t hand_list_buf = 0;
     std::vector<kiln::limits_util::PatchSite> sites;
     std::vector<KilnHandle> handles;
@@ -246,12 +265,14 @@ struct ForeignProbe {
     bool ws_resolved = false;
     bool ui_resolved = false;
     bool map_resolved = false;
+    bool ui_recipe_maps_resolved = false;
     bool ws_foreign = false;
     bool ui_foreign = false;
     bool map_foreign = false;
+    bool ui_recipe_maps_foreign = false;
     bool stock(bool client) const {
         return ws_resolved && map_resolved && !ws_foreign && !map_foreign &&
-               (!client || (ui_resolved && !ui_foreign));
+               (!client || (ui_resolved && !ui_foreign && ui_recipe_maps_resolved && !ui_recipe_maps_foreign));
     }
 };
 

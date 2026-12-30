@@ -462,6 +462,40 @@
       "confidence": "checked",
       "note": "the roster's second page: NPC unlock functions hooked so Kiln's NPCs unlock"
     },
+    "quests.item_knowledge": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.knowledge",
+      "class": 4,
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.code_state"
+        ]
+      },
+      "writes": [
+        {
+          "what": "ItemKnowledgeDatabase+0x40 growth-enable flag (xor r9d,r9d -> mov r9b, 1) when ItemKnowledgeResource rows exceed 5,000, coordinated with kiln.internal.limits before lifting the row cap",
+          "via": [
+            "quests/ItemKnowledgeMapInitSite"
+          ],
+          "constants": [
+            "quests/item_knowledge.init_req"
+          ],
+          "at": "native/services/quests/item_knowledge_room.h#apply_item_knowledge_growth"
+        }
+      ],
+      "evidence": [
+        "native/services/quests/item_knowledge_room.h#apply_item_knowledge_growth",
+        "native/services/quests/item_knowledge_room.cpp#item_row_max",
+        "native/services/quests/tests/item_knowledge_room_sigdb_test.py"
+      ],
+      "confidence": "checked",
+      "note": "LIMITS.md row 127 (knowledge.items). Zero patches, zero hooks, zero extra memory when item rows fit 5,000; static verification across all 7 clients and 6 servers; not seen in a running game"
+    },
     "quests.npc_directory_room": {
       "kind": "sigdb-feature",
       "sides": [
