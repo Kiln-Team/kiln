@@ -107,6 +107,24 @@ scale. A server stop in the middle of a ride leaves nothing wrong behind. Not tr
   its rider faces ahead or back. The yaw of a rider who sits sideways changes with the bank once the nose is up or down.
 - Kiln leans the rider's own mount there (`native/services/world/flight_lead.h`, `RideSeats.SetFlightLead`). Not seen in the game.
 
+### A rider's feet [data] [static] [offline, client 27410447]
+
+The attachment moves the root after the player's graph has already posed the bones. The biped solver can still
+lower the hips. The two rays use the player's earlier transform ([body measurements](character-editor-body.md)).
+The biped worker builds the same World and Solid mask as [the creature worker](foot-lead.md) at C `0x38ef7a..0x38efb6`.
+Independently, `client_biped_feet_ik_raycast` at C `0x308555..0x3085be` passes `MovementCollider.results.groundNormal`
+and the optional result's `m_isSet` to `0x94e280`. It does not test the actor's Grounded bit or `hasGroundCollision` there.
+A seated clip in the player graph with a 23° ground normal lost about 15 cm at the hips even when both rays
+missed. A hit 20 cm below the seat on level ground lowered them 20 cm.
+
+In the player graph, bool input `0x5ada7d89` has one reader, node 3822055013. Together with the state and locomotion
+lists it feeds `BoolOrMultiple` 4101874105, used only by `BipedFeetIKSolver.disableIK` on node 3964259239.
+`Kiln.Gameplay/RiderFeet.cs` sets that input before `client_update_animation_graph_2` copies the current picture's inputs
+(C `0x30af99..0x30b00d`). The game fills them again each frame (`native/services/creatures/anim_screen.cpp`).
+The existing `RiderSeated` message says which players to change even when the state id changes for a weapon layer.
+No change to the graph, its arm and upper-body lists, or the slots used by equipment. The effect on a live rider
+has yet to be checked.
+
 ## Input, animation and possession [static] [refl] [lab]
 
 Steering overwrite/removal contracts are in creatures §15. Engine order: steering_locomotion → locomotion_state →
