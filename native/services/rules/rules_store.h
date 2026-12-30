@@ -484,11 +484,13 @@ public:
         return updates;
     }
 
-    // Managed Kiln.Rules layer update. Returns the updated hook_snapshot.
-    KilnRulesPlayer set_managed(KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask, uint32_t hooks) {
+    // Capture the effective change under the same lock as the update. The hook snapshot may omit predicted rules.
+    KilnRulesPlayer set_managed(KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask, uint32_t hooks,
+                                KilnRulesPlayer* out_before = nullptr, KilnRulesPlayer* out_after = nullptr) {
         std::lock_guard lk(mu_);
         managed_connected_ = true;
         EntityEntry& ent = entries_[entity];
+        if (out_before) *out_before = ent.effective;
         if (managed) {
             const KilnRulesPlayer s = sanitize(*managed);
             ent.has_managed = !is_default(s);
@@ -501,6 +503,7 @@ public:
         ent.client_mask = client_mask;
         const bool invalidated = invalidate_stale_gate_holds(ent, hooks);
         recompute(ent, hooks);
+        if (out_after) *out_after = ent.effective;
         const KilnRulesPlayer snap = ent.hook_snapshot;
         if (invalidated) ext_rev_.fetch_add(1, std::memory_order_release);
         if (ent.empty()) entries_.erase(entity);
@@ -645,19 +648,11 @@ public:
             if (field < KILN_RULES_FIELD_BOOL_COUNT) {
                 const bool on = value != 0.0;
                 if (on) {
-                    if (!hook_supports_field(field, hooks, enforce_hooks_)) {
+                    const bool allowed = (policy_.allow_flags & kGateFlagBit[field]) != 0;
+                    if (!allowed || !hook_supports_field(field, hooks, enforce_hooks_)) {
                         recompute(ent, hooks);
                         if (out_after) *out_after = field_value_of(ent.effective, field);
-                        if (out_status) *out_status = KILN_RULES_GATE_HOOK_UNAVAILABLE;
-                        if (out_changed) *out_changed = false;
-                        if (ent.empty()) entries_.erase(entity);
-                        sync_count_locked();
-                        return KILN_OK;
-                    }
-                    if (!(policy_.allow_flags & kGateFlagBit[field])) {
-                        recompute(ent, hooks);
-                        if (out_after) *out_after = field_value_of(ent.effective, field);
-                        if (out_status) *out_status = KILN_RULES_GATE_POLICY_DENIED;
+                        if (out_status) *out_status = allowed ? KILN_RULES_GATE_HOOK_UNAVAILABLE : KILN_RULES_GATE_POLICY_DENIED;
                         if (out_changed) *out_changed = false;
                         if (ent.empty()) entries_.erase(entity);
                         sync_count_locked();

@@ -3,7 +3,7 @@
 //
 // The playerState binder's game access in kiln-players.dll (gate_players.h): which entity a character plays (kiln.characters'
 // CharacterId per player slot, kiln.players' slot -> entity), its progression (kiln.progression, this DLL), its knowledge
-// (kiln.knowledge's table) and its rules (kiln.rules' table, set_by under kiln-players' owner). Also the table other service
+// (kiln.knowledge's table) and its rules (the Gate layer in kiln.internal.rules). Also the table other service
 // DLLs tell their old APIs' changes through (kiln.internal.players.gate, kiln_players_gate_internal.h).
 #include "gate_players_live.h"
 
@@ -56,9 +56,6 @@ const KilnCharactersApi* characters() {
 }
 const KilnKnowledgeApi* knowledge() {
     return table<KilnKnowledgeApi>(KILN_KNOWLEDGE_SERVICE, KILN_KNOWLEDGE_VERSION, offsetof(KilnKnowledgeApi, revoke) + sizeof(void*));
-}
-const KilnRulesApi* rules() {
-    return table<KilnRulesApi>(KILN_RULES_SERVICE, KILN_RULES_VERSION, offsetof(KilnRulesApi, set_by) + sizeof(void*));
 }
 const KilnRulesInternalApi* rules_internal() {
     static std::atomic<const KilnRulesInternalApi*> cached{nullptr};
@@ -193,16 +190,6 @@ bool know_done(void*, uint64_t request, kiln::gate_players::KnowledgeAnswer* out
     *out = std::move(it->second);
     g_know_answers.erase(it);
     return true;
-}
-KilnResult rules_get(void*, KilnEntity e, KilnRulesPlayer* out) {
-    const KilnRulesApi* r = rules();
-    if (!r) return KILN_ERR_UNAVAILABLE;
-    out->size = sizeof *out;
-    return r->get(e, out);
-}
-KilnResult rules_set(void*, KilnEntity e, const KilnRulesPlayer& in) {
-    const KilnRulesApi* r = rules();
-    return r ? r->set_by(g_owner, e, &in) : KILN_ERR_UNAVAILABLE;
 }
 KilnResult rules_effective(void*, KilnEntity e, KilnRulesPlayer* out) {
     const KilnRulesInternalApi* r = rules_internal();
@@ -466,7 +453,7 @@ void ready() {
     b.entity_of = &entity_of, b.key_of = &key_of, b.progression = &progression, b.nodes = &nodes, b.submit = &submit;
     b.knowledge = &know_list, b.knowledge_get = &know_get, b.knowledge_change = &know_change, b.knowledge_done = &know_done;
     b.knowledge_tell = &know_tell, b.loaded = &loaded;
-    b.rules_get = &rules_get, b.rules_set = &rules_set, b.step = &step;
+    b.step = &step;
     b.rules_effective = &rules_effective, b.rules_below_gate = &rules_below_gate;
     b.rules_set_gate_field = &rules_set_gate_field, b.rules_set_gate_layer = &rules_set_gate_layer;
     b.rules_get_gate_layer = &rules_get_gate_layer;

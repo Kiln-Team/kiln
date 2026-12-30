@@ -212,6 +212,7 @@ public sealed unsafe class GlideSteerTests
     private static readonly string ChannelName = (string)typeof(RulesNet).Assembly.GetType("Kiln.Rules")!
         .GetField("ChannelName")!.GetRawConstantValue()!;
 
+    private const ulong ManagedOwner = 0xA001;
     private static int _frames, _sets;
     private static uint _setFlags;
     private static float _setLimit;
@@ -230,8 +231,9 @@ public sealed unsafe class GlideSteerTests
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static int RulesSet(uint entity, RulesNative.Player* p)
+    private static int RulesSet(ulong owner, uint entity, RulesNative.Player* p)
     {
+        if (owner != ManagedOwner) return -1;
         _sets++;
         _setFlags = p == null ? 0 : p->Flags;
         _setLimit = p == null ? 0 : p->GlideSteerLimit;
@@ -252,8 +254,9 @@ public sealed unsafe class GlideSteerTests
         private readonly FieldInfo _netTable = NetNativeType.GetField("_table", StaticPrivate)!;
         private readonly FieldInfo _snapshot = NetEngineType.GetField("_serverSnapshot", StaticPrivate)!;
         private readonly FieldInfo _rulesTable = typeof(RulesNative).GetField("_t", StaticPrivate)!;
+        private readonly FieldInfo _rulesOwner = typeof(RulesNative).GetField("_managedOwner", StaticPrivate)!;
         private readonly FieldInfo _rulesChannel = typeof(RulesNet).GetField("_channel", StaticPrivate)!;
-        private readonly object? _netBefore, _snapshotBefore, _rulesBefore, _channelBefore;
+        private readonly object? _netBefore, _snapshotBefore, _rulesBefore, _ownerBefore, _channelBefore;
         private readonly nint* _net;
         private readonly RulesNative.Table* _rules;
         private readonly NetChannel _channel;
@@ -269,16 +272,19 @@ public sealed unsafe class GlideSteerTests
             _net = (nint*)NativeMemory.AllocZeroed((nuint)size);
             for (var i = 0; i < size / sizeof(nint); i++) _net[i] = (nint)(delegate* unmanaged[Cdecl]<int>)&NetOk;
             _net[Marshal.OffsetOf(table, "Send") / sizeof(nint)] = (nint)(delegate* unmanaged[Cdecl]<uint, byte*, uint, int>)&NetSend;
-            _rules = (RulesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.Table));
-            _rules->Set = &RulesSet;
+            _rules = (RulesNative.Table*)NativeMemory.AllocZeroed((nuint)sizeof(RulesNative.LandingTable));
+            _rules->Header.Size = (uint)sizeof(RulesNative.LandingTable);
+            ((RulesNative.LandingTable*)_rules)->SetBy = &RulesSet;
             _netBefore = _netTable.GetValue(null);
             _snapshotBefore = _snapshot.GetValue(null);
             _rulesBefore = _rulesTable.GetValue(null);
+            _ownerBefore = _rulesOwner.GetValue(null);
             _channelBefore = _rulesChannel.GetValue(null);
             _channel = Network.Channel(ChannelName, RulesNet.ChannelVersion, required: false)
                 .Register<RulesNet.RulesMsg>(0, static (m, w) => RulesNet.WriteRules(m, w), static (ref NetReader r) => RulesNet.ReadRules(ref r));
             _netTable.SetValue(null, Pointer.Box(_net, _netTable.FieldType));
             _rulesTable.SetValue(null, Pointer.Box(_rules, _rulesTable.FieldType));
+            _rulesOwner.SetValue(null, ManagedOwner);
             _rulesChannel.SetValue(null, _channel);
             _snapshot.SetValue(null, Array.Empty<NetPeer>());
             _state = Activator.CreateInstance(PlayerStateType, player)!;
@@ -308,7 +314,7 @@ public sealed unsafe class GlideSteerTests
         /// <summary>One tick of RulesRuntime for the player: the server world's hooks, then the player's game.</summary>
         public void Tick()
         {
-            typeof(RulesRuntime).GetMethod("PushNative", StaticPrivate)!.Invoke(null, [_state]);
+            typeof(RulesRuntime).GetMethod("PushNative", StaticPrivate)!.Invoke(null, [_state, 0UL]);
             typeof(RulesRuntime).GetMethod("SyncClient", StaticPrivate)!.Invoke(null, [_state]);
         }
 
@@ -320,6 +326,7 @@ public sealed unsafe class GlideSteerTests
             foreach (var p in _peers) RulesNet.ClientHooksOf(p, 0);
             _rulesChannel.SetValue(null, _channelBefore);
             _rulesTable.SetValue(null, _rulesBefore);
+            _rulesOwner.SetValue(null, _ownerBefore);
             _snapshot.SetValue(null, _snapshotBefore);
             _netTable.SetValue(null, _netBefore);
             _channel.Dispose();

@@ -581,13 +581,8 @@ KilnResult KILN_CALL k_read(void*, const KilnGateKey* key, uint32_t f, KilnConte
     if (const RuleField* r = rule_of(f)) {
         KilnRulesPlayer p{};
         p.size = sizeof p;
-        if (use_rules_store()) {
-            ensure_char_rules_bound(*key, e);
-            if (S->be.rules_effective(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
-            *out = rule_value_cv(*r, p);
-            return KILN_OK;
-        }
-        if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
+        ensure_char_rules_bound(*key, e);
+        if (!S->be.rules_effective || S->be.rules_effective(S->be.user, e, &p) != KILN_OK) return KILN_ERR_UNAVAILABLE;
         *out = rule_value_cv(*r, p);
         return KILN_OK;
     }
@@ -1299,20 +1294,7 @@ KilnResult KILN_CALL k_write(void*, const KilnGateKey* key, const KilnGateBindWr
             }
             return KILN_OK;
         }
-        KilnRulesPlayer p{};
-        p.size = sizeof p;
-        if (!S->be.rules_get || S->be.rules_get(S->be.user, e, &p) != KILN_OK)
-            return refuse(out, "gate:unmapped: kiln.rules is not here"), KILN_OK;
-        KilnContentValue after{};
-        switch (r->kind) {
-            case Rule::Flag: p.flags = w->value.i ? (p.flags | r->bit) : (p.flags & ~r->bit); after = vbool((p.flags & r->bit) != 0); break;
-            case Rule::Cost: p.build_cost = static_cast<float>(w->value.f); after = vflt(p.build_cost); break;
-            case Rule::Refund: p.build_refund = static_cast<float>(w->value.f); after = vflt(p.build_refund); break;
-            case Rule::Dig: p.dig_damage = static_cast<float>(w->value.f); after = vflt(p.dig_damage); break;
-        }
-        if (S->be.rules_set(S->be.user, e, p) != KILN_OK) return refuse(out, "gate:refused: kiln.rules took no rules for this player"), KILN_OK;
-        out->after = after;
-        return KILN_OK;
+        return refuse(out, "gate:unmapped: the player rules store is unavailable"), KILN_OK;
     }
     if (const uint32_t attr = attr_of(w->field)) {
         // the character's creature values are creatureState's of its entity (the claim): they answer as creatureState's

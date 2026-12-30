@@ -9,7 +9,7 @@
 //    step ran them), experienceNeeded, skillPoints, skillPointsTotal (read-only), nodes (a list: unlock / lock through
 //    the game's skill functions, each owner's own unlocks are its layer, put back at its removal);
 //  - knowledge (a list: grant / revoke through kiln.knowledge, layered per owner like nodes);
-//  - rules.* (Kiln's per-player rules: kiln.rules get / set_by, applied at once);
+//  - rules.* (the effective rules and the Gate's per-field layer in kiln.internal.rules, applied at once);
 //  - health and attributes.* are the character's creature values: playerState claims creatureState's keys that are a
 //    character's entity (kiln.internal.gate register_claim), so both refs are this one character cell (one stack, the
 //    persistent identity), applied through kiln.combat to whatever entity the character plays now (a rejoin re-targets);
@@ -125,10 +125,7 @@ struct Backend {
     // a knowledge request's answer; false: still waiting. Every request the binder made is answered once
     // (the live backend keeps kiln.knowledge's callback answers by request: its result() ring holds the last 256 only)
     bool (*knowledge_done)(void* user, uint64_t request, KnowledgeAnswer* out) = nullptr;
-    KilnResult (*rules_get)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
-    KilnResult (*rules_set)(void* user, KilnEntity e, const KilnRulesPlayer& r) = nullptr;
-    // kiln.internal.rules v1: one-truth layered store shared with Kiln.Rules and kiln.rules native mods (when wired,
-    // used in place of rules_get / rules_set so Gate rules compose with Rules.Apply, rules.json and native set_by).
+    // Only the layered store can enforce policy and change a single Gate field without owning other writers' rules.
     KilnResult (*rules_effective)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_below_gate)(void* user, KilnEntity e, KilnRulesPlayer* out) = nullptr;
     KilnResult (*rules_set_gate_field)(void* user, KilnEntity e, uint32_t field, uint32_t present, uint32_t from_hold,
@@ -201,7 +198,7 @@ void respec_left(uint64_t session, uint64_t applied);
 void knowledge_done(KilnOwner owner, KilnEntity e, uint32_t id, uint32_t value, uint32_t op, bool ok, std::string_view why);
 // tick thread: the nodes of the player on e are not what they were (its points or node count changed): they are read again
 void nodes_changed(KilnEntity e);
-// kiln.rules' set of `owner` (or kiln.rules' own owner for the unowned set): each changed rule note()d ONCE
+// Each effective change from a managed or native writer is noted ONCE under its owner.
 void rules_set(KilnOwner owner, KilnEntity e, const KilnRulesPlayer& before, const KilnRulesPlayer& after);
 
 // for tests: the handle of field `name` (0: none)

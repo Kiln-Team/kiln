@@ -1252,6 +1252,49 @@ void test_rules_managed_and_gate_coexistence() {
           "revoking final native owner nat2 clears flyAnywhere");
 }
 
+void test_rules_require_layered_writes() {
+    Fixture f(true, true, [](gp::Backend& b) { b.rules_set_gate_field = nullptr; });
+    const KilnOwner m = f.mod("incomplete");
+    for (const char* name : {"rules.noclip", "rules.ignoreBasePermissions", "rules.flight"}) {
+        const auto t = f.put(m, ref(name), vb(true));
+        f.turn();
+        check(f.out(t).outcome == KILN_GATE_REFUSED && has(why_of(f, t), "gate:unmapped") && f.game.rules_sets == 0,
+              std::string(name) + " refuses writes when the field setter is unavailable");
+    }
+}
+
+void test_rules_managed_journal() {
+    Fixture f;
+    const KilnOwner gate = f.mod("gate"), managed = f.mod("mason"), native = f.mod("native");
+    auto& store = f.game.rules_store;
+    const auto hooks = f.game.rules_hooks;
+    auto n = kiln_rules_store::kDefault;
+    n.flags = KILN_RULES_CHARACTER_FLIGHT;
+    store.set_native(native, 1, &n, hooks, nullptr, nullptr);
+    f.put(gate, ref("rules.ignoreEnemies"), vb(true));
+    f.put(gate, ref("rules.buildCost"), vf(0.4));
+    f.turn();
+    auto apply = [&](const KilnRulesPlayer* rules) {
+        KilnRulesPlayer before{}, after{};
+        store.set_managed(1, rules, KILN_RULES_CLIENT_ALL, hooks, &before, &after);
+        gp::rules_set(managed, 1, before, after);
+        f.turn();
+    };
+    auto m = kiln_rules_store::kDefault;
+    m.flags = KILN_RULES_BUILD_OUTSIDE_BASES;
+    m.build_cost = 0.25f;
+    apply(&m);
+    check(has(journal(*f.g, ref("rules.buildOutsideBases")), "\"who\":\"mason\"") &&
+              !has(journal(*f.g, ref("rules.buildCost")), "\"who\":\"mason\""),
+          "Rules.Apply journals only the caller's effective changes");
+    apply(nullptr);
+    f.core.revoke(managed);
+    f.turn();
+    const auto eff = store.get_effective(1, hooks);
+    check(eff.flags == (KILN_RULES_CHARACTER_FLIGHT | KILN_RULES_IGNORE_ENEMIES) && eff.build_cost == 0.4f,
+          "disposing and unloading the journaled mod preserves native flight and both Gate ONCE writes");
+}
+
 // Policy denial, float clamping, live reload, and missing native hook refusal through playerState.
 void test_rules_policy_and_hooks() {
     Fixture f;
@@ -1279,7 +1322,8 @@ void test_rules_policy_and_hooks() {
 
     // Policy clamps buildCost >= minBuildCost and digDamage <= maxDigDamage, and allows noclip when enabled.
     KilnRulesPolicyNative pol = kiln_rules_store::default_policy();
-    pol.allow_flags |= KILN_RULES_NOCLIP;
+    pol.allow_flags |= KILN_RULES_NOCLIP | KILN_RULES_IGNORE_BASE_PERMISSIONS;
+    pol.allow_flags &= ~KILN_RULES_CHARACTER_FLIGHT;
     pol.min_build_cost = 0.4f;
     pol.max_dig_damage = 8.0f;
     f.game.rules_store.set_policy(&pol, f.game.rules_hooks);
@@ -1287,7 +1331,13 @@ void test_rules_policy_and_hooks() {
     const uint64_t tcost = f.put(m, ref("rules.buildCost"), vf(0.1));
     const uint64_t tdig = f.put(m, ref("rules.digDamage"), vf(50.0));
     const uint64_t tn2 = f.put(m, ref("rules.noclip"), vb(true));
+    const uint64_t tb2 = f.put(m, ref("rules.ignoreBasePermissions"), vb(true));
+    const uint64_t tf = f.put(m, ref("rules.flight"), vb(true));
     f.turn();
+    check(f.out(tb2).outcome == KILN_GATE_APPLIED && f.json_of(ref("rules.ignoreBasePermissions")) == "true",
+          "rules.ignoreBasePermissions applies when rules.json permits it");
+    check(f.out(tf).outcome == KILN_GATE_REFUSED && has(why_of(f, tf), "rules.json denies rules.flight"),
+          "the shipped flight field also honors rules.json");
     check(f.out(tcost).outcome == KILN_GATE_CLAMPED && f.out(tcost).after.f == static_cast<double>(0.4f) &&
               f.game.rules_store.get_effective(1, f.game.rules_hooks).build_cost == 0.4f,
           "minBuildCost 0.4 clamps Gate buildCost 0.1 (" + why_of(f, tcost) + ")");
@@ -3464,6 +3514,8 @@ int main() {
     test_rules_float_revert();
     test_rules_all_23_fields();
     test_rules_managed_and_gate_coexistence();
+    test_rules_require_layered_writes();
+    test_rules_managed_journal();
     test_rules_policy_and_hooks();
     test_rules_relog_and_entity_reuse();
     test_rules_restart_persistent_hold();
