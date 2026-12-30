@@ -547,6 +547,9 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                         std::vector<Group> groups;
                         std::unordered_map<std::string, size_t> group_at;
                         VfxKeys seen(original.begin(), original.end());
+                        // A repeated alias stays in the original list, but the map
+                        // and the measured base reserve only one record for it.
+                        size_t used_curves = seen.size();
                         for (const Key& k : added) {
                             if (!seen.insert(k).second) continue;
                             const Served* sv = s->key(k);
@@ -572,9 +575,10 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                                     ? (cl.live_bytes - used_bytes - next_slack)
                                     : 0u;
                             const uint32_t room_curves =
-                                cl.live_curves > merged.size() ? cl.live_curves - static_cast<uint32_t>(merged.size()) : 0u;
+                                cl.live_curves > used_curves ? cl.live_curves - static_cast<uint32_t>(used_curves) : 0u;
                             const bool rec_ok = grp.keys.size() <= room_curves;
                             if (rec_ok && grp.bytes <= room_bytes) {
+                                used_curves += grp.keys.size();
                                 used_bytes += grp.bytes;
                                 cur_slack = next_slack;
                                 merged.insert(merged.end(), grp.keys.begin(), grp.keys.end());

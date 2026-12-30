@@ -164,6 +164,18 @@ void mesh_listing_test() {
     vfx_hook::hk_by_type(&list, 1, kMeshType, nullptr);
     check(list.count == 1 && read(mesh(1)) == payload(280), "unverified census grants no extra space");
 }
+// Supply a downstream list with the first key repeated, as in the KFC alias fixture.
+uint64_t listed_with_alias(uint32_t type) {
+    TypeList out{};
+    vfx_hook::orig_by_type(&out, 1, type, nullptr);
+    if (!out.count) return 0;
+    std::vector<uint8_t> raw(out.keys, out.keys + 32 * out.count);
+    raw.insert(raw.end(), out.keys, out.keys + 32);
+    out.keys = raw.data();
+    ++out.count;
+    vfx_hook::merge_by_type_out(&out, type);
+    return out.count;
+}
 void curve_listing_test() {
     auto curve = [](uint32_t i) { auto k = vk(i); k.type = kCurveType; return k; };
     auto cpayload = [](uint32_t samples) {
@@ -203,6 +215,7 @@ void curve_listing_test() {
     check(count(3, 1024, 2) == 2, "byte cap 1024 skips 1024 B mod and admits smaller 512 B mod");
     check(count(3, 767, 3) == 1, "byte cap 767 admits no extra curve");
     check(count(3, 1792, 4) == 3, "renderer recreation restores full grant");
+    check(listed_with_alias(kCurveType) == 4, "a repeated original stays listed and consumes only one curve slot");
     // Client validation rejects truncated/out-of-bounds curve resource payloads!
     g_client = true;
     std::string bad_curve = cpayload(10);
@@ -299,6 +312,7 @@ void sound_listing_test() {
     check(list_at(2, 3) == 1576, "live_sounds=2 admits only zero-new-sound mod C beside originals");
     // Renderer recreation with live_sounds=5 restores all 3 mod VFX!
     check(list_at(5, 4) == 1578, "renderer recreation restores all 3 mod VFX");
+    check(listed_with_alias(vtype) == 1578, "sound admission preserves the usual deduplicated VFX list");
     g_fake_type_list_readable = false;
     on_resource_system_ready(1);
     g_fake_type_list_readable = true;
