@@ -231,47 +231,29 @@ inline bool build_row_style(const uint8_t src[StyleCopy::kStyleBytes], const Row
     return true;
 }
 
-// Fixed-address cache of the 4 copied row style variants for one UI thread.
-// TextCache::getOrShape hashes the raw UiCharacterStyle* pointer into its cache key, so keeping these 4
-// copies at fixed addresses (rebuilt only when the bundle pointer, source bytes or small font size change)
-// avoids per-frame heap churn and shaped-text cache misses.
+// The game keys shaped text by style address, but registers styles by identifier hash.
+// Keep each distinct version at a stable address for the UI thread's lifetime. Updating a
+// published copy in place would let unchanged labels hit an old shape after a font change.
+// The four identifiers stay the same across versions, so registration reuses their slots.
 struct RowStyleCache {
-    uintptr_t config = 0;
-    uint8_t src_bytes[StyleCopy::kStyleBytes]{};
-    float src_small = 0;
-    bool ready[4]{};
-    bool small_ok[4]{};
-    StyleCopy styles[4]{};
+    struct Version {
+        uintptr_t config;
+        StyleCopy style;
+    };
+    std::deque<Version> versions[4];
 
     const uint8_t* get(uintptr_t cfg, const uint8_t src[StyleCopy::kStyleBytes], const RowStyleLayout& layout,
-                       bool bold, bool small, float small_size, bool* small_applied = nullptr) noexcept {
+                       bool bold, bool small, float small_size, bool* small_applied = nullptr) {
         if (small_applied) *small_applied = false;
-        if (!cfg || !src) return nullptr;
-        const size_t slot = (bold ? 1u : 0u) + (small ? 2u : 0u);
-        const float eff_small = (small && small_size > 0 && small_size <= 128) ? small_size : 0;
-        if (cfg != config || std::memcmp(src_bytes, src, StyleCopy::kStyleBytes) != 0) {
-            config = cfg;
-            std::memcpy(src_bytes, src, StyleCopy::kStyleBytes);
-            src_small = eff_small;
-            for (bool& r : ready) r = false;
-            for (bool& ok : small_ok) ok = false;
-        } else if (small && eff_small != src_small) {
-            src_small = eff_small;
-            ready[2] = false;
-            ready[3] = false;
-            small_ok[2] = false;
-            small_ok[3] = false;
+        StyleCopy built{};
+        if (!cfg || !build_row_style(src, layout, bold, small, small_size, built, small_applied)) return nullptr;
+        auto& copies = versions[(bold ? 1u : 0u) + (small ? 2u : 0u)];
+        for (auto it = copies.rbegin(); it != copies.rend(); ++it) {
+            if (it->config == cfg && std::memcmp(it->style.bytes, built.bytes, StyleCopy::kStyleBytes) == 0)
+                return it->style.bytes;
         }
-        if (!ready[slot]) {
-            StyleCopy built{};
-            bool applied = false;
-            if (!build_row_style(src, layout, bold, small, eff_small, built, &applied)) return nullptr;
-            styles[slot] = built;
-            ready[slot] = true;
-            small_ok[slot] = applied;
-        }
-        if (small_applied) *small_applied = small_ok[slot];
-        return styles[slot].bytes;
+        copies.push_back({cfg, built});  // deque insertion preserves pointers to all previously drawn versions
+        return copies.back().style.bytes;
     }
 };
 
