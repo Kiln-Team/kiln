@@ -43,8 +43,15 @@ std::vector<uint32_t> make_items(uint32_t base, uint32_t count) {
 // Host substitute for native MaterialRowAdd and the native amount sort.
 // Keep the original stock/mode checks without simulating either in the game.
 struct SimulatedPager : Pager {
+    void begin_group(GatherFrame& f, uint32_t g, uint8_t mode, uint32_t cur_selected_item) {
+        if (!is_group_paged(g)) return;
+        f.rebuilding[g] = true;
+        f.mode[g] = mode;
+        f.entry_selected_item[g] = cur_selected_item;
+        f.staged[g].clear();
+    }
+
     // Mirrors build/client.MaterialRowAdd + its count helper (0xeb4380) without overflowing inline_rows.
-    // Returns true when handled (caller cancels native MaterialRowAdd).
     bool record_row_add(GatherFrame& f, uint32_t g, uint8_t mode, uint32_t item, uint32_t raw_count,
                         uint32_t has_instance, uint32_t container_key, uint8_t slot, uint8_t pool_row) {
         if (!is_group_paged(g) || !f.rebuilding[g]) return false;

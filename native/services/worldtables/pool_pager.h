@@ -81,7 +81,6 @@ struct CycleOutcome {
     uint8_t status = kCycleStatusEmpty;
     uint32_t item = 0;
     uint32_t page = 0;
-    uint32_t page_count = 0;
     uint32_t slice_count = 0;
     uint64_t local_selected = 0;
     bool has_selected = false;
@@ -106,7 +105,7 @@ public:
         for (auto& g : groups_) g = GroupState{};
     }
 
-    // Configures paging for the served pools that exceed page_size().
+    // A shared selector can need paging even when its individual pools fit.
     // Returns true only when at least one building-material pool requires paging.
     bool configure(uint32_t native_width, uint32_t preview_cap, std::vector<PagedPoolConfig> pools) {
         clear();
@@ -126,9 +125,7 @@ public:
 
     bool has_paged_pools() const noexcept { return !pools_.empty(); }
     uint32_t native_width() const noexcept { return native_width_; }
-    uint32_t preview_cap() const noexcept { return preview_cap_; }
     uint32_t page_size() const noexcept { return std::min(native_width_, preview_cap_); }
-    size_t paged_pool_count() const noexcept { return pools_.size(); }
 
     bool is_group_paged(uint32_t g) const noexcept {
         return g >= kFirstMaterialGroup && g <= kLastMaterialGroup && groups_[g].paged;
@@ -143,16 +140,6 @@ public:
         const size_t n = groups_[g].backing.size();
         const uint32_t ps = page_size();
         return n ? static_cast<uint32_t>((n + ps - 1) / ps) : 0;
-    }
-
-    void begin_group(GatherFrame& f, uint32_t g, uint8_t mode, uint32_t cur_selected_item) {
-        if (!is_group_paged(g)) return;
-        f.rebuilding[g] = true;
-        f.mode[g] = mode;
-        f.entry_selected_item[g] = cur_selected_item;
-        f.staged[g].clear();
-        if (cur_selected_item != 0 && groups_[g].remembered_item == 0)
-            groups_[g].remembered_item = cur_selected_item;
     }
 
     void reset_selection() noexcept {
@@ -246,7 +233,6 @@ public:
         res.status = kCycleStatusOk;
         res.item = st.remembered_item;
         res.page = st.active_page;
-        res.page_count = pages;
         res.slice_count = written;
         res.local_selected = local_sel;
         res.has_selected = has_sel != 0;
@@ -339,7 +325,7 @@ public:
                     if (in_pool(st.backing[i].item)) emit_unique(st.backing[i].item);
                 }
             }
-            // 2. Include remembered_item when it belongs to this pool and room remains (e.g. direct pick before gather).
+            // 2. Always reserve room for a direct pick from this pool before the next gather.
             if (st.remembered_item != 0 && in_pool(st.remembered_item)) {
                 if (n == cap && std::find(slice_buf, slice_buf + n, st.remembered_item) == slice_buf + n) --n;
                 emit_unique(st.remembered_item);
@@ -421,7 +407,7 @@ struct HookProbe {
 // Does NOT install any hooks. Always returns ready=false on dedicated servers (servers never install UI hooks).
 HookProbe probe_hooks(const KilnApi* api, const pool_room::Probe& room);
 
-// Installs paging hooks on the client ONLY when paged_pools has at least one pool > native_width.
+// Installs paging hooks on the client ONLY when a pool or its selector exceeds native width.
 // Atomic: on any failure, unsubscribes all already-installed hooks in reverse order and returns false.
 bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, const HookProbe& hooks_probe,
          std::vector<PagedPoolConfig> paged_pools, std::string* why);
