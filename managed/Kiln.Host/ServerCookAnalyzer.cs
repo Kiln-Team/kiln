@@ -143,6 +143,7 @@ internal static class ServerCookAnalyzer
         cookedState.Mods.TryGetValue(modId, out var last);
         var intact = true;
         var recipeUnreadable = false;
+        var anyRecipeUnreadable = inspectedRecipes.Any(r => r.Status != RecipeReadStatus.Ok);
         if (last is { Ok: true } && last.Identity == identity && last.GameBuild == gameBuild)
         {
             var receipts = ServerCookHash.ReceiptsOf(gameDir, folder);
@@ -164,10 +165,22 @@ internal static class ServerCookAnalyzer
                 intact = !hasNonSoundServer && !last.Files && !ServerCookHash.HasCookedFiles(folder);
             }
         }
+        else if (anyRecipeUnreadable && (last is null || !last.Ok))
+        {
+            var receipts = ServerCookHash.ReceiptsOf(gameDir, folder);
+            if (receipts.Any(r => r.Files.Count > 0) &&
+                receipts.All(r => ServerCookHash.AsMade(folder, r)) &&
+                CheckRecipeCoverage(folder, inspectedRecipes, receipts, blocks) == RecipeCoverage.RecipeUnreadable)
+            {
+                recipeUnreadable = true;
+            }
+        }
 
         var reason = NeedsCook(last, identity, gameBuild, kilnRange, runtimeKilnVersion, intact)
             ?? (recipeUnreadable ? (ServerCookReason?)ServerCookReason.RecipeUnreadable : null)
             ?? LeftOutByAnotherKiln(last, folder, runtimeKilnVersion);
+        if (recipeUnreadable && reason is ServerCookReason.NotCooked or ServerCookReason.LastFailed)
+            reason = ServerCookReason.RecipeUnreadable;
 
         if (reason is null)
             return new ServerCookInspection(ServerCookKind.ServerNeeded, null, null);

@@ -374,10 +374,10 @@ pub fn audit(zip: &Path, input: &AuditInput) -> Result<AuditReport> {
         let is_manifest = rel == manifest_name;
         let is_cook = base == "cook.json";
         let is_default = lower.starts_with("config/defaults/");
-        let capture_limit = if is_cook {
-            Some(RECIPE_CAPTURE_MAX)
-        } else if is_manifest || is_default {
+        let capture_limit = if is_manifest || is_default {
             Some(CAPTURE_MAX)
+        } else if is_cook {
+            Some(RECIPE_CAPTURE_MAX)
         } else {
             None
         };

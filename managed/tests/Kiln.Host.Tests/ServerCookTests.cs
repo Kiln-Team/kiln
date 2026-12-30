@@ -1957,6 +1957,44 @@ public sealed class ServerCookTests : IDisposable
         mixedState.Mods["bigmod"] = new() { Ok = true, Files = true, Identity = mixedId, GameBuild = build, Kiln = "1.0.0" };
         var mixed = ServerCookAnalyzer.Inspect(game, "bigmod", "BigMod", mod, null, false, null, "1.0.0", build, mixedState);
         Assert.Equal(ServerCookReason.FilesGone, mixed.DueJob?.Reason);
+        Directory.Delete(impact, recursive: true);
+
+        // Absent or previously-failed cooked.json alongside complete intact receipts still reports RecipeUnreadable, not missing files.
+        foreach (var prev in new ServerCookHash.CookedModRecord?[] { null, new() { Ok = false, Identity = identity, GameBuild = build, Error = "earlier fail" } })
+        {
+            var altState = new ServerCookHash.CookedStateDoc();
+            if (prev is not null) altState.Mods["bigmod"] = prev;
+            var alt = ServerCookAnalyzer.Inspect(game, "bigmod", "BigMod", mod, null, false, null, "1.0.0", build, altState);
+            Assert.Equal(ServerCookReason.RecipeUnreadable, alt.DueJob?.Reason);
+        }
+    }
+
+    [Fact]
+    public void Unreadable_Cooked_State_File_Is_Not_Overwritten_As_Empty()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var (game, _, mods, _, _, _) = MakeServer("unreadable-state");
+        var mod = WriteMod(mods, "riders");
+        var stateFile = ServerCookHash.StateFile(game);
+        ServerCookHash.RecordCookedMod(game, "riders", new() { Ok = true, Files = true, Identity = "kdh1:good", GameBuild = "b1", Kiln = "1.0.0" });
+        ServerCookHash.RecordCookedMod(game, "other", new() { Ok = true, Files = true, Identity = "kdh1:other", GameBuild = "b1", Kiln = "1.0.0" });
+        var before = File.ReadAllText(stateFile);
+        var job = new ServerCookJob("riders", "Riders", mod, null, "kdh1:good", null, ServerCookReason.FilesGone, null, false, false, false, []);
+        File.SetUnixFileMode(stateFile, UnixFileMode.None);
+        try
+        {
+            // Skip if running as root (chmod 000 still readable).
+            var readable = false;
+            try { using var _ = File.OpenRead(stateFile); readable = true; } catch (UnauthorizedAccessException) { }
+            if (readable) return;
+
+            ServerCookPool.RecordFailure(game, "b1", job, "1.0.0", "unstarted", "k", preserveMatchingGood: true);
+        }
+        finally
+        {
+            File.SetUnixFileMode(stateFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+        Assert.Equal(before, File.ReadAllText(stateFile));
     }
 
     [Fact]

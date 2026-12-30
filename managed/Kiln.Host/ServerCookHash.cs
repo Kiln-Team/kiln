@@ -405,7 +405,7 @@ internal static class ServerCookHash
             // A different server can finish an unrelated mod in the same game folder.
             using var writer = ServerCookPool.PlacesLock.TryAcquireFolder(gameDir)
                 ?? throw new IOException("another server is writing the cook state");
-            var state = ReadCookedState(gameDir);
+            var state = ReadCookedStateForUpdate(file);
             if (preserveMatchingGood && !record.Ok &&
                 state.Mods.TryGetValue(modId, out var existing) &&
                 existing.Ok && existing.Identity == record.Identity && existing.GameBuild == record.GameBuild)
@@ -425,5 +425,24 @@ internal static class ServerCookHash
                 throw;
             }
         }
+    }
+
+    private static CookedStateDoc ReadCookedStateForUpdate(string file)
+    {
+        if (!File.Exists(file)) return new CookedStateDoc();
+        // Propagate IOException / UnauthorizedAccessException so an unreadable existing cooked.json
+        // is never treated as empty and overwritten with a partial state.
+        using var input = File.OpenRead(file);
+        try
+        {
+            var doc = JsonSerializer.Deserialize<CookedStateDoc>(input, StateJsonOptions);
+            if (doc is { Format: 1 })
+            {
+                doc.Mods ??= new(StringComparer.Ordinal);
+                return doc;
+            }
+        }
+        catch (JsonException) { }
+        return new CookedStateDoc();
     }
 }

@@ -370,6 +370,10 @@ fn five_megabyte_cook_recipe_passes_publish_audit_and_still_blocks_its_out_dir()
     assert!(reason(&d, &pass_files).starts_with("PASSED"));
     let bad_files = [("good-mod/kiln.mod.json", MANIFEST.as_bytes()), ("good-mod/assets/cook.json", bytes), ("good-mod/baked/model.bin", b"made-up".as_slice())];
     assert_eq!(reason(&d, &bad_files), "cooked-output");
+    // A default config named cook.json still keeps the 1 MiB default-config cap.
+    let declared = [PackageFile { path: "config/defaults/cook.json".into(), sha256: crate::hash::sha256_hex(bytes), purpose: Purpose::DefaultConfig, license: None }];
+    let default_files = [("good-mod/kiln.mod.json", MANIFEST.as_bytes()), ("good-mod/config/defaults/cook.json", bytes)];
+    assert_eq!(reason_with(&d, &default_files, &AuditInput { package_files: &declared, ..Default::default() }), "member-too-large");
 }
 
 #[test]
