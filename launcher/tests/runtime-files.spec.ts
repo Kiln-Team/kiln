@@ -152,7 +152,10 @@ test("ShroudForge that starts Kiln itself is no fault", async ({ page }) => {
 
 test("a game with ShroudForge 1.8.6 or newer installs Kiln the ordinary way; an older one asks for the switch", async ({ page }) => {
   await runtimePage(page);
+  await expect(page.locator(".k-chain")).toContainText("creative.dll");
   await setShroudforge(page, "beside", { installed: false });
+  // the last start's chain is Kiln's: without Kiln it is not listed
+  await expect(page.locator(".k-chain")).not.toContainText("creative.dll");
   await expect(page.getByTestId("runtime-sf-beside")).toHaveText("This ShroudForge can run beside Kiln. Once Kiln is installed, it keeps running its own mods.");
   await expect(page.getByRole("button", { name: "Switch from ShroudForge" })).toHaveCount(0);
   await page.locator(".k-page-actions").getByRole("button", { name: "Install" }).click();

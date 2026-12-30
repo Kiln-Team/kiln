@@ -341,6 +341,34 @@ fn shroudforge_follows_its_dropins_or_a_profile_mod() {
     assert_eq!(scan(&dirs, &g, &p).mods[0].state, FoundState::Loads);
 }
 
+/// kiln#517: ShroudForge's loader beside Kiln, named in the `dinput8-chain.ini` both read, runs its mods folder whatever
+/// the profile says, under Wine too: Kiln's proxy loads it, no DLL override is needed.
+#[test]
+fn shroudforges_loader_beside_kiln_loads_its_folder() {
+    let t = tmp("sf-beside");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let g = game(&t.0, true);
+    put(&g.path, "mods/sfpack/mod.json", br#"{"id":"sfpack","name":"SF Pack","version":"1.0.0"}"#);
+    put(&g.path, "mods/sfpack/extended.mod.json", br#"{"launcher":"SF"}"#);
+    put(&g.path, "mods/sfpack/src/mod.lua", b"");
+    let current: &[&str] = &["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "KfcRuntimeInitialize", "ShroudforgeChainInfo"];
+    put(&g.path, "shroudforge-loader.dll", &build_test_dll(current, b""));
+    let state = |g: &GameInstall| { let r = scan(&dirs, g, &profile(&[], true)); (one(&r, "mods/sfpack").clone(), r.loaders) };
+    assert_eq!(state(&g).0.state, FoundState::Off, "nothing starts it");
+    put(&g.path, "dinput8-chain.ini", b"[Kiln]\nshroudforge-loader.dll\n");
+    let mut win = g.clone();
+    win.platform = Platform::Windows;
+    for g in [&g, &win] {
+        let (m, loaders) = state(g);
+        assert!(loaders.iter().any(|l| l.engine == Engine::ShroudForge && l.file == "shroudforge-loader.dll"), "{loaders:?}");
+        assert_eq!((m.kind, m.state, m.via, m.fix), (Some(ModKind::ShroudForge), FoundState::Loads, Some(FoundVia::OwnLoader), None), "{m:?}");
+        assert!(m.reason.contains("shroudforge-loader.dll"), "{}", m.reason);
+    }
+    // Kiln's proxy refuses an older ShroudForge's loader in a chain list
+    put(&g.path, "shroudforge-loader.dll", &build_test_dll(&current[..4], b""));
+    assert_eq!(state(&g).0.state, FoundState::Off);
+}
+
 #[test]
 fn no_kiln_missing_and_unreadable_folders_do_not_fail() {
     let t = tmp("nokiln");

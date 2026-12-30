@@ -600,6 +600,9 @@ fn check_game_data(input: &ScanInput<'_>, log_boot: Option<&crate::logs::BootSta
     game_data(input, true, log_boot, None)
 }
 
+/// Why the data files are not held against Steam's while ShroudForge's own loader starts with the game.
+const SHROUDFORGE_WRITES_DATA: &str = "ShroudForge's own loader prepares the game's data files itself, so they differ from Steam's. That is normal, and Kiln did not check them.";
+
 /// A step of the check before Play that its time cut short ([`quick::Quick::skipped`]).
 const OUT_OF_TIME: &str = "not checked (out of time)";
 
@@ -722,6 +725,15 @@ fn compare_game_data(
     }
     if hash && let Ok(plan) = mixed::Plan::read(input, usize::from(header == wanted.0)) {
         return Ok((Some(plan.finding()), false));
+    }
+    // ShroudForge's own loader starts with the game (kiln#517): it writes both data files at its first start, with no mod
+    // too, and keeps a copy of the header only. That is its normal state, and Steam's check would only make it write them
+    // again. What Kiln's EML plugin wrote stays Kiln's to explain.
+    if let (Some((header_size, _)), Some(_)) = (header, resources)
+        && crate::shroudforge::own_loader_starts(game)
+        && !mixed::has_kiln_eml_live_header(game, header_size, hash)
+    {
+        return Err(SHROUDFORGE_WRITES_DATA.into());
     }
     let live_header_matches = header == wanted.0;
     let live_resources_matches = resources == wanted.1;
