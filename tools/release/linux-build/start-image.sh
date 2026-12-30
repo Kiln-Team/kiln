@@ -31,7 +31,8 @@ docker info >/dev/null 2>&1 || { echo "start-image.sh: cannot reach the Docker d
 missing() { local part; for part in "${parts[@]}"; do kiln_image_local_ok "$tag-$part" || return 0; done; return 1; }
 tag=kiln-start-test:$(sha256sum "$here/start-image.Dockerfile" | cut -c1-12)
 if missing; then
-  exec 9>"/tmp/kiln-start-image-$(id -u).lock"
+  # one lock file per user and machine; only the test names another one, so that it never waits for a real build
+  exec 9>"${KILN_START_IMAGE_LOCK:-/tmp/kiln-start-image-$(id -u).lock}"
   flock 9
 fi
 for part in "${parts[@]}"; do
