@@ -161,7 +161,7 @@ struct World {
 
     std::map<KilnHandle, std::pair<uintptr_t, std::vector<uint8_t>>> backups;
     KilnHandle next_h = 1;
-    int reentrant_queries = 0;
+    int reentrant_queries = 0, revocations = 0;
     int patches = 0, patch_fail_at = -1;
     int gpu_hooks = 0, oa_hooks = 0, init_hooks = 0;
 
@@ -393,7 +393,7 @@ void wire_tables() {
         *out = w.next_h++;
         return KILN_OK;
     };
-    g_hooks.revoke = [](KilnHandle) -> KilnResult { return KILN_OK; };
+    g_hooks.revoke = [](KilnHandle) -> KilnResult { ++w.revocations; return KILN_OK; };
     g_hooks.caller = [](KilnHandle) -> uintptr_t { return w.current_caller; };
 
     g_ihooks.header = {sizeof g_ihooks, 2};
@@ -1079,6 +1079,7 @@ void test_missing_limits_foreign_forget_and_write_fail() {
               w.code_u8(kCurvePendFast + 3) == kStockCurvePendingFastCmp &&
               w.cancelled_shim_tickets.size() == 3,
           "forget() restores all sound & curve bytes to stock and cancels all tickets");
+    check(w.revocations == 3, "forget() releases the three construction guards");
 
     // Partial write failure rolls back cleanly!
     fresh();
@@ -1088,6 +1089,23 @@ void test_missing_limits_foreign_forget_and_write_fail() {
     check(!aw.sounds_ok && w.code_u32(kSoundRecSite + 1) == kStockSoundRecordBytes &&
               w.code_u32(kSoundRecSite + kSoundRecCountImmOff) == kStockSounds,
           "sound write failure at site 2 rolls back sites 0 & 1 cleanly");
+    check(aw.curves_expanded && w.revocations == 0, "successful curves still need the shared init link");
+
+    fresh();
+    w.patch_fail_at = 4;
+    start_runtime();
+    auto partial = request_room(req);
+    check(partial.sounds_expanded && !partial.curves_ok && w.revocations == 2,
+          "rolled-back curves release both allocator links and preserve sound verification");
+
+    fresh();
+    w.patch_fail_at = 1;
+    start_runtime();
+    RoomRequest only{};
+    only.mod_added_curves = 17;
+    auto rollback = request_room(only);
+    check(!rollback.curves_ok && w.backups.empty() && w.revocations == 3,
+          "fully rolled-back curve growth leaves no construction guards installed");
 }
 
 }  // namespace

@@ -780,6 +780,20 @@ bool install_curve_guards(std::string* why) {
     return true;
 }
 
+// The init link is shared. Keep guards for any group whose writes could
+// not be rolled back, even if the other group was restored successfully.
+void release_unused_guards(bool keep_sounds, bool keep_curves) {
+    if (!keep_sounds && !keep_curves && g_init_hook_installed) {
+        g_init_hook.revoke();
+        g_init_hook_installed = false;
+    }
+    if (!keep_curves && g_curve_hooks_installed) {
+        g_buf_hook.revoke();
+        g_alloc_hook.revoke();
+        g_curve_hooks_installed = false;
+    }
+}
+
 // The store has bound handles and run every ready callback, including resource
 // copies. This is the first complete census and the last safe construction window.
 RoomRequest final_effect_request(const KilnAssetsInternalApi& assets) {
@@ -881,6 +895,7 @@ uint32_t refusal_code_for(PlanStatus st) noexcept {
 
 RoomAnswer request_room_internal(const RoomRequest& req) {
     RoomAnswer ans{};
+    bool guard_sounds = false, guard_curves = false;
 
     const KilnApi* api = nullptr;
     KilnOwner owner = 0;
@@ -1049,25 +1064,24 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                             0, req.sound_contributors, target, ticket, ans.sounds_why)) {
                     std::string guard_why;
                     PatchOutcome po{};
-                    {
-                        if (g_resources.load(std::memory_order_acquire)) {
-                            po = {PatchStatus::Late, "resources already started", 0};
-                        } else if (!install_init_hook(&guard_why)) {
-                            po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
-                        } else {
-                            po = apply_sound_group(code, target,
-                                                   g_resources.load(std::memory_order_acquire),
-                                                   g_sound_handles);
-                            if (po.status == PatchStatus::Installed) {
-                                std::lock_guard lock(g_mu);
-                                g_sound_written = true;
-                                g_target_sounds = target;
-                                g_committed_mod_sounds = req.mod_added_sounds;
-                                g_sound_ticket = ticket;
-                                g_staged_sound_contribs = req.sound_contributors;
-                            }
+                    if (g_resources.load(std::memory_order_acquire)) {
+                        po = {PatchStatus::Late, "resources already started", 0};
+                    } else if (!install_init_hook(&guard_why)) {
+                        po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
+                    } else {
+                        po = apply_sound_group(code, target,
+                                               g_resources.load(std::memory_order_acquire),
+                                               g_sound_handles);
+                        if (po.status == PatchStatus::Installed) {
+                            std::lock_guard lock(g_mu);
+                            g_sound_written = true;
+                            g_target_sounds = target;
+                            g_committed_mod_sounds = req.mod_added_sounds;
+                            g_sound_ticket = ticket;
+                            g_staged_sound_contribs = req.sound_contributors;
                         }
                     }
+                    guard_sounds = po.status == PatchStatus::Installed || po.status == PatchStatus::RollbackFailed;
                     if (po.status != PatchStatus::Installed) {
                         const std::string reason =
                             !guard_why.empty()
@@ -1201,30 +1215,29 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                 if (backing_ok) {
                     std::string guard_why;
                     PatchOutcome po{};
-                    {
-                        if (g_resources.load(std::memory_order_acquire)) {
-                            po = {PatchStatus::Late, "resources already started", 0};
-                        } else if (!install_curve_guards(&guard_why)) {
-                            po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
-                        } else {
-                            po = apply_curve_group(code, target_c, target_b,
-                                                   g_resources.load(std::memory_order_acquire),
-                                                   g_curve_handles);
-                            if (po.status == PatchStatus::Installed) {
-                                std::lock_guard lock(g_mu);
-                                g_curve_written = true;
-                                g_target_curves = target_c;
-                                g_target_curve_bytes = target_b;
-                                g_committed_mod_curves = req.mod_added_curves;
-                                g_committed_mod_curve_bytes = req.mod_added_curve_bytes;
-                                g_committed_max_curve_slack = req.max_curve_slack;
-                                g_curves_ticket = c_ticket;
-                                g_curve_bytes_ticket = b_ticket;
-                                g_staged_curve_contribs = req.curve_contributors;
-                                g_staged_curve_byte_contribs = req.curve_byte_contributors;
-                            }
+                    if (g_resources.load(std::memory_order_acquire)) {
+                        po = {PatchStatus::Late, "resources already started", 0};
+                    } else if (!install_curve_guards(&guard_why)) {
+                        po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
+                    } else {
+                        po = apply_curve_group(code, target_c, target_b,
+                                               g_resources.load(std::memory_order_acquire),
+                                               g_curve_handles);
+                        if (po.status == PatchStatus::Installed) {
+                            std::lock_guard lock(g_mu);
+                            g_curve_written = true;
+                            g_target_curves = target_c;
+                            g_target_curve_bytes = target_b;
+                            g_committed_mod_curves = req.mod_added_curves;
+                            g_committed_mod_curve_bytes = req.mod_added_curve_bytes;
+                            g_committed_max_curve_slack = req.max_curve_slack;
+                            g_curves_ticket = c_ticket;
+                            g_curve_bytes_ticket = b_ticket;
+                            g_staged_curve_contribs = req.curve_contributors;
+                            g_staged_curve_byte_contribs = req.curve_byte_contributors;
                         }
                     }
+                    guard_curves = po.status == PatchStatus::Installed || po.status == PatchStatus::RollbackFailed;
                     if (po.status != PatchStatus::Installed) {
                         const std::string reason =
                             !guard_why.empty()
@@ -1251,6 +1264,7 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
         }
     }
 
+    release_unused_guards(guard_sounds, guard_curves);
     return ans;
 }
 
@@ -1426,6 +1440,7 @@ void forget() {
         g_staged_curve_contribs.clear();
         g_staged_curve_byte_contribs.clear();
     }
+    if (sounds || curves) release_unused_guards(sounds && !restored_sounds, curves && !restored_curves);
     if (const auto* lim = limits_api(api); lim && lim->cancel) {
         if (s_ticket) lim->cancel(owner, s_ticket, KILN_LIMIT_REFUSAL_NONE, ks("boot build discarded"));
         if (c_ticket) lim->cancel(owner, c_ticket, KILN_LIMIT_REFUSAL_NONE, ks("boot build discarded"));
