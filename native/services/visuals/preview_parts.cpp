@@ -124,6 +124,7 @@ struct Filled {  // by the last call for one SubjectKey
     uint32_t worn_hide = 0;
     std::shared_ptr<const kpl::PreviewItems> items;
 };
+// Allocate entries in the setters. The render and UI hooks only update existing storage.
 std::map<SubjectKey, Filled>& g_filled = *new std::map<SubjectKey, Filled>();
 
 std::mutex g_loads_mu;  // taken before body_places' lock
@@ -139,7 +140,11 @@ struct Shown {
 };
 std::mutex g_shown_mu;
 uint64_t g_updates = 0;  // of the game's previews, while the link is in
-std::map<const uint8_t*, Shown>& g_shown = *new std::map<const uint8_t*, Shown>();
+using ShownList = std::vector<std::pair<const uint8_t*, Shown>>;
+ShownList& g_shown = *new ShownList();
+auto shown_for(const uint8_t* preview) {
+    return std::find_if(g_shown.begin(), g_shown.end(), [preview](const auto& row) { return row.first == preview; });
+}
 
 std::mutex g_arm_mu;
 gf::Subscription& g_prefix_before = *new gf::Subscription();
@@ -392,7 +397,9 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     auto items = kpl::preview_items(ev.itemRegistry, c.list, blend);
     std::lock_guard lock(g_mu);
     if (!g_on.load() || !subject_matches_revision_locked(c.key, c.revision)) return;
-    Filled& fl = g_filled[c.key];
+    const auto filled = g_filled.find(c.key);
+    if (filled == g_filled.end()) return;
+    Filled& fl = filled->second;
     fl.there = true;
     fl.worn_hide = hide;
     fl.items = std::move(items);
@@ -414,7 +421,7 @@ bool take_off_locked(const uint8_t* preview, const void* scene, bool replacing =
         std::lock_guard loads(g_loads_mu);
         return kpl::preview_drop(nullptr, scene, g_loads, replacing);
     }
-    const auto it = g_shown.find(preview);
+    const auto it = shown_for(preview);
     const bool drop_shared_loads = g_shown.size() <= 1;
     if (drop_shared_loads) {
         std::lock_guard loads(g_loads_mu);
@@ -457,7 +464,7 @@ void on_update(Update& ev) {
     (void)read(reinterpret_cast<uintptr_t>(preview) + g_at.scene, &scene);
 
     std::lock_guard shown(g_shown_mu);
-    auto it = g_shown.find(preview);
+    auto it = shown_for(preview);
     bool mine = it != g_shown.end();
     if (mine && it->second.dropping) {
         if (!take_off_locked(preview, scene)) return;
@@ -469,10 +476,8 @@ void on_update(Update& ev) {
     if (!valid || !on) {  // the game empties the preview, or nothing is worn any more
         if (mine) take_off_locked(preview, scene);
         if (in_game && !on) {
-            std::vector<const uint8_t*> stale;
-            for (const auto& [pv, entry] : g_shown)
-                if (g_updates - entry.seen >= kQuiet) stale.push_back(pv);
-            for (const uint8_t* pv : stale) take_off_locked(pv, scene);
+            for (size_t i = g_shown.size(); i-- > 0;)
+                if (g_updates - g_shown[i].second.seen >= kQuiet) take_off_locked(g_shown[i].first, scene);
             if (g_shown.empty()) {
                 std::unique_lock loads(g_loads_mu);
                 const bool any = g_loads.any();
@@ -559,8 +564,8 @@ void on_update(Update& ev) {
         return;
     }
     if (!mine) {
-        auto [ins, _] = g_shown.emplace(preview, Shown{key, rev, 0, g_updates, false, {}});
-        it = ins;
+        g_shown.emplace_back(preview, Shown{key, rev, 0, g_updates, false, {}});
+        it = std::prev(g_shown.end());
     }
     it->second.misses = 0;
     it->second.seen = g_updates;
@@ -585,7 +590,7 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
     if (!preview || ev.cancelled() || ev.unwinding() || !g_on.load(std::memory_order_acquire)) return;
     const auto at = reinterpret_cast<uintptr_t>(preview);
     std::lock_guard shown(g_shown_mu);
-    const auto sit = g_shown.find(preview);
+    const auto sit = shown_for(preview);
     if (sit == g_shown.end() || sit->second.revision != d.revision || sit->second.key != d.key || sit->second.dropping) return;
     kpl::PreviewFigure f;
     f.preview = preview;
@@ -742,7 +747,7 @@ void sync_locked() {
     out_locked();
     {
         std::lock_guard lock(g_mu);
-        g_filled.clear();
+        for (auto& entry : g_filled) entry.second = {};
     }
     // The update's links stay until the figure has nothing of Kiln's on it: only there can it be taken off.
     // A fault disables every subscription of the service on that function. Bind only the
@@ -883,6 +888,11 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
         if (g_figure != f || g_figure_owner != owner) {
             g_figure_rev = ++g_next_rev;
             std::erase_if(g_filled, [](const auto& kv) { return kv.first.kind != kpw::Kind::Selection; });
+            if (f.kind == KILN_VISUALS_FIGURE_OWN) g_filled.try_emplace(SubjectKey{kpw::Kind::Own, 0});
+            else if (f.kind == KILN_VISUALS_FIGURE_EDITOR) {
+                if (f.save_slot == KILN_VISUALS_FIGURE_BARBER) g_filled.try_emplace(SubjectKey{kpw::Kind::Barber, 0});
+                else g_filled.try_emplace(SubjectKey{kpw::Kind::Creator, static_cast<uint16_t>(f.save_slot)});
+            }
         }
         g_figure = f;
         g_figure_owner = any ? owner : 0;
@@ -950,7 +960,7 @@ KilnResult KILN_CALL selection_figure(KilnOwner owner, const KilnVisualsSelectio
             if (it == g_selection.end() || !it->second.same_content(s)) {
                 s.revision = ++g_next_rev;
                 g_selection[slot] = s;
-                g_filled.erase({kpw::Kind::Selection, slot});
+                g_filled[{kpw::Kind::Selection, slot}] = {};
             }
         }
     }
@@ -977,6 +987,8 @@ void parts_ready(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps, c
     // kiln-game-value: not a game value: the host tests' stand-in for the game's code
     g_game_from = 0x1000, g_game_to = 0x2000;
 #endif
+    g_shown.reserve(KILN_CHAR_EDITOR_MAX_SLOTS);
+    g_loads.reserve(kBodySlots * (KILN_CHAR_EDITOR_MAX_SLOTS + 2));
     g_can.store(true);
     report(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
 }

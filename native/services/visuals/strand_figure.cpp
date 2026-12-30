@@ -599,7 +599,7 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
             }
         }
     }
-    if (!in_game && !marked) {
+    if (!marked) {
         std::lock_guard lock(g_fig_mu);
         if (!g_figures.count(preview_addr)) return;
     }

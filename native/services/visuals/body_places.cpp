@@ -14,7 +14,9 @@
 // A dedicated server draws nothing: it accepts every call. Not seen in a real client yet.
 #include "body_places.h"
 
+#include <array>
 #include <atomic>
+#include <optional>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdio>
@@ -36,6 +38,7 @@
 #include "preview_parts.h"
 #include "seh.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_character_editor.h"
 #include "services/kiln_world.h"
 #include "../owner_retire.h"
 
@@ -875,7 +878,9 @@ bool resolve() {
 
 // ---- the figure of the game's character preview (preview_parts.cpp): the same rules per preview instance, under g_stage_mu ----
 struct Preview {
+    const void* key = nullptr;
     Runner runner;
+    std::vector<Guid> regions;
     Plan plan;               // one character, always under the same number
     uint64_t version = 0;    // of the table it was taken from
     uint64_t defs_gen = 0;   // last defs generation seen by this preview
@@ -890,7 +895,12 @@ struct Preview {
     uint8_t models_raised[kSlots][16]{};
     bool failed = false;     // only cleanup may call the renderer after a preview fault
 };
-std::map<const void*, Preview>& g_previews = *new std::map<const void*, Preview>();
+// Runner owns a mutex. Keep each one at a stable address and recycle its slot when the game drops the scene.
+using Previews = std::array<std::optional<Preview>, KILN_CHAR_EDITOR_MAX_SLOTS>;
+Previews& g_previews = *new Previews();
+auto preview_for(const void* key) {
+    return std::find_if(g_previews.begin(), g_previews.end(), [key](const auto& p) { return p && p->key == key; });
+}
 std::atomic<uint64_t> g_preview_defs_gen{0};
 std::atomic<bool> g_preview_failed{false};
 
@@ -1130,8 +1140,6 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     {
         std::lock_guard lock(g_stage_mu);
         if (g_preview_failed.load(std::memory_order_acquire)) return false;
-        Preview& p = g_previews[f.preview];
-        if (p.failed) return false;
         Live game;
         game.in_world = false;
         game.scene = f.scene;
@@ -1140,6 +1148,14 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
         game.resolved = f.items.get();
         if (!game.models) return false;
+        auto it = preview_for(f.preview);
+        if (it == g_previews.end()) {
+            it = std::find_if(g_previews.begin(), g_previews.end(), [](const auto& row) { return !row; });
+            if (it == g_previews.end()) return false;
+            it->emplace().key = f.preview;
+        }
+        Preview& p = **it;
+        if (p.failed) return false;
         loads.bind(game.models);
         if (p.renderer != game.renderer || p.models != game.models) {  // a new scene or device
             p.runner.world_gone([&](const void* model) {
@@ -1180,7 +1196,8 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         }
         const PlanEntity* planned = p.plan.find(kPreviewCharacter);
         if (!game.faulted) p.runner.begin(++p.steps, planned ? &p.plan : nullptr, game);
-        std::vector<Guid> regions;
+        auto& regions = p.regions;
+        regions.clear();
         if (planned && !game.faulted) {
             Character c;
             c.entity = kPreviewCharacter;
@@ -1228,7 +1245,7 @@ bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, boo
     char faulted[160] = "";
     {
         std::lock_guard lock(g_stage_mu);
-        auto it = g_previews.find(preview);
+        auto it = preview_for(preview);
         Live game;
         game.in_world = false;
         game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
@@ -1239,7 +1256,7 @@ bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, boo
             if (game.models) loads.drop(game, replacing);
             return true;
         }
-        Preview& p = it->second;
+        Preview& p = **it;
         // A temporary loss of the scene is not proof the manager is gone. Retain both sets of
         // references until another Update supplies a live renderer, as on a world change.
         if (p.models && !game.models) return false;
@@ -1265,7 +1282,7 @@ bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, boo
             g_preview_failed.store(true, std::memory_order_release);
             say_fault(faulted, game);
         } else {
-            g_previews.erase(it);
+            it->reset();
         }
     }
     if (*faulted) kpp::parts_fault(faulted);
@@ -1274,8 +1291,8 @@ bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, boo
 
 bool preview_has() {
     std::lock_guard lock(g_stage_mu);
-    for (const auto& [_, p] : g_previews)
-        if (p.runner.instances() != 0) return true;
+    for (const auto& p : g_previews)
+        if (p && p->runner.instances() != 0) return true;
     return false;
 }
 
@@ -1291,9 +1308,9 @@ void preview_placed_drawn(const void* preview, const void* renderer, std::vector
     out.clear();
     if (!renderer) return;
     std::lock_guard lock(g_stage_mu);
-    const auto it = g_previews.find(preview);
+    const auto it = preview_for(preview);
     if (it == g_previews.end()) return;
-    const auto& p = it->second;
+    const auto& p = **it;
     if (!p.failed && p.renderer == renderer) {
         const auto* drawn = p.runner.drawn_of(kPreviewCharacter);
         if (!drawn) return;
