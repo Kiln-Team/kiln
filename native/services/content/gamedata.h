@@ -549,6 +549,7 @@ std::map<std::array<uint8_t, 16>, CreatureDef> creature_defs(uint32_t section);
 size_t clones_template_defs(size_t* built);
 // The world's ActionSequenceRegistry map (0: not found). World thread.
 uintptr_t creature_sequence_map(uintptr_t world);
+void name_archive_content();  // this start's journal, for kiln.assets' streamed texture count
 // What this start's other loaders added, from their change journals: new templates and action sequences by GUID text ->
 // package ("" for a write of no package). false: they may have added more than that (registry/stage_service.cpp).
 bool loader_additions(std::map<std::string, std::string>* templates, std::map<std::string, std::string>* sequences);

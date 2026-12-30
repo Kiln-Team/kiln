@@ -16,6 +16,28 @@ byte[] bc7 = GameTexture.Encode(rgba, 256, 256, GamePixelFormat.BC7UnormBlock);
 var icon = DataImage.FromRgba8(rgba, 256, 256);   // Kiln.Eml: pixels, PNG
 ```
 
+## Streamed material textures
+
+A shape is **width, height, pixel format and number of mip levels together**.
+Matching a shape the game or another pack already uses costs no extra shape.
+Different pixels can still cost a separate streamed texture slot. BC7 sRGB and
+BC7 UNORM are different shapes even at the same size. For example, the Bronze
+Sword uses 2048×2048 BC7 sRGB with 12 levels. Reusing that combination shares
+its shape. The stock list can change with a game update.
+
+For plain colours and values, give the material a value and let Kiln make
+its 16×16 constant maps with five levels. For PNGs, keep the size you need.
+Count the base image and stop at the first 1×1 level. A full 64×64 chain
+has seven levels and 1024×1024 has eleven. A second 1×1 level changes the
+shape. Changing only the header also leaves the byte counts wrong.
+
+On supported clients Kiln gives the renderer enough rows for every streamed
+texture slot. Look for `streamed texture shapes` in `kiln.log` before the
+menu. It lists each identified pack's additional shapes. Shared shapes
+count once. `game or unknown` includes content with no recorded creator.
+A line saying `game limit unchanged` means this client still has the original
+128-shape limit. Icons and images drawn through the UI use a separate cache.
+
 ## The API
 
 | Member | What |

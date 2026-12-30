@@ -392,6 +392,80 @@
       "confidence": "checked",
       "note": "Unavailable (WrongSide) on a dedicated server. Client retexture headers are read and rewritten through named, width-checked kiln.types fields; missing reflection refuses this operation with a reason. The shared pixel reader and pixel-format encoder values are unchanged."
     },
+    "assets.stream_shape_count": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 2,
+      "hooks": [
+        {
+          "symbol": "assets/StreamTextureList",
+          "mode": "observe",
+          "at": "native/services/assets/stream_shapes.cpp#on_list"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/assets/stream_shapes.cpp#on_list",
+        "native/services/assets/store.cpp#store_shape_sources"
+      ],
+      "confidence": "checked",
+      "note": "Counts distinct streamed texture shapes in the sorted renderer input once at boot. Can still warn when the expansion is unavailable."
+    },
+    "assets.stream_shapes": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.assets",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "assets/StreamShapeAdd",
+          "mode": "steer",
+          "at": "native/services/assets/stream_shapes.cpp#on_add"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Increase the renderer row allocation and widen all nine streaming row index reads together. On each new page clear only the private map occupancy. Keep the global row number between the shape and the content reference.",
+          "via": [
+            "assets/StreamShapeAdd",
+            "assets/ShapeRowAllocation",
+            "assets/ShapeReadCurrent",
+            "assets/ShapeReadQueue",
+            "assets/ShapeReadLevel",
+            "assets/ShapeReadPending",
+            "assets/ShapeReadNext",
+            "assets/ShapeReadLower",
+            "assets/ShapeReadUpper",
+            "assets/ShapeReadRequest",
+            "assets/ShapeReadRetry"
+          ],
+          "constants": [
+            "assets/shape.count",
+            "assets/shape.bits",
+            "assets/shape.stride",
+            "assets/shape.rows",
+            "assets/shape.header",
+            "assets/shape.page",
+            "assets/shape.slots"
+          ],
+          "at": "native/services/assets/stream_shapes.cpp#expand"
+        }
+      ],
+      "api": [],
+      "evidence": [
+        "native/services/assets/stream_shapes.cpp#expand",
+        "native/services/assets/stream_shapes.cpp#on_add",
+        "native/services/assets/stream_shapes.h#insert",
+        "sigdb/symbols/client.d/stream-shapes.json#assets.stream_shapes"
+      ],
+      "confidence": "checked",
+      "note": "Static on seven qualified clients. One row per texture in the worst case. No server change. See docs/re/texture-shapes.md."
+    },
     "assets.ui_icons": {
       "kind": "sigdb-feature",
       "sides": [

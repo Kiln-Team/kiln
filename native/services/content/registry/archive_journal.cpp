@@ -295,6 +295,23 @@ ArchiveJournal parse_archive_journal(const std::string& text, const std::string&
     return parse_doc(json::parse(text, nullptr, false), live_generation, writer, false);
 }
 
+std::map<std::string, std::string> archive_content_creators(const std::string& text, const std::string& live_generation, const std::string& writer) {
+    const auto doc = json::parse(text, nullptr, false);
+    const auto journal = parse_doc(doc, live_generation, writer, false);
+    std::map<std::string, std::string> creators;
+    if (journal.state != "read") return creators;
+    for (size_t i = 0; i < journal.packages.size(); ++i) {
+        const auto& p = journal.packages[i];
+        if (!p.contents) continue;
+        const auto creator = archive_writer_who(p.kind, p.id, writer);
+        for (const auto& item : doc["packages"][i]["contents"]) {
+            std::string guid;
+            if (guid_of(item, &guid)) creators.try_emplace(guid, creator);
+        }
+    }
+    return creators;
+}
+
 ArchiveJournal peek_archive_journal(const std::string& text, const std::string& writer) {
     return parse_doc(json::parse(text, nullptr, false), std::string(), writer, true);
 }

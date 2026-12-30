@@ -874,6 +874,7 @@ with it; Kiln's sigdb entry is that pattern, checked to match once on all three 
 | Limit | Value | Over it |
 |---|---|---|
 | Streamed textures | 16,384 slots (`0x1027d6`), slot 0 reserved. The game uses 13,930 distinct ones, so 2,453 are left | Fatal at boot: "too many streamed textures" |
+| [Streamed texture shapes](texture-shapes.md) | 128 combinations of width, height, format and mip count in the game. Kiln reserves one row per texture slot on qualified clients | A new shape at 128 in the unmodified game reads through null during boot |
 | Mip ranges of one texture | 16 | Fatal |
 | An empty `content.hash` | | Fatal: "invalid streamed texture parameters" |
 | A format or size the driver refuses | | Fatal: "could not create texture" |

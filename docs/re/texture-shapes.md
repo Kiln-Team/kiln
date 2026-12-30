@@ -1,0 +1,129 @@
+# Streamed texture shapes (kiln#524)
+
+Static disassembly of the archived clients. RVAs in hex, relative to enshrouded.exe.
+The names below describe the instructions. They are not symbols from a PDB.
+The independent limits on texture **content**, ranges and feedback are in [vfx §5.2](vfx.md#52-textures-dis-data).
+
+| Steam client | ShapeAdd A | Failed load | Sorted list | Register | Call wrapper | Call ctor | Call dtor | Slots | Copy width |
+|---|---|---|---|---|---|---|---|---|---|
+| 26404966 | 18b4a0 | 18b51c | bf957 | b2ee0 | b31f0 | b4efb | b7294 | 102706 | bae28 |
+| 26430625 | 18b570 | 18b5ec | bfa27 | b2fb0 | b32c0 | b4fcb | b7364 | 1027d6 | baef8 |
+| 27054636 | 18d920 | 18d99c | c11f7 | b4780 | b4a90 | b679b | b8b34 | 103ff6 | bc6c8 |
+| 27063612 | 18d920 | 18d99c | c11f7 | b4780 | b4a90 | b679b | b8b34 | 103ff6 | bc6c8 |
+| 27093864 | 18d830 | 18d8ac | c10e7 | b4670 | b4980 | b668b | b8a24 | 103ee6 | bc5b8 |
+| 27234833 | 18d880 | 18d8fc | c10e7 | b4670 | b4980 | b668b | b8a24 | 103f36 | bc5b8 |
+| 27410447 | 18d880 | 18d8fc | c10e7 | b4670 | b4980 | b668b | b8a24 | 103f36 | bc5b8 |
+
+The offsets from A below apply to all seven clients. Examples in the text use 27410447.
+The dedicated servers 26404334, 26430253, 27054986, 27094742, 27235125 and 27410843
+lack the shape builder and its failure sequence. The dedicated archive omits this renderer's
+resources ([resources](resources.md)). A client hosting a world still has one client renderer.
+
+## From the reported instruction back to the table
+
+* At 18d8fc, `movzx eax,byte ptr [rsi]` reads the row index. On a hit, 18d93f branches
+  here with RSI pointing at the bucket value. On a failed lookup/insert, 18d8f4 compares
+  the returned bucket with the bucket count, then 18d8fa clears ESI. The next instruction
+  reads address zero. The caller never gets a failure result.
+* ShapeAdd receives the table M in RCX, the device in RDX and the texture record in R8.
+  It assembles a six-byte key from record+8 (u16 width), +a (u16 height), +c (u8 levels)
+  and +d (u8 format). At 18d8ec it calls A+23a0 (18fc20) with M+20 and the key.
+  This hashes and probes for a matching key or an empty bucket. On a miss at the
+  insertion threshold, 18fd52 calls A+33d0 (190c50) to grow. There is no grow
+  allocator. At 190c67..190c6f a null allocator returns false, so 18fd57..18fd62
+  return the bucket count as the out-of-range bucket number. Reusing one of
+  128 keys still works. A 129th distinct key takes the failure path.
+* The renderer owns M at +1398. The constructor at A+860 allocates a 78-byte
+  header. A+900 asks for 5800 bytes, 128 rows of b0 bytes, storing their base at
+  M+10 and 128 at M+18. A+b2b requests 128 entries for the map with R9 zero
+  (18e3a1), calling A+650 at 18e53c. Map initialization doubles that for probing
+  (18df41) and sets the growth allocator and threshold at 18e021..18e032.
+  M+28 points to 256 occupancy bits, +30 holds 256 buckets, +48 points to keys,
+  +60 to byte values, +70 holds the 128 threshold, +74 the number of entries.
+  Two hundred and fifty-six buckets do not give 256 usable rows.
+* On insertion 18d953 increments the count, 18d974 stores the old count as a byte
+  and 18d97e selects that row. The game initializes its count at row+a8, and for
+  each streamed range writes a 24-byte layout returned by its own device query
+  (18daf6..18db16). The wrapper A+1f90 calls A at A+1fa8, stores AL directly at
+  record+d5 and uses +d6 separately to initialize streaming state. Widening in
+  place at +d5 would corrupt the range count.
+
+## Lifetime and consumers
+
+The renderer sets up the texture array at b662c..b665a and constructs M at b668b.
+The slots setting is 4000 hex, with slot zero reserved. The boot list comes from
+the eight resource types in [vfx §5.2](vfx.md#52-textures-dis-data). After the sort
+at c10d8, RBX points at the descriptor pointers and RAX holds the count. The
+serial loop skips empty content at c10f3 and calls Register at c1100. Register
+first deduplicates the 16-byte content hash at descriptor+8 (b46a3 onward).
+Only when levelCount at +4 exceeds the range count at +4c (b48f0) does it append
+a 108-byte record, set its +d6, load M at b4942 and call the wrapper. Even
+a small texture with zero ranges and a nonempty mip tail can add a shape.
+The record copy at bc5b4..bc5da skips the two bytes +e and +f between format and
+the content reference. The array has already been reserved for the texture limit.
+
+The registration call is the sole caller of that wrapper, the wrapper the sole
+caller of A. Streaming uses the row, not the six-byte map. These are the nine
+byte loads from record+d5 followed by scaling by b0 into the array at M+10.
+
+| Function | Reader | RVA relative to A | RVA on 27410447 |
+|---|---|---|---|
+| update A+ed0 | Current | 1005 | 18e885 |
+| update | Queue | 1218 | 18ea98 |
+| update | Level | 14d2 | 18ed52 |
+| update | Pending | 1632 | 18eeb2 |
+| update | Next | 17ea | 18f06a |
+| update | Lower | 18b7 | 18f137 |
+| update | Upper | 1965 | 18f1e5 |
+| request A+20b0 | Request | 2140 | 18f9c0 |
+| request | Retry | 21ea | 18fa6a |
+
+A+e70 releases the map, frees the array through the allocator in M+8 by pointer
+alone, and frees M. This is renderer lifetime, normally one boot through exit.
+Entering another world does not rebuild the table.
+
+## What can add a shape
+
+| Source | Route to the list |
+|---|---|
+| Model cook, materials, replacements, C# and baked blocks | `tools/modelcook/cook/steps.py` emits material blocks and PNGs. `native/services/vfx/cook/material.cpp` builds the streamed images. `vfx/boot.cpp` serves material resources, reskins and blobs. A definition made after registration can affect a subsequent boot. |
+| Buildings and terrain | The renderer collects the blending, GI and world material tables. `surfaces/cook/surface.cpp` builds maps for blocks and surface edits. `surfaces.cpp` serves the merged tables, including shared game maps. |
+| Cooked assets, native and managed registrations | `assets/assets.cpp` accepts resources and blobs. Any of the eight types supplied before the renderer pass can contribute. A blob alone changes no descriptor. A folder and a packaged `.kiln` use the same resources. |
+| EML, ShroudForge and external tools | A changed archive is already input to the renderer. A texture needs no Kiln registration to be protected. Kiln's EML and hosted ShroudForge journals can identify new content by GUID (the 16 hash bytes). |
+| Icons, EMF, effects and run-time pixels | Item icons are UiTextureResource. EMF image_load uses kiln.ui. Particle RenderTextureResource and VfxResource are outside the eight types. A pack's material still counts. Texture overrides encode to the existing header. Decoding, drawing, replacing blob bytes and late uploads do not rerun the boot loop. |
+
+The cook already uses the game's 16×16 constant-map size (five levels).
+`vfx/cook/texture.cpp` shares the chain calculation across cold and cached
+encodes. Halve each dimension, floor at one and stop after the first 1×1.
+That is 11 levels for 1024² and 12 for 2048². An authored 64² PNG retains
+its seven levels. Format 8f is BC6H unsigned float, outside the Kiln material
+and surface writers. Format 91 is BC7 UNORM, used e.g. for reflectance in
+alpha. There is no Kiln flat_size setting. The reporter's clean count of 109,
+the exact combinations in those packs and the ten dump states cannot be
+deduced from an executable. The optional clean-archive test in
+`tools/vfxcook/tests/test_material.py` prints the combinations by format and
+marks ambiguous same-hash references. No fixed stock list is assumed.
+
+## Kiln's change
+
+`assets.stream_shapes` requires a measured executable, the layout probes, the
+builder, the allocation and every reader in `sigdb/symbols/client.d/stream-shapes.json`.
+The edits also compare the live and original instructions. The game allocates
+16,384 rows and four bytes for a per-renderer page base. The original builder
+gets a temporary copy of M pointing at the active 128-row page. Once full,
+only the occupancy bits and count are reset for the next page. Already issued
+rows stay where they were. A shape requested again on another page may be
+built again. Even with no reuse there is at most one new row per registered
+content hash. The independent texture slot limit therefore bounds the storage.
+The original byte remains the local index. Kiln stores the full index at +e
+and changes the nine MOVZX instructions to word reads there, of the same
+length. There is no per-frame callback. The game still initializes each used
+row, including tail-only rows, and frees the allocation. No pixels change.
+
+`assets.stream_shape_count` is independent. Before registration it counts the
+sorted list by content then shape. Stock or unknown takes precedence over
+named sources for a shared shape, otherwise the first named source gets it.
+The log counts distinct shapes, not duplicate physical rows on later pages.
+Journal I/O occurs in on_ready, outside renderer hooks. Missing provenance
+cannot prevent the repair. Missing qualification or a missing edit keeps
+stock behavior. If the list itself is unavailable only the limit can be logged.
