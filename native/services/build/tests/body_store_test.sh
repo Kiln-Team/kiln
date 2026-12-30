@@ -15,6 +15,8 @@ sed -n -e '/^constexpr uint64_t kFullLogIntervalMs/,/^\/\/ ---- install:/ { /^bo
     -e '/^KilnResult KILN_CALL api_want(/,/^}/p' -e '/^KilnResult KILN_CALL api_ask(/,/^}/p' \
     -e '/^void\* body_store_alloc(/,/^}/p' -e '/^void body_store_free(/,/^}/p' \
     -e '/^BodyStoreNotes body_store_closing(/,/^}/p' "$here/../body_store.cpp" > "$out/body_store_hooks.inc"
+# kiln.bodies' walk over the same registry.
+sed -n '/^InstanceSlot\* pin_world(/,/^}/p' "$here/../body_store.cpp" > "$out/body_store_walk.inc"
 # Exercise the actual registry and routing decisions, substituting probes for the individual engines.
 sed -n -e '/^InstanceSlot\* pin_slot(/,/^}/p' -e '/^StoreAttach attach_slot(/,/^}/p' \
     -e '/^StoreAttach attach_store(/,/^}/p' \

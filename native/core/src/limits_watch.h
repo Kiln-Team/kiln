@@ -34,7 +34,7 @@ public:
 struct WatchHost {
     const KilnLimitsInternalApi* api = nullptr;  // null: log lines only
     KilnOwner owner = 0;
-    void (*warn)(const char* line) = nullptr;
+    void (*warn)(const char* line) = nullptr;  // null: only counted now, a line that is due comes with a later count
 };
 
 // kiln.internal.limits as a service sees it; null when this core has none.
@@ -114,6 +114,7 @@ private:
     }
 
     void say(const WatchHost& host) {
+        if (!host.warn) return;
         const uint64_t percent = peak_ * 100 / last_.capacity;
         const char* effect = nullptr;
         if (full_ && !said_full_) {
@@ -123,7 +124,7 @@ private:
             said_near_ = true;
             effect = text_.near_full;
         }
-        if (!effect || !host.warn) return;
+        if (!effect) return;
         const auto peak = static_cast<unsigned long long>(peak_ / text_.scale);
         const auto capacity = static_cast<unsigned long long>(last_.capacity / text_.scale);
         char line[512];

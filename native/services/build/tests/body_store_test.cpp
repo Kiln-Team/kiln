@@ -357,6 +357,10 @@ void* water_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint
 void water_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Water); }
 void report_open_stores(bool = false) noexcept {}
 #include "body_store_dispatch.inc"
+using hooks::world_of;
+size_t store_growth_slots() noexcept { return g_slots.size(); }
+InstanceSlot& store_growth_slot(size_t index) noexcept { return g_slots[index]; }
+#include "body_store_walk.inc"
 
 void test_registry() {
     MockHostOps ops;
@@ -401,6 +405,15 @@ void test_registry() {
 
     // Past 20 stores: the 21st..25th grow the table to 40, keep every store's notes in its slot, and route Bodies past slot 20.
     std::array<FakeTlsfAllocator, 25> more{};
+    std::atomic<bool> done{false};
+    std::thread reader([&] {  // a mod reads the body stores while the table grows and the stores close
+        while (!done.load()) {
+            SlotPin pin;
+            void* alloc = nullptr;
+            const InstanceSlot* st = pin_world(World::Client, pin, alloc);
+            CHECK(!st || (st->kind == StoreKind::Bodies && st->alloc_ptr.load() == alloc));
+        }
+    });
     for (size_t i = 0; i < more.size(); ++i) {
         auto& a = more[i];
         a.vtable = &g_game_vt;
@@ -411,6 +424,20 @@ void test_registry() {
         CHECK(attach_store(&a, &a, k, StoreSide::Server, kMiB, nullptr) == StoreAttach::Attached);
     }
     CHECK(g_slots.size() == 2 * kTrackedInstancesStep);
+    // The newest open store of a world counts, wherever it lies; one whose bodies are not made yet does not.
+    for (const size_t i : {19, 20, 21, 22, 23, 24}) {
+        BodySlotNotes& n = g_slots[i].bodies;
+        n.world.store(static_cast<uint8_t>(i % 2 ? World::Client : World::Server));
+        n.order.store(static_cast<uint32_t>(i));
+        if (i != 24) n.system.store(&more[i]);
+    }
+    {
+        SlotPin client, server, prediction;
+        void *at_client = nullptr, *at_server = nullptr, *none = nullptr;
+        CHECK(pin_world(World::Client, client, at_client) == &g_slots[23] && at_client == &more[23]);
+        CHECK(pin_world(World::Server, server, at_server) == &g_slots[22] && at_server == &more[22]);
+        CHECK(!pin_world(World::Prediction, prediction, none));
+    }
     for (size_t i = 0; i < more.size(); ++i) {
         auto& a = more[i];
         const StoreKind k = i >= kTrackedInstancesStep ? StoreKind::Bodies : static_cast<StoreKind>(i % 4);
@@ -426,12 +453,15 @@ void test_registry() {
             st->bodies.world.store(static_cast<uint8_t>(World::Client));
             st->bodies.refused.store(3);
             const auto closed = hooks::body_store_closing(*st);
-            CHECK(closed.world == static_cast<uint8_t>(World::Client) && closed.refused == 3 && !st->bodies.refused.load());
+            CHECK(closed.world == static_cast<uint8_t>(World::Client) && closed.refused == 3 && !st->bodies.refused.load() &&
+                  !st->bodies.system.load());
         }
         st->alloc_ptr.store(nullptr);
         st->store_ptr.store(nullptr);
         restore_after_destroy(&a, &g_dyn_vtable, &g_game_vt);
     }
+    done.store(true);
+    reader.join();
 }
 }  // namespace mixed
 

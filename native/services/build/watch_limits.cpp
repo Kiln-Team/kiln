@@ -23,6 +23,8 @@ using kiln::limits::WatchHost;
 using kiln::limits::WatchSample;
 using kiln::limits::WatchText;
 
+constexpr uint64_t kBudgetCacheMs = 2000;
+
 constexpr WatchText heap_text(const char* what) {
     return {what, " MiB", 1u << 20, "If it fills up, the game can crash. Fewer creatures at once help.",
             "The game can crash now. Fewer creatures at once help."};
@@ -32,7 +34,7 @@ struct Heap {
     Watch watch;
     std::string_view name;
     uint64_t size = 0;  // the game's own, 0: unknown build
-    uint32_t body_store_session = 0;  // world session whose heap body_store is growing on demand
+    uint32_t grown_session = 0;  // the last world whose heap body_store.cpp grows
 };
 Heap g_world_heap{{"animation.graph.bytes", KILN_LIMIT_SCOPE_WORLD, KILN_WORLD_SERVER, 0,
                    heap_text("the world's animation memory")},
@@ -63,10 +65,14 @@ WatchHost host(bool warn = true) noexcept {
 
 bool guarded(void* dst, uintptr_t src, size_t n) noexcept { return seh_copy(dst, reinterpret_cast<const void*>(src), n); }
 
-bool managed_by_body_store(uintptr_t alloc) noexcept {
+// body_store.cpp adds memory to a heap it grows whenever that is full, so 95% of it is no news while the machine has memory
+// to give. With less than one piece left it runs full like the game's own heap, and the line must come before it does: the
+// game can end inside the call that gets nothing. Remembered for the world: a heap that closes can't be pinned any more.
+bool still_grows(Heap& heap, uintptr_t alloc, uint32_t session) noexcept {
     SlotPin pin;
-    InstanceSlot* slot = store_growth_pin(reinterpret_cast<void*>(alloc), pin);
-    return slot && slot->kind == StoreKind::Bodies;
+    const InstanceSlot* slot = store_growth_pin(reinterpret_cast<void*>(alloc), pin);
+    if (slot && slot->kind == StoreKind::Bodies) heap.grown_session = session;
+    return heap.grown_session == session && store_growth_os_budget(kBudgetCacheMs).safe_headroom >= kMinStepBytes;
 }
 
 // The live world of this kind and its session since boot.
@@ -88,10 +94,7 @@ uintptr_t animation_heap(uintptr_t world) noexcept {
 bool count_heap(Heap& heap, uintptr_t alloc, uint32_t session, uint64_t now, bool may_report) {
     WatchSample s;
     if (!heap.size || !watch::read_heap(&guarded, alloc, g_heap_l, heap.name, heap.size, &s)) return false;
-    if (managed_by_body_store(alloc)) heap.body_store_session = session;
-    // On 1.0, body_store grows attached animation heaps on demand and writes its own warning when a request is refused;
-    // keep counting the real capacity and peak into limits.json without firing a fixed-heap warning on a growing heap.
-    return heap.watch.note(host(heap.body_store_session != session), session, s, now, may_report);
+    return heap.watch.note(host(!still_grows(heap, alloc, session)), session, s, now, may_report);
 }
 
 // The player's water display, held open by the registry's pin while its queue is read.

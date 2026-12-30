@@ -131,6 +131,20 @@ void one_question_a_second() {
     CHECK(second.due(6000));
 }
 
+void a_line_nobody_could_hear_is_still_due() {
+    Host h;
+    Watch w = icons(kText);
+    WatchHost quiet = h;
+    quiet.warn = nullptr;
+    w.note(quiet, 1, rows(1000), 1000);
+    CHECK(h.lines.empty() && h.files == 1);
+    w.note(h, 1, rows(1000), 2000);
+    CHECK(h.lines.size() == 1 && h.lines[0] == "the list is 97% full (1000 of 1024 rows). Near.");
+    w.note(quiet, 1, rows(1024), 3000);
+    w.note(h, 1, rows(1024), 4000);
+    CHECK(h.lines.size() == 2 && h.lines[1] == "the list is full (1024 of 1024 rows). Full.");
+}
+
 void a_growing_table_speaks_of_its_real_size() {
     Host h;
     constexpr uint64_t kMiB = 1u << 20;
@@ -163,6 +177,7 @@ int main() {
     a_peak_never_says_how_much_room_there_is();
     nothing_to_report_to_is_fine();
     one_question_a_second();
+    a_line_nobody_could_hear_is_still_due();
     a_growing_table_speaks_of_its_real_size();
     return watchtest::done("limits_watch_test");
 }
