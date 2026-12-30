@@ -58,19 +58,19 @@ KILN_LIMIT(6, "building.preview", "Material preview rows",
 KILN_LIMIT(7, "vfx.curves", "VFX curve records",
     Client, Instance, Renderer, Curves, 40, ClassA | ClassC, Extend2, SizeAtCreation,
     "vfx", "distinct_curve_guid", Live, "vfx_curve_resources", "sigdb:vfx/CurveMapCreate", "vfx.curve_room",
-    16ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    16ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescActiveWriter,
     "", "vfx.curve.bytes", "curve", 8LL, "8 curve records census")
 
 KILN_LIMIT(7, "vfx.curve.bytes", "VFX curve sample data bytes",
     Client, Instance, Renderer, Bytes, 0, ClassA | ClassC, Extend2, SizeAtCreation,
     "vfx", "aligned_curve_sample_bytes", Live, "vfx_curve_upload_bytes", "sigdb:vfx/CurveUpload", "vfx.curve_room",
-    8192ULL, 0ULL, 256ULL, 0x10000000ULL, 0, 0, DescByteHeap,
+    8192ULL, 0ULL, 256ULL, 0x10000000ULL, 0, 0, DescActiveWriter | DescByteHeap,
     "vfx.curves", "vfx.curves", "curve", -1LL, "")
 
 KILN_LIMIT(8, "vfx.sounds", "VFX sound keys",
     Client, Instance, Renderer, Sounds, 16, ClassA, Extend2, SizeAtCreation,
     "vfx", "distinct_effect_sound_key", Live, "vfx_sound_resources", "sigdb:vfx/SoundMapCreate", "vfx.sound_room",
-    16ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    16ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescActiveWriter,
     "", "", "sound", 6LL, "6 sound keys census")
 
 KILN_LIMIT(9, "recipes.workshop.*", "Recipes in one workshop",
