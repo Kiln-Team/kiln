@@ -428,6 +428,11 @@ inline StepOutput step(
     };
     LegWork work[kMaxLegs] = {};
 
+    // Where a foot lands in a gait is learned from its last steps. A body that stands takes its steps on the spot: they land
+    // where the clip has the foot, not a stride ahead, and teach the gait nothing.
+    const float moving = std::max(smoothstep((std::hypot(state.vel_world.x, state.vel_world.z) - 0.1f) / 0.4f),
+                                  smoothstep((std::fabs(state.yaw_rate) - 0.1f) / 0.4f));
+
     int valid_legs = 0;
 
     for (int li = 0; li < nlegs; ++li) {
@@ -597,13 +602,13 @@ inline StepOutput step(
                 if (ls.cur_swing_peak_m > 0.04f) {
                     ls.clip_peak_lift_m += (ls.cur_swing_peak_m - ls.clip_peak_lift_m) * 0.35f;
                 }
-                if (!ls.has_land_body_xz) {
+                if (!ls.has_land_body_xz && moving > 0.0f) {
                     ls.est_land_body_x = lw.clip_foot_body.x;
                     ls.est_land_body_z = lw.clip_foot_body.z;
                     ls.has_land_body_xz = true;
                 } else {
-                    ls.est_land_body_x += (lw.clip_foot_body.x - ls.est_land_body_x) * 0.45f;
-                    ls.est_land_body_z += (lw.clip_foot_body.z - ls.est_land_body_z) * 0.45f;
+                    ls.est_land_body_x += (lw.clip_foot_body.x - ls.est_land_body_x) * 0.45f * moving;
+                    ls.est_land_body_z += (lw.clip_foot_body.z - ls.est_land_body_z) * 0.45f * moving;
                 }
                 ls.planted_world.x = lw.smooth_foot_x;
                 ls.planted_world.z = lw.smooth_foot_z;
@@ -626,8 +631,9 @@ inline StepOutput step(
         const float pred_yaw = cur_yaw + state.yaw_rate * t_rem;
         const float cy = std::cos(pred_yaw);
         const float sy = std::sin(pred_yaw);
-        const float lx = (ls.planted ? lw.clip_foot_body.x : ls.est_land_body_x) * f.body_scale.x;
-        const float lz = (ls.planted ? lw.clip_foot_body.z : ls.est_land_body_z) * f.body_scale.z;
+        const float ahead = ls.planted ? 0.0f : moving;
+        const float lx = std::lerp(lw.clip_foot_body.x, ls.est_land_body_x, ahead) * f.body_scale.x;
+        const float lz = std::lerp(lw.clip_foot_body.z, ls.est_land_body_z, ahead) * f.body_scale.z;
         const double pred_bx = state.smooth_body_pos.x + static_cast<double>(state.vel_world.x * t_rem);
         const double pred_bz = state.smooth_body_pos.z + static_cast<double>(state.vel_world.z * t_rem);
         lw.pred_land_world = {
