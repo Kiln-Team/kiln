@@ -365,7 +365,7 @@ typedef struct KilnCharacterEditorApi {
      * opaque. Works in the call: use a worker. KILN_ERR_INVALID_ARGUMENT: no PNG that can be read, one over 16 MB or over
      * 1024 pixels on a side, or such a size asked for. KILN_ERR_BUFFER_TOO_SMALL: no room, as supply_image. */
     KilnResult(KILN_CALL* supply_png)(KilnOwner owner, uint64_t key, const void* png, uint64_t len, uint32_t width, uint32_t height);
-    /* 0.2.0-dev.33.43: tab order (check header.size >= sizeof(KilnCharacterEditorApi)).
+    /* 0.2.0-dev.33.43: tab order (check header.size >= 160, not sizeof: the table grows).
      * set_tab_order: register or replace (owner, order_id)'s tab order wish for modes; later calls win where two disagree.
      * remove_tab_order: remove one order wish; order_id == 0 removes every order wish owned by owner.
      * get_tab_order: writes the resolved tab order for mode (MODE_CREATOR, MODE_BARBER, or MODE_NONE for the currently open
@@ -374,11 +374,11 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* remove_tab_order)(KilnOwner owner, uint64_t order_id);
     KilnResult(KILN_CALL* get_tab_order)(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
     /* 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check header.size >=
-     * sizeof(KilnCharacterEditorApi)). *out_generation is 0 before any list was seen and bumps only when slots or selection
+     * 168). *out_generation is 0 before any list was seen and bumps only when slots or selection
      * change; *out_selected_slot is 0xFFFF when none. Passing out == NULL and cap == 0 polls generation cheaply. Any thread. */
     KilnResult(KILN_CALL* get_slots)(uint64_t* out_generation, uint16_t* out_selected_slot,
                                      KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count);
-    /* 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= sizeof(KilnCharacterEditorApi)).
+    /* 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= 192).
      * set_hidden_tabs: register or replace (owner, hide_id)'s hidden game-tab bitmask for modes (bits 0..8; bit 9 Name and
      *   bits >= 10 are refused with KILN_ERR_INVALID_ARGUMENT). Passing tab_mask == 0 removes (owner, hide_id) if present.
      *   Multiple owners' masks union per mode. In Barber, if hiding all 9 game tabs would leave zero visible tabs (no Barber
