@@ -5,6 +5,8 @@ import os
 import shutil
 import tomllib
 import types
+import subprocess
+import tempfile
 import unittest
 import unittest.mock
 
@@ -14,6 +16,42 @@ from tests.prepared import Prepared
 from tests.world import KEY, KILN, KINDS, OLD, V, put, read, run
 
 DATA = f"docs/kiln/release-notes/{V}.toml"
+
+
+class Preflight(unittest.TestCase):
+    def test_closed_release_never_starts_another_build(self):
+        a = types.SimpleNamespace(target=f"release:{V}", input=[], only=[], fresh=False, keep_going=False,
+                                  anew=[], ahead=False, cold=False, post=None)
+        with tempfile.TemporaryDirectory() as d:
+            state = publish.release.State(d, V)
+            state.note("public", receipt="a"*64)
+            with (unittest.mock.patch.object(publish, "state_of", return_value=state),
+                  unittest.mock.patch.object(publish, "machine_of"),
+                  unittest.mock.patch.object(publish, "build", return_value=(3, [])) as start):
+                with self.assertRaisesRegex(publish.PipeError, "public already"):
+                    publish.run(None, a)
+                start.assert_not_called()
+
+    def test_channel_errors_are_one_infra_line(self):
+        for value in (subprocess.TimeoutExpired("ssh", 30), subprocess.CompletedProcess([], 0, "{", ""),
+                      subprocess.CompletedProcess([], 0, '{"version":"unknown"}', "")):
+            with self.subTest(value=value), unittest.mock.patch.object(subprocess, "run", side_effect=[value]):
+                with self.assertRaises(publish.PipeError) as e:
+                    publish.channel_faults(None, V, {"channels": ["dev"]}, {"host.name": "test", "host.root": "/www"})
+                self.assertEqual("INFRA", e.exception.verdict)
+                self.assertEqual(1, len(str(e.exception).splitlines()))
+
+    def test_new_accepted_run_is_not_hidden_by_old_green(self):
+        fresh, old = unittest.mock.Mock(), unittest.mock.Mock()
+        commit = "a" * 40
+        for r, code in ((fresh, 2), (old, 0)):
+            r.plan.return_value = {"target": "release", "commit": commit, "door": {"trust": "release", "exit": code}}
+        with (unittest.mock.patch("builtins.open", unittest.mock.mock_open(read_data=f"from commit {commit}")),
+              unittest.mock.patch.object(subprocess, "run", return_value=types.SimpleNamespace(stdout=commit)),
+              unittest.mock.patch("publish.run_folders"),
+              unittest.mock.patch("known.runs_in", return_value=[(fresh, True), (old, True)]),
+              unittest.mock.patch("report.state", side_effect=[{"answer": "ACCEPTED"}, {"answer": "PASS"}])):
+            self.assertEqual((fresh, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
 
 
 class Rules(Prepared):

@@ -255,36 +255,51 @@ def channel_faults(tree, version, data, p, *, strict=True):
     want_order = release.order(signed_as)
     live = {ch: [] for ch in channels}
     errs = []
+
+    def probe(label, cmd):
+        try:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            errs.append(f"{label} timed out after 30s")
+        except (OSError, UnicodeError) as e:
+            errs.append(f"{label}: {e}")
+        else:
+            if not r.returncode:
+                return r.stdout
+            errs.append(f"{label}: exit {r.returncode}")
+
+    def record(host, ch, text):
+        ver = _read_live_version(text)
+        if not ver or not release.is_version(release.named(ver)):
+            errs.append(f"{host} ({ch}): invalid latest.json")
+        else:
+            live[ch].append((host, ver))
+
     if p.get("host.name") and p.get("host.root"):
         ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
         for ch in channels:
             path = shlex.quote(f"{p['host.root']}/updates/{ch}/latest.json")
-            r = subprocess.run(["ssh", *ssh_opts, p["host.name"], f"if test -f {path}; then cat {path}; fi"],
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-            if r.returncode != 0:
-                errs.append(f"web ({ch}): {(r.stderr or r.stdout).strip()[-160:] or f'ssh exit {r.returncode}'}")
-            else:
-                ver = _read_live_version(r.stdout)
-                if ver:
-                    live[ch].append(("web", ver))
+            raw = probe(f"web ({ch})", ["ssh", *ssh_opts, p["host.name"],
+                                        f"if test -f {path}; then cat {path}; else echo MISSING; fi"])
+            if raw is not None and raw.strip() != "MISSING":
+                record("web", ch, raw)
     if p.get("kiln.github"):
         with tempfile.TemporaryDirectory(prefix="pipe-channels-") as d:
-            r = subprocess.run([sys.executable, "-I", f"{tree.repo}/tools/release/lib/publish_github.py", "save", p["kiln.github"], d, *channels],
-                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
-            if r.returncode != 0:
-                errs.append(f"GitHub: {(r.stderr or r.stdout).strip()[-160:] or f'exit {r.returncode}'}")
-            else:
+            if probe("GitHub", [sys.executable, "-I", f"{tree.repo}/tools/release/lib/publish_github.py",
+                                "save", p["kiln.github"], d, *channels]) is not None:
                 for ch in channels:
-                    f = f"{d}/github-{ch}.json"
-                    if os.path.isfile(f):
-                        ver = _read_live_version(open(f, encoding="utf-8").read())
-                        if ver:
-                            live[ch].append(("GitHub", ver))
+                    try:
+                        with open(f"{d}/github-{ch}.json", encoding="utf-8") as f:
+                            record("GitHub", ch, f.read())
+                    except FileNotFoundError:
+                        pass  # no pointer on this host yet
+                    except (OSError, UnicodeError) as e:
+                        errs.append(f"GitHub ({ch}): {e}")
     faults = []
     for ch in channels:
         newer = []
         for host, ver in live[ch]:
-            if release.is_version(release.named(ver)) and release.order(ver) > want_order:
+            if release.order(ver) > want_order:
                 newer.append(f"{host} has {ver}")
         if newer:
             faults.append((release.data_path(version),
@@ -434,18 +449,18 @@ def run(pipe, a):
         raise PipeError(f"pipe run release:{version} always does all of it, on the machine with the private file: it takes --input, --cores, --ram-gb and --has; "
                         "for one check: pipe run STEP")
     state, machine = state_of(version), machine_of(a)
-    if not a.input:
-        code, a.input = build(pipe, version)
-        if code:
-            return code
-    given = runs_.folders_of(a.input)
-    lacks = [k for k in INPUTS if k not in given]
-    if lacks:
-        raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
     with working(state, "pipe run"):
         if state.now()["public"]:
             raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, "
                             f"pipe undo {version} takes it back")
+        if not a.input:
+            code, a.input = build(pipe, version)
+            if code:
+                return code
+        given = runs_.folders_of(a.input)
+        lacks = [k for k in INPUTS if k not in given]
+        if lacks:
+            raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
         with pipe.Loaded(a.input) as l:
             newest = release.newest(l.tree.files)
             if release.data_path(version) not in l.tree.files:
@@ -527,21 +542,21 @@ def _accepted_unsure_run(pipe, l, at):
     built = r.stdout.strip()
     if not built:
         return None, ""
-    candidate = None
     for run, brought in known.runs_in(run_folders(pipe)):
         plan = run.plan()
         if plan.get("target") != "release" or plan.get("dirty") or plan.get("commit") != built:
             continue
         state = report.state(run)
+        # Runs in each folder are newest first. An older green run cannot finish a newer delivery.
+        if state["answer"] == "ACCEPTED":
+            door = plan.get("door") or {}
+            if brought and door.get("trust") == "release" and door.get("exit") == 2:
+                return run, built
+            if not brought and not door and any(s["state"] != "ended" for s in state["steps"]):
+                return run, built
         if not known.refused(plan, brought) and state["answer"] in ("PASS", "ACCEPTED"):
             return None, built
-        if candidate is None and state["answer"] == "ACCEPTED":
-            door = plan.get("door") or {}
-            door_unsure = brought and door.get("trust") == "release" and door.get("exit") == 2
-            local_open = (not brought) and any(s["state"] != "ended" for s in state["steps"])
-            if door_unsure or local_open:
-                candidate = run
-    return candidate, built
+    return None, built
 
 
 def build(pipe, version):
@@ -575,6 +590,11 @@ def build(pipe, version):
         with pipe.Loaded([]) as l:
             resume, built = _accepted_unsure_run(pipe, l, at)
             head = l.tree.commit
+            if resume is not None and release.data_path(version) in l.tree.files:
+                data = release.parse_data(reader(l.tree)(release.data_path(version)), version)
+                bad_ch, _ = channel_faults(l.tree, version, data, p)
+                if bad_ch:
+                    raise PipeError(bad_ch[0][1], "FAIL")
         if resume is not None:
             if head != built:
                 raise PipeError(f"{at}/release has an accepted UNSURE run ({resume.name} @{built[:12]}), but HEAD is {head[:12]}: "
@@ -671,7 +691,7 @@ def asks(pipe, l, target, steps):
         low = disk_fault(pipe, p, has_release=False)
         if low:
             raise PipeError(f"nothing was built: {low}", "INFRA")
-        bad_ch, _ = channel_faults(l.tree, l.release["version"], l.release, p, strict=False)
+        bad_ch, _ = channel_faults(l.tree, l.release["version"], l.release, p, strict=True)
         if bad_ch:
             raise PipeError(f"nothing was built: {bad_ch[0][1]}", "FAIL")
     return {"excuse": excuse(l.release["accept"], earlier(pipe, target)), "before": holds(l)}
