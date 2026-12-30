@@ -42,7 +42,7 @@ namespace DocSnippets.docs_modding_building_input_2
     {
         public async Task Run()
         {
-#line 83 "docs/kiln/modding/building-input.md"
+#line 85 "docs/kiln/modding/building-input.md"
 if (!BuildMaterials.Available || !BuildingInput.Available) return;   // Capabilities.Why(BuildMaterials.Capability) says why
 BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
 var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
@@ -64,7 +64,7 @@ namespace DocSnippets.docs_modding_building_input_3
     {
         public async Task Run()
         {
-#line 123 "docs/kiln/modding/building-input.md"
+#line 125 "docs/kiln/modding/building-input.md"
 // on the server (or the host), when your mod's client asks for it; `material` is the item the player chose in your mod
 var catalog = await Content.LoadVoxelMaterialsAsync();
 var chosen = catalog.FirstOrDefault(m => m.PlacingItems.Contains(material));
@@ -82,7 +82,7 @@ namespace DocSnippets.docs_modding_building_input_4
     {
         public async Task Run()
         {
-#line 137 "docs/kiln/modding/building-input.md"
+#line 139 "docs/kiln/modding/building-input.md"
 Blocks.Define("cold-walls", new BuildingMaterialPoolBlock
 {
     Name = "Cold Walls",

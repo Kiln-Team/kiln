@@ -78,6 +78,8 @@ A submit answers a `BuildingInputResult`: `Ok` means queued, never "built". Read
 Since 0.2.0-dev.33.45 (mod API 0.2.85). The build menu has one list of materials for terrain shapes, one for walls and
 every other building shape, and one for roofs. `BuildMaterials` (Kiln.Client, client only) puts materials into one of
 them, also ones the player doesn't have. The menu and the wheel should then show them, and `Select` should keep them.
+Put `"kiln": ">=1.0.2-beta.1"` under [`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release): the first 1.0
+betas have the same mod API version (1.0.0) but no `BuildMaterials`.
 
 ```csharp
 if (!BuildMaterials.Available || !BuildingInput.Available) return;   // Capabilities.Why(BuildMaterials.Capability) says why
