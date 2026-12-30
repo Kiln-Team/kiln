@@ -573,6 +573,32 @@ public sealed class ModDependentsTests : ModsFixture
     }
 
     [Fact]
+    public void Hosted_extension_that_also_needs_a_server_provider_is_selected_in_the_menu()
+    {
+        InstallBase(typeof(ExtensionBaseMod));
+        WriteDataFolder("provider", """{"id":"provider","name":"Server","version":"1.0.0","apiVersion":"0.2","side":"server"}""");
+        WriteDataFolder("ext", PackManifest("ext", "Both", "1.0.0", extraDeps: "\"provider\": \"*\""),
+            ("extension.json", """{"marker":"hosted"}"""));
+        var host = new FakeHost();
+        using var mods = NewManager(host, new ModManagerOptions
+        {
+            Side = ManifestSide.Client, HostedServerMods = true, KilnVersion = host.Version, HasFeature = host.HasFeature,
+        });
+        RunBootPhase(host, mods);
+        var boot = Assert.IsType<string[]>(AppDomain.CurrentDomain.GetData(ExtensionBaseMod.BootKey));
+        Assert.Single(boot);
+        mods.LoadAll();
+        Assert.False(host.Has("RestartRequiredBoot"), host.Dump());
+        Assert.Equal(boot, Assert.IsType<string[]>(AppDomain.CurrentDomain.GetData(ExtensionBaseMod.LoadKey)));
+        var context = mods.Find("example-base")!.ModContext;
+        Assert.Equal("ext", Assert.Single(context.Dependents).Id);
+        Assert.Contains("ext", mods.StartHosting());
+        Assert.Equal("ext", Assert.Single(context.Dependents).Id);
+        mods.StopHosting("done");
+        Assert.Equal("ext", Assert.Single(context.Dependents).Id);
+    }
+
+    [Fact]
     public void Runtime_load_reload_and_unload_update_Dependents_and_retire_old_package_views()
     {
         InstallBase(typeof(RuntimeBaseMod), boot: false);
