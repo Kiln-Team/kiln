@@ -2882,10 +2882,11 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 admit.workshop_map_can_grow = g_recipe_room_ops && g_recipe_room_ops->can_grow_workshop_map &&
                                               g_recipe_room_ops->can_grow_workshop_map();
                 admit.workshop_list_max = static_cast<uint32_t>(sizes.max);
-                admit.is_client = (kind == KILN_WORLD_CLIENT || (g_api && g_api->side() == KILN_SIDE_CLIENT));
+                // A hosted server shares its process's client limit. Dedicated has no UI.
                 admit.ui_list_max = (g_recipe_room_ops && g_recipe_room_ops->admitted_ui_max)
                                         ? g_recipe_room_ops->admitted_ui_max()
-                                        : recipe_room::kStockUiMax;
+                                        : (kind == KILN_WORLD_CLIENT ? recipe_room::kStockUiMax : 0);
+                admit.is_client = admit.ui_list_max != 0;
                 if (target) {
                     replace_in_place = inspect_recipe_list(ws_list(ws.rreg, wid, target, sizes), info,
                                                            same_ws_listed ? lit->second : 0, admit);

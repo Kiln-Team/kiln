@@ -144,13 +144,18 @@ bool write_bytes_seh(uintptr_t dst, const void* src, size_t n) {
 }
 
 void on_uru_done(KilnRegisters& r) {
-    const uint8_t* hand = g_hand_list_buf.load(std::memory_order_acquire);
+    uint8_t* hand = g_hand_list_buf.load(std::memory_order_acquire);
     if (!hand || !r.rdi) return;
     // kiln-game-value: kept: UnlockedRecipeUpdate rdi == G38UiPlayData + 0x21e0, inline hand list at +0x110 (ui+0x22f0)
     const uintptr_t inline_at = r.rdi + 0x110u;
     uint8_t mirror[kStockUiStride]{};
     if (!kc::rd(inline_at, mirror, sizeof mirror)) return;
+    // The game zeros the three counters on recompute, but only ORs the flag. Its
+    // previous value belongs to this UI instance, never to the prior world's scratch list.
+    const auto prior = mirror[kStockUiFlag];
     if (!sync_hand_list_to_inline(hand, g_hook_layout, mirror)) return;
+    mirror[kStockUiFlag] |= prior;
+    hand[g_hook_layout.ui_flag] = 0;
     (void)write_bytes_seh(inline_at, mirror, sizeof mirror);
 }
 
@@ -605,6 +610,7 @@ bool rt_kiln_sizes(int64_t* stride, int64_t* count, int64_t* max) {
 }
 
 uint32_t rt_admitted_ui_max() {
+    if (!g_is_client) return 0;
     return g_installed.load(std::memory_order_acquire) ? g_tx_state.layout.max_entries : kStockUiMax;
 }
 

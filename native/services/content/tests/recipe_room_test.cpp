@@ -1319,6 +1319,8 @@ void test_image(bool client) {
 }
 }  // namespace
 
+#include "recipe_room_runtime_fixture.h"
+
 int main(int argc, char** argv) {
     if (argc == 2) {
         test_image(std::string(argv[1]) == "client");
@@ -1333,6 +1335,7 @@ int main(int argc, char** argv) {
     test_workshop_map_95_96_97_and_forced_rehash();
     test_recipe_admission_and_no_partial_publication();
     test_category_only_stale_owner_change_and_second_world();
+    startup::run();
     std::printf("recipe_room_test: PASS (%d checks)\n", g_checks);
     return 0;
 }
