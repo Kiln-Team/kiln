@@ -10,6 +10,9 @@ namespace kc::registry::altar_ui {
 // On service ready, before a saved or joined world can load. Publishes the installation result.
 void arm(const KilnApi* api, KilnOwner owner);
 
+// Client world start/stop notification so per-world altar row peaks and idle batch slabs retire cleanly.
+void on_world_event(uint32_t event, uint32_t session);
+
 // The fill's operands describe the two neighboring UI array fields and the
 // fixed vector inside each base info. Check their relationships before using them.
 // `allocator` (sigdb limits/ui.allocator, since 0.2.0-dev.32.16) is relative to the list, as the list's own grow

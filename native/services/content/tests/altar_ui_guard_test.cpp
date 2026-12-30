@@ -72,9 +72,15 @@ void api_setup() {
     api.service = [](KilnStr n, uint32_t) -> const void* {
         if (view(n) == "kiln.caps") return &caps;
         if (view(n) == KILN_GATE_FUNCTIONS_SERVICE) return &gf_api;
-        return &hooks;
+        if (view(n) == KILN_HOOKS_SERVICE) return &hooks;
+        return nullptr;
     };
-    api.feature = [](KilnStr n) { assert(view(n) == "limits.altar_ui_layout"); return have_layout; };
+    api.feature = [](KilnStr n) {
+        if (view(n) == "limits.altar_ui_layout") return have_layout;
+        if (view(n) == "ui.altar_paging") return false;
+        assert(false);
+        return false;
+    };
     api.symbol = [](KilnStr n, uintptr_t* address) -> KilnResult {
         if (view(n) == "limits/AltarUiNext") *address = skip;
         else return KILN_ERR_NOT_FOUND;

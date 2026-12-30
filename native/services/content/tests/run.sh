@@ -70,6 +70,7 @@ bash "$here/bootpatch_test.sh"
 bash "$here/resource_copy_test.sh"
 bash "$here/baserules_test.sh"
 bash "$here/altar_ui_guard_test.sh"
+bash "$here/altar_ui_rows_test.sh"
 bash "$here/difficulty_steps_test.sh"
 bash "$here/gamedata_span_arena_test.sh"
 bash "$here/gamedata_template_room_test.sh"  # the template table of 16,384 places (gamedata_template_room.h): the switch, the guard, teardown

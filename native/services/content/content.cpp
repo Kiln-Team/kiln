@@ -479,7 +479,12 @@ void world_reset(bool revert, const char* why) {
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
-    if (ev && ev->kind == KILN_WORLD_CLIENT) fog_client_event(ev->event, ev->session);
+    if (ev && ev->kind == KILN_WORLD_CLIENT) {
+        fog_client_event(ev->event, ev->session);
+#if KC_GAMEDATA
+        registry::altar_ui::on_world_event(ev->event, ev->session);
+#endif
+    }
     if (!ev || ev->event != KILN_WORLD_STOPPING || ev->kind != g_kind.load()) return;
     const uintptr_t w = g_world.load();
     if (w && ev->world == w) world_reset(true, "is stopping");
