@@ -86,7 +86,6 @@ void move_cb_body(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
     lua_pushinteger(L, id);
     lua_pushstring(L, status_name(status));
     call_lua(*s, 3);
-    ++s->generation;
 }
 
 void move_cb(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
