@@ -266,7 +266,7 @@ Played over the states: always, on an overlay, or one animation of its own per s
 | `overlay` | string |  |  |
 | `reference` | string |  |  |
 | `speed` | number |  |  |
-| `states` | object |  | A clip or blend of its own per state of the same animation, by the state's name (idle, walk, ... as well), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28. |
+| `states` | object |  | A clip or blend of its own per state of the same animation, by the state's exact key (including "mod-id:name" for a required dependency's state, and idle, walk, ...), in place of clip, blend and overlay. A state not named shows what plays below. The layer changes over when the body does, over that state's blendIn and blendCurve. Since 0.2.0-dev.33.28. |
 | `weight` | number |  |  |
 
 ## animLayerState
@@ -310,7 +310,7 @@ How a body moves: a glTF of the mod with its clips (cooked when the mod builds),
 | `sneak` | [animClip](#animclip) |  |  |
 | `sprint` | [animClip](#animclip) |  |  |
 | `stagger` | [animClip](#animclip) |  | What a hit reaction, a stun or a parry plays over the whole body. Default: the hit clip once, else Idle. |
-| `states` | object |  | States of your own, by name. |
+| `states` | object |  | States of your own, by name ("name", or "mod-id:name" for a state owned by a required dependency, since 0.2.0-dev.33.45). |
 | `stun` | [animClip](#animclip) |  |  |
 | `template` | string |  | A game creature whose graph this is. |
 | `walk` | [animClip](#animclip) |  |  |
@@ -327,7 +327,7 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 | `leadSecondsByFoot` | object |  | Override leadSeconds by the last joint name of each chosen leg. Zero disables that leg. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `legs` | array of array of string | yes | Each leg: its joints from the one the solver starts with down to the foot. A leg of two has no knee and does not move. Up to 255 legs (u8 count); known to work up to 256 joints in all legs together (the cook warns above 256). min items 1 max items 255 |
 | `mode` | `"game"` \| `"planned"` |  | "game": the game's own foot solver. "planned": on the client Kiln plans each step ahead and bends the legs within the limits in plans, and the game's solver takes over again when a step has no plan. 1 to 8 legs of 2 to 16 joints. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). Default `"game"`. |
-| `off` | array of string |  | States in which the solver rests: your states' names, or the engine's fields ("fall"). |
+| `off` | array of string |  | States in which the solver rests: your states' names ("name", or "mod-id:name" for a required dependency's state), or the engine's fields ("fall"). |
 | `plans` | object |  | With mode "planned": how each leg may bend and step, by the name of the leg's last joint. Every joint between a leg's first and last needs its hinge. Experimental. Since 0.2.0-dev.33.43 (mod API 0.2.83). |
 | `settings` | object |  | The game's FeetIKSettings, field by field. What you leave out is Kiln's for a four-legged creature, the values tried in the game by a creature mod. "No effect measured": it changed nothing in the game's solver run outside the game. |
 | `strength` | string |  | A number of yours that sets how much of the solver shows: 0 none, 1 all. A number nobody set reads 0. min length 1 |
@@ -338,7 +338,7 @@ The game's own foot solver under the creature, so that its feet stand on the gro
 |---|---|---|---|
 | `enterAt` | number | yes | Enter at this speed or above, in metres per second. |
 | `leaveBelow` | number | yes | Leave below this speed, in metres per second. Each threshold increases with gait speed. |
-| `state` | string | yes | Case-sensitive state name on the cooked graph. min length 1 Pattern `\S`. |
+| `state` | string | yes | Case-sensitive state name on the cooked graph ("name", an engine state, or "mod-id:name" for a required dependency's state). min length 1 Pattern `\S`. |
 
 ## anyFit
 
