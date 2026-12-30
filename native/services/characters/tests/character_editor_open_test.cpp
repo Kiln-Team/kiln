@@ -8,6 +8,14 @@
 #define __except(x) catch (...)
 #include "../character_editor.cpp"
 
+// creator_options.cpp as on a game whose option lists cannot grow (creator_options_test.cpp tests the growing itself).
+namespace kiln::creatoropts {
+bool active() noexcept { return false; }
+bool grow_option_list(uintptr_t, uint64_t) noexcept { return false; }
+void observe_tab_peak(uint64_t, uint64_t) noexcept {}
+void on_menu_ended() noexcept {}
+}  // namespace kiln::creatoropts
+
 namespace {
 using namespace kiln::chareditor;
 
