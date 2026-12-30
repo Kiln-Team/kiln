@@ -1223,34 +1223,12 @@ page never answers.
     Kiln shows the native fallback instead. **Reload** waits for the player to try again after work finishes.
     A running server can be handed to the replacement on an explicit **Reload**. A pending server restart must finish
     first.
-  - `GpuProcessExited`: logged and also acts as a second signal for the Windows frame-stall watch below (wakes an
-    immediate frame check; repeated exits within 60 s while the window is shown trigger the same one-shot nudge and
-    guarded `--disable-gpu` fallback). `UtilityProcessExited`, `FrameRenderProcessExited`, sandbox helper, plugin,
-    broker and unknown process exits: WebView2 recovers these by itself, so only a log line is written.
-- **When Windows GPU drawing stops** (`src-tauri/src/winframes.rs`, `src-tauri/src/render.rs`, `src/shell/frameWatch.ts`):
-  on some Windows GPUs (seen on AMD RX 9070 XT at 180 Hz) the launcher draws at first and goes black 3-6 s later while
-  JavaScript keeps running; starting WebView2 with `--disable-gpu` avoids it.
-  - On Windows only (Linux and macOS are unchanged), a light timer watch asks for one animation frame every 3 s during
-    the first minute after startup and after the window is shown again, then goes dormant. When a frame does not arrive
-    within 5 s, the timer calls `app_render_stall`, which probes Win32 (`IsWindowVisible`, `IsIconic`, `IsZoomed`,
-    `DWMWA_CLOAKED`, Z-order occlusion, tray state) and WebView2 controller `IsVisible` and `Bounds` on the UI thread.
-    Hidden, minimised, tray-hidden, cloaked (another virtual desktop), or fully covered windows are skipped.
-  - Otherwise Kiln logs one sanitized `render:` line (no paths, user names, or window titles), nudges the WebView2
-    controller once (`SetIsVisible(false)` then `SetIsVisible(true)`, re-applies bounds, `NotifyParentWindowPositionChanged`),
-    and waits 5 s for a frame. If frames do not return (or stop again later, or `GpuProcessExited` repeats after the
-    nudge), a default GPU start writes `<data>/state/software-render.json` tied to the current WebView2 runtime version
-    and graphics driver version and performs a single guarded restart (`KILN_LAUNCHER_RENDER_RESTARTED`, never a loop)
-    that passes `--disable-gpu` while preserving wry's default arguments and any user `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`.
-    Unsaved edits, running tasks, file writes, cooks, supervised servers, game starts, data-folder moves, and update
-    handoffs all guard the automatic restart, showing a native Windows question ("Restart without GPU" / "Keep waiting")
-    when they forbid it. When WebView2 or the graphics driver updates, GPU drawing gets one fresh try automatically.
-  - **Manual override (Windows)**: **Settings > Advanced > Drawing the launcher > Draw the launcher without the GPU**
-    (`app_render_set`, same switch and translations as Linux; sticks across driver updates until turned off),
-    `--software-render` / `--gpu-render`, `KILN_LAUNCHER_RENDER=software|gpu`, or
-    `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu`.
-  - After `w.show()` on Windows (`window.rs` deferred show and `tray.rs` restore), Kiln also syncs the WebView2
-    controller's visibility, bounds, and parent window position so wry's hidden-parent creation never leaves the
-    controller out of sync.
+  - WebView2 recovers GPU, utility, frame, sandbox helper, plugin, broker and unknown process exits itself.
+    Kiln logs them and wakes the frame watch after a GPU exit.
+- **When Windows drawing stops**, Kiln checks for frames during the first minute after startup or showing the window,
+  pauses for games, and nudges WebView2 once after five seconds without a frame in the local foreground window.
+  If a second check fails and no edits or work are at risk, Kiln can restart once with `--disable-gpu` until WebView2
+  or the graphics driver changes, unless you choose a mode in **Settings > Advanced > Drawing the launcher**.
 - **Closing always works** (Linux and Windows; on macOS Tauri and the page's close guard close the window as before
   31.13): while the page is dead (ended, not yet started again) or the fallback is up, closing the window quits at once.
   Otherwise the page gets the close and its listener answers first (`app_close_seen`): `asking` when it asks about

@@ -257,7 +257,7 @@ export default function DeckApp() {
     const timer = setTimeout(() => {
       if (isGameActive()) return;
       reportFacts(fireNow);
-      stop = startWinFrameWatch();
+      stop = startWinFrameWatch(() => { void info.refetch(); });
     }, 1000);
     return () => { clearTimeout(timer); stop?.(); };
   }, [info.data?.platform, gameActive, fireNow]);

@@ -4464,6 +4464,8 @@
       "noGpuRestart": "上次使用 GPU 渲染时界面未能打开，本次启动已切换为软件渲染。",
       "gpuRestart": "上次使用软件渲染时界面未能打开，本次启动已切换为 GPU 渲染。",
       "noGpuEnv": "本次使用软件渲染，环境变量 KILN_LAUNCHER_RENDER 优先于此设置。",
+      "noGpuWebviewEnv": "WebView2 当前使用软件渲染。WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 中的 --disable-gpu 参数优先于此设置。",
+      "windowsAutomatic": "窗口停止渲染后，Kiln 自动启用了此选项。更新 WebView2 或显卡驱动后，Kiln 会再次尝试使用 GPU 渲染。",
       "gpuEnv": "本次使用 GPU 渲染，环境变量 KILN_LAUNCHER_RENDER 优先于此设置。",
       "noGpuArg": "本次使用软件渲染，启动参数 {flag} 优先于此设置。",
       "gpuArg": "本次使用 GPU 渲染，启动参数 {flag} 优先于此设置。",

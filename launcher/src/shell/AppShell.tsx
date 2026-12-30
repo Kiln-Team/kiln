@@ -666,7 +666,7 @@ export function AppShell() {
     const timer = setTimeout(() => {
       if (isGameActive()) return;
       reportFacts(litNow.current);
-      if (info.data?.platform === "windows" && isTauri()) stop = startWinFrameWatch();
+      if (info.data?.platform === "windows" && isTauri()) stop = startWinFrameWatch(() => { void info.refetch(); });
     }, 1000);
     return () => { clearTimeout(timer); stop?.(); };
   }, [ready, gameActive, info.data?.platform]);

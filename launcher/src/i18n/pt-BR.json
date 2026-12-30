@@ -4239,6 +4239,8 @@
       "noGpuRestart": "Este início desenha sem a GPU: a página não iniciou com ela.",
       "gpuRestart": "Este início desenha com a GPU: a página não iniciou com ela.",
       "noGpuEnv": "Este início desenha sem a GPU: KILN_LAUNCHER_RENDER está definido e vale mais que esta chave.",
+      "noGpuWebviewEnv": "O WebView2 desenha sem a GPU. A opção --disable-gpu em WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS tem prioridade sobre essa configuração.",
+      "windowsAutomatic": "O Kiln ativou esta opção quando a janela ficou preta. Ele tentará usar a GPU de novo após uma atualização do WebView2 ou do driver de vídeo.",
       "gpuEnv": "Este início desenha com a GPU: KILN_LAUNCHER_RENDER está definido e vale mais que esta chave.",
       "noGpuArg": "Este início desenha sem a GPU: {flag} foi passado e vale mais que esta chave.",
       "gpuArg": "Este início desenha com a GPU: {flag} foi passado e vale mais que esta chave.",

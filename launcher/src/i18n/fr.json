@@ -4761,6 +4761,8 @@
       "noGpuRestart": "Ce démarrage affiche sans le GPU : la page n'avait pas démarré avec.",
       "gpuRestart": "Ce démarrage affiche avec le GPU : la page n'avait pas démarré sans.",
       "noGpuEnv": "Ce démarrage affiche sans le GPU : KILN_LAUNCHER_RENDER est défini et l'emporte sur cet interrupteur.",
+      "noGpuWebviewEnv": "WebView2 affiche la fenêtre sans le GPU. L’option --disable-gpu de WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS est prioritaire sur ce réglage.",
+      "windowsAutomatic": "Kiln a activé cette option quand la fenêtre est restée noire. Kiln réessaiera d’utiliser le GPU après une mise à jour de WebView2 ou du pilote graphique.",
       "gpuEnv": "Ce démarrage affiche avec le GPU : KILN_LAUNCHER_RENDER est défini et l'emporte sur cet interrupteur.",
       "noGpuArg": "Ce démarrage affiche sans le GPU : {flag} a été donné et l'emporte sur cet interrupteur.",
       "gpuArg": "Ce démarrage affiche avec le GPU : {flag} a été donné et l'emporte sur cet interrupteur.",

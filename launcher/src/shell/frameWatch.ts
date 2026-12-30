@@ -208,7 +208,7 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
 
 /** Called only on Windows, after the startup gates and page facts. Both shells stop the watch
  *  for the entire game, starting with Play and ending after the post-game settle period. */
-export function startWinFrameWatch(): () => void {
+export function startWinFrameWatch(refresh: () => void): () => void {
   const watcher = watchFrames({
     now: () => Date.now(),
     wait: (cb, ms) => window.setTimeout(cb, ms),
@@ -218,7 +218,12 @@ export function startWinFrameWatch(): () => void {
     paused: () => isInTray() || isGameActive(),
     visibilityState: () => document.visibilityState,
     pageHidden,
-    report: (r) => api.appRenderStall(r),
+    report: async (r) => {
+      const action = await api.appRenderStall(r);
+      // The native question can change the next-start switch. app_info is cached indefinitely.
+      if (action === "stop") refresh();
+      return action;
+    },
   });
 
   // Never carry a timeout across a minimize, desktop switch, tray hide or task switch. A hidden

@@ -4239,6 +4239,8 @@
       "noGpuRestart": "Dieser Start zeichnet ohne GPU: Die Seite ist nicht mit ihr gestartet.",
       "gpuRestart": "Dieser Start zeichnet mit GPU: Die Seite ist mit der anderen Einstellung nicht gestartet.",
       "noGpuEnv": "Dieser Start zeichnet ohne GPU: KILN_LAUNCHER_RENDER ist gesetzt und hat Vorrang vor diesem Schalter.",
+      "noGpuWebviewEnv": "WebView2 zeichnet ohne GPU. Die Option --disable-gpu in WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS hat Vorrang vor diesem Schalter.",
+      "windowsAutomatic": "Kiln hat diese Option aktiviert, als das Fenster schwarz blieb. Nach einem Update von WebView2 oder des Grafiktreibers versucht Kiln es erneut mit der GPU.",
       "gpuEnv": "Dieser Start zeichnet mit GPU: KILN_LAUNCHER_RENDER ist gesetzt und hat Vorrang vor diesem Schalter.",
       "noGpuArg": "Dieser Start zeichnet ohne GPU: {flag} wurde angegeben und hat Vorrang vor diesem Schalter.",
       "gpuArg": "Dieser Start zeichnet mit GPU: {flag} wurde angegeben und hat Vorrang vor diesem Schalter.",

@@ -285,6 +285,10 @@ describe("Windows Drawing the launcher translations", () => {
       expect(typeof json.settings?.groups?.drawing, `${file} settings.groups.drawing`).toBe("string");
       expect(typeof json.settings?.groups?.drawingHintWindows, `${file} settings.groups.drawingHintWindows`).toBe("string");
       expect(json.settings.groups.drawingHintWindows, `${file} mentions WebView2`).toContain("WebView2");
+      expect(json.settings.render.windowsAutomatic).toContain("WebView2");
+      expect(json.settings.render.windowsAutomatic).toContain("GPU");
+      expect(json.settings.render.noGpuWebviewEnv).toContain("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+      expect(json.settings.render.noGpuWebviewEnv).toContain("--disable-gpu");
       expect(typeof json.settings?.appearance?.noGpu, `${file} settings.appearance.noGpu`).toBe("string");
       expect(typeof json.settings?.rows?.noGpu, `${file} settings.rows.noGpu`).toBe("string");
     }

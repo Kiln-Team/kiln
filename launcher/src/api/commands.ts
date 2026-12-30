@@ -71,7 +71,7 @@ export interface AppInfo {
   /** "direct" (frostdev.io, GitHub: updates itself) or "nexus" (Nexus Mods: no self-update; the UI shows no update
    *  checks, notices or buttons, only a link to the Kiln page there). Absent (an older backend): direct. */
   distribution?: Distribution;
-  /** Linux only: how this start draws the window and whether the next start draws without the GPU (render.rs). */
+  /** Linux and Windows: how this start draws the window and whether the next start draws without the GPU (render.rs). */
   render?: RenderInfo;
   /** Linux AppImage only: the app menu entry Kiln writes so taskbars and docks show its icon (desktop.rs). */
   desktop?: DesktopInfo;
@@ -152,6 +152,10 @@ export interface RenderInfo {
   marker: boolean;
   /** Who set the marker, why and when. */
   markerWhy?: string;
+  /** Windows only. Automatic recovery is tied to the WebView2 and driver versions. */
+  automatic?: boolean;
+  /** WebView2 itself was started with --disable-gpu through its environment variable. */
+  webviewEnv?: boolean;
   /** X11 (XWayland) in this start: only on a Wayland session with XWayland (render.rs, 0.2.0-dev.30). */
   x11?: X11Info;
   /** Settings' "Force GPU drawing on NVIDIA" and this start's step past Ubuntu WebKit's NVIDIA block (render.rs,
