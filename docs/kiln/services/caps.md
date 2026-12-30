@@ -1214,6 +1214,12 @@ sides and its inputs.
 | `tools.callbacks` | service row | kiln.tools | - | Registering a callback through `register_action` is unavailable (`reserved`). [Declarative tool actions](tool-actions.md) have their own `tools.actions` rows. |
 | `eml.archive.codec` | service row | kiln-eml | - | The [archive table](eml-archive.md) leaves `value_decode`, `value_encode` and `loaded_field` empty. This group is unavailable (`reserved`). Archive reads and attributes have separate rows. |
 
+## Rows added in 0.2.0-dev.33.45
+
+| Row | Kind | Reported by | Unconfirmed | What it says |
+|---|---|---|---|---|
+| `client.build_materials` | service row, client (unavailable `wrong-side` on a dedicated server) | `kiln.tools` (`kiln-tools.dll`) | host tests, and the game's code on all 7 clients and 6 servers; not run in a game | A mod can add materials to the build menu's lists for terrain, wall and roof shapes and take them out again (`BuildMaterials`, `kiln.build.materials`: [build-materials.md](build-materials.md)). Needs a client whose material list Kiln knows (`qualified/ui.ammo.list`) and both taps in `tools/MaterialSelector`; else `policy` (unknown build, hooks off), `symbol-missing`, `conflict`, `faulted`, `wrong-side` or `offline` (test kit) |
+
 ## Rows added in 0.2.0-dev.33.42
 
 | Row | Kind | Reported by | Unconfirmed | What it says |

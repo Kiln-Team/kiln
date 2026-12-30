@@ -3,6 +3,9 @@
   "area": "tools",
   "comment": "Written by tools/capdeps/capdeps.py --fix. Each citation of sigdb/capabilities/tools.json -> snippets of the code it was written for, which must still be inside what it names. sigdb/capabilities/README.md, Snippets.",
   "anchors": {
+    "managed/services/Kiln.Client/BuildMaterials.cs#BuildMaterials.Available": [
+      "[CapabilityGuard(Capability"
+    ],
     "managed/services/Kiln.Tools/ToolMaterials.cs#ToolMaterials.Available": [
       "public static bool Available"
     ],
@@ -33,6 +36,9 @@
     ],
     "native/services/tools/ammo_runtime.inl#write_rows": [
       "bool write_rows(SelectorGroup"
+    ],
+    "native/services/tools/build_materials_runtime.inl#apply": [
+      "bool apply(Frame& frame"
     ],
     "native/services/tools/history.cpp#kiln_tools_history_install": [
       "bool kiln_tools_history_install",

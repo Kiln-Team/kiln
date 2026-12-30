@@ -316,6 +316,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* host
 #if KILN_TOOLS_PRESENTATION
     if(result==KILN_OK && host->side && host->side()==KILN_SIDE_CLIENT)
         api->register_service(owner,str(kiln::tools::material_paging_service),kiln::tools::material_paging_api());
+    if(result==KILN_OK)api->register_service(owner,str(KILN_BUILD_MATERIALS_SERVICE),kiln_tools_build_materials_api());
     if(result==KILN_OK)return api->register_service(owner,str(KILN_UI_AMMO_SERVICE),kiln_tools_ammo_api());
 #endif
     return result;

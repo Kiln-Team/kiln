@@ -21,6 +21,7 @@ internal static class ServiceNames
         "kiln.bodies",
         "kiln.boot",
         "kiln.build",
+        "kiln.build.materials",
         "kiln.camera",
         "kiln.caps",
         "kiln.character_editor",

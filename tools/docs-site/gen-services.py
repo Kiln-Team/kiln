@@ -43,6 +43,7 @@ GUIDES = {
         "docs/kiln/services/places.md", "docs/kiln/services/routines.md", "docs/kiln/services/notices.md",
         "docs/kiln/services/server-ui.md", "docs/kiln/modding/strands.md"],
     "Kiln.Client": ["docs/kiln/modding/client-hooks.md", "docs/kiln/services/client-building-input.md",
+        "docs/kiln/services/build-materials.md",
         "docs/kiln/services/client-crosshair.md", "docs/kiln/services/client-game-input.md",
         "docs/kiln/modding/game-input.md"],
     "Kiln.Combat": ["docs/kiln/services/attributes.md", "docs/kiln/services/creature-attack-speed.md"],
