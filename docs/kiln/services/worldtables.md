@@ -86,38 +86,33 @@ hardness, health, breaks and blocksPerLoot per material, and the loot item read-
 ## Ids
 A building material is a byte in a cell, 128..255. The game uses 128..212, so 213..255 are free (43). Six of the game's ids have no item and only deprecated
 surfaces (129, 131, 134, 137, 139, 156); they come after the free ones and take their config over, with a warning in kiln.log. 49 in all, for every mod
-together. Walls have less: the build menu has room for 3 new wall materials ([below](#the-build-menus-pools-3-new-walls)).
+together. A placeable material also needs room in a [build menu pool](#build-menu-pools).
 - Live materials (enabled mods) take ids first, in sorted GUID order. A material's GUID is `UUIDv5(<mod>:material:<name>)`, or `<was>` after a rename.
 - Kept materials (absent mods, below) come after every live one, also in GUID order.
 - Past the room, a material is refused by name: `block buildingMaterial m00 (mod x): refused: the game has room for 49 new building materials across all
   mods`. The others load. Kept materials hold room and are never dropped for a live one.
 - A save keeps a GUID per id and remaps on load, so an id may change between sessions. Never store an id; store the GUID, and ask `material_id` / `CellIdOf`.
 
-## The build menu's pools: 3 new walls
-The tighter limit is the pools, not the ids. A block item is placed with the game's shapes through its pool, and a player's game copies a pool into an array of
-64 items every frame, the game's own items among them. A 65th item stops the game the moment a player is in a world: `SmallDynamicArray is out of elements 64`
-in the game's log, then an access violation (client program `player_ui`, [docs/re/building.md](../../re/building.md) 1.2). So no pool may list more than 64:
+## Build menu pools
 
-| Pool | What goes in it | The game's | New ones that fit, across all mods |
-|---|---|---|---|
-| `BuildingDefaultMaterials` | a wall material's block item | 61 | **3** |
-| `BuildingRoofMaterials` | a roof material's (`roof`) | 14 | 50 (so the 49 ids are the limit) |
-| `TerrainMaterials` | a `placeable` terrain material's item | 56 | 8 (of the 11 terrain ids) |
+The client copies each pool into a fixed array. Kiln checks the cache, selector and preview on the running build
+and uses the smallest verified width. The older clients hold 64 items per page and the newer clients hold 105.
+The [original 64-item cache](../../re/building.md)
+includes the game's own items. For example, a pool with 61 wall items has room for three more on a 64-item page.
 
-- Live materials take pool room in sorted GUID order, the order ids go in, before they take an id, so every game with the same mods agrees. One past its pool's
-  room is refused by name, gets no id and no item:
-  `block buildingMaterial w03 (mod x): refused: the game's build menu lists at most 64 wall materials and has 61 of its own: 3 new ones fit across all mods`.
-- A refused material a world has run with is kept as an absent mod's is (an id, its config, no item), so that world's cells of it stay:
-  `... 3 new ones fit across all mods. A world has cells of it: it's kept as an absent mod's material is, so they stay`.
-- A material defined from C# is checked against the same room when it's kept for the next start: `code: block buildingMaterial w03: refused: ..., and 3 are taken`.
-- The pool writers refuse to serve a pool past 64 (the service turns off rather than stop a player's game), and kiln.log says what each pool holds:
-  `worldtables: build menu pools: BuildingDefaultMaterials 61 + 3 of 64, BuildingRoofMaterials 14 + 0 of 64, TerrainMaterials 56 + 2 of 64`. `status.json` has
-  `pools`: name, `game`, `served`, `capacity`.
-- A material without an item takes no pool room: kept materials, terrain that isn't `placeable`. A `MaterialTweakBlock` adds nothing to a pool.
-- The 64 is the client's code, not read from the game (`kPoolCapacity`, `merge.h`). After a game update, check the `cmp ..., 0x40` in front of that error in the
-  builder, and the game's pool sizes with `tests/run.sh` and the game's `pools.bin`.
-- Raising the 64 is a hook on the client (the builder at client `0x3cca80` and the readers of its 0x610-byte entries), not built: size M to L, and every reader of
-  those entries has to be found and moved with it on each game update.
+Kiln leaves lists that fit in place. Several pools can feed one selector, so it also counts distinct items across
+pools sharing an equipment slot. When an extra page is needed, the game gathers and sorts the full list before
+Kiln displays the page containing the selected item. The usual previous and next controls should cross page edges.
+The original item ID goes to the game for placement and payment. Dedicated servers install no menu hooks.
+
+If the layout cannot be verified, Kiln keeps the 64-item baseline. If a paging hook is unavailable, Kiln retries
+with the verified native width. The log names each refused pool or material. Live materials take ordinary pool
+room in GUID order before receiving cell IDs. A material remembered by a world can retain its ID and config
+without a placeable item. Kept materials, non-placeable terrain and tweaks use no extra pool entries.
+
+See `status.json` for each pool's `game`, `served`, `stockCapacity` and `capacity`. Extra pages do not increase
+the number of building or terrain cell IDs. Clients and servers still compare their admitted materials and
+custom pools through the existing world-table handshake.
 
 ## Terrain materials
 A terrain material is a cell's low byte 1..127, as the game's dirt, stone and ores are. The game uses 1..116, so 117..127 are free: 11 for every mod together,
@@ -257,13 +252,13 @@ cooker for the tile format or a hook where tiles are read (L, docs/re/building.m
 
 ## Custom building-material pools (dev.29)
 
-`BuildingMaterialPoolBlock` defines 1..64 distinct resolved building-material item IDs, in selector order. Each entry sets exactly one of `Material` (a named same-mod or `other-mod:key` building-material reference) and `GameMaterial` (a stable building-material catalog name). A `GameMaterial` entry is the block item that places that material, the one the game's own build menu lists for it (`WoodRough` is Rough Wood Block), not the material's loot item (Wood Logs), which several materials share. Cross-mod references need an enabled declared dependency. A missing material/mod/item is refused; duplicate resolved IDs, malformed entries, over 64 entries and roof disagreements are argument errors, and the `ArgumentException` names the entries (`materials[20] (gameMaterial StoneRough) and materials[38] (gameMaterial StoneRough) are the same building item 2175686957`). Terrain materials and deprecated game slots without block items cannot be selectable entries.
+`BuildingMaterialPoolBlock` accepts 1 to 65,535 distinct building-material item IDs in selector order, subject to [native admission](#build-menu-pools). Each entry sets exactly one of `Material` (a named same-mod or `other-mod:key` building-material reference) and `GameMaterial` (a stable building-material catalog name). A `GameMaterial` entry is the block item that places that material, the one the game's own build menu lists for it (`WoodRough` is Rough Wood Block), not the material's loot item (Wood Logs), which several materials share. Cross-mod references need an enabled declared dependency. A missing material/mod/item is refused; duplicate resolved IDs, malformed entries, entries beyond the admitted limit and roof disagreements are argument errors, and the `ArgumentException` names the entries (`materials[20] (gameMaterial StoneRough) and materials[38] (gameMaterial StoneRough) are the same building item 2175686957`). Terrain materials and deprecated game slots without block items cannot be selectable entries.
 
 `BlueprintBlock.MaterialPool` opts only that new shape into a pool. Its item carries the pool's 16-byte GUID through `Draft.Refs["equipment.voxelBlueprintMaterialPool"]`; the shape-table writer does not create that item. The native item reference validator accepts that GUID only on the item worldtables bound to it: a shape of the pool's own mod or of a declared dependency, roof agreeing (a binding the handshake hash covers), also when copied with `item:`; never a vanilla shape, another mod's item, an unknown or deferred pool, or an edit outside a definition's kitbash. A refused pool refuses dependent blueprints, each with one sentence naming its `materialPool` (no such pool, another mod's without the dependency, the other roof kind, or a refused pool). No fallback changes a vanilla or foreign shape. Only an accepted pool takes materials out of the automatic wall/roof appending, and only its own mod's or a declared dependency's: a refused pool, or a reference without a dependency, removes no material from those lists by itself. A game build whose pool table fails one of the writer's checks refuses every pool by name with the reason and returns materials to ordinary selector fitting; blueprints bound to a refused pool are refused too (both sides decide the same on the same build). Game-name members remain in their original vanilla pools. Sharing one material across groups consumes one material ID and one entry in each group. If cell-ID allocation refuses a member, its pool is refused and ordinary selector fitting runs again for materials no surviving pool groups. A material a world remembers is retained, within the available cell-ID room, if it no longer fits as a live material; dropping a selector pool does not remove that world’s material GUID.
 
-Rows are appended at boot, sorted by pool GUID; members retain declared order. Their ID is FNV-1a over the GUID's 16 game-order bytes. Both relative fields are rebased and the equipment slot is copied from the matching wall/roof row. Reflection is read from the executable actually running; an unsupported field or reference size makes `worldtables.material_pools` unavailable with its reason on that side. There is no UI hook, pagination, widened cell ID or world-local ID allocator.
+Rows are appended at boot, sorted by pool GUID; members retain declared order. Their ID is FNV-1a over the GUID's 16 game-order bytes. Both relative fields are rebased and the equipment slot is copied from the matching wall/roof row. Reflection is read from the executable actually running; an unsupported field or reference size makes `worldtables.material_pools` unavailable with its reason on that side. Paging uses the same cell IDs and the same process-wide allocator.
 
-`WorldTables.GetMaterialBudget(WorldMaterialCategory.Building/Terrain)` and `GetPoolBudget(name)` read immutable process snapshots under `worldtables.budgets`. The game's own usage is read from its tables at start, as they were before Kiln's merge (a game update that adds materials or pool entries is counted as the game's): on server build 26430253 that is 128/79 and 127/116 (the 49 building slots are 43 unused and six deprecated reusable ones), and 61 walls, 14 roofs, 56 terrain and five overgrowth entries. Every pool has capacity 64. A new pool has GameUsed=0 and KilnUsed equal to its served membership count, including entries naming game materials. Retained occupancy is Reserved. A startup metadata check enables owner observation when custom boot rows exist. A replayed receipt is adopted by the exact loaded ModContext without another Define or pool API call. Once observation runs (custom boot rows, or a mod's pool or budget call), it costs one read of the service's state and revision a tick; the status is read and parsed only when they change, or once when the mods have loaded, and a read that fails is read again at the next change. A client polls from kiln.client's Post alone. A profile whose mods never use Kiln.Blocks does not load the observer. A reload cannot automatically take a retired real owner's row: it must define the row again. An unloaded owner cannot unregister an engine boot row: once the core says the owner is revoked, its receipt becomes Retained at Post and its pool entries remain Reserved until restart (a Post without the owner's Pre alone does not). Unknown pools return NotFound with zero counts and Available=null; temporary unreadiness also returns zero counts. Uncertain external material occupancy is not reported as free room. These snapshots are not per-world and Expanded stays false.
+`WorldTables.GetMaterialBudget(WorldMaterialCategory.Building/Terrain)` and `GetPoolBudget(name)` read immutable process snapshots under `worldtables.budgets`. The game's own usage is read from its tables at start, as they were before Kiln's merge (a game update that adds materials or pool entries is counted as the game's): on server build 26430253 that is 128/79 and 127/116 (the 49 building slots are 43 unused and six deprecated reusable ones), and 61 walls, 14 roofs, 56 terrain and five overgrowth entries. A fitting pool reports the native width. A pool served beyond that width reports capacity 65,535 and `Expanded=true`. A new pool has GameUsed=0 and KilnUsed equal to its served membership count, including entries naming game materials. Retained occupancy is Reserved. A startup metadata check enables owner observation when custom boot rows exist. A replayed receipt is adopted by the exact loaded ModContext without another Define or pool API call. Once observation runs (custom boot rows, or a mod's pool or budget call), it costs one read of the service's state and revision a tick; the status is read and parsed only when they change, or once when the mods have loaded, and a read that fails is read again at the next change. A client polls from kiln.client's Post alone. A profile whose mods never use Kiln.Blocks does not load the observer. A reload cannot automatically take a retired real owner's row: it must define the row again. An unloaded owner cannot unregister an engine boot row: once the core says the owner is revoked, its receipt becomes Retained at Post and its pool entries remain Reserved until restart (a Post without the owner's Pre alone does not). Unknown pools return NotFound with zero counts and Available=null; temporary unreadiness also returns zero counts. Uncertain external material occupancy is not reported as free room. These snapshots apply to the process across worlds.
 
 ```csharp
 #pragma warning disable KILNX028 // shared dev.28 capacity/registration types
