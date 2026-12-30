@@ -3,10 +3,12 @@ schema = 1
 reads = [
     "docs/kiln/modding/community-libraries.md",
     "docs/kiln/modding/libraries/*.md",
+    "docs/kiln/modding/materials.md",
     "managed/Kiln.Sdk/Sdk/Kiln.Version.props",
     "mods/samples/Community/*/kiln.mod.json",
     "mods/samples/Community/contracts/**",
     "schema/fixtures/libraries/**",
+    "schema/fixtures/material-readers.json",
     "templates/kiln-library/**",
 ]
 deps = [
