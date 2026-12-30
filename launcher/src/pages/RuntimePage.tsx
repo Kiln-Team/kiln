@@ -13,6 +13,7 @@ import { GREENEYE_DLL, GREENEYE_PART, installedParts, isDefault, partRows, parts
 import { featureRead } from "../shell/partialMode";
 import { installBundle, isOlder, runRuntimeChange } from "../shell/runtimeChange";
 import { ANTIVIRUS_DOCS, fewPaths, fileProblems } from "../shell/runtimeFiles";
+import { shroudforgeInPlace } from "../shell/shroudforge";
 import { RuntimeFailure, WithoutPart } from "../shell/RuntimeFailure";
 import { buildLine, currentBuild, type CurrentBuild } from "../shell/gameBuild";
 import { rich, t, useT } from "../i18n";
@@ -54,7 +55,11 @@ export default function RuntimePage() {
   const rt = fresh.data ?? status.data?.runtime;
   const current = rt?.receipt?.runtime.version ?? null;
   const installedBundle = bundles.data?.find((b) => b.version === current) ?? null;
-  const sf = rt?.proxy?.kind === "shroudforge";
+  // ShroudForge's dinput8.dll where Kiln's belongs. With Kiln installed (`replaced`) Repair puts both right in one click;
+  // the first install over a ShroudForge that can't run beside Kiln is the typed switch (`mustSwitch`)
+  const sf = shroudforgeInPlace(rt);
+  const replaced = !!sf && !!rt?.receipt;
+  const mustSwitch = sf === "old" && !rt?.receipt;
   const canChangeParts = !!game && !!rt?.installed && !!rt.receipt && !sf && !rt.repairBlocked
     && !!installedBundle && partsFor(installedBundle, game.kind).some((p) => p.name !== "core");
   const greeneyeAct = runtimeGreeneyeAction(rt, {
@@ -83,7 +88,7 @@ export default function RuntimePage() {
   useEffect(() => {
     if (!wantInstall || !rt || !bundles.data) return;
     setParams({}, { replace: true });
-    if (!rt.receipt && rt.proxy?.kind !== "shroudforge" && bundles.data[0]) setPick({ bundle: bundles.data[0], mode: "install" });
+    if (!rt.receipt && shroudforgeInPlace(rt) !== "old" && bundles.data[0]) setPick({ bundle: bundles.data[0], mode: "install" });
     // after a launcher update: the runtime it brought
     else if (rt.receipt && rt.upgradeAvailable) { const b = bundles.data.find((x) => x.version === rt.upgradeAvailable); if (b) setPick({ bundle: b, mode: "install" }); }
   }, [wantInstall, rt, bundles.data, setParams]);
@@ -95,7 +100,9 @@ export default function RuntimePage() {
   // default parts of the installed bundle that are not in the game (an update that kept an old list skipped them)
   const missing = st?.missingParts ?? [];
   // receipt files that are gone (an antivirus took one) apart from files there with other bytes (29.18, inbox 85)
-  const files = fileProblems(st);
+  // (dinput8.dll is the ShroudForge banner's when ShroudForge replaced it)
+  const problems = fileProblems(st);
+  const files = replaced ? { ...problems, changed: problems.changed.filter((f) => f.toLowerCase() !== "dinput8.dll") } : problems;
   const openGreeneye = confirmGreeneye && greeneyeAct ? greeneyeAct : null;
   const openPick = pick && (pick.mode !== "parts" || (canChangeParts && pick.bundle.version === current)) ? pick : null;
   const partsBusyReason = running ? t("runtime.running")
@@ -108,7 +115,9 @@ export default function RuntimePage() {
   const go = (what: string, version: string | null, label: string, start: () => Promise<string>) =>
     runRuntimeChange(qc, game, what, version, label, start).then(() => undefined);
   const install = (b: RuntimeBundle, opts: api.InstallOptions = {}, whatOverride?: string) =>
-    installBundle(qc, game, b, bundles.data ?? [], current, opts, whatOverride).then(() => undefined);
+    installBundle(qc, game, b, bundles.data ?? [], current, replaced ? { ...opts, switchFromShroudforge: true } : opts, whatOverride).then(() => undefined);
+  // Repair with ShroudForge in Kiln's place: at once, with the parts the game has
+  const repair = (b: RuntimeBundle) => (replaced ? void install(b) : setPick({ bundle: b, mode: "install" }));
 
   const cols: Column<RuntimeBundle>[] = [
     { key: "v", header: t("runtime.version"), width: "minmax(0, 1.3fr)", render: (b) => (
@@ -124,11 +133,11 @@ export default function RuntimePage() {
       if (!st) return null;
       const older = !!current && isOlder(b.version, current, bundles.data ?? []);
       // Installing the same bundle restores missing or changed files, keeping changed copies in backups.
-      const damaged = files.missing.length > 0 || files.changed.length > 0;
-      const repair = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
-      const word = repair ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
+      const damaged = replaced || files.missing.length > 0 || files.changed.length > 0;
+      const repairs = !st?.repairBlocked && b.version === current && (missing.length > 0 || damaged);
+      const word = repairs ? t(damaged ? "runtime.repair" : "runtime.reinstall") : b.version === current ? t("runtime.installed") : !current ? t("common.install") : older ? t("runtime.rollBack") : t("common.update");
       return (
-        <Button size="s" data-menu-action="" title={b.version === current && !repair ? t("runtime.installed") : partsBusyReason} disabled={(b.version === current && !repair) || running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(b) : setPick({ bundle: b, mode: "install" }))}>{word}</Button>
+        <Button size="s" data-menu-action="" title={b.version === current && !repairs ? t("runtime.installed") : partsBusyReason} disabled={(b.version === current && !repairs) || running || busy || !!status.data?.steamUpdating} onClick={() => (mustSwitch ? setSwitchSf(b) : repairs ? repair(b) : setPick({ bundle: b, mode: "install" }))}>{word}</Button>
       );
     } },
   ];
@@ -140,26 +149,34 @@ export default function RuntimePage() {
     : t("runtime.inGameInstalled", { version: current ?? "", files: fileCount, ago: fmtAgo(st?.receipt?.installed) });
   const say = !st ? t("runtime.reading") : st.installed
     ? (st.upgradeAvailable ? `${inGame} ${t("runtime.readyToInstall", { version: st.upgradeAvailable })}` : inGame)
-    : sf ? t("runtime.shroudforge") : t("runtime.notInstalled");
+    : mustSwitch ? t("runtime.shroudforge") : t("runtime.notInstalled");
   const live = !!boot.data?.boot && !boot.data.stale;
   return (
     <Page>
       <PageHeader title={t("runtime.title")} sub={say} actions={!st ? undefined : st.installed ? (
         <Button variant="danger" disabled={running || busy} onClick={() => setUninstall(true)}>{t("runtime.uninstall")}</Button>
-      ) : newest && !sf ? (
+      ) : newest && !mustSwitch ? (
         <Button variant="primary" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => setPick({ bundle: newest, mode: "install" })}>{t("common.install")}</Button>
       ) : undefined} />
       {running && <Banner tone="warn" title={t("runtime.running")}>{t("runtime.runningText")}</Banner>}
       {status.data?.steamUpdating && <Banner tone="warn" title={t("runtime.updating")}>{t("runtime.updatingText")}</Banner>}
       {!status.data?.steamUpdating && status.data?.steamUpdateQueued && <Banner tone="info" title={t("runtime.updateQueued")}><span data-testid="steam-update-queued">{t("runtime.updateQueuedText")}</span></Banner>}
-      {sf && (
+      {replaced && change?.state !== "running" && (
+        <Banner tone="err" title={t("runtime.sfReplacedTitle")} actions={!st?.repairBlocked && (installedBundle ?? newest) && (
+          <Button ref={repairButton} size="s" variant="primary" autoFocus={focusRepair} data-testid="runtime-sf-repair" disabled={running || busy || !!status.data?.steamUpdating} onClick={() => repair((installedBundle ?? newest)!)}>{t("runtime.repair")}</Button>
+        )}>
+          <span data-testid="runtime-sf-replaced">{sf === "beside" ? t("runtime.sfReplacedBeside") : rich("runtime.sfReplacedOld", { folder: <span className="k-mono">kiln/backups/</span> })}</span>
+        </Banner>
+      )}
+      {sf === "beside" && !st?.receipt && <Banner tone="info" title="ShroudForge"><span data-testid="runtime-sf-beside">{t("runtime.sfBeside")}</span></Banner>}
+      {mustSwitch && (
         <Banner tone="err" title="ShroudForge" actions={newest && <Button size="s" variant="danger" disabled={running || busy} onClick={() => setSwitchSf(newest)}>{t("runtime.switchSf")}</Button>}>
           {t("runtime.sfText")}
         </Banner>
       )}
       {files.missing.length > 0 && change?.state !== "running" && (
         <Banner tone="err" title={t("runtime.filesMissing")} actions={!st?.repairBlocked && installedBundle && (
-          <Button ref={files.changed.length === 0 ? repairButton : undefined} size="s" autoFocus={focusRepair && files.changed.length === 0} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
+          <Button ref={files.changed.length === 0 && !replaced ? repairButton : undefined} size="s" autoFocus={focusRepair && files.changed.length === 0 && !replaced} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => repair(installedBundle)}>{t("runtime.repair")}</Button>
         )}>
           <div data-testid="runtime-missing-files">{rich("runtime.filesMissingText", { count: files.missing.length, files: <span className="k-mono">{fewPaths(files.missing, game.platform)}</span> })}</div>
           <div>
@@ -180,7 +197,7 @@ export default function RuntimePage() {
         </Banner>
       )}
       {files.changed.length > 0 && <Banner tone="warn" title={t("runtime.changed")} actions={!st?.repairBlocked && installedBundle && (
-        <Button ref={repairButton} size="s" autoFocus={focusRepair} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => (sf ? setSwitchSf(installedBundle) : setPick({ bundle: installedBundle, mode: "install" }))}>{t("runtime.repair")}</Button>
+        <Button ref={replaced ? undefined : repairButton} size="s" autoFocus={focusRepair && !replaced} disabled={running || busy || !!status.data?.steamUpdating} onClick={() => repair(installedBundle)}>{t("runtime.repair")}</Button>
       )}>{rich("runtime.changedText", { count: files.changed.length, files: <span className="k-mono">{fewPaths(files.changed, game.platform)}</span> })}{!installedBundle && bundles.isSuccess && !files.missing.length && <div>{t("runtime.filesMissingNoBundle", { count: files.changed.length, version: current ?? "" })}</div>}</Banner>}
       {st?.repairBlocked && <Banner tone="warn" title={t("runtime.repair")}>{st.repairBlocked}</Banner>}
       {st?.installed && coreStep(st, null).differs && (
@@ -468,7 +485,12 @@ function ChainView({ st, boot, live, build }: { st: InstallState | undefined; bo
   const chain = boot?.chain ?? [];
   type Node = { file: string; what: string; kind: "game" | "kiln" | "other" | "bad" | "end" };
   const nodes: Node[] = [{ file: "enshrouded.exe", what: buildLine(build, "runtime.chain") ?? t("runtime.chain.game"), kind: "game" }];
-  nodes.push({ file: "dinput8.dll", what: st?.installed ? t("runtime.chain.kilnProxy", { version: st.proxy?.version ?? "" }) : st?.proxy && st.proxy.kind !== "none" ? t("runtime.chain.proxy", { kind: st.proxy.kind }) : t("runtime.chain.system"), kind: st?.installed ? "kiln" : "other" });
+  // ShroudForge's loader first, starting Kiln's proxy beside it; or in Kiln's place, and then Kiln doesn't start
+  const sf = st?.proxy?.kind === "shroudforge" ? st.proxy : null;
+  const kilnStarts = !!st?.installed && (!sf || !!st.shroudforgeStartsKiln);
+  if (sf) nodes.push({ file: "dinput8.dll", what: sf.version ? `ShroudForge ${sf.version}` : "ShroudForge", kind: st?.installed && !kilnStarts ? "bad" : "other" });
+  if (sf && kilnStarts) nodes.push({ file: "kiln-loader.dll", what: t("runtime.chain.kilnProxy", { version: st?.coreVersion ?? "" }), kind: "kiln" });
+  if (!sf) nodes.push({ file: "dinput8.dll", what: st?.installed ? t("runtime.chain.kilnProxy", { version: st.proxy?.version ?? "" }) : st?.proxy && st.proxy.kind !== "none" ? t("runtime.chain.proxy", { kind: st.proxy.kind }) : t("runtime.chain.system"), kind: st?.installed ? "kiln" : "other" });
   const seen = new Set<string>();
   for (const c of chain) {
     seen.add(c.path.toLowerCase());
@@ -479,7 +501,7 @@ function ChainView({ st, boot, live, build }: { st: InstallState | undefined; bo
     if ([...seen].some((x) => x.endsWith(name.toLowerCase()))) continue;
     nodes.push({ file: name, what: t("runtime.chain.chained", { class: r.class ?? t("runtime.chain.unknown") }), kind: "other" });
   }
-  if (st?.installed) {
+  if (kilnStarts) {
     // the core file's own version (InstallState.coreVersion), never only the last start's (shell/chainCore.ts)
     const core = coreStep(st, boot);
     nodes.push({ file: "kiln-core.dll", what: core.what, kind: core.differs ? "bad" : "kiln" });

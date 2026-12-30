@@ -1950,6 +1950,7 @@
       "readingFolder": "게임 폴더를 읽고 있습니다.",
       "inGame": "게임에 Kiln {version} 버전이 있습니다.",
       "shroudforge": "이 게임에 ShroudForge가 있습니다. Kiln을 설치하려면 데스크톱 UI에서 전환하세요.",
+      "sfReplaced": "ShroudForge가 Kiln의 dinput8.dll을 교체해서 Kiln이 시작되지 않습니다. 복구를 누르면 돌아옵니다.",
       "whatDone": "{what} 완료",
       "factsAria": "게임 속 Kiln",
       "version": "버전",
@@ -3718,6 +3719,7 @@
       "checking": "게임을 확인하고 있습니다.",
       "installing": "Kiln을 설치하고 있습니다.",
       "shroudforge": "이 게임에 ShroudForge가 있습니다. 런타임에서 전환하면 Kiln이 dinput8.dll을 넘겨받습니다.",
+      "sfReplaced": "ShroudForge가 Kiln의 dinput8.dll을 교체해서 Kiln이 시작되지 않습니다. 런타임의 복구를 누르면 돌아옵니다.",
       "notInstalled": "이 게임에는 아직 Kiln이 없습니다.",
       "gettingReady": "모드 목록을 준비하고 있습니다.",
       "noProfile": "불러온 프로필이 없습니다. 게임 폴더의 모드가 그대로 로드됩니다.",
@@ -3992,6 +3994,10 @@
     "updateQueuedText": "Steam에 Enshrouded 업데이트가 대기 중입니다. 다음에 Steam이 게임을 시작할 때 설치합니다.",
     "switchSf": "ShroudForge에서 전환",
     "sfText": "Kiln이 dinput8.dll을 넘겨받습니다 (백업에 보관, 제거하면 되돌려 놓음). ShroudForge 자체의 dbghelp.dll, winmm.dll과 폴더는 그대로 둡니다.",
+    "sfReplacedTitle": "ShroudForge가 Kiln의 dinput8.dll을 교체했습니다",
+    "sfReplacedBeside": "지금은 Kiln과 Kiln의 모드가 시작되지 않습니다. 복구를 누르면 Kiln이 돌아오고, 이 ShroudForge는 Kiln과 나란히 자기 모드를 계속 실행합니다.",
+    "sfReplacedOld": "지금은 Kiln과 Kiln의 모드가 시작되지 않습니다. 이 ShroudForge 버전은 Kiln과 나란히 실행할 수 없습니다. 복구를 누르면 ShroudForge의 dinput8.dll을 {folder}(으)로 옮기고 Kiln을 되돌려 놓으며, ShroudForge 모드는 Kiln이 실행합니다.",
+    "sfBeside": "이 ShroudForge는 Kiln과 나란히 실행할 수 있습니다. Kiln을 설치한 뒤에도 자기 모드를 계속 실행합니다.",
     "changed": "변경됨",
     "changedText": {
       "other": "설치 후 파일 {count}개가 바뀌었습니다: {files}"
@@ -8959,6 +8965,14 @@
           "title": "다른 모드의 설치 프로그램이 Kiln의 dinput8.dll을 교체했습니다",
           "text": "게임 폴더의 dinput8.dll은 이제 Kiln의 것이 아니므로({proxy}) Kiln이 시작되지 않습니다. 런타임을 열어 Kiln {version} 버전의 복구 옵션을 확인하세요.",
           "mixedNote": "짝을 이루는 프록시 DLL({mixedPaired})이 게임 폴더에 남아 있습니다. 복구로 Kiln 로더는 되돌릴 수 있지만, 복구만으로 에디터가 체이닝으로 동작하는지 보장되지는 않습니다."
+        },
+        "sfBeside": {
+          "title": "ShroudForge가 Kiln의 dinput8.dll을 교체했습니다",
+          "text": "지금은 Kiln과 Kiln의 모드가 시작되지 않습니다. 런타임의 복구를 누르면 Kiln이 돌아오고, 이 ShroudForge는 Kiln과 나란히 자기 모드를 계속 실행합니다."
+        },
+        "sfOld": {
+          "title": "ShroudForge가 Kiln의 dinput8.dll을 교체했습니다",
+          "text": "지금은 Kiln과 Kiln의 모드가 시작되지 않습니다. 이 ShroudForge 버전은 Kiln과 나란히 실행할 수 없습니다. 런타임의 복구를 누르면 ShroudForge의 dinput8.dll을 kiln/backups/로 옮기고 Kiln을 되돌려 놓으며, ShroudForge 모드는 Kiln이 실행합니다."
         },
         "missing": {
           "title": "Kiln 파일 일부가 없습니다",

@@ -1950,6 +1950,7 @@
       "readingFolder": "ゲームフォルダーを読み込み中。",
       "inGame": "ゲームに Kiln {version} が入っています。",
       "shroudforge": "このゲームには ShroudForge があります。Kiln をインストールするには、デスクトップ UI で切り替えてください。",
+      "sfReplaced": "ShroudForge が Kiln の dinput8.dll を置き換えたため、Kiln は起動しません。「修復」で元に戻ります。",
       "whatDone": "{what} 完了",
       "factsAria": "ゲーム内の Kiln",
       "version": "バージョン",
@@ -3718,6 +3719,7 @@
       "checking": "ゲームを確認中。",
       "installing": "Kiln をインストール中。",
       "shroudforge": "このゲームには ShroudForge があります。「ランタイム」で切り替えると、Kiln がその dinput8.dll を引き継ぎます。",
+      "sfReplaced": "ShroudForge が Kiln の dinput8.dll を置き換えたため、Kiln は起動しません。「ランタイム」の「修復」で元に戻ります。",
       "notInstalled": "このゲームにはまだ Kiln がありません。",
       "gettingReady": "モッドリストを準備中。",
       "noProfile": "プロファイルは読み込まれていません。ゲームフォルダーにあるモッドがそのまま読み込まれます。",
@@ -3992,6 +3994,10 @@
     "updateQueuedText": "Steam で Enshrouded のアップデートが待機中です。次に Steam がゲームを起動するときにインストールされます。",
     "switchSf": "ShroudForge から切り替え",
     "sfText": "Kiln がその dinput8.dll を引き継ぎます（バックアップに保管し、アンインストール時に元に戻します）。ShroudForge 自身の dbghelp.dll、winmm.dll とフォルダーはそのままです。",
+    "sfReplacedTitle": "ShroudForge が Kiln の dinput8.dll を置き換えました",
+    "sfReplacedBeside": "今は Kiln とその Mod が起動しません。「修復」で Kiln が元に戻り、この ShroudForge は Kiln と並んで自分の Mod を動かし続けます。",
+    "sfReplacedOld": "今は Kiln とその Mod が起動しません。このバージョンの ShroudForge は Kiln と並んで動作できません。「修復」でその dinput8.dll を {folder} に移して Kiln を元に戻し、ShroudForge の Mod は Kiln が動かします。",
+    "sfBeside": "この ShroudForge は Kiln と並んで動作できます。Kiln をインストールした後も、自分の Mod を動かし続けます。",
     "changed": "変更あり",
     "changedText": {
       "other": "インストール後に {count} 個のファイルが変更されました: {files}"
@@ -8700,6 +8706,14 @@
           "title": "別の Mod のインストーラーが Kiln の dinput8.dll を置き換えました",
           "text": "ゲームフォルダーの dinput8.dll は今は Kiln のものではない（{proxy}）ため、Kiln は起動しません。「ランタイム」を開いて、Kiln {version} の修復オプションを確認してください。",
           "mixedNote": "対になるプロキシDLL（{mixedPaired}）がゲームフォルダーに残っています。修復でKilnのローダーは戻りますが、修復だけではエディターがチェーン読み込みで動作することは保証されません。"
+        },
+        "sfBeside": {
+          "title": "ShroudForge が Kiln の dinput8.dll を置き換えました",
+          "text": "今は Kiln とその Mod が起動しません。「ランタイム」の「修復」で Kiln が元に戻り、この ShroudForge は Kiln と並んで自分の Mod を動かし続けます。"
+        },
+        "sfOld": {
+          "title": "ShroudForge が Kiln の dinput8.dll を置き換えました",
+          "text": "今は Kiln とその Mod が起動しません。このバージョンの ShroudForge は Kiln と並んで動作できません。「ランタイム」の「修復」でその dinput8.dll を kiln/backups/ に移して Kiln を元に戻し、ShroudForge の Mod は Kiln が動かします。"
         },
         "missing": {
           "title": "Kiln のファイルが一部ありません",

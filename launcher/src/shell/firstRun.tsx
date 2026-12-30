@@ -12,6 +12,7 @@ import { invalidateGame, qk, useActiveProfile, useGame, useGames, useGameStatus,
 import { Button, Modal, toast } from "../ui";
 import { installBundle } from "./runtimeChange";
 import { notifyActivation } from "./notices";
+import { shroudforgeInPlace } from "./shroudforge";
 import { t, useT } from "../i18n";
 
 // ---------------------------------------------------------------- finding the game
@@ -88,20 +89,23 @@ export const useInstallPrompt = create<InstallPrompt>((set) => ({
 }));
 
 /** What Play's Install Kiln needs: the bundle it puts in (the newest for a client: the one the launcher ships), whether
- *  an install runs, and whether the game has ShroudForge (that switch stays on Runtime: it is typed). */
+ *  an install runs, and whether the game has a ShroudForge that can't run beside Kiln (that switch stays on Runtime: it
+ *  is typed). `replaced`: ShroudForge took the place of an installed Kiln's dinput8.dll. */
 export function useKilnInstall(game: GameInstall | null) {
   const status = useGameStatus(game?.id);
   const bundles = useQuery({ queryKey: qk.runtimeList, queryFn: api.runtimeList, enabled: !!game });
   const change = useRuntimeChanges((s) => (game ? s.last[game.id] : undefined));
   const list = bundles.data ?? [];
   const bundle: RuntimeBundle | null = list.find((b) => b.sides.includes("client")) ?? null;
+  const inPlace = shroudforgeInPlace(status.data?.runtime);
   return {
     bundle,
     bundles: list,
     loading: bundles.isLoading,
     installing: change?.state === "running",
     change,
-    shroudforge: status.data?.runtime.proxy?.kind === "shroudforge",
+    shroudforge: !status.data?.runtime.receipt && inPlace === "old",
+    replaced: !!status.data?.runtime.receipt && !!inPlace,
   };
 }
 

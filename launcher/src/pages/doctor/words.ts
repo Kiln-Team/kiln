@@ -4,8 +4,10 @@ import type { DoctorFinding } from "../../api/commands";
 import { hasKey, type TFunction } from "../../i18n";
 import { fmtTime } from "../../ui/format";
 
-/** The kiln-files finding's case: another DLL at dinput8.dll, files missing, files changed, or both. */
-export function kilnFilesCase(f: DoctorFinding): "foreign" | "missing" | "changed" | "both" {
+/** The kiln-files finding's case: another DLL at dinput8.dll (ShroudForge's: one that can run beside Kiln, or an older
+ *  one), files missing, files changed, or both. */
+export function kilnFilesCase(f: DoctorFinding): "foreign" | "sfBeside" | "sfOld" | "missing" | "changed" | "both" {
+  if (f.args.shroudforge) return f.args.shroudforge === "beside" ? "sfBeside" : "sfOld";
   if (f.args.proxy) return "foreign";
   if (Number(f.args.missing ?? 0) === 0) return "changed";
   return Number(f.args.changed ?? 0) > 0 ? "both" : "missing";

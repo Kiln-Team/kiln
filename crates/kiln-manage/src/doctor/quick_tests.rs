@@ -1433,3 +1433,39 @@ fn quick_check_and_doctor_catch_dbghelp_for_interpreter_backend_with_dropins_onl
     assert!(!ids(&fx.quick()).contains(&"outside-loader-shroudforge"));
     assert!(!scan(&fx.input()).findings.iter().any(|f| f.id == "outside-loader-shroudforge"));
 }
+
+/// kiln#517: ShroudForge's `dinput8.dll` over Kiln's proxy, at its real size. The check before Play and the Doctor page say
+/// that Kiln doesn't start and what one Repair does: the loader of 1.8.6 and 1.9.0 keeps running beside Kiln, an older one
+/// makes room and Kiln runs its mods. ShroudForge's loader that starts Kiln itself is no fault.
+#[test]
+fn quick_check_and_doctor_tell_which_shroudforge_took_kilns_place() {
+    const EXPORTS: &[&str] = &["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "KfcRuntimeInitialize", "ShroudforgeChainInfo"];
+    const SIZE: u64 = 44_848_640;
+    let on_page = |fx: &Fx| scan(&fx.input()).findings.into_iter().find(|f| f.id == "kiln-files");
+    for (tag, exports, case, says) in [
+        ("beside", EXPORTS, "beside", "this ShroudForge keeps running beside it as shroudforge-loader.dll"),
+        ("old", &EXPORTS[..4], "old", "This ShroudForge version can't run beside Kiln."),
+    ] {
+        let fx = Fx::new(&format!("sf-took-{tag}"));
+        fx.kiln_installed(&["dinput8.dll", "kiln/kiln-core.dll"], &[]);
+        big_loader(&fx, "dinput8.dll", exports, b"", SIZE, None);
+        let q = fx.quick();
+        assert!(!q.timed_out, "{} ms", q.ms);
+        for f in [q.findings.iter().find(|f| f.id == "kiln-files").cloned().expect("before Play"), on_page(&fx).expect("on the page")] {
+            assert_eq!((f.level, f.title.as_str(), f.args["shroudforge"].as_str()), (Level::Problem, "ShroudForge took the place of Kiln's dinput8.dll.", case));
+            assert!(f.text.contains("Kiln doesn't start") && f.text.contains(says), "{}", f.text);
+            let fix = f.fix.unwrap();
+            assert_eq!((fix.kind, fix.page.as_deref()), (if case == "old" { FixKind::SwitchFromShroudforge } else { FixKind::RuntimeRepair }, Some("/runtime")));
+        }
+    }
+
+    let fx = Fx::new("sf-starts-kiln");
+    fx.kiln_installed(&["dinput8.dll", "kiln/kiln-core.dll"], &[]);
+    fx.write(crate::shroudforge::CHAINED_KILN, &crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 0.2.0-dev"));
+    big_loader(&fx, "dinput8.dll", EXPORTS, b"", SIZE, None);
+    assert!(ids(&fx.quick()).contains(&"kiln-files"), "nothing starts Kiln's proxy");
+    fx.write(crate::paths::game::EMF_CHAIN, b"[Chain]\nkiln-loader.dll\n");
+    let q = fx.quick();
+    assert!(!ids(&q).contains(&"kiln-files") && !q.timed_out, "{}", log_line(&q));
+    assert!(on_page(&fx).is_none_or(|f| !f.args.contains_key("proxy")));
+}
