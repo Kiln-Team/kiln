@@ -34,8 +34,12 @@ constexpr char kFeatWs[] = "content.recipe_lists";
 constexpr char kQualWs[] = "qualified/content.recipe_lists";
 constexpr char kFeatUi[] = "content.recipe_ui_lists";
 constexpr char kQualUi[] = "qualified/content.recipe_ui_lists";
+constexpr char kFeatUiRecipeMaps[] = "content.recipe_ui_state_maps";
+constexpr char kQualUiRecipeMaps[] = "qualified/content.recipe_ui_state_maps";
 
 constexpr char kKeyWorkshops[] = "recipes.workshops";
+constexpr char kKeyUiRecipeState[] = "recipes.ui.state";
+constexpr char kKeyUiRecipeSeen[] = "recipes.ui.seen";
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 KilnStr ks(const std::string& s) { return KilnStr{s.data(), s.size()}; }
@@ -114,6 +118,8 @@ bool g_is_client = false;
 bool g_map_qualified = false;
 bool g_ws_qualified = false;
 bool g_ui_qualified = false;
+bool g_ui_recipe_maps_qualified = false;
+bool g_recipe_maps_refused = false;  // never retry one piece of a refused startup transaction
 
 uintptr_t g_rehash_rva = 0, g_release_rva = 0;
 uintptr_t g_uru_done_rva = 0;
@@ -372,49 +378,65 @@ struct LimitRow {
     }
 };
 
-void plan_and_apply_before_load() {
-    const KilnApi* api = g_rt_api;
-    const KilnOwner owner = g_rt_owner;
-    const bool is_client = g_is_client;
-    if (g_constructed.load() || g_installed.load()) return;
-
-    PlanInput input{};
-    input.is_client = is_client;
-    input.ws_qualified = g_ws_qualified;
-    input.ui_qualified = g_ui_qualified;
-    input.map_qualified = g_map_qualified;
-    try {
-        std::vector<RecipeEntry> recipes;
-        std::vector<WorkshopInfo> workshops;
-        std::unordered_map<std::string, uint32_t> names;
-        std::unordered_map<uint32_t, uint32_t> ids;
-        input.archive_known = read_archive_census(&recipes, &workshops, &names, &ids);
-        if (input.archive_known) {
-            nc_recipe_census(recipe_room_packs(), names, ids, recipes, workshops);
-            input.census = compute_census(recipes, workshops, is_client);
-        }
-    } catch (...) {
-        input.archive_known = false;
+// Only the client world's exclusive Pre can change existing headers. These are data writes,
+// never persistent code patches. PatchGroup checks both maps before writing either allocator.
+struct UiMapData final : kiln::limits_util::PatchTarget {
+    bool read_bytes(uintptr_t at, void* out, size_t n) override { return kc::rd(at, out, n); }
+    bool apply_patch(uintptr_t at, const void* bytes, size_t n, KilnHandle*) override {
+        return write_bytes_seh(at, bytes, n);
     }
+    bool revert_patch(KilnHandle) override { return false; }
+    bool fallback_restore(uintptr_t at, const void* bytes, size_t n) override {
+        return write_bytes_seh(at, bytes, n);
+    }
+};
+
+PatchOutcome enable_live_pair(Code& code, UiMapData& data, uintptr_t ui, TransactionState& tx) {
+    using kiln::limits_util::PatchSite;
+    int64_t state = 0, seen = 0;
+    const auto probe = probe_live_code(code, true);
+    if (!probe.ui_recipe_maps_resolved || probe.ui_recipe_maps_foreign ||
+        !code.constant("content/ui.recipe_state_map", &state) || !code.constant("content/ui.recipe_seen_map", &seen) ||
+        seen <= 0 || seen > 65536 || state != seen + static_cast<int64_t>(sizeof(MapHeader)))
+        return {PatchStatus::Differs, 0, 0, "client recipe map layout"};
+
+    // The constructors always save their allocator in the three buffer descriptors, even
+    // with growth off. Reproduce their grow branch, without touching any occupied bucket.
+    const uintptr_t a = ui + state, b = ui + seen;
+    MapHeader first{}, second{};
+    const auto stock = [](const MapHeader& m, uint64_t width) {
+        return !m.allocator && m.threshold == kStockUiRecipeMapMax && m.count <= m.threshold &&
+               m.capacity == kStockUiRecipeMapBuckets && m.bits && m.keys && m.values &&
+               m.key_bytes == m.capacity * sizeof(uint32_t) && m.value_bytes == m.capacity * width &&
+               m.value_allocator && m.bit_allocator == m.value_allocator && m.key_allocator == m.value_allocator;
+    };
+    if (!data.read_bytes(a, &first, sizeof first) || !data.read_bytes(b, &second, sizeof second) ||
+        !stock(first, 1) || !stock(second, 2) || first.value_allocator != second.value_allocator)
+        return {PatchStatus::Foreign, 0, 0, "live client recipe map headers"};
+
+    constexpr auto limit = offsetof(MapHeader, threshold);
+    constexpr uint32_t half = kStockUiRecipeMapBuckets / 2;
+    tx.sites = {PatchSite::u64("state allocator", a, 0, first.value_allocator),
+                PatchSite::u64("seen allocator", b, 0, second.value_allocator),
+                PatchSite::u32("state threshold", a + limit, kStockUiRecipeMapMax, half),
+                PatchSite::u32("seen threshold", b + limit, kStockUiRecipeMapMax, half)};
+    tx.handles.resize(tx.sites.size());
+    const auto result = kiln::limits_util::PatchGroup::apply(data, tx.sites.data(), tx.sites.size(), tx.handles.data(), false);
+    using Status = kiln::limits_util::PatchStatus;
+    const auto status = result.status == Status::Installed ? PatchStatus::Installed :
+                        result.status == Status::RollbackFailed ? PatchStatus::RollbackFailed : PatchStatus::WriteFailed;
+    return {status, tx.sites.size(), result.site_index, result.site_name};
+}
+
+bool install_plan(const PlanInput& input, const PlanResult& plan, LiveCode& code, uintptr_t live_ui = 0) {
+    const auto* api = g_rt_api;
+    const auto owner = g_rt_owner;
+    const bool is_client = input.is_client;
     const auto& census = input.census;
-    PlanResult plan = compute_plan(input);
-    LiveCode code(api, owner);
-    if (plan.status == PlanStatus::Expand) {
-        // A change to an adjacent dimension invalidates the whole layout, including map-only plans.
-        const auto fp = probe_live_code(code, is_client);
-        uint8_t start[16]{};
-        const auto loader = rl::loader(api);
-        if (!fp.stock(is_client) || !loader || !code.read_bytes(loader, start, sizeof start) ||
-            !rl::own_start(start, sizeof start)) {
-            plan = {};
-            plan.status = PlanStatus::Foreign;
-            plan.reason = "could not verify the complete original recipe layout";
-        }
-    }
-
+    const auto phase = ks(live_ui ? "client_pre" : "resources_ready");
     const auto* lim = limits_api(api);
     std::vector<LimitRow> rows;
-    rows.push_back({kKeyWorkshops, kStockMapRequest, plan.map_admissible, census.game_workshops,
+    if (!live_ui) rows.push_back({kKeyWorkshops, kStockMapRequest, plan.map_admissible, census.game_workshops,
                     census.mod_workshops, census.workshop_contributors});
     const ListCount empty{};
     auto add_peak = [&](const std::string& key, const auto& lists, const auto& peak) {
@@ -426,6 +448,12 @@ void plan_and_apply_before_load() {
         add_peak(workshop_limit_key(census.max_workshop_id), census.workshops, census.max_workshop_id);
     if (is_client && (!census.ui_lists.empty() || plan.patch_lists))
         add_peak(ui_limit_key(census.max_ui_key.family, census.max_ui_key.workshop_id), census.ui_lists, census.max_ui_key);
+    if (is_client) {
+        rows.push_back({kKeyUiRecipeState, kStockUiRecipeMapMax, plan.ui_recipe_map_admissible,
+                        census.game_recipe_ids, census.mod_recipe_ids, census.recipe_contributors});
+        rows.push_back({kKeyUiRecipeSeen, kStockUiRecipeMapMax, plan.ui_recipe_map_admissible,
+                        census.game_recipe_ids, census.mod_recipe_ids, census.recipe_contributors});
+    }
 
     auto observe_stock = [&](uint32_t refusal, const std::string& reason, bool known) {
         if (!lim || !lim->observe) return;
@@ -446,7 +474,7 @@ void plan_and_apply_before_load() {
             obs.kiln_used = row.mods;
             obs.contributions = list.data();
             obs.contribution_count = list.size();
-            obs.phase = ks("resources_ready");
+            obs.phase = phase;
             obs.reason = ks(reason);
             lim->observe(&obs, nullptr);
         }
@@ -459,12 +487,12 @@ void plan_and_apply_before_load() {
             refusal = KILN_LIMIT_REFUSAL_UNQUALIFIED;
         if (plan.status != PlanStatus::Stock) LOGW("recipe room: %s", plan.reason.c_str());
         observe_stock(refusal, plan.reason, input.archive_known && plan.status != PlanStatus::Foreign);
-        return;
+        return false;
     }
 
     if (!lim || !lim->prepare || !lim->commit || !lim->cancel || !lim->observe) {
         LOGW("recipe room: kiln.internal.limits service unavailable; recipe limits stay at stock");
-        return;
+        return false;
     }
     auto cancel_all = [&](uint32_t refusal, const std::string& why) {
         for (auto it = rows.rbegin(); it != rows.rend(); ++it)
@@ -484,16 +512,18 @@ void plan_and_apply_before_load() {
         req.requested_add = row.mods;
         req.contributions = list.data();
         req.contribution_count = list.size();
-        req.phase = ks("resources_ready");
+        req.phase = phase;
         KilnLimitPrepareReply reply{};
         reply.size = sizeof reply;
         const auto rc = lim->prepare(&req, &reply);
         row.ticket = reply.ticket;
-        if (rc != KILN_OK || !reply.admitted || !reply.ticket || reply.proposed_capacity > row.capacity) {
+        if (rc != KILN_OK || !reply.admitted || !reply.ticket || reply.proposed_capacity > row.capacity ||
+            reply.proposed_capacity < row.game + row.mods) {
             const std::string why = reply.reason[0] ? reply.reason : "could not reserve " + row.key;
             cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
+            observe_stock(KILN_LIMIT_REFUSAL_BACKING_FAILED, why, true);
             LOGW("recipe room: %s; keeping stock recipe limits", why.c_str());
-            return;
+            return false;
         }
     }
 
@@ -505,7 +535,7 @@ void plan_and_apply_before_load() {
         if (!g_uru_done_rva || !g_hand_rst_rva || !g_hand_lea_rva) {
             cancel_all(KILN_LIMIT_REFUSAL_UNQUALIFIED, "client hand-list anchor symbols missing");
             LOGW("recipe room: client hand-list symbols unavailable; keeping stock");
-            return;
+            return false;
         }
         const uintptr_t lo = std::min(g_hand_rst_rva, g_hand_lea_rva);
         const uintptr_t hi = std::max(g_hand_rst_rva, g_hand_lea_rva) + 32u;
@@ -514,7 +544,7 @@ void plan_and_apply_before_load() {
             cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, "near memory allocation for enlarged hand recipe list failed");
             LOGW("recipe room: could not allocate %u B near UnlockedRecipeUpdate for hand list; keeping stock",
                  plan.layout.ui_stride);
-            return;
+            return false;
         }
         std::memset(raw, 0, plan.layout.ui_stride);
         hand_buf = static_cast<uint8_t*>(raw);
@@ -527,28 +557,31 @@ void plan_and_apply_before_load() {
             const std::string why = std::string("could not hook UnlockedRecipeUpdateDone: ") + g_uru_done_hook.error();
             cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
             LOGW("recipe room: %s; keeping stock", why.c_str());
-            return;
+            return false;
         }
         hook_armed = true;
     }
 
     // 5. Apply ALL workshop-list, map-init, and client UI code patches as ONE atomic PatchGroup!
     TransactionState tx{};
-    const PatchOutcome po = apply_transaction(code, plan, is_client, reinterpret_cast<uintptr_t>(hand_buf),
-                                              g_constructed.load(std::memory_order_acquire), &tx);
+    UiMapData data;
+    const PatchOutcome po = live_ui ? enable_live_pair(code, data, live_ui, tx)
+                                    : apply_transaction(code, plan, is_client, reinterpret_cast<uintptr_t>(hand_buf),
+                                                        g_constructed.load(std::memory_order_acquire), &tx);
     if (po.status != PatchStatus::Installed) {
-        if (hook_armed) {
+        if (hook_armed && po.status != PatchStatus::RollbackFailed) {
             g_uru_done_hook.revoke();
             g_hand_list_buf.store(nullptr, std::memory_order_release);
         }
         const std::string why = std::string("recipe transaction failed at ") + (po.what ? po.what : "site");
         cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
+        observe_stock(KILN_LIMIT_REFUSAL_BACKING_FAILED, why, po.status == PatchStatus::WriteFailed);
         if (po.status == PatchStatus::RollbackFailed) {
             LOGE("recipe room: %s and rollback failed (site %zu of %zu)", why.c_str(), po.failed_index, po.site_count);
         } else {
             LOGW("recipe room: %s; stock recipe limits kept intact", why.c_str());
         }
-        return;
+        return false;
     }
 
     for (auto& row : rows) {
@@ -562,9 +595,11 @@ void plan_and_apply_before_load() {
         cm.actual_game_used = row.game;
         cm.actual_kiln_used = row.mods;
         cm.actual_reserved = KILN_LIMIT_KEEP_PREPARED;
-        cm.phase = ks("resources_ready");
+        cm.phase = phase;
         if (lim->commit(&cm, nullptr) != KILN_OK) {
-            const bool restored = restore_transaction(code, tx);
+            const bool restored = live_ui
+                ? kiln::limits_util::PatchGroup::restore(data, tx.sites.data(), tx.sites.size(), tx.handles.data())
+                : restore_transaction(code, tx);
             if (hook_armed && restored) {
                 g_uru_done_hook.revoke();
                 g_hand_list_buf.store(nullptr, std::memory_order_release);
@@ -573,20 +608,135 @@ void plan_and_apply_before_load() {
             cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
             observe_stock(KILN_LIMIT_REFUSAL_BACKING_FAILED, why, restored);
             LOGE("recipe room: %s, layout restoration %s", why.c_str(), restored ? "succeeded" : "failed");
-            return;
+            return false;
         }
         row.committed = true;
     }
+    if (live_ui) {
+        // The game owns both headers and their lifetime. Never keep addresses or undo handles across worlds.
+        LOGI("recipe room: enabled growth on both live client recipe maps at %llu distinct IDs",
+             static_cast<unsigned long long>(census.unique_recipe_ids));
+        return true;
+    }
+    g_recipe_maps_refused = false;
     g_tx_state = std::move(tx);
     g_installed.store(true, std::memory_order_release);
     observe_stock(KILN_LIMIT_REFUSAL_NONE, plan.reason, true);
 
     LOGI("recipe room: expanded recipe tables in one transaction (%zu code site(s)): list N=%u (stock %u, ws stride %u B%s), "
-         "workshop map %llu buckets (stock %llu), est +%llu B",
+         "workshop map %llu buckets (stock %llu)%s, est +%llu B",
          po.site_count, plan.layout.max_entries, kStockListMax, plan.layout.ws_stride,
          is_client ? (", ui stride " + std::to_string(plan.layout.ui_stride) + " B").c_str() : "",
          static_cast<unsigned long long>(plan.map_buckets), static_cast<unsigned long long>(kStockMapBuckets),
+         plan.enable_ui_recipe_maps_growth ? ", UI recipe state/seen maps growable" : "",
          static_cast<unsigned long long>(plan.estimated_extra_bytes));
+    return true;
+}
+
+void plan_and_apply_before_load() {
+    const KilnApi* api = g_rt_api;
+    const KilnOwner owner = g_rt_owner;
+    const bool is_client = g_is_client;
+    if (g_constructed.load() || g_installed.load()) return;
+
+    PlanInput input{};
+    input.is_client = is_client;
+    input.ws_qualified = g_ws_qualified;
+    input.ui_qualified = g_ui_qualified;
+    input.map_qualified = g_map_qualified;
+    input.ui_recipe_maps_qualified = g_ui_recipe_maps_qualified;
+    try {
+        std::vector<RecipeEntry> recipes;
+        std::vector<WorkshopInfo> workshops;
+        std::unordered_map<std::string, uint32_t> names;
+        std::unordered_map<uint32_t, uint32_t> ids;
+        input.archive_known = read_archive_census(&recipes, &workshops, &names, &ids);
+        if (input.archive_known) {
+            nc_recipe_census(recipe_room_packs(), names, ids, recipes, workshops);
+            input.census = compute_census(recipes, workshops, is_client);
+        }
+    } catch (...) {
+        input.archive_known = false;
+    }
+    PlanResult plan = compute_plan(input);
+    g_recipe_maps_refused = is_client && input.census.unique_recipe_ids > kStockUiRecipeMapMax;
+    LiveCode code(api, owner);
+    if (plan.status == PlanStatus::Expand) {
+        // A change to any adjacent dimension invalidates the whole layout; also require every needed dimension
+        // to resolve cleanly at its stock bytes before writing anything.
+        const auto fp = probe_live_code(code, is_client);
+        const bool need_core = plan.patch_lists || plan.patch_map_init || plan.enable_ui_map_growth;
+        const bool any_foreign = fp.ws_foreign || fp.map_foreign ||
+                                 (is_client && (fp.ui_foreign || fp.ui_recipe_maps_foreign));
+        bool ok = !any_foreign;
+        if (ok && need_core) {
+            uint8_t start[16]{};
+            const auto loader = rl::loader(api);
+            ok = fp.ws_resolved && fp.map_resolved && (!is_client || fp.ui_resolved) &&
+                 loader && code.read_bytes(loader, start, sizeof start) && rl::own_start(start, sizeof start);
+        }
+        if (ok && plan.enable_ui_recipe_maps_growth) {
+            ok = fp.ui_recipe_maps_resolved;
+        }
+        if (!ok) {
+            plan = {};
+            plan.status = PlanStatus::Foreign;
+            plan.reason = "could not verify the complete original recipe layout";
+        }
+    }
+
+    (void)install_plan(input, plan, code);
+}
+
+RecipeMapStatus rt_enable_recipe_maps(uintptr_t world, uint32_t demand, uint32_t mods, bool pre) {
+    if (!g_is_client || !world || g_recipe_maps_refused || demand <= kStockUiRecipeMapMax)
+        return RecipeMapStatus::Stock;
+    if (!g_ui_recipe_maps_qualified || !g_rt_api->singleton || mods > demand) {
+        LOGW("recipe room: cannot verify live client recipe tables at %u distinct IDs, keeping stock", demand);
+        return RecipeMapStatus::Stock;
+    }
+    if (g_installed.load(std::memory_order_acquire) && g_tx_state.enable_ui_recipe_maps_growth)
+        return RecipeMapStatus::Ready;
+    if (!pre) return RecipeMapStatus::Pending;
+    const auto ui = g_rt_api->singleton(world, ks("G38UiPlayData"));
+    if (!ui) return RecipeMapStatus::Pending;
+    PlanInput input{};
+    input.is_client = true;
+    input.census.unique_recipe_ids = demand;
+    input.census.game_recipe_ids = demand - mods;
+    input.census.mod_recipe_ids = mods;
+    const auto plan = compute_plan(input);
+    LiveCode code(g_rt_api, g_rt_owner);
+    return install_plan(input, plan, code, ui) ? RecipeMapStatus::Ready : RecipeMapStatus::Stock;
+}
+
+// Report the final registry size once per changed batch, not just the crossing recipe.
+void rt_note_recipe_count(uint32_t count, uint32_t mods, bool ready) {
+    if (!count || count < mods || !g_is_client || !g_ui_recipe_maps_qualified || g_recipe_maps_refused) return;
+    const auto* lim = limits_api(g_rt_api);
+    if (!lim || !lim->observe) return;
+    const bool grow = ready || (g_installed.load(std::memory_order_acquire) && g_tx_state.enable_ui_recipe_maps_growth);
+    if (!grow && count > kStockUiRecipeMapMax) return;
+    PlanInput input{};
+    input.is_client = true;
+    input.census.unique_recipe_ids = count;
+    const auto plan = compute_plan(input);
+    if (plan.status != PlanStatus::Stock && plan.status != PlanStatus::Expand) return;
+    KilnLimitObserve obs{};
+    obs.size = sizeof obs;
+    obs.owner = g_rt_owner;
+    obs.scope = process_scope();
+    obs.readiness = KILN_CAPACITY_VALID;
+    obs.stock_capacity = kStockUiRecipeMapMax;
+    obs.effective_capacity = grow ? std::max<uint64_t>(kStockUiRecipeMapBuckets / 2, plan.ui_recipe_map_admissible)
+                                  : kStockUiRecipeMapMax;
+    obs.game_used = count - mods;
+    obs.kiln_used = mods;
+    obs.phase = ks("client_pre");
+    for (const char* key : {kKeyUiRecipeState, kKeyUiRecipeSeen}) {
+        obs.key = ks(key);
+        lim->observe(&obs, nullptr);
+    }
 }
 
 void KILN_CALL on_resources_ready(void*) {
@@ -682,6 +832,8 @@ const RecipeRoomOps kRuntimeOps = {
     &rt_admitted_ui_max,
     &rt_can_grow_workshop_map,
     &rt_grow_workshop_map,
+    &rt_enable_recipe_maps,
+    &rt_note_recipe_count,
     &rt_note_construction_started,
     &rt_note_runtime_overflow,
 };
@@ -698,6 +850,7 @@ void boot(const KilnApi* api, KilnOwner owner) {
     g_map_qualified = has_feat(kFeatMap) && has_feat(kQualMap);
     g_ws_qualified = has_feat(kFeatWs) && has_feat(kQualWs);
     g_ui_qualified = g_is_client && has_feat(kFeatUi) && has_feat(kQualUi);
+    g_ui_recipe_maps_qualified = g_is_client && has_feat(kFeatUiRecipeMaps) && has_feat(kQualUiRecipeMaps);
 
     LiveCode code(api, owner);
     (void)code.symbol("content/WorkshopMapRehash", &g_rehash_rva);

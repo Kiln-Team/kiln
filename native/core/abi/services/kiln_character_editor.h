@@ -7,10 +7,10 @@
  * Layout & ABI rules:
  *  - Every struct starts with uint32_t size (set by caller to sizeof).
  *  - All strings and arrays passed to set_tab / set_tab_order / supply_image are copied before returning.
- *  - Owner retirement removes all tabs, orders, previews, and uploaded images belonging to that owner.
+ *  - Owner retirement removes all tabs, orders, hidden-tab rules, previews, and uploaded images belonging to that owner.
  *  - Threads: status, state, set_tab, remove_tab, clear_owner, set_preview, set_draft, supply_image, release_image,
- *    poll_events, set_presets, mark_preset, draft_preset, supply_png and the three tab order functions are safe from any
- *    thread. No caller callbacks run on the game's UI or render threads.
+ *    poll_events, set_presets, mark_preset, draft_preset, supply_png, the three tab order functions and the three hidden-tab
+ *    functions are safe from any thread. No caller callbacks run on the game's UI or render threads.
  */
 #ifndef KILN_CHARACTER_EDITOR_H
 #define KILN_CHARACTER_EDITOR_H
@@ -31,6 +31,8 @@ extern "C" {
 #define KILN_CHAR_EDITOR_MAX_ORDERS 256u
 #define KILN_CHAR_EDITOR_MAX_ORDER_ENTRIES 266u /* all registered tabs plus the game's ten */
 #define KILN_CHAR_EDITOR_MAX_MOD_TABS 6u /* free inline slots 10..15 in CustomizationPage's 16-slot stack array */
+#define KILN_CHAR_EDITOR_MAX_HIDES 256u
+#define KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS 0x1ffu /* bits 0..8 (Body..Voice); bit 9 (Name) can never be hidden */
 
 /* Active screen mode */
 enum {
@@ -247,6 +249,15 @@ typedef struct KilnCharEditorTabOrderEntry {
     char tab_name[KILN_CHAR_EDITOR_ID_CAP];  /* counted UTF-8, may fill the array */
 } KilnCharEditorTabOrderEntry;               /* 168 bytes */
 
+/* Built-in game tabs hidden by set_hidden_tabs (0.2.0-dev.33.45). */
+typedef struct KilnCharEditorHiddenTabs {
+    uint32_t size;     /* sizeof(KilnCharEditorHiddenTabs) */
+    uint32_t modes;    /* KILN_CHAR_EDITOR_SHOW_* */
+    uint64_t hide_id;  /* caller-chosen non-zero id; same (owner, hide_id) replaces */
+    uint32_t tab_mask; /* bitmask of (1u << KILN_CHAR_EDITOR_ICON_*) for 0..8; bit 9 (Name) is refused */
+    uint32_t reserved;
+} KilnCharEditorHiddenTabs; /* 24 bytes */
+
 typedef struct KilnCharEditorTab {
     uint32_t size;                  /* sizeof(KilnCharEditorTab); base v1/v2 callers may pass 72 */
     uint32_t modes;                 /* KILN_CHAR_EDITOR_SHOW_* */
@@ -354,7 +365,7 @@ typedef struct KilnCharacterEditorApi {
      * opaque. Works in the call: use a worker. KILN_ERR_INVALID_ARGUMENT: no PNG that can be read, one over 16 MB or over
      * 1024 pixels on a side, or such a size asked for. KILN_ERR_BUFFER_TOO_SMALL: no room, as supply_image. */
     KilnResult(KILN_CALL* supply_png)(KilnOwner owner, uint64_t key, const void* png, uint64_t len, uint32_t width, uint32_t height);
-    /* 0.2.0-dev.33.43: tab order (check header.size >= sizeof(KilnCharacterEditorApi)).
+    /* 0.2.0-dev.33.43: tab order (check header.size >= 160, not sizeof: the table grows).
      * set_tab_order: register or replace (owner, order_id)'s tab order wish for modes; later calls win where two disagree.
      * remove_tab_order: remove one order wish; order_id == 0 removes every order wish owned by owner.
      * get_tab_order: writes the resolved tab order for mode (MODE_CREATOR, MODE_BARBER, or MODE_NONE for the currently open
@@ -363,11 +374,22 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* remove_tab_order)(KilnOwner owner, uint64_t order_id);
     KilnResult(KILN_CALL* get_tab_order)(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
     /* 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check header.size >=
-     * sizeof(KilnCharacterEditorApi)). *out_generation is 0 before any list was seen and bumps only when slots or selection
+     * 168). *out_generation is 0 before any list was seen and bumps only when slots or selection
      * change; *out_selected_slot is 0xFFFF when none. Passing out == NULL and cap == 0 polls generation cheaply. Any thread. */
     KilnResult(KILN_CALL* get_slots)(uint64_t* out_generation, uint16_t* out_selected_slot,
                                      KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count);
-} KilnCharacterEditorApi; /* 168 bytes (v1: 88, v2 base: 136, 33.43: 160) */
+    /* 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= 192).
+     * set_hidden_tabs: register or replace (owner, hide_id)'s hidden game-tab bitmask for modes (bits 0..8; bit 9 Name and
+     *   bits >= 10 are refused with KILN_ERR_INVALID_ARGUMENT). Passing tab_mask == 0 removes (owner, hide_id) if present.
+     *   Multiple owners' masks union per mode. In Barber, if hiding all 9 game tabs would leave zero visible tabs (no Barber
+     *   mod tabs), Body stays visible until a mod tab is present.
+     * remove_hidden_tabs: remove one hide registration; hide_id == 0 removes every hide owned by owner.
+     * get_hidden_tabs: writes the effective hidden game-tab bitmask for mode (MODE_CREATOR, MODE_BARBER, or MODE_NONE for
+     *   the currently open editor; 0 when closed) into *out_mask. Any thread. */
+    KilnResult(KILN_CALL* set_hidden_tabs)(KilnOwner owner, const KilnCharEditorHiddenTabs* hide);
+    KilnResult(KILN_CALL* remove_hidden_tabs)(KilnOwner owner, uint64_t hide_id);
+    KilnResult(KILN_CALL* get_hidden_tabs)(uint32_t mode, uint32_t* out_mask);
+} KilnCharacterEditorApi; /* 192 bytes (v1: 88, v2 base: 136, 33.43: 160, 33.45 slots: 168) */
 
 #ifdef __cplusplus
 }
@@ -378,13 +400,14 @@ static_assert(sizeof(KilnCharEditorRow) == 88, "KilnCharEditorRow layout");
 static_assert(sizeof(KilnCharEditorTabRef) == 64, "KilnCharEditorTabRef layout");
 static_assert(sizeof(KilnCharEditorTabOrder) == 48, "KilnCharEditorTabOrder layout");
 static_assert(sizeof(KilnCharEditorTabOrderEntry) == 168, "KilnCharEditorTabOrderEntry layout");
+static_assert(sizeof(KilnCharEditorHiddenTabs) == 24, "KilnCharEditorHiddenTabs layout");
 static_assert(sizeof(KilnCharEditorTab) == 176, "KilnCharEditorTab layout");
 static_assert(offsetof(KilnCharEditorTab, mod_id) == 72, "KilnCharEditorTab v1/v2 prefix");
 static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
 static_assert(sizeof(KilnCharEditorSlot) == 72, "KilnCharEditorSlot layout");
-static_assert(sizeof(KilnCharacterEditorApi) == 168, "KilnCharacterEditorApi v2 layout");
+static_assert(sizeof(KilnCharacterEditorApi) == 192, "KilnCharacterEditorApi v2 layout");
 #else
 _Static_assert(sizeof(KilnCharEditorStatus) == 184, "KilnCharEditorStatus layout");
 _Static_assert(sizeof(KilnCharEditorState) == 232, "KilnCharEditorState layout");
@@ -393,13 +416,14 @@ _Static_assert(sizeof(KilnCharEditorRow) == 88, "KilnCharEditorRow layout");
 _Static_assert(sizeof(KilnCharEditorTabRef) == 64, "KilnCharEditorTabRef layout");
 _Static_assert(sizeof(KilnCharEditorTabOrder) == 48, "KilnCharEditorTabOrder layout");
 _Static_assert(sizeof(KilnCharEditorTabOrderEntry) == 168, "KilnCharEditorTabOrderEntry layout");
+_Static_assert(sizeof(KilnCharEditorHiddenTabs) == 24, "KilnCharEditorHiddenTabs layout");
 _Static_assert(sizeof(KilnCharEditorTab) == 176, "KilnCharEditorTab layout");
 _Static_assert(offsetof(KilnCharEditorTab, mod_id) == 72, "KilnCharEditorTab v1/v2 prefix");
 _Static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 _Static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 _Static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
 _Static_assert(sizeof(KilnCharEditorSlot) == 72, "KilnCharEditorSlot layout");
-_Static_assert(sizeof(KilnCharacterEditorApi) == 168, "KilnCharacterEditorApi v2 layout");
+_Static_assert(sizeof(KilnCharacterEditorApi) == 192, "KilnCharacterEditorApi v2 layout");
 #endif
 
 #endif /* KILN_CHARACTER_EDITOR_H */

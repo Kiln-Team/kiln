@@ -99,7 +99,31 @@ namespace DocSnippets.docs_services_character_editor_4
     {
         public async Task Run()
         {
-#line 222 "docs/kiln/services/character-editor.md"
+#line 226 "docs/kiln/services/character-editor.md"
+if (CharacterEditor.NativeTabsAvailable)
+{
+    var face = CharacterEditor.SetTab(new EditorTab("face", "Face",
+        [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        CharacterEditorShow.Both)
+    {
+        Place = EditorTabPlace.Before(EditorTabRef.Body),
+    });
+
+    var hide = CharacterEditor.HideTabs([EditorTabRef.Body], CharacterEditorShow.Both);
+    if (!hide.Ok) Log.Warn(hide.Reason ?? hide.DisplayName);
+}
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_character_editor_5
+{
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 264 "docs/kiln/services/character-editor.md"
 if (CharacterEditor.PreviewAvailable)
 {
     CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
@@ -115,11 +139,11 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_5
+namespace DocSnippets.docs_services_character_editor_6
 {
     public sealed partial class Snippet : Mod
     {
-#line 281 "docs/kiln/services/character-editor.md"
+#line 323 "docs/kiln/services/character-editor.md"
 void SetLegs(float length)
 {
     if (!CharacterEditor.Available || CharacterEditor.CurrentLook is not { } look) return;
@@ -130,11 +154,11 @@ void SetLegs(float length)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_6
+namespace DocSnippets.docs_services_character_editor_7
 {
     public sealed partial class Snippet : Mod
     {
-#line 315 "docs/kiln/services/character-editor.md"
+#line 357 "docs/kiln/services/character-editor.md"
 void Hover(LookItemRef? chest)
 {
     if (!CharacterEditor.PreviewAvailable || CharacterEditor.CurrentLook is not { } look) return;
@@ -146,13 +170,13 @@ void Hover(LookItemRef? chest)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_7
+namespace DocSnippets.docs_services_character_editor_8
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 351 "docs/kiln/services/character-editor.md"
+#line 393 "docs/kiln/services/character-editor.md"
 if (!CharacterEditor.KeepsWholeDraft)
     Log.Info("This server keeps only what the game itself has at the barber.");
 #line default
@@ -160,13 +184,13 @@ if (!CharacterEditor.KeepsWholeDraft)
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_8
+namespace DocSnippets.docs_services_character_editor_9
 {
     public sealed partial class Snippet : Mod
     {
         public async Task Run()
         {
-#line 382 "docs/kiln/services/character-editor.md"
+#line 424 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
@@ -179,11 +203,11 @@ Events.On<CharacterLookChangingEvent>(e =>
     }
 }
 
-namespace DocSnippets.docs_services_character_editor_9
+namespace DocSnippets.docs_services_character_editor_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 437 "docs/kiln/services/character-editor.md"
+#line 479 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;

@@ -2329,6 +2329,9 @@ void test_concurrent_stress() {
             KilnCharEditorTabOrder order{sizeof(order), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("pack"), refs, 2, 0};
             if (i % 2) core.set_tab_order(51, &order);
             else core.remove_tab_order(51, 0);
+            KilnCharEditorHiddenTabs hide{sizeof(hide), KILN_CHAR_EDITOR_SHOW_BOTH, 1, 1u << kVanillaTabSkin, 0};
+            if (i % 3) core.set_hidden_tabs(52, &hide);
+            else core.remove_hidden_tabs(52, 0);
 
             KilnCharEditorPreview p{};
             p.size = sizeof(p);
@@ -2351,7 +2354,10 @@ void test_concurrent_stress() {
             KilnCharEditorTabOrderEntry entries[14]{};
             uint32_t total = 0;
             assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_CREATOR, entries, 14, &total) == KILN_OK);
-            assert(total >= 10 && total <= 14);
+            assert(total >= 9 && total <= 14);
+            uint32_t hmask = 0;
+            assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &hmask) == KILN_OK);
+            assert((hmask & (1u << kVanillaTabName)) == 0);
             core.compose_preview_before(setup, out_s, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
             core.apply_preview_after(recs.data(), pl);
             KilnCharEditorEvent evs[8]{};
@@ -2406,6 +2412,496 @@ void test_selection_slots_tracking() {
     assert(core.get_slots(&gen, &selected, out, 1, &count) == KILN_ERR_BUFFER_TOO_SMALL && count == 2);
 }
 
+void test_hidden_tabs_basic_name_refused_and_clean_game() {
+    Core core;
+    std::vector<std::string> logs;
+    core.set_logger([&](std::string_view m) { logs.emplace_back(m); });
+
+    TabBarEntryRaw vanilla[10]{};
+    static const char* kNames[10] = {"Body", "Skin", "Hair", "HairColor", "Beard", "BeardColor", "Eyes", "EyeBrows", "Voice", "Name"};
+    for (uint8_t i = 0; i < 10; ++i) {
+        vanilla[i].tab_index = i;
+        vanilla[i].icon[0] = static_cast<uint8_t>(0xa0 + i);
+        vanilla[i].label = {kNames[i], std::strlen(kNames[i]), fnv1a64(kNames[i])};
+    }
+
+    // 1. Clean game (nothing hidden, no mod tabs): identity layout, build_tab_bar leaves vanilla untouched.
+    uint32_t mask = 0xffffffffu;
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_NONE, &mask) == KILN_OK && mask == 0);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK && mask == 0);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_BARBER, &mask) == KILN_OK && mask == 0);
+    {
+        std::vector<SlotAssignment> slots;
+        TabBarLayout layout{};
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        assert(slots.empty() && layout.is_identity() && layout.hidden_mask == 0 && layout.count == 10);
+        std::vector<TabBarEntryRaw> out;
+        std::vector<std::string> labels;
+        assert(!Core::build_tab_bar(layout, slots, vanilla, 10, &out, &labels));
+    }
+
+    // 2. Hiding nothing (tab_mask == 0): succeeds, leaves clean game untouched.
+    KilnCharEditorHiddenTabs empty{sizeof(empty), KILN_CHAR_EDITOR_SHOW_BOTH, 1, 0u, 0};
+    assert(core.set_hidden_tabs(1, &empty) == KILN_OK);
+    {
+        std::vector<SlotAssignment> slots;
+        TabBarLayout layout{};
+        core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &layout);
+        assert(layout.is_identity() && layout.hidden_mask == 0);
+    }
+
+    // 3. Name (bit 9) and bits >= 10 are always refused; invalid args refused; tabs stay untouched.
+    KilnCharEditorHiddenTabs bad{sizeof(bad), KILN_CHAR_EDITOR_SHOW_BOTH, 1, 1u << kVanillaTabName, 0};
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.tab_mask = (1u << kVanillaTabBody) | (1u << kVanillaTabName);
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.modes = KILN_CHAR_EDITOR_SHOW_BARBER;
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.tab_mask = 1u << 10;
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.tab_mask = 1u << kVanillaTabBody;
+    bad.modes = 0;
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.modes = 4;
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    bad.hide_id = 0;
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.hide_id = 1;
+    bad.size = sizeof(bad) - 1;
+    assert(core.set_hidden_tabs(1, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    bad.size = sizeof(bad);
+    assert(core.set_hidden_tabs(0, &bad) == KILN_ERR_INVALID_ARGUMENT);
+    assert(core.set_hidden_tabs(1, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    assert(core.remove_hidden_tabs(0, 1) == KILN_ERR_INVALID_ARGUMENT);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, nullptr) == KILN_ERR_INVALID_ARGUMENT);
+    assert(core.get_hidden_tabs(99, &mask) == KILN_ERR_INVALID_ARGUMENT);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK && mask == 0);
+
+    // 4. Hide Body and Voice in Creator only: Creator hides them, Barber stays untouched.
+    KilnCharEditorHiddenTabs hide{sizeof(hide), KILN_CHAR_EDITOR_SHOW_CREATOR, 1,
+                                  (1u << kVanillaTabBody) | (1u << kVanillaTabVoice), 0};
+    assert(core.set_hidden_tabs(10, &hide) == KILN_OK);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK && mask == hide.tab_mask);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_BARBER, &mask) == KILN_OK && mask == 0);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_NONE, &mask) == KILN_OK && mask == 0);
+
+    std::vector<SlotAssignment> slots;
+    TabBarLayout creator{};
+    core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &creator);
+    assert(slots.empty() && !creator.is_identity() && creator.vanilla == 10 && creator.visible_vanilla() == 8 &&
+           creator.count == 8 && creator.icon_side() == 50.0f);
+    assert(creator.button_index(kVanillaTabBody) == creator.count);
+    assert(creator.button_index(kVanillaTabVoice) == creator.count);
+    const uint64_t want_creator[8] = {1, 2, 3, 4, 5, 6, 7, 9};
+    for (size_t b = 0; b < 8; ++b) {
+        assert(creator.page_index(b) == want_creator[b]);
+        assert(creator.button_index(want_creator[b]) == b);
+    }
+    std::vector<TabBarEntryRaw> out;
+    std::vector<std::string> labels;
+    assert(Core::build_tab_bar(creator, slots, vanilla, 10, &out, &labels));
+    assert(out.size() == 8);
+    for (size_t b = 0; b < 8; ++b) {
+        assert(out[b].tab_index == b);
+        assert(out[b].icon[0] == static_cast<uint8_t>(0xa0 + want_creator[b]));
+    }
+    KilnCharEditorTabOrderEntry entries[16]{};
+    uint32_t total = 0;
+    assert(core.get_tab_order(KILN_CHAR_EDITOR_MODE_CREATOR, entries, 16, &total) == KILN_OK && total == 8);
+    for (uint32_t i = 0; i < total; ++i) assert(entries[i].game_tab == want_creator[i]);
+
+    TabBarLayout barber{};
+    core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_BARBER, &slots, &barber);
+    assert(barber.is_identity() && barber.count == 9);
+    assert(!Core::build_tab_bar(barber, slots, vanilla, 9, &out, &labels));
+
+    // 5. Hiding ONLY the trailing tab (Voice=8) in Barber with 0 mod tabs still builds a shortened bar.
+    KilnCharEditorHiddenTabs hide_voice{sizeof(hide_voice), KILN_CHAR_EDITOR_SHOW_BARBER, 2, 1u << kVanillaTabVoice, 0};
+    assert(core.set_hidden_tabs(10, &hide_voice) == KILN_OK);
+    core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_BARBER, &slots, &barber);
+    assert(!barber.is_identity() && barber.vanilla == 9 && barber.visible_vanilla() == 8 && barber.count == 8);
+    assert(Core::build_tab_bar(barber, slots, vanilla, 9, &out, &labels) && out.size() == 8);
+    assert(barber.next_page(kVanillaTabEyeBrow, KILN_CHAR_EDITOR_MODE_BARBER) == kVanillaTabBody);
+
+    // 6. Replacement mod tab placed Before(Body) with Body's icon lands in button 0 when Body is hidden, with 0 logs;
+    //    SetTabOrder naming a hidden tab preserves relative order across it with 0 logs.
+    KilnCharEditorTab face{};
+    face.size = sizeof(face);
+    face.tab_id = 50;
+    face.modes = KILN_CHAR_EDITOR_SHOW_CREATOR;
+    face.title = ks("Face");
+    face.icon = KILN_CHAR_EDITOR_ICON_BODY;
+    face.mod_id = ks("mod.face");
+    face.tab_name = ks("face");
+    face.place_kind = KILN_CHAR_EDITOR_PLACE_BEFORE;
+    face.place_target = game_ref(kVanillaTabBody);
+    assert(core.set_tab(10, &face) == KILN_OK);
+
+    KilnCharEditorTabRef ord_refs[3] = {game_ref(kVanillaTabEye), game_ref(kVanillaTabVoice), game_ref(kVanillaTabSkin)};
+    KilnCharEditorTabOrder ord{sizeof(ord), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("mod.face"), ord_refs, 3, 0};
+    assert(core.set_tab_order(10, &ord) == KILN_OK);
+
+    core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &creator);
+    assert(logs.empty());
+    assert(slots.size() == 1 && creator.count == 9);
+    assert(creator.page_index(0) == 10 && slots[0].title == "Face");
+    assert(creator.button_index(kVanillaTabEye) < creator.button_index(kVanillaTabSkin));
+    assert(Core::build_tab_bar(creator, slots, vanilla, 10, &out, &labels));
+    assert(out[0].icon[0] == 0xa0);  // reused Body's icon even though Body is hidden
+}
+
+void test_hidden_tabs_two_mods_unload_reload_and_limits() {
+    Core core;
+    KilnCharEditorHiddenTabs h1{sizeof(h1), KILN_CHAR_EDITOR_SHOW_BOTH, 1,
+                                (1u << kVanillaTabBody) | (1u << kVanillaTabSkin), 0};
+    KilnCharEditorHiddenTabs h2{sizeof(h2), KILN_CHAR_EDITOR_SHOW_BOTH, 1,
+                                (1u << kVanillaTabSkin) | (1u << kVanillaTabHair), 0};
+    assert(core.set_hidden_tabs(10, &h1) == KILN_OK);
+    assert(core.set_hidden_tabs(20, &h2) == KILN_OK);
+
+    uint32_t mask = 0;
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK);
+    assert(mask == ((1u << kVanillaTabBody) | (1u << kVanillaTabSkin) | (1u << kVanillaTabHair)));
+
+    // Unloading mod 10 brings Body back at once while Skin & Hair stay hidden (mod 20 still hides them).
+    core.mark_owner_revoked(10);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK);
+    assert(mask == ((1u << kVanillaTabSkin) | (1u << kVanillaTabHair)));
+    assert(core.set_hidden_tabs(10, &h1) == KILN_ERR_REVOKED);
+
+    // Reload: fresh owner 11 hides Body again; disposing old owner 10's handle leaves owner 11 intact.
+    KilnCharEditorHiddenTabs h1_reloaded{sizeof(h1_reloaded), KILN_CHAR_EDITOR_SHOW_BOTH, 1, 1u << kVanillaTabBody, 0};
+    assert(core.set_hidden_tabs(11, &h1_reloaded) == KILN_OK);
+    assert(core.remove_hidden_tabs(10, 1) == KILN_ERR_NOT_FOUND);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK);
+    assert(mask == ((1u << kVanillaTabBody) | (1u << kVanillaTabSkin) | (1u << kVanillaTabHair)));
+
+    // Unloading mod 20 brings Skin & Hair back; clear_owner(11) brings Body back -> clean identity.
+    core.mark_owner_revoked(20);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK && mask == (1u << kVanillaTabBody));
+    assert(core.clear_owner(11) == KILN_OK);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK && mask == 0);
+
+    // remove_hidden_tabs(owner, 0) clears only hidden tabs, leaving tabs and orders intact.
+    KilnCharEditorTab t{};
+    t.size = sizeof(t);
+    t.tab_id = 1;
+    t.title = ks("Keep");
+    assert(core.set_tab(30, &t) == KILN_OK);
+    KilnCharEditorTabRef refs[2] = {game_ref(kVanillaTabHair), game_ref(kVanillaTabSkin)};
+    KilnCharEditorTabOrder ord{sizeof(ord), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, ks("mod.k"), refs, 2, 0};
+    assert(core.set_tab_order(30, &ord) == KILN_OK);
+    KilnCharEditorHiddenTabs h3{sizeof(h3), KILN_CHAR_EDITOR_SHOW_BOTH, 1, 1u << kVanillaTabBeard, 0};
+    KilnCharEditorHiddenTabs h4{sizeof(h4), KILN_CHAR_EDITOR_SHOW_BOTH, 2, 1u << kVanillaTabEye, 0};
+    assert(core.set_hidden_tabs(30, &h3) == KILN_OK && core.set_hidden_tabs(30, &h4) == KILN_OK);
+    assert(core.remove_hidden_tabs(30, 0) == KILN_OK);
+    assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_CREATOR, &mask) == KILN_OK && mask == 0);
+    std::vector<SlotAssignment> slots;
+    TabBarLayout l{};
+    core.compute_bar_layout(KILN_CHAR_EDITOR_MODE_CREATOR, &slots, &l);
+    assert(slots.size() == 1 && l.button_index(kVanillaTabHair) < l.button_index(kVanillaTabSkin));
+
+    // Capacity limit (256): replacing at capacity succeeds, 257th returns BUFFER_TOO_SMALL, setting mask=0 frees a slot.
+    Core cap_core;
+    KilnCharEditorHiddenTabs row{sizeof(row), KILN_CHAR_EDITOR_SHOW_CREATOR, 1, 1u << kVanillaTabSkin, 0};
+    for (uint64_t i = 1; i <= KILN_CHAR_EDITOR_MAX_HIDES; ++i) {
+        row.hide_id = i;
+        assert(cap_core.set_hidden_tabs(1, &row) == KILN_OK);
+    }
+    assert(cap_core.set_hidden_tabs(1, &row) == KILN_OK);  // replace existing at capacity
+    row.hide_id = KILN_CHAR_EDITOR_MAX_HIDES + 1;
+    assert(cap_core.set_hidden_tabs(1, &row) == KILN_ERR_BUFFER_TOO_SMALL);
+    row.hide_id = 1;
+    row.tab_mask = 0;
+    assert(cap_core.set_hidden_tabs(1, &row) == KILN_OK);
+    row.hide_id = KILN_CHAR_EDITOR_MAX_HIDES + 1;
+    row.tab_mask = 1u << kVanillaTabSkin;
+    assert(cap_core.set_hidden_tabs(1, &row) == KILN_OK);
+}
+
+void test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept() {
+    constexpr auto creator = KILN_CHAR_EDITOR_MODE_CREATOR;
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+
+    // 1. Live hide of currently open tab moves to first visible tab; non-hidden open tab stays selected;
+    //    choices already made in draft stay intact; Next skips hidden tabs cleanly.
+    {
+        Core core;
+        uint8_t setup[KILN_CHAR_EDITOR_SETUP_BYTES]{};
+        for (uint8_t i = 0; i < KILN_CHAR_EDITOR_SETUP_BYTES; ++i) setup[i] = static_cast<uint8_t>(i + 7);
+        core.on_creator_begin(1, nullptr, setup, "Hero");
+        assert(core.take_opening_tab_pending(creator));
+
+        // Player visits Hair(2), then a mod hides Skin(1), Hair(2), Beard(4), Voice(8) while Creator is open.
+        assert(core.on_customization_page(creator, setup, "Hero", kVanillaTabHair, 1) == kVanillaTabHair);
+        KilnCharEditorHiddenTabs hide{sizeof(hide), KILN_CHAR_EDITOR_SHOW_CREATOR, 1,
+                                      (1u << kVanillaTabSkin) | (1u << kVanillaTabHair) | (1u << kVanillaTabBeard) |
+                                          (1u << kVanillaTabVoice),
+                                      0};
+        assert(core.set_hidden_tabs(5, &hide) == KILN_OK);
+
+        uint32_t mask = 0;
+        assert(core.get_hidden_tabs(KILN_CHAR_EDITOR_MODE_NONE, &mask) == KILN_OK && mask == hide.tab_mask);
+
+        std::vector<SlotAssignment> slots;
+        TabBarLayout l{};
+        core.compute_bar_layout(creator, &slots, &l);
+        // Open tab Hair(2) is now hidden -> reconcile moves to first visible tab Body(0)!
+        assert(core.reconcile_selected_tab(creator, kVanillaTabHair, slots, &l) == kVanillaTabBody);
+        // Open tab HairColor(3) is still visible -> stays on HairColor(3) even though its button shifted!
+        assert(core.reconcile_selected_tab(creator, kVanillaTabHairColor, slots, &l) == kVanillaTabHairColor);
+
+        // Walk Next from Body(0) all the way to Name(9): skips every hidden tab!
+        const uint64_t expected_steps[6] = {kVanillaTabBody, kVanillaTabHairColor, kVanillaTabBeardColor,
+                                            kVanillaTabEye,  kVanillaTabEyeBrow,   kVanillaTabName};
+        uint64_t cur = l.page_index(0);
+        for (size_t i = 0; i < 6; ++i) {
+            assert(cur == expected_steps[i]);
+            if (cur != kVanillaTabName) cur = l.after_page(cur, cur + 1, creator, false);
+        }
+
+        // Draft choices on hidden tabs stay untouched through state and creator finish!
+        KilnCharEditorState st{};
+        st.size = sizeof(st);
+        core.fill_state(KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS, &st);
+        assert(std::memcmp(st.draft_setup, setup, sizeof(setup)) == 0);
+        core.on_creator_finish(1, nullptr, false, nullptr, false, "Hero");
+        KilnCharEditorEvent evs[8]{};
+        uint32_t n = 0;
+        assert(core.poll_events(evs, 8, &n) == KILN_OK && n >= 1);
+        assert(evs[n - 1].kind == KILN_CHAR_EDITOR_EV_FINISHED &&
+               std::memcmp(evs[n - 1].setup, setup, sizeof(setup)) == 0);
+    }
+
+    // 2. Creator with ALL 9 non-Name tabs hidden: Name is the sole tab (with 0 mod tabs), or [Mod, Name] with a mod tab.
+    {
+        Core core;
+        KilnCharEditorHiddenTabs hide_all{sizeof(hide_all), KILN_CHAR_EDITOR_SHOW_BOTH, 1,
+                                          KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS, 0};
+        assert(core.set_hidden_tabs(1, &hide_all) == KILN_OK);
+
+        std::vector<SlotAssignment> slots;
+        TabBarLayout l{};
+        core.compute_bar_layout(creator, &slots, &l);
+        assert(slots.empty() && l.count == 1 && l.page_index(0) == kVanillaTabName && l.button_index(kVanillaTabName) == 0);
+        assert(core.reconcile_selected_tab(creator, kVanillaTabBody, slots, &l) == kVanillaTabName);
+
+        // Barber with all 9 game tabs hidden and 0 mod tabs: keeps Body visible so Barber never has 0 tabs!
+        std::vector<std::string> logs;
+        core.set_logger([&](std::string_view m) { logs.emplace_back(m); });
+        core.compute_bar_layout(barber, &slots, &l);
+        assert(slots.empty() && l.count == 1 && l.page_index(0) == kVanillaTabBody);
+        assert(l.hidden_mask == (KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS & ~(1u << kVanillaTabBody)));
+        assert(logs.size() == 1);
+        uint32_t bmask = 0;
+        assert(core.get_hidden_tabs(barber, &bmask) == KILN_OK && bmask == l.hidden_mask);
+
+        // Add a Barber mod tab -> NOW all 9 game tabs hide and the mod tab is the sole tab in Barber!
+        KilnCharEditorTab custom{};
+        custom.size = sizeof(custom);
+        custom.tab_id = 77;
+        custom.modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+        custom.title = ks("AllInOne");
+        assert(core.set_tab(2, &custom) == KILN_OK);
+        core.compute_bar_layout(barber, &slots, &l);
+        assert(slots.size() == 1 && l.count == 1 && l.page_index(0) == 10);
+        assert(l.hidden_mask == KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS);
+        assert(l.after_page(10, 11, barber, false) == 10);  // Next wraps back to sole tab
+        assert(core.reconcile_selected_tab(barber, kVanillaTabBody, slots, &l) == 10);
+
+        // Creator with default placement puts mod tab after Name: [Name(9), AllInOne(10)].
+        core.compute_bar_layout(creator, &slots, &l);
+        assert(slots.size() == 1 && l.count == 2 && l.page_index(0) == kVanillaTabName && l.page_index(1) == 10);
+        // With Place = First, Creator shows [AllInOne(10), Name(9)], and Next steps 10 -> Name(9).
+        custom.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+        assert(core.set_tab(2, &custom) == KILN_OK);
+        core.compute_bar_layout(creator, &slots, &l);
+        assert(slots.size() == 1 && l.count == 2 && l.page_index(0) == 10 && l.page_index(1) == kVanillaTabName);
+        assert(l.after_page(10, 11, creator, false) == kVanillaTabName);
+    }
+
+    // 3. Barber with Body hidden + mod tab lost -> fallback moves to Skin (first visible tab), never hidden Body!
+    {
+        Core core;
+        KilnCharEditorHiddenTabs hide_body{sizeof(hide_body), KILN_CHAR_EDITOR_SHOW_BARBER, 1, 1u << kVanillaTabBody, 0};
+        assert(core.set_hidden_tabs(1, &hide_body) == KILN_OK);
+        KilnCharEditorTab custom{};
+        custom.size = sizeof(custom);
+        custom.tab_id = 1;
+        custom.modes = KILN_CHAR_EDITOR_SHOW_BARBER;
+        custom.title = ks("Custom");
+        custom.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+        assert(core.set_tab(2, &custom) == KILN_OK);
+
+        core.on_barber_page(nullptr, 1);
+        auto slots = core.compute_slots(barber);
+        assert(core.on_customization_page(barber, nullptr, {}, 10, 1, &slots) == 10);
+
+        // Mod 2 unloads while player is on slot 10, while Mod 1 still hides Body!
+        core.mark_owner_revoked(2);
+        TabBarLayout l{};
+        core.compute_bar_layout(barber, &slots, &l);
+        assert(slots.empty() && l.count == 8 && l.page_index(0) == kVanillaTabSkin);
+        assert(core.reconcile_selected_tab(barber, 10, slots, &l) == kVanillaTabSkin);
+        assert(l.after_page(10, 10, barber, true) == kVanillaTabSkin);
+        assert(core.on_customization_page(barber, nullptr, {}, 10, 2) == kVanillaTabSkin);
+    }
+
+    // 4. More overflow (8 mod tabs) + 3 hidden game tabs + default_order_only fallback.
+    {
+        Core core;
+        for (int i = 1; i <= 8; ++i) {
+            KilnCharEditorTab t{};
+            t.size = sizeof(t);
+            t.tab_id = static_cast<uint64_t>(i);
+            t.order = i;
+            t.title = ks("M");
+            assert(core.set_tab(3, &t) == KILN_OK);
+        }
+        KilnCharEditorHiddenTabs hide3{sizeof(hide3), KILN_CHAR_EDITOR_SHOW_CREATOR, 1,
+                                       (1u << kVanillaTabBody) | (1u << kVanillaTabSkin) | (1u << kVanillaTabHair), 0};
+        assert(core.set_hidden_tabs(4, &hide3) == KILN_OK);
+
+        std::vector<SlotAssignment> slots;
+        TabBarLayout l{};
+        core.compute_bar_layout(creator, &slots, &l);
+        assert(slots.size() == 6 && l.visible_vanilla() == 7 && l.count == 13);
+        assert(l.icon_side() == static_cast<float>(10 * 60 / 13 - 10));
+        KilnCharEditorTabOrderEntry entries[20]{};
+        uint32_t total = 0;
+        assert(core.get_tab_order(creator, entries, 20, &total) == KILN_OK && total == 15);
+
+        core.use_default_tab_order_only();
+        assert(core.set_hidden_tabs(5, &hide3) == KILN_ERR_UNAVAILABLE);
+        hide3.tab_mask = 0;
+        assert(core.set_hidden_tabs(4, &hide3) == KILN_OK);
+        assert(core.remove_hidden_tabs(4, hide3.hide_id) == KILN_ERR_NOT_FOUND);
+        uint32_t mask = 99;
+        assert(core.get_hidden_tabs(creator, &mask) == KILN_OK && mask == 0);
+        core.compute_bar_layout(creator, &slots, &l);
+        assert(l.visible_vanilla() == 10 && l.count == 16);
+    }
+}
+
+void test_hidden_tabs_navigation_in_an_existing_order() {
+    constexpr auto creator = KILN_CHAR_EDITOR_MODE_CREATOR;
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    TabBarEntryRaw vanilla[10]{};
+    for (uint8_t i = 0; i < 10; ++i) vanilla[i].tab_index = i;
+    for (bool with_mod : {false, true}) {
+        Core core;
+        if (with_mod) {
+            KilnCharEditorTab tab{};
+            tab.size = sizeof(tab);
+            tab.tab_id = 1;
+            tab.title = ks("Style");
+            tab.place_kind = KILN_CHAR_EDITOR_PLACE_AFTER;
+            tab.place_target = game_ref(kVanillaTabHair);
+            assert(core.set_tab(1, &tab) == KILN_OK);
+        }
+        KilnCharEditorTabRef refs[] = {game_ref(8), game_ref(2), game_ref(9), game_ref(1), game_ref(0)};
+        KilnCharEditorTabOrder order{sizeof(order), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("pack"), refs, 5, 0};
+        assert(core.set_tab_order(2, &order) == KILN_OK);
+        for (auto mode : {creator, barber}) {
+            TabBarLayout original;
+            core.compute_bar_layout(mode, nullptr, &original);
+            for (uint32_t mask = 0; mask <= KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS; ++mask) {
+                KilnCharEditorHiddenTabs hide{sizeof(hide), KILN_CHAR_EDITOR_SHOW_BOTH, 1, mask, 0};
+                assert(core.set_hidden_tabs(3, &hide) == KILN_OK);
+                std::vector<uint64_t> expected;
+                for (size_t i = 0; i < original.count; ++i) {
+                    const auto page = original.page_index(i);
+                    if (!(mask & (1u << page))) expected.push_back(page);
+                }
+                if (expected.empty()) expected.push_back(kVanillaTabBody);
+
+                std::vector<SlotAssignment> slots;
+                TabBarLayout bar;
+                core.compute_bar_layout(mode, &slots, &bar);
+                std::vector<TabBarEntryRaw> buttons;
+                std::vector<std::string> labels;
+                assert(Core::build_tab_bar(bar, slots, vanilla, original.vanilla, &buttons, &labels));
+                assert(buttons.size() == expected.size() && bar.count == expected.size());
+                for (size_t i = 0; i < expected.size(); ++i) {
+                    const auto page = expected[i];
+                    // The original bar handles a click and directional steps in button space.
+                    assert(buttons[i].tab_index == i && bar.button_index(page) == i);
+                    assert(bar.page_index(buttons[i].tab_index) == page);
+                    assert(bar.after_page(page, page, mode, false) == page);
+                    if (page == kVanillaTabName) continue;
+                    // Only Next increments the record after the bar returns.
+                    const auto next = i + 1 < expected.size() ? expected[i + 1]
+                                    : mode == creator ? kVanillaTabName : expected.front();
+                    assert(bar.after_page(page, page + 1, mode, false) == next);
+                }
+                for (size_t p = 0; p < original.vanilla; ++p) {
+                    const bool visible = std::find(expected.begin(), expected.end(), p) != expected.end();
+                    assert(core.reconcile_selected_tab(mode, p, slots, &bar) == (visible ? p : expected.front()));
+                }
+            }
+            assert(core.remove_hidden_tabs(3, 0) == KILN_OK);
+            TabBarLayout restored;
+            core.compute_bar_layout(mode, nullptr, &restored);
+            assert(restored.button_to_page == original.button_to_page);
+        }
+    }
+}
+
+void test_hidden_barber_loses_replacement_during_draw() {
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    Core core;
+    KilnCharEditorHiddenTabs all{sizeof(all), KILN_CHAR_EDITOR_SHOW_BARBER, 1, KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS, 0};
+    assert(core.set_hidden_tabs(1, &all) == KILN_OK);
+    assert(core.set_hidden_tabs(2, &all) == KILN_OK);
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.modes = KILN_CHAR_EDITOR_SHOW_BARBER;
+    tab.title = ks("One");
+    tab.tab_id = 41;
+    assert(core.set_tab(1, &tab) == KILN_OK);
+    tab.title = ks("Two");
+    tab.tab_id = 42;
+    assert(core.set_tab(2, &tab) == KILN_OK);
+
+    // Both mods replace the game's tabs. The active first tab retires between the bar and its grid.
+    core.on_barber_page(nullptr, 1);
+    std::vector<SlotAssignment> frame;
+    TabBarLayout bar;
+    core.compute_bar_layout(barber, &frame, &bar);
+    assert(bar.count == 2 && frame.size() == 2 && frame[0].owner == 1);
+    assert(core.on_customization_page(barber, nullptr, {}, 10, 1, &frame) == 10);
+    core.mark_owner_revoked(1);
+    FakeUi ui;
+    assert(!core.render_slot(barber, 10, ui, &frame[0]) && ui.scroll_owner == 0);
+    const auto page = bar.after_page(10, 11, barber, true);
+    assert(core.on_customization_page(barber, nullptr, {}, page, 2, &frame) == 10);
+    KilnCharEditorState state{};
+    state.size = sizeof(state);
+    core.fill_state(0, &state);
+    assert(state.active_tab_index == 10 && state.active_mod_tab_owner == 2 && state.active_mod_tab_id == 42);
+
+    // One change to Two, even when its slot number changes again before the next frame.
+    tab.title = ks("First");
+    tab.tab_id = 43;
+    tab.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+    assert(core.set_tab(3, &tab) == KILN_OK);
+    core.compute_bar_layout(barber, &frame, &bar);
+    assert(core.reconcile_selected_tab(barber, 10, frame, &bar) == 11);
+    assert(core.on_customization_page(barber, nullptr, {}, 11, 3, &frame) == 11);
+    KilnCharEditorEvent events[8]{};
+    uint32_t n = 0;
+    assert(core.poll_events(events, 8, &n) == KILN_OK && n == 3);
+    assert(events[2].kind == KILN_CHAR_EDITOR_EV_TAB_CHANGED && events[2].owner == 2 && events[2].tab_id == 42);
+
+    // Removing the last two replacements while the hide is still held restores Body.
+    core.mark_owner_revoked(3);
+    assert(core.remove_tab(2, 42) == KILN_OK);
+    assert(core.on_customization_page(barber, nullptr, {}, 11, 4, &frame) == kVanillaTabBody);
+    core.compute_bar_layout(barber, &frame, &bar);
+    assert(frame.empty() && bar.count == 1 && bar.page_index(0) == kVanillaTabBody);
+}
+
 }  // namespace
 
 int main() {
@@ -2415,6 +2911,11 @@ int main() {
     test_tab_order_permutation_and_places();
     test_tab_order_partial_conflicts_cycles_unknown_and_barber();
     test_tab_order_more_selection_kept_and_owner_lost();
+    test_hidden_tabs_basic_name_refused_and_clean_game();
+    test_hidden_tabs_two_mods_unload_reload_and_limits();
+    test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept();
+    test_hidden_tabs_navigation_in_an_existing_order();
+    test_hidden_barber_loses_replacement_during_draw();
     test_stale_tab_index();
     test_all_row_widgets_and_actions();
     test_controller_rows();

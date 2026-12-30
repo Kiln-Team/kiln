@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "knowledge_internal.h"
+#include "knowledge_pressure.h"
 #include "knowledge_triggers_watch.h"
 #include "questbuild.h"
 #include "share_core.h"
@@ -1298,6 +1299,69 @@ struct Shadow {
 };
 Shadow g_world_sh;
 std::array<Shadow, 64> g_block_sh;
+kiln::knowledge_pressure::Tracker g_live_pressure;  // tick thread only
+bool g_pressure_sampled = false, g_pressure_loaded = false;
+
+// Called only in server Pre, with this world's jobs stopped. On a new severity take two bounded
+// copies, even if all 11,000 slots are occupied. A zero-valued occupied key still consumes room.
+knowledge_pressure::Attribution pressure_owners(uintptr_t base, uint32_t count,
+                                               const std::unordered_map<uint32_t, std::string>& owners) {
+    knowledge_pressure::Attribution unknown;
+    unknown.other_total = count;
+    uint64_t cap = 0;
+    uintptr_t bits = 0, keys = 0;
+    if (owners.empty() || !rd(base + L.block_cap, &cap) || cap < count || cap > 65536 ||
+        !rd(base + L.block_bits, &bits) || !bits || !rd(base + L.block_keys, &keys) || !keys) return unknown;
+    std::vector<uint64_t> words((cap + 63) / 64);
+    std::vector<uint32_t> ids(cap);
+    if (!copy_guarded(words.data(), reinterpret_cast<const void*>(bits), words.size() * sizeof(uint64_t)) ||
+        !copy_guarded(ids.data(), reinterpret_cast<const void*>(keys), ids.size() * sizeof(uint32_t))) return unknown;
+    size_t used = 0;
+    for (size_t w = 0; w < words.size(); ++w) {
+        for (auto x = words[w]; x; x &= x - 1) {
+            const size_t i = w * 64 + std::countr_zero(x);
+            if (i >= cap || used >= count) return unknown;
+            ids[used++] = ids[i];
+        }
+    }
+    if (used != count) return unknown;
+    ids.resize(used);
+    return knowledge_pressure::attribute_live_ids(ids, owners);
+}
+
+void check_live_knowledge_pressure(uintptr_t reg) {
+    namespace kp = kiln::knowledge_pressure;
+    if (!reg || g_live_pressure.warned == kp::Level::Full) return;
+    uint32_t world = 0, player = 0, slot = 0;
+    uintptr_t block = 0;
+    if (!rd(reg + L.world_map + L.block_count, &world)) world = 0;
+    const uint32_t nb = block_count(reg);
+    for (uint32_t i = 1; i <= nb; ++i) {
+        const auto b = player_block(reg, i);
+        uint32_t n = 0;
+        if (b && rd(b + L.block_count, &n) && n > player) {
+            player = n;
+            slot = i;
+            block = b;
+        }
+    }
+    const auto level = g_live_pressure.next(world, player);
+    if (level == kp::Level::Ok) return;
+    const auto owners = native_pack_knowledge_owners();
+    std::string warning;
+    const auto append = [&](bool is_world, uintptr_t base, uint32_t count, uint32_t limit) {
+        kp::Attribution attr;
+        if (owners) attr = pressure_owners(base, count, is_world ? owners->world : owners->player);
+        else attr.other_total = count;
+        if (!warning.empty()) warning += ". ";
+        warning += kp::format_warning(is_world, is_world ? 0 : slot, count, limit, level, attr);
+    };
+    if (kp::classify(world, kp::kWorldReserved, kp::kWorldWarnThreshold) == level)
+        append(true, reg + L.world_map, world, kp::kWorldReserved);
+    if (kp::classify(player, kp::kPlayerReserved, kp::kPlayerWarnThreshold) == level)
+        append(false, block, player, kp::kPlayerReserved);
+    KW("%s", warning.c_str());
+}
 
 bool fill_shadow(uintptr_t base, uintptr_t version_at, Shadow& sh) {
     sh.v.clear();
@@ -1722,6 +1786,8 @@ void setup_world() {
     g_world_ok = true;
     g_world_sh = Shadow{};
     for (auto& s : g_block_sh) s = Shadow{};
+    g_live_pressure.reset();
+    g_pressure_sampled = g_pressure_loaded = false;
     for (auto& r : g_rec_seen) r.store(false, std::memory_order_release);
     for (auto& v : g_rec_mark_ver) v.store(0, std::memory_order_relaxed);
     for (auto& v : g_idle_rec_ver) v.store(0, std::memory_order_relaxed);
@@ -1809,6 +1875,8 @@ void world_reset() {
     std::lock_guard lock(g_mu);
     g_world_sh = Shadow{};
     for (auto& s : g_block_sh) s = Shadow{};
+    g_live_pressure.reset();
+    g_pressure_sampled = g_pressure_loaded = false;
     for (auto& q : g_pending) {
         Done d;
         d.res.size = sizeof d.res;
@@ -2006,7 +2074,15 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     if (!g_know_ok) return;
     setup_world();
     watch_triggers_pre();
-    if (g_world_ok && tick->step % 300 == 0) read_settings_file(false);  // only re-reads when the file changed
+    if (!g_world_ok) return;
+    // baseline_world runs on the apply job. The next Pre sees the loaded save and its player blocks.
+    const bool periodic = tick->step % 300 == 0;
+    if (periodic) read_settings_file(false);
+    if (periodic || !g_pressure_sampled || (!g_pressure_loaded && g_applying.load())) {
+        g_pressure_sampled = true;
+        g_pressure_loaded = g_applying.load();
+        check_live_knowledge_pressure(g_w.reg);
+    }
 }
 
 bool call_done(KilnKnowledgeDoneFn cb, const KilnKnowledgeResult* r, void* user) {
@@ -2270,6 +2346,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
+    if (e->event == KILN_WORLD_STARTED) item_knowledge_note_world_started();
     roster_world_event(e);  // both worlds: their roster snapshots and second pages end with them
     if (e->kind != KILN_WORLD_SERVER) return;
     if (e->event == KILN_WORLD_STOPPING) {
@@ -3214,6 +3291,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     roster_main();        // before the build can ask for the roster's maximum
     summon_room_main();   // before the build can add roster NPCs (summon_room_wanted)
     directory_room_main();   // likewise (directory_room_wanted)
+    item_knowledge_room_main();  // before the build can ask for item knowledge rows past 5,000 (item_row_max)
     native_pack_install();
     std::string dir = api_path(KILN_PATH_CONFIG);
     if (dir.empty()) {
