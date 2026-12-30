@@ -5,6 +5,7 @@ new helper, and a process that dies leaves nothing taken.
 
     python3 -m unittest discover -s tools/modelcook/tests -p test_places.py -v
 """
+import ctypes
 import os
 import subprocess
 import sys
@@ -21,6 +22,71 @@ sys.path.insert(0, str(HERE.parent))
 
 from cook import places, pool  # noqa: E402
 from test_mesh_once import Base, MODELS, STEPS  # noqa: E402
+
+
+class FakeCall:
+    """One Windows call that checks its arguments as ctypes does. A prototype set again after `described` is a fault."""
+
+    def __init__(self, library, answer):
+        self.__dict__.update(library=library, answer=answer, argtypes=None, restype=None)
+
+    def __setattr__(self, name, value):
+        if self.library.described:
+            raise AssertionError(f"{name} changed while a cook runs")
+        self.__dict__[name] = value
+
+    def __call__(self, *args):
+        for kind, arg in zip(self.argtypes, args, strict=True):
+            try:
+                kind.from_param(arg)
+            except TypeError as e:
+                raise ctypes.ArgumentError(str(e)) from None
+        time.sleep(0)
+        return self.answer(*args)
+
+
+class FakeKernel32:
+    """The Windows calls of the busy check over a fixed list of `(process, priority class, kernel ticks)`."""
+
+    def __init__(self, processes):
+        self.described = False
+        self.open_handles = 0
+        self._count = threading.Lock()
+        at = threading.local()
+
+        def opened(handle):
+            with self._count:
+                self.open_handles += 1
+            return handle
+
+        def closed(_):
+            with self._count:
+                self.open_handles -= 1
+            return 1
+
+        def step(entry, i):
+            at.i = i
+            if i < len(processes):
+                entry._obj.th32ProcessID = processes[i][0]
+            return int(i < len(processes))
+
+        def now(when):
+            when._obj.high, when._obj.low = 5, 6
+
+        def times(handle, created, _ended, kernel, user):
+            created._obj.low = handle.value
+            kernel._obj.low = next(ticks for pid, _, ticks in processes if pid == handle.value)
+            user._obj.low = 1
+            return 1
+
+        for name, answer in (
+                ("GetSystemTimeAsFileTime", now), ("GetSystemTimes", lambda *_: 0),
+                ("CreateToolhelp32Snapshot", lambda *_: opened(0x5000)),
+                ("Process32FirstW", lambda _, entry: step(entry, 0)), ("Process32NextW", lambda _, entry: step(entry, at.i + 1)),
+                ("OpenProcess", lambda _access, _inherit, pid: opened(pid)),
+                ("GetPriorityClass", lambda handle: next(prio for pid, prio, _ in processes if pid == handle.value)),
+                ("SetPriorityClass", lambda *_: 1), ("GetProcessTimes", times), ("CloseHandle", closed)):
+            setattr(self, name, FakeCall(self, answer))
 
 
 class PlacesRules(unittest.TestCase):
@@ -160,6 +226,58 @@ class PlacesRules(unittest.TestCase):
         prev_win = {(10, 1000): 500, (20, 1000): 300}
         cur_win = {(10, 1000): 900, (30, 2500): 250, (40, 1500): 999}
         self.assertEqual(places._delta_low_priority(prev_win, 2000, cur_win), 650)
+
+    def test_windows_busy_check_from_many_threads_at_once(self):
+        # The Windows calls are described to ctypes once. When each check described them anew with structures of its own,
+        # two threads of one cook could clash ("expected LP__FileTime instance") and the mod's cook stopped.
+        k32 = FakeKernel32([(4, 0x20, 9000), (10, 0x4000, 700), (11, 0x40, 50)])
+        places._bind_process_calls(k32)
+        k32.described = True
+        expected = (5 << 32 | 6, {(10, 10): 701, (11, 11): 51})
+        results, errors = [], []
+
+        def check():
+            try:
+                for _ in range(40):
+                    results.append(places._win_low_priority_cpu(k32))
+            except BaseException as e:
+                errors.append(e)
+
+        threads = [threading.Thread(target=check) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(results, [expected] * 320)
+        self.assertEqual(k32.open_handles, 0)
+
+    def test_a_failed_busy_check_never_stops_a_cook(self):
+        k32 = FakeKernel32([(10, 0x4000, 700)])
+        places._bind_process_calls(k32)
+        k32.GetProcessTimes.argtypes = [ctypes.c_void_p] + [ctypes.POINTER(ctypes.c_uint16)] * 4
+        self.assertEqual(places._win_low_priority_cpu(k32), (0, {}))
+        self.assertEqual(k32.open_handles, 0)
+
+    @unittest.skipUnless(os.name == "nt", "asks the real Windows")
+    def test_the_real_windows_answers_many_threads_at_once(self):
+        answers, errors = [], []
+
+        def check():
+            try:
+                for _ in range(20):
+                    answers.append((places._win_low_priority_cpu()[0], places._read_cpu_sample()))
+            except BaseException as e:
+                errors.append(e)
+
+        threads = [threading.Thread(target=check) for _ in range(8)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(errors, [])
+        self.assertEqual(len(answers), 160)
+        self.assertTrue(all(when > 0 and sample is not None for when, sample in answers))
 
     def test_a_killed_process_gives_all_places_and_play_lock_back(self):
         with tempfile.TemporaryDirectory() as d:
