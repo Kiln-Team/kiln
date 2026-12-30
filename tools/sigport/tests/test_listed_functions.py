@@ -150,8 +150,12 @@ class Signatures:
 
     def test_no_other_symbol_names_the_same_function(self):
         at = {int(address, 16): symbol for symbol, address in LISTED[self.side].items()}
+        entries = json.loads((ROOT / "schema/registry/gameFunctions.json").read_text())["entries"]
+        symbol = {entry["id"]: entry["symbol"] for entry in entries}
+        twice = {frozenset(symbol[i] for i in ids) for ids in TWICE}
         other = {name: at[r["rva"]] for name, r in self.symbols.items()
-                 if r.get("ok") and r.get("rva") in at and at[r["rva"]] not in (name, WITNESSES.get(name))}
+                 if r.get("ok") and r.get("rva") in at and at[r["rva"]] not in (name, WITNESSES.get(name))
+                 and frozenset((name, at[r["rva"]])) not in twice}
         self.assertEqual({}, other)
 
 
