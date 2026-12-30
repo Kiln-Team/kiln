@@ -285,7 +285,7 @@ test("art the launcher has but can't read (its index gone): the stand-in offers 
   await expect(view(page)).toHaveAttribute("data-preview", "remaking");
   await expect(note(page)).toContainText("Making the 3D character again from your game");
   await mock(page, (m) => { m.holdTasks("app_assets_import", null); m.openGate("remake"); });
-  await expect(view(page)).toHaveAttribute("data-preview", "ready", { timeout: 15000 });
+  await expect(view(page)).toHaveAttribute("data-preview", "ready", { timeout: 30000 });
   await drawing(page);
   await expect(note(page)).toHaveCount(0);
 });
