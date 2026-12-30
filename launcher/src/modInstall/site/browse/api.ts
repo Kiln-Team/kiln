@@ -359,3 +359,10 @@ export function linkOf(url: string | null | undefined): string | null {
     return u.protocol === "https:" && u.hostname && !u.username && !u.password ? url : null;
   } catch { return null; }
 }
+
+/** Only an explicit submission includes a body. The read never sends credentials. */
+export const feedback = (project: string) => call<{ enabled: boolean; signedIn: boolean }>("mod_browse_feedback", { project, report: null });
+export const submitBug = async (project: string, report: { title: string; description: string; version: string | null }) => {
+  const result = await call<{ sent: boolean }>("mod_browse_feedback", { project, report });
+  if (!result.sent) throw new Error("Report unconfirmed");
+};

@@ -18,6 +18,7 @@ import { bk } from "./api";
 import { findings } from "./Checks";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { Markdown } from "./Markdown";
+import { ReportBug } from "./ReportBug";
 import { DeckMine } from "./Mine";
 import { copyDetails, hasCopy, useCurrentCopy } from "./detail";
 import { openPack, usePackInside } from "./Pack";
@@ -390,6 +391,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
       </div>
       {part === "about" && (
         <>
+          <ReportBug key={mod.id} deck mod={mod} installed={mark?.have === "installed" ? mark.version : null} />
           <div className="deck-bw-text">{mod.body.trim() ? <Markdown text={mod.body} pictures={mod.images} deck /> : <p className="deck-note">{st("browse.mod.noText")}</p>}</div>
           {!!version?.deps.length && <><h3 className="deck-bw-h">{st("browse.mod.needs")}</h3><div className="deck-list">{version.deps.map((d) => needRow(st, d, nav))}</div></>}
           {version && <><h3 className="deck-bw-h">{st("install.checks.title")}</h3><ul className="k-bw-found">{findings(st, version).map((f) => <li key={f.id}><span dir="auto">{f.text}</span></li>)}</ul></>}

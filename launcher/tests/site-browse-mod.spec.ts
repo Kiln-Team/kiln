@@ -226,3 +226,47 @@ test("Stay is offered when the newest compatible version replaces a newer incomp
   await lines.nth(1).getByTestId("browse-version-do").click();
   await expect(page.getByTestId("mi-stay")).toContainText("Stay on this version");
 });
+
+test("bug reporting uses the author's opt-in and sends only reviewed text", async ({ page }) => {
+  const left = await open(page, { path: PAGE, seed: { bugReports: "on" } });
+  await page.getByTestId("mod-bug-open").click();
+  const form = page.getByRole("dialog");
+  await expect(form.getByTestId("mod-bug-send")).toBeDisabled();
+  await form.locator("input").first().fill("Item disappears");
+  await form.locator("input").last().fill("1.2.3");
+  await form.locator("textarea").fill("Equip it twice.");
+  expect((await calls(page, "mod_browse_feedback")).filter(c => c.args.report)).toHaveLength(0);
+  await form.getByTestId("mod-bug-send").click();
+  await expect(form.getByRole("status")).toContainText("Report sent");
+  const sent = (await calls(page, "mod_browse_feedback")).filter(c => c.args.report);
+  expect(sent).toHaveLength(1);
+  expect(sent[0].args.report).toEqual({ title: "Item disappears", description: "Equip it twice.", version: "1.2.3" });
+  expect(left).toEqual([]);
+});
+
+test("disabled bug reporting keeps the normal moderation link", async ({ page }) => {
+  await open(page, { path: PAGE });
+  await expect(page.getByTestId("browse-report")).toBeVisible();
+  await expect.poll(async () => (await calls(page,"mod_browse_feedback")).length).toBeGreaterThan(0);
+  await expect(page.getByTestId("mod-bug-open")).toHaveCount(0);
+});
+
+test("failed bug reporting preserves the draft for the player", async ({ page }) => {
+  await open(page, { path: PAGE, seed: { bugReports: "fail" } });
+  await page.getByTestId("mod-bug-open").click();
+  const form = page.getByRole("dialog");
+  await form.locator("input").first().fill("Missing item");
+  await form.locator("textarea").fill("Reopen inventory");
+  await form.getByTestId("mod-bug-send").click();
+  await expect(form.getByRole("alert")).toBeVisible();
+  await expect(form.locator("textarea")).toHaveValue("Reopen inventory");
+});
+
+test("reporting while signed out opens sign-in before asking for any text", async ({ page }) => {
+  const left = await open(page, { path: PAGE, seed: { bugReports: "signed-out" } });
+  await page.getByTestId("mod-bug-open").click();
+  await expect(page.getByTestId("kc-signin-dialog")).toBeVisible();
+  await expect(page.getByTestId("mod-bug-send")).toHaveCount(0);
+  expect((await calls(page, "mod_browse_feedback")).filter(c => c.args.report)).toHaveLength(0);
+  expect(left).toEqual([]);
+});

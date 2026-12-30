@@ -1380,6 +1380,7 @@ fn page_asks(h: &Home, command: &str, a: &Value, sink: &kiln_launcher_lib::comma
     });
     match command {
         "mod_browse_open" => wait(browse::mod_browse_open()),
+        "mod_browse_feedback" => wait(browse::mod_browse_feedback(arg(a, "project"), arg(a, "report"))),
         "mod_browse_lists" => wait(browse::mod_browse_lists()),
         "mod_browse_search" => wait(browse::mod_browse_search(arg(a, "query"), target(), h.gid(), arg(a, "cursor"))),
         "mod_browse_facets" => wait(browse::mod_browse_facets(arg(a, "query"), target(), h.gid())),

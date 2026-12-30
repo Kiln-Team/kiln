@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Informar de un error",
+    "privacy": "Solo los propietarios y responsables del mod ven este informe. No se adjuntan registros. Omite los datos personales.",
+    "title": "Título breve",
+    "version": "Versión del mod (opcional)",
+    "description": "¿Qué pasó? Indica los pasos para reproducirlo y qué esperabas.",
+    "send": "Enviar informe",
+    "sent": "Informe enviado al equipo del mod.",
+    "done": "Listo",
+    "failed": "No se pudo confirmar el envío. Comprueba tu sesión y si el mod acepta informes."
+  },
   "from": "De kiln.nexus",
   "row": {
     "harmful": "Puede ser dañino",

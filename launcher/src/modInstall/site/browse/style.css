@@ -391,3 +391,15 @@ span.k-bw-do { cursor: default; }
   .k-bw-drawer, .k-bw-drawer-back, .k-bw-card.blank .k-bw-cover, .k-bw-hero.blank *, .deck-bw-card.blank .k-bw-cover, .deck-bw-hero.blank .k-bw-cover { animation: none; }
   .k-bw-card, .k-bw-card::after, .k-bw-cards, .k-bw-do-bar, .deck-bw-going > i, .k-bw-cover img, .k-bw-icon img, .k-bw-shot img, .k-bw-viewer img, .deck-bw-shot img, .deck-bw-big img { transition: none; }
 }
+
+/* A private report, with every field visible before sending. */
+.k-bug-form, .k-bug-form label { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.k-bug-form { gap: 14px; }
+.k-bug-form p { margin: 0; line-height: 1.45; }
+.k-bug-form input, .k-bug-form textarea {
+  width: 100%; padding: 10px 12px; color: var(--k-text-0); font: inherit;
+  border-radius: 8px; border: 1px solid var(--k-rim-control, rgba(255, 190, 140, .5));
+  background: var(--k-well); resize: vertical;
+}
+.k-bug-form [role="alert"] { color: var(--k-danger, #f6a792); }
+.k-bug-sent { display: flex; align-items: center; gap: 10px; }

@@ -202,3 +202,26 @@ test("the Deck also respects the site's wait before retrying", async ({ page }) 
   expect(await calls(page, "mod_browse_open")).toHaveLength(1);
   await expect(retry).toBeFocused();
 });
+
+test("Deck players can send a private report and return to the mod", async ({ page }) => {
+  const left = await deck(page, "/deck/browse/mod/busy-hands", { bugReports: "on" });
+  await id(page, "bw-bug").click();
+  const form = page.getByRole("dialog", { name: "Report a bug" });
+  await expect(id(page, "bw-bug-send")).toBeDisabled();
+  await form.locator("input").first().fill("Missing item");
+  await form.locator("textarea").fill("Open the bag");
+  await id(page, "bw-bug-send").click();
+  await expect(form.getByRole("status")).toContainText("Report sent");
+  expect((await calls(page, "mod_browse_feedback")).filter(c => c.args.report)).toHaveLength(1);
+  await press(page, "b");
+  await expect(form).toHaveCount(0);
+  await expect(id(page, "bw-bug")).toBeVisible();
+  expect(left).toEqual([]);
+});
+
+test("Deck offers phone sign-in before a bug report", async ({ page }) => {
+  await deck(page, "/deck/browse/mod/busy-hands", { bugReports: "signed-out" });
+  await id(page, "bw-bug").click();
+  await expect(page.getByTestId("deck-qr")).toBeVisible();
+  expect((await calls(page, "mod_browse_feedback")).filter(c => c.args.report)).toHaveLength(0);
+});

@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Signaler un bug",
+    "privacy": "Seuls les propriétaires et responsables du mod verront ce rapport. Aucun journal joint. Évite les données personnelles.",
+    "title": "Titre court",
+    "version": "Version du mod (facultatif)",
+    "description": "Que s’est-il passé ? Décris les étapes et ce que tu attendais.",
+    "send": "Envoyer le rapport",
+    "sent": "Rapport envoyé à l’équipe du mod.",
+    "done": "Terminé",
+    "failed": "Envoi non confirmé. Vérifie ta connexion et si le mod accepte encore les rapports."
+  },
   "from": "De kiln.nexus",
   "row": {
     "harmful": "Peut être dangereux",

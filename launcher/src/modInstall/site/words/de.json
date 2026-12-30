@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Fehler melden",
+    "privacy": "Nur Inhaber und Maintainer der Mod sehen diese Meldung. Keine Protokolle werden angehängt. Lass persönliche Daten weg.",
+    "title": "Kurzer Titel",
+    "version": "Mod-Version (optional)",
+    "description": "Was ist passiert? Beschreibe die Schritte und das erwartete Ergebnis.",
+    "send": "Meldung senden",
+    "sent": "Meldung an das Mod-Team gesendet.",
+    "done": "Fertig",
+    "failed": "Versand nicht bestätigt. Prüfe deine Anmeldung und ob die Mod noch Meldungen annimmt."
+  },
   "from": "Von kiln.nexus",
   "row": {
     "harmful": "Vielleicht schädlich",

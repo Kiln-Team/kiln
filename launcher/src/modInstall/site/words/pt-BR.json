@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Relatar um erro",
+    "privacy": "Só os proprietários e responsáveis pelo mod veem o relato. Nenhum log será anexado. Omita seus dados pessoais.",
+    "title": "Título curto",
+    "version": "Versão do mod (opcional)",
+    "description": "O que aconteceu? Descreva como reproduzir o erro e o que esperava.",
+    "send": "Enviar relato",
+    "sent": "Relato enviado à equipe do mod.",
+    "done": "Concluído",
+    "failed": "Não foi possível confirmar o envio. Verifique seu login e se o mod aceita relatos."
+  },
   "from": "Do kiln.nexus",
   "row": {
     "harmful": "Pode ser nocivo",
