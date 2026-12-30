@@ -79,6 +79,7 @@ internal static class ServiceNames
         "kiln.jump",
         "kiln.knowledge",
         "kiln.labbot",
+        "kiln.limits",
         "kiln.log",
         "kiln.loot",
         "kiln.map",
