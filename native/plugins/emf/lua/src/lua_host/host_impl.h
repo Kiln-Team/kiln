@@ -20,6 +20,7 @@
 #include "emf/storage.hpp"
 #include "host.h"
 #include "library_bindings.h"
+#include "lua_seh.h"
 #include "save_writer.h"
 // Lua is compiled as C++ (CMakeLists.txt): its functions have C++ linkage and errors are exceptions.
 #include "lauxlib.h"
@@ -54,13 +55,16 @@ struct BusSubscription {
     uint64_t token = 0;
 };
 
+// A script's lock: recursive for re-entrant callbacks on the same thread, timed so client steps never wait forever.
+using ScriptMutex = std::recursive_timed_mutex;
+
 struct Script {
     LibraryInbox library;
     Host::Impl* host = nullptr;
     Memory mem;
     std::string id, main;
     std::wstring folder;  // <mods>\<id>
-    std::recursive_mutex m;
+    ScriptMutex m;
     lua_State* L = nullptr;
     bool paused = false;
     std::string error;
@@ -113,8 +117,13 @@ struct Script {
     std::string not_run;                               // the core did not keep it as a script mod: never runs again
     uint64_t generation = 1;                         // worlds and proxies made in an older generation are stale
     // Steps in a row of each world kind that left this script out because it was busy in another world's step (only
-    // that kind's step, under its world_step_m, uses its slot): tick_body waits after kMaxBusySkips.
+    // that kind's step, under its world_step_m, uses its slot): tick_body waits boundedly after kMaxBusySkips.
     uint32_t busy_skips[3] = {0, 0, 0};
+    // True once a non-server step's bounded wait for this script timed out (logged once per busy streak until the
+    // script's lock is acquired again). Guarded by world_step_m[lock_kind].
+    bool busy_timed_out[3] = {false, false, false};
+    size_t pending_client_messages = 0;  // suffix of client_backlog owed to this script, under the client step lock
+    bool backlog_warned = false;        // once per busy streak, also under the client step lock
     // Read without m by a step or an event that finds the script busy in another world: its bus callbacks and event
     // functions per world kind (only a script that has some for this world is waited for). Changed only under m.
     std::atomic<uint32_t> bus_kind_subs[3]{};
@@ -214,6 +223,7 @@ struct Host::Impl {
     std::atomic<bool> rechecked{false};                // the first tick compared the scripts with the core's list
     std::deque<std::pair<uint8_t, QueuedEvent>> outbox;  // (world kind, event) waiting for the host's program
     std::deque<BusMessage> bus_outbox;                 // queued for the next world step
+    std::vector<BusMessage> client_backlog;  // one shared copy for timed-out listeners, under the client step lock
     std::map<std::string, size_t> bus_queued_by_source; // 256 pending publications per publisher
     std::map<std::string, uint64_t> bus_source_epoch;   // invalidates publications already drained on stop/reload
     std::set<std::string> bus_refusal_logged;          // one warning per rejection streak and publisher
@@ -258,11 +268,12 @@ struct Host::Impl {
     void drop_sections(const std::string& id);  // the mod's wheel sections leave every group (unload, pause)
     void drop_bus(const std::string& id);       // discard this mod's queued outgoing publications (unload, pause)
     // Stops scripts whose mod the core no longer lists as a script mod (a dependency failed after the host loaded).
-    void recheck();
+    void recheck(bool wait);
+    void check_reload(bool wait);
     // The look whether a script's files changed: on the save thread, so that no world step waits for the disk. ask_look
     // starts one, take_look (a later step) reloads what changed; without the thread the step looks (check_reload_now).
-    void ask_look();
-    void take_look();
+    void ask_look(bool wait);
+    void take_look(bool wait);
     void look(const std::wstring& folder, std::map<std::wstring, uint64_t>& files);
     void reload_if_changed(Script& s, const std::map<std::wstring, uint64_t>& files);  // s.m held
 

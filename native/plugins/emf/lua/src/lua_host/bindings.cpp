@@ -261,15 +261,8 @@ int w_entities(lua_State* L) {
     return 1;
 }
 
-// A copy that a bad address cannot crash (game memory read through a pointer the API gave).
-bool copy_guarded(void* dst, const void* src, size_t n) {
-    __try {
-        std::memcpy(dst, src, n);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
+// A copy that a bad address cannot crash (game memory read through a pointer the API gave); implemented in lua_seh.cpp.
+bool copy_guarded(void* dst, const void* src, size_t n) { return seh_copy(dst, src, n); }
 
 // world:account(id): the player's account hash as "0x" + 16 hex digits (as emf.sender() prints it), or nil. From the
 // BasicPlayerInfos singleton: entry id - 1 of 0xA0 bytes, entity id at +0, account at +8 (confirmed in game).
@@ -524,7 +517,7 @@ void items_cb_body(EmfWorld* w, uint32_t entity, uint32_t item, uint32_t request
     Script* s = slot->host->find(slot->id);
     bool heard = false;
     if (s && slot->ref != LUA_NOREF) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (s->L && !s->paused && slot->load == s->loads) {
             heard = true;
             lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
@@ -563,10 +556,7 @@ void items_cb_body(EmfWorld* w, uint32_t entity, uint32_t item, uint32_t request
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void items_cb(EmfWorld* w, uint32_t entity, uint32_t item, uint32_t requested, uint32_t done, void* user) {
-    try {
-        items_cb_body(w, entity, item, requested, done, user);
-    } catch (...) {
-    }
+    run_callback([&] { items_cb_body(w, entity, item, requested, done, user); });
 }
 
 // A take callback handed `n` of `item` on (emf.put, emf.give): what it raises with no longer goes back.
@@ -696,7 +686,7 @@ void move_finish(MoveJob* j, EmfWorld* w, bool report) {
     j->host->moves.fetch_sub(1);
     Script* s = j->host->find(j->id);
     if (!s || j->ref == LUA_NOREF) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || j->load != s->loads) return;  // reloaded: the reference went with the old state
     if (report && !s->paused) {
         lua_rawgeti(s->L, LUA_REGISTRYINDEX, j->ref);
@@ -726,16 +716,16 @@ void move_drop(MoveJob* j, EmfWorld* w, uint32_t n) {
 
 void move_back_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t back, void* user) {
     auto* j = static_cast<MoveJob*>(user);
-    try {
+    bool report = true;
+    run_callback([&] {
         if (!move_same_session(j, "give back")) {
-            move_finish(j, w, false);
+            report = false;
             return;
         }
         j->returned = back;
         if (back < j->back_want) move_drop(j, w, j->back_want - back);
-    } catch (...) {
-    }
-    move_finish(j, w, true);
+    });
+    move_finish(j, w, report);
 }
 
 void move_give_back(MoveJob* j, EmfWorld* w, uint32_t n) {
@@ -759,24 +749,26 @@ void move_give_back(MoveJob* j, EmfWorld* w, uint32_t n) {
 
 void move_put_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t added, void* user) {
     auto* j = static_cast<MoveJob*>(user);
-    try {
+    bool finish = true;
+    run_callback([&] {
         if (!move_same_session(j, "put")) {
+            finish = false;
             move_finish(j, w, false);
             return;
         }
         j->moved = added;
         if (added < j->taken) {
+            finish = false;
             move_give_back(j, w, j->taken - added);
             return;
         }
-    } catch (...) {
-    }
-    move_finish(j, w, true);
+    });
+    if (finish) move_finish(j, w, true);
 }
 
 void move_take_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t taken, void* user) {
     auto* j = static_cast<MoveJob*>(user);
-    try {
+    const bool ok = run_callback([&] {
         if (!move_same_session(j, "take")) {
             move_finish(j, w, false);
             return;
@@ -800,9 +792,8 @@ void move_take_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t, uint32_t taken, voi
         r.user = j;
         if (j->host->api->put_items_ex && j->host->api->put_items_ex(w, &r)) return;
         move_give_back(j, w, taken);  // the put was refused at once: everything goes back
-    } catch (...) {
-        move_finish(j, w, false);
-    }
+    });
+    if (!ok) move_finish(j, w, false);
 }
 
 // emf.move(world, from, to, item, count [, {slot =, exact =, fallback =, level =, rarity =}] [, fn]): takes count of item
@@ -1155,7 +1146,7 @@ void component_cb_body(EmfWorld* w, uint32_t status, const char* why, void* user
     auto* slot = static_cast<ComponentSlot*>(user);
     Script* s = slot->host->find(slot->id);
     if (s) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         const bool same_state = s->L && slot->load == s->loads;
         // a NULL world: the world ended first (its ids mean nothing); the script is not asked
         if (same_state && !s->paused && w) {
@@ -1166,17 +1157,14 @@ void component_cb_body(EmfWorld* w, uint32_t status, const char* why, void* user
             call_lua(*s, 3);
             ++s->generation;
         }
-        if (same_state) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
+        if (same_state && s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
     delete slot;
 }
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void component_cb(EmfWorld* w, uint32_t, uint32_t, uint32_t status, const char* why, void* user) {
-    try {
-        component_cb_body(w, status, why, user);
-    } catch (...) {
-    }
+    run_callback([&] { component_cb_body(w, status, why, user); });
 }
 
 // The fields of `data` (a table: field name = value) written by name into a zeroed component of type t.
@@ -1385,7 +1373,7 @@ void chat_cb_body(EmfWorld* w, uint64_t account, uint32_t entity, const char* te
     std::snprintf(hex, sizeof hex, "0x%016llx", static_cast<unsigned long long>(account));
     for (auto& sp : h->scripts) {
         Script& s = *sp;
-        std::lock_guard<std::recursive_mutex> l(s.m);
+        std::lock_guard<ScriptMutex> l(s.m);
         if (!s.L || s.paused || s.chat_cbs.empty()) continue;
         const std::vector<int> refs = s.chat_cbs;
         for (int ref : refs) {
@@ -1402,10 +1390,7 @@ void chat_cb_body(EmfWorld* w, uint64_t account, uint32_t entity, const char* te
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void chat_cb(EmfWorld* w, uint64_t account, uint32_t entity, const char* text, void* user) {
-    try {
-        chat_cb_body(w, account, entity, text, user);
-    } catch (...) {
-    }
+    run_callback([&] { chat_cb_body(w, account, entity, text, user); });
 }
 
 // emf.on_chat(fn): fn(world, account, entity, text) for every player's chat line that is no EMF command (read-only), on
@@ -1477,7 +1462,7 @@ void player_cb_body(EmfWorld* w, const EmfPlayerEvent* e, void* user) {
     }
     for (auto& sp : h->scripts) {
         Script& s = *sp;
-        std::lock_guard<std::recursive_mutex> l(s.m);
+        std::lock_guard<ScriptMutex> l(s.m);
         if (!s.L || s.paused || s.player_cbs[k].empty()) continue;
         const std::vector<int> refs = s.player_cbs[k];
         for (int ref : refs) {
@@ -1492,10 +1477,7 @@ void player_cb_body(EmfWorld* w, const EmfPlayerEvent* e, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void player_cb(EmfWorld* w, const EmfPlayerEvent* e, void* user) {
-    try {
-        player_cb_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { player_cb_body(w, e, user); });
 }
 
 // emf.on_player_joined / _left / _died(fn): fn(world, {player, account, name, host, killer (died)}) on the server world
@@ -1578,7 +1560,7 @@ void teleport_cb_body(EmfWorld* w, const EmfTeleportResult* r, void* user) {
     const bool ended = (r->flags & EMF_TELEPORT_SESSION_ENDED) != 0;
     Script* s = slot->host->find(slot->id);
     if (s) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         // the reference lives in the state of the load that asked: after a reload it went with the old state
         const bool same_state = s->L && slot->load == s->loads;
         if (same_state && !s->paused && !ended) {
@@ -1604,17 +1586,14 @@ void teleport_cb_body(EmfWorld* w, const EmfTeleportResult* r, void* user) {
             call_lua(*s, 6);
             ++s->generation;
         }
-        if (last && same_state) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
+        if (last && same_state && s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
     if (last) delete slot;
 }
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void teleport_cb(EmfWorld* w, const EmfTeleportResult* r, void* user) {
-    try {
-        teleport_cb_body(w, r, user);
-    } catch (...) {
-    }
+    run_callback([&] { teleport_cb_body(w, r, user); });
 }
 
 // emf.teleport(world, id, x, y, z [, opts] [, fn(moved, x, y, z, info, world)]): true when queued. opts: ground = true
@@ -1810,7 +1789,7 @@ void event_cb_body(EmfWorld* w, const void* event, uint32_t size, void* user) {
         // A script that listens to no event of this world is not waited for: on the client world it may be busy in
         // the server world's step, and the game's frame waits for the client world.
         if (kind >= 0 && kind < 3 && s.event_kind_subs[kind].load() == 0) continue;
-        std::lock_guard<std::recursive_mutex> l(s.m);
+        std::lock_guard<ScriptMutex> l(s.m);
         if (!s.L || s.paused) continue;
         auto it = s.events.find(slot->key);
         if (it == s.events.end()) continue;
@@ -1827,10 +1806,7 @@ void event_cb_body(EmfWorld* w, const void* event, uint32_t size, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void event_cb(EmfWorld* w, const void* event, uint32_t size, void* user) {
-    try {
-        event_cb_body(w, event, size, user);
-    } catch (...) {
-    }
+    run_callback([&] { event_cb_body(w, event, size, user); });
 }
 
 int l_emits(lua_State* L) {
@@ -1984,10 +1960,7 @@ void program_cb_body(void* ctx, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void program_cb(void* ctx, void* user) {
-    try {
-        program_cb_body(ctx, user);
-    } catch (...) {
-    }
+    run_callback([&] { program_cb_body(ctx, user); });
 }
 
 // ---- the wheel ----
@@ -2002,7 +1975,7 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
     auto* slot = static_cast<WheelSlot*>(user);
     Script* s = slot->host->find(slot->id);
     if (s) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (s->L && !s->paused && slot->load == s->loads) {
             lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
             push_world(s->L, *s, w);
@@ -2010,7 +1983,7 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
             else lua_pushnil(s->L);
             call_lua(*s, 2);
             ++s->generation;
-            luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
+            if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
         }
     }
     delete slot;
@@ -2018,10 +1991,7 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void wheel_cb(EmfWorld* w, int choice, void* user) {
-    try {
-        wheel_cb_body(w, choice, user);
-    } catch (...) {
-    }
+    run_callback([&] { wheel_cb_body(w, choice, user); });
 }
 
 int l_wheel(lua_State* L) {
@@ -2090,7 +2060,7 @@ void window_cb_body(EmfWorld* w, const EmfUiEvent* e, void* user) {
     const bool closed = e->kind == EMF_UI_CLOSED;
     Script* s = slot->host->find(slot->id);
     if (s) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         const bool same_state = s->L && slot->load == s->loads;
         // a NULL world: no world runs (the main menu); the script is not asked
         if (same_state && !s->paused && w) {
@@ -2109,7 +2079,7 @@ void window_cb_body(EmfWorld* w, const EmfUiEvent* e, void* user) {
             ++s->generation;
         }
         if (closed && same_state) {
-            luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
+            if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
             const auto it = s->windows.find(slot->window);
             if (it != s->windows.end()) s->windows.erase(it);
         }
@@ -2119,10 +2089,7 @@ void window_cb_body(EmfWorld* w, const EmfUiEvent* e, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void window_cb(EmfWorld* w, const EmfUiEvent* e, void* user) {
-    try {
-        window_cb_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { window_cb_body(w, e, user); });
 }
 
 // A window description built from a Lua table; the strings live as long as it does.
@@ -2355,11 +2322,12 @@ int l_window(lua_State* L) {
     w.def.user = slot;
     const bool ok = a->window_open(&w.def);
     if (ok) {
-        s->windows.insert(w.id);
+        if (s->L) s->windows.insert(w.id);  // the replaced window's CLOSED may have faulted and closed this one
     } else {  // refused at once: no event comes
-        luaL_unref(L, LUA_REGISTRYINDEX, slot->ref);
+        if (s->L) luaL_unref(L, LUA_REGISTRYINDEX, slot->ref);
         delete slot;
     }
+    if (!s->L) return 0;
     lua_pushboolean(L, ok);
     return 1;
 }
@@ -2372,7 +2340,9 @@ int l_window_update(lua_State* L) {
     LuaWindow w;
     lua_window(L, *s, id, 2, &w);
     const EmfApi* a = s->host->api;
-    lua_pushboolean(L, has_v24(a) && a->window_update && a->window_update(&w.def));
+    const bool ok = has_v24(a) && a->window_update && a->window_update(&w.def);
+    if (!s->L) return 0;
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -2381,7 +2351,9 @@ int l_window_close(lua_State* L) {
     Script* s = script_of(L);
     const std::string id = window_full_id(*s, luaL_checkstring(L, 1));
     const EmfApi* a = s->host->api;
-    lua_pushboolean(L, has_v24(a) && a->window_close && a->window_close(id.c_str()));
+    const bool ok = has_v24(a) && a->window_close && a->window_close(id.c_str());
+    if (!s->L) return 0;
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -2434,13 +2406,17 @@ int l_ws_set(lua_State* L) {
     const char* key = luaL_checkstring(L, 1);
     const double value = lua_isboolean(L, 2) ? (lua_toboolean(L, 2) ? 1.0 : 0.0) : luaL_checknumber(L, 2);
     const bool persist = lua_toboolean(L, 3) != 0;
-    const EmfApi* a = script_of(L)->host->api;
+    Script* s = script_of(L);
+    const EmfApi* a = s->host->api;
     if (!has_v21(a) || !a->world_setting_set) {
         lua_pushboolean(L, false);
         lua_pushstring(L, kWsTooOld);
         return 2;
     }
-    if (a->world_setting_set(key, value, persist ? EMF_WS_PERSIST : 0u)) {
+    const bool ok = a->world_setting_set(key, value, persist ? EMF_WS_PERSIST : 0u);
+    // emf.world_settings.set is in a sub-table (not wrapped by l_timed); unwind if a synchronous watcher faulted L.
+    if (!s->L) seh_unwind_fault();
+    if (ok) {
         lua_pushboolean(L, true);
         return 1;
     }
@@ -2471,8 +2447,11 @@ int l_ws_reset(lua_State* L) {
         persist_at = 2;
     }
     const bool persist = lua_toboolean(L, persist_at) != 0;
-    const EmfApi* a = script_of(L)->host->api;
-    lua_pushboolean(L, has_v21(a) && a->world_setting_reset && a->world_setting_reset(key, persist ? EMF_WS_PERSIST : 0u));
+    Script* s = script_of(L);
+    const EmfApi* a = s->host->api;
+    const bool ok = has_v21(a) && a->world_setting_reset && a->world_setting_reset(key, persist ? EMF_WS_PERSIST : 0u);
+    if (!s->L) seh_unwind_fault();
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -2516,7 +2495,7 @@ void ws_cb_body(const char* key, double value, void* user) {
     auto* h = static_cast<Host::Impl*>(user);
     for (auto& sp : h->scripts) {
         Script& s = *sp;
-        std::lock_guard<std::recursive_mutex> l(s.m);
+        std::lock_guard<ScriptMutex> l(s.m);
         if (!s.L || s.paused || s.ws_cbs.empty()) continue;
         const std::vector<int> refs = s.ws_cbs;
         for (int ref : refs) {
@@ -2531,10 +2510,7 @@ void ws_cb_body(const char* key, double value, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void ws_cb(const char* key, double value, void* user) {
-    try {
-        ws_cb_body(key, value, user);
-    } catch (...) {
-    }
+    run_callback([&] { ws_cb_body(key, value, user); });
 }
 
 // emf.on_world_setting_changed(fn): fn(key, value) for each world setting the core wrote (anyone's change, or a kept
@@ -2624,7 +2600,7 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
     const GroupPick& p = slot->picks[static_cast<size_t>(choice)];
     Script* s = slot->host->find(p.script);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused || s->loads != p.load) return;  // the mod reloaded since: the item meant its old code
     int pick = LUA_NOREF;
     {
@@ -2645,10 +2621,7 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void group_cb(EmfWorld* w, int choice, void* user) {
-    try {
-        group_cb_body(w, choice, user);
-    } catch (...) {
-    }
+    run_callback([&] { group_cb_body(w, choice, user); });
 }
 
 int l_wheel_group(lua_State* L) {
@@ -2728,7 +2701,7 @@ void offer_cb_body(EmfWorld* w, uint32_t player, uint32_t entity, void* user) {
     if (!slot || slot->ref == LUA_NOREF) return;
     Script* s = slot->host->find(slot->id);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused || slot->load != s->loads) return;
     lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
     push_world(s->L, *s, w);
@@ -2740,16 +2713,13 @@ void offer_cb_body(EmfWorld* w, uint32_t player, uint32_t entity, void* user) {
 
 // Called by EMF: nothing may escape into the game.
 void offer_cb(EmfWorld* w, uint32_t player, uint32_t entity, void* user) {
-    try {
-        offer_cb_body(w, player, entity, user);
-    } catch (...) {
-    }
+    run_callback([&] { offer_cb_body(w, player, entity, user); });
 }
 
 void free_offer_slot(OfferSlot* slot) {
     if (!slot) return;
     if (Script* s = slot->host->find(slot->id)) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (s->L && slot->load == s->loads && slot->ref != LUA_NOREF) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
     delete slot;
@@ -3064,7 +3034,7 @@ void net_cb_body(EmfWorld* w, const EmfNetFrom* f, const void* data, uint32_t n,
     if (!slot) return;
     Script* s = slot->host->find(slot->id);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     const int ref = server ? slot->ref_server : slot->ref_player;
     if (ref == LUA_NOREF || !s->L || s->paused || slot->load != s->loads) return;
     lua_rawgeti(s->L, LUA_REGISTRYINDEX, ref);
@@ -3077,16 +3047,10 @@ void net_cb_body(EmfWorld* w, const EmfNetFrom* f, const void* data, uint32_t n,
 
 // Called by EMF: nothing may escape into the game.
 void net_server_cb(EmfWorld* w, const EmfNetFrom* f, const void* d, uint32_t n, void* u) {
-    try {
-        net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), true);
-    } catch (...) {
-    }
+    run_callback([&] { net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), true); });
 }
 void net_player_cb(EmfWorld* w, const EmfNetFrom* f, const void* d, uint32_t n, void* u) {
-    try {
-        net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), false);
-    } catch (...) {
-    }
+    run_callback([&] { net_cb_body(w, f, d, n, static_cast<NetSlot*>(u), false); });
 }
 
 uint32_t opt_uint(lua_State* L, int t, const char* key, uint32_t def) {

@@ -6,7 +6,7 @@
 # Lua 5.4.9 (third_party/lua, MIT), compiled as C++: a Lua error is then a C++ exception, so it unwinds the host's
 # C++ frames (locks, strings) instead of jumping over them with longjmp. Lua itself keeps /EHsc (the project uses
 # /EHa): under /EHa, Lua's catch(...) in luaD_rawrunprotected would turn an access violation into a Lua error instead
-# of letting kiln-emf's guarded() SEH handler catch and switch off the fault. Lua opens files with fopen (ANSI code
+# of letting the host's seh_pcall detach the faulted state. Lua opens files with fopen (ANSI code
 # page); mod paths are UTF-8, so lua_files.h (force-included) sends them to the wide functions.
 file(GLOB EMF_LUA_C CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/lua/*.c")
 set_source_files_properties(${EMF_LUA_C} PROPERTIES LANGUAGE CXX
@@ -17,6 +17,8 @@ target_include_directories(emf-lua54 PUBLIC third_party/lua)
 add_library(emf-lua-host STATIC
     src/lua_host/fields.cpp
     src/lua_host/host.cpp
+    src/lua_host/lua_callback.cpp
+    src/lua_host/lua_seh.cpp
     src/lua_host/bindings.cpp
     src/lua_host/library_bindings.cpp
     src/lua_host/hit_bindings.cpp
@@ -33,11 +35,10 @@ add_library(emf-lua-host STATIC
     src/core/manifest.cpp)
 target_include_directories(emf-lua-host PUBLIC src "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 target_link_libraries(emf-lua-host PUBLIC emf-lua54 user32)
-# Callback entry wrappers (host.cpp, *_bindings.cpp) use catch(...) for C++ exceptions (Lua errors) only; /EHsc lets
-# hardware faults reach kiln-emf's guarded() SEH handler. bindings.cpp keeps /EHa because copy_guarded uses __try
-# around std::memcpy (under /EHsc, clang-cl drops __try whose body has no throwing call).
-target_compile_options(emf-lua-host PRIVATE /EHsc)
-set_source_files_properties(src/lua_host/bindings.cpp PROPERTIES COMPILE_OPTIONS /EHa)
+# Bindings run INSIDE seh_pcall. They need /EHa to release locks and buffers on faults, including a nested
+# callback abandoning Lua through a metamethod. Keep the outer callback catch-all C++ only, as in Lua itself.
+target_compile_options(emf-lua-host PRIVATE /EHa)
+set_source_files_properties(src/lua_host/lua_callback.cpp PROPERTIES COMPILE_OPTIONS /EHsc)
 
 # The mod itself: lua.dll exports emf_mod_load; mod.json next to it ("id": "lua", "emf": 20).
 add_library(emf-lua SHARED mod/lua_mod.cpp)
@@ -57,6 +58,7 @@ add_executable(emf-lua-host-test
     tests/test_lua_buffs.cpp
     tests/test_lua_canvas.cpp
     tests/test_lua_doors.cpp
+    tests/test_lua_fault.cpp
     tests/test_lua_fields.cpp
     tests/test_lua_hits.cpp
     tests/test_lua_host.cpp

@@ -128,7 +128,7 @@ void break_cb_body(EmfWorld* w, uint32_t, const EmfBreakResult* r, void* user) {
     const std::unique_ptr<BreakSlot> slot(static_cast<BreakSlot*>(user));
     Script* s = slot->host->find(slot->id);
     if (!s || !r) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused || slot->load != s->loads) return;
     lua_State* L = s->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, slot->ref);
@@ -148,10 +148,7 @@ void break_cb_body(EmfWorld* w, uint32_t, const EmfBreakResult* r, void* user) {
 }
 
 void break_cb(EmfWorld* w, uint32_t id, const EmfBreakResult* r, void* user) {
-    try {
-        break_cb_body(w, id, r, user);
-    } catch (...) {
-    }
+    run_callback([&] { break_cb_body(w, id, r, user); });
 }
 
 // version: the core's (a v44 one never writes world; one older than v47 writes 0 for every terrain cell)

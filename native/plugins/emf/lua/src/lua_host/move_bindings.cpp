@@ -63,7 +63,7 @@ void move_cb_body(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
     const std::unique_ptr<MoveSlot> slot(static_cast<MoveSlot*>(user));
     Script* s = slot->host->find(slot->id);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     bool mine = false;  // not after a drop (a pause or a reload)
     if (!slot->villager)
         mine = s->enemy_moves.erase(id) > 0;
@@ -90,10 +90,7 @@ void move_cb_body(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
 }
 
 void move_cb(EmfWorld* w, uint32_t id, uint32_t status, void* user) {
-    try {
-        move_cb_body(w, id, status, user);
-    } catch (...) {
-    }
+    run_callback([&] { move_cb_body(w, id, status, user); });
 }
 
 
@@ -192,7 +189,9 @@ int l_enemy_move_cancel(lua_State* L) {
     Script* s = script_of(L);
     const lua_Integer id = luaL_checkinteger(L, 1);
     const EmfApi* a = s->host->api;
-    lua_pushboolean(L, has_v40(a) && id > 0 && id <= 0xffffffff && a->enemy_move_cancel(static_cast<uint32_t>(id)));
+    const bool ok = has_v40(a) && id > 0 && id <= 0xffffffff && a->enemy_move_cancel(static_cast<uint32_t>(id));
+    if (!s->L) return 0;
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -304,6 +303,7 @@ int l_villager_move_cancel(lua_State* L) {
     // cancel from outside a server callback brings at the next step)
     if (id > 0 && id <= 0xffffffff && s->villager_holds.erase(static_cast<uint32_t>(id)))
         s->villager_moves.erase(static_cast<uint32_t>(id));
+    if (!s->L) return 0;
     lua_pushboolean(L, ok);
     return 1;
 }
