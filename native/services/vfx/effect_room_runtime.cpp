@@ -452,8 +452,8 @@ void verify_renderer(uintptr_t sys) {
         if (second_renderer) ++g_generation;
         gen = g_generation;
 
-        check_sounds = g_sound_written || g_committed_mod_sounds > 0;
-        check_curves = g_curve_written || g_committed_mod_curves > 0 || g_committed_mod_curve_bytes > 0;
+        check_sounds = g_sound_written;
+        check_curves = g_curve_written;
 
         target_sounds = g_target_sounds;
         game_sounds = g_game_sounds;
@@ -520,12 +520,14 @@ void verify_renderer(uintptr_t sys) {
                                         " B curve buffer; fell back to stock " + std::to_string(live_curve_bytes) + " B";
                 } else if (second_renderer) {
                     curve_retract_why = "recreated renderer VFX curve backing stayed at " + std::to_string(live_curves) +
-                                        " curves / " + std::to_string(live_curve_bytes) + " B (below staged " +
-                                        std::to_string(target_curves) + " / " + std::to_string(target_curve_bytes) + " B)";
+                                        " curves, " + std::to_string(live_curve_bytes) + " B (below staged " +
+                                        std::to_string(target_curves) + " curves, " +
+                                        std::to_string(target_curve_bytes) + " B)";
                 } else {
                     curve_retract_why = "live VFX curve backing verified at " + std::to_string(live_curves) +
-                                        " curves / " + std::to_string(live_curve_bytes) + " B (below staged " +
-                                        std::to_string(target_curves) + " / " + std::to_string(target_curve_bytes) + " B)";
+                                        " curves, " + std::to_string(live_curve_bytes) + " B (below staged " +
+                                        std::to_string(target_curves) + " curves, " +
+                                        std::to_string(target_curve_bytes) + " B)";
                 }
             }
             g_committed_curves = live_curves;
@@ -1051,7 +1053,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
         sp.foreign = sound_for;
         const SoundPlanResult plan = plan_sounds(sp);
 
-        if (req.mod_added_sounds > 0) {
+        if (plan.status != PlanStatus::Stock && req.mod_added_sounds > 0) {
             push_assets_sound_limit(api, owner, kStockSounds, req.game_sounds, gen, true);
         }
 
@@ -1143,7 +1145,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                         std::vector<KilnLimitContribution> contribs;
                         contribs.reserve(req.sound_contributors.size());
                         for (const Contributor& c : req.sound_contributors) {
-                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE});
+                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
                         }
                         KilnLimitPrepareRequest preq{};
                         preq.size = sizeof preq;
@@ -1254,7 +1256,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
         cp.foreign = curve_for;
         const CurvePlanResult plan = plan_curves(cp);
 
-        if (req.mod_added_curves > 0 || req.mod_added_curve_bytes > 0) {
+        if (plan.status != PlanStatus::Stock && (req.mod_added_curves > 0 || req.mod_added_curve_bytes > 0)) {
             push_assets_curve_limit(api, owner, kStockCurves, kStockCurveBytes, req.game_curves, req.game_curve_bytes,
                                     gen, true);
         }
@@ -1294,7 +1296,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                 case PlanStatus::UnknownArchive:
                     obs_flags |= KILN_LIMIT_OBSERVE_EXTERNAL_UNKNOWN;
                     readiness = KILN_CAPACITY_UNKNOWN_EXTERNAL;
-                    ans.curves_why = "game VFX curve baseline is unknown; refusing curve table/buffer extension";
+                    ans.curves_why = "game VFX curve baseline is unknown; refusing curve table and buffer extension";
                     break;
                 case PlanStatus::Foreign:
                     ans.curves_why = curve_off_why.empty() ? "foreign curve constructor operands detected" : curve_off_why;
@@ -1309,8 +1311,8 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                 default:
                     ans.curves_why = "VFX curve demand (" + std::to_string(plan.curves_demand) + " curves, " +
                                      std::to_string(plan.bytes_demand) + " B) exceeds maximum (" +
-                                     std::to_string(plan.eff_max_curves) + " / " + std::to_string(plan.eff_max_bytes) +
-                                     " B)";
+                                     std::to_string(plan.eff_max_curves) + " curves, " +
+                                     std::to_string(plan.eff_max_bytes) + " B)";
                     break;
             }
             if (lim) {
@@ -1329,7 +1331,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
             const bool c_active = key_is_active_writer(lim, kCurvesKey, &c_key_ok);
             const bool b_active = key_is_active_writer(lim, kCurveBytesKey, &b_key_ok);
             if (!c_key_ok || !b_key_ok) {
-                ans.curves_why = "vfx.curves / vfx.curve.bytes absent from kiln.internal.limits catalogue; staying at stock";
+                ans.curves_why = "vfx.curves or vfx.curve.bytes absent from kiln.internal.limits catalogue; staying at stock";
                 KV_W("vfx: %s", ans.curves_why.c_str());
             } else {
                 uint64_t old_c_ticket = 0, old_b_ticket = 0;
@@ -1368,7 +1370,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                         std::vector<KilnLimitContribution> contribs;
                         contribs.reserve(req.curve_contributors.size());
                         for (const Contributor& c : req.curve_contributors)
-                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE});
+                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
                         KilnLimitPrepareRequest preq{};
                         preq.size = sizeof preq;
                         preq.owner = owner;
@@ -1413,7 +1415,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                         std::vector<KilnLimitContribution> contribs;
                         contribs.reserve(req.curve_byte_contributors.size());
                         for (const Contributor& c : req.curve_byte_contributors)
-                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE});
+                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
                         KilnLimitPrepareRequest preq{};
                         preq.size = sizeof preq;
                         preq.flags = KILN_LIMIT_PREPARE_BYTE_HEAP;

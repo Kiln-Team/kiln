@@ -13,7 +13,6 @@
 // - Coexistence: expand (2048->4096) + data_store (512 KiB) + mesh_room (17 MiB) + effect_room all sharing
 //   GpuBufferCreate, OffsetAllocatorInit, and VfxInitResources simultaneously with ZERO cross-caller interference!
 #include "effect_room_runtime.h"
-#include "data_store_hook.h"
 #include "mesh_room_runtime.h"
 
 #include <cstdarg>
@@ -166,6 +165,7 @@ struct World {
     bool expose_limits = true;
     bool simulate_active_writer = false;
     bool fail_active_commit = false;
+    std::set<std::string> refuse_prepare_keys;
     uint64_t next_shim_ticket = 100;
     std::set<uint64_t> active_shim_tickets;
     std::set<uint64_t> committed_shim_tickets;
@@ -420,6 +420,13 @@ void wire_tables() {
     g_limits.prepare = [](const KilnLimitPrepareRequest* r, KilnLimitPrepareReply* o) -> KilnResult {
         const std::string ks = s_of(r->key);
         if (w.simulate_active_writer && (ks == "vfx.sounds" || ks == "vfx.curves" || ks == "vfx.curve.bytes")) {
+            if (w.refuse_prepare_keys.count(ks)) {
+                o->admitted = 0;
+                o->ticket = 0;
+                o->proposed_capacity = r->stock_capacity;
+                std::snprintf(o->reason, sizeof o->reason, "policy refused %s", ks.c_str());
+                return KILN_OK;
+            }
             kiln::limits_util::SizePolicy pol{};
             pol.stock = r->stock_capacity;
             pol.floor = r->floor_capacity;
@@ -632,8 +639,9 @@ void test_clean_and_exact_fit_zero_touch() {
     clean.game_curve_bytes = 2048;
     auto a0 = request_room(clean);
     check(a0.sounds_ok && !a0.sounds_expanded && a0.curves_ok && !a0.curves_expanded && !a0.curve_bytes_expanded &&
-              w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0,
-          "clean game: zero patches, zero hooks, stock capacities");
+              w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0 &&
+              w.sound_assets_limits.empty() && w.curve_assets_limits.empty(),
+          "clean game: zero patches, zero hooks, zero kiln.assets pushes, stock capacities");
 
     RoomRequest fit = clean;
     fit.mod_added_sounds = 10;     // 6 + 10 = 16
@@ -641,8 +649,9 @@ void test_clean_and_exact_fit_zero_touch() {
     fit.mod_added_curve_bytes = 6144;  // 2048 + 6144 = 8192
     auto a1 = request_room(fit);
     check(a1.sounds_ok && !a1.sounds_expanded && a1.curves_ok && !a1.curves_expanded && !a1.curve_bytes_expanded &&
-              w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0,
-          "exact fit (16 sounds, 16 curves, 8192 B): zero patches, zero hooks");
+              w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0 &&
+              w.sound_assets_limits.empty() && w.curve_assets_limits.empty(),
+          "exact fit (16 sounds, 16 curves, 8192 B): zero patches, zero hooks, zero kiln.assets pushes");
 }
 
 void test_sound_only_and_curve_only_and_unrolled_init() {
@@ -667,6 +676,24 @@ void test_sound_only_and_curve_only_and_unrolled_init() {
     check(w.engine->get_room(KilnStr{"vfx.sounds", 10}, KILN_CAPACITY_NO_WORLD_KIND, &cap) == KILN_OK &&
               cap.capacity == 24 && cap.readiness == KILN_CAPACITY_VALID,
           "core limits engine reports live vfx.sounds == 24");
+
+    // 1b. Sound-only growth WITH a stock-fitting mod curve (1 curve, 64 B) must NOT falsely retract the curve!
+    fresh();
+    start_runtime();
+    RoomRequest sc_mix{};
+    sc_mix.game_sounds = 6;
+    sc_mix.mod_added_sounds = 11;
+    sc_mix.game_curves = 8;
+    sc_mix.mod_added_curves = 1;
+    sc_mix.game_curve_bytes = 2048;
+    sc_mix.mod_added_curve_bytes = 64;
+    auto amix = request_room(sc_mix);
+    check(amix.sounds_ok && amix.sounds_expanded && amix.curves_ok && !amix.curves_expanded &&
+              !amix.curve_bytes_expanded && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 1,
+          "sound growth + stock-fitting curve installs only init hook and patches only sounds");
+    run_renderer(kSysBase);
+    check(w.sound_retracts.empty() && w.curve_retracts.empty() && active_state().committed_sounds == 20,
+          "sound growth + stock-fitting curve never falsely retracts stock-fitting curve");
 
     // 2. Curve-only growth at 65 curves (>64 -> 2 pending words): records 16..N-1 MUST be zeroed by OA hook!
     fresh();
@@ -903,9 +930,35 @@ void test_missing_limits_foreign_forget_and_write_fail() {
     req.mod_added_sounds = 20;
     req.game_curves = 8;
     req.mod_added_curves = 20;
+    req.game_curve_bytes = 2048;
+    req.mod_added_curve_bytes = 12000;
     auto am = request_room(req);
     check(!am.sounds_ok && !am.curves_ok && w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0,
           "missing limits service keeps stock with zero patches and zero hooks");
+
+    // kiln.internal.limits prepare() refuses vfx.sounds AND vfx.curves -> zero patches, zero hooks!
+    fresh();
+    w.simulate_active_writer = true;
+    w.refuse_prepare_keys = {"vfx.sounds", "vfx.curves"};
+    start_runtime();
+    auto ar1 = request_room(req);
+    check(!ar1.sounds_ok && !ar1.curves_ok && ar1.sounds_capacity == kStockSounds &&
+              ar1.curves_capacity == kStockCurves && ar1.curve_bytes_capacity == kStockCurveBytes &&
+              w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0 &&
+              w.active_shim_tickets.empty(),
+          "kiln.internal.limits prepare() refusal on sounds & curves leaves stock with zero patches, hooks, or tickets");
+
+    // Partial refusal: vfx.curves prepare() admitted, vfx.curve.bytes prepare() refused -> cancels curves ticket,
+    // writes zero curve patches and installs zero curve hooks (while independent vfx.sounds still succeeds)!
+    fresh();
+    w.simulate_active_writer = true;
+    w.refuse_prepare_keys = {"vfx.curve.bytes"};
+    start_runtime();
+    auto ar2 = request_room(req);
+    check(ar2.sounds_ok && ar2.sounds_expanded && !ar2.curves_ok && ar2.curves_capacity == kStockCurves &&
+              ar2.curve_bytes_capacity == kStockCurveBytes && w.patches == 3 && w.gpu_hooks == 0 && w.oa_hooks == 0 &&
+              w.init_hooks == 1 && w.active_shim_tickets.size() == 1 && w.cancelled_shim_tickets.size() == 1,
+          "partial prepare() refusal on vfx.curve.bytes cancels sibling vfx.curves ticket and writes zero curve patches");
 
     // Foreign bytes -> untouched!
     fresh();

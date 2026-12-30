@@ -1959,6 +1959,8 @@ void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* laye
     uint32_t game_max_slack = 0;
     std::vector<Snapshot> ordered;
     std::unordered_map<Key, size_t, KeyHash> at;
+    bool need_measure = false;
+    const uintptr_t S = g_S.load();
     {
         StoreLock lock;
         drain_retired_locked();
@@ -1984,6 +1986,15 @@ void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* laye
                 ordered.push_back(Snapshot{it.key, payload_bytes, is_over, it.owner, std::move(mod), it.gen});
             }
         }
+        need_measure = S != 0 && !ordered.empty() && !g_curve_census.known;
+    }
+    if (need_measure) {
+        CurveCensus measured = measure_curves(S);
+        StoreLock lock;
+        if (!g_curve_census.known && measured.known) g_curve_census = std::move(measured);
+    }
+    {
+        StoreLock lock;
         if (g_curve_census.known) {
             game_bytes = g_curve_census.bytes;
             game_count = static_cast<uint32_t>(g_curve_census.sizes.size());
@@ -2055,6 +2066,8 @@ void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* laye
     std::vector<std::array<uint8_t, 16>> baseline;
     std::vector<VfxSnap> ordered;
     std::unordered_map<Key, size_t, KeyHash> at;
+    bool need_measure = false;
+    const uintptr_t S = g_S.load();
     {
         StoreLock lock;
         drain_retired_locked();
@@ -2078,6 +2091,15 @@ void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* laye
                 ordered.push_back(VfxSnap{it.key, is_over, it.owner, std::move(mod), it.gen, std::move(sounds)});
             }
         }
+        need_measure = S != 0 && !ordered.empty() && !g_sound_census.known;
+    }
+    if (need_measure) {
+        SoundCensus measured = measure_sounds(S);
+        StoreLock lock;
+        if (!g_sound_census.known && measured.known) g_sound_census = std::move(measured);
+    }
+    {
+        StoreLock lock;
         if (g_sound_census.known) {
             game_sound_count = static_cast<uint32_t>(g_sound_census.sounds.size());
             baseline = g_sound_census.sounds;

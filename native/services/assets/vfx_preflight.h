@@ -66,8 +66,9 @@ inline bool vfx_sound_guids(const uint8_t* data, size_t len, std::vector<std::ar
     if (!data || len < 0x64u) return false;
     int32_t rel = 0;
     uint32_t count = 0;
-    // kiln-game-value: kept: keen::VfxResource.sounds BlobArray at +0x5c (rel) / +0x60 (count), stride 20 B, GUID at +4
+    // kiln-game-value: kept: keen::VfxResource.sounds BlobArray rel at +0x5c
     std::memcpy(&rel, data + 0x5c, sizeof rel);
+    // kiln-game-value: kept: keen::VfxResource.sounds BlobArray count at +0x60
     std::memcpy(&count, data + 0x60, sizeof count);
     if (count == 0) return true;
     if (rel < 0 || count > 65536u) return false;

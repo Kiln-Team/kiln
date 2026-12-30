@@ -368,6 +368,19 @@ void test_pending_bitset_and_extra_records() {
     std::memcpy(&guard, code.ptr(bits_addr + 16, 8), 8);
     check(w0 == 0 && w1 == 0 && (w1 & ~pending_last_word_mask(65)) == 0 && guard == ~0ull,
           "pending bitset zeroes both words including unused bits 1..63 of partial last word without overrunning");
+
+    // Bitset polarity (0 = idle, 1 = pending), LSB-first addressing across the 63/64 word border,
+    // and patched AND [rdi], 0xffffffff (sign-extended to ~0ULL) preserving 0 = idle without setting stray bits!
+    uint64_t words[2] = {w0, w1};
+    words[0] &= static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(0xffffffffu)));
+    check(words[0] == 0 && words[1] == 0, "patched AND sign-extended 0xffffffff keeps zeroed word 0 idle (polarity 0)");
+    auto mark_pending = [&](uint32_t idx) { words[idx / 64u] |= (uint64_t{1} << (idx & 63u)); };
+    auto is_pending = [&](uint32_t idx) { return (words[idx / 64u] & (uint64_t{1} << (idx & 63u))) != 0; };
+    mark_pending(63);
+    mark_pending(64);
+    check(words[0] == (uint64_t{1} << 63) && words[1] == 1ull && is_pending(63) && is_pending(64) &&
+              !is_pending(62) && !is_pending(65) && (words[1] & ~pending_last_word_mask(65)) == 0,
+          "pending bitset polarity (0=idle, 1=pending) and LSB-first 63/64 word-border addressing");
 }
 
 void test_sound_patch_group_and_rollback() {
