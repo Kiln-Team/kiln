@@ -295,11 +295,11 @@ if (Visuals.Available && Visuals.BodyAvailable)
   slots since 0.2.0-dev.33.45). Hair and beard colour gradients apply in covered previews through `preview/Update`'s gradient
   tap since 0.2.0-dev.33.45 (using the preset or nearest game gradient; exact custom textures are still not synthesized).
   Body-part slots, placed parts, hidden regions, body shapes and strand-solved hair apply on the barber's, creator's,
-  inventory/character/tinting pages', and main-menu character list's figures (tinting and character list since
-  0.2.0-dev.33.45; [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local
-  `SetLocalPreview` rides `ResolveEquipmentVisuals` on the player's own pages. `Ui.CreateCharacterPreview`, the journal's
-  NPC directory and `Ui.CreateEntityPreview` keep the game's size and resting parts.
-  Not yet seen in a live client.
+  inventory/character/tinting pages', main-menu character list's, and `Ui.CreateCharacterPreview`'s figures (tinting,
+  character list and `Ui.CreateCharacterPreview` since 0.2.0-dev.33.45;
+  [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local `SetLocalPreview` rides
+  `ResolveEquipmentVisuals` on the player's own pages. The journal's NPC directory and `Ui.CreateEntityPreview` are left
+  untouched. Not yet seen in a live client.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`

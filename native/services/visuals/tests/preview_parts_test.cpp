@@ -538,8 +538,13 @@ void parts_in_mods_places() {
     p.update();
     CHECK(p.drawn_hide == 1u << kChest && p.drawn_blend == 4 && g_stage.last.hide == 0 && g_stage.last.blend == 0);
     const int steps = g_stage.steps;
-    p.update(kKiln);  // not the game's own preview
-    CHECK(g_stage.steps == steps && p.drawn_hide == 0);
+    // Local Ui.CreateCharacterPreview (caller outside the game image, carrying a valid Own mark) draws too!
+    p.update(kKiln);
+    CHECK(g_stage.steps == steps + 1 && p.drawn_hide == 1u << kChest);
+    // Ui.CreateEntityPreview (unmarked prefix filled outside the game) is ignored!
+    other.fill(kKiln, setup);
+    other.update(kKiln);
+    CHECK(g_stage.steps == steps + 1 && other.drawn_hide == 0);
     g_items[kGameItem + 5].model = 700;  // somebody else's figure in another preview
     other.fill(kJournal, setup);
     g_items[kGameItem + 5].model = 505;
@@ -556,10 +561,10 @@ void parts_in_mods_places() {
     p.update(kGame, false);  // the game empties the preview
     CHECK(!g_stage.scene && g_stage.drops == 2);
     p.update();
-    // Two concurrent game previews draw simultaneously without thrashing.
+    // Two concurrent Own previews (e.g. Inventory + local Ui.CreateCharacterPreview) draw simultaneously without thrashing.
     for (int i = 0; i < 4; ++i) {
         p.fill(kOwn, setup), other.fill(kOwn, setup);
-        p.update(), other.update();
+        p.update(), other.update(kKiln);
     }
     CHECK(g_stage.scenes.size() == 2 && p.drawn_hide == 1u << kChest && other.drawn_hide == 1u << kChest && g_stage.drops == 2);
     p.update(kGame, false);

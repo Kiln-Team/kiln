@@ -1430,8 +1430,11 @@ void figure() {
     steps(5);
     assert(as_the_game_has_it(world) && g_subs.size() == 3 && g_link);  // the layer in the world goes, this one stays
 
-    // not the game's own preview (UiCharacterPreview shows others), and one the game empties
+    // Local Ui.CreateCharacterPreview (caller outside the game image, but carrying a valid Own mark) gets the shape;
+    // Ui.CreateEntityPreview (unmarked, prefix filled outside the game) and emptied previews stay untouched.
     update(barber, kFromKiln);
+    assert(std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 2.f) < 1e-3f);
+    update(barber, kFromKiln, nullptr, kFromKiln);
     assert(as_the_game_has_it(barber.figure));
     bag.options[at_of("preview/options.valid")] = 0;
     update(bag);

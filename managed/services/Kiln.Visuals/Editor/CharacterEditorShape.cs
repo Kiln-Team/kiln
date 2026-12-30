@@ -33,7 +33,7 @@ internal static class CharacterEditorShape
     private static DrawnShape _sent = DrawnShape.Game;
     private static volatile HudScreen _hud;
     private static long _screen;
-    private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player, bool SameEditor) _seen;
+    private static (CharacterEditorMode Mode, HudScreen Hud, bool LocalPreview, uint Session, EntityId Player, bool SameEditor) _seen;
     private static volatile bool _watch;
     private static int _changed, _wanted;
     private static bool _warned;
@@ -107,12 +107,13 @@ internal static class CharacterEditorShape
     /// <summary>Each UI frame: another page, another world, another shape of the character's own.</summary>
     internal static void OnUiFrame(HudScreen hud, CharacterEditorMode mode)
     {
-        if (!_watch && Volatile.Read(ref _changed) == 0 && hud == _hud && mode == _seen.Mode) return;
+        var localPreview = CharacterEditorRuntime.Host.HasLocalPreview;
+        if (!_watch && Volatile.Read(ref _changed) == 0 && hud == _hud && mode == _seen.Mode && localPreview == _seen.LocalPreview) return;
         lock (Deciding)
         {
             var host = CharacterEditorRuntime.Host;
             var same = mode == CharacterEditorMode.None || CharacterEditorRuntime.SameEditor();
-            var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer, same);
+            var now = (mode, hud, host.HasLocalPreview, host.ClientWorldSession, host.LocalPlayer, same);
             if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen && (_sent.IsGame || host.PreviewShapeAvailable)) return;
             lock (Gate)
             {
@@ -154,7 +155,7 @@ internal static class CharacterEditorShape
     {
         if (!host.PreviewShapeAvailable) return DrawnShape.Game;
         var mode = CharacterEditorRuntime.CurrentMode();
-        if (mode == CharacterEditorMode.None && !ShowsOwnFigure(_hud)) return DrawnShape.Game;
+        if (mode == CharacterEditorMode.None && !ShowsOwnFigure(_hud) && !host.HasLocalPreview) return DrawnShape.Game;
         if (Current is { } given) return DrawnShape.Of(given);
         if (mode != CharacterEditorMode.None && CharacterEditorRuntime.PreviewedShape() is { } drafted) return DrawnShape.Of(drafted);
         return mode == CharacterEditorMode.Creation ? DrawnShape.Game : host.OwnDrawnShape;

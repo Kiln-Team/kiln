@@ -44,6 +44,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         }
         public DrawnBodyColors BodyColors { get; set; } = DrawnBodyColors.None;
         public DrawnBodyColors BodyColorsOf(EntityId character) => character == LocalPlayer ? BodyColors : DrawnBodyColors.None;
+        public bool HasLocalPreview { get; set; }
         public bool SelectionSlotsAvailable { get; set; }
         public ulong SelectionSlotsGen;
         public ushort SelectedMenuSlot = ushort.MaxValue;

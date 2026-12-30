@@ -909,11 +909,11 @@ the figure's records gets a registry with a copy of the preset record in it, the
 copy of the setup. The game's own objects are never written. The game picks models, fits and hidden slots as it always does.
 Where a model isn't loaded the call is made again without that item, and the model is asked for in the preview's update.
 The eyebrows' record, which the game leaves empty, is written after the call. Parts in mods' places and hidden regions are
-drawn after the update by the code of the world (`body_places.cpp`, `preview_step`) on each preview's own scene and pose.
-Whose figure it is, is told by the mark in the records ([bone-layer.md](bone-layer.md#the-character-preview);
-`preview_subject.cpp`, shared with the body shape and strand figure): `Own` (inventory and item tinting), `Barber`,
-`Creator(slot)`, and `Selection(slot)` (main menu character list). Filled records are keyed by subject so
-`ui/CharacterSelectionPreviews`'s per-slot loop never overwrites another slot. For `Selection` slots and Item Tinting
+drawn after the update by the code of the world (`body_places.cpp`, `preview_step`) on each preview's own scene and pose
+(keyed per preview instance so inventory and `Ui.CreateCharacterPreview` coexist). Whose figure it is, is told by the mark
+in the records ([bone-layer.md](bone-layer.md#the-character-preview); `preview_subject.cpp`, shared with the body shape
+and strand figure): `Own` (inventory, item tinting, and local `Ui.CreateCharacterPreview`), `Barber`, `Creator(slot)`, and
+`Selection(slot)` (main menu character list). Filled records are keyed by subject so `ui/CharacterSelectionPreviews`'s per-slot loop never overwrites another slot. For `Selection` slots and Item Tinting
 (which does not call `ResolveEquipmentVisuals`), body tints (skin, eyebrow, eye) are written after `AppearancePrefix`
 without touching armour dyes, and `preview/HairGradientTap` applies `Visuals` / selection hair and beard gradient preset
 overrides. The links are in only while a figure wears something of a mod's, and until it is off again.

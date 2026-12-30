@@ -1431,8 +1431,9 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.removes == old_removes && g_scene1.poses.releases == old_releases);
     CHECK(g_models_mgr.total_refs() == 0);
 
-    // 8b. Item tinting (mode == NONE, kTintingRet) and main-menu Selection slots (mode == NONE, kCreatorRet) receive
-    //     strand-solved companions and reset cleanly when switching slots.
+    // 8b. Item tinting (mode == NONE, kTintingRet), main-menu Selection slots (mode == NONE, kCreatorRet), and local
+    //     Ui.CreateCharacterPreview (kLocalRet + kExternalCaller) all receive strand-solved companions; unmarked
+    //     Ui.CreateEntityPreview (kExternalCaller prefix + kExternalCaller update) keeps rest model!
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
     pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0);
     pv.run_update(t += dt, dt);
@@ -1448,8 +1449,16 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.poses.releases > rel_before_sel_switch);
     pv.run_update(t += dt, dt);
     CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
-    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0, /*valid=*/false);
-    pv.run_update(0, 0);
+    // Local Ui.CreateCharacterPreview (Own mark + external caller) gets companions; unmarked external stays on rest.
+    pv.produce_prefix(kLocalRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt, kExternalCaller);
+    pv.run_update(t += dt, dt, kExternalCaller);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    pv.produce_prefix(kExternalCaller, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt, kExternalCaller);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
+    pv.produce_prefix(kLocalRet, 0, src_bytes, 5, 0.0f, 0, /*valid=*/false);
+    pv.run_update(0, 0, kExternalCaller);
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
 
     // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!

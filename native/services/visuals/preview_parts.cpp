@@ -447,8 +447,8 @@ void on_update(Update& ev) {
     d.grad_beard_tex = 0;
     d.grad_hair_id = 0;
     d.grad_beard_id = 0;
-    // Kiln's own previews (UiCharacterPreview) go through the same function with characters of their own.
-    if (!ev.preview || !ev.options || ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
+    if (!ev.preview || !ev.options) return;
+    const bool in_game = ev.caller() >= g_game_from && ev.caller() < g_game_to;
     const auto options = reinterpret_cast<uintptr_t>(ev.options);
     const auto* preview = static_cast<const uint8_t*>(ev.preview);
     uint8_t valid = 0;
@@ -464,11 +464,11 @@ void on_update(Update& ev) {
         it = g_shown.end();
         mine = false;
     }
-    ++g_updates;
+    if (in_game) ++g_updates;
     const bool on = g_on.load(std::memory_order_acquire);
     if (!valid || !on) {  // the game empties the preview, or nothing is worn any more
         if (mine) take_off_locked(preview, scene);
-        if (!on) {
+        if (in_game && !on) {
             std::vector<const uint8_t*> stale;
             for (const auto& [pv, entry] : g_shown)
                 if (g_updates - entry.seen >= kQuiet) stale.push_back(pv);
@@ -491,6 +491,12 @@ void on_update(Update& ev) {
     const bool subject = kpw::shows(d.options, &sub, &state, &fault);
     if (fault) {
         fail("reading the preview subject marker faulted");
+        return;
+    }
+    // Accept all game previews, and local Ui.CreateCharacterPreview (caller outside game image carrying a valid Own mark).
+    // Ui.CreateEntityPreview calls AppearancePrefix from kiln.ui so it is unmarked and ignored here.
+    if (!in_game && (!subject || sub.kind != kpw::Kind::Own)) {
+        if (mine) take_off_locked(preview, scene);
         return;
     }
 

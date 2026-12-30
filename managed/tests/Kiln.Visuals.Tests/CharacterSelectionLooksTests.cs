@@ -414,4 +414,31 @@ public sealed class CharacterSelectionLooksTests : IDisposable
         DrawnLookCache.ResetForTests(_cachePath);
         Assert.Null(DrawnLookCache.TryGet(charId));
     }
+
+    [Fact]
+    public void Local_UiCharacterPreview_arms_shape_and_parts_while_hud_is_closed()
+    {
+        _host.ClientWorldSession = 1;
+        _host.LocalPlayer = new EntityId(10);
+        _host.OwnShape = BodyShape.Uniform(1.22f);
+        _host.Worn = new(new Dictionary<uint, uint> { [(uint)VisualSlot.BodyHead] = ModHead }, null);
+        CharacterEditorParts.WornMayHaveChanged(any: true);
+
+        // HUD closed, no local preview -> neither shape nor parts armed.
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Empty(_host.PreviewShapes);
+        Assert.Empty(_host.PreviewParts);
+
+        // Open local UiCharacterPreview while HUD stays closed -> both arm Own!
+        _host.HasLocalPreview = true;
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Equal(1.22f, Assert.Single(_host.PreviewShapes).Height);
+        Assert.Equal(new EntityId(10), Assert.Single(_host.PreviewParts).Own);
+
+        // Dispose local UiCharacterPreview -> both disarm cleanly!
+        _host.HasLocalPreview = false;
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.True(_host.PreviewShapes[^1].IsGame);
+        Assert.True(_host.PreviewParts[^1].IsGame);
+    }
 }

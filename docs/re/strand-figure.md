@@ -34,10 +34,10 @@ clients (`26430625`, `27054636`, `27063612`, `27093864`, `27234833`, `27410447`)
   histories). World and figure never share solver state, and preview figures never query the world's entity clip/turn
   table (`kop::build_for_entity`).
 - Subject identity uses `preview_subject.cpp` (`kpw::User::kStrands` on `preview/AppearancePrefix`):
-  - Marked figures of the player's own equipment (`Own`: inventory and item tinting), the barber (`Barber`), the active
-    character creator slot (`Creator(slot)`), and main menu character selection slots (`Selection(slot)`) are animated;
-    unmarked figures (Journal NPC directory & questlog) and non-game callers (`Ui.CreateCharacterPreview`,
-    `Ui.CreateEntityPreview`) keep their resting models.
+  - Marked figures of the player's own equipment (`Own`: inventory, item tinting, and local `Ui.CreateCharacterPreview`),
+    the barber (`Barber`), the active character creator slot (`Creator(slot)`), and main menu character selection slots
+    (`Selection(slot)`) are animated; unmarked figures (Journal NPC directory & questlog, `Ui.CreateEntityPreview`) keep
+    their resting models.
   - Solver state resets cleanly from rest whenever any of `(preview, scene, renderer, models_mgr, subject kind/slot,
     link round, preview_parts figure revision, placed-parts list sequence, base pose, set revision, body bit 0)`
     changes.

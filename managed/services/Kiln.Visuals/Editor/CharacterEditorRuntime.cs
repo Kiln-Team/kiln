@@ -29,6 +29,8 @@ internal interface ICharacterEditorHost
     WornParts PartsOf(EntityId character);
     /// <summary>Body tints and hair/beard gradient presets drawn on a character of this client's world.</summary>
     DrawnBodyColors BodyColorsOf(EntityId character) => DrawnBodyColors.None;
+    /// <summary>True while any mod holds an open local <see cref="UiCharacterPreview"/>.</summary>
+    bool HasLocalPreview => false;
     /// <summary>True when native main-menu character-selection slot discovery is available.</summary>
     bool SelectionSlotsAvailable => false;
     /// <summary>Reads the currently observed main-menu character-selection save slots.</summary>
@@ -141,6 +143,7 @@ internal static unsafe class CharacterEditorRuntime
             return items.Count == 0 && draw is null ? WornParts.None : new(items, draw);
         }
         public DrawnBodyColors BodyColorsOf(EntityId character) => VisualsRuntime.BodyColorsOn(character);
+        public bool HasLocalPreview => UiCharacterPreview.HasLiveLocal;
         public bool SelectionSlotsAvailable => CharacterEditorNative.SlotsTable != null;
         private ulong _cachedSlotsGen;
         private ushort _cachedSelectedSlot = ushort.MaxValue;

@@ -228,12 +228,14 @@ void on_update(Update& ev) {
     t_round = g_round.load();
     if (!g_on.load(std::memory_order_acquire) || !ev.preview) return;
     const auto* pv = static_cast<const uint8_t*>(ev.preview);
-    if (ev.options && !ev.cancelled() && ev.caller() >= g_game_from && ev.caller() < g_game_to) {
+    if (ev.options && !ev.cancelled()) {
+        const bool in_game = ev.caller() >= g_game_from && ev.caller() < g_game_to;
         uint8_t valid = 0;
         bool fault = !guarded([&] { valid = read<uint8_t>(static_cast<const uint8_t*>(ev.options) + g_at.valid); });
         KilnCharEditorState state;
         kpw::Subject sub{};
-        if (!fault && valid && kpw::shows(ev.options, &sub, &state, &fault)) {
+        // Accept all valid subjects from the game's own code, and valid current-round Own marks from Kiln's local UiCharacterPreview.
+        if (!fault && valid && kpw::shows(ev.options, &sub, &state, &fault) && (in_game || sub.kind == kpw::Kind::Own)) {
             std::shared_ptr<const Layer> shape;
             {
                 std::lock_guard lock(g_mu);

@@ -591,13 +591,15 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
                 disable_figure(KILN_CAP_REASON_FAULTED, "reading the preview subject marker faulted");
                 effective_enabled = false;
                 marked = false;
-            } else if (shown && in_game) {
+            } else if (shown && (in_game || sub.kind == kpw::Kind::Own)) {
+                // Accept game previews and local Ui.CreateCharacterPreview (caller outside game image with valid Own mark).
+                // Ui.CreateEntityPreview is unmarked and skipped without touching FigureManager.
                 marked = true;
                 meta = kpp::parts_meta(sub, state);
             }
         }
     }
-    if (!in_game) {
+    if (!in_game && !marked) {
         std::lock_guard lock(g_fig_mu);
         if (!g_figures.count(preview_addr)) return;
     }

@@ -156,15 +156,17 @@ measured client.
   and `0x84ef75` (the fifth caller, `0x463860`, fills the Journal's NPC-only directory and stays unmarked). Every slot in
   the selection list is marked with its `u16` slot number (the active creator slot as `Creator`, other slots as `Selection`);
   the character editor service supplies the active mode/slot and the PreGame slot table (`[pregame+0x140]` → `SaveSystem*`).
-  `Ui.CreateCharacterPreview` and `Ui.CreateEntityPreview` call `preview/Update` from outside the game image and stay
-  excluded here.
+  Local `Ui.CreateCharacterPreview` copies the marked `0x840`-byte local records verbatim and passes them to `preview/Update`,
+  so `preview_shape` accepts valid current-round `Own` marks from outside the game image while `Ui.CreateEntityPreview`
+  (which calls `AppearancePrefix` from `kiln.ui`, unmarked) stays untouched.
 - A source marker travels with the transient 0x840-byte copy of the records. The producer walks 24 records at stride
   0x58 with RSI at +0x50. Its last field is the single byte at +0x54 (`0x1250da2`). Update walks the copy with R15 at
   this flag (`0x24709f`, `0x2473a5`, `0x2474be`, `0x247518`). Kiln uses padding at +0x56 and +0x57 of the first six
   records for the subject kind (`Own`, `Barber`, `Creator`, `Selection`), slot, link generation and signature. It erases an
-  old marker on reuse by another producer. The marker never enters CharacterSetup or a save. Per-preview mesh tracking
-  keeps each preview's pose isolated; a missing marker, an unsized slot, another subject or an empty preview drops that
-  preview's thickness before the game can reuse the pose. A new generation ignores an update still in progress.
+  old marker on reuse by another producer. The marker never enters CharacterSetup or a save. Per-preview mesh tracking lets
+  inventory and `Ui.CreateCharacterPreview` hold independent poses at once; a missing marker, an unsized slot, another
+  subject or an empty preview drops that preview's thickness before the game can reuse the pose. A new generation ignores an
+  update still in progress.
 - The links are in only while there is a shape (active or selection slot). The one that marks the records stays while a
   mod's body parts or strands use it too ([building.md](building.md) 3.2.5).
 - Not done: camera auto-framing (main menu and inventory camera presets stay fixed).
