@@ -404,7 +404,7 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
         std::memcpy(&graph, color_handle, sizeof graph);
         VkImageView scene = VK_NULL_HANDLE;
         kfaces::DepthFrame df;
-        const bool matched = graph == f->graph && read_frame(inputs, scene_handle, &scene, &df, &why) &&
+        const bool matched = graph == f->graph && read_frame(inputs, kfaces::upscaler_on(mode), scene_handle, &scene, &df, &why) &&
                              df.render_w == rec.color.render_w && df.render_h == rec.color.render_h;
         if (graph == f->graph) pictures.begin(*f, inputs, rec.color, graph, matched);
         rec.pictures.frame = f->number;
