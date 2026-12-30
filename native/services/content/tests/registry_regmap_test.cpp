@@ -358,8 +358,18 @@ int main(int argc, char** argv) {
         namespace fs = std::filesystem;
         const fs::path dir = fs::path(argv[3]) / "regmap-bad-record";
         fs::remove_all(dir);
-        fs::create_directories(dir);
-        fs::copy(fs::path(argv[1]) / "common", dir / "common", fs::copy_options::recursive);
+        fs::create_directories(dir / "common");
+        const fs::path src_common = fs::path(argv[1]) / "common";
+        for (const auto& entry : fs::recursive_directory_iterator(src_common)) {
+            const fs::path dst = dir / "common" / fs::relative(entry.path(), src_common);
+            if (entry.is_directory()) {
+                fs::create_directories(dst);
+            } else if (entry.is_regular_file()) {
+                fs::create_directories(dst.parent_path());
+                fs::copy_file(entry.path(), dst, fs::copy_options::overwrite_existing);
+                fs::permissions(dst, fs::perms::owner_write, fs::perm_options::add);
+            }
+        }
         const std::string exe = "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427";
         std::ifstream in(fs::path(argv[1]) / "server" / (exe + ".json"));
         const map::json good = map::json::parse(in);

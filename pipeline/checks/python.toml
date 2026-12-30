@@ -224,7 +224,7 @@ why      = "reading and writing the game's content files: {name}"
 [check.py-labbot]
 discover = ["tools/labbot/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
-src      = ["tools/labbot/**", "tools/nettest/**"]
+src      = ["tools/labbot/**", "tools/nettest/**", "tools/kfc/**", "tools/pipe/lab/**", "labs/assets.file-blobs/scenario.toml"]
 tier     = "full"
 class    = "pure"
 limit_s  = 900
@@ -337,6 +337,7 @@ why      = "comparing registries of two versions: {name}"
 [check.py-registrygen]
 discover = ["tools/registrygen/tests/test_*.py"]
 run      = "pipeline/run/python-test.py {path}"
+deps     = ["fetch-last-source"]
 src      = ["tools/registrygen/**", "tools/bootsnap/**", "tools/impact/**", "tools/kfc/**", "docs/kiln/modding/**", "docs/re/*",
             "managed/**", "native/core/**", "native/services/content/**", "regmap/**", "schema/**", "sigdb/**", "tools/check.sh", "tools/sigport/*.py",
             "native/third_party/nlohmann/**", "tools/release/lib/*.py"]

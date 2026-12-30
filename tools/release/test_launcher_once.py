@@ -129,7 +129,8 @@ class ReleaseSh(Scratch):
         script = "\n".join(["set -euo pipefail", "note() { echo \"note: $*\"; }", "quiet() { \"$@\"; }", "linux() { bash \"$@\"; }",
                             "resources() { echo '{}'; }", "runtime_zip=none version=1.2.3 notices=n", "lib=lib direct=()",   # 1.0's runtime pin, in front of a direct build
                             "python3() { echo \"checked: $*\"; }",   # release.py's check of the built pages
-                            f"src={self.src} lin_program={kept}", part])
+                            "site_check() { :; }", "site_pages() { echo \"$1\"; }", "site_check_beside() { :; }",
+                            f"src={self.src} lin={self.bundles} lin_program={kept}", part])
         r = subprocess.run(["bash", "-c", script], env={**self.env, **env}, capture_output=True, text=True, timeout=60)
         self.assertEqual(0, r.returncode, r.stderr)
         return r.stdout

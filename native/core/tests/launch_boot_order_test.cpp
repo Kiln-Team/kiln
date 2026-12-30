@@ -273,6 +273,9 @@ inline bool check_overlay(const std::filesystem::path&, const std::filesystem::p
 namespace hooks {
 void add_map_extension(void (*)()) {}
 bool serve_early() { calls.push_back("early hooks"); return true; }
+namespace chain {
+void set_own_owner(bool (*)(KilnOwner)) {}
+}  // namespace chain
 }  // namespace hooks
 namespace compat {
 void init() {}
@@ -331,6 +334,7 @@ void freeze_at_boot(uint32_t, bool verified, const std::string& safe_idle) {
 }  // namespace launch
 
 namespace {
+bool service_owner(KilnOwner) { return false; }
 #include "launch_boot_chain.inc"
 #include "launch_boot_order.inc"
 #include "launch_boot_unwatched.inc"

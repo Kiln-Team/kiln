@@ -432,7 +432,7 @@ run_checks() {
     check "sdk/kiln finds and verifies its library-check companion (in sdk/ and unpacked from kiln-library-check-$version.zip)" check_library_check
   fi
   check "sdk/kiln-mcp-data loads in kiln mcp and answers kiln_api ActionSpeed and kiln_versions (no network)" check_mcp_bundle
-  check "kiln cooks a made-up game with the cook tools it carries (no checkout), soundcook's helper included" check_cook_shipped
+  check "kiln cooks a made-up game with the tools it carries, including soundcook, and its compiled helper matches Python for models with several looks" check_cook_shipped
   check "server pack: only the server components, the runtime's files, no .exe, rebuilt byte-identically; systemd units" \
     check_server_pack
   # every Linux ELF (the AppImage's own files, the deb's, the rpm's, kilnctl, kiln) must run on glibc $glibc_max: the
