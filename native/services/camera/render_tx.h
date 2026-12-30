@@ -243,7 +243,9 @@ private:
         KilnCameraLease lease = 0;
         uint32_t follow = 0, mode = 0;  // the profile's target and rotation mode (the heading's memory goes with them)
         HeadingMemory heading;
-        int64_t commit_ns = 0;  // its first frame
+        int64_t commit_ns = 0;  // its first frame (glides: the frame before it)
+        bool glides = false;    // a Preserve update that interrupts a FIXED_WORLD follow view's blend: its own is even, not eased
+        uint32_t blend_in_ms = 0;
         View from, from_aim;    // blend-in origin, and what of it the player aims by (Output)
         Hold from_hold;         //   and the target it moves along with
         double from_held = 0;   //   and how much nearer than asked rock held it (metres)
@@ -345,6 +347,7 @@ private:
     Run run_active_, run_staged_;
     uint32_t last_epoch_ = 0;
     View last_out_, last_aim_;      // the last frame's Output.view and .aim
+    int64_t last_frame_ns_ = 0;     // when that was drawn
     Hold last_hold_;                // the target last_out_ was drawn for, and where it was then
     double last_held_ = 0;          // how much nearer than asked rock held it
     bool last_opened_ = false;      // its lens was opened by the target's speed
