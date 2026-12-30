@@ -128,6 +128,11 @@ test("Deck controls start both players and the description limits repeated embed
   const viewer = page.locator('[data-deck-dialog="browse-picture"]');
   const play = viewer.getByRole("button", { name: "Play clip" });
   await expect(play).toBeFocused();
+  // with focus it stays over the clip's corner
+  await expect.poll(async () => {
+    const [a, b] = [await play.boundingBox(), await viewer.locator("video").boundingBox()];
+    return a && b && [Math.round(a.x - b.x), Math.round(a.y - b.y)];
+  }).toEqual([8, 8]);
   await expect(viewer.locator("video")).toBeInViewport();
   await press(page, "a");
   await expect.poll(() => viewer.locator("video").evaluate((el: HTMLVideoElement) => el.videoWidth)).toBe(96);
@@ -146,10 +151,10 @@ test("on the Deck a clip plays by itself and its button pauses it", async ({ pag
   const player = page.locator(".deck-bw-text video");
   await player.scrollIntoViewIfNeeded();
   await expect.poll(() => player.evaluate(state)).toEqual(running);
-  const button = page.getByRole("button", { name: "Pause clip" });
-  await button.focus();
+  const text = page.locator(".deck-bw-text"); // (the hint bar names the same action)
+  await text.getByRole("button", { name: "Pause clip" }).focus();
   await press(page, "a");
-  await expect(page.getByRole("button", { name: "Play clip" })).toBeVisible();
+  await expect(text.getByRole("button", { name: "Play clip" })).toBeVisible();
   await page.waitForTimeout(400);
   expect(await player.evaluate((el: HTMLVideoElement) => el.paused)).toBe(true);
   expect(left).toEqual([]);
