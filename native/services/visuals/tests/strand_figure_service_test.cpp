@@ -1422,21 +1422,11 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.poses.release_with_links == 0 && g_models_mgr.total_refs() == 0);
     CHECK(g_func_subs.empty() && g_tap_subs.empty());
     CHECK(g_own_api->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
-    // Losing the pose store between BEFORE and AFTER must never look like a missing graph
-    // on the old scene. Only the still-live model manager can be called.
-    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
-    pv.run_update(t += dt, dt);
-    pv.run_update(t += dt, dt);
-    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
-    const int old_removes = g_scene1.removes, old_releases = g_scene1.poses.releases;
-    pv.run_update(t += dt, dt, kGameCaller, 0, true);
-    CHECK(g_scene1.removes == old_removes && g_scene1.poses.releases == old_releases);
-    CHECK(g_models_mgr.total_refs() == 0);
-
     // 8b. Item tinting (mode == NONE, kTintingRet), main-menu Selection slots (mode == NONE, kCreatorRet), and local
     //     Ui.CreateCharacterPreview (kLocalRet + kExternalCaller) all receive strand-solved companions; unmarked
     //     Ui.CreateEntityPreview (kExternalCaller prefix + kExternalCaller update) keeps rest model!
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
     pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0);
     pv.run_update(t += dt, dt);
     pv.run_update(t += dt, dt);
@@ -1461,7 +1451,21 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
     pv.produce_prefix(kLocalRet, 0, src_bytes, 5, 0.0f, 0, /*valid=*/false);
     pv.run_update(0, 0, kExternalCaller);
+    CHECK(g_scene1.live_inst_count() == 0 && g_models_mgr.total_refs() == 0);
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
+
+    // Destroy the scene only after the live preview cases. A lost store deliberately leaves its old
+    // instances untouched, so a lookup in that scene would also find a previous subject's companion.
+    // Losing the pose store between BEFORE and AFTER must never look like a missing graph
+    // on the old scene. Only the still-live model manager can be called.
+    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    const int old_removes = g_scene1.removes, old_releases = g_scene1.poses.releases;
+    pv.run_update(t += dt, dt, kGameCaller, 0, true);
+    CHECK(g_scene1.removes == old_removes && g_scene1.poses.releases == old_releases);
+    CHECK(g_models_mgr.total_refs() == 0);
 
     // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!
     CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof(KilnOwnBonesFile)) == KILN_OK);
