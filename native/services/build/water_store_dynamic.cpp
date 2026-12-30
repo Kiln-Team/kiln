@@ -533,6 +533,7 @@ void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
         return;
     const ClientWaterFull what = client_water_full(std::string_view(text.ptr, text.len));
     if (what == ClientWaterFull::None) return;
+    if (what == ClientWaterFull::Queue) watch_limits_water_refused();
     say_display_note(display_full_note(what, g_display_growth.load(std::memory_order_acquire),
                                        g_display_reserve.load(std::memory_order_acquire)));
 }

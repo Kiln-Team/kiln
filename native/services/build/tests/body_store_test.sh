@@ -16,7 +16,8 @@ sed -n -e '/^constexpr uint64_t kFullLogIntervalMs/,/^\/\/ ---- install:/ { /^bo
     -e '/^void\* body_store_alloc(/,/^}/p' -e '/^void body_store_free(/,/^}/p' \
     -e '/^BodyStoreNotes body_store_closing(/,/^}/p' "$here/../body_store.cpp" > "$out/body_store_hooks.inc"
 # Exercise the actual registry and routing decisions, substituting probes for the individual engines.
-sed -n -e '/^InstanceSlot\* pin_slot(/,/^}/p' -e '/^StoreAttach attach_store(/,/^}/p' \
+sed -n -e '/^InstanceSlot\* pin_slot(/,/^}/p' -e '/^StoreAttach attach_slot(/,/^}/p' \
+    -e '/^StoreAttach attach_store(/,/^}/p' \
     -e '/^void\* KILN_VSTORE_VCALL kiln_dyn_tlsf_alloc(/,/return body_store_alloc/{p; /return body_store_alloc/a\
     return route(*st, self, st->kind); }
     }' -e '/^void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(/,/return body_store_free/{p; /return body_store_free/a\

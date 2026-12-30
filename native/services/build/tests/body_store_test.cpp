@@ -355,6 +355,7 @@ void* body_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint8
 void body_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Bodies); }
 void* water_store_alloc(InstanceSlot& st, void* a, size_t, size_t, uint8_t, uint8_t) { return route(st, a, StoreKind::Water); }
 void water_store_free(InstanceSlot& st, void* a, void*, uint8_t) { route(st, a, StoreKind::Water); }
+void report_open_stores(bool = false) noexcept {}
 #include "body_store_dispatch.inc"
 
 void test_registry() {

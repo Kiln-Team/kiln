@@ -29,6 +29,7 @@
 #include <string_view>
 #include <vector>
 
+#include "../limits_watch.h"
 #include "game_functions/common.g.h"
 #if defined(_WIN32)
 #include "game_functions_host.h"
@@ -271,6 +272,8 @@ struct Env {
     bool (*map_world)(uint64_t* session, bool* live) = nullptr;
     // Verify a large map detail table without walking or allocating a buffer for its contents.
     bool (*map_readable_span)(uintptr_t start, size_t bytes) = nullptr;
+    // Where a table that is only counted reports (limits_watch.h); false: nowhere.
+    bool (*limits_host)(limits::WatchHost* out) = nullptr;
 };
 const KilnUiTintsApi* tints_table();
 const KilnUiChestApi* chest_table();

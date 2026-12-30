@@ -217,6 +217,7 @@ struct GameSnapshotUpdater {
 #include "compass.h"
 #include "compass_control.h"
 #include "glue.h"
+#include "map_display_watch.h"
 #include "map_hits.h"
 #include "map_list.h"
 #include "marker_kinds.h"
@@ -1468,6 +1469,59 @@ KilnEntity local_player() {
     return g_client->state(&st) == KILN_OK && (st.flags & KILN_CLIENT_LOCAL_PLAYER) ? st.local_player : 0;
 }
 
+// ---- how full the map's icon lists get (LIMITS.md row 128): only counted, at most once a second ---------------------------
+
+displaywatch::Layout g_display;
+kiln::limits::EverySecond g_display_second;
+kiln::limits::Watch g_display_watch[displaywatch::kLists] = {
+    {"map.display.normal", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0,
+     {"the map", " icons", 1, nullptr, "Icons from mods may be missing until there is room again."}},
+    {"map.display.custom", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT},
+    {"map.display.labels", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT},
+    {"map.display.special", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT},
+};
+
+bool guarded_copy(void* out, uintptr_t at, size_t n) {
+    if (at < 0x10000) return false;
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(at), n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+kiln::limits::WatchHost display_host() {
+    return {kiln::limits::watch_api(g.api), g.owner, [](const char* line) { logf(KILN_LOG_WARN, "markers: %s", line); }};
+}
+
+void display_setup() {
+    if (!g.api->feature || !g.api->singleton || !g.api->feature(str("singletons"))) return;
+    g_display = displaywatch::layout([](const char* name) { return g.api->feature(str(name)); }, &constant);
+}
+
+// The end of a client Post: Kiln's icons are in the list. Never touches what post_map remembers or switches off.
+void count_display_lists(uint64_t epoch, bool admitted) {
+    if (!g_display.ok || !epoch || !g.api->world) return;
+    const uint64_t now = steady_ms();
+    if (!g_display_second.due(now)) return;
+    const uintptr_t w = g.api->world(KILN_WORLD_CLIENT);
+    const uintptr_t ui = w ? g.api->singleton(w, str("G38UiPlayData")) : 0;
+    if (!ui) return;
+    auto counts = displaywatch::read_lists(g_display, ui, &guarded_copy);
+    if (admitted) {
+        counts[0].kiln_used = g_appended.n;
+        if (counts[0].capacity && counts[0].used == counts[0].capacity)
+            counts[0].lost = static_cast<uint64_t>(std::count_if(g_adm.begin(), g_adm.end(), [](const Admitted& a) {
+                return a.reason[kSurfMap] == KILN_MARKER_MAP_CAPACITY;
+            }));
+    }
+    const kiln::limits::WatchHost host = display_host();
+    bool reported = false;
+    for (size_t i = 0; i < counts.size(); ++i)
+        reported = g_display_watch[i].note(host, static_cast<uint32_t>(epoch), counts[i], now, !reported) || reported;
+}
+
 }  // namespace
 
 void surfaces_ready() {
@@ -1486,6 +1540,7 @@ void surfaces_ready() {
     text_setup();
     color_setup();
     delete_setup();
+    display_setup();
     update_map_row();
     game_setup(steps_setup());
     pin_size_setup();
@@ -1513,6 +1568,8 @@ void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
     if (e.event == KILN_WORLD_STOPPING) {
         uint64_t epoch = 0;
         g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
+        const kiln::limits::WatchHost host = display_host();
+        for (kiln::limits::Watch& w : g_display_watch) w.end(host, static_cast<uint32_t>(epoch));
         g_vis.clear(epoch, notes);
         g_keep.clear();
         g_keep_refs = nullptr;
@@ -1555,6 +1612,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
             g_drawn_at.clear();
             set_lease(false);
         }
+        count_display_lists(epoch, false);
         return;
     }
     View v;
@@ -1603,6 +1661,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
     post_map(epoch, order[kSurfMap], kinds);
     post_hits(order[kSurfMap]);
     post_frame(order[kSurfWorld], order[kSurfCompass]);
+    count_display_lists(epoch, true);
 }
 
 // The player's map Removes since the last client Post (the client world's thread, at the start of its Post).

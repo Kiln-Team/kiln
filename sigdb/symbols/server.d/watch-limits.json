@@ -1,0 +1,172 @@
+{
+  "format": 1,
+  "side": "server",
+  "comment": "Read-only watch counters for limits that Kiln reports without enlarging (LIMITS.md rows 125 and 75; since 0.2.0-dev.33.45). Row 125 (knowledge.triggers) reuses quests/KnowledgeApplyQueue and quests/queue.{count,capacity} from server.d/quests.json. Row 75 (animation.graph.bytes) verifies AnimationSystem +0 -> TlsfAllocator* (build/anim_sys.alloc = 0) and AnimationGraph_Server's 44 MiB stock capacity (0x2c00000), reading stats through server.d/build.json's TLSF offsets without writing game memory.",
+  "symbols": {
+    "@build/AnimSystem.alloc": {
+      "comment": "AnimatedBodiesCreate loads the world's AnimationGraph TlsfAllocator* from [AnimationSystem + 0] (mov rdx, [rdi]; mov [rbx], rdx). Identical bytes across all 6 dedicated servers and 7 clients.",
+      "find": [
+        {
+          "pattern": "4D 89 67 20 4D 89 27 4D 89 67 08 4D 89 67 10 48 8B 17 48 89 13 48 8B 47 08 48 89 43 08 48 8B 47 10 48 89 43 10 48 8B 47 18 48 89 43 18 0F B6"
+        }
+      ]
+    },
+    "@build/AnimGraphServer.size": {
+      "comment": "Server/host AnimationGraph_Server TLSF heap creation: name length 0x15 (21), stock size build/anim_graph.server_size (0x2c00000 = 44 MiB).",
+      "find": [
+        {
+          "pattern": "48 C7 85 ?? ?? 00 00 15 00 00 00 66 C7 44 24 ?? 02 01 66 90 0F B6 01 48 FF C1 45 0F B6 C9 41 0F AB C1 48 8D 44 24 ?? 48 3B C8 75 E8 48 8D 85 ?? ?? 00 00 41 B8 {build/anim_graph.server_size:d32} 49 8B D7"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "build/anim_sys.alloc": {
+      "value": 0,
+      "comment": "AnimationSystem +0x00: TlsfAllocator* pointer to AnimationGraph_Server (or AnimationGraph_Client on client world)"
+    },
+    "build/anim_graph.server_size": {
+      "min_votes": 1,
+      "comment": "Stock AnimationGraph_Server TLSF capacity in bytes (44 MiB = 0x2c00000)"
+    }
+  },
+  "features": {
+    "quests.watch_triggers": {
+      "comment": "Read-only watch on KnowledgeTriggerQueue peak burst and drops (LIMITS.md row 125, knowledge.triggers).",
+      "symbols": [
+        "quests/KnowledgeApplyQueue"
+      ],
+      "constants": [
+        "quests/queue.count",
+        "quests/queue.capacity"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          }
+        ]
+      }
+    },
+    "build.watch_anim_graph": {
+      "comment": "Read-only watch on AnimationGraph TLSF heaps (LIMITS.md row 75, animation.graph.bytes).",
+      "symbols": [
+        "@build/AnimSystem.alloc",
+        "@build/AnimGraphServer.size"
+      ],
+      "constants": [
+        "build/anim_sys.alloc",
+        "build/anim_graph.server_size",
+        "build/tlsf.heap",
+        "build/tlsf.stats_live_count",
+        "build/tlsf.stats_used",
+        "build/heap.name_ptr",
+        "build/heap.name_len",
+        "build/heap.pool_count",
+        "build/heap.committed",
+        "build/heap.capacity"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344
+            }
+          }
+        ]
+      }
+    }
+  }
+}

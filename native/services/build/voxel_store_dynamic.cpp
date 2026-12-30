@@ -29,6 +29,7 @@
 #include <string_view>
 #include <utility>
 
+#include "../../core/src/limits_watch.h"
 #include "game_functions/build.g.h"
 #include "internal.h"
 #include "nlohmann/json.hpp"
@@ -52,6 +53,7 @@ const char* g_shared_why = nullptr; // why it is off (plugin main only)
 
 std::mutex g_reg_mu;
 SlotTable g_slots;
+size_t g_most_open = 0;  // g_reg_mu: the most stores open at once
 std::atomic<void*> g_orig_vtable_ptr{nullptr};
 TlsfVtable g_dyn_vtable{};
 
@@ -294,10 +296,39 @@ void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(void* self, void* ptr, uint8_t tag) {
     dynamic_free_impl(*st, self, ptr, tag, g_off, ops);
 }
 
+// How many heaps Kiln grows now, in the limits report (LIMITS.md row 243). Not under the registry lock.
+void report_open_stores(bool refused = false) noexcept {
+    const KilnLimitsInternalApi* limits = kiln::limits::watch_api(g_api);
+    if (!limits) return;
+    KilnLimitObserve o{};
+    {
+        std::lock_guard<std::mutex> reg_lock(g_reg_mu);
+        size_t open = 0;
+        for (auto& slot : g_slots) open += slot.alloc_ptr.load(std::memory_order_relaxed) != nullptr;
+        g_most_open = std::max(g_most_open, open);
+        o.effective_capacity = g_slots.size();
+        o.kiln_used = open;
+        o.peak_used = g_most_open;
+    }
+    o.size = sizeof o;
+    o.owner = g_owner;
+    o.key = kstr("world.store.instances");
+    o.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    o.readiness = KILN_CAPACITY_VALID;
+    o.stock_capacity = kTrackedInstancesStep;
+    if (refused) {
+        o.flags = KILN_LIMIT_OBSERVE_REFUSAL;
+        o.refusal_code = KILN_LIMIT_REFUSAL_EXCEEDS_MAX;
+        o.requested_add = 1;
+        o.reason = kstr("no place for another store");
+    }
+    (void)limits->observe(&o, nullptr);
+}
+
 // The registry half of every grown heap's attach (store_growth_attach): verify the TlsfAllocator, take a slot, give it
 // the dispatch vtable. Needs the destroy hooks in place (store_growth_install) before the first.
-StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
-                         uint64_t* primary_out) noexcept {
+StoreAttach attach_slot(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                        uint64_t* primary_out) noexcept {
     const auto* abytes = static_cast<const uint8_t*>(alloc);
     void* primary_ptr = nullptr;
     uint64_t primary_size = 0;
@@ -372,6 +403,13 @@ StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide sid
         return StoreAttach::WriteFailed;
     }
     return StoreAttach::Attached;
+}
+
+StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                         uint64_t* primary_out) noexcept {
+    const StoreAttach result = attach_slot(alloc, owner, kind, side, expected_primary, primary_out);
+    if (result == StoreAttach::Attached || result == StoreAttach::Full) report_open_stores(result == StoreAttach::Full);
+    return result;
 }
 
 // ---- Hook 1: VoxelStore::create (After) ----
@@ -453,6 +491,7 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
         }
     }
 
+    if (had_slot) report_open_stores();
     if (had_slot && outcome.kind == StoreKind::Water) {
         water_store_closed(outcome, water_game_answers);
     } else if (had_slot && outcome.kind == StoreKind::Bodies) {

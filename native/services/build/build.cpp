@@ -701,6 +701,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
         }
         transient_pre(tick ? tick->step : g_steps);
         tasks_pre();
+        watch_limits_server_pre();
     } catch (...) {
     }
 }
@@ -827,6 +828,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     water_reset_install();  // kept water outside bases survives the game's 30-minute SceneChunk reset (0.2.0-dev.33.43)
     voxel_reset_install();  // kept terrain and blocks outside bases survive the 30-minute SceneChunk reset (0.2.0-dev.33.43)
     removed_props_install();  // mod-removed baked world props stay gone across the 30-minute SceneChunk reset (0.2.0-dev.33.43)
+    watch_limits_install();   // counts how full the game's animation heaps and water message queue get (1.0.2)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     const KilnResult reg_rc = api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);
