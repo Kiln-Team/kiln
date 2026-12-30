@@ -99,6 +99,11 @@ html[data-covered] .k-app ::-webkit-scrollbar, html[data-covered] [data-deck-scr
   .k-head-state { min-width: 0; }
   .k-tray-btn .k-sc { max-width: 120px; }
 }
+/* Every tab shown (Settings > General > Tabs), 13 with Browse: a little closer together, so they still fit at 1280.
+   :where keeps this as weak as .k-navb: Hearth Dusk and the small windows below set their own. */
+@media (max-width: 1450px) {
+  :where(.k-nav:has(> .k-navb:nth-child(13))) .k-navb { padding: 0 5px; font-size: 16.5px; }
+}
 /* Scaled/small viewports below 1024x640 (e.g. 200% scaling on 1080p = 960x540 or 200% zoom on 1280x800 = 640x400):
    keep every page, header control and the Play mouth inside the viewport instead of clipping at 1024x640. */
 @media (max-width: 1023px), (max-height: 639px) {
