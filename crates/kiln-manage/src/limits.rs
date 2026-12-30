@@ -62,7 +62,6 @@ pub struct LimitEntry {
     pub ended: bool,
     #[serde(default)]
     pub revision: u64,
-    #[serde(default)]
     pub readiness: String,
     #[serde(default)]
     pub expanded: bool,
@@ -72,13 +71,9 @@ pub struct LimitEntry {
     pub unknown_usage: bool,
     #[serde(default)]
     pub stock_capacity: u64,
-    #[serde(default)]
     pub effective_capacity: u64,
-    #[serde(default)]
     pub game_used: u64,
-    #[serde(default)]
     pub kiln_used: u64,
-    #[serde(default)]
     pub reserved: u64,
     #[serde(default)]
     pub room: Option<u64>,
@@ -131,11 +126,8 @@ pub struct LimitRefusal {
 #[serde(rename_all = "camelCase")]
 pub struct LimitsJson {
     pub format: u32,
-    #[serde(default)]
     pub kiln: String,
-    #[serde(default)]
     pub pid: u32,
-    #[serde(default)]
     pub written: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub boot_id: Option<String>,
@@ -146,20 +138,19 @@ pub struct LimitsJson {
     pub exe: Option<LimitExeInfo>,
     #[serde(default)]
     pub hooks: bool,
-    #[serde(default)]
     pub closed: bool,
     #[serde(default)]
     pub revision: u64,
-    #[serde(default)]
     pub limits: Vec<LimitEntry>,
-    #[serde(default)]
     pub refusals: Vec<LimitRefusal>,
+    #[serde(default)]
+    pub omitted_limits: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SnapshotStatus {
-    /// Snapshot parsed and matches `boot.json` (or no `boot.json` was present to contradict it).
+    /// Snapshot parsed and matches the recorded boot.
     Current,
     /// Snapshot parsed cleanly, but belongs to a different/older boot than `kiln/state/boot.json`.
     Stale,
@@ -184,6 +175,7 @@ pub enum RunState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitsReport {
+    #[serde(skip)]
     pub path: PathBuf,
     pub status: SnapshotStatus,
     pub run_state: RunState,
@@ -195,7 +187,7 @@ pub struct LimitsReport {
 }
 
 impl LimitsReport {
-    /// True when the file exists, parses cleanly, and matches the current `boot.json` (if present).
+    /// True when the file exists, parses cleanly, and matches the current `boot.json`.
     pub fn is_ok(&self) -> bool {
         self.status == SnapshotStatus::Current
     }
@@ -216,7 +208,11 @@ fn one_u64() -> u64 {
 
 /// Offline inspection of `<game_dir>/kiln/state/limits.json`, checking `boot.json` and whether the game runs.
 pub fn inspect(game_dir: &Path) -> LimitsReport {
-    let boot = crate::state::read_boot(game_dir).ok().flatten();
+    let boot = crate::report::read_plain_bounded(
+        &game_dir.join(crate::paths::game::BOOT_JSON),
+        crate::report::BOOT_JSON_MAX,
+    )
+    .and_then(|bytes| serde_json::from_slice(&bytes).ok());
     let running = detect_running(game_dir, boot.as_ref());
     inspect_with(game_dir, boot.as_ref(), running)
 }
@@ -294,13 +290,13 @@ pub fn inspect_with(game_dir: &Path, boot: Option<&BootJson>, running: Option<bo
 
     let mut doc: LimitsJson = match serde_json::from_slice(&bytes) {
         Ok(v) => v,
-        Err(e) => {
+        Err(_) => {
             return LimitsReport {
                 path,
                 status: SnapshotStatus::Malformed,
                 run_state: RunState::Unknown,
                 boot_paired: false,
-                message: Some(format!("kiln/state/limits.json is partial or malformed: {e}")),
+                message: Some("kiln/state/limits.json is partial or malformed".into()),
                 snapshot: None,
             };
         }
@@ -316,19 +312,16 @@ pub fn inspect_with(game_dir: &Path, boot: Option<&BootJson>, running: Option<bo
             snapshot: None,
         };
     }
-    if doc.limits.iter().any(|e| e.key.trim().is_empty()) {
+    if !validate_rows(&doc) {
         return LimitsReport {
             path,
             status: SnapshotStatus::Malformed,
             run_state: RunState::Unknown,
             boot_paired: false,
-            message: Some("kiln/state/limits.json contains an entry with an empty key".into()),
+            message: Some("kiln/state/limits.json contains invalid or inconsistent counts, names or scopes".into()),
             snapshot: None,
         };
     }
-
-    // Normalize and deterministically order the parsed snapshot so JSON and text views match.
-    sort_entries(&mut doc);
 
     let (status, boot_paired, message) = match boot {
         Some(b) => match check_boot_pair(&doc, b) {
@@ -336,9 +329,9 @@ pub fn inspect_with(game_dir: &Path, boot: Option<&BootJson>, running: Option<bo
             Err(why) => (SnapshotStatus::Stale, false, Some(why)),
         },
         None => (
-            SnapshotStatus::Current,
+            SnapshotStatus::Stale,
             false,
-            Some("no kiln/state/boot.json found to confirm the current run".into()),
+            Some("stale: boot.json is missing or unreadable, so Kiln cannot confirm the run".into()),
         ),
     };
 
@@ -352,13 +345,17 @@ pub fn inspect_with(game_dir: &Path, boot: Option<&BootJson>, running: Option<bo
         }
     };
 
+    if boot_paired {
+        sanitize_snapshot(&mut doc);
+        sort_entries(&mut doc);
+    }
     LimitsReport {
         path,
         status,
         run_state,
         boot_paired,
         message,
-        snapshot: Some(doc),
+        snapshot: boot_paired.then_some(doc),
     }
 }
 
@@ -395,40 +392,91 @@ fn check_boot_pair(doc: &LimitsJson, boot: &BootJson) -> std::result::Result<(),
     if doc.side != boot.side {
         return Err("stale: limits.json and boot.json are from different sides".into());
     }
-    if !boot.kiln.is_empty() && !doc.kiln.is_empty() && doc.kiln != boot.kiln {
-        return Err(format!("stale: limits.json is from Kiln {}, current boot.json is {}", doc.kiln, boot.kiln));
+    if doc.kiln.is_empty() || doc.kiln != boot.kiln {
+        return Err("stale: limits.json is from a different Kiln version".into());
     }
-    if let (Some(b_sha), Some(l_sha)) = (
-        boot.exe.as_ref().and_then(|e| e.sha256.as_deref()).filter(|s| !s.is_empty()),
-        doc.exe.as_ref().and_then(|e| e.sha256.as_deref()).filter(|s| !s.is_empty()),
-    ) && !b_sha.eq_ignore_ascii_case(l_sha)
-    {
-        return Err("stale: limits.json is from a different game executable".into());
+    let Some(id) = boot.boot_id.as_deref().filter(|id| valid_boot_id(id)) else {
+        return Err("stale: boot.json has no usable run ID".into());
+    };
+    if doc.boot_id.as_deref() != Some(id) || boot.boot_started != doc.boot_started {
+        return Err("stale: limits.json and boot.json are from different runs".into());
     }
-    match (boot.boot_id.as_deref(), doc.boot_id.as_deref()) {
-        (Some(bid), Some(lid)) => {
-            if !valid_boot_id(bid) || !valid_boot_id(lid) || bid != lid {
-                return Err("stale: limits.json bootId does not match current boot.json".into());
-            }
-        }
-        (Some(_), None) | (None, Some(_)) => {
-            return Err("stale: limits.json bootId does not match current boot.json".into());
-        }
-        (None, None) => {
-            if boot.boot_started.is_some() || doc.boot_started.is_some() {
-                if boot.boot_started != doc.boot_started {
-                    return Err("stale: limits.json bootStarted does not match current boot.json".into());
-                }
-            } else if let (Some(lw), Some(bw)) = (
-                crate::util::parse_rfc3339(&doc.written),
-                crate::util::parse_rfc3339(&boot.written),
-            ) && lw < bw
-            {
-                return Err("stale: limits.json is older than current boot.json".into());
-            }
-        }
+    let matched = boot.exe.as_ref().zip(doc.exe.as_ref()).is_some_and(|(b, l)| {
+        b.verified.is_some() && b.verified == l.verified &&
+            b.sha256.as_deref().zip(l.sha256.as_deref()).is_some_and(|(a, b)| {
+                a.len() == 64 && a.bytes().all(|c| c.is_ascii_hexdigit()) && a.eq_ignore_ascii_case(b)
+            })
+    });
+    if !matched {
+        return Err("stale: Kiln could not match the game build in limits.json to boot.json".into());
     }
     Ok(())
+}
+
+fn validate_rows(doc: &LimitsJson) -> bool {
+    let valid = |key: &str, scope: &str, world: Option<&str>| {
+        key.len() <= 96 && key.contains('.') && key.split('.').all(|part| !part.is_empty()) &&
+            key.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'.' | b'_')) &&
+            matches!(scope, "process" | "world" | "instance") &&
+            matches!(world, None | Some("server" | "client"))
+    };
+    let mut seen = BTreeSet::new();
+    doc.refusals.len() <= 256 &&
+        doc.refusals.iter().all(|r| valid(&r.key, &r.scope, r.world.as_deref())) &&
+        doc.limits.iter().all(|e| {
+            if !valid(&e.key, &e.scope, e.world.as_deref()) ||
+                !seen.insert((&e.key, &e.scope, &e.world, e.instance, e.generation)) {
+                return false;
+            }
+            match e.readiness.as_str() {
+                "ready" if !e.ended && !e.unknown_usage && !e.peak_only => {
+                    let room = e.effective_capacity.checked_sub(e.game_used)
+                        .and_then(|v| v.checked_sub(e.kiln_used))
+                        .and_then(|v| v.checked_sub(e.reserved));
+                    room.is_some() && room == e.room
+                }
+                "not_ready" | "no_world" | "world_ended" | "unknown_external" |
+                "accounting_mismatch" | "not_found" => e.room.is_none(),
+                _ => false,
+            }
+        })
+}
+
+fn sanitize_snapshot(doc: &mut LimitsJson) {
+    let clean = |s: &mut String, max| *s = sanitize_display(s, max);
+    clean(&mut doc.kiln, 40);
+    clean(&mut doc.written, 40);
+    if let Some(start) = &mut doc.boot_started {
+        clean(start, 40);
+    }
+    for e in &mut doc.limits {
+        clean(&mut e.display_name, 96);
+        clean(&mut e.owner, 64);
+        clean(&mut e.unit, 24);
+        for s in e.phase.iter_mut().chain(e.reason.iter_mut()) {
+            clean(s, MAX_TEXT_LEN);
+        }
+        for c in &mut e.contributors {
+            clean(&mut c.name, MAX_CONTRIBUTOR_NAME);
+        }
+        if e.contributors.len() > MAX_CONTRIBUTORS_SHOWN {
+            let excess = e.contributors.len() - MAX_CONTRIBUTORS_SHOWN;
+            let omitted = e.omitted_contributors.unwrap_or(0).saturating_add(excess);
+            e.omitted_contributors = Some(omitted);
+            e.total_contributors = Some(omitted.saturating_add(MAX_CONTRIBUTORS_SHOWN));
+            e.omitted_quantity = Some(e.contributors.drain(MAX_CONTRIBUTORS_SHOWN..)
+                .fold(e.omitted_quantity.unwrap_or(0), |n, c| n.saturating_add(c.quantity)));
+        }
+    }
+    for r in &mut doc.refusals {
+        clean(&mut r.owner, 64);
+        clean(&mut r.code, 48);
+        clean(&mut r.reason, MAX_TEXT_LEN);
+        r.contributors.truncate(4);
+        for c in &mut r.contributors {
+            clean(&mut c.name, MAX_CONTRIBUTOR_NAME);
+        }
+    }
 }
 
 /// Deterministic sorting: refusals first, then pressure (room == 0, >= 80% full, or mismatch),
@@ -507,21 +555,12 @@ fn is_under_pressure(e: &LimitEntry) -> bool {
 /// bidi overrides, newlines and raw filesystem paths never leak into CLI output or support reports.
 pub fn sanitize_display(raw: &str, max_chars: usize) -> String {
     let trimmed = raw.trim();
-    // Strip obvious filesystem paths to their safe basename if a foreign string sneaks one in.
-    let candidate = if trimmed.starts_with('/')
-        || trimmed.starts_with("\\\\")
-        || (trimmed.len() >= 3
-            && trimmed.as_bytes()[0].is_ascii_alphabetic()
-            && trimmed.as_bytes()[1] == b':'
-            && (trimmed.as_bytes()[2] == b'\\' || trimmed.as_bytes()[2] == b'/'))
-    {
-        trimmed
-            .rsplit(['/', '\\'])
-            .find(|s| !s.is_empty())
-            .unwrap_or("redacted")
-    } else {
-        trimmed
-    };
+    // Redact the whole field, including any path prefix, quoted user name or account ID.
+    if trimmed.contains(['/', '\\']) || trimmed.contains("Player '") || trimmed.contains("players: ") ||
+        trimmed.split(|c: char| !c.is_ascii_digit()).any(|part| part.len() >= 17) {
+        return "<redacted>".into();
+    }
+    let candidate = trimmed;
 
     let mut out = String::new();
     let mut prev_space = false;
@@ -621,9 +660,9 @@ pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&Li
     parts.push(key);
 
     let unknown = e.unknown_usage
-        || e.readiness == "not_ready"
+        || (e.readiness == "not_ready" && !e.peak_only)
         || e.readiness == "no_world"
-        || e.readiness == "unknown_external_usage";
+        || e.readiness == "unknown_external";
 
     if e.peak_only && !unknown {
         let peak = e.peak_used.unwrap_or_else(|| total_used(e));
@@ -729,7 +768,7 @@ pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&Li
     } else if unknown {
         let note = match e.readiness.as_str() {
             "no_world" => "no active world",
-            "unknown_external_usage" => "unknown external usage",
+            "unknown_external" => "unknown external usage",
             _ => "waiting for observation",
         };
         parts.push(note.into());
@@ -761,7 +800,11 @@ pub fn format_text(report: &LimitsReport) -> String {
             let _ = writeln!(out, "limits: malformed ({msg})");
             return out;
         }
-        SnapshotStatus::Current | SnapshotStatus::Stale => {}
+        SnapshotStatus::Stale => {
+            let _ = writeln!(out, "limits [STALE]  {}", report.message.as_deref().unwrap_or("unconfirmed run"));
+            return out;
+        }
+        SnapshotStatus::Current => {}
     }
 
     let Some(doc) = &report.snapshot else {
@@ -787,14 +830,14 @@ pub fn format_text(report: &LimitsReport) -> String {
         RunState::Finished => header.push_str("  [finished run]"),
         RunState::Unknown => {}
     }
-    if report.status == SnapshotStatus::Stale {
-        header.push_str("  [STALE]");
-    }
     let _ = writeln!(out, "{header}");
     if let Some(msg) = &report.message {
         let _ = writeln!(out, "# note: {}", sanitize_display(msg, MAX_TEXT_LEN));
     }
 
+    if doc.omitted_limits > 0 {
+        let _ = writeln!(out, "# {} more limits did not fit in this file.", doc.omitted_limits);
+    }
     let mut matched_refusals = vec![false; doc.refusals.len()];
     for entry in &doc.limits {
         let mut refs = Vec::new();
@@ -956,7 +999,7 @@ mod tests {
                     "instance": 0,
                     "ended": false,
                     "revision": 3,
-                    "readiness": "valid",
+                    "readiness": "ready",
                     "expanded": true,
                     "peakOnly": false,
                     "unknownUsage": false,
@@ -982,7 +1025,7 @@ mod tests {
                     "instance": 42,
                     "ended": false,
                     "revision": 5,
-                    "readiness": "valid",
+                    "readiness": "ready",
                     "expanded": false,
                     "peakOnly": false,
                     "unknownUsage": false,
@@ -1047,6 +1090,36 @@ mod tests {
     }
 
     #[test]
+    fn rejects_unpaired_runs_and_inconsistent_or_incomplete_counts() {
+        let g = Tmp::new("unpaired");
+        let mut boot = sample_boot(42, RunSide::Client, BOOT_ID);
+        let original = design_fixture_json(BOOT_ID, 42, false);
+        g.write("kiln/state/limits.json", &original);
+        let unpaired = inspect_with(&g.0, None, Some(true));
+        assert!(!unpaired.is_ok() && unpaired.snapshot.is_none());
+        g.write("kiln/state/boot.json", "{");
+        assert!(!inspect(&g.0).is_ok());
+        boot.boot_started = Some("2026-12-30T10:00:00.200Z".into());
+        assert_eq!(inspect_with(&g.0, Some(&boot), None).status, SnapshotStatus::Stale);
+        boot.boot_started = Some("2026-12-30T10:00:00.100Z".into());
+        for (field, wrong) in [
+            ("room", serde_json::json!(999)),
+            ("reserved", serde_json::json!(u64::MAX)),
+            ("world", serde_json::json!("server\nFake")),
+            ("readiness", serde_json::json!("invalid")),
+        ] {
+            let mut doc = serde_json::from_str::<serde_json::Value>(&original).unwrap();
+            doc["limits"][1][field] = wrong;
+            g.write("kiln/state/limits.json", &doc.to_string());
+            assert_eq!(inspect_with(&g.0, Some(&boot), None).status, SnapshotStatus::Malformed);
+        }
+        g.write("kiln/state/limits.json", r#"{"format":1,"side":"client"}"#);
+        assert_eq!(inspect_with(&g.0, Some(&boot), None).status, SnapshotStatus::Malformed);
+        g.write("kiln/state/limits.json", &" ".repeat(LIMITS_JSON_MAX as usize + 1));
+        assert_eq!(inspect_with(&g.0, Some(&boot), None).status, SnapshotStatus::Malformed);
+    }
+
+    #[test]
     fn detects_stale_boot_explicitly() {
         let g = Tmp::new("stale");
         let boot = sample_boot(9999, RunSide::Client, "fedcba9876543210fedcba9876543210");
@@ -1079,7 +1152,7 @@ mod tests {
                 },
                 {
                     "key": "world.programs", "unit": "entries", "scope": "world", "world": "server",
-                    "generation": 2, "instance": 0, "ended": false, "revision": 3, "readiness": "valid",
+                    "generation": 2, "instance": 0, "ended": false, "revision": 3, "readiness": "ready",
                     "expanded": false, "peakOnly": false, "unknownUsage": false,
                     "stockCapacity": 896, "effectiveCapacity": 896, "gameUsed": 817, "kilnUsed": 13, "reserved": 8,
                     "room": 58, "contributors": [{"name": "CoreMod", "quantity": 13}]
@@ -1123,7 +1196,7 @@ mod tests {
             "exe": {"sha256": SHA, "verified": true}, "hooks": true, "closed": false, "revision": 2,
             "limits": [{
                 "key": "body.gradients", "unit": "colours", "scope": "instance",
-                "generation": 1, "instance": 0, "ended": false, "revision": 2, "readiness": "valid",
+                "generation": 1, "instance": 0, "ended": false, "revision": 2, "readiness": "ready",
                 "expanded": true, "peakOnly": false, "unknownUsage": false,
                 "stockCapacity": 32, "effectiveCapacity": 128, "gameUsed": 23, "kilnUsed": 48, "reserved": 0,
                 "room": 57, "contributors": contribs
@@ -1135,6 +1208,9 @@ mod tests {
         let rep = inspect_with(&g.0, Some(&boot), Some(true));
         let text = format_text(&rep);
         let line = text.lines().find(|l| l.contains("body.gradients")).unwrap();
+        let json = serde_json::to_string(&rep).unwrap();
+        assert!(!json.contains("Secret") && !json.contains("km-limits-"));
+        assert_eq!(rep.snapshot.as_ref().unwrap().limits[0].contributors.len(), MAX_CONTRIBUTORS_SHOWN);
         assert!(!line.contains("C:\\Users"), "path leaked: {line}");
         assert!(!line.contains('\x1b'), "ANSI escape leaked: {line}");
         assert!(!line.contains('\u{202e}'), "bidi override leaked: {line}");
@@ -1169,14 +1245,14 @@ mod tests {
             "limits": [
                 {
                     "key": "creator.options", "unit": "entries", "scope": "instance",
-                    "generation": 1, "instance": 0, "ended": false, "revision": 1, "readiness": "valid",
+                    "generation": 1, "instance": 0, "ended": false, "revision": 1, "readiness": "not_ready",
                     "expanded": true, "peakOnly": true, "unknownUsage": false,
                     "stockCapacity": 64, "effectiveCapacity": 128, "gameUsed": 25, "kilnUsed": 40, "reserved": 0,
                     "room": null, "peakUsed": 65, "contributors": [{"name": "HairPack", "quantity": 40}]
                 },
                 {
                     "key": "vfx.mesh.bytes", "unit": "bytes", "scope": "instance",
-                    "generation": 0, "instance": 0, "ended": false, "revision": 0, "readiness": "unknown_external_usage",
+                    "generation": 0, "instance": 0, "ended": false, "revision": 0, "readiness": "unknown_external",
                     "expanded": false, "peakOnly": false, "unknownUsage": true,
                     "stockCapacity": 17825792, "effectiveCapacity": 17825792, "gameUsed": 0, "kilnUsed": 0, "reserved": 0,
                     "room": null, "contributors": []

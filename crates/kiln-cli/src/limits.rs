@@ -18,14 +18,17 @@ fn resolve_game_dir(explicit: Option<PathBuf>) -> Result<PathBuf> {
     if let Some(g) = explicit {
         return Ok(std::path::absolute(&g).unwrap_or(g));
     }
-    if let Some(g) = crate::tools::client_dir() {
-        return Ok(g);
+    if let Some(g) = std::env::var_os("KILN_GAME").filter(|v| !v.is_empty()) {
+        return Ok(PathBuf::from(g));
     }
     if let Some(s) = std::env::var_os("KILN_SERVER").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(s);
         if p.is_dir() {
             return Ok(p);
         }
+    }
+    if let Some(g) = crate::tools::client_dir() {
+        return Ok(g);
     }
     if let Ok(found) = kiln_manage::game::detect()
         && let Some(first) = found.into_iter().next()
@@ -135,7 +138,7 @@ mod tests {
                 "exe": {"sha256": SHA, "verified": true}, "hooks": true, "closed": true, "revision": 2,
                 "limits": [{
                     "key": "body.gradients", "unit": "colours", "scope": "instance", "generation": 1,
-                    "readiness": "valid", "expanded": true, "stockCapacity": 32, "effectiveCapacity": 64,
+                    "readiness": "ready", "expanded": true, "stockCapacity": 32, "effectiveCapacity": 64,
                     "gameUsed": 23, "kilnUsed": 10, "reserved": 0, "room": 31,
                     "contributors": [{"name": "Indigo", "quantity": 7}, {"name": "Ochre", "quantity": 3}]
                 }],

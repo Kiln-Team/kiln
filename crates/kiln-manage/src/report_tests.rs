@@ -7645,7 +7645,11 @@ fn shroudforge_client_log_reasons_keep_their_own_caps() {
 #[test]
 fn report_includes_limits_txt_identical_to_offline_formatter_and_redacts_json() {
     let f = Fx::healthy("limits-report");
-    let boot = crate::state::read_boot(&f.game).unwrap().unwrap();
+    let mut boot = crate::state::read_boot(&f.game).unwrap().unwrap();
+    boot.boot_id = Some("0123456789abcdef0123456789abcdef".into());
+    boot.boot_started = Some("2026-11-10T11:00:00.000Z".into());
+    boot.exe.as_mut().unwrap().sha256 = Some("b".repeat(64));
+    f.w(crate::paths::game::BOOT_JSON, serde_json::to_vec(&boot).unwrap());
     let limits_doc = serde_json::json!({
         "format": 1,
         "kiln": boot.kiln,
@@ -7661,14 +7665,14 @@ fn report_includes_limits_txt_identical_to_offline_formatter_and_redacts_json() 
         "limits": [
             {
                 "key": "body.gradients", "unit": "colours", "scope": "instance", "generation": 1, "instance": 0,
-                "ended": false, "revision": 2, "readiness": "valid", "expanded": true,
+                "ended": false, "revision": 2, "readiness": "ready", "expanded": true,
                 "peakOnly": false, "unknownUsage": false, "stockCapacity": 32, "effectiveCapacity": 64,
                 "gameUsed": 23, "kilnUsed": 10, "reserved": 0, "room": 31,
                 "contributors": [{"name": "Indigo", "quantity": 7}, {"name": "Ochre", "quantity": 3}]
             },
             {
                 "key": "recipes.workshop.42", "unit": "entries", "scope": "world", "world": "server",
-                "generation": 1, "instance": 42, "ended": false, "revision": 3, "readiness": "valid",
+                "generation": 1, "instance": 42, "ended": false, "revision": 3, "readiness": "ready",
                 "expanded": false, "peakOnly": false, "unknownUsage": false, "stockCapacity": 512, "effectiveCapacity": 512,
                 "gameUsed": 498, "kilnUsed": 14, "reserved": 0, "room": 0,
                 "contributors": [{"name": "Pantry", "quantity": 14}]
@@ -7700,9 +7704,25 @@ fn report_includes_limits_txt_identical_to_offline_formatter_and_redacts_json() 
     // Redaction still applies when a path or user name appears inside limits.json.
     let mut dirty = limits_doc;
     dirty["limits"][0]["reason"] = serde_json::json!(format!("path {HOME}/secret/file.dat"));
+    dirty["playerName"] = serde_json::json!("HiddenPerson");
+    dirty["limits"][1]["contributors"][0]["name"] = serde_json::json!(r"source=C:\Users\Ada Smith\file");
+    dirty["refusals"][0]["reason"] = serde_json::json!("Player 'HiddenPerson'");
     f.w(crate::paths::game::LIMITS_JSON, dirty.to_string());
     let r2 = build(&f.input());
     let txt2 = file(&r2, "limits.txt").unwrap();
     let json2 = file(&r2, "game/kiln/state/limits.json").unwrap();
     assert!(!txt2.contains(HOME) && !json2.contains(HOME), "home path must be redacted in limits report");
+    for text in [&txt2, &json2] {
+        assert!(!text.contains("HiddenPerson") && !text.contains("Ada Smith"));
+        assert!(text.contains("body.gradients"));
+    }
+    dirty["pid"] = serde_json::json!(1001);
+    f.w(crate::paths::game::LIMITS_JSON, dirty.to_string());
+    let stale = build(&f.input());
+    assert!(file(&stale, "limits.txt").unwrap().contains("[STALE]"));
+    assert!(file(&stale, "game/kiln/state/limits.json").is_none());
+    f.w(crate::paths::game::LIMITS_JSON, b"{\"playerName\":\"HiddenPerson\"");
+    let partial = build(&f.input());
+    assert!(file(&partial, "limits.txt").unwrap().contains("malformed"));
+    assert!(file(&partial, "game/kiln/state/limits.json").is_none());
 }
