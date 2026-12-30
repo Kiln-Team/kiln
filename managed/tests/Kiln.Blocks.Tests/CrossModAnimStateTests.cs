@@ -73,7 +73,7 @@ public sealed class CrossModAnimStateTests : IDisposable
     }
 
     [Fact]
-    public void Animation_and_creature_blocks_accept_qualified_states_in_states_then_layers_and_attacks()
+    public void Animation_and_creature_blocks_accept_qualified_states_in_states_then_layers_gaits_feet_off_and_attacks()
     {
         const string json = """
             {
@@ -86,11 +86,16 @@ public sealed class CrossModAnimStateTests : IDisposable
                   "run": "Run",
                   "states": {
                     "base-mod:turn_left": "Left",
+                    "base-mod:turn_right": "Right",
                     "base-mod:kick": { "clip": "Kick", "then": "base-mod:stand" },
                     "base-mod:stand": "Stand",
                     "base-mod:charge": { "clip": "Charge", "timed": true },
                     "own_state": "Own"
                   },
+                  "gaits": [
+                    { "state": "Walk", "enterAt": 1.0, "leaveBelow": 0.5 },
+                    { "state": "base-mod:turn_left", "enterAt": 3.0, "leaveBelow": 2.5 }
+                  ],
                   "layers": [
                     {
                       "name": "upper",
@@ -102,7 +107,17 @@ public sealed class CrossModAnimStateTests : IDisposable
                         "idle": "Idle"
                       }
                     }
-                  ]
+                  ],
+                  "feet": {
+                    "mode": "planned",
+                    "legs": [["hip", "knee", "foot"]],
+                    "off": ["base-mod:kick", "base-mod:stand", "fall"],
+                    "plans": {
+                      "foot": {
+                        "hinges": { "knee": { "minDegrees": -45, "maxDegrees": 45 } }
+                      }
+                    }
+                  }
                 }
               },
               "bodies": {
@@ -127,8 +142,10 @@ public sealed class CrossModAnimStateTests : IDisposable
         var skeleton = BlockIds.Derive("ext-mod", "skeleton", "pack");
         var kickGuid = BlockIds.Derive("base-mod", "state", "kick");
         var kickHash = BlockIds.Fnv(kickGuid);
-        var turnGuid = BlockIds.Derive("base-mod", "state", "turn_left");
+        var turnLeftGuid = BlockIds.Derive("base-mod", "state", "turn_left");
+        var turnRightGuid = BlockIds.Derive("base-mod", "state", "turn_right");
         var standGuid = BlockIds.Derive("base-mod", "state", "stand");
+        var standHash = BlockIds.Fnv(standGuid);
         var chargeGuid = BlockIds.Derive("base-mod", "state", "charge");
         var ownGuid = BlockIds.Derive("ext-mod", "state", "own_state");
 
@@ -147,15 +164,24 @@ public sealed class CrossModAnimStateTests : IDisposable
                 ["Stagger"] = new { id = $"0x{BlockIds.Fnv(BlockIds.Derive("ext-mod", "state", "Stagger")):x8}", guid = BlockIds.Derive("ext-mod", "state", "Stagger").ToString(), engine = (string?)null },
                 ["Stun"] = new { id = $"0x{AnimState.Stun.Hash("ext-mod"):x8}", guid = AnimState.Stun.Guid("ext-mod")!.Value.ToString(), engine = "Stun" },
                 ["Dead"] = new { id = $"0x{AnimState.Dead.Hash("ext-mod"):x8}", guid = AnimState.Dead.Guid("ext-mod")!.Value.ToString(), engine = "Dead" },
-                ["base-mod:turn_left"] = new { id = $"0x{BlockIds.Fnv(turnGuid):x8}", guid = turnGuid.ToString(), engine = (string?)null },
+                ["base-mod:turn_left"] = new { id = $"0x{BlockIds.Fnv(turnLeftGuid):x8}", guid = turnLeftGuid.ToString(), engine = (string?)null },
+                ["base-mod:turn_right"] = new { id = $"0x{BlockIds.Fnv(turnRightGuid):x8}", guid = turnRightGuid.ToString(), engine = (string?)null },
                 ["base-mod:kick"] = new { id = $"0x{kickHash:x8}", guid = kickGuid.ToString(), engine = (string?)null },
-                ["base-mod:stand"] = new { id = $"0x{BlockIds.Fnv(standGuid):x8}", guid = standGuid.ToString(), engine = (string?)null },
+                ["base-mod:stand"] = new { id = $"0x{standHash:x8}", guid = standGuid.ToString(), engine = (string?)null },
                 ["base-mod:charge"] = new { id = $"0x{BlockIds.Fnv(chargeGuid):x8}", guid = chargeGuid.ToString(), engine = (string?)null },
                 ["own_state"] = new { id = $"0x{BlockIds.Fnv(ownGuid):x8}", guid = ownGuid.ToString(), engine = (string?)null },
             },
             slots = new Dictionary<string, int>(),
-            jointCount = 2,
-            joints = new[] { "root", "spine" },
+            feet = new { solver = "0x12345678", count = 1 },
+            jointCount = 4,
+            joints = new[] { "root", "hip", "knee", "foot" },
+            jointRest = new[]
+            {
+                new[] { new[] { 0.0, 0.0, 0.0 }, new[] { 0.0, 0.0, 0.0, 1.0 } },
+                new[] { new[] { 0.0, 1.0, 0.0 }, new[] { 0.0, 0.0, 0.0, 1.0 } },
+                new[] { new[] { 0.0, 0.5, 0.1 }, new[] { 0.0, 0.0, 0.0, 1.0 } },
+                new[] { new[] { 0.0, 0.0, 0.0 }, new[] { 0.0, 0.0, 0.0, 1.0 } },
+            },
         }));
         File.WriteAllText(Path.Combine(_root, "assets", "cooked", "models_pack.model.json"), JsonSerializer.Serialize(new
         {
@@ -166,14 +192,77 @@ public sealed class CrossModAnimStateTests : IDisposable
 
         var doc = JsonNode.Parse(json)!;
         var mod = new ModBlocks("ext-mod", 7) { ManifestClients = "mod", BootDirectory = _root };
-        foreach (var (name, node) in doc["animations"]!.AsObject())
-            mod.Handles[name] = Compiler.Lower(mod, name, BlockJson.Parse<AnimationBlock>(node!.ToJsonString())).Handle;
-        foreach (var (name, node) in doc["bodies"]!.AsObject())
-            mod.Handles[name] = Compiler.Lower(mod, name, BlockJson.Parse<BodyBlock>(node!.ToJsonString())).Handle;
+        var animBlock = BlockJson.Parse<AnimationBlock>(doc["animations"]!["pack-moves"]!.ToJsonString());
+        mod.Handles["pack-moves"] = Compiler.Lower(mod, "pack-moves", animBlock).Handle;
+        mod.Handles["pack-body"] = Compiler.Lower(mod, "pack-body", BlockJson.Parse<BodyBlock>(doc["bodies"]!["pack-body"]!.ToJsonString())).Handle;
         var (handle, low, _) = Compiler.Lower(mod, "pack-creature", BlockJson.Parse<CreatureBlock>(doc["creatures"]!["pack-creature"]!.ToJsonString()));
 
-        Assert.IsType<CreatureHandle>(handle);
+        var creature = Assert.IsType<CreatureHandle>(handle);
         Assert.Contains(kickGuid.ToString(), low.Json.ToJsonString());
+        // CreatureHandle.States lists every state of base-mod under its written name with base-mod's hash
+        Assert.Equal(kickHash, creature.States["base-mod:kick"]);
+        Assert.Equal(standHash, creature.States["base-mod:stand"]);
+        Assert.Equal(BlockIds.Fnv(turnLeftGuid), creature.States["base-mod:turn_left"]);
+        Assert.Equal(BlockIds.Fnv(turnRightGuid), creature.States["base-mod:turn_right"]);
+        Assert.Equal(BlockIds.Fnv(chargeGuid), creature.States["base-mod:charge"]);
+        Assert.Equal(BlockIds.Fnv(ownGuid), creature.States["own_state"]);
+
+        // Both planned feet (LegPlans.Prepare) and game feet with foot lead (FootLeadRuntime.Prepare) resolve qualified feet.off
+        var graph = new NpcCompiler.Graph("pack-moves", BlockIds.Derive("ext-mod", "graph", "pack-moves"), skeleton,
+            new()
+            {
+                ["Idle"] = (AnimState.Idle.Hash("ext-mod"), AnimState.Idle.Guid("ext-mod"), "Idle"),
+                ["Fall"] = (AnimState.Fall.Hash("ext-mod"), AnimState.Fall.Guid("ext-mod"), "Fall"),
+                ["base-mod:kick"] = (kickHash, kickGuid, null),
+                ["base-mod:stand"] = (standHash, standGuid, null),
+            },
+            new(), false, JointCount: 4, Feet: (0x12345678u, 1),
+            Joints: ["root", "hip", "knee", "foot"],
+            JointRest:
+            [
+                (new(0, 0, 0), System.Numerics.Quaternion.Identity),
+                (new(0, 1, 0), System.Numerics.Quaternion.Identity),
+                (new(0, 0.5f, 0.1f), System.Numerics.Quaternion.Identity),
+                (new(0, 0, 0), System.Numerics.Quaternion.Identity),
+            ]);
+        var ctx = new BlockContext(mod, "creature pack-creature");
+        var planned = LegPlans.Prepare(ctx, animBlock.Feet!, graph, "ext-mod");
+        Assert.Equal([kickHash, standHash, AnimState.Fall.Hash("ext-mod")], planned.Off);
+
+        var leadFeet = new FeetBlock { Legs = [["hip", "knee", "foot"]], Off = ["base-mod:kick", "base-mod:stand", "fall"], LeadSeconds = 0.1 };
+        var lead = FootLeadRuntime.Prepare(ctx, leadFeet, graph);
+        Assert.NotNull(lead);
+        Assert.Equal([kickHash, standHash, AnimState.Fall.Hash("ext-mod")], lead!.Off);
+        Assert.Empty(ctx.Warnings);
+
+        // FlightRoles with qualified states also resolves to base-mod's state ids under the written names
+        var flightSeq = (string role) => BlockIds.Derive("ext-mod", "flight-sequence", $"pack-moves.{role}").ToString();
+        var flightGraph = graph with
+        {
+            FlightRoles = new JsonObject
+            {
+                ["grounded"] = new JsonObject { ["state"] = "Idle", ["id"] = $"0x{AnimState.Idle.Hash("ext-mod"):x8}", ["guid"] = AnimState.Idle.Guid("ext-mod")!.Value.ToString() },
+                ["takeoff"] = new JsonObject { ["state"] = "base-mod:kick", ["id"] = $"0x{kickHash:x8}", ["guid"] = kickGuid.ToString(), ["sequence"] = flightSeq("takeoff") },
+                ["hover"] = new JsonObject { ["state"] = "base-mod:stand", ["id"] = $"0x{standHash:x8}", ["guid"] = standGuid.ToString(), ["sequence"] = flightSeq("hover") },
+                ["forward"] = new JsonObject { ["state"] = "base-mod:turn_left", ["id"] = $"0x{BlockIds.Fnv(turnLeftGuid):x8}", ["guid"] = turnLeftGuid.ToString(), ["sequence"] = flightSeq("forward") },
+                ["touchdown"] = new JsonObject { ["state"] = "base-mod:turn_right", ["id"] = $"0x{BlockIds.Fnv(turnRightGuid):x8}", ["guid"] = turnRightGuid.ToString(), ["sequence"] = flightSeq("touchdown") },
+            },
+            States = new(graph.States, StringComparer.Ordinal)
+            {
+                ["base-mod:turn_left"] = (BlockIds.Fnv(turnLeftGuid), turnLeftGuid, null),
+                ["base-mod:turn_right"] = (BlockIds.Fnv(turnRightGuid), turnRightGuid, null),
+            },
+        };
+        var flight = NpcFlightRoles.Read(ctx, new FlightRolesBlock
+        {
+            Grounded = "Idle", Takeoff = "base-mod:kick", Hover = "base-mod:stand",
+            Forward = "base-mod:turn_left", Touchdown = "base-mod:turn_right",
+        }, flightGraph, "ext-mod");
+        Assert.NotNull(flight);
+        Assert.Equal(kickHash, flight!.States.Takeoff);
+        Assert.Equal(standHash, flight.States.Hover);
+        Assert.Equal(BlockIds.Fnv(turnLeftGuid), flight.States.Forward);
+        Assert.Equal(BlockIds.Fnv(turnRightGuid), flight.States.Touchdown);
     }
 
     [Fact]
@@ -213,6 +302,7 @@ public sealed class CrossModAnimStateTests : IDisposable
             Clips = "models/pack.glb",
             Idle = "Idle",
             States = new Dictionary<AnimState, Clip> { ["base-mod:turn_left"] = "Left", ["ext-mod:own"] = "Own" },
+            Feet = new FeetBlock { Legs = [["hip", "knee", "foot"]], Off = ["base-mod:turn_left"] },
         };
         var mod = new ModBlocks("ext-mod", 7) { ManifestClients = "mod", BootDirectory = _root };
         if (allowed)
@@ -225,7 +315,27 @@ public sealed class CrossModAnimStateTests : IDisposable
             var ex = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "pack-moves", anim));
             Assert.Contains("base-mod", ex.Problem);
             Assert.Contains("required dependency", ex.Problem);
+
+            var feetOnly = new AnimationBlock
+            {
+                Clips = "models/pack.glb",
+                Idle = "Idle",
+                Feet = new FeetBlock { Legs = [["hip", "knee", "foot"]], Off = ["base-mod:turn_left"] },
+            };
+            var fex = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "pack-feet", feetOnly));
+            Assert.Contains("base-mod", fex.Problem);
+            Assert.Contains("required dependency", fex.Problem);
         }
+
+        // Bad spelling in feet.off fails cleanly with BlockError
+        var badFeet = new AnimationBlock
+        {
+            Clips = "models/pack.glb",
+            Idle = "Idle",
+            Feet = new FeetBlock { Legs = [["hip", "knee", "foot"]], Off = ["base-mod:"] },
+        };
+        var badEx = Assert.Throws<BlockError>(() => Compiler.Lower(mod, "bad-feet", badFeet));
+        Assert.Contains("write \"name\" or \"mod-id:name\"", badEx.Problem);
     }
 
     [Fact]

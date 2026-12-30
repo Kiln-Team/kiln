@@ -605,8 +605,15 @@ class Compiler:
                                      f"to a joint below the root: it plays nothing")
         used = [x[0] for x in self.state_ids.values()]
         strength = None
-        if self.feet and self.feet["strength"] is not None:
-            strength = self.float_input(self.feet["strength"], "feet.strength")
+        if self.feet:
+            for off_state in self.feet["off"]:
+                if ":" in off_state:
+                    try:
+                        resolve_state_name(off_state, self.mod, self.required_mods)
+                    except ValueError as e:
+                        raise self.err(f"feet.off: {e}") from e
+            if self.feet["strength"] is not None:
+                strength = self.float_input(self.feet["strength"], "feet.strength")
         self.check_places()
         value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
         solver = F.add(self, value, self.feet, strength) if self.feet else None

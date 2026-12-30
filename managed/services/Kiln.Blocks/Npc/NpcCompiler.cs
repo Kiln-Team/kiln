@@ -172,17 +172,24 @@ internal static class NpcCompiler
         if (dir.Length > 0 && !File.Exists(Path.Combine(dir, file))) throw new BlockError(ctx.Block, path, $"no file {file} in the mod's folder. {BlockFiles.NotPacked}");
     }
 
+    /// <summary>Verifies that a custom state name (<c>"name"</c> or <c>"mod-id:name"</c>) is well-formed and, when qualified,
+    /// names either this mod or a required (non-optional) dependency in its manifest (when the mod registry is present).</summary>
+    internal static void CheckStateName(BlockContext ctx, string name, string path)
+    {
+        if (!AnimState.TrySplit(name, ctx.Mod.Id, out var owner, out _, out var qualified))
+            throw new BlockError(ctx.Block, path, $"\"{name}\": write \"name\" or \"mod-id:name\"");
+        if (!qualified || string.Equals(owner, ctx.Mod.Id, StringComparison.Ordinal)) return;
+        if (Mods.Get(ctx.Mod.Id) is { } self &&
+            !self.Dependencies.Any(d => !d.Optional && string.Equals(d.Id, owner, StringComparison.Ordinal)))
+            throw new BlockError(ctx.Block, path, $"\"{name}\": mod \"{owner}\" is not a required dependency in kiln.mod.json (add \"{owner}\" to dependencies, not optional)");
+    }
+
     /// <summary>Verifies that a qualified custom state (<c>"mod-id:name"</c>) is well-formed and names either this mod or a
     /// required (non-optional) dependency in its manifest (when the mod registry is present).</summary>
     internal static void CheckStateOwner(BlockContext ctx, AnimState state, string path)
     {
         if (state.EngineName != null || state.IsGame) return;
-        if (!AnimState.TrySplit(state.Name, ctx.Mod.Id, out var owner, out _, out var qualified))
-            throw new BlockError(ctx.Block, path, $"\"{state.Name}\": write \"name\" or \"mod-id:name\"");
-        if (!qualified || string.Equals(owner, ctx.Mod.Id, StringComparison.Ordinal)) return;
-        if (Mods.Get(ctx.Mod.Id) is { } self &&
-            !self.Dependencies.Any(d => !d.Optional && string.Equals(d.Id, owner, StringComparison.Ordinal)))
-            throw new BlockError(ctx.Block, path, $"\"{state.Name}\": mod \"{owner}\" is not a required dependency in kiln.mod.json (add \"{owner}\" to dependencies, not optional)");
+        CheckStateName(ctx, state.Name, path);
     }
 
     private static IEnumerable<(string Field, Clip Clip)> EngineClips(AnimationBlock a) =>
@@ -211,7 +218,19 @@ internal static class NpcCompiler
         {
             LegPlans.Check(ctx, a.Feet, Join(path, "feet"));
             if (a.Feet.Mode != "planned") FootLeadRuntime.Check(ctx, a.Feet, Join(path, "feet"));
+            if (a.Feet.Off != null)
+                for (var i = 0; i < a.Feet.Off.Count; i++)
+                    if (a.Feet.Off[i] is { Length: > 0 } offState && offState.Contains(':'))
+                        CheckStateName(ctx, offState, Join(path, $"feet.off[{i}]"));
         }
+        if (a.Gaits != null)
+            for (var i = 0; i < a.Gaits.Count; i++)
+                if (a.Gaits[i]?.State is { Length: > 0 } gaitState && gaitState.Contains(':'))
+                    CheckStateName(ctx, gaitState, Join(path, $"gaits[{i}].state"));
+        if (a.FlightRoles is { } fr)
+            foreach (var (role, roleState) in new (string, string?)[] { ("grounded", fr.Grounded), ("takeoff", fr.Takeoff), ("hover", fr.Hover), ("forward", fr.Forward), ("touchdown", fr.Touchdown) })
+                if (roleState is { Length: > 0 } && roleState.Contains(':'))
+                    CheckStateName(ctx, roleState, Join(path, $"flightRoles.{role}"));
         Retargets.Check(ctx, a, path);
         if (a.Idle == null) throw new BlockError(ctx.Block, Join(path, "idle"), "every graph needs the engine's Idle: the clip it stands in");
         var byHash = new Dictionary<uint, string>();

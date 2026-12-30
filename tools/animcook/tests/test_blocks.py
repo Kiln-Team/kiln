@@ -611,7 +611,7 @@ class Blocks(unittest.TestCase):
         return graph, side, clips_side
 
     def test_extension_block_shares_state_ids_with_standalone_base_and_keeps_own_clips(self):
-        # Standalone in base-mod: timed state, float input, layer with states, then chain, engine states
+        # Standalone in base-mod: timed state, float input, layer with states, then chain, gaits, feet.off, engine states
         standalone_anim = {
             "clips": "models/golem.glb",
             "idle": "Idle",
@@ -623,10 +623,18 @@ class Blocks(unittest.TestCase):
                 "stand": "Idle",
                 "charge": {"clip": "Flinch", "timed": True},
             },
+            "gaits": [
+                {"state": "Walk", "enterAt": 1.0, "leaveBelow": 0.5},
+                {"state": "turn_left", "enterAt": 3.0, "leaveBelow": 2.5},
+            ],
             "layers": [
                 {"name": "upper", "mode": "override", "bones": ["head"],
                  "states": {"turn_left": "Step", "kick": "Slam", "idle": "Idle"}},
             ],
+            "feet": {
+                "legs": [["spine", "arm_r", "hand_r"]],
+                "off": ["kick", "stand", "fall"],
+            },
         }
         # Same block in extension ext-mod depending on base-mod, plus an own_state of ext-mod
         ext_anim = {
@@ -641,10 +649,18 @@ class Blocks(unittest.TestCase):
                 "base-mod:charge": {"clip": "Flinch", "timed": True},
                 "own_state": "WalkF",
             },
+            "gaits": [
+                {"state": "Walk", "enterAt": 1.0, "leaveBelow": 0.5},
+                {"state": "base-mod:turn_left", "enterAt": 3.0, "leaveBelow": 2.5},
+            ],
             "layers": [
                 {"name": "upper", "mode": "override", "bones": ["head"],
                  "states": {"base-mod:turn_left": "Step", "base-mod:kick": "Slam", "idle": "Idle"}},
             ],
+            "feet": {
+                "legs": [["spine", "arm_r", "hand_r"]],
+                "off": ["base-mod:kick", "base-mod:stand", "fall"],
+            },
         }
         with tempfile.TemporaryDirectory() as td:
             base_graph, base_side, base_clips = self._cook_mod(
@@ -652,19 +668,42 @@ class Blocks(unittest.TestCase):
             ext_graph, ext_side, ext_clips = self._cook_mod(
                 Path(td) / "ext", {"id": "ext-mod", "dependencies": {"base-mod": ">=1.0.0"}}, ext_anim, BODY)
 
-        # Every shared custom state has identical id and guid
+        # Every shared custom state is listed under its written name ("base-mod:...") with identical id and guid
         for short in ("turn_left", "kick", "stand", "charge"):
             self.assertEqual(ext_side["states"][f"base-mod:{short}"], base_side["states"][short], short)
             self.assertEqual(ext_side["states"][f"base-mod:{short}"]["guid"], G.derive("base-mod", "state", short))
         # Engine states stay identical
         for eng in ("Idle", "Walk", "Run", "IdleCombat", "Fall", "Stun", "Dead"):
             self.assertEqual(ext_side["states"][eng], base_side["states"][eng], eng)
-        # Timed state start id and float inputs (including progress_id) match identically
+        # Timed state start id (keyed under written name) and float inputs (including progress_id) match identically
         self.assertEqual(ext_side["starts"]["base-mod:charge"], base_side["starts"]["charge"])
         self.assertEqual(ext_side["floatInputs"], base_side["floatInputs"])
         base_floats = sorted(p["value"] for p in base_graph["floatParameters"]["parameterIds"])
         ext_floats = sorted(p["value"] for p in ext_graph["floatParameters"]["parameterIds"])
         self.assertEqual(ext_floats, base_floats)
+        # feet.off (IdParameterEqualsAny on feet.air) emits identical state ids on both graphs
+        def feet_off_ids(graph, prefix):
+            by_id = {n["value"]["id"]["value"]: n["value"] for n in graph["nodeDefinitions"]}
+            air = by_id[fnv1a32(f"{prefix}.feet.air".encode())]
+            return [v["value"] for v in air["values"]]
+        self.assertEqual(feet_off_ids(ext_graph, "ext-mod.moves.body"), feet_off_ids(base_graph, "base-mod.moves.body"))
+        self.assertEqual(feet_off_ids(ext_graph, "ext-mod.moves.body"), [
+            fnv_guid(G.derive("base-mod", "state", "kick")),
+            fnv_guid(G.derive("base-mod", "state", "stand")),
+            G.ENGINE_STATES["Fall"],
+        ])
+        # Chain (then) transition condition ids in ext-mod match base-mod
+        def chain_ids(graph, prefix, head):
+            by_id = {n["value"]["id"]["value"]: n["value"] for n in graph["nodeDefinitions"]}
+            sm = by_id[fnv1a32(f"{prefix}.sm.chain.{head}".encode())]
+            out = set()
+            for gt in sm["globalTransitions"][:sm["numGlobalTransitions"]]:
+                cond = by_id[gt["conditionNode"]["value"]]
+                if cond["type"] == "IdParameterEqualsConstant":
+                    out.add(cond["value"]["value"])
+            return out
+        self.assertEqual(chain_ids(ext_graph, "ext-mod.moves.body", "base-mod:kick"),
+                         chain_ids(base_graph, "base-mod.moves.body", "kick"))
         # Layer transitions in ext-mod match base-mod's state ids
         def layer_ids(graph, prefix):
             by_id = {n["value"]["id"]["value"]: n["value"] for n in graph["nodeDefinitions"]}
@@ -706,13 +745,19 @@ class Blocks(unittest.TestCase):
         side = json.loads((self.mod / "assets" / "cooked" / "a.graph.json").read_text())
         self.assertEqual(side["states"]["base-mod:slam"]["guid"], G.derive("base-mod", "state", "slam"))
 
-        # Missing dependency or optional dependency fails with a plain cook error
+        # Missing dependency or optional dependency fails with a plain cook error (in states and in feet.off)
         for manifest in ({"id": "golem-mod"},
                          {"id": "golem-mod", "dependencies": {"base-mod": {"version": "*", "optional": True}}},
                          {"id": "golem-mod", "dependencies": [{"id": "base-mod", "version": "*", "optional": True}]}):
             with self.subTest(manifest=manifest):
                 (self.mod / "kiln.mod.json").write_text(json.dumps(manifest))
                 self.write({"format": 1, "animations": {"a": dict(ANIM, states={"base-mod:slam": "Slam"})}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                self.assertIn("base-mod", str(e.exception))
+                self.assertIn("required dependency", str(e.exception))
+
+                self.write({"format": 1, "animations": {"a": dict(ANIM, feet={"legs": [["spine", "arm_r", "hand_r"]], "off": ["base-mod:slam"]})}})
                 with self.assertRaises(R.RecipeError) as e:
                     R.load(self.mod / "assets" / "cook.json")
                 self.assertIn("base-mod", str(e.exception))
@@ -727,13 +772,29 @@ class Blocks(unittest.TestCase):
                     R.load(self.mod / "assets" / "cook.json")
                 self.assertIn('write "name" or "mod-id:name"', str(e.exception))
 
-        # Undeclared dependency in a raw cook.json graph step (not from blocks) is also refused
+                self.write({"format": 1, "animations": {"a": dict(ANIM, feet={"legs": [["spine", "arm_r", "hand_r"]], "off": [bad]})}})
+                with self.assertRaises(R.RecipeError) as e:
+                    R.load(self.mod / "assets" / "cook.json")
+                self.assertIn('write "name" or "mod-id:name"', str(e.exception))
+
+        # Undeclared dependency in a raw cook.json graph step (states and feet.off) is also refused
         (self.mod / "kiln.mod.json").write_text(json.dumps({"id": "golem-mod"}))
         self.write({"format": 1})
         (self.mod / "assets" / "cook.json").write_text(json.dumps({"format": 1, "tool": "animcook", "steps": [
             {"op": "skeleton", "name": "golem", "gltf": "../models/golem.glb"},
             {"op": "clips", "skeleton": "golem", "gltf": "../models/golem.glb", "clips": {"idle": {"animation": "Idle"}, "slam": {"animation": "Slam"}}},
             {"op": "graph", "name": "raw-step", "skeleton": "golem", "states": {"idle": {"engine": "Idle", "clip": "idle"}, "other:slam": {"clip": "slam"}}},
+        ]}))
+        with self.assertRaises(R.RecipeError) as e:
+            R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertIn("other", str(e.exception))
+        self.assertIn("required dependency", str(e.exception))
+
+        (self.mod / "assets" / "cook.json").write_text(json.dumps({"format": 1, "tool": "animcook", "steps": [
+            {"op": "skeleton", "name": "golem", "gltf": "../models/golem.glb"},
+            {"op": "clips", "skeleton": "golem", "gltf": "../models/golem.glb", "clips": {"idle": {"animation": "Idle"}}},
+            {"op": "graph", "name": "raw-step", "skeleton": "golem", "states": {"idle": {"engine": "Idle", "clip": "idle"}},
+             "feet": {"legs": [["spine", "arm_r", "hand_r"]], "off": ["other:slam"]}},
         ]}))
         with self.assertRaises(R.RecipeError) as e:
             R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
