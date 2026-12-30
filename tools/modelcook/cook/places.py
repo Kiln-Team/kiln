@@ -47,6 +47,47 @@ _LOCK_OK = 1
 _LOCK_BUSY = 0
 _LOCK_UNSUPPORTED = -1
 
+
+class _FileTime(ctypes.Structure):
+    _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
+
+
+class _ProcEntry(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", ctypes.c_uint32),
+        ("cntUsage", ctypes.c_uint32),
+        ("th32ProcessID", ctypes.c_uint32),
+        ("th32DefaultHeapID", ctypes.c_void_p),
+        ("th32ModuleID", ctypes.c_uint32),
+        ("cntThreads", ctypes.c_uint32),
+        ("th32ParentProcessID", ctypes.c_uint32),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", ctypes.c_uint32),
+        ("szExeFile", ctypes.c_wchar * 260),
+    ]
+
+
+def _bind_process_calls(k32):
+    """Describes the Windows calls of the busy check to ctypes, once for the library object. A cook's threads make these
+    calls at the same time and a prototype belongs to the library object, so it must never change while a cook runs."""
+    handle, number, flag, times = ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.POINTER(_FileTime)
+    for name, result, arguments in (
+            ("GetSystemTimeAsFileTime", None, [times]),
+            ("GetSystemTimes", flag, [times, times, times]),
+            ("CreateToolhelp32Snapshot", handle, [number, number]),
+            ("Process32FirstW", flag, [handle, ctypes.POINTER(_ProcEntry)]),
+            ("Process32NextW", flag, [handle, ctypes.POINTER(_ProcEntry)]),
+            ("OpenProcess", handle, [number, flag, number]),
+            ("GetPriorityClass", number, [handle]),
+            ("SetPriorityClass", flag, [handle, number]),
+            ("GetProcessTimes", flag, [handle, times, times, times, times]),
+            ("CloseHandle", flag, [handle])):
+        call = getattr(k32, name)
+        call.restype = result
+        call.argtypes = arguments
+    return k32
+
+
 if os.name == "nt":
     import msvcrt
 
@@ -71,6 +112,7 @@ if os.name == "nt":
     _K32.LockFileEx.restype = ctypes.c_int
     _K32.UnlockFileEx.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32, ctypes.POINTER(_Overlapped)]
     _K32.UnlockFileEx.restype = ctypes.c_int
+    _bind_process_calls(_K32)
 
     def _win_lock_state(fd, flags):
         try:
@@ -116,16 +158,14 @@ if os.name == "nt":
         try:
             handle = getattr(proc, "_handle", None)
             if handle:
-                k32 = ctypes.windll.kernel32
-                k32.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-                k32.SetPriorityClass.restype = ctypes.c_int
-                k32.SetPriorityClass(ctypes.c_void_p(int(handle)), _NORMAL_PRIORITY_CLASS if play else _BELOW_NORMAL_PRIORITY_CLASS)
+                _K32.SetPriorityClass(ctypes.c_void_p(int(handle)), _NORMAL_PRIORITY_CLASS if play else _BELOW_NORMAL_PRIORITY_CLASS)
         except (OSError, AttributeError, ValueError):
             pass
 
 else:
     import fcntl
 
+    _K32 = None
     _POSIX_BUSY = (errno.EAGAIN, errno.EACCES, getattr(errno, "EWOULDBLOCK", errno.EAGAIN))
 
     def _lock_ex_state(fd):
@@ -442,43 +482,23 @@ def _parse_proc_stat_other_busy(text):
     return None
 
 
-def _win_low_priority_cpu():
-    """Windows snapshot: `(system_filetime, {(pid, creation_ft): kernel+user ticks})` for BELOW_NORMAL / IDLE procs."""
-    if os.name != "nt":
-        return 0, {}
+def _win_low_priority_cpu(k32=None):
+    """Windows snapshot: `(system_filetime, {(pid, creation_ft): kernel+user ticks})` for BELOW_NORMAL / IDLE procs.
+    Several threads of a cook may take it at once. It is only a measurement: whatever fails in it, the cook goes on."""
+    if k32 is None:
+        if os.name != "nt":
+            return 0, {}
+        k32 = _K32
     try:
-        k32 = ctypes.windll.kernel32
         TH32CS_SNAPPROCESS = 0x00000002
         PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
         IDLE_PRIORITY_CLASS = 0x00000040
         BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
         INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 
-        class _FileTime(ctypes.Structure):
-            _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
-
-        class _ProcEntry(ctypes.Structure):
-            _fields_ = [
-                ("dwSize", ctypes.c_uint32),
-                ("cntUsage", ctypes.c_uint32),
-                ("th32ProcessID", ctypes.c_uint32),
-                ("th32DefaultHeapID", ctypes.c_void_p),
-                ("th32ModuleID", ctypes.c_uint32),
-                ("cntThreads", ctypes.c_uint32),
-                ("th32ParentProcessID", ctypes.c_uint32),
-                ("pcPriClassBase", ctypes.c_long),
-                ("dwFlags", ctypes.c_uint32),
-                ("szExeFile", ctypes.c_wchar * 260),
-            ]
-
         ft = lambda x: (x.high << 32) | x.low  # noqa: E731
         now_ft = _FileTime()
         k32.GetSystemTimeAsFileTime(ctypes.byref(now_ft))
-        k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
-        k32.OpenProcess.restype = ctypes.c_void_p
-        k32.GetPriorityClass.argtypes = [ctypes.c_void_p]
-        k32.GetProcessTimes.argtypes = [ctypes.c_void_p, ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime), ctypes.POINTER(_FileTime)]
-        k32.CloseHandle.argtypes = [ctypes.c_void_p]
         snap = k32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
         if not snap or snap == INVALID_HANDLE_VALUE:
             return ft(now_ft), {}
@@ -503,7 +523,7 @@ def _win_low_priority_cpu():
         finally:
             k32.CloseHandle(ctypes.c_void_p(snap))
         return ft(now_ft), out
-    except (OSError, AttributeError, ValueError):
+    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
         return 0, {}
 
 
@@ -522,10 +542,8 @@ def _read_cpu_sample():
     """`(other_busy_ticks, total_ticks)` for the machine, excluding background cooks where the OS reports nice time."""
     try:
         if os.name == "nt":
-            class _FileTime(ctypes.Structure):
-                _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_uint32)]
             idle, kernel, user = _FileTime(), _FileTime(), _FileTime()
-            if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            if not _K32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
                 return None
             ft = lambda x: (x.high << 32) | x.low  # noqa: E731
             total = ft(kernel) + ft(user)
@@ -543,7 +561,7 @@ def _read_cpu_sample():
                 return float(user + system), float(user + system + idle + nice)
             return None
         return _parse_proc_stat_other_busy(_read_text("/proc/stat"))
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, ctypes.ArgumentError):
         return None
 
 
