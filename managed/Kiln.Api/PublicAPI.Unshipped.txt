@@ -1,1 +1,3 @@
 #nullable enable
+Kiln.Limits
+static Kiln.Limits.GetRoom(string! name, Kiln.CapacityWorldKind? world = null) -> Kiln.CapacityQueryResult!

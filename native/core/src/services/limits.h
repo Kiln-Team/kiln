@@ -761,13 +761,14 @@ public:
             }
             for (uint64_t tid : stale_tickets) cancel_ticket_locked(tid);
 
-            // Prepare candidate refusal helper so refusals always record diagnostics and dirty snapshot.
+            // Prepare candidate refusal helper so refusals always record diagnostics and coalesce dirty snapshots.
             const auto record_refusal = [&](uint32_t code, std::string msg) {
                 set_refusal(out, code, msg);
-                add_refusal_locked(req->owner, std::string(key), req->scope, code, msg, req->requested_add,
-                                   candidate_contributors(req->contributions, req->contribution_count));
+                const bool should_flush =
+                    add_refusal_locked(req->owner, std::string(key), req->scope, code, msg, req->requested_add,
+                                       candidate_contributors(req->contributions, req->contribution_count));
                 dirty_ = true;
-                if (reporting_enabled_ && sink_) {
+                if (should_flush && reporting_enabled_ && sink_) {
                     sink = sink_;
                     report_payload = serialize_locked();
                     dirty_ = false;
@@ -1126,6 +1127,7 @@ public:
             if (tit == tickets_.end()) return KILN_ERR_NOT_FOUND;
             if (tit->second.owner != owner) return KILN_ERR_INVALID_ARGUMENT;
 
+            bool should_flush = false;
             const bool log_refusal = refusal_code != KILN_LIMIT_REFUSAL_NONE || (reason.ptr && reason.len > 0);
             if (log_refusal) {
                 const uint32_t code = refusal_code != uint32_t{KILN_LIMIT_REFUSAL_NONE}
@@ -1136,11 +1138,12 @@ public:
                                             : std::string(refusal_code_name(code));
                 KilnLimitScope sc{tit->second.entry_key.scope_kind, tit->second.entry_key.world_kind,
                                   tit->second.generation, tit->second.entry_key.instance_id};
-                add_refusal_locked(owner, tit->second.entry_key.key, sc, code, msg, tit->second.requested_add, {});
+                should_flush = add_refusal_locked(owner, tit->second.entry_key.key, sc, code, msg,
+                                                  tit->second.requested_add, {});
                 dirty_ = true;
             }
             cancel_ticket_locked(ticket);
-            if (dirty_ && reporting_enabled_ && sink_) {
+            if (should_flush && dirty_ && reporting_enabled_ && sink_) {
                 sink = sink_;
                 report_payload = serialize_locked();
                 dirty_ = false;
@@ -1228,6 +1231,7 @@ public:
                                                           &entry.total_contributors, &entry.omitted_contributors,
                                                           &entry.omitted_quantity);
             }
+            bool flush_now = !keep_counts;
             if ((req->flags & KILN_LIMIT_OBSERVE_REFUSAL) != 0) {
                 const uint32_t code = req->refusal_code != uint32_t{KILN_LIMIT_REFUSAL_NONE}
                                           ? req->refusal_code
@@ -1235,13 +1239,14 @@ public:
                 const std::string msg = req->reason.ptr && req->reason.len
                                             ? sanitize_text(std::string_view(req->reason.ptr, req->reason.len), 180)
                                             : std::string(refusal_code_name(code));
-                add_refusal_locked(req->owner, std::string(key), req->scope, code, msg, req->requested_add,
-                                   candidate_contributors(req->contributions, req->contribution_count));
+                if (add_refusal_locked(req->owner, std::string(key), req->scope, code, msg, req->requested_add,
+                                       candidate_contributors(req->contributions, req->contribution_count)))
+                    flush_now = true;
             }
             rev = ++entry.revision;
             ++snapshot_revision_;
             dirty_ = true;
-            if (reporting_enabled_ && sink_) {
+            if (flush_now && reporting_enabled_ && sink_) {
                 sink = sink_;
                 report_payload = serialize_locked();
                 dirty_ = false;
@@ -1634,7 +1639,7 @@ private:
         e.held_prereqs.clear();
     }
 
-    void add_refusal_locked(KilnOwner owner, std::string key, const KilnLimitScope& sc, uint32_t code,
+    bool add_refusal_locked(KilnOwner owner, std::string key, const KilnLimitScope& sc, uint32_t code,
                             const std::string& reason, uint64_t requested_add, std::vector<Contributor> refused_c) {
         for (auto& r : refusals_) {
             if (r.owner == owner && r.key == key && r.code == code && r.reason == reason &&
@@ -1642,10 +1647,10 @@ private:
                 ++r.occurrences;
                 r.requested_add = requested_add;
                 if (!refused_c.empty()) r.refused_contributors = std::move(refused_c);
-                return;
+                return (r.occurrences & (r.occurrences - 1)) == 0;  // 2, 4, 8, ...
             }
         }
-        if (refusals_.size() >= kMaxRefusals) return;
+        if (refusals_.size() >= kMaxRefusals) return false;
         RefusalRecord rec{};
         rec.owner = owner;
         rec.owner_name = name_of(owner);
@@ -1660,6 +1665,7 @@ private:
         rec.occurrences = 1;
         rec.refused_contributors = std::move(refused_c);
         refusals_.push_back(std::move(rec));
+        return true;
     }
 
     std::string serialize_locked() const {
@@ -1679,11 +1685,15 @@ private:
         j += "  \"closed\": " + std::string(meta_.closed ? "true" : "false") + ",\n";
         j += "  \"revision\": " + std::to_string(snapshot_revision_) + ",\n";
 
-        // Emit observed/active entries in deterministic EntryKey order.
+        // Emit observed/active entries in deterministic EntryKey order, followed by applicable unobserved tracked limits.
+        const uint32_t side_bit =
+            meta_.side == KILN_SIDE_SERVER ? uint32_t{KILN_LIMIT_SIDE_SERVER} : uint32_t{KILN_LIMIT_SIDE_CLIENT};
+        std::array<bool, kLimitCount> observed_desc{};
         j += "  \"limits\": [";
         bool first = true;
         for (const auto& [ek, e] : entries_) {
             if (e.desc_index >= kLimitCount) continue;
+            observed_desc[e.desc_index] = true;
             const LimitDescriptor& d = kLimitDescriptors[e.desc_index];
             if (!first) j += ",";
             first = false;
@@ -1733,6 +1743,31 @@ private:
                 j += ",\"omittedContributors\":" + std::to_string(e.omitted_contributors);
                 j += ",\"omittedQuantity\":" + std::to_string(e.omitted_quantity);
             }
+            j += "}";
+        }
+        // Emit applicable non-family tracked limits not yet observed on this side so offline reports show unknown rows.
+        for (size_t i = 0; i < kLimitCount; ++i) {
+            if (observed_desc[i]) continue;
+            const LimitDescriptor& d = kLimitDescriptors[i];
+            if ((d.flags & DescFamily) != 0) continue;
+            if ((static_cast<uint32_t>(d.side) & side_bit) == 0) continue;
+            if (d.decision == Decision::NameOnly) continue;
+            if (!first) j += ",";
+            first = false;
+            j += "\n    {";
+            j += "\"key\":\"" + json_escape(d.key) + "\"";
+            j += ",\"displayName\":\"" + json_escape(d.display_name) + "\"";
+            j += ",\"owner\":\"" + json_escape(d.owner) + "\"";
+            j += ",\"unit\":\"" + json_escape(unit_name(d.unit)) + "\"";
+            j += ",\"scope\":\"" + std::string(scope_name(static_cast<uint32_t>(d.scope))) + "\"";
+            j += ",\"generation\":0,\"instance\":0,\"ended\":false,\"revision\":0";
+            j += ",\"readiness\":\"not_ready\",\"expanded\":false";
+            j += ",\"peakOnly\":" + std::string((d.flags & DescPeakOnly) ? "true" : "false");
+            j += ",\"unknownUsage\":true";
+            j += ",\"stockCapacity\":" + std::to_string(d.stock_default);
+            j += ",\"effectiveCapacity\":" + std::to_string(d.stock_default);
+            j += ",\"gameUsed\":0,\"kilnUsed\":0,\"reserved\":" + std::to_string(d.reserve);
+            j += ",\"room\":null,\"phase\":\"waiting for observation\",\"contributors\":[]";
             j += "}";
         }
         j += first ? "],\n" : "\n  ],\n";

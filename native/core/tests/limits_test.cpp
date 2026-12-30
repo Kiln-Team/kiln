@@ -481,6 +481,17 @@ void test_engine_transactions_and_concurrency() {
     eng.set_runtime("0.2.0-dev.33.45", 4242, KILN_SIDE_CLIENT, std::string(64, 'a'), true, true);
     eng.enable_reporting();
 
+    // Unobserved applicable client limit appears once with unknownUsage=true; server-only/NameOnly omitted.
+    {
+        const std::string boot_snap = eng.snapshot_json();
+        check(boot_snap.find("\"key\":\"vfx.mesh.bytes\"") != std::string::npos &&
+                  boot_snap.find("\"unknownUsage\":true") != std::string::npos &&
+                  boot_snap.find("\"phase\":\"waiting for observation\"") != std::string::npos,
+              "unobserved applicable limit appears in initial snapshot with unknownUsage=true");
+        check(boot_snap.find("\"key\":\"core.os_timers\"") == std::string::npos,
+              "NameOnly limit not emitted as unobserved placeholder");
+    }
+
     // 1. lookup
     KilnLimitDescriptor desc{};
     desc.size = sizeof desc;
