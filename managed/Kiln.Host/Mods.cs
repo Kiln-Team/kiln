@@ -872,6 +872,12 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (candidate.Package is null) _host.Log(LogLevel.Error, error);  // a package's failure is logged once, by its caller
             return false;
         }
+        if (BootPackRefusal(manifest.Id, candidate) is { } pack)
+        {
+            error = pack;
+            if (candidate.Package is null) _host.Log(LogLevel.Warn, pack);
+            return false;
+        }
         ModFiles files;
         try { files = preparedFiles ?? ContentFiles(candidate, staging: provisional); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -1544,7 +1550,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // running versions stay (before, the reload unloaded them and the new one was refused, until a restart)
             if (NewBootRefusal(directories, packageSnapshots) is { } boot)
             {
-                _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
+                if (packageSnapshots.ContainsKey(directories[0])) ReportPackageFailure(directories[0], boot);
+                else _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
                 return new ModOperationResult(false, boot, [id]);
             }
             // nor can one that changes its side: the side holds for the process (registry-fixes item 1)
@@ -1677,7 +1684,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         foreach (var dir in directories)
         {
-            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is not { Boot: not ManifestBoot.None } m) continue;
+            var candidate = snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir);
+            if (candidate.Manifest is not { } m) continue;
+            if (BootPackRefusal(m.Id, candidate) is { } pack) return pack;
+            if (m.Boot == ManifestBoot.None) continue;
             if (BootGeneration.Report(m.Id) is { State: BootModState.Committed })
             {
                 if (BootLoadRefusal(m, dir) is { } changed) return changed;
@@ -2491,6 +2501,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             case ModOperation.Unload:
             {
                 if (PendingLibraryUpdate(arg, RecordById(arg)?.Directory) is { } pending) return new(false, pending, []);
+                if (Find(arg) is { } target)
+                    foreach (var leaving in Dependents(arg).Prepend(target))
+                        if (BootPackRefusal(leaving.Id, null) is { } pack) return new(false, pack, []);
                 if (UnloadLibraryByRequest(arg) is { } result) return result;
                 var ok = Unload(arg, ModState.Unloaded, "unloaded by request", out _, out var affected);
                 return new ModOperationResult(ok, ok ? $"unloaded {string.Join(", ", affected)}" : $"mod {arg} is not loaded", affected);

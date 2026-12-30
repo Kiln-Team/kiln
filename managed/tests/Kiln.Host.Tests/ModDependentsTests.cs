@@ -3,6 +3,7 @@
 // in dependencies), in ordinal id order, and reads their files through the same ModFiles snapshots Kiln uses — in OnBoot,
 // in OnLoad (before dependents load), and while the game runs.
 using System.IO.Compression;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -598,6 +599,40 @@ public sealed class ModDependentsTests : ModsFixture
         Assert.Equal("ext", Assert.Single(context.Dependents).Id);
     }
 
+    [Theory]
+    [InlineData("install", "pack 1.0.0 added")]
+    [InlineData("update", "pack/extension.json changed")]
+    [InlineData("upgrade", "pack 1.0.0 -> 2.0.0")]
+    [InlineData("remove", "pack 1.0.0 removed")]
+    public void A_running_boot_author_prevents_changing_just_its_pack(string action, string reason)
+    {
+        InstallBase(typeof(ExtensionBaseMod));
+        void Pack(string version = "1.0.0", string marker = "before") =>
+            WriteDataPackage("pack.kiln", PackManifest("pack", "Pack", version),
+                ("extension.json", $$"""{"marker":"{{marker}}"}"""));
+        if (action != "install") Pack();
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        RunBootPhase(host, mods);
+        mods.LoadAll();
+        var first = mods.Find("pack");
+        if (action == "install") Pack();
+        if (action == "update") Pack(marker: "after");
+        if (action == "upgrade") Pack("2.0.0");
+        var result = action switch
+        {
+            "install" => mods.Execute(ModOperation.Load, "pack.kiln"),
+            "remove" => mods.Execute(ModOperation.Unload, "pack"),
+            _ => mods.ReloadCore("pack"),
+        };
+        Assert.False(result.Ok, result.Message);
+        Assert.StartsWith("RestartRequiredBoot:", result.Message);
+        Assert.Contains("example-base", result.Message);
+        Assert.Contains(reason, result.Message);
+        Assert.Same(first, mods.Find("pack"));
+        Assert.NotNull(mods.Find("example-base"));
+    }
+
     [Fact]
     public void The_public_dependent_snapshot_cannot_be_rewritten_by_its_reader()
     {
@@ -609,6 +644,50 @@ public sealed class ModDependentsTests : ModsFixture
         if (context.Dependents is IList<DependentMod> list)
             Assert.Throws<NotSupportedException>(() => list[0] = null!);
         Assert.Equal("pack", Assert.Single(context.Dependents).Id);
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_packageChanges")]
+    private static extern ref System.Collections.Concurrent.ConcurrentDictionary<string, long> Changes(ModManager manager);
+
+    [Theory]
+    [InlineData("install")]
+    [InlineData("update")]
+    [InlineData("remove")]
+    public void Package_notifications_report_a_boot_change_only_once_and_a_fresh_start_accepts_it(string action)
+    {
+        InstallBase(typeof(ExtensionBaseMod));
+        var manifest = PackManifest("pack", "Pack", "1.0.0");
+        var path = Path.Combine(ModsDir, "pack.kiln");
+        if (action != "install") WriteDataPackage("pack.kiln", manifest, ("extension.json", """{"marker":"before"}"""));
+        var host = new FakeHost();
+        using (var mods = NewManager(host))
+        {
+            RunBootPhase(host, mods);
+            mods.LoadAll();
+            var prior = mods.Find("pack");
+            if (action == "remove") File.Delete(path);
+            else WriteDataPackage("pack.kiln", manifest, ("extension.json", """{"marker":"after"}"""));
+            for (var i = 0; i < 2; i++)
+            {
+                Changes(mods)[path] = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency;
+                mods.ProcessRequests();
+            }
+            Assert.Same(prior, mods.Find("pack"));
+            var line = Assert.Single(host.Lines, l => l.Contains("RestartRequiredBoot:"));
+            Assert.Contains("example-base", line);
+            Assert.Contains("pack", line);
+            mods.UnloadAll("restart");
+        }
+        ResetProcessState();
+        var next = new FakeHost();
+        using var fresh = NewManager(next);
+        RunBootPhase(next, fresh);
+        fresh.LoadAll();
+        Assert.False(next.Has("RestartRequiredBoot"), next.Dump());
+        Assert.NotNull(fresh.Find("example-base"));
+        Assert.Equal(action != "remove", fresh.Find("pack") != null);
+        Assert.Equal(AppDomain.CurrentDomain.GetData(ExtensionBaseMod.BootKey) as string[],
+            AppDomain.CurrentDomain.GetData(ExtensionBaseMod.LoadKey) as string[]);
     }
 
     [Fact]

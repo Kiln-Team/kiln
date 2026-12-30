@@ -657,8 +657,9 @@ An extension can be a data-only mod (no `entryAssembly`) in a folder or a `.kiln
   (`Mods.All` lists dependents as loaded only afterwards).
 - **Boot inputs.** If a boot mod reads `Context.Dependents` in `OnBoot`, Kiln records the dependent set and every file
   or directory probed or read through `DependentMod.Files` as boot inputs: adding, removing, changing the version of a
-  dependent, or editing a file read in `OnBoot` triggers the usual `RestartRequiredBoot` refusal until a restart. A boot
-  mod that never reads `Context.Dependents` in `OnBoot` pays nothing and adds no restart dependency.
+  dependent, or editing a file read in `OnBoot` triggers the usual `RestartRequiredBoot` refusal. While the base is
+  running, Kiln checks these inputs before accepting a load, reload or unload of the pack itself. An update to an
+  unread file can still load. A boot mod that never reads `Context.Dependents` adds no restart dependency.
 - **While the game runs.** Reloading, loading, or unloading a dependent does not reload the base mod. Each read of
   `Context.Dependents` returns an immutable snapshot of the current live dependents (including hosted-server dependents
   on a client with hosted server mods enabled); a list you kept earlier stays unchanged, and a `ModFiles` view of a

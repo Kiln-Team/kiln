@@ -681,9 +681,33 @@ internal sealed partial class ModManager
         IReadOnlyList<DependentMod> current = !_startComplete && _pendingBatch is not null
             ? BuildDependentsFor(m.Id)
             : DirectDependentsOf(m.Id, CurrentProcessSelected());
-        var changes = frozen.Compare(current);
+        return DependentChanges(m.Id, frozen.Compare(current));
+    }
+
+    // A runtime operation on a pack does not reload its base. Compare just that candidate against
+    // each live author's frozen inputs before replacing anything or publishing new package files.
+    private string? BootPackRefusal(string id, ModCandidate? next)
+    {
+        if (!_startComplete) return null;
+        foreach (var (author, inputs) in _bootInputs)
+        {
+            if (inputs.Dependents is not { } frozen || Find(author) is not { Disabled: false }) continue;
+            DependentMod[] current = [];
+            if (next?.Manifest is { } m && DirectRequires(m, author))
+            {
+                var files = next.Package?.CreateFiles(next.Directory, m.Name) ?? new ModFiles(next.Directory, m.Name);
+                current = [new DependentMod(m.Id, m.Name, m.Version, files)];
+            }
+            else if (!frozen.Entries.Any(e => e.Id == id)) continue;
+            if (DependentChanges(author, frozen.Compare(current, id)) is { } reason) return reason;
+        }
+        return null;
+    }
+
+    private static string? DependentChanges(string author, List<string> changes)
+    {
         if (changes.Count == 0) return null;
-        return $"RestartRequiredBoot: mod {m.Id}'s dependents changed since this process's boot generation committed its boot content " +
+        return $"RestartRequiredBoot: mod {author}'s dependents changed since this process's boot generation committed its boot content " +
                $"({string.Join(", ", changes.Take(3))}{(changes.Count > 3 ? $", {changes.Count - 3} more" : "")}); " +
                "restart the game (or the server) to load it";
     }

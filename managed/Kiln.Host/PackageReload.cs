@@ -154,7 +154,8 @@ internal sealed partial class ModManager
             if (!File.Exists(path))
             {
                 // A rename also queues the new filename. Keep serving accepted bytes until that path is admitted.
-                if (previous is not null) ReportPackageFailure(path, $"mod package {Path.GetFileName(path)} was removed; the loaded version stays in use");
+                if (previous is not null) ReportPackageFailure(path, BootPackRefusal(previous.Id, null) ??
+                    $"mod package {Path.GetFileName(path)} was removed; the loaded version stays in use");
                 else if (_records.RemoveAll(r => r.Mod is null && SourceComparer.Equals(r.Directory, path)) > 0) PublishSnapshot();
                 continue;
             }
