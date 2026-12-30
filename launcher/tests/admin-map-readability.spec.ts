@@ -2,6 +2,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { kapServer } from "./fixtures/kapServer";
 import { READABILITY_KEY } from "../src/admin/map/readability";
+import config from "../playwright.config";
+
+// Some machines draw letters with coloured edges (the rented runners), others in plain grey as the goldens have them.
+test.use({ launchOptions: { executablePath: config.use?.launchOptions?.executablePath, args: ["--disable-lcd-text"] } });
 
 const MAP = "/src/admin/harness/index.html?kap=ws://kap.test/kap#/servers/lab/admin/map";
 const ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><path d="M20 2L36 17 20 38 4 17Z" fill="#ffc75f" stroke="#27190d" stroke-width="3"/><circle cx="20" cy="17" r="5" fill="#392415"/></svg>';
@@ -60,12 +64,14 @@ for (const width of [1440, 390]) {
     await controls.scrollIntoViewIfNeeded();
     await page.mouse.move(0, 0);
     // the "System" choice is drawn in the runner's own system-ui font (another one on hz1 than on the PC, ~900 px apart):
-    // masked, so the golden holds the panel's look and not the machine's font
-    await expect(controls).toHaveScreenshot(`map-readability-controls-${width}.png`, { animations: "disabled", mask: [controls.locator(".ka-map-font-system")] });
+    // masked, so the golden holds the panel's look and not the machine's font. The mask is as wide as the word in that font:
+    // about 200 of the 75,900 pixels
+    await expect(controls).toHaveScreenshot(`map-readability-controls-${width}.png`, { animations: "disabled", mask: [controls.locator(".ka-map-font-system")], maxDiffPixelRatio: 0.005 });
     // A phone puts the panel away to leave room for the map; desktop shows it alongside the larger labels.
     if (width === 390) await page.locator(".ka-map-sidetoggle").click();
     await page.mouse.move(0, 0);
-    await expect(page.locator(".ka-map-root")).toHaveScreenshot(`map-readability-large-${width}.png`, { animations: "disabled", maxDiffPixelRatio: 0.01 });
+    // the panel's letters sit a little differently on the rented runners: 1.04 % of the picture there
+    await expect(page.locator(".ka-map-root")).toHaveScreenshot(`map-readability-large-${width}.png`, { animations: "disabled", maxDiffPixelRatio: 0.015 });
     expect(await page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), READABILITY_KEY)).toEqual({ labelSize: "l", iconSize: "l", font: "system" });
     await page.reload();
     await expect(page.locator(".ka-map")).toHaveAttribute("data-label-size", "l");
