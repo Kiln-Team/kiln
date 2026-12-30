@@ -21,6 +21,22 @@ mkdir -p "$out/forward" "$out/set"
 # The rule field write guard and stack check (hooks.cpp), with the plugin's /EHa (native/CMakeLists.txt says why).
 "${compile[@]}" /EHa /I"$here/src" /I"$here/../../core/abi" "$here/tests/wine_rules_test.cpp" "$here/src/rules.cpp" \
   /Fo"$out/" /Fe"$out/wine_rules_test.exe" "${link[@]}" >/dev/null
+# Non-AV hardware fault cleanup (lua_api.cpp guarded()), matching kiln-set's CMakeLists.txt (/EHsc for Lua, /EHa for SET).
+mkdir -p "$out/lua-obj" "$out/fault-obj"
+lua_objs=()
+for src in "$here"/../../third_party/lua/*.c; do
+  case "$(basename "$src")" in lua.c|luac.c|onelua.c) continue ;; esac
+  obj="$out/lua-obj/$(basename "$src" .c).obj"
+  "${compile[@]}" /TP /EHsc /I"$here/../../third_party/lua" /c "$src" /Fo"$obj" >/dev/null
+  lua_objs+=("$obj")
+done
+"${compile[@]}" /EHa /DUNICODE /D_UNICODE /D_CRT_SECURE_NO_WARNINGS -Wno-unused-parameter -Wno-unused-function -Wno-sign-compare \
+  /I"$here/src" /I"$here/../../core/abi" /I"$here/../../third_party" /I"$here/../../third_party/lua" \
+  /I"$here/../../services/players" \
+  "$here/tests/wine_fault_test.cpp" "$here/src/game.cpp" "$here/src/lua_json.cpp" "$here/src/hooks.cpp" \
+  "$here/src/rules.cpp" "$here/src/contracts.cpp" "$here/src/modsettings.cpp" "$here/src/writelog.cpp" \
+  "$here/src/overlay.cpp" "$here/src/inspector.cpp" "$here/../../services/settings/bounds.cpp" \
+  "${lua_objs[@]}" /Fo"$out/fault-obj/" /Fe"$out/wine_fault_test.exe" "${link[@]}" user32.lib >/dev/null
 # KILN_WINE (e.g. a GE-Proton's files/bin/wine), else the wine on PATH: no default into Steam's folders
 wine=${KILN_WINE:-$(command -v wine)}
 # powrprof=n,b: the test's own powrprof.dll files are mapped from their folders (Wine's builtin otherwise)
@@ -30,3 +46,4 @@ unset DISPLAY; export WAYLAND_DISPLAY=kiln-no-display
 mkdir -p "$WINEPREFIX"
 "$wine" "$out/wine_watch_test.exe" 2>"$out/wine.err" | tr -d '\r'
 "$wine" "$out/wine_rules_test.exe" 2>"$out/wine-rules.err" | tr -d '\r'
+"$wine" "$out/wine_fault_test.exe" 2>"$out/wine-fault.err" | tr -d '\r'
