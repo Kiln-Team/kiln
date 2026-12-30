@@ -1911,8 +1911,9 @@ fn install_staged(dirs: &DataDirs, install: &GameInstall, bundle: &Path, bundle_
         // Older switch-from-SF installs displaced all three DLLs. Restore only missing helpers with proven original
         // hashes. Never chain them or overwrite a helper the player has since installed. This is a courtesy for files
         // Kiln does not own: only while ShroudForge itself is still in the game folder, and a backup that is gone is a
-        // warning, never a refused install.
-        let sf_installed = crate::shroudforge::detect(game_dir).is_some();
+        // warning, never a refused install. ShroudForge's one-file loader replaced those helpers: beside it they would
+        // start an older ShroudForge a second time.
+        let sf_installed = crate::shroudforge::detect(game_dir).is_some() && !crate::shroudforge::one_file_loader(game_dir);
         for rel in ["dbghelp.dll", "winmm.dll"] {
             let Some(r) = replaced.iter().find(|r| r.path == rel) else { continue };
             if r.class != Some(ReplacedClass::ShroudForge) || r.action != ReplacedAction::BackedUp || !sf_installed { continue; }
@@ -2507,11 +2508,18 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     let beside = game_dir.join(crate::shroudforge::CHAINED_LOADER);
     let chained_sf = |r: &ReplacedFile| r.path == PROXY && r.class == Some(ReplacedClass::ShroudForge) && r.action == ReplacedAction::Chained;
     if crate::pe::is_chainable_shroudforge(&beside) && let Some((sha, size)) = file_sha(&beside) {
-        for r in receipt.replaced.iter_mut().filter(|r| chained_sf(r)) {
-            (r.sha256, r.size) = (sha.clone(), Some(size));
+        // also for a record of the ShroudForge a switch put away before it could run beside Kiln: the player updated it since
+        for r in receipt.replaced.iter_mut().filter(|r| r.path == PROXY && r.class == Some(ReplacedClass::ShroudForge)) {
+            (r.sha256, r.size, r.action) = (sha.clone(), Some(size), ReplacedAction::Chained);
+            r.chain_path = Some(crate::shroudforge::CHAINED_LOADER.into());
         }
     } else if !game_dir.join("shroudforge/version.json").is_file() {
         receipt.replaced.retain(|r| !chained_sf(r));
+    }
+    // the helper files of an older ShroudForge stay in the backups while its one-file loader is there, as on install
+    if crate::shroudforge::one_file_loader(game_dir) {
+        receipt.replaced.retain(|r| !(r.class == Some(ReplacedClass::ShroudForge) && r.action == ReplacedAction::BackedUp
+            && matches!(r.path.as_str(), "dbghelp.dll" | "winmm.dll")));
     }
     // engine profiles a build pack landed go with Kiln (since 0.2.0-dev.32.15)
     for l in crate::buildpacks::unland_all(game_dir) { progress.report(None, &l); }

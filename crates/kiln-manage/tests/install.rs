@@ -3234,3 +3234,38 @@ fn an_older_shroudforge_over_kiln_is_one_repair() {
     install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
     assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), newer);
 }
+
+/// "Switch from ShroudForge" put a 1.8.5 with its helper files away. ShroudForge was updated since and runs beside Kiln as
+/// one file: neither an update nor an uninstall of Kiln brings the old loader or its helpers back next to it.
+#[test]
+fn an_updated_shroudforge_does_not_get_its_old_files_back() {
+    use install::{ReplacedAction, ReplacedClass, ReplacedFile};
+    let t = tmp("sf-switched-then-updated");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    put(&game, "dinput8.dll", &old_sf_loader("1.8.5"));
+    let switch = InstallOptions { switch_from_shroudforge: true, ..Default::default() };
+    let mut receipt = install::install(&dirs, &inst, &bundle, &switch, &mut NoProgress).unwrap();
+    // the receipt of an early switch, which put the helpers away too
+    for rel in ["dbghelp.dll", "winmm.dll"] {
+        let old = old_sf_loader(rel);
+        let backup = format!("kiln/backups/legacy/{rel}");
+        put(&game, &backup, &old);
+        receipt.replaced.push(ReplacedFile { path: rel.into(), sha256: hash::sha256_hex(&old), size: Some(old.len() as u64),
+            class: Some(ReplacedClass::ShroudForge), action: ReplacedAction::BackedUp, chain_path: None, backup: Some(backup), engine: None });
+    }
+    std::fs::write(game.join("kiln/.install.json"), serde_json::to_vec(&receipt).unwrap()).unwrap();
+    let loader = sf_loader("1.9.0");
+    put(&game, "shroudforge-loader.dll", &loader);
+    put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+    sf_manifest(&game, "1.9.0", &loader);
+
+    let (_, report) = install::install_report(&dirs, &inst, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(report.restored_shroudforge.is_empty() && report.warnings.is_empty(), "{report:?}");
+    assert!(!game.join("dbghelp.dll").exists() && !game.join("winmm.dll").exists());
+
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader, "{report:?}");
+    assert!(report.warnings.is_empty(), "{report:?}");
+    for rel in ["shroudforge-loader.dll", "dinput8-chain.ini", "dbghelp.dll", "winmm.dll"] { assert!(!game.join(rel).exists(), "{rel}"); }
+    assert!(game.join("kiln/backups/legacy/dbghelp.dll").is_file(), "the old files stay in the backups");
+}

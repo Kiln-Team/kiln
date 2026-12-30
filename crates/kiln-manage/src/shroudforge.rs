@@ -38,6 +38,12 @@ pub fn starts_kiln(game_dir: &Path) -> bool {
         && crate::chain::shroudforge_reads_entry(game_dir, CHAINED_KILN) && is_kiln(&game_dir.join(CHAINED_KILN))
 }
 
+/// ShroudForge's one-file loader (1.8.6 and 1.9.0) is in the game folder, as `dinput8.dll` or beside Kiln. It needs none
+/// of the helper files (`dbghelp.dll`, `winmm.dll`) an older ShroudForge had next to the game.
+pub fn one_file_loader(game_dir: &Path) -> bool {
+    [crate::install::PROXY, CHAINED_LOADER].iter().any(|name| crate::pe::is_chainable_shroudforge(&game_dir.join(name)))
+}
+
 /// ShroudForge's own loader starts with the game whatever Windows or Wine makes of its `dbghelp.dll`: it is
 /// `dinput8.dll`, which the game itself loads, or Kiln's proxy chains it (`dinput8-chain.ini`, `kiln/chain.ini`).
 pub fn own_loader_starts(game_dir: &Path) -> bool {
@@ -65,8 +71,7 @@ pub struct SfInstall {
 
 /// Is ShroudForge installed in `game_dir`?
 pub fn detect(game_dir: &Path) -> Option<SfInstall> {
-    let merged = [crate::install::PROXY, CHAINED_LOADER].iter()
-        .any(|name| crate::pe::is_chainable_shroudforge(&game_dir.join(name)));
+    let merged = one_file_loader(game_dir);
     if !merged && !game_dir.join(RUNTIME_DLL).is_file() {
         return None;
     }
