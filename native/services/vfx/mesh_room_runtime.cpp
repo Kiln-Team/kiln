@@ -389,7 +389,7 @@ void verify_renderer(uintptr_t sys) {
             cm.ticket = prev_ticket;
             cm.actual_capacity = live_cap;
             cm.actual_game_used = KILN_LIMIT_KEEP_PREPARED;
-            cm.actual_kiln_used = KILN_LIMIT_KEEP_PREPARED;
+            cm.actual_kiln_used = mod_bytes;
             cm.actual_reserved = KILN_LIMIT_KEEP_PREPARED;
             cm.phase = ks("renderer_init");
             if (lim->commit(&cm, nullptr) != KILN_OK && lim->cancel) {
@@ -603,6 +603,16 @@ RoomAnswer request_room(const RoomRequest& req) {
 
     const KilnLimitsInternalApi* lim = limits_api(api);
 
+    // Until state zero verifies the buffer, the listing must remain safe at stock.
+    // This also covers mixed raw and cooked packs, refused growth and excess records.
+    if (req.mod_added_bytes || req.mod_new_meshes)
+        push_assets_mesh_limit(api, owner, kStockMeshBytes, req.game_bytes, kMeshReserveBytes, gen, true);
+    if (req.mod_new_meshes && (req.game_meshes >= kStockMeshBlocks ||
+                               req.mod_new_meshes > kStockMeshBlocks - req.game_meshes)) {
+        ans.why = "the effect mesh record table is full";
+        observe_records(lim, owner, gen, req.game_meshes, 0, false);
+        return ans;
+    }
     // Clean or fitting stock: zero patches, zero hooks!
     if (plan.status == PlanStatus::Stock) {
         {
@@ -735,6 +745,7 @@ RoomAnswer request_room(const RoomRequest& req) {
     const KilnResult prc = lim->prepare(&preq, &prep);
     if (prc != KILN_OK || !prep.admitted || !prep.ticket || prep.proposed_capacity < plan.demand ||
         prep.proposed_capacity > kMaxMeshBytes || (prep.proposed_capacity % kMeshQuantumBytes) != 0) {
+        if (prep.ticket) lim->cancel(owner, prep.ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks("invalid mesh grant"));
         ans.why = prep.reason[0] ? std::string(prep.reason) : "kiln.internal.limits refused vfx.mesh.bytes extension";
         KV_W("vfx: mesh memory extension refused: %s", ans.why.c_str());
         return ans;

@@ -2,6 +2,7 @@
 // Runs the boot cook's actual option assignments with a tiny combined registry, and boot.cpp's count of the mods' effects
 // that asks for the larger table.
 #include "cook/vfxcook.h"
+#include "mesh_room_runtime.h"
 #include "ledger.h"
 #include "services/kiln_assets_vfx.h"
 
@@ -27,6 +28,7 @@ namespace {
 using namespace kvx;
 using kvb::ojson;
 #include "ask_room.inc"
+#include "mesh_request.inc"
 
 int g_set = 0;
 uint32_t g_capacity = 2048;
@@ -120,6 +122,27 @@ int main() {
     }
     std::puts("PASS VFX boot admission: 473 refused, 472 fit with one external VFX resource");
 
+    {
+        kvb::CookOptions opt{};
+        kvb::Guid a{}, b{};
+        b.b[0] = 1;
+        opt.existing_meshes = {{a, 60000, false, 0, "replaced"}, {b, 28000, false, 0, "raw"}};
+        kvb::CookResult final{};
+        final.used_meshes = 2;
+        final.used_mesh_bytes = 28140;
+        kvb::ServedResource item{};
+        item.type = kvb::kTypeMesh;
+        item.guid = a;
+        item.mod = "cooked";
+        item.data.resize(56);
+        item.data[8] = 140;
+        final.resources.push_back(item);
+        const auto req = final_mesh_request(opt, final, true);
+        if (req.mod_new_meshes != 2 || req.mod_added_bytes != 28140 || req.contributors.size() != 2 ||
+            req.contributors[0].mod != "cooked" || req.contributors[0].bytes != 140 ||
+            req.contributors[1].mod != "raw" || req.contributors[1].bytes != 28000) return 1;
+        std::puts("PASS final mesh request: two winning GUIDs, no charge for the replaced layer");
+    }
     // Mesh byte admission: 19,860 B fits stock; 19,861 B exceeds stock and grows via request_mesh_bytes;
     // duplicate blobs across 2 distinct GUIDs charge twice; GUID replacement charges net delta only.
     {

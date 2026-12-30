@@ -112,7 +112,6 @@ std::map<std::pair<std::string, std::string>, kvb::MaterialRecord> g_material_re
 // The same for the particle textures and shaders of effects (kvb::FileRecord): filled by the boot build, read by every define.
 kvb::FileRecords g_file_records;
 kvb::GameCounts g_game;
-bool g_mesh_archive_known = false;
 struct ServedMeshMod {
     std::string mod;
     std::vector<kvb::Guid> vfx_guids;
@@ -955,7 +954,9 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             if (boot && boot->strict(s.mod) && g_reskins.back().failed) return false;
             continue;
         }
-        const KilnResult rc = g_assets->resource_put(g_self, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW);
+        const KilnResult rc = vfx && s.type == kvb::kTypeMesh
+            ? vfx->resource_put(g_self, KilnStr{s.mod.data(), s.mod.size()}, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW)
+            : g_assets->resource_put(g_self, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW);
         if (rc != KILN_OK) {
             KV_E("vfx: %s: kiln.assets refused it (%d): no Kiln VFX this session", s.what.c_str(), static_cast<int>(rc));
             return false;
@@ -1148,6 +1149,29 @@ void ask_room(const std::vector<kvb::ModInput>& mods, uint32_t archive_vfx, cons
 
 }  // namespace
 
+mesh_room::RoomRequest final_mesh_request(const kvb::CookOptions& opt, const kvb::CookResult& result, bool known) {
+    mesh_room::RoomRequest req{};
+    req.game_bytes = opt.game.mesh_bytes;
+    req.game_meshes = opt.game.meshes;
+    req.mod_added_bytes = result.used_mesh_bytes;
+    req.mod_new_meshes = result.used_meshes;
+    req.archive_known = known;
+    std::map<kvb::Guid, mesh_room::Contributor> winners;
+    for (const auto& layer : opt.existing_meshes)
+        winners[layer.guid] = {layer.mod.empty() ? "external" : layer.mod, layer.bytes};
+    for (const auto& resource : result.resources) {
+        if (resource.type != kvb::kTypeMesh || resource.data.size() < 12) continue;
+        uint32_t size = 0;
+        // kiln-game-value: kept: VfxMeshResource.meshData.hash.size, verified at MeshLoad
+        std::memcpy(&size, resource.data.data() + 8, sizeof size);
+        winners[resource.guid] = {resource.mod, size};
+    }
+    std::map<std::string, uint64_t> totals;
+    for (const auto& [guid, c] : winners) totals[c.mod] += c.bytes;
+    for (const auto& [mod, bytes] : totals) req.contributors.push_back({mod, bytes});
+    return req;
+}
+
 void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input* boot, std::vector<BuildFailure>* failures) {
     g_api = api;
     g_self = self;
@@ -1249,10 +1273,6 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         if (!material_diff.empty()) refuse_required(false, true, "this game build changed what Kiln's materials are written for (kiln.log says what)");
         bool mesh_archive_known = false;
         g_game = counts_from_game(&lb.b.game_counted, &mesh_archive_known);
-        {
-            std::lock_guard lk(g_mu);
-            g_mesh_archive_known = mesh_archive_known;
-        }
         const uint32_t archive_vfx = g_game.vfx;
         std::string vfx_admission_error;
         // In an ordinary start the assets manifests have been read by now. In a boot generation
@@ -1336,55 +1356,17 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         const bool real_client_mesh = api->side() == KILN_SIDE_CLIENT && core_game() && !core_game()->is_sim();
         if (real_client_mesh) {
-            const auto request_mesh = [mesh_archive_known, &existing = opt.existing_meshes](
-                                          uint64_t total_mesh_bytes, uint64_t added_mesh_bytes,
-                                          const std::string& mod_id) -> uint64_t {
-                mesh_room::RoomRequest mr{};
-                mr.game_bytes = g_game.mesh_bytes;
-                mr.mod_added_bytes = added_mesh_bytes;
-                mr.game_meshes = g_game.meshes;
-                std::set<kvb::Guid> seen_guids;
-                std::map<std::string, uint64_t> by_mod;
-                for (const kvb::StagedMesh& sm : existing) {
-                    if (!sm.override_game) seen_guids.insert(sm.guid);
-                    by_mod[sm.mod.empty() ? "external" : sm.mod] += sm.bytes;
-                }
-                mr.mod_new_meshes = static_cast<uint32_t>(seen_guids.size()) + (mod_id.empty() ? 0u : 1u);
-                mr.archive_known = mesh_archive_known;
-                uint64_t existing_sum = 0;
-                for (const auto& [m, b] : by_mod) {
-                    mr.contributors.push_back({m, b});
-                    existing_sum += b;
-                }
-                if (!mod_id.empty() && added_mesh_bytes > existing_sum) {
-                    mr.contributors.push_back({mod_id, added_mesh_bytes - existing_sum});
-                }
-                (void)total_mesh_bytes;
-                const mesh_room::RoomAnswer ans = mesh_room::request_room(mr);
-                return ans.capacity;
+            // A candidate can still be replaced by another resource with the same GUID.
+            // Preview the arithmetic only. Reserve and change the constructor once, for
+            // the actual winners, after all mods have been cooked and before serving any.
+            opt.request_mesh_bytes = [mesh_archive_known](uint64_t, uint64_t added, const std::string&) -> uint64_t {
+                mesh_room::PlanInput in{};
+                in.game_bytes = g_game.mesh_bytes;
+                in.mod_added_bytes = added;
+                in.archive_known = mesh_archive_known;
+                in.qualified = true;  // request_room checks the real qualification before any change
+                return mesh_room::compute_plan(in).capacity;
             };
-            opt.request_mesh_bytes = request_mesh;
-            // Even when no mod has blocks/*.json, raw VfxMeshResource layers in kiln.assets may exceed stock 17 MiB.
-            if (mods.empty() && !opt.existing_meshes.empty()) {
-                kvb::Budget raw_budget(g_game, opt.capacity);
-                for (const kvb::StagedMesh& sm : opt.existing_meshes) raw_budget.seed_mesh(sm);
-                const uint64_t raw_total = raw_budget.total_mesh_bytes();
-                const uint64_t raw_added = raw_budget.used_mesh_bytes();
-                const uint64_t cap = request_mesh(raw_total, raw_added, {});
-                mesh_room::note_committed_mods(g_game.mesh_bytes, raw_added, mesh_archive_known);
-                // If raw meshes exceed what the runtime could grant, tell kiln.assets so resourcesByType filters safely.
-                if (raw_total == UINT64_MAX || raw_total + opt.capacity.mesh_margin > cap) {
-                    if (const auto* ia = api->service
-                            ? static_cast<const KilnAssetsInternalApi*>(
-                                  api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1},
-                                               KILN_ASSETS_INTERNAL_VERSION))
-                            : nullptr;
-                        ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_set_mesh_limit) + sizeof(void*) &&
-                        ia->vfx_set_mesh_limit) {
-                        ia->vfx_set_mesh_limit(self, cap, g_game.mesh_bytes, opt.capacity.mesh_margin, 0u, 1u);
-                    }
-                }
-            }
         }
         opt.read_file = &read_all;
         opt.cache = disk_cache();
@@ -1481,7 +1463,26 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             KV_I("vfx: the carry-over index is not used (it could not be read): every material is built from its textures");
         }
         const uint64_t t0 = GetTickCount64();
-        const kvb::CookResult r = kvb::cook_mods(mods, opt);
+        kvb::CookResult r = kvb::cook_mods(mods, opt);
+        if (real_client_mesh) {
+            const auto request = final_mesh_request(opt, r, mesh_archive_known);
+            const auto grant = mesh_room::request_room(request);
+            if (!grant.ok && r.capacity.mesh_bytes > grant.capacity) {
+                // Nothing has been served. Apply the original per-mod refusal at the
+                // actual limit without keeping preview material or file records.
+                records.clear();
+                g_file_records.clear();
+                opt.request_mesh_bytes = {};
+                opt.capacity.mesh_bytes = grant.capacity;
+                r = kvb::cook_mods(mods, opt);
+                KV_W("vfx: using the original mesh limit: %s", grant.why.c_str());
+            } else {
+                r.capacity.mesh_bytes = grant.capacity;
+            }
+            // Raw-only mods also need to be present in later code-definition checks.
+            std::lock_guard lk(g_mu);
+            g_committed_meshes = opt.existing_meshes;
+        }
         // a required participant whose VFX or materials did not all build is refused before anything is served (the prepare's
         // catch takes back what this build did); another mod's errors are logged below as they always were
         record_cook_failures(failures, r.mod_errors);
