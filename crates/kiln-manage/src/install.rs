@@ -2720,7 +2720,9 @@ fn shroudforge_without_kiln(game_dir: &Path, report: &mut UninstallReport, progr
         report.restored.push(PROXY.into());
         progress.report(None, &format!("ShroudForge's {CHAINED_LOADER} is {PROXY} again"));
     }
-    if crate::pe::is_chainable_shroudforge(&root) { forget(CHAINED_LOADER)?; }
+    // a line for a loader that is gone (ShroudForge was uninstalled too) as well: with it, a ShroudForge installed later
+    // would take that name, which nothing loads without Kiln
+    if crate::pe::is_chainable_shroudforge(&root) || !occupied(&beside)? { forget(CHAINED_LOADER)?; }
     Ok(())
 }
 
