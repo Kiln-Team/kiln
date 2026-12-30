@@ -58,8 +58,8 @@ struct Menu {
     uint32_t alchemist = 0xc86873f9;
     struct { uint8_t fields[0x30]; Array sets; } tab;
     struct { uint8_t fields[0x20]; Array entries; } set;
-    uint32_t original[2] = {902, 901};
-    uint32_t copy[64];
+    uint32_t original[1025] = {902, 901};
+    uint32_t copy[1100];
 } menu{};
 // kiln.craftmenu: a menu laid out as keen::FbUiCraftingRecipeCollection is (the reflection below): the player's own menu (one tab)
 // and an Alchemist's (two tabs: two lists, one list). Kiln's copies go into `arena` (near_alloc) so that every header reaches.
@@ -541,6 +541,19 @@ void menu_order() {
     kc::menu_sync(ws);
     check(kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data == reinterpret_cast<uintptr_t>(menu.original),
           "removing all recipes restores the game's original list");
+
+    kc::g_menu.clear();
+    for (unsigned i = 2; i < 1025; ++i) menu.original[i] = 1000 + i;
+    menu.set.entries.point_to(menu.original, 1025);
+    ws.listed[ids[0]] = recipe_info;
+    kc::menu_sync(ws);
+    const auto expanded = kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries));
+    check(expanded.count == 1026 && !std::memcmp(reinterpret_cast<const void*>(expanded.data), menu.original, sizeof menu.original) &&
+              menu.copy[1025] == ids[0], "a long original category keeps every entry before the new recipe");
+    ws.listed.clear();
+    kc::menu_sync(ws);
+    check(menu.set.entries.count == 1025 && kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data ==
+              reinterpret_cast<uintptr_t>(menu.original), "the full original category returns on removal");
 }
 
 void crafted() {

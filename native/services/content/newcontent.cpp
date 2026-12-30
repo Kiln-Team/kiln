@@ -4092,7 +4092,7 @@ void menu_sync(const WorldState& ws) {
                 const BlobRef ids = it != g_menu.end() ? BlobRef{it->second.orig_off ? hdr + it->second.orig_off : 0, it->second.orig_count}
                                                        : blob_at(hdr);
                 uint32_t same = 0;
-                for (uint32_t r = 0; r < ids.count && r < 1024; ++r) {
+                for (uint32_t r = 0; r < ids.count; ++r) {
                     uint32_t rid = 0;
                     if (!rdv(ids.data + r * 4ull, rid) || !rid) continue;
                     if (base_id && rid == base_id) by_base = hdr;
@@ -4142,13 +4142,17 @@ void menu_sync(const WorldState& ws) {
         MenuSub& m = it->second;
         if (fresh) {
             m.header = hdr;
-            rdv(hdr, m.orig_off);
-            rdv(hdr + 4, m.orig_count);
-            const BlobRef o = blob_at(hdr);
-            for (uint32_t r = 0; r < o.count && r < 1024; ++r) {
-                uint32_t rid = 0;
-                rdv(o.data + r * 4ull, rid);
-                m.orig.push_back(rid);
+            const BlobRef original = blob_at(hdr);
+            // Keep the complete category, including recipes past the first 1024.
+            // A bad source must never be replaced with a partial list.
+            if (!rdv(hdr, m.orig_off) || !rdv(hdr + 4, m.orig_count) || original.count != m.orig_count) {
+                g_menu.erase(it);
+                continue;
+            }
+            m.orig.resize(original.count);
+            if (original.count && !rd(original.data, m.orig.data(), m.orig.size() * sizeof(uint32_t))) {
+                g_menu.erase(it);
+                continue;
             }
         }
         std::vector<uint32_t> add;
@@ -4163,7 +4167,7 @@ void menu_sync(const WorldState& ws) {
             const size_t n = m.orig.size() + add.size();
             auto* arr = static_cast<uint32_t*>(near_alloc(hdr, n * 4));
             if (!arr) continue;
-            std::memcpy(arr, m.orig.data(), m.orig.size() * 4);
+            if (!m.orig.empty()) std::memcpy(arr, m.orig.data(), m.orig.size() * 4);
             std::memcpy(arr + m.orig.size(), add.data(), add.size() * 4);
             const int64_t off = static_cast<int64_t>(reinterpret_cast<uintptr_t>(arr)) - static_cast<int64_t>(hdr);
             if (off < INT32_MIN || off > INT32_MAX) continue;
@@ -5050,20 +5054,28 @@ int32_t shown_workshop(int32_t workshop, bool say) {
         uint32_t w = 0;
         if (rdv(wss.data + i * 4ull, w) && w == static_cast<uint32_t>(workshop)) return workshop;  // the menu has it
     }
-    const codefront::Look look;  // gate-writes-loops (F5): the menu hook reads definitions only; Post lands what waits
-    std::lock_guard lock(store_mutex());
-    for (const DefPtr& d : g_defs) {
-        if (d->kind != KILN_CONTENT_RECIPES || d->orphan || !d->menu_workshop || d->station.rfind("workshop:", 0) != 0) continue;  // orphan: its mod is gone
-        uint8_t g[16];
-        if (guid_parse(lower(d->station.substr(9)), g) && fnv1a(g, 16) == static_cast<uint32_t>(workshop)) {
-            static std::set<int32_t> said;
-            if (say && said.insert(workshop).second)
-                LOGI("new content: the game's menu has no lists for workshop 0x%08x (a station's own): its screens show workshop 0x%08x's",
-                     static_cast<uint32_t>(workshop), d->menu_workshop);
-            return static_cast<int32_t>(d->menu_workshop);
+    uint32_t fallback = 0;
+    {
+        const codefront::Look look;  // The menu hook reads definitions only.
+        std::lock_guard lock(store_mutex());
+        std::lock_guard ui_lock(g_ui_mu);
+        const auto& client = g_ws[KILN_WORLD_CLIENT];
+        for (const DefPtr& current : g_defs) {
+            if (current->kind != KILN_CONTENT_RECIPES || current->orphan) continue;
+            if (client.rreg && !client.listed.contains(current->id)) continue;
+            const auto old = client.previous_menu.find(current->id);
+            const auto& d = old == client.previous_menu.end() ? current : old->second;
+            if (own_workshop(*d) != static_cast<uint32_t>(workshop)) continue;
+            fallback = d->menu_workshop;
+            break;
         }
     }
-    return workshop;
+    if (!fallback) return workshop;
+    static std::set<int32_t> said;
+    if (say && said.insert(workshop).second)
+        LOGI("new content: the game's menu has no lists for workshop 0x%08x (a station's own): its screens show workshop 0x%08x's",
+             static_cast<uint32_t>(workshop), fallback);
+    return static_cast<int32_t>(fallback);
 }
 
 // The menu's category lookup (UI thread = main thread, while the crafting menu builds): the UI pointer is valid here.
