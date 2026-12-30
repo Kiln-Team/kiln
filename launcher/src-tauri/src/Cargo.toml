@@ -79,6 +79,19 @@ rustix = "1"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# webproc.rs: WebView2's ProcessFailed event and runtime version, plus the native fallback dialog and memory reads
+# (the exact crates, versions and features wry and tauri already pull on Windows)
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Controls",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 kiln-manage = { path = "../../../crates/kiln-manage", features = ["test-version"] }
 # the commands' tests use a mock app

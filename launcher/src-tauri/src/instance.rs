@@ -264,6 +264,13 @@ pub fn leave() {
     LEAVING.store(true, Ordering::SeqCst);
 }
 
+/// Drops the single-instance lock right before a restarted launcher takes over (crate::webproc on Windows).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn release_for_restart() {
+    leave();
+    INSTANCE.lock().unwrap_or_else(|e| e.into_inner()).take();
+}
+
 pub fn leaving() -> bool {
     LEAVING.load(Ordering::SeqCst)
 }

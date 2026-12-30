@@ -534,6 +534,15 @@ pub fn begin_alone<T>(start: impl FnOnce(&[String]) -> T) -> T {
     r
 }
 
+/// Kinds of tasks that are queued or running right now (including the background cook), for deciding whether an
+/// automatic restart of the launcher must stand aside (crate::webproc on Windows).
+pub fn running_tasks() -> Vec<String> {
+    let map = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut running: Vec<String> = map.values().filter(|e| !finished(e.task.state)).map(|e| e.task.kind.clone()).collect();
+    running.sort();
+    running
+}
+
 /// Serializes a task result (for `spawn_task` closures).
 pub fn to_value<T: Serialize>(v: T) -> Result<serde_json::Value, Error> {
     serde_json::to_value(v).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))

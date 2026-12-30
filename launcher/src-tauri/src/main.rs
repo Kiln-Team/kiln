@@ -140,6 +140,9 @@ fn main() {
     // Windows: the AppUserModelID of the installer's shortcuts, so the pinned shortcut and the window are one button
     #[cfg(windows)]
     kiln_launcher_lib::desktop::set_app_user_model_id();
+    // Windows: read and clear the one-shot restart guard from a WebView2 browser-process crash before threads exist
+    #[cfg(windows)]
+    kiln_launcher_lib::webproc::prepare();
     // the window's Wayland app id and X11 WM_CLASS: `kiln-launcher`, whatever the executable is called, so taskbars and
     // docks find the entry and its icon (desktop.rs)
     #[cfg(target_os = "linux")]
