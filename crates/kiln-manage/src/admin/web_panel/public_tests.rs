@@ -27,14 +27,17 @@ fn server(id: &str, dir: &Path) -> ServerInstance {
     .unwrap()
 }
 
-fn http_get(addr: SocketAddr, path: &str) -> (u16, String) {
-    let mut s = TcpStream::connect(addr).unwrap();
-    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
-    write!(s, "GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n").unwrap();
+fn try_bootstrap_target(url: &str) -> std::io::Result<(u16, String)> {
+    let (host, path) = url.strip_prefix("http://").unwrap().split_once('/').unwrap();
+    let mut s = TcpStream::connect(host.parse::<SocketAddr>().unwrap())?;
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(s, "GET /{path} HTTP/1.1\r\nHost: {host}\r\n\r\n")?;
     let mut out = String::new();
-    let _ = s.read_to_string(&mut out);
-    let status = out.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
-    (status, out.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default())
+    if s.read_to_string(&mut out)? == 0 {
+        return Err(std::io::ErrorKind::UnexpectedEof.into());
+    }
+    let status = out.split(' ').nth(1).unwrap().parse().unwrap();
+    Ok((status, out.split_once("\r\n\r\n").map(|(_, b)| b.to_string()).unwrap_or_default()))
 }
 
 /// A fresh self-signed certificate and key (openssl at test time; RSA and a v3 extension, as tests.rs explains).
@@ -341,8 +344,17 @@ fn write_files(data: &Path, kap_port: u16, token: &[u8; 32], local: (SocketAddr,
 
 /// The bootstrap page's target (what the browser is sent on to), fetched once.
 fn bootstrap_target(url: &str) -> (u16, String) {
-    let (host, path) = url.strip_prefix("http://").unwrap().split_once('/').unwrap();
-    http_get(host.parse().unwrap(), &format!("/{path}"))
+    try_bootstrap_target(url).unwrap()
+}
+
+// offer_once closes the listener after use or expiry. One last request can race
+// that close, either reaching the 404 handler or losing the connection.
+fn assert_bootstrap_gone(url: &str) {
+    use std::io::ErrorKind::*;
+    match try_bootstrap_target(url) {
+        Ok((status, _)) => assert_eq!(status, 404),
+        Err(e) => assert!(matches!(e.kind(), ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof), "{e}"),
+    }
 }
 
 #[test]
@@ -369,8 +381,7 @@ fn a_working_public_address_opens_there_with_the_login_and_without_a_gateway() {
     assert_eq!(status, 200);
     assert!(body.contains(&format!("{url}launcher#secret={}", "5e".repeat(32))), "{body}");
     assert!(body.contains("location.replace("));
-    let (status, _) = bootstrap_target(&opened.url);
-    assert_ne!(status, 200, "the page works once");
+    assert_bootstrap_gone(&opened.url);
     // "Open on this computer instead": the gateway, whatever the file says; the check is not even run
     let before = public.requests.load(Ordering::SeqCst);
     let here = panels.open_via(&s, Route::Local).unwrap();
@@ -424,10 +435,7 @@ fn a_public_address_that_fails_its_check_opens_on_this_computer_and_says_why() {
 fn a_one_use_address_of_its_own_expires() {
     let url = gateway::offer_once("https://alpha.kiln.nexus/launcher#secret=x".into(), Duration::from_millis(300)).unwrap();
     std::thread::sleep(Duration::from_millis(500));
-    let host: SocketAddr = url.strip_prefix("http://").unwrap().split_once('/').unwrap().0.parse().unwrap();
-    // the listener is gone (or, if a last connection raced it, says the link expired)
-    let gone = TcpStream::connect_timeout(&host, Duration::from_secs(1)).is_err() || bootstrap_target(&url).0 == 404;
-    assert!(gone);
+    assert_bootstrap_gone(&url);
     // a wrong handle never takes the page; the right one still does, once
     let url = gateway::offer_once("https://alpha.kiln.nexus/launcher#secret=y".into(), Duration::from_secs(10)).unwrap();
     let wrong = format!("{}/k/{}", url.rsplit_once("/k/").unwrap().0, "0".repeat(64));
