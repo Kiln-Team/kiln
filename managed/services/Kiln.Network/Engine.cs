@@ -844,11 +844,8 @@ internal static class NetEngine
         {
             p.State = NetPeerState.Rejected;
             p.KickAt = DateTime.UtcNow.AddSeconds(1.5);
-            if (voxelRefusal != null)
-            {
-                KicksPending = true;
-                NetAdmission.Changed(); // arm hold-all immediately if the crossing happened during HELLO
-            }
+            KicksPending = true;
+            NetAdmission.Changed(); // keep hold-all armed until the refused peer is kicked
             SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
             LogPeer(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
             return;

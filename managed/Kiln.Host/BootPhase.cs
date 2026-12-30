@@ -196,6 +196,7 @@ internal static unsafe class BootPhase
     {
         private readonly Dictionary<string, Author> _authors = new(StringComparer.Ordinal);
         private readonly List<string> _order = [];
+        private readonly List<(Manifest Manifest, string Directory)> _selected = [];
         public IReadOnlyList<string> Order => _order;
         private readonly JsonObject _collectors = new();
 
@@ -215,7 +216,10 @@ internal static unsafe class BootPhase
         {
             var candidates = mods.BootCandidates();
             var validRoles = mods.ResolveBootRoles(candidates, out var rejected);
-            var ids = new HashSet<string>(candidates.Where(c => validRoles.ContainsKey(c.Directory)).Select(c => c.Manifest.Id), StringComparer.Ordinal);
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var c in candidates)
+                if (validRoles.ContainsKey(c.Directory) && ids.Add(c.Manifest.Id))
+                    _selected.Add(c);
             foreach (var (m, dir) in candidates.Where(c => c.Manifest.Boot != ManifestBoot.None))
             {
                 var roles = mods.BootRoles(m);
@@ -295,7 +299,7 @@ internal static unsafe class BootPhase
                 var data = new BootGameData(t, owner);
                 var boot = new BootContext(id, gen, a.Roles, data) { Stage = (kind, key, json) => Stage(owner, gen, kind, key, json) };
                 data.Frame = boot;
-                var ok = mods.RunBootAuthor(a.Manifest, a.Directory, owner, boot, out var why);
+                var ok = mods.RunBootAuthor(a.Manifest, a.Directory, owner, boot, out var why, _selected);
                 if (ok && !Lower(a, boot, out why)) ok = false;
                 if (!ok)
                 {
@@ -404,6 +408,7 @@ internal static unsafe class BootPhase
             var native = NativeIssues(gen);
             var reports = new List<BootModReport>();
             var committed = new Dictionary<string, IReadOnlyList<BootStaged>>(StringComparer.Ordinal);
+            List<(Manifest Manifest, string Directory, ModFiles Files)>? currentSelected = null;
             foreach (var (id, a) in _authors)
             {
                 var s = new KilnBootOwnerStateV1 { Size = (uint)sizeof(KilnBootOwnerStateV1) };
@@ -418,10 +423,21 @@ internal static unsafe class BootPhase
                 // frozen at the commit: what OnBoot and the collectors read; a change since OnBoot ran matches no later load
                 var again = a.State == BootModState.Committed ? mods.ReadBootInputs(a.Directory) : null;
                 var frozen = again is null ? a.Inputs : a.Inputs.Recheck(again);
+                var depInputs = mods.TakeBootDependents(id);
+                List<string>? depChanges = null;
+                if (a.State == BootModState.Committed && depInputs is not null)
+                {
+                    currentSelected ??= mods.CurrentProcessSelected();
+                    depChanges = depInputs.Compare(ModManager.DirectDependentsOf(id, currentSelected));
+                    frozen = depChanges.Count > 0 ? frozen.WithChangedDuringBoot() : frozen.WithDependents(depInputs);
+                }
                 if (frozen.Error != null)
                     log(LogLevel.Warn, $"boot: {id}: its files could not be read for the restart check ({frozen.Error}); it loads again only after a restart");
                 else if (frozen.ChangedDuringBoot)
-                    log(LogLevel.Warn, $"boot: {id}: its files changed while the boot phase ran ({string.Join(", ", again!.Differences(a.Inputs).Take(3))}); it loads again only after a restart");
+                {
+                    var diff = again is not null && again.Hash != a.Inputs.Hash ? again.Differences(a.Inputs) : depChanges ?? [];
+                    log(LogLevel.Warn, $"boot: {id}: its files changed while the boot phase ran ({string.Join(", ", diff.Take(3))}); it loads again only after a restart");
+                }
                 else if (again is not null)
                     log(LogLevel.Info, $"boot: {id}: inputs frozen: {a.Inputs.Cost.Files} file(s), {a.Inputs.Cost.Bytes / 1048576.0:F1} MiB; read before OnBoot in " +
                                        $"{a.Inputs.Cost.Milliseconds} ms ({a.Inputs.Cost.Hashed} hashed), again at the commit in {again.Cost.Milliseconds} ms ({again.Cost.Hashed} hashed)");
@@ -606,17 +622,70 @@ internal sealed partial class ModManager
     /// <summary>The configs each boot author's OnBoot registered (Config.TakeBootValues after it ran), by mod id.</summary>
     private readonly Dictionary<string, IReadOnlyList<Kiln.Config.BootValues>> _bootConfigs = new(StringComparer.Ordinal);
 
+    /// <summary>The dependent inputs each boot author's OnBoot recorded (only when it read <see cref="ModContext.Dependents"/>), by mod id.</summary>
+    private readonly Dictionary<string, BootDependentInputs> _bootDependents = new(StringComparer.Ordinal);
+
+    internal BootDependentInputs? TakeBootDependents(string id)
+    {
+        lock (_bootDependents) return _bootDependents.Remove(id, out var inputs) ? inputs : null;
+    }
+
+    internal ModFiles FilesForSelected(Manifest manifest, string directory) =>
+        _packages.Files.TryGetValue(directory, out var files) ? files : new ModFiles(directory, manifest.Name);
+
+    /// <summary>Every mod currently selected for this process (as <see cref="ResolveBootRoles"/> selects them: on a client
+    /// with hosted server mods enabled, both menu and hosted graphs), with its <see cref="ModFiles"/> snapshot.</summary>
+    internal List<(Manifest Manifest, string Directory, ModFiles Files)> CurrentProcessSelected()
+    {
+        var input = EnabledCandidates();
+        var resolved = ResolveProcess(input).Order;
+        var selected = new List<ModCandidate>(resolved);
+        var seen = new HashSet<string>(resolved.Select(c => c.Id), StringComparer.Ordinal);
+        if (_options.Side == ManifestSide.Client && _options.HostedServerMods)
+            foreach (var c in Resolver.Resolve(input, EnvironmentFor(false)).Order)
+                if (seen.Add(c.Id)) selected.Add(c);
+        var list = new List<(Manifest, string, ModFiles)>(selected.Count);
+        foreach (var c in selected)
+        {
+            var files = ContentFiles(c);
+            list.Add((c.Manifest!, files.PhysicalDirectory, files));
+        }
+        return list;
+    }
+
+    internal static DependentMod[] DirectDependentsOf(string baseId, IEnumerable<(Manifest Manifest, string Directory, ModFiles Files)> selected) =>
+        selected.Where(s => DirectRequires(s.Manifest, baseId))
+            .OrderBy(s => s.Manifest.Id, StringComparer.Ordinal)
+            .Select(s => new DependentMod(s.Manifest.Id, s.Manifest.Name, s.Manifest.Version, s.Files))
+            .ToArray();
+
     /// <summary>A boot mod's inputs as they are now: its folder without the folders written while the game runs.</summary>
     internal BootInputs ReadBootInputs(string directory) => BootInputs.Read(CurrentContentDirectory(_packages.Sources.TryGetValue(directory, out var source) ? source.Directory : directory), _dataDirectory, KilnPaths.Config);
 
     /// <summary>A boot mod's frozen inputs (BootInputs.cs): what a later runtime load of it compares, set when its generation commits;
-    /// with the configs its OnBoot read.</summary>
+    /// with the configs and dependents its OnBoot read.</summary>
     internal void SetBootInputs(string id, BootInputs inputs)
     {
         IReadOnlyList<Kiln.Config.BootValues>? configs;
         lock (_bootConfigs) configs = _bootConfigs.GetValueOrDefault(id);
         if (configs is { Count: > 0 }) inputs = inputs.WithConfigs(configs);
+        BootDependentInputs? dependents;
+        lock (_bootDependents) dependents = _bootDependents.GetValueOrDefault(id);
+        if (dependents is not null && inputs.Dependents is null && !inputs.ChangedDuringBoot) inputs = inputs.WithDependents(dependents);
         lock (_bootInputs) _bootInputs[id] = inputs;
+    }
+
+    private string? BootDependentsRefusal(Manifest m, BootDependentInputs? frozen)
+    {
+        if (frozen is null) return null;
+        IReadOnlyList<DependentMod> current = !_startComplete && _pendingBatch is not null
+            ? BuildDependentsFor(m.Id)
+            : DirectDependentsOf(m.Id, CurrentProcessSelected());
+        var changes = frozen.Compare(current);
+        if (changes.Count == 0) return null;
+        return $"RestartRequiredBoot: mod {m.Id}'s dependents changed since this process's boot generation committed its boot content " +
+               $"({string.Join(", ", changes.Take(3))}{(changes.Count > 3 ? $", {changes.Count - 3} more" : "")}); " +
+               "restart the game (or the server) to load it";
     }
 
     /// <summary>The configs a boot mod's OnBoot read, against the values their files give now (null: all the same). The settings types
@@ -678,7 +747,8 @@ internal sealed partial class ModManager
 
     /// <summary>The transient boot-author instance: its own collectible load context, a context of its own owner, OnBoot once under the frame,
     /// then unloaded. False: it did not load or OnBoot threw (<paramref name="why"/>).</summary>
-    internal bool RunBootAuthor(Manifest manifest, string directory, ulong owner, BootContext boot, out string why)
+    internal bool RunBootAuthor(Manifest manifest, string directory, ulong owner, BootContext boot, out string why,
+        IReadOnlyList<(Manifest Manifest, string Directory)>? bootSelected = null)
     {
         why = "";
         if (!manifest.HasCode) return true;  // a data-only boot mod: its files only
@@ -704,6 +774,30 @@ internal sealed partial class ModManager
             context.MakesDataDirectory = false;  // reading DataDirectory in OnBoot writes nothing into the game folder
             context.GateGeneration = GateGeneration.Of(manifest);  // G11b: the mod's Gate generation (ModContext.GateGeneration)
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
+            // Lazy: a base that never reads Context.Dependents in OnBoot pays nothing and records no dependent boot inputs.
+            var depGate = new object();
+            DependentMod[]? cachedDependents = null;
+            BootDependentInputs? depTracker = null;
+            context.SetDependentsProvider(() =>
+            {
+                lock (depGate)
+                {
+                    if (cachedDependents is not null) return cachedDependents;
+                    var raw = bootSelected is not null
+                        ? bootSelected.Where(s => DirectRequires(s.Manifest, manifest.Id))
+                            .OrderBy(s => s.Manifest.Id, StringComparer.Ordinal)
+                            .Select(s => (s.Manifest, Files: FilesForSelected(s.Manifest, s.Directory)))
+                            .ToArray()
+                        : CurrentProcessSelected().Where(s => DirectRequires(s.Manifest, manifest.Id))
+                            .OrderBy(s => s.Manifest.Id, StringComparer.Ordinal)
+                            .Select(s => (s.Manifest, s.Files))
+                            .ToArray();
+                    depTracker = new BootDependentInputs(raw.Select(r => (r.Manifest.Id, r.Manifest.Version)));
+                    cachedDependents = raw.Select(r => new DependentMod(
+                        r.Manifest.Id, r.Manifest.Name, r.Manifest.Version, r.Files.Observe(depTracker.ObserverFor(r.Manifest.Id)))).ToArray();
+                    return cachedDependents;
+                }
+            });
             HostAccess.Bind(instance, context);
             var previous = ModContext.CurrentMod;
             BootFrame.Current = boot;
@@ -719,9 +813,23 @@ internal sealed partial class ModManager
                 BootFrame.Current = null;
                 ModContext.CurrentMod = previous;
                 ModAttribution.Restore(previousFlow);
+                BootDependentInputs? recorded;
+                DependentMod[]? snapshot;
+                lock (depGate)
+                {
+                    depTracker?.Freeze();
+                    recorded = depTracker;
+                    snapshot = cachedDependents;
+                }
+                context.SetDependents(snapshot ?? []);
                 context.EndBoot();  // a callback it left with the framework can still run its code; its owner is revoked next (RunOne)
                 var configs = Kiln.Config.TakeBootValues(manifest.Id);
                 lock (_bootConfigs) _bootConfigs[manifest.Id] = configs;
+                lock (_bootDependents)
+                {
+                    if (recorded is not null) _bootDependents[manifest.Id] = recorded;
+                    else _bootDependents.Remove(manifest.Id);
+                }
             }
             _host.Log(LogLevel.Info, $"boot: {manifest.Id}: OnBoot staged {boot.Staged.Count} definition(s)");
             return true;
@@ -761,7 +869,9 @@ internal sealed partial class ModManager
             if (now.Error != null)
                 return $"RestartRequiredBoot: mod {m.Id}'s files cannot be read to compare them with its boot content ({now.Error}); " +
                        "restart the game (or the server) to load it";
-            if (now.Hash == frozen.Hash) return BootConfigRefusal(m, physical, frozen.Configs);
+            if (now.Hash == frozen.Hash)
+                return BootConfigRefusal(m, physical, frozen.Configs)
+                    ?? BootDependentsRefusal(m, frozen.Dependents);
             var changes = now.Differences(frozen);
             return $"RestartRequiredBoot: mod {m.Id} changed since this process's boot generation committed its boot content " +
                    $"({string.Join(", ", changes.Take(3))}{(changes.Count > 3 ? $", {changes.Count - 3} more" : "")}); " +

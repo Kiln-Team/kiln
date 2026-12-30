@@ -621,3 +621,48 @@ assembly can be exported too.
 
 Because a dependent holds the provider's types, **reloading or unloading a provider cascades**: its dependents
 (transitively, in reverse load order) unload first, then the provider, then everything loads again in order.
+
+## Let other mods extend yours
+A base mod can read files shipped by content packs or extension mods without guessing sibling folders, re-opening
+`.kiln` archives, or waiting for those extensions to load. Since 0.2.0-dev.33.45 (mod API `0.2.85`),
+`Context.Dependents` lists every mod Kiln selected for this process that names your mod directly and non-optionally in
+`dependencies`, in ordinal `Id` order:
+
+```csharp
+foreach (var pack in Context.Dependents)
+    if (pack.Files.Exists("extension.json"))
+        RegisterPack(pack.Id, pack.Name, pack.Version, pack.Files.ReadAllBytes("extension.json"));
+```
+
+An extension can be a data-only mod (no `entryAssembly`) in a folder or a `.kiln` package:
+
+```jsonc
+// kiln/mods/extra-pack/kiln.mod.json, with extension.json beside it
+{
+  "id": "extra-pack",
+  "name": "Extra Pack",
+  "version": "1.0.0",
+  "apiVersion": "0.2",
+  "side": "both",
+  "clients": "mod",
+  "dependencies": { "example-base": ">=1.2.0" }
+}
+```
+
+- **Selected direct dependents only.** Optional dependencies, transitive dependents, disabled mods, losing duplicates,
+  mods for another side/role, and mods refused for a version mismatch, incompatibility, or missing dependency are never
+  listed. If the base mod is missing or too old for an extension, the extension gets the normal dependency error.
+- **Same view in `OnBoot` and `OnLoad`.** Both callbacks see the same list and the same `ModFiles` bytes when nothing
+  changed in between. In `OnLoad`, `Context.Dependents` is already populated before any dependent runs `OnLoad`
+  (`Mods.All` lists dependents as loaded only afterwards).
+- **Boot inputs.** If a boot mod reads `Context.Dependents` in `OnBoot`, Kiln records the dependent set and every file
+  or directory probed or read through `DependentMod.Files` as boot inputs: adding, removing, changing the version of a
+  dependent, or editing a file read in `OnBoot` triggers the usual `RestartRequiredBoot` refusal until a restart. A boot
+  mod that never reads `Context.Dependents` in `OnBoot` pays nothing and adds no restart dependency.
+- **While the game runs.** Reloading, loading, or unloading a dependent does not reload the base mod. Each read of
+  `Context.Dependents` returns an immutable snapshot of the current live dependents (including hosted-server dependents
+  on a client with hosted server mods enabled); a list you kept earlier stays unchanged, and a `ModFiles` view of a
+  replaced `.kiln` version refuses opens once that version is retired.
+- **Server and client.** For a `side: "both"` base mod that stages combined boot definitions from its extensions, give
+  the extensions `"side": "both"` and `"clients": "mod"` so both sides build identical definitions and matching join
+  hashes.

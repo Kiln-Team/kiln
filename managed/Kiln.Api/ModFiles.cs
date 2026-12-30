@@ -13,24 +13,45 @@ namespace Kiln;
 /// open files any more.</summary>
 public sealed class ModFiles
 {
+    internal interface IObserver
+    {
+        void OnOpen(string path, ModFiles files, bool found);
+        void OnReadAllBytes(string path, ModFiles files, byte[]? bytes);
+        void OnExists(string path, bool exists);
+        void OnEnumerate(string directory, IReadOnlyList<string> paths);
+    }
+
     private readonly string _directory;
     private readonly Func<string, Stream>? _open;
     private readonly Func<string, bool>? _exists;
     private readonly Func<IEnumerable<string>>? _names;
+    private readonly IObserver? _observer;
     private static readonly ConcurrentDictionary<string, (WeakReference<ModFiles> View, bool Physical)> Views = new(
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
     internal ModFiles(string directory, string name, Func<string, Stream>? open = null,
         Func<string, bool>? exists = null, Func<IEnumerable<string>>? names = null,
         Func<string, (long Size, byte[] Sha256)>? recorded = null)
+        : this(directory, name.Length > 0 ? name + " files" : "Mod files", open, exists, names, recorded, null)
+    {
+    }
+
+    private ModFiles(string directory, string displayName, Func<string, Stream>? open,
+        Func<string, bool>? exists, Func<IEnumerable<string>>? names,
+        Func<string, (long Size, byte[] Sha256)>? recorded, IObserver? observer)
     {
         _directory = directory;
-        DisplayName = name.Length > 0 ? name + " files" : "Mod files";
+        DisplayName = displayName;
         _open = open; _exists = exists; _names = names;
+        _observer = observer;
         Recorded = recorded;
         PhysicalDirectory = directory;
-
     }
+
+    /// <summary>A view over this exact snapshot that reports file probes and reads to <paramref name="observer"/>
+    /// (used in <see cref="Mod.OnBoot"/> to record boot inputs read through <see cref="ModContext.Dependents"/>).</summary>
+    internal ModFiles Observe(IObserver observer) =>
+        new(_directory, DisplayName, _open, _exists, _names, Recorded, observer) { PhysicalDirectory = PhysicalDirectory };
 
     /// <summary>A never-null name for this mod's content, suitable for diagnostics.</summary>
     public string DisplayName { get; }
@@ -40,31 +61,69 @@ public sealed class ModFiles
     public Stream Open(string path)
     {
         path = Relative(path);
-        if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", path);
-        if (_open is not null) return _open(path);
-        var slash = path.LastIndexOf('/');
-        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
-        return parent?.Read(path[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", path);
+        Stream stream;
+        try
+        {
+            stream = OpenCore(path);
+        }
+        catch (FileNotFoundException)
+        {
+            _observer?.OnOpen(path, this, found: false);
+            throw;
+        }
+        _observer?.OnOpen(path, this, found: true);
+        return stream;
+    }
+
+    internal Stream OpenCore(string normalizedPath)
+    {
+        if (_open is null && _directory.Length == 0) throw new FileNotFoundException("the mod has no install directory", normalizedPath);
+        if (_open is not null) return _open(normalizedPath);
+        var slash = normalizedPath.LastIndexOf('/');
+        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : normalizedPath[..slash], followLinks: true);
+        return parent?.Read(normalizedPath[(slash + 1)..]) ?? throw new FileNotFoundException("no mod file", normalizedPath);
     }
 
     /// <summary>Reads a file into a new byte array. The same path rules as <see cref="Open"/> apply.</summary>
     public byte[] ReadAllBytes(string path)
     {
-        using var stream = Open(path);
-        using var output = new MemoryStream();
-        stream.CopyTo(output);
-        return output.ToArray();
+        path = Relative(path);
+        Stream stream;
+        try
+        {
+            stream = OpenCore(path);
+        }
+        catch (FileNotFoundException)
+        {
+            _observer?.OnReadAllBytes(path, this, null);
+            throw;
+        }
+        byte[] bytes;
+        using (stream)
+        {
+            using var output = new MemoryStream();
+            stream.CopyTo(output);
+            bytes = output.ToArray();
+        }
+        _observer?.OnReadAllBytes(path, this, bytes);
+        return bytes;
     }
 
     /// <summary>Whether a file exists (not a directory). Invalid paths throw <see cref="ArgumentException"/>.</summary>
     public bool Exists(string path)
     {
         path = Relative(path);
-        if (_exists is not null) return _exists(path);
-        if (_directory.Length == 0) return false;
-        var slash = path.LastIndexOf('/');
-        using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
-        return parent?.Named(path[(slash + 1)..], directory: false) == true;
+        bool exists;
+        if (_exists is not null) exists = _exists(path);
+        else if (_directory.Length == 0) exists = false;
+        else
+        {
+            var slash = path.LastIndexOf('/');
+            using var parent = ModFileDirectory.Open(_directory, slash < 0 ? "" : path[..slash], followLinks: true);
+            exists = parent?.Named(path[(slash + 1)..], directory: false) == true;
+        }
+        _observer?.OnExists(path, exists);
+        return exists;
     }
 
     /// <summary>Lists files recursively beneath a relative directory (empty means the mod root). Results are
@@ -72,30 +131,36 @@ public sealed class ModFiles
     public IReadOnlyList<string> Enumerate(string directory = "")
     {
         var prefix = Relative(directory, allowEmpty: true);
-        if (_names is null && _directory.Length == 0) return [];
-        if (_names is not null)
+        IReadOnlyList<string> result;
+        if (_names is null && _directory.Length == 0) result = [];
+        else if (_names is not null)
         {
-            if (prefix.Length > 0) prefix += "/";
-            return _names().Where(p => !p.EndsWith('/') && p.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
+            var filter = prefix.Length > 0 ? prefix + "/" : "";
+            result = _names().Where(p => !p.EndsWith('/') && p.StartsWith(filter, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray();
         }
-        var paths = new List<string>();
-        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
-        var pending = new Stack<(string Path, HashSet<string> Ancestors)>();
-        pending.Push((prefix, new(comparer)));
-        while (pending.TryPop(out var next))
+        else
         {
-            var current = next.Path;
-            using var dir = ModFileDirectory.Open(_directory, current, followLinks: true);
-            if (dir is null || !next.Ancestors.Add(dir.Identity())) continue;
-            foreach (var (name, attributes) in dir.Entries())
+            var paths = new List<string>();
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var pending = new Stack<(string Path, HashSet<string> Ancestors)>();
+            pending.Push((prefix, new(comparer)));
+            while (pending.TryPop(out var next))
             {
-                if (!PortablePart(name)) continue;
-                var child = current.Length == 0 ? name : current + "/" + name;
-                if ((attributes & FileAttributes.Directory) != 0) pending.Push((child, new(next.Ancestors, comparer))); else paths.Add(child);
+                var current = next.Path;
+                using var dir = ModFileDirectory.Open(_directory, current, followLinks: true);
+                if (dir is null || !next.Ancestors.Add(dir.Identity())) continue;
+                foreach (var (name, attributes) in dir.Entries())
+                {
+                    if (!PortablePart(name)) continue;
+                    var child = current.Length == 0 ? name : current + "/" + name;
+                    if ((attributes & FileAttributes.Directory) != 0) pending.Push((child, new(next.Ancestors, comparer))); else paths.Add(child);
+                }
             }
+            paths.Sort(StringComparer.Ordinal);
+            result = paths;
         }
-        paths.Sort(StringComparer.Ordinal);
-        return paths;
+        _observer?.OnEnumerate(prefix, result);
+        return result;
     }
 
     private static string ViewKey(string directory)

@@ -172,6 +172,26 @@ internal static class NpcCompiler
         if (dir.Length > 0 && !File.Exists(Path.Combine(dir, file))) throw new BlockError(ctx.Block, path, $"no file {file} in the mod's folder. {BlockFiles.NotPacked}");
     }
 
+    /// <summary>Verifies that a custom state name (<c>"name"</c> or <c>"mod-id:name"</c>) is well-formed and, when qualified,
+    /// names either this mod or a required (non-optional) dependency in its manifest (when the mod registry is present).</summary>
+    internal static void CheckStateName(BlockContext ctx, string name, string path)
+    {
+        if (!AnimState.TrySplit(name, ctx.Mod.Id, out var owner, out _, out var qualified))
+            throw new BlockError(ctx.Block, path, $"\"{name}\": write \"name\" or \"mod-id:name\"");
+        if (!qualified || string.Equals(owner, ctx.Mod.Id, StringComparison.Ordinal)) return;
+        if (Mods.Get(ctx.Mod.Id) is { } self &&
+            !self.Dependencies.Any(d => !d.Optional && string.Equals(d.Id, owner, StringComparison.Ordinal)))
+            throw new BlockError(ctx.Block, path, $"\"{name}\": mod \"{owner}\" is not a required dependency in kiln.mod.json (add \"{owner}\" to dependencies, not optional)");
+    }
+
+    /// <summary>Verifies that a qualified custom state (<c>"mod-id:name"</c>) is well-formed and names either this mod or a
+    /// required (non-optional) dependency in its manifest (when the mod registry is present).</summary>
+    internal static void CheckStateOwner(BlockContext ctx, AnimState state, string path)
+    {
+        if (state.EngineName != null || state.IsGame) return;
+        CheckStateName(ctx, state.Name, path);
+    }
+
     private static IEnumerable<(string Field, Clip Clip)> EngineClips(AnimationBlock a) =>
         new (string, Clip?)[] { ("Idle", a.Idle), ("Walk", a.Walk), ("Run", a.Run), ("Sprint", a.Sprint), ("IdleCombat", a.IdleCombat), ("Fall", a.Fall), ("IdleSneak", a.IdleSneak), ("Sneak", a.Sneak), ("Dead", a.Dead), ("Stun", a.Stun) }
             .Where(x => x.Item2 != null).Select(x => (x.Item1, x.Item2!));
@@ -198,21 +218,42 @@ internal static class NpcCompiler
         {
             LegPlans.Check(ctx, a.Feet, Join(path, "feet"));
             if (a.Feet.Mode != "planned") FootLeadRuntime.Check(ctx, a.Feet, Join(path, "feet"));
+            if (a.Feet.Off != null)
+                for (var i = 0; i < a.Feet.Off.Count; i++)
+                    if (a.Feet.Off[i] is { Length: > 0 } offState && offState.Contains(':'))
+                        CheckStateName(ctx, offState, Join(path, $"feet.off[{i}]"));
         }
+        if (a.Gaits != null)
+            for (var i = 0; i < a.Gaits.Count; i++)
+                if (a.Gaits[i]?.State is { Length: > 0 } gaitState && gaitState.Contains(':'))
+                    CheckStateName(ctx, gaitState, Join(path, $"gaits[{i}].state"));
+        if (a.FlightRoles is { } fr)
+            foreach (var (role, roleState) in new (string, string?)[] { ("grounded", fr.Grounded), ("takeoff", fr.Takeoff), ("hover", fr.Hover), ("forward", fr.Forward), ("touchdown", fr.Touchdown) })
+                if (roleState is { Length: > 0 } && roleState.Contains(':'))
+                    CheckStateName(ctx, roleState, Join(path, $"flightRoles.{role}"));
         Retargets.Check(ctx, a, path);
         if (a.Idle == null) throw new BlockError(ctx.Block, Join(path, "idle"), "every graph needs the engine's Idle: the clip it stands in");
+        var byHash = new Dictionary<uint, string>();
         foreach (var (state, clip) in a.States)
         {
             if (state.EngineName is { } e) throw new BlockError(ctx.Block, Join(path, $"states[{state}]"), $"the engine's {e} is a field of its own: {e} = ...");
             if (state.Name == "Stagger") throw new BlockError(ctx.Block, Join(path, "states[Stagger]"), "Stagger is a field of its own: Stagger = ...");
             if (state.IsGame) throw new BlockError(ctx.Block, Join(path, $"states[{state}]"), "a state of your own has a name; ids are the game's graphs'");
+            CheckStateOwner(ctx, state, Join(path, $"states[{state}]"));
+            var h = state.Hash(ctx.Mod.Id);
+            if (!byHash.TryAdd(h, state.Name))
+                throw new BlockError(ctx.Block, Join(path, $"states[{state}]"), $"\"{state}\" resolves to the same state id as \"{byHash[h]}\"");
             CheckClip(ctx, clip, Join(path, $"states[{state}]"));
         }
         foreach (var (field, clip) in EngineClips(a)) CheckClip(ctx, clip, Join(path, field.ToLowerInvariant()));
         var names = a.States.Keys.Select(k => k.Name).Concat(EngineClips(a).Select(x => x.Field)).ToHashSet(StringComparer.Ordinal);
         foreach (var (state, clip) in a.States.Select(x => (x.Key.Name, x.Value)).Concat(EngineClips(a)))
-            if (clip.Then is { } then && !names.Contains(then.ToString()))
-                throw new BlockError(ctx.Block, Join(path, $"states[{state}].then"), $"\"{then}\" is not a state of this animation; it has {string.Join(", ", names.Order())}");
+            if (clip.Then is { } then)
+            {
+                CheckStateOwner(ctx, then, Join(path, $"states[{state}].then"));
+                if (!names.Contains(then.ToString()))
+                    throw new BlockError(ctx.Block, Join(path, $"states[{state}].then"), $"\"{then}\" is not a state of this animation; it has {string.Join(", ", names.Order())}");
+            }
         if (a.Hit is { } hit) CheckClip(ctx, hit, Join(path, "hit"));
         if (a.Hit is { Blend: not null }) throw new BlockError(ctx.Block, Join(path, "hit"), "a clip, not a blend");
         if (a.Stagger is { } stg) CheckClip(ctx, stg, Join(path, "stagger"));
@@ -241,6 +282,7 @@ internal static class NpcCompiler
         foreach (var (state, clip) in states)
         {
             var at = $"{path}.states[{state}]";
+            CheckStateOwner(ctx, state, at);
             if (!names.Contains(state.ToString()))
                 throw new BlockError(ctx.Block, at, $"\"{state}\" is not a state of this animation; it has {string.Join(", ", names.Order())}");
             CheckClip(ctx, clip, at);
@@ -393,6 +435,7 @@ internal static class NpcCompiler
             return;
         }
         if (a.Plays == null) throw new BlockError(ctx.Block, Join(path, "plays"), "the state the attack plays: one of the animation's");
+        CheckStateOwner(ctx, a.Plays, Join(path, "plays"));
         // Even without a readable game catalog, a sequence must name a state by GUID.
         if (a.Plays.Guid(ctx.Mod.Id) is not { } state || state == Guid.Empty)
             throw new BlockError(ctx.Block, Join(path, "plays"), $"a sequence names a state by GUID, and {a.Plays} has none known: play a state of your own, or a game state by its GUID");
@@ -1144,6 +1187,19 @@ internal static class NpcCompiler
         return Act.Custom(npc => NpcRuntime.RunProgram(info, program, on, npc.Entity, npc.Target));
     }
 
+    private static bool TryFindStateClip(IDictionary<AnimState, Clip> states, string animMod, AnimState plays, Guid stateGuid, out Clip clip)
+    {
+        if (states.TryGetValue(plays, out clip!)) return true;
+        foreach (var (k, v) in states)
+            if (k.Guid(animMod) == stateGuid)
+            {
+                clip = v;
+                return true;
+            }
+        clip = null!;
+        return false;
+    }
+
     /// <summary>An attack's sequence: a clone of a game attack, whose states are the attack's and whose spawn event places its hit (a cone in front, or its delivery) at <see cref="AttackBlock.HitAt"/>.</summary>
     private static Guid AttackSequence(BlockContext ctx, Lowered low, string mod, string key, string name, string aname, AttackBlock a, string path, Part<AnimationBlock> anim, bool own, NpcCreature info)
     {
@@ -1151,7 +1207,7 @@ internal static class NpcCompiler
         var stateMod = own ? anim.Mod : mod;
         var state = a.Plays!.Guid(stateMod)!.Value;
         var length = a.Length;
-        if (length == null && own && anim.Block.States.TryGetValue(a.Plays!, out var clip))
+        if (length == null && own && TryFindStateClip(anim.Block.States, anim.Mod, a.Plays!, state, out var clip))
         {
             length = ClipLength(ctx, anim.Mod, anim.Block.Skeleton ?? Stem(anim.Block.Clips!), clip, false);
             // Preserve the fallback for older packs without a clip sidecar, for blends, and for the tolerated empty name the cook makes no clip of.

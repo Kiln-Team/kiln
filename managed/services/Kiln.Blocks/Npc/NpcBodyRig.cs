@@ -101,6 +101,7 @@ internal static class NpcBodyRig
         Shape(ctx, motions, "motions");
         JsonObject State(AnimState state, string path, bool fallback, NpcMotionRole role, int variant)
         {
+            NpcCompiler.CheckStateOwner(ctx, state, path);
             var guid = state.Guid(mod);
             if (guid == null || guid == Guid.Empty)
                 throw new BlockError(ctx.Block, path, $"a sequence needs a state GUID; {state} has none usable in this cooked graph");

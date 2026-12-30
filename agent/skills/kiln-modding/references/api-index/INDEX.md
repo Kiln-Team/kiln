@@ -1,4 +1,4 @@
-# Kiln mod API index (mod API 0.2.84)
+# Kiln mod API index (mod API 0.2.85)
 
 Every public type and member of the mod API, one line each, to grep: a name (`BlockAt`), a word of what it does (`refusal`), a mod API (`0.2.15` finds what that release added). Then open that assembly's file: its name is the `KilnServices` entry (`Items.md` needs `<KilnServices>Items</KilnServices>`; `Api.md` needs none). A file that was too large is a map (`Blocks.md`) of its parts (`Blocks-items.md`).
 
@@ -10,7 +10,7 @@ Every public type and member of the mod API, one line each, to grep: a name (`Bl
 | Assembly | `KilnServices` | Purpose | Skill guide | `docs/kiln/` page | Types | Members | File |
 |---|---|---|---|---|---:|---:|---|
 | Kiln.Abilities | `Abilities` | Scripted abilities, per-cast spell tweaks, Impact natives, gems | [api-content.md](../api-content.md) | `services/abilities.md`, `services/gems.md`, `modding/impact.md` | 185 | 1385 | [Abilities.md](Abilities.md) (map of 3 parts) |
-| Kiln.Api | (always) | The mod base class and context, events, config, mods, capabilities, ids and refs, tasks. Always referenced | [api-contract.md](../api-contract.md), [api-events.md](../api-events.md) | `modding/contract.md`, `modding/lifecycle.md`, `modding/tasks.md` | 232 | 1671 | [Api.md](Api.md) (map of 4 parts) |
+| Kiln.Api | (always) | The mod base class and context, events, config, mods, capabilities, ids and refs, tasks. Always referenced | [api-contract.md](../api-contract.md), [api-events.md](../api-events.md) | `modding/contract.md`, `modding/lifecycle.md`, `modding/tasks.md` | 233 | 1676 | [Api.md](Api.md) (map of 4 parts) |
 | Kiln.Assets | `Assets` | Mod resources, overrides, icons and retextures | [api-content.md](../api-content.md) | `services/assets.md` | 17 | 108 | [Assets.md](Assets.md) (11 KB) |
 | Kiln.Audio | `Audio` | Sounds, music, voice-over and narration, and holds on the game's music | [quests-talents-sounds.md](../quests-talents-sounds.md) | `services/audio.md`, `modding/sounds.md` | 23 | 212 | [Audio.md](Audio.md) (24 KB) |
 | Kiln.Blocks | `Blocks` | Data blocks (items, recipes, props, NPCs, spells, gear rules, pets, tamings), NPC speech and talk pages, stations, bases, crafting, affixes, AI rule helpers | [blocks.md](../blocks.md), [api-gear.md](../api-gear.md), [gameplay.md](../gameplay.md) | `modding/blocks.md`, `modding/item-blocks.md`, `modding/world-blocks.md`, `services/stations.md` | 634 | 4223 | [Blocks.md](Blocks.md) (map of 19 parts) |

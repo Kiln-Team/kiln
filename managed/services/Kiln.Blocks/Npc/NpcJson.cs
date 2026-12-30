@@ -36,14 +36,21 @@ internal static class NpcJson
 // Bindings use named Kiln roles, never a numeric enum value accidentally accepted as another role.
 internal sealed class NpcMotionRoleConverter() : JsonStringEnumConverter<NpcMotionRole>(JsonNamingPolicy.CamelCase, allowIntegerValues: false);
 
-// "slam", "Idle", "0x1490bed7", a GUID; also as a key of "states"
+// "slam", "a:slam", "Idle", "0x1490bed7", a GUID; also as a key of "states"
 internal sealed class AnimStateConverter : JsonConverter<AnimState>
 {
+    private static AnimState Parse(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) throw new JsonException("a state is a name");
+        try { return new AnimState(s); }
+        catch (ArgumentException e) { throw new JsonException(e.Message, e); }
+    }
+
     public override AnimState? Read(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) =>
-        r.TokenType == JsonTokenType.String && r.GetString() is { Length: > 0 } s ? new AnimState(s) : throw new JsonException("a state is a name");
+        r.TokenType == JsonTokenType.String ? Parse(r.GetString()) : throw new JsonException("a state is a name");
 
     public override void Write(Utf8JsonWriter w, AnimState v, JsonSerializerOptions o) => w.WriteStringValue(v.ToString());
-    public override AnimState ReadAsPropertyName(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) => new(r.GetString() ?? "");
+    public override AnimState ReadAsPropertyName(ref Utf8JsonReader r, Type t, JsonSerializerOptions o) => Parse(r.GetString());
     public override void WriteAsPropertyName(Utf8JsonWriter w, AnimState v, JsonSerializerOptions o) => w.WritePropertyName(v.ToString());
 }
 
