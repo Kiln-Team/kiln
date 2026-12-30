@@ -542,7 +542,8 @@ void test_missing_or_refusing_limits_service_and_edge_cases() {
         KilnCapacityInfo rcap{};
         rcap.size = sizeof rcap;
         check(w.engine->get_room(KilnStr{"vfx.mesh.records", 16}, KILN_CAPACITY_NO_WORLD_KIND, &rcap) == KILN_OK &&
-                  rcap.capacity == 1023u && rcap.room == 0u,
+                  rcap.readiness == uint32_t{KILN_CAPACITY_VALID} && rcap.capacity == 1023u &&
+                  rcap.game_used == 1023u && rcap.kiln_used == 0u && rcap.reserved == 0u,
               "real LimitsEngine reports vfx.mesh.records capacity 1,023 usable and 0 room at 1,023");
     }
     // Clean stock path at 1,022 + 1 = 1,023 fits; 1,023 + 1 = 1,024 refused.
