@@ -30,6 +30,7 @@ pre=r'''
 #include "first_pass_policy.h"
 namespace first_pass=kiln::first_pass;
 namespace emf_loader=kiln::emf_loader;
+constexpr wchar_t kShroudforgeLoaderVar[]=L"KILN_INTERNAL_SHROUDFORGE_LOADER"; // boot_with_chain.h
 std::vector<std::wstring> unset;
 void SetEnvironmentVariableW(const wchar_t* name,const wchar_t* value){if(!value)unset.push_back(name);}
 #define KLOG_I(...) log_line(__VA_ARGS__)
@@ -204,7 +205,7 @@ int main(int,char** argv){
   }
   run_early();check(g_mods[0].wait_rule.has_value()==(mode==0),"exact package companion matches new ids without traversing or matching another package");
  }
- setup();run_phase(1);simulate_boot(true);check(unset==std::vector<std::wstring>{emf_loader::kRunningVar},"the word that EMF's loader runs does not reach later mods and programs");check(g_first_pass.status==first_pass::State::Running,"boot only finalizes the wait after plugin callbacks");
+ setup();run_phase(1);simulate_boot(true);check(unset==std::vector<std::wstring>{emf_loader::kRunningVar,kShroudforgeLoaderVar},"the words that EMF's and ShroudForge's loaders run do not reach later mods and programs");check(g_first_pass.status==first_pass::State::Running,"boot only finalizes the wait after plugin callbacks");
  setup();run_phase(1);simulate_boot(false);deferred_main(nullptr);check(sleeps==0 && g_mods[0].state==St::Loaded,"missing hook definitions release an expected host on an allowed start");
  std::cout<<checks-failures<<"/"<<checks<<" checks passed\n";return failures?1:0;
 }
