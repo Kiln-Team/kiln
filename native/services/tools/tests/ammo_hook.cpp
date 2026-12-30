@@ -87,6 +87,20 @@ int main() {
     SelectorGroup groups[7];selector(groups,const_cast<void*>(static_cast<const void*>(access)),0);
     CHECK(groups[0].count==2&&groups[1].count==2);
     CHECK(groups[2].count==1&&groups[2].data[0].item==1257792166u); // No provider: all vanilla bytes/behavior retained.
+    {
+        SelectorGroup paged[7]{};
+        std::array<SelectorRow,106> all{};
+        all.back().item=1257792166u;all.back().count=3;
+        const auto frame=reinterpret_cast<uintptr_t>(&paged);
+        selector_enter(paged,access,0,frame);
+        auto& terrain=paged[2];terrain.data=all.data();terrain.count=terrain.capacity=all.size();
+        terrain.selected=105;terrain.has_selected=1;
+        CHECK(!material_paging.filter_terrain(frame,groups));
+        CHECK(material_paging.filter_terrain(frame,paged));
+        CHECK(terrain.count==1&&terrain.data[0].item==1257792166u&&terrain.has_selected&&terrain.selected==0);
+        selector_leave(frame,paged);
+        CHECK(!material_paging.filter_terrain(frame,paged));
+    }
     KilnUiAmmoContext context{};context.size=sizeof context;CHECK(ammo::context(7,KUA_KIND_ARROW,&context)==KILN_OK&&context.ok&&context.game_count==2);
     KilnUiAmmoRow supplied[]={{555,12,0,3},{999,20,0,4}};
     KilnUiAmmoPublish pub{sizeof pub,KUA_KIND_ARROW,KUA_MODE_REPLACE,2,9,0,context.game_serial,supplied};

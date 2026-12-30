@@ -2,6 +2,7 @@
 // Exercise the real service entry/ready/shutdown and presentation installer together. The other native
 // packages and host are recording fakes: no game is launched and no executable memory is patched.
 #include "../tools.cpp"
+#include "../material_paging.h"
 #include "component_types_fixture.h"
 #include "game_functions/tools.g.h"
 #include "game_functions/ui.g.h"
@@ -230,7 +231,11 @@ KilnResult KILN_CALL client_unsubscribe(KilnHandle handle) {CHECK(drained&&handl
 KilnResult KILN_CALL state(KilnClientState* out) {*out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->flags=KILN_CLIENT_LIFECYCLE;return KILN_OK;}
 bool KILN_CALL client_thread() {return true;}
 uintptr_t KILN_CALL client_world() {return 0;}
-KilnResult KILN_CALL register_service(KilnOwner owner,KilnStr name,const void*) {CHECK(owner==parent&&(text(name)==KILN_TOOLS_SERVICE||text(name)==KILN_UI_AMMO_SERVICE));return KILN_OK;}
+KilnResult KILN_CALL register_service(KilnOwner owner,KilnStr name,const void*) {
+    CHECK(owner==parent&&(text(name)==KILN_TOOLS_SERVICE||text(name)==KILN_UI_AMMO_SERVICE||
+                          text(name)==kiln::tools::material_paging_service));
+    return KILN_OK;
+}
 // Building Tools 0.34.0 (src/main.cpp SIG_STOCKS, its "full material list" and "partial area actions") finds
 // tools/MaterialSelector by one exact match of its first 35 bytes, then checks bytes at + 0x194, + 0x78f and + 0x867 and
 // follows the calls at + 0x705, + 0x721, + 0x876, + 0x89d and + 0xa76 (it redirects the last, the finalizer's). Once,
