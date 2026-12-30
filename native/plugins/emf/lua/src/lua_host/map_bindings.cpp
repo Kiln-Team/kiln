@@ -34,7 +34,6 @@ void map_action_cb_body(EmfWorld* w, const EmfMapDone& d, void* user) {
     lua_pushnumber(s->L, d.z);
     lua_pushboolean(s->L, d.admin != 0);
     call_lua(*s, 5);
-    ++s->generation;
 }
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
@@ -85,7 +84,6 @@ void ground_cb_body(EmfWorld* w, const EmfGround* g, void* user) {
                 if (ok && g->size >= offsetof(EmfGround, water_y) + sizeof(double) && g->water) lua_pushnumber(s->L, g->water_y);
                 else lua_pushnil(s->L);
                 call_lua(*s, 9);
-                ++s->generation;
             }
             if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
         }
@@ -263,7 +261,6 @@ void deliver_map_clicks(Host::Impl& h, Script& s, EmfWorld* world) {
             push_click(s.L, c);
             if (!call_lua(s, 2)) return;
         }
-        ++s.generation;
     }
 }
 

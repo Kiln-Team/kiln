@@ -115,7 +115,6 @@ void hit_cb_body(EmfWorld* w, const EmfHit* hit, void* user) {
             push_hit(s.L, *hit);
             if (!call_lua(s, 2)) break;
         }
-        ++s.generation;
     }
 }
 

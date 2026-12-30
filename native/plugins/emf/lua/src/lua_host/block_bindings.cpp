@@ -143,7 +143,6 @@ void break_cb_body(EmfWorld* w, uint32_t, const EmfBreakResult* r, void* user) {
     lua_pushinteger(L, r->dropped);
     lua_setfield(L, -2, "dropped");
     call_lua(*s, 2);
-    ++s->generation;
     if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
 }
 

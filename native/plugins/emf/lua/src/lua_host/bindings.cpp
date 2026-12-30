@@ -26,7 +26,7 @@ constexpr double kFixed = 4294967296.0;  // world positions: 1 m = 2^32
 struct WorldUD {
     EmfWorld* world;
     Script* script;
-    uint64_t generation;  // valid while it equals script->generation (the callback it was made for)
+    uint64_t generation;  // valid only while the callback that received this world is running
 };
 struct ProxyUD {
     uint8_t* base;
@@ -47,7 +47,7 @@ const char* const kStale = "%s can only be used inside the callback that receive
 
 WorldUD* check_world(lua_State* L, int index) {
     auto* w = static_cast<WorldUD*>(luaL_checkudata(L, index, kWorldMeta));
-    if (w->generation != w->script->generation) luaL_error(L, kStale, "a world");
+    if (w->generation != w->script->callback.generation) luaL_error(L, kStale, "a world");
     return w;
 }
 
@@ -79,7 +79,7 @@ Value to_value(lua_State* L, int index) {
 
 void push_proxy(lua_State* L, Script& s, uint8_t* base, const reflect::Type* t, bool read_only = false) {
     auto* p = static_cast<ProxyUD*>(lua_newuserdatauv(L, sizeof(ProxyUD), 0));
-    *p = {base, t, &s, s.generation, read_only};
+    *p = {base, t, &s, s.callback.generation, read_only};
     luaL_setmetatable(L, kProxyMeta);
 }
 
@@ -87,7 +87,7 @@ void push_proxy(lua_State* L, Script& s, uint8_t* base, const reflect::Type* t, 
 void push_field(lua_State* L, Script& s, uint8_t* base, const reflect::Field& f, bool read_only = false) {
     if (f.count > 1) {
         auto* a = static_cast<ArrayUD*>(lua_newuserdatauv(L, sizeof(ArrayUD), 0));
-        *a = {base, &f, &s, s.generation, read_only};
+        *a = {base, &f, &s, s.callback.generation, read_only};
         luaL_setmetatable(L, kArrayMeta);
         return;
     }
@@ -119,7 +119,7 @@ void write_value(lua_State* L, uint8_t* base, const reflect::Field& f, uint32_t 
 
 int proxy_index(lua_State* L) {
     auto* p = static_cast<ProxyUD*>(luaL_checkudata(L, 1, kProxyMeta));
-    if (p->generation != p->script->generation) return luaL_error(L, kStale, "a component");
+    if (p->generation != p->script->callback.generation) return luaL_error(L, kStale, "a component");
     const char* key = luaL_checkstring(L, 2);
     const reflect::Field* f = find_field(*p->type, key);
     if (!f) return luaL_error(L, "%s has no field %s", p->type->short_name, key);  // a typo would read nil
@@ -129,7 +129,7 @@ int proxy_index(lua_State* L) {
 
 int proxy_newindex(lua_State* L) {
     auto* p = static_cast<ProxyUD*>(luaL_checkudata(L, 1, kProxyMeta));
-    if (p->generation != p->script->generation) return luaL_error(L, kStale, "a component");
+    if (p->generation != p->script->callback.generation) return luaL_error(L, kStale, "a component");
     const char* key = luaL_checkstring(L, 2);
     const reflect::Field* f = find_field(*p->type, key);
     if (!f) return luaL_error(L, "%s has no field %s", p->type->short_name, key);
@@ -147,7 +147,7 @@ int proxy_tostring(lua_State* L) {
 
 ArrayUD* check_array(lua_State* L) {
     auto* a = static_cast<ArrayUD*>(luaL_checkudata(L, 1, kArrayMeta));
-    if (a->generation != a->script->generation) luaL_error(L, kStale, "a component");
+    if (a->generation != a->script->callback.generation) luaL_error(L, kStale, "a component");
     return a;
 }
 
@@ -323,9 +323,7 @@ uint32_t item_arg(lua_State* L, Script& s, EmfWorld* w, int index) {
 
 // The world of the callback running now (emf.item without a world argument); an error outside callbacks.
 EmfWorld* current_world(lua_State* L, const char* fn) {
-    lua_getfield(L, LUA_REGISTRYINDEX, "emf.world_now");
-    auto* w = static_cast<EmfWorld*>(lua_touserdata(L, -1));
-    lua_pop(L, 1);
+    EmfWorld* w = script_of(L)->callback.world;
     if (!w)
         luaL_error(L, "%s needs a world: call it inside a callback (on_tick, an event, a command), not at the top of "
                       "main.lua", fn);
@@ -530,7 +528,6 @@ void items_cb_body(EmfWorld* w, uint32_t entity, uint32_t item, uint32_t request
             const bool ok = call_lua(*s, 2);
             const uint32_t left = slot->take ? s->hand.left : 0;
             s->hand = outer;
-            ++s->generation;
             if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
             if (!ok && left)  // the callback raised before handing everything on
                 take_back(slot->host, slot->id, w, entity, item, left, slot->session, "whose callback raised an error");
@@ -698,7 +695,6 @@ void move_finish(MoveJob* j, EmfWorld* w, bool report) {
         lua_pushinteger(s->L, j->dropped);
         lua_pushinteger(s->L, j->taken);
         call_lua(*s, 5);
-        ++s->generation;
     }
     if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, j->ref);
 }
@@ -1157,7 +1153,6 @@ void component_cb_body(EmfWorld* w, uint32_t status, const char* why, void* user
             lua_pushstring(s->L, component_status_name(status));
             lua_pushstring(s->L, why ? why : "");
             call_lua(*s, 3);
-            ++s->generation;
         }
         if (same_state && s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
@@ -1386,7 +1381,6 @@ void chat_cb_body(EmfWorld* w, uint64_t account, uint32_t entity, const char* te
             lua_pushstring(s.L, text ? text : "");
             if (!call_lua(s, 4)) break;
         }
-        ++s.generation;
     }
 }
 
@@ -1473,7 +1467,6 @@ void player_cb_body(EmfWorld* w, const EmfPlayerEvent* e, void* user) {
             push_player_info(s.L, e->player, e->account, name, e->host != 0, e->kind == EMF_PLAYER_DIED, e->killer);
             if (!call_lua(s, 2)) break;
         }
-        ++s.generation;
     }
 }
 
@@ -1586,7 +1579,6 @@ void teleport_cb_body(EmfWorld* w, const EmfTeleportResult* r, void* user) {
             lua_setfield(s->L, -2, "entity");
             push_world(s->L, *s, w);
             call_lua(*s, 6);
-            ++s->generation;
         }
         if (last && same_state && s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
@@ -1802,7 +1794,6 @@ void event_cb_body(EmfWorld* w, const void* event, uint32_t size, void* user) {
             push_struct_table(s.L, static_cast<const uint8_t*>(event), *slot->type, 0);
             if (!call_lua(s, 2)) break;
         }
-        ++s.generation;
     }
 }
 
@@ -2083,7 +2074,6 @@ void wheel_cb_body(EmfWorld* w, int choice, void* user) {
                 lua_pushnil(s->L);
             }
             call_lua(*s, 3);
-            ++s->generation;
             if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
         }
     }
@@ -2182,7 +2172,6 @@ void window_cb_body(EmfWorld* w, const EmfUiEvent* e, void* user) {
                 lua_setfield(s->L, -2, "reason");
             }
             call_lua(*s, 2);
-            ++s->generation;
         }
         if (closed && same_state) {
             if (s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
@@ -2217,7 +2206,6 @@ void window_input_cb(EmfWorld* w, const char* window, const char* key, const cha
         lua_pushstring(s->L, text ? text : "");
         lua_setfield(s->L, -2, "text");
         call_lua(*s, 2);
-        ++s->generation;
     });
 }
 
@@ -2817,7 +2805,6 @@ void ws_cb_body(const char* key, double value, void* user) {
             lua_pushnumber(s.L, value);
             if (!call_lua(s, 2)) break;
         }
-        ++s.generation;
     }
 }
 
@@ -2931,7 +2918,6 @@ void group_cb_body(EmfWorld* w, int choice, void* user) {
     lua_pushlstring(s->L, p.label.data(), p.label.size());  // the mod can tell what was shown if its list moved
     push_path(s->L, p.path);
     call_lua(*s, 4);
-    ++s->generation;
 }
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
@@ -3035,7 +3021,6 @@ void offer_cb_body(EmfWorld* w, uint32_t player, uint32_t entity, void* user) {
     lua_pushinteger(s->L, player);
     lua_pushinteger(s->L, entity);
     call_lua(*s, 3);
-    ++s->generation;
 }
 
 // Called by EMF: nothing may escape into the game.
@@ -3320,10 +3305,19 @@ void push_world(lua_State* L, Script& s, EmfWorld* world) {
     auto* w = static_cast<WorldUD*>(lua_newuserdatauv(L, sizeof(WorldUD), 0));
     w->world = world;
     w->script = &s;
-    w->generation = s.generation;
+    w->generation = ++s.next_generation;
     luaL_setmetatable(L, kWorldMeta);
-    lua_pushlightuserdata(L, world);  // emf.item() without a world uses the callback's world
-    lua_setfield(L, LUA_REGISTRYINDEX, "emf.world_now");
+}
+
+// The host pushes at most one world per call, usually first, sometimes later (settings, teleport, libraries).
+// Copy it from this call's arguments only. A callback without a world must not inherit its caller's.
+CallbackWorld callback_world(lua_State* L, int nargs) {
+    for (int i = -nargs; i < 0; ++i) {
+        if (lua_type(L, i) != LUA_TUSERDATA) continue;
+        if (auto* w = static_cast<WorldUD*>(luaL_testudata(L, i, kWorldMeta)))
+            return {w->world, w->generation};
+    }
+    return {};
 }
 
 // ---- lua 1.19: mod messages (API v27) ----
@@ -3369,7 +3363,6 @@ void net_cb_body(EmfWorld* w, const EmfNetFrom* f, const void* data, uint32_t n,
     push_net_from(s->L, f);
     lua_pushlstring(s->L, static_cast<const char*>(data ? data : ""), n);
     call_lua(*s, 3);
-    ++s->generation;
 }
 
 // Called by EMF: nothing may escape into the game.
