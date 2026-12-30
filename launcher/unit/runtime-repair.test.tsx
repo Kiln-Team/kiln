@@ -237,9 +237,19 @@ for (const deck of [false, true]) test(`${deck ? "Deck" : "desktop"} repair wait
   expect(html).toMatch(deck ? /<button[^>]*class="deck-btn primary"[^>]*>Repair<\/button>/ : /<button[^>]*autofocus[^>]*>Repair<\/button>/);
   if (deck) {
     const install = spyOn(runtimeChange, "installBundle").mockResolvedValue(true);
-    try { clickRepair(); expect(install).toHaveBeenCalledWith(clients.at(-1)!, game, bundle, [bundle], bundle.version); }
+    try { clickRepair(); expect(install).toHaveBeenCalledWith(clients.at(-1)!, game, bundle, [bundle], bundle.version, {}); }
     finally { install.mockRestore(); }
   }
+}));
+
+// kiln#517: ShroudForge's dinput8.dll over Kiln's. One Repair on the Deck too, whichever ShroudForge it is
+for (const chainable of [true, false]) test(`Deck puts Kiln back over ShroudForge (${chainable ? "runs beside Kiln" : "can't"}) in one Repair`, () => withDeckPortal((clickRepair) => {
+  const proxy = { kind: "shroudforge", version: null, abi: null, sha256: null, size: 1, detail: null, ...(chainable ? { chainable } : {}) } as InstallState["proxy"];
+  const html = render({ modified: ["dinput8.dll"], proxy }, { path: `/deck/kiln?repair=1&game=${game.id}` }, <DeckKiln />);
+  expect(html).toContain(t("deck.kiln.sfReplaced").replaceAll("'", "&#x27;"));
+  const install = spyOn(runtimeChange, "installBundle").mockResolvedValue(true);
+  try { clickRepair(); expect(install).toHaveBeenCalledWith(clients.at(-1)!, game, bundle, [bundle], bundle.version, { switchFromShroudforge: true }); }
+  finally { install.mockRestore(); }
 }));
 
 test("Deck sends a missing repair bundle to the desktop Runtime importer, not another install", () => withDeckPortal(() => {

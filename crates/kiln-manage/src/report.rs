@@ -6740,12 +6740,24 @@ fn check_install(cx: &mut Ctx, game: &Path, receipt: Option<&InstallReceipt>, di
         (None, _) => cx.find("proxy-not-kiln", Level::Problem, format!(
             "Kiln is not installed: dinput8.dll is {}, not Kiln. Install Kiln on the launcher's Runtime page; it keeps that DLL and loads it after Kiln.", proxy_text(dinput8.expect("some")))),
         (Some(_), ProxyKind::Kiln | ProxyKind::None) => {}
+        (Some(_), ProxyKind::ShroudForge) if crate::shroudforge::starts_kiln(game) => cx.find("shroudforge-starts-kiln", Level::Info, format!(
+            "dinput8.dll is ShroudForge's own loader and starts Kiln from {}.", crate::shroudforge::CHAINED_KILN)),
+        (_, ProxyKind::ShroudForge) => cx.find("proxy-not-kiln", Level::Problem, format!(
+            "{}, so Kiln doesn't start: dinput8.dll is {}. {}",
+            if receipt.is_some() { "Kiln is installed, but ShroudForge took the place of its dinput8.dll" } else { "Kiln is not installed" },
+            proxy_text(dinput8.expect("some")),
+            match (dinput8.is_some_and(|d| d.chainable), receipt.is_some()) {
+                (true, true) => "Repair on the launcher's Runtime page puts Kiln back, and this ShroudForge keeps running beside it.",
+                (true, false) => "Install Kiln on the launcher's Runtime page; this ShroudForge keeps running beside it.",
+                (false, true) => "This ShroudForge version can't run beside Kiln: Repair on the launcher's Runtime page moves its dinput8.dll to kiln/backups/ and Kiln runs the ShroudForge mods itself.",
+                (false, false) => "This ShroudForge version can't run beside Kiln: \"Switch from ShroudForge\" on the launcher's Runtime page moves its dinput8.dll to kiln/backups/ and Kiln runs the ShroudForge mods itself.",
+            })),
         (Some(_), _) => cx.find("proxy-not-kiln", Level::Problem, format!(
             "Kiln is installed, but dinput8.dll is now {}: another mod's installer replaced Kiln's. Reinstall Kiln on the launcher's Runtime page; it keeps the other DLL and loads it after Kiln.",
             proxy_text(dinput8.expect("some")))),
     }
     let Some(r) = receipt else { return };
-    let modified = crate::install::modified_files(game, r);
+    let modified = crate::install::changed_files(game, r);
     let (missing, changed): (Vec<String>, Vec<String>) = modified.into_iter().partition(|p| !rel(game, p).exists());
     let names = |v: &[String]| {
         let mut s = v.iter().take(12).cloned().collect::<Vec<_>>().join(", ");
@@ -8227,6 +8239,7 @@ mod prefer_system32_report_tests {
             size: None,
             detail: None,
             modified: None,
+            chainable: false,
         };
         let proxies = vec![
             crate::engines::ProxySlot { name: "dinput8.dll".into(), class: mk_class(ProxyKind::Kiln) },

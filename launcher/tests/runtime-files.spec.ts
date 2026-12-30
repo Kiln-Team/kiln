@@ -9,6 +9,8 @@ type Mock = {
   __kilnMock: {
     setMissing: (files: string[], gameId?: string, opts?: { dinput8RecycledByShroudforge?: boolean }) => void;
     setModified: (files: string[]) => void;
+    setShroudforge: (state: "beside" | "old" | "starts-kiln", opts?: { installed?: boolean }) => void;
+    installCalls: () => { version: string; options: Record<string, unknown> }[];
     opened: () => string[];
   };
 };
@@ -109,4 +111,53 @@ test("dinput8.dll moved by ShroudForge's Updater plus another missing DLL names 
   await expect(missing).toContainText("ShroudForge's Updater moved dinput8.dll to its recycle bin. An antivirus may have removed the other file. Repair puts them back.");
   await expect(missing).not.toContainText("removed it");
   await expect(missing.getByRole("button", { name: "Antivirus help" })).toBeVisible();
+});
+
+// kiln#517: ShroudForge's installer, Updater or ZIP put its dinput8.dll over Kiln's, and Kiln doesn't start.
+const setShroudforge = (page: Page, state: "beside" | "old" | "starts-kiln", opts?: { installed?: boolean }) =>
+  page.evaluate(([s, o]) => (window as unknown as Mock).__kilnMock.setShroudforge(s, o), [state, opts] as const);
+const installCalls = (page: Page) => page.evaluate(() => (window as unknown as Mock).__kilnMock.installCalls());
+
+for (const state of ["beside", "old"] as const) {
+  test(`ShroudForge (${state}) in Kiln's place: said in plain words, one click on Repair puts Kiln back`, async ({ page }) => {
+    await runtimePage(page);
+    await setShroudforge(page, state);
+    const sf = banner(page, "ShroudForge took the place of Kiln's dinput8.dll");
+    await expect(sf.getByTestId("runtime-sf-replaced")).toHaveText(state === "beside"
+      ? "Kiln and its mods don't start now. Repair puts Kiln back, and this ShroudForge keeps running its mods beside Kiln."
+      : "Kiln and its mods don't start now. This ShroudForge version can't run beside Kiln: Repair moves its dinput8.dll to kiln/backups/ and puts Kiln back, and Kiln runs the ShroudForge mods.");
+    // said once: not also as a changed file, and Kiln is not in the list of what the game loads
+    await expect(banner(page, "Changed")).toHaveCount(0);
+    await expect(page.locator(".k-chain")).toContainText("ShroudForge");
+    await expect(page.locator(".k-chain")).not.toContainText("kiln-core.dll");
+    await sf.getByRole("button", { name: "Repair" }).click();
+    await expect(page.locator(".k-toast").filter({ hasText: "Kiln 0.2.0-dev+20261104.0f1ffa6 installed" })).toBeVisible({ timeout: 8000 });
+    await expect(sf).toHaveCount(0);
+    await expect(page.locator(".k-chain")).toContainText("kiln-core.dll");
+    expect(await installCalls(page)).toEqual([{ version: "0.2.0-dev+20261104.0f1ffa6", options: { switchFromShroudforge: true } }]);
+  });
+}
+
+test("ShroudForge that starts Kiln itself is no fault", async ({ page }) => {
+  await runtimePage(page);
+  const before = await page.locator(".k-banner").allInnerTexts();
+  await setShroudforge(page, "starts-kiln");
+  await expect(page.locator(".k-chain")).toContainText("kiln-loader.dll");
+  await expect(page.locator(".k-chain")).toContainText("kiln-core.dll");
+  // nothing new to say, and no repair
+  expect(await page.locator(".k-banner").allInnerTexts()).toEqual(before);
+  await expect(page.locator(".k-banner").filter({ hasText: "ShroudForge" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Repair" })).toHaveCount(0);
+});
+
+test("a game with ShroudForge 1.8.6 or newer installs Kiln the ordinary way; an older one asks for the switch", async ({ page }) => {
+  await runtimePage(page);
+  await setShroudforge(page, "beside", { installed: false });
+  await expect(page.getByTestId("runtime-sf-beside")).toHaveText("This ShroudForge can run beside Kiln. Once Kiln is installed, it keeps running its own mods.");
+  await expect(page.getByRole("button", { name: "Switch from ShroudForge" })).toHaveCount(0);
+  await page.locator(".k-page-actions").getByRole("button", { name: "Install" }).click();
+  await page.getByRole("dialog", { name: "Install Kiln 0.2.0-dev" }).getByRole("button", { name: "Install" }).click();
+  await expect(page.locator(".k-toast").filter({ hasText: "installed" }).first()).toBeVisible({ timeout: 8000 });
+  await setShroudforge(page, "old", { installed: false });
+  await expect(page.getByRole("button", { name: "Switch from ShroudForge" })).toBeVisible();
 });
