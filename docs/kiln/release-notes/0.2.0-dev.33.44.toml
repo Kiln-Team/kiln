@@ -1,7 +1,7 @@
 schema   = 1
 version  = "0.2.0-dev.33.44"
 api      = "0.2.84"
-channels = ["dev", "beta"]
+channels = ["dev"]
 headline = "Mods' tabs in the character creator should stay, mounts' feet should stay on the ground, and the launcher should recover from a black window on Windows."
 summary  = "Kiln, the framework for Enshrouded mods, a repair patch: mods' tabs in the character creator should stay in place, the feet of mods' mounts should stay on the ground while somebody rides them, and on Windows the launcher should recover when its window goes black."
 hold     = ""
