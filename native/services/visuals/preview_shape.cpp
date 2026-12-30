@@ -11,6 +11,7 @@
 //    main-menu character selection shapes, with per-preview mesh tracking so concurrent previews never collide.
 // Everything is in only while there is at least one shape, and is put in by the call that sets it: the character creator
 // and main menu have no world and so no tick to wait for.
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -37,7 +38,10 @@ namespace {
 namespace gf = kiln::gate::functions;
 using Update = gf::preview::update::BeforeEvent;
 using PoseTap = gf::combat::graphEval::tap_poseReady;
-using kbl::Layer;
+// Built by the setter. Every preview of this layer shares the base skeleton's immutable factors.
+struct Layer : kbl::Layer {
+    kbl::Thickness base{};
+};
 using kbl::Posed;
 using kbl::Published;
 using kbl::Sizes;
@@ -126,7 +130,7 @@ std::shared_ptr<const Layer> layer_for_locked(const kpw::Subject& sub) {
         const auto it = g_slot_shapes.find(sub.slot);
         return it != g_slot_shapes.end() ? it->second.layer : nullptr;
     }
-    return g_now;
+    return sub.kind == kpw::Kind::None ? nullptr : g_now;
 }
 
 bool any_shape_locked() { return g_now != nullptr || !g_slot_shapes.empty(); }
@@ -138,9 +142,13 @@ bool any_thickness_locked() {
     return false;
 }
 
+std::vector<Published<Thickness>::Row>& g_rows = *new std::vector<Published<Thickness>::Row>();
+std::vector<std::shared_ptr<Thickness>>& g_factors = *new std::vector<std::shared_ptr<Thickness>>();
+
 // Caller holds g_mu. Rebuilds the published thickness table for all live preview base poses and strand poses.
 void rebuild_thickness_locked() {
-    std::vector<Published<Thickness>::Row> rows;
+    auto& rows = g_rows;
+    rows.clear();
     for (Mesh& m : g_meshes) {
         if (!m.locals) continue;
         const std::shared_ptr<const Layer> want = layer_for_locked(m.subject);
@@ -151,13 +159,7 @@ void rebuild_thickness_locked() {
         }
         // A live slider can replace the layer between graph evaluation and PoseMatrices.
         if (m.of != want || !m.thickness) {
-            auto t = std::make_shared<Thickness>();
-            if (!kbl::thickness_of(want->sizes, kbl::kJoints, nullptr, *t)) {
-                m.of.reset();
-                m.thickness.reset();
-                continue;
-            }
-            m.thickness = std::move(t);
+            m.thickness = std::shared_ptr<const Thickness>(want, &want->base);
             m.of = want;
         }
         rows.push_back({m.locals, m.thickness});
@@ -171,18 +173,20 @@ void rebuild_thickness_locked() {
             continue;
         }
         if (sm.of != want || !sm.thickness) {
-            auto t = std::make_shared<Thickness>();
-            if (!kbl::thickness_of(want->sizes, sm.total_joints, sm.own_parents, *t)) {
+            // Both published tables can still be read. Only reuse amounts held by the pool alone.
+            const auto free = std::find_if(g_factors.begin(), g_factors.end(), [](const auto& t) { return t.use_count() == 1; });
+            if (free == g_factors.end() || !kbl::thickness_of(want->sizes, sm.total_joints, sm.own_parents, **free)) {
                 sm.thickness.reset();
                 sm.of.reset();
                 continue;
             }
-            sm.thickness = std::move(t);
+            sm.thickness = *free;
             sm.of = want;
         }
         rows.push_back({sm.locals, sm.thickness});
     }
     g_thickness.publish(rows);
+    rows.clear();
 }
 
 // The pose the matrices of this figure are made from, where thickness goes: once for each shape and pose.
@@ -207,11 +211,8 @@ void publish_mesh(const uint8_t* preview, const kpw::Subject& sub, const std::sh
         }
     }
     if (found_mesh && found_mesh->subject == sub && found_mesh->locals == locals && found_mesh->of == shape) return;
-    std::shared_ptr<Thickness> t;
-    if (locals) {
-        t = std::make_shared<Thickness>();
-        if (!kbl::thickness_of(shape->sizes, record.joints, nullptr, *t)) t.reset();
-    }
+    std::shared_ptr<const Thickness> t;
+    if (locals) t = std::shared_ptr<const Thickness>(shape, &shape->base);
     if (found_mesh) {
         *found_mesh = {preview, sub, locals, shape, std::move(t)};
     } else {
@@ -239,7 +240,15 @@ void on_update(Update& ev) {
             std::shared_ptr<const Layer> shape;
             {
                 std::lock_guard lock(g_mu);
-                if (t_round == g_round.load()) shape = layer_for_locked(sub);
+                if (t_round == g_round.load()) {
+                    shape = layer_for_locked(sub);
+                    if (shape) {
+                        // A different subject can keep the same preview and pose even if the graph skips a frame.
+                        const auto stale = [&](const auto& m) { return m.preview == pv && m.subject != sub; };
+                        const auto removed = std::erase_if(g_meshes, stale);
+                        if (std::erase_if(g_strand_meshes, stale) || removed) rebuild_thickness_locked();
+                    }
+                }
             }
             if (shape) {
                 t_preview = pv;
@@ -353,6 +362,16 @@ KilnResult sync_arm_locked() {
         std::lock_guard lock(g_mu);
         any = any_shape_locked();
         thick = any_thickness_locked();
+        if (any) {
+            g_meshes.reserve(KILN_CHAR_EDITOR_MAX_SLOTS);
+            g_strand_meshes.reserve(KILN_CHAR_EDITOR_MAX_SLOTS);
+            g_rows.reserve(2 * KILN_CHAR_EDITOR_MAX_SLOTS);
+        }
+        if (thick && g_factors.empty()) {
+            // One strand pose per scene, two published generations and the next write.
+            for (size_t i = 0; i < 3 * KILN_CHAR_EDITOR_MAX_SLOTS; ++i)
+                g_factors.push_back(std::make_shared<Thickness>());
+        }
         rebuild_thickness_locked();
     }
     if (!any) {
@@ -381,6 +400,7 @@ std::shared_ptr<Layer> parse_shape(float height, const KilnBoneSizeRow* rows, ui
     }
     shape->height = height;
     shape->sized = shape->sizes.any();
+    if (shape->sizes.any_thickness() && !kbl::thickness_of(shape->sizes, kbl::kJoints, nullptr, shape->base)) return nullptr;
     *ok = true;
     return shape;
 }
@@ -494,31 +514,20 @@ bool preview_draws() { return g_can.load(); }
 bool preview_thickness(const void* preview, float out[102]) {
     if (!preview || !out || !g_on.load(std::memory_order_acquire)) return false;
     const auto* pv = static_cast<const uint8_t*>(preview);
-    Sizes sizes{};
-    bool have = false;
-    {
-        std::lock_guard lock(g_mu);
-        std::shared_ptr<const Layer> layer;
-        if (t_preview == pv && t_shape) {
-            layer = t_shape;
-        } else {
-            for (const Mesh& m : g_meshes) {
-                if (m.preview == pv) {
-                    layer = layer_for_locked(m.subject);
-                    break;
-                }
+    std::lock_guard lock(g_mu);
+    std::shared_ptr<const Layer> layer;
+    if (t_preview == pv && t_shape) {
+        layer = t_shape;
+    } else {
+        for (const Mesh& m : g_meshes) {
+            if (m.preview == pv) {
+                layer = layer_for_locked(m.subject);
+                break;
             }
-            if (!layer && g_meshes.empty()) layer = g_now;
-        }
-        if (layer && layer->sized && layer->sizes.any_thickness()) {
-            sizes = layer->sizes;
-            have = true;
         }
     }
-    if (!have) return false;
-    Thickness t{};
-    if (!kbl::thickness_of(sizes, kbl::kJoints, nullptr, t)) return false;
-    std::memcpy(out, t.factor, size_t{kbl::kJoints} * sizeof(float));
+    if (!layer || !layer->sized || !layer->sizes.any_thickness()) return false;
+    std::memcpy(out, layer->base.factor, size_t{kbl::kJoints} * sizeof(float));
     return true;
 }
 

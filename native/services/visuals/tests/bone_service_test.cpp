@@ -28,6 +28,7 @@
 #include "bone_test_skeleton.h"
 #include "body_places.h"
 #include "preview_parts.h"
+#include "preview_shape.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/preview.g.h"
 #include "own_pose.h"
@@ -1503,7 +1504,10 @@ void figure_identity() {
     g_editor_state.slot = 4;
     update(p, kFromTheGame, nullptr, kSelection, 4);
     assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    float factors[102]{};
+    assert(kps::preview_thickness(p.object.data(), factors));
     update(p, kFromTheGame, nullptr, kSelection, 5);
+    assert(!kps::preview_thickness(p.object.data(), factors));  // a different slot cannot borrow the creator's hair thickness
     assert(as_the_game_has_it(p.figure) && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 1) < 1e-3f);
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_BARBER;
     update(p, kFromTheGame, nullptr, kBarber);
