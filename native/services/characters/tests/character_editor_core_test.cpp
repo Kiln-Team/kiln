@@ -2784,6 +2784,60 @@ void test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept() {
     }
 }
 
+void test_hidden_barber_loses_replacement_during_draw() {
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    Core core;
+    KilnCharEditorHiddenTabs all{sizeof(all), KILN_CHAR_EDITOR_SHOW_BARBER, 1, KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS, 0};
+    assert(core.set_hidden_tabs(1, &all) == KILN_OK);
+    assert(core.set_hidden_tabs(2, &all) == KILN_OK);
+    KilnCharEditorTab tab{};
+    tab.size = sizeof(tab);
+    tab.modes = KILN_CHAR_EDITOR_SHOW_BARBER;
+    tab.title = ks("One");
+    tab.tab_id = 41;
+    assert(core.set_tab(1, &tab) == KILN_OK);
+    tab.title = ks("Two");
+    tab.tab_id = 42;
+    assert(core.set_tab(2, &tab) == KILN_OK);
+
+    // Both mods replace the game's tabs. The active first tab retires between the bar and its grid.
+    core.on_barber_page(nullptr, 1);
+    std::vector<SlotAssignment> frame;
+    TabBarLayout bar;
+    core.compute_bar_layout(barber, &frame, &bar);
+    assert(bar.count == 2 && frame.size() == 2 && frame[0].owner == 1);
+    assert(core.on_customization_page(barber, nullptr, {}, 10, 1, &frame) == 10);
+    core.mark_owner_revoked(1);
+    FakeUi ui;
+    assert(!core.render_slot(barber, 10, ui, &frame[0]) && ui.scroll_owner == 0);
+    const auto page = bar.after_page(10, 11, barber, true);
+    assert(core.on_customization_page(barber, nullptr, {}, page, 2, &frame) == 10);
+    KilnCharEditorState state{};
+    state.size = sizeof(state);
+    core.fill_state(0, &state);
+    assert(state.active_tab_index == 10 && state.active_mod_tab_owner == 2 && state.active_mod_tab_id == 42);
+
+    // One change to Two, even when its slot number changes again before the next frame.
+    tab.title = ks("First");
+    tab.tab_id = 43;
+    tab.place_kind = KILN_CHAR_EDITOR_PLACE_FIRST;
+    assert(core.set_tab(3, &tab) == KILN_OK);
+    core.compute_bar_layout(barber, &frame, &bar);
+    assert(core.reconcile_selected_tab(barber, 10, frame, &bar) == 11);
+    assert(core.on_customization_page(barber, nullptr, {}, 11, 3, &frame) == 11);
+    KilnCharEditorEvent events[8]{};
+    uint32_t n = 0;
+    assert(core.poll_events(events, 8, &n) == KILN_OK && n == 3);
+    assert(events[2].kind == KILN_CHAR_EDITOR_EV_TAB_CHANGED && events[2].owner == 2 && events[2].tab_id == 42);
+
+    // Removing the last two replacements while the hide is still held restores Body.
+    core.mark_owner_revoked(3);
+    assert(core.remove_tab(2, 42) == KILN_OK);
+    assert(core.on_customization_page(barber, nullptr, {}, 11, 4, &frame) == kVanillaTabBody);
+    core.compute_bar_layout(barber, &frame, &bar);
+    assert(frame.empty() && bar.count == 1 && bar.page_index(0) == kVanillaTabBody);
+}
+
 }  // namespace
 
 int main() {
@@ -2796,6 +2850,7 @@ int main() {
     test_hidden_tabs_basic_name_refused_and_clean_game();
     test_hidden_tabs_two_mods_unload_reload_and_limits();
     test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept();
+    test_hidden_barber_loses_replacement_during_draw();
     test_stale_tab_index();
     test_all_row_widgets_and_actions();
     test_controller_rows();

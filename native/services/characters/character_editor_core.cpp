@@ -1041,15 +1041,7 @@ uint32_t Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], s
 
         KilnOwner mod_owner = 0;
         uint64_t mod_tab_id = 0;
-        if (current_tab >= kVanillaTabCount) {
-            std::vector<SlotAssignment> slots;
-            const ResolvedMode* resolved = nullptr;
-            if (!frame_slots) {
-                resolved = &resolve_mode_locked(mode, logs);
-                slots = slots_locked(mode, *resolved);
-                frame_slots = &slots;
-                logger = log_fn_;
-            }
+        if (frame_slots && current_tab >= kVanillaTabCount) {
             const auto index = current_tab - kVanillaTabCount;
             if (index < frame_slots->size()) {
                 const auto& slot = (*frame_slots)[index];
@@ -1058,18 +1050,24 @@ uint32_t Core::on_customization_page(uint32_t mode, const uint8_t draft_b[44], s
                     mod_tab_id = slot.tab_id;
                 }
             }
-            if (!mod_owner) {
-                if (!resolved) {
-                    resolved = &resolve_mode_locked(mode, logs);
-                    if (!logs.empty()) logger = log_fn_;
-                }
-                current_tab = static_cast<uint32_t>(resolved->layout.fallback_page(mode));
-            }
-        } else if (!frame_slots) {
+        }
+        // Keep this frame's selection unless its owner disappeared. In the barber the
+        // fallback itself can be a mod tab, so take its page and identity from the same order.
+        const bool lost_slot = frame_slots && current_tab >= kVanillaTabCount && !mod_owner;
+        if (lost_slot || (!frame_slots && (current_tab >= kVanillaTabCount || !hidden_tabs_.empty()))) {
             const auto& resolved = resolve_mode_locked(mode, logs);
             if (!logs.empty()) logger = log_fn_;
-            if (resolved.layout.count && resolved.layout.button_index(current_tab) >= resolved.layout.count)
-                current_tab = static_cast<uint32_t>(resolved.layout.page_index(0));
+            const auto& layout = resolved.layout;
+            if (lost_slot || layout.button_index(current_tab) >= layout.count) {
+                current_tab = static_cast<uint32_t>(layout.is_game_hidden(current_tab) ? layout.page_index(0)
+                                                                                      : layout.fallback_page(mode));
+            }
+            if (current_tab >= kVanillaTabCount) {
+                const auto slots = slots_locked(mode, resolved);
+                const auto& slot = slots[current_tab - kVanillaTabCount];
+                mod_owner = slot.owner;
+                mod_tab_id = slot.tab_id;
+            }
         }
         // A live reorder can move a selected tab to another record without the
         // player switching tabs. Only a different selection merits a callback.
