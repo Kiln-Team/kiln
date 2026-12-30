@@ -110,6 +110,7 @@ uint64_t g_device_vram = 0;
 
 // Per-construction handoff between GpuBufferCreate(MeshBufferReturn) and MeshStoreInit(MeshStoreReturn) on the same thread.
 uint32_t g_gpu_made_bytes = 0;
+uintptr_t g_gpu_buffer = 0;
 bool g_gpu_backing_failed = false;
 uint64_t g_gpu_failed_target = 0;
 std::thread::id g_gpu_made_thread{};
@@ -205,12 +206,18 @@ void* on_gpu_buffer_create(void* device, void* desc) {
     uint64_t policy_max = device_max_bytes(vram);
     {
         std::lock_guard lock(g_mu);
-        if (vram) g_device_vram = vram;
+        // Construction, not the address, identifies the next renderer. An allocation may
+        // reuse the old system's address without another nonzero init tick in between.
+        g_seen_sys.store(0, std::memory_order_release);
+        g_renderer_verified = false;
+        g_committed_capacity = kStockMeshBytes;
+        g_device_vram = vram;
         if (g_start.max_override_bytes > 0) {
             policy_max = std::min<uint64_t>(
                 policy_max, kiln::limits_util::checked_align_down(g_start.max_override_bytes, kMeshQuantumBytes));
         }
         g_gpu_made_bytes = 0;
+        g_gpu_buffer = 0;
         g_gpu_backing_failed = false;
         g_gpu_failed_target = 0;
     }
@@ -224,7 +231,7 @@ void* on_gpu_buffer_create(void* device, void* desc) {
     }
 
     void* buf = g_buf_hook.call<void*>(device, desc);
-    uint32_t made = kStockMeshBytes;
+    uint32_t made = 0;
     bool failed = exceeded_policy;
 
     if (read_ok && req_size > kStockMeshBytes) {
@@ -235,7 +242,7 @@ void* on_gpu_buffer_create(void* device, void* desc) {
             made = static_cast<uint32_t>(std::min<uint64_t>(req_size, kMaxMeshBytes));
             failed = false;
         } else {
-            // Graphics device refused the enlarged mesh buffer. Retry stock 17 MiB so VfxCreateSystem never gets NULL.
+            // Graphics device refused the enlarged mesh buffer. Retry the stock call once. Its own failure remains a device error.
             set_desc_size(kStockMeshBytes);
             buf = g_buf_hook.call<void*>(device, desc);
             set_desc_size(req_size);
@@ -251,6 +258,7 @@ void* on_gpu_buffer_create(void* device, void* desc) {
     {
         std::lock_guard lock(g_mu);
         g_gpu_made_bytes = made;
+        g_gpu_buffer = reinterpret_cast<uintptr_t>(buf);
         g_gpu_backing_failed = failed;
         g_gpu_failed_target = failed ? req_size : 0;
         g_gpu_made_thread = std::this_thread::get_id();
@@ -318,7 +326,7 @@ void verify_renderer(uintptr_t sys) {
         gen = g_generation;
 
         const LiveStore live = read_live_store(code, sys, g_live_offsets);
-        const uint32_t gpu_bytes = g_gpu_backing_failed ? kStockMeshBytes : g_gpu_made_bytes;
+        const uint32_t gpu_bytes = live.gpu_buf == g_gpu_buffer ? g_gpu_made_bytes : 0;
         live_cap = verified_live_capacity(live, gpu_bytes);
         target = g_target_bytes;
         game_bytes = g_game_bytes;
@@ -335,7 +343,9 @@ void verify_renderer(uintptr_t sys) {
 
         if (!calc_ok || live_cap < needed) {
             need_retract = mod_bytes > 0 && (!calc_ok || live_cap < needed);
-            if (g_gpu_backing_failed) {
+            if (!live_cap) {
+                retract_why = "the renderer has no verified mesh buffer and allocator";
+            } else if (g_gpu_backing_failed) {
                 retract_why = "graphics device refused " + std::to_string(g_gpu_failed_target ? g_gpu_failed_target : target) +
                               " B mesh buffer; fell back to stock " + std::to_string(live_cap) + " B";
             } else if (second_renderer) {
@@ -347,9 +357,10 @@ void verify_renderer(uintptr_t sys) {
             }
         }
         g_committed_capacity = live_cap;
-        g_renderer_verified = true;
+        g_renderer_verified = live_cap != 0;
         // Reset per-construction handoff so a later renderer must prove its own GPU allocation again.
         g_gpu_made_bytes = 0;
+        g_gpu_buffer = 0;
         g_gpu_backing_failed = false;
         g_gpu_failed_target = 0;
     }
@@ -365,9 +376,10 @@ void verify_renderer(uintptr_t sys) {
             if (prev_ticket && lim->cancel) {
                 lim->cancel(start_copy.owner, prev_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(retract_why));
             }
-            observe_records(lim, start_copy.owner, gen, game_meshes, 0, archive_known);
-            observe_bytes(lim, start_copy.owner, gen, live_cap, game_bytes, 0, KILN_CAPACITY_VALID,
-                          KILN_LIMIT_OBSERVE_REFUSAL, KILN_LIMIT_REFUSAL_BACKING_FAILED,
+            // The final filtered listing may retain smaller mods. Never claim it is empty.
+            observe_records(lim, start_copy.owner, gen, game_meshes, 0, false);
+            observe_bytes(lim, start_copy.owner, gen, live_cap, game_bytes, 0, KILN_CAPACITY_UNKNOWN_EXTERNAL,
+                          KILN_LIMIT_OBSERVE_REFUSAL | KILN_LIMIT_OBSERVE_EXTERNAL_UNKNOWN, KILN_LIMIT_REFUSAL_BACKING_FAILED,
                           second_renderer ? "renderer_recreate" : "renderer_init", retract_why, contribs);
         } else if (prev_ticket && lim->commit) {
             KilnLimitCommit cm{};
@@ -541,6 +553,11 @@ RoomAnswer request_room(const RoomRequest& req) {
         gen = g_generation;
         max_override = g_start.max_override_bytes;
         dev_vram = g_device_vram;
+        if (g_written && g_resources.load(std::memory_order_acquire)) {
+            ans.capacity = g_committed_capacity;
+            ans.why = "mesh construction has ended for this start";
+            return ans;
+        }
         // Re-check live code bytes before planning in case another loader patched between start() and on_ready().
         if (g_qualified && !g_written) {
             HookCode code(g_start);
@@ -739,7 +756,6 @@ RoomAnswer request_room(const RoomRequest& req) {
             if (po.status == PatchStatus::Installed) {
                 g_written = true;
                 g_target_bytes = target;
-                g_committed_capacity = target;
                 g_committed_mod_bytes = req.mod_added_bytes;
                 g_mod_new_meshes = req.mod_new_meshes;
                 g_ticket = prep.ticket;
@@ -849,6 +865,7 @@ void reset_for_test() {
     g_renderer_verified = false;
     g_device_vram = 0;
     g_gpu_made_bytes = 0;
+    g_gpu_buffer = 0;
     g_gpu_backing_failed = false;
     g_gpu_failed_target = 0;
     g_gpu_made_thread = {};

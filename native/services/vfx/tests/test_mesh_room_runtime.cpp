@@ -100,7 +100,7 @@ struct World {
 
     // Simulated GPU buffer & MeshStore behavior
     uintptr_t current_caller = 0;
-    bool gpu_fail_enlarged = false;
+    bool gpu_fail_enlarged = false, gpu_fail_stock = false;
     std::vector<uint64_t> gpu_requested_sizes;
     std::vector<uint32_t> store_init_sizes;
 
@@ -155,6 +155,7 @@ void* orig_gpu_buffer_create(void*, void* desc) {
     std::memcpy(&sz, desc, sizeof sz);
     w.gpu_requested_sizes.push_back(sz);
     if (w.gpu_fail_enlarged && sz > kStockMeshBytes) return nullptr;
+    if (w.gpu_fail_stock && sz == kStockMeshBytes) return nullptr;
     return reinterpret_cast<void*>(0xbeef0000ull + sz);
 }
 
@@ -301,7 +302,7 @@ void fresh() {
     reset_for_test();
     w = World{};
     w.engine = std::make_unique<kiln::limits::LimitsEngine>(
-        [](KilnOwner o) { return o != 0; }, [](KilnOwner) { return std::string("kiln.vfx"); });
+        [](KilnOwner o) { return o != 0; }, nullptr);
     kiln::limits::EngineMeta meta{};
     meta.side = KILN_SIDE_CLIENT;
     meta.boot_id = "test-boot";
@@ -384,6 +385,8 @@ void test_grow_and_verify_and_second_renderer() {
     check(w.code_u32(kGpuSite + 5) == 17891328u && w.code_u32(kStoreSite + 4) == 17891328u,
           "both code immediates read 17,891,328 B");
 
+    check(active_state().committed_capacity == kStockMeshBytes && !active_state().renderer_verified,
+          "staged growth cannot be used for late definitions before GPU confirmation");
     // Renderer 1 succeeds!
     run_renderer(kSysBase);
     check(w.retracts.empty(), "renderer 1 with valid GPU backing triggers zero retractions");
@@ -436,6 +439,30 @@ void test_gpu_backing_failure_retries_stock_and_retracts() {
           "backing failure after reservation triggers retraction");
     check(!w.assets_limits.empty() && w.assets_limits.back().live == kStockMeshBytes && w.assets_limits.back().active == 1,
           "kiln.assets informed of stock fallback limit");
+}
+
+void test_renderer_reuse() {
+    fresh();
+    start_runtime();
+    RoomRequest req{kGameMeshBytes, 65536, kGameMeshes, 1, true, {{"large", 65536}}};
+    check(request_room(req).ok, "renderer reuse staged");
+    run_renderer(kSysBase);
+    KilnRegisters r{};
+    r.rcx = kSysBase;
+    w.init_mid(&r, w.init_user);
+    check(active_state().renderer_generation == 0, "repeated state zero does not retire the same renderer");
+    w.gpu_fail_enlarged = true;
+    run_renderer(kSysBase);
+    check(active_state().renderer_generation == 1 && w.retracts.size() == 1 &&
+          active_state().committed_capacity == kStockMeshBytes, "same-address construction verifies its own backing");
+    auto late = request_room(req);
+    check(!late.ok && late.capacity == kStockMeshBytes, "late request cannot reuse a failed staged grant");
+    w.gpu_fail_stock = true;
+    run_renderer(kSysBase);
+    check(!active_state().renderer_verified && active_state().committed_capacity == 0 &&
+          w.assets_limits.back().active && !w.assets_limits.back().live, "two GPU refusals never publish usable space");
+    LiveStore partial{true, 0x1234, 0, 17891328u, kStockMeshBlocks + 2};
+    check(verified_live_capacity(partial, 0) == 0, "a large allocator alone proves no GPU capacity");
 }
 
 void test_missing_or_refusing_limits_service_and_edge_cases() {
@@ -511,6 +538,7 @@ int main() {
     test_clean_and_exact_fit_zero_touch();
     test_grow_and_verify_and_second_renderer();
     test_gpu_backing_failure_retries_stock_and_retracts();
+    test_renderer_reuse();
     test_missing_or_refusing_limits_service_and_edge_cases();
     std::printf("test_mesh_room_runtime: %d passed, %d failed\n", passes, failures);
     return failures ? 1 : 0;

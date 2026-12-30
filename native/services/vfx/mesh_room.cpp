@@ -221,15 +221,10 @@ LiveStore read_live_store(Code& code, uintptr_t sys, const LiveOffsets& off) {
 }
 
 uint32_t verified_live_capacity(const LiveStore& live, uint32_t gpu_created_bytes) noexcept {
-    if (!live.readable || !live.gpu_buf || live.base_offset != 0 ||
-        live.alloc_blocks_plus2 < kStockMeshBlocks + 2 || live.alloc_size < kStockMeshBytes) {
-        return kStockMeshBytes;
-    }
-    uint32_t cap = std::min(live.alloc_size, kMaxMeshBytes);
-    if (gpu_created_bytes >= kStockMeshBytes) {
-        cap = std::min(cap, std::min(gpu_created_bytes, kMaxMeshBytes));
-    }
-    return std::max(cap, kStockMeshBytes);
+    if (!live.readable || !live.gpu_buf || !gpu_created_bytes || live.base_offset != 0 ||
+        live.alloc_blocks_plus2 != kStockMeshBlocks + 2 || live.alloc_size < kStockMeshBytes ||
+        gpu_created_bytes < kStockMeshBytes) return 0;
+    return std::min({live.alloc_size, gpu_created_bytes, kMaxMeshBytes});
 }
 
 LateDecision admit_late(const LateInput& in) noexcept {

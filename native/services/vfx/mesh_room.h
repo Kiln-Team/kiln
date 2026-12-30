@@ -127,7 +127,7 @@ struct LiveStore {
 
 bool read_live_offsets(Code& code, LiveOffsets* out);
 LiveStore read_live_store(Code& code, uintptr_t sys, const LiveOffsets& off);
-// Verified usable capacity for this renderer instance (never exceeds GPU created size; falls back to stock on mismatch).
+// Verified usable capacity for this renderer instance (zero without proof of both the allocator and GPU buffer).
 uint32_t verified_live_capacity(const LiveStore& live, uint32_t gpu_created_bytes) noexcept;
 
 // Late definition admission after renderer construction.

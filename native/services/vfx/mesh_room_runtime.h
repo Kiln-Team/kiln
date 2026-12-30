@@ -5,7 +5,7 @@
 //   when kiln.internal.limits is absent or refuses.
 // - Patches the paired GPU buffer and MeshStore byte immediates during the safe pre-construction window only, installs
 //   backing guards on vfx/GpuBufferCreate (MeshBufferReturn), vfx/MeshStoreInit (MeshStoreReturn), and caps/VfxInitResources
-//   (state 0) so GPU allocation failure retries stock 17 MiB and retracts oversized mod meshes cleanly (never crashing).
+//   (state 0) so GPU allocation failure retries stock 17 MiB and retracts oversized mod meshes before enumeration.
 // - Re-verifies every renderer instance (including a second renderer), never feeding an enlarged set into an unchanged
 //   second renderer.
 // Portable: all game memory and hooks go through KilnApi / KilnHooksApi, so host tests exercise the full runtime.
