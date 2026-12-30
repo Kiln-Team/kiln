@@ -1727,21 +1727,15 @@ void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes) {
             }
         }
         if (who.empty()) who = "unknown mod";
-        if (m.records_over && !m.bytes_over) {
-            LOGW("assets: %s: %zu VFX mesh(es) not loaded (meshes: needs %u, %u left of 1023 usable)",
-                 who.c_str(), m.omitted.size(), m.needed_records, m.room_records);
-        } else if (m.records_over && m.bytes_over) {
-            LOGW("assets: %s: %zu VFX mesh(es) not loaded (meshes: needs %u, %u left of 1023 usable; "
-                 "mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
-                 who.c_str(), m.omitted.size(), m.needed_records, m.room_records,
-                 static_cast<unsigned long long>(m.needed_bytes), static_cast<unsigned long long>(m.room_bytes),
-                 static_cast<unsigned long long>(m.missing_bytes), static_cast<unsigned long long>(live_bytes));
-        } else {
-            LOGW("assets: %s: %zu VFX mesh(es) not loaded (mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
-                 who.c_str(), m.omitted.size(), static_cast<unsigned long long>(m.needed_bytes),
-                 static_cast<unsigned long long>(m.room_bytes), static_cast<unsigned long long>(m.missing_bytes),
-                 static_cast<unsigned long long>(live_bytes));
-        }
+        std::string needs;
+        if (m.records_over)
+            needs = "meshes: needs " + std::to_string(m.needed_records) + ", " + std::to_string(m.room_records) + " left of " +
+                    std::to_string(kUsableMeshRecords) + " usable";
+        if (m.bytes_over)
+            needs += (needs.empty() ? "" : "; ") + ("mesh memory (bytes): needs " + std::to_string(m.needed_bytes)) + ", " +
+                     std::to_string(m.room_bytes) + " left, missing " + std::to_string(m.missing_bytes) + " B in " +
+                     std::to_string(live_bytes) + " B store";
+        LOGW("assets: %s: %zu VFX mesh(es) not loaded (%s)", who.c_str(), m.omitted.size(), needs.c_str());
     }
 }
 

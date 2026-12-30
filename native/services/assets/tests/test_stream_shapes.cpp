@@ -125,14 +125,14 @@ void census() {
     push(16384, 64);
     assert(cap.textures == 16384 && cap.saturated());
     assert(cap.line(true) ==
-           "streamed texture shapes: 1/16384 (game limit 128) [partial], game or unknown 1, at least 16,384, 16,383 usable texture hashes");
+           "streamed texture shapes: 1/16384 (game limit 128) [partial], game or unknown 1, at least 16,384 texture hashes of 16,383 usable");
     assert(cap.line(false) ==
-           "streamed texture shapes: 1/128 (game limit unchanged) [partial], game or unknown 1, at least 16,384, 16,383 usable texture hashes");
+           "streamed texture shapes: 1/128 (game limit unchanged) [partial], game or unknown 1, at least 16,384 texture hashes of 16,383 usable");
     // Extra hashes past 16,384 are skipped safely and never add shapes past the saturated stop.
     push(16385, 128);
     assert(cap.textures == 16384 && cap.saturated() && cap.owners.size() == 1);
     assert(cap.line(true).find("[partial]") != std::string::npos);
-    assert(cap.line(true).find("at least 16,384, 16,383 usable") != std::string::npos);
+    assert(cap.line(true).find("at least 16,384 texture hashes of 16,383 usable") != std::string::npos);
 }
 
 int main() {

@@ -701,6 +701,8 @@ MeshListing mesh_listing();
 void store_vfx_mesh_layers(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user);
 void store_vfx_set_mesh_limit(KilnOwner owner, uint64_t live_bytes, uint64_t game_bytes, uint64_t reserve_bytes,
                               uint32_t generation, bool active);
+// Slot 0 of the game's 1,024 effect mesh records is its null record.
+inline constexpr uint32_t kUsableMeshRecords = 1023;
 struct MeshTrim {
     std::string mod;
     uint64_t needed_bytes = 0;

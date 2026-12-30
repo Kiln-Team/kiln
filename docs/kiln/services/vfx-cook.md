@@ -186,7 +186,7 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
                 "status": "registered" } ],
   "errors": [], "warnings": [], "notes": [], "refusedMods": [],
   "budget": { "vfx": { "game": 1611, "mods": 1, "capacity": 2048 },
-              "meshes": { "game": 655, "mods": 1, "capacity": 1024 },
+              "meshes": { "game": 655, "mods": 1, "capacity": 1023 },
               "meshBytes": { "game": 17789548, "mods": 140, "capacity": 17825792, "margin": 16384 },
               "sounds": { "game": 6, "mods": 0, "capacity": 16 },
               "curves": { "game": 8, "mods": 0, "capacity": 16 },

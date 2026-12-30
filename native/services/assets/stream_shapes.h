@@ -136,7 +136,7 @@ struct Census {
                           (saturated() ? " [partial]" : "") +
                           ", game or unknown " + std::to_string(stock);
         for (const auto& [name, count] : mods) out += ", " + name + " +" + std::to_string(count);
-        if (saturated()) return out + ", at least 16,384, 16,383 usable texture hashes";
+        if (saturated()) return out + ", at least 16,384 texture hashes of 16,383 usable";
         return out + ", " + std::to_string(textures) + "/" + std::to_string(kTextures - 1) + " texture hashes";
     }
 };

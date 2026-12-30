@@ -341,7 +341,7 @@ Where `fog` doesn't apply, two workarounds still help. Both are **untested**: no
 
 In `kiln.log`, at the game's start:
 ```text
-vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1023 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
 vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
 ```
 The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 0 is outside 1..798914`. A wrong block registers nothing, and the file's other blocks still load.
