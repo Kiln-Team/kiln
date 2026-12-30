@@ -343,6 +343,7 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
 }
 void on_result(const Sample::Event& ev) {
     sample(ev, [](void*, const Ray& ray, Hit& hit) {
+        if (build.ground.physics) return ground::cast(build.ground, ray, hit);
         return gf::creatures::footRay::call(g_owner, &hit, &ray, -1.f).ok();
     }, nullptr);
 }

@@ -645,7 +645,7 @@ inline StepOutput step(
     // Step 2. A landing ray covers both the body-level search and the
     // projected surface. Spend the budget on new steps before routine refreshes.
     struct Probe {
-        double x, z, low, high, bottom;
+        double x, z, low, high, top, bottom;
         Vec3 high_normal;
         GroundSample hit;
         bool locked, sampled;
@@ -740,10 +740,18 @@ inline StepOutput step(
     //  3. Below in band: prefer the surface nearer expected ground (continuing slope
     //     at p.high when normal matches, or floor near body_y).
     //  4. Below Miss -> solid hill; below Unknown -> keep only near p.high.
+    // A solid over the body (a mount's rider) moves with it over the feet. A ray that starts in
+    // one hits it right at its start: that is no surface, whatever lies below. So the look below
+    // starts at the highest place this foot could stand on, under the rider and not 2 cm under
+    // the hit, still in the rider.
     // The main ray. Returns true when its hit still needs the look below before it counts.
+    auto at_start = [](const GroundSample& hit, double top) {
+        return hit.status == GroundStatus::Hit && hit.y > top - 0.005;
+    };
     auto look_down = [&](int li) {
         auto& p = probes[li];
-        p.hit = cast_ray(p.x, p.z, p.high + rig.for_leg(li).ray_start_above_m, p.bottom);
+        p.top = p.high + rig.for_leg(li).ray_start_above_m;
+        p.hit = cast_ray(p.x, p.z, p.top, p.bottom);
         p.sampled = true;
         return p.hit.status == GroundStatus::Hit && p.hit.y > body_y + roof_up(li) && !on_own_slope(li);
     };
@@ -755,8 +763,13 @@ inline StepOutput step(
             p.hit = {};
             return;
         }
-        const GroundSample below = cast_ray(p.x, p.z, p.hit.y - 0.02, p.bottom);
-        if (in_band(p, below, lt)) {
+        const double under = std::min(p.hit.y - 0.02, p.high + ru);
+        const GroundSample below = cast_ray(p.x, p.z, under, p.bottom);
+        if (at_start(below, under)) {
+            p.hit = {};
+        } else if (at_start(p.hit, p.top)) {
+            p.hit = in_band(p, below, lt) ? below : GroundSample{};
+        } else if (in_band(p, below, lt)) {
             const bool on_slope = p.high > body_y + ru &&
                                   (dot(p.hit.normal, p.high_normal) > 0.992f || below.y < body_y - ru);
             const double d_top = on_slope
@@ -837,9 +850,10 @@ inline StepOutput step(
             const double x = ls.lift_world_x + (p.x - ls.lift_world_x) * u;
             const double z = ls.lift_world_z + (p.z - ls.lift_world_z) * u;
             const double y = ls.lift_world_y + (p.hit.y - ls.lift_world_y) * u;
-            const double top = std::max(body_y, y) + lt.ray_start_above_m;
+            // What is higher than a step never counts here, so the ray starts there, under the rider too.
+            const double top = std::max(body_y, y) + std::min<double>(lt.ray_start_above_m, roof_up(li));
             const auto hit = cast_ray(x, z, top, std::min(body_y, y) + lt.ray_start_above_m - lt.ray_max_down_m);
-            if (hit.status == GroundStatus::Hit && hit.y <= std::max(body_y, y) + roof_up(li) &&
+            if (hit.status == GroundStatus::Hit && !at_start(hit, top) &&
                 std::fabs(hit.y - y) <= lt.max_ground_delta_m && (!ls.has_mid_ground || hit.y > ls.max_mid_ground_y)) {
                 ls.max_mid_ground_y = hit.y;
                 ls.has_mid_ground = true;
