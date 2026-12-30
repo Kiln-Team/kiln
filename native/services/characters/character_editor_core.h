@@ -11,6 +11,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <functional>
 #include <limits>
@@ -156,6 +157,123 @@ constexpr uint32_t native_text_line_mode(bool clip_fit) noexcept {
     return clip_fit ? kNativeTextModeClipFit : kNativeTextModeWrap;
 }
 constexpr uint8_t native_text_wrap_flag(bool clip_fit) noexcept { return clip_fit ? 0u : 1u; }
+
+// Offsets inside keen::UiCharacterStyle (relative to the style's base, measured from reflection).
+struct RowStyleLayout {
+    size_t ident = 0;
+    size_t use_variant = 0;
+    size_t bold = 0;
+    size_t use_upper = 0;
+    size_t upper = 0;
+    size_t use_size = 0;
+    size_t size = 0;
+    bool has_ident = false;
+    bool has_size = false;
+};
+
+// Self-contained copy of keen::UiCharacterStyle (88 bytes) with inline BlobString storage for its identifier.
+// RegisterCharacterStyle and PushCharacterStyleByName resolve identifier as (const char*)field + rel_offset;
+// copying the bundle's raw bytes without rewriting identifier leaves the bundle's offset pointing tens of KB
+// past this object (hashing unrelated heap bytes into the fixed 128-slot style pool until text vanishes, or
+// faulting on an unmapped page). Each (bold, small) variant gets its own inline name so it uses at most 4
+// pool slots and never overwrites the game's own defaultStyle entry.
+struct alignas(16) StyleCopy {
+    static constexpr size_t kStyleBytes = 88;      // kiln-game-value: kiln.types keen::UiCharacterStyle, checked against reflection before each copy
+    static constexpr size_t kBlobStringBytes = 8;  // kiln-game-value: kiln.types keen::BlobString ({s32 rel_offset, u32 length})
+    static constexpr size_t kIdentCap = 24;        // kiln-game-value: not a game value: Kiln's own inline identifier buffer capacity
+    uint8_t bytes[kStyleBytes]{};
+    char ident_storage[kIdentCap]{};
+};
+static_assert(offsetof(StyleCopy, bytes) == 0);  // kiln-game-value: not a game value: StyleCopy's own inline buffer layout
+static_assert(offsetof(StyleCopy, ident_storage) == StyleCopy::kStyleBytes);  // kiln-game-value: not a game value: StyleCopy's own inline buffer layout
+
+inline constexpr std::string_view kRowStyleIdents[4] = {
+    "kiln/ce/regular",
+    "kiln/ce/bold",
+    "kiln/ce/small",
+    "kiln/ce/small-bold",
+};
+
+inline bool build_row_style(const uint8_t src[StyleCopy::kStyleBytes], const RowStyleLayout& layout, bool bold,
+                            bool small, float small_size, StyleCopy& out, bool* small_applied = nullptr) noexcept {
+    if (small_applied) *small_applied = false;
+    const auto fits = [](size_t off, size_t n) { return off <= StyleCopy::kStyleBytes - n; };
+    if (!src || !layout.has_ident || !fits(layout.ident, StyleCopy::kBlobStringBytes) || !fits(layout.use_variant, 1) ||
+        !fits(layout.bold, 1) || !fits(layout.use_upper, 1) || !fits(layout.upper, 1))
+        return false;
+
+    const size_t variant = (bold ? 1u : 0u) + (small ? 2u : 0u);
+    const std::string_view name = kRowStyleIdents[variant];
+    if (name.size() >= StyleCopy::kIdentCap) return false;
+
+    StyleCopy copy{};
+    std::memcpy(copy.bytes, src, StyleCopy::kStyleBytes);
+
+    std::memcpy(copy.ident_storage, name.data(), name.size());
+    copy.ident_storage[name.size()] = '\0';
+    const int32_t rel = static_cast<int32_t>(offsetof(StyleCopy, ident_storage) - layout.ident);
+    const uint32_t len = static_cast<uint32_t>(name.size());
+    std::memcpy(copy.bytes + layout.ident, &rel, sizeof(rel));
+    std::memcpy(copy.bytes + layout.ident + 4, &len, sizeof(len));
+
+    copy.bytes[layout.use_variant] = 1;
+    copy.bytes[layout.bold] = bold ? 1 : 0;
+    copy.bytes[layout.use_upper] = 1;
+    copy.bytes[layout.upper] = 0;
+
+    if (small && small_size > 0 && small_size <= 128 && layout.has_size && fits(layout.use_size, 1) &&
+        fits(layout.size, sizeof(small_size))) {
+        copy.bytes[layout.use_size] = 1;
+        std::memcpy(copy.bytes + layout.size, &small_size, sizeof(small_size));
+        if (small_applied) *small_applied = true;
+    }
+    out = copy;
+    return true;
+}
+
+// Fixed-address cache of the 4 copied row style variants for one UI thread.
+// TextCache::getOrShape hashes the raw UiCharacterStyle* pointer into its cache key, so keeping these 4
+// copies at fixed addresses (rebuilt only when the bundle pointer, source bytes or small font size change)
+// avoids per-frame heap churn and shaped-text cache misses.
+struct RowStyleCache {
+    uintptr_t config = 0;
+    uint8_t src_bytes[StyleCopy::kStyleBytes]{};
+    float src_small = 0;
+    bool ready[4]{};
+    bool small_ok[4]{};
+    StyleCopy styles[4]{};
+
+    const uint8_t* get(uintptr_t cfg, const uint8_t src[StyleCopy::kStyleBytes], const RowStyleLayout& layout,
+                       bool bold, bool small, float small_size, bool* small_applied = nullptr) noexcept {
+        if (small_applied) *small_applied = false;
+        if (!cfg || !src) return nullptr;
+        const size_t slot = (bold ? 1u : 0u) + (small ? 2u : 0u);
+        const float eff_small = (small && small_size > 0 && small_size <= 128) ? small_size : 0;
+        if (cfg != config || std::memcmp(src_bytes, src, StyleCopy::kStyleBytes) != 0) {
+            config = cfg;
+            std::memcpy(src_bytes, src, StyleCopy::kStyleBytes);
+            src_small = eff_small;
+            for (bool& r : ready) r = false;
+            for (bool& ok : small_ok) ok = false;
+        } else if (small && eff_small != src_small) {
+            src_small = eff_small;
+            ready[2] = false;
+            ready[3] = false;
+            small_ok[2] = false;
+            small_ok[3] = false;
+        }
+        if (!ready[slot]) {
+            StyleCopy built{};
+            bool applied = false;
+            if (!build_row_style(src, layout, bold, small, eff_small, built, &applied)) return nullptr;
+            styles[slot] = built;
+            ready[slot] = true;
+            small_ok[slot] = applied;
+        }
+        if (small_applied) *small_applied = small_ok[slot];
+        return styles[slot].bytes;
+    }
+};
 
 // kiln.ui.native_image supply() status/why numbers (kiln_native_image.h / kiln_map.h v4).
 inline constexpr uint32_t kNativeImageSupplyAccepted = 1u;
