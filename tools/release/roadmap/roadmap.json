@@ -10551,7 +10551,37 @@
       ]
     }
   ],
-  "upcoming": [],
+  "upcoming": [
+    {
+      "version": "0.2.0-dev.33.45",
+      "status": "next",
+      "title": "Room for more textures",
+      "summary": "A patch: many mods with their own textures should no longer close the game at the start, and riders' feet should stay where they belong.",
+      "patch": true,
+      "features": [
+        {
+          "title": "Many mods with their own textures",
+          "text": "The game has room for 128 different kinds of texture sizes. Kiln should now make room for more, instead of the game closing before the main menu.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "A rider's feet",
+          "text": "A player's feet should follow the riding animation, also on uneven ground.",
+          "area": "content",
+          "kind": "fix",
+          "gamePending": true
+        },
+        {
+          "title": "Voices in the character editor on Linux",
+          "text": "Opening the voices should no longer end the launcher's page when it runs as an AppImage.",
+          "area": "launcher",
+          "kind": "fix"
+        }
+      ]
+    }
+  ],
   "later": [
     {
       "title": "World light",

@@ -1,0 +1,19 @@
+schema   = 1
+version  = "0.2.0-dev.33.45"
+api      = "0.2.85"
+channels = ["dev"]
+headline = "Many mods with their own textures should no longer close the game at the start, and riders' feet should stay where they belong."
+summary  = "Kiln, the framework for Enshrouded mods, a patch: many mods with their own textures should no longer close the game at the start, and a rider's feet should stay where they belong."
+hold     = ""
+
+[nexus]
+banner = "Kiln 0.2.0-dev.33.45, a patch: many mods with their own textures should no longer close the game at the start, and a rider's feet should stay where they belong."
+files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
+
+[build]
+nexus = "off"
+
+[[sign_off]]
+name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
