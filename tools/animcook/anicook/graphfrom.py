@@ -44,7 +44,7 @@ class FromError(G.GraphError):
     pass
 
 
-def states(mod, adds):
+def states(mod, adds, required_mods=None):
     """The "add" of a step as playergraph's states. Raises FromError for what is not written as one."""
     if not isinstance(adds, dict) or not adds:
         raise FromError("add: the new states by name")
@@ -59,6 +59,15 @@ def states(mod, adds):
         if set(d) - set(ADD_KEYS):
             said.append(f"unknown keys {', '.join(sorted(set(d) - set(ADD_KEYS)))} (known: {', '.join(ADD_KEYS)})")
         st = PS.State(mod, name)
+        if ":" in name:
+            try:
+                owner, local = G.resolve_state_name(name, mod, required_mods)
+            except ValueError as e:
+                problems.append(str(e))
+                continue
+            # Keep the written key and this recipe's clip and node namespace. Only the state input is shared.
+            st.guid = G.derive(owner, "state", local)
+            st.id = G.fnv_guid(st.guid)
         st.like, st.clip_ref = d.get("like"), d.get("clip")
         if not isinstance(st.like, str) or not st.like:
             said.append("like: a state of the graph, State or Machine/State")
