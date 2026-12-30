@@ -31,6 +31,8 @@ internal sealed class StorageRestoreDeferredException(string message) : InvalidO
 internal readonly record struct StorageInstanceHolder(string Key, EntityId Holder, bool Temporary = false);
 internal sealed record StorageFreeze(string Witness, JsonObject Storages, JsonObject? Parked = null, JsonArray? Quarantine = null);
 
+internal enum StorageDelivery { Unknown, Arrived, Missing, MissingSameItems }
+
 /// <summary>One world's server copies and pending carried updates. Pending generations remain on a failed world write;
 /// only a matching world-written event publishes the carried copy.</summary>
 internal sealed class PlayerStorageStore(WorldStore owner)
@@ -286,27 +288,27 @@ internal sealed class PlayerStorageStore(WorldStore owner)
         }
     }
 
-    /// <summary>Whether the player's copy <paramref name="offered"/> shows the storage this world sent it last: that pair is
-    /// in it, in use or kept, or (after many saves elsewhere) its note of what this world put into it last says so.</summary>
-    /// <param name="same">It does not show it, and holds the same items as this world all the same.</param>
-    internal bool Shows(CharacterKey character, string? offered, out bool same)
+    /// <summary>What the returning copy shows of this world's last storage update. Its pair can age out of the history,
+    /// so an earlier note from this world distinguishes a miss from a copy that can no longer tell us.</summary>
+    internal StorageDelivery LastDelivery(CharacterKey character, string? offered)
     {
-        same = false;
+        if (offered is null) return StorageDelivery.Unknown;
         try
         {
             var pair = CharacterStore.StorageSentOf(character);
-            var theirs = offered is null ? null : PlayerStorageDocument.Read(offered, character.Id);
-            if (theirs?.NumberOf(pair) is not null) return true;
-            if (theirs is { ReadOnly: true } || Read(character) is not { ReadOnly: false } mine) return false;
-            if (mine.NumberOf(pair) is { } number && theirs?.Seen(SavesRuntime.WorldId)?.Revision >= number) return true;
-            same = PlayerStorageDocument.HeldId(mine.Data["current"]!.AsObject())
-                == (theirs is null ? PlayerStorageDocument.NoItems : PlayerStorageDocument.HeldId(theirs.Data["current"]!.AsObject()));
-            return false;
+            var theirs = PlayerStorageDocument.Read(offered, character.Id);
+            if (theirs.NumberOf(pair) is not null) return StorageDelivery.Arrived;
+            if (theirs.ReadOnly || Read(character) is not { ReadOnly: false } mine || mine.NumberOf(pair) is not { } number
+                || theirs.Seen(SavesRuntime.WorldId) is not { } seen) return StorageDelivery.Unknown;
+            if (seen.Revision >= number) return StorageDelivery.Arrived;
+            // A later save here need not be the one we sent. Only compare the contents of the actual update.
+            return mine.CurrentPairId == pair && mine.Held().SequenceEqual(theirs.Held())
+                ? StorageDelivery.MissingSameItems : StorageDelivery.Missing;
         }
         catch (Exception e) when (e is InvalidDataException or InvalidOperationException or FormatException or OverflowException
             or System.Text.Json.JsonException or ArgumentException)
         {
-            return false;  // a damaged copy shows nothing; the join says so, and their progress is still decided about
+            return StorageDelivery.Unknown;  // a damaged copy shows nothing; their progress is still decided about
         }
     }
 
