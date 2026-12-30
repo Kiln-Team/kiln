@@ -885,6 +885,11 @@ Client 27410447; offsets are captured in `sigdb/symbols/client.d/preview-parts.j
   mask (+ 0x8c8), hair and beard colour (+ 0x8b0, + 0x8b4) and the figure's turn (+ 0x8bc); + 0x8d0 is the valid byte. The preview keeps
   a model handle and a model GUID per slot, 0x28 bytes apart, its pose at + 0xf8 and its scene at + 0x20.
 - The figure stands in the middle of its scene and is turned about its own axis by minus that angle.
+- In the main menu, PreGame owns a standalone `ItemRegistry` at `[pregame+0x238]` (created on PreGame init at `0x85ce07`,
+  destroyed on world entry at `0x85f09d`, updated every PreGame frame via `content/ItemRegistryUpdate` at `0x858666`, never
+  registered via `RegisterSingleton`). `kiln.content` (`native/services/content/pregame_registry.h`, `newcontent.cpp`) syncs
+  read-only mod item clones into it while no world is running (isolated from `Def::clones`, `gamedata`, worlds, saves, and
+  unknown-item handling, aborting immediately if a world starts mid-pass).
 
 **What kiln.visuals does** (`native/services/visuals/preview_parts.cpp`): the call that fills the figure's records gets a
 registry with a copy of the preset record in it, the mod's items in place of the game's, and a copy of the setup. The game's
