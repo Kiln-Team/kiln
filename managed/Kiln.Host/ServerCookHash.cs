@@ -429,20 +429,23 @@ internal static class ServerCookHash
 
     private static CookedStateDoc ReadCookedStateForUpdate(string file)
     {
-        if (!File.Exists(file)) return new CookedStateDoc();
-        // Propagate IOException / UnauthorizedAccessException so an unreadable existing cooked.json
-        // is never treated as empty and overwritten with a partial state.
-        using var input = File.OpenRead(file);
-        try
+        // Open directly so access/filesystem errors propagate instead of treating an existing cooked.json as empty.
+        FileStream input;
+        try { input = File.OpenRead(file); }
+        catch (FileNotFoundException) { return new CookedStateDoc(); }
+        using (input)
         {
-            var doc = JsonSerializer.Deserialize<CookedStateDoc>(input, StateJsonOptions);
-            if (doc is { Format: 1 })
+            try
             {
-                doc.Mods ??= new(StringComparer.Ordinal);
-                return doc;
+                var doc = JsonSerializer.Deserialize<CookedStateDoc>(input, StateJsonOptions);
+                if (doc is { Format: 1 })
+                {
+                    doc.Mods ??= new(StringComparer.Ordinal);
+                    return doc;
+                }
             }
+            catch (JsonException) { }
+            return new CookedStateDoc();
         }
-        catch (JsonException) { }
-        return new CookedStateDoc();
     }
 }
