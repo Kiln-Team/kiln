@@ -103,17 +103,24 @@ internal static unsafe class ServerCookPreflight
         var spawnForbidden = false;
         Summary Done(int cooked = 0, bool ran = false) => new(due.Count, cooked, clientOnly, warnings, ran, spawnForbidden);
 
-        void Report(string id, string reason)
+        void ReportLine(string id, string line)
         {
-            var line = $"cook: {id} stays enabled. Features that need missing cooked files may be unavailable. {reason}";
             line = line.Replace('\r', ' ').Replace('\n', ' ');
             if (warnings.TryAdd(id, line)) log(LogLevel.Error, line);
         }
+
+        void Report(string id, string reason) =>
+            ReportLine(id, $"cook: {id} stays enabled. Features that need missing cooked files may be unavailable. {reason}");
 
         void ReportDue(ServerCookJob job, string reason)
         {
             var source = job.Recipes.Count == 1 ? Path.GetRelativePath(job.Folder, job.Recipes[0]).Replace('\\', '/')
                 : job.Recipes.Count == 0 ? "block assets" : "mod recipes";
+            if (job.Reason == ServerCookReason.RecipeUnreadable)
+            {
+                ReportLine(job.Id, $"cook: {job.Id} stays enabled. Cannot inspect {source} ({ServerCookAnalyzer.ReasonText(job.Reason)}). {reason}");
+                return;
+            }
             Report(job.Id, $"Cannot cook {source} ({ServerCookAnalyzer.ReasonText(job.Reason)}). {reason}");
         }
 
@@ -219,7 +226,7 @@ internal static unsafe class ServerCookPreflight
             {
                 ReportDue(job, action);
                 if (resolution.Status == PythonResolutionStatus.DownloadFailed)
-                    ServerCookPool.RecordFailure(gameDir, gameBuild, job, runtimeKilnVersion, action, retry);
+                    ServerCookPool.RecordFailure(gameDir, gameBuild, job, runtimeKilnVersion, action, retry, preserveMatchingGood: true);
             }
             return Done();
         }
@@ -252,7 +259,7 @@ internal static unsafe class ServerCookPreflight
                 : "Fix the problem and save kiln/config/cook.json to retry.";
             ReportDue(jobs[i], $"{reason}. {action}");
             if (!transient && !outcome.SpawnForbidden)
-                ServerCookPool.RecordFailure(gameDir, gameBuild, jobs[i], tools.Version, reason, retry);
+                ServerCookPool.RecordFailure(gameDir, gameBuild, jobs[i], tools.Version, reason, retry, preserveMatchingGood: !outcome.Started);
         }
         return Done(cooked, true);
     }

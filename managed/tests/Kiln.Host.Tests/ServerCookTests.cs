@@ -1824,6 +1824,202 @@ public sealed class ServerCookTests : IDisposable
         Assert.NotNull(manager.Find("large"));
     }
 
+    private static string BuildLargeCookRecipe(int targetBytes, string tool = "modelcook", bool toolAtEnd = false, bool includeBlockSounds = false)
+    {
+        var sb = new System.Text.StringBuilder(targetBytes + 512);
+        sb.Append('{');
+        if (!toolAtEnd) sb.Append($"\"tool\":\"{tool}\",");
+        if (includeBlockSounds) sb.Append("\"blockSounds\":{\"hit\":true},");
+        sb.Append("\"steps\":[");
+        const string filler = "{\"op\":\"worn\",\"name\":\"coat\",\"gltf\":\"models/coat.glb\",\"note\":\"padding-for-large-recipe-entry-0123456789abcdef\"},";
+        var tail = "{\"op\":\"model\",\"name\":\"mount\",\"skeleton\":\"horse\",\"gltf\":\"models/horse.glb\"}]"
+            + (toolAtEnd ? $",\"tool\":\"{tool}\"" : "") + "}";
+        while (sb.Length + filler.Length + tail.Length < targetBytes)
+            sb.Append(filler);
+        sb.Append(tail);
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void Five_Megabyte_Recipe_Is_Accepted_And_Read_Without_Recook()
+    {
+        Assert.Equal(32L << 20, ServerCookAnalyzer.MaxRecipeBytes);
+        var (game, _, mods, _, _, _) = MakeServer("large-recipe");
+        var mod = WriteMod(mods, "riders");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var recipe = Path.Combine(assets, "cook.json");
+        // Riders beta.6's real recipe size (~5.28 MB, above the old 4 MiB cap and well under 32 MiB).
+        var text = BuildLargeCookRecipe(5_278_582, tool: "modelcook", toolAtEnd: true, includeBlockSounds: true);
+        File.WriteAllText(recipe, text);
+        Assert.True(new FileInfo(recipe).Length > 5_000_000);
+
+        var cooked = Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName;
+        File.WriteAllText(Path.Combine(cooked, "mount.bin"), "cooked-ok");
+        var build = ServerCookHash.GameBuild(game);
+        var identity = ServerCookHash.ModIdentity(mod);
+        var state = new ServerCookHash.CookedStateDoc();
+        state.Mods["riders"] = new() { Ok = true, Files = true, Identity = identity, GameBuild = build, Kiln = "1.0.0" };
+        var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+        File.WriteAllText(Path.Combine(receipts, "111111111111111111111111.json"), JsonSerializer.Serialize(new
+        {
+            format = 1, mod, tool = "modelcook", recipe = "assets/cook.json",
+            files = new Dictionary<string, string> { ["cooked/mount.bin"] = ServerCookHash.Sha256Hex("cooked-ok"u8) },
+        }));
+
+        Assert.Equal("modelcook", ServerCookAnalyzer.ReadRecipeTool(recipe));
+        var result = ServerCookAnalyzer.Inspect(game, "riders", "Riders", mod, null, false, null, "1.0.0", build, state);
+        Assert.Equal(ServerCookKind.ServerNeeded, result.Kind);
+        Assert.Null(result.DueJob);
+
+        // Also confirm a 5 MB recipe with a non-default tool at the end is read by ReadRecipeTool and classified cleanly.
+        var anim = Path.Combine(Directory.CreateDirectory(Path.Combine(mod, "anim")).FullName, "cook.json");
+        File.WriteAllText(anim, BuildLargeCookRecipe(5_278_582, tool: "animcook", toolAtEnd: true));
+        Assert.Equal("animcook", ServerCookAnalyzer.ReadRecipeTool(anim));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unreadable_Or_Oversized_Recipe_With_Complete_Receipts_Says_Nothing_About_Lost_Files(bool oversized)
+    {
+        var (game, _, mods, data, config, _) = MakeServer(oversized ? "recipe-oversized" : "recipe-malformed");
+        var mod = WriteMod(mods, "bigmod");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var recipe = Path.Combine(assets, "cook.json");
+        if (oversized)
+        {
+            using var fs = File.Create(recipe);
+            fs.SetLength(ServerCookAnalyzer.MaxRecipeBytes + 64);
+        }
+        else
+        {
+            File.WriteAllText(recipe, "{ not valid json " + new string(' ', 5_000_000));
+        }
+
+        var cooked = Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName;
+        File.WriteAllText(Path.Combine(cooked, "ok.bin"), "ok");
+        var build = ServerCookHash.GameBuild(game);
+        var identity = ServerCookHash.ModIdentity(mod);
+        ServerCookHash.RecordCookedMod(game, "bigmod", new() { Ok = true, Files = true, Identity = identity, GameBuild = build, Kiln = "1.0.0" });
+        var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+        File.WriteAllText(Path.Combine(receipts, "222222222222222222222222.json"), JsonSerializer.Serialize(new
+        {
+            format = 1, mod, tool = "modelcook", recipe = "assets/cook.json",
+            files = new Dictionary<string, string> { ["cooked/ok.bin"] = ServerCookHash.Sha256Hex("ok"u8) },
+        }));
+
+        var state = ServerCookHash.ReadCookedState(game);
+        var inspected = ServerCookAnalyzer.Inspect(game, "bigmod", "BigMod", mod, null, false, null, "1.0.0", build, state);
+        Assert.Equal(ServerCookReason.RecipeUnreadable, inspected.DueJob?.Reason);
+
+        var host = new TestHost();
+        using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+        var result = ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log,
+            new() { EnvRepo = "", PathEnv = "" }, ct: TestContext.Current.CancellationToken);
+        var warning = Assert.Single(result.CookWarnings).Value;
+        Assert.Contains("recipe could not be read", warning, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("gone", warning, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("changed", warning, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("lost", warning, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("missing cooked files", warning, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("too-large")]
+    [InlineData("unreadable")]
+    [InlineData("no-memory")]
+    [InlineData("no-tools")]
+    [InlineData("download-failed")]
+    public void Never_Started_Cook_Preserves_Matching_Good_Record(string cause)
+    {
+        var (game, kiln, mods, data, config, _) = MakeServer("preserve-" + cause);
+        var mod = WriteMod(mods, "riders");
+        var assets = Directory.CreateDirectory(Path.Combine(mod, "assets")).FullName;
+        var recipe = Path.Combine(assets, "cook.json");
+        if (cause == "too-large")
+        {
+            using var fs = File.Create(recipe);
+            fs.SetLength(ServerCookAnalyzer.MaxRecipeBytes + 64);
+        }
+        else if (cause == "unreadable")
+        {
+            File.WriteAllText(recipe, "{ broken " + new string(' ', 5_000_000));
+        }
+        else
+        {
+            // Valid 5 MB recipe; force due via a missing receipt so preflight reaches memory/tools checks
+            // while the mod's good cooked.json record still matches identity and gameBuild.
+            File.WriteAllText(recipe, BuildLargeCookRecipe(5_278_582));
+        }
+
+        var cooked = Directory.CreateDirectory(Path.Combine(assets, "cooked")).FullName;
+        File.WriteAllText(Path.Combine(cooked, "mount.bin"), "cooked-ok");
+        var build = ServerCookHash.GameBuild(game);
+        var identity = ServerCookHash.ModIdentity(mod);
+        ServerCookHash.RecordCookedMod(game, "riders", new()
+        {
+            Ok = true, Files = true, Identity = identity, GameBuild = build, Kiln = "1.0.0", At = "2026-12-30T00:00:00Z",
+        });
+
+        if (cause is "too-large" or "unreadable")
+        {
+            var receipts = Directory.CreateDirectory(ServerCookHash.ReceiptsDir(game)).FullName;
+            File.WriteAllText(Path.Combine(receipts, "333333333333333333333333.json"), JsonSerializer.Serialize(new
+            {
+                format = 1, mod, tool = "modelcook", recipe = "assets/cook.json",
+                files = new Dictionary<string, string> { ["cooked/mount.bin"] = ServerCookHash.Sha256Hex("cooked-ok"u8) },
+            }));
+        }
+
+        if (cause is "too-large" or "unreadable" or "no-memory")
+        {
+            MakeFakeTools(Path.Combine(kiln, "cooktools"));
+            var pyDir = Directory.CreateDirectory(Path.Combine(kiln, "python")).FullName;
+            File.WriteAllText(Path.Combine(pyDir, OperatingSystem.IsWindows() ? "python.exe" : "python3"), "fake");
+        }
+        else if (cause == "download-failed")
+        {
+            MakeFakeTools(Path.Combine(kiln, "cooktools"));
+            File.WriteAllText(Path.Combine(config, ServerCookConfig.FileName), """{"enabled":true,"download":true}""");
+        }
+
+        var env = new ServerCookPython.EnvironmentOverrides
+        {
+            EnvPython = "",
+            PathEnv = "",
+            EnvRepo = "",
+            Prober = (_, _, _) => new(true, 3, 14, "stdlib", false, null),
+            Downloader = cause == "download-failed" ? (_, _, _, _) => throw new IOException("offline") : null,
+        };
+        var budget = new ServerCookPool.Budget
+        {
+            Threads = 2,
+            FreeMemoryOverride = cause == "no-memory" ? 1 : 8L << 30,
+            PlacesDir = Path.Combine(_root, "places-" + cause),
+        };
+
+        var host = new TestHost();
+        using var mgr = new ModManager(host, mods, data, new ModManagerOptions { Side = ManifestSide.Server });
+        ServerCookPreflight.Run(game, data, config, "1.0.0", mgr, host.Log, env, budget, ct: TestContext.Current.CancellationToken);
+
+        var after = ServerCookHash.ReadCookedState(game).Mods["riders"];
+        Assert.True(after.Ok, $"Expected good record preserved for cause={cause}, got Error={after.Error}");
+        Assert.Equal(identity, after.Identity);
+        Assert.Equal(build, after.GameBuild);
+        Assert.Null(after.Error);
+    }
+
+    [Fact]
+    public void SameFolder_Matches_Wsl_And_Wine_Receipt_Paths_On_Windows()
+    {
+        Assert.True(ServerCookHash.SameFolder("/mnt/c/kiln-runner/mods/kiln-warhorse", @"c:\kiln-runner\mods\kiln-warhorse", isWindows: true));
+        Assert.True(ServerCookHash.SameFolder("/mnt/D/Games/Enshrouded/kiln/mods/riders/", @"d:\games\enshrouded\kiln\mods\riders", isWindows: true));
+        Assert.False(ServerCookHash.SameFolder("/mnt/c/kiln-runner/mods/kiln-warhorse", @"d:\kiln-runner\mods\kiln-warhorse", isWindows: true));
+        Assert.False(ServerCookHash.SameFolder("/mnt/cd/kiln-runner/mods/mod", @"c:\kiln-runner\mods\mod", isWindows: true));
+        Assert.True(ServerCookHash.SameFolder("/opt/server/mods/riders", @"z:\opt\server\mods\riders", isWindows: true));
+        Assert.True(ServerCookHash.SameFolder("/mnt/c/server/mods/riders", @"z:\mnt\c\server\mods\riders", isWindows: true));
+    }
+
     private static string? FindSystemPython()
     {
         foreach (var p in EnumerateSystemPythons()) return p;
