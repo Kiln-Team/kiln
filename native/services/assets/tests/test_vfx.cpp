@@ -116,6 +116,32 @@ void boundary(uint32_t raw_flags) {
     check(put(201, vk(30000), "LATE", 0) == KILN_ERR_UNAVAILABLE, "late ANY callers share the exhausted budget");
 }
 #ifndef KILN_ASSETS_VFX_BASELINE
+void mesh_listing_test() {
+    auto mesh = [](uint32_t i) { auto k = vk(i); k.type = kMeshType; return k; };
+    auto payload = [](uint32_t n) {
+        std::string bytes(56, 0);
+        std::memcpy(bytes.data() + 8, &n, 4);
+        return bytes;
+    };
+    g_game[mesh(1)] = {3001, payload(280)};
+    g_S = 1;
+    on_resource_system_ready(1);
+    check(put(100, mesh(2), payload(56), KILN_ASSET_PUT_NEW) == KILN_OK, "mesh staged");
+    check(put(101, mesh(2), payload(140), KILN_ASSET_PUT_NEW) == KILN_OK, "mesh winner staged");
+    check(put(102, mesh(3), payload(28), KILN_ASSET_PUT_NEW) == KILN_OK, "second mesh staged");
+    auto count = [&](uint64_t cap, uint32_t generation) {
+        store_vfx_set_mesh_limit(100, cap, 280, 16, generation, true);
+        TypeList out{};
+        vfx_hook::hk_by_type(&out, 1, kMeshType, nullptr);
+        check(out.count && std::memcmp(out.keys, mesh(1).g, 16) == 0, "preserves original mesh");
+        return out.count;
+    };
+    check(count(464, 0) == 3, "one original and two effective mesh GUIDs fit exactly");
+    check(count(436, 1) == 2, "smaller renderer keeps the first fitting mesh");
+    check(count(324, 2) == 2, "refusing the larger mesh leaves room for a smaller one");
+    check(count(323, 3) == 1, "no extra mesh fits");
+    check(count(464, 4) == 3, "renderer recreation uses the new grant");
+}
 void retries() {
     check(put(100, vk(10000), "A", 0) == KILN_OK && put(101, vk(10000), "B", 0) == KILN_OK,
           "overlapping owners reserve one distinct ANY key");
@@ -608,6 +634,7 @@ int main(int argc, char** argv) {
 #endif
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
 #ifndef KILN_ASSETS_VFX_BASELINE
+    else if (mode == "mesh") mesh_listing_test();
     else if (mode == "retry") retries();
     else if (mode == "originals") originals();
     else if (mode == "actual") actual_enumeration();

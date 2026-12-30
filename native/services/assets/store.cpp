@@ -730,7 +730,8 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     if (it.is_new) {
         if (!(known && known->ever_new.count(it.key)) && s->ever_new.emplace(it.key, true).second) ++s->ever_new_by_type[it.key.type];
         auto& keys = s->new_by_type[it.key.type];
-        if (it.key.type != kVfxType || std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
+        if ((it.key.type != kVfxType && it.key.type != kMeshType) ||
+            std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
         s->synth_keys[it.handle] = it.key;
     }
 }

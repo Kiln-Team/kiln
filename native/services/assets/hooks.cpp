@@ -96,7 +96,7 @@ bool rd(uintptr_t a, void* out, size_t n) {
     }
 }
 
-bool copy_vfx_keys(const uint8_t* keys, uint64_t count, std::vector<Key>* out) {
+bool copy_vfx_keys(const uint8_t* keys, uint64_t count, std::vector<Key>* out, uint32_t type = kVfxType) {
     out->clear();
     if (count > kVfxMaxListedKeys || (count && !keys)) return false;
     try {
@@ -105,7 +105,7 @@ bool copy_vfx_keys(const uint8_t* keys, uint64_t count, std::vector<Key>* out) {
         out->resize(static_cast<size_t>(count));
         for (size_t i = 0; i < count; ++i) {
             std::memcpy(&(*out)[i], raw.data() + i * 32, sizeof(Key));
-            if ((*out)[i].type != kVfxType) { out->clear(); return false; }
+            if ((*out)[i].type != type) { out->clear(); return false; }
         }
         return true;
     } catch (...) { out->clear(); return false; }
@@ -384,7 +384,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                 std::vector<Key> original, added;
                 try {
                     s->new_keys(type, &added);
-                    if (!out->error && copy_vfx_keys(out->keys, out->count, &original)) {
+                    if (!out->error && copy_vfx_keys(out->keys, out->count, &original, type)) {
                         std::lock_guard lock(s->merged_mu);
                         if (auto it = s->merged.find(type); it != s->merged.end() && s->mesh_active &&
                                                             s->mesh_live_bytes == ml.live_bytes &&
@@ -404,7 +404,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                         std::unordered_map<std::string, size_t> group_at;
                         VfxKeys seen(original.begin(), original.end());
                         for (const Key& k : added) {
-                            if (seen.count(k)) continue;
+                            if (!seen.insert(k).second) continue;
                             const Served* sv = s->key(k);
                             if (!sv || !sv->data || sv->size < 12) continue;
                             uint32_t payload = 0;
