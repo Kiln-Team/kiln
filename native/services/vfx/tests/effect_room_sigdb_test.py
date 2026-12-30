@@ -230,6 +230,19 @@ def verify_client(steam, spec, doc, compare_records):
     check(img.img[vcs + 0x0c34:vcs + 0x0c40] == bytes.fromhex("41 b9 10 00 00 00 41 b8 00 20 00 00"),
           f"client {steam}: CurveAllocSite r9d=0x10, r8d=0x2000")
 
+    check(img.img[vcs + 0x0ab6:vcs + 0x0abc] == bytes.fromhex("89 88 78 02 00 00"),
+          f"client {steam}: curve record 15 has the same final zero field as record 0")
+    # The constructor clears ((bits + 63) >> 3) & ~7 bytes after the first-word mask.
+    check(img.img[vcs + 0xb8c:vcs + 0xbb2] == bytes.fromhex(
+        "4c8b83080c0000 49bef8ffffffffffff1f 488b8b000c0000 4983c03f 49c1e803 33d2 4d23c6 e8"),
+        f"client {steam}: clear every allocated pending word, including unused tail bits")
+    check(img.img[curve_upload + 0x1ba:curve_upload + 0x1e0] == bytes.fromhex(
+        "488b86000c0000 498bcf 48c1e906 4c8b04c8 488d14c8 498bc7 498bc8 83e03f 480fb3c1 48890a"),
+        f"client {steam}: clear bit index modulo 64 in word index divided by 64")
+    check(img.img[curve_upload + 0x1eb:curve_upload + 0x210] == bytes.fromhex(
+        "4c8b8e080c0000 498d4701 493bc1 7326 4c8b96000c0000 488bd0 0fb6c8 48c1ea06 4d8b04d2"),
+        f"client {steam}: advance across words only below the pending bit count")
+
     # Verify call targets & return addresses.
     check(called_target(img, vcs + 0x08ce) == cmap_create, f"client {steam}: CurveMapRequest calls CurveMapCreate")
     check(called_target(img, vcs + 0x0c6a) == smap_create, f"client {steam}: SoundMapRequest calls SoundMapCreate")

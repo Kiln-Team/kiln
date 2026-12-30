@@ -25,6 +25,16 @@ bool matches_bytes(Code& code, uintptr_t at, std::initializer_list<uint8_t> expe
            std::equal(expected.begin(), expected.end(), buf);
 }
 
+// A matching opcode alone says nothing about the target of a rel32 call.
+// The two shared guards also depend on the exact return address.
+bool calls_target(Code& code, uintptr_t ret, const char* target, const char* return_symbol = nullptr) {
+    uintptr_t addr = 0, expected_ret = 0;
+    int32_t displacement = 0;
+    return (!return_symbol || (code.symbol(return_symbol, &expected_ret) && ret == expected_ret)) &&
+           code.symbol(target, &addr) && addr && matches_bytes(code, ret - 5, {0xe8}) &&
+           code.read_bytes(ret - 4, &displacement, sizeof displacement) && ret + displacement == addr;
+}
+
 PatchStatus map_patch_status(kiln::limits_util::PatchStatus st) noexcept {
     switch (st) {
         case kiln::limits_util::PatchStatus::Installed: return PatchStatus::Installed;
@@ -49,7 +59,8 @@ bool resolve_sound_sites(Code& code, uint32_t target_sounds, std::array<PatchSit
     // Check instruction opcodes and struct offsets before touching any immediate.
     // kiln-game-value: kept: constructor encodings checked on all 7 clients in effect_room_sigdb_test.py
     if (!matches_bytes(code, map_site - 10, {0x48, 0x8d, 0x8b, 0xd0, 0x10, 0x00, 0x00, 0x45, 0x33, 0xc9, 0x41, 0xb8}) ||
-        !matches_bytes(code, map_site + 6, {0x48, 0x8b, 0xd6, 0xe8}) ||
+        !matches_bytes(code, map_site + 6, {0x48, 0x8b, 0xd6}) ||
+        !calls_target(code, map_site + 14, "vfx/SoundMapCreate") ||
         !matches_bytes(code, rec_site, {0xba}) ||
         !matches_bytes(code, rec_site + 5, {0x4c, 0x89, 0xab, 0x38, 0x11, 0x00, 0x00, 0x41, 0xb8, 0x04, 0x00, 0x00, 0x00}) ||
         !matches_bytes(code, rec_site + 0x28, {0x48, 0x89, 0x83, 0x30, 0x11, 0x00, 0x00, 0x48, 0xc7, 0x83, 0x38, 0x11, 0x00, 0x00})) {
@@ -104,12 +115,14 @@ bool resolve_curve_sites(Code& code, uint32_t target_curves, uint32_t target_byt
     // Check every instruction opcode, struct offset, and the unrolled 16-record init witness (record 0 and record 15).
     // kiln-game-value: kept: constructor encodings checked on all 7 clients in effect_room_sigdb_test.py
     if (!matches_bytes(code, map_site - 10, {0x48, 0x8d, 0x8b, 0x90, 0x0b, 0x00, 0x00, 0x45, 0x33, 0xc9, 0x41, 0xb8}) ||
-        !matches_bytes(code, map_site + 6, {0x48, 0x8b, 0xd6, 0xe8}) ||
+        !matches_bytes(code, map_site + 6, {0x48, 0x8b, 0xd6}) ||
+        !calls_target(code, map_site + 14, "vfx/CurveMapCreate") ||
         !matches_bytes(code, rec_site, {0xba}) ||
         !matches_bytes(code, rec_site + 5, {0x4c, 0x89, 0xab, 0xf8, 0x0b, 0x00, 0x00, 0x41, 0xb8, 0x08, 0x00, 0x00, 0x00}) ||
         !matches_bytes(code, rec_site + 0x28, {0x48, 0x89, 0x83, 0xf0, 0x0b, 0x00, 0x00, 0x33, 0xc9, 0x48, 0xc7, 0x83, 0xf8, 0x0b, 0x00, 0x00}) ||
         !matches_bytes(code, rec_site + 0x3c, {0x4c, 0x89, 0x68, 0x08, 0x48, 0x89, 0x48, 0x10, 0x4c, 0x89, 0x68, 0x18, 0x89, 0x48, 0x20}) ||
         !matches_bytes(code, rec_site + 0x1ad, {0x4c, 0x89, 0xa8, 0x60, 0x02, 0x00, 0x00, 0x48, 0x89, 0x88, 0x68, 0x02, 0x00, 0x00, 0x4c, 0x89, 0xa8, 0x70, 0x02, 0x00, 0x00}) ||
+        !matches_bytes(code, rec_site + 0x1c2, {0x89, 0x88, 0x78, 0x02, 0x00, 0x00}) ||
         !matches_bytes(code, pend_fast, {0x48, 0x83, 0xf8}) ||
         !matches_bytes(code, pend_fast + 4, {0x75, 0x1b}) ||
         !matches_bytes(code, pend_alloc, {0xba}) ||
@@ -117,7 +130,9 @@ bool resolve_curve_sites(Code& code, uint32_t target_curves, uint32_t target_byt
         !matches_bytes(code, pend_alloc + 0x51, {0x48, 0x81, 0x27}) ||
         !matches_bytes(code, gpu_site, {0x48, 0xc7, 0x44, 0x24, 0x78}) ||
         !matches_bytes(code, alloc_site - 7, {0x48, 0x8d, 0x8b, 0x38, 0x0c, 0x00, 0x00, 0x41, 0xb9}) ||
-        !matches_bytes(code, alloc_site + 6, {0x41, 0xb8})) {
+        !matches_bytes(code, alloc_site + 6, {0x41, 0xb8}) ||
+        !calls_target(code, gpu_site + 0x43, "vfx/GpuBufferCreate", "vfx/CurveBufferReturn") ||
+        !calls_target(code, alloc_site + 0x1e, "vfx/OffsetAllocatorInit", "vfx/CurveAllocatorReturn")) {
         if (missing) *missing = "curve constructor instructions";
         return false;
     }

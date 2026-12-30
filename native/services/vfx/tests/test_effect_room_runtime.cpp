@@ -103,6 +103,8 @@ struct World {
         {"vfx/MeshStoreReturn", kMeshStoreRet},
         {"vfx/DataStoreBufferReturn", kDataStoreBufRet},
         {"vfx/DataStoreAllocatorReturn", kDataStoreAllocRet},
+        {"vfx/CurveMapCreate", kImage + 0x198a60},
+        {"vfx/SoundMapCreate", kImage + 0x1988b0},
         {"vfx/CurveMapRequestSite", kCurveMapSite},
         {"vfx/CurveRecordsSite", kCurveRecSite},
         {"vfx/CurvePendingFastSite", kCurvePendFast},
@@ -518,12 +520,13 @@ void fresh() {
           "ba 80 02 00 00 4c 89 ab f8 0b 00 00 41 b8 08 00 00 00 48 89 b3 e8 0b 00 00 48 8b ce 44 88 ad 90 08 00 00 "
           "e8 c4 22 6f 00 48 89 83 f0 0b 00 00 33 c9 48 c7 83 f8 0b 00 00 10 00 00 00 "
           "4c 89 68 08 48 89 48 10 4c 89 68 18 89 48 20");
-    w.put(kCurveRecSite + 0x1ad, "4c 89 a8 60 02 00 00 48 89 88 68 02 00 00 4c 89 a8 70 02 00 00 89 88");
+    w.put(kCurveRecSite + 0x1ad, "4c 89 a8 60 02 00 00 48 89 88 68 02 00 00 4c 89 a8 70 02 00 00 89 88 78 02 00 00");
     w.put(kCurvePendFast, "48 83 f8 40 75 1b");
     w.put(kCurvePendAlloc,
           "ba 08 00 00 00 44 88 6c 24 20 41 b8 10 00 00 00 ff 50 08 48 8b f8 48 85 c0 0f 84 9a 0c 00 00 "
           "48 8b 93 00 0c 00 00 48 85 d2 74 14 48 8b 8b 10 0c 00 00 4c 8b 01 4d 8b 48 10 45 33 c0 41 ff d1 "
           "48 89 bb 00 0c 00 00 48 c7 83 08 0c 00 00 10 00 00 00 48 81 27 ff ff 00 00");
+    w.put(kCurveGpuSite + 0x3e, "e8 c5 c2 e5 00");
     w.put(kCurveGpuSite, "48 c7 44 24 78 00 20 00 00");
     w.put(kCurveAllocSite - 7,
           "48 8d 8b 38 0c 00 00 41 b9 10 00 00 00 41 b8 00 20 00 00 48 8b d6 0f 10 00 0f 11 83 28 0c 00 00 e8 ce 95 72 00");

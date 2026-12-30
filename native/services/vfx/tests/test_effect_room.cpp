@@ -33,7 +33,8 @@ void check(bool ok, const std::string& what) {
 }
 
 // Client 27410447 VfxCreateSystem offsets relative to cs = 0x19a8a0.
-constexpr uintptr_t kBase = 0x14019a8a0ull;
+constexpr uintptr_t kImage = 0x140000000ull;
+constexpr uintptr_t kBase = kImage + 0x19a8a0;
 constexpr uintptr_t kCurveMapSite = kBase + 0x08c0;
 constexpr uintptr_t kCurveRecSite = kBase + 0x08f4;
 constexpr uintptr_t kCurvePendFast = kBase + 0x0b04;
@@ -49,6 +50,12 @@ struct FakeCode final : public Code {
     std::vector<uint8_t> text = std::vector<uint8_t>(0x1000, 0x90);
     std::vector<uint8_t> heap = std::vector<uint8_t>(0x100000, 0);
     std::map<std::string, uintptr_t> syms{
+        {"vfx/GpuBufferCreate", kImage + 0xff7770},
+        {"vfx/OffsetAllocatorInit", kImage + 0x8c4ac0},
+        {"vfx/CurveBufferReturn", kBase + 0x0c0b},
+        {"vfx/CurveAllocatorReturn", kBase + 0x0c52},
+        {"vfx/CurveMapCreate", kImage + 0x198a60},
+        {"vfx/SoundMapCreate", kImage + 0x1988b0},
         {"vfx/CurveMapRequestSite", kCurveMapSite},
         {"vfx/CurveRecordsSite", kCurveRecSite},
         {"vfx/CurvePendingFastSite", kCurvePendFast},
@@ -115,12 +122,13 @@ struct FakeCode final : public Code {
             "ba 80 02 00 00 4c 89 ab f8 0b 00 00 41 b8 08 00 00 00 48 89 b3 e8 0b 00 00 48 8b ce 44 88 ad 90 08 00 00 "
             "e8 c4 22 6f 00 48 89 83 f0 0b 00 00 33 c9 48 c7 83 f8 0b 00 00 10 00 00 00 "
             "4c 89 68 08 48 89 48 10 4c 89 68 18 89 48 20");
-        put(kCurveRecSite + 0x1ad, "4c 89 a8 60 02 00 00 48 89 88 68 02 00 00 4c 89 a8 70 02 00 00 89 88");
+        put(kCurveRecSite + 0x1ad, "4c 89 a8 60 02 00 00 48 89 88 68 02 00 00 4c 89 a8 70 02 00 00 89 88 78 02 00 00");
         put(kCurvePendFast, "48 83 f8 40 75 1b");
         put(kCurvePendAlloc,
             "ba 08 00 00 00 44 88 6c 24 20 41 b8 10 00 00 00 ff 50 08 48 8b f8 48 85 c0 0f 84 9a 0c 00 00 "
             "48 8b 93 00 0c 00 00 48 85 d2 74 14 48 8b 8b 10 0c 00 00 4c 8b 01 4d 8b 48 10 45 33 c0 41 ff d1 "
             "48 89 bb 00 0c 00 00 48 c7 83 08 0c 00 00 10 00 00 00 48 81 27 ff ff 00 00");
+        put(kCurveGpuSite + 0x3e, "e8 c5 c2 e5 00");
         put(kCurveGpuSite, "48 c7 44 24 78 00 20 00 00");
         put(kCurveAllocSite - 7,
             "48 8d 8b 38 0c 00 00 41 b9 10 00 00 00 41 b8 00 20 00 00 48 8b d6 0f 10 00 0f 11 83 28 0c 00 00 e8 ce 95 72 00");
@@ -419,6 +427,12 @@ void test_sound_patch_group_and_rollback() {
               "sound patch rollback clean on failure at prefix " + std::to_string(fail_idx));
     }
 
+    FakeCode redirected;
+    redirected.load_client_27410447();
+    *redirected.ptr(kSoundMapSite + 10, 1) ^= 1;
+    check(apply_sound_group(redirected, 32, false, h).status == PatchStatus::Differs && !redirected.patch_calls,
+          "changed sound map callee prevents all writes");
+
     // Foreign bytes on any of the 3 sites blocks patching and leaves foreign bytes untouched!
     for (uintptr_t addr : {kSoundRecSite + kMovEdxImmOff, kSoundRecSite + kSoundRecCountImmOff,
                            kSoundMapSite + kMovR8dImmOff}) {
@@ -506,6 +520,15 @@ void test_curve_patch_group_and_rollback() {
         const auto fr = apply_curve_group(c, 65, 16384, false, fh);
         check(fr.status == PatchStatus::WriteFailed && c.text == stock_snapshot,
               "curve patch rollback clean on failure at prefix " + std::to_string(fail_idx));
+    }
+
+    for (const uintptr_t addr : {kCurveMapSite + 10, kCurveGpuSite + 0x3f, kCurveAllocSite + 0x1a,
+                                 kCurveRecSite + 0x1c4}) {
+        FakeCode c = base;
+        *c.ptr(addr, 1) ^= 1;
+        CurveHandles fh{};
+        check(apply_curve_group(c, 65, 16384, false, fh).status == PatchStatus::Differs && !c.patch_calls,
+              "changed curve callee or last initializer prevents all writes");
     }
 
     // 5. Foreign edit on ANY site (even an unchanged count site during bytes-only growth!) blocks patching!
