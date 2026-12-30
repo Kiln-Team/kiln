@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Managed runtime for CharacterEditor (KILNX037, 0.2.0-dev.33.18): wraps native kiln.character_editor v1, dispatches
-// creator/barber lifecycle and native tab row callbacks on UI frames (including main menu), manages custom RGBA image
+// creator/barber lifecycle events on the tick and row callbacks as input arrives, manages custom RGBA image
 // uploads, bridges Visuals.SetLocalPreview on body slots into layer 0, splits non-vanilla SetDraft looks via
 // AppearanceRuntime.Split, and writes newly created characters' look overlays to the client CharacterSidecar.
 using System.Reflection;
@@ -76,14 +76,14 @@ internal static unsafe class CharacterEditorRuntime
     private const int ErrUnavailable = 3;
     private const int ErrRevoked = 6;
     private const int MaxEventsPerPump = 64;
-    private const int MaxPendingEvents = 4096;
-    // Used only inside Pump while _pumping is held (Pump runs every UI and service tick: no 4 KB array each time).
+    // Only the active pump touches the buffer, its cursor and the queue. Keep the cursor across
+    // posts so either thread can resume a partially dispatched buffer without polling past it.
     private static readonly CharacterEditorNative.EventStruct[] PumpBuffer = new CharacterEditorNative.EventStruct[16];
-    private static readonly object PendingEventsLock = new();
-    private static readonly Queue<KilnEvent> PendingEvents = new();
-    private static int _pendingEventCount;
-    private static int _drainingEvents;
-    private static bool _pendingOverflowLogged;
+    private static int _nextEvent, _eventCount;
+    // An Opened handler can subscribe to Finished while the UI is already closing the page.
+    // Resolve subscribers at delivery. High-frequency row actions never enter this queue.
+    private static readonly Queue<(long Screen, KilnEvent Event)> PendingEvents = new();
+    [ThreadStatic] private static long? _eventScreen;
     private const ulong InternalDraftOwnerFallback = 0x4b494c4e44524146ul; // "KILNDRAF"
 
     internal static readonly JsonSerializerOptions OverlayJsonOptions = new()
@@ -757,14 +757,8 @@ internal static unsafe class CharacterEditorRuntime
             CharacterEditorPresets.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
-        lock (PendingEventsLock)
-        {
-            PendingEvents.Clear();
-            Volatile.Write(ref _pendingEventCount, 0);
-            _pendingOverflowLogged = false;
-        }
-        Volatile.Write(ref _drainingEvents, 0);
-        Volatile.Write(ref _pumping, 0);
+        PendingEvents.Clear();
+        _nextEvent = _eventCount = 0;
     }
 
     internal static void EnsureStarted()
@@ -838,10 +832,14 @@ internal static unsafe class CharacterEditorRuntime
         }
     }
 
-    internal static bool SameEditor()
+    // A queued notification can outlive its page. Check both the managed opening and native
+    // identity, since the game can switch pages before we poll the corresponding close.
+    internal static bool EventPageGone => _eventScreen is { } screen && !SameEditor(screen);
+
+    internal static bool SameEditor(long? screen = null)
     {
-        lock (Gate) return _host.ReadState(out var st) == Ok && st.Mode != CharacterEditorNative.ModeNone &&
-            DraftKey.For(in st) == _openedDraft;
+        lock (Gate) return (screen is null || screen == _screen) && _host.ReadState(out var st) == Ok &&
+            st.Mode != CharacterEditorNative.ModeNone && DraftKey.For(in st) == _openedDraft;
     }
 
     /// <summary>What the player can change in the game's own controls and a mod's parts depend on, with the creator's slot.</summary>
@@ -905,7 +903,7 @@ internal static unsafe class CharacterEditorRuntime
     }
 
     // The barber's Reset: the draft is what the page opened with, for the mods' part of it too.
-    private static void OnReset(in CharacterEditorNative.EventStruct ev, bool deferEvents)
+    private static void OnReset(in CharacterEditorNative.EventStruct ev)
     {
         var game = DecodeEventSetup(in ev);
         CharacterEditorPresets.Picked(0, ev.RowId);
@@ -917,8 +915,8 @@ internal static unsafe class CharacterEditorRuntime
         }
         DraftChanged(ev.Mode == CharacterEditorNative.ModeBarber, staged: false);
         // Use the snapshot from Reset even if another pick is already queued. A handler's new draft must survive.
-        if (ShouldQueue<CharacterEditorDraftResetEvent>())
-            PostEvent(new CharacterEditorDraftResetEvent(ToMode(ev.Mode), DraftLook(ev.Mode, game, null, _host.OwnShape)), deferEvents);
+        var restored = DraftLook(ev.Mode, game, null, _host.OwnShape);
+        PendingEvents.Enqueue((_screen, new CharacterEditorDraftResetEvent(ToMode(ev.Mode), restored)));
     }
 
     private static void DraftChanged(bool barber, bool staged)
@@ -1080,7 +1078,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static CharacterEditorMode CurrentMode()
     {
         EnsureStarted();
-        if (_host.IsDedicatedServer || !_host.NativeAvailable) return CharacterEditorMode.None;
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || EventPageGone) return CharacterEditorMode.None;
         if (_host.ReadState(out var st) == Ok)
             return ToMode(st.Mode);
         lock (Gate) return _cachedMode;
@@ -1089,7 +1087,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static CharacterKey CurrentCharacter()
     {
         EnsureStarted();
-        if (_host.IsDedicatedServer || !_host.NativeAvailable) return CharacterKey.None;
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || EventPageGone) return CharacterKey.None;
         if (_host.ReadState(out var st) == Ok)
             return st.Mode == CharacterEditorNative.ModeCreator ? ReadCharacterKey(in st) : CharacterKey.None;
         lock (Gate) return _cachedCharacter;
@@ -1098,7 +1096,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static string CurrentName()
     {
         EnsureStarted();
-        if (_host.IsDedicatedServer || !_host.NativeAvailable) return "";
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || EventPageGone) return "";
         if (_host.ReadState(out var st) == Ok)
             return st.Mode == CharacterEditorNative.ModeCreator ? ReadFixedString(st.Name, st.NameLen) : "";
         lock (Gate) return _cachedName;
@@ -1107,7 +1105,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static CharacterLook? CurrentLook()
     {
         EnsureStarted();
-        if (_host.IsDedicatedServer || !_host.NativeAvailable) return null;
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || EventPageGone) return null;
         var own = _host.OwnShape;  // before the lock: it takes the look layer's
         lock (Gate)
         {
@@ -1363,7 +1361,7 @@ internal static unsafe class CharacterEditorRuntime
     internal static IReadOnlyList<EditorTabRef> GetTabOrder()
     {
         EnsureStarted();
-        if (_host.IsDedicatedServer || !_host.NativeAvailable || !_host.NativeTabsAvailable) return [];
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || !_host.NativeTabsAvailable || EventPageGone) return [];
         return _host.GetTabOrder();
     }
 
@@ -1380,6 +1378,7 @@ internal static unsafe class CharacterEditorRuntime
         RequireClientSide(api);
         EnsureStarted();
         var screen = Screen();
+        if (EventPageGone) return;
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (look is null)
         {
@@ -1413,6 +1412,7 @@ internal static unsafe class CharacterEditorRuntime
         RequireClientSide(api);
         EnsureStarted();
         var screen = Screen();
+        if (EventPageGone) return;
         var owner = RequireOwner(api, callerAssembly, out var mod);
         if (!IsBodySlot(entry.Slot))
             throw new ArgumentException($"{api}: slot {entry.Slot} is not a character body slot (use Skin, EyeBrows, Eyes, Hair, or Beard)", nameof(entry));
@@ -1459,6 +1459,7 @@ internal static unsafe class CharacterEditorRuntime
         RequireClientSide(api);
         EnsureStarted();
         var screen = Screen();
+        if (EventPageGone) return;
         var owner = RequireOwner(api, callerAssembly, out var mod);
         ClearPreviewCore(owner, mod, screen);
     }
@@ -1574,6 +1575,7 @@ internal static unsafe class CharacterEditorRuntime
             throw ServiceCaps.Unavailable(CharacterEditor.Capability, "kiln.character_editor is unavailable");
 
         var screen = Screen();
+        if (EventPageGone) return;
         if (_host.ReadState(out var st) != Ok || st.Mode == CharacterEditorNative.ModeNone)
             throw new InvalidOperationException($"{api}: no character editor is open");
 
@@ -1694,119 +1696,57 @@ internal static unsafe class CharacterEditorRuntime
 
     // ---- Event Pumping ----
 
-    internal static void Pump() => Pump(deferEvents: false);
+    internal static void Pump() => Pump(deferEvents: !Game.IsTickThread);
 
     private static void Pump(bool deferEvents)
     {
-        if (_host.NativeAvailable && Interlocked.Exchange(ref _pumping, 1) == 0)
+        // A handler can read Appearance, which pumps the editor again. Finish this post first.
+        if (_eventScreen.HasValue) return;
+        var budget = MaxEventsPerPump;
+        while (Interlocked.Exchange(ref _pumping, 1) == 0)
         {
+            (long Screen, KilnEvent Event) next;
             try
             {
-                var buf = PumpBuffer;
-                var total = 0;
-                while (total < MaxEventsPerPump)
+                // Deliver earlier UI notifications before handling new input on the tick. On the UI
+                // thread keep going so slider callbacks and the preview never wait for a tick.
+                while (deferEvents || PendingEvents.Count == 0)
                 {
-                    if (_host.PollEvents(buf, out var count) != Ok || count <= 0) break;
-                    var n = Math.Min(count, buf.Length);
-                    for (var i = 0; i < n; i++)
+                    if (_nextEvent == _eventCount)
                     {
-                        try
-                        {
-                            DispatchEvent(in buf[i], deferEvents);
-                        }
-                        catch (Exception e)
-                        {
-                            SafeLog(LogLevel.Error, $"event kind {buf[i].Kind} failed: {e}");
-                        }
+                        if (budget <= 0 || !_host.NativeAvailable ||
+                            _host.PollEvents(PumpBuffer, out var count) != Ok || count <= 0) return;
+                        _nextEvent = 0;
+                        _eventCount = Math.Min(count, PumpBuffer.Length);
+                        budget = count < PumpBuffer.Length ? 0 : budget - count;
                     }
-                    total += n;
-                    if (n < buf.Length) break;
+                    ref var ev = ref PumpBuffer[_nextEvent++];
+                    try { DispatchEvent(in ev); }
+                    catch (Exception e) { LogEventFailure($"kind {ev.Kind}", e); }
                 }
+                next = PendingEvents.Dequeue();
             }
             finally
             {
                 Volatile.Write(ref _pumping, 0);
             }
+
+            // Neither the editor lock nor the pump is held across a post. A UI frame can
+            // finish the native buffer while the tick is in a mod's handler.
+            _eventScreen = next.Screen;
+            try { Events.Post(next.Event); }
+            catch (Exception e) { LogEventFailure(next.Event.GetType().Name, e); }
+            finally { _eventScreen = null; }
         }
-        if (!deferEvents && Game.IsTickThread)
-            DrainPendingEvents();
     }
 
-    private static bool ShouldQueue<T>() where T : KilnEvent =>
-        Events.HasSubscribers<T>() || Volatile.Read(ref _pendingEventCount) > 0;
-
-    private static void PostEvent(KilnEvent ev, bool deferToTick)
+    private static void LogEventFailure(string what, Exception e)
     {
-        var overflow = false;
-        lock (PendingEventsLock)
-        {
-            if (PendingEvents.Count >= MaxPendingEvents)
-            {
-                if (!_pendingOverflowLogged)
-                {
-                    _pendingOverflowLogged = true;
-                    overflow = true;
-                }
-            }
-            else
-            {
-                PendingEvents.Enqueue(ev);
-                Volatile.Write(ref _pendingEventCount, PendingEvents.Count);
-            }
-        }
-        if (overflow)
-            SafeLog(LogLevel.Warn, $"dropped {ev.GetType().Name}: more than {MaxPendingEvents} editor events are waiting for the tick thread");
-        if (!deferToTick && Game.IsTickThread)
-            DrainPendingEvents();
+        try { _host.Log(LogLevel.Error, $"event {what} failed: {e}"); }
+        catch { /* Logging must never break event pumping. */ }
     }
 
-    private static void DrainPendingEvents()
-    {
-        if (!Game.IsTickThread || Volatile.Read(ref _pendingEventCount) == 0) return;
-        if (Interlocked.Exchange(ref _drainingEvents, 1) != 0) return;
-        try
-        {
-            while (Game.IsTickThread)
-            {
-                KilnEvent? ev;
-                lock (PendingEventsLock)
-                {
-                    if (!PendingEvents.TryDequeue(out ev))
-                    {
-                        Volatile.Write(ref _pendingEventCount, 0);
-                        break;
-                    }
-                    Volatile.Write(ref _pendingEventCount, PendingEvents.Count);
-                }
-                try
-                {
-                    Events.Post(ev);
-                }
-                catch (Exception e)
-                {
-                    SafeLog(LogLevel.Error, $"event {ev.GetType().Name} failed: {e}");
-                }
-            }
-        }
-        finally
-        {
-            Volatile.Write(ref _drainingEvents, 0);
-        }
-    }
-
-    private static void SafeLog(LogLevel level, string text)
-    {
-        try
-        {
-            _host.Log(level, text);
-        }
-        catch
-        {
-            // Logging must never break event pumping.
-        }
-    }
-
-    private static void DispatchEvent(in CharacterEditorNative.EventStruct ev, bool deferEvents)
+    private static void DispatchEvent(in CharacterEditorNative.EventStruct ev)
     {
         var mode = ToMode(ev.Mode);
         switch (ev.Kind)
@@ -1856,8 +1796,7 @@ internal static unsafe class CharacterEditorRuntime
                 else CharacterEditorShape.Refresh();
                 CharacterEditorParts.Refresh();
                 if (mode == CharacterEditorMode.Barber && !_host.IsHosting) ReportOpened();
-                if (ShouldQueue<CharacterEditorOpenedEvent>())
-                    PostEvent(new CharacterEditorOpenedEvent(mode, key, name, look), deferEvents);
+                PendingEvents.Enqueue((_screen, new CharacterEditorOpenedEvent(mode, key, name, look)));
                 break;
             }
             case CharacterEditorNative.EvFinished:
@@ -1909,15 +1848,14 @@ internal static unsafe class CharacterEditorRuntime
                 if (mode == CharacterEditorMode.Creation && key.Id != Guid.Empty && effectiveOverlay is { IsEmpty: false })
                     _host.SaveNewCharacterOverlay(key.Id, effectiveOverlay);
 
-                if (ShouldQueue<CharacterEditorFinishedEvent>())
-                    PostEvent(new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook), deferEvents);
+                PendingEvents.Enqueue((_screen, new CharacterEditorFinishedEvent(mode, applied, key, name, finalLook)));
                 break;
             }
             case CharacterEditorNative.EvPreset:
                 OnPresetPicked(in ev);
                 break;
             case CharacterEditorNative.EvReset:
-                OnReset(in ev, deferEvents);
+                OnReset(in ev);
                 break;
             case CharacterEditorNative.EvTabChanged:
             {
@@ -1930,8 +1868,7 @@ internal static unsafe class CharacterEditorRuntime
                             tabId = entry.TabId;
                     }
                 }
-                if (ShouldQueue<CharacterEditorTabChangedEvent>())
-                    PostEvent(new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId), deferEvents);
+                PendingEvents.Enqueue((_screen, new CharacterEditorTabChangedEvent(mode, (int)ev.TabIndex, tabId)));
                 break;
             }
             case CharacterEditorNative.EvRowAction:

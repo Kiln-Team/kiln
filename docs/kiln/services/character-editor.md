@@ -35,6 +35,12 @@ customization screen. The API is experimental (`KILNX037`): opt in with `<NoWarn
 
 Use `Events` or `[Subscribe]` on the client. Subscribe to `CharacterEditorTabChangedEvent` to follow the selected tab.
 
+Kiln delivers these events in order on the tick thread. A UI frame can run before the next tick, so a slider
+callback may already have changed the draft. Use the event's `Look` for the snapshot at open, reset or finish.
+Use `CharacterEditor.CurrentLook` to edit the live draft. Inside a handler, if that page has already closed or
+been replaced, `IsOpen` is false, `CurrentLook` is null and Kiln ignores draft and preview edits. Tab registrations
+belong to the mod and can outlive the page.
+
 ```csharp
 [Subscribe]
 void OnEditorOpened(CharacterEditorOpenedEvent e)
@@ -235,7 +241,8 @@ if (CharacterEditor.Available && CharacterEditor.CurrentLook is { } cur)
   closes (applied or cancelled), while in-world `Visuals.SetLocalPreview` entries remain untouched.
 - **Vanilla compatibility on `SetDraft`**: `SetDraft` runs the same split as `Appearance.Set` ([appearance.md](appearance.md#changing-a-look)).
   Vanilla fields write directly into the game's live customization draft (the 44-byte `CharacterSetup`) so saves and
-  non-Kiln clients stay valid. `SetDraft` throws `InvalidOperationException` when no creator or barber is open.
+  non-Kiln clients stay valid. Outside a [lifecycle handler](#lifecycle-events), `SetDraft` throws
+  `InvalidOperationException` when no creator or barber is open.
   Every non-vanilla field is staged in Kiln's look overlay. A mod's hairstyle, beard, skin, eyebrow or eye colour is
   previewed live on the 3D model (a mod's hair or beard colour shows as the game colour it is based on):
   - When a **new character** finishes in the Character Creator, Kiln persists the overlay to that character's client

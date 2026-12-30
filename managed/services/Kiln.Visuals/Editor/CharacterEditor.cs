@@ -14,7 +14,9 @@ namespace Kiln;
 /// <remarks>
 /// <para>Lifecycle events (<see cref="CharacterEditorOpenedEvent"/>, <see cref="CharacterEditorDraftResetEvent"/>,
 /// <see cref="CharacterEditorFinishedEvent"/>, <see cref="CharacterEditorTabChangedEvent"/>) are raised through
-/// <see cref="Events"/> on the client. They do not duplicate <see cref="CharacterLookChangingEvent"/> or
+/// <see cref="Events"/> on the client's tick thread. During a handler, live draft and preview operations target
+/// the page that raised the event. If it has closed, <see cref="IsOpen"/> is false, <see cref="CurrentLook"/> is null
+/// and draft and preview edits are ignored. Lifecycle events do not duplicate <see cref="CharacterLookChangingEvent"/> or
 /// <see cref="CharacterLookChangedEvent"/>.</para>
 /// <para>Preview overrides set with <see cref="SetPreview(CharacterLook?)"/> or <see cref="SetPreview(VisualOverride)"/>
 /// apply only to the editor's 3D preview model, beat body-slot <see cref="Visuals.SetLocalPreview(VisualOverride)"/>,
@@ -159,7 +161,7 @@ public static class CharacterEditor
 
     /// <summary>The shape <see cref="SetPreviewShape"/> shows now, of whichever mod set it last; null: none. Since 0.2.0-dev.33.42 (mod API 0.2.82).</summary>
     [AnyThread]
-    public static BodyShape? PreviewShape => CharacterEditorShape.Current;
+    public static BodyShape? PreviewShape => CharacterEditorRuntime.EventPageGone ? null : CharacterEditorShape.Current;
 
     /// <summary>Previews a full <see cref="CharacterLook"/>, its <see cref="CharacterLook.Shape"/> too (since 0.2.0-dev.33.42), on the
     /// creator/barber 3D model without modifying the saved draft. Pass null to clear the calling mod's editor preview. Clears automatically when the editor closes.</summary>
@@ -195,7 +197,7 @@ public static class CharacterEditor
     /// (since 0.2.0-dev.33.42).</summary>
     /// <remarks>At the barber a draft changes the shape only when the mod set one on the look, also the game's
     /// (<see cref="BodyShape.Normal"/>).</remarks>
-    /// <exception cref="InvalidOperationException">No creator or barber is open, or this is a dedicated server.</exception>
+    /// <exception cref="InvalidOperationException">No creator or barber is open outside a lifecycle handler, or this is a dedicated server.</exception>
     [ClientOnly, AnyThread, RequiresCapability(Capability)]
     public static void SetDraft(CharacterLook look) => CharacterEditorRuntime.SetDraft(look);
 }
