@@ -270,7 +270,9 @@ public sealed partial class WaterTests
     {
         using var kiln = Start(out var f);
         f.UnloadedWrites = int.MaxValue; f.RetryStatus = WaterStatus.Ok;
-        var r = await kiln.Run(() => Water.Fill(Box with { SizeX = 2 }, new() { Actor = new(94034), LoadTimeout = TimeSpan.Zero }));
+        // Process both columns in one step so only a retry would wait for the next tick.
+        var r = await kiln.Run(() => Water.Fill(Box with { SizeX = 2 },
+            new() { Actor = new(94034), ColumnsPerStep = 2, LoadTimeout = TimeSpan.Zero }));
         Assert.False(r.Ok); Assert.Contains("took no water", r.Reason);
         Assert.Equal(0, r.CellsAdded); Assert.Equal(2, r.ColumnsRefused); Assert.Equal(2, f.Calls.Count);
         Assert.Equal(0, f.Waits); Assert.Equal(0, r.JournalId); Assert.Empty(Build.History("player:94034"));
