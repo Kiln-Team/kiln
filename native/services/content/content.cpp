@@ -1716,6 +1716,7 @@ void KILN_CALL registry_ready(void*) {
     gd::clones_sequence_room_switch(gd::template_room::expanded_room());  // one player switch for both rooms
     gd::buff_slots::arm(g_api, g_owner);  // reads template_room::expanded_room()
     gd::buff_capture::arm(g_api, g_owner);
+    if (g_api->side() == KILN_SIDE_CLIENT) gd::name_archive_content();
     gd_boot_patches_ready();
     gd_impactlife_bind();  // its resources-ready write remains above the ordinary patches
 }

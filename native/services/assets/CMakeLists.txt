@@ -8,6 +8,7 @@ kiln_service(assets
     cooktrust.cpp
     scan.cpp
     hooks.cpp
+    stream_shapes.cpp
     store.cpp
     carry.cpp
     image.cpp

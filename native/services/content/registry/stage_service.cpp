@@ -1527,6 +1527,27 @@ void bind_service() {
 
 namespace kc::gd {
 
+// on_ready, before the game's entry point. A client may have only archive mods and never
+// need the registry's base. Keep journal I/O and the generation check out of renderer hooks.
+void name_archive_content() {
+    try {
+        const auto* assets = static_cast<const KilnAssetsInternalApi*>(g_api->service(
+            KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+        if (!assets || assets->header.size < offsetof(KilnAssetsInternalApi, texture_source) + sizeof(void*) || !assets->texture_source) return;
+        const auto writer = registry::stage::archive_writer().writer;
+        const bool sf = writer == "shroudforge-hosted" || writer == "shroudforge-installed";
+        if (!sf && writer != "kiln-eml") return;
+        std::string generation, why;
+        const auto text = sf ? registry::stage::hosted_journal(&generation, &why) : registry::stage::archive_journal(&generation, &why);
+        if (!text) return;
+        for (const auto& [guid, mod] : registry::archive_content_creators(*text, generation, sf ? "shroudforge" : "kiln-eml")) {
+            KilnContentHash hash{};
+            if (guid_parse(guid, reinterpret_cast<uint8_t*>(&hash))) assets->texture_source({mod.data(), mod.size()}, &hash);
+        }
+    } catch (...) {  // the renderer still counts the unnamed content
+    }
+}
+
 // The room left for creatures (gamedata_creature_room.cpp): the new templates and action sequences this start's other loaders
 // wrote into the game's data. kiln-eml (in kiln mode too) and Kiln's hosted ShroudForge keep a journal of their pass; the
 // player's own installed ShroudForge and other loaders keep none, and then what they added is not known.

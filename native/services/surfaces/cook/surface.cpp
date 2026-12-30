@@ -366,8 +366,8 @@ private:
         const std::string k = hash_key(c.content);
         if (!game_hashes_.count(k)) job_new_.insert(k);
         const std::string what = job_->mod + ":" + job_->block + " " + kPartJson[r] + " " + kMapJson[m];
-        job_blobs_.push_back({c.content, c.chain.data, what});
-        job_blobs_.push_back({c.tail, Bytes(c.chain.data.begin() + static_cast<std::ptrdiff_t>(c.chain.tail_start), c.chain.data.end()), what + " mip tail"});
+        job_blobs_.push_back({c.content, c.chain.data, what, job_->mod});
+        job_blobs_.push_back({c.tail, Bytes(c.chain.data.begin() + static_cast<std::ptrdiff_t>(c.chain.tail_start), c.chain.data.end()), what + " mip tail", {}});
         last_blocks_[k] = Bytes(c.chain.data.end() - kvb::format_block_bytes(kMapFormat[m]), c.chain.data.end());
         if (m == kAlbedo) thumbs_[k] = std::max(img.w, img.h) > 128 ? kvb::resize_image(img, std::max(1u, img.w * 128 / std::max(img.w, img.h)), std::max(1u, img.h * 128 / std::max(img.w, img.h))) : img;
         return &cooked_.emplace(key, std::move(c)).first->second;

@@ -153,7 +153,7 @@ constexpr const char* kDefaultSurface = "StoneRough";  // what a new material wi
 struct ServedBlob {
     ContentHash hash;
     Bytes data;
-    std::string what;
+    std::string what, mod;
 };
 struct JobReport {
     std::string mod, block;

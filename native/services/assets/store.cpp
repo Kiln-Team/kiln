@@ -471,7 +471,7 @@ struct BlobItem {
     // along when removed; and what Kiln says and knows about the game's reads of it.
     HashK alias_of{};
     SoundNote* note = nullptr;
-    std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for store_memory_json only
+    std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for memory and texture diagnostics
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -521,6 +521,7 @@ std::map<KilnOwner, std::string> g_vfx_owner_mods;
 std::unordered_map<Key, KilnOwner, KeyHash> g_pinned;
 std::unordered_map<Key, std::vector<size_t>, KeyHash> g_item_at;  // g_items indices by key
 std::vector<BlobItem> g_blobs;
+std::unordered_map<HashK, std::string, HashKHash> g_texture_sources;  // for the boot texture count, never served
 std::vector<IconItem> g_iconv;
 std::vector<RefItem> g_refs;
 uint64_t g_next_ref = 0;
@@ -2954,6 +2955,49 @@ std::string store_status_json() {
     std::snprintf(b, sizeof b, "\"resources\":%zu,\"resourcesNew\":%zu,\"resourcesOverride\":%zu,\"blobs\":%zu,\"icons\":%zu",
                   g_items.size(), new_res, over_res, g_blobs.size(), g_iconv.size());
     return std::string(b) + "," + catalog_status_json() + "," + carry_status_json();
+}
+
+void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash) {
+    if (!hash || !hash->size || !mod.len || !mod.ptr) return;
+    try {
+        HashK key;
+        std::memcpy(&key, hash, sizeof key);
+        const std::lock_guard lock(g_mu);
+        g_texture_sources.try_emplace(key, mod.ptr, mod.len);
+    } catch (...) {  // a missing name costs only its attribution
+    }
+}
+
+ShapeSources store_shape_sources() {
+    struct Source {
+        KilnOwner owner;
+        std::string mod;
+        HashK hash;
+        const uint8_t* resource;
+        size_t size;
+    };
+    std::vector<Source> entries;
+    ShapeSources out;
+    {
+        const std::lock_guard lock(g_mu);
+        out.blobs.swap(g_texture_sources);  // one renderer boot, free these names after its log line
+        entries.reserve(g_blobs.size() + g_items.size());
+        for (const auto& b : g_blobs)
+            if (!b.is_override || !b.for_mod.empty()) entries.push_back({b.owner, b.for_mod.empty() ? b.ctx.mod : b.for_mod, b.hash, nullptr, 0});
+        // A composed table still contains the game's own textures. Only attribute its new blobs.
+        for (const auto& r : g_items)
+            if (!r.over && !r.skipped && r.bound && r.size && r.bytes)
+                entries.push_back({r.owner, r.mod.empty() ? r.ctx.mod : r.mod, {}, r.bytes, r.size});
+    }
+    std::map<KilnOwner, std::string> names;
+    for (const auto& e : entries) {
+        if (e.mod.empty() && !names.count(e.owner)) names[e.owner] = owner_mod(e.owner);
+        const auto& who = e.mod.empty() ? names.at(e.owner) : e.mod;
+        if (who.empty()) continue;  // no mod named for a Kiln service: do not charge it for stock descriptors
+        if (e.resource) out.resources.emplace(reinterpret_cast<uintptr_t>(e.resource), ShapeSources::Span{e.size, who});
+        else out.blobs.emplace(e.hash, who);
+    }
+    return out;
 }
 
 void store_blob_for(KilnOwner owner, std::string_view mod, const KilnContentHash& hash) {
