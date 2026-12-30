@@ -386,6 +386,34 @@ fn store(path: &Path, old: &str, out: &str) -> Result<()> {
     crate::util::write_atomic(path, out.as_bytes())
 }
 
+/// The sections of the game's own `dinput8-chain.ini` that Kiln's proxy reads, besides the lines before any section: the
+/// shared `[Chain]`, Kiln's own `[Kiln]`, and `[EMF]`, the DLLs EMF 0.5's installer renamed (Kiln hosts EMF mods in place
+/// of EMF's own loader, so nothing else would start them). The same list as native/proxy/dinput8.cpp load_chain.
+pub(crate) fn shared_section(section: Option<&str>) -> bool {
+    section.is_none_or(|s| matches!(s, "chain" | "kiln" | "emf"))
+}
+
+/// Whether a line Kiln's proxy reads in the game's `dinput8-chain.ini` names `dll` (a file next to the game).
+pub(crate) fn has_shared_entry(game: &Path, dll: &str) -> bool {
+    names_in(game, dll, shared_section)
+}
+
+/// The same for ShroudForge's loader, which reads `[Chain]`, its own `[ShroudForge]` and the lines before any section.
+pub(crate) fn shroudforge_reads_entry(game: &Path, dll: &str) -> bool {
+    names_in(game, dll, |section| section.is_none_or(|s| matches!(s, "chain" | "shroudforge")))
+}
+
+fn names_in(game: &Path, dll: &str, read: fn(Option<&str>) -> bool) -> bool {
+    read_text(&game.join(crate::paths::game::EMF_CHAIN)).is_ok_and(|text| lines(&text).iter().any(|line| matches!(line,
+        IniLine::Text(section, line) if read(section.as_deref()) && names(line, dll))))
+}
+
+/// The entry `line` names the file `dll` next to the game.
+fn names(line: &str, dll: &str) -> bool {
+    let value = shared_chain_value(line).replace('\\', "/");
+    value.trim_start_matches("./").eq_ignore_ascii_case(dll)
+}
+
 /// Shared loader displacement uses [Kiln], not the private profile/mod list.
 /// Keep every other section, the file encoding and its existing line endings.
 pub(crate) fn check_shared_entry(game: &Path, dll: &str) -> Result<()> {
@@ -395,7 +423,7 @@ pub(crate) fn check_shared_entry(game: &Path, dll: &str) -> Result<()> {
         return Err(crate::Error::new(crate::ErrorCode::Refused, "dinput8-chain.ini is over the shared chain size limit"));
     }
     let count = lines(&text).iter().filter(|line| match line {
-        IniLine::Text(section, line) => section.as_deref().is_none_or(|s| s == "chain" || s == "kiln")
+        IniLine::Text(section, line) => shared_section(section.as_deref())
             && shared_chain_value(line).to_ascii_lowercase().ends_with(".dll"),
         _ => false,
     }).count();
@@ -413,24 +441,31 @@ fn edit_shared_entry(game: &Path, dll: &str, add: bool) -> Result<()> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(error) => return Err(crate::util::io_at(&path, "reading")(error)),
         };
-        if add { check_shared_entry(game, dll)?; }
         let text = decode(&bytes);
         let nl = eol(&text);
-        let mut own = false;
+        // `[Kiln]`'s header at this place in `out`, while nothing of that section is kept: it goes with its last entry
+        let mut empty_own: Option<usize> = None;
+        let mut section: Option<String> = None;
         let mut out = String::new();
         let mut found = false;
         for raw in text.split_inclusive('\n') {
-            let line = raw.trim();
+            let line = raw.trim().trim_start_matches('\u{feff}');
             if line.starts_with('[') && line.ends_with(']') {
-                own = line[1..line.len() - 1].trim().eq_ignore_ascii_case("Kiln");
-            }
-            if own && !is_comment(line) && shared_chain_value(line).replace('\\', "/").eq_ignore_ascii_case(dll) {
+                if let Some(at) = empty_own.take().filter(|_| found && !add) { out.truncate(at); }
+                let name = line[1..line.len() - 1].trim().to_ascii_lowercase();
+                empty_own = (name == "kiln").then_some(out.len());
+                section = Some(name);
+            } else if shared_section(section.as_deref()) && !is_comment(line) && names(line, dll) {
                 found = true;
                 if !add { continue; }
+            } else if !line.is_empty() {
+                empty_own = None;
             }
             out.push_str(raw);
         }
+        if let Some(at) = empty_own.filter(|_| found && !add) { out.truncate(at); }
         if add && !found {
+            check_shared_entry(game, dll)?;
             if !out.is_empty() && !out.ends_with('\n') { out.push_str(nl); }
             out.push_str(&format!("[Kiln]{nl}{dll}{nl}"));
         }
@@ -439,7 +474,7 @@ fn edit_shared_entry(game: &Path, dll: &str, add: bool) -> Result<()> {
             b"\xff\xfe".iter().copied().chain(out.encode_utf16().flat_map(u16::to_le_bytes)).collect()
         } else if bytes.starts_with(b"\xef\xbb\xbf") {
             [b"\xef\xbb\xbf".as_slice(), out.as_bytes()].concat()
-        } else if std::str::from_utf8(&bytes).is_ok() { out.into_bytes() }
+        } else if std::str::from_utf8(&bytes).is_ok() { out.clone().into_bytes() }
         else {
             out.chars().map(|c| {
                 if (c as u32) < 128 || (160..=255).contains(&(c as u32)) { return Ok(c as u8); }
@@ -450,11 +485,18 @@ fn edit_shared_entry(game: &Path, dll: &str, add: bool) -> Result<()> {
         if encoded.len() > MAX_BYTES && encoded.len() > bytes.len() {
             return Err(crate::Error::new(crate::ErrorCode::Refused, "Shared chain file exceeds its byte limit"));
         }
+        // nothing left in it: the file was made for this entry
+        if !add && out.trim_matches(['\u{feff}', '\r', '\n', ' ', '\t']).is_empty() {
+            return std::fs::remove_file(&path).map_err(crate::util::io_at(&path, "removing"));
+        }
         crate::util::write_atomic(&path, &encoded)
     })
 }
 
+/// Names `dll` in `[Kiln]` of the game's `dinput8-chain.ini`, unless a line Kiln's proxy reads names it already.
 pub(crate) fn add_shared_entry(game: &Path, dll: &str) -> Result<()> { edit_shared_entry(game, dll, true) }
+/// Takes `dll` out of every section Kiln's proxy reads: ShroudForge's own updater writes its line into `[Chain]`, and while
+/// one is left it keeps its loader under the chained name.
 pub(crate) fn remove_shared_entry(game: &Path, dll: &str) -> Result<()> { edit_shared_entry(game, dll, false) }
 
 fn write_section(path: &Path, section: &str, edit: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<()> {
@@ -905,9 +947,48 @@ mod tests {
             let written = std::fs::read(&path).unwrap();
             assert!(written.starts_with(&original));
             assert!(decode(&written).ends_with("[Kiln]\r\nshroudforge-loader.dll\r\n"));
+            add_shared_entry(game.path(), "shroudforge-loader.dll").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), written, "named once");
             remove_shared_entry(game.path(), "shroudforge-loader.dll").unwrap();
-            assert!(decode(&std::fs::read(path).unwrap()).starts_with(text));
+            assert_eq!(std::fs::read(path).unwrap(), original, "the file is as it was");
         }
+    }
+
+    /// kiln#517: ShroudForge's updater writes its own line into [Chain]; EMF 0.5's installer wrote [EMF].
+    #[test]
+    fn a_shared_entry_counts_and_goes_in_every_section_the_proxy_reads() {
+        let game = crate::library::TempDir::new(&std::env::temp_dir(), "shared-sections").unwrap();
+        let path = game.path().join("dinput8-chain.ini");
+        let dll = "shroudforge-loader.dll";
+        assert!(!has_shared_entry(game.path(), dll));
+        remove_shared_entry(game.path(), dll).unwrap();
+        assert!(!path.exists(), "nothing to take out writes nothing");
+        for own in ["[Chain]\nshroudforge-loader.dll\n", "[EMF]\n\"ShroudForge-Loader.dll\" ; ours\n", ".\\shroudforge-loader.dll\n",
+            "[Kiln]\nloader = shroudforge-loader.dll\n"] {
+            std::fs::write(&path, format!("{own}[Chain]\nmod.dll\n")).unwrap();
+            assert!(has_shared_entry(game.path(), dll), "{own:?}");
+            add_shared_entry(game.path(), dll).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{own}[Chain]\nmod.dll\n"), "named already");
+            remove_shared_entry(game.path(), dll).unwrap();
+            assert!(!has_shared_entry(game.path(), dll), "{own:?}");
+            assert!(has_shared_entry(game.path(), "mod.dll"), "{own:?}");
+        }
+        // another tool's section, a comment and another folder's file are not this entry
+        for other in ["[ShroudForge]\nshroudforge-loader.dll\n", "[Chain]\n; shroudforge-loader.dll\n", "[Chain]\nx\\shroudforge-loader.dll\n"] {
+            std::fs::write(&path, other).unwrap();
+            assert!(!has_shared_entry(game.path(), dll), "{other:?}");
+            remove_shared_entry(game.path(), dll).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
+        }
+        // the file Kiln made for its entry goes with it; a [Kiln] section with more in it stays
+        std::fs::remove_file(&path).unwrap();
+        add_shared_entry(game.path(), dll).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("[Kiln]{0}{dll}{0}", eol("")));
+        remove_shared_entry(game.path(), dll).unwrap();
+        assert!(!path.exists());
+        std::fs::write(&path, "[Kiln]\nshroudforge-loader.dll\nmod.dll\n[Other]\nx = 1\n").unwrap();
+        remove_shared_entry(game.path(), dll).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[Kiln]\nmod.dll\n[Other]\nx = 1\n");
     }
 
     #[test]

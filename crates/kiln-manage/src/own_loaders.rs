@@ -139,7 +139,7 @@ fn profile_chained(game_dir: &Path) -> Vec<PathBuf> {
     }).collect()
 }
 
-/// `dinput8-chain.ini` `[Chain]` and `[Kiln]` entries and the lines before any section, read as the proxy reads them
+/// `dinput8-chain.ini` `[Chain]`, `[Kiln]` and `[EMF]` entries and the lines before any section, read as the proxy reads them
 /// (relative to the game folder, EMF's rule; `chain::shared_chain_value`).
 fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
     let p = game_dir.join(crate::paths::game::EMF_CHAIN);
@@ -149,7 +149,7 @@ fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
     let mut out = Vec::new();
     for line in crate::chain::lines(&text) {
         let crate::chain::IniLine::Text(section, text) = line else { continue };
-        if section.is_some_and(|s| s != "chain" && s != "kiln") { continue; }
+        if !crate::chain::shared_section(section.as_deref()) { continue; }
         let value = crate::chain::shared_chain_value(text);
         if !value.to_ascii_lowercase().ends_with(".dll") { continue; }
         let (path, relative) = crate::chain::game_path(value);
@@ -159,6 +159,12 @@ fn emf_chained(game_dir: &Path) -> Vec<(String, PathBuf)> {
         out.push((path.replace('\\', "/"), host));
     }
     out
+}
+
+/// Kiln's proxy refuses every ShroudForge file in a chain list but the loader made for it (kiln#517): an older one named
+/// there runs nothing.
+fn starts_chained(class: &crate::pe::ProxyClass) -> bool {
+    class.kind != ProxyKind::ShroudForge || class.chainable
 }
 
 /// The DLLs Kiln's proxy loads from the chain lists whatever the profile says: the `[chain]` lines of `kiln/chain.ini` and
@@ -267,7 +273,7 @@ fn find_routed_with_env(game_dir: &Path, profile: Option<&ProfileView>, route: &
     for (file, host) in chained(game_dir) {
         if let Ok(c) = crate::pe::classify_proxy(&host) {
             if is_addon(c.kind, &host) { addon = true; continue; }
-            add(c.kind, file, Via::Chain);
+            if starts_chained(&c) { add(c.kind, file, Via::Chain); }
         }
     }
     addon = addon || profile_chained(game_dir).iter().any(|host| crate::engines::shroudlink_addon_at(host));
@@ -275,7 +281,7 @@ fn find_routed_with_env(game_dir: &Path, profile: Option<&ProfileView>, route: &
         add(ProxyKind::Shroudlink, crate::engines::SHROUDLINK_CORE.into(), Via::Proxy);
     }
     for (file, host) in emf_chained(game_dir) {
-        if let Ok(c) = crate::pe::classify_proxy(&host) { add(c.kind, file, Via::EmfChain); }
+        if let Ok(c) = crate::pe::classify_proxy(&host) && starts_chained(&c) { add(c.kind, file, Via::EmfChain); }
     }
     // Enshrouded ModLoader 0.6.15+ as a Kiln native mod (its installer: kiln/native/enshrouded-modloader/modloader.dll):
     // a native drop-in folder the profile reads (no profile: every drop-in folder), or a switched-on native entry of the
@@ -415,7 +421,7 @@ pub(crate) fn interpreter_blocker(game_dir: &Path) -> Option<crate::sfi_routing:
         return Some(OwnLoader::ShroudForge(s.name));
     }
     chained(game_dir).into_iter().chain(emf_chained(game_dir))
-        .find(|(_, host)| crate::pe::classify_proxy(host).is_ok_and(|c| c.kind == ProxyKind::ShroudForge))
+        .find(|(_, host)| crate::pe::classify_proxy(host).is_ok_and(|c| c.chainable))
         .map(|(file, _)| OwnLoader::ShroudForge(file))
 }
 
@@ -986,7 +992,7 @@ mod tests {
         std::fs::write(g.join("dinput8-chain.ini"), "[Chain]\nemf\\emf-loader.dll\n..\\x.dll\n").unwrap();
         assert!(of_kind(&find(&g, None), ModKind::Emf).is_none(), "Kiln never hands EMF mods to its loader");
         // the shared spec's forms, as the proxy reads them: a quoted name, a comment after it, a line before any section
-        for ini in ["[Chain]\n\"emf\\emf-loader.dll\"\n", "[Kiln]\nemf\\emf-loader.dll ; legacy name\n", "emf/emf-loader.dll\t# EMF\n"] {
+        for ini in ["[Chain]\n\"emf\\emf-loader.dll\"\n", "[EMF]\nemf\\emf-loader.dll ; EMF\n", "[Kiln]\nemf\\emf-loader.dll\n", "emf/emf-loader.dll\t# EMF\n"] {
             std::fs::write(g.join("dinput8-chain.ini"), ini).unwrap();
             let emf = of_kind(&find(&g, None), ModKind::Emf).cloned();
             assert!(emf.is_none(), "{ini:?}");

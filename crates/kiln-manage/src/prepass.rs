@@ -443,6 +443,10 @@ pub fn plan_with_free_space(install: &GameInstall, free_bytes: Option<u64>) -> P
     if let Some(why) = kiln_json_skips_hosted_sf(game_dir) {
         return Plan::Skip(why);
     }
+    // ShroudForge's one-file loader (1.8.6, 1.9.0) starts on every system: dinput8.dll itself, or chained by Kiln's.
+    if crate::shroudforge::own_loader_starts(game_dir) {
+        return Plan::Skip("ShroudForge's own loader starts with the game".into());
+    }
     // On Windows installs, a standalone ShroudForge dbghelp.dll self-hosts instead of Kiln's bundled runtime.
     if install.platform == Platform::Windows
         && crate::pe::classify_proxy(&game_dir.join("dbghelp.dll"))

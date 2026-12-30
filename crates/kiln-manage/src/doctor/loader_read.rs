@@ -15,9 +15,9 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::Instant;
 
-/// The largest DLL read to tell what it is: over three times the largest loader known (EML's own `dbghelp.dll`,
-/// 20,614,895 bytes on 2026-12-22; ShroudForge's, 10.7 MB), and what Kiln reads elsewhere to tell what a DLL is
-/// ([`crate::found::MAX_DLL`]). It was 8 MiB before 0.2.0-dev.33.28, which left both of those loaders out unnoticed.
+/// The largest DLL read to tell what it is: above the largest loader known (the one-file `dinput8.dll` of ShroudForge
+/// 1.8.6 and 1.9.0, up to 45 MB in December 2026; EML's own `dbghelp.dll`, 20.6 MB), and what Kiln reads elsewhere to
+/// tell what a DLL is ([`crate::found::MAX_DLL`]). It was 8 MiB before 0.2.0-dev.33.28, which left both of those loaders out unnoticed.
 pub(super) const MAX_LOADER_DLL: u64 = crate::found::MAX_DLL;
 
 /// Read at a time.
