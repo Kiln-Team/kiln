@@ -5231,8 +5231,8 @@
     "switchSf": "Remplacer ShroudForge",
     "sfText": "Kiln reprend son dinput8.dll (gardé dans les copies de secours, remis en place à la désinstallation). Les dbghelp.dll, winmm.dll et le dossier de ShroudForge restent où ils sont.",
     "sfReplacedTitle": "ShroudForge a remplacé le dinput8.dll de Kiln",
-    "sfReplacedBeside": "Kiln et ses mods ne démarrent plus. « Réparer » remet Kiln en place, et ce ShroudForge continue d'exécuter ses mods à côté de Kiln.",
-    "sfReplacedOld": "Kiln et ses mods ne démarrent plus. Cette version de ShroudForge ne peut pas fonctionner à côté de Kiln : « Réparer » déplace son dinput8.dll vers {folder} et remet Kiln en place, et Kiln exécute les mods ShroudForge.",
+    "sfReplacedBeside": "Kiln et ses mods ne démarrent plus. « Réparer » remet Kiln en place, et ce ShroudForge continue d'exécuter ses mods à côté de Kiln.",
+    "sfReplacedOld": "Kiln et ses mods ne démarrent plus. Cette version de ShroudForge ne peut pas fonctionner à côté de Kiln : « Réparer » déplace son dinput8.dll vers {folder} et remet Kiln en place, et Kiln exécute les mods ShroudForge.",
     "sfBeside": "Ce ShroudForge peut fonctionner à côté de Kiln. Une fois Kiln installé, il continue d'exécuter ses propres mods.",
     "changed": "Modifié",
     "changedText": {
@@ -10740,11 +10740,11 @@
         },
         "sfBeside": {
           "title": "ShroudForge a remplacé le dinput8.dll de Kiln",
-          "text": "Kiln et ses mods ne démarrent plus. « Réparer » sur la page Runtime remet Kiln en place, et ce ShroudForge continue d'exécuter ses mods à côté de Kiln."
+          "text": "Kiln et ses mods ne démarrent plus. « Réparer » sur la page Runtime remet Kiln en place, et ce ShroudForge continue d'exécuter ses mods à côté de Kiln."
         },
         "sfOld": {
           "title": "ShroudForge a remplacé le dinput8.dll de Kiln",
-          "text": "Kiln et ses mods ne démarrent plus. Cette version de ShroudForge ne peut pas fonctionner à côté de Kiln : « Réparer » sur la page Runtime déplace son dinput8.dll vers kiln/backups/ et remet Kiln en place, et Kiln exécute les mods ShroudForge."
+          "text": "Kiln et ses mods ne démarrent plus. Cette version de ShroudForge ne peut pas fonctionner à côté de Kiln : « Réparer » sur la page Runtime déplace son dinput8.dll vers kiln/backups/ et remet Kiln en place, et Kiln exécute les mods ShroudForge."
         },
         "missing": {
           "title": "Certains fichiers de Kiln sont absents",

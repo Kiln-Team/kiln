@@ -225,7 +225,7 @@ fn applied(g: &GameInstall, version: &str, receipt: &InstallReceipt, p: &mut dyn
             receipt.runtime.components.join(", ")
         )));
     }
-    let wrong = install::modified_files(&g.path, &on_disk);
+    let wrong = install::changed_files(&g.path, &on_disk);
     if !wrong.is_empty() {
         return Err(Error::new(ErrorCode::HashMismatch, format!(
             "Kiln {version} is not fully in the game folder: {} file(s) differ from the install, e.g. {}",
@@ -508,5 +508,61 @@ mod tests {
         assert_eq!(e.code, ErrorCode::Canceled, "{e:?}");
         drop(held);
         refuse_game_busy(&d, &g, &|| false).unwrap();
+    }
+
+    #[test]
+    fn check_applied_accepts_shroudforge_starting_kiln_and_refuses_replacement() {
+        let (_t, _d, g) = kiln_game("sf-applied");
+        let kiln_proxy = kiln_manage::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 1.0.2\0");
+        let sf = kiln_manage::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0");
+        let core = b"kiln core bytes";
+        std::fs::write(g.path.join("kiln/kiln-core.dll"), core).unwrap();
+        let receipt = InstallReceipt {
+            format: 1,
+            install_id: g.id.clone(),
+            installed: "2026-12-30T00:00:00Z".into(),
+            updated: None,
+            installer: None,
+            runtime: kiln_manage::install::ReceiptRuntime {
+                version: "1.0.2".into(),
+                sha256: None,
+                components: vec!["core".into()],
+                deselected: None,
+            },
+            side: RunSide::Client,
+            platform: None,
+            game: None,
+            files: vec![
+                kiln_manage::install::ReceiptFile {
+                    path: "dinput8.dll".into(),
+                    sha256: kiln_manage::hash::sha256_hex(&kiln_proxy),
+                    size: Some(kiln_proxy.len() as u64),
+                    component: Some("core".into()),
+                    config: false,
+                },
+                kiln_manage::install::ReceiptFile {
+                    path: "kiln/kiln-core.dll".into(),
+                    sha256: kiln_manage::hash::sha256_hex(core),
+                    size: Some(core.len() as u64),
+                    component: Some("core".into()),
+                    config: false,
+                },
+            ],
+            replaced: vec![],
+            emf_content: None,
+        };
+        kiln_manage::util::write_json_atomic(&g.path.join("kiln/.install.json"), &receipt).unwrap();
+        let p = &mut kiln_manage::task::NoProgress;
+
+        // ShroudForge replaced dinput8.dll without starting Kiln -> check_applied fails as halfInstalled
+        std::fs::write(g.path.join("dinput8.dll"), &sf).unwrap();
+        let e = check_applied(&g, "1.0.2", &receipt, p).unwrap_err();
+        assert_eq!(e.code, ErrorCode::HashMismatch);
+        assert_eq!(e.detail.as_ref().map(|d| d["halfInstalled"].clone()), Some(true.into()), "{e:?}");
+
+        // ShroudForge starts Kiln's kiln-loader.dll -> check_applied accepts it (e.g. after a GreenEye-only repair)
+        std::fs::write(g.path.join(kiln_manage::shroudforge::CHAINED_KILN), &kiln_proxy).unwrap();
+        std::fs::write(g.path.join(kiln_manage::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
+        check_applied(&g, "1.0.2", &receipt, p).unwrap();
     }
 }

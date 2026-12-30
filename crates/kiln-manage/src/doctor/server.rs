@@ -299,10 +299,20 @@ fn server_receipt(dir: &Path) -> Result<Option<crate::install::InstallReceipt>> 
 /// a vanilla server. An unreadable receipt or a link cannot be taken as "nothing to copy".
 fn kiln_beside_program(dir: &Path) -> Result<Vec<(String, String, u64)>> {
     let Some(receipt) = server_receipt(dir)? else { return Ok(Vec::new()) };
+    let sf_starts_kiln = crate::shroudforge::starts_kiln(dir);
     let mut out = Vec::new();
     for f in receipt.files {
-        let rel = f.path.replace('\\', "/");
+        let mut rel = f.path.replace('\\', "/");
         if rel.to_ascii_lowercase().starts_with("kiln/") { continue; }
+        if rel.eq_ignore_ascii_case(crate::install::PROXY) {
+            if sf_starts_kiln {
+                // dinput8.dll belongs to ShroudForge; Kiln's own proxy lies beside it as kiln-loader.dll
+                rel = crate::shroudforge::CHAINED_KILN.to_string();
+            } else if crate::pe::classify_proxy(&dir.join(&rel)).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge) {
+                // ShroudForge replaced dinput8.dll without starting Kiln: never back up ShroudForge's file as Kiln's
+                continue;
+            }
+        }
         let from = rel_join(dir, &rel).ok_or_else(changed)?;
         crate::engine_mods::refuse_symlink_path(dir, &from)?;
         match std::fs::symlink_metadata(&from) {
@@ -514,7 +524,11 @@ pub fn repair(
         }
     }
     // only what this run took away or replaced counts (a Kiln that was incomplete before is not this repair's doing)
-    let mut kiln_files: Vec<String> = kiln_missing(dir).into_iter().filter(|p| !kiln_before.contains(p)).collect();
+    let kept_chained_kiln = rec.files.iter().any(|m| m.from.eq_ignore_ascii_case(crate::shroudforge::CHAINED_KILN));
+    let mut kiln_files: Vec<String> = kiln_missing(dir)
+        .into_iter()
+        .filter(|p| !kiln_before.contains(p) && !(kept_chained_kiln && p.eq_ignore_ascii_case(crate::install::PROXY)))
+        .collect();
     for m in &rec.files {
         let same = rel_join(dir, &m.from).and_then(|p| crate::hash::sha256_file(&p).ok()).is_some_and(|(sha, size)| sha == m.sha256 && size == m.size);
         if !same && !kiln_files.iter().any(|f| f.eq_ignore_ascii_case(&m.from)) {
@@ -589,12 +603,23 @@ fn keep(dirs: &DataDirs, id: &str, record: &str, dir: &Path, kept: &[String]) ->
 /// Files of Kiln's install in the server (its receipt, config files aside) that are not there.
 fn kiln_missing(dir: &Path) -> Vec<String> {
     let Ok(Some(receipt)) = server_receipt(dir) else { return Vec::new() };
+    let sf_starts_kiln = crate::shroudforge::starts_kiln(dir);
     receipt
         .files
         .iter()
         .filter(|f| !f.config)
         .map(|f| f.path.replace('\\', "/"))
-        .filter(|p| rel_join(dir, p).is_some_and(|p| std::fs::symlink_metadata(p).is_err()))
+        .filter(|p| {
+            if p.eq_ignore_ascii_case(crate::install::PROXY) {
+                if sf_starts_kiln {
+                    return false;
+                }
+                if crate::pe::classify_proxy(&dir.join(p)).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge) {
+                    return true;
+                }
+            }
+            rel_join(dir, p).is_some_and(|p| std::fs::symlink_metadata(p).is_err())
+        })
         .collect()
 }
 

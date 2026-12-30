@@ -3487,3 +3487,128 @@ fn uninstall_says_when_shroudforge_may_not_start_any_more() {
     assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"[Chain]\r\nshroudforge-loader.dll\r\n");
     assert!(report.warnings.iter().any(|w| w.contains("ShroudForge may not start")), "{report:?}");
 }
+
+/// 1.0 half-installed state (`kiln/.install.changing`) beside ShroudForge 1.8.6+: Repair puts Kiln whole, keeps
+/// ShroudForge beside it, clears the half-installed mark, and never treats ShroudForge's file as a changed Kiln file.
+#[test]
+fn half_installed_update_with_shroudforge_beside_repairs_and_clears_mark() {
+    for layout in ["beside", "over-proxy", "starts-kiln"] {
+        let t = tmp(&format!("sf-half-repair-{layout}"));
+        let dirs = DataDirs::at(t.0.join("data"));
+        let game = t.0.join("Enshrouded");
+        put(&game, "enshrouded.exe", b"MZ");
+        let a = bundle::create(&stage(&t.0, "a", false), &t.0.join("out-a"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+        let b = bundle::create(&stage(&t.0, "b", false), &t.0.join("out-b"), &opts(1_793_880_000, "bbbbbbb")).unwrap();
+        let inst = client(&game);
+        let loader = sf_loader("1.9.0");
+        put(&game, "dinput8.dll", &loader);
+        sf_manifest(&game, "1.9.0", &loader);
+        install::install(&dirs, &inst, &a, &InstallOptions::default(), &mut NoProgress).unwrap();
+
+        match layout {
+            "beside" => {}
+            "over-proxy" => put(&game, "dinput8.dll", &loader),
+            "starts-kiln" => {
+                std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
+                std::fs::remove_file(game.join("shroudforge-loader.dll")).unwrap();
+                put(&game, "dinput8.dll", &loader);
+                put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
+            }
+            _ => unreachable!(),
+        }
+        // Simulate an interrupted update that could not put kiln-core.dll back
+        stopped::half_update(&dirs, &inst, &b);
+        std::fs::remove_dir_all(game.join("kiln/kiln-core.dll")).unwrap();
+        if layout == "starts-kiln" {
+            // Rollback restored ShroudForge + kiln-loader.dll; kiln-core.dll failed to roll back
+            let st = install::status(&dirs, &inst).unwrap();
+            assert!(st.half_installed && st.shroudforge_starts_kiln, "{layout}: {st:?}");
+            assert!(!st.modified.contains(&"dinput8.dll".to_string()), "{layout}: SF file must not count as Kiln's: {:?}", st.modified);
+            assert!(st.repair_blocked.is_none(), "{layout}: {:?}", st.repair_blocked);
+        } else {
+            assert!(install::status(&dirs, &inst).unwrap().half_installed, "{layout}");
+        }
+        stopped::refused(&dirs, &inst);
+
+        let (_, report) = install::install_report(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+        assert!(!report.changed_backed_up.contains(&"dinput8.dll".to_string()), "{layout}: {report:?}");
+        assert!(install::half_refusal(&game).is_none(), "{layout}: half mark cleared");
+        assert_eq!(kiln_manage::pe::classify_proxy(&game.join("dinput8.dll")).unwrap().kind, kiln_manage::pe::ProxyKind::Kiln);
+        assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), loader);
+        assert!(!game.join("kiln-loader.dll").exists());
+        assert_eq!(std::fs::read(game.join("kiln/kiln-core.dll")).unwrap(), b"core b");
+    }
+}
+
+/// Uninstalling a half-installed Kiln beside ShroudForge clears `kiln/.install.changing` and puts ShroudForge back as
+/// `dinput8.dll` (including when ShroudForge was installed after Kiln and a stopped update left newer Kiln bytes at
+/// `dinput8.dll`, or when ShroudForge starts `kiln-loader.dll` and must not count as a changed Kiln file).
+#[test]
+fn uninstall_half_installed_kiln_with_shroudforge_clears_mark_and_restores_shroudforge() {
+    // (a) ShroudForge installed after Kiln + stopped update left a different Kiln proxy at dinput8.dll + corrupt mark
+    {
+        let t = tmp("sf-half-uninstall-after");
+        let (dirs, game, inst, a) = sf_game(&t);
+        go(&dirs, &inst, &a);
+        let loader = sf_loader("1.9.0");
+        put(&game, "shroudforge-loader.dll", &loader);
+        put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+        sf_manifest(&game, "1.9.0", &loader);
+        // Newer Kiln proxy bytes left by a stopped update, plus an unreadable half-installed mark
+        let newer_kiln = build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 0.2.0-dev+newer\0");
+        put(&game, "dinput8.dll", &newer_kiln);
+        put(&game, "kiln/.install.changing", b"not json");
+        assert!(install::half_refusal(&game).is_some());
+
+        let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+        assert!(install::half_refusal(&game).is_none(), "uninstall must clear the half-installed mark");
+        assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader);
+        assert!(!game.join("shroudforge-loader.dll").exists());
+        assert!(!game.join("dinput8-chain.ini").exists());
+        assert!(!report.kept.contains(&"dinput8.dll".to_string()), "{report:?}");
+        assert!(in_backups(&game, "dinput8.dll").contains(&newer_kiln));
+    }
+    // (b) ShroudForge starts kiln-loader.dll + half-installed mark: ShroudForge stays at dinput8.dll, never counted in kept
+    {
+        let t = tmp("sf-half-uninstall-first");
+        let (dirs, game, inst, a) = sf_game(&t);
+        go(&dirs, &inst, &a);
+        let loader = sf_loader("1.9.0");
+        std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
+        put(&game, "dinput8.dll", &loader);
+        put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
+        sf_manifest(&game, "1.9.0", &loader);
+        put(&game, "kiln/.install.changing", b"not json");
+        assert!(install::half_refusal(&game).is_some());
+
+        let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+        assert!(install::half_refusal(&game).is_none(), "uninstall must clear the half-installed mark");
+        assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader);
+        assert!(!game.join("kiln-loader.dll").exists());
+        assert!(!game.join("dinput8-chain.ini").exists());
+        assert!(!report.kept.contains(&"dinput8.dll".to_string()), "ShroudForge's file must not count as a kept Kiln file: {report:?}");
+    }
+}
+
+/// When ShroudForge starts Kiln and Kiln is half-installed, ShroudForge's file does not count in `modified`, while a
+/// blocked `shroudforge-loader.dll` slot is still surfaced in `repair_blocked`.
+#[test]
+fn half_installed_shroudforge_first_blocks_repair_only_when_slot_is_blocked() {
+    let t = tmp("sf-half-first-slot");
+    let (dirs, game, inst, a) = sf_game(&t);
+    go(&dirs, &inst, &a);
+    let loader = sf_loader("1.9.0");
+    std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
+    put(&game, "dinput8.dll", &loader);
+    put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
+    sf_manifest(&game, "1.9.0", &loader);
+    put(&game, "kiln/.install.changing", b"not json");
+
+    let st = install::status(&dirs, &inst).unwrap();
+    assert!(st.half_installed && st.shroudforge_starts_kiln && st.modified.is_empty() && st.repair_blocked.is_none(), "{st:?}");
+
+    std::fs::create_dir(game.join("shroudforge-loader.dll")).unwrap();
+    let blocked = install::status(&dirs, &inst).unwrap();
+    assert!(blocked.half_installed && blocked.shroudforge_starts_kiln && blocked.modified.is_empty());
+    assert!(blocked.repair_blocked.as_deref().is_some_and(|s| s.contains("shroudforge-loader.dll")), "{blocked:?}");
+}

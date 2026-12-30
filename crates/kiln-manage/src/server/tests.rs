@@ -652,6 +652,15 @@ fn which_server_starts_run_without_kilns_mods() {
     fake_kiln(&dir, true, "ask");
     std::fs::remove_file(dir.join("kiln/kiln-core.dll")).unwrap();
     assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::Vanilla));
+    // ShroudForge replacing dinput8.dll without starting Kiln runs without Kiln's mods; starting kiln-loader.dll does not
+    fake_kiln(&dir, true, "ask");
+    let sf = crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0");
+    let kiln_proxy = crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 1.0.2\0");
+    std::fs::write(dir.join(crate::install::PROXY), &sf).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), Some(WithoutMods::Vanilla), "ShroudForge without kiln-loader.dll");
+    std::fs::write(dir.join(crate::shroudforge::CHAINED_KILN), &kiln_proxy).unwrap();
+    std::fs::write(dir.join(crate::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None, "ShroudForge chaining kiln-loader.dll starts Kiln");
     std::fs::remove_dir_all(root).unwrap();
 }
 

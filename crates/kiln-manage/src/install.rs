@@ -574,6 +574,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
         )),
         _ => None,
     };
+    let half_installed = half_refusal(&install.path).is_some();
     let repair_blocked = collision_block.or_else(|| {
         modified.iter().find_map(|rel| {
             let (path, actual_rel): (PathBuf, String) = if rel == PROXY {
@@ -595,6 +596,21 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
             };
             check().err().map(|e| e.message)
         })
+    }).or_else(|| {
+        // When ShroudForge starts Kiln, dinput8.dll is left out of `modified`, but a repair of a half-installed Kiln
+        // still moves ShroudForge into its chained slot.
+        (half_installed && shroudforge_starts_kiln).then(|| {
+            let check = || -> Result<()> {
+                let (path, actual_rel) = match &proxy_disk {
+                    ProxyOnDisk::Single(p, name) => (p.clone(), name.clone()),
+                    _ => (install.path.join(PROXY), PROXY.to_string()),
+                };
+                refuse_symlinks(&install.path, &actual_rel)?;
+                proxy_chain_slot(&install.path, &crate::pe::classify_proxy(&path)?)?;
+                Ok(())
+            };
+            check().err().map(|e| e.message)
+        }).flatten()
     });
     let side = side_of(install);
     let bundles = receipt.as_ref().and_then(|_| crate::bundle::list(dirs).ok());
@@ -624,7 +640,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let upgrade_available = receipt.as_ref().and_then(|r| newer_bundle(r, side, bundles.as_deref()?));
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
-    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, shroudforge_starts_kiln, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version, half_installed: half_refusal(&install.path).is_some() })
+    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, shroudforge_starts_kiln, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version, half_installed })
 }
 
 /// The newest of `bundles` (newest first, [`crate::bundle::list`]) for `side` that is newer than the runtime of `receipt`:
@@ -2721,6 +2737,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     report.placements.kept_files.extend(files.kept_files);
     if let Some(warning) = report.placements.warning() { progress.report(None, &warning); }
     for kept in &report.placements.kept_files { progress.report(None, kept); }
+    let sf_starts_kiln = crate::shroudforge::starts_kiln(game_dir);
     let total = receipt.files.len().max(1);
     for (i, f) in receipt.files.iter().enumerate() {
         if storage_data(&f.path) {
@@ -2744,7 +2761,12 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
                 report.removed += 1;
                 remove_empty_parents(game_dir, &p);
             }
-            Some(_) => report.kept.push(f.path.clone()),
+            Some(_) => {
+                // ShroudForge's loader starting Kiln's kiln-loader.dll is ShroudForge's file, not a changed Kiln file.
+                if !(f.path == PROXY && sf_starts_kiln) {
+                    report.kept.push(f.path.clone());
+                }
+            }
             None => {}
         }
         progress.report(Some(0.8 * (i + 1) as f32 / total as f32), &format!("removed {}", f.path));
@@ -2769,6 +2791,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
         if occupied(&target)? {
             if file_sha(&target).is_some_and(|(h, _)| h == r.sha256) {
                 // Already the original (e.g. a recovered legacy SF helper): do not replace the same path again.
+                report.kept.retain(|k| k != &r.path);
                 continue;
             }
             if r.path == PROXY && crate::pe::classify_proxy(&target).is_ok_and(|c| c.kind == ProxyKind::Kiln) {
@@ -2835,6 +2858,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     }
     let receipt_path = game_dir.join(crate::paths::game::RECEIPT);
     std::fs::remove_file(&receipt_path).map_err(io_at(&receipt_path, "removing"))?;
+    let _ = std::fs::remove_file(game_dir.join(CHANGING));
     // (a refused kiln-mode activation, as settling left it, goes with Kiln as a deactivation removes it:
     // a reinstall does not start with the planned start refused; nothing fails the uninstall now)
     #[cfg(feature = "sfi-scan")]
@@ -2872,16 +2896,31 @@ fn shroudforge_without_kiln(game_dir: &Path, report: &mut UninstallReport, progr
         progress.report(None, &format!("moved {CHAINED_KILN} to {}", aside.display()));
     }
     let (root, beside) = (game_dir.join(PROXY), game_dir.join(CHAINED_LOADER));
-    if !beside.is_symlink() && crate::pe::is_chainable_shroudforge(&beside) && !occupied(&root)? {
-        std::fs::rename(&beside, &root).map_err(io_at(&root, "restoring"))?;
-        report.restored.push(PROXY.into());
-        progress.report(None, &format!("ShroudForge's {CHAINED_LOADER} is {PROXY} again"));
-    } else if crate::pe::is_chainable_shroudforge(&beside) && !crate::pe::is_chainable_shroudforge(&root) {
-        // another loader has the only name the game loads by itself, and nothing says whether that one reads the shared list
-        let warning = format!("ShroudForge's loader stays {CHAINED_LOADER}, because {PROXY} is another program's file. Without \
-            Kiln, ShroudForge may not start: if it doesn't, repair it with its own installer.");
-        progress.report(None, &warning);
-        report.warnings.push(warning);
+    if !beside.is_symlink() && crate::pe::is_chainable_shroudforge(&beside) {
+        // A leftover Kiln proxy (from a half-installed update or a hand-deployed build when ShroudForge came after
+        // Kiln, so `originals` had no dinput8.dll entry) moves aside so ShroudForge can take dinput8.dll back.
+        if occupied(&root)? && !root.is_symlink() && crate::pe::classify_proxy(&root).is_ok_and(|c| c.kind == ProxyKind::Kiln) {
+            let aside = game_dir.join(crate::paths::game::BACKUPS).join(format!("uninstall-{}-{}", ts_compact(now_unix()), rand_suffix()?)).join(PROXY);
+            if let Some(p) = aside.parent() {
+                std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?;
+            }
+            std::fs::rename(&root, &aside).map_err(io_at(&root, "moving aside"))?;
+            report.kept.retain(|k| k != PROXY);
+            let warning = format!("Moved the changed Kiln {PROXY} to {} so ShroudForge can start without Kiln.", aside.display());
+            progress.report(None, &warning);
+            report.warnings.push(warning);
+        }
+        if !occupied(&root)? {
+            std::fs::rename(&beside, &root).map_err(io_at(&root, "restoring"))?;
+            report.restored.push(PROXY.into());
+            progress.report(None, &format!("ShroudForge's {CHAINED_LOADER} is {PROXY} again"));
+        } else if !crate::pe::is_chainable_shroudforge(&root) {
+            // another loader has the only name the game loads by itself, and nothing says whether that one reads the shared list
+            let warning = format!("ShroudForge's loader stays {CHAINED_LOADER}, because {PROXY} is another program's file. Without \
+                Kiln, ShroudForge may not start: if it doesn't, repair it with its own installer.");
+            progress.report(None, &warning);
+            report.warnings.push(warning);
+        }
     }
     // a line for a loader that is gone (ShroudForge was uninstalled too) as well: with it, a ShroudForge installed later
     // would take that name, which nothing loads without Kiln

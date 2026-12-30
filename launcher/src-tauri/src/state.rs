@@ -182,7 +182,11 @@ const STATUS_MAX_AGE: std::time::Duration = std::time::Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq)]
 struct StatusKey {
     receipt: Option<(std::time::SystemTime, u64)>,
+    changing: Option<(std::time::SystemTime, u64)>,
     proxy: Option<(std::time::SystemTime, u64)>,
+    chained_kiln: Option<(std::time::SystemTime, u64)>,
+    chained_sf: Option<(std::time::SystemTime, u64)>,
+    shared_chain: Option<(std::time::SystemTime, u64)>,
     game: Option<std::time::SystemTime>,
     kiln: Option<std::time::SystemTime>,
     plugins: Option<std::time::SystemTime>,
@@ -199,7 +203,11 @@ impl StatusKey {
             .and_then(|m| Some((m.modified().ok()?, m.len(), m.is_file())));
         StatusKey {
             receipt: file(install.path.join(kiln_manage::paths::game::RECEIPT)),
+            changing: file(install.path.join("kiln/.install.changing")),
             proxy: file(install.path.join(kiln_manage::install::PROXY)),
+            chained_kiln: file(install.path.join(kiln_manage::shroudforge::CHAINED_KILN)),
+            chained_sf: file(install.path.join(kiln_manage::shroudforge::CHAINED_LOADER)),
+            shared_chain: file(install.path.join(kiln_manage::paths::game::EMF_CHAIN)),
             game: dir(install.path.clone()),
             kiln: dir(install.path.join("kiln")),
             plugins: dir(install.path.join("kiln/plugins")),
