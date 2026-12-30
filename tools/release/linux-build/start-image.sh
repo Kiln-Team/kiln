@@ -40,13 +40,9 @@ for part in "${parts[@]}"; do
   if kiln_image_fetch "$full"; then
     continue
   fi
-  had_untrusted=0
-  if kiln_image_require_trust && docker image inspect "$full" >/dev/null 2>&1; then
-    had_untrusted=1
-  fi
   echo "start-image.sh: building $full (first time: a few minutes)" >&2
   args=(--platform linux/amd64 --target "$part" --tag "$full")
-  ((had_untrusted)) && args+=(--no-cache --pull)
+  if kiln_image_require_trust; then args+=(--no-cache --pull); fi
   # no build context: the Dockerfile copies nothing in
   docker build "${args[@]}" - <"$here/start-image.Dockerfile" >&2 9>&-
   kiln_image_store "$full" 9>&-

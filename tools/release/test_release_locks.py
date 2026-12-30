@@ -357,6 +357,23 @@ sys.exit(2)
         p = self.d / "builds.log"
         return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
 
+    def test_release_local_build_always_refreshes_the_base_and_layers(self):
+        for cmd in (("image.sh",), ("start-image.sh", "--part", "desktop")):
+            with self.subTest(cmd=cmd):
+                r = self.run_script(*cmd, PIPE_TRUST="release")
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertTrue({"--no-cache", "--pull"} <= set(self.builds()[-1]["args"]))
+
+    def test_slow_shared_helper_is_optional(self):
+        helper = self.d / "helper"
+        helper.write_text("#!/bin/sh\nexec sleep 2\n")
+        helper.chmod(0o755)
+        began = time.monotonic()
+        r = self.run_script("image.sh", KILN_IMAGE_CACHE_HELPER=str(helper), KILN_IMAGE_TRANSFER_TIMEOUT="0.1")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(1, len(self.builds()))
+
     def test_miss_builds_and_stores_then_hit_fetches_without_build(self):
         r1 = self.run_script("image.sh", KILN_IMAGE_CACHE_DIR=str(self.cache))
         self.assertEqual(0, r1.returncode, r1.stderr)

@@ -32,13 +32,9 @@ if ((rebuild)) || ! have; then
   if ((!rebuild)) && kiln_image_fetch "$tag"; then
     :
   else
-    had_untrusted=0
-    if kiln_image_require_trust && docker image inspect "$tag" >/dev/null 2>&1; then
-      had_untrusted=1
-    fi
     echo "image.sh: building $tag (rebuild=$rebuild; first time: a few minutes)" >&2
     args=(--tag "$tag" --label "io.frostdev.kiln.dockerfile-sha256=$(sha256sum "$here/Dockerfile" | cut -d' ' -f1)")
-    ((rebuild || had_untrusted)) && args+=(--no-cache --pull)
+    if ((rebuild)) || kiln_image_require_trust; then args+=(--no-cache --pull); fi
     # no build context: the Dockerfile copies nothing in
     # it may fail because another user or a script without the lock made the same image meanwhile ("already exists"): then that one is as good
     if docker build --platform linux/amd64 "${args[@]}" - <"$here/Dockerfile" >&2 9>&-; then

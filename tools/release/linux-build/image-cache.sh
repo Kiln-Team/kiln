@@ -27,6 +27,11 @@ kiln_image_has_backend() {
   [[ (-n ${KILN_IMAGE_CACHE_HELPER:-} && -x ${KILN_IMAGE_CACHE_HELPER:-}) || (-n ${KILN_IMAGE_CACHE_DIR:-} && -d ${KILN_IMAGE_CACHE_DIR:-}) ]]
 }
 
+kiln_image_transfer() {
+  # A connected but slow store must not hold a job indefinitely.
+  timeout -k 5 "${KILN_IMAGE_TRANSFER_TIMEOUT:-90}" "$KILN_IMAGE_CACHE_HELPER" "$@"
+}
+
 kiln_image_trust_lookup() {
   local archive=$1
   [[ -n ${KILN_IMAGE_TRUST_FILE:-} && -r ${KILN_IMAGE_TRUST_FILE:-} ]] || return 1
@@ -37,14 +42,16 @@ try:
     doc = json.load(open(path, encoding="utf-8"))
 except (OSError, ValueError):
     sys.exit(1)
-entry = (doc.get("images") or {}).get(archive)
+if not isinstance(doc, dict) or doc.get("schema") != 1 or not isinstance(doc.get("images"), dict):
+    sys.exit(1)
+entry = doc["images"].get(archive)
 if not isinstance(entry, dict):
     sys.exit(1)
 sha = entry.get("sha256", "")
 iid = entry.get("image_id", "")
 if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
     sys.exit(1)
-if iid and (not isinstance(iid, str) or any(c.isspace() for c in iid)):
+if not isinstance(iid, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", iid):
     sys.exit(1)
 print(f"{sha}\t{iid}")
 PY
@@ -103,10 +110,10 @@ kiln_image_fetch() {
     fi
     IFS=$'\t' read -r trusted_sha trusted_id <<<"$row"
   fi
-  tmpf=$(mktemp "${TMPDIR:-/tmp}/kiln-img-fetch.XXXXXX.tar.zst")
+  tmpf=$(mktemp "${TMPDIR:-/tmp}/kiln-img-fetch.XXXXXX.tar.zst") || return 1
   if [[ -n ${KILN_IMAGE_CACHE_HELPER:-} && -x ${KILN_IMAGE_CACHE_HELPER:-} ]]; then
-    if ! "$KILN_IMAGE_CACHE_HELPER" fetch "$subpath" "$tmpf" >&2; then
-      rm -f "$tmpf"
+    if ! kiln_image_transfer fetch "$subpath" "$tmpf" >&2; then
+      rm -f "$tmpf" "$tmpf".part.*
       return 1
     fi
   else
@@ -163,7 +170,7 @@ kiln_image_store() {
   kiln_image_has_backend || return 0
   archive=$(kiln_image_archive_name "$tag")
   subpath="images/$archive"
-  tmpf=$(mktemp "${TMPDIR:-/tmp}/kiln-img-save.XXXXXX.tar.zst")
+  tmpf=$(mktemp "${TMPDIR:-/tmp}/kiln-img-save.XXXXXX.tar.zst") || return 0
   if ! docker save "$tag" | zstd -f -T0 -3 -q -o "$tmpf" \
      || [[ $( (set +o pipefail; zstd -dc "$tmpf" 2>/dev/null | head -c 1 | wc -c) ) -eq 0 ]]; then
     echo "image-cache: warning: could not save $tag to shared storage" >&2
@@ -172,19 +179,19 @@ kiln_image_store() {
   fi
   tar_sha=$(sha256sum "$tmpf" | cut -d' ' -f1)
   if [[ -n ${KILN_IMAGE_CACHE_HELPER:-} && -x ${KILN_IMAGE_CACHE_HELPER:-} ]]; then
-    if "$KILN_IMAGE_CACHE_HELPER" store "$subpath" "$tmpf" >&2; then
+    if kiln_image_transfer store "$subpath" "$tmpf" >&2; then
       echo "image-cache: stored $archive sha256=$tar_sha image_id=${built_id:-unknown}" >&2
     else
       echo "image-cache: warning: helper failed to store $archive" >&2
     fi
   else
     dst="$KILN_IMAGE_CACHE_DIR/$subpath"
-    mkdir -p "$(dirname "$dst")"
+    mkdir -p "$(dirname "$dst")" || { rm -f "$tmpf"; return 0; }
     cp -- "$tmpf" "$dst.tmp.$$" && mv -f "$dst.tmp.$$" "$dst" \
       && printf '%s  %s\n' "$tar_sha" "$archive" > "$dst.sha256.tmp.$$" \
       && mv -f "$dst.sha256.tmp.$$" "$dst.sha256" \
       && echo "image-cache: stored $archive sha256=$tar_sha image_id=${built_id:-unknown}" >&2 \
-      || echo "image-cache: warning: could not write $dst" >&2
+      || { rm -f "$dst.tmp.$$" "$dst.sha256.tmp.$$"; echo "image-cache: warning: could not write $dst" >&2; }
   fi
   if [[ -n ${KILN_IMAGE_BUILT_LOG:-} ]]; then
     mkdir -p "$(dirname "$KILN_IMAGE_BUILT_LOG")" 2>/dev/null || true
