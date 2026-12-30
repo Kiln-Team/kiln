@@ -3,7 +3,7 @@
 
     python3 -m unittest discover -s tools/surfacecook/tests -v
 
-Without the game: the surface parser, by field. With the installed client (read only; skipped when absent): its three surface tables read and
+Without the game: the surface parser by field and the streamed shapes of a cooked block. With the installed client (read only; skipped when absent): its three surface tables read and
 write back byte for byte, whole and slot by slot; every one of its textures has the streaming layout the cooker writes, and a sample of their
 blobs hash as the tables say; then a mod's surfaces are cooked into the tables and checked by tools/kfc's own decoder and against the rules
 the game's surfaces follow. Nothing from the game is written anywhere but a temp folder.
@@ -88,6 +88,32 @@ def write_mod(root, mod_id, blocks, textures):
         (d / rel).parent.mkdir(parents=True, exist_ok=True)
         (d / rel).write_bytes(data)
     return d
+
+
+class StreamedShapes(unittest.TestCase):
+    def test_block_maps_without_a_game_archive(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            # Empty tables with room for all 128 building slots. The data arrays are
+            # self-relative and follow the 48-byte root (surfaces/cook/tables.cpp).
+            for filename, base, stride, signature in (("blend", 4, SLOT, 0xf0627487), ("gi", 0, GI_SLOT, 0xd1bec908)):
+                table = bytearray(48 + 128 * stride)
+                struct.pack_into("<III", table, base + 8, signature, 48 - (base + 12), 128 * stride)
+                (root / filename).write_bytes(table)
+            (root / "params").write_bytes(bytes(16))
+            side = {"albedo": "brick.png", "emissive": {"map": "light.png", "strength": 3}}
+            blocks = {"buildingMaterials": {"brick": {"name": "Brick", "surface": {"side": side}}}}
+            mod = write_mod(root, "test-mod", blocks, {"brick.png": png(256, 256, brick), "light.png": png(64, 64, brick)})
+            out = root / "out"
+            run("cook", "--blend", root / "blend", "--gi", root / "gi", "--params", root / "params", "--mod", mod, "--out", out)
+            # Read the exact key bytes in each texture parameter (w, h, levels, format).
+            data = (out / "blending.bin").read_bytes()
+            field = 4 + 0x1c
+            offset, count = struct.unpack_from("<iI", data, field)
+            shapes = {struct.unpack_from("<HHBB", data, field + offset + i * 96) for i in range(count)}
+            self.assertEqual(shapes, {(256, 256, 9, 146), (64, 64, 7, 132), (16, 16, 5, 139), (16, 16, 5, 141)})
+            layout = json.loads(run("layouts", "--blend", out / "blending.bin", "--gi", out / "gi.bin").stdout)
+            self.assertEqual(layout["disagree"], 0, layout)
 
 
 class Parser(unittest.TestCase):
