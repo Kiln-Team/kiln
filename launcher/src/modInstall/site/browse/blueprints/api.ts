@@ -51,8 +51,15 @@ export async function choose(ext: "kschem" | "png", title: string) {
   return (await pickPaths({ title, kind: "file", filters: filters(ext) }))?.[0];
 }
 
-export async function save({ code, sha256 }: Blueprint, title: string) {
-  const fileName = code + ".kschem";
+/** The build's name as a file name on every system, else its code. */
+export function fileNameOf({ name, code }: Pick<Blueprint, "name" | "code">): string {
+  const safe = name.replace(/[\\/:*?"<>|\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80).replace(/^[. ]+|[. ]+$/g, "");
+  return (!safe || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(safe) ? code : safe) + ".kschem";
+}
+
+export async function save(row: Blueprint, title: string) {
+  const { code, sha256 } = row;
+  const fileName = fileNameOf(row);
   const path = isTauri() ? await saveDialog({ kind: "file", fileName, title, filters: filters("kschem") })
     : (await import("./mock")).mockFile("save", fileName);
   if (!path) return null;

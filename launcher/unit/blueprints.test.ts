@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parseCode, shareUrl, validDescription, validName } from "../src/modInstall/site/browse/blueprints/api";
+import { fileNameOf, parseCode, shareUrl, validDescription, validName } from "../src/modInstall/site/browse/blueprints/api";
 
 test("KS codes stay distinct from pack codes and foreign links", () => {
   for (const value of ["KS-7H2K-9M3P", "ks 7h2k9m3p", "Ks7h 2k 9m 3P", shareUrl("KS-7H2K-9M3P")]) {
@@ -18,3 +18,11 @@ test("the creator validates Crucible plain text and UTF-16 lengths", () => {
   expect(validDescription("a".repeat(2000))).toBe(true);
   expect(validDescription("a".repeat(2001))).toBe(false);
 })
+
+test("a saved build gets its name as a file name every system takes, else its code", () => {
+  const of = (name: string) => fileNameOf({ name, code: "KS-7H2K-9M3P" });
+  expect(of("River house")).toBe("River house.kschem");
+  expect(of("Хижина 🏠")).toBe("Хижина 🏠.kschem");
+  expect(of("../a\\b:c?  d. ")).toBe("a b c d.kschem");
+  for (const name of ["???", "...", "CON", "com1.x"]) expect(of(name)).toBe("KS-7H2K-9M3P.kschem");
+});

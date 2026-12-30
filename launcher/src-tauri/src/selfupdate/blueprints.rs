@@ -62,7 +62,7 @@ async fn blueprint_share(request: Share) -> Result<Blueprint, Error> {
 
 #[tauri::command]
 async fn blueprint_unshare(code: String) -> Result<(), Error> {
-    blocking(move || with_service(false, |c| blueprints::unshare(c, &dirs()?, &code))).await
+    blocking(move || with_service(true, |c| blueprints::unshare(c, &dirs()?, &code))).await
 }
 
 #[cfg(test)]

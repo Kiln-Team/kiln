@@ -41,7 +41,7 @@ test("Browse restores each tab, pages through public thumbnails, opens details w
   await expect(page.getByTestId("bp-details")).toContainText("8 × 5 × 7");
   await page.getByTestId("bp-save").click();
   await expect(page.getByTestId("bp-details")).toContainText(".kschem");
-  expect(await commands(page, "blueprint_save")).toEqual([{ code: rows[29].code, path: "/mock/" + rows[29].code + ".kschem", sha256: preview.sha256 }]);
+  expect(await commands(page, "blueprint_save")).toEqual([{ code: rows[29].code, path: "/mock/Tower 29.kschem", sha256: preview.sha256 }]);
   await page.keyboard.press("Escape");
   await tab(page, "Mods").click();
   await expect(box).toHaveValue("winter");
@@ -130,6 +130,25 @@ test("anonymous share stays out of discovery and opens only by KS code, then its
   expect(await commands(page, "blueprint_unshare")).toEqual([{ code }]);
   expect(await commands(page, "blueprint_detail")).toEqual([{ code }]);
   expect(left).toEqual([]);
+});
+
+test("the account that shared a blueprint can delete it, and nobody else sees Delete", async ({ page }) => {
+  const other = { ...rows[1], author: { id: "456", name: "Birch" } };
+  await setup(page, { rows: [rows[0], other], account });
+  await tab(page).click();
+  const dialog = page.getByRole("dialog");
+  await page.locator(`[data-open="${other.code}"]`).click();
+  await expect(page.getByTestId("bp-details")).toContainText("Birch");
+  await expect.poll(async () => (await commands(page, "blueprint_account")).length).toBe(1);
+  await expect(dialog.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.locator(`[data-open="${rows[0].code}"]`).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  expect(await commands(page, "blueprint_unshare")).toEqual([]);
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await commands(page, "blueprint_unshare")).toEqual([{ code: rows[0].code }]);
+  await expect(page.getByTestId("bp-card")).toHaveCount(1);
 });
 
 test("a refused public share retains the draft, with no automatic unlisted retry", async ({ page }) => {

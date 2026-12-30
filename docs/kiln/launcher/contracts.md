@@ -2010,7 +2010,7 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | blueprints (direct) | `blueprint_inspect` | path | Shaper preview with metadata, dimensions, counts, bytes, SHA-256 and optional picture |
 | blueprints (direct) | `blueprint_thumbnail` | path | Checked local PNG as base64 |
 | blueprints (direct) | `blueprint_share` | request with path, sha256, thumbnail, name, description, tags, visibility and accountId | Shared Blueprint including KS code |
-| blueprints (direct) | `blueprint_unshare` | code | null after deleting an anonymous link owned by this device |
+| blueprints (direct) | `blueprint_unshare` | code | null after deleting an anonymous link owned by this device or a blueprint of the signed-in account |
 | crucible | `crucible_status` | - | `{enabled, dev, api, signedIn, account: {id, name} \| null}` (enabled false: no Crucible surface) |
 | crucible | `crucible_open` | gameId?, target (code, share link, pack link, kiln:// link, version id) | `crucible::Preview` (`own`: the player made this pack in Pack Studio here, `studio::OwnPack` {studio, profile, profileName, differs}; `pack_inspect`'s `PackPreview` has it too, for a file only when the Library has all its client mods); a pack still uploading: `busy` with `{uploading: {version, progress}, pack}` |
 | crucible | `crucible_install` | gameId?, request: {target (version id), consent, trustAlways?, optional?, name?, play?} | TaskId -> `crucible::InstallResult` {profile, instance, imported, overrides, previous, downloaded} |
@@ -2044,6 +2044,7 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | datapack_studio | `datapack_drafts` | - | Local data pack drafts, each with a key and either details or a read error |
 | datapack_studio | `datapack_open` | key | `Project` with base (key and revision), draft (details and content file texts), lint and hasChanges |
 | datapack_studio | `datapack_save` | base (null for a new draft), draft | `Project`. A stale revision returns a conflict. Incomplete content is retained for repair. |
+| datapack_studio | `datapack_delete` | key | null. The draft, readable or not, moves to `<data>/backups/studio/datapacks/`. |
 | datapack_studio | `datapack_pick` | key, section, query, hidden | `PickHit[]` from the draft and local game catalog |
 | datapack_studio | `datapack_export` | base, outDir, replace (null or the confirmed fingerprint) | `{status: "saved", file}` or `{status: "exists", file, fingerprint}` before any replacement. See [Pack Studio](pack-studio.md). |
 | studio | `studio_list` | - | `StudioSummary[]` ([pack-studio.md](pack-studio.md)) |

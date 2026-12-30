@@ -92,6 +92,9 @@ function Details({ code, shared, close }: { code: string; shared?: api.Blueprint
   const [confirm, setConfirm] = useState(false);
   const query = useQuery({ queryKey: ["blueprint", code], queryFn: () => api.detail(code), ...read, gcTime: 0, enabled: !shared });
   const row = shared ?? query.data;
+  // A named share belongs to the account that made it, whichever computer it was made on.
+  const account = useQuery({ queryKey: ["blueprint-account", "details"], queryFn: api.account, ...read, staleTime: 60_000, enabled: !!row?.author.id });
+  const mine = !!row && (row.localOwner || (!!row.author.id && account.data?.id === row.author.id));
   const url = api.shareUrl(code);
   const copy = async (value: string, what: string) => {
     if (await copyText(value)) toast.ok(what);
@@ -111,6 +114,7 @@ function Details({ code, shared, close }: { code: string; shared?: api.Blueprint
     try {
       await api.unshare(code);
       qc.removeQueries({ queryKey: ["blueprint-image", code] });
+      if (row?.visibility === "public") void qc.invalidateQueries({ queryKey: ["blueprints"] });
       close();
     } catch (e) { setError(problem(e)); setBusy(false); }
   };
@@ -142,7 +146,7 @@ function Details({ code, shared, close }: { code: string; shared?: api.Blueprint
           <Button size="s" onClick={() => void copy(code, t("crucible.share.codeCopied"))}>{t("common.copy")}</Button>
           <Button size="s" onClick={() => void copy(url, t("crucible.share.linkCopied"))}>{t("crucible.share.copyLink")}</Button>
           <button type="button" className="k-link" onClick={() => openLink(url)}>{st("browse.blueprints.site")}</button>
-          {row.localOwner && <Button size="s" variant="danger" onClick={() => setConfirm(true)}>{t("common.delete")}</Button>}
+          {mine && <Button size="s" variant="danger" onClick={() => setConfirm(true)}>{t("common.delete")}</Button>}
         </div>
         {saved && <p role="status" className="k-hint">{t("crucible.save.done", { name: saved })}</p>}
       </>}

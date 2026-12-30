@@ -57,8 +57,10 @@ impl Blueprint {
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize)]
 pub struct Page { pub blueprints: Vec<Blueprint>, pub more: bool, pub page: u8 }
+#[derive(Deserialize)]
+struct Rows { blueprints: Vec<Value>, more: bool, page: u8 }
 
 pub fn list(c: &Crucible, words: &str, tag: &str, sort: &str, page: u8) -> Result<Page> {
     if words.encode_utf16().count() > 200 || !(1..=50).contains(&page) || (!tag.is_empty() && !TAGS.contains(&tag))
@@ -70,11 +72,12 @@ pub fn list(c: &Crucible, words: &str, tag: &str, sort: &str, page: u8) -> Resul
     if !words.is_empty() { path.push_str(&format!("&q={}", crate::install_link::encode(words))); }
     if !tag.is_empty() { path.push_str(&format!("&tags={tag}")); }
     if !sort.is_empty() { path.push_str(&format!("&sort={sort}")); }
-    let mut result: Page = c.get(&path, false)?;
-    if result.page != page || result.blueprints.len() > 24 { return Err(malformed()); }
-    result.blueprints.retain(|row| row.visibility == "public" && row.visible());
-    result.more &= page < 50;
-    Ok(result)
+    let rows: Rows = c.get(&path, false)?;
+    if rows.page != page || rows.blueprints.len() > 24 { return Err(malformed()); }
+    // One row this launcher cannot read leaves the others on the page.
+    let blueprints = rows.blueprints.into_iter().filter_map(|row| serde_json::from_value::<Blueprint>(row).ok())
+        .filter(|row| row.visibility == "public" && row.visible()).collect();
+    Ok(Page { blueprints, more: rows.more && page < 50, page })
 }
 
 #[derive(Deserialize)]
@@ -199,17 +202,22 @@ pub fn share(c: &Crucible, dirs: &DataDirs, data: Share) -> Result<Blueprint> {
     Ok(blueprint)
 }
 
-/// Delete only an anonymous share made on this device, after confirmation. Never retry as a different owner.
+/// Delete an anonymous share made on this device, or one of the signed-in account's own (Crucible checks whose it is),
+/// after confirmation. Never retry as a different owner.
 pub fn unshare(c: &Crucible, dirs: &DataDirs, raw: &str) -> Result<()> {
     let code = canonical(raw)?;
     let id = owner_id(&code);
-    let owner = ownership::load(dirs, &c.ep.api, &id)?.ok_or_else(|| Error::not_found("No owner key on this device."))?;
-    let req = Request::new(Method::Delete, format!("{}/anonymous/blueprints/{code}", c.ep.api))
-        .header("Authorization", &format!("CrucibleOwner {}", owner.key)).max_response(64 << 10);
+    let owner = ownership::load(dirs, &c.ep.api, &id)?;
+    let (route, auth) = match (&owner, &c.session) {
+        (Some(owner), _) => ("/anonymous/blueprints", format!("CrucibleOwner {}", owner.key)),
+        (None, Some(session)) => ("/blueprints", format!("Bearer {session}")),
+        (None, None) => return Err(Error::not_found("No owner key on this device.")),
+    };
+    let req = Request::new(Method::Delete, format!("{}{route}/{code}", c.ep.api)).header("Authorization", &auth).max_response(64 << 10);
     let res = c.api_client()?.allow_delete().send(req)?;
     if res.status != 200 { return Err(refusal(res.status, &res.body)); }
     let answer: Value = serde_json::from_slice(&res.body)?;
     if answer["deleted"] != true { return Err(malformed()); }
-    let _ = std::fs::remove_file(ownership::path(dirs, &c.ep.api, &id));
+    if owner.is_some() { let _ = std::fs::remove_file(ownership::path(dirs, &c.ep.api, &id)); }
     Ok(())
 }

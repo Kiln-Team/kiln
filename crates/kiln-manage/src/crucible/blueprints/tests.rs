@@ -77,7 +77,7 @@ fn public_share_then_search_and_save_only_the_checked_original() {
     let mut hidden = f.row("public");
     hidden["underReview"] = json!(true);
     f.answer(Method::Get, "/blueprints?page=2&q=hut%20%26%20garden&tags=house&sort=new",
-        json!({"page":2,"more":true,"blueprints":[public, f.row("link"), hidden, f.row("removed")]}));
+        json!({"page":2,"more":true,"blueprints":[{"type":"blueprint","code":5}, public, f.row("link"), hidden, f.row("removed")]}));
     let page = list(&c, "hut & garden", "house", "new", 2).unwrap();
     assert!(page.more);
     assert_eq!(page.blueprints.len(), 1);
@@ -117,6 +117,22 @@ fn anonymous_is_only_by_code_and_only_the_local_owner_can_delete_it() {
     unshare(&c, &f.dirs, CODE).unwrap();
     assert_eq!(f.http.sent()[3].header("Authorization"), post.header("Authorization"));
     assert!(unshare(&c, &f.dirs, CODE).is_err());
+}
+
+#[test]
+fn a_signed_in_creator_deletes_through_the_account_and_a_device_key_goes_first() {
+    let f = Fixture::new();
+    let c = f.client().with_session(Some("session".into()));
+    f.answer(Method::Delete, &format!("/blueprints/{CODE}"), json!({"deleted":true}));
+    unshare(&c, &f.dirs, "ks 7h2k9m3p").unwrap();
+    let sent = f.http.sent();
+    assert_eq!((sent.len(), sent[0].method, sent[0].header("Authorization")), (1, Method::Delete, Some("Bearer session")));
+    let owner = ownership::Owner { pack: None, key: "a".repeat(64) };
+    ownership::save(&f.dirs, API, &owner_id(CODE), &owner).unwrap();
+    f.answer(Method::Delete, &format!("/anonymous/blueprints/{CODE}"), json!({"deleted":true}));
+    unshare(&c, &f.dirs, CODE).unwrap();
+    assert_eq!(f.http.sent()[1].header("Authorization"), Some(format!("CrucibleOwner {}", owner.key).as_str()));
+    assert!(f.http.unexpected().is_empty());
 }
 
 #[test]
