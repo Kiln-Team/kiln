@@ -25,10 +25,11 @@ NAMES = re.compile(r"\{(version|plain|[\w./-]+\.commit)\}")   # what a stage's `
 TEXT, TEXTS, NUMBER, YES = "a text", "a list of texts", "a number above 0", "true or false"
 FIELDS = {
     "run": TEXT, "why": TEXT, "kind": TEXT, "src": TEXTS, "deps": TEXTS, "out": TEXTS, "discover": TEXTS, "name": TEXT,
-    "reads": TEXTS, "split": TEXT, "shards": NUMBER, "needs": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
+    "reads": TEXTS, "split": TEXT, "shards": NUMBER, "needs": TEXTS, "images": TEXTS, "env": TEXTS, "private": TEXTS, "stamp": YES, "net": YES, "sha256": TEXT, "verify": TEXT,
     "cache": TEXTS, "cores": NUMBER, "ram_gb": NUMBER, "limit_s": NUMBER, "est_s": NUMBER, "tier": TEXT, "class": TEXT,
     "owner": TEXT, "protects": TEXT, "covers": TEXTS, "fix": TEXT, "fixes": TEXTS, "only": TEXTS,
 }
+IMAGES = ("linux-build", "start-bare", "start-desktop", "start-update")
 CHOICES = {
     "kind": KINDS, "name": ("stem", "path"), "split": ("project", "class", "file", "spec", "none"),
     "tier": ("edit", "merge", "full", "touched", "release", "nightly"), "class": ("pure", "timing", "network", "device", "release"),
@@ -54,6 +55,7 @@ class Step:
     takes: tuple = ()     # ((step name, (patterns)), …): of these deps it takes only the outputs the patterns name
     out: tuple = ()       # patterns
     needs: tuple = ()
+    images: tuple = ()    # container images prepared before limit_s starts counting
     env: tuple = ()
     private: tuple = ()   # names of environment values that no key, plan or journal shows
     cache: tuple = ()
@@ -345,6 +347,12 @@ def _rules(d, bad):
             bad.append(f"{at}: fix (the command that makes the files) and fixes (which files) go together, on a check")
         if "only" in e and (not e["only"] or set(e["only"]) - set(release.CHANNELS)):
             bad.append(f"{at}: only lists the kinds of release that have this step, out of {', '.join(release.CHANNELS)}")
+        if "images" in e:
+            unknown = [x for x in e["images"] if x not in IMAGES]
+            if unknown:
+                bad.append(f"{at}: images names {', '.join(repr(x) for x in unknown)}; known: {', '.join(IMAGES)}")
+            if "docker" not in e.get("needs", []):
+                bad.append(f"{at}: images requires \"docker\" in needs")
         for k in ("name", "reads", "split"):
             if k in e and "discover" not in e:
                 bad.append(f"{at}: {k} goes with discover")
@@ -695,7 +703,7 @@ def _step(name, path, e, folder, hit, files, given, repo, read, bad, problem):
         name=step_name, entry=name, where=path, kind=kind, run=run, why=fill(e["why"], starred=True), src=_with(src, own),
         inputs=tuple(sorted(inputs.items())), found=bool(folder),
         deps=tuple(fill(x, quoted) for x in deps if not x.startswith("stage:")), stages=tuple(x[6:] for x in deps if x.startswith("stage:")),
-        out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), env=tuple(sorted(e.get("env", ()))),
+        out=tuple(e.get("out", ())), needs=tuple(e.get("needs", ())), images=tuple(e.get("images", ())), env=tuple(sorted(e.get("env", ()))),
         private=tuple(sorted(e.get("private", ()))),
         cache=tuple(e.get("cache", ())), stamp=e.get("stamp", False), net=e.get("net", False), sha256=e.get("sha256", ""),
         verify=verify, cores=e.get("cores", 1), ram_gb=e.get("ram_gb", 2),

@@ -5,6 +5,8 @@ import os
 import shutil
 import tomllib
 import types
+import subprocess
+import tempfile
 import unittest
 import unittest.mock
 
@@ -14,6 +16,56 @@ from tests.prepared import Prepared
 from tests.world import KEY, KILN, KINDS, OLD, V, put, read, run
 
 DATA = f"docs/kiln/release-notes/{V}.toml"
+
+
+class Preflight(unittest.TestCase):
+    def test_closed_release_never_starts_another_build(self):
+        a = types.SimpleNamespace(target=f"release:{V}", input=[], only=[], fresh=False, keep_going=False,
+                                  anew=[], ahead=False, cold=False, post=None)
+        with tempfile.TemporaryDirectory() as d:
+            state = publish.release.State(d, V)
+            state.note("public", receipt="a"*64)
+            with (unittest.mock.patch.object(publish, "state_of", return_value=state),
+                  unittest.mock.patch.object(publish, "machine_of"),
+                  unittest.mock.patch.object(publish, "build", return_value=(3, [])) as start):
+                with self.assertRaisesRegex(publish.PipeError, "public already"):
+                    publish.run(None, a)
+                start.assert_not_called()
+
+    def test_channel_errors_are_one_infra_line(self):
+        for value in (subprocess.TimeoutExpired("ssh", 30), subprocess.CompletedProcess([], 0, "{", ""),
+                      subprocess.CompletedProcess([], 0, '{"version":"unknown"}', "")):
+            with self.subTest(value=value), unittest.mock.patch.object(subprocess, "run", side_effect=[value]):
+                with self.assertRaises(publish.PipeError) as e:
+                    publish.channel_faults(None, V, {"channels": ["dev"]}, {"host.name": "test", "host.root": "/www"})
+                self.assertEqual("INFRA", e.exception.verdict)
+                self.assertEqual(1, len(str(e.exception).splitlines()))
+
+    def test_new_accepted_run_is_not_hidden_by_old_green(self):
+        fresh, old = unittest.mock.Mock(), unittest.mock.Mock()
+        commit = "a" * 40
+        for r, code in ((fresh, 2), (old, 0)):
+            r.plan.return_value = {"target": "release", "commit": commit, "door": {"trust": "release", "exit": code}}
+        with (unittest.mock.patch("builtins.open", unittest.mock.mock_open(read_data=f"from commit {commit}")),
+              unittest.mock.patch.object(subprocess, "run", return_value=types.SimpleNamespace(stdout=commit)),
+              unittest.mock.patch("publish.run_folders"),
+              unittest.mock.patch("known.runs_in", return_value=[(fresh, True), (old, True)]),
+              unittest.mock.patch("report.state", side_effect=[{"answer": "ACCEPTED"}, {"answer": "PASS"}])):
+            self.assertEqual((fresh, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
+
+    def test_new_door_acceptance_after_a_local_green(self):
+        fresh, old = unittest.mock.Mock(), unittest.mock.Mock()
+        commit = "a" * 40
+        old.plan.return_value = {"target": "release", "commit": commit, "began": "2026-12-29T16:00:00Z"}
+        fresh.plan.return_value = {**old.plan(), "began": "2026-12-30T05:00:00Z", "door": {"trust": "release", "exit": 2}}
+        with (unittest.mock.patch("builtins.open", unittest.mock.mock_open(read_data=f"from commit {commit}")),
+              unittest.mock.patch.object(subprocess, "run", return_value=types.SimpleNamespace(stdout=commit)),
+              unittest.mock.patch("publish.run_folders"),
+              unittest.mock.patch("known.runs_in", return_value=[(old, False), (fresh, True)]),
+              unittest.mock.patch("report.state", side_effect=lambda run: {"answer": "ACCEPTED" if run == fresh else "PASS"})):
+            self.assertEqual((fresh, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
+            fresh.plan.return_value["began"] = "2026-12-28T05:00:00Z"
+            self.assertEqual((None, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
 
 
 class Rules(Prepared):
@@ -300,6 +352,91 @@ class Rules(Prepared):
         self.assertIn("1 [[accept]] written", r.out)
         w.commit("two exceptions")
         w.prepare()
+
+    def test_disk_room_and_channel_checked_before_build_starts(self):
+        """Before build.start runs, low disk room and a channel naming a newer build fail immediately in one line."""
+        w = self.world(self.fresh)
+        w.private(build__start=f"touch {w.base}/started; exit 1")
+        # 1) Disk room check (folder 3.5 + checks 5.0 + upload 1.0 + reserve 10.3 = 19.8 GB)
+        fake_pipe = types.SimpleNamespace(places=lambda: (f"{w.base}/store", f"{w.base}/runs"))
+        priv = {"build.to": f"{w.base}/built", "state": w.state}
+        with unittest.mock.patch("store.free_bytes", return_value=14e9), unittest.mock.patch("store.least_free", return_value=10.3e9):
+            line = publish.disk_fault(fake_pipe, priv, has_release=False)
+            self.assertIn("not enough disk room", line)
+            self.assertIn("14.0 GB free", line)
+            self.assertIn("19.8 GB", line)
+            self.assertEqual(1, len(line.splitlines()))
+            line2 = publish.disk_fault(fake_pipe, priv, has_release=True)
+            self.assertIn("16.3 GB", line2)
+        with unittest.mock.patch("store.free_bytes", return_value=25e9), unittest.mock.patch("store.least_free", return_value=10.3e9):
+            self.assertEqual("", publish.disk_fault(fake_pipe, priv, has_release=False))
+
+        # 2) Live channel check: beta already has a newer build (2.0.0+beta.1 > 1.2.0-dev.4.2)
+        put(f"{w.web}/updates/beta/latest.json", json.dumps({"version": "2.0.0+beta.1"}) + "\n")
+        for command in ("plan", "run"):
+            r = w.pipe(command, f"release:{V}")
+            self.assertEqual(1, r.code, r.out)
+            self.assertIn("channel beta already names a newer build", r.out)
+            self.assertIn("2.0.0+beta.1", r.out)
+        self.assertFalse(os.path.exists(f"{w.base}/started"), "build.start ran despite newer beta channel")
+
+    def test_accepted_unsure_door_run_resumes_via_release_command(self):
+        """When {at}/release already exists and its door run ended UNSURE (exit 2) but was accepted,
+        pipe run release:VERSION invokes build.start automatically to finish it and continues."""
+        w = self.world(self.fresh)
+        put(f"{w.kiln}/pipeline/run/check-sums.sh", "#!/bin/sh\necho '{\"verdict\": \"UNSURE\", \"message\": \"look\"}' >\"$PIPE_REPORT\"\nexit 1\n", 0o755)
+        w.commit("unsure check")
+        # Recreate release folder referencing HEAD so build.commit == HEAD
+        put(f"{w.release}/README.txt", f"Kiln {V} built from commit {w.git('rev-parse', 'HEAD').strip()}\n")
+        run("python3", "-I", f"{KILN}/tools/release/lib/release.py", "sums", w.release)
+        # Run release-checks locally -> ends UNSURE (exit 2), then move it into runs-of-the-door as a door release run
+        w.check_whole(want=2)
+        runs_dir = f"{w.base}/runs"
+        door_runs = f"{w.base}/runs-of-the-door"
+        os.makedirs(door_runs, exist_ok=True)
+        local_runs = sorted(os.listdir(runs_dir))
+        checks_run = next(n for n in local_runs if n.startswith("release-checks-"))
+        door_run = f"{door_runs}/release-door-1"
+        shutil.move(f"{runs_dir}/{checks_run}", door_run)
+        # Also move any gate run away so only door_run is present, or keep gate green in door_runs
+        plan_path = f"{door_run}/plan.json"
+        plan = json.loads(read(plan_path))
+        plan["target"] = "release"
+        plan["door"] = {"trust": "release", "exit": 2}
+        put(plan_path, json.dumps(plan) + "\n")
+        # Place delivered folders under build.to/V
+        at = f"{w.base}/built/{V}"
+        for k in ("release", "image", "symbols", "relay"):
+            shutil.copytree(f"{w.base}/{k}", f"{at}/{k}")
+
+        # Finish script simulates the door finishing the accepted run (door.exit 2 -> 0)
+        finish_py = f"{w.base}/finish_door.py"
+        put(finish_py, f"""import json, pathlib
+p = pathlib.Path({plan_path!r})
+d = json.loads(p.read_text())
+d["door"]["exit"] = 0
+p.write_text(json.dumps(d) + "\\n")
+pathlib.Path({f"{w.base}/resumed"!r}).write_text("ok\\n")
+""")
+        w.private(build__start=f"python3 {finish_py}")
+
+        # Before accepting: build.start must NOT run (UNSURE not yet accepted)
+        r0 = w.pipe("run", f"release:{V}")
+        self.assertNotEqual(0, r0.code, r0.out)
+        self.assertFalse(os.path.exists(f"{w.base}/resumed"), "must not resume before accept")
+
+        # Accept the UNSURE step in the door run's accept.jsonl
+        sums_res = json.loads(read(f"{door_run}/steps/check-sums/result.json"))
+        put(f"{door_run}/accept.jsonl", json.dumps({
+            "schema": 1, "t": "2026-12-30T08:42:48Z", "step": "check-sums",
+            "key": sums_res["key"], "reason": "verified", "by": "tester",
+        }) + "\n")
+
+        # Now pipe run release:V automatically invokes build.start to finish the accepted UNSURE run!
+        r1 = w.pipe("run", f"release:{V}")
+        self.assertTrue(os.path.exists(f"{w.base}/resumed"), r1.out)
+        self.assertIn("was accepted after UNSURE: finishing it with", r1.out)
+        self.assertEqual(0, json.loads(read(plan_path))["door"]["exit"])
 
 
 if __name__ == "__main__":

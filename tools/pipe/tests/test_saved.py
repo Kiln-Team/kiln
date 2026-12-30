@@ -171,5 +171,107 @@ class WhoGetsIt(unittest.TestCase):
             self.assertEqual(0, brought(src=("pipeline/image/**",)), "one that only reads the files")
 
 
+class StepImages(MadeUp):
+    """Steps with images = [...] prepare container images before limit_s starts counting, and fail as INFRA if prep fails."""
+
+    def test_detached_engine_and_image_steps_share_the_server_policy(self):
+        import hold
+        cfg = {"KILN_IMAGE_TRUST_FILE": f"{self.home}/list.json", "KILN_IMAGE_CACHE_HELPER": "/usr/lib/helper"}
+        with mock.patch.dict(os.environ, PIPE_DETACH="process", PIPE_TRUST="release", **cfg), mock.patch("hold.subprocess.Popen") as popen:
+            hold.start("test", self.home, [], f"{self.home}/log")
+        env = popen.call_args.kwargs["env"]
+        self.assertEqual({**cfg, "PIPE_TRUST": "release"}, {k: env.get(k) for k in (*cfg, "PIPE_TRUST")})
+
+    def test_release_object_caches_stay_in_the_lane_of_releases(self):
+        """What releases and their checks compiled serves the next one (packs of the same lane too); what other runs compiled never does."""
+        run = types.SimpleNamespace(path=f"{self.home}/run")
+        step = types.SimpleNamespace(kind="check")
+        folders = {}
+        for trust in ("", "release"):
+            with (mock.patch.dict(os.environ, PIPE_TRUST=trust), mock.patch("seal.sealed", return_value=False),
+                  mock.patch.object(execute.Engine, "cache_image", return_value="box")):
+                first, again = (execute.Engine(run, None, {}, Store(self.store), types.SimpleNamespace(name="box"), cores=1, ram_gb=1) for _ in range(2))
+                folders[trust] = first._cache(step, "cargo")
+                self.assertEqual(folders[trust], again._cache(step, "cargo"))
+        self.assertIn("/cache.release/", folders["release"])
+        self.assertNotIn("/cache.release/", folders[""])
+
+    def test_graph_validates_images_field(self):
+        import graph as graphs
+        ok = graphs.parse({"pipeline/steps.toml": """schema = 1
+[step.ok]
+run = "run/ok.sh"
+why = "ok"
+kind = "check"
+needs = ["docker"]
+images = ["linux-build", "start-update"]
+"""})
+        self.assertEqual(["linux-build", "start-update"], ok.entries["ok"][1]["images"])
+        with self.assertRaisesRegex(PipeError, "images names 'bogus'"):
+            graphs.parse({"pipeline/steps.toml": """schema = 1
+[step.bad]
+run = "run/ok.sh"
+why = "bad"
+kind = "check"
+needs = ["docker"]
+images = ["bogus"]
+"""})
+        with self.assertRaisesRegex(PipeError, 'images requires "docker" in needs'):
+            graphs.parse({"pipeline/steps.toml": """schema = 1
+[step.bad]
+run = "run/ok.sh"
+why = "bad"
+kind = "check"
+images = ["linux-build"]
+"""})
+
+    def test_image_prep_runs_before_limit_s_and_fails_as_infra(self):
+        os.makedirs(f"{self.home}/bin", exist_ok=True)
+        self.write("../bin/docker", "#!/bin/sh\nexit 0\n", 0o755)
+        self.write("tools/release/linux-build/image.sh", f"""#!/bin/sh
+echo call >> "{self.home}/prep-calls"
+sleep 1.2
+[ ! -e "{self.home}/fail-prep" ] || {{ echo "network broken" >&2; exit 1; }}
+echo kiln-linux-build:000000000000
+""", 0o755)
+        self.write("run/fast.sh", "#!/bin/sh\n[ \"$PIPE_TRUST\" = release ] && [ -n \"$KILN_IMAGE_SESSION_TRUST\" ] || exit 1\necho ok\n", 0o755)
+        self.write("pipeline/steps.toml", """schema = 1
+[target.both]
+why = "two steps sharing one image"
+steps = ["a", "b"]
+
+[step.a]
+run = "run/fast.sh"
+why = "first"
+kind = "check"
+src = ["tools/release/linux-build/image.sh"]
+needs = ["docker"]
+images = ["linux-build"]
+limit_s = 0.8
+
+[step.b]
+run = "run/fast.sh"
+why = "second"
+kind = "check"
+src = ["tools/release/linux-build/image.sh"]
+deps = ["a"]
+needs = ["docker"]
+images = ["linux-build"]
+limit_s = 0.8
+""")
+        self.commit()
+        env = {"PIPE_TRUST": "release", "PATH": f"{self.home}/bin:{os.environ['PATH']}", "PIPE_SCOPES": "none"}
+        # Even though image.sh sleeps 1.2s (> limit_s 0.8s), both steps pass and image.sh runs only once!
+        r = self.pipe("run", "both", want=0, **env)
+        self.assertIn("PASS", r.stdout)
+        with open(f"{self.home}/prep-calls") as calls:
+            self.assertEqual("call\n", calls.read())
+        # When image.sh fails, the step ends INFRA (exit 3), never FAIL (exit 1)
+        open(f"{self.home}/fail-prep", "w").close()
+        r2 = self.pipe("run", "a", "--fresh", want=3, **env)
+        self.assertIn("INFRA", r2.stdout)
+        self.assertIn("network broken", r2.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

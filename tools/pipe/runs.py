@@ -414,7 +414,7 @@ class Runs:
                 try:
                     if not r.steps_ended(wait_s=0):
                         continue
-                    if old:
+                    if old and (r.done() or {}).get("verdict") != "UNSURE":
                         execute.make_away(r.path)
                     else:
                         r.clear_work()
