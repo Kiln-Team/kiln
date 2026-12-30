@@ -369,6 +369,7 @@ void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original)
 }
 
 void served_and_late(const std::vector<uint8_t>& original) {
+    using kc::RecipeMapStatus;
     extra = extra_workshops = spread_recipes = reject = 0;
     // EML's served array alone, including one repeated ID. The workshop lists still fit.
     for (unsigned distinct : {2700u, 2701u, 2650u}) {
@@ -405,17 +406,17 @@ void served_and_late(const std::vector<uint8_t>& original) {
     }
     const auto stock = ui;
     const auto w = reinterpret_cast<uintptr_t>(&ui);
-    check(!rt_enable_recipe_maps(w, 2701, 51, false) && !prepared, "non-Pre defers without writes");
+    check(rt_enable_recipe_maps(w, 2701, 51, false) == RecipeMapStatus::Pending && !prepared, "non-Pre defers without writes");
     g_ui_recipe_maps_qualified = false;
-    check(!rt_enable_recipe_maps(w, 2701, 51, true) && !prepared, "unqualified client cannot modify live data");
+    check(rt_enable_recipe_maps(w, 2701, 51, true) == RecipeMapStatus::Stock && !prepared, "unqualified client cannot modify live data");
     g_ui_recipe_maps_qualified = true;
     ui.seen.threshold = 2800;
-    check(!rt_enable_recipe_maps(w, 2701, 51, true) && !ui.state.allocator && ui.seen.threshold == 2800,
+    check(rt_enable_recipe_maps(w, 2701, 51, true) == RecipeMapStatus::Stock && !ui.state.allocator && ui.seen.threshold == 2800,
           "foreign seen header leaves state alone");
     ui = stock;
     for (reject = 1; reject <= 2; ++reject) {
         use_real_limits();
-        check(!rt_enable_recipe_maps(w, 2701, 51, true) && cancelled == 3 - reject &&
+        check(rt_enable_recipe_maps(w, 2701, 51, true) == RecipeMapStatus::Stock && cancelled == 3 - reject &&
                   !std::memcmp(&ui, &stock, sizeof ui), "either live commit refusal restores both headers");
     }
     reject = 0;
@@ -423,7 +424,7 @@ void served_and_late(const std::vector<uint8_t>& original) {
     for (unsigned world = 0; world < 2; ++world) {
         ui = stock;
         for (unsigned added = 1; added <= 100; ++added) {
-            if (2650 + added == 2701) check(rt_enable_recipe_maps(w, 2701, added, true), "late crossing grows both");
+            if (2650 + added == 2701) check(rt_enable_recipe_maps(w, 2701, added, true) == RecipeMapStatus::Ready, "late crossing grows both");
             if (added <= 50) check(!std::memcmp(&ui, &stock, sizeof ui), "through 2700 the live pair stays stock");
         }
         rt_note_recipe_count(2750, 100, true);

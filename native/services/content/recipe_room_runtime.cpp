@@ -688,12 +688,18 @@ void plan_and_apply_before_load() {
     (void)install_plan(input, plan, code);
 }
 
-bool rt_enable_recipe_maps(uintptr_t world, uint32_t demand, uint32_t mods, bool pre) {
-    if (!g_is_client || !world || !g_ui_recipe_maps_qualified || g_recipe_maps_refused || mods > demand) return false;
-    if (g_installed.load(std::memory_order_acquire) && g_tx_state.enable_ui_recipe_maps_growth) return true;
-    if (!pre || !g_rt_api->singleton) return false;
+RecipeMapStatus rt_enable_recipe_maps(uintptr_t world, uint32_t demand, uint32_t mods, bool pre) {
+    if (!g_is_client || !world || g_recipe_maps_refused || demand <= kStockUiRecipeMapMax)
+        return RecipeMapStatus::Stock;
+    if (!g_ui_recipe_maps_qualified || !g_rt_api->singleton || mods > demand) {
+        LOGW("recipe room: cannot verify live client recipe tables at %u distinct IDs, keeping stock", demand);
+        return RecipeMapStatus::Stock;
+    }
+    if (g_installed.load(std::memory_order_acquire) && g_tx_state.enable_ui_recipe_maps_growth)
+        return RecipeMapStatus::Ready;
+    if (!pre) return RecipeMapStatus::Pending;
     const auto ui = g_rt_api->singleton(world, ks("G38UiPlayData"));
-    if (!ui || demand <= kStockUiRecipeMapMax) return false;
+    if (!ui) return RecipeMapStatus::Pending;
     PlanInput input{};
     input.is_client = true;
     input.census.unique_recipe_ids = demand;
@@ -701,7 +707,7 @@ bool rt_enable_recipe_maps(uintptr_t world, uint32_t demand, uint32_t mods, bool
     input.census.mod_recipe_ids = mods;
     const auto plan = compute_plan(input);
     LiveCode code(g_rt_api, g_rt_owner);
-    return plan.status == PlanStatus::Expand && install_plan(input, plan, code, ui);
+    return install_plan(input, plan, code, ui) ? RecipeMapStatus::Ready : RecipeMapStatus::Stock;
 }
 
 // Report the final registry size once per changed batch, not just the crossing recipe.
