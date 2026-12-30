@@ -2299,6 +2299,7 @@
     "ui/SystemMenuColumnOpened": "0xcef1d1",
     "ui/SystemMenuEntry": "0xccd5e0",
     "ui/SystemMenuSettings": "0xcef4a8",
+    "ui/TintingAppearancePrefixRet": "0xc199ba",
     "ui/TooltipColorRecipe": "0xc1d89b",
     "ui/TooltipDescRecipe": "0xc1dc57",
     "ui/UiApp": "0x287c4d8",
@@ -6207,7 +6208,8 @@
       "symbols": {
         "@preview/Update.figure_graph": "static",
         "@preview/Update.figure_submit": "static",
-        "preview/LocalAppearancePrefixRet": "static"
+        "preview/LocalAppearancePrefixRet": "static",
+        "ui/TintingAppearancePrefixRet": "static"
       },
       "constants": {
         "preview/figure.graph": "static",

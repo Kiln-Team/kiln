@@ -21,8 +21,9 @@ bool ready(const KilnApi* api, KilnOwner owner);
 KilnResult use(User user, bool on, Lost lost);
 
 // Whether the call that returns to `caller` fills the records of the figure that is meant now: the one in the open creator's
-// slot, at the barber, or on the player's own pages with neither open. `state`: which of them.
-bool produced(uintptr_t caller, const void* records, KilnCharEditorState* state);
+// slot, at the barber, or on the player's own pages (including item tinting) with neither open. `state`: which of them.
+// `tinting` (optional): true when `caller` is the item tinting screen (which does not call ResolveEquipmentVisuals).
+bool produced(uintptr_t caller, const void* records, KilnCharEditorState* state, bool* tinting = nullptr);
 // Whether these records (the start of the preview's options) are that figure's. Reads them guarded; `faulted`: it could not.
 bool shows(const void* records, KilnCharEditorState* state, bool* faulted);
 // Current subject-marker link round (bumps whenever the last user releases the AppearancePrefix mark hook).

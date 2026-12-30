@@ -764,12 +764,16 @@ the sites below are 27234833's, the instructions and displacements are byte-iden
    become shader parameters 0, 1 and 2 of the slot's model instance and of its second instance. Nothing in `Update`
    looks an item or a dye up: **what the record holds is drawn**, every call.
 
-The other four `AppearancePrefix` callers (`0x463860`, `0x84ef05`, `0xbfbf8f`, `0xc198e5`) fill their own buffers for
-other previews (their destination is not `G38UiPlayData`). None of them calls `ResolveEquipmentVisuals` first: each
+The other four `AppearancePrefix` callers (`0x463860`, `0x84ef05`, `0xbfbf8f`, `0xc198e5` on 27234833; on 27410447:
+`0x463860` Journal NPC directory, `0x84ef75` main-menu `ui/CharacterSelectionPreviews`, `0xbfc05f` `ui/BarberPage`, and
+`0xc199b5` Item Tinting / dye station, return anchor `ui/TintingAppearancePrefixRet` `0xc199ba`) fill their own buffers
+for other previews (their destination is not `G38UiPlayData`). None of them calls `ResolveEquipmentVisuals` first: each
 zeroes its own 24-entry array on its stack and fills it from item ids, so no array of theirs can hold a Kiln dye copy and
-the AFTER's pointer test (below) leaves them alone. `ResolveEquipmentVisuals` has three callers (`0x38d383`, `0x38db99`
-= the producer above, `0x38e619`), all with the array on their own stack; only the producer passes it to
-`AppearancePrefix`, with no call in between.
+the AFTER's pointer test (below) leaves them alone. Item Tinting therefore never received Kiln's body shape, custom parts,
+placed parts, hidden regions, strand companions, or body tints until `ui/TintingAppearancePrefixRet` was anchored in
+`preview_subject.cpp` and `preview_parts.cpp` wrote local body tints (records 0..14, leaving armour dye slots 15..23
+untouched). `ResolveEquipmentVisuals` has three callers (`0x38d383`, `0x38db99` = the producer above, `0x38e619`), all
+with the array on their own stack; only the producer passes it to `AppearancePrefix`, with no call in between.
 
 Two more facts the AFTER relies on (27234833 sites):
 - `AppearancePrefix` first resets all 24 records to one empty record (its call at +0x7c copies a stack template with a

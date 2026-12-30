@@ -475,4 +475,18 @@ public sealed class CharacterEditorPartsTests : IDisposable
         Assert.Empty(_host.PreviewParts);
         Assert.Equal(new LookItemRef(Head), Assert.Single(Now.Parts).Value);
     }
+
+    [Fact]
+    public void Color_only_body_override_arms_Own_on_item_tinting()
+    {
+        var entry = new VisualsNative.OverrideEntry
+        {
+            Slot = (uint)VisualSlot.Skin,
+            Mode = VisualsNative.ModeKeep,
+            Flags = VisualsNative.FlagColors,
+        };
+        CharacterEditorParts.Overrides([entry]);
+        Frame(HudScreen.ItemTinting);
+        Assert.Equal(_host.LocalPlayer, Assert.Single(_host.PreviewParts).Own);
+    }
 }

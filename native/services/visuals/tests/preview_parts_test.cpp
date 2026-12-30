@@ -42,7 +42,7 @@ namespace {
 
 constexpr uint32_t kStride = 0x58, kPresetStride = 0x214, kSelection = 0x30, kValid = 0x8d0;
 constexpr uint32_t kHair = 1, kEyebrow = 2, kBeard = 3, kChest = 6, kTorso = 16;
-constexpr uintptr_t kBarber = 0x1100, kCreator = 0x1200, kOwn = 0x1300, kJournal = 0x1400, kGame = 0x1800, kKiln = 0x9000;
+constexpr uintptr_t kBarber = 0x1100, kCreator = 0x1200, kOwn = 0x1300, kTinting = 0x1350, kJournal = 0x1400, kGame = 0x1800, kKiln = 0x9000;
 constexpr uint32_t kGameItem = 100;  // + slot: what the preset wears
 constexpr uint32_t kModHead = 1000, kModChest = 1001, kModBrow = 1002, kModHair = 1003, kCap = 1004, kGone = 9999;
 
@@ -256,7 +256,10 @@ void core() {
     };
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string n = text(name);
-        *out = n == "ui/BarberAppearancePrefixRet" ? kBarber : n == "ui/CharSelAppearancePrefixRet" ? kCreator : kOwn;
+        *out = n == "ui/BarberAppearancePrefixRet" ? kBarber
+               : n == "ui/CharSelAppearancePrefixRet" ? kCreator
+               : n == "ui/TintingAppearancePrefixRet" ? kTinting
+                                                      : kOwn;
         return KILN_OK;
     };
     g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
@@ -353,6 +356,7 @@ struct Preview {
 };
 
 std::map<uint32_t, std::array<kpp::Worn, 15>> g_worn;  // characters' overrides
+std::map<uint32_t, kpp::BodyColors> g_body_colors;
 int g_asked = 0;
 
 constexpr KilnOwner kOwner = 7;
@@ -380,6 +384,7 @@ void scenario(const char* name, void (*run)()) {
     g_stage = {};
     g_lists.clear();
     g_worn.clear();
+    g_body_colors.clear();
     g_selections.fill(0);
     g_models.loaded = {900, 901, 902, 903, 904};
     run();
@@ -676,6 +681,28 @@ void models_not_asked_for_go() {
     CHECK(!loads.any() && game.held == 0 && !failed);
 }
 
+void item_tinting() {
+    Preview p;
+    g_open.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    g_worn[12][0] = {true, kModHead, false};
+    g_body_colors[12] = {1u | 4u, {0xffaabbccu, 0u, 0xff112233u}};
+    kpp::put(g_selections.data() + kTorso * kSelection + 8, kGameItem + 5);  // worn armour slot 16
+    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false) == KILN_OK);
+    const Setup setup(50, kGameItem + 1, 0);
+    for (int i = 0; i < 3; ++i) p.frame(kTinting, setup);
+    CHECK(p.model(0) == 900);
+    // Body tint applied to body slot 0 without touching armour slot 16.
+    CHECK(kpp::u32(p.records() + 0x48) == 0xffaabbccu && kpp::u32(p.records() + 0x4c) == 71 && kpp::u32(p.records() + 0x50) == 0xff112233u);
+    CHECK(kpp::u32(p.records() + kTorso * kStride + 0x48) == 70 && kpp::u32(p.records() + kTorso * kStride + 0x50) == 72);
+    // Color-only body override (no worn custom parts) still arms and tints item tinting.
+    g_worn.clear();
+    kpp::parts_sync();
+    CHECK(g_subs.size() == 5);
+    p.frame(kTinting, setup);
+    CHECK(p.model(0) == 500 && kpp::u32(p.records() + 0x48) == 0xffaabbccu);
+    all_off(p);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -709,7 +736,8 @@ int main(int argc, char** argv) {
                           return true;
                       },
                       [](uint32_t item, const void*) { return g_items.count(item) ? g_items[item].hides : 0u; },
-                      [](uint32_t item, const void*) { return g_items.count(item) != 0; }},
+                      [](uint32_t item, const void*) { return g_items.count(item) != 0; },
+                      [](uint32_t entity) { return g_body_colors.count(entity) ? g_body_colors[entity] : kpp::BodyColors{}; }},
                      nullptr);
     CHECK(g_rows["visuals.preview_parts"] == KILN_CAP_AVAILABLE);
     if (argc > 1) {
@@ -729,6 +757,7 @@ int main(int argc, char** argv) {
     scenario("another caller", another_caller);
     scenario("change under update", change_under_update);
     scenario("owners", owners);
+    scenario("item tinting", item_tinting);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);
     kpp::parts_unload();

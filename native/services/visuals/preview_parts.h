@@ -14,13 +14,20 @@ struct KilnCharEditorState;
 
 namespace kpp {
 
+struct BodyColors {
+    uint32_t mask = 0;    // bit 0: skin, bit 1: eyebrow, bit 2: eye (0xAABBGGRR)
+    uint32_t color[3]{};
+};
+
 // What visuals.cpp knows: the engine's body slot of a KILN_VISUAL_* slot (false: it is none), what a character's overrides
-// put in its body slots (false: nothing), and what an item hides (0: nothing, or no such item).
+// put in its body slots (false: nothing), what an item hides (0: nothing, or no such item), whether an item exists in a
+// registry, and optional body tint overrides for item tinting (which does not call ResolveEquipmentVisuals).
 struct Knows {
     bool (*slot)(uint32_t visual_slot, uint32_t* engine_slot);
     bool (*worn)(uint32_t entity, Outfit& out);
     uint32_t (*hides)(uint32_t item, const void* items);
     bool (*there)(uint32_t item, const void* items);
+    BodyColors (*body_colors)(uint32_t entity) = nullptr;
 };
 
 // `places`: parts in mods' places and the models' calls work here (body_places.cpp). `why`: why the slots don't, or null.

@@ -109,6 +109,8 @@ struct Call {
     bool active = false;
     uint64_t revision = 0;
     uint32_t list = 0;
+    uint32_t color_mask = 0;
+    uint32_t colors[3]{};
     Outfit outfit{};
     uint32_t setup_beard_was = 0, setup_hair_was = 0;
     alignas(16) uint8_t setup[kMaxSetup]{};
@@ -171,14 +173,22 @@ void on_prefix(Prefix& ev) {
         c.revision = g_revision.load();
     }
     KilnCharEditorState state;
-    if (f.kind == KILN_VISUALS_FIGURE_NONE || !kpw::produced(ev.caller(), ev.out, &state) || !of(f, state)) return;
+    bool tinting = false;
+    if (f.kind == KILN_VISUALS_FIGURE_NONE || !kpw::produced(ev.caller(), ev.out, &state, &tinting) || !of(f, state)) return;
     if (!copy(reinterpret_cast<uintptr_t>(ev.characterSetup), c.setup, g_l.setup_bytes)) return;
     const uint32_t hair = u32(c.setup + g_l.setup_hair), beard = u32(c.setup + g_l.setup_beard);
+    c.color_mask = 0;
+    std::memset(c.colors, 0, sizeof c.colors);
     for (Worn& w : c.outfit) w = {};
     if (f.rows) {
         std::memcpy(c.outfit, f.outfit, sizeof c.outfit);
     } else if (f.entity) {
         (void)g_knows.worn(f.entity, c.outfit);
+        if (tinting && f.kind == KILN_VISUALS_FIGURE_OWN && g_knows.body_colors) {
+            const BodyColors bc = g_knows.body_colors(f.entity);
+            c.color_mask = bc.mask & 7u;
+            std::memcpy(c.colors, bc.color, sizeof c.colors);
+        }
     }
     for (Worn& w : c.outfit)
         if (w.set && w.item && !g_knows.there(w.item, ev.itemRegistry)) w = {};  // the game's part, as in the world
@@ -243,6 +253,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     }
     uint32_t blend = 0;
     if (ev.outMask) (void)read(reinterpret_cast<uintptr_t>(ev.outMask), &blend);
+    bool dirty = false;
     // The eyebrows are the one slot the game leaves out here.
     if (const Worn& w = c.outfit[g_l.eyebrow]; w.set && w.item && w.when_empty) {
         uint8_t model[16]{};
@@ -258,10 +269,22 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
                 draw_eyebrow(records, g_l, Guid::of(model));
                 hide_slots(records, g_l, own);
                 hide |= own;
-                if (!kvis::seh::copy_out(out, records, bytes)) return;
+                dirty = true;
             }
         }
     }
+    // Body tints on item tinting (which does not call ResolveEquipmentVisuals). Armour records (15..23) stay untouched.
+    if (c.color_mask) {
+        for (uint32_t s = 0; s < kBodySlots; ++s) {
+            if (guid_of(records, g_l, s).zero()) continue;
+            uint8_t* r = records + size_t{s} * g_l.stride;
+            if (!r[g_l.colored]) continue;
+            for (int i = 0; i < 3; ++i)
+                if ((c.color_mask >> i) & 1u) put(r + g_l.color[i], c.colors[i]);
+            dirty = true;
+        }
+    }
+    if (dirty && !kvis::seh::copy_out(out, records, bytes)) return;
     auto items = kpl::preview_items(ev.itemRegistry, c.list, blend);
     std::lock_guard lock(g_mu);
     if (!g_on.load() || c.revision != g_revision.load()) return;
@@ -419,6 +442,9 @@ bool wears_something(const Figure& f) {
     const Outfit& all = f.rows ? f.outfit : worn;
     for (const Worn& w : all)
         if (w.set) return true;
+    if (!f.rows && f.entity && f.kind == KILN_VISUALS_FIGURE_OWN && g_knows.body_colors &&
+        g_knows.body_colors(f.entity).mask != 0)
+        return true;
     return false;
 }
 

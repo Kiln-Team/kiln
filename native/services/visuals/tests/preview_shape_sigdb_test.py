@@ -40,6 +40,14 @@ CLIENTS = {
     "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478": 27410447,
 }
 WANT = {"preview/figure.graph": 0xD8, "preview/figure.pose": 0xF8, "preview/figure.scene": 0x20, "preview/options.valid": 0x8D0}
+TINTING_RET = {
+    26430625: 0xC0DB8A,
+    27054636: 0xC1914A,
+    27063612: 0xC190DA,
+    27093864: 0xC1966A,
+    27234833: 0xC198EA,
+    27410447: 0xC199BA,
+}
 
 
 def bin_dir():
@@ -57,7 +65,7 @@ BINS = bin_dir()
 
 
 def subdoc(doc):
-    symbols, pending = {}, [*doc["features"][FEATURE]["symbols"], THUNK, "anim/PoseSubmit"]
+    symbols, pending = {}, [*doc["features"][FEATURE]["symbols"], "ui/TintingAppearancePrefixRet", THUNK, "anim/PoseSubmit"]
     while pending:
         name = pending.pop()
         if name in symbols or name not in doc["symbols"]:
@@ -121,6 +129,18 @@ def client_case(steam, path):
                 accessed = [base + a.mem.disp + a.size - 1 for op in insns[begin:end] for a in op.operands
                             if a.type == X86_OP_MEM and a.mem.base == reg and op.mnemonic != "lea"]
                 self.assertEqual(max(accessed), 0x54, f"client-{steam}: {name}")
+
+        def test_tinting_return_anchor_calls_appearance_prefix_and_is_optional(self):
+            r = self.symbols.get("ui/TintingAppearancePrefixRet", {})
+            self.assertTrue(r.get("ok"), f"client-{steam}: ui/TintingAppearancePrefixRet unresolved: {r.get('error')}")
+            ret = r["rva"]
+            self.assertEqual(ret, TINTING_RET[steam], f"client-{steam}: tinting ret mismatch")
+            self.assertEqual(self.image.img[ret - 5], 0xE8)
+            self.assertEqual(ret + struct.unpack_from("<i", self.image.img, ret - 4)[0], self.symbols["preview/AppearancePrefix"]["rva"])
+            # Flipping a byte in the tinting site drops only ui/TintingAppearancePrefixRet, leaving visuals.body_preview ON.
+            syms, _, features = Resolver(flip_byte(self.image, ret - 6), self.doc).run()
+            self.assertFalse(syms["ui/TintingAppearancePrefixRet"].get("ok"), f"client-{steam}: flip did not break tinting anchor")
+            self.assertTrue(features.get(FEATURE), f"client-{steam}: tinting anchor must remain optional for {FEATURE}")
 
         def test_the_joints_go_through_the_worlds_submit(self):
             at = self.site(SUBMIT)

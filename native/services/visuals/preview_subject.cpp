@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (after preview.appearancePrefix: a mark in the records of the figure that is meant; client drawing only)
-// gate: raw-function resolves return-address anchors preview/LocalAppearancePrefixRet, ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet via api->symbol
+// gate: raw-function resolves return-address anchors preview/LocalAppearancePrefixRet, ui/TintingAppearancePrefixRet, ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet via api->symbol
 #include "preview_subject.h"
 
 #include <atomic>
@@ -24,7 +24,7 @@ const KilnCharacterEditorApi* g_editor = nullptr;
 KilnOwner g_owner = 0;
 struct At {
     uint32_t stride = 0, records = 0, slot = 0;
-    uintptr_t local = 0, barber = 0, selection = 0;
+    uintptr_t local = 0, tinting = 0, barber = 0, selection = 0;
 } g_at;
 uintptr_t g_game_from = 0, g_game_to = 0;  // the game's own code
 
@@ -98,7 +98,10 @@ bool resolve(const KilnApi* api) {
         return true;
     };
     if (!api->service || !api->symbol || !api->constant) return false;
+    g_at = {};
     g_editor = static_cast<const KilnCharacterEditorApi*>(api->service(ks(KILN_CHARACTER_EDITOR_SERVICE), KILN_CHARACTER_EDITOR_VERSION));
+    // Optional on older/future builds: missing tinting keeps the game's figure on the dye screen while all other places work.
+    (void)address("ui/TintingAppearancePrefixRet", &g_at.tinting);
     uint32_t base, flag, bytes, valid;
     return g_editor && g_editor->header.size >= offsetof(KilnCharacterEditorApi, state) + sizeof g_editor->state && g_editor->state &&
            gf::preview::appearancePrefix::is_resolved() && address("preview/LocalAppearancePrefixRet", &g_at.local) &&
@@ -143,9 +146,15 @@ KilnResult use(User user, bool on, Lost tell) {
     return KILN_OK;
 }
 
-bool produced(uintptr_t caller, const void* records, KilnCharEditorState* state) {
+bool produced(uintptr_t caller, const void* records, KilnCharEditorState* state, bool* tinting) {
+    if (tinting) *tinting = false;
     if (!current(state)) return false;
     if (caller == g_at.local) return state->mode == KILN_CHAR_EDITOR_MODE_NONE;
+    if (g_at.tinting && caller == g_at.tinting) {
+        if (state->mode != KILN_CHAR_EDITOR_MODE_NONE) return false;
+        if (tinting) *tinting = true;
+        return true;
+    }
     if (caller == g_at.barber) return state->mode == KILN_CHAR_EDITOR_MODE_BARBER;
     if (caller != g_at.selection || state->mode != KILN_CHAR_EDITOR_MODE_CREATOR || state->slot == UINT16_MAX) return false;
     uint16_t slot = 0;

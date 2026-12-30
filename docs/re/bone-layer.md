@@ -152,9 +152,10 @@ measured client.
 - Thickness goes on the matrices `anim/PoseMatrices` makes, for the one pose of that figure.
 - One preview serves the barber, the inventory and item tinting in the world. The creator has its own. The call to
   `preview/Update` cannot distinguish identical outfits on different characters. On client 27410447 the local equipment,
-  barber and selection list call `preview/AppearancePrefix` at `0x38dbce`, `0xbfc05f` and `0x84ef75`. Only the creator's
-  active slot in that list counts. The character editor service supplies that slot and the current mode under its lock.
-  `Ui.CreateCharacterPreview` also calls Update, from outside the game's image, so that call is excluded.
+  item tinting, barber and selection list call `preview/AppearancePrefix` at `0x38dbce`, `0xc199b5` (return anchor
+  `ui/TintingAppearancePrefixRet`), `0xbfc05f` and `0x84ef75`. Only the creator's active slot in that list counts. The
+  character editor service supplies that slot and the current mode under its lock. `Ui.CreateCharacterPreview` also calls
+  Update, from outside the game's image, so that call is excluded.
 - A source marker travels with the transient 0x840-byte copy of the records. The producer walks 24 records at stride
   0x58 with RSI at +0x50. Its last field is the single byte at +0x54 (`0x1250da2`). Update walks the copy with R15 at
   this flag (`0x24709f`, `0x2473a5`, `0x2474be`, `0x247518`). Kiln uses padding at +0x56 and +0x57 of the first six

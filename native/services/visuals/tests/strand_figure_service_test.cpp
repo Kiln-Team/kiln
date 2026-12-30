@@ -116,7 +116,7 @@ constexpr KilnOwner kOwner = 7, kModOwner = 50;
 constexpr uint32_t kAllViews = 0xffffffffu;
 constexpr uint32_t kHairSlot = 1, kEyebrowSlot = 2, kBeardSlot = 3;
 constexpr uintptr_t kGameCaller = 0x1500, kExternalCaller = 0x9000;
-constexpr uintptr_t kLocalRet = 0x1100, kBarberRet = 0x1200, kCreatorRet = 0x1300, kJournalRet = 0x1400;
+constexpr uintptr_t kLocalRet = 0x1100, kTintingRet = 0x1150, kBarberRet = 0x1200, kCreatorRet = 0x1300, kJournalRet = 0x1400;
 
 // Exact client 27410447 layout offsets.
 constexpr uint32_t kOffRenderer = 0xa0;
@@ -838,6 +838,7 @@ void setup_core() {
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string n = sv(name);
         if (n == "preview/LocalAppearancePrefixRet") return *out = kLocalRet, KILN_OK;
+        if (n == "ui/TintingAppearancePrefixRet") return *out = kTintingRet, KILN_OK;
         if (n == "ui/BarberAppearancePrefixRet") return *out = kBarberRet, KILN_OK;
         if (n == "ui/CharSelAppearancePrefixRet") return *out = kCreatorRet, KILN_OK;
         if (n == "ownpose/Create") return *out = reinterpret_cast<uintptr_t>(&game_pose_create), KILN_OK;
@@ -1429,6 +1430,16 @@ int main(int argc, char** argv) {
     pv.run_update(t += dt, dt, kGameCaller, 0, true);
     CHECK(g_scene1.removes == old_removes && g_scene1.poses.releases == old_releases);
     CHECK(g_models_mgr.total_refs() == 0);
+
+    // 8b. Item tinting (mode == NONE, kTintingRet) receives strand-solved companions.
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0, /*valid=*/false);
+    pv.run_update(0, 0);
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
 
     // 9. Remove strand set -> hooks disarm cleanly back to zero subscriptions!
     CHECK(g_own_api->set_sets(kModOwner, nullptr, 0, sizeof(KilnOwnBonesFile)) == KILN_OK);
