@@ -496,7 +496,7 @@ internal static class NetAdmission
     // A proved client sends HELLO at 1, 4 and 7 s. A listener mustn't cut those retries short with the
     // vanilla timer. Keep the existing deadlines of other admission requirements and the native 30 s cap.
     internal static bool WaitingForHello(NetPeer p, DateTime now, NetworkConfig config) =>
-        _handshakeListeners && !OtherRequirements && p.HeldSince is { } held &&
+        _handshakeListeners && !p.TooBigLogged && !OtherRequirements && p.HeldSince is { } held &&
         (now - held).TotalSeconds < Math.Clamp(config.HandshakeTimeoutSeconds, config.VanillaHoldSeconds, MaxDeadline.TotalSeconds) &&
         ((NetNative.Info(p.Id)?.Flags ?? 0) & NetNative.PeerProved) != 0;
 
@@ -626,9 +626,10 @@ internal static class NetAdmission
             if (p.HeldSince == null || InWorld(p) || p.KickAt != null || p.State is NetPeerState.Rejected or NetPeerState.Closed) continue;
             // HOLD_ALL also catches clients without Kiln. If the gate would otherwise be off, let them
             // through this step, without calling the vanilla timeout event or deciding their protocol early.
+            // An oversized WELCOME means HELLO already passed and the vanilla policy applies too.
             if (holdAll && _handshakeListeners && p.State == NetPeerState.Connecting && !OtherRequirements &&
                 VanillaGate.GateMode(_modListKnown, _builtInRefuse, _kilnTemplates) == NetNative.GateOff &&
-                NetNative.Info(p.Id) is { } info && (info.Flags & NetNative.PeerProved) == 0 &&
+                (p.TooBigLogged || (NetNative.Info(p.Id) is { } info && (info.Flags & NetNative.PeerProved) == 0)) &&
                 !VanillaRefused(false, out _))
             {
                 Release(p);
@@ -676,7 +677,8 @@ internal static class NetAdmission
         p.TooBigLogged ? NetEngine.TooManyModsReason : "Your Kiln handshake did not complete before admission timed out. Try again.";
 
     private static bool IncompleteHandshake(NetPeer p) =>
-        p.State != NetPeerState.Ready && HoldsKilnPeers && ((NetNative.Info(p.Id)?.Flags ?? 0) & NetNative.PeerProved) != 0;
+        p.State != NetPeerState.Ready && !(_handshakeListeners && p.TooBigLogged && !OtherRequirements) &&
+        HoldsKilnPeers && ((NetNative.Info(p.Id)?.Flags ?? 0) & NetNative.PeerProved) != 0;
 
     /// <summary>Whether no hold keeps <paramref name="p"/> out right now (<paramref name="holder"/>: the first that does).</summary>
     internal static bool MayRelease(NetPeer p, out string? holder)
