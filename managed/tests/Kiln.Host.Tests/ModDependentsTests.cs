@@ -722,8 +722,12 @@ public sealed class ModDependentsTests : ModsFixture
         var manifest = Manifest.Read(dir);
         Assert.Null(mods.BootLoadRefusal(manifest, dir));
         var files = mods.CurrentProcessSelected().Single(c => c.Manifest.Id == "pack").Files;
-        using (var file = File.OpenWrite(Path.Combine(files.PhysicalDirectory, CookedPackBaseMod.Asset)))
-            file.WriteByte((byte)'b');
+        var path = Path.Combine(files.PhysicalDirectory, CookedPackBaseMod.Asset);
+        var time = File.GetLastWriteTimeUtc(path);
+        File.SetAttributes(path, FileAttributes.Normal);
+        using (var file = File.OpenWrite(path)) file.WriteByte((byte)'b');
+        File.SetLastWriteTimeUtc(path, time);
+        File.SetAttributes(path, FileAttributes.ReadOnly);
         var reason = mods.BootLoadRefusal(manifest, dir);
         Assert.StartsWith("RestartRequiredBoot:", reason);
         Assert.Contains("pack/" + CookedPackBaseMod.Asset + " changed", reason);
