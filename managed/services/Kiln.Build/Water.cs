@@ -91,7 +91,8 @@ public static partial class Water
     }
 
     /// <summary>Pours the box's empty-cell volume minus existing sampled water, column by column at the lowest empty cell.
-    /// Water then settles; this is not a fixed water shape. Since 0.2.0-dev.32.17.</summary>
+    /// If the game adds nothing to a column with room, retries up to LoadTimeout. Water then settles.
+    /// Since 0.2.0-dev.32.17.</summary>
     [TickThreadOnly, RequiresCapability("build.water")]
     public static async Task<WaterResult> Fill(CellBox box, WaterOptions? options = null)
     {
@@ -228,10 +229,14 @@ public static partial class Water
                         }
                     }
                     attempted = true;
-                    return mode == Mode.Clear ? Writes.ClearBox(Corner(column.Min), Corner(column.End))
-                        : amount == 0 ? (WaterStatus.Ok, 0)
-                        : Writes.Add(Center(column.Min with { Y = column.Y + bottom }), amount, World.Grid.CellSize / 2, false);
+                    if (mode == Mode.Clear) return Writes.ClearBox(Corner(column.Min), Corner(column.End));
+                    if (amount == 0) return (WaterStatus.Ok, 0);
+                    // Right after a dig the voxels can already read as air while Add still reports success with zero units.
+                    // Only retry a positive request that added nothing. The next attempt samples the column again.
+                    var add = Writes.Add(Center(column.Min with { Y = column.Y + bottom }), amount, World.Grid.CellSize / 2, false);
+                    return add is (WaterStatus.Ok, 0) ? (WaterStatus.NoWaterAdded, 0) : add;
                 }, o, writeBox, generation);
+                if (result.Status == WaterStatus.NoWaterAdded) { why = Reason(result.Status); break; }
                 // Record the mutation before a potentially yielding readback. An unavailable after-sample is
                 // explicit, never a silently lost edit or a guessed distribution that undo would write back.
                 var pendingPatch = PendingPatch(entry, column, before, rules);
@@ -360,7 +365,7 @@ public static partial class Water
             var refusal = World.Check(box, options);
             if (refusal.Length > 0) return (WaterStatus.Fault, 0, refusal);
             var r = write();
-            if (r.Status is not (WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget)
+            if (r.Status is not (WaterStatus.ChunkNotLoaded or WaterStatus.NotReady or WaterStatus.Budget or WaterStatus.NoWaterAdded)
                 || r.Units != 0 || DateTime.UtcNow - start >= options.LoadTimeout) return (r.Status, r.Units, "");
             await World.NextTick();
         }
@@ -375,6 +380,7 @@ public static partial class Water
         WaterStatus.OutOfMemory => "the game ran out of room for water",
         WaterStatus.NotReady => "the server's water is not ready yet (timed out)",
         WaterStatus.Budget => "the water could not be read again before the timeout",
+        WaterStatus.NoWaterAdded => "the game added no water to a column with room before the timeout. After digging, try again in a few ticks",
         WaterStatus.BadArguments => "the game refused the water position, amount or radius",
         _ => "the game's water operation faulted",
     };
