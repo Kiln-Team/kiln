@@ -397,8 +397,8 @@ public static partial class Render
 
     /// <summary>The game's scene depth for world faces (<see cref="WorldFaceDepth.Tested"/>): the sigdb feature that finds the
     /// game's upscaler pass on this build; off without it, when its links failed or faulted, or with Kiln's overlay off.
-    /// While it is available a frame still has no depth when the game's anti-aliasing does not upscale (no FSR 3,
-    /// DLSS/DLAA or the game's own upscaler): <see cref="FaceStats"/>' DepthDetail says so. Since 0.2.0-dev.32.16.</summary>
+    /// The renderer supplies inputs even when it skips upscaling. See <see cref="FaceStats"/>' DepthDetail
+    /// when a frame has no depth. Since 0.2.0-dev.32.16.</summary>
     public const string FaceDepthCapability = "ui.world_faces.depth";
 
     /// <summary>Faces a batch holds at most (131,072). Since 0.2.0-dev.32.16.</summary>

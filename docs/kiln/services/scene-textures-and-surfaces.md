@@ -26,7 +26,7 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 
 | Row | Side | Available when | Otherwise |
 |---|---|---|---|
-| `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. A frame without the upscaler's pass (main menu, loading screens, an anti-aliasing path that does not upscale) refuses the capture with `NoWorldSource` |
+| `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. Kiln refuses a capture with `NoWorldSource` if it cannot read the scene colour |
 | `render.surface_pass` | client | Kiln's overlay draws with Vulkan on the game's device | pending until then; unavailable (dedicated server, overlay off) with the reason |
 | `render.surface_depth` | client | `render.surface_pass` and the scene depth world faces read (`ui.world_faces.depth`) | Tested surfaces are not drawn (`NoDepth`); TestedOrPlain ones draw untested |
 
@@ -41,9 +41,8 @@ runs on a server, touches the server world, replicates, or changes what the serv
 `CaptureWorld(area, readBack)` queues one copy; `CaptureWorldEvery(interval, area, readBack)` repeats it (16 ms to one
 hour) until `StopCapturing`, another request or the texture's end. Both return `None` when queued, else the refusal.
 
-- **Source.** The colour input of the game's upscaler pass (FSR or DLSS), the same pass whose depth world faces read.
-  Kiln's command is recorded in that pass's own chunk of the frame, after the scene and before the HUD. One tap serves
-  both consumers.
+- **Source.** The renderer supplies scene colour and depth together before the HUD, even when it skips upscaling.
+  Kiln records one command for both inputs. World captures should also work with TAA or anti-aliasing off.
 - **Format.** Kiln's own 8-bit sRGB RGBA whatever the swapchain is; HDR output converts when the overlay draws it.
   Read-back gives the same 8-bit sRGB RGBA as a presented capture.
 - **Publication.** A copy recorded at present K is published at the overlay frame of present K+1 at the earliest, once
@@ -193,8 +192,8 @@ non-null pointers; the version stays 9.
   lantern against the picture while standing still and walking. Also check a picture close to a slanted wall at a
   grazing angle, and alignment with the `VisualFrameReady` camera during turns, aiming and camera shake. The 4×4
   filter has not yet been seen in a real game.
-- Switch to anti-aliasing without an upscaler pass. Once the last usable depth copy expires, `Tested` surfaces should
-  disappear (`LastFrame = NoDepth`) and `TestedOrPlain` surfaces should draw untested.
+- Switch from DLSS to TAA, then turn anti-aliasing off. Once the depth copy catches up, `Tested` surfaces should
+  remain visible and objects in front should still cover them. Check rings and world captures at each setting.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.

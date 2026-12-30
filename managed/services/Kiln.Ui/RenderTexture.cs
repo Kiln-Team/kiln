@@ -61,7 +61,7 @@ public enum RenderTextureReason
     /// <summary>Kiln's overlay holds its 960 images already (failed). Since 0.2.0-dev.32.14.</summary>
     ImageLimit = 14,
     /// <summary>A world capture (<see cref="RenderTexture.CaptureWorld"/>) has no picture of the world before the HUD:
-    /// the game's anti-aliasing does not upscale (no upscaler pass), its colour is in a format the copy does not read, no
+    /// the scene colour is missing or in a format the copy does not read, no
     /// world was drawn for 2 seconds (the main menu, a loading screen), or this game build's site is not known
     /// (render.capture_world). Never a fallback to the presented picture: the mod asks again, or chooses
     /// <see cref="RenderTexture.Capture(RenderCaptureArea?, bool)"/>. Since 0.2.0-dev.33.3.</summary>
@@ -331,7 +331,7 @@ public sealed unsafe class RenderTexture : IDisposable
     /// included): <paramref name="area"/> of the game's rendered scene (default: all of it), copied in the game's own frame
     /// where its upscaler pass reads the scene, ready at the frame after it (<see cref="WorldCapture"/>). Replaces a
     /// waiting or repeating capture. Refused with <see cref="RenderTextureReason.NoWorldSource"/> where there is no such
-    /// picture (anti-aliasing that does not upscale, no world drawn, an unknown game build: <see cref="Render.WorldCaptureAvailable"/>);
+    /// picture (unreadable colour, no world drawn, an unknown game build: <see cref="Render.WorldCaptureAvailable"/>);
     /// never a copy of the presented picture instead. <paramref name="readBack"/> as for
     /// <see cref="Capture(RenderCaptureArea?, bool)"/>. A presented picture the texture holds stays shown (and readable)
     /// until the world picture replaces it, and stays when the world capture is refused or stopped first. Returns None when
@@ -569,7 +569,7 @@ public static partial class Render
     public const string WorldCaptureCapability = "render.capture_world";
 
     /// <summary><see cref="WorldCaptureCapability"/> and <see cref="TextureCapability"/> are available now (a frame without
-    /// an upscaler pass still refuses a capture: <see cref="RenderTextureReason.NoWorldSource"/>). Since 0.2.0-dev.33.3.</summary>
+    /// readable scene colour still refuses a capture: <see cref="RenderTextureReason.NoWorldSource"/>). Since 0.2.0-dev.33.3.</summary>
     [AnyThread]
     public static bool WorldCaptureAvailable => Capabilities.Is(WorldCaptureCapability) && Capabilities.Is(TextureCapability);
 

@@ -129,8 +129,8 @@ the texture and the surface have ended: call `Hang` again.
   `GameMenu`). This default changed in 0.2.0-dev.33.44: earlier builds drew surfaces over menus too, so an older mod
   that relied on drawing over menus sets `SurfacePass.OverMenus` to `true`. Pictures on a wall stay visible while
   the game's own "Hide HUD" toggle is on, in the text chat, on unknown screens and when the screen is not known.
-- **Depth.** `SurfacePass.Default` is `WorldFaceDepth.Tested`: if the game's frame has no scene depth (no upscaler pass:
-  menus, loading, an anti-aliasing mode that does not upscale), the surface is not drawn. Use `TestedOrPlain` to draw it
+- **Depth.** `SurfacePass.Default` is `WorldFaceDepth.Tested`. Since 0.2.0-dev.33.44 the test should also work with TAA
+  or anti-aliasing off. A frame without scene depth skips the surface. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
 - **Placing on walls and pillars (`Crosshair.TryGet`).** `Crosshair.TryGet` gives the game's own ray hit on terrain,
@@ -147,8 +147,8 @@ the texture and the surface have ended: call `Hang` again.
   world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A
   surface made at the menu joins the next world.
 - **Moving it.** `Update` with the new placement: the new record takes the old one's place in the same frame.
-- **No world picture.** A world capture is refused with `NoWorldSource` when the game draws no upscaler pass (an
-  anti-aliasing mode that does not upscale) or no world for 2 s; a repeating one ends then (`Repeating` is false) and
+- **No world picture.** A world capture is refused with `NoWorldSource` when the frame has no readable scene colour
+  or the game draws no world for 2 s. A repeating one ends then (`Repeating` is false) and
   keeps the picture it has. Ask again later, as `Place` does.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.

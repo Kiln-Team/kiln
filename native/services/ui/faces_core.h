@@ -417,8 +417,7 @@ inline bool read_tap(const TapLayout& l, const uint8_t* cmd, Tap* out) {
 }
 inline bool tap_room(uintptr_t write, uintptr_t end) { return end >= write && end - write >= kTapBytes; }
 
-// The pass's upscaler state byte: 0 = no upscaler pass this frame (anti-aliasing without upscaling): the game declares
-// no use of the depth there, so the tap does nothing.
+// State 0 skips the dispatch, but the caller still populates the same scene inputs.
 inline bool upscaler_on(uint8_t state) { return state != 0; }
 
 // One frame's depth: the render size (the depth texture's used part), the planes, the texture's size and format, and
@@ -429,10 +428,12 @@ struct DepthFrame {
     float jitter_x = 0, jitter_y = 0;
 };
 inline bool depth_frame(uint32_t rw, uint32_t rh, float plane_a, float plane_b, uint32_t tw, uint32_t th, uint32_t format, DepthFrame* out,
-                        float jx = 0.0f, float jy = 0.0f) {
+                        float jx = 0.0f, float jy = 0.0f, bool upscaling = true) {
     if (!rw || !rh || rw > tw || rh > th || tw > 16384 || th > 16384) return false;
     if (!std::isfinite(plane_a) || !std::isfinite(plane_b) || plane_a <= 0 || plane_b <= 0 || plane_a == plane_b) return false;
-    if (format != VK_FORMAT_R32_SFLOAT) return false;  // D32 on the first frame after a set-up (B0): that frame is skipped
+    // Without an upscaler the sampled visibility depth itself can be the input. Its D32 view gives the same
+    // reverse-Z .r to texelFetch as the R32 copy. Keep skipping D32 during upscaler setup (B0).
+    if (format != VK_FORMAT_R32_SFLOAT && (upscaling || format != VK_FORMAT_D32_SFLOAT)) return false;
     out->render_w = rw;
     out->render_h = rh;
     out->tex_w = tw;

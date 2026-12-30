@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // kiln.render v7's world faces (faces.cpp, run from faces_depth.cpp's command in the game's command buffer): the game's
-// scene depth (R32 float, reverse Z, SHADER_READ_ONLY_OPTIMAL as the game declared it) copied unchanged into Kiln's
+// scene depth (R32 or D32 float, reverse Z, SHADER_READ_ONLY_OPTIMAL as the game declared it) copied unchanged into Kiln's
 // image (render size, GENERAL). Compiled by gen_faces.sh into faces_spv.h.
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
