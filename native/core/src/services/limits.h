@@ -718,6 +718,8 @@ public:
                 set_refusal(out, KILN_LIMIT_REFUSAL_OWNER_REVOKED, "calling owner is revoked or zero");
                 return KILN_ERR_REVOKED;
             }
+            if (!applicable(desc) || (meta_.side == KILN_SIDE_SERVER && req->scope.world_kind == KILN_WORLD_CLIENT))
+                return KILN_ERR_UNAVAILABLE;
             const EntryKey ek = make_entry_key(key, req->scope);
             EntryState& entry = entries_[ek];
             if (entry.desc_index == kLimitCount) entry.desc_index = desc_idx;
@@ -1067,7 +1069,7 @@ public:
                 auto& dep = entries_.at(p.key);
                 dep.pending_prereq_reserved -= p.amount;
                 dep.committed_prereq_reserved += p.amount;
-                ++dep.revision;
+                dep.revision = ++snapshot_revision_;
                 entry.held_prereqs.push_back(std::move(p));
             }
             // Atomically commit all counters on this entry.
@@ -1095,8 +1097,7 @@ public:
             entry.total_contributors = t.total_contributors;
             entry.omitted_contributors = t.omitted_contributors;
             entry.omitted_quantity = t.omitted_quantity;
-            rev = ++entry.revision;
-            ++snapshot_revision_;
+            rev = entry.revision = ++snapshot_revision_;
             tickets_.erase(tit);
         }
         if (out_revision) *out_revision = rev;
@@ -1151,6 +1152,8 @@ public:
         {
             std::unique_lock lock(mu_);
             if (!lock_owner(lock, req->owner)) return KILN_ERR_REVOKED;
+            if (!applicable(desc) || (meta_.side == KILN_SIDE_SERVER && req->scope.world_kind == KILN_WORLD_CLIENT))
+                return KILN_ERR_UNAVAILABLE;
             const EntryKey ek = make_entry_key(key, req->scope);
             EntryState& entry = entries_[ek];
             if (entry.desc_index == kLimitCount) entry.desc_index = desc_idx;
@@ -1236,8 +1239,9 @@ public:
                                        candidate_contributors(req->contributions, req->contribution_count)))
                     flush_now = true;
             }
-            rev = keep_counts ? entry.revision : ++entry.revision;
             ++snapshot_revision_;
+            if (!keep_counts) entry.revision = snapshot_revision_;
+            rev = entry.revision;
         }
         if (out_revision) *out_revision = rev;
         if (flush_now) flush_reports();
@@ -1287,7 +1291,7 @@ public:
                 retire_prereqs_locked(ek, e);
                 e.ended = true;
                 e.readiness = ek.scope_kind == KILN_LIMIT_SCOPE_WORLD ? KILN_CAPACITY_WORLD_ENDED : KILN_CAPACITY_NOT_READY;
-                ++e.revision;
+                e.revision = ++snapshot_revision_;
                 matched = true;
             }
             if (matched) ++snapshot_revision_;
@@ -1332,6 +1336,7 @@ public:
             return KILN_ERR_INVALID_ARGUMENT;
 
         const std::string_view name(name_s.ptr, name_s.len);
+        if (!detail::valid_runtime_key(name)) return KILN_ERR_INVALID_ARGUMENT;
         const size_t desc_idx = lookup_descriptor(name);
         if (desc_idx == kLimitCount) {
             const capacity::Scope sc = world_kind == KILN_CAPACITY_NO_WORLD_KIND
@@ -1346,11 +1351,21 @@ public:
         if (!world_scoped && world_kind != KILN_CAPACITY_NO_WORLD_KIND) return KILN_ERR_INVALID_ARGUMENT;
 
         std::lock_guard lock(mu_);
-        // Find the latest active (or most recently ended) matching entry.
+        const auto scope = world_scoped ? capacity::Scope::world(world_kind, 0) : capacity::Scope::process();
+        if (!applicable(desc)) {
+            capacity::not_ready(out, KILN_CAPACITY_NOT_FOUND, scope, 0);
+            return KILN_OK;
+        }
+        if (meta_.side == KILN_SIDE_SERVER && world_kind == KILN_WORLD_CLIENT) {
+            capacity::not_ready(out, KILN_CAPACITY_NO_WORLD, scope, 0);
+            return KILN_OK;
+        }
+        // Search just the requested key. Revisions are comparable across renderer instances.
         const EntryState* best = nullptr;
         const EntryKey* best_key = nullptr;
-        for (const auto& [ek, e] : entries_) {
-            if (ek.key != name || !e.has_generation || meta_.closed) continue;
+        for (auto it = entries_.lower_bound(name); it != entries_.end() && it->first.key == name; ++it) {
+            const auto& [ek, e] = *it;
+            if (!e.has_generation || meta_.closed) continue;
             if (world_scoped) {
                 if (ek.scope_kind != KILN_LIMIT_SCOPE_WORLD || ek.world_kind != world_kind) continue;
             } else {
@@ -1414,6 +1429,13 @@ private:
         uint32_t world_kind = KILN_CAPACITY_NO_WORLD_KIND;
         uint32_t instance_id = 0;
         auto operator<=>(const EntryKey&) const = default;
+    };
+
+    struct EntryLess {
+        using is_transparent = void;
+        bool operator()(const EntryKey& a, const EntryKey& b) const { return a < b; }
+        bool operator()(const EntryKey& a, std::string_view b) const { return a.key < b; }
+        bool operator()(std::string_view a, const EntryKey& b) const { return a < b.key; }
     };
 
     struct Contributor {
@@ -1519,7 +1541,7 @@ private:
     struct Snapshot {
         EngineMeta meta;
         uint64_t revision;
-        std::map<EntryKey, EntryState> entries;
+        std::map<EntryKey, EntryState, EntryLess> entries;
         std::vector<RefusalRecord> refusals;
     };
 
@@ -1543,6 +1565,11 @@ private:
             if (!lock.owns_lock()) lock.lock();
         }
         publishing_ = false;
+    }
+
+    bool applicable(const LimitDescriptor& d) const {
+        const uint32_t side = meta_.side == KILN_SIDE_SERVER ? KILN_LIMIT_SIDE_SERVER : KILN_LIMIT_SIDE_CLIENT;
+        return (static_cast<uint32_t>(d.side) & side) != 0;
     }
 
     static bool valid_scope_for(const LimitDescriptor& d, const KilnLimitScope& s) noexcept {
@@ -1664,7 +1691,7 @@ private:
             if (pit != entries_.end() && pit->second.generation == p.generation &&
                 pit->second.committed_prereq_reserved >= p.amount) {
                 pit->second.committed_prereq_reserved -= p.amount;
-                if (p.amount > 0) ++pit->second.revision;
+                if (p.amount > 0) pit->second.revision = ++snapshot_revision_;
             }
         }
         e.held_prereqs.clear();
@@ -1725,8 +1752,9 @@ private:
         bool first = true;
         for (const auto& [ek, e] : entries) {
             if (!e.has_generation || e.desc_index >= kLimitCount) continue;
-            observed_desc[e.desc_index] = true;
             const LimitDescriptor& d = kLimitDescriptors[e.desc_index];
+            if ((static_cast<uint32_t>(d.side) & side_bit) == 0) continue;
+            observed_desc[e.desc_index] = true;
             if (!first) j += ",";
             first = false;
             const uint64_t eff_res =
@@ -1848,7 +1876,7 @@ private:
     uint64_t owner_epoch_ = 0;
     uint64_t snapshot_revision_ = 0;
     uint64_t next_ticket_ = 0;
-    std::map<EntryKey, EntryState> entries_;
+    std::map<EntryKey, EntryState, EntryLess> entries_;
     std::map<uint64_t, Ticket> tickets_;
     std::vector<RefusalRecord> refusals_;
 };

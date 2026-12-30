@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Read-only room queries across Kiln's limit catalogue (native/core/abi/services/kiln_limits.h, kiln.limits v1).
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace Kiln;
 
@@ -34,8 +33,17 @@ public static unsafe class Limits
     public static CapacityQueryResult GetRoom(string name, CapacityWorldKind? world = null)
     {
         ArgumentNullException.ThrowIfNull(name);
-        if (name.Length == 0)
-            throw new ArgumentException("Limit name must not be empty.", nameof(name));
+        // Native catalogue keys are lowercase ASCII (KILN_LIMIT_KEY_MAX).
+        if (name.Length is 0 or > 96 || !name.Contains('.') || name[0] == '.' || name[^1] == '.' ||
+            name.Contains("..", StringComparison.Ordinal))
+            throw new ArgumentException("Expected a lowercase dotted limit name.", nameof(name));
+        Span<byte> bytes = stackalloc byte[name.Length];
+        for (int i = 0; i < name.Length; ++i)
+        {
+            if (name[i] is not (>= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_'))
+                throw new ArgumentException("Expected a lowercase dotted limit name.", nameof(name));
+            bytes[i] = (byte)name[i];
+        }
         if (world is { } wk && wk is not (CapacityWorldKind.Server or CapacityWorldKind.Client))
             throw new ArgumentException($"world kind {(uint)wk} is not Server or Client", nameof(world));
 
@@ -43,7 +51,6 @@ public static unsafe class Limits
         if (table == null || table->GetRoom == null)
             throw ServiceCaps.Unavailable(ServiceName, "kiln.limits is not available in this process");
 
-        var bytes = Encoding.UTF8.GetBytes(name);
         var worldKind = world.HasValue ? (uint)world.Value : KilnCapacityInfo.NoWorldKind;
         var reply = KilnCapacityInfo.New();
         int rc;

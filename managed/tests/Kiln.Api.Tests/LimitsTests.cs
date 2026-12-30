@@ -189,6 +189,8 @@ public sealed unsafe class LimitsTests : KilnTest
 
         Assert.Throws<ArgumentNullException>(() => Limits.GetRoom(null!));
         Assert.Throws<ArgumentException>(() => Limits.GetRoom(""));
+        foreach (var bad in new[] { "abc", "A.b", ".a", "a.", "a..b", "a.\0b", "a." + new string('c', 95) })
+            Assert.Equal("name", Assert.Throws<ArgumentException>(() => Limits.GetRoom(bad)).ParamName);
         Assert.Throws<ArgumentException>(() => Limits.GetRoom("world.programs", (CapacityWorldKind)1));
         Assert.Throws<ArgumentException>(() => Limits.GetRoom("body.gradients", CapacityWorldKind.Server));
     }

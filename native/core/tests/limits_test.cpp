@@ -507,7 +507,22 @@ void test_retirement() {
         }
         return was_alive;
     });
+    KilnCapacityInfo initial{};
+    initial.size = sizeof initial;
+    check(eng.get_room(ks("body.gradients"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
+              initial.readiness == KILN_CAPACITY_NOT_READY && initial.capacity == 0, "before boot there is no room estimate");
+    check(eng.get_room(ks("bad..key"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_ERR_INVALID_ARGUMENT,
+          "malformed public key rejected");
+    check(eng.get_room(ks("unknown.key"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
+              initial.readiness == KILN_CAPACITY_NOT_FOUND, "unknown key is a structured refusal");
     eng.set_boot("first", "1");
+    eng.set_runtime("test", 1, KILN_SIDE_SERVER, "", false, false);
+    check(eng.get_room(ks("body.gradients"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
+              initial.readiness == KILN_CAPACITY_NOT_FOUND, "client-only key absent on dedicated server");
+    check(eng.get_room(ks("world.programs"), KILN_WORLD_CLIENT, &initial) == KILN_OK &&
+              initial.readiness == KILN_CAPACITY_NO_WORLD, "dedicated server cannot have client world");
+    check(eng.get_room(ks("animation.pose.bytes"), KILN_CAPACITY_NO_WORLD_KIND, &initial) == KILN_OK &&
+              initial.readiness == KILN_CAPACITY_NOT_READY, "unmeasured server build cannot grant room");
     KilnLimitObserve obs{};
     obs.size = sizeof obs;
     obs.owner = 1;
@@ -696,7 +711,7 @@ void test_engine_transactions_and_concurrency() {
     com.actual_capacity = 30;
     check(eng.commit(&com, &rev) == KILN_ERR_INVALID_ARGUMENT, "undersized actual_capacity commit rejected");
     com.actual_capacity = 64;
-    check(eng.commit(&com, &rev) == KILN_OK && rev == 1, "commit body.gradients succeeds");
+    check(eng.commit(&com, &rev) == KILN_OK && rev > 1, "commit body.gradients succeeds");
 
     // Double commit fails (ticket consumed).
     check(eng.commit(&com, &rev) == KILN_ERR_NOT_FOUND, "stale consumed ticket rejected");
@@ -728,7 +743,11 @@ void test_engine_transactions_and_concurrency() {
     prep.size = sizeof prep;
     check(eng.prepare(&r2, &prep) == KILN_OK && prep.admitted == 1, "second renderer instance prepares cleanly");
     com.ticket = prep.ticket;
+    com.actual_game_used = 22;
     check(eng.commit(&com, &rev) == KILN_OK, "second renderer commits cleanly");
+    check(eng.get_room(r2.key, KILN_CAPACITY_NO_WORLD_KIND, &ci) == KILN_OK && ci.game_used == 22 &&
+              ci.revision == rev, "latest live renderer wins even with both instances active");
+    com.actual_game_used = KILN_LIMIT_KEEP_PREPARED;
     KilnLimitScope s0{KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, 1, 0};
     check(eng.end(1, ks("body.gradients"), &s0) == KILN_OK, "end first renderer instance");
     // Ended instance releases its 10 prerequisite textures!
