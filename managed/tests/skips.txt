@@ -23,6 +23,8 @@ Kiln.Ui.Tests         Kiln.ShroudlinkMenuTests.BridgeTests.ActualAddonSnapshotWh
 Kiln.Host.Tests       Kiln.Host.Tests.LibraryLocalBlockPackageTests.PreflightAndRuntimeHostSelectLocalBlockPackagesAndEnforceLiveAvailability
 Kiln.Host.Tests       Kiln.Host.Tests.LibraryLocalBlockPackageTests.LocalBlockPackagesRejectPrivateBlocksDllVanillaClientsAndUnverifiedPreflight
 Kiln.Host.Tests       Kiln.Host.Tests.LibraryLocalBlockPackageTests.ALaterReleasesBlocksPackageNamesTheHostItNeeds
+Kiln.Host.Tests       Kiln.Host.Tests.LibraryLocalBlockPackageTests.ACrossedBlocksReferenceBindsOnlyToAnEqualOrNewerVerifiedService
+Kiln.Host.Tests       Kiln.Host.Tests.LibraryEnginePackageTests.ALaterReleasesHooksProviderNamesTheHostItNeeds
 Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.PackedArchivesContainNoProviderDllInConsumersAndNoFixturePin
 Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.BothSourceDispatchAndConsumerTryCallFlowThroughHooksAndRestoreExactOutputsAfterUnload
 Kiln.TestKit.Tests    Kiln.TestKit.Tests.OrchardGameFunctionTests.DynamicHookAdditionAndRemovalUpdatesBothPathsWithoutReloadingProvider
