@@ -231,6 +231,7 @@ test("in every language a search finds each row by its translated name and by it
 });
 
 test("Windows distinguishes automatic recovery and WebView2 arguments from a permanent switch", () => {
+  setLanguage("en");
   const software = { mode: "software", marker: true } as const;
   for (const why of ["restart", "marker"] as const) {
     const automatic = renderHint({ ...software, why, automatic: true }, true);
