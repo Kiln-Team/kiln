@@ -226,10 +226,30 @@ public sealed class CharacterSelectionLooksTests : IDisposable
         _sidecars[id] = (new LookOverlayValue { Shape = LookShapeValue.From(BodyShape.Uniform(1.35f)) }, 200);
 
         // Return to main menu: reloads updated sidecar even if generation stayed the same.
-        _host.ClientWorldSession = 0;
+        _host.InGameOverride = false;
         _host.LocalPlayer = EntityId.None;
+        Assert.Equal(1u, _host.ClientWorldSession);
         Tick();
         Assert.Equal(1.35f, _host.AppliedSelectionShapes[0].Height);
+    }
+
+    [Fact]
+    public void Last_removed_figure_retries_cleanup_until_the_game_has_released_it()
+    {
+        var id = Guid.NewGuid();
+        _sidecars[id] = (new LookOverlayValue { Hair = ModHair }, 100);
+        _host.SelectionSlots.Add(new(1, 4, id, EncodeSetup(BaseLook)));
+        _host.SelectionSlotsGen = 1;
+        Tick();
+        Assert.Single(_host.AppliedSelectionFigures);
+        _host.SelectionCleanupPending = true;
+        _host.SelectionSlots.Clear();
+        _host.SelectionSlotsGen++;
+        Tick();
+        _host.SelectionCleanupPending = false;
+        Tick();
+        Tick();
+        Assert.Equal(1, _host.SelectionFiguresCleared);
     }
 
     [Theory]
@@ -369,10 +389,16 @@ public sealed class CharacterSelectionLooksTests : IDisposable
         for (var i = 0; i < 10; i++) Tick();
         Assert.Equal(1, eventCount);
 
+        // Padding in the game's component is outside the look.
+        _host.SelectionSlots[0].Setup44[^1] = 1;
+        _host.SelectionSlotsGen++;
+        Tick();
+        Assert.Equal(1, eventCount);
+
         // Re-raised when slot's look changes (e.g. different setup in save slot).
         var otherPreset = CharacterCatalog.Presets.Where(p => p.Offered && p.Id != BaseLook.Preset).First().Look;
         _host.SelectionSlots[0] = new(0, 3, freshId, EncodeSetup(otherPreset));
-        _host.SelectionSlotsGen = 2;
+        _host.SelectionSlotsGen++;
         Tick();
         Assert.Equal(2, eventCount);
     }

@@ -72,10 +72,11 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             return true;
         }
         public readonly Dictionary<ushort, SelectionFigureParts> AppliedSelectionFigures = new();
+        public bool SelectionCleanupPending;
         public int SelectionFigureCalls;
         public bool ShowSelectionFigure(ushort saveSlot, SelectionFigureParts? parts, out bool left)
         {
-            left = false;
+            left = SelectionCleanupPending;
             SelectionFigureCalls++;
             if (parts is null || parts.IsEmpty) AppliedSelectionFigures.Remove(saveSlot);
             else AppliedSelectionFigures[saveSlot] = parts;
@@ -84,7 +85,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public int SelectionFiguresCleared;
         public bool ClearSelectionFigures(out bool left)
         {
-            left = false;
+            left = SelectionCleanupPending;
             SelectionFiguresCleared++;
             AppliedSelectionFigures.Clear();
             return true;
@@ -137,6 +138,8 @@ public sealed unsafe class CharacterEditorTests : IDisposable
 
         public BodyShape OwnShape { get; set; } = BodyShape.Normal;
         public DrawnShape OwnDrawnShape => DrawnShape.Of(OwnShape);
+        public bool? InGameOverride { get; set; }
+        public bool InGame => InGameOverride ?? (ClientWorldSession != 0);
         public int SessionReads;
         public uint ClientWorldSession { get { SessionReads++; return field; } set; }
         public bool IsDedicatedServer { get; set; }

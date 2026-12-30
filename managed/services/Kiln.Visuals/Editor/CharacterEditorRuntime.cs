@@ -71,6 +71,7 @@ internal interface ICharacterEditorHost
     /// <summary>The same as it is drawn: a joined client gets the bones resolved.</summary>
     DrawnShape OwnDrawnShape { get; }
     uint ClientWorldSession { get; }
+    bool InGame { get; }
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
     EntityId LocalPlayer { get; }
@@ -131,6 +132,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool NativeTabsAvailable => ReadAvailBit(CharacterEditorNative.AvailNativeTabs);
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
+        public bool InGame => Client.InGame;
         public bool PreviewShapeAvailable => PlayerBonesNative.PreviewDrawn;
         public bool ShowPreviewShape(DrawnShape shape) => PlayerBonesNative.ShowInPreview(shape.Height, shape.Bones);
 

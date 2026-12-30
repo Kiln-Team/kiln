@@ -51,7 +51,8 @@ internal static class CharacterSelectionLooks
     internal static void OnServiceTick(ICharacterEditorHost host, CharacterEditorMode mode)
     {
         if (host.IsDedicatedServer) return;
-        var session = host.ClientWorldSession;
+        // ClientWorldSession counts worlds since boot and stays positive in the menu.
+        var session = host.InGame ? host.ClientWorldSession : 0u;
         if (session != 0)
         {
             if (_session != session)
@@ -84,6 +85,7 @@ internal static class CharacterSelectionLooks
         }
         if (returnedFromWorld) DrawnLookCache.OnLeftWorld();
 
+        if (_leaving) host.ClearSelectionFigures(out _leaving);
         if (!host.SelectionSlotsAvailable) return;
         var slots = host.GetSelectionSlots(out var gen, out var selectedSlot);
         if (slots is null) return;
@@ -98,7 +100,7 @@ internal static class CharacterSelectionLooks
 
         lock (Gate)
         {
-            if (!returnedFromWorld && !_leaving &&
+            if (!returnedFromWorld &&
                 gen == _lastGen &&
                 catalogVersion == _lastCatalogVersion &&
                 sidecarVersion == _lastSidecarVersion &&
@@ -157,18 +159,15 @@ internal static class CharacterSelectionLooks
             foreach (var oldSlot in Applied.Keys)
                 if (!liveSlots.Contains(oldSlot)) toClear.Add(oldSlot);
         }
+        var anyLeft = false;
         foreach (var gone in toClear)
         {
             host.ShowSelectionShape(gone, DrawnShape.Game);
             host.ShowSelectionFigure(gone, null, out var left);
-            lock (Gate)
-            {
-                Applied.Remove(gone);
-                if (left) _leaving = true;
-            }
+            lock (Gate) Applied.Remove(gone);
+            anyLeft |= left;
         }
 
-        var anyLeft = false;
         foreach (var info in work)
         {
             var baseLook = info.Setup44.Length == CharacterLook.ComponentSize && info.Setup44.AsSpan().IndexOfAnyExcept((byte)0) >= 0
@@ -177,7 +176,7 @@ internal static class CharacterSelectionLooks
             var (overlay, extraColors) = DrawnLookCache.ResolveForDisplay(info.CharacterId);
             var fp = new SlotFingerprint(
                 info.CharacterId,
-                HashSetup(info.Setup44),
+                baseLook.GetHashCode(),
                 HashOverlay(overlay),
                 extraColors,
                 catalogVersion,
@@ -218,7 +217,8 @@ internal static class CharacterSelectionLooks
                 Applied[info.Key] = new AppliedSlot(fp, shape, figure);
         }
 
-        lock (Gate) _leaving = anyLeft;
+        // Only retry native cleanup while no replacement figure uses the links.
+        lock (Gate) _leaving = (_leaving || anyLeft) && !Applied.Values.Any(a => a.Figure is not null);
     }
 
     internal static (DrawnShape Shape, SelectionFigureParts? Figure) BuildDisplay(
@@ -343,13 +343,6 @@ internal static class CharacterSelectionLooks
             return true;
         }
         return false;
-    }
-
-    private static int HashSetup(byte[] setup)
-    {
-        var hc = new HashCode();
-        hc.AddBytes(setup);
-        return hc.ToHashCode();
     }
 
     private static int HashOverlay(LookOverlayValue? o)
