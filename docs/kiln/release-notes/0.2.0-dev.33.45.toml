@@ -2,7 +2,7 @@ schema   = 1
 version  = "0.2.0-dev.33.45"
 api      = "0.2.85"
 channels = ["dev"]
-headline = "Kiln should now make room when many mods fill the game's tables, your own body should show everywhere the game draws you, and new versions of ShroudForge should run beside Kiln."
+headline = "Kiln should now make room for many mods, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
 summary  = "Kiln, the framework for Enshrouded mods, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
 hold     = ""
 
@@ -17,3 +17,33 @@ nexus = "off"
 name     = "all parts of this patch are in, reviewed, and the full check ran on this commit"
 file     = "all-in.txt"
 must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 0f722fd212e1 of kiln"
+finding = "line 1 matches entry 9 of words.banned"
+reason = "the message names the contributor of pull request 518 by their public GitHub name"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit 7fb6417f9e43 of kiln"
+finding = "line 7 matches entry 3 of words.banned"
+reason = "the word is catalogue: Kiln's list of the game's tables, native/core/src/services/limits.def"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit cc41f5170521 of kiln"
+finding = "line 1 matches entry 3 of words.banned"
+reason = "the word is catalogue: Kiln's list of the game's tables, native/core/src/services/limits.def"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit f29c9443dd2d of kiln"
+finding = "line 1 matches entry 3 of words.banned"
+reason = "the word is catalogue: Kiln's list of the game's tables, native/core/src/services/limits.def"
+
+[[accept]]
+check = "check-commit-words"
+file = "notes.md"
+finding = "line 21 matches entry 9 of words.banned"
+reason = "the notes credit the contributor of pull request 518 by their public GitHub name"
