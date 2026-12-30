@@ -1351,11 +1351,33 @@ void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, 
     } catch (...) {
     }
 }
+KilnResult KILN_CALL t_game_resource_read(const KilnAssetKey* key, void* buf, size_t cap, size_t* out_len) {
+    try {
+        return store_game_resource_read(key, buf, cap, out_len);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_reject_resource_layer(KilnOwner caller, const KilnAssetKey* key, KilnStr reason) {
+    try {
+        return store_reject_resource_layer(caller, key, reason.ptr && reason.len ? std::string_view(reason.ptr, reason.len) : std::string_view{});
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
+KilnResult KILN_CALL t_set_resource_admit(KilnOwner owner, uint32_t type_hash, ResourceAdmitFn fn, void* user) {
+    try {
+        return store_set_resource_admit(owner, type_hash, fn, user);
+    } catch (...) {
+        return KILN_ERR_INTERNAL;
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
                                               &t_memory, &t_model_mods, &t_blob_for, nullptr, nullptr, /* 1.0's two */
                                               &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink,
-                                              &store_on_windy_model, &store_texture_source};
+                                              &store_on_windy_model, &store_texture_source,
+                                              &t_game_resource_read, &t_reject_resource_layer, &t_set_resource_admit};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

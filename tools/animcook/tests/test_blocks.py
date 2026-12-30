@@ -171,7 +171,7 @@ class Blocks(unittest.TestCase):
         self.assertEqual(states["Sprint"]["clip"], "golem.Run", "a moving state loops unless it says not to")
 
     def test_a_raw_graph_that_cooked_before_still_cooks(self):
-        """A graph written node by node: with a blend inside a blend that stacks more poses than fit, and with a node the count cannot read."""
+        """A raw graph that fits the pose stack still cooks cleanly; one that would write past the end is refused with mod and graph named."""
         blend = lambda depth: {"input": "turn", "circular": False, "clips": {"0": "Run", "1": {"blend": blend(depth - 1)} if depth else "WalkF"}}
         self.write({"format": 1, "animations": {"a": dict(ANIM, states={"x": {"blend": blend(3)}})}})
         value = {}
@@ -186,11 +186,16 @@ class Blocks(unittest.TestCase):
         self.write({"format": 1})
         (self.mod / "assets" / "cook.json").write_text(json.dumps({"format": 1, "tool": "animcook", "steps": [
             {"op": "skeleton", "name": "golem", "gltf": "../models/golem.glb"}, {"op": "graph", "name": "mine", "skeleton": "golem", "raw": "mine.json"}]}))
-        with mock.patch.object(PS, "ROOM_BYTES", 5 * PS.pose_bytes(4)):
-            rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        # Safe raw graph at stock 131,072 B still cooks cleanly
+        rep = R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
         self.assertTrue(rep["ok"], rep)
-        step = next(s for s in rep["steps"] if s["op"] == "graph")
-        self.assertIn("writes past its memory", " ".join(step["warnings"]))
+        # Unsafe raw graph exceeding capacity is refused with mod and graph named
+        with mock.patch.object(PS, "ROOM_BYTES", 5 * PS.pose_bytes(4)):
+            with self.assertRaises(R.RecipeError) as err:
+                R.Run(self.mod / "assets" / "cook.json", TYPES).run(update_manifest=True)
+        self.assertIn("golem-mod", str(err.exception))
+        self.assertIn("graph mine", str(err.exception))
+        self.assertIn("writes past its memory", str(err.exception))
 
     def test_a_comma_before_a_bracket_in_quotes_stays(self):
         self.write({"format": 1, "animations": {"golem-moves": dict(ANIM, idle="Idle (low,] calm)")}})

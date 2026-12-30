@@ -40,10 +40,18 @@ fi
 rm -rf "$out/villager-cases"
 python3 -I "$here/gen_villager_cases.py" --out "$out/villager-cases" ${vgraph:+${graph:+--villager "$vgraph" --player "$graph"}}
 
-src=("$here/test_playeranim.cpp" "$here/../typedb.cpp" "$here/../blob.cpp" "$here/../states.cpp" "$here/../merge.cpp" "$here/../villager.cpp")
-inc=(-I"$here/.." -I"$here/../../../third_party")
+src=("$here/test_playeranim.cpp" "$here/../typedb.cpp" "$here/../blob.cpp" "$here/../states.cpp" "$here/../pose_stack_cost.cpp" "$here/../merge.cpp" "$here/../villager.cpp")
+inc=(-I"$here/.." -I"$here/../../../third_party" -I"$here/../../../core/abi")
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" "${src[@]}" -o "$out/test_playeranim"
 "$out/test_playeranim" "$out/cases" ${exe:+"$exe"}
+
+# Shared pose-stack verifier corpus (Python posestack.py vs C++ pose_stack_cost.cpp, byte-exact agreement).
+rm -rf "$out/posestack-cases"
+python3 -I "$here/gen_posestack_cases.py" --out "$out/posestack-cases"
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" \
+  "$here/test_posestack.cpp" "$here/../typedb.cpp" "$here/../blob.cpp" "$here/../pose_stack_cost.cpp" "$here/../states.cpp" "$here/../merge.cpp" \
+  -o "$out/test_posestack"
+"$out/test_posestack" "$out/posestack-cases" "$here/../../../../tools/animcook/types/anim-types.json"
 
 # the villager merge's cases (above), byte for byte
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" "$here/test_villager.cpp" "${src[@]:1}" \
@@ -53,9 +61,9 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-r
 # The service lifecycle with an assets table that calls ready synchronously (a lock regression fails within the timeout), the
 # villager merge's lifecycle on the synthetic graphs, and PlayerAnimStates.Define's OnBoot states through the boot merge of the
 # synthetic player graph (gen_cases.py's synth4.bin).
-g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" -I"$here/../../../core/abi" \
+g++ -std=c++20 -O1 -g -Wall -Wextra "${inc[@]}" -I"$here/platform" \
   "$here/test_service.cpp" "$here/../playback.cpp" "$here/../numbers.cpp" "${src[@]:1}" -o "$out/test_service"
-timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json" "$out/cases"
+timeout 20 "$out/test_service" "$out/service-fixtures" "$out/villager-cases" "$here/../../../../tools/animcook/types/anim-types.json" "$out/cases" "$out/posestack-cases"
 
 # A pose's own numbers (numbers.cpp) through a copy of the game's animation step.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -fno-sanitize-recover=undefined "${inc[@]}" -I"$here/platform" \

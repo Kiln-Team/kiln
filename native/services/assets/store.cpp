@@ -506,6 +506,14 @@ std::atomic<bool> g_vfx_live{false};
 // kiln.vfx's answer for a larger table (set_room_request): asked once, with no store lock held.
 using VfxRoomFn = uint32_t(KILN_CALL*)(void*, uint32_t);
 KilnOwner g_vfx_room_owner = 0;
+struct AdmitEntry {
+    KilnOwner owner = 0;
+    ResourceAdmitFn fn = nullptr;
+    void* user = nullptr;
+};
+std::mutex g_admit_mu;
+std::unordered_map<uint32_t, AdmitEntry> g_admit;
+std::atomic<bool> g_has_admit{false};
 VfxRoomFn g_vfx_room_fn = nullptr;
 void* g_vfx_room_user = nullptr;
 bool g_vfx_room_asked = false;
@@ -1354,6 +1362,14 @@ void drain_retired_locked() {
     }
     if (owners.empty()) return;
     if (std::find(owners.begin(), owners.end(), g_vfx_room_owner) != owners.end()) g_vfx_room_fn = nullptr;
+    {
+        std::lock_guard alock(g_admit_mu);
+        for (auto it = g_admit.begin(); it != g_admit.end();) {
+            if (std::find(owners.begin(), owners.end(), it->second.owner) != owners.end()) it = g_admit.erase(it);
+            else ++it;
+        }
+        g_has_admit.store(!g_admit.empty(), std::memory_order_release);
+    }
     const Reverted r = revert_owners_locked(owners);
     for (const KilnOwner o : owners)
         LOGD("assets: owner %llu was revoked: its registrations are taken off", static_cast<unsigned long long>(o));
@@ -1882,6 +1898,63 @@ void* g_vfx_data_user = nullptr;
 std::vector<VfxDataNote> g_vfx_data_pending;
 }  // namespace
 
+KilnResult store_game_resource_read(const KilnAssetKey* key, void* buf, size_t cap, size_t* out_len) {
+    if (!key) return KILN_ERR_INVALID_ARGUMENT;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    const std::vector<uint8_t> raw = game_bytes(k);
+    if (raw.empty()) return KILN_ERR_NOT_FOUND;
+    if (out_len) *out_len = raw.size();
+    if (!buf || cap < raw.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+    std::memcpy(buf, raw.data(), raw.size());
+    return KILN_OK;
+}
+
+KilnResult store_reject_resource_layer(KilnOwner caller, const KilnAssetKey* key, std::string_view reason) {
+    if (!caller || !key) return KILN_ERR_INVALID_ARGUMENT;
+    Key k;
+    std::memcpy(k.g, key->guid, 16);
+    k.type = key->type;
+    k.part = key->part;
+    StoreLock lock;
+    drain_retired_locked();
+    if (g_pinned.count(k)) return KILN_ERR_UNAVAILABLE;
+    const auto at = g_item_at.find(k);
+    if (at == g_item_at.end()) return KILN_OK;
+    bool changed = false;
+    for (size_t i : at->second) {
+        ResItem& it = g_items[i];
+        if (it.owner == caller || it.kiln || it.skipped) continue;
+        it.skipped = true;
+        it.handle = 0;
+        it.is_new = false;
+        it.skip_why = reason.empty() ? std::string("refused by resource admission") : std::string(reason);
+        changed = true;
+    }
+    if (changed) {
+        touch();
+        if (drop_lost_locked(&k)) reindex_locked();
+        rebuild_resources_locked();
+    }
+    return KILN_OK;
+}
+
+KilnResult store_set_resource_admit(KilnOwner owner, uint32_t type_hash, ResourceAdmitFn fn, void* user) {
+    if (!owner || !type_hash) return KILN_ERR_INVALID_ARGUMENT;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        if (retired_locked(owner, "resource admission")) return KILN_ERR_REVOKED;
+    }
+    std::lock_guard alock(g_admit_mu);
+    if (!fn) g_admit.erase(type_hash);
+    else g_admit[type_hash] = {owner, fn, user};
+    g_has_admit.store(!g_admit.empty(), std::memory_order_release);
+    return KILN_OK;
+}
+
 void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes) {
     if (id.empty()) return;
     VfxDataSinkFn sink = nullptr;
@@ -1923,6 +1996,18 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     const RegCtx* scope = RegScope::current();
     const int own = owner_generation(owner, !mod.empty() ? std::string(mod) : scope ? scope->mod : std::string(), scope);
     uint32_t gen = own > 0 ? 1u : 0u;
+    // Late pre-admission check (after resources are ready, outside g_mu so the validator can inspect resources safely).
+    if (g_S.load(std::memory_order_acquire) && g_has_admit.load(std::memory_order_acquire)) {
+        AdmitEntry ae{};
+        {
+            std::lock_guard alock(g_admit_mu);
+            if (const auto ait = g_admit.find(k.type); ait != g_admit.end()) ae = ait->second;
+        }
+        if (ae.fn && ae.owner != owner) {
+            std::string who = !mod.empty() ? std::string(mod) : (scope && !scope->mod.empty() ? scope->mod : owner_mod(owner));
+            if (ae.fn(key, KilnStr{who.data(), who.size()}, data, len, flags, ae.user) == 0) return KILN_ERR_UNAVAILABLE;
+        }
+    }
     if (k.type == kVfxType && !(flags & KILN_ASSET_PUT_OVERRIDE)) vfx_ask_room(k);
     StoreLock lock;
     drain_retired_locked();

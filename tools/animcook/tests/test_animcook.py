@@ -390,29 +390,30 @@ class Graphs(Base):
         blend = {"input": "turn", "circular": False, "clips": {"0": "a", "1": "b"}}
         nested, _, _ = self.compile({"idle": {"engine": "Idle", "clip": "a"},
                                      "walk": {"blend": {"input": "moveDirection", "circular": False, "clips": {"0": "a", "9": {"blend": blend}}}}})
-        self.assertEqual(PS.check(flat, 164), ({"most": 3, "room": 16}, None, False))
-        info, said, refused = PS.check(flat, 540)  # 3 poses of 5: two to spare
-        self.assertEqual(info, {"most": 3, "room": 5})
+        info, said, refused = PS.check(flat, 164)
+        self.assertEqual((info["most"], info["room"], said, refused), (3, 16, None, False))
+        info, said, refused = PS.check(flat, 540)  # 3 poses of 5: two to spare (still fits: warns, does not refuse)
+        self.assertEqual((info["most"], info["room"]), (3, 5))
         self.assertIn("Close to the end", said)
         self.assertFalse(refused)
-        info, said, refused = PS.check(flat, 1360)  # room for 2
+        info, said, refused = PS.check(flat, 1360)  # room for 2: writes past 131,072 B -> refused
         self.assertIn("writes past its memory", said)
-        self.assertFalse(refused)  # it cooks today
-        self.assertTrue(PS.check(nested, 1360)[2])  # a blend inside a blend did not cook before 33.28
+        self.assertTrue(refused)
+        self.assertTrue(PS.check(nested, 1360)[2])
         self.assertIsNone(PS.check(nested, 164)[1])
-        # a raw graph could hold one before, and may leave out fields: it is told, never refused
+        # a raw graph that exceeds the pose stack or is malformed is also refused (1c: cover raw replacements)
         info, said, refused = PS.check(nested, 1360, raw=True)
-        self.assertEqual((info["most"], refused), (4, False))
+        self.assertEqual((info["most"], refused), (4, True))
         self.assertIn("writes past its memory", said)
-        for broken, words in [({}, "no 'nodeDefinitions'"), ({"nodeDefinitions": [{"value": 4}], "rootNode": {"value": 1}}, "not written as")]:
+        for broken, words in [({}, "no 'nodeDefinitions'"), ({"nodeDefinitions": [{"value": 4}], "rootNode": {"value": 1}}, "malformed entry")]:
             info, said, refused = PS.check(broken, 164, raw=True)
-            self.assertEqual((info, refused), ({"room": 16}, False))
+            self.assertEqual((info["room"], refused), (16, True))
             self.assertIn(words, said)
-        # a node whose cost has not been read is named, not guessed
-        self.node(flat, "SampleAnimationClip")[0]["type"] = "RotateBone"
+        # RotateBone is a proven pass-through node (C 0x92d910); an unknown node kind is named and refused
+        self.node(flat, "SampleAnimationClip")[0]["type"] = "UnknownFuturePoseNode"
         info, said, refused = PS.check(flat, 164)
-        self.assertEqual((info, refused), ({"room": 16}, False))
-        self.assertIn("a node of the kind RotateBone", said)
+        self.assertEqual((info["room"], refused), (16, True))
+        self.assertIn("a node of the kind UnknownFuturePoseNode", said)
 
     def test_a_state_that_begins_in_step(self):
         states = {"idle": {"engine": "Idle", "clip": "a"}, "trot": {"clip": "b", "sync": True},

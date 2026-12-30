@@ -17,6 +17,7 @@
 
 #include "blob.h"
 #include "nlohmann/json.hpp"
+#include "pose_stack_cost.h"
 #include "states.h"
 #include "typedb.h"
 
@@ -120,6 +121,8 @@ struct MergeResult {
     nlohmann::ordered_json report;  // playergraph's report, field for field
     std::vector<State> states;      // every state with its status and reason, by mod id then name (the report's order)
     std::vector<uint32_t> spare_floats;  // playergraph.spare_floats of the merged graph; empty unless it is "merged"
+    uint64_t pose_need_bytes = 0;        // proven pose-stack scratch bytes of the merged graph (0 if not merged / unknown)
+    uint64_t pose_joints = 0;            // skeleton joint count used for pose_need_bytes
 };
 
 // playergraph.SPARE_FLOATS (targetLookYaw, ledgeHeight, hitDirection): numbers the game gives every player's graph although nothing in the
@@ -133,7 +136,8 @@ std::vector<uint32_t> spare_floats(const Value& graph);
 enum class MergeGraph { Player, Villagers };
 
 MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts,
-                  const MergeHooks* hooks = nullptr, MergeGraph into = MergeGraph::Player);
+                  const MergeHooks* hooks = nullptr, MergeGraph into = MergeGraph::Player,
+                  uint64_t pose_capacity_bytes = kStockPoseStackBytes, uint64_t skeleton_joints = 0);
 
 // The merged graph for a side that cannot write the seconds since a start (numbers.h, can_count): the clips on the server's clock play by
 // themselves, from the moment the pose comes. The report keeps the merged graph's own hash, by which a client may join.

@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../../core/src/gate_schema.g.h"
+#include "../../core/src/limits_internal.h"
 #include "../../core/src/services/boot_author_internal.h"
 #include "../../core/src/services/client_gate.h"
 #include "../assets/kiln_assets_internal.h"
@@ -45,6 +46,7 @@
 #include "merge.h"
 #include "numbers.h"
 #include "playback.h"
+#include "pose_stack_cost.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_boot.h"
 #include "services/kiln_caps.h"
@@ -153,6 +155,14 @@ std::string g_game_why;  // why the game's graph cannot be read (permanent: a de
 ktypes::Image g_im;
 std::vector<ktypes::Range> g_readable;
 std::unique_ptr<TypeDb> g_db;
+
+// Pose-stack scratch accounting (LIMITS.md row 2, animation.pose.bytes).
+std::atomic<uint64_t> g_pose_capacity{kStockPoseStackBytes};
+uint64_t g_pose_peak_bytes = 0;
+uint64_t g_pose_peak_joints = 0;
+std::string g_pose_peak_mod;
+std::string g_pose_peak_graph;
+std::vector<std::string> g_pose_refusals;
 
 // ---- small helpers ---------------------------------------------------------------------------------------------------
 
@@ -482,6 +492,12 @@ std::string status_text() {
     const numbers::Status n = numbers::status();
     o["poseNumbers"] = {{"state", n.state}, {"numbers", n.numbers}, {"players", n.held}, {"creatures", n.creatures}, {"dropped", n.dropped}};
     if (!n.reason.empty()) o["poseNumbers"]["reason"] = n.reason;
+    o["poseStack"] = {{"capacityBytes", g_pose_capacity.load()},
+                      {"peakBytes", g_pose_peak_bytes},
+                      {"peakJoints", g_pose_peak_joints},
+                      {"peakMod", g_pose_peak_mod},
+                      {"peakGraph", g_pose_peak_graph},
+                      {"refusals", g_pose_refusals}};
     o["villager"] = villager_status();
     return o.dump(1, ' ', false, ojson::error_handler_t::replace);
 }
@@ -753,7 +769,7 @@ size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, 
     const ClipFactsFn facts = [&](const std::string& guid) { return served(guid); };
     GraphSource src;
     src.bytes = graph;
-    MergeResult res = merge(src, *g_db, asked, facts, nullptr, MergeGraph::Villagers);
+    MergeResult res = merge(src, *g_db, asked, facts, nullptr, MergeGraph::Villagers, g_pose_capacity.load());
     std::string why;
     std::vector<uint32_t> ids;
     if (res.graph) ids = graph_entered_ids(*res.graph, *g_db);
@@ -785,6 +801,208 @@ size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, 
 }
 
 uint32_t served_layer(const Guid& g, std::string* mod);
+
+// Resolve the largest compatible skeleton joint count for a decoded AnimationGraphResource2_0:
+// reads graph.hierarchy's ModelHierarchyResource.jointCount and every referenced clip's JointAnimation.jointCount.
+uint64_t compatible_joints_for_graph(const Value& decoded) {
+    uint64_t joints = 0;
+    if (const auto hguid_s = graph_hierarchy_guid(decoded)) {
+        Guid hg;
+        Bytes hraw;
+        uint64_t hj = 0;
+        if (Guid::parse(*hguid_s, &hg) && read_resource(hg, fnv1a(kHierarchyType), &hraw) &&
+            hierarchy_joint_count(*g_db, hraw.data(), hraw.size(), &hj))
+            joints = std::max(joints, hj);
+    }
+    const uint32_t ja_type = fnv1a(kJointAnim);
+    for (const std::string& cguid_s : graph_clip_guids(decoded)) {
+        Guid cg;
+        Bytes craw;
+        if (!Guid::parse(cguid_s, &cg) || !read_resource(cg, ja_type, &craw)) continue;
+        try {
+            const ClipFacts cf = joint_animation_facts(*g_db, craw.data(), craw.size());
+            if (cf.joint_count > joints) joints = cf.joint_count;
+        } catch (...) {
+        }
+    }
+    return joints;
+}
+
+void note_pose_peak_locked(uint64_t need_bytes, uint64_t joints, const std::string& mod, const std::string& graph_label) {
+    if (need_bytes > g_pose_peak_bytes) {
+        g_pose_peak_bytes = need_bytes;
+        g_pose_peak_joints = joints;
+        g_pose_peak_mod = mod;
+        g_pose_peak_graph = graph_label;
+    }
+}
+
+void observe_pose_limit_locked(const char* phase, bool is_refusal = false, uint64_t req_add = 0,
+                               const std::string& refused_mod = {}, const std::string& refusal_reason = {}) {
+    if (!g_api || !g_api->service) return;
+    const auto* limits = static_cast<const KilnLimitsInternalApi*>(
+        g_api->service({KILN_LIMITS_INTERNAL_SERVICE, sizeof(KILN_LIMITS_INTERNAL_SERVICE) - 1}, KILN_LIMITS_INTERNAL_VERSION));
+    if (!limits || limits->header.size < offsetof(KilnLimitsInternalApi, observe) + sizeof(void*) || !limits->observe) return;
+    const uint64_t eff = g_pose_capacity.load(std::memory_order_acquire);
+    KilnLimitContribution contribs[2]{};
+    size_t ncontrib = 0;
+    if (g_pose_peak_bytes > 0) {
+        const std::string& who = g_pose_peak_mod.empty() ? g_pose_peak_graph : g_pose_peak_mod;
+        contribs[ncontrib++] = {KilnStr{who.data(), who.size()}, g_pose_peak_bytes,
+                                static_cast<uint32_t>(g_pose_peak_mod.empty() ? KILN_LIMIT_CONTRIB_GAME : KILN_LIMIT_CONTRIB_MOD), 0};
+    }
+    if (is_refusal && req_add > 0) {
+        contribs[ncontrib++] = {KilnStr{refused_mod.data(), refused_mod.size()}, req_add, KILN_LIMIT_CONTRIB_CANDIDATE, 0};
+    }
+    KilnLimitObserve obs{};
+    obs.size = sizeof obs;
+    obs.flags = (eff > kStockPoseStackBytes ? KILN_LIMIT_OBSERVE_EXPANDED : KILN_LIMIT_OBSERVE_NONE) |
+                (is_refusal ? KILN_LIMIT_OBSERVE_REFUSAL : KILN_LIMIT_OBSERVE_NONE);
+    obs.owner = g_self;
+    static constexpr char kPoseKey[] = "animation.pose.bytes";
+    obs.key = KilnStr{kPoseKey, sizeof(kPoseKey) - 1};
+    obs.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    obs.readiness = KILN_CAPACITY_READY;
+    obs.refusal_code = is_refusal ? KILN_LIMIT_REFUSAL_EXCEEDS_MAX : KILN_LIMIT_REFUSAL_NONE;
+    obs.stock_capacity = kStockPoseStackBytes;
+    obs.effective_capacity = eff;
+    obs.game_used = 0;
+    obs.kiln_used = g_pose_peak_bytes;
+    obs.reserved = 0;
+    obs.peak_used = g_pose_peak_bytes;
+    obs.requested_add = req_add;
+    obs.contributions = ncontrib ? contribs : nullptr;
+    obs.contribution_count = ncontrib;
+    obs.phase = KilnStr{phase, std::strlen(phase)};
+    obs.reason = KilnStr{refusal_reason.data(), refusal_reason.size()};
+    uint64_t rev = 0;
+    (void)limits->observe(&obs, &rev);
+}
+
+// Verify raw graph overrides and new creature graphs in the effective archive before any world loads.
+// Untouched vanilla graphs are never refused; unsafe mod graphs are rejected via kiln.internal.assets.
+void verify_effective_graphs_locked() {
+    if (!g_assets || !g_assets->resource_list || !g_api || !g_api->service) return;
+    const uint32_t gtype = fnv1a(kGraphType);
+    size_t count = 0;
+    KilnResult rc = g_assets->resource_list(gtype, nullptr, 0, &count);
+    if ((rc != KILN_OK && rc != KILN_ERR_BUFFER_TOO_SMALL) || count == 0) return;
+    std::vector<KilnAssetKey> keys(count);
+    rc = g_assets->resource_list(gtype, keys.data(), keys.size(), &count);
+    if (rc != KILN_OK) return;
+    keys.resize(count);
+
+    const auto* assets_int = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service({KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    const bool can_reject = assets_int &&
+                            assets_int->header.size >= offsetof(KilnAssetsInternalApi, reject_resource_layer) + sizeof(void*) &&
+                            assets_int->reject_resource_layer;
+    const uint64_t cap = g_pose_capacity.load(std::memory_order_acquire);
+
+    for (const KilnAssetKey& k : keys) {
+        Guid g;
+        std::memcpy(g.b.data(), k.guid, 16);
+        std::string mod;
+        const uint32_t src = served_layer(g, &mod);
+        if (src != KILN_PA_SOURCE_MOD) continue;  // untouched vanilla graphs stay flowing
+        std::string why;
+        if (!build_types(&why)) {
+            const std::string line = "mod " + (mod.empty() ? std::string("unknown") : mod) + ", graph " + g.text() +
+                                     ": pose stack could not be checked (" + why + ")";
+            PA_E("playeranim: %s: refused before reaching the game", line.c_str());
+            g_pose_refusals.push_back(line);
+            if (can_reject) assets_int->reject_resource_layer(g_self, &k, KilnStr{line.data(), line.size()});
+            observe_pose_limit_locked("resources_ready", true, 0, mod, line);
+            continue;
+        }
+        Bytes raw;
+        if (!read_resource(g, gtype, &raw)) continue;
+        PoseStackNeed need{};
+        try {
+            const Type* gt = g_db->get(kGraphType);
+            if (!gt) {
+                need.error = std::string("the reflection has no ") + kGraphType;
+            } else {
+                const Value decoded = Decoder(*g_db, kMaxArray).decode(gt, raw);
+                const uint64_t joints = compatible_joints_for_graph(decoded);
+                if (joints == 0) need.error = "compatible skeleton joint count could not be read";
+                else need = measure_pose_stack(decoded, joints);
+            }
+        } catch (const std::exception& e) {
+            need.error = e.what();
+        } catch (...) {
+            need.error = "graph decode failed";
+        }
+        if (!need.ok || need.need_bytes > cap) {
+            const std::string line = format_pose_refusal(mod.empty() ? std::string_view("unknown") : std::string_view(mod), g.text(), need, cap);
+            PA_E("playeranim: %s: refused before reaching the game", line.c_str());
+            g_pose_refusals.push_back(line);
+            if (can_reject) assets_int->reject_resource_layer(g_self, &k, KilnStr{line.data(), line.size()});
+            observe_pose_limit_locked("resources_ready", true, need.ok ? need.need_bytes : 0, mod, line);
+            continue;
+        }
+        note_pose_peak_locked(need.need_bytes, need.joints, mod, g.text());
+    }
+}
+
+// Pre-admission validator for late AnimationGraphResource2_0 puts (after resources-ready, e.g. second world or runtime override).
+// Returns 1 to admit, 0 to refuse (retaining any previously served graph).
+int32_t KILN_CALL on_late_graph_admit(const KilnAssetKey* key, KilnStr mod_in, const void* data, size_t len, uint32_t, void*) {
+    if (!key || (!data && len)) return 0;
+    try {
+        std::lock_guard lock(g_mu);
+        Guid g;
+        std::memcpy(g.b.data(), key->guid, 16);
+        const std::string mod = (mod_in.ptr && mod_in.len) ? std::string(mod_in.ptr, mod_in.len) : std::string("unknown");
+        const uint64_t cap = g_pose_capacity.load(std::memory_order_acquire);
+        std::string why;
+        if (!build_types(&why)) {
+            const std::string line = "mod " + mod + ", graph " + g.text() + ": late graph refused (" + why + ")";
+            PA_E("playeranim: %s", line.c_str());
+            g_pose_refusals.push_back(line);
+            observe_pose_limit_locked("late_put", true, 0, mod, line);
+            return 0;
+        }
+        PoseStackNeed need{};
+        try {
+            const Type* gt = g_db->get(kGraphType);
+            if (!gt) {
+                need.error = std::string("the reflection has no ") + kGraphType;
+            } else {
+                const Value decoded = Decoder(*g_db, kMaxArray).decode(gt, static_cast<const uint8_t*>(data), len);
+                const uint64_t joints = compatible_joints_for_graph(decoded);
+                if (joints == 0) need.error = "compatible skeleton joint count could not be read";
+                else need = measure_pose_stack(decoded, joints);
+            }
+        } catch (const std::exception& e) {
+            need.error = e.what();
+        } catch (...) {
+            need.error = "graph decode failed";
+        }
+        if (!need.ok || need.need_bytes > cap) {
+            const std::string line = format_pose_refusal(mod, g.text(), need, cap);
+            PA_E("playeranim: %s: late graph refused (retaining previous graph)", line.c_str());
+            g_pose_refusals.push_back(line);
+            observe_pose_limit_locked("late_put", true, need.ok ? need.need_bytes : 0, mod, line);
+            return 0;
+        }
+        note_pose_peak_locked(need.need_bytes, need.joints, mod, g.text());
+        observe_pose_limit_locked("late_put");
+        return 1;
+    } catch (...) {
+        return 0;
+    }
+}
+
+void install_late_graph_admit_locked() {
+    if (!g_api || !g_api->service) return;
+    const auto* assets_int = static_cast<const KilnAssetsInternalApi*>(
+        g_api->service({KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+    if (!assets_int || assets_int->header.size < offsetof(KilnAssetsInternalApi, set_resource_admit) + sizeof(void*) ||
+        !assets_int->set_resource_admit)
+        return;
+    (void)assets_int->set_resource_admit(g_self, fnv1a(kGraphType), &on_late_graph_admit, nullptr);
+}
 
 // What stands in the game's villager graph's place, for the log and the reason.
 std::string other_copy(const std::string& mod) {
@@ -854,6 +1072,25 @@ void villager_locked() {
         g_vreport["graph"] = "untouched";
         g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
         return;
+    }
+    // Verify completed merged villager graph's pose-stack scratch need before publishing.
+    {
+        const Type* gt = g_db->get(kGraphType);
+        const uint64_t cap = g_pose_capacity.load(std::memory_order_acquire);
+        if (gt) {
+            const Value vdec = Decoder(*g_db, kMaxArray).decode(gt, *r.graph);
+            const uint64_t vjoints = compatible_joints_for_graph(vdec);
+            if (vjoints > 0) {
+                const PoseStackNeed vneed = measure_pose_stack(vdec, vjoints);
+                if (!vneed.ok || vneed.need_bytes > cap) {
+                    const std::string line = format_pose_refusal(over, kVillagerGraph, vneed, cap);
+                    g_vreport["graph"] = "off";
+                    g_vover = over;
+                    return villager_off(line);
+                }
+                note_pose_peak_locked(vneed.need_bytes, vneed.joints, over, kVillagerGraph);
+            }
+        }
     }
     g_vserved = graph_hash(*r.graph);
     g_vreport["bytes"]["after"] = r.graph->size();
@@ -953,7 +1190,8 @@ void merge_locked() {
     };
     MergeHooks hooks;
     hooks.missing_field = g_cfg.test_missing_field;
-    MergeResult res = merge(src, *g_db, g_mods, facts, &hooks);
+    const uint64_t pose_cap = g_pose_capacity.load(std::memory_order_acquire);
+    MergeResult res = merge(src, *g_db, g_mods, facts, &hooks, MergeGraph::Player, pose_cap);
     std::set<std::pair<std::string, std::string>> refused_poses;
     std::optional<bool> stop;
     for (const State& state : res.states) {
@@ -969,8 +1207,9 @@ void merge_locked() {
             for (State& state : mod.states)
                 if (refused_poses.contains({state.mod, state.name}))
                     state.refuse("its boot animation sequence could not be served");
-        res = merge(src, *g_db, definitions, facts, &hooks);
+        res = merge(src, *g_db, definitions, facts, &hooks, MergeGraph::Player, pose_cap);
     }
+    if (res.graph && res.pose_need_bytes > 0) note_pose_peak_locked(res.pose_need_bytes, res.pose_joints, "", kPlayerGraph);
     const Clock::time_point t2 = Clock::now();
     g_times.facts = served.ms;
     g_times.merge = ms_between(t1, t2) - served.ms;
@@ -1147,6 +1386,8 @@ void KILN_CALL on_resources_ready(void*) {
     } catch (const std::exception& e) {
         PA_W("playeranim: boot animation setup failed: %s", e.what());
     }
+    // Check raw mod graph overrides and new creature graphs before any merge reads them or worlds load.
+    verify_effective_graphs_locked();
     try {
         if (g_state.load() == KILN_PA_WAITING) drop_outsiders();  // before either merge reads g_mods
         villager_locked();
@@ -1157,6 +1398,8 @@ void KILN_CALL on_resources_ready(void*) {
     }
     villager_publish();
     if (g_state.load() != KILN_PA_WAITING) {  // neither files nor boot poses requested a player merge
+        install_late_graph_admit_locked();
+        observe_pose_limit_locked("resources_ready");
         only_creatures();
         write_status();
         return;
@@ -1166,6 +1409,8 @@ void KILN_CALL on_resources_ready(void*) {
             g_state.store(KILN_PA_UNTOUCHED);
             g_row_text = "no player states in this boot generation";
             report_row();
+            install_late_graph_admit_locked();
+            observe_pose_limit_locked("resources_ready");
             only_creatures();
             write_status();
             return;
@@ -1177,6 +1422,8 @@ void KILN_CALL on_resources_ready(void*) {
     } catch (...) {
         go_off("the merge faulted");
     }
+    install_late_graph_admit_locked();
+    observe_pose_limit_locked("resources_ready");
     publish();
 }
 

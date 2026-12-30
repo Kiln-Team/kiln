@@ -273,11 +273,13 @@ class Legs(Base):
         self.assertTrue(any("5 float inputs of its own" in w and "leaving 4" in w for w in next(s for s in rep_over["steps"] if s["op"] == "graph")["warnings"]))
 
     def test_the_solver_counts_one_pose_and_the_finished_one_lies_there(self):
+        # Proved in PoseWorkerEval (C 0x94e57e..0x94e5e2) and PoseSyncEval (C 0x94dbab..0x94dcab):
+        # postProcessRootNode runs in a separate JointStackInit..free pass at depth 0 (PostProcessInput=1 + solver=1 -> 2).
         out, _ = self.cook(graph_step(FEET))
         value, _ = self.graph(out)
         main = copy.deepcopy(value)
         main["postProcessRootNode"] = {"value": 0}
-        self.assertEqual(PS.most(value), max(PS.most(main), 3), "the pose as it came out, the solver's input and one for the solver")
+        self.assertEqual(PS.most(value), max(PS.most(main), 2), "pass 1 starts at depth 0: PostProcessInput + solver working pose = 2")
         self.assertTrue(PS.new_shapes(value))
         self.assertFalse(PS.new_shapes(main | {"genericFeetIkNodeId": {"value": 0}}))
 
@@ -390,12 +392,13 @@ class WithALayerOfStates(Base):
 
     def test_its_poses_are_counted(self):
         layered, _ = self.cook(graph_step(None, layers=[self.LAYER]))
-        for feet, most in ((FEET, 3), (dict(FEET, strength="hooves"), 4)):
+        # Pass 0 (layered) = 3; Pass 1 (FEET = 2, FEET+strength = 3) runs in a separate JointStackInit..free pass.
+        for feet, most in ((FEET, 3), (dict(FEET, strength="hooves"), 3)):
             out, _ = self.cook(graph_step(feet, layers=[self.LAYER]))
             value, _ = self.graph(out)
             side = json.loads((out / "horse-moves.graph.json").read_text())
             self.assertEqual(side["poses"]["most"], PS.most(value))
-            # the solver works on the finished pose, when the layer's are off the stack: the larger of the two counts, not both together
+            # the solver works on a fresh pass, when the layer's are off the stack: the larger of the two passes, not both together
             self.assertEqual((PS.most(self.graph(layered)[0]), PS.most(value)), (3, most))
 
 
