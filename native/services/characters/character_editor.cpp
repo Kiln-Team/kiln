@@ -1410,10 +1410,14 @@ void hk_custom_page_after(gf::ui::customizationPage::AfterEvent& ev) {
     uint64_t raw = 0;
     const bool read_page = state && rd(at, raw);
     uint64_t page = raw;
-    if (t_page.has_bar_layout)
+    if (t_page.has_bar_layout) {
         page = t_page.bar_layout.after_page(t_page.page_after_bar, raw, mode, t_page.slot_lost_in_grid);
-    if (page >= t_page.tab_count || (mode == KILN_CHAR_EDITOR_MODE_BARBER && page == kVanillaTabName))
+        if (page >= t_page.tab_count || t_page.bar_layout.button_index(page) >= t_page.bar_layout.count ||
+            (mode == KILN_CHAR_EDITOR_MODE_BARBER && page == kVanillaTabName))
+            page = t_page.bar_layout.fallback_page(mode);
+    } else if (page >= t_page.tab_count || (mode == KILN_CHAR_EDITOR_MODE_BARBER && page == kVanillaTabName)) {
         page = fallback_tab_index(mode);
+    }
 
     if (g_tiles) g_tiles->page.after_page(reinterpret_cast<uintptr_t>(ev.draft));
     uint8_t draft_b[KILN_CHAR_EDITOR_SETUP_BYTES]{};
@@ -1538,12 +1542,13 @@ void select_page_before_bar(void* state) {
     if (!rd(at, cur)) return;
 
     uint64_t next = cur;
-    if (g_native_faulted.load(std::memory_order_relaxed)) {
-        if (cur >= kVanillaTabCount) next = fallback_tab_index(t_page.mode);
-    } else if (t_page.is_opening_frame && t_page.has_custom_layout) {
+    if (g_native_faulted.load(std::memory_order_relaxed) || !t_page.has_custom_layout) {
+        if (cur >= kVanillaTabCount || (t_page.mode == KILN_CHAR_EDITOR_MODE_BARBER && cur == kVanillaTabName))
+            next = fallback_tab_index(t_page.mode);
+    } else if (t_page.is_opening_frame) {
         next = t_page.bar_layout.page_index(0);
     } else {
-        next = g_core.reconcile_selected_tab(t_page.mode, cur, t_page.tab_slots);
+        next = g_core.reconcile_selected_tab(t_page.mode, cur, t_page.tab_slots, &t_page.bar_layout);
     }
     if (next == cur) return;
     wr(at, next);
@@ -1612,7 +1617,11 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
     uint64_t page = 0;
     if (rd(current, page)) {
         const uint64_t btn = layout.button_index(page);
-        if (btn < layout.count && btn != page) wr(current, btn);
+        if (btn < layout.count) {
+            if (btn != page) wr(current, btn);
+        } else {
+            wr(current, uint64_t{0});
+        }
     }
 
     TabBarListView kiln_list{t_page.tab_bar_entries.data(), layout.count};
@@ -1632,7 +1641,10 @@ void hk_tab_bar_override(gf::ui::customizationTabBar::OverrideEvent& ev) {
         t_page.page_after_bar = mapped;
         t_page.has_bar_layout = true;
     } else {
-        wr(current, static_cast<uint64_t>(fallback_tab_index(t_page.mode)));
+        const uint64_t fb = layout.fallback_page(t_page.mode);
+        wr(current, fb);
+        t_page.page_after_bar = fb;
+        t_page.has_bar_layout = true;
     }
 }
 
@@ -2060,6 +2072,17 @@ KilnResult KILN_CALL api_get_slots(uint64_t* out_generation, uint16_t* out_selec
                                    KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count) {
     return g_core.get_slots(out_generation, out_selected_slot, out, cap, out_count);
 }
+KilnResult KILN_CALL api_set_hidden_tabs(KilnOwner owner, const KilnCharEditorHiddenTabs* hide) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS)) return KILN_ERR_UNAVAILABLE;
+    return g_core.set_hidden_tabs(owner, hide);
+}
+KilnResult KILN_CALL api_remove_hidden_tabs(KilnOwner owner, uint64_t hide_id) {
+    return g_core.remove_hidden_tabs(owner, hide_id);
+}
+KilnResult KILN_CALL api_get_hidden_tabs(uint32_t mode, uint32_t* out_mask) {
+    if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS)) return KILN_ERR_UNAVAILABLE;
+    return g_core.get_hidden_tabs(mode, out_mask);
+}
 
 const KilnCharacterEditorApi kTable = {
     {sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION},
@@ -2083,6 +2106,9 @@ const KilnCharacterEditorApi kTable = {
     &api_remove_tab_order,
     &api_get_tab_order,
     &api_get_slots,
+    &api_set_hidden_tabs,
+    &api_remove_hidden_tabs,
+    &api_get_hidden_tabs,
 };
 
 // ---- Sigdb resolution & hook installation ----
