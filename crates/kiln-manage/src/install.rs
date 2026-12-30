@@ -2876,6 +2876,12 @@ fn shroudforge_without_kiln(game_dir: &Path, report: &mut UninstallReport, progr
         std::fs::rename(&beside, &root).map_err(io_at(&root, "restoring"))?;
         report.restored.push(PROXY.into());
         progress.report(None, &format!("ShroudForge's {CHAINED_LOADER} is {PROXY} again"));
+    } else if crate::pe::is_chainable_shroudforge(&beside) && !crate::pe::is_chainable_shroudforge(&root) {
+        // another loader has the only name the game loads by itself, and nothing says whether that one reads the shared list
+        let warning = format!("ShroudForge's loader stays {CHAINED_LOADER}, because {PROXY} is another program's file. Without \
+            Kiln, ShroudForge may not start: if it doesn't, repair it with its own installer.");
+        progress.report(None, &warning);
+        report.warnings.push(warning);
     }
     // a line for a loader that is gone (ShroudForge was uninstalled too) as well: with it, a ShroudForge installed later
     // would take that name, which nothing loads without Kiln

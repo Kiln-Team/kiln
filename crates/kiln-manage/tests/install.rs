@@ -3467,3 +3467,23 @@ fn an_updated_shroudforge_does_not_get_its_old_files_back() {
     for rel in ["shroudforge-loader.dll", "dinput8-chain.ini", "dbghelp.dll", "winmm.dll"] { assert!(!game.join(rel).exists(), "{rel}"); }
     assert!(game.join("kiln/backups/legacy/dbghelp.dll").is_file(), "the old files stay in the backups");
 }
+
+/// Another loader was dinput8.dll before Kiln, and ShroudForge came after Kiln: the uninstall puts the other loader back
+/// and says that nothing may start ShroudForge now. ShroudForge's file and its line in the shared list stay.
+#[test]
+fn uninstall_says_when_shroudforge_may_not_start_any_more() {
+    let t = tmp("sf-beside-another-loader");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    let other = build_test_dll(&["DirectInput8Create"], b"some DLL mod");
+    put(&game, "dinput8.dll", &other);
+    go(&dirs, &inst, &bundle);
+    let loader = sf_loader("1.9.0");
+    put(&game, "shroudforge-loader.dll", &loader);
+    put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+    sf_manifest(&game, "1.9.0", &loader);
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), other);
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), loader);
+    assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"[Chain]\r\nshroudforge-loader.dll\r\n");
+    assert!(report.warnings.iter().any(|w| w.contains("ShroudForge may not start")), "{report:?}");
+}
