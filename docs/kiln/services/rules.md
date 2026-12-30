@@ -75,7 +75,7 @@ Every member is optional (null: no opinion).
 | `BuildCost` | multiplier | what placing blocks, terrain and props takes (0 = free, which also lifts "missing materials"); 0 also makes upgrading a storage chest in place free | server (+ client for 0) |
 | `BuildRefund` | multiplier | what dismantling and undo give back | server |
 | `FreeCrafting` | switch | crafting takes no materials and needs none: the recipe's payment answers "paid" inside the game's own transaction, the output goes in as usual. This covers every craft made from a crafting menu: in the inventory, at a crafting station and with an NPC crafter. A recipe's water is still taken. A production station's own cycle (smelter, kiln, loom and the others that work over time) still takes its inputs from the station's slots, and filling a station moves real items. In the game's crafting menus Craft and Craft x10 are enabled without the materials when the game's other checks pass (the menus' own dry run, through kiln.items) | server (+ client for the buttons) |
-| `KeepConsumables` | switch | fired arrows, thrown items (bombs), staff ammunition, health and mana potions and healing food are not used up: the game's consume removals remove nothing (`KeptConsumables`). Food and drink buffs, bandages, lotions, flasks and scrolls too, where `rules.consume_buff` resolves (`KeptFoodAndPotions`; see "How the hooks decide") | server |
+| `KeepConsumables` | switch | fired arrows, thrown items (bombs), staff ammunition, health and mana potions and healing food are not used up: the game's consume removals remove nothing (`KeptConsumables`). Food and drink buffs, bandages, lotions, flasks and scrolls too, where `rules.consume_buff` resolves (`KeptFoodAndPotions`; see "How the hooks decide") | server (+ the joined client's own prediction) |
 | `DigDamage` | multiplier | the damage the player's tools deal to terrain and blocks; 1000 = one hit. Never an explosion's (a thrown bomb, `Explosions.Explode`, `Terrain.Damage`): a blast has its own strength | server |
 | `DigRadius` | factor 0.25..4 | the radius of the player's digging (the pickaxe: the game's Remove edit); the hit's damage grows with the sphere's volume (the factor cubed), so the larger dig goes about as deep (see "Tool tuning"). Since 0.2.0-dev.32.16 | server |
 | `RakeRadius` | factor 0.25..4 | the radius of the player's flattening (the rake: Flatten, FlattenHorizontal). Since 0.2.0-dev.32.16 | server |
@@ -598,7 +598,10 @@ the hooked function, turns that one hook off):
   health and mana potions, healing food), PayUsageCost's `consume` (staffs) and ApplyBuffEvent's
   `consume` in `actor_apply_buff` (food and drink buffs, bandages, lotions, flasks, scrolls; feature `rules.consume_buff`,
   status `KeptFoodAndPotions`). For those calls and an actor with KEEP_CONSUMABLES the one-item removal answers
-  "nothing missing" without queueing a removal; the buff still applies (it runs after a successful removal). Other
+  "nothing missing" without queueing a removal; the buff still applies (it runs after a successful removal). A joined
+  client predicts its own player's use and answers the same way there, by the rules the server sent it: before
+  0.2.0-dev.33.45 it took the item away in its prediction only, and a cast with the last piece of a stack lost its spell
+  (an empty charge circle). Other
   removal callers (crafting, cooking, fishing bait, feeding animals, inventory actions) and counts keep the game's
   behavior. The game data's consume events, listed by the lab test: ApplyBuffEvent 11 (`UseItem_Food_Buff`,
   `UseItem_Food_Liquid_Buff`, `UseItem_Bandage_buff`, ...), SpawnImpact 15 (`UseItem_Potion_Health`, `UseItem_Food_Heal`,

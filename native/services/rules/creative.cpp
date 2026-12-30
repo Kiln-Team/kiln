@@ -21,11 +21,13 @@
 //    payment answers the real craft; the game's own eligibility, water and output-space checks still decide. Nothing of
 //    the menu is hooked here: the status cache (UiCraftableAmount) holds statuses, not counts, so its old hook, which
 //    raised the value to the amount asked, could not enable a refused Craft and turned a ready Craft x10 into 10.
-//  - kept consumables (server world): the spawn path's `consume` and PayUsageCost's `consume` (arrows, thrown items,
+//  - kept consumables (server world, and a joined client's own prediction): the spawn path's `consume` and PayUsageCost's `consume` (arrows, thrown items,
 //    spell ammunition) and ApplyBuffEvent's `consume` in actor_apply_buff (food, drinks, potions, bandages: the item
 //    goes, then the buff applies) each remove the used item with InventoryRemoveItems(out, tx, actor, item, slot, 1)
 //    and commit only on {error 0, missing 0}. For those calls (return addresses) and an actor with KEEP_CONSUMABLES the
-//    removal answers {0, 0} without queueing anything (the buff still applies: it runs after a successful removal).
+//    removal answers {0, 0} without queueing anything (the buff still applies: it runs after a successful removal). A
+//    joined client predicts the same use: it answers by the local player's rules, or the last piece of a stack would be
+//    gone in its prediction only, and the cast that holds it with it (an empty charge circle; Goose, 33.44).
 //
 // Every hook body runs under a structured-exception guard; a fault counts, and the game's own path runs.
 // None of them is installed while Creative Mode (the Flame mod "creative", kiln.flame) runs: it hooks the same functions.
@@ -269,11 +271,19 @@ static_assert(sizeof(Result12) == 12);
 uintptr_t g_ammo_ret = 0, g_cost_ret = 0, g_buff_ret = 0, g_remove_at = 0;
 const KilnHooksApi* g_remove_hooks = nullptr;  // kiln.hooks (its read_original), looked up once at install: never on a call
 
+// The server world's rules for `owner`; in a joined client's game, which has no server world, the local player's for its own
+// character: only its prediction runs there. In a hosting game the local rules never answer for the server's.
+bool consumer_rules(uint32_t owner, KilnRulesPlayer* out) {
+    if (!owner) return false;
+    if (kiln_rules_bridge::rules_of(owner, out)) return true;
+    return kiln_rules_bridge::local_rules(out) && owner == kiln_rules_bridge::joined_entity();
+}
+
 bool keep_removal(Result12* out, uintptr_t ret, uint32_t owner, uint32_t count) {
     __try {
         if (!out || !ret || (ret != g_ammo_ret && ret != g_cost_ret && ret != g_buff_ret) || count != 1) return false;
         KilnRulesPlayer r{};
-        if (owner && kiln_rules_bridge::rules_of(owner, &r) && (r.flags & KILN_RULES_KEEP_CONSUMABLES) != 0) {
+        if (consumer_rules(owner, &r) && (r.flags & KILN_RULES_KEEP_CONSUMABLES) != 0) {
             std::memset(out, 0, sizeof *out);
             S.consumes.fetch_add(1, std::memory_order_relaxed);
             return true;

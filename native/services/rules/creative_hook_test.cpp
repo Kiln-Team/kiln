@@ -17,6 +17,12 @@ namespace kiln_rules_flight_pose {
 void counters(uint64_t* a, uint64_t* b, uint64_t* c, uint64_t* d) { *a = 7; *b = 7; *c = 5; *d = 0; }
 }  // namespace kiln_rules_flight_pose
 
+// rules.cpp's own answer comes from kiln.client, which this test does not have
+uint32_t joined_character = 0;
+namespace kiln_rules_bridge {
+uint32_t joined_entity() { return joined_character; }
+}  // namespace kiln_rules_bridge
+
 namespace {
 kiln_rules_test::GfHost g_gf;
 kiln::gate::functions::ScopedFake g_fake_alt, g_fake_remove, g_fake_fog;
@@ -178,6 +184,30 @@ int main() {
     store(g_players[3], nullptr);
     check(call_remove(&out, tx, 3, 7, uint64_t{8}, 1, 200)->error == 1, "revoking kept consumables takes effect immediately");
     check(removals == 6, "unrelated removals ran the game's path exactly once each");
+    {
+        // A joined client's prediction (Goose, 33.44: the last spell of a stack on a server): no per-entity rules in its game,
+        // only the local player's, sent by the server. Its own character keeps the item as on the server; nobody else does.
+        auto keep = kDefault;
+        keep.flags = KILN_RULES_KEEP_CONSUMABLES;
+        store(g_local, &keep);
+        joined_character = 3;
+        const int taken = removals;
+        for (auto ret : {uintptr_t{200}, uintptr_t{300}, uintptr_t{250}}) {
+            out = {1, {}, 1, 1};
+            check(call_remove(&out, tx, 3, 7, uint64_t{8}, 1, ret) == &out && out.error == 0 && out.zero == 0 && out.value == 0,
+                  "a joined client's prediction keeps its own character's item, as the server does");
+        }
+        check(removals == taken, "a joined client's prediction ran none of the game's removals for a kept item");
+        check(call_remove(&out, tx, 4, 7, uint64_t{8}, 1, 300)->error == 1, "the local rule never keeps another player's item");
+        check(call_remove(&out, tx, 3, 7, uint64_t{8}, 1, 201)->error == 1, "the local rule covers the consume calls only");
+        joined_character = 0;  // a hosting game (or no character): the server world's rules alone decide
+        check(call_remove(&out, tx, 3, 7, uint64_t{8}, 1, 300)->error == 1, "a hosting game's local rule never keeps a real item");
+        joined_character = 3;
+        store(g_local, &kDefault);
+        check(call_remove(&out, tx, 3, 7, uint64_t{8}, 1, 300)->error == 1, "a local player without the rule uses the item up");
+        store(g_local, nullptr);
+        joined_character = 0;
+    }
     check(std::memcmp(before, tx, sizeof tx) == 0, "kept consumables queue neither removals nor duplicate replacement items");
 
     // The craft buttons (AlphaNovaLight, 0.2.0-dev.31.31: Craft needed the materials with free crafting on): kiln-items'
