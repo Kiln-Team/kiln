@@ -50918,6 +50918,7 @@ managed	Kiln.Ui	Kiln.SurfaceDraw.Update(Kiln.SceneSurface! surface, Kiln.Surface
 managed	Kiln.Ui	Kiln.SurfaceDrawOutcome	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfaceDrawOutcome.Drawn = 0 -> Kiln.SurfaceDrawOutcome	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfaceDrawOutcome.Ended = 7 -> Kiln.SurfaceDrawOutcome	0.2.0-dev.33.3	0.2.61
+managed	Kiln.Ui	Kiln.SurfaceDrawOutcome.GameMenu = 9 -> Kiln.SurfaceDrawOutcome	0.2.0-dev.33.44	0.2.84
 managed	Kiln.Ui	Kiln.SurfaceDrawOutcome.Gpu = 8 -> Kiln.SurfaceDrawOutcome	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfaceDrawOutcome.Hidden = 2 -> Kiln.SurfaceDrawOutcome	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfaceDrawOutcome.NoCamera = 6 -> Kiln.SurfaceDrawOutcome	0.2.0-dev.33.3	0.2.61
@@ -50954,6 +50955,8 @@ managed	Kiln.Ui	Kiln.SurfacePass.DisplayName.init -> void	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfacePass.Equals(Kiln.SurfacePass? other) -> bool	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfacePass.Hidden.get -> bool	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfacePass.Hidden.init -> void	0.2.0-dev.33.3	0.2.61
+managed	Kiln.Ui	Kiln.SurfacePass.OverMenus.get -> bool	0.2.0-dev.33.44	0.2.84
+managed	Kiln.Ui	Kiln.SurfacePass.OverMenus.init -> void	0.2.0-dev.33.44	0.2.84
 managed	Kiln.Ui	Kiln.SurfacePass.Priority.get -> int	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfacePass.Priority.init -> void	0.2.0-dev.33.3	0.2.61
 managed	Kiln.Ui	Kiln.SurfacePass.SurfacePass(Kiln.Color Tint, Kiln.WorldFaceDepth Depth, System.Numerics.Vector4 UvTransform, string! DisplayName) -> void	0.2.0-dev.33.3	0.2.61

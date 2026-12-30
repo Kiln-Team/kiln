@@ -1,10 +1,11 @@
 schema   = 1
 version  = "0.2.0-dev.33.44"
 api      = "0.2.84"
-channels = ["dev", "beta"]
+channels = ["dev"]
 headline = "Mods' tabs in the character creator should stay, mounts' feet should stay on the ground, and the launcher should recover from a black window on Windows."
 summary  = "Kiln, the framework for Enshrouded mods, a repair patch: mods' tabs in the character creator should stay in place, the feet of mods' mounts should stay on the ground while somebody rides them, and on Windows the launcher should recover when its window goes black."
 hold     = ""
+unchecked = "The full check ran on the commit right before the one that was built. The two differ in one word of the roadmap file. 950 of its 954 steps are green, one of them by hand. Of the other four, one was that word, and one was the launcher's Rust tests, where two tests stumbled on a machine with too much to do. On the commit that was built, all 116 steps that the word touches are green, both of these among them. The last two are timing tests. One passed when it was repeated. The other, which changes 12,752 entries of the game's data in one go, needs 18 milliseconds on the rented test machine, and its limit is 16. Neither the tests nor the code they measure have changed since 0.2.0-dev.33.43, where both passed. The second check, of what changed since 0.2.0-dev.33.43, holds only steps that the full check has too, so it was not run as well."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.44, a repair patch: mods' tabs in the character creator should stay, mounts' feet should stay on the ground, and the launcher should recover from a black window on Windows."
