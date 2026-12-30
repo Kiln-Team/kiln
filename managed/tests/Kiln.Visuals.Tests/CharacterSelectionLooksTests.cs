@@ -165,6 +165,8 @@ public sealed class CharacterSelectionLooksTests : IDisposable
         Assert.True(_host.AppliedSelectionShapes.ContainsKey(0));
         Assert.False(_host.AppliedSelectionShapes.ContainsKey(2));
         Assert.False(_host.AppliedSelectionFigures.ContainsKey(2));
+        Assert.Equal(1, _host.SelectionShapeCalls);
+        Assert.Equal(0, _host.SelectionFigureCalls);
     }
 
     [Fact]

@@ -149,12 +149,9 @@ internal static unsafe class CharacterEditorPartsNative
         {
             if (_owner == 0) _owner = Backend.Current.OwnerCreate("kiln.visuals.preview_parts");
             var listId = SlotListId(saveSlot);
-            var hasDraw = parts is { Draw: not null };
-            if (hasDraw)
-            {
-                if (BodyPartNative.WriteCode(listId, parts!.Draw) != VisualsNative.Ok) return false;
-                ListedSlots.Add(saveSlot);
-            }
+            // A rejected placed list must not keep the old figure or drop the other body slots.
+            var hasDraw = parts?.Draw is { } draw && BodyPartNative.WriteCode(listId, draw) == VisualsNative.Ok;
+            if (hasDraw) ListedSlots.Add(saveSlot);
             uint still = 0;
             var items = parts?.Items ?? [];
             var rows = new Part[items.Length];

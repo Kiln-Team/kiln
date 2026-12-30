@@ -202,10 +202,10 @@ internal static class CharacterSelectionLooks
 
             var (shape, figure) = BuildDisplay(baseLook, overlay, extraColors, knownLook, displayLook, hideHair, hideBeard);
 
-            if (!hadPrev || !prev.Shape.Equals(shape))
+            if (hadPrev ? !prev.Shape.Equals(shape) : !shape.IsGame)
                 host.ShowSelectionShape(info.Key, shape);
 
-            var figChanged = !hadPrev || !Equals(prev.Figure, figure);
+            var figChanged = hadPrev ? !Equals(prev.Figure, figure) : figure is not null;
             if (figChanged)
             {
                 host.ShowSelectionFigure(info.Key, figure, out var left);
