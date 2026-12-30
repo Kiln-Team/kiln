@@ -69,9 +69,10 @@ g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -fsanitize=address,undefined -I"$he
 }
 par writes t_writes
 t_budget() {
-# budget_test: kiln.world.budget (0.2.0-dev.29) over a fake session, directory and slot ledger.
+# budget_test: kiln.world.budget (0.2.0-dev.29) over a fake session, directory, slot ledger and real LimitsEngine.
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -D__fastcall= -I"$here/host" \
-    -I"$here/../../../third_party" -I"$here/../../../core/abi" "$here/budget_test.cpp" -o "$out/budget_test"
+    -I"$here/../../../third_party" -I"$here/../../../core/abi" -I"$here/../../../core/src" \
+    "$here/budget_test.cpp" -o "$out/budget_test"
 "$out/budget_test"
 }
 par budget t_budget

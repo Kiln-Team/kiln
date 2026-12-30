@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Compile the real helpers and owner lifecycle against a fake engine; no game or Windows runtime needed.
 #include "services/game_functions_core.h"
+#include "services/limits.h"
 #include "../programs.cpp"
 #include "../writer_slots.h"
 #include "../../items/world_program.h"
@@ -118,7 +119,7 @@ int main() {
     program.slot=0;program.owner=99;program.reserved_mod="writer";program.reserved_key="pulse";
     program.state=KILN_PROGRAM_FAULTED;program.each=[](KilnProgramCtx*,uint64_t*,KilnEntity,void*) {};
     program.user=reinterpret_cast<void*>(1234);
-    g_programs.push_back(&program);g_by_slot[0]=&program;
+    g_programs.push_back(&program);slot_bind_for_test(0,&program);
     static int posts=0;
     api.post=[](KilnOwner owner,KilnTaskFn,void*) -> KilnResult {++posts;return owner==99?KILN_ERR_REVOKED:KILN_OK;};
     programs_reap_owners();
@@ -278,7 +279,7 @@ int main() {
     check(foreign_worker_rejected,"context cannot be reused on a different worker thread");
     t_in_program=false;t_prog=nullptr;t_context=nullptr;t_iterator=nullptr;
     check(current_entity(good)==0 && command_buffer(good)==nullptr,"helpers reject a context after callback return");
-    g_programs.clear();g_by_slot[0]=nullptr;
+    g_programs.clear();slot_bind_for_test(0,nullptr);
 
     // The write program is registered without the names the world does not know; every other program is refused whole.
     check((program_capabilities()&KILN_WORLD_CAP_TRACKED_WRITES)!=0,"the capability word carries tracked writes");
@@ -317,10 +318,12 @@ int main() {
     pruned_names.clear();
     prune_unknown(*made,reinterpret_cast<uintptr_t>(fake_world));
     check(pruned_names.empty() && made->desc.other_write.n==2,"a second world prunes nothing more");
-    g_programs.clear();g_by_slot[0]=nullptr;
+    g_programs.clear();slot_bind_for_test(0,nullptr);
     delete made;  // the service never frees a program (the engine keeps its descriptor); the test has no engine
 
-    // Kiln's quota (0.2.0-dev.29): 64 programs, Kiln's own services and the mods' together; the 65th is refused by name
+    // Kiln's growing callback bank (LIMITS.md row 13): starts at logical capacity 64 (clean game allocates zero
+    // extra chunks) and grows on demand up to 896 on a dedicated server (1792 on a hosting client), preserving the
+    // 8 built-in declaration slots and 1 late World.Write slot without double-counting them.
     g_registered_once=false;
     std::vector<KilnHandle> handles;
     auto sys=[](const std::string& name) {
@@ -340,51 +343,63 @@ int main() {
         return ok;
     };
     for (int i=0;i<63;++i) take("quota_"+std::to_string(i));
-    check(accepted==63,"63 programs are accepted");
-    // The last slot is the write program's until it is made (kiln#364): it comes after every mod and loader
-    check(!take("quota_63") && programs_registered()==63,"a 64th that is not the write program is refused: the slot is kept");
+    check(accepted==63 && program_quota()==64 && g_slot_chunks[1].load()==nullptr,
+          "63 programs fit inside baseline 64 with zero extra chunk allocations");
     check(program_ledger().taken==63 && program_ledger().kept==1,"the ledger tells the kept slot (kiln.world.budget: reserved)");
-    check(take(kWriteProgramName) && accepted==64,"the write program gets the kept slot of a full table");
-    check(program_ledger().taken==64 && program_ledger().kept==0,"made, the write program holds its slot: nothing is kept");
-    KilnProgramDesc over=sys("quota_64");
+    // 64th and 65th direct callbacks grow the bank on demand (64 -> 128) while STILL keeping the late write slot!
+    check(take("quota_63") && accepted==64 && program_quota()==128 && g_slot_chunks[1].load()!=nullptr && program_ledger().kept==1,
+          "64th non-writer grows bank 64 -> 128 and keeps World.Write reserved");
+    check(take("quota_64") && accepted==65 && program_quota()==128 && program_ledger().kept==1,
+          "65th non-writer fits in the grown 128 bank");
+    // Fill to 895 non-writers (dedicated server ceiling 896): 896th non-writer is refused so World.Write keeps slot 896.
+    for (int i=65;i<895;++i) take("quota_"+std::to_string(i));
+    check(accepted==895 && program_quota()==896 && program_ledger().kept==1,
+          "895 non-writers grow the dedicated server bank to 896 with slot 896 still kept for World.Write");
+    check(!take("quota_895") && programs_registered()==895 && t_refused.find("World.Write")!=std::string::npos,
+          "896th non-writer is refused by name so World.Write keeps the last slot");
+    check(take(kWriteProgramName) && accepted==896,"the write program gets the kept 896th slot of a full server bank");
+    check(program_ledger().taken==896 && program_ledger().kept==0,"made, the write program holds its slot: nothing is kept");
+    KilnProgramDesc over=sys("quota_896");
     KilnHandle oh=0;
-    check(register_program(g_owner,&over,&oh,false)==KILN_ERR_UNAVAILABLE && oh==0,"the 65th is refused (KILN_ERR_UNAVAILABLE), no handle");
-    check(programs_registered()==64 && program_quota()==64,"the ledger holds 64 of 64");
-    check(g_by_slot[63]==g_programs[63] && g_programs[63]->desc.update==kTrampolines[63],"slot 63 has its own trampoline");
+    check(register_program(g_owner,&over,&oh,false)==KILN_ERR_UNAVAILABLE && oh==0,
+          "the 897th on a server is refused (KILN_ERR_UNAVAILABLE), no handle");
+    check(programs_registered()==896 && program_quota()==896,"the server ledger holds 896 of 896");
+    check(slot_load(63)==g_programs[63] && g_programs[63]->desc.update==kTrampolines[63] &&
+          slot_load(64)==g_programs[64] && g_programs[64]->desc.update==kTrampolines[64] &&
+          slot_load(255)==g_programs[255] && g_programs[255]->desc.update==kTrampolines[255] &&
+          slot_load(256)==g_programs[256] && g_programs[256]->desc.update==kTrampolines[256] &&
+          slot_load(895)==g_programs[895] && g_programs[895]->desc.update==kTrampolines[895],
+          "slots across chunk and 8-bit boundaries each own their exact trampoline");
     KilnProgramInfo info{};
     info.size=sizeof info;
-    check(program_info(handles[63],&info)==KILN_OK && info.state==KILN_PROGRAM_PENDING,"the 64th is pending until a world registers it");
+    check(program_info(handles[895],&info)==KILN_OK && info.state==KILN_PROGRAM_PENDING,"the 896th is pending until a world registers it");
 
-    // Once the server world registered its programs nothing is kept: the write program was made just before or never will
-    // be (no server program is accepted after), and a client-world program registered later (any time) may have the 64th
-    for (Program* p : g_programs) delete p;
-    g_programs.clear();
-    std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
-    for (int i=0;i<63;++i) { KilnProgramDesc d=sys("early_"+std::to_string(i)); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
-    check(programs_registered()==63 && program_ledger().kept==1,"63 taken before the server world: the 64th is kept");
+    // Once the server world registered its programs nothing is kept: a client-world program registered later may use the bank
+    reset_program_bank_for_test();
+    for (int i=0;i<895;++i) { KilnProgramDesc d=sys("early_"+std::to_string(i)); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
+    check(programs_registered()==895 && program_ledger().kept==1,"895 taken before the server world: the 896th is kept");
     g_registered_once=true;
     g_client_on=true;
     KilnProgramDesc after=sys("client_after");
     after.flags=KILN_PROGRAM_SYSTEM;
     KilnHandle ah=0;
     check(program_ledger().kept==0,"the server world registered without the write program: nothing is kept any more");
-    check(register_program_world(g_owner,KILN_WORLD_CLIENT,&after,&ah)==KILN_OK && ah==64 && programs_registered()==64,
-          "a client program registered after it has the 64th slot");
+    check(register_program_world(g_owner,KILN_WORLD_CLIENT,&after,&ah)==KILN_OK && ah==896 && programs_registered()==896,
+          "a client program registered after it succeeds in the hosting client bank");
     g_client_on=false;
-    g_side_programs=0;
     g_registered_once=false;
 
-    // Mods' boot declarations keep the last 8 slots for Kiln's own services, which may register after them
-    for (Program* p : g_programs) delete p;
-    g_programs.clear();
-    std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    // Mods' boot declarations: 55/56/57 grow cleanly (56 stays at 64, 57 grows to 128) and keep the last 8 at 896 (888/889)
+    reset_program_bank_for_test();
     for (int i=0;i<55;++i) { KilnProgramDesc d=sys("svc_"+std::to_string(i)); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
     KilnProgramDesc m1=sys("mod_a"),m2=sys("mod_b");
     KilnStr required[]={kstr("Fuel"),kstr("Health")}, optional[]={kstr("CurrentTransform")}, excluded[]={kstr("StaticTransform")};
     m1.flags=KILN_PROGRAM_EXCLUSIVE|KILN_PROGRAM_PINNED;
     m1.read={required,2,0}; m1.read_optional={optional,1,0}; m1.without={excluded,1,0};
-    check(reserve_program("writer","a",&m1)==KILN_OK && programs_registered()==56,"a mod's declaration takes slot 56");
-    check(reserve_program("writer","b",&m2)==KILN_ERR_UNAVAILABLE && programs_registered()==56,"the next waits on the 8 kept for services: refused");
+    check(reserve_program("writer","a",&m1)==KILN_OK && programs_registered()==56 && program_quota()==64 && g_slot_chunks[1].load()==nullptr,
+          "56th program (declaration) still fits in baseline 64 with 8 built-in headroom and zero extra chunks");
+    check(reserve_program("writer","b",&m2)==KILN_OK && programs_registered()==57 && program_quota()==128 && g_slot_chunks[1].load()!=nullptr,
+          "57th program (declaration) grows bank 64 -> 128 and succeeds instead of refusing at old 64 cap");
     uint32_t bytes=0;
     check(program_reservation(kstr("writer"),kstr("a"),nullptr,0,&bytes)==KILN_OK && bytes>0,"reservation query sizes the immutable boot snapshot");
     std::vector<char> snapshot(bytes+1);
@@ -393,22 +408,31 @@ int main() {
     check(saved.find("flags=00000480\ninterval=1\n")!=std::string::npos,"snapshot preserves flags and scheduler interval");
     check(saved.find("read=Fuel,Health\nreadOptional=CurrentTransform\n")!=std::string::npos && saved.find("without=StaticTransform\n")!=std::string::npos,"snapshot retains ordered names, optional split and filter");
     required[0]=kstr("ChangedAfterBoot");
-    g_programs.back()->desc.interval=9; // live descriptors are not the boot contract
+    g_programs[55]->desc.interval=9; // live descriptors are not the boot contract
     check(program_reservation(kstr("writer"),kstr("a"),snapshot.data(),bytes,&bytes)==KILN_OK && std::string(snapshot.data(),bytes)==saved,"snapshot survives changes to the live descriptor");
     check(program_reservation(kstr("other-mod"),kstr("a"),nullptr,0,&bytes)==KILN_ERR_NOT_FOUND && bytes==0,"reservation identity includes mod id");
     check(program_reservation(kstr("writer"),kstr("a"),snapshot.data(),1,&bytes)==KILN_ERR_BUFFER_TOO_SMALL,"short reservation buffer is refused");
     check(program_reservation(kstr("writer"),kstr("a"),nullptr,0,nullptr)==KILN_ERR_INVALID_ARGUMENT,"reservation query needs a size output");
+    // Fill declarations up to 888 (leaving 8 for Kiln's own services at the real 896 table ceiling); 889th is refused.
+    bool decl_ok=true;
+    for (int i=57;i<888;++i) {
+        KilnProgramDesc md=sys("mod_decl_"+std::to_string(i));
+        decl_ok=decl_ok && reserve_program("writer","d"+std::to_string(i),&md)==KILN_OK;
+    }
+    KilnProgramDesc m889=sys("mod_decl_889");
+    check(decl_ok && programs_registered()==888 && program_quota()==896,"declarations grow cleanly up to 888 of 896");
+    check(reserve_program("writer","d889",&m889)==KILN_ERR_UNAVAILABLE && programs_registered()==888 &&
+          t_refused.find("the last 8 of kiln.world's 896 program slots stay for Kiln's own services")!=std::string::npos,
+          "889th declaration waits on the 8 kept for services at the real 896 ceiling: refused by name");
     int late=0;
     auto take_late=[&](const std::string& name) { KilnProgramDesc d=sys(name); KilnHandle h=0; late+=register_program(g_owner,&d,&h,false)==KILN_OK; };
     take_late(kWriteProgramName);  // made early, it takes its kept slot: nothing is kept any more
     for (int i=0;i<8;++i) take_late("late_"+std::to_string(i));
-    check(late==8 && programs_registered()==64,"what registers later still finds its 8, the write program among them");
+    check(late==8 && programs_registered()==896,"what registers later still finds its 8 (889..896), the write program among them");
 
     // A live engine table: 894 of 896 taken (the game's and another loader's). Kiln registers until the engine is full and
     // refuses the rest before calling the game; a program the engine "takes" without counting it is refused.
-    for (Program* p : g_programs) delete p;
-    g_programs.clear();
-    std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    reset_program_bank_for_test();
     static std::vector<uint8_t> engine(0x40+896*0x30);
     std::fill(engine.begin(),engine.end(),0);
     const uintptr_t world=reinterpret_cast<uintptr_t>(engine.data());
@@ -430,9 +454,7 @@ int main() {
     check(state(3).state==KILN_PROGRAM_REFUSED && engine_calls==3,"the 897th is refused before the game is called");
     check(*reinterpret_cast<uint16_t*>(world)==896,"the engine table holds 896, no more");
     engine_on=false;
-    for (Program* p : g_programs) delete p;
-    g_programs.clear();
-    std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    reset_program_bank_for_test();
 
     // Both readers share one spare slot after declarations, loaders and the tracked writer. A later
     // hosted world reuses that handle, with its own event order.
@@ -462,7 +484,7 @@ int main() {
         make_writer=[] { if (!writer) add(kWriteProgramName,&writer); };
         engine_on=true;
         L.world_storage=16; L.storage_kind=8; L.reg_events=24; F.events=true;
-        for (unsigned early : {61u,62u,63u}) {
+        for (unsigned early : {61u,62u,63u,893u,894u,895u}) {
             called=0; writer=guard=0;
             g_registered_once=false;
             for (unsigned i=0;i<early;++i) {
@@ -476,8 +498,8 @@ int main() {
                 known_components[fnv1a("keen::ecs::HitEvent")]=pass ? 10 : 20;
                 known_components[fnv1a("keen::ecs::ParryEvent")]=pass ? 20 : 10;
                 on_world(world);
-                check(called==1 && writer==early+1 && programs_registered()==std::min(early+2,64u),"writer first, one reader last, no repeat");
-                check(guard==(early<63 ? early+2 : 0),"both queues fit in one spare slot or neither is admitted");
+                check(called==1 && writer==early+1 && programs_registered()==std::min(early+2,896u),"writer first, one reader last, no repeat");
+                check(guard==(early<895 ? early+2 : 0),"both queues fit in one spare slot or neither is admitted");
                 check(state(early).state==KILN_PROGRAM_ACTIVE && state(early).engine_id==early+1,"the writer reaches the engine first");
                 if (guard)
                     check(state(early+1).state==KILN_PROGRAM_ACTIVE &&
@@ -485,9 +507,7 @@ int main() {
                           program_slot(guard,KILN_SLOT_EVENT_IN,kstr("ParryEvent"))==(pass ? 2 : 1),
                           "the shared guard inputs follow each world's type indices");
             }
-            for (Program* p : g_programs) delete p;
-            g_programs.clear();
-            std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+            reset_program_bank_for_test();
         }
         api.service=nullptr; make_writer=nullptr; engine_on=false; g_world=0; g_registered_once=false;
         L.world_storage=0; L.storage_kind=-1; F.events=false; L.reg_events=-1; known_components.clear();
@@ -539,9 +559,7 @@ int main() {
               program_refusal(kstr("broken-mod"),kstr("any"),KILN_WORLD_KINDS,nullptr,0,&n)==KILN_ERR_INVALID_ARGUMENT,
               "a file that did not read refuses every key of the mod");
         // The engine skips it in one server world and takes it in the next: the first one's reason is over.
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         KilnProgramDesc skipped=sys("mod_skipped");
         check(reserve_boot_program("writer","skipped",&skipped,kWorldBitServer,kWorldBitServer)==KILN_OK,"reserved");
         keep_refusal(*g_programs[0],"the engine skips it");
@@ -552,16 +570,12 @@ int main() {
         engine_on=false;
         check(first=="the engine skips it" && g_programs[0]->state.load()==KILN_PROGRAM_ACTIVE && why("writer","skipped")=="-",
               "a program that runs now has no refusal");
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         KilnProgramDesc last=sys("mod_last");
-        for (int i=0;i<64;++i) { KilnProgramDesc d=sys(i ? "fill_"+std::to_string(i) : std::string(kWriteProgramName)); KilnHandle f=0; register_program(g_owner,&d,&f,false); }
+        for (int i=0;i<888;++i) { KilnProgramDesc d=sys(i ? "fill_"+std::to_string(i) : std::string(kWriteProgramName)); KilnHandle f=0; register_program(g_owner,&d,&f,false); }
         check(reserve_boot_program("writer","last",&last,kWorldBitServer,kWorldBitServer)==KILN_ERR_UNAVAILABLE &&
-              why("writer","last").find("program slots stay for Kiln's own services")!=std::string::npos,"no slot left: why");
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+              why("writer","last").find("program slots stay for Kiln's own services")!=std::string::npos,"no slot left at 888/896: why");
+        reset_program_bank_for_test();
     }
 
     // "world" is part of a reservation's identity (0.2.0-dev.29, chapter 14): a declaration that is not the server
@@ -592,10 +606,7 @@ int main() {
     check(tc.substr(0,tc.size()-13)==tp.substr(0,tp.size()-17) && tc!=tp,
           "the same lists and flags for another world: another reservation (a rebuild under one key is refused until a restart)");
     g_client_on=false;
-    g_side_programs=0;
-    for (Program* p : g_programs) delete p;
-    g_programs.clear();
-    std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+    reset_program_bank_for_test();
     // world-writes-slots (0.2.0-dev.32.11): the engine orders a program's slots by the world's type indices, which need
     // not follow name order (Durability #5 < Fuel #10 < WeaponGemSlot #30 < Health #40; by name Health comes before
     // WeaponGemSlot). A raw consumer's program that lists them is still refused (it may hold a provisional slot), now
@@ -711,9 +722,7 @@ int main() {
         known_components[c("Health")]=40;
 
         // Two names on one engine index: the engine would give them one slot. Refused before the engine is called.
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         g_registered_once=false;
         known_components[c("Alias")]=10;
         const KilnStr ow2[]={kstr("Fuel"),kstr("Alias")};
@@ -731,9 +740,7 @@ int main() {
         engine_on=false;
         known_components.clear();
         F.singletons=false;
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
     }
     // KILN_PROGRAM_WORLD_SLOTS (kiln#367): any native plugin's program laid out by each world's own type order. A game build
     // that orders its event types differently costs it nothing, where a program of provisional slots is refused.
@@ -767,9 +774,7 @@ int main() {
             std::memcpy(out->exe_sha256,"0123456789abcdef",16);
             return KILN_OK;
         };
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         g_registered_once=false;
         // By name: DiedEvent, HitEvent, PickupEvent. This build's type order: Hit, Pickup, Died.
         known_components={{t("DiedEvent"),30},{t("HitEvent"),10},{t("PickupEvent"),20},{t("OtherEvent"),5}};
@@ -972,9 +977,7 @@ int main() {
               g_programs[hms-1]->engine_slots && !g_programs[hms-1]->native_bound,
               "while a declaration of the same names that no native plugin bound follows that world's order");
         api.service=nullptr;
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         known_components.clear();engine_on=false;F.singletons=F.events=false;g_world=0;api.build_info=nullptr;
     }
     // kiln#376 (Maskinen's order_probe_server on 33.23): an EMF mod's program that reads DynamicAggro and CurrentTransform,
@@ -992,9 +995,7 @@ int main() {
         table.assign(0x40+896*0x30,0);
         std::memcpy(table.data()+0x10,&reg,8);
         const uintptr_t world=reinterpret_cast<uintptr_t>(table.data());
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         g_registered_once=false;
         auto t=[](const char* n) {return fnv1a(n,fnv1a("keen::ecs::"));};
         known_components={{t("CurrentTransform"),129},{t("Durability"),159},{t("DynamicAggro"),7},{t("Health"),239}};
@@ -1036,9 +1037,7 @@ int main() {
         stop.size=sizeof stop;stop.event=KILN_WORLD_STOPPING;stop.kind=KILN_WORLD_SERVER;stop.world=world;
         programs_world_event(&stop);
         check(slot("DynamicAggro")==-1 && slot("CurrentTransform")==-1,"kiln#376: no slots once the world stopped, until the next");
-        for (Program* p : g_programs) delete p;
-        g_programs.clear();
-        std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
+        reset_program_bank_for_test();
         known_components.clear();engine_on=false;
     }
     // review-gem-slot-replace: the production declarations and kiln.world's real register/validate path over a
@@ -1055,10 +1054,7 @@ int main() {
         w.register_program=[](KilnOwner o,const KilnProgramDesc* d,KilnHandle* h) {return register_program(o,d,h,false);};
         w.program_info=&program_info;
         auto state=[&](KilnHandle h) {KilnWorldProgramInfo i{};i.size=sizeof i;program_info(h,&i);return i.state;};
-        auto clear=[] {
-            for (Program* p : g_programs) delete p;
-            g_programs.clear();std::fill(std::begin(g_by_slot),std::end(g_by_slot),nullptr);
-        };
+        auto clear=[] { reset_program_bank_for_test(); };
         for (bool has_socket : {false,true}) {
             std::fill(table.begin(),table.end(),0);std::memcpy(table.data()+0x10,&reg,8);
             g_registered_once=false;known_components.clear();
@@ -1095,7 +1091,7 @@ int main() {
                 check(program_slot(selected,KILN_SLOT_OTHER_WRITE,d.other_write.items[i])>0,
                       "items: all original write accessors remain available");
             if (has_socket) {
-                g_by_slot[programs.socket-1]->state=KILN_PROGRAM_SKIPPED;
+                slot_load(static_cast<uint32_t>(programs.socket-1))->state=KILN_PROGRAM_SKIPPED;
                 check(programs.for_update(&w,nullptr)==programs.core && programs.for_update(&w,&programs)==0,
                       "items: a skipped optional program cannot suppress the core program");
                 w.program_info=[](KilnHandle,KilnWorldProgramInfo*) -> KilnResult {return KILN_ERR_NOT_FOUND;};
@@ -1114,6 +1110,365 @@ int main() {
               limited.for_update(&w,nullptr)==limited.core && limited.for_update(&w,&limited)==0,
               "items: refusal to reserve the optional program leaves the core program usable");
         clear();known_components.clear();engine_on=false;F.singletons=F.events=false;
+    }
+
+    // ---- Batch 2 (plan 2d): hosting client 1792 ceiling, per-world isolation, callback identity across expansion,
+    // ---- chunk OOM rollback, owner retirement + second world, real LimitsEngine agreement (observe + prepare/commit) ----
+    {
+        reset_program_bank_for_test();
+        g_registered_once=false;
+        g_client_on=true;
+        L.programs_max=896;
+
+        // 1. Hosting client bank grows up to 1792 (896 server + 896 client), while each physical table stops at 896.
+        //    Also prove callback identity & dispatch across expansion (slots 0, 63, 64, 255, 256, 895, 1791).
+        static std::vector<int> hit_counts(kProgramBankMax,0);
+        std::fill(hit_counts.begin(),hit_counts.end(),0);
+        auto make_counted=[&](const std::string& name,int idx,uint32_t flags) {
+            static std::vector<std::string> keep;
+            keep.push_back(name);
+            KilnProgramDesc d{};
+            d.size=sizeof d;d.flags=flags;d.name=kstr(keep.back());
+            d.user=&hit_counts[static_cast<size_t>(idx)];
+            d.update=[](KilnProgramCtx*,void* u) { ++*static_cast<int*>(u); };
+            return d;
+        };
+        const auto t_reg0=std::chrono::steady_clock::now();
+        bool srv_ok=true;
+        for (int i=0;i<895;++i) {
+            KilnProgramDesc d=make_counted("hc_srv_"+std::to_string(i),i,KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY);
+            KilnHandle h=0;
+            srv_ok=srv_ok && register_program(g_owner,&d,&h,false)==KILN_OK && h==static_cast<KilnHandle>(i+1);
+        }
+        // Server table has 895 + 1 kept writer = 896: another non-writer server program is refused even though bank_max is 1792!
+        {
+            KilnProgramDesc extra_srv=make_counted("hc_srv_extra",0,KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY);
+            KilnHandle h=0;
+            check(register_program(g_owner,&extra_srv,&h,false)==KILN_ERR_UNAVAILABLE && h==0,
+                  "hosting client: 896th non-writer server program refused by server-table 896 cap despite 1792 bank");
+        }
+        // Writer takes server slot #896 (slot index 895).
+        {
+            KilnProgramDesc wr=make_counted(kWriteProgramName,895,KILN_PROGRAM_SYSTEM|KILN_PROGRAM_HOST_ONLY);
+            KilnHandle h=0;
+            srv_ok=srv_ok && register_program(g_owner,&wr,&h,false)==KILN_OK && h==896;
+        }
+        check(srv_ok && programs_registered()==896 && program_quota()==1024,
+              "hosting client: 896 server programs grow bank 64 -> 128 -> 256 -> 512 -> 1024");
+        // A "both" declaration while server table is full (896/896) and client table is empty (0/896) is refused atomically.
+        {
+            KilnProgramDesc both_decl=sys("hc_both_overflow");
+            both_decl.flags=KILN_PROGRAM_SYSTEM;
+            check(reserve_program_world("writer","both_over",&both_decl,kWorldBitServer|kWorldBitClient)==KILN_ERR_UNAVAILABLE &&
+                  programs_registered()==896,"both declaration refused atomically when server table is full (zero slot taken)");
+        }
+        // Client table still has all 896 places free! Fill 896 client programs up to slot 1791 (handle 1792).
+        bool cli_ok=true;
+        for (int i=0;i<896;++i) {
+            KilnProgramDesc d=make_counted("hc_cli_"+std::to_string(i),896+i,KILN_PROGRAM_SYSTEM);
+            KilnHandle h=0;
+            cli_ok=cli_ok && register_program_world(g_owner,KILN_WORLD_CLIENT,&d,&h)==KILN_OK &&
+                   h==static_cast<KilnHandle>(896+i+1);
+        }
+        const auto reg_1792_us=std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now()-t_reg0).count();
+        check(cli_ok && programs_registered()==1792 && program_quota()==1792,
+              "hosting client: 896 server + 896 client reach exact 1792 bank ceiling");
+        // 1793rd (client or prediction) is refused by name!
+        {
+            KilnProgramDesc over_cli=sys("hc_cli_897");
+            over_cli.flags=KILN_PROGRAM_SYSTEM;
+            KilnHandle h=0;
+            check(register_program_world(g_owner,KILN_WORLD_CLIENT,&over_cli,&h)==KILN_ERR_UNAVAILABLE && h==0 &&
+                  register_program_world(g_owner,KILN_WORLD_PREDICTION,&over_cli,&h)==KILN_ERR_UNAVAILABLE && h==0,
+                  "hosting client: 897th client/prediction entry is refused cleanly at 1792");
+        }
+        // Verify trampoline identity & dispatch for server slots across chunk and 8-bit boundaries (0, 63, 64, 255, 256, 895)
+        // plus client highest slot (1791)!
+        uint8_t fake_storage[16]{};
+        uint8_t fake_job[128]{};
+        uint8_t* sp=fake_storage;
+        std::memcpy(fake_job,&sp,sizeof sp);
+        L.storage_kind=8;L.job_tpl_count=16;L.job_read_count=20;L.job_write_count=24;L.job_singletons=32;
+        L.job_other_tpl_count=40;L.job_other_count=44;L.job_events_in_count=48;L.job_events_out_count=56;
+        ProgramCtx pctx{fake_job,0,0};
+        for (int s : {0,63,64,255,256,895}) {
+            g_programs[static_cast<size_t>(s)]->state.store(KILN_PROGRAM_ACTIVE);
+            g_programs[static_cast<size_t>(s)]->desc.update(&pctx);
+        }
+        bool identity_ok=true;
+        for (int s : {0,63,64,255,256,895}) identity_ok=identity_ok && hit_counts[static_cast<size_t>(s)]==1;
+        check(identity_ok && hit_counts[1]==0 && hit_counts[65]==0 && hit_counts[254]==0 && hit_counts[894]==0,
+              "trampolines 0, 63, 64, 255, 256, 895 dispatch exclusively to their exact Program across expansion");
+        // Client slot 1791 dispatch via its own trampoline (kTrampolines[1791]):
+        fake_storage[L.storage_kind]=KILN_WORLD_CLIENT;
+        g_table_session.store(1);
+        g_table_storage[KILN_WORLD_CLIENT].store(reinterpret_cast<uintptr_t>(fake_storage));
+        g_table_stopping.store(false);
+        Program* last_cli=g_programs[1791];
+        last_cli->side[KILN_WORLD_CLIENT].session.store(1);
+        last_cli->side[KILN_WORLD_CLIENT].state.store(KILN_PROGRAM_ACTIVE);
+        last_cli->side[KILN_WORLD_CLIENT].desc.update(&pctx);
+        check(hit_counts[1791]==1 && last_cli->side[KILN_WORLD_CLIENT].desc.update==kTrampolines[1791],
+              "highest bank trampoline 1791 dispatches cleanly on client side");
+        // Wide binding handle round-trip at slot 255 (1-based 256) and slot 1791 (1-based 1792):
+        const KilnHandle wb256=binding_handle(255,KILN_WORLD_CLIENT,7);
+        const KilnHandle wb1792=binding_handle(1791,KILN_WORLD_PREDICTION,42);
+        const DecodedHandle d256=decode_handle(wb256),d1792=decode_handle(wb1792);
+        check((wb256 & kHandleWideBit)!=0 && d256.valid && d256.slot1==256 && d256.kind==KILN_WORLD_CLIENT && d256.generation==7 &&
+              (wb1792 & kHandleWideBit)!=0 && d1792.valid && d1792.slot1==1792 && d1792.kind==KILN_WORLD_PREDICTION && d1792.generation==42,
+              "wide binding handles encode and decode slots 256 and 1792 without 8-bit truncation");
+        check(unbind_program_world(1792)==KILN_OK && !last_cli->side[KILN_WORLD_CLIENT].open.load(),
+              "plain register_program_world handle 1792 unbinds cleanly (not truncated by 8-bit shift)");
+
+        // 2. Chunk allocation OOM rollback: leaves quota, chunks, and g_programs completely unchanged, retry succeeds!
+        reset_program_bank_for_test();
+        g_client_on=false;
+        g_registered_once=false;
+        for (int i=0;i<63;++i) { KilnProgramDesc d=sys("oom_"+std::to_string(i)); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
+        check(programs_registered()==63 && program_quota()==64 && g_slot_chunks[1].load()==nullptr,"63 before OOM test");
+        g_test_chunk_alloc_fail=true;
+        {
+            KilnProgramDesc d64=sys("oom_63");
+            KilnHandle h=0;
+            check(register_program(g_owner,&d64,&h,false)==KILN_ERR_UNAVAILABLE && h==0 &&
+                  programs_registered()==63 && program_quota()==64 && g_slot_chunks[1].load()==nullptr,
+                  "OOM during chunk allocation rolls back cleanly: quota stays 64, no leaked chunk, no partial slot");
+        }
+        g_test_chunk_alloc_fail=false;
+        {
+            KilnProgramDesc d64=sys("oom_63");
+            KilnHandle h=0;
+            check(register_program(g_owner,&d64,&h,false)==KILN_OK && h==64 && program_quota()==128 && g_slot_chunks[1].load()!=nullptr,
+                  "retry after OOM succeeds and grows bank to 128");
+        }
+
+        // 3. Old owner retirement past slot 64 & second server world: slot index never reused, rebinds cleanly, runs in world 2!
+        reset_program_bank_for_test();
+        g_registered_once=false;
+        for (int i=0;i<66;++i) {
+            KilnProgramDesc d=sys("retire_decl_"+std::to_string(i));
+            check(reserve_program("mod-retire","k"+std::to_string(i),&d)==KILN_OK,"reserve past 64");
+        }
+        check(programs_registered()==66 && program_quota()==128,"66 declarations grow bank to 128");
+        KilnHandle hb70=0;
+        check(bind_program(101,kstr("mod-retire"),kstr("k65"),[](KilnProgramCtx*,uint64_t*,KilnEntity,void* u) {
+            ++*static_cast<int*>(u);
+        },&hit_counts[65],&hb70)==KILN_OK && hb70==66,"bind declaration at slot 66 (>64)");
+        // Unregister/retire owner 101 -> slot stays allocated (never reused), owner returns to g_owner, new owner binds same slot!
+        check(unregister_program(hb70)==KILN_OK && g_programs[65]->owner==g_owner && programs_registered()==66,
+              "owner retirement releases binding without freeing or reusing callback slot 66");
+        KilnHandle hb70_new=0;
+        check(bind_program(100,kstr("mod-retire"),kstr("k65"),[](KilnProgramCtx*,uint64_t*,KilnEntity,void* u) {
+            ++*static_cast<int*>(u);
+        },&hit_counts[65],&hb70_new)==KILN_OK && hb70_new==66,"new owner rebinds exact same slot 66");
+        // Finalized world refusal + world 1 -> stop -> world 2 with occupancy 895/896 (another loader)!
+        static std::vector<uint8_t> wbuf(0x40+896*0x30);
+        std::fill(wbuf.begin(),wbuf.end(),0);
+        const uintptr_t ww=reinterpret_cast<uintptr_t>(wbuf.data());
+        L.programs_count=0x10;L.programs_table=0x40;L.programs_stride=0x30;L.programs_max=896;L.entry_id=8;
+        L.world_storage=0x20;L.storage_kind=8;
+        static uint8_t srv_storage[16]{};
+        srv_storage[8]=KILN_WORLD_SERVER;
+        const uintptr_t sptr=reinterpret_cast<uintptr_t>(srv_storage);
+        std::memcpy(wbuf.data()+0x20,&sptr,8);
+        wbuf[0]=1;  // finalized world!
+        engine_on=true;engine_calls=0;
+        on_world(ww);
+        check(engine_calls==0 && g_programs[65]->state.load()==KILN_PROGRAM_PENDING,
+              "finalized world refuses all registrations without calling RegisterProgram");
+        wbuf[0]=0;
+        // World 1: 800 existing programs -> all 66 register (800 -> 866)
+        *reinterpret_cast<uint16_t*>(ww+L.programs_count)=800;
+        on_world(ww);
+        check(g_programs[65]->state.load()==KILN_PROGRAM_ACTIVE && *reinterpret_cast<uint16_t*>(ww+L.programs_count)==866,
+              "world 1 registers all 66 programs past old 64 cap");
+        // Stop world 1 -> state goes PENDING -> World 2 has 895/896 (game + other loader): only 1 registers, 65 refused!
+        KilnWorldEvent ev_stop{};
+        ev_stop.size=sizeof ev_stop;ev_stop.event=KILN_WORLD_STOPPING;ev_stop.kind=KILN_WORLD_SERVER;ev_stop.world=ww;
+        programs_world_event(&ev_stop);
+        check(g_programs[65]->state.load()==KILN_PROGRAM_PENDING,"stopping world 1 resets server programs to PENDING");
+        std::fill(wbuf.begin(),wbuf.end(),0);
+        std::memcpy(wbuf.data()+0x20,&sptr,8);
+        *reinterpret_cast<uint16_t*>(ww+L.programs_count)=895;
+        engine_calls=0;
+        register_into(ww);
+        check(g_programs[0]->state.load()==KILN_PROGRAM_ACTIVE && g_programs[1]->state.load()==KILN_PROGRAM_REFUSED &&
+              g_programs[65]->state.load()==KILN_PROGRAM_REFUSED && engine_calls==1 &&
+              *reinterpret_cast<uint16_t*>(ww+L.programs_count)==896,
+              "world 2 at 895/896 (game + another loader): exactly 1 registers as #896, remaining 65 refused before engine call");
+        engine_on=false;
+
+        // 4. Real kiln::limits::LimitsEngine agreement: the engine's own prepare/commit/cancel (world.callbacks is an active writer
+        // since 0.2.0-dev.33.46), then a stand-in that counts the calls.
+        reset_program_bank_for_test();
+        g_registered_once=false;
+        g_client_on=false;
+        static kiln::limits::LimitsEngine* g_eng=nullptr;
+        static std::string last_json;
+        static bool simulate_active_writer=false;
+        static KilnOwner retire_during_prepare=0;
+        kiln::limits::LimitsEngine eng(
+            [](KilnOwner o) { return o!=0 && o!=99; },
+            [](std::string j) { last_json=std::move(j); },
+            []() { return std::string("2026-12-30T00:00:00Z"); });
+        kiln::limits::EngineMeta meta{};
+        meta.side=KILN_SIDE_SERVER;
+        meta.kiln_version="test";
+        eng.set_meta(meta);
+        g_eng=&eng;
+        static KilnLimitsInternalApi lim_api{};
+        lim_api.header={sizeof lim_api,KILN_LIMITS_INTERNAL_VERSION};
+        lim_api.lookup=[](KilnStr k,KilnLimitDescriptor* out) -> KilnResult {
+            const KilnResult rc=g_eng->lookup(k,out);
+            if (rc==KILN_OK && simulate_active_writer && sv(k)=="world.callbacks")
+                out->flags|=KILN_LIMIT_DESC_ACTIVE_WRITER|KILN_LIMIT_DESC_DOUBLE_ON_GROW;
+            return rc;
+        };
+        lim_api.prepare=[](const KilnLimitPrepareRequest* req,KilnLimitPrepareReply* out) -> KilnResult {
+            if (simulate_active_writer && req && sv(req->key)=="world.callbacks") {
+                // the engine's sizing (compute_size) with a ticket the test knows
+                out->size=sizeof(*out);
+                kiln::limits_util::SizePolicy pol{};
+                pol.stock=req->stock_capacity;pol.current=req->current_capacity;pol.floor=req->floor_capacity;
+                pol.max_representable=req->max_capacity;pol.quantum=1;pol.changed=true;pol.live_table=true;pol.double_on_grow=true;
+                const auto sr=kiln::limits_util::compute_size(req->kiln_used+req->requested_add,req->reserved,pol);
+                if (sr.status!=kiln::limits_util::SizeStatus::Ok) {
+                    out->admitted=0;out->refusal_code=KILN_LIMIT_REFUSAL_EXCEEDS_MAX;
+                    std::snprintf(out->reason,sizeof out->reason,"world.callbacks exceeds %llu",(unsigned long long)req->max_capacity);
+                    return KILN_OK;
+                }
+                if (retire_during_prepare) kiln::retire::mark(retire_during_prepare);
+                out->admitted=1;out->ticket=777;out->proposed_capacity=sr.capacity;
+                out->needs_extension=sr.expanded?1u:0u;out->total_demand=sr.demand;out->headroom=sr.capacity-sr.demand;
+                return KILN_OK;
+            }
+            return g_eng->prepare(req,out);
+        };
+        static uint32_t sim_commits=0,sim_cancels=0;
+        lim_api.commit=[](const KilnLimitCommit* req,uint64_t* rev) -> KilnResult {
+            if (simulate_active_writer && req && req->ticket==777) {
+                ++sim_commits;
+                KilnLimitObserve obs{};
+                obs.size=sizeof obs;obs.owner=req->owner;obs.key=kstr("world.callbacks");
+                obs.scope={KILN_LIMIT_SCOPE_PROCESS,KILN_CAPACITY_NO_WORLD_KIND,0,0};
+                obs.readiness=KILN_CAPACITY_VALID;obs.stock_capacity=64;obs.effective_capacity=req->actual_capacity;
+                obs.game_used=req->actual_game_used;obs.kiln_used=req->actual_kiln_used;obs.reserved=req->actual_reserved;
+                obs.flags=(req->flags&KILN_LIMIT_COMMIT_EXPANDED)?uint32_t{KILN_LIMIT_OBSERVE_EXPANDED}:0u;
+                obs.phase=req->phase;
+                return g_eng->observe(&obs,rev);
+            }
+            return g_eng->commit(req,rev);
+        };
+        lim_api.cancel=[](KilnOwner owner,uint64_t ticket,uint32_t code,KilnStr reason) -> KilnResult {
+            if (simulate_active_writer && ticket==777) {
+                ++sim_cancels;
+                KilnLimitObserve obs{};
+                obs.size=sizeof obs;obs.owner=owner;obs.key=kstr("world.callbacks");
+                obs.scope={KILN_LIMIT_SCOPE_PROCESS,KILN_CAPACITY_NO_WORLD_KIND,0,0};
+                obs.flags=KILN_LIMIT_OBSERVE_REFUSAL|KILN_LIMIT_OBSERVE_KEEP_COUNTS;
+                obs.readiness=KILN_CAPACITY_VALID;obs.refusal_code=code;obs.reason=reason;obs.requested_add=1;
+                return g_eng->observe(&obs,nullptr);
+            }
+            return g_eng->cancel(owner,ticket,code,reason);
+        };
+        lim_api.observe=[](const KilnLimitObserve* req,uint64_t* rev) -> KilnResult { return g_eng->observe(req,rev); };
+        lim_api.end=[](KilnOwner owner,KilnStr k,const KilnLimitScope* sc) -> KilnResult { return g_eng->end(owner,k,sc); };
+        api.service=[](KilnStr n,uint32_t v) -> const void* {
+            return sv(n)==KILN_LIMITS_INTERNAL_SERVICE && v==KILN_LIMITS_INTERNAL_VERSION ? &lim_api : nullptr;
+        };
+
+        auto check_cb_agrees=[&](const char* label) {
+            const ProgramLedger led=program_ledger();
+            KilnCapacityInfo room{};
+            room.size=sizeof room;
+            const KilnResult rc=eng.get_room(kstr("world.callbacks"),KILN_CAPACITY_NO_WORLD_KIND,&room);
+            const uint32_t exp_res=led.taken-led.active+led.kept;
+            const bool exp_expanded=led.quota>64;
+            check(rc==KILN_OK && room.readiness==KILN_CAPACITY_VALID && room.capacity==led.quota &&
+                  room.game_used==0 && room.kiln_used==led.active && room.reserved==exp_res &&
+                  ((room.flags&KILN_CAPACITY_EXPANDED)!=0)==exp_expanded,label);
+        };
+        // Mode A: the real engine
+        {
+            KilnLimitDescriptor desc{};
+            desc.size=sizeof desc;
+            check(eng.lookup(kstr("world.callbacks"),&desc)==KILN_OK && (desc.flags&KILN_LIMIT_DESC_ACTIVE_WRITER)!=0,
+                  "world.callbacks is an active writer in the real engine");
+        }
+        simulate_active_writer=false;
+        observe_callbacks_limits("init");
+        check_cb_agrees("LimitsEngine world.callbacks agrees at clean 0/64 (Expanded=false, kept=1)");
+        for (int i=0;i<63;++i) { KilnProgramDesc d=sys("lim_a_"+std::to_string(i)); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
+        check_cb_agrees("LimitsEngine world.callbacks agrees at 63/64 (kept=1, Expanded=false)");
+        { KilnProgramDesc d=sys("lim_a_63"); KilnHandle h=0; register_program(g_owner,&d,&h,false); }
+        check_cb_agrees("LimitsEngine world.callbacks agrees after growth to 128 (64 taken, kept=1, Expanded=true)");
+        // Declaration + bind + unregister sync:
+        {
+            KilnProgramDesc md=sys("lim_decl");
+            check(reserve_program("lim-mod","k0",&md)==KILN_OK,"reserve under LimitsEngine");
+            check_cb_agrees("LimitsEngine world.callbacks agrees after unbound declaration (reserved increases)");
+            KilnHandle hb=0;
+            check(bind_program(100,kstr("lim-mod"),kstr("k0"),md.each,nullptr,&hb)==KILN_OK,"bind under LimitsEngine");
+            check_cb_agrees("LimitsEngine world.callbacks agrees after bind (active increases, reserved decreases)");
+            check(unregister_program(hb)==KILN_OK,"unbind under LimitsEngine");
+            check_cb_agrees("LimitsEngine world.callbacks agrees after unbind");
+        }
+        // Mode B: the counting stand-in -> prepare/commit and prepare/OOM/cancel are each called once
+        simulate_active_writer=true;
+        sim_commits=0;sim_cancels=0;
+        {
+            KilnProgramDesc d=sys("lim_active_1");
+            KilnHandle h=0;
+            check(register_program(g_owner,&d,&h,false)==KILN_OK && sim_commits==1,"active-writer mode runs prepare->commit");
+            check_cb_agrees("LimitsEngine agrees after active-writer prepare->commit");
+        }
+        // Force growth past 128 with OOM -> prepare->cancel!
+        while (programs_registered()<127) {
+            KilnProgramDesc d=sys("lim_fill_"+std::to_string(programs_registered()));
+            KilnHandle h=0;
+            register_program(g_owner,&d,&h,false);
+        }
+        g_test_chunk_alloc_fail=true;
+        {
+            KilnProgramDesc d=sys("lim_oom_128");
+            KilnHandle h=0;
+            check(register_program(g_owner,&d,&h,false)==KILN_ERR_UNAVAILABLE && sim_cancels==1 && program_quota()==128,
+                  "active-writer mode runs prepare->cancel on chunk OOM and keeps quota at 128");
+            check_cb_agrees("LimitsEngine agrees after active-writer OOM cancel");
+        }
+        g_test_chunk_alloc_fail=false;
+        {
+            // Slot 128 needs another chunk. Revoke after prepare, before either the slot or its side is published.
+            g_client_on=true;
+            retire_during_prepare=8101;
+            KilnProgramDesc d=sys("lim_retired_128");
+            d.flags=KILN_PROGRAM_SYSTEM;
+            KilnHandle h=1;
+            const auto commits=sim_commits;
+            check(register_program_world(retire_during_prepare,KILN_WORLD_CLIENT,&d,&h)==KILN_ERR_REVOKED && !h &&
+                  sim_cancels==2 && sim_commits==commits && programs_registered()==127 && program_quota()==128 &&
+                  !g_slot_chunks[2].load() && !g_side_programs.load(),"retirement during prepare cancels growth without a slot or side");
+            retire_during_prepare=0;
+            check(register_program(8101,&d,&h,false)==KILN_ERR_REVOKED && !h && sim_cancels==2,
+                  "an already retired owner takes no ticket");
+            g_client_on=false;
+        }
+        // Full-world refusal recorded onto world.programs in LimitsEngine:
+        *reinterpret_cast<uint16_t*>(ww+L.programs_count)=896;
+        engine_on=true;
+        register_into(ww);
+        engine_on=false;
+        const std::string snap_json=eng.snapshot_json();
+        check(snap_json.find("\"key\":\"world.programs\"")!=std::string::npos &&
+              snap_json.find("program table is full (896 of 896)")!=std::string::npos &&
+              snap_json.find("<redacted>")==std::string::npos,
+              "world.programs full-table refusal is recorded cleanly (unredacted) in LimitsEngine snapshot JSON");
+        std::printf("program bank metrics: 1792 registrations in %lld us; clean extra chunk bytes = 0 B, 896 slots = %zu B, 1792 slots = %zu B\n",
+                    static_cast<long long>(reg_1792_us),
+                    static_cast<size_t>((896/kProgramChunkSlots-1)*sizeof(SlotChunk)),
+                    static_cast<size_t>((kMaxProgramChunks-1)*sizeof(SlotChunk)));
+        api.service=nullptr;g_eng=nullptr;simulate_active_writer=false;
+        reset_program_bank_for_test();
     }
     std::printf("world program boundaries: %s %d checks, %d failures\n",failures?"FAIL":"PASS",checks,failures);
     return failures?1:0;

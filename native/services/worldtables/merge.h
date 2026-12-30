@@ -201,9 +201,9 @@ inline const char* const kEmptyHash = "0000000000000000";
 
 // ---- the build menu's pools ---------------------------------------------------------------------------------------
 // A block item is placed with the game's shapes through its pool: walls in BuildingDefaultMaterials, roofs in BuildingRoofMaterials, placeable terrain
-// in TerrainMaterials. A client copies the pool of each item that names one into an array of 64 items, each frame (program player_ui), and a 65th
-// item stops the game ("SmallDynamicArray is out of elements 64", then an access violation). So a pool lists 64 items at most, the game's own among them.
-// The current builds have 61 walls, 14 roofs and 56 terrain items: room for 3, 50 and 8 new ones across all mods. Evidence: docs/re/building.md 1.2.
+// in TerrainMaterials. Older client builds (26404966..26430625) stop at 64 entries in player_ui's pool cache, selector groups and material preview;
+// newer builds (27054636..27410447) widen all three to 105. kPoolCapacity is the safe fallback baseline when a build's actual width is not qualified;
+// runtime callers pass the running build's qualified width (or paged logical width) through pool_capacity. Evidence: docs/re/building.md 1.2.
 inline constexpr uint32_t kPoolCapacity = 64;
 inline const char* const kWallPool = "BuildingDefaultMaterials";
 inline const char* const kRoofPool = "BuildingRoofMaterials";
@@ -215,16 +215,16 @@ std::string pool_of(const Material& m,const std::set<Guid>& grouped);
 // Every pool's name and how many items it lists. false + *why: the pools don't read as their layout says.
 bool pool_counts(const Bytes& pools, const Layouts& L, std::map<std::string, uint32_t>* out, std::string* why,
                  std::map<uint32_t, std::string>* names_by_id = nullptr);
-// "the game's build menu lists at most 64 wall materials and has 61 of its own: 3 new ones fit across all mods"
-std::string pool_room_text(const std::string& pool, uint32_t game_count);
+// "the game's build menu lists at most <pool_capacity> wall materials and has 61 of its own: <room> new ones fit across all mods"
+std::string pool_room_text(const std::string& pool, uint32_t game_count, uint32_t pool_capacity = kPoolCapacity);
 // Live materials with an item take room in their pool in sorted GUID order, the order ids go in, so every game with the same mods agrees. One past
 // its pool's room leaves *live and is refused by name in *refused. When a world remembers it (`remembered`), it also goes in *held, not live and
 // without its item: kept like an absent mod's material, so that world's cells of it stay.
 void fit_pools(std::vector<Material>* live, const std::map<std::string, uint32_t>& game_counts, const std::set<Guid>& remembered, std::vector<Material>* held,
-               std::vector<std::string>* refused);
+               std::vector<std::string>* refused, uint32_t pool_capacity = kPoolCapacity);
 // Custom-pool admission supplies even members of refused groups: those stay usable for scripted Build.
 void fit_pools(std::vector<Material>* live, const std::map<std::string, uint32_t>& game_counts, const std::set<Guid>& remembered,
-               std::vector<Material>* held, std::vector<std::string>* refused, const std::set<Guid>& grouped);
+               std::vector<Material>* held, std::vector<std::string>* refused, const std::set<Guid>& grouped, uint32_t pool_capacity = kPoolCapacity);
 
 // ---- reading the game's resources ------------------------------------------------------------------------------
 struct ArrayView {
@@ -295,8 +295,9 @@ size_t yield_to_registry(std::vector<Tweak>* tweaks, const std::vector<RegistryW
 std::string material_kiln_id(int cell);
 int material_cell(const std::string& registry, const std::string& id);
 bool merge_world(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why);
-// Live block items after their pool's own. A pool that would list more than kPoolCapacity items is false + *why, never served.
-bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why);
+// Live block items after their pool's own. A pool that would list more than pool_capacity items is false + *why, never served.
+bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why,
+                 uint32_t pool_capacity = kPoolCapacity);
 // Resolved boot rows. Admission resolves references/roof/dependencies before constructing these.
 struct MaterialPool {
     Guid guid;
@@ -320,20 +321,22 @@ struct PoolResolution {
 // -> that block item, with the material's roof flag from its registry config.
 // Read the original TerrainMaterials membership. The ID must match the qualified vanilla pool GUID used by tool items.
 // Tool policies never append a second row: the selector enumerates every row's magic stock even with vanilla held.
-bool terrain_pool_items(const Bytes& pools, const Layouts& L, std::set<uint32_t>* items, std::string* why);
+bool terrain_pool_items(const Bytes& pools, const Layouts& L, std::set<uint32_t>* items, std::string* why,
+                        uint32_t pool_capacity = kPoolCapacity);
 std::map<std::string, PoolGameMaterial> pool_game_materials(const std::vector<GameBlockItem>& items, const Bytes& registry,
                                                               const RegistryInfo& info, const Layouts& L, bool include_tools = false,
                                                               const std::set<uint32_t>& vanilla_terrain = {});
 PoolResolution resolve_pools(const std::vector<PoolDefinition>& definitions, const std::vector<Material>& materials,
-                             const std::map<std::string, PoolGameMaterial>& game);
+                             const std::map<std::string, PoolGameMaterial>& game, uint32_t pool_capacity = kPoolCapacity);
 void bind_shape_pools(std::vector<Shape>* shapes, const std::vector<PoolDefinition>& definitions,
                       const std::vector<MaterialPool>& pools, std::vector<std::string>* errors);
 // The custom-pool writer's checks of the game's own pool table, run before any material is fitted: "" when the
 // accepted pools can be written into these bytes, else why not. The writer runs the same checks.
-std::string check_custom_pools(const Bytes& game, const Layouts& L, const std::vector<MaterialPool>& groups);
+std::string check_custom_pools(const Bytes& game, const Layouts& L, const std::vector<MaterialPool>& groups,
+                               uint32_t pool_capacity = kPoolCapacity);
 // A game build whose pool table fails those checks refuses its pools by name and groups nothing. Materials return to
 // ordinary selector fitting; shapes bound to a refused pool are refused too.
-void admit_custom_pools(const Bytes& game, const Layouts& L, PoolResolution* r);
+void admit_custom_pools(const Bytes& game, const Layouts& L, PoolResolution* r, uint32_t pool_capacity = kPoolCapacity);
 void refuse_custom_pools(PoolResolution* r, const std::string& reason);
 // Allocation can refuse a member after reference resolution. Remove those pools and restore grouping to the surviving
 // pools only; true means selector fitting and allocation must be repeated before publishing any resource.
@@ -342,7 +345,8 @@ bool retain_allocated_pools(PoolResolution* r, const std::vector<Material>& mate
 // Budgets from what the game's own bytes held before Kiln's merge (no vanilla constants). capacity 0: unknown.
 struct BudgetCounts { uint32_t capacity = 0, game = 0, kiln = 0, reserved = 0; bool ready = false; };
 BudgetCounts material_budget_counts(uint32_t category, uint32_t game_used, uint64_t live, uint64_t retained);
-BudgetCounts pool_budget_counts(const std::string& pool, uint32_t original, uint32_t served);
+BudgetCounts pool_budget_counts(const std::string& pool, uint32_t original, uint32_t served,
+                                uint32_t pool_capacity = kPoolCapacity);
 // The automatic prune: a stored file (a kept block or a pool envelope) of a mod loaded this session goes when that
 // mod did not define its block again; a mod that is not loaded keeps every file (the profile's business).
 bool stored_file_goes(const std::string& stem, const std::string& block, bool owner_loaded, const std::set<std::string>& defined);
@@ -352,7 +356,7 @@ std::string kept_file_text(const std::string& path);
 // excluded from vanilla auto-append only while an accepted group contains them.
 bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed,
                  const std::vector<MaterialPool>& groups, Bytes* out, std::string* why,
-                 const std::set<Guid>& grouped = {});
+                 const std::set<Guid>& grouped = {}, uint32_t pool_capacity = kPoolCapacity);
 bool merge_blueprints(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, uint32_t template_item, Bytes* out, std::string* why);
 // The first item of the pool a block item joins: what a new block item's blueprint entry is copied from.
 uint32_t first_pool_item(const Bytes& pools, const Layouts& L);

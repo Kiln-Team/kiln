@@ -164,6 +164,203 @@ void mesh_listing_test() {
     vfx_hook::hk_by_type(&list, 1, kMeshType, nullptr);
     check(list.count == 1 && read(mesh(1)) == payload(280), "unverified census grants no extra space");
 }
+// Supply a downstream list with the first key repeated, as in the KFC alias fixture.
+uint64_t listed_with_alias(uint32_t type) {
+    TypeList out{};
+    vfx_hook::orig_by_type(&out, 1, type, nullptr);
+    if (!out.count) return 0;
+    std::vector<uint8_t> raw(out.keys, out.keys + 32 * out.count);
+    raw.insert(raw.end(), out.keys, out.keys + 32);
+    out.keys = raw.data();
+    ++out.count;
+    vfx_hook::merge_by_type_out(&out, type);
+    return out.count;
+}
+void curve_listing_test() {
+    auto curve = [](uint32_t i) { auto k = vk(i); k.type = kCurveType; return k; };
+    auto cpayload = [](uint32_t samples) {
+        std::string bytes(16 + size_t(samples) * 4, 0);
+        const int32_t rel = 8;  // samples start immediately at +16 (8 + 8)
+        std::memcpy(bytes.data() + 8, &rel, 4);
+        std::memcpy(bytes.data() + 12, &samples, 4);
+        return bytes;
+    };
+    unsigned order = 0;
+    auto final = [](void* data) {
+        auto& stage = *static_cast<unsigned*>(data);
+        check(stage == 1, "effect sizing follows later resource-ready registrations");
+        bool measured = false;
+        store_vfx_curve_layers([](const KilnAssetsCurveLayer* l, void* user) {
+            *static_cast<bool*>(user) = l->game_known && l->game_bytes == 256 && l->curve_bytes == 512;
+        }, &measured);
+        check(measured, "the final callback can measure the bound mod against the game");
+        ++stage;
+    };
+    check(store_vfx_after_ready(final, &order) == KILN_OK, "register final effect sizing");
+    check(op_when_resources_ready([](void* data) { ++*static_cast<unsigned*>(data); }, &order) == KILN_OK,
+          "register a later resource-ready callback");
+    check(put(100, curve(2), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "curve staged (512 B)");
+    g_game[curve(1)] = {4001, cpayload(64)};  // 256 B stock curve
+    g_S = 1;
+    on_resource_system_ready(1);
+    check(order == 2 && store_vfx_after_ready(final, &order) == KILN_ERR_UNAVAILABLE && order == 2,
+          "the constructor window cannot be replayed");
+    g_fake_type_list_readable = false;
+    unsigned unmeasured = 0;
+    store_vfx_curve_layers([](const KilnAssetsCurveLayer* l, void* user) {
+        if (!l->game_known) ++*static_cast<unsigned*>(user);
+    }, &unmeasured);
+    check(unmeasured == 1, "a fitting mod releases the temporary census after sizing");
+    g_fake_type_list_readable = true;
+    check(put(101, curve(2), cpayload(256), KILN_ASSET_PUT_NEW) == KILN_OK, "curve winner staged (1024 B)");
+    check(put(102, curve(3), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "second curve staged (512 B)");
+    auto count = [&](uint32_t max_curves, uint64_t cap_bytes, uint32_t generation) {
+        store_vfx_set_curve_limit(100, max_curves, cap_bytes, 1, 256, generation, true);
+        TypeList out{};
+        vfx_hook::hk_by_type(&out, 1, kCurveType, nullptr);
+        check(out.count && std::memcmp(out.keys, curve(1).g, 16) == 0, "preserves original curve");
+        return out.count;
+    };
+    // Total = 256 + 1024 + 512 = 1792 B (all powers of two -> 0 OA slack)
+    check(count(3, 1792, 0) == 3, "one original and two mod curves fit 3 curves and 1792 B exactly");
+    check(count(2, 1792, 1) == 2, "curve count cap 2 trims second mod curve");
+    check(count(3, 1024, 2) == 2, "byte cap 1024 skips 1024 B mod and admits smaller 512 B mod");
+    check(count(3, 767, 3) == 1, "byte cap 767 admits no extra curve");
+    check(count(3, 1792, 4) == 3, "renderer recreation restores full grant");
+    check(listed_with_alias(kCurveType) == 4, "a repeated original stays listed and consumes only one curve slot");
+    // Client validation rejects truncated/out-of-bounds curve resource payloads!
+    g_client = true;
+    std::string bad_curve = cpayload(10);
+    bad_curve.resize(20);  // claims 10 floats (40 B) but only 4 B present
+    check(put(105, curve(5), bad_curve, KILN_ASSET_PUT_NEW) == KILN_ERR_INVALID_ARGUMENT,
+          "malformed/truncated curve payload rejected on client");
+    // Curve override charges delta and reverts to stock on smaller renderer!
+    check(put(103, curve(1), cpayload(512), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "existing curve handle replaced (2048 B)");
+    check(count(3, 2560, 5) == 2 && read(curve(1)) == cpayload(512),
+          "curve override costs its delta (2048 B) and leaves 512 B for one new curve");
+    check(count(3, 1024, 6) == 2 && read(curve(1)) == cpayload(64),
+          "smaller renderer reverts curve override to stock 256 B before admitting 512 B curve");
+    check(count(3, 3584, 7) == 3 && read(curve(1)) == cpayload(512),
+          "larger renderer re-applies curve override and both new curves");
+    KilnAssetsCurveLayer layer_ov{};
+    store_vfx_curve_layers([](const KilnAssetsCurveLayer* layer, void* user) {
+        if (layer->is_override) *static_cast<KilnAssetsCurveLayer*>(user) = *layer;
+    }, &layer_ov);
+    check(layer_ov.game_count == 1 && layer_ov.game_bytes == 256 && layer_ov.replaced_bytes == 256 &&
+              layer_ov.curve_bytes == 2048,
+          "vfx_curve_layers reports exact stock census, replaced bytes, and new curve bytes");
+    // An unreadable original size does not prove that the mods overflow.
+    g_fake_type_list_readable = false;
+    on_resource_system_ready(1);
+    g_fake_type_list_readable = true;
+    TypeList list{};
+    vfx_hook::hk_by_type(&list, 1, kCurveType, nullptr);
+    check(list.count == 3 && read(curve(1)) == cpayload(512), "unknown original sizes keep fitting curves and overrides");
+    g_fake_type_list_readable = false;
+    store_vfx_set_curve_limit(100, 2, 3584, 1, 256, 8, true);
+    g_fake_type_list_readable = true;
+    vfx_hook::hk_by_type(&list, 1, kCurveType, nullptr);
+    check(list.count == 2, "a known record limit still applies with unknown original sizes");
+    g_game[curve(1)] = {4001, cpayload(513)};
+    on_resource_system_ready(1);
+    store_vfx_curve_layers([](const KilnAssetsCurveLayer* layer, void* user) {
+        if (layer->is_override) *static_cast<KilnAssetsCurveLayer*>(user) = *layer;
+    }, &layer_ov);
+    check(layer_ov.game_known && layer_ov.replaced_bytes == 2052 && !layer_ov.game_max_slack,
+          "a replaced 2052-byte curve does not retain 252 bytes of allocator slack");
+}
+void sound_listing_test() {
+    // Build a valid keen::VfxResource header with BlobArray<VfxSoundPatchPoint> at +0x5c (stride 20 B, 16-byte GUID at +4).
+    auto vfx_with_sounds = [](const std::vector<uint32_t>& sound_ids) {
+        std::string buf(0x64 + sound_ids.size() * 20, 0);
+        const int32_t rel = 8;  // array starts at 0x5c + 8 = 0x64
+        const uint32_t cnt = static_cast<uint32_t>(sound_ids.size());
+        std::memcpy(buf.data() + 0x5c, &rel, 4);
+        std::memcpy(buf.data() + 0x60, &cnt, 4);
+        for (size_t i = 0; i < sound_ids.size(); ++i) {
+            if (sound_ids[i] != 0) {
+                std::memcpy(buf.data() + 0x64 + i * 20 + 4, &sound_ids[i], 4);
+                buf[0x64 + i * 20 + 4 + 15] = 0x55;
+            }
+        }
+        return buf;
+    };
+    // Give all 1575 stock VFX valid headers (0 sounds for 3..1575, 2 distinct vanilla sounds on 1 & 2).
+    const std::string empty_vfx = vfx_with_sounds({});
+    for (uint32_t i = 1; i <= 1575; ++i) g_game[vk(i)] = {i, empty_vfx};
+    g_game[vk(1)] = {1, vfx_with_sounds({1})};
+    g_game[vk(2)] = {2, vfx_with_sounds({2, 0})};  // zero GUID ignored
+    g_S = 1;
+    on_resource_system_ready(1);
+    // Mod A adds 2 new distinct sounds (10, 11) + shares stock sound (1).
+    check(put(100, vk(20001), vfx_with_sounds({1, 10, 11}), KILN_ASSET_PUT_NEW) == KILN_OK, "mod A VFX staged");
+    // Mod B adds 1 new distinct sound (12).
+    check(put(101, vk(20002), vfx_with_sounds({12}), KILN_ASSET_PUT_NEW) == KILN_OK, "mod B VFX staged");
+    // Mod C adds 0 new sounds (reuses stock sound 2).
+    check(put(102, vk(20003), vfx_with_sounds({2}), KILN_ASSET_PUT_NEW) == KILN_OK, "mod C VFX staged");
+
+    // Verify store_vfx_sound_layers reports 2 game sounds and 3 unique non-baseline mod sound entries.
+    std::pair<uint32_t, uint32_t> counts{0, 0};
+    store_vfx_sound_layers([](const KilnAssetsSoundLayer* l, void* user) {
+        auto* pair = static_cast<std::pair<uint32_t, uint32_t>*>(user);
+        pair->first = l->game_sound_count;
+        if (!l->in_game_baseline) ++pair->second;
+    }, &counts);
+    check(counts.first == 2 && counts.second == 3, "vfx_sound_layers counts 2 stock sounds and 3 new mod sound GUIDs");
+
+    auto list_at = [&](uint32_t live_sounds, uint32_t gen) {
+        store_vfx_set_sound_limit(100, live_sounds, 2, gen, true);
+        TypeList out{};
+        vfx_hook::hk_by_type(&out, 1, vtype, nullptr);
+        return out.count;
+    };
+    // 1575 originals + 3 mod VFX = 1578 when live_sounds >= 5 (2 stock + 2 mod A + 1 mod B).
+    check(list_at(5, 0) == 1578, "live_sounds=5 admits all 3 mod VFX (2 stock + 3 new sounds)");
+    // live_sounds=4 -> room=2: mod A (needs 2) fits, mod B (needs 1) trimmed, mod C (needs 0) still fits -> 1577!
+    check(list_at(4, 1) == 1577, "live_sounds=4 admits mod A (2 sounds) and mod C (0 new sounds), trims mod B");
+    // live_sounds=3 -> room=1: mod A (needs 2) skipped, mod B (needs 1) fits, mod C (needs 0) fits -> 1577!
+    check(list_at(3, 2) == 1577, "live_sounds=3 skips mod A (2 sounds) and admits smaller mod B (1) + mod C (0)");
+    // live_sounds=2 -> room=0: only mod C (0 new sounds) fits beside 1575 originals -> 1576!
+    check(list_at(2, 3) == 1576, "live_sounds=2 admits only zero-new-sound mod C beside originals");
+    // Renderer recreation with live_sounds=5 restores all 3 mod VFX!
+    check(list_at(5, 4) == 1578, "renderer recreation restores all 3 mod VFX");
+    check(listed_with_alias(vtype) == 1578, "sound admission preserves the usual deduplicated VFX list");
+    g_fake_type_list_readable = false;
+    on_resource_system_ready(1);
+    g_fake_type_list_readable = true;
+    TypeList list{};
+    vfx_hook::hk_by_type(&list, 1, vtype, nullptr);
+    check(list.count == 1578, "an unknown game sound set does not reject fitting effects");
+    check(put(103, vk(20001), empty_vfx, KILN_ASSET_PUT_NEW) == KILN_OK, "silent winner replaces A");
+    const auto replacement = vfx_with_sounds({20, 21, 21});
+    check(put(104, vk(1), replacement, KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "replace stock sound 1");
+    counts = {};
+    store_vfx_sound_layers([](const KilnAssetsSoundLayer* l, void* user) {
+        auto& c = *static_cast<std::pair<uint32_t, uint32_t>*>(user);
+        c.first = l->game_sound_count;
+        if (!l->in_game_baseline) ++c.second;
+    }, &counts);
+    check(counts.first == 1 && counts.second == 3, "only sound 2 remains, winners add 12, 20 and 21");
+    check(list_at(4, 5) == 1578 && read(vk(1)) == replacement, "replacement and all additions fit four sounds");
+    check(list_at(3, 6) == 1577 && read(vk(1)) == replacement, "replacement uses the third slot before B");
+    check(list_at(2, 7) == 1577 && read(vk(1)) == vfx_with_sounds({1}), "smaller renderer restores original VFX handle");
+    check(list_at(4, 8) == 1578 && read(vk(1)) == replacement, "larger renderer re-admits sound replacement");
+    check(put(105, vk(2), empty_vfx, KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "silence last game sound");
+    bool known_zero = false;
+    store_vfx_sound_layers([](const KilnAssetsSoundLayer* l, void* user) {
+        *static_cast<bool*>(user) = l->game_known && l->game_sound_count == 0;
+    }, &known_zero);
+    check(known_zero, "all stock references replaced is a measured zero");
+    const auto early = vfx_with_sounds({41});
+    check(put(106, vk(20004), early, KILN_ASSET_PUT_OVERRIDE) == KILN_OK &&
+              put(107, vk(20004), empty_vfx, KILN_ASSET_PUT_NEW) == KILN_OK && read(vk(20004)) == early,
+          "an override put before its maker supplies the served VFX");
+    bool heard = false;
+    store_vfx_sound_layers([](const KilnAssetsSoundLayer* l, void* user) {
+        if (l->owner == 106 && l->sound_guid[0] == 41) *static_cast<bool*>(user) = true;
+    }, &heard);
+    check(heard, "the census counts the early override's sound, not the silent maker");
+}
 void retries() {
     check(put(100, vk(10000), "A", 0) == KILN_OK && put(101, vk(10000), "B", 0) == KILN_OK,
           "overlapping owners reserve one distinct ANY key");
@@ -701,7 +898,7 @@ int main(int argc, char** argv) {
     const std::string mode = argv[1];
     const std::filesystem::path path = argv[2];
 #ifndef KILN_ASSETS_VFX_BASELINE
-    if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" ? 2048 :
+    if (mode != "unknown") start(path, mode == "boundary-any" || mode == "boundary-new" || mode == "sound" ? 2048 :
                                           mode == "originals" ? 1575 : mode == "concurrent" ? 1600 :
                                           mode == "provenance-final" ? 1579 : mode == "own-override" ? 1577 : mode == "server" ? vfx_start_capacity(false, 0) :
                                           mode == "ordinary" || mode == "listed-stock" || mode == "live-full" || mode == "trim" || mode.rfind("trim-overridden", 0) == 0 || mode == "held" ||
@@ -710,6 +907,8 @@ int main(int argc, char** argv) {
     if (mode == "boundary-any" || mode == "boundary-new") boundary(mode == "boundary-any" ? 0 : KILN_ASSET_PUT_NEW);
 #ifndef KILN_ASSETS_VFX_BASELINE
     else if (mode == "mesh") mesh_listing_test();
+    else if (mode == "curve") curve_listing_test();
+    else if (mode == "sound") sound_listing_test();
     else if (mode == "retry") retries();
     else if (mode == "originals") originals();
     else if (mode == "actual") actual_enumeration();

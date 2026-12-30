@@ -31,7 +31,8 @@ var tool = Blocks.Define("stone-tool", new BuildingToolBlock {
 });
 ```
 
-A pool contains **1–64 distinct items and distinct terrain cells** (1–127). `VoxelsPerItem` is 1–1,000,000;
+A tool pool can name **1–127 distinct items**, each placing a different non-air terrain cell (1–127).
+The stock snapshot still exposes up to 64 entries. `VoxelsPerItem` is 1–1,000,000 and
 placement pays the ceiling of actual added volume divided by that rate. It is not inferred from the material's mining
 drop. Native compilation checks that each item actually places its declared terrain cell **and belongs to the
 qualified vanilla `TerrainMaterials` pool**. A non-member is a compiler error, not a fallback to a broader pool.
@@ -81,7 +82,8 @@ stock entry, a different tool, a different player or a different session is not 
 ## Material observations
 
 `ToolMaterials.TrySnapshot(actor, tool, out snapshot)` is read-only. A successful `ToolMaterialSnapshot` owns at most
-64 immutable `ToolMaterialStock` entries, in pool order, with two separate counts per entry. It retains no game pointer.
+64 immutable `ToolMaterialStock` entries, in pool order, with two separate counts per entry. For a larger pool it
+reports the first 64 entries. It retains no game pointer.
 A snapshot is **not authority** for payment or editing: a native invocation rechecks its current policy and game
 supplies. An unavailable producer returns `false`; Kiln does not invent counts or return another player's cached view.
 
@@ -95,7 +97,7 @@ The producer reads both [payment sources](tool-payment.md) independently.
   without access, the count is a known zero.
 
 The server's slot selection identifies the held tool or family brush and the terrain item. `SelectedItem` and
-`SelectedMaterial` are set only for an in-stock entry in the held family's pool. If the selection cannot be read,
+`SelectedMaterial` are set only for an in-stock entry in the snapshot of the held family. If the selection cannot be read,
 the whole observation is unavailable.
 
 On a qualified dedicated server or hosting client, the producer checks each login and its live inventory access at

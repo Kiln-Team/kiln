@@ -632,7 +632,7 @@
             "native/services/tools/presentation.h#static_assert SelectorGroup 0x648 bytes, SelectorRow 24, selected at +0x628, has_selected at +0x630 (presentation.h:173)",
             "native/services/tools/hooks/presentation.cpp#install_selector MaterialSelector/Body/Done byte patterns and site distances (body - fn < 0x40, done - fn < 0xb3c)"
           ],
-          "at": "native/services/tools/hooks/presentation.cpp#selector_leave"
+          "at": "native/services/tools/hooks/presentation.cpp#filter_terrain"
         }
       ],
       "evidence": [

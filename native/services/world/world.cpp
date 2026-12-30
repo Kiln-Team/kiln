@@ -200,7 +200,7 @@ bool resolve() {
 }
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
-    game_programs_pre(KILN_WORLD_SERVER, tick);
+    if (game_programs_pre(KILN_WORLD_SERVER, tick)) program_budget_observe_world(KILN_WORLD_SERVER);
     lifetime_pre();
     const uint64_t runs = g_internal_runs.load(std::memory_order_acquire);
     const bool live = programs_step_ran(runs);
@@ -442,7 +442,7 @@ static_assert(sizeof(KilnWorldApi) == 672 && offsetof(KilnWorldApi, template_com
               "named services at 616, ecs_registration at 648");
 
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
-    game_programs_pre(KILN_WORLD_CLIENT, tick);
+    if (game_programs_pre(KILN_WORLD_CLIENT, tick)) program_budget_observe_world(KILN_WORLD_CLIENT);
     programs_client_pre(tick);
     travel_pre();
     const bool slots = client_attachment_slots::pre(tick), lead = flight_lead::pre();
@@ -455,6 +455,7 @@ void KILN_CALL on_world_event(const KilnWorldEvent* event, void*) {
     if (stopping) rider_realm::stopping();
     game_programs_world_event(event);
     programs_world_event(event);
+    program_budget_world_event(event);
     client_attachment_slots::world_event(event);
     flight_lead::world_event(event);
     area_world_event(event);  // a stopping server world ends every kept area

@@ -308,12 +308,15 @@ Events.On<EntityScaleChangedEvent>(e => Log.Info(e.ToString()));
 
 ### Program budget
 `World.GetProgramBudget(kind = CapacityWorldKind.Server)` (since 0.2.0-dev.29; any thread; both sides) answers how much
-room is left for world programs, as a `ProgramBudgetResult`: `KilnSlots` (process-wide: Kiln's own 64 slots for its
-services, compat loaders and mods together; `KilnUsed` the programs that run or wait for a world, `Reserved` the slots of
-programs that cannot run: refused, faulted, a declaration no loaded mod bound (a slot is never freed in a process), and
-the free slot kept for Kiln's write program until it is made, which on a game client is until it hosts a world) and
+room is left for world programs, as a `ProgramBudgetResult`: `KilnSlots` (process-wide: Kiln's callback bank for its
+services, compat loaders and mods together, starting at 64 slots and growing on demand up to 896 on a dedicated server
+or 1,792 on a hosting client; `Expanded` is true once the bank has grown past 64; `KilnUsed` the programs that run or
+wait for a world, `Reserved` the slots of programs that cannot run: refused, faulted, a declaration no loaded mod bound
+(a slot is never freed in a process), and the free slot kept for Kiln's write program until it is made, which on a game
+client is until it hosts a world) and
 `EngineSlots` (the world's own table of 896: `GameUsed` the game's programs, `KilnUsed` those Kiln registered there,
-`Reserved` another loader's direct registrations), one revision for both; `PerFileMax` (32 declarations in a
+`Reserved` another loader's direct registrations), one revision for both (and matching `Limits.GetRoom("world.callbacks")`
+and `Limits.GetRoom("world.programs", kind)`); `PerFileMax` (32 declarations in a
 `kiln.programs.json`) and `AccessLimits` (8, 42, 64, 64, 9, 92, 24 and 4,096 iterator bytes) are always filled. It is
 counted from what kiln.world keeps (its slot ledger, and its directory of the world's table read in the world's own
 step once the table is final), never from game memory, and nothing runs for it while nobody asks. `Ok` is false with
@@ -565,9 +568,10 @@ presentation; a program that must change what others see belongs in the server w
 - **Events.** `EcsProgramRefusedEvent` and `ClientComponentWrittenEvent` arrive on the game's main thread, in the client
   world's next Pre (on a host too, never on the server's tick), where a handler may touch the client world; one of a
   client world that ended first is not delivered. Only Kiln raises them.
-- **Room.** The same 64 Kiln program slots as the server world's programs (a `both` program takes one), and the client
-  table's 896 (checked before and after each registration; `World.GetProgramBudget(CapacityWorldKind.Client)` counts Kiln's
-  entries there).
+- **Room.** The same growing Kiln callback bank as the server world's programs (starts at 64, grows on demand up to
+  1,792 on a game client — two 896-entry tables; a `both` program takes one callback slot and one entry in each world),
+  and the client table's 896 (checked before and after each registration; `World.GetProgramBudget(CapacityWorldKind.Client)`
+  and `Limits.GetRoom("world.programs", CapacityWorldKind.Client)` count Kiln's entries there).
 - **Capability** `world.programs.client`: on in a game client whose build resolved kiln.world's program registration,
   the name maps and `world.lifecycle`, with the client world's tick; the text says "waiting for a world" in the menu and "a
   client world runs" in game, with the stop's guarantee ("at a world stop the engine drains the world's jobs first

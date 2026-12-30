@@ -60,8 +60,8 @@ struct Menu {
     uint32_t alchemist = 0xc86873f9;
     struct { uint8_t fields[0x30]; Array sets; } tab;
     struct { uint8_t fields[0x20]; Array entries; } set;
-    uint32_t original[2] = {902, 901};
-    uint32_t copy[64];
+    uint32_t original[1025] = {902, 901};
+    uint32_t copy[1100];
 } menu{};
 // The menu's configuration as a view reads it: the resource ends where the near memory the fake hands out (copy) starts
 constexpr size_t kMenuBytes = offsetof(Menu, copy);
@@ -608,6 +608,20 @@ void menu_order() {
         menu.tab.sets.point_to(&menu.set, 1);
         ws.listed.clear();
     }
+
+    for (unsigned i = 2; i < 1025; ++i) menu.original[i] = 1000 + i;
+    menu.set.entries.point_to(menu.original, 1025);
+    ws.listed[ids[0]] = recipe_info;
+    kc::menu_sync(ws);
+    const auto expanded = kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries));
+    check(expanded.count == 1026 && !std::memcmp(reinterpret_cast<const void*>(expanded.data), menu.original, sizeof menu.original) &&
+              menu.copy[1025] == ids[0], "a long original category keeps every entry before the new recipe");
+    ws.listed.clear();
+    kc::menu_sync(ws);
+    check(menu.set.entries.count == 1025 && kc::blob_at(reinterpret_cast<uintptr_t>(&menu.set.entries)).data ==
+              reinterpret_cast<uintptr_t>(menu.original), "the full original category returns on removal");
+    kc::cm_reset_placements();
+    menu.set.entries.point_to(menu.original, 2);
 }
 
 // kiln.craftmenu (cm_build): Kiln's copy of a workshop's tabs (a subcategory added to a tab of the game's, a tab of its own) and a
@@ -740,6 +754,17 @@ void unlocked_by() {
     check(written(kc::recipe_unlock::Spec::Kind::Pickup) && asks(0x11110002u, 1, 2, 3, 1) &&
               d.unlock_items == (std::vector<uint32_t>{0x11110002u, 0x11110001u}),
           "pickup: the first item's Pickup flag, the others remembered: " + why);
+    d.id = 42;
+    d.info = reinterpret_cast<uintptr_t>(q);
+    d.info_version = d.version;
+    check(!kc::watched_recipe(ws, d), "a built but refused recipe starts no pickup watch");
+    ws.listed[d.id] = d.info;
+    ws.previous_menu[d.id] = std::make_shared<kc::Def>(d);
+    d.info = reinterpret_cast<uintptr_t>(&d);
+    check(kc::watched_recipe(ws, d) == ws.previous_menu.at(d.id).get(), "a refused replacement keeps the listed recipe's pickup watch");
+    ws.previous_menu.clear();
+    ws.listed[d.id] = d.info;
+    check(kc::watched_recipe(ws, d) == &d, "the watch follows the admitted replacement");
     d.unlocked_by.items = {"Nope"};
     check(!written(kc::recipe_unlock::Spec::Kind::Pickup) && why.find("Nope") != std::string::npos, "an item no world has: " + why);
     std::memset(q, 0, sizeof q);
@@ -1498,6 +1523,30 @@ void recipe_lists() {
 
     bool unreadable = false;
     check(kc::first_recipe_of(ws, kTwo, &unreadable) == entry(1, 0) && !unreadable, "a workshop's first recipe");
+    {
+        // Re-entering an existing game registry with a fresh WorldState must be idempotent.
+        kc::recipe_room::RecipeAdmitInput a{};
+        a.workshop_exists = true;
+        a.workshop_list_max = a.ui_list_max = 700;
+        a.is_client = true;
+        uint64_t other = 0;
+        kc::inspect_recipe_id(ws.rreg + kc::E.recipes_map, keys[5], values[5], false, a, other);
+        const auto list = kc::ws_list(ws.rreg, kBig, first_list, sizes);
+        const bool swap = kc::inspect_recipe_list(list, values[5], 0, a);
+        check(a.recipe_id_exists_ours && a.already_listed && !swap && kc::recipe_room::check_recipe_admission(a).admit,
+              "a repeated pointer needs no room in a full recipe map or list");
+        kc::inspect_recipe_id(ws.rreg + kc::E.recipes_map, keys[5], values[6], false, a, other);
+        check(a.recipe_id_exists_foreign && other == values[5] && !kc::recipe_room::check_recipe_admission(a).admit,
+              "the same ID pointing at a different game recipe stays occupied");
+        a = {};
+        a.workshop_exists = a.recipe_id_exists_ours = true;
+        a.workshop_list_max = 700;
+        check(kc::inspect_recipe_list(list, values[701], values[5], a) && kc::recipe_room::check_recipe_admission(a).admit,
+              "replacing a listed recipe keeps its slot even in a full list");
+        a.already_listed = false;
+        check(!kc::inspect_recipe_list(list, values[701], values[702], a) && !kc::recipe_room::check_recipe_admission(a).admit,
+              "an absent pointer cannot supply a replacement slot");
+    }
     const uintptr_t two = kc::ws_array(ws.rreg, kTwo, sizes);
     check(two == first_list + kStride, "the second list lies the longer stride on");
     std::string why;

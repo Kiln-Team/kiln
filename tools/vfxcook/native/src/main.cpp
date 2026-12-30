@@ -80,8 +80,13 @@ std::string u8(const fs::path& p) {
 struct Args {
     std::vector<std::string> mods;
     std::vector<std::string> raw_meshes;  // --raw-mesh MOD:GUID:BYTES[:ORIG_BYTES]
+    std::vector<std::string> raw_curves;  // --raw-curve MOD:GUID:BYTES[:ORIG_BYTES]
+    std::vector<std::string> raw_sounds;  // --raw-sound MOD:KEY
     std::string out, kfc, cache, pending, exe, gpc, counts, glslc, glslang, layout, bindings;
     uint64_t mesh_bytes_cap = 0;          // 0: grow dynamically up to 0x7fff0000; >0: fixed upper bound (e.g. 17825792 stock)
+    uint32_t sounds_cap = 0;              // 0: grow dynamically up to 65535; >0: fixed upper bound (e.g. 16 stock)
+    uint32_t curves_cap = 0;              // 0: grow dynamically up to 65535; >0: fixed upper bound (e.g. 16 stock)
+    uint64_t curve_bytes_cap = 0;         // 0: grow dynamically up to 0x10000000; >0: fixed upper bound (e.g. 8192 stock)
     bool linked = false, no_decals = false, no_grass = false;
     std::vector<std::string> rest;
 };
@@ -98,7 +103,12 @@ Args parse(int argc, char** argv, int from) {
         };
         if (s == "--mod") a.mods.push_back(next());
         else if (s == "--raw-mesh") a.raw_meshes.push_back(next());
+        else if (s == "--raw-curve") a.raw_curves.push_back(next());
+        else if (s == "--raw-sound") a.raw_sounds.push_back(next());
         else if (s == "--mesh-bytes-cap") a.mesh_bytes_cap = std::stoull(next());
+        else if (s == "--sounds-cap") a.sounds_cap = static_cast<uint32_t>(std::stoul(next()));
+        else if (s == "--curves-cap") a.curves_cap = static_cast<uint32_t>(std::stoul(next()));
+        else if (s == "--curve-bytes-cap") a.curve_bytes_cap = std::stoull(next());
         else if (s == "--out") a.out = next();
         else if (s == "--kfc") a.kfc = next();
         else if (s == "--cache") a.cache = next();
@@ -184,6 +194,7 @@ GameCounts counts_of(const Args& a) {
         else if (k == "curves") g.curves = static_cast<uint32_t>(v);
         else if (k == "sounds") g.sounds = static_cast<uint32_t>(v);
         else if (k == "meshBytes") g.mesh_bytes = v;
+        else if (k == "curveBytes") g.curve_bytes = v;
         else if (k == "materials") g.materials = static_cast<uint32_t>(v);
         else if (k == "streamedTextures") g.streamed_textures = static_cast<uint32_t>(v);
         else if (k == "gridMaterials") g.grid_materials = static_cast<uint32_t>(v);
@@ -260,6 +271,34 @@ int cmd_cook(const Args& a, bool write) {
         }
         opt.existing_meshes.push_back(std::move(sm));
     }
+    for (const std::string& spec : a.raw_curves) {
+        // MOD:GUID:BYTES[:ORIG_BYTES]
+        std::vector<std::string> parts;
+        std::stringstream ss(spec);
+        for (std::string part; std::getline(ss, part, ':');) parts.push_back(part);
+        Guid g{};
+        if (parts.size() < 3 || parts.size() > 4 || !parse_guid(parts[1], &g)) {
+            std::fprintf(stderr, "--raw-curve expects MOD:GUID:BYTES[:ORIG_BYTES], got %s\n", spec.c_str());
+            return 2;
+        }
+        StagedCurve sc{};
+        sc.mod = parts[0];
+        sc.guid = g;
+        sc.bytes = static_cast<uint32_t>(std::stoul(parts[2]));
+        if (parts.size() == 4) {
+            sc.override_game = true;
+            sc.replaced_bytes = static_cast<uint32_t>(std::stoul(parts[3]));
+        }
+        opt.existing_curves.push_back(std::move(sc));
+    }
+    for (const std::string& spec : a.raw_sounds) {
+        const size_t sep = spec.find(':');
+        if (sep == std::string::npos || sep == 0 || sep + 1 >= spec.size()) {
+            std::fprintf(stderr, "--raw-sound expects MOD:KEY, got %s\n", spec.c_str());
+            return 2;
+        }
+        opt.existing_sounds.push_back(StagedSound{spec.substr(sep + 1), spec.substr(0, sep)});
+    }
     constexpr uint64_t kMaxMeshBytes = 0x7fff0000ull;  // max 64 KiB-aligned signed int32 GPU buffer size
     constexpr uint64_t kMeshQuantum = 65536ull;
     const uint64_t mesh_cap = a.mesh_bytes_cap ? std::min<uint64_t>(a.mesh_bytes_cap, kMaxMeshBytes) : kMaxMeshBytes;
@@ -274,6 +313,48 @@ int cmd_cook(const Args& a, bool write) {
         pol.changed = true;
         pol.byte_heap_margin = true;
         const auto sr = kiln::limits_util::compute_size(total_mesh_bytes, margin, pol);
+        return sr.status == kiln::limits_util::SizeStatus::Ok ? sr.capacity : stock;
+    };
+    constexpr uint32_t kMaxSounds = 65535u;
+    constexpr uint32_t kMaxCurves = 65535u;
+    constexpr uint64_t kMaxCurveBytes = 0x10000000ull;
+    constexpr uint64_t kCurveBytesQuantum = 256ull;
+    const uint32_t sound_cap = a.sounds_cap ? std::min(a.sounds_cap, kMaxSounds) : kMaxSounds;
+    opt.request_sounds = [sound_cap, stock = opt.capacity.sounds](uint32_t total_sounds, uint32_t, const std::string&) -> uint32_t {
+        kiln::limits_util::SizePolicy pol{};
+        pol.stock = stock;
+        pol.floor = stock;
+        pol.max_representable = sound_cap;
+        pol.quantum = 1u;
+        pol.changed = true;
+        const auto sr = kiln::limits_util::compute_size(total_sounds, 0u, pol);
+        return sr.status == kiln::limits_util::SizeStatus::Ok ? static_cast<uint32_t>(sr.capacity) : stock;
+    };
+    const uint32_t curve_cap = a.curves_cap ? std::min(a.curves_cap, kMaxCurves) : kMaxCurves;
+    opt.request_curves = [curve_cap, stock = opt.capacity.curves](uint32_t total_curves, uint32_t, const std::string&) -> uint32_t {
+        kiln::limits_util::SizePolicy pol{};
+        pol.stock = stock;
+        pol.floor = stock;
+        pol.max_representable = curve_cap;
+        pol.quantum = 1u;
+        pol.changed = true;
+        const auto sr = kiln::limits_util::compute_size(total_curves, 0u, pol);
+        return sr.status == kiln::limits_util::SizeStatus::Ok ? static_cast<uint32_t>(sr.capacity) : stock;
+    };
+    const uint64_t curve_bytes_cap =
+        a.curve_bytes_cap ? std::min<uint64_t>(a.curve_bytes_cap, kMaxCurveBytes) : kMaxCurveBytes;
+    opt.request_curve_bytes = [curve_bytes_cap, stock = opt.capacity.curve_bytes](
+                                  uint64_t total_curve_bytes, uint64_t added_curve_bytes, uint32_t max_slack,
+                                  const std::string&) -> uint64_t {
+        kiln::limits_util::SizePolicy pol{};
+        pol.stock = stock;
+        pol.floor = stock;
+        pol.max_representable = curve_bytes_cap;
+        pol.quantum = kCurveBytesQuantum;
+        pol.added_bytes = added_curve_bytes;
+        pol.changed = true;
+        pol.byte_heap_margin = true;
+        const auto sr = kiln::limits_util::compute_size(total_curve_bytes, uint64_t{max_slack}, pol);
         return sr.status == kiln::limits_util::SizeStatus::Ok ? sr.capacity : stock;
     };
     const CookResult r = cook_mods(mods, opt);
@@ -506,6 +587,7 @@ int cmd_budget(const Args& a) {
     o["meshBytes"] = {{"game", b.game().mesh_bytes}, {"capacity", b.capacity().mesh_bytes}, {"margin", b.capacity().mesh_margin}, {"room", b.room_mesh_bytes()}};
     o["sounds"] = {{"game", b.game().sounds}, {"capacity", b.capacity().sounds}, {"room", b.room_sounds()}};
     o["curves"] = {{"game", b.game().curves}, {"capacity", b.capacity().curves}, {"room", b.room_curves()}};
+    o["curveBytes"] = {{"game", b.game().curve_bytes}, {"capacity", b.capacity().curve_bytes}, {"room", b.room_curve_bytes()}};
     o["materials"] = {{"game", b.game().materials}, {"capacity", b.capacity().materials}, {"room", b.room_materials()}};
     o["streamedTextures"] = {{"game", b.game().streamed_textures}, {"capacity", b.capacity().streamed_textures}, {"room", b.room_streamed_textures()}};
     // an upper bound: the game's building grid takes records from the same pool while a world runs

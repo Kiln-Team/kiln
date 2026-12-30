@@ -35,13 +35,14 @@ public sealed record TerrainBrushBlock : IBlock
 public sealed record ToolMaterialPoolEntry(ItemRef Item, byte TerrainMaterial, int VoxelsPerItem);
 
 /// <summary>A tool's independent selector pool, in UI order. Counts use the game's normal building supplies:
-/// backpack and connected magic chests, never ordinary chests. Pools have at most 64 entries. Since 0.2.0-dev.30.5.</summary>
+/// backpack and connected magic chests, never ordinary chests. Pools have at most 127 entries (the 127 non-air terrain cells);
+/// native admission checks the running game build's pool room. Since 0.2.0-dev.30.5.</summary>
 [BlockClients(ClientsLevel.Mod)]
 public sealed record ToolMaterialPoolBlock : IBlock
 {
     /// <summary>The pool's readable name.</summary>
     public required string Name { get; init; }
-    /// <summary>One to 64 distinct items and distinct terrain materials. The compiler copies the list into Kiln-owned storage.</summary>
+    /// <summary>One to 127 distinct items and distinct terrain materials. The compiler copies the list into Kiln-owned storage.</summary>
     public required IReadOnlyList<ToolMaterialPoolEntry> Entries { get; init; }
     /// <summary>The old key, preserving the pool identity after a rename.</summary>
     public string? Was { get; init; }
@@ -90,7 +91,7 @@ internal static class ToolBlockValidation
     internal static JsonObject PoolNode(ToolMaterialPoolBlock block)
     {
         ArgumentNullException.ThrowIfNull(block); Text(block.Name,null);
-        if (block.Entries is not { Count: >=1 and <=64 }) throw new ArgumentException("A tool pool lists 1..64 entries.");
+        if (block.Entries is not { Count: >=1 and <=127 }) throw new ArgumentException("A tool pool lists 1..127 entries.");
         var items=new HashSet<string>(StringComparer.OrdinalIgnoreCase); var cells=new HashSet<byte>(); var entries=new JsonArray();
         foreach (var e in block.Entries)
         {

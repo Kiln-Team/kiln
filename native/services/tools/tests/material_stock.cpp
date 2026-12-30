@@ -61,6 +61,9 @@ int main() {
     Registry families;
     CHECK(families.add(1,family(tool,brush,{{dirt,8,16},{stone,9,4},{sand,10,1}})));
     CHECK(families.add(1,family(other_tool,902,{{dirt,8,16}})));
+    std::vector<Material> wide{{dirt,1,16}};
+    for(uint32_t i=2;i<=material_policy_capacity;++i)wide.push_back({2000+i,i,4});
+    CHECK(families.add(1,family(903,904,std::move(wide))));
     const Player a{1,0,0x40,111,true},b{2,1,0x41,222,false},c{3,2,0x42,333,true};
     Game game;game.list={a,b,c};
     game.inventories[1]={{dirt,10},{sand,2}};game.inventories[2]={{dirt,3}};game.inventories[3]={};
@@ -82,6 +85,8 @@ int main() {
 
     auto pass=producer.refresh(7,100,gen,game,families);
     CHECK(pass.players&&pass.published==3&&pass.unknown==0&&producer.size()==3);
+    CHECK(producer.read(1,903,now_for(a),families,out)==ReadResult::Ok&&out.count==64&&out.rows[63].item==2064);
+    CHECK(row(out,dirt).backpack==10&&row(out,dirt).magic_chests==30);
     // Source separation, two players, one base: a counts both chests, b (no CanAccessInventories) counts none and the
     // base is not even looked up for b. The duplicated list entry 1500 counts once. The ordinary chest is never read.
     CHECK(producer.read(1,tool,now_for(a),families,out)==ReadResult::Ok);

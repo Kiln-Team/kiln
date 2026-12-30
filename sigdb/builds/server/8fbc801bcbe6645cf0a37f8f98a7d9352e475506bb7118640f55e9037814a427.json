@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 1765,
-    "constants": 1762,
-    "features": 387
+    "symbols": 1795,
+    "constants": 1768,
+    "features": 390
   },
   "features": {
     "abilities.attributes": true,
@@ -129,9 +129,11 @@
     "content.loot_roll": true,
     "content.loot_slots": true,
     "content.new": true,
+    "content.recipe_lists": true,
     "content.recipes": true,
     "content.reflection": true,
     "content.stack_guard": true,
+    "content.workshop_map": true,
     "crafting.altar_sources": true,
     "crafting.build_sources": true,
     "crafting.dye_sources": true,
@@ -445,7 +447,8 @@
     "world.travel_casts": true,
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
-    "world.write": true
+    "world.write": true,
+    "worldtables.material_pool_room": true
   },
   "symbols": {
     "AddLogListener": "0x549430",
@@ -517,6 +520,8 @@
     "build/CursorZoneConfig": "0x9edd1",
     "build/FogJobPush": "0x85a7d0",
     "build/ItemFind": "0x94ceb0",
+    "build/MaterialPoolCacheFill": "0x173c60",
+    "build/MaterialPoolLookup": "0x9577f0",
     "build/NoBuildZoneQuery": "0x95cbb0",
     "build/PlayableAreaContains": "0x95c6d0",
     "build/RetSaveRegionsBaseQuery": "0x7bee06",
@@ -663,8 +668,30 @@
     "content/LootStackBuilder": "0x16ea00",
     "content/RecipeFind": "0x952420",
     "content/RecipeFinishLoading": "0x97fc70",
+    "content/RecipeFinishLoadingIncCountSite": "0x97fe94",
+    "content/RecipeFinishLoadingInitCountSite": "0x97fe6b",
+    "content/RecipeFinishLoadingMaxSite": "0x97fe78",
+    "content/RecipeFinishLoadingStrideSite": "0x97fe27",
     "content/StackClamp": "0x1bb353",
     "content/TypeByHash": "0x7ebe40",
+    "content/WorkshopLookupSpan": "0x941f70",
+    "content/WorkshopLookupSpanCountSite": "0x942025",
+    "content/WorkshopLookupSpanStrideSite": "0x942015",
+    "content/WorkshopMapCreate": "0x934ff0",
+    "content/WorkshopMapCreateStrideSite": "0x9350fb",
+    "content/WorkshopMapFindOrInsert": "0x962db0",
+    "content/WorkshopMapInitSite": "0x97fd54",
+    "content/WorkshopMapInsertSlotCountSite": "0x95aad8",
+    "content/WorkshopMapInsertSlotStrideSite": "0x95aa8c",
+    "content/WorkshopMapMigrate": "0x967c10",
+    "content/WorkshopMapMigrateCount0Site": "0x967c8e",
+    "content/WorkshopMapMigrateCount2Site": "0x967ce9",
+    "content/WorkshopMapMigrateStrideSite": "0x967c73",
+    "content/WorkshopMapRehash": "0x9761e0",
+    "content/WorkshopMapRehashAlloc": "0x971530",
+    "content/WorkshopMapRehashAllocStrideSite": "0x97164e",
+    "content/WorkshopMapRehashStrideSite": "0x976323",
+    "content/WorkshopMapRelease": "0x93aff0",
     "core/TaskSystemCreate": "0x5d8fb0",
     "crafting/PlayerPermissions": "0x1662c0",
     "creature-flight/ActiveVelocityStore": "0x1d543c",
@@ -1718,6 +1745,11 @@
     "build/mip_set.count": "0x38",
     "build/nobuild.lenient": "0x1",
     "build/nobuild.strict": "0x2",
+    "build/pool.cache_cells": "0x9e0",
+    "build/pool.cache_count": "0x9d8",
+    "build/pool.cache_stride": "0x9e8",
+    "build/pool.item_pool_ref": "0x4a8",
+    "build/pool.stack_max": "0x69",
     "build/region.size": "0x30",
     "build/save.zones": "0x30",
     "build/scene_asset.entities": "0x18",
@@ -1956,6 +1988,7 @@
     "content/recipes.values": "0x88",
     "content/recipes.workshops": "0xf8",
     "content/recipes.ws_count": "0x1000",
+    "content/recipes.ws_init_req": "0x40",
     "content/recipes.ws_max": "0x200",
     "content/recipes.ws_stride": "0x1008",
     "content/type.count": "0x48",
@@ -4528,7 +4561,11 @@
         "@content/RecipeFind.fields": "static",
         "@content/RecipeFinishLoading.fields": "static",
         "@content/RecipeFinishLoading.workshops": "static",
+        "@content/RecipeFinishLoading.ws_find": "static",
         "@content/TypeByHash.fields": "static",
+        "@content/WorkshopMapFindOrInsert.rehash": "static",
+        "@content/WorkshopMapRehash.helpers": "static",
+        "@content/WorkshopMapRehashAlloc.release": "static",
         "content/DefaultInventoryAcquire": "static",
         "content/ItemRegistryFind": "static",
         "content/ItemRegistryUpdate": "static",
@@ -4537,8 +4574,30 @@
         "content/LootItems": "static",
         "content/RecipeFind": "static",
         "content/RecipeFinishLoading": "static",
+        "content/RecipeFinishLoadingIncCountSite": "static",
+        "content/RecipeFinishLoadingInitCountSite": "static",
+        "content/RecipeFinishLoadingMaxSite": "static",
+        "content/RecipeFinishLoadingStrideSite": "static",
         "content/StackClamp": "static",
-        "content/TypeByHash": "static"
+        "content/TypeByHash": "static",
+        "content/WorkshopLookupSpan": "static",
+        "content/WorkshopLookupSpanCountSite": "static",
+        "content/WorkshopLookupSpanStrideSite": "static",
+        "content/WorkshopMapCreate": "static",
+        "content/WorkshopMapCreateStrideSite": "static",
+        "content/WorkshopMapFindOrInsert": "static",
+        "content/WorkshopMapInitSite": "static",
+        "content/WorkshopMapInsertSlotCountSite": "static",
+        "content/WorkshopMapInsertSlotStrideSite": "static",
+        "content/WorkshopMapMigrate": "static",
+        "content/WorkshopMapMigrateCount0Site": "static",
+        "content/WorkshopMapMigrateCount2Site": "static",
+        "content/WorkshopMapMigrateStrideSite": "static",
+        "content/WorkshopMapRehash": "static",
+        "content/WorkshopMapRehashAlloc": "static",
+        "content/WorkshopMapRehashAllocStrideSite": "static",
+        "content/WorkshopMapRehashStrideSite": "static",
+        "content/WorkshopMapRelease": "static"
       },
       "constants": {
         "content/clamp.max_level": "static",
@@ -4575,6 +4634,7 @@
         "content/recipes.values": "static",
         "content/recipes.workshops": "static",
         "content/recipes.ws_count": "static",
+        "content/recipes.ws_init_req": "static",
         "content/recipes.ws_max": "static",
         "content/recipes.ws_stride": "static",
         "content/type.count": "static",
@@ -4593,9 +4653,11 @@
         "content.loot": "static",
         "content.loot_new": "static",
         "content.new": "static",
+        "content.recipe_lists": "static",
         "content.recipes": "static",
         "content.reflection": "static",
-        "content.stack_guard": "static"
+        "content.stack_guard": "static",
+        "content.workshop_map": "static"
       }
     },
     "craft-preview": {
@@ -6101,6 +6163,27 @@
       "constants": {},
       "features": {
         "markers.anchors.server": "static"
+      }
+    },
+    "material-pool-room": {
+      "level": "static",
+      "date": "2026-12-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@build/MaterialPoolCacheFill.loop": "static",
+        "@build/MaterialPoolCacheFill.store": "static",
+        "build/MaterialPoolCacheFill": "static",
+        "build/MaterialPoolLookup": "static"
+      },
+      "constants": {
+        "build/pool.cache_cells": "static",
+        "build/pool.cache_count": "static",
+        "build/pool.cache_stride": "static",
+        "build/pool.item_pool_ref": "static",
+        "build/pool.stack_max": "static"
+      },
+      "features": {
+        "worldtables.material_pool_room": "static"
       }
     },
     "net": {

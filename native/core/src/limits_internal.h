@@ -141,7 +141,7 @@ enum {
 /* Descriptor policy flags */
 enum {
     KILN_LIMIT_DESC_FAMILY = 1u << 0,            /* parameterized prefix key (e.g. recipes.workshop.*) */
-    KILN_LIMIT_DESC_ACTIVE_WRITER = 1u << 1,     /* extension active in this release (batch 1 writers only) */
+    KILN_LIMIT_DESC_ACTIVE_WRITER = 1u << 1,     /* extension active in this release (writers of the finished batches only) */
     KILN_LIMIT_DESC_UNSAMPLED = 1u << 2,         /* unsampled until observed */
     KILN_LIMIT_DESC_BYTE_HEAP = 1u << 3,         /* large device/process byte heap: +1/8 on added bytes, never double */
     KILN_LIMIT_DESC_POW2 = 1u << 4,              /* round capacity / request up to power of two */

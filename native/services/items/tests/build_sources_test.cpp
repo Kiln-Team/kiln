@@ -109,7 +109,7 @@ bool __fastcall fake_apply(void*,void*,uint8_t) { seen_scope = t_build_pay; ++ap
 // stock loop's step (build/client.StockRowsRet, where kiln-items adds the links).
 struct Row { uint32_t item; uint32_t key_lo; uint32_t key_hi; uint32_t pad; uint64_t stock; };
 static_assert(sizeof(Row) == kRowStride);
-struct Group { Row* rows; uint64_t count, capacity; void* grow; };
+struct Group { Row* rows; uint64_t count, capacity; void* grow; uintptr_t allocator; };
 std::vector<Row> storage[kRowGroups];
 int grow_calls = 0, row_add_calls = 0;
 uint32_t last_key = 0;
@@ -129,7 +129,7 @@ void __fastcall fake_row_add(void* g, const uint32_t* record, uint32_t key, uint
         if (group.rows[i].item == record[0]) { group.rows[i].stock += count; return; }
     if (!pool_row && (mode == 1 || mode == 4)) return;
     if (group.count + 1 > group.capacity) {
-        if (!group.grow) std::abort();  // the game's fatal error: Kiln must never get here
+        if (!group.grow || !(group.allocator & ~uintptr_t{1})) std::abort();  // the game's fatal error: Kiln must never get here
         ++grow_calls;
         return;
     }
@@ -494,7 +494,7 @@ int main() {
         std::vector<uint8_t> state(kRowGroups*game_stride+0x10,0);
         for (uint32_t g=0;g<kRowGroups;++g) {
             storage[g].assign(16,Row{});
-            group_at(state.data(),g)=Group{storage[g].data(),0,16,nullptr};
+            group_at(state.data(),g)=Group{storage[g].data(),0,16,nullptr,0};
         }
         constexpr uint32_t ROOF=0x55, SAND=0x66;
         auto stock=[&](uint32_t g,uint32_t item)->int64_t {
@@ -527,12 +527,15 @@ int main() {
         current_group=4;snap[0].count=5;t_set_build_stock(1,snap,3);
         gather(state.data(),1);CHECK(stock(3,STONE)==35 && stock(4,ROOF)==6);
         current_group=3;gather(state.data(),1);CHECK(stock(3,STONE)==5 && stock(3,WOOD)==16);
-        // a full group without a grow callback (the game would stop): no row added; with one, the game's add grows it
+        // a full group without a grow callback or with a null allocator (the real SelectorGroup ctor sets grow != null, allocator == 0):
+        // no row added and no crash; with both grow and allocator present, the game's add grows it
         {Group& g3=group_at(state.data(),3);const uint64_t cap=g3.capacity;g3.count=0;g3.capacity=1;
          base_stock[3]={};bag[3]={{WOOD,2}};row_add_calls=0;gather(state.data(),0);
          CHECK(stock(3,WOOD)==6 && stock(3,STONE)==-1);
-         int grows=grow_calls;g3.grow=reinterpret_cast<void*>(&fake_grow);gather(state.data(),0);CHECK(grow_calls==grows+1);
-         g3.grow=nullptr;g3.capacity=cap;g3.count=0;base_stock[3]={{WOOD,10}};}
+         int grows=grow_calls;g3.grow=reinterpret_cast<void*>(&fake_grow);g3.allocator=0;gather(state.data(),0);
+         CHECK(grow_calls==grows && stock(3,STONE)==-1);
+         g3.allocator=0x1001;gather(state.data(),0);CHECK(grow_calls==grows+1);
+         g3.grow=nullptr;g3.allocator=0;g3.capacity=cap;g3.count=0;base_stock[3]={{WOOD,10}};}
         // the snapshot off: the game's counts and rows again
         t_set_build_stock(0,nullptr,0);mode_of(state.data(),3)=2;gather(state.data(),0);CHECK(stock(3,STONE)==-1 && stock(3,WOOD)==12);
         t_set_build_stock(1,snap,3);gather(state.data(),0);CHECK(stock(3,STONE)==5);
@@ -664,7 +667,7 @@ int main() {
         // the menu: 0xa20-byte groups; the links' stone (blocks, group 3) and roof (group 4, All Materials) get their rows
         g_build_off.store(false); game_stride = 0xa20; game_mode_at = 0xa10;
         std::vector<uint8_t> state(kRowGroups * game_stride + 0x10, 0);
-        for (uint32_t g = 0; g < kRowGroups; ++g) { storage[g].assign(16, Row{}); group_at(state.data(), g) = Group{storage[g].data(), 0, 16, nullptr}; }
+        for (uint32_t g = 0; g < kRowGroups; ++g) { storage[g].assign(16, Row{}); group_at(state.data(), g) = Group{storage[g].data(), 0, 16, nullptr, 0}; }
         auto stock = [&](uint32_t g, uint32_t item) -> int64_t {
             const Group& group = group_at(state.data(), g);
             for (uint64_t i = 0; i < group.count; ++i) if (group.rows[i].item == item) return static_cast<int64_t>(group.rows[i].stock);

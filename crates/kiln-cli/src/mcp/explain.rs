@@ -277,7 +277,7 @@ pub fn explain(text: &str) -> Explained {
     }
     if !st.world_programs_refused.is_empty() {
         add(&mut f, "world-programs-full", "warning",
-            format!("kiln.world's 64 program slots were full, so these programs were refused and the parts of their mods that use them do not run: {}",
+            format!("the room for world programs was full (kiln.log names which: Kiln's own slots or the game's table of 896), so these programs were refused and the parts of their mods that use them do not run: {}",
                 quote(&st.world_programs_refused.join(", "), &r)),
             Some("put several systems or event types into one program (docs: modding/limits.md); a player updates Kiln and the mods"));
     }

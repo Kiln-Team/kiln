@@ -5,11 +5,12 @@ using Kiln;
 namespace WorldProgramsQuota;
 
 /// <summary>
-/// kiln.world's program quota (chapter 17.4, package 17b S5): this mod declares 32 programs in its kiln.programs.json, the
-/// most a file may hold; built as world-programs-quota-a and -b, the two declare 64 together. kiln.world gives the mods'
-/// declarations what is left of its 64 slots after Kiln's own services, keeping the last 8 for services that register
-/// later: the declarations it refused cannot be bound (the log says why), every bound program runs every step (a SYSTEM
-/// program: no entity query, so it runs without a player too). Mod a reports the ledger.
+/// kiln.world's program callback bank (chapter 17.4, LIMITS.md row 13): this mod declares 32 programs in its
+/// kiln.programs.json, the most a file may hold; built as world-programs-quota-a and -b, the two declare 64 together.
+/// kiln.world starts its callback bank at 64 and grows it on demand up to what the world's 896-entry table really has
+/// free, leaving the last 8 of each table's slots for Kiln's own services: declarations that fit bind and run every
+/// step (a SYSTEM program: no entity query, so it runs without a player too), and any excess past the world's 896 table
+/// is refused by name. Mod a reports the ledger and verifies agreement with <see cref="Limits.GetRoom"/>.
 /// </summary>
 public sealed class QuotaMod : Mod
 {
@@ -102,17 +103,36 @@ public sealed class QuotaMod : Mod
             Log.Info($"{Me}: program budget: Ok={budget.Ok} World={budget.World} KilnSlots {k.Capacity} used {k.KilnUsed} reserved {k.Reserved} " +
                      $"available {k.Available} expanded {k.Expanded}; EngineSlots {e.Capacity} game {e.GameUsed} kiln {e.KilnUsed} " +
                      $"other {e.Reserved} available {e.Available}; per file {budget.PerFileMax}; revision {k.Revision}/{e.Revision}");
-            Check(budget.Ok && k.Capacity == 64 && k.Expanded && k.KilnUsed + k.Reserved == (uint)s.KilnPrograms && e.Capacity == (uint)s.EngineMax &&
-                  e.GameUsed + e.KilnUsed + e.Reserved == (uint)s.EnginePrograms && e.KilnUsed > 0 && budget.PerFileMax == 32 &&
-                  budget.AccessLimits.IteratorBytes == 4096,
-                $"program budget: KilnSlots {k.Capacity} (Kiln {k.KilnUsed}, reserved {k.Reserved}) = World.Status {s.KilnPrograms}; " +
+            Check(budget.Ok && k.Capacity >= 64 && k.Expanded == (k.Capacity > 64) && k.KilnUsed + k.Reserved == (uint)s.KilnPrograms &&
+                  e.Capacity == (uint)s.EngineMax && e.GameUsed + e.KilnUsed + e.Reserved == (uint)s.EnginePrograms && e.KilnUsed > 0 &&
+                  budget.PerFileMax == 32 && budget.AccessLimits.IteratorBytes == 4096,
+                $"program budget: KilnSlots {k.Capacity} (Kiln {k.KilnUsed}, reserved {k.Reserved}, expanded {k.Expanded}) = World.Status {s.KilnPrograms}; " +
                 $"EngineSlots {e.Capacity} (game {e.GameUsed}, Kiln {e.KilnUsed}, other {e.Reserved}) = World.Status {s.EnginePrograms} of {s.EngineMax}");
+            try
+            {
+                var cbRoom = Limits.GetRoom("world.callbacks");
+                var wpRoom = Limits.GetRoom("world.programs", CapacityWorldKind.Server);
+                Check(cbRoom.Ok && cbRoom.Budget.Capacity == k.Capacity && cbRoom.Budget.GameUsed == k.GameUsed &&
+                      cbRoom.Budget.KilnUsed == k.KilnUsed && cbRoom.Budget.Reserved == k.Reserved &&
+                      cbRoom.Budget.Available == k.Available && cbRoom.Budget.Expanded == k.Expanded &&
+                      wpRoom.Ok && wpRoom.Budget.Capacity == e.Capacity && wpRoom.Budget.GameUsed == e.GameUsed &&
+                      wpRoom.Budget.KilnUsed == e.KilnUsed && wpRoom.Budget.Reserved == e.Reserved &&
+                      wpRoom.Budget.Available == e.Available && wpRoom.Budget.World == budget.World,
+                    $"Limits.GetRoom agrees with World.GetProgramBudget: callbacks {cbRoom.Budget.Capacity} ({cbRoom.Budget.Available} free), " +
+                    $"world.programs {wpRoom.Budget.Capacity} ({wpRoom.Budget.Available} free)");
+            }
+            catch (KilnUnavailableException)
+            {
+                Log.Info($"{Me}: kiln.limits unavailable on this core; skipped generic agreement check");
+            }
             var client = World.GetProgramBudget(CapacityWorldKind.Client);
             Check(!client.Ok && client.Reason == "NoWorld" && client.World is null && client.KilnSlots.Available is null,
                 $"the client kind on a dedicated server: Ok={client.Ok} Reason={client.Reason}");
 #else
-            Check(s.KilnPrograms <= 64 && _bound.Count + _refused == 32,
-                $"64 declarations from two mods: kiln.world holds {s.KilnPrograms} of 64 programs; this mod's {_refused} beyond the mods' share are refused, not bound");
+            var b = World.GetProgramBudget();
+            Check(b.Ok && (uint)s.KilnPrograms <= b.KilnSlots.Capacity && b.KilnSlots.Capacity >= 64 && _bound.Count + _refused == 32,
+                $"64 declarations from two mods: kiln.world holds {s.KilnPrograms} of {b.KilnSlots.Capacity} callback slots " +
+                $"(world table {s.EnginePrograms} of {s.EngineMax}); this mod bound {_bound.Count}, refused {_refused}");
 #endif
         }
         catch (Exception e)

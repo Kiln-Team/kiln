@@ -7,25 +7,27 @@
 // because one unknown component or event aborts the engine's access resolution for that program half-way.
 #include "../owner_retire.h"
 #include <algorithm>
-#include <cstdio>
-#include <chrono>
 #include <array>
+#include <chrono>
 #include <cstdio>
-#include <utility>
 #include <map>
+#include <new>
 #include <set>
 #include <shared_mutex>
 #include <thread>
+#include <utility>
 
 #include "game_functions/gameplay.g.h"
 #include "game_functions/items.g.h"
 #include "game_functions/world.g.h"
+#include "../../core/src/limits_internal.h"  // kiln.internal.limits (Kiln-internal): shared limit sizing and reporting
 #include "../../core/src/owners_internal.h"  // kiln.internal.owners (Kiln-internal): whether Kiln.Host made a binding's owner
 #include "layout.h"
 #include "entity_changes.h"
 #include "world_internal.h"
 #include "wraps.h"
 #include "services/kiln_caps.h"
+#include "services/kiln_limits_util.hpp"
 #include "services/kiln_types.h"
 #include "../combat/guard_readers_internal.h"
 
@@ -34,13 +36,34 @@ namespace {
 
 namespace gf = kiln::gate::functions;
 
-// Kiln's own quota (chapter 17.4; 32 until 0.2.0-dev.29): programs registered through kiln.world in this process, its own
-// services' and compat loaders' and the mods' together; one typed trampoline each. Not the game's limit: the world's
-// program table holds 896 (world/programs.max, read live), and every registration checks its live count first.
-constexpr int kMaxPrograms = 64;
+// Kiln's own callback bank (world.callbacks, LIMITS.md row 13; 32 until 0.2.0-dev.29, 64 until 0.2.0-dev.33.45):
+// starts at logical capacity 64 (kInitialProgramQuota) so a clean game allocates nothing more than before, and grows
+// on demand in stable 64-slot metadata chunks up to the sum of separately addressable physical engine tables in this
+// process: one 896-row table on a dedicated server, two (server + client; prediction shares the client table) on a
+// game client. Every slot owns one fixed compile-time typed trampoline (no executable-memory generator). A callback
+// slot is never reused while a retained engine descriptor can invoke it. The game's own 896-row world table
+// (world.programs, row 12) is never patched and is checked live before each engine registration.
+// kiln-game-value: sigdb world/programs.max (compile-time bank ceiling matches the game's 896-row table per world)
+constexpr uint32_t kCompileTimeTableMax = 896;
+constexpr uint32_t kMaxPhysicalTables = 2;  // server table + client table (prediction shares client table)
+// kiln-game-value: not a game value: compile-time callback bank upper bound (two 896-row tables in a hosting client)
+constexpr uint32_t kProgramBankMax = kCompileTimeTableMax * kMaxPhysicalTables;  // 1792
+constexpr uint32_t kProgramChunkSlots = 64;
+constexpr uint32_t kMaxProgramChunks = (kProgramBankMax + kProgramChunkSlots - 1) / kProgramChunkSlots;  // 28
+static_assert(kInitialProgramQuota == 64 && kProgramBankMax == 1792 &&
+                  kProgramChunkSlots * kMaxProgramChunks == kProgramBankMax,
+              "callback bank chunk geometry");
+static_assert(kProgramBankMax <= UINT16_MAX && kProgramBankMax <= static_cast<uint32_t>(INT32_MAX),
+              "callback bank index fits uint16_t handles and int32_t slots");
+// Binding handles for client/prediction sides carry bit 63 set with a 16-bit 1-based slot field (1..65535 >> 1792),
+// 4-bit world kind at bits 16..19, and 43-bit generation at bits 20..62. Plain program handles remain 1..1792.
+constexpr uint64_t kHandleWideBit = uint64_t{1} << 63;
+constexpr uint64_t kHandleSlotMask = 0xFFFFu;
+static_assert(kProgramBankMax <= kHandleSlotMask, "callback bank fits 16-bit handle slot field");
 // Kept for Kiln's own services while mods' boot declarations reserve: the services that register later than the
-// declarations (in their on_ready, or at the first world: the tracked-write program) still find room.
-constexpr int kBuiltinHeadroom = 8;
+// declarations (in their on_ready, or at the first world: the tracked-write program) still find room. Includes the
+// late tracked-write slot so declarations never double-count it.
+constexpr uint32_t kBuiltinHeadroom = 8;
 // Kiln's own programs that are made after the mods' (kiln#364): one slot each is kept until it is taken (or the server
 // world registered its programs without it, late_slots_kept), so a full table refuses the program that is one too
 // many, by its name, and never Kiln's. The write program is the only one: it is made
@@ -136,9 +159,20 @@ struct Program : ProgramLayout {  // name, lists, singleton masks, group counts:
     std::atomic<bool> fault_logged{false};
 };
 
+struct SlotChunk {
+    std::array<std::atomic<Program*>, kProgramChunkSlots> slots{};
+};
+
+std::mutex g_register_mutex;  // serializes registration growth and world.callbacks publications (always before g_mutex)
 std::mutex g_mutex;
 std::vector<Program*> g_programs;  // never freed: the engine keeps pointers into each descriptor
-Program* g_by_slot[kMaxPrograms] = {};
+// Chunk 0 is static inline storage (zero extra heap allocation for <= 64 callbacks). Chunks 1..27 are allocated on
+// demand and retained for process lifetime so lock-free dispatch() always reads stable addresses with acquire ordering.
+SlotChunk g_slot_chunk0;
+std::atomic<SlotChunk*> g_slot_chunks[kMaxProgramChunks] = {&g_slot_chunk0};
+std::atomic<uint32_t> g_logical_quota{kInitialProgramQuota};
+std::atomic<bool> g_callbacks_dirty{false};  // set on slice fault; synced to world.callbacks on tick thread
+bool g_test_chunk_alloc_fail = false;        // host-test hook: simulate chunk allocation failure cleanly
 bool g_register_all_hooked = false;
 std::atomic<bool> g_registered_once{false};
 std::atomic<uintptr_t> g_finalize_checked{0};
@@ -150,6 +184,90 @@ thread_local Program* t_prog = nullptr;  // the Kiln program whose update runs o
 // ---- the client world's table (chapter 14): nothing of it runs while g_side_programs is 0 ----
 std::atomic<bool> g_client_on{false};       // world.programs.client is available (programs_client_init)
 std::atomic<uint32_t> g_side_programs{0};   // programs with a client or prediction side
+
+Program* slot_load(uint32_t slot) noexcept {
+    if (slot >= kProgramBankMax) return nullptr;
+    SlotChunk* const chunk = g_slot_chunks[slot / kProgramChunkSlots].load(std::memory_order_acquire);
+    return chunk ? chunk->slots[slot % kProgramChunkSlots].load(std::memory_order_acquire) : nullptr;
+}
+
+void slot_store_locked(uint32_t slot, Program* p) noexcept {
+    SlotChunk* const chunk = g_slot_chunks[slot / kProgramChunkSlots].load(std::memory_order_relaxed);
+    if (chunk) chunk->slots[slot % kProgramChunkSlots].store(p, std::memory_order_release);
+}
+
+[[maybe_unused]] void slot_bind_for_test(uint32_t slot, Program* p) noexcept { slot_store_locked(slot, p); }
+
+[[maybe_unused]] void reset_program_bank_for_test(bool delete_programs = true) {
+    std::lock_guard reg_lock(g_register_mutex);
+    std::lock_guard lock(g_mutex);
+    if (delete_programs) {
+        for (Program* p : g_programs) delete p;
+    }
+    g_programs.clear();
+    for (auto& s : g_slot_chunk0.slots) s.store(nullptr, std::memory_order_relaxed);
+    g_slot_chunks[0].store(&g_slot_chunk0, std::memory_order_relaxed);
+    for (uint32_t c = 1; c < kMaxProgramChunks; ++c) {
+        SlotChunk* old = g_slot_chunks[c].exchange(nullptr, std::memory_order_relaxed);
+        delete old;
+    }
+    g_logical_quota.store(kInitialProgramQuota, std::memory_order_relaxed);
+    g_callbacks_dirty.store(false, std::memory_order_relaxed);
+    g_test_chunk_alloc_fail = false;
+    g_side_programs.store(0, std::memory_order_relaxed);
+}
+
+bool process_has_client_table() {
+    if (g_client_on.load(std::memory_order_relaxed)) return true;
+    return g_api && g_api->size >= offsetof(KilnApi, side) + sizeof(void*) && g_api->side &&
+           g_api->side() == KILN_SIDE_CLIENT;
+}
+
+uint32_t physical_table_max() {
+    if (L.programs_max > 0) return static_cast<uint32_t>(std::min<int64_t>(L.programs_max, kCompileTimeTableMax));
+    return kCompileTimeTableMax;
+}
+
+uint32_t callback_bank_max() {
+    const uint32_t per_table = physical_table_max();
+    const uint32_t tables = process_has_client_table() ? kMaxPhysicalTables : 1u;
+    return std::min(per_table * tables, kProgramBankMax);
+}
+
+const KilnLimitsInternalApi* programs_limits_internal() {
+    if (!g_api || !g_api->service) return nullptr;
+    const auto* api = static_cast<const KilnLimitsInternalApi*>(
+        g_api->service(kstr(KILN_LIMITS_INTERNAL_SERVICE), KILN_LIMITS_INTERNAL_VERSION));
+    if (!api || api->header.size < sizeof(KilnLimitsInternalApi)) return nullptr;
+    return api;
+}
+
+struct DecodedHandle {
+    uint64_t slot1 = 0;  // 1-based callback slot (1..kProgramBankMax)
+    uint32_t kind = 0;   // 0 for plain handle, else KILN_WORLD_CLIENT / KILN_WORLD_PREDICTION
+    uint64_t generation = 0;
+    bool valid = false;
+};
+
+DecodedHandle decode_handle(KilnHandle h) noexcept {
+    if (h == 0) return {};
+    if (h & kHandleWideBit) {
+        const uint64_t slot1 = h & kHandleSlotMask;
+        const uint32_t kind = static_cast<uint32_t>((h >> 16) & 0xFull);
+        const uint64_t generation = (h & ~kHandleWideBit) >> 20;
+        if (slot1 == 0) return {};
+        return {slot1, kind, generation, true};
+    }
+    if (h <= kHandleSlotMask) return {h, 0, 0, true};
+    return {};
+}
+
+// A binding handle: bit 63 set, 43-bit generation at +20, 4-bit kind at +16, 16-bit 1-based slot at +0.
+// A plain program handle is slot + 1 (1..1792; kind 0, generation 0).
+KilnHandle binding_handle(int slot, uint32_t kind, uint64_t generation) noexcept {
+    return kHandleWideBit | ((generation & 0x7FFFFFFFFFFull) << 20) | ((static_cast<uint64_t>(kind) & 0xFull) << 16) |
+           static_cast<uint64_t>(slot + 1);
+}
 std::atomic<bool> g_table_stopping{false};  // the client world stops: no call of a side starts
 std::atomic<bool> g_table_live{false};      // a client world registered Kiln's programs and has not stopped
 std::atomic<bool> g_skip_check{false};      // the client world's first Pre looks for programs the engine skips
@@ -195,6 +313,7 @@ void report_latch();  // the latch's row, once, after the locks are released (de
 
 void fault(Program* p, const char* what, unsigned long code) {
     p->state.store(KILN_PROGRAM_FAULTED);
+    g_callbacks_dirty.store(true, std::memory_order_relaxed);
     if (!p->fault_logged.exchange(true))
         KW_E("program %s: %s (0x%08lx); the program is disabled", p->shown().c_str(), what, code);
 }
@@ -300,8 +419,8 @@ const uint8_t* slice_storage(const ProgramCtx* ctx) {
 }
 uint32_t slice_kind(const uint8_t* storage) { return storage ? storage[L.storage_kind] : 0xFFu; }
 
-void dispatch(int i, void* raw) {
-    Program* p = g_by_slot[i];
+void dispatch(uint32_t i, void* raw) {
+    Program* p = slot_load(i);
     auto* ctx = static_cast<ProgramCtx*>(raw);
     if (!p) return;
     if (p->worlds != kWorldBitServer) {  // in the client world's table too (chapter 14): its slices go by storage kind
@@ -345,6 +464,7 @@ void fault_side(Program* p, Side& s, uint32_t kind, const char* what, unsigned l
     if (s.session.load(std::memory_order_seq_cst) != session) return;
     s.state.store(KILN_PROGRAM_FAULTED);
     s.reason.store(&kReasonFaulted);
+    g_callbacks_dirty.store(true, std::memory_order_relaxed);
     if (!s.fault_logged.exchange(true))
         KW_E("program %s (%s): %s (0x%08lx); the program is disabled in this world", p->shown().c_str(), world_name(kind), what, code);
 }
@@ -491,15 +611,16 @@ void dispatch_side(Program* p, uint32_t kind, ProgramCtx* ctx, const uint8_t* st
     s.calls_in.fetch_sub(1, std::memory_order_release);
 }
 
-template <int I>
+template <uint32_t I>
 void trampoline(void* ctx) {
     dispatch(I, ctx);
 }
-template <int... I>
-constexpr std::array<void (*)(void*), sizeof...(I)> make_trampolines(std::integer_sequence<int, I...>) {
+template <uint32_t... I>
+constexpr std::array<void (*)(void*), sizeof...(I)> make_trampolines(std::integer_sequence<uint32_t, I...>) {
     return {&trampoline<I>...};
 }
-constexpr auto kTrampolines = make_trampolines(std::make_integer_sequence<int, kMaxPrograms>{});
+constexpr auto kTrampolines = make_trampolines(std::make_integer_sequence<uint32_t, kProgramBankMax>{});
+static_assert(kTrampolines.size() == kProgramBankMax, "trampoline bank covers every callback slot");
 
 // ---- names ----
 
@@ -527,6 +648,153 @@ Program* by_handle(KilnHandle h) {
     std::lock_guard lock(g_mutex);
     if (h == 0 || h > g_programs.size()) return nullptr;
     return g_programs[h - 1];
+}
+
+struct CallbackSnapshot {
+    uint32_t quota = kInitialProgramQuota;
+    uint32_t taken = 0;
+    uint32_t active = 0;
+    uint32_t kept = 0;
+};
+
+CallbackSnapshot snapshot_callbacks_locked() {
+    CallbackSnapshot snap;
+    snap.quota = g_logical_quota.load(std::memory_order_acquire);
+    snap.taken = static_cast<uint32_t>(g_programs.size());
+    const size_t q = static_cast<size_t>(snap.quota);
+    snap.kept = static_cast<uint32_t>(std::min(late_slots_kept({}), q - std::min(g_programs.size(), q)));
+    for (const Program* p : g_programs) {
+        const int st = p->state.load();
+        const bool bound = p->reserved_mod.empty() || p->owner != g_owner;
+        bool in_use = (p->worlds & kWorldBitServer) && (st == KILN_PROGRAM_ACTIVE || st == KILN_PROGRAM_PENDING) && bound &&
+                      (p->internal || p->each || p->update);
+        for (const Side& side : p->side) {
+            if (!side.enabled) continue;
+            const int ss = side.state.load();
+            in_use = in_use || ((ss == KILN_PROGRAM_ACTIVE || ss == KILN_PROGRAM_PENDING) && side.open.load());
+        }
+        if (in_use) ++snap.active;
+    }
+    return snap;
+}
+
+void publish_callbacks_observe(const KilnLimitsInternalApi* limits, const CallbackSnapshot& snap, const char* phase) {
+    if (!limits || !limits->observe) return;
+    KilnLimitObserve obs{};
+    obs.size = sizeof obs;
+    obs.flags = snap.quota > kInitialProgramQuota ? KILN_LIMIT_OBSERVE_EXPANDED : KILN_LIMIT_OBSERVE_NONE;
+    obs.owner = g_owner;
+    obs.key = kstr("world.callbacks");
+    obs.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    obs.readiness = KILN_CAPACITY_VALID;
+    obs.stock_capacity = kInitialProgramQuota;
+    obs.effective_capacity = snap.quota;
+    obs.game_used = 0;
+    obs.kiln_used = snap.active;
+    obs.reserved = uint64_t{snap.taken} - snap.active + snap.kept;
+    obs.phase = kstr(phase ? phase : "update");
+    (void)limits->observe(&obs, nullptr);
+}
+
+void observe_callbacks_limits(const char* phase) {
+    const auto* limits = programs_limits_internal();
+    if (!limits || !limits->observe) return;
+    std::lock_guard reg_lock(g_register_mutex);
+    CallbackSnapshot snap;
+    {
+        std::lock_guard lock(g_mutex);
+        snap = snapshot_callbacks_locked();
+    }
+    publish_callbacks_observe(limits, snap, phase);
+}
+
+// limits.h's sanitize_text redacts any field containing '/' (to strip file paths); keep kiln.log and program_refusal
+// wording untouched while passing slash-free contributor labels and reasons to kiln.internal.limits.
+std::string limits_safe_label(std::string_view s) {
+    std::string out(s);
+    std::replace(out.begin(), out.end(), '/', ':');
+    return out;
+}
+
+std::string limits_safe_reason(std::string_view s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        if (c == '/') out += " of ";
+        else out.push_back(c);
+    }
+    return out;
+}
+
+void observe_callback_refusal(const KilnLimitsInternalApi* limits, uint32_t code, std::string_view who,
+                              std::string_view reason, const char* phase) {
+    if (!limits || !limits->observe) return;
+    const std::string safe_who = limits_safe_label(who);
+    const std::string safe_why = limits_safe_reason(reason);
+    KilnLimitContribution contrib{};
+    contrib.contributor = kstr(safe_who);
+    contrib.quantity = 1;
+    contrib.flags = KILN_LIMIT_CONTRIB_CANDIDATE;
+    KilnLimitObserve obs{};
+    obs.size = sizeof obs;
+    obs.flags = KILN_LIMIT_OBSERVE_REFUSAL | KILN_LIMIT_OBSERVE_KEEP_COUNTS;
+    obs.owner = g_owner;
+    obs.key = kstr("world.callbacks");
+    obs.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    obs.readiness = KILN_CAPACITY_VALID;
+    obs.refusal_code = code;
+    obs.requested_add = 1;
+    obs.contributions = &contrib;
+    obs.contribution_count = 1;
+    obs.phase = kstr(phase ? phase : "register");
+    obs.reason = kstr(safe_why);
+    (void)limits->observe(&obs, nullptr);
+}
+
+uint32_t world_refusal_generation(uint32_t kind, uintptr_t world) {
+    KilnSessionInfo s{};
+    s.size = sizeof s;
+    if (g_api && g_api->size >= offsetof(KilnApi, session) + sizeof(void*) && g_api->session && g_api->session(&s) == KILN_OK &&
+        kind < KILN_WORLD_KINDS) {
+        if (s.worlds[kind] == world && s.sessions[kind] != 0) return s.sessions[kind];
+        return s.sessions[kind] + 1u;  // RegisterAllPrograms runs before begin_world increments sessions[kind]
+    }
+    return 1u;
+}
+
+struct WorldFullRefusal {
+    std::string who;
+    std::string reason;
+    uint64_t needed = 1;
+};
+
+void observe_world_table_refusals(uint32_t kind, uintptr_t world, const std::vector<WorldFullRefusal>& refusals) {
+    if (refusals.empty()) return;
+    const auto* limits = programs_limits_internal();
+    if (!limits || !limits->observe) return;
+    const uint32_t gen = world_refusal_generation(kind, world);
+    for (const auto& r : refusals) {
+        const std::string safe_who = limits_safe_label(r.who);
+        const std::string safe_why = limits_safe_reason(r.reason);
+        KilnLimitContribution contrib{};
+        contrib.contributor = kstr(safe_who);
+        contrib.quantity = r.needed;
+        contrib.flags = KILN_LIMIT_CONTRIB_CANDIDATE;
+        KilnLimitObserve obs{};
+        obs.size = sizeof obs;
+        obs.flags = KILN_LIMIT_OBSERVE_REFUSAL | KILN_LIMIT_OBSERVE_KEEP_COUNTS;
+        obs.owner = g_owner;
+        obs.key = kstr("world.programs");
+        obs.scope = {KILN_LIMIT_SCOPE_WORLD, kind, gen, 0};
+        obs.readiness = KILN_CAPACITY_VALID;
+        obs.refusal_code = KILN_LIMIT_REFUSAL_NOT_EXTENDABLE;
+        obs.requested_add = r.needed;
+        obs.contributions = &contrib;
+        obs.contribution_count = 1;
+        obs.phase = kstr(kind == KILN_WORLD_CLIENT ? "client-register" : "server-register");
+        obs.reason = kstr(safe_why);
+        (void)limits->observe(&obs, nullptr);
+    }
 }
 
 // ---- validation and registration (server thread, inside the world setup) ----
@@ -597,114 +865,122 @@ void keep_refusal(const Program& p, const std::string& why) {
 }
 
 void register_into(uintptr_t world) {
-    std::lock_guard lock(g_mutex);
-    const auto count_at = reinterpret_cast<const uint16_t*>(world + L.programs_count);
-    for (Program* p : g_programs) {
-        const int st = p->state.load();
-        if (st == KILN_PROGRAM_REFUSED || st == KILN_PROGRAM_FAULTED) continue;
-        if (!(p->worlds & kWorldBitServer)) continue;  // a client or prediction program only (chapter 14)
-        if (p->pruned) prune_unknown(*p, world);
-        std::string why;
-        p->world_slots = WorldSlots{};
-        WorldSlots slots;
-        if (p->engine_slots) {
-            // laid out by this world's type indices: no provisional slot to agree with
-            if (!engine_slots(*p, world, slots, why)) {
-                p->state.store(KILN_PROGRAM_REFUSED);
-                KW_E("program %s refused: %s", p->shown().c_str(), why.c_str());
-                keep_refusal(*p, why);
-                continue;
-            }
-            // a mod's declaration that name order would have kept out of this world (validate), as before 1.0
-            if (!p->reserved_mod.empty() && !slots.moved.empty()) p->name_order_refused = true;
-        } else {
-            // A program in the client world's table too: validated on a copy, because on a host its client slices may read
-            // its layout while this world sets up (validate() lays it out again by type index for the comparison).
-            ProgramLayout copy;
-            if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
-            if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p, KILN_WORLD_SERVER))) {
-                p->state.store(KILN_PROGRAM_REFUSED);
-                KW_E("program %s refused: %s", p->shown().c_str(), why.c_str());
-                keep_refusal(*p, why);
-                continue;
-            }
-        }
-        const uint16_t before = *count_at;
-        if (before >= L.programs_max) {
-            p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s refused: the world's program table is full (%u/%lld)", p->shown().c_str(), before,
-                 static_cast<long long>(L.programs_max));
-            keep_refusal(*p, "the world's program table is full (" + std::to_string(before) + "/" +
-                             std::to_string(L.programs_max) + ")");
-            continue;
-        }
-        const auto reg = gf::world::registerProgram::call(g_owner, reinterpret_cast<void*>(world), &p->desc, false);
-        if (!reg.ok()) {
-            p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s: RegisterProgram faulted (rc %d)", p->shown().c_str(), static_cast<int>(reg.status));
-            keep_refusal(*p, "RegisterProgram faulted (rc " + std::to_string(static_cast<int>(reg.status)) + ")");
-            continue;
-        }
-        const bool ok = reg.value;
-        const uint16_t after = *count_at;
-        const uintptr_t entry = world + L.programs_table + static_cast<uintptr_t>(after - 1) * L.programs_stride;
-        if (!ok || after != before + 1 || *reinterpret_cast<const EngineDesc* const*>(entry) != &p->desc) {
-            p->state.store(KILN_PROGRAM_REFUSED);
-            KW_E("program %s: the engine refused it (duplicate name?) (ok=%d, count %u -> %u)", p->shown().c_str(), ok,
-                 before, after);
-            keep_refusal(*p, "the engine refused it (duplicate name?)");
-            continue;
-        }
-        p->entry.store(entry);
-        p->engine_id.store(*reinterpret_cast<const uint16_t*>(entry + L.entry_id));
-        p->state.store(KILN_PROGRAM_ACTIVE);
-        keep_refusal(*p, "");
-        KW_I("program %s registered as #%u (T%u R%u W%u S%u OT%u O%u EI%u EO%u, iterator %u bytes, flags 0x%x)",
-             p->name.c_str(), p->engine_id.load(), p->T, p->R, p->W, p->S, p->OT, p->O, p->EI, p->EO, p->iter_size,
-             p->flags);
-        if (p->engine_slots) {
-            // its OTHER slots in this world, in slot order: "name #engine index @slot" (kiln.log for a layout question)
-            std::vector<const SlotEntry*> other;
-            for (const SlotEntry& e : slots.entries)
-                if (e.list == L_OREAD || e.list == L_OWRITE) other.push_back(&e);
-            std::sort(other.begin(), other.end(), [](const SlotEntry* a, const SlotEntry* b) { return a->slot < b->slot; });
-            std::string text;
-            for (const SlotEntry* at : other) {
-                const SlotEntry& e = *at;
-                if (text.size() > 1500) {
-                    text += ", ...";
-                    break;
+    std::vector<WorldFullRefusal> full_refusals;
+    {
+        std::lock_guard lock(g_mutex);
+        const auto count_at = reinterpret_cast<const uint16_t*>(world + L.programs_count);
+        for (Program* p : g_programs) {
+            const int st = p->state.load();
+            if (st == KILN_PROGRAM_REFUSED || st == KILN_PROGRAM_FAULTED) continue;
+            if (!(p->worlds & kWorldBitServer)) continue;  // a client or prediction program only (chapter 14)
+            if (p->pruned) prune_unknown(*p, world);
+            std::string why;
+            p->world_slots = WorldSlots{};
+            WorldSlots slots;
+            if (p->engine_slots) {
+                // laid out by this world's type indices: no provisional slot to agree with
+                if (!engine_slots(*p, world, slots, why)) {
+                    p->state.store(KILN_PROGRAM_REFUSED);
+                    KW_E("program %s refused: %s", p->shown().c_str(), why.c_str());
+                    keep_refusal(*p, why);
+                    continue;
                 }
-                text += (text.empty() ? "" : ", ") + std::string(kListName[e.list]) + " " + e.name + " #" +
-                        std::to_string(e.index) + " @" + std::to_string(e.slot);
+                // a mod's declaration that name order would have kept out of this world (validate), as before 1.0
+                if (!p->reserved_mod.empty() && !slots.moved.empty()) p->name_order_refused = true;
+            } else {
+                // A program in the client world's table too: validated on a copy, because on a host its client slices may read
+                // its layout while this world sets up (validate() lays it out again by type index for the comparison).
+                ProgramLayout copy;
+                if (p->worlds != kWorldBitServer) copy = static_cast<const ProgramLayout&>(*p);
+                if (!validate(p->worlds != kWorldBitServer ? copy : *p, world, why, order_hint(*p, KILN_WORLD_SERVER))) {
+                    p->state.store(KILN_PROGRAM_REFUSED);
+                    KW_E("program %s refused: %s", p->shown().c_str(), why.c_str());
+                    keep_refusal(*p, why);
+                    continue;
+                }
             }
-            if (!text.empty()) KW_I("program %s: laid out by this world's type indices: %s", p->name.c_str(), text.c_str());
-            p->world_slots = std::move(slots);
-            say_moved(*p, KILN_WORLD_SERVER);
+            const uint16_t before = *count_at;
+            if (before >= L.programs_max) {
+                p->state.store(KILN_PROGRAM_REFUSED);
+                const std::string full_why = "the world's program table is full (" + std::to_string(before) + "/" +
+                                             std::to_string(L.programs_max) + ")";
+                KW_E("program %s refused: %s", p->shown().c_str(), full_why.c_str());
+                keep_refusal(*p, full_why);
+                full_refusals.push_back({p->shown(), full_why, 1});
+                continue;
+            }
+            const auto reg = gf::world::registerProgram::call(g_owner, reinterpret_cast<void*>(world), &p->desc, false);
+            if (!reg.ok()) {
+                p->state.store(KILN_PROGRAM_REFUSED);
+                KW_E("program %s: RegisterProgram faulted (rc %d)", p->shown().c_str(), static_cast<int>(reg.status));
+                keep_refusal(*p, "RegisterProgram faulted (rc " + std::to_string(static_cast<int>(reg.status)) + ")");
+                continue;
+            }
+            const bool ok = reg.value;
+            const uint16_t after = *count_at;
+            const uintptr_t entry = world + L.programs_table + static_cast<uintptr_t>(after - 1) * L.programs_stride;
+            if (!ok || after != before + 1 || *reinterpret_cast<const EngineDesc* const*>(entry) != &p->desc) {
+                p->state.store(KILN_PROGRAM_REFUSED);
+                KW_E("program %s: the engine refused it (duplicate name?) (ok=%d, count %u -> %u)", p->shown().c_str(), ok,
+                     before, after);
+                keep_refusal(*p, "the engine refused it (duplicate name?)");
+                continue;
+            }
+            p->entry.store(entry);
+            p->engine_id.store(*reinterpret_cast<const uint16_t*>(entry + L.entry_id));
+            p->state.store(KILN_PROGRAM_ACTIVE);
+            keep_refusal(*p, "");
+            KW_I("program %s registered as #%u (T%u R%u W%u S%u OT%u O%u EI%u EO%u, iterator %u bytes, flags 0x%x)",
+                 p->name.c_str(), p->engine_id.load(), p->T, p->R, p->W, p->S, p->OT, p->O, p->EI, p->EO, p->iter_size,
+                 p->flags);
+            if (p->engine_slots) {
+                // its OTHER slots in this world, in slot order: "name #engine index @slot" (kiln.log for a layout question)
+                std::vector<const SlotEntry*> other;
+                for (const SlotEntry& e : slots.entries)
+                    if (e.list == L_OREAD || e.list == L_OWRITE) other.push_back(&e);
+                std::sort(other.begin(), other.end(), [](const SlotEntry* a, const SlotEntry* b) { return a->slot < b->slot; });
+                std::string text;
+                for (const SlotEntry* at : other) {
+                    const SlotEntry& e = *at;
+                    if (text.size() > 1500) {
+                        text += ", ...";
+                        break;
+                    }
+                    text += (text.empty() ? "" : ", ") + std::string(kListName[e.list]) + " " + e.name + " #" +
+                            std::to_string(e.index) + " @" + std::to_string(e.slot);
+                }
+                if (!text.empty()) KW_I("program %s: laid out by this world's type indices: %s", p->name.c_str(), text.c_str());
+                p->world_slots = std::move(slots);
+                say_moved(*p, KILN_WORLD_SERVER);
+            }
         }
-    }
-    KW_I("world 0x%llx: %u Kiln programs; the program table holds %u of %lld",
-         static_cast<unsigned long long>(world), static_cast<unsigned>(g_programs.size()), *count_at,
-         static_cast<long long>(L.programs_max));
-    // the slot ledger: who holds Kiln's slots, in slot order (a service's or loader's program by its name, a mod's
-    // declarations by its mod id and how many)
-    std::string ledger;
-    uint32_t mods = 0, services = 0;
-    for (size_t i = 0; i < g_programs.size(); ++i) {
-        const Program* p = g_programs[i];
-        const bool mod = !p->reserved_mod.empty();
-        (mod ? mods : services) += 1;
-        if (mod && i > 0 && g_programs[i - 1]->reserved_mod == p->reserved_mod) continue;
-        uint32_t n = 1;
-        while (mod && i + n < g_programs.size() && g_programs[i + n]->reserved_mod == p->reserved_mod) ++n;
-        if (ledger.size() < 1500) {
-            ledger += ledger.empty() ? "" : ", ";
-            ledger += mod ? p->reserved_mod + " x" + std::to_string(n) : p->name;
+        KW_I("world 0x%llx: %u Kiln programs; the program table holds %u of %lld",
+             static_cast<unsigned long long>(world), static_cast<unsigned>(g_programs.size()), *count_at,
+             static_cast<long long>(L.programs_max));
+        // the slot ledger: who holds Kiln's slots, in slot order (a service's or loader's program by its name, a mod's
+        // declarations by its mod id and how many)
+        std::string ledger;
+        uint32_t mods = 0, services = 0;
+        for (size_t i = 0; i < g_programs.size(); ++i) {
+            const Program* p = g_programs[i];
+            const bool mod = !p->reserved_mod.empty();
+            (mod ? mods : services) += 1;
+            if (mod && i > 0 && g_programs[i - 1]->reserved_mod == p->reserved_mod) continue;
+            uint32_t n = 1;
+            while (mod && i + n < g_programs.size() && g_programs[i + n]->reserved_mod == p->reserved_mod) ++n;
+            if (ledger.size() < 1500) {
+                ledger += ledger.empty() ? "" : ", ";
+                ledger += mod ? p->reserved_mod + " x" + std::to_string(n) : p->name;
+            }
         }
+        // After g_registered_once: nothing is kept here any more, the write program is in the list or was not made
+        const uint32_t quota = g_logical_quota.load(std::memory_order_acquire);
+        const uint32_t limit = callback_bank_max();
+        KW_I("kiln.world program slots: %u of %u taken (grows up to %u), %u by Kiln's services and loaders, %u by mods' declarations: %s",
+             static_cast<unsigned>(g_programs.size()), quota, limit, services, mods, ledger.c_str());
     }
-    // After g_registered_once: nothing is kept here any more, the write program is in the list or was not made
-    KW_I("kiln.world program slots: %u of %d taken, %u by Kiln's services and loaders, %u by mods' declarations: %s",
-         static_cast<unsigned>(g_programs.size()), kMaxPrograms, services, mods, ledger.c_str());
+    observe_world_table_refusals(KILN_WORLD_SERVER, world, full_refusals);
+    observe_callbacks_limits("server-register");
 }
 
 const std::string* intern_reason(const std::string& text) {  // g_mutex held
@@ -820,6 +1096,36 @@ void register_step(void* raw) {
     r.result = RegisterStep::REGISTERED;
 }
 
+// Pre-check for a program that targets BOTH client and prediction in the client world's table: verify both sides'
+// layouts and that the table has room for 2 entries before RegisterProgram is called on either side (zero partial install).
+struct DualPrecheckStep {
+    enum Result { OK, REFUSED, FULL };
+    Program* p = nullptr;
+    uintptr_t world = 0;
+    Result result = OK;
+    uint16_t before = 0;
+    std::string why;
+};
+void dual_precheck_step(void* raw) {
+    auto& d = *static_cast<DualPrecheckStep*>(raw);
+    const auto count_at = reinterpret_cast<const uint16_t*>(d.world + L.programs_count);
+    for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
+        ProgramLayout copy = static_cast<const ProgramLayout&>(*d.p);
+        WorldSlots slots;
+        if (!(d.p->engine_slots ? engine_slots(copy, d.world, slots, d.why)
+                                : validate(copy, d.world, d.why, order_hint(*d.p, kind)))) {
+            d.result = DualPrecheckStep::REFUSED;
+            return;
+        }
+    }
+    d.before = *count_at;
+    if (static_cast<int64_t>(d.before) + 2 > L.programs_max) {
+        d.result = DualPrecheckStep::FULL;
+        return;
+    }
+    d.result = DualPrecheckStep::OK;
+}
+
 // The client world's RegisterAllPrograms (the main thread, inside its setup; each client world anew, hosted or joined):
 // every client and prediction program into its table after the game's own, each validated against THIS world's maps
 // (on a copy of its layout: on a host a "both" program's server slices may read it meanwhile), with the table's live
@@ -827,103 +1133,157 @@ void register_step(void* raw) {
 // engine's or a raw read's), or a table that does not add up after it, sets the process latch: the programs registered
 // so far are left as they are (the engine's table is never undone), nothing more is registered in this process.
 void register_into_client(uintptr_t world) {
-    std::lock_guard lock(g_mutex);
-    const uint64_t session = g_table_session.fetch_add(1, std::memory_order_seq_cst) + 1;
-    // this registration's storages, before any side joins it (a slice of another world is refused by its storage)
-    g_table_storage[KILN_WORLD_CLIENT].store(storage_of(world), std::memory_order_seq_cst);
-    g_table_storage[KILN_WORLD_PREDICTION].store(0, std::memory_order_seq_cst);
-    uint32_t registered = 0, refused = 0;
-    for (Program* p : g_programs) {
-        for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
-            Side& s = p->side[kind];
-            if (!s.enabled) continue;
-            s.session.store(0, std::memory_order_seq_cst);
-            s.entry.store(0);
-            s.engine_id.store(0);
-            forget_side_slots(p);
-            if (s.calls_in.load(std::memory_order_seq_cst) != 0 && !g_latched.load())
-                latch_client("a call of a Kiln program of the last client world was still running when this one registered");
-            if (g_latched.load()) {  // nothing more after the latch (latch_all_sides below says why, for every side)
-                ++refused;
+    std::vector<WorldFullRefusal> full_refusals;
+    {
+        std::lock_guard lock(g_mutex);
+        const uint64_t session = g_table_session.fetch_add(1, std::memory_order_seq_cst) + 1;
+        // this registration's storages, before any side joins it (a slice of another world is refused by its storage)
+        g_table_storage[KILN_WORLD_CLIENT].store(storage_of(world), std::memory_order_seq_cst);
+        g_table_storage[KILN_WORLD_PREDICTION].store(0, std::memory_order_seq_cst);
+        uint32_t registered = 0, refused = 0;
+        for (Program* p : g_programs) {
+            const uint32_t enabled_sides =
+                (p->side[KILN_WORLD_CLIENT].enabled ? 1u : 0u) + (p->side[KILN_WORLD_PREDICTION].enabled ? 1u : 0u);
+            if (enabled_sides == 0) continue;
+            // Reset enabled sides and check running calls before attempting any registration for this program.
+            for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
+                Side& s = p->side[kind];
+                if (!s.enabled) continue;
+                s.session.store(0, std::memory_order_seq_cst);
+                s.entry.store(0);
+                s.engine_id.store(0);
+                forget_side_slots(p);
+                if (s.calls_in.load(std::memory_order_seq_cst) != 0 && !g_latched.load())
+                    latch_client("a call of a Kiln program of the last client world was still running when this one registered");
+            }
+            if (g_latched.load()) {
+                refused += enabled_sides;
                 continue;
             }
-            const bool faulted = s.state.load() == KILN_PROGRAM_FAULTED;  // stays so until a new bind
-            if (!faulted) s.reason.store(nullptr);
-            RegisterStep step;
-            step.p = p;
-            step.s = &s;
-            step.kind = kind;
-            step.world = world;
-            unsigned long code = 0;
-            if (!seh_call(&register_step, &step, &code)) {
-                char text[96];
-                std::snprintf(text, sizeof text, "reading the client world's maps or program table faulted (0x%08lx)", code);
-                refuse_side(p, s, kind, text);
-                latch_client(text);
-                ++refused;
-                continue;
-            }
-            switch (step.result) {
-                case RegisterStep::REFUSED: refuse_side(p, s, kind, step.why); ++refused; continue;
-                case RegisterStep::FULL:
-                    refuse_side(p, s, kind, "the client world's program table is full (" + std::to_string(step.before) + "/" +
-                                                std::to_string(L.programs_max) + ")");
-                    ++refused;
-                    continue;
-                case RegisterStep::ENGINE_REFUSED:
-                    refuse_side(p, s, kind, "the engine refused it (a duplicate name?) (count " + std::to_string(step.before) + ")");
-                    ++refused;
-                    continue;
-                case RegisterStep::ENGINE_FAULT: {
+            if (enabled_sides == 2) {
+                DualPrecheckStep pre;
+                pre.p = p;
+                pre.world = world;
+                unsigned long code = 0;
+                if (!seh_call(&dual_precheck_step, &pre, &code)) {
                     char text[96];
-                    std::snprintf(text, sizeof text, "the engine's RegisterProgram faulted (0x%08lx)", step.code);
-                    refuse_side(p, s, kind, text);
-                    latch_client(std::string(text) + " for " + p->shown());
+                    std::snprintf(text, sizeof text, "reading the client world's maps or program table faulted (0x%08lx)", code);
+                    for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}})
+                        refuse_side(p, p->side[kind], kind, text);
+                    latch_client(text);
+                    refused += 2;
+                    continue;
+                }
+                if (pre.result == DualPrecheckStep::REFUSED) {
+                    for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}})
+                        refuse_side(p, p->side[kind], kind, pre.why);
+                    refused += 2;
+                    continue;
+                }
+                if (pre.result == DualPrecheckStep::FULL) {
+                    const uint64_t room = static_cast<int64_t>(pre.before) < L.programs_max
+                                              ? static_cast<uint64_t>(L.programs_max - pre.before)
+                                              : 0u;
+                    const std::string full_why = "the client world's program table has room for " + std::to_string(room) +
+                                                 " of 2 entries (" + std::to_string(pre.before) + "/" +
+                                                 std::to_string(L.programs_max) + ")";
+                    for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}})
+                        refuse_side(p, p->side[kind], kind, full_why);
+                    full_refusals.push_back({p->shown(), full_why, 2});
+                    refused += 2;
+                    continue;
+                }
+            }
+            for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
+                Side& s = p->side[kind];
+                if (!s.enabled) continue;
+                if (g_latched.load()) {  // nothing more after the latch (latch_all_sides below says why, for every side)
                     ++refused;
                     continue;
                 }
-                case RegisterStep::MISMATCH: {
-                    const std::string text = "the client world's program table does not add up after RegisterProgram for " + p->shown() +
-                                             " (ok=" + std::to_string(step.ok) + ", count " + std::to_string(step.before) + " -> " +
-                                             std::to_string(step.after) + ")";
+                const bool faulted = s.state.load() == KILN_PROGRAM_FAULTED;  // stays so until a new bind
+                if (!faulted) s.reason.store(nullptr);
+                RegisterStep step;
+                step.p = p;
+                step.s = &s;
+                step.kind = kind;
+                step.world = world;
+                unsigned long code = 0;
+                if (!seh_call(&register_step, &step, &code)) {
+                    char text[96];
+                    std::snprintf(text, sizeof text, "reading the client world's maps or program table faulted (0x%08lx)", code);
                     refuse_side(p, s, kind, text);
                     latch_client(text);
                     ++refused;
                     continue;
                 }
-                case RegisterStep::REGISTERED: break;
+                switch (step.result) {
+                    case RegisterStep::REFUSED: refuse_side(p, s, kind, step.why); ++refused; continue;
+                    case RegisterStep::FULL: {
+                        const std::string full_why = "the client world's program table is full (" + std::to_string(step.before) + "/" +
+                                                     std::to_string(L.programs_max) + ")";
+                        refuse_side(p, s, kind, full_why);
+                        full_refusals.push_back({p->shown(), full_why, 1});
+                        ++refused;
+                        continue;
+                    }
+                    case RegisterStep::ENGINE_REFUSED:
+                        refuse_side(p, s, kind, "the engine refused it (a duplicate name?) (count " + std::to_string(step.before) + ")");
+                        ++refused;
+                        continue;
+                    case RegisterStep::ENGINE_FAULT: {
+                        char text[96];
+                        std::snprintf(text, sizeof text, "the engine's RegisterProgram faulted (0x%08lx)", step.code);
+                        refuse_side(p, s, kind, text);
+                        latch_client(std::string(text) + " for " + p->shown());
+                        ++refused;
+                        continue;
+                    }
+                    case RegisterStep::MISMATCH: {
+                        const std::string text = "the client world's program table does not add up after RegisterProgram for " + p->shown() +
+                                                 " (ok=" + std::to_string(step.ok) + ", count " + std::to_string(step.before) + " -> " +
+                                                 std::to_string(step.after) + ")";
+                        refuse_side(p, s, kind, text);
+                        latch_client(text);
+                        ++refused;
+                        continue;
+                    }
+                    case RegisterStep::REGISTERED: break;
+                }
+                s.entry.store(step.entry);
+                s.engine_id.store(step.id);
+                if (p->engine_slots) {
+                    // Before the session opens the side: no call of it runs (calls_in read 0 above) and none starts yet. Only
+                    // the slots: the engine's descriptor points into the program's own names.
+                    for (int id = 0; id < L_LISTS; ++id) p->lists[id].slot = step.copy.lists[id].slot;
+                    p->world_slots = std::move(step.slots);
+                    say_moved(*p, kind);
+                }
+                s.session.store(session, std::memory_order_seq_cst);
+                if (!faulted) s.state.store(KILN_PROGRAM_ACTIVE);
+                ++registered;
+                KW_I("program %s registered into the %s as #%u (T%u R%u W%u S%u OT%u O%u EI%u EO%u, flags 0x%x)%s",
+                     p->name.c_str(), kind == KILN_WORLD_CLIENT ? "client world" : "client world's table for the prediction storage",
+                     step.id, p->T, p->R, p->W, p->S, p->OT, p->O, p->EI, p->EO, s.desc.flags,
+                     faulted ? "; it faulted in an earlier client world and stays off until it is bound again" : "");
             }
-            s.entry.store(step.entry);
-            s.engine_id.store(step.id);
-            if (p->engine_slots) {
-                // Before the session opens the side: no call of it runs (calls_in read 0 above) and none starts yet. Only
-                // the slots: the engine's descriptor points into the program's own names.
-                for (int id = 0; id < L_LISTS; ++id) p->lists[id].slot = step.copy.lists[id].slot;
-                p->world_slots = std::move(step.slots);
-                say_moved(*p, kind);
-            }
-            s.session.store(session, std::memory_order_seq_cst);
-            if (!faulted) s.state.store(KILN_PROGRAM_ACTIVE);
-            ++registered;
-            KW_I("program %s registered into the %s as #%u (T%u R%u W%u S%u OT%u O%u EI%u EO%u, flags 0x%x)%s",
-                 p->name.c_str(), kind == KILN_WORLD_CLIENT ? "client world" : "client world's table for the prediction storage",
-                 step.id, p->T, p->R, p->W, p->S, p->OT, p->O, p->EI, p->EO, s.desc.flags,
-                 faulted ? "; it faulted in an earlier client world and stays off until it is bound again" : "");
         }
+        if (g_latched.load()) {
+            // a latch in this registration also takes the sides registered before it: they never run in this world
+            // (their entries stay in the engine's table, inert: the trampoline's gate refuses them) and say the latch
+            latch_all_sides();
+            registered = 0;
+        }
+        g_skip_check.store(true);
+        g_table_live.store(!g_latched.load());
+        if (!g_latched.load()) g_table_stopping.store(false, std::memory_order_seq_cst);
+        uint16_t count = 0;
+        seh_copy(&count, reinterpret_cast<const void*>(world + L.programs_count), 2);
+        KW_I("client world 0x%llx: %u Kiln program(s) registered into its table, %u refused; the table holds %u of %lld",
+             static_cast<unsigned long long>(world), registered, refused, count, static_cast<long long>(L.programs_max));
     }
-    if (g_latched.load()) {
-        // a latch in this registration also takes the sides registered before it: they never run in this world
-        // (their entries stay in the engine's table, inert: the trampoline's gate refuses them) and say the latch
-        latch_all_sides();
-        registered = 0;
-    }
-    g_skip_check.store(true);
-    g_table_live.store(!g_latched.load());
-    if (!g_latched.load()) g_table_stopping.store(false, std::memory_order_seq_cst);
-    uint16_t count = 0;
-    seh_copy(&count, reinterpret_cast<const void*>(world + L.programs_count), 2);
-    KW_I("client world 0x%llx: %u Kiln program(s) registered into its table, %u refused; the table holds %u of %lld",
-         static_cast<unsigned long long>(world), registered, refused, count, static_cast<long long>(L.programs_max));
+    observe_world_table_refusals(KILN_WORLD_CLIENT, world, full_refusals);
+    observe_callbacks_limits("client-register");
 }
 
 // Why a world's program table is closed to RegisterProgram, or nullptr while it is open (read under the guard, on the
@@ -950,20 +1310,23 @@ const char* table_closed(uintptr_t world, bool server) {
 // (program_world_state, EcsProgramRefusedEvent, TryBind) instead of staying pending, out of every registration (session
 // 0: no call starts). A side that faulted stays faulted until it is bound again.
 void refuse_client_world(uintptr_t world, const char* why) {
-    std::lock_guard lock(g_mutex);
-    char text[160];
-    std::snprintf(text, sizeof text, "the client world 0x%llx was closed to new programs: %s",
-                  static_cast<unsigned long long>(world), why);
-    for (Program* p : g_programs)
-        for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
-            Side& s = p->side[kind];
-            if (!s.enabled) continue;
-            s.session.store(0, std::memory_order_seq_cst);
-            s.entry.store(0);
-            s.engine_id.store(0);
-            forget_side_slots(p);
-            if (s.state.load() != KILN_PROGRAM_FAULTED) refuse_side(p, s, kind, text);
-        }
+    {
+        std::lock_guard lock(g_mutex);
+        char text[160];
+        std::snprintf(text, sizeof text, "the client world 0x%llx was closed to new programs: %s",
+                      static_cast<unsigned long long>(world), why);
+        for (Program* p : g_programs)
+            for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
+                Side& s = p->side[kind];
+                if (!s.enabled) continue;
+                s.session.store(0, std::memory_order_seq_cst);
+                s.entry.store(0);
+                s.engine_id.store(0);
+                forget_side_slots(p);
+                if (s.state.load() != KILN_PROGRAM_FAULTED) refuse_side(p, s, kind, text);
+            }
+    }
+    observe_callbacks_limits("client-world-closed");
 }
 
 void on_world(uintptr_t world) {
@@ -1129,6 +1492,7 @@ bool programs_init() {
     }
     sub.detach();
     g_register_all_hooked = true;
+    observe_callbacks_limits("init");
     return true;
 }
 
@@ -1139,31 +1503,49 @@ bool programs_step_ran(uint64_t runs) {
 // First Pre after the world finalized: report programs the engine skips (missing required singletons).
 void programs_after_first_step(uintptr_t world) {
     if (g_finalize_checked.exchange(world) == world) return;
-    std::lock_guard lock(g_mutex);
-    for (Program* p : g_programs) {
-        const uintptr_t entry = p->entry.load();
-        if (p->state.load() != KILN_PROGRAM_ACTIVE || !entry) continue;
-        const uint32_t flags = *reinterpret_cast<const uint32_t*>(entry + L.entry_flags);
-        if (flags & kEngineSkipped) {
-            p->state.store(KILN_PROGRAM_SKIPPED);
-            KW_E("program %s: the engine skips it (a required singleton is missing; engine flags 0x%x)",
-                 p->shown().c_str(), flags);
-            keep_refusal(*p, "the engine skips it (a required singleton is missing)");
+    bool skipped_any = false;
+    {
+        std::lock_guard lock(g_mutex);
+        for (Program* p : g_programs) {
+            const uintptr_t entry = p->entry.load();
+            if (p->state.load() != KILN_PROGRAM_ACTIVE || !entry) continue;
+            const uint32_t flags = *reinterpret_cast<const uint32_t*>(entry + L.entry_flags);
+            if (flags & kEngineSkipped) {
+                p->state.store(KILN_PROGRAM_SKIPPED);
+                skipped_any = true;
+                KW_E("program %s: the engine skips it (a required singleton is missing; engine flags 0x%x)",
+                     p->shown().c_str(), flags);
+                keep_refusal(*p, "the engine skips it (a required singleton is missing)");
+            }
         }
+        if (g_side_programs.load()) dump_event_map("server world", world);  // a host with client programs (chapter 14 Q4)
     }
-    if (g_side_programs.load()) dump_event_map("server world", world);  // a host with client programs (chapter 14 Q4)
+    if (skipped_any) observe_callbacks_limits("server-skipped");
 }
 
+std::string reservation_text(const KilnProgramDesc* desc, uint32_t interval, uint32_t worlds);
+
 namespace {
+struct ReservationMeta {
+    std::string mod;
+    std::string key;
+    uint32_t declared_worlds = 0;
+};
+
 // register_program for the worlds in `worlds` (kWorldBit*): the server world (as ever), the client world, the
 // prediction storage. One Program, one slot and one trampoline whatever the worlds; a descriptor per table side.
-KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHandle* out, bool internal, uint32_t worlds) {
+// Grows Kiln's logical callback bank on demand up to callback_bank_max() (896 on server, 1792 on hosting client)
+// while checking each targeted physical table independently (<= physical_table_max()), preserving the 8 built-in
+// declaration slots and the 1 late tracked-write slot without double-counting them.
+KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHandle* out, bool internal, uint32_t worlds,
+                               const ReservationMeta* res = nullptr, bool open_sides = false) {
     if (out) *out = 0;
     if (!F.programs) return KILN_ERR_UNAVAILABLE;
     if (!d || d->size < sizeof(KilnProgramDesc)) return KILN_ERR_INVALID_ARGUMENT;
+    const bool is_declaration = res != nullptr;
     const std::string name(sv(d->name));
     // A mod's declaration is kiln_managed_<hashes> to the engine: its author knows it by the mod and the key.
-    const std::string shown = t_declaring.empty() ? name : t_declaring;
+    const std::string shown = !t_declaring.empty() ? t_declaring : (is_declaration ? res->mod + "/" + res->key : name);
     auto refuse = [&](const char* why) {
         KW_E("program '%s' refused: %s", shown.c_str(), why);
         t_refused = why;
@@ -1288,40 +1670,276 @@ KilnResult register_program_in(KilnOwner owner, const KilnProgramDesc* d, KilnHa
     e.flags = p->flags;
     e.interval = 1;  // 0 divides by zero in the stage scheduler
 
-    std::lock_guard lock(g_mutex);
-    if (!p->admission.bind(owner)) { delete p; return KILN_ERR_REVOKED; }
-    if (g_programs.size() + late_slots_kept(name) >= kMaxPrograms) {
+    std::string snapshot;
+    if (is_declaration) snapshot = reservation_text(d, e.interval, res->declared_worlds ? res->declared_worlds : worlds);
+
+    const char* const phase = is_declaration ? "boot-declaration" : "register";
+    const auto* limits = programs_limits_internal();
+
+    std::lock_guard reg_lock(g_register_mutex);
+
+    bool duplicate = false;
+    uint32_t taken = 0;
+    uint32_t current_quota = kInitialProgramQuota;
+    uint32_t late_kept = 0;
+    uint32_t server_entries = 0;
+    uint32_t client_entries = 0;
+    {
+        std::lock_guard lock(g_mutex);
+        if (!p->admission.bind(owner)) { delete p; return KILN_ERR_REVOKED; }
+        for (const Program* q : g_programs) {
+            if (q->name == name) {
+                duplicate = true;
+                break;
+            }
+            const int st = q->state.load();
+            if ((q->worlds & kWorldBitServer) && st != KILN_PROGRAM_REFUSED && st != KILN_PROGRAM_FAULTED) ++server_entries;
+            if (q->side[KILN_WORLD_CLIENT].enabled) ++client_entries;
+            if (q->side[KILN_WORLD_PREDICTION].enabled) ++client_entries;
+        }
+        taken = static_cast<uint32_t>(g_programs.size());
+        current_quota = g_logical_quota.load(std::memory_order_relaxed);
+        late_kept = static_cast<uint32_t>(late_slots_kept(name));
+    }
+    if (duplicate) {
         delete p;
-        t_refused = "kiln.world holds " + std::to_string(kMaxPrograms) + " programs at most (all of Kiln's services and mods together)";
-        KW_E("program '%s' refused: kiln.world holds %d programs at most (all of Kiln's services and mods together)%s", shown.c_str(),
-             kMaxPrograms, g_programs.size() < kMaxPrograms ? "; the last is kept for Kiln's own write program (World.Write)" : "");
+        t_refused = "the name is taken (the same mod and key twice?)";
+        KW_E("program '%s' refused: the name is taken", shown.c_str());
+        return KILN_ERR_INVALID_ARGUMENT;
+    }
+
+    const uint32_t table_max = physical_table_max();
+    const uint32_t bank_max = callback_bank_max();
+    const uint32_t add_server = (worlds & kWorldBitServer) ? 1u : 0u;
+    const uint32_t add_client = ((worlds & kWorldBitClient) ? 1u : 0u) + ((worlds & kWorldBitPrediction) ? 1u : 0u);
+    // kBuiltinHeadroom (8) already covers the 1 late World.Write slot, so declarations never double-count it.
+    const uint32_t server_reserve = is_declaration ? std::max(kBuiltinHeadroom, late_kept) : late_kept;
+    const uint32_t client_reserve = is_declaration ? kBuiltinHeadroom : 0u;
+    const uint32_t bank_reserve = is_declaration ? std::max(kBuiltinHeadroom, late_kept) : late_kept;
+
+    auto refuse_capacity = [&](uint32_t code, std::string msg) {
+        t_refused = msg;
+        if (is_declaration) KW_E("managed program %s/%s refused: %s", res->mod.c_str(), res->key.c_str(), msg.c_str());
+        else KW_E("program '%s' refused: %s", shown.c_str(), msg.c_str());
+        observe_callback_refusal(limits, code, shown, msg, phase);
+        delete p;
+        return KILN_ERR_UNAVAILABLE;
+    };
+
+    // Check every targeted physical world table independently BEFORE taking any process slot (atomic for multi-world).
+    if (add_server > 0 && uint64_t{server_entries} + add_server + server_reserve > table_max) {
+        if (is_declaration) {
+            return refuse_capacity(KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                                   "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " +
+                                       std::to_string(table_max) + " program slots stay for Kiln's own services (server world)");
+        }
+        return refuse_capacity(KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                               "kiln.world holds " + std::to_string(table_max) +
+                                   " programs at most for the server world (all of Kiln's services and mods together)" +
+                                   (server_entries < table_max && late_kept
+                                        ? "; the last is kept for Kiln's own write program (World.Write)"
+                                        : ""));
+    }
+    if (add_client > 0 && uint64_t{client_entries} + add_client + client_reserve > table_max) {
+        if (is_declaration) {
+            return refuse_capacity(KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                                   "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " +
+                                       std::to_string(table_max) + " program slots stay for Kiln's own services (client world)");
+        }
+        return refuse_capacity(KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                               "kiln.world holds " + std::to_string(table_max) +
+                                   " programs at most for the client world table (client and prediction together)");
+    }
+    if (uint64_t{taken} + 1u + bank_reserve > bank_max) {
+        if (is_declaration) {
+            return refuse_capacity(KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                                   "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " +
+                                       std::to_string(bank_max) + " program slots stay for Kiln's own services");
+        }
+        return refuse_capacity(KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                               "kiln.world holds " + std::to_string(bank_max) +
+                                   " programs at most (all of Kiln's services and mods together)" +
+                                   (taken < bank_max && late_kept
+                                        ? "; the last is kept for Kiln's own write program (World.Write)"
+                                        : ""));
+    }
+
+    // Grow the logical callback bank on demand via kiln.internal.limits when active writer is enabled in core,
+    // otherwise using the identical checked sizing policy from kiln_limits_util.hpp and publishing via observe().
+    const uint32_t eff_floor = std::min(kInitialProgramQuota, bank_max);
+    const uint32_t eff_current = std::min(std::max(current_quota, eff_floor), bank_max);
+    uint32_t target_quota = eff_current;
+    uint64_t ticket = 0;
+
+    bool use_prepare = false;
+    if (limits && limits->lookup && limits->prepare && limits->commit && limits->cancel) {
+        KilnLimitDescriptor desc{};
+        desc.size = sizeof desc;
+        if (limits->lookup(kstr("world.callbacks"), &desc) == KILN_OK &&
+            (desc.flags & KILN_LIMIT_DESC_ACTIVE_WRITER) != 0)
+            use_prepare = true;
+    }
+
+    if (use_prepare) {
+        const std::string safe_who = limits_safe_label(shown);
+        KilnLimitContribution contrib{};
+        contrib.contributor = kstr(safe_who);
+        contrib.quantity = 1;
+        contrib.flags = KILN_LIMIT_CONTRIB_CANDIDATE;
+        KilnLimitPrepareRequest req{};
+        req.size = sizeof req;
+        req.flags = KILN_LIMIT_PREPARE_GROW_DOUBLE | KILN_LIMIT_PREPARE_KEEP_EXISTING | KILN_LIMIT_PREPARE_OVERRIDE_RESERVE;
+        req.owner = g_owner;
+        req.key = kstr("world.callbacks");
+        req.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+        req.stock_capacity = eff_floor;
+        req.current_capacity = eff_current;
+        req.floor_capacity = eff_floor;
+        req.max_capacity = bank_max;
+        req.game_used = 0;
+        req.kiln_used = taken;
+        req.reserved = bank_reserve;
+        req.requested_add = 1;
+        req.contributions = &contrib;
+        req.contribution_count = 1;
+        req.phase = kstr(phase);
+        KilnLimitPrepareReply reply{};
+        reply.size = sizeof reply;
+        const KilnResult prc = limits->prepare(&req, &reply);
+        if (prc != KILN_OK || !reply.admitted || reply.proposed_capacity > bank_max) {
+            const std::string why = reply.reason[0] ? std::string(reply.reason)
+                                                    : ("kiln.world holds " + std::to_string(bank_max) +
+                                                       " programs at most (all of Kiln's services and mods together)");
+            t_refused = why;
+            if (is_declaration) KW_E("managed program %s/%s refused: %s", res->mod.c_str(), res->key.c_str(), why.c_str());
+            else KW_E("program '%s' refused: %s", shown.c_str(), why.c_str());
+            delete p;
+            return KILN_ERR_UNAVAILABLE;
+        }
+        ticket = reply.ticket;
+        target_quota = static_cast<uint32_t>(reply.proposed_capacity);
+    } else {
+        kiln::limits_util::SizePolicy pol{};
+        pol.stock = eff_floor;
+        pol.current = eff_current;
+        pol.floor = eff_floor;
+        pol.max_representable = bank_max;
+        pol.quantum = 1;
+        pol.changed = true;
+        pol.live_table = true;
+        pol.double_on_grow = true;
+        const auto sr = kiln::limits_util::compute_size(uint64_t{taken} + 1u, bank_reserve, pol);
+        if (sr.status != kiln::limits_util::SizeStatus::Ok || sr.capacity > bank_max) {
+            return refuse_capacity(sr.status == kiln::limits_util::SizeStatus::Overflow ? KILN_LIMIT_REFUSAL_OVERFLOW
+                                                                                        : KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
+                                   "kiln.world holds " + std::to_string(bank_max) +
+                                       " programs at most (all of Kiln's services and mods together)");
+        }
+        target_quota = static_cast<uint32_t>(sr.capacity);
+    }
+
+    // Allocate any missing 64-slot metadata chunks outside g_mutex before publishing the new quota or program.
+    const uint32_t need_chunks = (target_quota + kProgramChunkSlots - 1u) / kProgramChunkSlots;
+    std::vector<std::pair<uint32_t, SlotChunk*>> added_chunks;
+    bool alloc_ok = true;
+    for (uint32_t c = 0; c < need_chunks; ++c) {
+        if (g_slot_chunks[c].load(std::memory_order_relaxed) != nullptr) continue;
+        SlotChunk* chunk = g_test_chunk_alloc_fail ? nullptr : new (std::nothrow) SlotChunk();
+        if (!chunk) {
+            alloc_ok = false;
+            break;
+        }
+        added_chunks.emplace_back(c, chunk);
+    }
+    if (!alloc_ok) {
+        for (auto& [_, chunk] : added_chunks) delete chunk;
+        const std::string why = "could not allocate callback metadata chunk for " + std::to_string(target_quota) + " slots";
+        if (ticket && limits && limits->cancel)
+            (void)limits->cancel(g_owner, ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, kstr(why));
+        else
+            observe_callback_refusal(limits, KILN_LIMIT_REFUSAL_BACKING_FAILED, shown, why, phase);
+        t_refused = why;
+        if (is_declaration) KW_E("managed program %s/%s refused: %s", res->mod.c_str(), res->key.c_str(), why.c_str());
+        else KW_E("program '%s' refused: %s", shown.c_str(), why.c_str());
+        delete p;
         return KILN_ERR_UNAVAILABLE;
     }
-    for (Program* q : g_programs)
-        if (q->name == name) {
-            delete p;
-            t_refused = "the name is taken (the same mod and key twice?)";
-            KW_E("program '%s' refused: the name is taken", shown.c_str());
-            return KILN_ERR_INVALID_ARGUMENT;
+
+    CallbackSnapshot post_snap;
+    KilnHandle assigned = 0;
+    {
+        std::unique_lock lock(g_mutex);
+        // The owner may have retired during prepare or allocation. Bind every callback before publishing any
+        // chunk, quota, slot or side, and release g_mutex before calling back into limits.
+        bool admitted = p->admission.bind(owner);
+        if (open_sides) {
+            for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}})
+                if ((worlds & (1u << kind)) && !p->side[kind].admission.bind(owner)) admitted = false;
         }
-    p->slot = static_cast<int>(g_programs.size());
-    e.update = kTrampolines[p->slot];
-    // The client world's table gets a descriptor of its own (the engine keeps a pointer to it): the client flag 0x1 for a
-    // client-world program, none of 0x1, 0x10 and 0x40 for a prediction one; HOST_ONLY, which only a server program can
-    // mean, is dropped (register_program_world refuses it; a "both" reservation keeps it on its server side).
-    p->worlds = worlds;
-    for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
-        if (!(worlds & (1u << kind))) continue;
-        Side& side = p->side[kind];
-        side.enabled = true;
-        side.desc = e;
-        side.desc.flags = kind == KILN_WORLD_CLIENT ? (p->flags & ~uint32_t{KILN_PROGRAM_HOST_ONLY}) | kClientFlag
-                                                    : p->flags & ~(kClientFlag | uint32_t{KILN_PROGRAM_HOST_ONLY} | kEngineBit);
+        if (!admitted) {
+            lock.unlock();
+            for (const auto& [_, chunk] : added_chunks) delete chunk;
+            delete p;
+            if (ticket) (void)limits->cancel(g_owner, ticket, KILN_LIMIT_REFUSAL_OWNER_REVOKED, kstr("program owner retired"));
+            return KILN_ERR_REVOKED;
+        }
+        for (const auto& [c, chunk] : added_chunks) g_slot_chunks[c].store(chunk, std::memory_order_release);
+        if (target_quota > current_quota) {
+            g_logical_quota.store(target_quota, std::memory_order_release);
+            KW_I("kiln.world callback bank grown from %u to %u slots (limit %u)", current_quota, target_quota, bank_max);
+        }
+        p->slot = static_cast<int>(g_programs.size());
+        e.update = kTrampolines[static_cast<size_t>(p->slot)];
+        // The client world's table gets a descriptor of its own (the engine keeps a pointer to it): the client flag 0x1 for a
+        // client-world program, none of 0x1, 0x10 and 0x40 for a prediction one; HOST_ONLY, which only a server program can
+        // mean, is dropped (register_program_world refuses it; a "both" reservation keeps it on its server side).
+        p->worlds = worlds;
+        for (const uint32_t kind : {uint32_t{KILN_WORLD_CLIENT}, uint32_t{KILN_WORLD_PREDICTION}}) {
+            if (!(worlds & (1u << kind))) continue;
+            Side& side = p->side[kind];
+            side.enabled = true;
+            side.desc = e;
+            side.desc.flags = kind == KILN_WORLD_CLIENT ? (p->flags & ~uint32_t{KILN_PROGRAM_HOST_ONLY}) | kClientFlag
+                                                        : p->flags & ~(kClientFlag | uint32_t{KILN_PROGRAM_HOST_ONLY} | kEngineBit);
+            if (open_sides) {
+                side.owner.store(owner);
+                side.each.store(d->each);
+                side.update.store(d->update);
+                side.user.store(d->user);
+                side.generation = 1;
+                if (g_table_live.load()) side.reason.store(&kReasonNextWorld);
+                side.open.store(true, std::memory_order_seq_cst);
+            }
+        }
+        if (is_declaration) {
+            p->reservation = std::move(snapshot);
+            p->reserved_mod = res->mod;
+            p->reserved_key = res->key;
+        }
+        if (worlds != kWorldBitServer) g_side_programs.fetch_add(1);
+        slot_store_locked(static_cast<uint32_t>(p->slot), p);
+        g_programs.push_back(p);
+        assigned = static_cast<KilnHandle>(g_programs.size());
+        post_snap = snapshot_callbacks_locked();
     }
-    if (worlds != kWorldBitServer) g_side_programs.fetch_add(1);
-    g_by_slot[p->slot] = p;
-    g_programs.push_back(p);
-    if (out) *out = static_cast<KilnHandle>(g_programs.size());
+
+    if (ticket && limits && limits->commit) {
+        KilnLimitCommit cm{};
+        cm.size = sizeof cm;
+        cm.flags = post_snap.quota > kInitialProgramQuota ? KILN_LIMIT_COMMIT_EXPANDED : KILN_LIMIT_COMMIT_NONE;
+        cm.owner = g_owner;
+        cm.ticket = ticket;
+        cm.actual_capacity = post_snap.quota;
+        cm.actual_game_used = 0;
+        cm.actual_kiln_used = post_snap.active;
+        cm.actual_reserved = uint64_t{post_snap.taken} - post_snap.active + post_snap.kept;
+        cm.phase = kstr(phase);
+        if (limits->commit(&cm, nullptr) != KILN_OK) publish_callbacks_observe(limits, post_snap, phase);
+    } else {
+        publish_callbacks_observe(limits, post_snap, phase);
+    }
+
+    if (out) *out = assigned;
     KW_I("program %s accepted (%s, flags 0x%x, iterator %u bytes%s%s)", name.c_str(),
          internal ? "internal" : (p->each ? "each" : "raw"), p->flags, p->iter_size,
          worlds == kWorldBitServer ? ""
@@ -1374,8 +1992,8 @@ bool native_name_order(Program& p, uint32_t kind) {
 }
 
 int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name) {
-    Program* p = by_handle(h);
-    if (!p) return -1;
+    const DecodedHandle dh = decode_handle(h);
+    if (!dh.valid) return -1;
     const std::string_view n = sv(name);
     int ids[2] = {-1, -1};
     switch (kind) {
@@ -1391,6 +2009,8 @@ int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name) {
         default: return -1;
     }
     std::lock_guard lock(g_mutex);
+    if (dh.slot1 > g_programs.size()) return -1;
+    Program* p = g_programs[dh.slot1 - 1];
     // In no world it has no layout now. A mod's declaration is laid out per world only while no native plugin bound it
     // (native_name_order): Kiln.Api's binding asks in its calls, a native binder has the name-order slots at any time.
     if (p->engine_slots && !p->world_slots.world) return -1;
@@ -1433,7 +2053,7 @@ uint32_t programs_registered() {
     return static_cast<uint32_t>(g_programs.size());
 }
 
-uint32_t program_quota() { return kMaxPrograms; }
+uint32_t program_quota() { return g_logical_quota.load(std::memory_order_acquire); }
 
 // The slot ledger for kiln.world.budget (any thread): a slot is in active use while its program is registered or waits
 // for a world with a callback that can run (a declaration counts once a mod bound it); a refused, faulted or skipped
@@ -1442,24 +2062,18 @@ uint32_t program_quota() { return kMaxPrograms; }
 // reserved).
 ProgramLedger program_ledger() {
     std::lock_guard lock(g_mutex);
+    const CallbackSnapshot snap = snapshot_callbacks_locked();
     ProgramLedger out;
-    out.taken = static_cast<uint32_t>(g_programs.size());
-    const size_t quota = static_cast<size_t>(kMaxPrograms);
-    out.kept = static_cast<uint32_t>(std::min(late_slots_kept({}), quota - std::min(g_programs.size(), quota)));
+    out.quota = snap.quota;
+    out.taken = snap.taken;
+    out.active = snap.active;
+    out.kept = snap.kept;
+    out.descs.reserve(g_programs.size());
     for (const Program* p : g_programs) {
         out.descs.push_back(reinterpret_cast<uintptr_t>(&p->desc));
-        const int st = p->state.load();
-        const bool bound = p->reserved_mod.empty() || p->owner != g_owner;
-        bool in_use = (p->worlds & kWorldBitServer) && (st == KILN_PROGRAM_ACTIVE || st == KILN_PROGRAM_PENDING) && bound &&
-                      (p->internal || p->each || p->update);
-        // its client-table descriptors are Kiln's entries in a client world's table; a bound side in use holds the slot too
         for (const Side& side : p->side) {
-            if (!side.enabled) continue;
-            out.descs.push_back(reinterpret_cast<uintptr_t>(&side.desc));
-            const int ss = side.state.load();
-            in_use = in_use || ((ss == KILN_PROGRAM_ACTIVE || ss == KILN_PROGRAM_PENDING) && side.open.load());
+            if (side.enabled) out.descs.push_back(reinterpret_cast<uintptr_t>(&side.desc));
         }
-        if (in_use) ++out.active;
     }
     std::sort(out.descs.begin(), out.descs.end());
     return out;
@@ -1623,20 +2237,23 @@ KilnResult unregister_program(KilnHandle h) {
     if (t_in_program || (g_registered_once.load() && !g_api->on_tick_thread())) return KILN_ERR_WRONG_THREAD;
     Program* p = by_handle(h);
     if (!p || p->internal) return KILN_ERR_NOT_FOUND;
-    std::unique_lock lock(p->callback_mutex);
-    if (!p->reserved_mod.empty()) {
-        p->owner = g_owner;
-        p->each = [](KilnProgramCtx*, uint64_t*, KilnEntity, void*) {};
-        if (p->state.load() == KILN_PROGRAM_FAULTED) {
-            p->state.store(p->entry.load() ? KILN_PROGRAM_ACTIVE : KILN_PROGRAM_PENDING);
-            p->fault_logged = false;
+    {
+        std::unique_lock lock(p->callback_mutex);
+        if (!p->reserved_mod.empty()) {
+            p->owner = g_owner;
+            p->each = [](KilnProgramCtx*, uint64_t*, KilnEntity, void*) {};
+            if (p->state.load() == KILN_PROGRAM_FAULTED) {
+                p->state.store(p->entry.load() ? KILN_PROGRAM_ACTIVE : KILN_PROGRAM_PENDING);
+                p->fault_logged = false;
+            }
+        } else {
+            p->state.store(KILN_PROGRAM_FAULTED);
+            p->each = nullptr;
         }
-    } else {
-        p->state.store(KILN_PROGRAM_FAULTED);
-        p->each = nullptr;
+        p->update = nullptr;
+        p->user = nullptr;
     }
-    p->update = nullptr;
-    p->user = nullptr;
+    observe_callbacks_limits("unregister");
     return KILN_OK;
 }
 
@@ -1644,6 +2261,8 @@ void KILN_CALL program_noop(void*) {}
 // The core API has no direct owner-liveness query: a post to a revoked owner fails (and one to a live owner queues a
 // no-op task). Probe at most once per second, not per program per tick; the list buffer is reused (tick thread only).
 void programs_reap_owners() {
+    if (g_callbacks_dirty.load(std::memory_order_relaxed) && g_callbacks_dirty.exchange(false, std::memory_order_acq_rel))
+        observe_callbacks_limits("fault");
     static std::chrono::steady_clock::time_point next{};
     const auto now = std::chrono::steady_clock::now();
     if (now < next) return;
@@ -1701,25 +2320,12 @@ KilnProgramDesc mod_layout(const KilnProgramDesc* desc, uint32_t worlds) {
 }
 
 KilnResult reserve_program(const std::string& mod, const std::string& key, const KilnProgramDesc* desc) {
-    if (programs_registered() + kBuiltinHeadroom >= static_cast<uint32_t>(kMaxPrograms)) {
-        t_refused = "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " + std::to_string(kMaxPrograms) +
-                    " program slots stay for Kiln's own services";
-        KW_E("managed program %s/%s refused: the last %d of kiln.world's %d program slots stay for Kiln's own services", mod.c_str(),
-             key.c_str(), kBuiltinHeadroom, kMaxPrograms);
-        return KILN_ERR_UNAVAILABLE;
-    }
+    if (!desc) return KILN_ERR_INVALID_ARGUMENT;
     KilnHandle handle = 0;
     const KilnProgramDesc laid = mod_layout(desc, kWorldBitServer);
     const Declaring declaring(mod, key);
-    const auto result = register_program(g_owner, &laid, &handle, false);
-    if (result != KILN_OK) return result;
-    Program* p = by_handle(handle);
-    std::string snapshot = reservation_text(desc, p->desc.interval, kWorldBitServer);
-    std::lock_guard lock(g_mutex);
-    p->reservation = std::move(snapshot);
-    p->reserved_mod = mod;
-    p->reserved_key = key;
-    return KILN_OK;
+    const ReservationMeta meta{mod, key, kWorldBitServer};
+    return register_program_in(g_owner, &laid, &handle, false, kWorldBitServer, &meta);
 }
 KilnResult KILN_CALL program_reservation(KilnStr mod, KilnStr key, char* text, uint32_t capacity, uint32_t* out_size) {
     if (!out_size) return KILN_ERR_INVALID_ARGUMENT;
@@ -1744,22 +2350,27 @@ KilnResult KILN_CALL bind_program(KilnOwner owner, KilnStr mod, KilnStr key, Kil
     if (!owner || !each || !out) return KILN_ERR_INVALID_ARGUMENT;
     if (g_api->post(owner, &program_noop, nullptr) == KILN_ERR_REVOKED) return KILN_ERR_REVOKED;
     const bool kiln_api = kiln_api_binding(owner);  // before g_mutex: the core's owner registry, which never calls out
-    std::lock_guard lock(g_mutex);
-    for (Program* p : g_programs) {
-        if (p->reserved_mod != sv(mod) || p->reserved_key != sv(key)) continue;
-        if (!(p->worlds & kWorldBitServer)) return KILN_ERR_NOT_FOUND;  // a client-world reservation (bind_program_world)
-        std::unique_lock callback_lock(p->callback_mutex);
-        if (p->owner != g_owner) return KILN_ERR_INVALID_ARGUMENT;
-        if (p->state.load() != KILN_PROGRAM_ACTIVE && p->state.load() != KILN_PROGRAM_PENDING) return KILN_ERR_UNAVAILABLE;
-        if (!p->admission.bind(owner)) return KILN_ERR_REVOKED;
-        // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (refused where it was refused)
-        if (!kiln_api && !native_name_order(*p, KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
-        p->native_binding[KILN_WORLD_SERVER] = !kiln_api;
-        p->owner = owner; p->each = each; p->user = user;
-        *out = static_cast<KilnHandle>(p->slot + 1);
-        return KILN_OK;
+    KilnResult rc = KILN_ERR_NOT_FOUND;
+    {
+        std::lock_guard lock(g_mutex);
+        for (Program* p : g_programs) {
+            if (p->reserved_mod != sv(mod) || p->reserved_key != sv(key)) continue;
+            if (!(p->worlds & kWorldBitServer)) return KILN_ERR_NOT_FOUND;  // a client-world reservation (bind_program_world)
+            std::unique_lock callback_lock(p->callback_mutex);
+            if (p->owner != g_owner) return KILN_ERR_INVALID_ARGUMENT;
+            if (p->state.load() != KILN_PROGRAM_ACTIVE && p->state.load() != KILN_PROGRAM_PENDING) return KILN_ERR_UNAVAILABLE;
+            if (!p->admission.bind(owner)) return KILN_ERR_REVOKED;
+            // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (refused where it was refused)
+            if (!kiln_api && !native_name_order(*p, KILN_WORLD_SERVER)) return KILN_ERR_UNAVAILABLE;
+            p->native_binding[KILN_WORLD_SERVER] = !kiln_api;
+            p->owner = owner; p->each = each; p->user = user;
+            *out = static_cast<KilnHandle>(p->slot + 1);
+            rc = KILN_OK;
+            break;
+        }
     }
-    return KILN_ERR_NOT_FOUND;
+    if (rc == KILN_OK) observe_callbacks_limits("bind");
+    return rc;
 }
 uint32_t KILN_CALL program_capabilities() {
     return (F.programs && F.write_other ? KILN_WORLD_CAP_WRITE_OTHER : 0) |
@@ -1871,14 +2482,9 @@ bool on_client_thread() {
     return g_api->on_world_thread(KILN_WORLD_CLIENT) || (g_main_tid && current_thread_id() == g_main_tid);
 }
 
-// A binding handle: (generation << 12) | (kind << 8) | (slot + 1). A program handle is slot + 1 (kind 0, generation 0).
-KilnHandle binding_handle(int slot, uint32_t kind, uint64_t generation) {
-    return (generation << 12) | (static_cast<uint64_t>(kind) << 8) | static_cast<uint64_t>(slot + 1);
-}
-
 Program* program_at(KilnHandle h) {  // g_mutex held
-    const uint64_t slot = (h & 0xFFu);
-    return slot >= 1 && slot <= g_programs.size() ? g_programs[slot - 1] : nullptr;
+    const DecodedHandle dh = decode_handle(h);
+    return dh.valid && dh.slot1 <= g_programs.size() ? g_programs[dh.slot1 - 1] : nullptr;
 }
 
 void forget_binding(Side& s) {  // g_mutex held; no call of it runs any more
@@ -1960,41 +2566,18 @@ void programs_client_init(bool client_tick, bool world_events) {
 bool programs_client_on() { return g_client_on.load(); }
 
 KilnResult reserve_program_world(const std::string& mod, const std::string& key, const KilnProgramDesc* desc, uint32_t worlds, uint32_t declared_worlds) {
+    if (!desc) return KILN_ERR_INVALID_ARGUMENT;
     if (!declared_worlds) declared_worlds = worlds;
-    if (worlds == kWorldBitServer) {
-        const auto result = reserve_program(mod, key, desc);
-        if (result == KILN_OK && declared_worlds != worlds) {
-            std::lock_guard lock(g_mutex);
-            for (Program* p : g_programs)
-                if (p->reserved_mod == mod && p->reserved_key == key)
-                    p->reservation = reservation_text(desc, 1, declared_worlds);
-        }
-        return result;
-    }
     if (!worlds || (worlds & ~(kWorldBitServer | kWorldBitClient | kWorldBitPrediction))) return KILN_ERR_INVALID_ARGUMENT;
-    if (!g_client_on.load()) {
+    if (worlds != kWorldBitServer && !g_client_on.load()) {
         t_refused = "client-world programs are not available (world.programs.client)";
-        return KILN_ERR_UNAVAILABLE;
-    }
-    if (programs_registered() + kBuiltinHeadroom >= static_cast<uint32_t>(kMaxPrograms)) {
-        t_refused = "the last " + std::to_string(kBuiltinHeadroom) + " of kiln.world's " + std::to_string(kMaxPrograms) +
-                    " program slots stay for Kiln's own services";
-        KW_E("managed program %s/%s refused: the last %d of kiln.world's %d program slots stay for Kiln's own services", mod.c_str(),
-             key.c_str(), kBuiltinHeadroom, kMaxPrograms);
         return KILN_ERR_UNAVAILABLE;
     }
     KilnHandle handle = 0;
     const KilnProgramDesc laid = mod_layout(desc, worlds);
     const Declaring declaring(mod, key);
-    const auto result = register_program_in(g_owner, &laid, &handle, false, worlds);
-    if (result != KILN_OK) return result;
-    std::string snapshot = reservation_text(desc, 1, declared_worlds);  // the interval every Kiln program gets
-    std::lock_guard lock(g_mutex);
-    Program* p = g_programs[handle - 1];
-    p->reservation = std::move(snapshot);
-    p->reserved_mod = mod;
-    p->reserved_key = key;
-    return KILN_OK;
+    const ReservationMeta meta{mod, key, declared_worlds};
+    return register_program_in(g_owner, &laid, &handle, false, worlds, &meta);
 }
 
 void note_refusal(const std::string& mod, const std::string& key, uint32_t worlds, const std::string& why) {
@@ -2048,20 +2631,8 @@ KilnResult KILN_CALL register_program_world(KilnOwner owner, uint32_t kind, cons
         return KILN_ERR_INVALID_ARGUMENT;
     }
     KilnHandle h = 0;
-    const KilnResult rc = register_program_in(owner, d, &h, false, 1u << kind);
+    const KilnResult rc = register_program_in(owner, d, &h, false, 1u << kind, nullptr, /*open_sides=*/true);
     if (rc != KILN_OK) return rc;
-    {
-        std::lock_guard lock(g_mutex);
-        Side& s = g_programs[h - 1]->side[kind];
-        if (!s.admission.bind(owner)) return KILN_ERR_REVOKED;
-        s.owner.store(owner);
-        s.each.store(d->each);
-        s.update.store(d->update);
-        s.user.store(d->user);
-        s.generation = 1;
-        if (g_table_live.load()) s.reason.store(&kReasonNextWorld);
-        s.open.store(true, std::memory_order_seq_cst);
-    }
     if (out) *out = h;
     return KILN_OK;
 }
@@ -2113,68 +2684,81 @@ KilnResult KILN_CALL bind_program_world(KilnOwner owner, KilnStr mod, KilnStr ke
     if (!owner || !out || (!each) == (!update)) return KILN_ERR_INVALID_ARGUMENT;
     if (g_api->post_world(owner, KILN_WORLD_CLIENT, &program_noop, nullptr) == KILN_ERR_REVOKED) return KILN_ERR_REVOKED;
     const bool kiln_api = kiln_api_binding(owner);  // before g_mutex: the core's owner registry, which never calls out
-    std::lock_guard lock(g_mutex);
-    for (Program* p : g_programs) {
-        if (p->reserved_mod.empty() || p->reserved_mod != sv(mod) || p->reserved_key != sv(key)) continue;
-        Side& s = p->side[kind];
-        if (!s.enabled) return KILN_ERR_NOT_FOUND;
-        if (s.open.load()) return KILN_ERR_INVALID_ARGUMENT;  // another binding holds it
-        if (s.closing) {
-            if (s.calls_in.load(std::memory_order_seq_cst) != 0) return KILN_ERR_UNAVAILABLE;  // the last calls still finish
-            forget_binding(s);
+    KilnResult rc = KILN_ERR_NOT_FOUND;
+    {
+        std::lock_guard lock(g_mutex);
+        for (Program* p : g_programs) {
+            if (p->reserved_mod.empty() || p->reserved_mod != sv(mod) || p->reserved_key != sv(key)) continue;
+            Side& s = p->side[kind];
+            if (!s.enabled) return KILN_ERR_NOT_FOUND;
+            if (s.open.load()) return KILN_ERR_INVALID_ARGUMENT;  // another binding holds it
+            if (s.closing) {
+                if (s.calls_in.load(std::memory_order_seq_cst) != 0) return KILN_ERR_UNAVAILABLE;  // the last calls still finish
+                forget_binding(s);
+            }
+            if (!s.admission.bind(owner)) return KILN_ERR_REVOKED;
+            if (s.state.load() == KILN_PROGRAM_FAULTED) {
+                s.state.store(s.entry.load() ? KILN_PROGRAM_ACTIVE : KILN_PROGRAM_PENDING);
+                s.fault_logged.store(false);
+                s.reason.store(nullptr);
+            }
+            // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (a client world that runs now in
+            // another order refuses the program, as it did then; the binding stays for later client worlds)
+            p->native_binding[kind] = !kiln_api;
+            if (!kiln_api) native_name_order(*p, kind);
+            rehint_side(*p, s, kind);  // a type-order refusal this client world gave before the bind: in its binder's words
+            s.owner.store(owner);
+            s.each.store(each);
+            s.update.store(update);
+            s.user.store(user);
+            ++s.generation;
+            s.open.store(true, std::memory_order_seq_cst);
+            *out = binding_handle(p->slot, kind, s.generation);
+            rc = KILN_OK;
+            break;
         }
-        if (!s.admission.bind(owner)) return KILN_ERR_REVOKED;
-        if (s.state.load() == KILN_PROGRAM_FAULTED) {
-            s.state.store(s.entry.load() ? KILN_PROGRAM_ACTIVE : KILN_PROGRAM_PENDING);
-            s.fault_logged.store(false);
-            s.reason.store(nullptr);
-        }
-        // a native plugin's binding: name order and the raw-layout guard, as before 1.0 (a client world that runs now in
-        // another order refuses the program, as it did then; the binding stays for later client worlds)
-        p->native_binding[kind] = !kiln_api;
-        if (!kiln_api) native_name_order(*p, kind);
-        rehint_side(*p, s, kind);  // a type-order refusal this client world gave before the bind: in its binder's words
-        s.owner.store(owner);
-        s.each.store(each);
-        s.update.store(update);
-        s.user.store(user);
-        ++s.generation;
-        s.open.store(true, std::memory_order_seq_cst);
-        *out = binding_handle(p->slot, kind, s.generation);
-        return KILN_OK;
     }
-    return KILN_ERR_NOT_FOUND;
+    if (rc == KILN_OK) observe_callbacks_limits("bind-world");
+    return rc;
 }
 
 KilnResult KILN_CALL unbind_program_world(KilnHandle h) {
     if (t_in_program || game_in_slice()) return KILN_ERR_WRONG_THREAD;
-    const uint32_t kind = static_cast<uint32_t>(h >> 8) & 0xFu;
-    const uint64_t generation = h >> 12;
-    std::unique_lock lock(g_mutex);
-    Program* p = program_at(h);
-    if (!p) return KILN_ERR_NOT_FOUND;
-    uint32_t k = kind;
-    if (kind == KILN_WORLD_SERVER) {
-        if (generation != 0) return KILN_ERR_NOT_FOUND;
-        if (p->worlds & kWorldBitServer) {  // a server program's handle: unregister_program (tick thread)
-            lock.unlock();
-            return unregister_program(h);
+    const DecodedHandle dh = decode_handle(h);
+    if (!dh.valid) return KILN_ERR_NOT_FOUND;
+    KilnResult rc = KILN_OK;
+    {
+        std::unique_lock lock(g_mutex);
+        if (dh.slot1 > g_programs.size()) return KILN_ERR_NOT_FOUND;
+        Program* p = g_programs[dh.slot1 - 1];
+        uint32_t k = dh.kind;
+        if (dh.kind == KILN_WORLD_SERVER) {
+            if (dh.generation != 0) return KILN_ERR_NOT_FOUND;
+            if (p->worlds & kWorldBitServer) {  // a server program's handle: unregister_program (tick thread)
+                lock.unlock();
+                return unregister_program(static_cast<KilnHandle>(dh.slot1));
+            }
+            k = (p->worlds & kWorldBitClient) ? KILN_WORLD_CLIENT : KILN_WORLD_PREDICTION;  // register_program_world's handle
         }
-        k = (p->worlds & kWorldBitClient) ? KILN_WORLD_CLIENT : KILN_WORLD_PREDICTION;  // register_program_world's handle
+        if (k != KILN_WORLD_CLIENT && k != KILN_WORLD_PREDICTION) return KILN_ERR_NOT_FOUND;
+        Side& s = p->side[k];
+        if (!s.enabled) return KILN_ERR_NOT_FOUND;
+        const uint64_t want = dh.kind == KILN_WORLD_SERVER ? s.generation : dh.generation;
+        if (want > s.generation || want == 0) return KILN_ERR_NOT_FOUND;
+        if (want < s.generation) return KILN_OK;  // an earlier binding: it had finished before the next one was made
+        if (!s.open.load() && !s.closing) return KILN_OK;
+        rc = close_side(s, std::chrono::microseconds(2000)) ? KILN_OK : KILN_ERR_WRONG_THREAD;
     }
-    if (k != KILN_WORLD_CLIENT && k != KILN_WORLD_PREDICTION) return KILN_ERR_NOT_FOUND;
-    Side& s = p->side[k];
-    if (!s.enabled) return KILN_ERR_NOT_FOUND;
-    const uint64_t want = kind == KILN_WORLD_SERVER ? s.generation : generation;
-    if (want > s.generation || want == 0) return KILN_ERR_NOT_FOUND;
-    if (want < s.generation) return KILN_OK;  // an earlier binding: it had finished before the next one was made
-    if (!s.open.load() && !s.closing) return KILN_OK;
-    return close_side(s, std::chrono::microseconds(2000)) ? KILN_OK : KILN_ERR_WRONG_THREAD;
+    observe_callbacks_limits("unbind-world");
+    return rc;
 }
 
 // The client world's Pre (main thread). Nothing for a player whose mods declare no client program (one atomic load).
 void programs_client_pre(const KilnTickInfo*) {
+    if (g_callbacks_dirty.load(std::memory_order_relaxed) && g_callbacks_dirty.exchange(false, std::memory_order_acq_rel))
+        observe_callbacks_limits("fault");
     if (!g_side_programs.load(std::memory_order_relaxed)) return;
+    bool state_changed = false;
     if (g_skip_check.exchange(false)) {  // the first Pre after the world finalized: programs the engine skips
         dump_event_map("client world", g_api->world(KILN_WORLD_CLIENT));
         std::lock_guard lock(g_mutex);
@@ -2187,6 +2771,7 @@ void programs_client_pre(const KilnTickInfo*) {
                 if (!seh_copy(&flags, reinterpret_cast<const void*>(entry + L.entry_flags), 4) || !(flags & kEngineSkipped)) continue;
                 s.state.store(KILN_PROGRAM_SKIPPED);
                 s.reason.store(&kReasonSkipped);
+                state_changed = true;
                 KW_E("program %s: the engine skips it in the %s (a required singleton is missing; engine flags 0x%x)",
                      p->shown().c_str(), world_name(kind), flags);
             }
@@ -2201,26 +2786,31 @@ void programs_client_pre(const KilnTickInfo*) {
     // Pre). Probed outside g_mutex.
     static std::chrono::steady_clock::time_point next{};
     const auto now = std::chrono::steady_clock::now();
-    if (now < next) return;
-    next = now + std::chrono::seconds(1);
-    std::vector<std::pair<Side*, KilnOwner>> open;
-    {
-        std::lock_guard lock(g_mutex);
-        for (Program* p : g_programs)
-            for (Side& s : p->side)
-                if (s.enabled && s.open.load() && s.owner.load() && s.owner.load() != g_owner) open.emplace_back(&s, s.owner.load());
+    if (now >= next) {
+        next = now + std::chrono::seconds(1);
+        std::vector<std::pair<Side*, KilnOwner>> open;
+        {
+            std::lock_guard lock(g_mutex);
+            for (Program* p : g_programs)
+                for (Side& s : p->side)
+                    if (s.enabled && s.open.load() && s.owner.load() && s.owner.load() != g_owner) open.emplace_back(&s, s.owner.load());
+        }
+        std::vector<KilnOwner> revoked, live;
+        for (const auto& [side, owner] : open) {
+            if (std::find(revoked.begin(), revoked.end(), owner) != revoked.end() || std::find(live.begin(), live.end(), owner) != live.end())
+                continue;
+            (g_api->post_world(owner, KILN_WORLD_CLIENT, &program_noop, nullptr) == KILN_ERR_REVOKED ? revoked : live).push_back(owner);
+        }
+        if (!revoked.empty()) {
+            std::lock_guard lock(g_mutex);
+            for (const auto& [side, owner] : open)
+                if (std::find(revoked.begin(), revoked.end(), owner) != revoked.end() && side->owner.load() == owner) {
+                    close_side(*side, std::chrono::microseconds(0));
+                    state_changed = true;
+                }
+        }
     }
-    std::vector<KilnOwner> revoked, live;
-    for (const auto& [side, owner] : open) {
-        if (std::find(revoked.begin(), revoked.end(), owner) != revoked.end() || std::find(live.begin(), live.end(), owner) != live.end())
-            continue;
-        (g_api->post_world(owner, KILN_WORLD_CLIENT, &program_noop, nullptr) == KILN_ERR_REVOKED ? revoked : live).push_back(owner);
-    }
-    if (revoked.empty()) return;
-    std::lock_guard lock(g_mutex);
-    for (const auto& [side, owner] : open)
-        if (std::find(revoked.begin(), revoked.end(), owner) != revoked.end() && side->owner.load() == owner)
-            close_side(*side, std::chrono::microseconds(0));
+    if (state_changed) observe_callbacks_limits("client-pre");
 }
 
 // A world starts or stops. The client world's stop (on the destroying thread, the world intact): no call of a client-
@@ -2244,15 +2834,18 @@ void programs_world_event(const KilnWorldEvent* e) {
         // from the drained jobs nor finalization or engine entries from the old table.
         g_last_runs.store(g_internal_runs.load(std::memory_order_acquire), std::memory_order_relaxed);
         g_finalize_checked.store(0);
-        std::lock_guard lock(g_mutex);
-        for (Program* p : g_programs) {
-            if (!(p->worlds & kWorldBitServer)) continue;
-            p->entry.store(0);
-            p->engine_id.store(0);
-            p->world_slots = WorldSlots{};
-            const int state = p->state.load();
-            if (state == KILN_PROGRAM_ACTIVE || state == KILN_PROGRAM_SKIPPED) p->state.store(KILN_PROGRAM_PENDING);
+        {
+            std::lock_guard lock(g_mutex);
+            for (Program* p : g_programs) {
+                if (!(p->worlds & kWorldBitServer)) continue;
+                p->entry.store(0);
+                p->engine_id.store(0);
+                p->world_slots = WorldSlots{};
+                const int state = p->state.load();
+                if (state == KILN_PROGRAM_ACTIVE || state == KILN_PROGRAM_SKIPPED) p->state.store(KILN_PROGRAM_PENDING);
+            }
         }
+        observe_callbacks_limits("server-stopping");
         return;
     }
     if (!e || e->kind != KILN_WORLD_CLIENT || !g_client_on.load()) return;
@@ -2349,6 +2942,7 @@ void programs_world_event(const KilnWorldEvent* e) {
         KW_I("client world stops: %u Kiln client-table registration(s) closed for the next client world (%u call(s) running at the "
              "stop, %u after %lld us; %s%s)", closed, first, stuck, static_cast<long long>(waited), drain.text.c_str(),
              g_latched.load() ? "; client-world programs are off until the game restarts" : "");
+        observe_callbacks_limits("client-stopping");
     }
     if (g_latched.load()) report_latch();
     else report_client_row(KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, row_text(kRowMenu, drain).c_str());

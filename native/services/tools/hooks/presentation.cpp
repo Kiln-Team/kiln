@@ -3,6 +3,7 @@
 // gate: raw-function resolves non-function anchors (tools/BrushQuery, ui/AmmoCycleReturn, ui/AmmoSelectReturn, ui/AmmoItemLookup, ui/AmmoItemMap)
 #include "../presentation_api.h"
 #include "../presentation.h"
+#include "../material_paging.h"
 #include "../held_observer.h"
 #include "../brush_frame.h"
 #include "../brush_trace.h"
@@ -16,6 +17,7 @@
 #include "kiln_mid_frames.hpp"
 #include "services/kiln_caps.h"
 #include "services/kiln_world.h"
+#include "../../../core/src/limits_internal.h"
 #include "../ammo_runtime.h"
 #include "../unload_step.h"
 #include <deque>
@@ -65,6 +67,28 @@ ManualSub brush_frame_sub;
 std::atomic<uintptr_t> brush_query_resume{};
 std::atomic<const BrushFrameLayout*> brush_frame_layout{&kBrushFrameLegacy};
 BrushTrace brush_trace;
+std::atomic<bool> paging_active{};
+std::array<std::atomic<uint64_t>,7> selector_peaks{};
+std::atomic<uint64_t> preview_peak{0};
+constexpr const char* kSelectorLimitKeys[7]={"building.selector.0","building.selector.1","building.selector.2","building.selector.3","building.selector.4","building.selector.5","building.selector.6"};
+void observe_peak_limit(const char* key,uint64_t cap,uint64_t peak,const char* phase) noexcept {
+    if(!api||!api->service||!parent_owner||!cap)return;
+    const auto* lim=static_cast<const KilnLimitsInternalApi*>(
+        api->service({KILN_LIMITS_INTERNAL_SERVICE,sizeof(KILN_LIMITS_INTERNAL_SERVICE)-1},KILN_LIMITS_INTERNAL_VERSION));
+    if(!lim||lim->header.size<offsetof(KilnLimitsInternalApi,observe)+sizeof(lim->observe)||!lim->observe)return;
+    KilnLimitObserve obs{};
+    obs.size=sizeof obs;
+    obs.flags=KILN_LIMIT_OBSERVE_PEAK_ONLY;
+    obs.owner=parent_owner;
+    obs.key={key,std::strlen(key)};
+    obs.scope={KILN_LIMIT_SCOPE_INSTANCE,KILN_CAPACITY_NO_WORLD_KIND,0,0};
+    obs.readiness=KILN_CAPACITY_NOT_READY;
+    obs.stock_capacity=cap;
+    obs.effective_capacity=cap;
+    obs.peak_used=peak;
+    obs.phase={phase,std::strlen(phase)};
+    lim->observe(&obs,nullptr);
+}
 const KilnClientApi* trace_client{};
 KilnHandle trace_tick_handle{};
 std::chrono::steady_clock::time_point trace_published{};
@@ -169,7 +193,7 @@ void on_lookup_before(gf::tools::terrainConfigLookup::BeforeEvent& ev) {
     const auto* policy=kiln_tools_active_policy();
     if(policy&&policy->mode==KILN_TOOL_POLICY_ADD) {
         bool allowed=false;
-        if(policy->pool_count<=64&&policy->pool)for(uint32_t i=0;i<policy->pool_count;++i)if(policy->pool[i].cell==ev.materialId){allowed=true;break;}
+        if(policy->pool_count<=material_policy_capacity&&policy->pool)for(uint32_t i=0;i<policy->pool_count;++i)if(policy->pool[i].cell==ev.materialId){allowed=true;break;}
         if(!allowed)ev.cancel(nullptr);
     }
 }
@@ -197,8 +221,23 @@ struct SelectorCall {
     kt::ToolPolicyScope no_impact_policy{nullptr}; // the game's selector body runs without a tool policy
     ammo::Frame ammo_frame;
     std::shared_ptr<const Family> family;
+    bool terrain_filtered{};
 };
 thread_local kiln::MidFrames<SelectorCall> selector_calls;
+bool KILN_CALL filter_terrain(uintptr_t frame,void* groups) noexcept {
+    auto* call=selector_calls.leave(frame);
+    if(!call||!groups||call->groups!=groups||!call->family)return false;
+    if(!call->terrain_filtered) {
+        auto* terrain_group=ammo::group_at(call->groups,2);
+        const size_t sel_off=ammo::selected_offset(),val_off=ammo::valid_offset();
+        if(!filter_selector_view(terrain_group,call->family->materials,sel_off,val_off))
+            clear_selector_view(terrain_group,sel_off,val_off);
+        call->terrain_filtered=true;
+    }
+    return true;
+}
+void KILN_CALL enable_paging(bool enabled) noexcept {paging_active.store(enabled,std::memory_order_relaxed);}
+const MaterialPaging material_paging={{sizeof(MaterialPaging),1},&enable_paging,&filter_terrain};
 // The first half, before the game's selector body (frame: the function's rsp).
 void selector_enter(SelectorGroup* groups,void* access,uint8_t current_only,uintptr_t frame) noexcept {
     selector_calls.enter(frame,groups,access,current_only);
@@ -211,14 +250,19 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
         ammo::after(call->ammo_frame,call->groups,call->access);
         // Blueprint category10 + BuildTool3 + vanilla TerrainMaterials selects group2 before Overgrowth flags.
         // The other six groups (arrows, spells, wall, roof, vanilla Overgrowth, bait) remain untouched.
-        if(call->groups&&call->family) {
-            auto* terrain_group=ammo::group_at(call->groups,2);
-            const size_t sel_off=ammo::selected_offset(),val_off=ammo::valid_offset();
-            if(!filter_selector_view(terrain_group,call->family->materials,sel_off,val_off))
-                clear_selector_view(terrain_group,sel_off,val_off);
-        }
+        if(call->family&&!call->terrain_filtered)filter_terrain(frame,groups);
         // Last: the lists as the game's selection input will read them (kiln.ui.ammo v2 list).
         ammo::observe(call->ammo_frame,call->groups,call->access);
+        if(call->groups&&paging_active.load(std::memory_order_relaxed)) {
+            for(size_t g=0;g<7;++g) {
+                const auto* group=ammo::group_at(call->groups,g);
+                uint64_t count=0,cap=0;
+                if(!group||!copy_game_value(&count,&group->count,sizeof count)||!copy_game_value(&cap,&group->capacity,sizeof cap)||!count||!cap||count>cap)continue;
+                uint64_t prev=selector_peaks[g].load(std::memory_order_relaxed);
+                while(count>prev&&!selector_peaks[g].compare_exchange_weak(prev,count,std::memory_order_relaxed)) {}
+                if(count>prev)observe_peak_limit(kSelectorLimitKeys[g],cap,count,"selector");
+            }
+        }
     }
     selector_calls.pop();
 }
@@ -287,6 +331,14 @@ void on_preview_after(gf::tools::materialPreview::AfterEvent& ev) {
     if(!pf||pf->out!=ev.out||pf->item_ptr!=ev.itemPtr)return;
     auto* result=static_cast<PreviewOwner*>(ev.result());
     if(!ev.cancelled()&&result&&pf->family&&!filter_preview_view(result,pf->family->materials))clear_preview_view(result);
+    if(!ev.cancelled()&&result&&paging_active.load(std::memory_order_relaxed)) {
+        uint64_t count=0,cap=0;
+        if(copy_game_value(&count,&result->owned.count,sizeof count)&&copy_game_value(&cap,&result->owned.capacity,sizeof cap)&&count&&cap&&count<=cap) {
+            uint64_t prev=preview_peak.load(std::memory_order_relaxed);
+            while(count>prev&&!preview_peak.compare_exchange_weak(prev,count,std::memory_order_relaxed)) {}
+            if(count>prev)observe_peak_limit("building.preview",cap,count,"preview");
+        }
+    }
     preview_frames.pop();
 }
 
@@ -544,7 +596,7 @@ void log_bound(const KilnToolFamilyDef& definition) noexcept {
 KilnResult KILN_CALL kiln_tools_define_family(KilnOwner owner,const KilnToolFamilyDef* definition,KilnHandle* out) {
     if(out)*out=0;
     if(!definition||!out||!owner||definition->size<sizeof(KilnToolFamilyDef)||!definition->tool||definition->reserved||definition->reserved2||definition->reserved3||
-        definition->material_count>64||definition->brush_count<1||definition->brush_count>64||(!definition->materials&&definition->material_count)||!definition->brushes||
+        definition->material_count>material_policy_capacity||definition->brush_count<1||definition->brush_count>material_capacity||(!definition->materials&&definition->material_count)||!definition->brushes||
         !definition->name.ptr||definition->name.len<1||definition->name.len>1024||definition->description.len>16384||(!definition->description.ptr&&definition->description.len)||
         !valid_action(definition->primary)||!valid_action(definition->secondary)||fnv(definition->identity,16)!=definition->tool)return KILN_ERR_INVALID_ARGUMENT;
     if(!api||!hooks||!required_hooks(definition->primary)||!required_hooks(definition->secondary))return KILN_ERR_UNAVAILABLE;
@@ -742,8 +794,13 @@ void kiln_tools_presentation_uninstall() {
     gf_api=nullptr;
     brush_query_resume.store(0,std::memory_order_release);
     brush_frame_layout.store(&kBrushFrameLegacy,std::memory_order_release);
+    for(auto& p:selector_peaks)p.store(0,std::memory_order_relaxed);
+    preview_peak.store(0,std::memory_order_relaxed);
+    enable_paging(false);
 }
 
 const KilnUiAmmoApi* kiln_tools_ammo_api() {return &ammo::table;}
+const kiln::tools::MaterialPaging* kiln::tools::material_paging_api() noexcept { return &material_paging; }
+
 // Per-player material observations (material_snapshot): this file's family registry, api, gate functions and owners.
 #include "../material_runtime.inl"

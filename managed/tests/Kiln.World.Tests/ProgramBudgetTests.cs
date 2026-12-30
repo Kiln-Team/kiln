@@ -21,7 +21,8 @@ public sealed unsafe class ProgramBudgetTests
     }
 
     private static int _calls;
-    private static uint _readiness, _generation;
+    private static uint _readiness, _generation, _kilnCap = 64, _kilnFlags = KilnCapacityInfo.FlagProcess;
+    private static ulong _revision = 5;
     private static bool _tokenless;
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -40,7 +41,7 @@ public sealed unsafe class ProgramBudgetTests
             Templates = 8, ReadWrite = 42, SingletonReads = 64, SingletonWrites = 64, OtherTemplates = 9, OtherAccessors = 92,
             EventsInOut = 24, IteratorBytes = 4096,
         };
-        Fill(ref r->KilnSlots, 64, 0, 15, 2, KilnCapacityInfo.FlagProcess | KilnCapacityInfo.FlagExpanded, KilnCapacityInfo.NoWorldKind, 0);
+        Fill(ref r->KilnSlots, _kilnCap, 0, 15, 2, _kilnFlags, KilnCapacityInfo.NoWorldKind, 0);
         Fill(ref r->EngineSlots, 896, 817, 13, 0, KilnCapacityInfo.FlagWorld, kind, _generation);
         return 0;
     }
@@ -50,7 +51,7 @@ public sealed unsafe class ProgramBudgetTests
         i.Size = (uint)sizeof(KilnCapacityInfo);
         i.WorldKind = kind;
         i.Generation = gen;
-        i.Revision = 5;
+        i.Revision = _revision;
         i.Readiness = _readiness;
         i.Flags = scope;
         if (_readiness != 1) return;
@@ -110,18 +111,60 @@ public sealed unsafe class ProgramBudgetTests
     {
         _readiness = 1;
         _generation = 3;
+        _kilnCap = 64;
+        _kilnFlags = KilnCapacityInfo.FlagProcess;
+        _revision = 5;
         _tokenless = false;
         var r = With(true, () => World.GetProgramBudget());
         Assert.True(r.Ok);
         Assert.Null(r.Reason);
         Assert.Equal(new CapacityWorldToken(CapacityWorldKind.Server, 3), r.World);
         Assert.Equal((64u, 15u, 2u, 47u), (r.KilnSlots.Capacity, r.KilnSlots.KilnUsed, r.KilnSlots.Reserved, r.KilnSlots.Available!.Value));
-        Assert.True(r.KilnSlots.Expanded);
+        Assert.False(r.KilnSlots.Expanded);
         Assert.Equal(CapacityScope.Process, r.KilnSlots.Scope);
         Assert.Equal((896u, 817u, 13u, 66u), (r.EngineSlots.Capacity, r.EngineSlots.GameUsed, r.EngineSlots.KilnUsed, r.EngineSlots.Available!.Value));
         Assert.Equal(CapacityScope.World, r.EngineSlots.Scope);
         Assert.Equal(32u, r.PerFileMax);
         Assert.Equal(new ProgramAccessLimits(8, 42, 64, 64, 9, 92, 24, 4096), r.AccessLimits);
+    }
+
+    [Fact]
+    public void Grown_callback_capacities_map_expanded_and_emit_capacity_changed()
+    {
+        With(true, () =>
+        {
+            _readiness = 1;
+            _generation = 12;
+            _tokenless = false;
+            _kilnCap = 64;
+            _kilnFlags = KilnCapacityInfo.FlagProcess;
+            _revision = 10;
+            var events = new List<CapacityChangedEvent>();
+            using var sub = Events.On<CapacityChangedEvent>(events.Add);
+            var baseRead = World.GetProgramBudget();
+            Assert.True(baseRead.Ok && baseRead.KilnSlots.Capacity == 64 && !baseRead.KilnSlots.Expanded);
+            Events.DrainQueued();
+            events.Clear();
+
+            _kilnCap = 128;
+            _kilnFlags = KilnCapacityInfo.FlagProcess | KilnCapacityInfo.FlagExpanded;
+            _revision = 11;
+            var grown = World.GetProgramBudget();
+            Events.DrainQueued();
+            Assert.True(grown.Ok && grown.KilnSlots.Capacity == 128 && grown.KilnSlots.Expanded);
+            Assert.Equal(111u, grown.KilnSlots.Available);
+            Assert.Contains(events, e => e.Quota == "world.program_budget" && e.Current.Capacity == 128 && e.Current.Expanded);
+
+            _kilnCap = 1792;
+            _revision = 12;
+            var maxClient = World.GetProgramBudget();
+            Assert.True(maxClient.Ok && maxClient.KilnSlots.Capacity == 1792 && maxClient.KilnSlots.Expanded);
+            Assert.Equal(1775u, maxClient.KilnSlots.Available);
+            _kilnCap = 64;
+            _kilnFlags = KilnCapacityInfo.FlagProcess;
+            _revision = 5;
+            return 0;
+        });
     }
 
     [Fact]

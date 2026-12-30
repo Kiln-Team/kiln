@@ -128,6 +128,9 @@
         "capabilities": [
           "kiln.worldtables"
         ],
+        "features": [
+          "worldtables.material_pool_room"
+        ],
         "literals": [
           "native/services/worldtables/reflect.cpp the game's reflection record format read straight from the exe"
         ]
@@ -139,6 +142,7 @@
       "evidence": [
         "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
         "native/services/worldtables/worldtables.cpp#t_pool_budget",
+        "native/services/worldtables/pool_room.cpp#probe",
         "managed/services/Kiln.Blocks/World/MaterialPoolCapacity.cs#WorldTables"
       ],
       "confidence": "checked",
@@ -155,6 +159,9 @@
       "inputs": {
         "capabilities": [
           "kiln.worldtables"
+        ],
+        "features": [
+          "worldtables.material_pool_room"
         ]
       },
       "writes": [
@@ -187,6 +194,8 @@
         "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
         "native/services/worldtables/merge.cpp#pool_rows",
         "native/services/worldtables/merge.cpp#merge_pools",
+        "native/services/worldtables/pool_pager.cpp#arm",
+        "native/services/worldtables/pool_pager.h#Pager",
         "managed/services/Kiln.Blocks/Blocks.cs#Define"
       ],
       "confidence": "checked"
@@ -334,6 +343,27 @@
       ],
       "confidence": "checked",
       "note": "Only resolves the preview's sites, layout and allocator slots; worldtables.shape_preview_large is the row that hooks and writes."
+    },
+    "worldtables.material_pool_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "core",
+      "class": 1,
+      "api": [
+        "MaterialPoolCapacity.GetPoolBudget"
+      ],
+      "evidence": [
+        "sigdb/symbols/server.d/material-pool-room.json#features",
+        "sigdb/symbols/client.d/material-pool-room.json#features",
+        "native/services/worldtables/pool_room.cpp#probe",
+        "native/services/worldtables/pool_room.h#resolve",
+        "native/services/worldtables/pool_pager.cpp#probe_hooks"
+      ],
+      "confidence": "checked",
+      "note": "Captures the running build's material-pool cache, selector-group and preview inline widths (64 on older builds, 105 on newer builds) without hard-coding build hashes or offsets, and arms client-only paging past native width only when a served pool exceeds it."
     }
   }
 }

@@ -441,7 +441,7 @@ pub struct BootState {
     /// kiln.world's own words when its write program is not there: `World.Write` is off in this start.
     #[serde(default)]
     pub world_writes_off: Option<String>,
-    /// World programs refused because kiln.world's 64 slots were full, in log order (at most 64; a mod's declaration as
+    /// World programs refused because Kiln's slots or the game's program table were full, in log order (at most 64; a mod's declaration as
     /// `<mod id>/<key>`).
     #[serde(default)]
     pub world_programs_refused: Vec<String>,
@@ -496,8 +496,14 @@ pub fn boot_state(text: &str) -> BootState {
             } else if let Some((who, why)) = m
                 .strip_prefix("program ")
                 .or_else(|| m.strip_prefix("managed program "))
-                .and_then(|x| x.split_once(" refused: "))
-                && (why.starts_with("kiln.world holds ") || (why.starts_with("the last ") && why.contains(" program slots stay for Kiln")))
+                // "refused: why", or "refused for the client world: why" for a program of the player's own world
+                .and_then(|x| x.split_once(" refused"))
+                .and_then(|(who, rest)| rest.split_once(": ").map(|(_, why)| (who, why)))
+                && (why.starts_with("kiln.world holds ")
+                    || why.starts_with("the world's program table is full (")
+                    || why.starts_with("the client world's program table is full (")
+                    || why.starts_with("the client world's program table has room for ")
+                    || (why.starts_with("the last ") && why.contains(" program slots stay for Kiln")))
                 && s.world_programs_refused.len() < 64
             {
                 let who = who.trim_matches('\'');
@@ -1114,18 +1120,21 @@ mod tests {
         let head = "[I 07:15:29.249] [kiln] Kiln 0.2.0-dev starting (pid 328)\n";
         let line = |m: &str| format!("[E 07:15:44.462] [service:kiln-world.dll] {m}\n");
         let s = boot_state(&format!(
-            "{head}{}{}{}{}{}{}{}",
+            "{head}{}{}{}{}{}{}{}{}{}",
             line("managed program my-mod/watch refused: the last 8 of kiln.world's 64 program slots stay for Kiln's own services"),
             line("program 'raids' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
             line("program 'raids' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
             // a mod's declaration, by the mod and the key too (since 0.2.0-dev.33.35; before, by its kiln_managed_ name)
             line("program 'my-mod/far' refused: kiln.world holds 64 programs at most (all of Kiln's services and mods together)"),
+            // the game's own table is full (since 0.2.0-dev.33.46 Kiln's slots grow, so this comes first)
+            line("program my-mod/late refused: the world's program table is full (896/896)"),
+            line("program my-mod/hud refused for the client world: the client world's program table is full (896/896)"),
             // refused for other reasons: not a full table
             line("program 'odd' refused: the name is taken"),
             line("program emf_ev_Nope refused: events_in: unknown event 'Nope'"),
             line("tracked writes: program kiln_world_writes could not be made; World.Write is off"),
         ));
-        assert_eq!(s.world_programs_refused, vec!["my-mod/watch", "raids", "my-mod/far"]);
+        assert_eq!(s.world_programs_refused, vec!["my-mod/watch", "raids", "my-mod/far", "my-mod/late", "my-mod/hud"]);
         assert_eq!(s.world_writes_off.as_deref(), Some("tracked writes: program kiln_world_writes could not be made; World.Write is off"));
         // the start before is not this one's; another plugin's words are not kiln.world's
         let s = boot_state(&format!(

@@ -16,7 +16,8 @@
 #include <vector>
 
 namespace kiln::tools {
-constexpr uint32_t material_capacity = 64;
+constexpr uint32_t material_capacity = 64;        // ABI Snapshot::rows fixed length
+constexpr uint32_t material_policy_capacity = 127; // terrain cells 1..127 (non-air)
 constexpr uint64_t selector_row_limit = 4096;
 struct Material { uint32_t item, material, voxels_per_item; };
 struct Brush { uint32_t item, shape; double radius; };
@@ -47,7 +48,7 @@ public:
     static bool valid(const Family& value) {
         if (!value.tool || value.name.empty() || value.name.size() > 1024 || value.description.size() > 16384 ||
             value.name.find('\0') != std::string::npos || value.description.find('\0') != std::string::npos ||
-            value.materials.size() > material_capacity ||
+            value.materials.size() > material_policy_capacity ||
             value.brushes.empty() || value.brushes.size() > material_capacity) return false;
         std::unordered_set<uint32_t> items{value.tool}, materials;
         for (const auto& m : value.materials)
@@ -112,7 +113,7 @@ public:
         if (!actor || !session || !revision || stock.size() > 4096) return out;
         auto f = family(tool); if (!f) return out;
         out.session = session; out.revision = revision; out.actor = actor; out.tool = tool;
-        out.count = static_cast<uint32_t>(f->materials.size());
+        out.count = static_cast<uint32_t>(std::min<size_t>(f->materials.size(), material_capacity));
         for (uint32_t i = 0; i < out.count; ++i) {
             const auto& m = f->materials[i]; auto& row = out.rows[i];
             row.item = m.item; row.material = m.material; row.voxels_per_item = m.voxels_per_item;
@@ -184,7 +185,7 @@ inline bool filter_selector(SelectorGroup& group, const std::vector<Material>& p
                             valid_offset >= selected_offset && valid_offset - selected_offset >= sizeof(uint64_t);
     const uint64_t zero_selected = 0;
     const uint8_t zero_valid = 0;
-    if (!offsets_ok || pool.size() > material_capacity || group.count > selector_row_limit || group.count > group.capacity || (group.count && !group.data)) {
+    if (!offsets_ok || pool.size() > material_policy_capacity || group.count > selector_row_limit || group.count > group.capacity || (group.count && !group.data)) {
         group.count = 0;
         if (offsets_ok) {
             std::memcpy(bytes + selected_offset, &zero_selected, sizeof zero_selected);
@@ -217,7 +218,7 @@ inline bool filter_preview(PreviewOwner& out, const std::vector<Material>& pool)
     // The original swaps/copies its local SmallDynamicArray into owned, but leaves view naming the
     // old local buffer. Repair from the destination even when its filtered count becomes zero.
     out.view = out.owned.data;
-    if (pool.size() > material_capacity || out.owned.count > selector_row_limit || out.owned.count > out.owned.capacity || (out.owned.count && !out.owned.data)) {
+    if (pool.size() > material_policy_capacity || out.owned.count > selector_row_limit || out.owned.count > out.owned.capacity || (out.owned.count && !out.owned.data)) {
         out.view_count = 0; out.owned.count = 0; out.selected_item = 0; out.selected_count = 0; return false;
     }
     uint64_t keep = 0; bool selected = false;

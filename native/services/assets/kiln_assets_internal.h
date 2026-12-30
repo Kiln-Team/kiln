@@ -79,6 +79,11 @@
  * vfx_set_mesh_limit(owner, live_bytes, game_bytes, reserve_bytes, generation, active) (appended in 0.2.0-dev.33.45; check
  * header.size): records the verified live VFX mesh geometry buffer capacity for the current renderer generation so
  * resourcesByType(keen::VfxMeshResource) filters out oversized mod meshes before MeshLoad can abort. At boot and renderer initialization.
+ *
+ * vfx_curve_layers(fn, user) / vfx_sound_layers(fn, user) / vfx_set_curve_limit(...) / vfx_set_sound_limit(...)
+ * (appended in 0.2.0-dev.33.46; check header.size): coordinate effective keen::VfxCurveResource and keen::VfxResource
+ * sound layers in loader order and publish verified live curve/sound limits so resourcesByType filters oversized mod
+ * curves and sounds before VfxInitResources or CurveUpload can abort.
  */
 #pragma once
 #include <stddef.h>
@@ -116,6 +121,30 @@ typedef struct KilnAssetsMeshLayer {
     uint64_t game_bytes;     /* unswapped original bytes, zero before the game binds handles */
     uint32_t game_count;
 } KilnAssetsMeshLayer;
+
+typedef struct KilnAssetsCurveLayer {
+    uint8_t guid[16];
+    uint32_t curve_bytes;    /* sampleCount * 4 */
+    uint32_t is_override;
+    uint32_t replaced_bytes; /* measured original for this GUID, zero for additions */
+    uint32_t game_count;     /* unswapped original curve count, zero before the game binds handles */
+    uint32_t game_max_slack; /* max OffsetAllocator minifloat overshoot across unreplaced curves */
+    uint64_t game_bytes;     /* unswapped original curve bytes, zero before the game binds handles */
+    KilnOwner owner;
+    KilnStr mod;
+    uint32_t game_known; /* a measured zero is valid */
+} KilnAssetsCurveLayer;
+
+typedef struct KilnAssetsSoundLayer {
+    uint8_t sound_guid[16];
+    uint8_t vfx_guid[16];
+    uint32_t is_override;      /* VFX resource overrides a game VFX */
+    uint32_t in_game_baseline; /* sound GUID already present in vanilla VFX sound set */
+    uint32_t game_sound_count; /* distinct sounds in unreplaced game effects */
+    KilnOwner owner;
+    KilnStr mod;
+    uint32_t game_known; /* a measured zero is valid */
+} KilnAssetsSoundLayer;
 
 typedef int32_t(KILN_CALL* KilnResourceAdmitFn)(const KilnAssetKey* key, KilnStr mod, const void* data, size_t len,
                                                 uint32_t flags, void* user);
@@ -160,6 +189,16 @@ typedef struct KilnAssetsInternalApi {
     KilnResult(KILN_CALL* game_resource_read)(const KilnAssetKey* key, void* buf, size_t cap, size_t* out_len);
     KilnResult(KILN_CALL* reject_resource_layer)(KilnOwner caller, const KilnAssetKey* key, KilnStr reason);
     KilnResult(KILN_CALL* set_resource_admit)(KilnOwner owner, uint32_t type_hash, KilnResourceAdmitFn fn, void* user);
+    /* VFX sound and curve coordination (0.2.0-dev.33.46; check header.size). */
+    void(KILN_CALL* vfx_curve_layers)(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* layer, void* user), void* user);
+    void(KILN_CALL* vfx_sound_layers)(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* layer, void* user), void* user);
+    void(KILN_CALL* vfx_set_curve_limit)(KilnOwner owner, uint32_t live_curves, uint64_t live_bytes, uint32_t game_curves,
+                                         uint64_t game_bytes, uint32_t generation, uint32_t active);
+    void(KILN_CALL* vfx_set_sound_limit)(KilnOwner owner, uint32_t live_sounds, uint32_t game_sounds, uint32_t generation,
+                                         uint32_t active);
+    /* Once after all resource-ready registrations, before the renderer constructs its tables.
+     * A late subscriber gets no replay because construction may already have started. */
+    KilnResult(KILN_CALL* vfx_after_ready)(void(KILN_CALL* fn)(void*), void* user);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

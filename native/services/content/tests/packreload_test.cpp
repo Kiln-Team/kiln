@@ -667,6 +667,12 @@ void run() {
     pack("skilltest", "skills.json", R"({"format": 1, "items": {"Wood": {"maxStackSize": 100}}})");
     manifest("other", "other", "1.0.0");
     pack("other", "other.json", R"({"format": 1, "items": {"Stone": {"maxStackSize": 25}}})");
+    pack_mods(R"(["skilltest"])");
+    const auto selected = recipe_room_packs();
+    check(selected.size() == 1 && selected.front().mod == "skilltest", "recipe census excludes unloaded mods");
+    pack_mods(R"(["skilltest","other"])");
+    const auto ordered = recipe_room_packs();
+    check(ordered.size() == 2 && ordered.front().mod == "skilltest", "recipe census follows pack load order");
     pack_mods(R"(["other","skilltest"])");  // Kiln.Content's list, before the world
     world_load();
     check(fake::read32(kWood) == 100 && fake::read32(kStone) == 25, "world load: both mods' packs apply (Wood 100, Stone 25)");

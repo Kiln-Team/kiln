@@ -929,6 +929,25 @@ public sealed unsafe partial class WidgetsTests : IDisposable
     }
 
     [Fact]
+    public void BeginGamePanel_takes_the_units_of_a_window_with_a_content_scale()
+    {
+        UiWindowChrome.ContentScale = 0.5f;
+        try
+        {
+            Assert.True(_ui.BeginGamePanel("card", UiPanelStyle.Book, 600, -40));
+            Assert.Equal("panel card|2|300|-20", Last);  // kiln#527: rect.Width / ui.Scale units are the rectangle again
+            _ui.EndGamePanel();
+            Assert.True(_ui.BeginGamePanel("rest", UiPanelStyle.Book));
+            Assert.Equal("panel rest|2|0|0", Last);  // the space available, whatever the scale
+            _ui.EndGamePanel();
+        }
+        finally
+        {
+            UiWindowChrome.ContentScale = 1;
+        }
+    }
+
+    [Fact]
     public void ListRow_and_Card_fill_the_headers_structs()
     {
         _answer = WidgetsNative.Clicked;

@@ -118,10 +118,15 @@ internal static unsafe class ToolsNative
         return value;
     }
     private static uint ItemIdOf(Guid guid) {uint hash=0x811c9dc5u;foreach(var b in guid.ToByteArray())hash=unchecked((hash^b)*0x01000193u);return hash;}
+    internal static void ValidateFamilySize(int materialCount,int brushCount)
+    {
+        if(materialCount>127||brushCount is <1 or >64)
+            throw new ArgumentException("A tool family accepts up to 127 terrain materials and 1 to 64 brushes.");
+    }
     internal static int Define(ulong owner,ToolFamilyDefinition source,out ulong handle)
     {
         handle=0;var t=T;if(t==null||t->Define==null)return 3;
-        if(source.Materials.Length>64||source.Brushes.Length is <1 or >64)throw new ArgumentException("A tool family is bounded to 64 entries.");
+        ValidateFamilySize(source.Materials.Length,source.Brushes.Length);
         var name=Encoding.UTF8.GetBytes(source.Name);var description=Encoding.UTF8.GetBytes(source.Description);
         var materials=source.Materials.Select(m=>new Material {Item=m.Item,Cell=m.Cell,Rate=(uint)m.Rate}).ToArray();
         var brushes=source.Brushes.Select(b=>new Brush {Item=b.Item,Radius=b.Radius}).ToArray();

@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -997,5 +998,35 @@ inline bool (*game_text_overlay_buff)(uint32_t id, uintptr_t orig_addr, uintptr_
 // kiln#198: a drops registry id ("game:<table>", or "<mod>:<name>" a mod added) as the table's GUID, from the start's registry
 // (registry_live.cpp sets it; a template clone's drop-table reference in kiln.gamedata asks it). Unset, or false + *why: not known.
 inline bool (*registry_drop_table_guid)(const std::string& id, uint8_t out[16], std::string* why) = nullptr;
+
+// LIMITS.md rows 9, 10, 11 (recipes.workshop.*, recipes.unlocked.*, recipes.workshops): runtime bridge between
+// newcontent.cpp and recipe_room_runtime.cpp so host tests that #include "../newcontent.cpp" compile standalone.
+namespace recipe_room {
+struct RecipeEntry;
+struct WorkshopInfo;
+}
+std::vector<PackFile> recipe_room_packs();
+void nc_recipe_census(const std::vector<PackFile>& packs,
+                      std::unordered_map<std::string, uint32_t>& names, std::unordered_map<uint32_t, uint32_t>& ids,
+                      std::vector<recipe_room::RecipeEntry>& recipes, std::vector<recipe_room::WorkshopInfo>& workshops);
+// Protected by store_mutex. A visibility layer is keyed by the address in its workshop bucket.
+struct RecipeVisibilitySlots {
+    KilnOwner owner = 0;
+    std::set<uintptr_t> addresses;
+};
+inline RecipeVisibilitySlots recipe_visibility_slots;
+bool store_publish_recipe_map(uintptr_t values, size_t bytes, size_t stride,
+                              const std::map<uintptr_t, uintptr_t>& moved, const std::function<bool()>& publish);
+
+struct RecipeRoomOps {
+    bool (*kiln_sizes)(int64_t* stride, int64_t* count, int64_t* max) = nullptr;
+    uint32_t (*admitted_ui_max)() = nullptr;
+    bool (*can_grow_workshop_map)() = nullptr;
+    bool (*grow_workshop_map)(uintptr_t map_addr, int64_t stride, int64_t count, int64_t max, uint64_t batch_add,
+                              std::string* why) = nullptr;
+    void (*note_construction_started)() = nullptr;
+    void (*note_runtime_overflow)(uint32_t wid, uint64_t list_need, uint64_t ws_need) = nullptr;
+};
+inline const RecipeRoomOps* g_recipe_room_ops = nullptr;
 
 }  // namespace kc

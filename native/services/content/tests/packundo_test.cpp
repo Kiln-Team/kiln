@@ -13,6 +13,7 @@
 //  - a rollback, then more, then a rollback: the mark's state; the journal is empty after each (a third does nothing)
 //  - another owner's rollback, and definitions after nc_pack_unmark: nothing is journaled or touched
 // packundo_test.sh builds and runs it.
+#include <unistd.h>
 #include <windows.h>
 
 #include <cstdarg>
@@ -259,7 +260,8 @@ void run() {
         check(define_recipe(kA, kR, "Rope", "Wood"), "before: a's pack defines the recipe R");
         kc::nc_packs_end();
         const kc::DefPtr r = recipe(kR);
-        r->info = 0x7300, r->info_version = r->version;
+        r->info = r->published_recipe = 0x7300, r->info_version = r->version;
+        kc::g_ws[KILN_WORLD_CLIENT].listed[r->id] = r->info;
         r->loot_entry = 0, r->loot_version = ~0ull;
         def(kY)->loot_entry = 0x7400, def(kY)->loot_version = def(kY)->version;
     }
@@ -293,6 +295,10 @@ void run() {
           "rollback: Z, taken over, gets b's pack's clone back, with b's rules on it");
     check(r->version == r_version + 2 && r->info == 0x7300 && r->info_version == r->version,
           "rollback: R gets the recipe it had back (built for this version: not built again)");
+    auto& client = kc::g_ws[KILN_WORLD_CLIENT];
+    check(client.previous_menu.at(r->id)->info == 0x7300 && r->published_recipe == 0x7300,
+          "a rejected replacement retains the admitted recipe and its menu");
+    client = {};
     check(y->loot_entry == 0x7400 && y->loot_version == y->version, "rollback: Y gets its random-loot entry back");
     check(!y->seen && !y->orphan, "rollback: Y not seen in this application yet (the packs from before define it again, or it is orphaned)");
     check(z->owner == kB && z->owner_label == "pack b" && z->text == z_text && z->seen, "rollback: Z is b's pack's again, seen in this application");
@@ -501,9 +507,47 @@ void export_fingerprint() {
     check(sink != 1 && ms < 5.0, "fingerprint: one look over every definition costs under 5 ms even sanitized");
 }
 
+void recipe_census() {
+    kc::PackFile pack{};
+    pack.mod = "test";
+    pack.path = (std::filesystem::temp_directory_path() / ("kiln-recipes-" + std::to_string(::getpid()) + ".json")).string();
+    std::ofstream(pack.path) << R"({"recipes":{"add":[
+        {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"workshop:22222222-0000-4000-8000-000000000001","menu":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000002","name":"Two","base":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000003","name":"Three","base":"Two","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000004","name":"Taken","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000005","name":"Miss","base":"absent","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000006","name":17,"station":"hand"},
+        {"guid":"11111111-0000-4000-8000-000000000008","name":"Two","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000009","name":"Station","station":"workshop:22222222-0000-4000-8000-000000000002","menu":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000010","name":"Forge","station":"gem-forge","unlockedBy":"knowledge:gem","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000011","name":"Invalid","station":"hand","unlockedBy":"knowledge:npc:x","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000007","name":"Hand","station":"player","inputs":["a"],"outputs":["b"]}
+    ]}})";
+    uint8_t guid[16]{};
+    kc::guid_parse("11111111-0000-4000-8000-000000000004", guid);
+    std::unordered_map<uint32_t, uint32_t> ids{{0x42, 29}, {kc::fnv1a(guid, 16), 0x42}};
+    std::unordered_map<std::string, uint32_t> names;
+    std::vector<kc::recipe_room::RecipeEntry> recipes;
+    std::vector<kc::recipe_room::WorkshopInfo> workshops;
+    kc::nc_recipe_census({pack}, names, ids, recipes, workshops);
+    std::filesystem::remove(pack.path);
+    kc::guid_parse(kc::gem_forge::kWorkshop + 9, guid);
+    check(names.contains("forge") && names.at("forge") == kc::fnv1a(guid, 16) && !names.contains("invalid"),
+          "the census lowers gem-forge and checks knowledge names just like nc_define");
+    check(workshops.size() == 2 && std::all_of(workshops.begin(), workshops.end(), [&](const auto& w) {
+              return w.ignore_in_journal_ui && (w.workshop_id == names.at("station") || w.workshop_id == names.at("forge"));
+          }), "only the final custom workshops reserve room for station menus");
+    check(recipes.size() == 6 && names.at("one") == 0x42 && names.at("two") == 29 &&
+          names.at("three") == 29 && names.at("hand") == 0 && !names.contains("taken"),
+          "recipes.add counts a moved GUID once, follows recipe and workshop selectors, and skips invalid or occupied IDs");
+}
+
 }  // namespace
 
 int main() {
+    recipe_census();
     run();
     journal_cost();
     export_fingerprint();

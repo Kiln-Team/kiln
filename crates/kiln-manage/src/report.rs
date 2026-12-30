@@ -4551,7 +4551,7 @@ pub fn build(input: &ReportInput) -> Report {
                 let more = st.world_programs_refused.len().saturating_sub(NAMED);
                 let more = if more > 0 { format!(" and {more} more") } else { String::new() };
                 cx.find("world-programs-full", Level::Warning, format!(
-                    "Kiln's 64 world program slots were full at the last start, so these world programs did not start: {named}{more}. \
+                    "The room for world programs was full at the last start, so these world programs did not start: {named}{more}. \
                      Parts of the mods that use them did not work. Update Kiln and your mods: a newer version may need fewer slots."));
             }
         }

@@ -491,7 +491,7 @@ the player's scale times it, always the same product:
 |---|---|
 | `ui.Scale` | the look's scale times `ContentScale` (what you lay out with: `units * ui.Scale`, an image drawn at 0 size, a character preview) |
 | `UiKit.Scale` | a kit begun there (`kit.Begin(ui)`) starts from `ui.Scale`: `kit.U(units)` and every kit panel and row follow |
-| the unit sizes of Kiln's game-look widgets | `UiWidgetOptions.Width` and an icon's size in units are pixels at that scale |
+| the unit sizes of Kiln's game-look widgets | `UiWidgetOptions.Width`, an icon's size and (since 0.2.0-dev.33.46) `BeginGamePanel`'s width and height in units are pixels at that scale |
 | `ui.StyledText` and `ui.MeasureStyledText` | a given size, or the style's own, is that much larger or smaller (the type of a kit page too) |
 
 It is put back after the window's draw: outside the callback, in another window and in the next frame nothing changes, and 1

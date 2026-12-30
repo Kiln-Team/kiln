@@ -199,7 +199,8 @@ public:
         out=families.snapshot(actor,tool,value->session,value->revision,selection,stock);
         // The family is immutable, but a remove/define between the two lookups could name another pool, or the same items
         // with other cells or rates: refuse that (the caller also compares the family set's generation around the read).
-        bool same=out.session==value->session&&out.count==family->materials.size();
+        // A policy can cover all 127 terrain cells. Only its first 64 entries fit the snapshot ABI.
+        bool same=out.session==value->session&&out.count==std::min<size_t>(family->materials.size(),material_capacity);
         for(uint32_t i=0;same&&i<out.count;++i) {
             const auto& m=family->materials[i];const auto& r=out.rows[i];
             same=r.item==m.item&&r.material==m.material&&r.voxels_per_item==m.voxels_per_item;

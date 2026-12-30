@@ -174,6 +174,9 @@ bash "$here/recipe_water_test.sh"
 bash "$here/gem_forge_station_test.sh"  # the station "gem-forge" of a recipe definition
 bash "$here/recipe_unlock_test.sh"
 bash "$here/recipe_list_test.sh"  # a workshop's recipe list as the running code has it (../../recipe_list.h)
+bash "$here/recipe_room_test.sh"  # LIMITS.md rows 9-11: workshop recipe lists, UI unlocked lists and workshop map as one transaction
+echo "== limits_2_recipes_sigdb_test.py"
+python3 -I "$here/limits_2_recipes_sigdb_test.py"
 echo "== near-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined "$here/near_test.cpp" "$here/../nearmem.cpp" -o "$out/near-test"
 "$out/near-test"

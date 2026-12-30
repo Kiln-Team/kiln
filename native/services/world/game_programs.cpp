@@ -204,16 +204,17 @@ std::shared_ptr<Directory> read_table(uint32_t kind, uintptr_t world, uint16_t c
     return d;
 }
 
-void ensure_directory(uint32_t kind, uintptr_t world) {
+bool ensure_directory(uint32_t kind, uintptr_t world) {
     uint16_t count = 0;
-    if (!seh_copy(&count, reinterpret_cast<const void*>(world + static_cast<uintptr_t>(L.programs_count)), 2)) return;
-    if (L.programs_max > 0 && count > L.programs_max) return;
+    if (!seh_copy(&count, reinterpret_cast<const void*>(world + static_cast<uintptr_t>(L.programs_count)), 2)) return false;
+    if (L.programs_max > 0 && count > L.programs_max) return false;
     const auto now = directory(kind);
-    if (now && now->world == world && now->generation == g_generation[kind].load() && now->count == count) return;
+    if (now && now->world == world && now->generation == g_generation[kind].load() && now->count == count) return false;
     auto d = read_table(kind, world, count);
     KW_I("world %u 0x%llx: program directory, %u programs (%u of the game's, %u of them with no update in this world)",
          kind, static_cast<unsigned long long>(world), static_cast<unsigned>(d->entries.size()), d->game, d->no_update);
     publish_directory(kind, std::move(d));
+    return true;
 }
 
 void drop_directory(uint32_t kind) { publish_directory(kind, nullptr); }
@@ -348,15 +349,16 @@ void game_programs_init() {
          g_switch_enabled ? "ENABLED" : "off");
 }
 
-void game_programs_pre(uint32_t kind, const KilnTickInfo* tick) {
-    if (kind >= kKinds || kind == KILN_WORLD_PREDICTION) return;
+bool game_programs_pre(uint32_t kind, const KilnTickInfo* tick) {
+    if (kind >= kKinds || kind == KILN_WORLD_PREDICTION) return false;
     g_world_tid[kind].store(current_thread_id(), std::memory_order_relaxed);
     if (tick) g_step[kind].store(tick->step, std::memory_order_relaxed);
     const uintptr_t world = world_of(kind);
-    if (!world) return;
-    if (g_table_ok) ensure_directory(kind, world);
+    if (!world) return false;
+    const bool updated = g_table_ok && ensure_directory(kind, world);
     if (kind == KILN_WORLD_SERVER) mask_pre(world);
     if (g_table_ok) wraps_pre(kind, world);
+    return updated;
 }
 
 void game_programs_world_event(const KilnWorldEvent* event) {

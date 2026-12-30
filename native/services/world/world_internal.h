@@ -176,6 +176,7 @@ uint32_t KILN_CALL t_client_incarnation(KilnOwner owner, KilnEntity entity);
 void client_lifetime_retire(KilnOwner owner);
 
 // ---- programs.cpp ----
+inline constexpr uint32_t kInitialProgramQuota = 64;  // baseline logical quota (clean game stays at 64, grows on demand)
 bool programs_init();                      // install the RegisterAllPrograms hook
 bool programs_step_ran(uint64_t runs);
 void programs_after_first_step(uintptr_t world);
@@ -183,14 +184,17 @@ KilnResult register_program(KilnOwner owner, const KilnProgramDesc* desc, KilnHa
 int32_t program_slot(KilnHandle h, int32_t kind, KilnStr name);
 KilnResult program_info(KilnHandle h, KilnProgramInfo* out);
 uint32_t programs_registered();
-uint32_t program_quota();  // kiln.world's own quota of programs (64 since 0.2.0-dev.29)
+uint32_t program_quota();  // kiln.world's current logical callback quota (starts at 64, grows on demand)
 struct ProgramLedger {
+    uint32_t quota = 0;              // current logical callback quota (0: caller falls back to program_quota())
     uint32_t taken = 0, active = 0;  // slots held; of them, in active use
     uint32_t kept = 0;               // free slots kept for Kiln's late programs not made yet (the write program, kiln#364)
     std::vector<uintptr_t> descs;    // the descriptors of Kiln's programs (sorted): its entries in a world's table
 };
 ProgramLedger program_ledger();
 bool program_budget_register();  // kiln.world.budget (program_budget.cpp), after kiln.world's own table
+void program_budget_observe_world(uint32_t kind);
+void program_budget_world_event(const KilnWorldEvent* event);
 uint32_t engine_program_count(uintptr_t world);
 KilnResult iter_begin(KilnProgramCtx* ctx, uint64_t* iter, uint32_t size);
 bool iter_next(KilnProgramCtx* ctx, uint64_t* iter, uint32_t size);
@@ -467,7 +471,7 @@ void selftest_pre(const KilnTickInfo* tick);
 // ---- game_programs.cpp: the game's own programs per world kind (v4, since 0.2.0-dev.28) ----
 void game_programs_resolve();                                  // boot, after resolve()
 void game_programs_init();                                     // boot: capability rows
-void game_programs_pre(uint32_t kind, const KilnTickInfo* tick);  // that world's thread, Pre
+bool game_programs_pre(uint32_t kind, const KilnTickInfo* tick);  // that world's thread, Pre; true when directory refreshed
 void game_programs_world_event(const KilnWorldEvent* event);   // world started / stopping
 uint32_t game_programs_world_tid(uint32_t kind);               // the thread of that world's last Pre
 uint64_t game_programs_step(uint32_t kind);                    // that world's step at its last Pre

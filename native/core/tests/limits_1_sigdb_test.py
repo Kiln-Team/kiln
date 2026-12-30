@@ -11,7 +11,7 @@ Checks:
      - every register row 1..=248 is represented;
      - unique keys, acyclic prerequisite/sibling links, non-empty owners/sources;
      - zero growable ClassE rows;
-     - only the four Batch 1 keys carry DescActiveWriter.
+     - only the finished writers of batches 1 and 2 carry DescActiveWriter.
   2. Exact supported build-record matrix in sigdb/builds/{client,server}/:
      - 7 clients: 26404966, 26430625, 27054636, 27063612, 27093864, 27234833, 27410447
      - 6 servers: 26404334, 26430253, 27054986, 27094742, 27235125, 27410843
@@ -94,11 +94,18 @@ STREAM_SHAPE_READS = dict(
     Retry=0x21EA,
 )
 
-BATCH1_ACTIVE_WRITERS = {
+ACTIVE_WRITERS = {
     "vfx.mesh.bytes",
     "animation.pose.bytes",
     "body.gradients",
     "creator.options",
+    "world.callbacks",
+    "vfx.curves",
+    "vfx.curve.bytes",
+    "vfx.sounds",
+    "recipes.workshop.*",
+    "recipes.unlocked.*",
+    "recipes.workshops",
 }
 
 
@@ -242,7 +249,7 @@ def check_catalogue() -> int:
             seen.add(k)
             k = prereqs[k]
 
-    assert active == BATCH1_ACTIVE_WRITERS, f"unexpected DescActiveWriter set: {sorted(active)}"
+    assert active == ACTIVE_WRITERS, f"unexpected DescActiveWriter set: {sorted(active)}"
     return len(entries)
 
 

@@ -41,6 +41,7 @@ Guid block_id(const std::string& mod, const std::string& kind, const std::string
 // keen:: type hashes (FNV-1a of the qualified name), what kiln.assets keys resources by.
 constexpr uint32_t kTypeVfx = 0xe64ee036u;      // keen::VfxResource
 constexpr uint32_t kTypeMesh = 0x8e2c1e03u;     // keen::VfxMeshResource
+constexpr uint32_t kTypeCurve = 0x10d3c781u;    // keen::VfxCurveResource
 constexpr uint32_t kTypeTexture = 0x3002d39du;  // keen::RenderTextureResource
 constexpr uint32_t kTypeGpc = 0x647628d6u;      // keen::GpcResource
 constexpr uint32_t kTypeMaterial = 0xaee1894bu; // keen::RenderMaterialResource
@@ -80,6 +81,7 @@ struct GameCounts {
     // vfx, meshes and mesh_bytes: client 27410447 (svn 1326332). The counts are the fallback for a game whose directory can't be read.
     uint32_t vfx = 1611, meshes = 655, curves = 8, sounds = 6;
     uint64_t mesh_bytes = 17789548;  // the sum of every VfxMeshResource blob, all loaded at init. Not in the directory's tables: measured per build
+    uint64_t curve_bytes = 0;        // sum of vanilla VfxCurveResource sample bytes (measured live at resources_ready; 0 when unsampled offline)
     // Client 27410447 / kfc 1326332 (tools/vfxcook/tests/test_material.py WithTheGame counts both; svn 1287369 had 3,403 and 13,930).
     uint32_t materials = 3471;            // RenderMaterialResources on the Pbr effect: the directory's 3,526 less kOtherEffectMaterials
     uint32_t streamed_textures = 14169;   // distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
@@ -92,6 +94,7 @@ struct Capacity {
     uint32_t vfx = 2048, meshes = 1024, curves = 16, sounds = 16;
     uint64_t mesh_bytes = 0x1100000;
     uint64_t mesh_margin = 16384;  // kept free: the allocator's own needs were not read
+    uint64_t curve_bytes = 0x2000; // stock VfxSystem curve GPU buffer & OffsetAllocator size (8,192 B)
     uint32_t materials = 4096;            // Pbr materials alive at once (render system create, 0x103695). Over it a model silently doesn't draw
     uint32_t streamed_textures = 16383;   // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0)
     uint32_t grid_materials = 128;        // the Grid effect's pool (renderer init, client 27410447 0x104dd8). Over it a model with one doesn't draw (state 4)
@@ -105,6 +108,17 @@ struct StagedMesh {
     uint64_t replaced_bytes = 0;   // original game mesh bytes when override_game is true (0 if unknown -> conservative)
     std::string mod;
 };
+struct StagedCurve {
+    Guid guid;
+    uint32_t bytes = 0;            // sampleCount * 4
+    bool override_game = false;    // replaces an original game curve GUID (consumes no extra curve slot)
+    uint32_t replaced_bytes = 0;   // original game curve bytes when override_game is true (0 if unknown -> conservative)
+    std::string mod;
+};
+struct StagedSound {
+    std::string key;               // sound GUID text or sound name
+    std::string mod;
+};
 struct BudgetNeed {
     uint32_t vfx = 0;
     std::set<Guid> meshes;
@@ -115,6 +129,8 @@ struct BudgetNeed {
     std::vector<StagedMesh> mesh_entries;
     std::set<std::string> sounds;
     std::set<Guid> curves;
+    uint64_t curve_bytes = 0;
+    std::vector<StagedCurve> curve_entries;
     uint32_t materials = 0;
     uint32_t grid_materials = 0;              // transparent materials (effect Grid): their own pool, no textures
     uint32_t decals = 0;                      // RenderDecal resources: the decal material table
@@ -123,7 +139,11 @@ struct BudgetNeed {
 struct BudgetCheck {
     bool ok = false;
     bool mesh_bytes_over = false;
+    bool sounds_over = false;
+    bool curves_over = false;
+    bool curve_bytes_over = false;
     bool only_mesh_bytes_over = false;  // true when all other fatal pools fit and only mesh_bytes exceeded capacity
+    bool growable_only_over = false;    // true when only dynamically growable pools (mesh_bytes, sounds, curves, curve_bytes) exceeded capacity
     bool overflow = false;
     uint32_t new_vfx = 0;
     uint32_t new_meshes = 0;
@@ -131,20 +151,34 @@ struct BudgetCheck {
     uint32_t new_curves = 0;
     uint32_t new_streamed = 0;
     uint32_t new_materials = 0;
+    uint32_t total_sounds = 0;
+    uint32_t added_sounds = 0;
+    uint32_t total_curves = 0;
+    uint32_t added_curves = 0;
     int64_t mesh_bytes_delta = 0;     // signed net change to total mesh bytes
     uint64_t mesh_bytes_needed = 0;   // positive additional mesh bytes required for refusal reporting
     uint64_t total_mesh_bytes = 0;    // resulting total occupancy (game + existing + mod) if committed
     uint64_t added_mesh_bytes = 0;    // resulting net added bytes above game baseline (for byte-heap +1/8 margin)
+    int64_t curve_bytes_delta = 0;
+    uint64_t curve_bytes_needed = 0;
+    uint64_t total_curve_bytes = 0;
+    uint64_t added_curve_bytes = 0;
+    uint32_t max_curve_slack = 0;
     std::string why;
     std::vector<std::string> warnings;  // material tables over their size: not fatal in the game, the need still goes in
 };
 class Budget {
 public:
     explicit Budget(const GameCounts& game = {}, const Capacity& cap = {}) : game_(game), cap_(cap) {}
-    // Seeds a pre-existing mod mesh resource (e.g. raw kiln.assets layer) in loader order before cooked blocks run.
+    // Seeds a pre-existing mod mesh/curve/sound resource (e.g. raw kiln.assets layer) in loader order before cooked blocks run.
     bool seed_mesh(const StagedMesh& mesh);
-    // Raises (or updates) the mesh byte capacity after backing or offline sizing approves a larger pool.
+    bool seed_curve(const StagedCurve& curve);
+    void seed_sound(const std::string& sound);
+    // Raises (or updates) dynamic pool capacities after backing or offline sizing approves a larger pool.
     void set_mesh_bytes_capacity(uint64_t bytes) { cap_.mesh_bytes = bytes; }
+    void set_sounds_capacity(uint32_t count) { cap_.sounds = count; }
+    void set_curves_capacity(uint32_t count) { cap_.curves = count; }
+    void set_curve_bytes_capacity(uint64_t bytes) { cap_.curve_bytes = bytes; }
     // Nonmutating check of `need` against every fatal pool and the non-fatal material pool.
     BudgetCheck check_add(const BudgetNeed& need) const;
     // Atomically applies a `need` that passed check_add (re-checks if `checked` is null or !checked->ok).
@@ -164,6 +198,9 @@ public:
     uint32_t room_streamed_textures() const { return left(cap_.streamed_textures, game_.streamed_textures + static_cast<uint32_t>(streamed_.size())); }
     uint64_t room_mesh_bytes() const;
     uint64_t total_mesh_bytes() const;
+    uint64_t room_curve_bytes() const;
+    uint64_t total_curve_bytes() const;
+    uint32_t max_curve_slack() const { return max_curve_slack_; }
     uint32_t used_vfx() const { return vfx_; }
     uint32_t used_meshes() const { return static_cast<uint32_t>(meshes_.size()); }
     uint32_t used_sounds() const { return static_cast<uint32_t>(sounds_.size()); }
@@ -173,6 +210,7 @@ public:
     uint32_t used_decals() const { return decals_; }
     uint32_t used_streamed_textures() const { return static_cast<uint32_t>(streamed_.size()); }
     uint64_t used_mesh_bytes() const;
+    uint64_t used_curve_bytes() const;
     const GameCounts& game() const { return game_; }
     const Capacity& capacity() const { return cap_; }
 
@@ -183,9 +221,13 @@ private:
     uint32_t vfx_ = 0, materials_ = 0, grid_materials_ = 0, decals_ = 0;
     uint64_t mesh_bytes_ = 0;           // sum of tracked mesh_sizes_ values plus any legacy untyped mesh_bytes
     uint64_t replaced_game_bytes_ = 0;  // original game mesh bytes replaced by entries in game_mesh_overrides_
+    uint64_t curve_bytes_ = 0;          // sum of tracked curve_sizes_ values plus any legacy untyped curve_bytes
+    uint64_t replaced_game_curve_bytes_ = 0;
+    uint32_t max_curve_slack_ = 0;
     std::set<Guid> meshes_, curves_;
-    std::set<Guid> game_mesh_overrides_;
+    std::set<Guid> game_mesh_overrides_, game_curve_overrides_;
     std::map<Guid, uint64_t> mesh_sizes_;
+    std::map<Guid, uint32_t> curve_sizes_;
     std::set<std::string> sounds_, streamed_;
 };
 
@@ -886,6 +928,7 @@ struct BuiltBlock {
     PlayLength length;
     bool loops = false;
     uint64_t definition = 0;  // a hash of the block's JSON: a same definition need not be rebuilt
+    std::string sound;        // sound key counted in vfx.sounds, if any
 };
 struct BuiltMaterialBlock {
     std::string mod, name;
@@ -1046,13 +1089,17 @@ struct CookOptions {
     // its definitions from code read `known_files`. A file taken from a record adds nothing to the result's blobs and resources (the boot
     // build serves it); the report and the VFX are the same. Never `known_files` for a result that is served: size and write time miss a
     // file replaced by one with both the same, which must not reach what the game draws. Not owned; null: every file is built.
-    // Pre-staged mesh resources already in the loader (e.g. raw keen::VfxMeshResource layers from kiln.assets)
+    // Pre-staged mesh, curve, and sound resources already in the loader (e.g. raw layers from kiln.assets)
     // in loader order, accounted before cooked blocks are evaluated.
     std::vector<StagedMesh> existing_meshes;
-    // Called before refusing a mod solely on mesh_bytes: given the resulting total mesh bytes
-    // (game + existing + cooked so far + this mod), the net added bytes above game baseline, and the mod id,
-    // returns the mesh byte capacity now in force (may remain unchanged if extension is unavailable).
+    std::vector<StagedCurve> existing_curves;
+    std::vector<StagedSound> existing_sounds;
+    // Called before refusing a mod on dynamically sized pools: return the capacity now in force.
     std::function<uint64_t(uint64_t total_mesh_bytes, uint64_t added_mesh_bytes, const std::string& mod)> request_mesh_bytes;
+    std::function<uint32_t(uint32_t total_sounds, uint32_t added_sounds, const std::string& mod)> request_sounds;
+    std::function<uint32_t(uint32_t total_curves, uint32_t added_curves, const std::string& mod)> request_curves;
+    std::function<uint64_t(uint64_t total_curve_bytes, uint64_t added_curve_bytes, uint32_t max_curve_slack, const std::string& mod)>
+        request_curve_bytes;
     FileRecords* record_files = nullptr;
     const FileRecords* known_files = nullptr;
 };
@@ -1078,6 +1125,8 @@ struct CookResult {
     // game's Grid shader is to take its dispatch.
     Bytes surface_module;
     SurfaceLinkInfo surface;
+    uint64_t used_curve_bytes = 0;
+    uint32_t max_curve_slack = 0;
     // Every texture served for mods' effects (their particles' PNGs): what the game's effect texture pool has to hold.
     std::vector<kvx::texpool::Texture> effect_textures;
     // Every VFX served for mods, with what it takes in the game's effect data store: the store is made that much bigger (data_store.h).

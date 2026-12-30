@@ -163,6 +163,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     const ReadFile read = opt.read_file ? opt.read_file : ReadFile(host_read);
     Budget budget(opt.game, opt.capacity);
     for (const StagedMesh& sm : opt.existing_meshes) budget.seed_mesh(sm);
+    for (const StagedCurve& sc : opt.existing_curves) budget.seed_curve(sc);
+    for (const StagedSound& ss : opt.existing_sounds) budget.seed_sound(ss.key);
     if (opt.request_mesh_bytes) {
         uint64_t staged_demand = 0;
         const uint64_t staged_total = budget.total_mesh_bytes();
@@ -172,6 +174,30 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             const uint64_t added = staged_total > opt.game.mesh_bytes ? staged_total - opt.game.mesh_bytes : 0;
             const uint64_t granted = opt.request_mesh_bytes(staged_total, added, {});
             if (granted > budget.capacity().mesh_bytes) budget.set_mesh_bytes_capacity(granted);
+        }
+    }
+    if (opt.request_sounds) {
+        const uint32_t total_s = opt.game.sounds + budget.used_sounds();
+        if (total_s > budget.capacity().sounds) {
+            const uint32_t granted = opt.request_sounds(total_s, budget.used_sounds(), {});
+            if (granted > budget.capacity().sounds) budget.set_sounds_capacity(granted);
+        }
+    }
+    if (opt.request_curves) {
+        const uint32_t total_c = opt.game.curves + budget.used_curves();
+        if (total_c > budget.capacity().curves) {
+            const uint32_t granted = opt.request_curves(total_c, budget.used_curves(), {});
+            if (granted > budget.capacity().curves) budget.set_curves_capacity(granted);
+        }
+    }
+    if (opt.request_curve_bytes) {
+        const uint64_t staged_total = budget.total_curve_bytes();
+        const uint32_t slack = budget.max_curve_slack();
+        if (staged_total != UINT64_MAX && staged_total <= UINT64_MAX - slack &&
+            staged_total + slack > budget.capacity().curve_bytes) {
+            const uint64_t added = staged_total > opt.game.curve_bytes ? staged_total - opt.game.curve_bytes : 0;
+            const uint64_t granted = opt.request_curve_bytes(staged_total, added, slack, {});
+            if (granted > budget.capacity().curve_bytes) budget.set_curve_bytes_capacity(granted);
         }
     }
     auto refuse_mod = [&out](const std::string& id, const std::string& why) {
@@ -677,6 +703,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             info.length = v.length;
             info.loops = v.loops;
             info.definition = b.definition;
+            info.sound = b.def.sound;
             built_blocks.push_back(info);
             built_vfx.emplace_back(v.guid, std::move(v.resource));
             vfx_names.push_back(mod.id + ":" + b.def.name);
@@ -810,12 +837,38 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
             if (!counted_meshes.count(m.guid)) need.mesh_bytes += m.blob.size();
         }
         BudgetCheck chk = budget.check_add(need);
-        if (!chk.ok && chk.only_mesh_bytes_over && !chk.overflow && opt.request_mesh_bytes) {
-            const uint64_t granted = opt.request_mesh_bytes(chk.total_mesh_bytes, chk.added_mesh_bytes, mod.id);
-            if (granted > budget.capacity().mesh_bytes) {
-                budget.set_mesh_bytes_capacity(granted);
-                chk = budget.check_add(need);
+        if (!chk.ok && chk.growable_only_over && !chk.overflow) {
+            bool grew = false;
+            if (chk.mesh_bytes_over && opt.request_mesh_bytes) {
+                const uint64_t granted = opt.request_mesh_bytes(chk.total_mesh_bytes, chk.added_mesh_bytes, mod.id);
+                if (granted > budget.capacity().mesh_bytes) {
+                    budget.set_mesh_bytes_capacity(granted);
+                    grew = true;
+                }
             }
+            if (chk.sounds_over && opt.request_sounds) {
+                const uint32_t granted = opt.request_sounds(chk.total_sounds, chk.added_sounds, mod.id);
+                if (granted > budget.capacity().sounds) {
+                    budget.set_sounds_capacity(granted);
+                    grew = true;
+                }
+            }
+            if (chk.curves_over && opt.request_curves) {
+                const uint32_t granted = opt.request_curves(chk.total_curves, chk.added_curves, mod.id);
+                if (granted > budget.capacity().curves) {
+                    budget.set_curves_capacity(granted);
+                    grew = true;
+                }
+            }
+            if (chk.curve_bytes_over && opt.request_curve_bytes) {
+                const uint64_t granted =
+                    opt.request_curve_bytes(chk.total_curve_bytes, chk.added_curve_bytes, chk.max_curve_slack, mod.id);
+                if (granted > budget.capacity().curve_bytes) {
+                    budget.set_curve_bytes_capacity(granted);
+                    grew = true;
+                }
+            }
+            if (grew) chk = budget.check_add(need);
         }
         if (!chk.ok) {
             refuse_mod(mod.id, mod.id + ": over the game's limits, none of its " + std::to_string(built_vfx.size()) + " VFX and " + std::to_string(built_materials.size()) +
@@ -936,6 +989,8 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     out.used_sounds = budget.used_sounds();
     out.used_curves = budget.used_curves();
     out.used_mesh_bytes = budget.used_mesh_bytes();
+    out.used_curve_bytes = budget.used_curve_bytes();
+    out.max_curve_slack = budget.max_curve_slack();
     out.used_materials = budget.used_materials();
     out.used_streamed_textures = budget.used_streamed_textures();
     out.used_grid_materials = budget.used_grid_materials();
@@ -1014,6 +1069,7 @@ ojson report_json(const CookResult& r) {
     b["meshBytes"] = {{"game", r.game.mesh_bytes}, {"mods", r.used_mesh_bytes}, {"capacity", r.capacity.mesh_bytes}, {"margin", r.capacity.mesh_margin}};
     b["sounds"] = {{"game", r.game.sounds}, {"mods", r.used_sounds}, {"capacity", r.capacity.sounds}};
     b["curves"] = {{"game", r.game.curves}, {"mods", r.used_curves}, {"capacity", r.capacity.curves}};
+    b["curveBytes"] = {{"game", r.game.curve_bytes}, {"mods", r.used_curve_bytes}, {"capacity", r.capacity.curve_bytes}, {"slack", r.max_curve_slack}};
     b["materials"] = {{"game", r.game.materials}, {"mods", r.used_materials}, {"capacity", r.capacity.materials}};
     // roomKnown false: the game's building grid takes records from the same pool while a world runs, how many was not measured
     b["gridMaterials"] = {{"game", r.game.grid_materials}, {"mods", r.used_grid_materials}, {"capacity", r.capacity.grid_materials}, {"roomKnown", Budget::grid_room_known}};
