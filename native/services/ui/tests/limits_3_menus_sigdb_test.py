@@ -226,6 +226,7 @@ def audit_row39_client(im: Image, build: int, syms: dict, consts: dict) -> None:
         "Widget": 57 if old else 53, "Float": 26, "Int": 1, "Resize": 91,
     }.items():
         assert len(calls[k]) == expected, (build, k, calls[k])
+    assert addr["System"] - addr["Session"] == (246 if old else 207)
     assert calls["Panel"] == sorted(addr[k] for k in ("Edit", "System", "View"))
     for i, section in enumerate(READERS):
         assert calls[section] == [addr["Dispatch"] + 13 + 20 * i]
@@ -268,6 +269,7 @@ def audit_row39_client(im: Image, build: int, syms: dict, consts: dict) -> None:
     flow = ("Assign", "CopyCtor", "ItemInit", "OptAssign", "Float", "Int", "ItemAssign", "Resize", "Free")
     events = sorted((site, k) for k in flow for site in calls[k])
     seen = set()
+    slider_focus = set()
     for section, group in READERS.items():
         for i, (name, scalar) in enumerate(group.items()):
             site = syms["ui/DifficultyRead." + name]["rva"]
@@ -287,6 +289,7 @@ def audit_row39_client(im: Image, build: int, syms: dict, consts: dict) -> None:
             widget = "Int" if name == "flameLevelFogRemoval" else "Float"
             drop = "Free" if i < (2 if section == "World" else 3) else "Resize"
             assert [k for _, k in path] == init + [widget, "ItemAssign", "Resize", drop], (name, path)
+            slider_focus.add(path[3][0])
             if inline:
                 flag = path[3][0] + 5
                 assert d.startswith(b"\x80\xbd", flag)
@@ -300,6 +303,27 @@ def audit_row39_client(im: Image, build: int, syms: dict, consts: dict) -> None:
             assert path[5][0] - path[4][0] <= 110
             if drop == "Free":
                 assert d[path[5][0] - 4:path[5][0]] == b"\x48\x83\xe1\xfe"
+
+    # A checkbox/enum can also replace the panel's slider. Verify that each such
+    # source starts disengaged, and account for the two out-of-line old destructors.
+    assert len(slider_focus) == 27
+    others = set(calls["ItemAssign"]) - slider_focus
+    helpers = []
+    for site in others:
+        flag = site + 5
+        if d.startswith(b"\x80\xbd", flag):
+            cleared = b"\xc6\x85" + d[flag + 2:flag + 6] + b"\0" in d[site - 800:site]
+            assert any(flag < x < flag + 30 for x in calls["Resize"])
+        else:
+            assert old
+            cleared = False
+            helper = next(sites(im, b"\xe8", flag, flag + 24))
+            target = rel32(im, helper + 1)
+            assert d.startswith(b"\x48\x83\xec\x28\x80\xb9" + u32(304) + b"\0", target)
+            assert target + 33 in calls["Resize"]
+            helpers.append(target)
+        assert cleared or any(site - 650 < x < site for x in calls["ItemInit"]), hex(site)
+    assert len(helpers) == (2 if old else 0) and len(set(helpers)) <= 1
 
     check_fatal(im, addr["Resize"])
     resizes = calls["Resize"]
@@ -455,6 +479,9 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     for sym_name in (
         *(k for k in base_syms if k.startswith("ui/DifficultyRead.")),
         "ui/DifficultyStepsDefaultTail",
+        "ui/DifficultyStepsSession",
+        "ui/DifficultyStepsCopyEnd",
+        "ui/DifficultyStepsPointer",
         "ui/DifficultyStepsTag",
         "ui/DifficultyStepsOptTail",
         "ui/DifficultyStepsPanelEnd",

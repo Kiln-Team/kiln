@@ -1462,6 +1462,53 @@
           }
         }
       ]
+    },
+    "ui/DifficultyStepsCopyEnd": {
+      "find": [
+        {
+          "pattern": "48 89 9D 80 00 00 00 48 8B 5C 24 38 48 8B C5 48 8B 74 24 48 C7 45 70 01 00 00 00 48 8B 6C 24 40 48 83 C4 20 5F C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopy",
+            "size": 246
+          }
+        },
+        {
+          "pattern": "48 89 5F 08 48 8B 5C 24 38 48 8B C5 48 8B 74 24 48 C7 85 80 00 00 00 01 00 00 00 48 8B 6C 24 40 48 83 C4 20 5F C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopy",
+            "size": 246
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsPointer": {
+      "find": [
+        {
+          "pattern": "F3 45 0F 11 0C 24 EB 06 F3 45 0F 11 4D 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 3970
+          }
+        },
+        {
+          "pattern": "F3 45 0F 11 14 24 EB 06 F3 45 0F 11 55 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 3970
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsSession": {
+      "find": [
+        {
+          "pattern": "48 8B 80 28 9E 46 00 48 85 C0 0F 84 D8 00 00 00 0F 10 00 0F 10 48 10 0F 29 85 50 01 00 00 0F 10 40 20 0F 29 8D 60 01 00 00 0F 10 48 30 0F 29 85 70 01 00 00 0F 10 40 40 0F 29 8D 80 01 00 00 0F 10 48 50 0F 29 85 90 01 00 00 0F 10 40 60 0F 29 8D A0 01 00 00 0F 10 48 70 0F 29 85 B0 01 00 00 0F 10 80 80 00 00 00 B8 ?? ?? ?? ?? 66 C7 45 11 00 01 0F 29 8D C0 01 00 00 0F 57 C9 0F 11 4D 80 44 88 7D 13 0F 11 4D 90 0F 11 4D A0 0F 11 4D B0 0F 11 4D C0 0F 11 4D D0 0F 11 4D E0 0F 11 4D F0 0F 11 4D 00 0F 29 85 D0 01 00 00"
+        },
+        {
+          "pattern": "48 8B 80 18 68 46 00 48 85 C0 0F 84 FB 00 00 00 0F 10 00 0F 10 48 10 0F 29 85 00 01 00 00 0F 10 40 20 0F 29 8D 10 01 00 00 0F 10 48 30 0F 29 85 20 01 00 00 0F 10 40 40 0F 29 8D 30 01 00 00 0F 10 48 50 0F 29 85 40 01 00 00 0F 10 40 60 0F 29 8D 50 01 00 00 0F 10 48 70 0F 29 85 60 01 00 00 0F 10 80 80 00 00 00 B8 ?? ?? ?? ?? 66 C7 85 21 02 00 00 00 01 0F 29 8D 70 01 00 00 0F 57 C9 0F 11 8D 90 01 00 00 44 88 B5 23 02 00 00 0F 11 8D A0 01 00 00 0F 11 8D B0 01 00 00 0F 11 8D C0 01 00 00 0F 11 8D D0 01 00 00 0F 11 8D E0 01 00 00 0F 11 8D F0 01 00 00 0F 11 8D 00 02 00 00 0F 11 8D 10 02 00 00 0F 29 85 80 01 00 00"
+        }
+      ],
+      "comment": "System menu copies the current 144 bytes into its own stack block and sets comparison flags before calling the same panel."
     }
   },
   "constants": {
@@ -1614,7 +1661,10 @@
         "ui/DifficultyStepsIntBody",
         "ui/DifficultyStepsItemAssignBody",
         "ui/DifficultyStepsFlame",
-        "@ui/DifficultyStepsPanel.entry"
+        "@ui/DifficultyStepsPanel.entry",
+        "ui/DifficultyStepsCopyEnd",
+        "ui/DifficultyStepsPointer",
+        "ui/DifficultyStepsSession"
       ],
       "constants": [
         "ui/diffarr.cfg_steps",
