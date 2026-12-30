@@ -697,11 +697,11 @@ test("Settings, Graphics edits kiln.json's graphics section and says which tools
   await open(page, "/settings/graphics");
   const card = page.getByRole("region", { name: "Kiln's graphics tools" });
   await expect(card).toBeVisible();
-  for (const key of ["graphics.fpsCap", "graphics.dlssPreset", "graphics.dlssScale", "graphics.dlssRenderScale", "graphics.dlssQualityScale",
+  for (const key of ["ui.subsurface", "graphics.fpsCap", "graphics.dlssPreset", "graphics.dlssScale", "graphics.dlssRenderScale", "graphics.dlssQualityScale",
     "graphics.dlssBalancedScale", "graphics.dlssPerformanceScale", "graphics.dlssUltraPerformanceScale", "graphics.readout"])
     await expect(card.getByText(key, { exact: true })).toBeVisible();
   // labelled in words, not from the key names ("Fps Cap")
-  await expect(card.locator(".k-sform-label label")).toHaveText(["Frame cap", "DLSS render preset", "DLSS render size", "DLSS render scale, every mode",
+  await expect(card.locator(".k-sform-label label")).toHaveText(["Light under the skin", "Frame cap", "DLSS render preset", "DLSS render size", "DLSS render scale, every mode",
     "DLSS render scale, Quality", "DLSS render scale, Balanced", "DLSS render scale, Performance", "DLSS render scale, Ultra Performance", "Readout"]);
   await expect(card.getByText(/Fps Cap|Dlss /)).toHaveCount(0);
   // the kiln.json card leaves them to this one
