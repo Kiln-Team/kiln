@@ -29,7 +29,9 @@ async function code(page: Page, text: string) {
 
 test("the same code again: the preview names the missing mod, Download missing mods puts it back, the update still waits", async ({ page }) => {
   await open(page, "/?mock=1&crucible=packs#/");
-  const hero = await page.locator(".k-hero-profile").textContent();
+  // Play says "No profile loaded" until the profiles are read: wait for the loaded one, it must be the same at the end
+  const hero = page.locator(".k-hero-profile");
+  await expect(hero).toHaveText("Profile: Ember run");
   await crucible(page, (h) => h.dropFromLibrary("kiln", "big-stacks"));
   await crucible(page, (h) => h.link("kiln://crucible/R7MX-2HNQ"));
   await expect(dialogOf(page)).toContainText("Ashen Frontier");
@@ -58,7 +60,7 @@ test("the same code again: the preview names the missing mod, Download missing m
   expect(reqs.some((r) => r.cmd === "crucible_update" || r.cmd === "crucible_install")).toBe(false);
   const calls = await mock(page, (m) => m.calls());
   expect(calls.filter((c) => c === "profile_activate" || c === "launch_play")).toEqual([]);
-  await expect(page.locator(".k-hero-profile")).toHaveText(hero ?? "");
+  await expect(hero).toHaveText("Profile: Ember run");
 });
 
 test("no update, the game running: Load it waits, Download missing mods runs; a switched-off optional mod is not missing", async ({ page }) => {
