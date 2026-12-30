@@ -51,7 +51,7 @@ namespace kc::registry::altar_ui {
 inline constexpr uint64_t kStockRows = 32;
 inline constexpr uint64_t kLogicalMaxRows = 255;       // logical source capacity (256th record is copy rounding room)
 inline constexpr uint64_t kPhysicalBlockRows = 256;    // physical block capacity for copies rounding 64 -> 128 -> 256
-inline constexpr size_t kRowStride = 72;               // sizeof(UiAltarInfo) == 0x48
+inline constexpr size_t kRowStride = 72;               // kiln-game-value: sigdb ui/AltarRowsResize (sizeof(UiAltarInfo) == 0x48 on all 7 clients)
 inline constexpr size_t kCopyBytes = static_cast<size_t>(kStockRows) * kRowStride;              // 2,304 B
 inline constexpr size_t kBlockBytes = static_cast<size_t>(kPhysicalBlockRows) * kRowStride;     // 18,432 B
 inline constexpr uint64_t kMaxGroups = 16;             // Row 94 caps retained merged-base groups at 16
@@ -71,7 +71,7 @@ struct RowLayout {
     int64_t free_slot = -1;   // ui/altararr.free_slot (0x10)
 
     bool valid(const Layout& guard_layout) const noexcept {
-        if (cap != 0x10 || alloc != cap + 0x10 || buf != alloc + 8) return false;
+        if (cap != 0x10 || alloc != cap + 0x10 || buf != alloc + 8) return false;  // kiln-game-value: sigdb ui/altararr.{cap,alloc,buf} cross-check
         if (alloc != guard_layout.allocator) return false;
         if (room != static_cast<int64_t>(kStockRows) || room8 != room) return false;
         const auto word = static_cast<int64_t>(sizeof(void*));
@@ -122,7 +122,7 @@ struct alignas(16) BatchSlab {
     const void* table[kVtableSlots];
 };
 static_assert(std::is_trivially_destructible_v<BatchSlab>);
-static_assert(offsetof(BatchSlab, vtable) == 0);
+static_assert(offsetof(BatchSlab, vtable) == 0);  // kiln-game-value: not a game value: Kiln's own BatchSlab ABI layout assertion
 static_assert(kMaxBatchSlots <= 64);
 
 namespace detail {
@@ -405,8 +405,8 @@ public:
 
         const uintptr_t list_addr = bases + static_cast<uintptr_t>(list_off);
         uint64_t used = 0, capacity = 0;
-        if (!mem.read_mem(list_addr + 8, &used, sizeof used, mem.user) ||
-            !mem.read_mem(list_addr + 16, &capacity, sizeof capacity, mem.user))
+        if (!mem.read_mem(list_addr + 8, &used, sizeof used, mem.user) ||  // kiln-game-value: sigdb limits/ui.used (BaseDynamicArray::count)
+            !mem.read_mem(list_addr + 16, &capacity, sizeof capacity, mem.user))  // kiln-game-value: sigdb limits/ui.capacity & ui/altararr.cap (BaseDynamicArray::capacity)
             return {base, FillAction::PassthroughOutOfBounds};
 
         // Fast clean path: <= 32 altars in every group executes zero locks, zero allocations, and zero IPC.
@@ -797,7 +797,7 @@ private:
         uintptr_t data_ptr = 0, grow_ptr = 0;
         const uintptr_t expected_inline = list_addr + static_cast<uintptr_t>(q.row_layout.buf);
         if (!mem.read_mem(list_addr, &data_ptr, sizeof data_ptr, mem.user) ||
-            !mem.read_mem(list_addr + 24, &grow_ptr, sizeof grow_ptr, mem.user) ||
+            !mem.read_mem(list_addr + 24, &grow_ptr, sizeof grow_ptr, mem.user) ||  // kiln-game-value: sigdb limits/ui.grow (BaseDynamicArray::grow)
             data_ptr != expected_inline || grow_ptr != q.expected_grow) {
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
@@ -824,7 +824,7 @@ private:
         const uint64_t new_cap = kLogicalMaxRows;
         const uint64_t new_data = reinterpret_cast<uint64_t>(blk);
         const uint64_t old_cap = capacity;
-        if (!mem.write_mem(list_addr + 16, &new_cap, sizeof new_cap, mem.user)) {
+        if (!mem.write_mem(list_addr + 16, &new_cap, sizeof new_cap, mem.user)) {  // kiln-game-value: sigdb ui/altararr.cap (BaseDynamicArray::capacity)
             detail::release_slot(batch, blk, 0);
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
@@ -832,7 +832,7 @@ private:
             return {reject_index, FillAction::SkippedOwnedFull};
         }
         if (!mem.write_mem(list_addr, &new_data, sizeof new_data, mem.user)) {
-            (void)mem.write_mem(list_addr + 16, &old_cap, sizeof old_cap, mem.user);
+            (void)mem.write_mem(list_addr + 16, &old_cap, sizeof old_cap, mem.user);  // kiln-game-value: sigdb ui/altararr.cap (BaseDynamicArray::capacity)
             detail::release_slot(batch, blk, 0);
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
@@ -900,10 +900,10 @@ private:
                                                static_cast<uint64_t>(q.guard_layout.list));
             RowSnapshot& s = rows[i];
             s.list_addr = r_list;
-            if (!mem.read_mem(r_list + 0, &s.data, sizeof s.data, mem.user) ||
-                !mem.read_mem(r_list + 8, &s.used, sizeof s.used, mem.user) ||
-                !mem.read_mem(r_list + 16, &s.cap, sizeof s.cap, mem.user) ||
-                !mem.read_mem(r_list + 24, &s.grow, sizeof s.grow, mem.user) ||
+            if (!mem.read_mem(r_list + 0, &s.data, sizeof s.data, mem.user) ||  // kiln-game-value: sigdb limits/ui.list (BaseDynamicArray::data)
+                !mem.read_mem(r_list + 8, &s.used, sizeof s.used, mem.user) ||  // kiln-game-value: sigdb limits/ui.used (BaseDynamicArray::count)
+                !mem.read_mem(r_list + 16, &s.cap, sizeof s.cap, mem.user) ||  // kiln-game-value: sigdb limits/ui.capacity (BaseDynamicArray::capacity)
+                !mem.read_mem(r_list + 24, &s.grow, sizeof s.grow, mem.user) ||  // kiln-game-value: sigdb limits/ui.grow (BaseDynamicArray::grow)
                 !mem.read_mem(r_list + static_cast<uintptr_t>(q.guard_layout.allocator), &s.alloc, sizeof s.alloc,
                               mem.user)) {
                 skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
@@ -1086,9 +1086,9 @@ private:
 namespace borders {
 
 inline constexpr uint64_t kBorderUploadCap = 32;
-inline constexpr size_t kBorderUploadBytes = 0x400;     // 1,024 B: centerAndRadiusSq[32] + halfExtentAndKind[32]
-inline constexpr size_t kBorderExtentsOffset = 0x200;   // +512 B
-inline constexpr size_t kBorderPreviewBytes = 0x90;     // 144 B separate placement preview parameters
+inline constexpr size_t kBorderUploadBytes = 0x400;     // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: 32 x 2 float4 fixed border upload)
+inline constexpr size_t kBorderExtentsOffset = 0x200;   // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: second 32-float4 slice offset)
+inline constexpr size_t kBorderPreviewBytes = 0x90;     // kiln-game-value: not a game value: host diagnostic fixture constant for separate 144 B placement preview
 
 struct BorderViewInput {
     bool readable = false;

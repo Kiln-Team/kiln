@@ -122,7 +122,7 @@ void native_init_row(AltarArray& a, uintptr_t grow_fn = kGrowAddr) {
     a.capacity = 32;
     a.grow = grow_fn;
     a.alloc = 0;
-    std::memset(a.inline_buf, 0, sizeof a.inline_buf);
+    for (auto& slot : a.inline_buf) slot = UiAltarInfo{};
 }
 
 bool native_resize(AltarArray& a, uint64_t new_cap, uint8_t allow_fail) {
@@ -365,7 +365,7 @@ void native_rebuild_bases(UiCollection& ui, size_t B, uintptr_t grow_fn = kGrowA
     ui.bases = ui.storage;
     ui.count = 0;
     for (size_t i = 0; i < B; ++i) {
-        std::memset(&ui.storage[i], 0, sizeof(UiBaseEntry));
+        ui.storage[i] = UiBaseEntry{};
         native_init_row(ui.storage[i].altars, grow_fn);
     }
     ui.count = B;
@@ -603,10 +603,14 @@ void test_counts_and_real_limits() {
             KilnCapacityInfo cap_info{};
             cap_info.size = sizeof cap_info;
             const KilnResult grc = lim.engine->get_room(
-                KilnStr{"ui.altar.rows", 13}, KILN_WORLD_CLIENT, &cap_info);
-            check(grc == KILN_OK && cap_info.readiness == KILN_CAPACITY_NOT_READY,
+                KilnStr{"ui.altar.rows", 13}, KILN_CAPACITY_NO_WORLD_KIND, &cap_info);
+            check(grc == KILN_OK && cap_info.readiness == KILN_CAPACITY_NOT_READY && cap_info.capacity == 0 &&
+                      (cap_info.flags & KILN_CAPACITY_EXPANDED) != 0,
                   "PeakOnly ui.altar.rows does not advertise live room");
-            const std::string json = lim.engine->render_json();
+            const std::string json = lim.engine->snapshot_json();
+            check(json.find("\"effectiveCapacity\":255") != std::string::npos ||
+                      json.find("\"effectiveCapacity\": 255") != std::string::npos,
+                  "LimitsEngine report records effectiveCapacity 255");
             check(json.find("\"peakUsed\": 255") != std::string::npos ||
                       json.find("\"peakUsed\":255") != std::string::npos,
                   "LimitsEngine report records peakUsed 255 (not 256)");

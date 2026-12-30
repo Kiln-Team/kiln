@@ -482,13 +482,18 @@ void test_edge_numbers_and_real_limits() {
             check(back.allocs == 4 && back.live.size() == 4 && code.install_calls == 1 &&
                       lim.prepares == 1 && lim.commits == 1 && lim.cancels == 0,
                   "expanded n=" + std::to_string(tc.n) + ": 4 blocks, 1 hook, 1 prepare+commit");
-            // Peak-only limit must NOT advertise live room via public get_room.
+            // Peak-only limit must NOT advertise live room via public get_room (not_ready zeros capacity,
+            // sets EXPANDED flag; backed effectiveCapacity & peakUsed appear in snapshot_json).
             KilnCapacityInfo info{};
             info.size = sizeof info;
             const KilnResult gr = lim.engine->get_room(KilnStr{"ui.difficulty.steps", 19},
                                                        KILN_CAPACITY_NO_WORLD_KIND, &info);
-            check(gr == KILN_OK && info.readiness == KILN_CAPACITY_NOT_READY && info.capacity == tc.want_cap,
-                  "peak-only ui.difficulty.steps reports NotReady with backed capacity");
+            const std::string snap = lim.engine->snapshot_json();
+            check(gr == KILN_OK && info.readiness == KILN_CAPACITY_NOT_READY && info.capacity == 0 &&
+                      (info.flags & KILN_CAPACITY_EXPANDED) != 0 &&
+                      snap.find("\"effectiveCapacity\":" + std::to_string(tc.want_cap)) != std::string::npos &&
+                      snap.find("\"peakUsed\":" + std::to_string(tc.n)) != std::string::npos,
+                  "peak-only ui.difficulty.steps reports NotReady with backed capacity in snapshot");
             check(release_idle_slab(ctrl.slab()) && back.live.empty(),
                   "releasing idle slab frees all 4 blocks cleanly");
         }
@@ -813,12 +818,50 @@ void test_boot_bridge_preview_expand_and_replay() {
         }
         check(ok_verified == 27 && dur_refused && wr_ok && fade_ok,
               "all 27 verified sliders + worldRefreshTime(32) + intro.logoFade wrote; durability(33) refused");
-        // Verify dayTime readback from mutated FbUiBundle copy.
+        // Verify enemyDamage (index 7 in kVerifiedFields -> lengths[7] == 256) readback from mutated FbUiBundle copy.
         nlohmann::json got;
         std::string why;
         check(model::bytes_member(copy.data(), copy.size(), type, "difficultySettings.settingValues.enemyDamage.steps", &got, &why) &&
-                  got.size() == lengths[8 % 10],
+                  got.size() == lengths[7 % 10],
               "mutated FbUiBundle reads back exact expanded step list");
+
+        // Equal-length > 32 replacement check (before resize split): replacing a 256-step list with a different
+        // 256-step list still checks max_items and writes in place when backed, and refuses when unqualified!
+        {
+            stage::BootResource rb_eq;
+            rb_eq.key = key, rb_eq.type = type, rb_eq.side = "client";
+            rb_eq.fields.push_back({FieldRef{"difficultyUi", "game:difficulty_ui", "enemyDamage"}, &diff_reg,
+                                    &diff_reg.rows.at("enemyDamage"), diff_rs.fields.at("enemyDamage"),
+                                    {replace_row("eq-mod", float_list(256, 0.5f, 0.01f))}});
+            std::vector<uint8_t> eq_ok = copy;
+            std::vector<stage::BootOutcome> eq_out;
+            std::vector<std::string> eq_notes;
+            (void)boothook::write(key, type, &eq_ok, rb_eq, &eq_out, &eq_notes);
+            nlohmann::json eq_got;
+            check(eq_out.size() == 1 && eq_out[0].ok &&
+                      model::bytes_member(eq_ok.data(), eq_ok.size(), type, "difficultySettings.settingValues.enemyDamage.steps", &eq_got, &why) &&
+                      eq_got.size() == 256 && std::fabs(eq_got[0].get<double>() - 0.5) < 1e-5,
+                  "equal-length >32 replacement succeeds when backed");
+            // Empty (0-step) replace is ALWAYS refused (minItems 1).
+            stage::BootResource rb0;
+            rb0.key = key, rb0.type = type, rb0.side = "client";
+            rb0.fields.push_back({FieldRef{"difficultyUi", "game:difficulty_ui", "enemyDamage"}, &diff_reg,
+                                  &diff_reg.rows.at("enemyDamage"), diff_rs.fields.at("enemyDamage"),
+                                  {replace_row("empty-mod", float_list(0))}});
+            std::vector<uint8_t> eq0 = copy;
+            std::vector<stage::BootOutcome> out0;
+            std::vector<std::string> notes0;
+            (void)boothook::write(key, type, &eq0, rb0, &out0, &notes0);
+            check(out0.size() == 1 && !out0[0].ok && eq0 == copy, "0-step replace is refused without modifying blob");
+            // Without expansion armed, equal-length 256-step replace is refused before touching bytes!
+            set_runtime(false, {});
+            std::vector<uint8_t> eq_no = copy;
+            std::vector<stage::BootOutcome> no_out;
+            std::vector<std::string> no_notes;
+            (void)boothook::write(key, type, &eq_no, rb_eq, &no_out, &no_notes);
+            check(no_out.size() == 1 && !no_out[0].ok && eq_no == copy,
+                  "equal-length >32 replacement is refused when expansion is not armed");
+        }
 
         set_runtime(false, {});
         check(release_idle_slab(ctrl.slab()) && back.live.empty(), "cleanup full pack slab");

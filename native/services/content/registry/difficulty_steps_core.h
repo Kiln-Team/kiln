@@ -23,7 +23,7 @@ namespace kc::registry::difficulty_steps {
 
 inline constexpr uint64_t kStockSteps = 32;
 inline constexpr uint64_t kMaxSteps = 4096;  // matches ir.h kMaxListValues and limits.def row 39 max_value
-inline constexpr uint64_t kStepStride = 4;   // sizeof(float)
+inline constexpr uint64_t kStepStride = 4;   // kiln-game-value: not a game value: sizeof(float), C++ IEEE-754 float element width
 inline constexpr size_t kBlockCount = 4;     // 4 concurrent allocations during 59 -> 217 focus replacement
 inline constexpr size_t kBlockAlign = 16;    // native Resize alignment argument (r8d = 0x10)
 inline constexpr size_t kVtableSlots = 8;
@@ -45,7 +45,7 @@ struct Layout {
         // Header: {data +0, count +8, cap +0x10, grow +0x18, alloc +0x20, inline float[32] +0x28}
         // kiln-game-value: sigdb ui/diffarr.* (verified per build against all 7 clients)
         if (cfg_steps < 0x40 || cfg_steps > 0x200 || (cfg_steps % 8) != 0) return false;
-        if (cap != 0x10 || alloc != cap + 0x10 || buf != alloc + 8) return false;
+        if (cap != 0x10 || alloc != cap + 0x10 || buf != alloc + 8) return false;  // kiln-game-value: sigdb ui/diffarr.{cap,alloc,buf} cross-check
         if (room != static_cast<int64_t>(kStockSteps) || room8 != room) return false;
         const auto word = static_cast<int64_t>(sizeof(void*));
         const auto end = static_cast<int64_t>(kVtableSlots) * word;
