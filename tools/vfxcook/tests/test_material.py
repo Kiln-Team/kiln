@@ -506,6 +506,33 @@ class Fields(Base):
         self.assertEqual(got[checks.EMISSIVE], "BC7_srgb_block")
         self.assertEqual([i["dataOffset"] for i in decoded(c, "m", "x")["images"]][0], checks.EMISSIVE)
 
+    def test_streamed_texture_shapes(self):
+        c = cook(MatMod(self.tmp, "m", {
+            "flat": {"emissive": "#ffffff"},
+            "large": {"albedo": "large.png"},
+            "params": {"params": "mask.png", "reflectance": "params"},
+        }, files={"large.png": png(1024, 1024), "mask.png": checker(64, 64)}), tmp=self.tmp)
+
+        def shapes(name):
+            v = decoded(c, "m", name)
+            self.assertEqual(checks.check_material(guid_of("m", name), v, strict=True), [])
+            out = {}
+            for image in v["images"]:
+                t = image["texture"]
+                out[image["dataOffset"]] = (t["width"], t["height"], t["format"], t["levelCount"])
+            return out
+
+        # Each format is a distinct renderer row, even for the same size and mip count.
+        self.assertEqual(shapes("flat"), {
+            checks.ALBEDO: (16, 16, "BC7_srgb_block", 5),
+            checks.NORMAL: (16, 16, "BC5_unorm_block", 5),
+            checks.PARAMS: (16, 16, "BC1_RGB_unorm_block", 5),
+            checks.EMISSIVE: (16, 16, "BC7_srgb_block", 5),
+        })
+        # Preserve authored dimensions and the whole chain down to the single 1x1 level.
+        self.assertEqual(shapes("large")[checks.ALBEDO], (1024, 1024, "BC7_srgb_block", 11))
+        self.assertEqual(shapes("params")[checks.PARAMS], (64, 64, "BC7_unorm_block", 7))
+
     def test_a_flat_normal_is_flat(self):
         c = cook(MatMod(self.tmp, "m", {"x": {}}), tmp=self.tmp)
         t = next(i["texture"] for i in decoded(c, "m", "x")["images"] if i["dataOffset"] == checks.NORMAL)
@@ -1315,16 +1342,19 @@ class WithTheGame(Base):
         four = lambda c: [c[k] for k in ("x", "y", "z", "w")] if isinstance(c, dict) else list(c)
         self.assertEqual((four(block["color0"]), four(block["color1"])), ([0.5] * 4, [0.75] * 4))
 
-    def test_the_budget_counts_match_this_build(self):
-        # Distinct textures of the 8 types the renderer lists at boot. GameCounts holds this: it can't be read at boot without decompressing resources.
-        seen = set()
+    def streamed_shapes(self, archive):
+        # The eight types RenderInit lists. Track conflicting references separately, since archive
+        # order need not agree with the client's sorted registration order.
+        seen = {}
 
         def walk(v):
             if isinstance(v, dict):
                 if "mipTailContent" in v and "content" in v:
                     h = v["content"]["hash"]
                     if h["size"]:
-                        seen.add((h["size"], h["hash0"], h["hash1"], h["hash2"]))
+                        key = (h["size"], h["hash0"], h["hash1"], h["hash2"])
+                        shape = (v["width"], v["height"], v["format"], v["levelCount"])
+                        seen.setdefault(key, set()).add(shape if v["levelCount"] > len(v["mipChainContentRanges"]) else None)
                     return
                 for x in v.values():
                     walk(x)
@@ -1334,8 +1364,23 @@ class WithTheGame(Base):
         for name in ("BuildingMaterialBlendingResource", "CardClusterResource", "RenderDecal", "DetailScatterResource", "GiVoxelBuildingMaterialResource", "RenderMaterialResource",
                      "SimpleWorldMaterialResource", "WorldMaterialBlending2Resource"):
             ty = self.types.get("keen::" + name)
-            for k in self.kfc.resources_of_type(ty["hash"]):
-                walk(self.dec.decode(ty["hash"], self.kfc.read(k)))
+            for k in archive.resources_of_type(ty["hash"]):
+                walk(self.dec.decode(ty["hash"], archive.read(k)))
+        return seen
+
+    def test_clean_streamed_texture_shapes(self):
+        seen = self.streamed_shapes(self.own)
+        certain = {s for refs in seen.values() if len(refs) == 1 for s in refs if s}
+        possible = {s for refs in seen.values() for s in refs if s}
+        print(f"Stock streamed shapes {len(certain)}..{len(possible)} for {len(seen)} content hashes")
+        for fmt in sorted({s[2] for s in possible}):
+            print(fmt, " ".join(f"{w}x{h}/{n}" + ("" if (w, h, f, n) in certain else "?")
+                               for w, h, f, n in sorted(possible) if f == fmt))
+        self.assertTrue(certain)
+        self.assertLessEqual(len(certain), 128)
+
+    def test_the_budget_counts_match_this_build(self):
+        seen = self.streamed_shapes(self.kfc)
         b = json.loads(run("budget", "--kfc", GAME / "enshrouded.kfc").stdout)
         self.assertEqual(b["streamedTextures"]["game"], len(seen))
         pbr = sum(1 for k in self.keys if self.kfc.read(k)[0] == 1)

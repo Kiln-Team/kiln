@@ -134,6 +134,16 @@ bool game_key_of(uintptr_t S, uint32_t handle, Key* out);
 bool install_resource_hooks(std::string* why);
 bool install_content_hooks(std::string* why);
 bool install_ui_hooks(std::string* why);
+void install_stream_shapes();
+// A boot-only snapshot for the streamed-texture census. Content blobs identify each mod
+// even when a service packed several mods' images into one building or terrain table.
+struct ShapeSources {
+    std::unordered_map<HashK, std::string, HashKHash> blobs;
+    struct Span { size_t bytes; std::string mod; };
+    std::map<uintptr_t, Span> resources;
+};
+void KILN_CALL store_texture_source(KilnStr mod, const KilnContentHash* hash);
+ShapeSources store_shape_sources();
 bool verify_content_map(std::string* why);  // the game's map reads the way hooks.cpp assumes
 bool ioring_gate_on();  // the game's I/O ring lookups are refused, so it reads through the queue Kiln serves (ioring_gate.h)
 // The start's I/O ring decision (assets.cpp, ioring_gate.h), made once at the first call (the game making its async IO):

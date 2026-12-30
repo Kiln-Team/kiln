@@ -27,6 +27,7 @@
 
 #include "../../core/src/gate_schema.g.h"
 #include "../../core/src/services/client_gate.h"
+#include "../assets/kiln_assets_internal.h"
 #include "cook/surfacecook.h"
 #include "kiln_api.h"
 #include "services/kiln_assets.h"
@@ -295,6 +296,9 @@ void KILN_CALL write_tables(const KilnWorldTablesApi* wt, void*) {
             for (const KilnAssetKey* k : put) g_assets->resource_remove(g_self, k);
             for (const KilnContentHash& h : served) g_assets->blob_remove(g_self, &h);
         };
+        const auto* account = static_cast<const KilnAssetsInternalApi*>(
+            g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
+        const bool by_mod = account && account->header.size >= offsetof(KilnAssetsInternalApi, texture_source) + sizeof(void*) && account->texture_source;
         for (const ServedBlob& blob : w.blobs) {
             KilnContentHash h{blob.hash.size, blob.hash.h0, blob.hash.h1, blob.hash.h2};
             Bytes back(blob.data.size());
@@ -305,6 +309,7 @@ void KILN_CALL write_tables(const KilnWorldTablesApi* wt, void*) {
                 go_off("kiln.assets didn't serve the blob of " + blob.what);
                 return;
             }
+            if (by_mod && !blob.mod.empty()) account->texture_source(KilnStr{blob.mod.data(), blob.mod.size()}, &h);
             served.push_back(h);
         }
         const Bytes nb = write_blending(w.blend), ng = write_gi(w.gi), np = write_params(w.params);

@@ -104,9 +104,9 @@
     }
   },
   "declared": {
-    "symbols": 3697,
-    "constants": 3520,
-    "features": 689
+    "symbols": 3718,
+    "constants": 3528,
+    "features": 691
   },
   "features": {
     "abilities.attributes": true,
@@ -120,6 +120,8 @@
     "assets.content": true,
     "assets.resource_room": true,
     "assets.resources": true,
+    "assets.stream_shape_count": true,
+    "assets.stream_shapes": true,
     "assets.ui_icons": true,
     "audio.game_sounds": true,
     "audio.mixer": true,
@@ -855,6 +857,18 @@
     "assets/ResourceKeyOf": "0x10a73f0",
     "assets/ResourceRelease": "0x10ac430",
     "assets/ResourcesByType": "0x10a9dc0",
+    "assets/ShapeReadCurrent": "0x18e885",
+    "assets/ShapeReadLevel": "0x18ed52",
+    "assets/ShapeReadLower": "0x18f137",
+    "assets/ShapeReadNext": "0x18f06a",
+    "assets/ShapeReadPending": "0x18eeb2",
+    "assets/ShapeReadQueue": "0x18ea98",
+    "assets/ShapeReadRequest": "0x18f9c0",
+    "assets/ShapeReadRetry": "0x18fa6a",
+    "assets/ShapeReadUpper": "0x18f1e5",
+    "assets/ShapeRowAllocation": "0x18e180",
+    "assets/StreamShapeAdd": "0x18d880",
+    "assets/StreamTextureList": "0xc10e7",
     "assets/UiTextureAlloc": "0xa49200",
     "assets/UiTexturePopulate": "0xa5d040",
     "attach/SlotAttachmentCompute": "0x3254f0",
@@ -3185,6 +3199,14 @@
     "anim/transition.stride": "0x28",
     "assets/init.area": "0x8",
     "assets/init.kfc": "0x20",
+    "assets/shape.bits": "0x28",
+    "assets/shape.count": "0x74",
+    "assets/shape.header": "0x78",
+    "assets/shape.page": "0x80",
+    "assets/shape.rows": "0x10",
+    "assets/shape.slots": "0x4000",
+    "assets/shape.stride": "0xb0",
+    "assets/stream.ranges": "0x4c",
     "assets/svc.by_key": "0x7d8",
     "assets/svc.by_type": "0x7d0",
     "assets/svc.data": "0x7e8",
@@ -15007,6 +15029,48 @@
       },
       "features": {
         "visuals.strands_figure": "static"
+      }
+    },
+    "stream-shapes": {
+      "level": "static",
+      "date": "2026-12-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@assets/StreamShape.header": "static",
+        "@assets/StreamShape.padding": "static",
+        "@assets/StreamShape.page": "static",
+        "@assets/StreamShape.slots": "static",
+        "@assets/StreamShapeAdd.bits": "static",
+        "@assets/StreamShapeAdd.caller": "static",
+        "@assets/StreamShapeAdd.map": "static",
+        "@assets/StreamShapeAdd.row": "static",
+        "@assets/StreamTexture.tail": "static",
+        "assets/ShapeReadCurrent": "static",
+        "assets/ShapeReadLevel": "static",
+        "assets/ShapeReadLower": "static",
+        "assets/ShapeReadNext": "static",
+        "assets/ShapeReadPending": "static",
+        "assets/ShapeReadQueue": "static",
+        "assets/ShapeReadRequest": "static",
+        "assets/ShapeReadRetry": "static",
+        "assets/ShapeReadUpper": "static",
+        "assets/ShapeRowAllocation": "static",
+        "assets/StreamShapeAdd": "static",
+        "assets/StreamTextureList": "static"
+      },
+      "constants": {
+        "assets/shape.bits": "static",
+        "assets/shape.count": "static",
+        "assets/shape.header": "static",
+        "assets/shape.page": "static",
+        "assets/shape.rows": "static",
+        "assets/shape.slots": "static",
+        "assets/shape.stride": "static",
+        "assets/stream.ranges": "static"
+      },
+      "features": {
+        "assets.stream_shape_count": "static",
+        "assets.stream_shapes": "static"
       }
     },
     "survivors": {

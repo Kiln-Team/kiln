@@ -1432,7 +1432,8 @@ void KILN_CALL t_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, 
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
                                               &t_memory, &t_model_mods, &t_blob_for, &t_resource_late, &t_resource_block,
-                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink, &store_on_windy_model};
+                                              &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink,
+                                              &store_on_windy_model, &store_texture_source};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }
@@ -1919,6 +1920,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         // still publish the table so managed code sees "unavailable" cleanly via each op's checks
     } else {
         std::string why;
+        if (g_client) install_stream_shapes();
         if (install_resource_hooks(&why)) {
             LOGI("assets: resource service hooked");
             if (install_content_hooks(&why))
