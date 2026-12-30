@@ -85,10 +85,12 @@ template<size_t N> void run() {
     auto lookup = [&](bool cancelled, uint32_t wanted) {
         PoolSpan span{ids.data(), ids.size()};
         Call c(&span);
-        c.frame.rax = uintptr_t(&span);
+        PoolSpan other{ids.data(), ids.size()};
+        c.frame.rax = uintptr_t(cancelled ? &other : &span);
         if (cancelled) c.call.flags |= KILN_GF_CALL_CANCELLED;
         gf::build::materialPoolLookup::AfterEvent ev(&c.call);
         on_lookup_after(ev);
+        assert(other.count == ids.size());
         assert(span.count <= N && span.count > 0);
         assert(std::find(span.data, span.data + span.count, wanted) != span.data + span.count);
     };
@@ -182,7 +184,11 @@ template<size_t N> void run() {
     assert(preview.count == 2*N);
 
     // The game reuses its HUD allocation in a second world.
+    pick(ids.back());
+    lookup(false, ids.back());
     ++generation;
+    lookup(false, ids.front());
+    assert(g_pager.group(3).backing.empty() && !g_pager.group(3).remembered_item);
     wall.h.count = 0;
     wall.valid = 0;
     enter(full, 0);

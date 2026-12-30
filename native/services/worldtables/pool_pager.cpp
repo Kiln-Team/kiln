@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 #include "game_functions/build.g.h"
@@ -210,9 +211,28 @@ bool write_slice(uint8_t* group, const GroupHeader& h, const SelectorRow* rows, 
            safe_write(&reinterpret_cast<GroupHeader*>(group)->count, uint64_t(count));
 }
 
+// A new hosted world can fill caches before the first selector pass. Sample
+// the client service before taking g_mu, including for a pre-gather pick.
+std::optional<uint32_t> world_generation() noexcept {
+    KilnClientState state{};
+    state.size = sizeof state;
+    if (!g_client || g_client->state(&state) != KILN_OK) return {};
+    return state.generation;
+}
+
+void reset_world_locked(std::optional<uint32_t> generation) {
+    if (!generation || *generation == g_generation) return;
+    g_generation = *generation;
+    g_pager.reset_selection();
+    g_current.reset_selection();
+    g_bases = {};
+}
+
 void on_lookup_after(gf::build::materialPoolLookup::AfterEvent& ev) {
     if (!g_armed.load(std::memory_order_acquire) || ev.unwinding()) return;
-    auto* span = static_cast<PoolSpan*>(ev.result() ? ev.result() : ev.out);
+    // MaterialPoolCacheFill ignores RAX and reads the span at its own out
+    // argument. This is still the caller's buffer if an override returns another.
+    auto* span = static_cast<PoolSpan*>(ev.out);
     PoolSpan raw{};
     if (!span || !safe_read(raw, span)) return;
     const auto width = g_native_width.load(std::memory_order_relaxed);
@@ -231,9 +251,11 @@ void on_lookup_after(gf::build::materialPoolLookup::AfterEvent& ev) {
         log_fault_once("MaterialPoolLookup_read");
         return;
     }
+    const auto generation = world_generation();
     PoolSpan bounded{t_lookup_slice.data(), 0};
     {
         std::lock_guard lock(g_mu);
+        reset_world_locked(generation);
         if (!g_pager.slice_for_pool_lookup(t_lookup_copy.data(), raw.count, t_lookup_slice.data(), width,
                                            &bounded.count)) return;
     }
@@ -248,18 +270,11 @@ void on_selector_body(const gf::tools::materialSelector::tap_body::Event& ev) {
     auto& f = slot->work.frame;
     uint8_t active{};
     if (!safe_read(active, reinterpret_cast<uint8_t*>(base) + g_group_active_off)) return;
-    KilnClientState state{};
-    state.size = sizeof state;
-    bool have_world = g_client && g_client->state(&state) == KILN_OK;
+    const auto generation = world_generation();
     bool failed = false;
     try {
         std::lock_guard lock(g_mu);
-        if (have_world && state.generation != g_generation) {
-            g_generation = state.generation;
-            g_pager.reset_selection();
-            g_current.reset_selection();
-            g_bases = {};
-        }
+        reset_world_locked(generation);
         auto& pager = f.current_only ? g_current : g_pager;
         auto& prior = g_bases[f.current_only];
         if (prior && prior != base) pager.reset_selection();
@@ -316,7 +331,7 @@ void on_row_add_before(gf::build::clientMaterialRowAdd::BeforeEvent& ev) {
     if (paged && ev.caller() && !ev.poolRow) {
         // Two pools may name the same item. The native inventory and chest
         // loops revisit it with the same source. Distinct slots still add.
-        const Source source{ev.caller(), g, item, ev.containerKey, ev.slot};
+        const Source source{ev.caller(), g, item, ev.containerKey, static_cast<uint8_t>(ev.slot)};
         auto& seen = slot->work.sources;
         if (std::find(seen.begin(), seen.end(), source) != seen.end()) { ev.cancel(); return; }
         try { seen.push_back(source); } catch (...) { log_fault_once("MaterialRowAdd"); }
@@ -397,7 +412,10 @@ void on_cycle_before(gf::ui::ammoCycle::BeforeEvent& ev) {
 
 void on_pick_observe(const gf::ui::ammoPick::Event& ev) {
     if (!g_armed.load(std::memory_order_acquire) || ev.cancelled() || !ev.groups || !ev.item) return;
+    if (ev.category < kFirstMaterialGroup || ev.category > kLastMaterialGroup) return;
+    const auto generation = world_generation();
     std::lock_guard lock(g_mu);
+    reset_world_locked(generation);
     const auto base = reinterpret_cast<uintptr_t>(ev.groups);
     const uint32_t g = ev.category;
     if (!g_pager.is_group_paged(g) || (g_bases[0] && base != g_bases[0])) return;
