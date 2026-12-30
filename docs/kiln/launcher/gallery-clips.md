@@ -6,8 +6,11 @@ What the player chose stays. With reduced motion, without a graphics card or whi
 a clip waits for Play. The thumbnail, card and banner are still images. If the system webview cannot decode VP8,
 use **Open clip in browser**.
 
-On Linux the AppImage carries the GStreamer plugins that decode the clips (`tools/launcher/appimage-media.sh`).
-The deb and rpm use the system's: `gstreamer1.0-plugins-good`, on Fedora `gstreamer1-plugins-good`.
+On Linux the AppImage carries the GStreamer plugins that decode the clips (`tools/launcher/appimage-media.sh`; a release
+checks they are inside), and gives GStreamer a plugin list of its own (`launcher/src-tauri/src/media.rs`).
+The deb and rpm use the system's: `gstreamer1.0-plugins-good`, on Fedora `gstreamer1-plugins-good`. Without them a
+page with any `<video>` or `<audio>` stops answering in WebKitGTK, so the launcher asks `canPlayType` first and shows
+the still with **Open clip in browser**.
 
 Creators upload animated GIFs, VP8 or VP9 WebM and H.264 MP4 under **Pictures** on kiln.nexus.
 Use **Page text** to insert a processed item at the cursor, preview it and save. The site strips audio.

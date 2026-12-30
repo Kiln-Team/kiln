@@ -61,7 +61,18 @@ check_appimage() { # [AppImage folder-name distribution]: default the direct bui
   code=$?
   set -e
   kill "$xvfb" 2>/dev/null || true
-  ck_report "$ck/$name/selftest.json" "$dist" "$version" && ((code == 0))
+  ck_report "$ck/$name/selftest.json" "$dist" "$version" && ((code == 0)) && ck_media "$app" "$ck/$name"
+}
+
+ck_media() { # AppImage FOLDER: it carries every GStreamer plugin its page needs for clips (tools/launcher/appimage-media.sh), and libvpx
+  local p
+  source "$here/../launcher/appimage-media.sh"
+  (cd "$2" && rm -rf squashfs-root && "$1" --appimage-extract 'usr/lib/gstreamer-1.0/*' && "$1" --appimage-extract 'usr/lib/libvpx.so*') >/dev/null
+  for p in "${appimage_media_plugins[@]}"; do
+    [[ -f $2/squashfs-root/usr/lib/gstreamer-1.0/libgst$p.so ]] || { echo "the AppImage lacks GStreamer's plugin $p"; return 1; }
+  done
+  compgen -G "$2/squashfs-root/usr/lib/libvpx.so*" >/dev/null || { echo "the AppImage lacks libvpx"; return 1; }
+  rm -rf "$2/squashfs-root"
 }
 
 ck_pfx=wine-pfx

@@ -50,6 +50,9 @@ pub mod render;
 pub mod reveal;
 /// WebKit's process sandbox on Linux: the player's choice, the probe of bwrap (dev.29.18).
 pub mod sandbox;
+/// GStreamer's plugin list inside the AppImage, for the clips of mod pages (Linux).
+#[cfg(target_os = "linux")]
+pub mod media;
 pub mod selftest;
 pub mod snapshot;
 pub mod status_feed;

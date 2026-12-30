@@ -160,6 +160,9 @@ fn main() {
     // the player's message (sandbox.rs, dialog.rs). Then the render watchdog.
     #[cfg(target_os = "linux")]
     kiln_launcher_lib::sandbox::prepare(&args);
+    // GStreamer's plugin list, for the clips of mod pages (media.rs).
+    #[cfg(target_os = "linux")]
+    kiln_launcher_lib::media::prepare();
     #[cfg(target_os = "linux")]
     kiln_launcher_lib::render::watch();
     kiln_launcher_lib::run(program)

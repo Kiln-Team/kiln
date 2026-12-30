@@ -10,6 +10,10 @@ import { clipSrc, pictureSrc, type Picture } from "./api";
 import { Img } from "./Picture";
 import "./gallery-media.css";
 
+/** Asked of an element that never loads anything, before one with a source is made: on a Linux without GStreamer's
+ *  plugins WebKitGTK stops answering at the first <video src>, also one that never plays. */
+const canPlay = () => !!document.createElement("video").canPlayType('video/webm; codecs="vp8"');
+
 export function MediaMark({ item }: { item: Picture }) {
   return clipSrc(item) ? <small className="k-bw-clip-mark" aria-hidden>▶ 0:{String(Math.ceil(item.durationMs! / 1000)).padStart(2, "0")}</small> : null;
 }
@@ -21,12 +25,11 @@ export function GalleryMedia({ item, label, inline, deck }: { item: Picture; lab
   const poster = pictureSrc(item.url);
   const alt = label || item.caption || "";
   const ref = useRef<HTMLVideoElement>(null);
-  const [broken, setBroken] = useState(false);
+  const [broken, setBroken] = useState(() => !!src && !canPlay());
   const [playing, setPlaying] = useState(false);
   useEffect(() => {
     const video = ref.current;
     if (!video || !src) return;
-    if (!video.canPlayType('video/webm; codecs="vp8"')) { setBroken(true); return; }
     let shown = false;
     let choice: boolean | null = null; // the player's own Play or Pause, which counts from then on
     let ours = 0; // play and pause events still to come from update()

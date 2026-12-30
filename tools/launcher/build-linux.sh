@@ -13,13 +13,15 @@
 #   options, again (a release: the AppImage once more when its notices are complete). The files a package ships beside
 #   the program are not part of the program, so other notices need no new one.
 # Output: $KILN_OUT/bundles/linux/ (KILN_OUT defaults to .out/launcher; cargo target $KILN_OUT/cargo).
-# Needs: bun, cargo, the WebKitGTK dev packages; Tauri's AppImage tools (linuxdeploy) are cached in ~/.cache/tauri.
+# Needs: bun, cargo, the WebKitGTK dev packages, GStreamer's base and good plugins (AppImage only: appimage-media.sh);
+# Tauri's AppImage tools (linuxdeploy) are cached in ~/.cache/tauri.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(cd "$here/../.." && pwd)
 export KILN_OUT=${KILN_OUT:-$repo/.out/launcher}
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$KILN_OUT/cargo}
 source "$here/shipped-runtime.sh"
+source "$here/appimage-media.sh"
 bundles=appimage,deb
 profile=()
 runtime=
@@ -73,7 +75,8 @@ kind=release; ((${#profile[@]})) && kind=debug
 rm -rf "$CARGO_TARGET_DIR/$kind/bundle"
 # tauri-build also puts the resources beside the binary: a build without a runtime leaves no earlier one there
 if [[ $runtime == none ]]; then rm -rf "$CARGO_TARGET_DIR/$kind/runtime"; fi
-config="{\"bundle\":{\"resources\":$resources}}"
+media='{}'; if [[ ,$bundles, == *,appimage,* ]]; then media=$(appimage_media_files); fi
+config="{\"bundle\":{\"resources\":$resources,\"linux\":{\"appimage\":{\"files\":$media}}}}"
 if [[ -n $program ]]; then
   # (install puts a new file there: Cargo's own copy of the program is a hard link to that name)
   install -D -m 755 "$program" "$CARGO_TARGET_DIR/$kind/kiln-launcher"
