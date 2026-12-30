@@ -80,22 +80,25 @@ two threshold defaults so the managed client can name a single override that cro
 
 Pictures and client steps do not go one to one. The client world has 60 steps a second. Above that rate the game
 poses the creature in pictures without a step as well, and Kiln's client Post does not run in them. Below it several
-steps can pass between two pictures. So the step number is the creature's own: it advances with each new value of the
-graph's update counter or clock (at least 1 ms on), in whichever phase sees it first. Client steps only date the published landings and retire
-unused tracks. Instance identity is an opaque equality token. The join also checks entity, registration generation,
+ticks can pass in one Post. The creature's step advances when the graph's update counter changes, the clock moves
+back or it advances by at least 1 ms, in whichever phase sees it first. Client ticks date the published landings
+and bound the lifetime of cached ground and unused tracks. The instance and entity record each have an opaque
+equality token. The join also checks entity, registration generation,
 graph, rig, step, update counter and graph time. A second instance of the same entity (a portrait) gets no plan while
 the first one is drawn. The same pose asked for twice gets the same turns, without a second step.
 No borrowed address survives the callback. One reserved track has one writer. The registry lock covers
 reservation, publication, retirement and the guarded writes. It is released before queries and solver work.
 A retiring owner or world invalidates even a job currently in a cast. Its track stays reserved until that job
-returns. On client Post publish the last completed picture since the Post before. One native read copies every landing
-and per-leg fade weight under the same lock. Steps without a picture keep the published landings for 15 steps (0.25 s,
-as long as a plan can go on), then the count is zero. A hidden or unchanged graph can skip the slot callback.
+returns. Client Post checks the entity record and template again before publishing or retaining a snapshot.
+One native read copies every landing and per-leg fade weight under the same lock. A snapshot lasts 15 ticks
+(0.25 s) including its publication tick. Then its count is zero and the next picture starts with fresh ground
+even if the hidden graph's clock stopped. Post uses the game's clock delta and dates new poses at the end of that interval.
 
-A picture for which the graph's clock did not move keeps the committed turns, and the next step measures from the last
-plan: never a dt of zero, no time counted twice. A picture for which the game asked for no ground, while the solver
-runs, is planned in pass 1 over the ground known from the last 50 ms. New rays go out at most every 12 ms of graph
-time. The pictures in between take the surfaces that look hit, within 0.25 m, and cast a ray only for a new place.
+A picture with an unchanged graph clock can repeat active turns while the solver remains enabled in the same
+state and at the same strength. The next step measures from the last plan. A picture without a ground worker
+can use pass 1 to plan over ground sampled within 50 ms of graph time and three client ticks. The worker
+refreshes its cache after 12 ms or a gap of more than one tick. Between refreshes it can project a surface
+within 0.25 m. A miss applies only to the tested segment. New places and unknown results can require extra rays.
 
 ## Planning and continuity
 
@@ -149,6 +152,7 @@ For N joints and padded stride S, two mixed reads, one final pose and two parent
 100 × N + 48 × S bytes from game memory. At 110 joints that is 16,376 bytes, at 186 it is 27,624.
 Add three guarded template lookups, two chain checks, a node lookup, transforms and inputs, the private
 working copies, two range checks per leg and up to 16 bytes written per registered joint. There are at most
-eight extra ray calls per update and at most 84 updates with rays a second. The first planned registration reserves roughly 8.8 MiB for 128 reusable
+eight extra ray calls per update. Each tracked creature also needs one guarded record and template lookup per
+client Post. The first planned registration reserves roughly 8.8 MiB for 128 reusable
 tracks with both pose buffers, two plans and saved rotations. Templates cost about 9 KiB each. No frame
 allocation in the adapter. The estimates count work, with no measurement of frame time or visibility cutoffs.

@@ -227,10 +227,10 @@ struct Creature {
         put(stack + 0x30, uint64_t{1});
         put(stack + 0x38, uint64_t{4});
     }
-    void begin() {
+    void begin(int64_t ns = -1) {
         before_sample = calls;
         pose = untouched;
-        put(inst + 0x1b8, int64_t{1000000000} + counter*int64_t{16666667});
+        put(inst + 0x1b8, ns < 0 ? int64_t{1000000000} + counter*int64_t{16666667} : ns);
         put(inst + 0x420, counter);
         put(node + 4, counter++);
         attach();
@@ -358,6 +358,34 @@ void adapter() {
         assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Miss);
         probe.reply = {{}, {}, {}, 0, 0, 0};
         assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Unknown);
+
+        // A short miss doesn't prove a longer ray empty. A moving platform is measured again at 12 ms.
+        Looks cache{};
+        q.looks = &cache;
+        cache.begin(0, 1);
+        probe.reply.updated = 1;
+        assert(Query::ground(&q, 0, 2, 0, 1).status == GroundStatus::Miss);
+        cache.end();
+        cache.begin(4000000, 1);
+        probe.reply = {{}, {0, 0.25f, 0}, {0, 1, 0}, 1, 1, 0};
+        assert(Query::ground(&q, 0, 2, 0, 3).y == 0.25f);
+        cache.end();
+        cache.begin(8000000, 1);
+        probe.reply.point.y = 0.5f;
+        assert(Query::ground(&q, 0, 2, 0, 3).y == 0.25f);
+        probe.reply.point.x = 0.3f;  // a turn moves the foot outside the known patch
+        assert(Query::ground(&q, 0.3, 2, 0, 3).y == 0.5f);
+        cache.end();
+        cache.begin(12000000, 1);
+        probe.reply.point.x = 0;
+        assert(Query::ground(&q, 0, 2, 0, 3).y == 0.5f);
+        cache.end();
+        // An invalid result rejected by the planner must not reappear in the next, longer search.
+        cache.begin(24000000, 2);
+        Query::ground(&q, 0, 2, 0, 1);
+        cache.end();
+        GroundSample hit;
+        assert(!cache.find(0, 2, 0, 3, hit));
     }
     tuning_rows();
     assert(install() == KILN_OK && install(52) == KILN_ERR_INVALID_ARGUMENT);
@@ -649,7 +677,12 @@ Run play(Walker& w, double seconds, const Game& game, Pattern pattern) {
         const bool step = due > steps || !i;
         const int64_t now = std::llround(at * 1.e9);
         const bool ours = w.picture(game.clock ? now : due * 16666667, now, game.count || step, game.worker || step);
-        for (; steps < due; ++steps) post(nullptr, nullptr);
+        if (steps < due) {
+            KilnTickInfo ticks{};
+            ticks.clock_delta = static_cast<uint32_t>(due - steps);
+            post(&ticks, nullptr);
+            steps = due;
+        }
         if (at < 0.5) continue;  // the fade in
         run.shown.push_back({w.body_ns, w.joint(1), w.joint(2)});
         run.bare += !ours;
@@ -662,6 +695,114 @@ Run play(Walker& w, double seconds, const Game& game, Pattern pattern) {
     run.rays = w.calls - before;
     return run;
 }
+void interruptions() {
+    KilnWorldEvent reset{};
+    reset.kind = KILN_WORLD_CLIENT;
+    world_event(&reset, nullptr);
+    Creature a(42);
+    Target target{};
+    uint32_t count;
+    auto read = [&] { return get(a.entity, &target, 1, &count) == KILN_OK; };
+    auto picture = [&](int64_t ns) {
+        a.begin(ns);
+        a.observe();
+        const bool changed = a.finish_pose();
+        post(nullptr, nullptr);
+        return changed;
+    };
+    constexpr int64_t start = 2000000000;
+    assert(picture(start) && read() && target.state == 1);
+    const float first = target.blend;
+    // A client at 30 pictures a second sends one Post for two ticks.
+    KilnTickInfo ticks{};
+    ticks.clock_delta = 2;
+    for (int i = 0; i < 7; ++i) post(&ticks, nullptr);
+    assert(read());
+    post(&ticks, nullptr);
+    assert(!read());
+    // The creature was hidden for one second. Its graph clock and counter slept too.
+    for (int i = 8; i < 30; ++i) post(&ticks, nullptr);
+    --a.counter;
+    const int before = a.calls;
+    assert(picture(start) && a.calls > before && read() && target.blend == first);
+    // A stopped counter must not lock out fresh samples after a clock rewind.
+    --a.counter;
+    picture(1000000000);
+    --a.counter;
+    assert(picture(1016666667) && read() && target.state == 1);
+    // The same moment drawn with the node disabled must not reapply an active plan.
+    a.node[0x54] = 0;
+    assert(!picture(1016666667) && read() && !target.state);
+    a.node[0x54] = 1;
+
+    // A wrapping update number goes forward. A clock near its upper bound still has a valid difference.
+    a.counter = UINT32_MAX;
+    assert(picture(INT64_MAX - 20000000) && read() && target.blend == first);
+    assert(picture(INT64_MAX - 1) && read() && target.blend > first);
+    assert(!picture(INT64_MAX));
+    // With no ray worker, a sleeping clock cannot keep the old platform fresh.
+    assert(picture(start));
+    for (int i = 0; i < 3; ++i) post(nullptr, nullptr);
+    a.begin(start + 4000000);
+    assert(a.finish_pose());
+    post(nullptr, nullptr);
+    assert(read() && !target.state);
+
+    world_event(&reset, nullptr);
+    assert(picture(start));
+    // Warp away and back inside 12 ms. The old surface must not survive either warp.
+    put(a.inst + 0x3d8, int64_t{2} << 32);
+    assert(picture(start + 4000000) && read() && target.point.x == 2 && target.blend == first);
+    put(a.inst + 0x3d8, int64_t{0});
+    const int away = a.calls;
+    assert(picture(start + 8000000) && a.calls > away && read() && target.blend == first);
+
+    // Once a second instance takes over, its first Post is still ahead. It must not expose the other pose.
+    post(nullptr, nullptr);
+    post(nullptr, nullptr);
+    Creature successor(42);
+    successor.begin(start);
+    assert(!read());
+    successor.observe();
+    assert(successor.finish_pose());
+    post(nullptr, nullptr);
+    assert(read() && target.blend == first);
+
+    // A new occupant of this number can have the same template and no pose yet.
+    Record replacement{{}, 42, &guid};
+    const auto old = world_map.values[0];
+    world_map.values[0] = address(&replacement);
+    post(nullptr, nullptr);
+    assert(!read());
+    assert(picture(start + 12000000) && read() && target.blend == first);
+    replacement.guid = &other;
+    post(nullptr, nullptr);
+    assert(!read());
+    world_map.values[0] = old;
+
+    // Another pose cannot take a busy track. A world change can retire it and accept a new job for that number
+    // while the first cast is still running. Its return must not replace the new world's snapshot.
+    a.begin(start);
+    Creature other_view(42);
+    put(other_view.inst + 0x3d8, int64_t{7} << 32);
+    sample({a.frame, a.inst, a.def, 0, 1, 0}, [](void* raw, const Ray& ray, Hit& hit) {
+        auto& next = *static_cast<Creature*>(raw);
+        std::thread change([&] {
+            next.begin(); next.observe();
+            assert(!next.finish_pose() && !next.calls);
+            KilnWorldEvent stop{};
+            stop.kind = KILN_WORLD_CLIENT;
+            world_event(&stop, nullptr);
+            next.run();
+            post(nullptr, nullptr);
+        });
+        change.join();
+        hit = {ray.foot, {ray.foot.x, 0.25f, ray.foot.z}, {0, 1, 0}, 1, 1, 0};
+        return true;
+    }, &other_view);
+    assert(!a.finish_pose() && read() && target.point.x == 7);
+}
+
 void pictures() {
     constexpr uint64_t rider = 60;
     uint64_t bits = 1;
@@ -672,6 +813,7 @@ void pictures() {
     sample_hook = gf::Subscription{nullptr, 1};
     commit_hook = gf::Subscription{nullptr, 2};
     assert(install(rider) == KILN_OK);
+    interruptions();
     // The straight line to hold every other pattern against.
     auto fine = std::make_unique<Walker>(42);
     const auto line = play(*fine, 6, games[0], [](int) { return 1 / 60.; });
@@ -696,7 +838,7 @@ void pictures() {
             }
             const double rays = run.rays / seconds;
             const bool good = !run.bare && !run.off && !run.unread && run.slowest == 1 && far <= allowed && rays <= 3 * 84;
-            if (!good) std::printf("%s, %s: %d of %zu bare, %d off, %d unread, share %.2f, %.2f deg from 60, %.0f rays/s\n",
+            if (!good) std::fprintf(stderr, "%s, %s: %d of %zu bare, %d off, %d unread, share %.2f, %.2f deg from 60, %.0f rays/s\n",
                                    name.c_str(), game.name, run.bare, run.shown.size(), run.off, run.unread, run.slowest, far, rays);
             failures += !good;
         }
@@ -718,7 +860,7 @@ void pictures() {
         return 1 / (10 + 190 * ((n >> 16) & 1023) / 1023.);
     });
     // At full speed a body goes 0.3 m on in a step. Only the going on counts here: such a leg is far beyond this walk.
-    for (const int rate : {45, 60, 66, 144, 240})
+    for (const int rate : {30, 45, 60, 66, 144, 240})
         check(std::to_string(rate) + " a second at 18 m/s", 3, 180, [rate](int) { return 1. / rate; }, 18);
     assert(!failures);
 
