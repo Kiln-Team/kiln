@@ -907,10 +907,11 @@ int main(int argc, char** argv) {
     scenario("twins in the creator", twins_in_the_creator);
     scenario("another caller", another_caller);
     scenario("change under update", change_under_update);
-    scenario("owners", owners);
     scenario("selection slots", selection_slots);
     scenario("item tinting and hair gradient", item_tinting_and_hair_gradient);
     scenario("reopening previews", reopening_previews_without_a_final_update);
+    // These leave the shared owner revoked and the preview links disabled for the rest of the process.
+    scenario("owners", owners);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);
     kpp::parts_unload();
