@@ -47,12 +47,13 @@ def release_line(version: str) -> str:
 
 
 def is_published(state_dir: Path, version: str) -> bool:
-    """True iff the release ledger marks this version as currently public (not unpublished or undone)."""
+    """True iff the release ledger marks this version as currently public and not being undone."""
     ledger = state_dir / version / "ledger.jsonl"
     if not ledger.is_file():
         return False
     try:
-        return bool(release.State(str(state_dir), version).now()["public"])
+        now = release.State(str(state_dir), version).now()
+        return bool(now["public"]) and not now.get("undoing")
     except Exception:
         return False
 
