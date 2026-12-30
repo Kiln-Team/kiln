@@ -1064,8 +1064,9 @@ void test_ui_recipe_state_and_seen_maps_boundaries_and_both_or_neither() {
             img.mem.at(at) ^= 1;
         }
 
-        // Missing either symbol refuses both with zero writes.
-        for (const char* nm : {"content/UiPlayDataInitRecipeStateSite", "content/UiPlayDataInitRecipeSeenSite"}) {
+        // Missing a site or its constructor refuses the entire pair.
+        for (const char* nm : {"content/UiPlayDataInitRecipeStateSite", "content/UiPlayDataInitRecipeSeenSite",
+                               "content/UiRecipeStateMapCreate", "content/UiRecipeSeenMapCreate"}) {
             const uintptr_t saved = img.syms[nm];
             img.syms.erase(nm);
             TransactionState mtx{};

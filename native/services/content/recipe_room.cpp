@@ -109,46 +109,39 @@ bool check_ui_recipe_map_constants(Code& code, const char** missing) {
 bool collect_ui_recipe_map_sites(Code& code, std::vector<PatchSite>* out, bool* out_foreign_req,
                                  const char** missing) {
     if (out_foreign_req) *out_foreign_req = false;
-    uintptr_t state_site = 0, seen_site = 0;
-    if (!code.symbol("content/UiPlayDataInitRecipeStateSite", &state_site) || !state_site) {
-        if (missing) *missing = "content/UiPlayDataInitRecipeStateSite";
-        return false;
-    }
-    if (!code.symbol("content/UiPlayDataInitRecipeSeenSite", &seen_site) || !seen_site) {
-        if (missing) *missing = "content/UiPlayDataInitRecipeSeenSite";
-        return false;
-    }
-    // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, on all 7 clients
-    if (!matches_bytes(code, state_site, {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0xD0, 0x23, 0x00, 0x00}) ||
-        // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, mov r8d + call
-        !matches_bytes(code, state_site + 13, {0x41, 0xB8}) || !matches_bytes(code, state_site + 19, {0xE8})) {
-        if (missing) *missing = "content/UiPlayDataInitRecipeStateSite instructions";
-        return false;
-    }
-    // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite, on all 7 clients
-    if (!matches_bytes(code, seen_site, {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0x78, 0x23, 0x00, 0x00}) ||
-        // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite, mov r8d + call
-        !matches_bytes(code, seen_site + 13, {0x41, 0xB8}) || !matches_bytes(code, seen_site + 19, {0xE8})) {
-        if (missing) *missing = "content/UiPlayDataInitRecipeSeenSite instructions";
-        return false;
-    }
-    // A loader can redirect the call without changing the request or the growth flag.
-    auto calls = [&](uintptr_t site, const char* name, uintptr_t& ctor) {
+    // A loader can redirect an E8 without changing the request or the growth flag. Verify
+    // both calls against the captured targets and both growth branches before staging a write.
+    auto verify = [&](const char* site_name, const char* ctor_name, uintptr_t& site,
+                      std::initializer_list<uint8_t> prefix, size_t offset, std::initializer_list<uint8_t> branch) {
+        uintptr_t ctor = 0;
         int32_t rel = 0;
-        // kiln-game-value: sigdb UiPlayDataInitRecipeStateSite and RecipeSeenSite rel32, bytes 20..23
-        return code.symbol(name, &ctor) && ctor && code.read_bytes(site + 20, &rel, sizeof rel) &&
-               site + 24 + static_cast<intptr_t>(rel) == ctor;
+        if (!code.symbol(site_name, &site) || !site || !matches_bytes(code, site, prefix) ||
+            // kiln-game-value: sigdb UiPlayDataInitRecipeStateSite and RecipeSeenSite mov r8d, call rel32
+            !matches_bytes(code, site + 13, {0x41, 0xb8}) || !matches_bytes(code, site + 19, {0xe8}) ||
+            // kiln-game-value: sigdb UiPlayDataInitRecipeStateSite and RecipeSeenSite rel32 bytes 20..23
+            !code.read_bytes(site + 20, &rel, sizeof rel)) {
+            if (missing) *missing = site_name;
+            return false;
+        }
+        if (!code.symbol(ctor_name, &ctor) || !ctor || site + 24 + static_cast<intptr_t>(rel) != ctor ||
+            !matches_bytes(code, ctor + offset, branch)) {
+            if (missing) *missing = ctor_name;
+            return false;
+        }
+        return true;
     };
-    uintptr_t state_ctor = 0, seen_ctor = 0;
-    if (!calls(state_site, "content/UiRecipeStateMapCreate", state_ctor) ||
-        !calls(seen_site, "content/UiRecipeSeenMapCreate", seen_ctor) ||
-        // kiln-game-value: sigdb @content/UiRecipeStateMapCreate.grow on all seven clients
-        !matches_bytes(code, state_ctor + 338, {0x45,0x84,0xff,0x74,0x0a,0xd1,0xed,0x89,0x6f,0x50,0x48,0x89,0x37}) ||
-        // kiln-game-value: sigdb @content/UiRecipeSeenMapCreate.grow on all seven clients
-        !matches_bytes(code, seen_ctor + 342, {0x45,0x84,0xff,0x74,0x0c,0x41,0xd1,0xee,0x44,0x89,0x77,0x50,0x48,0x89,0x37})) {
-        if (missing) *missing = "UI recipe map constructors";
+    uintptr_t state_site = 0, seen_site = 0;
+    if (!verify("content/UiPlayDataInitRecipeStateSite", "content/UiRecipeStateMapCreate", state_site,
+                // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite
+                {0x48,0x8b,0x17,0x48,0x8d,0x8f,0xd0,0x23,0x00,0x00}, 338,
+                // kiln-game-value: sigdb @content/UiRecipeStateMapCreate.grow
+                {0x45,0x84,0xff,0x74,0x0a,0xd1,0xed,0x89,0x6f,0x50,0x48,0x89,0x37}) ||
+        !verify("content/UiPlayDataInitRecipeSeenSite", "content/UiRecipeSeenMapCreate", seen_site,
+                // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite
+                {0x48,0x8b,0x17,0x48,0x8d,0x8f,0x78,0x23,0x00,0x00}, 342,
+                // kiln-game-value: sigdb @content/UiRecipeSeenMapCreate.grow
+                {0x45,0x84,0xff,0x74,0x0c,0x41,0xd1,0xee,0x44,0x89,0x77,0x50,0x48,0x89,0x37}))
         return false;
-    }
     uint32_t state_req = 0, seen_req = 0;
     // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, mov r8d imm32 at +15
     if (!code.read_bytes(state_site + 15, &state_req, sizeof state_req) ||
