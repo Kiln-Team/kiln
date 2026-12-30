@@ -30,6 +30,8 @@ mkdir -p "$t/bundle/appimage" "$t/bundle/deb"
 [[ $* != *deb* ]] || cp "$t/kiln-launcher" "$t/bundle/deb/k.deb"
 """ % MARK
 
+MEDIA = '{"/usr/lib/gstreamer-1.0/libgstapp.so":"/x/libgstapp.so"}'
+
 
 class Scratch(unittest.TestCase):
     def setUp(self):
@@ -40,6 +42,8 @@ class Scratch(unittest.TestCase):
         (self.src / "tools/launcher").mkdir(parents=True)
         for n in ("build-linux.sh", "build-windows.sh", "shipped-runtime.sh"):
             shutil.copy2(REPO / "tools/launcher" / n, self.src / "tools/launcher" / n)
+        # (the machine of this test may have no GStreamer plugins)
+        (self.src / "tools/launcher/appimage-media.sh").write_text("appimage_media_files() { echo '%s'; }\n" % MEDIA)
         (self.src / "launcher/node_modules").mkdir(parents=True)
         (self.src / "launcher/src-tauri").mkdir()
         (self.src / "launcher/src-tauri/Cargo.toml").write_text('[features]\ndefault = ["self-update"]\n')
@@ -78,7 +82,7 @@ class BundleOnly(Scratch):
         self.assertEqual(deb, (self.bundles / "k.deb").read_bytes())  # stays
         self.assertEqual("another program " + MARK, (cargo / "deps/kiln-launcher").read_text())  # Cargo's own copy is not written
         last = self.log.read_text().splitlines()[-1]
-        for arg in ('--config {"version":"1.2.3"}', '--config {"a":1}', '--config {"bundle":{"resources":{}}}'):
+        for arg in ('--config {"version":"1.2.3"}', '--config {"a":1}', '--config {"bundle":{"resources":{},"linux":{"appimage":{"files":%s}}}}' % MEDIA):
             self.assertIn(arg, last)
 
     def test_refuses_what_it_cannot_pack(self):
@@ -100,6 +104,7 @@ class BundleOnly(Scratch):
         r = self.build("--bundles", "deb", "--nexus", "--bundle-only", program)
         self.assertEqual(0, r.returncode, r.stderr)
         last = self.log.read_text().splitlines()[-1]
+        self.assertIn('"appimage":{"files":{}}', last)   # a deb uses the system's plugins
         self.assertTrue(last.endswith("--config %s/launcher/src-tauri/tauri.nexus.conf.json" % self.src), last)   # last, so nothing puts the key back
         self.assertEqual(program.read_bytes(), (self.root / "out/bundles/linux-nexus/k.deb").read_bytes())
 
