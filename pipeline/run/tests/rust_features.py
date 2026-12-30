@@ -11,7 +11,8 @@ import unittest
 KILN = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 DEBUG = "what it switches on is on in every debug build, and tests are one"
 OFF = {("kiln-launcher", "dev-eval"): DEBUG, ("kiln-launcher", "crucible-dev"): DEBUG, ("kiln-launcher", "update-test-feeds"): DEBUG,
-       ("kiln-launcher-lib", "dev-eval"): DEBUG, ("kiln-launcher-lib", "crucible-dev"): DEBUG, ("kiln-launcher-update", "update-test-feeds"): DEBUG}
+       ("kiln-launcher-lib", "dev-eval"): DEBUG, ("kiln-launcher-lib", "crucible-dev"): DEBUG,
+       ("kiln-launcher-update", "crucible-dev"): DEBUG, ("kiln-launcher-update", "update-test-feeds"): DEBUG}
 
 
 def read(path):

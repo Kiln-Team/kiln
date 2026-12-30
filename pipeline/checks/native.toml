@@ -125,7 +125,7 @@ discover = [
 name     = "path"
 run      = "pipeline/run/native-suite.sh {path}"
 src      = ["native/**", "sigdb/**", "schema/**", "regmap/**", "VERSION", "tools/sigport/*", "mods/tests/emf-client-test/probe.cpp",
-            "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
+            "docs/kiln/modding/registries/fishing.md", "tools/pipe/cc.py", "pipeline/run/host-compilers.sh"]
 covers   = ["native/plugins/emf/tests/run.sh", "native/services/quests/tests/run.sh", "native/services/world/tests/run.sh"]
 needs    = ["g++-16", "clang++", "cmake", "ninja", "python3"]
 env      = ["KILN_PLAIN_COMPILERS"]

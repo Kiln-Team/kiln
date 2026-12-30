@@ -1086,7 +1086,26 @@ class Guides(unittest.TestCase):
 class Repository(unittest.TestCase):
     def test_the_repository_is_current(self):
         """registrygen.py --check on this tree: the schemas are valid, every name is locked, the outputs are fresh."""
-        self.assertEqual(rg.main(["--root", str(REPO), "--check"]), 0)
+        import os
+        import tarfile
+        import tempfile
+        args = ["--root", str(REPO), "--check"]
+        dep = os.environ.get("PIPE_DEP")
+        if dep and not os.environ.get("KILN_REGISTRY_BASELINE_DIR"):
+            archives = sorted((Path(dep) / "fetch-last-source").glob("kiln-*-src.tar.gz"))
+            if archives:
+                with tempfile.TemporaryDirectory() as tmp:
+                    with tarfile.open(archives[0], "r:gz") as tf:
+                        for member in tf.getmembers():
+                            parts = Path(member.name).parts
+                            if len(parts) >= 3 and parts[1] == "schema" and member.isfile():
+                                dest = Path(tmp, *parts[1:])
+                                dest.parent.mkdir(parents=True, exist_ok=True)
+                                with tf.extractfile(member) as src:
+                                    dest.write_bytes(src.read())
+                    self.assertEqual(rg.main(args + ["--baseline-dir", tmp]), 0)
+                    return
+        self.assertEqual(rg.main(args), 0)
 
     def test_the_section_schema_has_no_empty_enum(self):
         """A registry whose every field is read-only (stations) takes no edit's field: the section schema says so with a schema

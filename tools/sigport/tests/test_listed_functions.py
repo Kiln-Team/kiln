@@ -65,6 +65,7 @@ TWICE = {
     ("players.skillTreeConnected", "skills.treeConnected"),
     ("players.skillUiRebuild", "skills.uiRebuild"),
     ("rules.playerNameplates", "ui.doCachedHealthWidgets"),
+    ("ui.drawNine", "ui.nineSlice"),
     ("ui.frameEnd", "ui.uiScopeClose"),
 }
 
