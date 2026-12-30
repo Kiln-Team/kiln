@@ -23,7 +23,9 @@ reads a single vertex, and a model that both name is refused rather than one of 
 - `massKg`: the whole cloth's mass, spread over the particles by the area around each.
 - `colliders`: spheres and capsules the cloth does not pass through, in the model's bind pose, metres, glTF axes; on
   one named joint (`joint`) or rigid. The colliders of all cloth entries of a model are the model's one list. Above
-  32 spheres (a capsule counts as two) the game uses none of them: the cook warns.
+  32 spheres per cloth mesh together with the wearer's own (a capsule counts as two) the game uses none of them; on
+  the player's skeleton the body already brings 28, leaving room for 4, and above that the cook warns and sets
+  `ignoreClothCollider` so only the mod's own count.
 - A chain runs from `rootJoint` (the first joint that swings: its parent stays animated) to `tipJoint` along the
   skeleton, 2 to 8 joints, no branches.
 - A chain's `colliders` (since 0.2.0-dev.33.28): spheres the chain does not pass through, written like a cloth's.
@@ -82,7 +84,8 @@ MAX_PARTICLES = 65535  # skinnedVertexIndices and renderSimulationVertexIndices 
 MAX_RENDER_VERTICES = 65535
 MAX_PHASES = 65535  # the runtime's phase indices are u16
 MAX_COLLIDERS = 255  # a collider instance's sphereIndices and capsuleIndices are u8
-MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules; above it the client uses none of them (client 0xe7360): said, not refused
+MAX_COLLIDER_SPHERES = 32  # spheres + 2 x capsules per cloth mesh (character's plus model's); above it the game uses none (game data, SVN 1326332, client 0xeb1b9): said, not refused
+PLAYER_BODY_COLLIDER_SPHERES = 28  # player body's own collider in game data, both genders (SVN 1326332: 4S+12C and 8S+10C), leaving 4 beside MAX_COLLIDER_SPHERES
 MAX_ID = 2**31 - 1  # Kiln.Blocks' ModelClothBlock.ParticleIds are ints
 CHAIN_JOINTS = (2, 8)  # both setup paths build fixed 8-particle storage; more overruns it (client 0xe7e30)
 MAX_CHAIN_SPHERES = 4  # a chain with more gets none of them (client 0xee3d3): said, not refused. Capsules are never uploaded

@@ -248,6 +248,17 @@ def _with_its_joint(moves, target, joint, at, where, said):
     return gltf._xf_point(moves[j], at)
 
 
+def _is_player_skeleton(target):
+    """Whether `target` binds to the player's own skeleton (and so shares the player pose's body colliders).
+    A bone set with non-swinging bones binds to its own skeleton GUID (`target.guid != PLAYER_SKELETON`), whose pose carries none."""
+    if target is None:
+        return False
+    try:
+        return _norm_guid(target.guid) == PLAYER_SKELETON
+    except ValueError:
+        return False
+
+
 def _colliders(physics, target, offset=(0.0, 0.0, 0.0), moves=None, said=None):
     """The model's keen::RenderModelClothColliderData: every cloth entry's colliders once (bind pose, the game's axes), and per cloth mesh an
     instance naming its own (as the game's models have one per cloth mesh). offset: what the model's vertices moved by (glTF space): a model
@@ -273,7 +284,19 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0), moves=None, said=None):
     s_at = {x: i for i, (x, _) in enumerate(spheres)}
     c_at = {x: i for i, (x, _) in enumerate(capsules)}
     instances = [{"sphereIndices": [s_at[x] for x in c.colliders if x in s_at], "capsuleIndices": [c_at[x] for x in c.colliders if x in c_at]} for c in physics.cloth]
-    return {"hasSkinning": target is not None, "ignoreClothCollider": False, "spheres": [r for _, r in spheres], "capsules": [r for _, r in capsules],
+    ignore_body = False
+    if _is_player_skeleton(target):
+        room = PH.MAX_COLLIDER_SPHERES - PH.PLAYER_BODY_COLLIDER_SPHERES
+        counts = [len(inst["sphereIndices"]) + 2 * len(inst["capsuleIndices"]) for inst in instances]
+        if max(counts, default=0) > room:
+            ignore_body = True
+            if said is not None:
+                for ci, (c, n) in enumerate(zip(physics.cloth, counts)):
+                    if room < n <= PH.MAX_COLLIDER_SPHERES:
+                        at_w = f"{c.where}.colliders" if c.where else f"cloth[{ci}].colliders"
+                        said.append(f"{at_w}: {n} spheres (a capsule is two) are more than the {room} that fit beside the body's own "
+                                    f"{PH.PLAYER_BODY_COLLIDER_SPHERES}: the cloth collides with yours only. Leave `colliders` out to use the body's shapes.")
+    return {"hasSkinning": target is not None, "ignoreClothCollider": ignore_body, "spheres": [r for _, r in spheres], "capsules": [r for _, r in capsules],
             "instances": instances}
 
 
