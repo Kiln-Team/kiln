@@ -43,7 +43,9 @@ struct Contact {
     uint64_t tail;
 };
 struct Buffer { Contact* data; uint64_t count, capacity; void* grow; };
+// kiln-game-value: sigdb queries/ClientRayFilter and queries/ClientRayCast (two aligned float vectors, filter tail at +64)
 static_assert(sizeof(Segment) == 32 && sizeof(Filter) == 72 && offsetof(Filter, broad) == 64);
+// kiln-game-value: sigdb queries/ClientRayCast (collector slots and AddHit offsets checked on each pin)
 static_assert(sizeof(Buffer) == 32 && sizeof(Contact) == 120 && offsetof(Contact, position) == 80 &&
               offsetof(Contact, normal) == 92 && offsetof(Contact, fraction) == 104 && offsetof(Contact, entity) == 108);
 
@@ -67,7 +69,7 @@ bool select(const Ray& ray, const Contact* hits, uint64_t count, Hit& out, Class
     const Contact* nearest = nullptr;
     for (uint64_t i = 0; i < count; ++i) {
         const auto& h = hits[i];
-        // kiln-game-value: the game's player test at 27410447 a1406a, pinned by client_ray_sigdb_test.py.
+        // kiln-game-value: sigdb queries/ClientRayCast (nearest helper's player exclusion, checked by client_ray_sigdb_test.py)
         if (h.entity && (h.entity == ray.entity || h.entity <= 1023)) continue;
         if (!(h.fraction >= 0 && h.fraction <= 1) || !(h.flags & ray.mask)) return false;
         if (nearest && nearest->fraction <= h.fraction) continue;
