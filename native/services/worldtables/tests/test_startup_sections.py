@@ -47,6 +47,13 @@ class StartupSections(unittest.TestCase):
         self.assertIn("pool_replay_document(definition)", replay)
         self.assertNotIn("MaterialPools", replay)
 
+    def test_paged_pool_extraction_reads_live_output_not_moved_pools(self):
+        merge_fn = startup.split("void merge_locked()", 1)[1].split("\nvoid decide_shape_rows()", 1)[0]
+        after_move = merge_fn.split("outputs.push_back(std::move(pools));", 1)[1]
+        self.assertNotIn("extract_paged_pools(pools.merged", after_move)
+        self.assertIn("extract_paged_pools(outputs[pools_output_idx].merged", after_move)
+        self.assertIn("any_over && paged_pools.empty()", after_move)
+
 
 if __name__ == "__main__":
     unittest.main()

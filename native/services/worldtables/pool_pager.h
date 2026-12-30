@@ -370,34 +370,45 @@ public:
 
         if (matched) {
             const auto& st = groups_[matched->group_index];
-            // If backing rows for this group exist and belong to this pool, mirror the exact active page visible
-            // in the selector (handles mode 2 sort-by-amount and mode 0 stock filtering cleanly).
-            if (!st.backing.empty()) {
-                const uint32_t pages = static_cast<uint32_t>((st.backing.size() + cap - 1) / cap);
-                const uint32_t page = pages ? std::min(st.active_page, pages - 1) : 0;
-                const size_t start = static_cast<size_t>(page) * cap;
-                const size_t end = std::min(st.backing.size(), start + cap);
-                bool any_member = false;
-                for (size_t i = start; i < end && !any_member; ++i) {
-                    if (std::find(matched->items.begin(), matched->items.end(), st.backing[i].item) !=
-                        matched->items.end())
-                        any_member = true;
+            uint64_t n = 0;
+            const auto in_pool = [&](uint32_t id) {
+                return std::find(matched->items.begin(), matched->items.end(), id) != matched->items.end();
+            };
+            const auto emit_unique = [&](uint32_t id) {
+                if (n >= cap) return;
+                for (uint64_t i = 0; i < n; ++i) {
+                    if (slice_buf[i] == id) return;
                 }
-                if (any_member) {
-                    uint64_t n = 0;
-                    for (size_t i = start; i < end && n < cap; ++i) slice_buf[n++] = st.backing[i].item;
-                    *out_count = n;
-                    return true;
+                slice_buf[n++] = id;
+            };
+
+            // 1. Prioritize items currently visible on the selector's active page that actually belong to this pool
+            //    (preserves mode 2 sort-by-amount winners and mode 0 owned items without ever leaking rows from a
+            //    different pool that shares the same selector group).
+            if (!st.backing.empty()) {
+                const uint32_t bpages = static_cast<uint32_t>((st.backing.size() + cap - 1) / cap);
+                const uint32_t bpage = bpages ? std::min(st.active_page, bpages - 1) : 0;
+                const size_t bstart = static_cast<size_t>(bpage) * cap;
+                const size_t bend = std::min(st.backing.size(), bstart + cap);
+                for (size_t i = bstart; i < bend && n < cap; ++i) {
+                    if (in_pool(st.backing[i].item)) emit_unique(st.backing[i].item);
                 }
             }
+            // 2. Include remembered_item when it belongs to this pool and room remains (e.g. direct pick before gather).
+            if (st.remembered_item != 0 && in_pool(st.remembered_item)) {
+                emit_unique(st.remembered_item);
+            }
+            // 3. Fill remaining room (or the full active page before first gather) from this pool's own active page so
+            //    MaterialPoolCacheFill always caches real members of this pool and never returns cross-pool items.
             const size_t total = matched->items.size();
             const uint32_t pages = static_cast<uint32_t>((total + cap - 1) / cap);
             const uint32_t page = pages ? std::min(st.active_page, pages - 1) : 0;
             const size_t start = static_cast<size_t>(page) * cap;
             const size_t end = std::min(total, start + cap);
-            const size_t n = end - start;
-            if (n) std::memcpy(slice_buf, matched->items.data() + start, n * sizeof(uint32_t));
-            *out_count = static_cast<uint64_t>(n);
+            for (size_t i = start; i < end && n < cap; ++i) {
+                emit_unique(matched->items[i]);
+            }
+            *out_count = n;
             return true;
         }
 

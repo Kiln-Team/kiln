@@ -406,6 +406,60 @@ int main() {
                   lcount == 50 && lbuf[0] == 90000 && lbuf[49] == 90049);
     }
 
+    // 8b. Overlapping paged pools in group 3 never leak cross-pool items, and mode-0 partial backing fills cleanly.
+    {
+        auto walls120 = make_items(10000, 120);
+        std::vector<uint32_t> bricks111;
+        bricks111.push_back(10000);  // shared item with BuildingDefaultMaterials
+        for (uint32_t i = 0; i < 110; ++i) bricks111.push_back(20000 + i);
+        std::set<uint32_t> bricks_set(bricks111.begin(), bricks111.end());
+
+        Pager p;
+        check("two group-3 paged pools configured",
+              p.configure(105, 105,
+                          {{1, 3, "BuildingDefaultMaterials", walls120}, {2, 3, "mod:bricks", bricks111}}));
+
+        // Gather BuildingDefaultMaterials into group 3 backing, then query MaterialPoolLookup for mod:bricks.
+        GatherFrame f;
+        gather_all(p, f, 3, 3, walls120, 10000);
+        std::array<SelectorRow, 105> rows{};
+        uint32_t cnt = 0;
+        uint64_t sel = 0;
+        uint8_t valid = 0;
+        p.finalize_group(f, 3, 3, rows.data(), 105, &cnt, &sel, &valid);
+
+        std::array<uint32_t, 128> lbuf{};
+        uint64_t lcount = 0;
+        check("cross-pool lookup slices mod:bricks to 105",
+              p.slice_for_pool_lookup(bricks111.data(), bricks111.size(), lbuf.data(), 128, &lcount) && lcount == 105);
+        std::set<uint32_t> returned(lbuf.begin(), lbuf.begin() + lcount);
+        bool all_bricks = returned.size() == 105;
+        for (uint32_t id : returned) {
+            if (!bricks_set.count(id)) all_bricks = false;
+        }
+        check("cross-pool lookup leaks zero BuildingDefaultMaterials-only items", all_bricks);
+
+        // Mode 0 partial backing (3 owned items incl. off-page 10115): lookup includes 10115 and fills remaining slots from walls120.
+        GatherFrame f0;
+        f0.reset(0x30000, false);
+        p.begin_group(f0, 3, 0, 10115);
+        p.record_row_add(f0, 3, 0, 10001, 5, 0, 1u, 0, 0);
+        p.record_row_add(f0, 3, 0, 10002, 5, 0, 1u, 1, 0);
+        p.record_row_add(f0, 3, 0, 10115, 5, 0, 1u, 2, 0);
+        p.finalize_group(f0, 3, 0, rows.data(), 105, &cnt, &sel, &valid);
+        check("mode 0 partial lookup fills 105 including off-page owned 10115",
+              p.slice_for_pool_lookup(walls120.data(), walls120.size(), lbuf.data(), 128, &lcount) && lcount == 105);
+        std::set<uint32_t> ret0(lbuf.begin(), lbuf.begin() + lcount);
+        check("mode 0 partial lookup unique and holds 10115",
+              ret0.size() == 105 && ret0.count(10001) && ret0.count(10002) && ret0.count(10115));
+
+        // Direct on_pick before next gather guarantees picked item appears in lookup slice.
+        p.on_pick(3, 10118);
+        check("post-pick lookup includes 10118 before gather",
+              p.slice_for_pool_lookup(walls120.data(), walls120.size(), lbuf.data(), 128, &lcount) && lcount <= 105 &&
+                  std::find(lbuf.begin(), lbuf.begin() + lcount, 10118u) != lbuf.begin() + lcount);
+    }
+
     // 9. Admission + budget parity past 64/105 up to logical capacity 65535.
     {
         std::map<std::string, uint32_t> game = {{kWallPool, 61}, {kRoofPool, 14}};

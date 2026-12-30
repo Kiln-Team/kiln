@@ -136,16 +136,28 @@ inline Resolution resolve(const Layout& l, bool is_client, uint32_t expected_ite
     return r;
 }
 
+// Effective capacity reported for one pool in budgets, status, and kiln.limits:
+// clean/unpressured pools (total_used <= stock_capacity) report the running build's native width (64 or 105)
+// so clean games stay unchanged rather than falsely reporting expanded=true; pools that exceed native width
+// report the active paged/logical capacity (up to kMaxLogicalCapacity).
+inline uint32_t reported_pool_capacity(uint64_t total_used, uint32_t stock_capacity,
+                                       uint32_t logical_capacity) noexcept {
+    return total_used > stock_capacity && logical_capacity > stock_capacity ? logical_capacity : stock_capacity;
+}
+
 // Sanitizes a pool debug name or mod:key into a valid lowercase kiln.limits catalogue instance key:
-// "building.materials.<sanitized>" (allowed characters: a-z, 0-9, '_', '-', '.').
+// "building.materials.<sanitized>" (allowed runtime characters per limits.h/Limits.cs: a-z, 0-9, '_', '.'; no '-' or 0x... pointer-like suffix).
 inline std::string limit_key_for_pool(const std::string& pool) {
-    std::string out = "building.materials.";
+    std::string suffix;
+    suffix.reserve(pool.size() + 2);
     for (char c : pool) {
-        if (c >= 'A' && c <= 'Z') out.push_back(static_cast<char>(c - 'A' + 'a'));
-        else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-') out.push_back(c);
-        else out.push_back('_');
+        if (c >= 'A' && c <= 'Z') suffix.push_back(static_cast<char>(c - 'A' + 'a'));
+        else if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_') suffix.push_back(c);
+        else suffix.push_back('_');
     }
-    if (out.size() == 19) out += "unknown";
+    if (suffix.empty()) suffix = "unknown";
+    if (suffix.size() >= 10 && suffix[0] == '0' && suffix[1] == 'x') suffix.insert(0, "p_");
+    std::string out = "building.materials." + suffix;
     if (out.size() > 95) out.resize(95);
     return out;
 }

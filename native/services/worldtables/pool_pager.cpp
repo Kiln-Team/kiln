@@ -92,6 +92,7 @@ int64_t g_group_active_off = 0;
 std::array<uintptr_t, 2> g_known_bases{};  // address tokens only; never dereferenced outside hooks
 std::atomic<bool> g_armed{false};
 std::atomic<bool> g_faulted{false};
+std::atomic<uint32_t> g_native_width{pool_room::kFallbackCapacity};
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 
@@ -126,6 +127,7 @@ struct GatherSlot {
 
 thread_local kiln::MidFrames<GatherSlot> t_gather;
 thread_local std::array<uint32_t, kMaxActiveSlice + 1> t_lookup_slice{};
+thread_local std::vector<uint32_t> t_lookup_copy;
 
 struct PreviewClamp {
     void* group{};
@@ -284,13 +286,13 @@ void on_lookup_after(gf::build::materialPoolLookup::AfterEvent& ev) {
         log_fault_once("MaterialPoolLookup");
         return;
     }
-    const uint32_t nw = g_pager.native_width();
+    const uint32_t nw = g_native_width.load(std::memory_order_relaxed);
     if (!raw.data || raw.count <= nw) return;
 
-    // Copy raw pool item IDs safely before matching under lock.
+    // Copy raw pool item IDs safely into reusable thread_local buffer (zero heap alloc after warmup).
     const size_t n_raw = static_cast<size_t>(std::min<uint64_t>(raw.count, kMaxBackingRows));
-    std::vector<uint32_t> copy(n_raw);
-    if (!safe_copy(copy.data(), raw.data, n_raw * sizeof(uint32_t))) {
+    t_lookup_copy.resize(n_raw);
+    if (!safe_copy(t_lookup_copy.data(), raw.data, n_raw * sizeof(uint32_t))) {
         log_fault_once("MaterialPoolLookup_read");
         return;
     }
@@ -299,7 +301,7 @@ void on_lookup_after(gf::build::materialPoolLookup::AfterEvent& ev) {
     bool sliced = false;
     {
         std::lock_guard lock(g_mu);
-        sliced = g_pager.slice_for_pool_lookup(copy.data(), n_raw, t_lookup_slice.data(),
+        sliced = g_pager.slice_for_pool_lookup(t_lookup_copy.data(), n_raw, t_lookup_slice.data(),
                                                static_cast<uint32_t>(t_lookup_slice.size()), &out_count);
     }
     if (!sliced) return;
@@ -589,6 +591,7 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
             // No pool exceeds native_width: clean/unpressured path installs zero hooks.
             return true;
         }
+        g_native_width.store(g_pager.native_width(), std::memory_order_relaxed);
     }
 
     g_api = api;

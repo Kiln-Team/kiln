@@ -179,11 +179,36 @@ void test_layout_resolution() {
         mutate_check("bad preview_guard_lo", [](auto& l) { l.preview_guard_lo = 64; });
         mutate_check("bad preview_guard_hi", [](auto& l) { l.preview_guard_hi = 105; });
     }
-    // Limit key sanitization
+    // Limit key sanitization (matches limits.h::valid_runtime_key and Kiln.Limits.GetRoom: [a-z0-9_.] only, no '-', no 0x... pointer suffix)
+    const auto valid_limits_key = [](const std::string& k) {
+        if (k.empty() || k.size() > 96 || k.front() == '.' || k.back() == '.') return false;
+        bool prev_dot = false;
+        for (char c : k) {
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.')) return false;
+            if (c == '.' && prev_dot) return false;
+            prev_dot = (c == '.');
+        }
+        const auto pos = k.rfind('.');
+        if (pos == std::string::npos) return false;
+        const std::string suffix = k.substr(pos + 1);
+        return !(suffix.size() >= 10 && suffix.rfind("0x", 0) == 0);
+    };
     check("limit key builtin", pool_room::limit_key_for_pool("BuildingDefaultMaterials") == "building.materials.buildingdefaultmaterials");
-    check("limit key custom", pool_room::limit_key_for_pool("my-mod:Custom/Pool") == "building.materials.my-mod_custom_pool");
+    check("limit key custom", pool_room::limit_key_for_pool("my-mod:Custom/Pool") == "building.materials.my_mod_custom_pool");
     check("limit key empty", pool_room::limit_key_for_pool("") == "building.materials.unknown");
+    check("limit key hex pointer guarded", pool_room::limit_key_for_pool("0x1234567890") == "building.materials.p_0x1234567890");
     check("limit key max len", pool_room::limit_key_for_pool(std::string(200, 'A')).size() <= 95);
+    for (const char* s : {"BuildingDefaultMaterials", "my-mod:Custom/Pool", "", "0x1234567890", "a.b-c:d/e"}) {
+        check("limit key valid for kiln.limits", valid_limits_key(pool_room::limit_key_for_pool(s)));
+    }
+    // Reported pool capacity stays at native width when clean/unpressured and expands only when served > stock.
+    check("reported cap clean 61/64 -> 64", pool_room::reported_pool_capacity(61, 64, 65535) == 64);
+    check("reported cap exact 64/64 -> 64", pool_room::reported_pool_capacity(64, 64, 65535) == 64);
+    check("reported cap paged 65/64 -> 65535", pool_room::reported_pool_capacity(65, 64, 65535) == 65535);
+    check("reported cap clean 61/105 -> 105", pool_room::reported_pool_capacity(61, 105, 65535) == 105);
+    check("reported cap exact 105/105 -> 105", pool_room::reported_pool_capacity(105, 105, 65535) == 105);
+    check("reported cap paged 106/105 -> 65535", pool_room::reported_pool_capacity(106, 105, 65535) == 65535);
+    check("reported cap unpaged build 106/105 -> 105", pool_room::reported_pool_capacity(106, 105, 105) == 105);
 }
 
 void test_width_64_vs_105_admission() {
