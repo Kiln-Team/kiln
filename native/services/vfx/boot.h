@@ -29,6 +29,10 @@ std::pair<std::string, std::string> required_vfx_content(const KilnApi* api, con
 // Takes back what a boot generation's prepare built and served (the generation was not published).
 void build_forget();
 
+// Called at VfxInitResources state 0 before resource enumeration if GPU mesh backing failed or a recreated renderer
+// stayed below staged mesh demand: retracts offending mod meshes and dependent VFX cleanly and logs each refusal.
+void build_retract_mesh_mods(uint64_t live_capacity, uint64_t target_bytes, const char* why, void* user);
+
 // The checks that need the game's resident resources: the shader binding list and that what was served is what the game sees. Call it from
 // the FxController update, before the queue runs. Cheap after its one run.
 void build_on_update(void* fxc);

@@ -12,3 +12,10 @@ g++ "${flags[@]}" "$here/test_expand.cpp" "$here/../expand.cpp" -o "$out/test_ex
 g++ "${flags[@]}" -DKILN_VFX_EXPAND_TEST "$here/test_expand_runtime.cpp" "$here/../expand_runtime.cpp" "$here/../expand.cpp" \
     -o "$out/test_expand_runtime"
 "$out/test_expand_runtime"
+g++ "${flags[@]}" -I"$here/../../../third_party" "$here/test_mesh_room.cpp" "$here/../mesh_room.cpp" "$here/../cook/budget.cpp" \
+    -o "$out/test_mesh_room"
+"$out/test_mesh_room"
+g++ -std=c++20 -O0 -g0 -Wall -Wextra -Werror -fsanitize=address,undefined -I"$here/.." -isystem "$here/../../../core/abi" \
+    -DKILN_VFX_MESH_ROOM_TEST -isystem "$here/../../../third_party" "$here/test_mesh_room_runtime.cpp" \
+    "$here/../mesh_room_runtime.cpp" "$here/../mesh_room.cpp" -o "$out/test_mesh_room_runtime"
+"$out/test_mesh_room_runtime"

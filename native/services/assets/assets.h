@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "kiln_api.h"
+#include "kiln_assets_internal.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_assets_vfx.h"
 
@@ -319,6 +320,10 @@ struct ResView {
     mutable std::vector<Key> vfx_original;  // VFX cache also follows other loaders' original enumeration
     mutable uint32_t vfx_capacity = 0;
     mutable bool vfx_final = false;  // the cached list's omissions were reported (vfx_listing)
+    mutable std::vector<Key> mesh_original;
+    mutable uint64_t mesh_live_bytes = 0;
+    mutable uint32_t mesh_generation = 0;
+    mutable bool mesh_active = false;
     const Served* key(const Key& k) const;
     const Served* handle(uint32_t h) const;
     const Key* synth(uint32_t h) const;
@@ -669,6 +674,26 @@ VfxListing vfx_listing();
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity);
 KilnResult KILN_CALL op_vfx_set_room_request(KilnOwner owner, uint32_t(KILN_CALL* fn)(void*, uint32_t), void* user);
 uint32_t store_vfx_need_room(uint32_t extra_vfx);
+struct MeshListing {
+    uint64_t live_bytes = 0;
+    uint64_t game_bytes = 0;
+    uint64_t reserve_bytes = 16384;
+    uint32_t generation = 0;
+    bool active = false;
+};
+MeshListing mesh_listing();
+void store_vfx_mesh_layers(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user);
+void store_vfx_set_mesh_limit(KilnOwner owner, uint64_t live_bytes, uint64_t game_bytes, uint64_t reserve_bytes,
+                              uint32_t generation, bool active);
+struct MeshTrim {
+    std::string mod;
+    uint64_t needed_bytes = 0;
+    uint64_t room_bytes = 0;
+    uint64_t missing_bytes = 0;
+    std::vector<ResourceRegistration> omitted;
+};
+void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes);
+
 void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
 void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 void KILN_CALL store_on_windy_model(void(KILN_CALL* fn)(void* user), void* user);  // kiln_assets_internal.h on_windy_model

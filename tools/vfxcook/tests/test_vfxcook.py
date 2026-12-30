@@ -862,10 +862,43 @@ class BudgetLimits(Base):
         m = Mod(self.tmp / "q", "m", {"a": {"particles": [{"burst": 1}]}})
         c = cook(m, extra=["--counts", "meshes=1024"], tmp=self.tmp / "q1", ok=(1,))
         self.assertIn("meshes: needs 1, 0 left", c.report["refusedMods"][0])
-        c = cook(m, extra=["--counts", "meshBytes=17809400"], tmp=self.tmp / "q2", ok=(1,))
+        # Constrained to stock 17 MiB cap: refuses with mod name and missing bytes.
+        c = cook(m, extra=["--counts", "meshBytes=17809400", "--mesh-bytes-cap", str(0x1100000)], tmp=self.tmp / "q2", ok=(1,))
         self.assertIn("mesh memory (bytes): needs 140", c.report["refusedMods"][0])
+        # Default offline/server cook grows mesh memory past stock 17 MiB instead of refusing.
+        c = cook(m, extra=["--counts", "meshBytes=17809400"], tmp=self.tmp / "q2g")
+        self.assertEqual(c.report["refusedMods"], [])
+        self.assertEqual(c.report["budget"]["meshBytes"]["capacity"], 17891328)
+        self.assertEqual(c.report["budget"]["meshBytes"]["mods"], 140)
         c = cook(m, extra=["--counts", "meshes=1023"], tmp=self.tmp / "q3")
         self.assertEqual(c.report["budget"]["meshes"]["mods"], 1)
+
+    def test_mesh_memory_boundaries_and_unchanged_output(self):
+        m = Mod(self.tmp / "mb", "m", {"a": {"particles": [{"burst": 1}]}})
+        # Unchanged stock cook keeps exact stock capacity 0x1100000 and identical bytes.
+        c_stock = cook(m, tmp=self.tmp / "mb0")
+        self.assertEqual(c_stock.report["budget"]["meshBytes"]["capacity"], 0x1100000)
+        c_fit = cook(m, extra=["--counts", f"meshBytes={17789548 + 19860 - 140}"], tmp=self.tmp / "mb_fit")
+        self.assertEqual(c_fit.report["budget"]["meshBytes"]["capacity"], 0x1100000, "19,860 total added keeps stock 0x1100000")
+        # Exact same cooked VfxResource & VfxMeshResource bytes as stock.
+        self.assertEqual(c_stock.resource(c_stock.blocks()["a"]["guid"], "keen::VfxResource"),
+                         c_fit.resource(c_fit.blocks()["a"]["guid"], "keen::VfxResource"))
+        # 19,861 total added (1 byte over stock room) grows by 64 KiB to 17,891,328.
+        c_over1 = cook(m, extra=["--counts", f"meshBytes={17789548 + 19861 - 140}"], tmp=self.tmp / "mb_over1")
+        self.assertEqual(c_over1.report["budget"]["meshBytes"]["capacity"], 17891328)
+        # +64 KiB raw mesh grows to 17,891,328; duplicate blobs across 2 distinct GUIDs charge twice.
+        g1 = "11111111-1111-1111-1111-111111111111"
+        g2 = "22222222-2222-2222-2222-222222222222"
+        c_64k = cook(m, extra=["--raw-mesh", f"raw1:{g1}:32768", "--raw-mesh", f"raw2:{g2}:32768"], tmp=self.tmp / "mb_64k")
+        self.assertEqual(c_64k.report["budget"]["meshBytes"]["mods"], 65536 + 140)
+        self.assertEqual(c_64k.report["budget"]["meshBytes"]["capacity"], 17891328)
+        # Replacing g1 in place (32768 -> 10000) does not double-charge.
+        c_rep = cook(m, extra=["--raw-mesh", f"raw1:{g1}:32768", "--raw-mesh", f"raw2:{g1}:10000"], tmp=self.tmp / "mb_rep")
+        self.assertEqual(c_rep.report["budget"]["meshBytes"]["mods"], 10000 + 140)
+        self.assertEqual(c_rep.report["budget"]["meshBytes"]["capacity"], 0x1100000)
+        # Exceeding maximum 0x7fff0000 refuses with mod name and missing bytes.
+        c_max = cook(m, extra=["--counts", f"meshBytes={0x7fff0000 - 16384 - 100}"], tmp=self.tmp / "mb_max", ok=(1,))
+        self.assertIn("mesh memory (bytes): needs 140", c_max.report["refusedMods"][0])
 
     def test_kilns_quad_counts_once(self):
         a = Mod(self.tmp / "qa", "a", {"x": {"particles": [{"burst": 1}]}})

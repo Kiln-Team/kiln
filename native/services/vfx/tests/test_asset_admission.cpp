@@ -119,4 +119,39 @@ int main() {
         return 1;
     }
     std::puts("PASS VFX boot admission: 473 refused, 472 fit with one external VFX resource");
+
+    // Mesh byte admission: 19,860 B fits stock; 19,861 B exceeds stock and grows via request_mesh_bytes;
+    // duplicate blobs across 2 distinct GUIDs charge twice; GUID replacement charges net delta only.
+    {
+        kvb::Budget mb;
+        kvb::Guid g1{}, g2{};
+        g1.b[0] = 1;
+        g2.b[0] = 2;
+        kvb::BudgetNeed fit;
+        fit.mesh_entries.push_back({g1, 19860, false, 0, "m1"});
+        auto c0 = mb.check_add(fit);
+        if (!c0.ok || c0.mesh_bytes_over) return std::fprintf(stderr, "FAIL: 19,860 B must fit stock\n"), 1;
+
+        kvb::BudgetNeed over;
+        over.mesh_entries.push_back({g1, 19861, false, 0, "m1"});
+        auto c1 = mb.check_add(over);
+        if (c1.ok || !c1.only_mesh_bytes_over || c1.why != "mesh memory (bytes): needs 19861, 19860 left")
+            return std::fprintf(stderr, "FAIL: 19,861 B stock refusal mismatch: %s\n", c1.why.c_str()), 1;
+
+        mb.set_mesh_bytes_capacity(17891328u);  // +64 KiB
+        kvb::BudgetNeed dup;
+        dup.mesh_entries.push_back({g1, 32768, false, 0, "m1"});
+        dup.mesh_entries.push_back({g2, 32768, false, 0, "m1"});
+        auto c2 = mb.check_add(dup);
+        if (!c2.ok || c2.new_meshes != 2 || c2.mesh_bytes_needed != 65536 || !mb.commit_add(dup, &c2))
+            return std::fprintf(stderr, "FAIL: duplicate blob on 2 GUIDs must charge 65,536 B and 2 records\n"), 1;
+
+        kvb::BudgetNeed rep;
+        rep.mesh_entries.push_back({g1, 10000, false, 0, "m2"});
+        auto c3 = mb.check_add(rep);
+        if (!c3.ok || c3.new_meshes != 0 || c3.mesh_bytes_delta != -22768 || !mb.commit_add(rep, &c3) ||
+            mb.used_meshes() != 2 || mb.used_mesh_bytes() != 42768)
+            return std::fprintf(stderr, "FAIL: GUID replacement accounting wrong\n"), 1;
+        std::puts("PASS VFX mesh admission: 19,860 stock, 19,861 growth, duplicate blobs and GUID replacement");
+    }
 }

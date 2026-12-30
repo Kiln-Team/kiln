@@ -159,6 +159,18 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     out.capacity = opt.capacity;
     const ReadFile read = opt.read_file ? opt.read_file : ReadFile(host_read);
     Budget budget(opt.game, opt.capacity);
+    for (const StagedMesh& sm : opt.existing_meshes) budget.seed_mesh(sm);
+    if (opt.request_mesh_bytes) {
+        uint64_t staged_demand = 0;
+        const uint64_t staged_total = budget.total_mesh_bytes();
+        if (staged_total != UINT64_MAX &&
+            staged_total <= UINT64_MAX - budget.capacity().mesh_margin &&
+            (staged_demand = staged_total + budget.capacity().mesh_margin) > budget.capacity().mesh_bytes) {
+            const uint64_t added = staged_total > opt.game.mesh_bytes ? staged_total - opt.game.mesh_bytes : 0;
+            const uint64_t granted = opt.request_mesh_bytes(staged_total, added, {});
+            if (granted > budget.capacity().mesh_bytes) budget.set_mesh_bytes_capacity(granted);
+        }
+    }
     auto refuse_mod = [&out](const std::string& id, const std::string& why) {
         out.refused_mods.push_back(why);
         out.mod_errors[id].push_back(why);
@@ -614,17 +626,26 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         }
         for (const std::string& name : used_meshes) {
             const BuiltMesh& m = meshes.at(name);
+            need.mesh_entries.push_back({m.guid, m.blob.size(), false, 0, mod.id});
             if (!counted_meshes.count(m.guid)) need.mesh_bytes += m.blob.size();
         }
-        std::string over, budget_warn;
-        if (!budget.try_add(need, &over, &budget_warn)) {
+        BudgetCheck chk = budget.check_add(need);
+        if (!chk.ok && chk.only_mesh_bytes_over && !chk.overflow && opt.request_mesh_bytes) {
+            const uint64_t granted = opt.request_mesh_bytes(chk.total_mesh_bytes, chk.added_mesh_bytes, mod.id);
+            if (granted > budget.capacity().mesh_bytes) {
+                budget.set_mesh_bytes_capacity(granted);
+                chk = budget.check_add(need);
+            }
+        }
+        if (!chk.ok) {
             refuse_mod(mod.id, mod.id + ": over the game's limits, none of its " + std::to_string(built_vfx.size()) + " VFX and " + std::to_string(built_materials.size()) +
-                                       " material(s) are registered (" + over + ")");
+                                       " material(s) are registered (" + chk.why + ")");
             finish();
             continue;
         }
-        if (!budget_warn.empty())
-            diag.warnings.push_back(mod.id + ": over the game's live material pool (" + budget_warn + ")");
+        if (!chk.warn.empty())
+            diag.warnings.push_back(mod.id + ": over the game's live material pool (" + chk.warn + ")");
+        budget.commit_add(need, &chk);
         for (const std::string& name : used_meshes) counted_meshes.insert(meshes.at(name).guid);
 
         // Yes: serve it, blobs before the resources that name them.
@@ -676,7 +697,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
         for (const std::string& name : used_meshes) {
             const BuiltMesh& m = meshes.at(name);
             add_blob(out, shared, m.hash, m.blob.data(), m.blob.size(), "kiln mesh " + name);
-            add_resource(out, shared, m.guid, kTypeMesh, m.resource, "kiln mesh " + name);
+            add_resource(out, shared, m.guid, kTypeMesh, m.resource, "kiln mesh " + name, false, mod.id);
         }
         for (auto& [key, t] : textures) {
             if (!t.resource.empty()) {  // empty: taken from a record, the boot build serves it
@@ -701,6 +722,7 @@ CookResult cook_mods(const std::vector<ModInput>& mods, const CookOptions& opt) 
     out.used_mesh_bytes = budget.used_mesh_bytes();
     out.used_materials = budget.used_materials();
     out.used_streamed_textures = budget.used_streamed_textures();
+    out.capacity = budget.capacity();
     return out;
 }
 

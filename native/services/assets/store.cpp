@@ -503,6 +503,9 @@ std::unordered_set<std::string> g_vfx_mod_names;  // interned for Served::mod; n
 // The listing limit (vfx_listing): read without a lock by the type-list hook.
 std::atomic<uint32_t> g_vfx_listed{2048};
 std::atomic<bool> g_vfx_live{false};
+// Active renderer's verified VFX mesh byte limit (mesh_listing): guarded by its own lightweight mutex (never nested with g_mu).
+std::mutex g_mesh_limit_mu;
+MeshListing g_mesh_limit{};
 // kiln.vfx's answer for a larger table (set_room_request): asked once, with no store lock held.
 using VfxRoomFn = uint32_t(KILN_CALL*)(void*, uint32_t);
 KilnOwner g_vfx_room_owner = 0;
@@ -708,7 +711,10 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
     if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
     Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
-    if (it.key.type == kVfxType) sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(it.mod).first;
+    if (it.key.type == kVfxType || it.key.type == kMeshType) {
+        const std::string& m = !it.mod.empty() ? it.mod : it.ctx.mod;
+        sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(m).first;
+    }
     // the last bound item of a key is served, a generation-1 one over every generation-0 one (two stacks, owner Q1)
     auto serve = [&](Served& at, bool fresh) {
         if (fresh || sv.generation >= at.generation) at = sv;
@@ -1448,6 +1454,31 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
     }
 }
 
+void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes) {
+    for (const MeshTrim& m : mods) {
+        std::string who = m.mod;
+        if (who.empty() && !m.omitted.empty()) {
+            std::vector<ResourceOmission> reports;
+            {
+                StoreLock lock;
+                drain_retired_locked();
+                queue_current_locked(m.omitted, "the game's VFX mesh memory is full", &reports);
+            }
+            if (!reports.empty()) {
+                std::string label;
+                who = !reports.front().mod.empty() ? reports.front().mod : owner_mod(reports.front().owner, &label);
+                if (who.empty())
+                    who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(reports.front().owner));
+            }
+        }
+        if (who.empty()) who = "unknown mod";
+        LOGW("assets: %s: %zu VFX mesh(es) not loaded (mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
+             who.c_str(), m.omitted.size(), static_cast<unsigned long long>(m.needed_bytes),
+             static_cast<unsigned long long>(m.room_bytes), static_cast<unsigned long long>(m.missing_bytes),
+             static_cast<unsigned long long>(live_bytes));
+    }
+}
+
 void vfx_required_mods(std::set<std::string> mods) {
     std::lock_guard lock(g_vfx_req_mu);
     g_vfx_required = std::move(mods);
@@ -1520,6 +1551,69 @@ uint32_t vfx_capacity() { return g_vfx_capacity.load(); }
 VfxListing vfx_listing() {
     const uint32_t listed = g_vfx_listed.load();
     return {listed, g_vfx_live.load() || g_vfx_capacity.load() <= listed};
+}
+MeshListing mesh_listing() {
+    std::lock_guard lock(g_mesh_limit_mu);
+    return g_mesh_limit;
+}
+void store_vfx_set_mesh_limit(KilnOwner owner, uint64_t live_bytes, uint64_t game_bytes, uint64_t reserve_bytes,
+                              uint32_t generation, bool active) {
+    if (!owner) return;
+    std::lock_guard lock(g_mesh_limit_mu);
+    g_mesh_limit = MeshListing{live_bytes, game_bytes, reserve_bytes, generation, active};
+}
+void store_vfx_mesh_layers(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user) {
+    if (!fn) return;
+    struct Snapshot {
+        Key key;
+        uint64_t mesh_bytes = 0;
+        bool is_override = false;
+        KilnOwner owner = 0;
+        std::string mod;
+        uint32_t gen = 0;
+    };
+    std::vector<Snapshot> ordered;
+    std::unordered_map<Key, size_t, KeyHash> at;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kMeshType || it.key.part != 0 || it.skipped || !it.bytes || it.size < 12) continue;
+            uint32_t payload_bytes = 0;
+            // keen::VfxMeshResource: +0 indexCount (u32), +4 vertexCount (u32), +8 meshData.hash.size (u32).
+            // kiln-game-value: kept: keen::VfxMeshResource.meshData.hash.size offset +8 (verified by MeshLoad [r15+8])
+            std::memcpy(&payload_bytes, it.bytes + 8, sizeof payload_bytes);
+            std::string mod = !it.mod.empty() ? it.mod : it.ctx.mod;
+            const bool is_over = (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+            if (auto found = at.find(it.key); found != at.end()) {
+                Snapshot& cur = ordered[found->second];
+                if (it.gen >= cur.gen) {
+                    cur.mesh_bytes = payload_bytes;
+                    cur.is_override = is_over;
+                    cur.owner = it.owner;
+                    cur.mod = std::move(mod);
+                    cur.gen = it.gen;
+                }
+            } else {
+                at.emplace(it.key, ordered.size());
+                ordered.push_back(Snapshot{it.key, payload_bytes, is_over, it.owner, std::move(mod), it.gen});
+            }
+        }
+    }
+    for (Snapshot& s : ordered) {
+        if (s.mod.empty()) {
+            std::string label;
+            s.mod = owner_mod(s.owner, &label);
+            if (s.mod.empty()) s.mod = label;
+        }
+        KilnAssetsMeshLayer out{};
+        std::memcpy(out.guid, s.key.g, 16);
+        out.mesh_bytes = s.mesh_bytes;
+        out.is_override = s.is_override ? 1u : 0u;
+        out.owner = s.owner;
+        out.mod = KilnStr{s.mod.data(), s.mod.size()};
+        fn(&out, user);
+    }
 }
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity) {
     if (!owner || !capacity || capacity > 4096) return KILN_ERR_INVALID_ARGUMENT;

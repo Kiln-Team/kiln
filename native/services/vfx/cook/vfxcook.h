@@ -82,18 +82,55 @@ struct Capacity {
     uint32_t streamed_textures = 16383;   // 16,384 slots less slot 0. "too many streamed textures" is fatal at boot (0xb2fb0)
 };
 constexpr uint32_t kOtherEffectMaterials = 55;  // svn 1287369: TerraformingCursor 48, SkyTexture 7
+struct StagedMesh {
+    Guid guid;
+    uint64_t bytes = 0;
+    bool override_game = false;    // replaces an original game mesh GUID (consumes no extra mesh record)
+    uint64_t replaced_bytes = 0;   // original game mesh bytes when override_game is true (0 if unknown -> conservative)
+    std::string mod;
+};
 struct BudgetNeed {
     uint32_t vfx = 0;
     std::set<Guid> meshes;
     uint64_t mesh_bytes = 0;
+    // Ordered mesh resource entries (GUID -> payload bytes). When non-empty, evaluated in loader order:
+    // replacing an existing GUID charges (new - old) bytes and 0 records; distinct GUIDs sharing a blob
+    // each charge their payload bytes and 1 record. When empty, falls back to `meshes` + `mesh_bytes`.
+    std::vector<StagedMesh> mesh_entries;
     std::set<std::string> sounds;
     std::set<Guid> curves;
     uint32_t materials = 0;
     std::set<std::string> streamed_textures;  // by content hash: the game shares a texture between materials the same way
 };
+struct BudgetCheck {
+    bool ok = false;
+    bool mesh_bytes_over = false;
+    bool only_mesh_bytes_over = false;  // true when all other fatal pools fit and only mesh_bytes exceeded capacity
+    bool overflow = false;
+    uint32_t new_vfx = 0;
+    uint32_t new_meshes = 0;
+    uint32_t new_sounds = 0;
+    uint32_t new_curves = 0;
+    uint32_t new_streamed = 0;
+    uint32_t new_materials = 0;
+    int64_t mesh_bytes_delta = 0;     // signed net change to total mesh bytes
+    uint64_t mesh_bytes_needed = 0;   // positive additional mesh bytes required for refusal reporting
+    uint64_t total_mesh_bytes = 0;    // resulting total occupancy (game + existing + mod) if committed
+    uint64_t added_mesh_bytes = 0;    // resulting net added bytes above game baseline (for byte-heap +1/8 margin)
+    std::string why;
+    std::string warn;
+};
 class Budget {
 public:
     explicit Budget(const GameCounts& game = {}, const Capacity& cap = {}) : game_(game), cap_(cap) {}
+    // Seeds a pre-existing mod mesh resource (e.g. raw kiln.assets layer) in loader order before cooked blocks run.
+    bool seed_mesh(const StagedMesh& mesh);
+    // Raises (or updates) the mesh byte capacity after backing or offline sizing approves a larger pool.
+    void set_mesh_bytes_capacity(uint64_t bytes) { cap_.mesh_bytes = bytes; }
+    // Nonmutating check of `need` against every fatal pool and the non-fatal material pool.
+    BudgetCheck check_add(const BudgetNeed& need) const;
+    // Atomically applies a `need` that passed check_add (re-checks if `checked` is null or !checked->ok).
+    bool commit_add(const BudgetNeed& need, const BudgetCheck* checked = nullptr);
     // Adds `need` if every fatal pool fits, else adds nothing and says what is over. Meshes, sounds and curves already counted cost
     // nothing more. `materials` overflow is not fatal in the game (extra models silently don't draw), so it warns in `warn` and still adds.
     bool try_add(const BudgetNeed& need, std::string* why, std::string* warn = nullptr);
@@ -104,13 +141,14 @@ public:
     uint32_t room_materials() const { return left(cap_.materials, game_.materials + materials_); }
     uint32_t room_streamed_textures() const { return left(cap_.streamed_textures, game_.streamed_textures + static_cast<uint32_t>(streamed_.size())); }
     uint64_t room_mesh_bytes() const;
+    uint64_t total_mesh_bytes() const;
     uint32_t used_vfx() const { return vfx_; }
     uint32_t used_meshes() const { return static_cast<uint32_t>(meshes_.size()); }
     uint32_t used_sounds() const { return static_cast<uint32_t>(sounds_.size()); }
     uint32_t used_curves() const { return static_cast<uint32_t>(curves_.size()); }
     uint32_t used_materials() const { return materials_; }
     uint32_t used_streamed_textures() const { return static_cast<uint32_t>(streamed_.size()); }
-    uint64_t used_mesh_bytes() const { return mesh_bytes_; }
+    uint64_t used_mesh_bytes() const;
     const GameCounts& game() const { return game_; }
     const Capacity& capacity() const { return cap_; }
 
@@ -119,8 +157,11 @@ private:
     GameCounts game_;
     Capacity cap_;
     uint32_t vfx_ = 0, materials_ = 0;
-    uint64_t mesh_bytes_ = 0;
+    uint64_t mesh_bytes_ = 0;           // sum of tracked mesh_sizes_ values plus any legacy untyped mesh_bytes
+    uint64_t replaced_game_bytes_ = 0;  // original game mesh bytes replaced by entries in game_mesh_overrides_
     std::set<Guid> meshes_, curves_;
+    std::set<Guid> game_mesh_overrides_;
+    std::map<Guid, uint64_t> mesh_sizes_;
     std::set<std::string> sounds_, streamed_;
 };
 
@@ -812,6 +853,13 @@ struct CookOptions {
     // its definitions from code read `known_files`. A file taken from a record adds nothing to the result's blobs and resources (the boot
     // build serves it); the report and the VFX are the same. Never `known_files` for a result that is served: size and write time miss a
     // file replaced by one with both the same, which must not reach what the game draws. Not owned; null: every file is built.
+    // Pre-staged mesh resources already in the loader (e.g. raw keen::VfxMeshResource layers from kiln.assets)
+    // in loader order, accounted before cooked blocks are evaluated.
+    std::vector<StagedMesh> existing_meshes;
+    // Called before refusing a mod solely on mesh_bytes: given the resulting total mesh bytes
+    // (game + existing + cooked so far + this mod), the net added bytes above game baseline, and the mod id,
+    // returns the mesh byte capacity now in force (may remain unchanged if extension is unavailable).
+    std::function<uint64_t(uint64_t total_mesh_bytes, uint64_t added_mesh_bytes, const std::string& mod)> request_mesh_bytes;
     FileRecords* record_files = nullptr;
     const FileRecords* known_files = nullptr;
 };
