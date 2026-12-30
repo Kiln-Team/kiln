@@ -175,6 +175,8 @@ int main() {
                 if (game_subscribe_tick(1, +noop, nullptr, &h) == KILN_OK) game_unsubscribe(h);
             }
         });
+        // On a full machine all 800 frames could be over before the reader had its first turn, and then nothing was read.
+        while (reads.load(std::memory_order_relaxed) == 0) std::this_thread::yield();
         for (int i = 0; i < 800; ++i) after_frame(0);
         churner.join();
         stop.store(true, std::memory_order_release);
