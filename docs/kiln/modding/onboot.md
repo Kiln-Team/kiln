@@ -47,7 +47,8 @@ public override void OnBoot(BootContext boot) { ... }
   or in a player's game `HostedServer` and `Client` together) and `boot.GameData` (the game's data, read only, below).
 
 **What you may do:** stage definitions with `BootDefinitions.For(boot)` (Kiln.Blocks), read `boot.GameData`, log
-(`Log`), read your mod's own files (the folder is `Context.Info.Directory`).
+(`Log`), read your mod's own files (`Context.Files`), and read files from direct non-optional dependents through
+`Context.Dependents` (since 0.2.0-dev.33.45, mod API `0.2.85`; see [manifest.md](manifest.md#let-other-mods-extend-yours)).
 
 **What you may not do:** anything that needs the running game. There is no tick, no world, no player and no live
 registry yet. `Blocks.Define` throws `InvalidOperationException` ("PhaseClosed: ... stage the block with
@@ -205,7 +206,11 @@ The boot generation keeps what the start read. When the generation commits, Kiln
 - **every file of the mod's folder**, at any depth: the manifest, the assemblies, `blocks/`, `assets/`, `quests/`,
   `skills/`, and any other file your `OnBoot` may read itself;
 - **the settings your `OnBoot` read**: for each config it registered with `Config.Register`, the values it got (the
-  file's values, checked and clamped, or the defaults).
+  file's values, checked and clamped, or the defaults);
+- **the dependents your `OnBoot` read** (since 0.2.0-dev.33.45): if `OnBoot` read `Context.Dependents`, the selected
+  direct non-optional dependent set (ids and versions) and every file or directory probed or read through each
+  dependent's `ModFiles`. A boot mod that never reads `Context.Dependents` in `OnBoot` pays nothing and is unaffected by
+  changes to dependents.
 
 A later load of the mod in the same process (after `Mods.UnloadAsync`, or the launcher's switch) compares them. Any
 difference is refused before the mod's code loads:

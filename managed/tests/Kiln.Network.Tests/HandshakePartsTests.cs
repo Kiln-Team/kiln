@@ -255,6 +255,27 @@ public sealed partial class HandshakeLimitTests
     }
 
     [Fact]
+    public void A_listener_respects_the_parts_hold_of_just_the_peer_sending_them()
+    {
+        Clock();
+        using var listener = Events.On<NetClientHandshakeEvent>(_ => { });
+        NetAdmission.UpdateGate(true, false, 0);
+        _net.Flags[P] = _net.Flags[Q] = NetNative.PeerHeld;
+        NetEngine.OnPeer(P, true);
+        NetEngine.OnPeer(Q, true);
+        NetEngine.RefreshInfo(Player(P));
+        NetEngine.RefreshInfo(Player(Q));
+        NetEngine.OnFrame(P, OfferFrame(1, 5000));
+        Assert.Single(HoldsOf(P));
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal([Q], _gate.Released);
+        _net.Flags[P] |= NetNative.PeerProved;
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.DoesNotContain(P, _gate.Released);
+        Assert.Equal(NetPeerState.Connecting, Player(P).State);
+    }
+
+    [Fact]
     public void A_slow_but_honest_client_joins_and_is_not_called_vanilla_while_its_handshake_arrives()
     {
         NetEngine.UseConfigForTests(new NetworkConfig { Advertise = false, VanillaHoldSeconds = 0.0001 });

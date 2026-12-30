@@ -177,6 +177,15 @@ class Graphs(unittest.TestCase):
     def state(self, value, name):
         return next(v for v in self.nodes(value).values() if v["type"] == "StateMachineState" and v["debugName"] == name)
 
+    def test_added_state_uses_the_same_owner_as_an_authored_graph(self):
+        entry = {"base-mod:kick": {"like": "Main/Bite", "clip": "kick"}}
+        state, = FR.states(MOD, entry)
+        self.assertEqual(state.guid, G.derive("base-mod", "state", "kick"))
+        self.assertEqual(state.id, G.fnv_guid(state.guid))
+        self.assertEqual((state.mod, state.name, state.clip_ref), (MOD, "base-mod:kick", "kick"))
+        with self.assertRaisesRegex(FR.FromError, "base-mod.*required dependency"):
+            FR.states(MOD, entry, required_mods=set())
+
     def test_names_a_like_may_use(self):
         usable, unusable = FR.states_of(decode(self.beast))
         self.assertEqual(usable, ["Main/Idle", "Main/Walk", "Main/Bite", "Main/Roar", "Flinch/Hit", "Head/Look", "Head/Still"])

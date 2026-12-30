@@ -37,6 +37,22 @@ def derive(mod, kind, name):
     return str(uuid.uuid5(BLOCK_NS, f"{mod}:{kind}:{name}"))
 
 
+def resolve_state_name(name, default_mod, required_mods=None):
+    """Resolve a custom state name: 'name' -> (default_mod, name), 'mod-id:name' -> (mod_id, name).
+    Raises ValueError on bad spelling ('a:', ':b') or when mod-id is neither default_mod nor a required dependency."""
+    if not isinstance(name, str) or not name.strip():
+        raise ValueError(f"state {name!r}: write \"name\" or \"mod-id:name\"")
+    mod, colon, own = name.partition(":")
+    if not colon:
+        return default_mod, name
+    if not (mod.strip() and own.strip()) or mod != mod.strip() or own != own.strip():
+        raise ValueError(f"state {name!r}: write \"name\" or \"mod-id:name\"")
+    if required_mods is not None and mod != default_mod and mod not in required_mods:
+        raise ValueError(f"state {name!r}: mod {mod!r} is not a required dependency in kiln.mod.json "
+                         f"(add \"{mod}\" to dependencies, not optional)")
+    return mod, own
+
+
 def start_id(state):
     """The id of the number that says when a state placed by the server's clock began, from the state's own id: FNV-1a-32 carried on over "start".
     It travels; no graph reads it."""
@@ -88,11 +104,11 @@ def _hash_of(v):
 
 
 class Compiler:
-    def __init__(self, mod, name, spec, skeleton, clips, feet=None, make_legs=False):
+    def __init__(self, mod, name, spec, skeleton, clips, feet=None, make_legs=False, required_mods=None):
         """`clips`: {name: {guid, duration, loop, rootMotion, rootRotation, events}}. `skeleton`: a Skeleton with .guid. `feet`: the step's "feet"
         as feet.read gave it; `make_legs`: its skeleton's joints were hung on each other by the cook, so the graph's pose has to be too."""
         self.mod, self.name, self.spec, self.skeleton, self.clips = mod, name, spec, skeleton, clips
-        self.feet, self.make_legs = feet, make_legs
+        self.feet, self.make_legs, self.required_mods = feet, make_legs, required_mods
         self.n = Nodes(f"{mod}.{name}")
         self.floats = []
         self.starts = {}  # timed state -> its id: its start and the number its clip reads come from it
@@ -132,7 +148,7 @@ class Compiler:
         return h
 
     def state_identity(self, name, st):
-        """-> (state input value, GUID or None): the engine's member, a given id, or this mod's own."""
+        """-> (state input value, GUID or None): the engine's member, a given id, or a mod's own ('name' or 'mod-id:name')."""
         if "engine" in st:
             e = st["engine"]
             if e not in ENGINE_STATES:
@@ -141,7 +157,11 @@ class Compiler:
         if "id" in st:
             v = st["id"]
             return _hash_of(v), None if v.startswith("0x") else v
-        g = derive(self.mod, "state", name)
+        try:
+            owner, local = resolve_state_name(name, self.mod, self.required_mods)
+        except ValueError as e:
+            raise self.err(str(e)) from e
+        g = derive(owner, "state", local)
         return fnv_guid(g), g
 
     def pose_source(self, key, st, where, additive=None):
@@ -275,6 +295,11 @@ class Compiler:
             if not t:
                 continue
             if t not in by_name:
+                if isinstance(t, str) and ":" in t:
+                    try:
+                        resolve_state_name(t, self.mod, self.required_mods)
+                    except ValueError as e:
+                        raise self.err(f"state {lf['name']}: then: {e}") from e
                 raise self.err(f"state {lf['name']}: then {t!r} is not a state")
             if t in targets:
                 raise self.err(f"states {targets[t]} and {lf['name']} both go on to {t}: a state has one way in")
@@ -468,6 +493,12 @@ class Compiler:
             raise self.err(f"{where}: states is a map of state names to what the layer plays in them")
         unknown = [k for k in entries if k not in self.leaves]
         if unknown:
+            for k in unknown:
+                if isinstance(k, str) and ":" in k:
+                    try:
+                        resolve_state_name(k, self.mod, self.required_mods)
+                    except ValueError as e:
+                        raise self.err(f"{where}: states: {e}") from e
             raise self.err(f"{where}: states: no state {', '.join(map(repr, unknown))}; the states are {', '.join(self.leaves)}")
         for name, e in entries.items():
             if not isinstance(e, dict):
@@ -584,8 +615,15 @@ class Compiler:
                                      f"to a joint below the root: it plays nothing")
         used = [x[0] for x in self.state_ids.values()]
         strength = None
-        if self.feet and self.feet["strength"] is not None:
-            strength = self.float_input(self.feet["strength"], "feet.strength")
+        if self.feet:
+            for off_state in self.feet["off"]:
+                if ":" in off_state:
+                    try:
+                        resolve_state_name(off_state, self.mod, self.required_mods)
+                    except ValueError as e:
+                        raise self.err(f"feet.off: {e}") from e
+            if self.feet["strength"] is not None:
+                strength = self.float_input(self.feet["strength"], "feet.strength")
         self.check_places()
         value = graph_value(self.n, self.skeleton.guid, root, slots, floats=self.floats + [progress_id(v) for v in self.starts.values()], used=used)
         solver = F.add(self, value, self.feet, strength) if self.feet else None

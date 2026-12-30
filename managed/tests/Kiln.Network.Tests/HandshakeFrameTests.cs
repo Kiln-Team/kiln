@@ -284,6 +284,26 @@ public sealed partial class HandshakeLimitTests
     }
 
     [Fact]
+    public void A_listener_that_accepted_hello_preserves_vanilla_fallback_for_a_long_mod_list()
+    {
+        ModsBackend.Current = Loaded(300);
+        using var listener = Events.On<NetClientHandshakeEvent>(_ => { });
+        NetAdmission.UpdateGate(modListKnown: true, builtInRefuse: false, kilnTemplates: 0);
+        _net.Flags[P] = NetNative.PeerHeld | NetNative.PeerProved;
+        Join(P, HelloOf([], 300));
+        var player = Player(P);
+        Assert.True(player.TooBigLogged);
+        Assert.Null(Last(P, Wire.Type.Welcome));
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal([P], _gate.Released);
+        player.State = NetPeerState.Vanilla;
+        player.HeldSince = null;
+        NetAdmission.DecideVanilla(player, false, "", DateTime.UtcNow);
+        Assert.Null(player.KickAt);
+        Assert.Null(Last(P, Wire.Type.Reject));
+    }
+
+    [Fact]
     public void A_mods_handler_for_players_without_Kiln_has_its_say_before_a_long_mod_list_refuses_one()
     {
         ModsBackend.Current = Loaded(300);

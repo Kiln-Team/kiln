@@ -166,6 +166,37 @@ public sealed record ModInfo(string Id, string Name, string Version, string Dire
 /// <param name="Notes">The notes as written, in order; plain text, one bullet each.</param>
 public sealed record ModChangelogEntry(string Version, string? Date, IReadOnlyList<string> Notes);
 
+/// <summary>A mod selected for this process that directly requires the owning mod (a non-optional entry in its
+/// <c>dependencies</c>). Read from <see cref="ModContext.Dependents"/> in <see cref="Mod.OnBoot"/>,
+/// <see cref="Mod.OnLoad"/> and while the mod runs. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+public sealed class DependentMod
+{
+    internal DependentMod(string id, string name, string version, ModFiles files)
+    {
+        Id = id;
+        Name = string.IsNullOrWhiteSpace(name) ? id : name;
+        Version = version;
+        Files = files;
+    }
+
+    /// <summary>The dependent mod's id from its <c>kiln.mod.json</c>. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    public string Id { get; }
+
+    /// <summary>The dependent mod's display name (or its <see cref="Id"/> when it declared none). Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    public string Name { get; }
+
+    /// <summary>The dependent mod's version string from its <c>kiln.mod.json</c>. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    public string Version { get; }
+
+    /// <summary>Read-only view of the dependent mod's files, for folder and <c>.kiln</c> installs alike, using the same
+    /// snapshot Kiln itself uses. A view of a replaced <c>.kiln</c> version refuses opens once that version is retired.
+    /// Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    public ModFiles Files { get; }
+
+    /// <summary>The dependent mod's id and version, for logs. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    public override string ToString() => $"{Id} {Version}";
+}
+
 /// <summary>Everything a mod gets from Kiln. One per loaded mod instance.</summary>
 public sealed class ModContext
 {
@@ -216,6 +247,28 @@ public sealed class ModContext
 
     /// <summary>Read-only mod-relative files, for folder and package installs alike.</summary>
     public ModFiles Files { get; internal set; }
+
+    private volatile IReadOnlyList<DependentMod> _dependents = [];
+    private volatile Func<IReadOnlyList<DependentMod>>? _dependentsProvider;
+
+    /// <summary>The mods Kiln selected for this process that directly require this mod (non-optional entries in
+    /// <c>dependencies</c>), in ordinal <see cref="DependentMod.Id"/> order. Available in <see cref="Mod.OnBoot"/>, in
+    /// <see cref="Mod.OnLoad"/> (before any dependent runs <c>OnLoad</c>, and matching <c>OnBoot</c> when nothing
+    /// changed in between), and while the mod runs. Reading this property in <c>OnBoot</c> records the dependent set and
+    /// any files read through <see cref="DependentMod.Files"/> as boot inputs of this mod (a later change needs a
+    /// restart; a mod that never reads <c>Dependents</c> in <c>OnBoot</c> pays nothing). While the game runs, each read
+    /// reflects the current live dependents after any load, reload, unload, disable or hosted-world change without
+    /// reloading this mod; a list you kept earlier stays unchanged, and a <see cref="ModFiles"/> of a replaced
+    /// <c>.kiln</c> version refuses opens once retired. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
+    public IReadOnlyList<DependentMod> Dependents => _dependentsProvider is { } provider ? provider() : _dependents;
+
+    internal void SetDependents(IReadOnlyList<DependentMod> dependents)
+    {
+        _dependentsProvider = null;
+        _dependents = dependents is DependentMod[] array ? Array.AsReadOnly(array) : dependents;
+    }
+
+    internal void SetDependentsProvider(Func<IReadOnlyList<DependentMod>> provider) => _dependentsProvider = provider;
 
     /// <summary>Per-mod persistent directory (<c>kiln/data/&lt;id&gt;</c>), created on first use: since 0.2.0-dev.33.35 the first
     /// read of this property makes the folder, and later reads only return the path. A folder that can't be made (a read-only
@@ -553,6 +606,7 @@ public sealed class ModContext
         _bootEnded = true;
         Interlocked.MemoryBarrier();  // as Retire: a TryRegister that added before this point is seen as gone after it
         ModAttribution.MarkGone(this);
+        _dependentsProvider = null;
         Log.OwnerGone($"boot: {Info.Id}: ");
     }
 
@@ -846,6 +900,8 @@ public sealed class ModContext
         Tick.Clear();
         GameLog.Clear();
         Messages.Clear();
+        _dependentsProvider = null;
+        _dependents = [];
         lock (PendingLock) Pending.Clear();
     }
 }

@@ -82,7 +82,10 @@ public static Move Decode(ref NetReader r)
 - `Network.Server` (client): the server connection; `Network.ServerHasKiln`.
 - Server events (event bus, tick thread):
   - `NetClientHandshakeEvent` (cancelable): a Kiln client's HELLO arrived. Fields: `Missing`, `Extra`, and `Refuse`,
-    which starts as the policy's decision and may be changed, plus `Reason`. Canceling also refuses.
+    which starts as the policy's decision and may be changed, plus `Reason`. Canceling also refuses. Since
+    0.2.0-dev.33.45, while any mod subscribes to this event, the admission gate holds proved Kiln peers' Gameplay Ready
+    until their HELLO has been checked and allowed (or refused/timed out), so a refusal lands before world replication
+    starts.
   - `NetPeerReadyEvent`: the handshake is done.
   - `NetVanillaClientEvent`: a client gave no proof of Kiln within `vanillaHoldSeconds` of finishing loading (on a
     build without the gate: it was in game for `handshakeTimeoutSeconds` without a HELLO). `Kick` may be changed.
@@ -609,11 +612,14 @@ Welcome → every `OnJoin` decider → holds end → let in. A refusal at any st
 shows it), then the game's login error 1.5 s later. Each hold has a deadline of at most 25 s, under kiln.net's own 30 s
 limit for a held peer; it is never extended.
 
-**Hold all.** While a requirement must decide Kiln clients (a hold, a decider or a mandatory protocol), kiln.net's gate is
+**Hold all.** While a requirement must decide Kiln clients (a hold, a decider, a mandatory protocol, or since
+0.2.0-dev.33.45 a mod's `NetClientHandshakeEvent` subscriber), kiln.net's gate is
 in mode `KILN_NET_GATE_HOLD_ALL` (`kiln_net.h`, kiln.net since 0.2.0-dev.28): every Gameplay Ready is held, a proved
 one's too, and only Kiln.Network's release (or a kick, a lower mode, the 30 s limit) ends it. The controller looks at the
 held peers every step while a requirement lives and lets a peer in as soon as no hold is left on it: a compatible client
-waits at most one step for that. When the last requirement goes, the gate returns to its default mode and kiln.net lets the
+waits at most one step for that. If the only requirement is a handshake listener and the gate would otherwise be off,
+a client without proof goes through on that step. A proved client waiting for HELLO gets `handshakeTimeoutSeconds`
+(at least `vanillaHoldSeconds`, at most 25 seconds). When the last requirement goes, the gate returns to its default mode and kiln.net lets the
 proved peers it holds go by itself. A kiln.net without the mode (`KILN_NET_GATE_CAN_HOLD_ALL` missing) makes `HoldJoins`,
 `HoldPeer` and `OnJoin` throw `KilnUnavailableException("net.gate.hold_all")`; a build without the gate hook makes them
 throw for `net.gate`, and `SetMandatoryProtocol` answers `Ok=false`. Capability rows: `net.admission`, `net.gate.hold_all`.

@@ -53,8 +53,21 @@ internal static class SpeedGaits
                 throw new BlockError(ctx.Block, $"{path}[{i}].state", $"'{band.State}' shares its cooked state ID with Idle or an earlier gait");
             resolved[i] = (state, band.EnterAt, band.LeaveBelow);
         }
-        uint? turnLeft = states.TryGetValue("turn_left", out var tl) && tl != 0 ? tl : null;
-        uint? turnRight = states.TryGetValue("turn_right", out var tr) && tr != 0 ? tr : null;
+        static uint? FindTurn(IReadOnlyDictionary<string, uint> map, string name)
+        {
+            if (map.TryGetValue(name, out var exact) && exact != 0) return exact;
+            var suffix = ":" + name;
+            uint found = 0;
+            foreach (var (key, id) in map)
+            {
+                if (id == 0 || !key.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                if (found != 0 && found != id) return null;
+                found = id;
+            }
+            return found != 0 ? found : null;
+        }
+        uint? turnLeft = FindTurn(states, "turn_left");
+        uint? turnRight = FindTurn(states, "turn_right");
         return new GaitProfile(idle, resolved, turnLeft, turnRight);
     }
 }

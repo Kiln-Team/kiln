@@ -14,7 +14,8 @@ public interface INpcBlock : IBlock { }
 /// <summary>
 /// A state of an animation graph: what a sequence, an attack or the AI names to make a body play something. The engine's own states are
 /// members (<see cref="Idle"/>, <see cref="Walk"/>, ...); yours are names, <c>new AnimState("slam")</c>, with the id
-/// <c>UUIDv5(&lt;mod&gt;:state:&lt;name&gt;)</c>, the same the cook gives the graph's state of that name. In JSON, a name.
+/// <c>UUIDv5(&lt;mod&gt;:state:&lt;name&gt;)</c>, the same the cook gives the graph's state of that name, or <c>"mod-id:name"</c> for a state
+/// owned by a required dependency (<c>UUIDv5(&lt;mod-id&gt;:state:&lt;name&gt;)</c>, since 0.2.0-dev.33.45). In JSON, a name.
 /// A state of one of the game's graphs is <see cref="Game"/>.
 /// </summary>
 [JsonConverter(typeof(AnimStateConverter))]
@@ -29,10 +30,13 @@ public sealed class AnimState : IEquatable<AnimState>
         ("Dead", 0x5E840C07, new Guid("7e2728b2-32b2-4481-a470-5d5848409427")), ("Stun", 0xE5699BCD, new Guid("1477d689-8d8c-424c-bb5e-6f4cf42b2ac8")),
     ];
 
-    /// <summary>A state of this mod's animation by its name, or the engine's (<c>"Idle"</c>), or one of the game's graphs (<c>"0x1490bed7"</c>, a GUID).</summary>
+    /// <summary>A state of this mod's animation by its name (<c>"slam"</c>), another required dependency's (<c>"mod-id:slam"</c>,
+    /// since 0.2.0-dev.33.45), the engine's (<c>"Idle"</c>), or one of the game's graphs (<c>"0x1490bed7"</c>, a GUID).</summary>
     public AnimState(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (!TrySplit(name, "", out _, out _, out _))
+            throw new ArgumentException($"\"{name}\": write \"name\" or \"mod-id:name\"", nameof(name));
         Name = name;
     }
 
@@ -80,13 +84,44 @@ public sealed class AnimState : IEquatable<AnimState>
         return BlockIds.Fnv(Guid(mod) ?? default);
     }
 
+    /// <summary>Splits a custom state name into (ownerMod, localName): <c>"name"</c> belongs to <paramref name="defaultMod"/>,
+    /// <c>"mod-id:name"</c> belongs to <c>mod-id</c>. False when a colon is misplaced (<c>"a:"</c>, <c>":b"</c>).</summary>
+    internal static bool TrySplit(string name, string defaultMod, out string ownerMod, out string localName, out bool qualified)
+    {
+        var colon = name.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0)
+        {
+            ownerMod = defaultMod;
+            localName = name;
+            qualified = false;
+            return true;
+        }
+        var mod = name[..colon];
+        var own = name[(colon + 1)..];
+        if (mod.Length == 0 || own.Length == 0 ||
+            !string.Equals(mod, mod.Trim(), StringComparison.Ordinal) ||
+            !string.Equals(own, own.Trim(), StringComparison.Ordinal))
+        {
+            ownerMod = "";
+            localName = "";
+            qualified = true;
+            return false;
+        }
+        ownerMod = mod;
+        localName = own;
+        qualified = true;
+        return true;
+    }
+
     /// <summary>The GUID a sequence names it by; null for an engine state whose GUID is not known, and for one named by its id.</summary>
     internal Guid? Guid(string mod)
     {
         if (EngineName is { } e) return Engine.First(x => x.Name == e).Guid;
         if (System.Guid.TryParse(Name, out var g)) return g;
         if (Name.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return null;
-        return BlockIds.Derive(mod, "state", Name);
+        if (!TrySplit(Name, mod, out var owner, out var local, out _))
+            throw new ArgumentException($"\"{Name}\": write \"name\" or \"mod-id:name\"", nameof(Name));
+        return BlockIds.Derive(owner, "state", local);
     }
 
     /// <summary>True when both are the same state. An engine state matches the engine state of the same name (any case); every other state matches by its name, compared exactly.</summary>

@@ -595,7 +595,7 @@
                 "properties": {
                   "legs": { "type": "array", "minItems": 1, "maxItems": 255, "items": { "type": "array", "minItems": 2, "items": { "type": "string", "minLength": 1 } } },
                   "along": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
-                  "off": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+                  "off": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "States in which the solver rests: state keys as written in states (including \"mod-id:name\"), or engine state names (\"fall\")." },
                   "strength": {
                     "type": "string",
                     "minLength": 1,
@@ -623,7 +623,7 @@
               },
               "states": {
                 "type": "object",
-                "description": "State name -> what it plays and what enters it.",
+                "description": "State name -> what it plays and what enters it. Write \"mod-id:name\" to derive the state id from a required dependency's mod id (since 0.2.0-dev.33.45).",
                 "additionalProperties": {
                   "allOf": [ { "$ref": "#/$defs/animSource" } ],
                   "properties": {
@@ -635,7 +635,7 @@
                     "sync": { "type": "boolean", "default": false, "description": "Takes over the place in the stride: begins as far through its clip as the state before it was. While the two are faded neither moves on, so use it with blendIn 0 or very short (under about 0.1)." },
                     "restart": { "type": "boolean", "default": true },
                     "timed": { "type": "boolean", "default": false, "description": "The server's clock says where in its clip it is. Only for a state that a sequence declared with ActorAnimations.DefineTimedSequence plays; one clip, no speed, then or root motion." },
-                    "then": { "type": "string", "description": "Moves on to this state by itself when the clip ends." },
+                    "then": { "type": "string", "description": "Moves on to this state by itself when the clip ends (exact key in states, including \"mod-id:name\")." },
                     "thenBlend": { "type": "number", "minimum": 0 },
                     "clip": {}, "blend": {}, "loop": {}, "speed": {}
                   },
@@ -659,7 +659,7 @@
                     "overlay": { "type": "string", "description": "hit (the game's hit flinch), any other name for this mod's own, or 0x<hash>." },
                     "fadeIn": { "type": "number", "minimum": 0 },
                     "fadeOut": { "type": "number", "minimum": 0 },
-                    "states": { "type": "object", "minProperties": 1, "description": "State name of this graph -> what the layer plays in it. A state not named shows what is below; the layer changes over when the body does.",
+                    "states": { "type": "object", "minProperties": 1, "description": "State name of this graph (exact key, including \"mod-id:name\") -> what the layer plays in it. A state not named shows what is below; the layer changes over when the body does.",
                       "additionalProperties": { "allOf": [ { "$ref": "#/$defs/animSource" } ], "properties": { "comment": {}, "clip": {}, "blend": {}, "loop": {}, "speed": {}, "sync": { "type": "boolean", "default": false, "description": "Begins as far through its clip as the layer's clip before it was." }, "blendIn": { "type": "number", "minimum": 0, "description": "Seconds the layer takes into this state. Default: the state's blendIn." }, "blendCurve": { "enum": ["Linear", "SmoothStep", "SmootherStep", "CubicInOut", "QuinticInOut", "SineIn", "SineOut", "CubicIn", "CubicOut", "QuinticIn", "QuinticOut", "ExponentialIn", "ExponentialOut"], "description": "How the weight goes over that time. Default: the state's blendCurve." } }, "additionalProperties": false } },
                     "clip": {}, "blend": {}, "loop": {}, "speed": {}
                   },

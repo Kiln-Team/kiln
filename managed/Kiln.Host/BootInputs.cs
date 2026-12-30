@@ -21,6 +21,7 @@
 // Configuration: Config.Register works in OnBoot (read only). Each config the mod's OnBoot registered is frozen by its effective values
 // (Config.BootValues: the file's values validated and clamped, else the defaults), not by the file's bytes: the runtime registration's
 // canonical rewrite of the file changes nothing. A later load compares them with the values the file gives now (BootConfigs.Changed).
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -60,12 +61,24 @@ internal sealed class BootInputs
     /// <summary>The configs the mod's OnBoot registered, with the effective values it read.</summary>
     public IReadOnlyList<Config.BootValues> Configs { get; private init; } = [];
 
+    /// <summary>The direct non-optional dependents that <c>OnBoot</c> observed through <see cref="ModContext.Dependents"/>,
+    /// and the files it read through them; null when <c>OnBoot</c> never read <c>Dependents</c>.</summary>
+    public BootDependentInputs? Dependents { get; private init; }
+
     /// <summary>How the reading went: files, bytes, how many were hashed (the others came from the digest cache), milliseconds.</summary>
     public (int Files, long Bytes, int Hashed, long Milliseconds) Cost { get; private init; }
 
     /// <summary>These inputs with the configs the mod's OnBoot read.</summary>
     public BootInputs WithConfigs(IReadOnlyList<Config.BootValues> configs) =>
-        new(_files, Hash, ChangedDuringBoot) { Error = Error, Configs = configs, Cost = Cost };
+        new(_files, Hash, ChangedDuringBoot) { Error = Error, Configs = configs, Dependents = Dependents, Cost = Cost };
+
+    /// <summary>These inputs with the dependents the mod's OnBoot read.</summary>
+    public BootInputs WithDependents(BootDependentInputs dependents) =>
+        new(_files, Hash, ChangedDuringBoot) { Error = Error, Configs = Configs, Dependents = dependents, Cost = Cost };
+
+    /// <summary>These inputs marked as changed while the boot phase ran.</summary>
+    public BootInputs WithChangedDuringBoot() =>
+        new(_files, Hash, true) { Error = Error, Configs = Configs, Dependents = Dependents, Cost = Cost };
 
     /// <summary>The inputs of the mod in <paramref name="directory"/> as they are now. <paramref name="runtime"/>: folders written
     /// while the game runs (the mod's data folder, kiln/config), left out should they lie inside it. Never throws: a reading that
@@ -98,7 +111,7 @@ internal sealed class BootInputs
     /// marked <see cref="ChangedDuringBoot"/>.</summary>
     public BootInputs Recheck(BootInputs now) => Error == null && now.Error == null && now.Hash == Hash
             ? this
-            : new BootInputs(_files, Hash, true) { Error = Error ?? now.Error, Configs = Configs, Cost = Cost };
+            : new BootInputs(_files, Hash, true) { Error = Error ?? now.Error, Configs = Configs, Dependents = Dependents, Cost = Cost };
 
     /// <summary>What differs from <paramref name="frozen"/> in this reading, as "path changed", "path added", "path removed" (ordinal order).</summary>
     public List<string> Differences(BootInputs frozen)
@@ -339,5 +352,190 @@ internal sealed class BootInputs
     internal static void ForgetDigests()
     {
         lock (Digests) Digests.Clear();
+    }
+}
+
+/// <summary>The direct non-optional dependents a boot mod's <c>OnBoot</c> read through <see cref="ModContext.Dependents"/>,
+/// and the files, existence probes and directory listings it made through each dependent's <see cref="ModFiles"/>. A boot
+/// mod that never reads <c>Context.Dependents</c> has none and pays nothing.</summary>
+internal sealed class BootDependentInputs
+{
+    private const string Missing = "missing", Unreadable = "unreadable";
+
+    internal sealed class Entry(string id, string version)
+    {
+        public string Id { get; } = id;
+        public string Version { get; } = version;
+        public SortedDictionary<string, string> Files { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, bool> Exists { get; } = new(StringComparer.Ordinal);
+        public SortedDictionary<string, IReadOnlyList<string>> Enumerations { get; } = new(StringComparer.Ordinal);
+    }
+
+    private readonly object _gate = new();
+    private readonly Dictionary<string, Entry> _byId;
+    private bool _active = true;
+
+    public IReadOnlyList<Entry> Entries { get; }
+
+    public BootDependentInputs(IEnumerable<(string Id, string Version)> entries)
+    {
+        var list = entries.OrderBy(e => e.Id, StringComparer.Ordinal).Select(e => new Entry(e.Id, e.Version)).ToArray();
+        Entries = list;
+        _byId = list.ToDictionary(e => e.Id, StringComparer.Ordinal);
+    }
+
+    /// <summary>Stops recording once <c>OnBoot</c> returns (a leftover callback cannot mutate frozen boot inputs).</summary>
+    public void Freeze()
+    {
+        lock (_gate) _active = false;
+    }
+
+    public ModFiles.IObserver ObserverFor(string id) => new Observer(this, _byId[id]);
+
+    /// <summary>What differs between this frozen observation and <paramref name="current"/>, in ordinal order.</summary>
+    public List<string> Compare(IReadOnlyList<DependentMod> current, string? onlyId = null)
+    {
+        var changes = new HashSet<string>(StringComparer.Ordinal);
+        var nowById = current.ToDictionary(d => d.Id, StringComparer.Ordinal);
+        foreach (var entry in Entries)
+        {
+            if (onlyId is not null && entry.Id != onlyId) continue;
+            if (!nowById.TryGetValue(entry.Id, out var now))
+            {
+                changes.Add($"{entry.Id} {entry.Version} removed");
+                continue;
+            }
+            if (!string.Equals(now.Version, entry.Version, StringComparison.Ordinal))
+            {
+                changes.Add($"{entry.Id} {entry.Version} -> {now.Version}");
+                continue;
+            }
+            foreach (var (path, frozen) in entry.Files)
+            {
+                var digest = DigestOfFile(path, now.Files);
+                if (digest == frozen) continue;
+                changes.Add(frozen == Missing ? $"{entry.Id}/{path} added"
+                    : digest == Missing ? $"{entry.Id}/{path} removed"
+                    : $"{entry.Id}/{path} changed");
+            }
+            foreach (var (path, frozen) in entry.Exists)
+            {
+                if (entry.Files.ContainsKey(path)) continue;
+                bool exists;
+                try { exists = now.Files.Exists(path); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    changes.Add($"{entry.Id}/{path} unreadable");
+                    continue;
+                }
+                if (exists != frozen) changes.Add($"{entry.Id}/{path} {(exists ? "added" : "removed")}");
+            }
+            foreach (var (dir, frozen) in entry.Enumerations)
+            {
+                IReadOnlyList<string> paths;
+                try { paths = now.Files.Enumerate(dir); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    changes.Add($"{entry.Id}/{(dir.Length == 0 ? "." : dir)} unreadable");
+                    continue;
+                }
+                if (frozen.SequenceEqual(paths, StringComparer.Ordinal)) continue;
+                var was = new HashSet<string>(frozen, StringComparer.Ordinal);
+                var isNow = new HashSet<string>(paths, StringComparer.Ordinal);
+                foreach (var p in frozen)
+                    if (!isNow.Contains(p)) changes.Add($"{entry.Id}/{p} removed");
+                foreach (var p in paths)
+                    if (!was.Contains(p)) changes.Add($"{entry.Id}/{p} added");
+            }
+        }
+        foreach (var now in current)
+            if (!_byId.ContainsKey(now.Id))
+                changes.Add($"{now.Id} {now.Version} added");
+        var list = changes.ToList();
+        list.Sort(StringComparer.Ordinal);
+        return list;
+    }
+
+    private static string DigestOfBytes(string path, byte[] bytes) =>
+        Convert.ToHexStringLower(SHA256.HashData(path.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ? BootInputs.JsonContent(bytes) : bytes));
+
+    private static string DigestOfFile(string normalizedPath, ModFiles files)
+    {
+        try
+        {
+            var isJson = normalizedPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase);
+            // Large unpacked entries are checked by size on open. Compare the bytes the mod sees,
+            // even for a same-size edit on disk, rather than the archive's recorded digest.
+            using var stream = files.OpenCore(normalizedPath);
+            var buf = ArrayPool<byte>.Shared.Rent(81920);
+            try
+            {
+                if (isJson)
+                {
+                    using var ms = new MemoryStream();
+                    using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    var overLimit = false;
+                    int read;
+                    while ((read = stream.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        if (!overLimit)
+                        {
+                            if (ms.Length + read <= BootInputs.MaxParsed) ms.Write(buf, 0, read);
+                            else
+                            {
+                                overLimit = true;
+                                sha.AppendData(ms.GetBuffer(), 0, (int)ms.Length);
+                                ms.SetLength(0);
+                                sha.AppendData(buf, 0, read);
+                            }
+                        }
+                        else sha.AppendData(buf, 0, read);
+                    }
+                    return overLimit
+                        ? Convert.ToHexStringLower(sha.GetHashAndReset())
+                        : Convert.ToHexStringLower(SHA256.HashData(BootInputs.JsonContent(ms.ToArray())));
+                }
+                using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                int n;
+                while ((n = stream.Read(buf, 0, buf.Length)) > 0) hash.AppendData(buf, 0, n);
+                return Convert.ToHexStringLower(hash.GetHashAndReset());
+            }
+            finally { ArrayPool<byte>.Shared.Return(buf); }
+        }
+        catch (FileNotFoundException) { return Missing; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return Unreadable; }
+    }
+
+    private sealed class Observer(BootDependentInputs owner, Entry entry) : ModFiles.IObserver
+    {
+        public void OnOpen(string path, ModFiles files, bool found)
+        {
+            lock (owner._gate)
+                if (!owner._active || entry.Files.ContainsKey(path)) return;
+            var digest = found ? DigestOfFile(path, files) : Missing;
+            lock (owner._gate)
+                if (owner._active) entry.Files.TryAdd(path, digest);
+        }
+
+        public void OnReadAllBytes(string path, ModFiles files, byte[]? bytes)
+        {
+            lock (owner._gate)
+                if (!owner._active || entry.Files.ContainsKey(path)) return;
+            var digest = bytes is null ? Missing : DigestOfBytes(path, bytes);
+            lock (owner._gate)
+                if (owner._active) entry.Files.TryAdd(path, digest);
+        }
+
+        public void OnExists(string path, bool exists)
+        {
+            lock (owner._gate)
+                if (owner._active) entry.Exists.TryAdd(path, exists);
+        }
+
+        public void OnEnumerate(string directory, IReadOnlyList<string> paths)
+        {
+            lock (owner._gate)
+                if (owner._active) entry.Enumerations.TryAdd(directory, paths);
+        }
     }
 }

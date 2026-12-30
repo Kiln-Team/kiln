@@ -337,7 +337,11 @@ against 2.11 m for the motion as authored on the body's own rig (the bigger rig'
 ### `graph`
 
 A state's source is one of `clip` or `blend`; a state's id comes from `engine` (a name the engine knows, below), `id`, or
-its name.
+its name. Since 0.2.0-dev.33.45 a custom state may also be written `"mod-id:name"` to use the state id derived from another
+mod (`UUIDv5(mod-id:state:name)`), the same spelling as a float input (`other-mod:turn`). The named mod must be a required
+(non-optional) entry in `dependencies` in `kiln.mod.json` (or this mod itself). Use the same `"mod-id:name"` key in `then`,
+layer `states`, `flightRoles`, `gaits` and `feet.off`. Engine states and explicit `id` stay as they are, and the clips,
+skeleton, materials, models and graph remain this mod's own.
 
 To keep one of the game's graphs and add states to it, use `from` and `add` instead of `states`:
 [One of the game's graphs with states of your own](#one-of-the-games-graphs-with-states-of-your-own).

@@ -284,6 +284,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     // the Gate (review of G2): each mod's generation at the start (GateGeneration.Of; the stage's order rows, its partition, the store's
     // band and the Gate's owner table hold it until the process ends)
     private readonly Dictionary<string, int> _startGenerations = new(StringComparer.Ordinal);
+    private Dictionary<string, (ModCandidate Candidate, bool Provisional, ModFiles? Files)>? _pendingBatch;
+    private readonly Dictionary<string, (Manifest Manifest, string Directory, ModCandidate? Candidate, ModFiles? Files)> _hostedWaiting = new(StringComparer.Ordinal);
     private volatile ModEntry[] _snapshot = [];
     private long _modsJsonGeneration;
 
@@ -448,6 +450,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 _startSides.TryAdd(manifest.Id, manifest.Side);
                 _startGenerations.TryAdd(manifest.Id, GateGeneration.Of(manifest));
             }
+            _hostedWaiting.Clear();
         }
         PublishContentSources();
         if (_packages.Recovery.Count != 0)
@@ -618,6 +621,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         var count = (ulong)result.Order.Count;
         if (_reportStart)
         {
+            // Boot selected the union of the menu and hosted graphs. A both-side pack can be
+            // exclusive to the latter when one of its other requirements is a server mod.
+            if (_options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting)
+                foreach (var c in ResolveProcess(candidates).Order.Except(result.Order))
+                    _hostedWaiting[c.Id] = (c.Manifest!, c.Directory, c, null);
             StartProgress.Step("mods", "Loading the mods", "", 0, count);
             foreach (var c in result.Order)
                 if (c.Manifest is { } sm)
@@ -626,6 +634,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                     _startGenerations.TryAdd(sm.Id, GateGeneration.Of(sm));
                 }
         }
+        var outerBatch = _pendingBatch;
+        var batch = new Dictionary<string, (ModCandidate Candidate, bool Provisional, ModFiles? Files)>(StringComparer.Ordinal);
+        foreach (var c in result.Order)
+            batch[c.Id] = (c, publications is { Count: > 0 }, null);
+        _pendingBatch = batch;
+        try
+        {
         foreach (var c in result.Order)
         {
             var m = c.Manifest!;
@@ -634,6 +649,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var failedDep = m.Dependencies.FirstOrDefault(d => !d.Optional && d.Id != Manifest.KilnId && !_byId.ContainsKey(d.Id));
             if (failedDep is not null)
             {
+                batch.Remove(m.Id);
                 // behind a mod the crash guard skips, a mod did nothing: it is skipped too, not failed
                 var held = StartGuardReasons.In(RecordById(failedDep.Id)?.Error);
                 var reason = held is not null ? $"its dependency {failedDep.Id} is {held}" : $"dependency {failedDep.Id} failed to load";
@@ -659,6 +675,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             var retiringDependency = closure.FirstOrDefault(UnloadWaiting);
             if (retiringDependency is not null)
             {
+                batch.Remove(m.Id);
                 var why = $"dependency {retiringDependency} is unloading; wait for its retirement before loading {m.Id}";
                 SetRecord(c, ModState.Failed, why);
                 LogLifecycle(m, LogLevel.Warn, $"mod {m.Id} not loaded: {why}");
@@ -670,6 +687,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
                 Find(id)?.Library is { Published: false } owner &&
                 publications?.GetValueOrDefault(id) != owner.Set) is { } pending)
             {
+                batch.Remove(m.Id);
                 var why = $"Unavailable: dependency {pending} is still activating or retiring. Wait and retry {m.Id}.";
                 SetRecord(c, ModState.Failed, why, blockedBy: pending);
                 LogLifecycle(m, LogLevel.Warn, $"mod {c} not loaded: {why}");
@@ -679,6 +697,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             ulong startMark = 0;
             if ((m.HasCode || m.Libraries is not null) && BeginStart(m, c.Directory, c.Package, out startMark) is { } skipped)
             {
+                batch.Remove(m.Id);
                 if (publications?.GetValueOrDefault(m.Id) is { } heldSet)
                     (setupFailures ??= []).TryAdd(heldSet, $"mod {m.Id} is {skipped}");
                 SetRecord(c, ModState.Skipped, skipped);
@@ -690,9 +709,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             else _options.Probation?.Loading(c.Directory);
             var provisional = publications is { Count: > 0 } &&
                 (m.Libraries is not null || closure.Any(publications.ContainsKey));
+            batch.Remove(m.Id, out var prepared);
             bool started;
             string error;
-            try { started = LoadCore(c, publications?.GetValueOrDefault(m.Id), provisional, out error); }
+            try { started = LoadCore(c, publications?.GetValueOrDefault(m.Id), provisional, out error, prepared.Files); }
             finally { EndStart(startMark); }
             if (!started)
             {
@@ -714,6 +734,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             LogLifecycle(m, LogLevel.Info, $"mod {m.Id} {m.Version} loaded in {sw.Elapsed.TotalMilliseconds:F1} ms" +
                                      (m.HasCode ? $" (layout check {check:F1} ms, assemblies {code:F1} ms, OnLoad {onLoad:F1} ms)" : " (data only: no entryAssembly)") +
                                      (shared.Count > 0 ? $" (after {string.Join(", ", shared.Order(StringComparer.Ordinal))})" : ""));
+        }
+        }
+        finally
+        {
+            _pendingBatch = outerBatch;
         }
         if (publications is not null)
         {
@@ -903,7 +928,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool LoadCore(ModCandidate candidate, LibraryRuntime.Publication? publication, bool provisional, out string error)
+    private bool LoadCore(ModCandidate candidate, LibraryRuntime.Publication? publication, bool provisional, out string error, ModFiles? preparedFiles = null)
     {
         var directory = candidate.Directory;
         var manifest = candidate.Manifest!;
@@ -928,8 +953,14 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             if (candidate.Package is null) _host.Log(LogLevel.Error, error);  // a package's failure is logged once, by its caller
             return false;
         }
+        if (BootPackRefusal(manifest.Id, candidate) is { } pack)
+        {
+            error = pack;
+            if (candidate.Package is null) _host.Log(LogLevel.Warn, pack);
+            return false;
+        }
         ModFiles files;
-        try { files = ContentFiles(candidate, staging: provisional); }
+        try { files = preparedFiles ?? ContentFiles(candidate, staging: provisional); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         { error = $"package cache: {e.Message}"; _host.Log(LogLevel.Error, error); return false; }
         var phase = Stopwatch.StartNew();
@@ -993,6 +1024,7 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // the Gate's generation the start composes this mod in (G11b): ModContext's one source for the services' front-ends
             context.GateGeneration = _startGenerations.TryGetValue(manifest.Id, out var startGeneration) ? startGeneration : GateGeneration.Of(manifest);
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
+            context.SetDependents(BuildDependentsFor(manifest.Id));
             HostAccess.Bind(instance, context);
             var mod = new LoadedMod
             {
@@ -1006,6 +1038,11 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             _mods.Add(mod);
             _tickView = null;
             _byId[mod.Id] = mod;
+            if (Hosting && (manifest.Side == ManifestSide.Server || _hostedWaiting.ContainsKey(manifest.Id)))
+                _hostedWaiting[manifest.Id] = (manifest, directory, null, files);
+            foreach (var d in manifest.Dependencies)
+                if (!d.Optional && d.Id != Manifest.KilnId && Find(d.Id) is { Disabled: false } target)
+                    target.ModContext.SetDependents(BuildDependentsFor(target.Id));
             var record = RecordById(manifest.Id);
             if (record is not null)
             {
@@ -1604,7 +1641,8 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             // running versions stay (before, the reload unloaded them and the new one was refused, until a restart)
             if (NewBootRefusal(directories, packageSnapshots) is { } boot)
             {
-                _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
+                if (packageSnapshots.ContainsKey(directories[0])) ReportPackageFailure(directories[0], boot);
+                else _host.Log(LogLevel.Warn, $"reload {id}: {boot}");
                 return new ModOperationResult(false, boot, [id]);
             }
             // nor can one that changes its side: the side holds for the process (registry-fixes item 1)
@@ -1737,7 +1775,10 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
     {
         foreach (var dir in directories)
         {
-            if ((snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir)).Manifest is not { Boot: not ManifestBoot.None } m) continue;
+            var candidate = snapshots?.GetValueOrDefault(dir) ?? ReadCandidate(dir);
+            if (candidate.Manifest is not { } m) continue;
+            if (BootPackRefusal(m.Id, candidate) is { } pack) return pack;
+            if (m.Boot == ManifestBoot.None) continue;
             if (BootGeneration.Report(m.Id) is { State: BootModState.Committed })
             {
                 if (BootLoadRefusal(m, dir) is { } changed) return changed;
@@ -1992,20 +2033,13 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         if (dirs.Count == 0) return [];
         var sw = Stopwatch.StartNew();
         var candidates = dirs.Select(ReadHostedCandidate).ToList();
-        // A both-side consumer that waited for the hosted server joins the same
-        // publication as its required providers. Independent sets stay separate.
-        var together = _libraries is not null && (candidates.Exists(c => c.Manifest?.Libraries is not null)
-            || _records.Exists(r => r.State == ModState.Failed && r.Manifest?.Libraries is not null));
-        var loaded = together ? new List<string>() : LoadSet(candidates);
-        var dependents = FailedDependents(together ? candidates.Select(c => c.Id) : loaded)
+        var dependents = FailedDependents(candidates.Select(c => c.Id))
             .Select(r => r.Directory).Where(d => !dirs.Contains(d)).Distinct().ToList();
-        if (together)
-        {
-            candidates.AddRange(dependents.Select(ReadHostedCandidate));
-            loaded = LoadSet(candidates);
+        if (dependents.Count > 0) candidates.AddRange(dependents.Select(ReadHostedCandidate));
+        var loaded = LoadSet(candidates);
+        if (_libraries is not null && (candidates.Exists(c => c.Manifest?.Libraries is not null)
+            || _records.Exists(r => r.State == ModState.Failed && r.Manifest?.Libraries is not null)))
             PublishContentSources();
-        }
-        else if (dependents.Count > 0) loaded.AddRange(LoadSet(dependents.Select(ReadHostedCandidate).ToList()));
         _host.Log(LogLevel.Info, $"hosting: {loaded.Count} of {dirs.Count} server-side mod folder(s) loaded for the hosted world " +
                                  $"in {sw.Elapsed.TotalMilliseconds:F1} ms{(loaded.Count > 0 ? ": " + string.Join(", ", loaded) : "")}" +
                                  (dependents.Count > 0 ? $" (with {dependents.Count} mod(s) that need them)" : ""));
@@ -2601,6 +2635,9 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
             case ModOperation.Unload:
             {
                 if (PendingLibraryUpdate(arg, RecordById(arg)?.Directory) is { } pending) return new(false, pending, []);
+                if (Find(arg) is { } target)
+                    foreach (var leaving in Dependents(arg).Prepend(target))
+                        if (BootPackRefusal(leaving.Id, null) is { } pack) return new(false, pack, []);
                 if (UnloadLibraryByRequest(arg) is { } result) return result;
                 var ok = Unload(arg, ModState.Unloaded, "unloaded by request", out _, out var affected);
                 return new ModOperationResult(ok, ok ? $"unloaded {string.Join(", ", affected)}" : $"mod {arg} is not loaded", affected);
@@ -2726,8 +2763,121 @@ internal sealed partial class ModManager : IModsBackend, IDisposable
         }
     }
 
+    internal static bool DirectRequires(Manifest manifest, string baseId) =>
+        manifest.Dependencies.Any(d => !d.Optional && d.Id == baseId);
+
+    private ModFiles? FilesForPending(string id, ModCandidate candidate, bool provisional, ModFiles? cached)
+    {
+        if (cached is not null) return cached;
+        try
+        {
+            var files = ContentFiles(candidate, staging: provisional);
+            if (_pendingBatch is not null && _pendingBatch.ContainsKey(id))
+                _pendingBatch[id] = (candidate, provisional, files);
+            return files;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _host.Log(LogLevel.Error, $"mod {candidate.Id}: package cache: {e.Message}");
+            return null;
+        }
+    }
+
+    private ModFiles? FilesForHostedWaiting(string id, Manifest manifest, string directory, ModCandidate? candidate, ModFiles? cached)
+    {
+        if (cached is not null) return cached;
+        try
+        {
+            var files = candidate is not null ? ContentFiles(candidate) : new ModFiles(directory, manifest.Name);
+            _hostedWaiting[id] = (manifest, directory, candidate, files);
+            return files;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _host.Log(LogLevel.Error, $"mod {id}: package cache: {e.Message}");
+            return null;
+        }
+    }
+
+    private bool IsHostedWaiting(Manifest manifest, string directory) =>
+        _records.Exists(r => r.Mod is null && SourceComparer.Equals(r.Directory, directory) &&
+            (manifest.Side == ManifestSide.Server ? r.State == ModState.Skipped && r.Error == HostedReason
+                                                 : r.State == ModState.Failed));
+
+    private DependentMod[] BuildDependentsFor(string baseId)
+    {
+        Dictionary<string, DependentMod>? found = null;
+        foreach (var m in _mods)
+            if (!m.Disabled && DirectRequires(m.Manifest, baseId))
+                (found ??= new(StringComparer.Ordinal))[m.Id] = new DependentMod(m.Id, m.Manifest.Name, m.Manifest.Version, m.ModContext.Files);
+        if (_pendingBatch is { Count: > 0 } pending)
+            foreach (var (id, entry) in pending.ToArray())
+                if ((found is null || !found.ContainsKey(id)) && entry.Candidate.Manifest is { } pm && DirectRequires(pm, baseId) &&
+                    FilesForPending(id, entry.Candidate, entry.Provisional, entry.Files) is { } files)
+                    (found ??= new(StringComparer.Ordinal))[id] = new DependentMod(pm.Id, pm.Name, pm.Version, files);
+        if (_options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting && _hostedWaiting.Count > 0)
+            foreach (var (id, entry) in _hostedWaiting.ToArray())
+                if ((found is null || !found.ContainsKey(id)) && DirectRequires(entry.Manifest, baseId) && IsHostedWaiting(entry.Manifest, entry.Directory) &&
+                    FilesForHostedWaiting(id, entry.Manifest, entry.Directory, entry.Candidate, entry.Files) is { } files)
+                    (found ??= new(StringComparer.Ordinal))[id] = new DependentMod(entry.Manifest.Id, entry.Manifest.Name, entry.Manifest.Version, files);
+        if (found is null) return [];
+        return found.Values.OrderBy(d => d.Id, StringComparer.Ordinal).ToArray();
+    }
+
+    private void RefreshDependents()
+    {
+        if (_mods.Count == 0) return;
+        var byTarget = new Dictionary<string, Dictionary<string, DependentMod>>(StringComparer.Ordinal);
+        void Add(Manifest manifest, ModFiles files)
+        {
+            DependentMod? dep = null;
+            foreach (var d in manifest.Dependencies)
+            {
+                if (d.Optional || d.Id == Manifest.KilnId) continue;
+                if (!byTarget.TryGetValue(d.Id, out var map)) byTarget[d.Id] = map = new(StringComparer.Ordinal);
+                map.TryAdd(manifest.Id, dep ??= new DependentMod(manifest.Id, manifest.Name, manifest.Version, files));
+            }
+        }
+        foreach (var m in _mods)
+            if (!m.Disabled) Add(m.Manifest, m.ModContext.Files);
+        if (_pendingBatch is { Count: > 0 } pending)
+            foreach (var (id, entry) in pending.ToArray())
+                if (entry.Candidate.Manifest is { } pm && pm.Dependencies.Any(d => !d.Optional && _byId.ContainsKey(d.Id)) &&
+                    FilesForPending(id, entry.Candidate, entry.Provisional, entry.Files) is { } files)
+                    Add(pm, files);
+        if (_options.Side == ManifestSide.Client && _options.HostedServerMods && !Hosting && _hostedWaiting.Count > 0)
+            foreach (var (id, entry) in _hostedWaiting.ToArray())
+                if (IsHostedWaiting(entry.Manifest, entry.Directory) && entry.Manifest.Dependencies.Any(d => !d.Optional && _byId.ContainsKey(d.Id)) &&
+                    FilesForHostedWaiting(id, entry.Manifest, entry.Directory, entry.Candidate, entry.Files) is { } files)
+                    Add(entry.Manifest, files);
+        foreach (var m in _mods)
+        {
+            if (m.Disabled) continue;
+            if (!byTarget.TryGetValue(m.Id, out var map))
+            {
+                if (m.ModContext.Dependents.Count != 0) m.ModContext.SetDependents([]);
+                continue;
+            }
+            var next = map.Values.OrderBy(d => d.Id, StringComparer.Ordinal).ToArray();
+            var prev = m.ModContext.Dependents;
+            if (prev.Count == next.Length)
+            {
+                var same = true;
+                for (var i = 0; i < next.Length; i++)
+                    if (!string.Equals(prev[i].Id, next[i].Id, StringComparison.Ordinal) ||
+                        !string.Equals(prev[i].Name, next[i].Name, StringComparison.Ordinal) ||
+                        !string.Equals(prev[i].Version, next[i].Version, StringComparison.Ordinal) ||
+                        !ReferenceEquals(prev[i].Files, next[i].Files))
+                    { same = false; break; }
+                if (same) continue;
+            }
+            m.ModContext.SetDependents(next);
+        }
+    }
+
     private void PublishSnapshot(bool writeFile = true)
     {
+        if (writeFile) RefreshDependents();
         var list = new List<ModEntry>();
         var index = 0;
         foreach (var m in _mods)

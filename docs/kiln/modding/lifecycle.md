@@ -126,7 +126,8 @@ gone. What `OnBoot` staged with `BootDefinitions` is in the game by then, and `M
 
 - A **hot reload** of a boot mod runs `OnLoad` only. Its boot content stays as the start committed it. `Mods.ReloadAsync`
   of a loaded boot mod is refused (`RestartRequiredBoot`); unloading it and loading it again works while its files are
-  as the start read them. A changed file of the mod's folder, or a changed value of a config its `OnBoot` read, is
+  as the start read them. A changed file of the mod's folder, a changed value of a config its `OnBoot` read, or a
+  changed dependent (or file of one) that its `OnBoot` read through `Context.Dependents` is
   refused with `RestartRequiredBoot` and the changes named, until the game is restarted
   ([onboot.md](onboot.md#after-a-change-restart)).
 - `Blocks.Find` sees the mod's committed boot blocks from the commit on: in `OnLoad`, and after an unload.

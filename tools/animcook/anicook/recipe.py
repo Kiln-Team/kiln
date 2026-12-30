@@ -257,6 +257,19 @@ def mod_id(doc, recipe_path):
     raise RecipeError(f"{recipe_path}: no \"mod\" and no kiln.mod.json above it: ids need the mod's id")
 
 
+def required_dependencies(recipe_path):
+    """Required (non-optional) dependency ids from the nearest kiln.mod.json above `recipe_path`, or an empty set."""
+    for d in Path(recipe_path).resolve().parents:
+        m = d / "kiln.mod.json"
+        if m.exists():
+            try:
+                _, deps = B._manifest_required_mods(d)
+                return deps
+            except B.BlocksError as error:
+                raise RecipeError(str(error)) from error
+    return set()
+
+
 class Run:
     def __init__(self, path, types, kfc=None):
         self.p = Path(path).absolute()   # cookpaths puts a relative path on the recipe's folder
@@ -267,6 +280,7 @@ class Run:
         self.t, self.k = types, kfc
         self.dec, self.enc = Decoder(types, max_array=1 << 26), Encoder(types)
         self.mod = mod_id(self.doc, self.p)
+        self.required_mods = required_dependencies(self.p)
         self.files, self.entries, self.reports = {}, [], []
         self.sidecars = set()
         self.skeletons, self.clips, self.inputs = {}, {}, {}
@@ -628,7 +642,7 @@ class Run:
         where = f"graph {name}"
         source = self.input_guid(st["from"], GRAPH)
         value, warnings = FR.read_source(self.game(f"{where}, from {st['from']}"), self.t, source)
-        adds = FR.states(self.mod, st["add"])
+        adds = FR.states(self.mod, st["add"], self.required_mods)
         mine = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
         for s in adds:
             if s.clip_ref.startswith("@"):
@@ -668,7 +682,8 @@ class Run:
         else:
             clips = {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"}
             comp = (F.Compiler(self.mod, name, st, sk, clips, self.made_clip) if "furniture" in st
-                    else G.Compiler(self.mod, name, st, sk, clips, feet=feet, make_legs=st["skeleton"] in self.legs_made))
+                    else G.Compiler(self.mod, name, st, sk, clips, feet=feet, make_legs=st["skeleton"] in self.legs_made,
+                                    required_mods=self.required_mods))
             if st.get("flightRoles") is not None:
                 try:
                     B.check_flight_roles(st["flightRoles"], st["states"], comp.clips, f"graph {name}")

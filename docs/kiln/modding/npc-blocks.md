@@ -69,7 +69,7 @@ such a block, says where it belongs, and C# names the data file's block instead.
 | `Dead` | Plays when it dies and holds its last frame |
 | `Hit` | Plays over everything when it is hit (the engine's hit overlay). With `Reference` it adds to what plays |
 | `Stagger` | What a hit reaction, a stun or a parry plays over the whole body. Default: `Hit`'s clip once, else Idle. `Stun` defaults to it, `Dead` to Idle, held |
-| `States` | Your own: `[new AnimState("slam")] = new Clip("Attack") { Speed = 1.2 }`, in JSON `"slam": { "clip": "Attack", "speed": 1.2 }`. `Then` moves on to another state when the clip ends |
+| `States` | Your own: `[new AnimState("slam")] = new Clip("Attack") { Speed = 1.2 }`, in JSON `"slam": { "clip": "Attack", "speed": 1.2 }`. `Then` moves on to another state when the clip ends. Since 0.2.0-dev.33.45, `"mod-id:name"` shares the state id (`UUIDv5(mod-id:state:name)`) of a required dependency in `kiln.mod.json` (use the same key in `Then`, `Layers`, `FlightRoles`, `Gaits`, `Feet.Off` and `AttackBlock.Plays`); the clips and graph stay this mod's own |
 | `FlightRoles` | Names the states of a creature that flies, and who picks its looks ([Flying creatures](#flying-creatures)) |
 | `Layers` | More clips over the states: always, on an overlay, or [one per state](animations.md#a-layer-with-states-of-its-own) |
 | `Feet` | The game's foot solver under the creature, so that its feet stand on the ground ([Foot solvers](animations.md#foot-solvers)); for a graph the cook makes from your clips |

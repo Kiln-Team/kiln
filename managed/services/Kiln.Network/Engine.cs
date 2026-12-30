@@ -979,11 +979,8 @@ internal static partial class NetEngine
         {
             p.State = NetPeerState.Rejected;
             p.KickAt = DateTime.UtcNow.AddSeconds(1.5);
-            if (voxelRefusal != null)
-            {
-                KicksPending = true;
-                NetAdmission.Changed(); // arm hold-all immediately if the crossing happened during HELLO
-            }
+            KicksPending = true;
+            NetAdmission.Changed(); // keep hold-all armed until the refused peer is kicked
             SendFrame(p.Id, EncodeRejectAdvertised(new Wire.Reject(reason, refusedFor)), p);
             LogPeer(LogLevel.Warn, $"refusing {p.Name} (Kiln {hello.KilnVersion}): {(refusedFor.Count > 0 ? string.Join("; ", refusedFor) : reason)}{bootNote}");
             return null;
@@ -1317,6 +1314,7 @@ internal static partial class NetEngine
         if (KicksPending) RunDueKicks(DateTime.UtcNow);
         VoxelStoreGate.ServerTick();
         ServerPartsTick();  // before admission: a handshake's deadline ends this side's hold before the hold's own
+        NetAdmission.RefreshListeners();
         if (NetAdmission.StepNeeded) AdmissionStep();  // every step while a requirement can hold a peer
         PlayerHoldProjection.PumpServer();
         PlayerStepProjection.PumpServer();
@@ -1343,7 +1341,8 @@ internal static partial class NetEngine
             RefreshInfo(p);
             PlayerGate.Check(p);  // the ban list and PlayerLoginEvent, once the connection names its player
             if (!TestFreezeVanillaDecisions && p.Kick is null && !HandshakeArriving(p) &&
-                VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config) && !NetAdmission.IsLocalMachine(p))
+                VanillaGate.TimeIsUp(p.State, p.IsLab, p.HeldSince, p.InGameSince, now, _config) && !NetAdmission.IsLocalMachine(p) &&
+                !NetAdmission.WaitingForHello(p, now, _config))
             {
                 var held = p.HeldSince != null;
                 p.State = NetPeerState.Vanilla;
