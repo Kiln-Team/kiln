@@ -6516,7 +6516,8 @@ enum AllocatorWhen {
     /// Its game server's last state was `Load`: it was setting up its game data, which ShroudForge's startup mods change.
     Load,
     /// The line before it is the world settings' Detailed Settings opening: the menu copies each slider's steps into 32
-    /// places that cannot grow (docs/re/world-settings.md), so a slider of more than 32 steps stops the game there.
+    /// places that cannot grow (docs/re/world-settings.md), so a slider of more than 32 steps stops the game there, unless Kiln
+    /// made room for it (0.2.0-dev.33.45).
     DetailedSettings,
     /// Anything else (in the menu, in a world): nothing in the log ties it to the game data.
     Other,
@@ -6541,8 +6542,9 @@ fn allocator_fatal(log: &str, name: &str, pass: Option<&crate::sf_startup::SfApp
     let p = match (pass, allocator_when(&lines[..at])) {
         (_, AllocatorWhen::DetailedSettings) => return Some(Err(format!(
             "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\" right after the world settings' Detailed Settings opened: \
-             a settings slider with more than 32 steps does this (a mod's difficultyUi list, which Kiln refuses since 0.2.0-dev.33.17 \
-             with a kiln.log line, or a game-data mod that lengthens the menu's steps)"))),
+             a settings slider with more than 32 steps does this when nothing made room for them. Since 0.2.0-dev.33.45 Kiln makes the \
+             room for a mod's longer difficultyUi list, or keeps the list out with a kiln.log line; a game-data mod that \
+             lengthens the menu's steps without Kiln still stops the game here"))),
         (None, _) => return Some(Err(format!(
             "Game log:      {file} has the game's fatal \"{ALLOCATOR_FATAL}\"; no ShroudForge startup pass on record wrote startup mods into this game data"))),
         (Some(_), AllocatorWhen::Other) => return Some(Err(format!(
