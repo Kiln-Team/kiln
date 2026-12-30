@@ -97,6 +97,8 @@ export function refresh(qc: QueryClient, profile?: ProfileId) {
   if (server) keys.push(sk.mods(server));
   else if (profile) keys.push(qk.profile(profile));
   else keys.push(["profile_get"]);
+  // A Studio source reads its profile's mods, including after confirmation, queued installs and Undo.
+  if (!server) keys.push(["studio_list"], ["studio_get"], ["studio_order"], ["studio_layer_lint"]);
   return Promise.all(keys.map((queryKey) => qc.invalidateQueries({ queryKey })));
 }
 

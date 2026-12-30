@@ -18,6 +18,7 @@ import { askPage, manage, refresh, sayResult, sayUpdated, sayWaiting } from "../
 import { Frame, useOnDeck } from "../Frame";
 import { sayStaged } from "../onServer";
 import { failedSentence, isQuestion, plainNotes, serverError, serverSays } from "../words";
+import { verifyDestination } from "./browse/detail";
 import * as api from "./install";
 import { FOR_KILN_MS, INSTALL_EVENT, newestOf, useInstallStore, type Look, type Target, type View } from "./install";
 import { stayAfterAdd, stayOn } from "./stay";
@@ -54,7 +55,7 @@ function useKilnWait() {
   const version = runtime?.installed ? (runtime.receipt?.runtime.version ?? "") : null;
   useEffect(() => {
     if (!waiting || version === null || version === waiting.had) return;
-    if (Date.now() - waiting.at < FOR_KILN_MS) useInstallStore.getState().open(waiting.link, waiting.target, waiting.older);
+    if (Date.now() - waiting.at < FOR_KILN_MS) useInstallStore.getState().open(waiting.link, waiting.target, waiting.older, waiting.fixed ?? undefined);
     else useInstallStore.setState({ forKiln: null });
   }, [waiting, version]);
 }
@@ -149,6 +150,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
   const [look, setLook] = useState<Look | null>(null);
   const [picture, setPicture] = useState<string | null>(null);
   const [target, setTarget] = useState<Target | null>(() => useInstallStore.getState().at);
+  const [fixed] = useState(() => useInstallStore.getState().fixed);
   const [older] = useState(() => useInstallStore.getState().older);
   const [stay, setStay] = useState(!!older?.stay);
   const [viewed, setViewed] = useState<{ token: number; target: Target; view: View } | null>(null);
@@ -201,14 +203,14 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
 
   // the profile in use is picked, else the first there is; again when the picked one is deleted meanwhile
   useEffect(() => {
-    if (working || !profiles || loading || (gameId && active.isPending)) return;
+    if (fixed || working || !profiles || loading || (gameId && active.isPending)) return;
     const there = (x: Target) => (x.kind === "profile" ? profiles : servers)?.some((y) => y.id === x.id) ?? true;
     if (target && there(target)) return;
     const mine = [active.data?.profileId, profiles[0]?.id].find((id) => profiles.some((p) => p.id === id));
     const next: Target | null = mine ? { kind: "profile", id: mine } : servers?.[0] ? { kind: "server", id: servers[0].id } : null;
     if (next || target) setTarget(next);
     if (target) { setChanged(true); setStay(false); }
-  }, [working, target, profiles, servers, active.data, active.isPending, gameId, loading]);
+  }, [fixed, working, target, profiles, servers, active.data, active.isPending, gameId, loading]);
 
   useEffect(() => {
     if (token === null || !target) return;
@@ -234,6 +236,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     setChanged(false);
     useInstallStore.getState().setBusy(true);
     try {
+      if (fixed) await verifyDestination(fixed);
       // a server's older copy, and a server on another computer, take it the update's way, as a profile does
       if (target.kind === "profile" || view.update) {
         const server = target.kind === "server" ? target.id : null;
@@ -262,7 +265,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         } else {
           const done = result.outcomes.flatMap((o) => (o.state === "updated" ? [o] : []));
           if (result.live === "staged") sayStaged(qc, at, done);
-          else sayUpdated(qc, at, done, !!view.keepsNone, view.row === "older" ? undefined : s("install.done", { name: about.title }));
+          else sayUpdated(qc, at, done, !!view.keepsNone, fixed?.pack ? s("browse.action.inPack", { name: about.title, pack: fixed.name })
+            : view.row === "older" ? undefined : s("install.done", { name: about.title }));
           sayWaiting(qc, result.outcomes.filter((o): o is Extract<typeof o, { state: "waiting" }> => o.state === "waiting"));
           // Profiles keep the choice with the download, including while the game runs.
           if (server && older && stay) {
@@ -279,11 +283,16 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
         const own = view.row === "elsewhere" ? refs.slice(0, refs.length - view.also.length) : [];
         // what the server's add flow asks, and what comes of it, is on the server's page alone: the player is taken there
         const add = async () => {
+          if (fixed) {
+            try { await verifyDestination(fixed); }
+            catch (e) { void api.close(token).catch(() => {}); toast.error(e); return; }
+          }
           navigate(`/servers/${encodeURIComponent(target.id)}/mods`);
           // (as it is now: it may have been started or stopped since the window looked)
           const running = await commands.serverStatus(target.id).then((x) => x.state === "running", () => view.running);
           if (await addToServer({ id: target.id, name: server?.name ?? target.id, qc, running }, refs, null, undefined, own)) {
             await api.added(token, target.id).catch(() => {});
+            await refresh(qc, serverProfile(target.id)).catch(() => {});
             if (older && stay) await stayAfterAdd(qc, target.id, refs[0], about.title, about.version);
           }
           void api.close(token).catch(() => {});
@@ -314,6 +323,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     if (!target) return;
     leave();
     if (target.kind === "server") navigate(`/servers/${encodeURIComponent(target.id)}/mods`);
+    else if (fixed?.pack) navigate(`/studio/${encodeURIComponent(fixed.pack.id)}/mods`);
     else {
       if (deck && view?.key) askPage(view.key);
       navigate(deck ? "/deck/mods" : "/mods");
@@ -406,7 +416,7 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
     if (view.withdrawn)
       return [...(about!.other ? [newest()] : []), button("anyway", s("install.anyway"), () => void install(true), { held: true })];
     if (view.row === "elsewhere") return [go(s("install.replace"), true)];
-    const label = view.row === "older" ? t("modInstall.updateButton") : view.row === "in-library" ? s(onServer ? "install.addServer" : "install.addMine")
+    const label = view.row === "older" ? t("modInstall.updateButton") : view.row === "in-library" ? s(fixed?.pack ? "browse.action.pack" : onServer ? "install.addServer" : "install.addMine")
       : s("install.install");
     return [go(label, asks)];
   };
@@ -496,7 +506,13 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 </ul>
               </section>
             )}
-            {mine.length + hosted.length > 0 && (
+            {fixed ? (
+              <section>
+                <h3 className="k-mi-head">{s(fixed.pack ? "browse.action.pack" : "browse.action.server")}</h3>
+                <p dir="auto" data-testid={`mi-into-${fixed.target.kind}-${fixed.target.id}`}>{fixed.name}</p>
+                {fixed.pack && <p className="k-hint">{s(fixed.target.id === active.data?.profileId ? "browse.action.current" : "browse.action.profile", { name: fixed.pack.profile })}</p>}
+              </section>
+            ) : mine.length + hosted.length > 0 && (
               <section>
                 <h3 className="k-mi-head" id="mi-into">{s("install.into")}</h3>
                 <div className="k-mi-targets" role="radiogroup" aria-labelledby="mi-into">
@@ -506,8 +522,8 @@ function InstallWindow({ link, seq }: { link: string; seq: number }) {
                 </div>
               </section>
             )}
-            {paneled.length > 0 && <p className="k-hint" data-testid="mi-away">{s("install.otherServers", { names: paneled.map((x) => x.name).join(", ") })}</p>}
-            {profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
+            {!fixed && paneled.length > 0 && <p className="k-hint" data-testid="mi-away">{s("install.otherServers", { names: paneled.map((x) => x.name).join(", ") })}</p>}
+            {!fixed && profiles && !mine.length && !hosted.length && <p className="k-mi-note warn">{s("install.row.noKiln")}</p>}
             <div className="k-mi-row" aria-live="polite">
               {target && !view && !failure && <p className="k-mi-wait" role="status"><Spinner /> {t("modInstall.window.planning")}</p>}
               {view && !failure && (

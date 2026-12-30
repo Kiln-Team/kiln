@@ -368,6 +368,19 @@
       },
       "updated": "更新: {when}"
     },
+    "action": {
+      "current": "現在のプロファイル · {name}",
+      "profile": "プロファイル · {name}",
+      "disabled": "無効",
+      "localFile": "ローカルファイル",
+      "pack": "パックに追加",
+      "server": "サーバーに追加",
+      "noPacks": "編集できるパックがありません。まず Pack Studio でパックを作成してください。",
+      "noServers": "Kiln から MOD を追加できるサーバーがありません。",
+      "changes": "現在のプロファイル「{name}」も変更されます。",
+      "shared": "同じプロファイルを使う次のパックも変更されます。{names}",
+      "inPack": "{name} は {pack} に含まれています"
+    },
     "do": {
       "install": "インストール",
       "installed": "インストール済み",

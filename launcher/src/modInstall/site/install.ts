@@ -2,6 +2,7 @@
 // window shows. A link only opens the window.
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { create } from "zustand";
+import type { Destination } from "./browse/detail";
 import { isTauri, loadMock, toKilnError, type GameId, type LibraryRef, type TaskId } from "../../api/commands";
 
 export const INSTALL_EVENT = "kiln://mod-install";
@@ -93,6 +94,8 @@ interface Store {
   link: string | null;
   /** Where the page that opened it puts mods: the window starts with it. Null: it picks the profile in use. */
   at: Target | null;
+  /** A specific Studio pack or server was chosen before this question. Never fall back to a different profile. */
+  fixed: Destination | null;
   older: Older | null;
   /** Counts the windows: each starts with its own state. */
   seq: number;
@@ -101,11 +104,11 @@ interface Store {
   queue: string[];
   heard: Record<string, number>;
   /** A link that waits for a Kiln in the game: opened again once the game's Kiln is not `had` any more. */
-  forKiln: { link: string; had: string | null; at: number; target: Target | null; older: Older | null } | null;
+  forKiln: { link: string; had: string | null; at: number; target: Target | null; older: Older | null; fixed: Destination | null } | null;
   arrive: (link: string, now?: number) => void;
   /** Opens a link the launcher itself asks for (the newest version, Try again, a page's Install): no rule of arrival
    *  applies. `at`: where it goes; missing: as before. */
-  open: (link: string, at?: Target | null, older?: Older | null) => void;
+  open: (link: string, at?: Target | null, older?: Older | null, fixed?: Destination) => void;
   done: () => void;
   setBusy: (busy: boolean) => void;
   waitForKiln: (link: string, had: string | null, target: Target | null, older: Older | null) => void;
@@ -114,6 +117,7 @@ interface Store {
 export const useInstallStore = create<Store>((set, get) => ({
   link: null,
   at: null,
+  fixed: null,
   older: null,
   seq: 0,
   busy: false,
@@ -127,10 +131,10 @@ export const useInstallStore = create<Store>((set, get) => ({
     const heard = { ...s.heard, [link]: now };
     if (s.link && s.busy) set({ heard, queue: [...s.queue.filter((l) => l !== link), link] });
     // the window asks nothing and shows the newer one
-    else set({ heard, link, at: null, older: null, seq: s.seq + 1, forKiln: null, busy: false });
+    else set({ heard, link, at: null, fixed: null, older: null, seq: s.seq + 1, forKiln: null, busy: false });
   },
-  open: (link, at, older = null) => set((s) => ({ link, at: at === undefined ? s.at : at, older, seq: s.seq + 1, forKiln: null, busy: false })),
-  done: () => set((s) => ({ link: s.queue[0] ?? null, at: null, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  open: (link, at, older = null, fixed) => set((s) => ({ link, at: at === undefined ? s.at : at, fixed: at === undefined ? s.fixed : fixed ?? null, older, seq: s.seq + 1, forKiln: null, busy: false })),
+  done: () => set((s) => ({ link: s.queue[0] ?? null, at: null, fixed: null, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
   setBusy: (busy) => set({ busy }),
-  waitForKiln: (link, had, target, older) => set((s) => ({ forKiln: { link, had, at: Date.now(), target, older }, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
+  waitForKiln: (link, had, target, older) => set((s) => ({ forKiln: { link, had, at: Date.now(), target, older, fixed: s.fixed }, fixed: null, link: s.queue[0] ?? null, at: s.queue.length ? null : s.at, older: null, queue: s.queue.slice(1), seq: s.seq + 1, busy: false })),
 }));

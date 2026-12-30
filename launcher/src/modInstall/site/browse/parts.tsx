@@ -58,10 +58,10 @@ const FACE: Record<CardButton | "going", LucideIcon> = {
 };
 
 /** What the one button of a mod says for `place`, and the longer word about it. */
-export function doWords(st: ReturnType<typeof useSiteT>, mark: Mark | undefined, place: Place): { state: CardButton; words: string; hint: string } {
+export function doWords(st: ReturnType<typeof useSiteT>, mark: Mark | undefined, place: Place, detail = false): { state: CardButton; words: string; hint: string } {
   const state = buttonOf(mark);
   const words = {
-    install: st("browse.do.install"), add: st("browse.do.install"), elsewhere: st("browse.do.install"), installed: st("browse.do.installed"), waiting: st("browse.do.waiting"),
+    install: st("browse.do.install"), add: st("browse.do.install"), elsewhere: st(detail ? "install.replace" : "browse.do.install"), installed: st("browse.do.installed"), waiting: st("browse.do.waiting"),
     update: st("browse.do.update", { version: mark?.offer?.version ?? "" }), "update-kiln": st("browse.do.updateKiln"), "older-kiln": st("browse.do.olderKiln"), unchecked: st("browse.do.unchecked"),
   }[state];
   const here = mark?.version ?? "";
@@ -78,36 +78,43 @@ export function doWords(st: ReturnType<typeof useSiteT>, mark: Mark | undefined,
 
 /** The one button of a mod: what it says is true for `place`. `mark` undefined with `known` false: not known yet, a calm
  *  shape in the button's size. */
-export function InstallButton({ mod, mark, known, place, gameId, large }: { mod: Pressed; mark: Mark | undefined; known: boolean; place: Place | null; gameId: string | null; large?: boolean }) {
+export function InstallButton({ mod, mark, known, place, gameId, large, detail }: { mod: Pressed; mark: Mark | undefined; known: boolean; place: Place | null; gameId: string | null; large?: boolean; detail?: ReactNode }) {
   const st = useSiteT();
   const install = useInstall();
   const press = usePress(place?.target ?? null, mod.id);
   const size = large ? " k-btn-l" : " k-btn-s";
   if (!place) return <span className={`k-btn k-bw-do${size}`} data-testid="browse-do" data-state="nowhere" aria-disabled="true">{st("browse.do.install")}</span>;
-  if (press) {
-    const pct = press.progress === null ? null : Math.round(Math.max(0, Math.min(1, press.progress)) * 100);
-    const hint = press.bytes ? st("browse.do.bytes", { done: fmtBytes(press.bytes.done), total: fmtBytes(press.bytes.total) }) : undefined;
-    const bar = (
-      <span className={`k-btn k-bw-do going${size}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label={st("browse.do.goingAria", { name: mod.title })}
-        title={hint} data-testid="browse-do" data-state="going" style={{ "--p": `${pct ?? 0}%` } as CSSProperties}>
-        <span className="k-bw-do-bar" aria-hidden />
-        <Faces shown="going" large={large} icon={<Spinner />} text={large && pct !== null ? st("browse.do.goingPct", { pct }) : st("browse.do.going")} />
-      </span>
-    );
-    if (!large || !press.task) return bar;
-    return <span className="k-bw-do-row">{bar}<IconButton label={st("browse.do.cancel")} icon={<X />} onClick={() => void taskCancel(press.task!).catch((e) => toast.error(e))} /></span>;
-  }
+  if (press) return <InstallProgress name={mod.title} press={press} large={large} />;
   if (!mark && !known) return <span className={`k-btn k-bw-do wait${size}`} data-testid="browse-do" data-state="asking" aria-hidden><Faces shown="install" large={large} icon={<Download aria-hidden />} text={st("browse.do.install")} /></span>;
-  const { state, words, hint } = doWords(st, mark, place);
+  const { state, words, hint } = doWords(st, mark, place, large);
   const Icon = FACE[state];
   const cls = `k-btn k-bw-do${size} is-${state}${state === "update" || (large && ["install", "add", "elsewhere"].includes(state)) ? " k-btn-primary" : ""}`;
   const face = <Faces shown={state === "installed" ? "installed" : state === "install" || state === "add" || state === "elsewhere" ? "install" : "own"} large={large} icon={<Icon aria-hidden />} text={words} />;
-  if (state === "installed" || state === "waiting") return <span className={cls} title={hint} data-testid="browse-do" data-state={state}>{face}<span className="k-bw-read">{hint}</span></span>;
+  if (state === "installed" || state === "waiting") return <span className={cls} title={hint} data-testid="browse-do" data-state={state}>{face}{detail}<span className="k-bw-read">{hint}</span></span>;
   return (
-    <button type="button" className={cls} title={hint} aria-label={st("browse.do.aria", { what: words, name: mod.title })} data-testid="browse-do" data-state={state} onClick={() => void install(place, gameId, mod, { mark })}>
-      {face}
+    <button type="button" className={cls} title={hint} aria-label={st("browse.do.aria", { what: detail ? [words, place.name].join(" · ") : words, name: mod.title })} data-testid="browse-do" data-state={state} onClick={() => void install(place, gameId, mod, { mark })}>
+      {face}{detail}
     </button>
   );
+}
+
+/** An addition can be running for a different destination than the page's main button. */
+export function InstallProgress({ name, press, large, testId = "browse-do" }: {
+  name: string; press: NonNullable<ReturnType<typeof usePress>>; large?: boolean; testId?: string;
+}) {
+  const st = useSiteT();
+  const size = large ? " k-btn-l" : " k-btn-s";
+  const pct = press.progress === null ? null : Math.round(Math.max(0, Math.min(1, press.progress)) * 100);
+  const hint = press.bytes ? st("browse.do.bytes", { done: fmtBytes(press.bytes.done), total: fmtBytes(press.bytes.total) }) : undefined;
+  const bar = (
+    <span className={`k-btn k-bw-do going${size}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined} aria-label={st("browse.do.goingAria", { name })}
+      title={hint} data-testid={testId} data-state="going" style={{ "--p": `${pct ?? 0}%` } as CSSProperties}>
+      <span className="k-bw-do-bar" aria-hidden />
+      <Faces shown="going" large={large} icon={<Spinner />} text={large && pct !== null ? st("browse.do.goingPct", { pct }) : st("browse.do.going")} />
+    </span>
+  );
+  if (!large || !press.task) return bar;
+  return <span className="k-bw-do-row">{bar}<IconButton label={st("browse.do.cancel")} icon={<X />} onClick={() => void taskCancel(press.task!).catch((e) => toast.error(e))} /></span>;
 }
 
 /** Install, Installing and Installed are stacked in one cell, so a card keeps its shape from the press to the tick in
@@ -139,7 +146,7 @@ export function PlacePicker({ places }: { places: Places }) {
   if (!now) return places.loading ? null : <span className="k-bw-place-none">{st("browse.place.none")}</span>;
   const item = (p: Place) => ({
     key: placeKey(p.target), icon: <PlaceMark place={p} />, label: p.name, hint: p.target.kind === "profile" && p.target.id === active ? st("browse.place.inUse") : undefined,
-    checked: placeKey(p.target) === placeKey(now.target), onSelect: () => useBrowse.setState({ picked: p.target }),
+    checked: placeKey(p.target) === placeKey(now.target), onSelect: () => useBrowse.setState({ picked: p.target.kind === "profile" && p.target.id === active ? null : p.target }),
   });
   return (
     <span className="k-bw-place">

@@ -368,6 +368,19 @@
       },
       "updated": "{when} 업데이트"
     },
+    "action": {
+      "current": "현재 프로필 · {name}",
+      "profile": "프로필 · {name}",
+      "disabled": "비활성화됨",
+      "localFile": "로컬 파일",
+      "pack": "팩에 추가",
+      "server": "서버에 추가",
+      "noPacks": "편집할 수 있는 팩이 없습니다. 먼저 Pack Studio에서 팩을 만드세요.",
+      "noServers": "Kiln에서 모드를 추가할 수 있는 서버가 없습니다.",
+      "changes": "현재 프로필인 {name}도 변경됩니다.",
+      "shared": "같은 프로필을 쓰는 다음 팩도 변경됩니다. {names}",
+      "inPack": "{pack}에 {name} 모드가 포함되어 있습니다"
+    },
     "do": {
       "install": "설치",
       "installed": "설치됨",

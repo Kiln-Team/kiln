@@ -1,0 +1,40 @@
+/* The same controls also fit the narrow inspector in Mods. */
+.k-bw-hero-side .k-bw-do:has(small), .k-bw-presence {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 3px;
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.k-bw-hero-side button.k-bw-do:has(small) { padding-block: 8px; }
+.k-bw-hero-side .k-bw-do.is-installed { align-items: flex-end; }
+.k-bw-presence { align-items: flex-end; color: var(--k-ok); text-align: right; }
+.k-bw-presence > span { display: inline-flex; align-items: center; gap: 6px; }
+.k-bw-presence svg { width: 18px; height: 18px; }
+.k-bw-presence small, .k-bw-destination small { color: var(--k-text-1); display: block; font-size: 14px; line-height: 1.35; font-weight: 400; }
+.k-bw-destinations, .k-site-home > .k-bw-destinations, .k-bw-destination-buttons, .k-bw-adding {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.k-site-home > .k-bw-destinations { margin-block: 4px; justify-content: flex-start; }
+.k-bw-destinations .k-btn, .k-bw-destination-buttons .k-btn { white-space: normal; max-width: 100%; height: auto; min-height: var(--h); }
+.k-bw-destination, .k-bw-destination-list { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
+.k-bw-destination p { margin: 4px 0; }
+.k-bw-destination-list label { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--k-line); border-radius: 9px; cursor: pointer; }
+.k-bw-destination-list label:has(:checked) { border-color: var(--k-gold-400); }
+.k-bw-destination-list label:focus-within { outline: 2px solid var(--k-gold-400); outline-offset: 2px; }
+.k-bw-destination-list input { margin: 0; flex: none; accent-color: var(--k-gold-400); }
+.k-bw-destination-list small { margin-top: 3px; }
+@media (max-width: 960px) {
+  .k-bw-hero-side .k-bw-do.is-installed, .k-bw-presence { align-items: flex-start; text-align: left; }
+  .k-bw-destinations { justify-content: flex-start; }
+}

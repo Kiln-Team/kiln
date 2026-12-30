@@ -375,6 +375,19 @@
       },
       "updated": "Updated {when}"
     },
+    "action": {
+      "current": "Current profile · {name}",
+      "profile": "Profile · {name}",
+      "disabled": "Disabled",
+      "localFile": "Local file",
+      "pack": "Add to pack",
+      "server": "Add to server",
+      "noPacks": "No editable packs. Create a pack in Pack Studio first.",
+      "noServers": "No servers can receive mods from Kiln.",
+      "changes": "This also changes your current profile, {name}.",
+      "shared": "These packs use the same profile and will change too — {names}.",
+      "inPack": "{name} is in {pack}"
+    },
     "do": {
       "install": "Install",
       "installed": "Installed",

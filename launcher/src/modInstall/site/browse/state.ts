@@ -135,6 +135,18 @@ export function usePlaces(deck = false): Places {
   const profiles = useProfiles();
   const servers = useServers();
   const active = useActiveProfile(gameId);
+  // A re-applied profile can have different mods and switches without changing its id. Game events
+  // refresh the activation separately from Browse's local marks.
+  const qc = useQueryClient();
+  const previous = useRef(active.data);
+  useEffect(() => {
+    const was = previous.current;
+    const now = active.data;
+    previous.current = now;
+    if (now && was && now.gameId === was.gameId && now.profileId === was.profileId && now.generation !== was.generation) {
+      void qc.invalidateQueries({ queryKey: [...bk.marks, { kind: "profile", id: now.profileId }] });
+    }
+  }, [qc, active.data]);
   const picked = useBrowse((s) => s.picked);
   return useMemo(() => {
     const ps: Place[] = (profiles.data ?? []).map((p) => ({ target: { kind: "profile", id: p.id }, name: p.name }));
@@ -262,7 +274,7 @@ export function useMarks(pages: ModCard[][] | string[][], target: Target | null,
   const lists = useMemo(() => pages.map((p) => p.map((m) => (typeof m === "string" ? m : m.id))), [pages]);
   const got = useQueries({
     queries: lists.map((ids) => ({
-      queryKey: target ? bk.marksOf(target, ids) : [...bk.marks, "none"], enabled: !!target && ids.length > 0, staleTime: 0, retry: false, refetchOnWindowFocus: false,
+      queryKey: target ? [...bk.marksOf(target, ids), gameId] : [...bk.marks, "none"], enabled: !!target && ids.length > 0, staleTime: 0, retry: false, refetchOnWindowFocus: false,
       queryFn: () => api.marks(ids, target!, gameId),
     })),
     combine: (all) => ({ data: all.map((q) => q.data), pending: all.some((q) => q.isPending && q.fetchStatus !== "idle"), failed: all.map((q) => q.isError) }),

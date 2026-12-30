@@ -411,6 +411,19 @@
       },
       "updated": "Aktualizacja: {when}"
     },
+    "action": {
+      "current": "Bieżący profil · {name}",
+      "profile": "Profil · {name}",
+      "disabled": "Wyłączony",
+      "localFile": "Plik lokalny",
+      "pack": "Dodaj do paczki",
+      "server": "Dodaj na serwer",
+      "noPacks": "Brak paczek do edycji. Najpierw utwórz paczkę w Pack Studio.",
+      "noServers": "Żaden serwer nie może przyjąć modów z Kiln.",
+      "changes": "Zmieni się też Twój bieżący profil „{name}”.",
+      "shared": "Te paczki korzystają z tego samego profilu i też się zmienią — {names}.",
+      "inPack": "Mod {name} jest w paczce {pack}"
+    },
     "do": {
       "install": "Zainstaluj",
       "installed": "Zainstalowany",

@@ -375,6 +375,19 @@
       },
       "updated": "Mis à jour {when}"
     },
+    "action": {
+      "current": "Profil actuel · {name}",
+      "profile": "Profil · {name}",
+      "disabled": "Désactivé",
+      "localFile": "Fichier local",
+      "pack": "Ajouter au pack",
+      "server": "Ajouter au serveur",
+      "noPacks": "Aucun pack modifiable. Créez un pack dans Pack Studio.",
+      "noServers": "Aucun serveur ne peut recevoir de mods de Kiln.",
+      "changes": "Votre profil actuel « {name} » sera aussi modifié.",
+      "shared": "Ces packs utilisent le même profil et seront aussi modifiés — {names}.",
+      "inPack": "{name} fait partie de {pack}"
+    },
     "do": {
       "install": "Installer",
       "installed": "Installé",

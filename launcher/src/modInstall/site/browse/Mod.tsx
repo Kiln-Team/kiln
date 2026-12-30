@@ -8,11 +8,11 @@ import { Button, fmtAgo, fmtBytes, fmtDay, Modal, Page, Skeleton, Tabs, Toggle }
 import { useSiteT } from "../words";
 import { bk, type Dependency, type Mark, type ModVersion, type Project, type VersionLine } from "./api";
 import { Checks } from "./Checks";
-import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton, KindChip, PlacePicker, Stat, Upvotes } from "./parts";
+import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, KindChip, PlacePicker, Stat, Upvotes } from "./parts";
 import { Cover, ModIcon } from "./Picture";
 import { PictureGrid, Viewer } from "./Pictures";
 import { Markdown, openLink } from "./Markdown";
-import { MineLinks } from "./Mine";
+import { ModActions } from "./ModActions";
 import { useInstall, usePress, usePressFeed, windowAsks } from "./press";
 import { troubleOf, useChanges, useLists, useMarks, useMod, useMore, useOpen, usePlaces, placeKey, useVersion, useVersions, type Places } from "./state";
 import { OldLine, TroublePanel } from "./Trouble";
@@ -102,8 +102,7 @@ function Loaded({ mod, mark, known, places }: { mod: Project; mark: Mark | undef
             </span>
           </div>
           <div className="k-bw-hero-side">
-            {latest ? <InstallButton mod={mod} mark={mark} known={known} place={places.now} gameId={places.gameId} large /> : <p className="k-bw-note">{st("browse.mod.noVersion")}</p>}
-            <MineLinks mark={mark} places={places} onVersions={() => show("versions")} />
+            <ModActions mod={mod} mark={mark} known={known} places={places} onVersions={() => show("versions")} />
             <span className="k-bw-stats"><Downloads n={mod.downloads} /><Upvotes n={mod.upvotes} /><Stat icon={Clock} value={fmtAgo(mod.updated)} words={st("browse.stat.updated", { when: fmtAgo(mod.updated) })} /></span>
           </div>
         </div>

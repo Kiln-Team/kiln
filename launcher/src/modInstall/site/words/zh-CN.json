@@ -368,6 +368,19 @@
       },
       "updated": "{when}更新"
     },
+    "action": {
+      "current": "当前配置 · {name}",
+      "profile": "配置 · {name}",
+      "disabled": "已禁用",
+      "localFile": "本地文件",
+      "pack": "添加到整合包",
+      "server": "添加到服务器",
+      "noPacks": "没有可编辑的整合包。请先在 Pack Studio 中创建整合包。",
+      "noServers": "没有可以通过 Kiln 添加模组的服务器。",
+      "changes": "这也会更改当前配置“{name}”。",
+      "shared": "以下整合包使用相同的配置，也会更改。{names}",
+      "inPack": "{pack} 已包含 {name}"
+    },
     "do": {
       "install": "安装",
       "installed": "已安装",

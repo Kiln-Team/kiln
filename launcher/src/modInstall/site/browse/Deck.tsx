@@ -15,6 +15,7 @@ import { findings } from "./Checks";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { Markdown } from "./Markdown";
 import { DeckMine } from "./Mine";
+import { copyDetails, hasCopy, useCurrentCopy } from "./detail";
 import { openPack, usePackInside } from "./Pack";
 import { byName, doWords, many, PlaceMark, short } from "./parts";
 import { Cover, Img, ModIcon, PackPicture } from "./Picture";
@@ -212,7 +213,7 @@ function PlaceDialog({ places, onClose }: { places: Places; onClose: () => void 
         {places.profiles.map((p) => {
           const on = placeKey(p.target) === placeKey(places.now!.target);
           return <Row key={p.target.id} id={`bw-p-${p.target.id}`} title={p.name} icon={<PlaceMark place={p} />} sub={p.target.id === places.active ? st("browse.place.inUse") : undefined} autoFocus={on} end={on ? <Check aria-hidden /> : undefined}
-            onClick={() => { useBrowse.setState({ picked: p.target }); onClose(); }} />;
+            onClick={() => { useBrowse.setState({ picked: p.target.id === places.active ? null : p.target }); onClose(); }} />;
         })}
       </div>
     </Dialog>
@@ -297,6 +298,7 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
   const ids = useMemo(() => [[mod.id]], [mod.id]);
   const marks = useMarks(ids, places.now?.target ?? null, places.gameId);
   const mark = marks.of(mod.id);
+  const { current, mine } = useCurrentCopy(mod.id, places, mark);
   const latest = mod.latestRelease ?? mod.latestBeta;
   const version = useVersion(latest?.id ?? null).data?.data;
   const parts: Part[] = ["about", ...(mod.images.length ? ["pictures" as const] : []), "versions", "changes"];
@@ -308,6 +310,9 @@ function ModBody({ mod, said, places }: { mod: Project; said: Said<Project> | un
         <div className="deck-bw-hero-text">
           <p className="deck-line" dir="auto">{mod.summary}</p>
           <p className="deck-note">{[...(mod.adult ? [st("browse.adult.chip")] : []), st("browse.stat.downloads", { count: mod.downloads, n: many(mod.downloads) }), st("browse.stat.upvotes", { count: mod.upvotes, n: many(mod.upvotes) }), ...mod.kinds.map((k) => kindName(st, k))].join(" · ")}</p>
+          {current && hasCopy(mine) && <p className="deck-note" data-testid="browse-current">
+            {[st("browse.do.installed"), copyDetails(st, st("browse.action.current", { name: current.name }), mine)].join(" · ")}
+          </p>}
           <div className="deck-places">
             {places.now && latest ? <Do mod={mod} mark={mark} known={marks.ready} place={places.now} gameId={places.gameId} /> : <p className="deck-note">{latest ? st("browse.place.none") : st("browse.mod.noVersion")}</p>}
             {places.now && <DeckButton id="bw-place" onClick={() => setAsk("place")} aria-label={st("browse.place.aria", { name: places.now.name })}><PlaceMark place={places.now} /><span className="deck-bw-clip">{places.now.name}</span></DeckButton>}
@@ -356,7 +361,7 @@ function Do({ mod, mark, known, place, gameId }: { mod: Project; mark: Mark | un
       <i style={{ width: `${pct}%` }} aria-hidden /><span data-testid="browse-do" data-state="going">{press.progress === null ? st("browse.do.going") : st("browse.do.goingPct", { pct })}</span></DeckButton>;
   }
   if (!mark && !known) return <DeckButton id="bw-do" autoFocus>{st("browse.do.install")}</DeckButton>;
-  const { state, words, hint } = doWords(st, mark, place);
+  const { state, words, hint } = doWords(st, mark, place, true);
   const still = state === "installed" || state === "waiting";
   // (a button in every state: the cursor starts here)
   return <DeckButton id="bw-do" primary={!still} autoFocus title={hint} onClick={() => (still ? toast.info(hint) : void install(place, gameId, mod, { mark }))}><span data-testid="browse-do" data-state={state}>{words}</span></DeckButton>;

@@ -12,6 +12,7 @@ import { askPage, detailsOf } from "../../flows";
 import type { ModInstall, RowMod } from "../../useModInstall";
 import { useSiteT } from "../words";
 import * as api from "./api";
+import { DestinationActions } from "./Destinations";
 import { bk, type Mark, type Target } from "./api";
 import { useBrowse, type Place, type Places } from "./state";
 import "./mine.css";
@@ -27,21 +28,25 @@ const targetOf = (mi: ModInstall): Target => {
 };
 
 /** The page of a list's mod: undefined for a mod that isn't the site's. */
-function usePageOf(mi: ModInstall | null, mod: RowMod): { slug: string; target: Target } | undefined {
+function usePageOf(mi: ModInstall | null, mod: RowMod): { slug: string; target: Target; project: string; versionId: string | null } | undefined {
   const target = mi ? targetOf(mi) : null;
   const q = useQuery({
     queryKey: [...bk.pages(target ?? { kind: "profile", id: "" }), mi ? stamp(mi.data) : 0], enabled: !!target, queryFn: () => api.pages(target!),
-    placeholderData: (was, query) => ((query?.queryKey[2] as Target | undefined)?.id === target?.id ? was : undefined), staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
+    placeholderData: (was, query) => {
+      const prev = query?.queryKey[2] as Target | undefined;
+      return target && prev?.kind === target.kind && prev.id === target.id ? was : undefined;
+    }, staleTime: 60_000, retry: false, refetchOnWindowFocus: false,
   });
   const page = target && mod.kind && mod.entry ? q.data?.[keyOf({ kind: mod.kind, id: mod.id })] : undefined;
-  return page && target ? { slug: page.slug ?? page.project, target } : undefined;
+  return page && target ? { ...page, slug: page.slug ?? page.project, target } : undefined;
 }
 
 /** To a mod's page, with the list it was opened from as the place mods go to. */
 function useOpenPage() {
   const nav = useNavigate();
   return (page: { slug: string; target: Target }, versions = false, deck = false) => {
-    useBrowse.setState({ picked: page.target });
+    // The local Mods list follows the active profile. Only a server row picks an alternate destination.
+    useBrowse.setState({ picked: page.target.kind === "profile" ? null : page.target });
     nav(`${deck ? "/deck" : ""}/browse/mod/${encodeURIComponent(page.slug)}${versions ? "?tab=versions" : ""}`);
   };
 }
@@ -75,10 +80,12 @@ export function DetailsHome({ mi, mod }: { mi: ModInstall; mod: RowMod }) {
   const open = useOpenPage();
   if (!page) return null;
   return (
-    <p className="k-site-home" data-testid="details-from">
+    <div className="k-site-home" data-testid="details-from">
       <span><LayoutGrid aria-hidden />{st("browse.mine.sign")}</span>
       <button type="button" className="k-link" data-testid="details-versions" onClick={() => open(page, true)}>{st("browse.mine.versions")}</button>
-    </p>
+      <DestinationActions key={page.project} mod={{ id: page.project, title: "name" in mod && typeof mod.name === "string" ? mod.name : mod.id }}
+        version={page.versionId ?? undefined} flush={mi.at.flush} />
+    </div>
   );
 }
 
