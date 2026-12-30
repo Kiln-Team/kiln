@@ -31,7 +31,6 @@ public sealed unsafe class HideHudTests : IDisposable
 
     private readonly IKilnBackend _previousBackend = Backend.Current;
     private readonly bool _previousHudReady = UiEngine.HudReady;
-    private readonly int _previousRenderStarted = RenderDispatch.SetStartedForTests(0);
     private readonly UiNative.Frame _previousFrame = UiEngine.DrawContext.Frame;
     private readonly string _previousConfig = KilnPaths.Config;
     private readonly string _dir = Directory.CreateTempSubdirectory("kiln-hide-hud-").FullName;
@@ -63,6 +62,7 @@ public sealed unsafe class HideHudTests : IDisposable
 
     public HideHudTests()
     {
+        RenderDispatch.SetStartedForTests(0);
         KilnPaths.Config = _dir;
         HudLayouts.ResetForTests();
         HudLayouts.Debounce = TimeSpan.FromHours(1);
@@ -113,7 +113,9 @@ public sealed unsafe class HideHudTests : IDisposable
         KilnPaths.Config = _previousConfig == Path.Combine(KilnPaths.Root, "config") ? null! : _previousConfig;
         UiEngine.DrawContext.Frame = _previousFrame;
         UiEngine.HudReady = _previousHudReady;
-        RenderDispatch.SetStartedForTests(_previousRenderStarted);
+        // Not the value found: before the process's first subscription it is 0, and RenderFrameEvent's static constructor
+        // starts the dispatcher only once, so putting 0 back would leave every later test without render frames.
+        RenderDispatch.SetStartedForTests(1);
         Backend.Current = _previousBackend;
         UiNative.ResetForTests();
         RenderNative.ResetForTests();
