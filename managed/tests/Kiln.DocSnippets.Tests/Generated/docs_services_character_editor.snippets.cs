@@ -219,7 +219,7 @@ namespace DocSnippets.docs_services_character_editor_11
 {
     public sealed partial class Snippet : Mod
     {
-#line 511 "docs/kiln/services/character-editor.md"
+#line 512 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;

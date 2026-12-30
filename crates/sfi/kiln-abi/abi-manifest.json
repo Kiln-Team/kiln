@@ -2484,7 +2484,7 @@
           "size": 168
         }
       },
-      "sha256": "0d24ec7aef73a617033b2d2f7c2807be8b263a6a013f27430b2750086a0d9f95"
+      "sha256": "d4bfde7a3f7d157a69516a43652d3ae893a2935005348cc82028a160ed6b3c50"
     },
     "native/core/abi/services/kiln_chat.h": {
       "function_macros": [],
@@ -8760,6 +8760,21 @@
         }
       },
       "sha256": "077bad62cf53b1b17b95eb901053faf34f724833dbeb66894cf12541e0d58295"
+    },
+    "native/core/abi/services/kiln_limits.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnLimitsApi": {
+          "align": 8,
+          "fields": {
+            "get_room": 8,
+            "header": 0
+          },
+          "size": 16
+        }
+      },
+      "sha256": "cfb51ebf75f1e3da1e0d7eb459bc96a59347b877d89cd19c79794d9da6a20838"
     },
     "native/core/abi/services/kiln_log.h": {
       "function_macros": [],
@@ -20061,21 +20076,6 @@
         }
       },
       "sha256": "0f51aa262553ce635801744de2b16b84f4b8fa4086a807ea2360e72bd830e4c3"
-    },
-    "native/core/abi/services/kiln_limits.h": {
-      "function_macros": [],
-      "inline_helpers": [],
-      "layouts": {
-        "KilnLimitsApi": {
-          "align": 8,
-          "fields": {
-            "get_room": 8,
-            "header": 0
-          },
-          "size": 16
-        }
-      },
-      "sha256": "cfb51ebf75f1e3da1e0d7eb459bc96a59347b877d89cd19c79794d9da6a20838"
     }
   },
   "name_collisions": {
@@ -20371,7 +20371,7 @@
   },
   "outputs": {
     "src/bindings.rs": "682e38bb88a5d917262c9b618438cd7e31355ee2e06566dfb7723cc5372842c6",
-    "src/layout.rs": "ad96be93473998fb5f6778254dca7bcde342d1c35303d91de13bd6855248370a",
+    "src/layout.rs": "9b031b98e2ae4e89adbb446baa870247226ea6ca62ae1e2456bee3a86253f8e2",
     "src/services/kiln_abilities.rs": "996c6241cc2957f69d4d1c0718c3f34a4b579088b18ed7ae39d0cae49e6c6882",
     "src/services/kiln_action_speed.rs": "2b261f2e1e6bbd8d349b0ace411311e76668a58609c7bab924c4af5db833cdaf",
     "src/services/kiln_assets.rs": "4bdaf9fca201118cf90cf8b8c93d0db7f7e46e855bf2ee08829c28057e3ea426",
@@ -20390,7 +20390,7 @@
     "src/services/kiln_camera.rs": "786609e578f3439536af91e5e1d2548bc0ac77b6808ac457576e2b8b3dd061a5",
     "src/services/kiln_capacity.rs": "1fce521cbd490bd4f58c65e527a9c668067d9f909420b7f3d8713b3216af92f5",
     "src/services/kiln_caps.rs": "287e690bf7fd1429189b2243533fed1a9db02a0be69c85da483d6ee6e4eed1df",
-    "src/services/kiln_character_editor.rs": "282a32ac3758fdc9148b2106653b6fdc154643732afb5c1b55582f46b224416a",
+    "src/services/kiln_character_editor.rs": "7bd40270d53fa5d9e965b700f2d4c969a810a80102607cdd1714d9dad53ab26c",
     "src/services/kiln_chat.rs": "cb485d3d078969e186e55fb98e7ec6e824bc42da858336b2fcb8fdf39cc8f628",
     "src/services/kiln_chat_commands.rs": "4fa5c0d0b69170bb3e55122c9dea45807e61a420414acd154df5a676dde4c155",
     "src/services/kiln_client.rs": "76d3a26b8c1dce6a03621ce0d2f10392113fda59a2ac83a5d837939641e73b13",
@@ -20443,6 +20443,7 @@
     "src/services/kiln_jump.rs": "1de9fa65e87f6ab41c5cc7baad26de58a6ab0c3a096eab8bc4ede344dc2702dc",
     "src/services/kiln_labbot.rs": "8d2691092cb612e44ad084f004381d85ef509f2b710b56197bb976074e2af632",
     "src/services/kiln_launch.rs": "6ffbec313079a115faf49075248fc663d858f91a38d4a804f09c1deeae4dc61b",
+    "src/services/kiln_limits.rs": "88d2e46e97638ede689c9da81b3b7eae49268cb925b80674b2107dccdcc966d4",
     "src/services/kiln_log.rs": "86b18decab13965acd7a5e9d0c3166a80ac5441359f928717b8f4a02cd395df1",
     "src/services/kiln_loot.rs": "71f9e3a7badf05ff5d7d45448681309443a5767a5e1756ba9b54f9c93ffe0ef3",
     "src/services/kiln_map.rs": "885dbd382626f2aa0183a447d3fa4a1d507da6c65e1be5506f590539f3f92101",
@@ -20537,8 +20538,7 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "2ebb465f01dbb74cd85501fb61378c1fae654f9f703fa37db6275f992e75a2ac",
-    "src/services/kiln_limits.rs": "88d2e46e97638ede689c9da81b3b7eae49268cb925b80674b2107dccdcc966d4"
+    "src/services/mod.rs": "aca6796a727b08d7037d1f6ce2ffecc1b06a4c3da494a6939baab66339fca83f"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"
