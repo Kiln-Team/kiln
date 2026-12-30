@@ -670,18 +670,21 @@ inline uint64_t find_option_by_id(const OptionSpan& span, size_t stride, size_t 
 }
 
 // Validates a tab's selected index against the current frame's option count. If the list shrank so
-// `cur_selected >= span.count`, rebinds by `want_id` (from draft B) or falls back to 0 so CommitSelections
-// (which reads Tab 0 options.data[selected[0]] without a bounds check) can never read past the end.
+// `cur_selected >= span.count`, rebinds by `want_id` (from draft B). When that id is gone too, only the preset tab
+// (`must_be_in_range`) goes to 0: CommitSelections reads its record without a bounds check. In every other tab it skips an
+// index past the end and leaves the character's field alone, where 0 would write the first choice into it.
 // Returns true if *out_new_selected differs from cur_selected.
 template <typename ReadFn>
 inline bool reconcile_selection_on_shrink(const OptionSpan& span, size_t stride, size_t id_off, uint64_t cur_selected,
-                                          uint32_t want_id, ReadFn&& read_u32, uint64_t* out_new_selected) noexcept {
+                                          uint32_t want_id, bool must_be_in_range, ReadFn&& read_u32,
+                                          uint64_t* out_new_selected) noexcept {
     if (!out_new_selected) return false;
     *out_new_selected = cur_selected;
     if (!validate_option_span(span, stride) || span.count == 0) return false;
     if (cur_selected < span.count) return false;
     const uint64_t rebound = find_option_by_id(span, stride, id_off, want_id, read_u32);
-    *out_new_selected = (rebound < span.count) ? rebound : 0u;
+    if (rebound < span.count) *out_new_selected = rebound;
+    else if (must_be_in_range) *out_new_selected = 0u;
     return *out_new_selected != cur_selected;
 }
 

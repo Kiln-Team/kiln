@@ -90,7 +90,8 @@ uint8_t op_call_original(void* user) {
 }
 
 void hk_option_array_resize(gf::ui::optionArrayResize::OverrideEvent& ev) {
-    if (!ev.list || t_in_direct_resize) {
+    // Every tab the game takes down comes through here with 0, ten or more a frame while the page is open.
+    if (!ev.list || t_in_direct_resize || ev.newCapacity <= static_cast<uint64_t>(g_layout.room)) {
         (void)ev.call_original();
         return;
     }

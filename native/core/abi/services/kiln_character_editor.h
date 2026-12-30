@@ -114,6 +114,7 @@ enum {
     KILN_CHAR_EDITOR_AVAIL_IMAGES = 1u << 3, /* the native image pool exists: made when the first image is supplied */
     KILN_CHAR_EDITOR_AVAIL_OPEN = 16u, /* v2: 1.0's bit, never set in this release: open() */
     KILN_CHAR_EDITOR_AVAIL_PRESETS = 32u, /* v2: set_presets() tiles are drawn, and every route of a pick is closed */
+    KILN_CHAR_EDITOR_AVAIL_PRESETS_GROW = 64u, /* the first tab makes room for more than its 64 tiles */
 };
 
 /* Event kinds polled via poll_events */
@@ -329,7 +330,8 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* open)(KilnOwner owner, uint64_t* out_id);
     KilnResult(KILN_CALL* cancel_open)(KilnOwner owner, uint64_t id);
     /* set_presets: the tiles after the game's own in its first tab, in this order; the list replaces the last one, whoever's.
-     * A tab holds 64 with the game's: later ones are left out. KILN_ERR_UNAVAILABLE: AVAIL_PRESETS is off.
+     * At most 1024. Without AVAIL_PRESETS_GROW a tab holds 64 with the game's: later ones are left out.
+     * KILN_ERR_UNAVAILABLE: AVAIL_PRESETS is off.
      * mark_preset: the tile that is the draft's preset (0: none), and DRAFT_* flags. draft_preset: set_draft for that pick.
      * Both name the pick they answer (an event's row_id, 0 before the first); KILN_ERR_NOT_FOUND: the player picked again. */
     KilnResult(KILN_CALL* set_presets)(KilnOwner owner, const KilnCharEditorPresetTile* tiles, uint32_t count);

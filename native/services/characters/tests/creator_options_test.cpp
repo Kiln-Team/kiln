@@ -444,16 +444,19 @@ void test_selection_sync_and_shrink_past_64() {
     shrunk[20].id = 7085;
     OptionSpan small{reinterpret_cast<uintptr_t>(shrunk.data()), 40, 64};
     uint64_t next_sel = 999;
-    CHECK(reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 85, 7085, rd_u32, &next_sel));
+    CHECK(reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 85, 7085, false, rd_u32, &next_sel));
     CHECK(next_sel == 20);
 
-    // Case B: ID 7085 was removed completely -> cleared to 0 (safe for CommitSelections Tab 0)!
+    // Case B: ID 7085 was removed completely -> 0 in the preset tab, whose record CommitSelections reads unchecked. In any
+    // other tab the index stays past the end: the game then leaves the character's own colour, hair or voice alone.
     shrunk[20].id = 7020;
-    CHECK(reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 85, 7085, rd_u32, &next_sel));
+    CHECK(reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 85, 7085, true, rd_u32, &next_sel));
     CHECK(next_sel == 0);
+    CHECK(!reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 85, 7085, false, rd_u32, &next_sel));
+    CHECK(next_sel == 85);
 
     // Case C: Selection still in bounds -> untouched.
-    CHECK(!reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 12, 7012, rd_u32, &next_sel));
+    CHECK(!reconcile_selection_on_shrink(small, sizeof(Option56), offsetof(Option56, id), 12, 7012, true, rd_u32, &next_sel));
     CHECK(next_sel == 12);
 }
 

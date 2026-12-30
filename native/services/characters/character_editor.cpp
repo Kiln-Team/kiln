@@ -1154,8 +1154,8 @@ void sync_vanilla_selections_from_draft(void* state_ptr, const SmallArrayHeader*
 }
 
 // Rebinds any vanilla tab selection whose index fell past the current frame's option count (for example after an
-// expanded list shrank or a mod unloaded). CommitSelections reads Tab 0 options.data[selected[0]] without a bounds
-// check, so keeping every vanilla selection in range before grid/commit prevents out-of-bounds reads.
+// expanded list shrank or a mod unloaded) to the draft's own id. CommitSelections reads Tab 0 options.data[selected[0]]
+// without a bounds check, so that one always ends in range.
 void reconcile_vanilla_selections_on_shrink(void* state_ptr) {
     if (!state_ptr || !t_page.draft || !t_page.tabs_data || !t_page.tab_count) return;
     const auto st = reinterpret_cast<uintptr_t>(state_ptr);
@@ -1198,7 +1198,7 @@ void reconcile_vanilla_selections_on_shrink(void* state_ptr) {
         const creatoropts::OptionSpan span{reinterpret_cast<uintptr_t>(opt_hdr.data), opt_hdr.count, opt_hdr.cap};
         uint64_t next_sel = cur_sel;
         if (creatoropts::reconcile_selection_on_shrink(span, kTabOptionStride, kTabOptionIdOff, cur_sel,
-                                                       want_by_tab[ti], rd_u32, &next_sel)) {
+                                                       want_by_tab[ti], ti == 0, rd_u32, &next_sel)) {
             wr(sel_base + static_cast<uintptr_t>(ti) * sizeof(uint64_t), next_sel);
             if (cur_tab == ti && g_l.grid_resync > 0) wr(st + static_cast<uintptr_t>(g_l.grid_resync), uint8_t{1});
         }
@@ -2369,7 +2369,8 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             g_l.presets.tab_stride = static_cast<size_t>(g_l.tab_stride);
             g_l.presets.page_tab = static_cast<size_t>(g_l.page_current_tab);
             g_l.presets.page_resync = static_cast<size_t>(resync);
-            g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed);
+            g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PRESETS | (creatoropts::active() ? KILN_CHAR_EDITOR_AVAIL_PRESETS_GROW : 0u),
+                             std::memory_order_relaxed);
             report_cap(kCapPresets, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
         }
     }

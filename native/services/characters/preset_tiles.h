@@ -47,7 +47,7 @@ struct PresetLayout {
 
 inline constexpr size_t kMaxOptions = 64;       // kiln-game-value: sigdb ui/BuildCustomizationTabs (a tab's inline capacity)
 inline constexpr uint64_t kMaxExpandedOptions = 65536;  // kiln-game-value: not a game value: matches creator.options max_representable
-inline constexpr uint32_t kMaxModTiles = 39;   // kiln-game-value: sigdb ui/BuildCustomizationTabs (64 less 25 game faces)
+inline constexpr uint32_t kMaxModTiles = 1024;  // kiln-game-value: not a game value: what one list may name (EditorPresetTiles.Most)
 inline constexpr size_t kOptionBytes = 0x38;    // kiln-game-value: sigdb @ui/CommitSelections.preset (the record's size)
 
 using GrowOptionsFn = bool (*)(uintptr_t options_arr_addr, uint64_t min_cap, void* user);
