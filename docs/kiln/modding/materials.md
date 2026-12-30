@@ -392,6 +392,11 @@ Once Kiln.Blocks' data pass is running, data-only mods and mods that fail before
 The data pass currently starts only when some loaded mod has a `blocks/` folder (or code calls `Blocks.Define`). If no mod starts it, a boot replacement from a mod that fails before attaching its owner has no unload watcher and stays served until restart. This startup limitation remains; the normal attached-owner watcher is independent of the data pass.
 
 ## Limits
+
+[Texture shapes](textures.md#streamed-material-textures) have their own count.
+Kiln expands the original 128 shape rows on supported clients. The texture
+slots below still count different content hashes.
+
 | What | Room | Over it |
 |---|---|---|
 | Materials | 4,096 alive at once, and the game has 3,403: 693 for all mods | Warns; a model whose material gets no slot doesn't draw, whichever mod it is from |

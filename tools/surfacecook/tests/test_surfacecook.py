@@ -430,12 +430,19 @@ class WithTheGame(unittest.TestCase):
         self.assertAlmostEqual(f(moss, 0 * LAYER + 0x30), 0.1)    # a height map's default displacement
         self.assertAlmostEqual(f(moss, 0 * LAYER + 0x34), -0.05)
         self.assertAlmostEqual(f(moss, 0x180), 0.2)               # bevel
+        def shape(t):
+            return t["width"], t["height"], t["format"], t["levelCount"]
+
+        self.assertEqual(shape(tex(moss, 0, 12)), (256, 256, "BC7_srgb_block", 9))
+        self.assertEqual(shape(tex(moss, 0, 16)), (16, 16, "BC4_unorm_block", 5))
+        self.assertEqual(shape(tex(moss, 1, 28)), (16, 16, "BC5_unorm_block", 5))
         self.assertEqual(tex(moss, 3, 12), self.game_tex(moon, 3, 12))   # edge: moonstone's
         self.assertEqual(tex(moss, 4, 12), self.game_tex(moon, 4, 12))   # edgeTop follows the edge
         self.assertEqual(tex(moss, 2, 12)["content"]["hash"], tex(moss, 0, 12)["content"]["hash"])  # bottom repeats the side, with its own sort key
         self.assertEqual(tex(moss, 2, 12)["content"]["sortKey"], 2 << 8 | 1)
         self.assertTrue(tex(moss, 0, 12)["debugName"].startswith("Building_kiln_surf-lab_moss-brick_side_albedo"))
         rune = self.slot_of(report, "rune-stone")
+        self.assertEqual(shape(tex(rune, 0, 0)), (64, 64, "BC1_RGB_srgb_block", 7))
         for layer in range(6):
             self.assertEqual((f(rune, layer * LAYER + 4), f(rune, layer * LAYER + 8), f(rune, layer * LAYER + 0x38)), (3.0, 0.75, 4.0))
         self.assertEqual(cooked["params"]["materials"][rune]["decoObjectRules"], [])

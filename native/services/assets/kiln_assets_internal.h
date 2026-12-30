@@ -108,6 +108,9 @@ typedef struct KilnAssetsInternalApi {
     void(KILN_CALL* vfx_data_notify)(KilnStr mod, KilnStr id, uint32_t bytes);
     void(KILN_CALL* vfx_set_data_sink)(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
     void(KILN_CALL* on_windy_model)(void(KILN_CALL* fn)(void* user), void* user); /* 0.2.0-dev.33.42 */
+    /* Boot diagnostics only. kiln.content supplies this start's journal and kiln.surfaces its
+     * texture chains, before renderer registration. Neither serves nor changes a blob. */
+    void(KILN_CALL* texture_source)(KilnStr mod, const KilnContentHash* hash);                    /* 0.2.0-dev.33.45 */
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

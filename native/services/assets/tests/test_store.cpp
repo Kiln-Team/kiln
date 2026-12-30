@@ -2534,6 +2534,12 @@ int main(int argc, char** argv) {
         const KilnContentHash ph = hash_for(2000, 1), sh = hash_for(300, 2);
         check(op_blob_override(302, &ph, picture.data(), picture.size()) == KILN_OK, "memory: an effect picture kiln.vfx serves");
         store_blob_for(302, "beta.mod", ph);
+        store_texture_source({"eml:test", 8}, &sh);
+        const auto sources = store_shape_sources();
+        check(sources.blobs.at({sh.size, sh.hash0, sh.hash1, sh.hash2}) == "eml:test",
+              "texture shapes: an archive package owns its new content without an asset registration");
+        check(sources.blobs.at({ph.size, ph.hash0, ph.hash1, ph.hash2}) == "beta.mod",
+              "texture shapes: a service's named mod owns its picture");
         check(op_blob_override(302, &sh, stock.data(), stock.size()) == KILN_OK, "memory: effect data of kiln.vfx's own");
         auto now = held();
         check(now.at("cooked").get<uint64_t>() - before.at("cooked").get<uint64_t>() == 1000 &&
