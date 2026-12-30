@@ -53,8 +53,11 @@
   ]
  ],
  "poses": {
+  "capacityBytes": 131072,
+  "room": 630,
   "most": 2,
-  "room": 630
+  "needBytes": 672,
+  "exportBytes": 672
  },
  "furniture": {
   "format": 1,
