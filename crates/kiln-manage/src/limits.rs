@@ -560,13 +560,11 @@ pub fn sanitize_display(raw: &str, max_chars: usize) -> String {
         trimmed.split(|c: char| !c.is_ascii_digit()).any(|part| part.len() >= 17) {
         return "<redacted>".into();
     }
-    let candidate = trimmed;
-
     let mut out = String::new();
     let mut prev_space = false;
     let mut chars = 0usize;
     let mut in_ansi = false;
-    for c in candidate.chars() {
+    for c in trimmed.chars() {
         if c == '\x1b' {
             in_ansi = true;
             continue;
@@ -634,35 +632,64 @@ fn side_label(side: RunSide) -> &'static str {
     }
 }
 
-fn entry_key_display(e: &LimitEntry) -> String {
-    let key = sanitize_display(&e.key, 96);
-    if let Some(prefix) = key.strip_suffix(".*") && e.instance != 0 {
-        return format!("{prefix}.{}", e.instance);
-    }
-    if e.scope == "instance" && e.instance != 0 && !key.ends_with(&format!(".{}", e.instance)) {
-        return format!("{key}.{}", e.instance);
-    }
-    key
-}
-
 fn refusal_matches(r: &LimitRefusal, e: &LimitEntry) -> bool {
     r.key == e.key && r.world == e.world && r.instance == e.instance && r.generation == e.generation
+}
+
+fn append_refusals(parts: &mut Vec<String>, refusals: &[&LimitRefusal]) -> Vec<String> {
+    let mut refusal_reasons: Vec<String> = Vec::new();
+    for r in refusals {
+        let occ = if r.occurrences > 1 { format!(" (x{})", r.occurrences) } else { String::new() };
+        if r.contributors.is_empty() {
+            if r.requested_add > 0 {
+                parts.push(format!("refused +{}{occ}", r.requested_add));
+            } else {
+                parts.push(format!("refused{occ}"));
+            }
+        } else {
+            let mut shown = Vec::new();
+            for c in r.contributors.iter().take(4) {
+                let mut name = sanitize_display(&c.name, MAX_CONTRIBUTOR_NAME);
+                if name.is_empty() {
+                    name = "unknown".into();
+                }
+                shown.push(format!("{name} +{}", c.quantity));
+            }
+            parts.push(format!("refused {}{occ}", shown.join(", ")));
+        }
+        let reason = if r.reason.is_empty() || r.reason == r.code {
+            sanitize_display(&r.code.replace('_', " "), MAX_TEXT_LEN)
+        } else {
+            sanitize_display(&r.reason, MAX_TEXT_LEN)
+        };
+        if !reason.is_empty() && !refusal_reasons.contains(&reason) {
+            refusal_reasons.push(reason);
+        }
+    }
+    for r in &refusal_reasons {
+        parts.push(r.clone());
+    }
+
+    refusal_reasons
 }
 
 /// Formats one limit entry (and its matching refusals) as a single deterministic line matching DESIGN.md.
 pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&LimitRefusal]) -> String {
     let lane = e.world.as_deref().unwrap_or_else(|| side_label(side));
-    let key = entry_key_display(e);
+    let key = sanitize_display(&e.key, 96);
     let unit = unit_suffix(&e.unit);
 
     let mut parts: Vec<String> = Vec::new();
     parts.push(lane.to_string());
     parts.push(key);
+    if e.scope == "instance" && e.instance != 0 {
+        parts.push(format!("instance {}", e.instance));
+    }
 
     let unknown = e.unknown_usage
         || (e.readiness == "not_ready" && !e.peak_only)
         || e.readiness == "no_world"
-        || e.readiness == "unknown_external";
+        || matches!(e.readiness.as_str(), "unknown_external" | "not_found" | "accounting_mismatch");
 
     if e.peak_only && !unknown {
         let peak = e.peak_used.unwrap_or_else(|| total_used(e));
@@ -693,10 +720,10 @@ pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&Li
     }
 
     if e.ended || e.readiness == "world_ended" {
-        if e.generation > 0 {
+        if e.scope == "world" {
             parts.push(format!("world ended (gen {})", e.generation));
         } else {
-            parts.push("world ended".into());
+            parts.push("closed".into());
         }
     }
 
@@ -731,37 +758,14 @@ pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&Li
         }
     }
 
-    let mut refusal_reasons: Vec<String> = Vec::new();
-    for r in matching_refusals {
-        let occ = if r.occurrences > 1 { format!(" (x{})", r.occurrences) } else { String::new() };
-        if r.contributors.is_empty() {
-            if r.requested_add > 0 {
-                parts.push(format!("refused +{}{occ}", r.requested_add));
-            } else {
-                parts.push(format!("refused{occ}"));
-            }
-        } else {
-            let mut shown = Vec::new();
-            for c in r.contributors.iter().take(4) {
-                let mut name = sanitize_display(&c.name, MAX_CONTRIBUTOR_NAME);
-                if name.is_empty() {
-                    name = "unknown".into();
-                }
-                shown.push(format!("{name} +{}", c.quantity));
-            }
-            parts.push(format!("refused {}{occ}", shown.join(", ")));
-        }
-        let reason = sanitize_display(&r.reason, MAX_TEXT_LEN);
-        if !reason.is_empty() && !refusal_reasons.contains(&reason) {
-            refusal_reasons.push(reason);
-        }
-    }
-    for r in &refusal_reasons {
-        parts.push(r.clone());
-    }
+    let refusal_reasons = append_refusals(&mut parts, matching_refusals);
 
     if let Some(phase) = e.phase.as_deref() {
-        let clean = sanitize_display(phase, MAX_TEXT_LEN);
+        let clean = match phase {
+            "waiting for observation" => "not measured yet".to_string(),
+            "prepared" => String::new(),
+            _ => sanitize_display(phase, MAX_TEXT_LEN),
+        };
         if !clean.is_empty() && (unknown || e.peak_only || clean != "ready") {
             parts.push(clean);
         }
@@ -769,7 +773,9 @@ pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&Li
         let note = match e.readiness.as_str() {
             "no_world" => "no active world",
             "unknown_external" => "unknown external usage",
-            _ => "waiting for observation",
+            "accounting_mismatch" => "the counts do not add up",
+            "not_found" => "unavailable here",
+            _ => "not measured yet",
         };
         parts.push(note.into());
     }
@@ -779,8 +785,8 @@ pub fn format_entry_line(side: RunSide, e: &LimitEntry, matching_refusals: &[&Li
         if !clean.is_empty() && !refusal_reasons.contains(&clean) {
             parts.push(clean);
         }
-    } else if e.readiness == "accounting_mismatch" {
-        parts.push("accounting mismatch".into());
+    } else if e.readiness == "accounting_mismatch" && e.phase.is_some() {
+        parts.push("the counts do not add up".into());
     }
 
     parts.join("  ")
@@ -838,35 +844,26 @@ pub fn format_text(report: &LimitsReport) -> String {
     if doc.omitted_limits > 0 {
         let _ = writeln!(out, "# {} more limits did not fit in this file.", doc.omitted_limits);
     }
-    let mut matched_refusals = vec![false; doc.refusals.len()];
-    for entry in &doc.limits {
-        let mut refs = Vec::new();
-        for (idx, r) in doc.refusals.iter().enumerate() {
-            if refusal_matches(r, entry) {
-                matched_refusals[idx] = true;
-                refs.push(r);
-            }
-        }
-        let _ = writeln!(out, "{}", format_entry_line(doc.side, entry, &refs));
-    }
-
-    // Any refusal whose limit row was absent from `limits` is still surfaced explicitly.
-    for (idx, r) in doc.refusals.iter().enumerate() {
-        if matched_refusals[idx] {
+    // A first refusal can precede any observation, or belong to a previous generation.
+    // Keep its original key and contributor, and show it ahead of ordinary measurements.
+    for r in &doc.refusals {
+        if doc.limits.iter().any(|e| refusal_matches(r, e)) {
             continue;
         }
         let lane = r.world.as_deref().unwrap_or_else(|| side_label(doc.side));
-        let key = sanitize_display(&r.key, 96);
-        let reason = sanitize_display(&r.reason, MAX_TEXT_LEN);
-        let occ = if r.occurrences > 1 { format!(" (x{})", r.occurrences) } else { String::new() };
-        let mut line = format!("{lane}  {key}  refused +{}{occ}", r.requested_add);
-        if !r.code.is_empty() {
-            let _ = write!(line, "  {}", sanitize_display(&r.code, 48));
+        let mut parts = vec![lane.to_string(), r.key.clone()];
+        if r.instance != 0 {
+            parts.push(format!("instance {}", r.instance));
         }
-        if !reason.is_empty() {
-            let _ = write!(line, "  {reason}");
+        if r.generation != 0 {
+            parts.push(format!("generation {}", r.generation));
         }
-        let _ = writeln!(out, "{line}");
+        append_refusals(&mut parts, &[r]);
+        let _ = writeln!(out, "{}", parts.join("  "));
+    }
+    for entry in &doc.limits {
+        let refs = doc.refusals.iter().filter(|r| refusal_matches(r, entry)).collect::<Vec<_>>();
+        let _ = writeln!(out, "{}", format_entry_line(doc.side, entry, &refs));
     }
 
     out
@@ -1117,6 +1114,20 @@ mod tests {
         assert_eq!(inspect_with(&g.0, Some(&boot), None).status, SnapshotStatus::Malformed);
         g.write("kiln/state/limits.json", &" ".repeat(LIMITS_JSON_MAX as usize + 1));
         assert_eq!(inspect_with(&g.0, Some(&boot), None).status, SnapshotStatus::Malformed);
+    }
+
+    #[test]
+    fn shows_refusals_before_measurements_and_keeps_instance_out_of_the_key() {
+        let g = Tmp::new("first-refusal");
+        let boot = sample_boot(42, RunSide::Client, BOOT_ID);
+        let mut doc = serde_json::from_str::<serde_json::Value>(&design_fixture_json(BOOT_ID, 42, false)).unwrap();
+        doc["refusals"][0]["generation"] = serde_json::json!(5);
+        doc["limits"][1]["instance"] = serde_json::json!(2);
+        g.write("kiln/state/limits.json", &doc.to_string());
+        let text = format_text(&inspect_with(&g.0, Some(&boot), None));
+        let first = text.lines().find(|s| !s.starts_with('#')).unwrap();
+        assert!(first.contains("refused Feast +1") && first.contains("generation 5"), "{text}");
+        assert!(text.contains("body.gradients  instance 2"), "{text}");
     }
 
     #[test]
