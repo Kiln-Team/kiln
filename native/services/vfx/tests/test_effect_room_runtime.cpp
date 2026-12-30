@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Runtime integration test for effect_room_runtime.{h,cpp} wired against the real core LimitsEngine
-// (native/core/src/services/limits.h) AND a DescActiveWriter transaction shim AND unrelated VFX expansion coexistence:
+// (native/core/src/services/limits_engine.h) AND a DescActiveWriter transaction shim AND unrelated VFX expansion coexistence:
 // - Clean / exact-fit (16 sounds, 16 curves, 8,192 B) zero-touch (zero patches, zero hooks).
 // - Sound-only growth (3 patches, VfxInitResources hook only — zero GpuBufferCreate/OffsetAllocatorInit hooks).
 // - Curve-only growth (N=65 -> initializes curve records 16..64 past unrolled 16-record init, zeroes partial last word!).
@@ -28,7 +28,7 @@
 #include "../../assets/kiln_assets_internal.h"
 #include "../../../core/src/hooks_protect_internal.h"
 #include "../../../core/src/limits_internal.h"
-#include "../../../core/src/services/limits.h"
+#include "../../../core/src/services/limits_engine.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_assets.h"
 

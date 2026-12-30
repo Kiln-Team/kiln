@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Runtime integration test for mesh_room_runtime.{h,cpp} wired against the real core LimitsEngine
-// (native/core/src/services/limits.h) and real client 27410447 VfxCreateSystem bytes:
+// (native/core/src/services/limits_engine.h) and real client 27410447 VfxCreateSystem bytes:
 // clean/19,860 zero-touch, 19,861/+64 KiB growth + live verify + commit, GPU backing failure -> stock retry +
 // MeshStoreInit clamp + retraction, second renderer staying unchanged -> retraction, missing/refusing
 // kiln.internal.limits fallback, foreign size, unknown archive, partial ledger rollback (forget), second-edit fail.
@@ -19,7 +19,7 @@
 #include "../../assets/kiln_assets_internal.h"
 #include "../../../core/src/hooks_protect_internal.h"
 #include "../../../core/src/limits_internal.h"
-#include "../../../core/src/services/limits.h"
+#include "../../../core/src/services/limits_engine.h"
 #include "kiln_hook.hpp"
 #include "services/kiln_assets.h"
 

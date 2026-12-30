@@ -11,7 +11,7 @@
 #include <cstring>
 #include <vector>
 
-#include "../../../core/src/services/limits.h"
+#include "../../../core/src/services/limits_engine.h"
 
 using namespace kiln::creatoropts;
 

@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "../item_knowledge_room.cpp"
-#include "../../../core/src/services/limits.h"
+#include "../../../core/src/services/limits_engine.h"
 
 namespace kiln::knowledge {
 const KilnApi* g_api = nullptr;

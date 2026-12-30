@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: exempt kiln record (in-core kiln.limits and kiln.internal.limits service glue; writes kiln/state/limits.json via state_report.h)
-#include "limits.h"
+#include "limits_engine.h"
 
 #include <windows.h>
 
