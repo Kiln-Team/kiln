@@ -652,6 +652,7 @@ public sealed class ModDependentsTests : ModsFixture
     [Theory]
     [InlineData("install")]
     [InlineData("update")]
+    [InlineData("rename")]
     [InlineData("remove")]
     public void Package_notifications_report_a_boot_change_only_once_and_a_fresh_start_accepts_it(string action)
     {
@@ -665,17 +666,20 @@ public sealed class ModDependentsTests : ModsFixture
             RunBootPhase(host, mods);
             mods.LoadAll();
             var prior = mods.Find("pack");
-            if (action == "remove") File.Delete(path);
-            else WriteDataPackage("pack.kiln", manifest, ("extension.json", """{"marker":"after"}"""));
+            if (action is "remove" or "rename") File.Delete(path);
+            if (action != "remove") WriteDataPackage(action == "rename" ? "pack-v2.kiln" : "pack.kiln", manifest,
+                ("extension.json", """{"marker":"after"}"""));
             for (var i = 0; i < 2; i++)
             {
                 Changes(mods)[path] = System.Diagnostics.Stopwatch.GetTimestamp() - System.Diagnostics.Stopwatch.Frequency;
+                if (action == "rename") Changes(mods)[Path.Combine(ModsDir, "pack-v2.kiln")] = Changes(mods)[path];
                 mods.ProcessRequests();
             }
             Assert.Same(prior, mods.Find("pack"));
             var line = Assert.Single(host.Lines, l => l.Contains("RestartRequiredBoot:"));
             Assert.Contains("example-base", line);
             Assert.Contains("pack", line);
+            if (action == "rename") Assert.Contains("pack/extension.json changed", line);
             mods.UnloadAll("restart");
         }
         ResetProcessState();
