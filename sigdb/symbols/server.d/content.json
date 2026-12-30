@@ -175,6 +175,223 @@
           "pattern": "48 8B 52 {content/lootreg.data:d8} 48 85 D2 75 0D 33 C0 48 89 41 08 48 89 01 48 8B C1 C3 48 63 42 {content/loot.items:d8} 48 83 C2 14 44 8B 42 04 85 C0 75 0D 33 C0 4C 89 41 08 48 89 01 48 8B C1 C3 48 03 C2"
         }
       ]
+    },
+    "content/WorkshopMapInitSite": {
+      "comment": "LIMITS.md rows 9 and 11 (content.workshop_map / content.recipe_lists): inside RecipeFinishLoading, sets growth=1 (41 B1 01), initial request 0x40 (41 B8 40 00 00 00), map offset +0xF8, and calls WorkshopMapCreate.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 512
+          },
+          "pattern": "41 B1 01 4C 89 6C 24 60 41 B8 {content/recipes.ws_init_req:d32} 4C 89 74 24 58 4C 8D B7 {content/recipes.workshops:d32} 49 8B CE 4C 89 64 24 68 E8 {content/WorkshopMapCreate:rel32}"
+        }
+      ]
+    },
+    "content/WorkshopMapCreateStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapCreate",
+            "size": 420
+          },
+          "pattern": "48 69 DD {content/recipes.ws_stride:d32}"
+        }
+      ]
+    },
+    "content/WorkshopLookupSpan": {
+      "comment": "RecipeRegistry::getWorkshopRecipes: looks up workshopId in RecipeRegistry+0xF8 and returns {ptr, u16 count} span.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 74 24 10 48 89 7C 24 18 83 BA 4C 01 00 00 00"
+        }
+      ]
+    },
+    "content/WorkshopLookupSpanStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopLookupSpan",
+            "size": 256
+          },
+          "pattern": "48 69 C8 {content/recipes.ws_stride:d32}"
+        }
+      ]
+    },
+    "content/WorkshopLookupSpanCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopLookupSpan",
+            "size": 256
+          },
+          "pattern": "0F B7 81 {content/recipes.ws_count:d32}"
+        }
+      ]
+    },
+    "content/WorkshopMapInsertSlotStrideSite": {
+      "comment": "Direct workshop map slot initializer: imul r10, rdx, ws_stride (0x1008) and u16 count copy at +ws_count. Stock stride 0x1008 is pinned in the anchor because other HashMap<u32, T> instantiations share the exact code shape.",
+      "find": [
+        {
+          "pattern": "48 8B 47 08 4C 8B CA 4C 69 D2 08 10 00 00 41 83 E1 3F 48 8B CA 4C 03 57 40",
+          "offset": 7
+        }
+      ]
+    },
+    "content/WorkshopMapInsertSlotCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapInsertSlotStrideSite",
+            "size": 128
+          },
+          "pattern": "66 41 89 82 {content/recipes.ws_count:d32}"
+        }
+      ]
+    },
+    "@content/RecipeFinishLoading.ws_find": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 512
+          },
+          "pattern": "48 8D 57 24 49 8B CE E8 {content/WorkshopMapFindOrInsert:rel32}"
+        }
+      ]
+    },
+    "@content/WorkshopMapFindOrInsert.rehash": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapFindOrInsert",
+            "size": 256
+          },
+          "pattern": "49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CF 48 0F 43 D0 E8 {content/WorkshopMapRehash:rel32}"
+        }
+      ]
+    },
+    "@content/WorkshopMapRehash.helpers": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapRehash",
+            "size": 512
+          },
+          "pattern": "48 89 5D 37 E8 {content/WorkshopMapRehashAlloc:rel32} 84 C0 75 05 40 32 FF EB 0F 48 8D 55 E7 48 8B CF E8 {content/WorkshopMapMigrate:rel32}"
+        }
+      ]
+    },
+    "@content/WorkshopMapRehashAlloc.release": {
+      "comment": "The allocator resets a prior 0x58-byte workshop map before reuse. Release the private copy or retired map with the same helper.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapRehashAlloc",
+            "size": 64
+          },
+          "pattern": "48 8B F2 48 8B D9 E8 {content/WorkshopMapRelease:rel32} 41 BA 10 00 00 00"
+        }
+      ]
+    },
+    "content/WorkshopMapRehashStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapRehash",
+            "size": 400
+          },
+          "pattern": "4D 69 C7 {content/recipes.ws_stride:d32} 41 B9 08 00 00 00"
+        }
+      ]
+    },
+    "content/WorkshopMapRehashAllocStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapRehashAlloc",
+            "size": 512
+          },
+          "pattern": "48 69 EF {content/recipes.ws_stride:d32}"
+        }
+      ]
+    },
+    "content/WorkshopMapMigrateStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapMigrate",
+            "size": 256
+          },
+          "pattern": "48 69 F8 {content/recipes.ws_stride:d32} 48 69 DD {content/recipes.ws_stride:d32}"
+        }
+      ]
+    },
+    "content/WorkshopMapMigrateCount0Site": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapMigrate",
+            "size": 256
+          },
+          "pattern": "66 89 87 {content/recipes.ws_count:d32} 44 0F B7 83 {content/recipes.ws_count:d32}"
+        }
+      ]
+    },
+    "content/WorkshopMapMigrateCount2Site": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/WorkshopMapMigrate",
+            "size": 320
+          },
+          "pattern": "0F B7 83 {content/recipes.ws_count:d32} 49 8B CC 66 89 87 {content/recipes.ws_count:d32} 33 C0 66 89 83 {content/recipes.ws_count:d32}"
+        }
+      ]
+    },
+    "content/RecipeFinishLoadingStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 768
+          },
+          "pattern": "49 69 D0 {content/recipes.ws_stride:d32} 41 83 E2 3F"
+        }
+      ]
+    },
+    "content/RecipeFinishLoadingInitCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 768
+          },
+          "pattern": "66 44 89 BA {content/recipes.ws_count:d32} EB 03"
+        }
+      ]
+    },
+    "content/RecipeFinishLoadingMaxSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 768
+          },
+          "pattern": "0F B7 82 {content/recipes.ws_count:d32} B9 {content/recipes.ws_max:d32} 66 3B C1"
+        }
+      ]
+    },
+    "content/RecipeFinishLoadingIncCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/RecipeFinishLoading",
+            "size": 768
+          },
+          "pattern": "66 FF 82 {content/recipes.ws_count:d32}"
+        }
+      ]
     }
   },
   "constants": {
@@ -299,6 +516,9 @@
       "min_votes": 1
     },
     "content/recipes.ws_max": {
+      "min_votes": 1
+    },
+    "content/recipes.ws_init_req": {
       "min_votes": 1
     },
     "content/items.map2": {
@@ -441,6 +661,213 @@
         "content/lootreg.keys",
         "content/lootreg.values"
       ]
+    },
+    "content.workshop_map": {
+      "comment": "Workshop ID to recipe list map growth and pre-sizing (LIMITS.md row 11, recipes.workshops): RecipeFinishLoading initial request + native WorkshopMapRehash call graph.",
+      "symbols": [
+        "content/RecipeFinishLoading",
+        "content/WorkshopMapInitSite",
+        "content/WorkshopMapCreate",
+        "@content/RecipeFinishLoading.ws_find",
+        "content/WorkshopMapFindOrInsert",
+        "@content/WorkshopMapFindOrInsert.rehash",
+        "content/WorkshopMapRehash",
+        "@content/WorkshopMapRehash.helpers",
+        "content/WorkshopMapRehashAlloc",
+        "@content/WorkshopMapRehashAlloc.release",
+        "content/WorkshopMapRelease",
+        "content/WorkshopMapMigrate"
+      ],
+      "constants": [
+        "content/recipes.workshops",
+        "content/recipes.ws_init_req",
+        "content/recipes.ws_stride",
+        "content/recipes.ws_count",
+        "content/recipes.ws_max"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          }
+        ]
+      }
+    },
+    "content.recipe_lists": {
+      "comment": "All 19 per-workshop recipe list stride/count/max instruction sites across all 7 workshop-map functions (LIMITS.md row 9, recipes.workshop.*).",
+      "symbols": [
+        "content/RecipeFind",
+        "content/RecipeFinishLoading",
+        "@content/RecipeFinishLoading.workshops",
+        "content/WorkshopMapInitSite",
+        "content/WorkshopMapCreate",
+        "content/WorkshopMapCreateStrideSite",
+        "content/WorkshopLookupSpan",
+        "content/WorkshopLookupSpanStrideSite",
+        "content/WorkshopLookupSpanCountSite",
+        "content/WorkshopMapInsertSlotStrideSite",
+        "content/WorkshopMapInsertSlotCountSite",
+        "@content/RecipeFinishLoading.ws_find",
+        "content/WorkshopMapFindOrInsert",
+        "@content/WorkshopMapFindOrInsert.rehash",
+        "content/WorkshopMapRehash",
+        "@content/WorkshopMapRehash.helpers",
+        "content/WorkshopMapRehashStrideSite",
+        "content/WorkshopMapRehashAlloc",
+        "content/WorkshopMapRehashAllocStrideSite",
+        "content/WorkshopMapMigrate",
+        "content/WorkshopMapMigrateStrideSite",
+        "content/WorkshopMapMigrateCount0Site",
+        "content/WorkshopMapMigrateCount2Site",
+        "content/RecipeFinishLoadingStrideSite",
+        "content/RecipeFinishLoadingInitCountSite",
+        "content/RecipeFinishLoadingMaxSite",
+        "content/RecipeFinishLoadingIncCountSite"
+      ],
+      "constants": [
+        "content/recipes.workshops",
+        "content/recipes.ws_init_req",
+        "content/recipes.ws_stride",
+        "content/recipes.ws_count",
+        "content/recipes.ws_max"
+      ],
+      "qualification": {
+        "side": "server",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "c5c9fe50c6398d2adedd98923c2d04bf9d9b4af64c1447ac167cdf8f874ff84f",
+            "steam_build": 26404334,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "f0d824be7fcd48ebfe2458ff5c28da26060c2074e3ec1fcac587e5a1d508aeb2",
+            "steam_build": 26430253,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "d6037fd60049a7f4a596f8d5015441e27ffa8d607893ed57231d8cb1c08a3605",
+            "steam_build": 27054986,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956",
+            "steam_build": 27094742,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "41bef0566eefafc2c40e44d40d3c95249c718958f11a4677980a063e9fa35ea3",
+            "steam_build": 27235125,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "8fbc801bcbe6645cf0a37f8f98a7d9352e475506bb7118640f55e9037814a427",
+            "steam_build": 27410843,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          }
+        ]
+      }
     }
   }
 }

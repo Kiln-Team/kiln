@@ -31,6 +31,7 @@
 #include "loot_roll.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "pre_parts.h"
+#include "recipe_room_runtime.h"
 #include "registry/altar_ui_guard.h"
 #include "registry/report_writer.h"
 #include "registry/stage.h"
@@ -247,16 +248,20 @@ void log_timing(const char* what, const std::string& text) {
 
 std::atomic<uint64_t> g_apply_epoch{0};  // one more at each apply_packs (the 2-s scan's results of an older one are dropped)
 
+// The pre-load census and world-ready application see the same enabled packs in the same order.
+std::vector<PackFile> selected_packs(std::string* signature, std::vector<std::string>* skipped, bool record) {
+    auto files = discover_packs(signature, record);
+    std::lock_guard lock(g_filter_mu);
+    if (g_have_filter) return order_packs(files, g_filter, skipped);
+    return files;
+}
+
 void apply_packs(bool reload) {
     PhaseTimer pt(PH_APPLY_PACKS);
     const auto t0 = std::chrono::steady_clock::now();
     g_apply_epoch.fetch_add(1);
-    std::vector<PackFile> files = discover_packs(&g_pack_sig);
     std::vector<std::string> skipped;
-    {
-        std::lock_guard lock(g_filter_mu);
-        if (g_have_filter) files = order_packs(files, g_filter, &skipped);
-    }
+    const auto files = selected_packs(&g_pack_sig, &skipped, true);
     nc_packs_begin();  // new content: pack definitions not seen again in this application are orphaned
 #if KC_GAMEDATA
     gd_packs_begin();
@@ -1573,8 +1578,14 @@ void resolve() {
 
 }  // namespace
 
+std::vector<PackFile> kc::recipe_room_packs() {
+    std::string signature;
+    std::vector<std::string> skipped;
+    return selected_packs(&signature, &skipped, false);
+}
+
 // ---- the boot generation's content collector (chapter 08) ----
-// kiln.content reads no definition files at boot: its definitions come from code (Kiln.Blocks) and from data packs at world ready. A boot
+// kiln.content applies definitions from code (Kiln.Blocks) and from data packs at world ready. A boot
 // generation's content documents are what Kiln.Blocks would have sent from OnLoad, prepared here before the game's entry point so the
 // worlds have them from their first load (they register at registry load as any definition does):
 //   {"op": "define", "kind": "items" | "recipes" | <KILN_CONTENT_*>, "definition": {...}}   kiln.content's define()
@@ -1728,6 +1739,7 @@ void KILN_CALL on_ready(void* user) {
     (void)user;
 #endif
     nc_ready();
+    kc::recipe_room::on_ready();
 }
 }  // namespace
 
@@ -1742,6 +1754,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     resolve();
     kiln::loot::main(api, owner);  // independent service; its status explains unavailable signatures/context/owner cleanup
     if (E.items && E.reflection) nc_boot();
+    kc::recipe_room::boot(api, owner);
     nc_text_boot();  // the row content.text (also where nc_boot did not run: unavailable, with why)
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA

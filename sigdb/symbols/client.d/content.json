@@ -167,6 +167,457 @@
           "pattern": "0F ?? 85 ?? ?? ?? ?? 48 85 FF 74 ?? 8B 06 39 07 74 ?? 48 8D 4F 48"
         }
       ]
+    },
+    "content/UnlockedRecipeUpdate": {
+      "comment": "LIMITS.md row 10 (content.recipe_ui_lists): unlocked_recipes_ui rebuilds G38UiPlayData Map 1 (+0x2240 journal), Map 2 (+0x2298 ignoreInJournalUi), and inline hand list (+0x22f0) from RecipeAll.",
+      "find": [
+        {
+          "pattern": "48 89 4C 24 08 55 56 41 55 48 8D AC 24 50 FF FF FF 48 81 EC B0 01 00 00 41 B8 40 00 00 00 48 8D 55 90"
+        }
+      ]
+    },
+    "content/UnlockedRecipeUpdateDone": {
+      "comment": "Post-recompute epilogue instruction (mov r12, [rsp+0x198]) inside UnlockedRecipeUpdate, reached only on full recompute (bypassed on early version-match exit) while rdi still holds G38UiPlayData + 0x21e0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 2304
+          },
+          "pattern": "89 88 {content/ui.version_b:d32} 4C 8B A4 24 98 01 00 00 4C 8B B4 24 90 01 00 00 48 8B BC 24 A0 01 00 00",
+          "offset": 6
+        }
+      ]
+    },
+    "content/UruHandResetSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 600
+          },
+          "pattern": "66 44 89 BF 10 09 00 00 48 8D 4D 80 4C 89 BF 18 09 00 00 4C 89 BF 20 09 00 00"
+        }
+      ]
+    },
+    "content/UruHandLeaSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 1600
+          },
+          "pattern": "48 8D 9F 10 01 00 00 E9 ?? ?? ?? ?? 45 85 FF 75 0C 48 8D 9F 10 01 00 00 E9"
+        }
+      ]
+    },
+    "content/UruMap2Site": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 1800
+          },
+          "pattern": "4C 8D B7 B8 00 00 00 49 8B CE E8 {content/UiUnlockedMapFindOrInsert:rel32}"
+        }
+      ]
+    },
+    "content/UruMap2StrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruMap2Site",
+            "size": 96
+          },
+          "pattern": "48 69 DA {content/ui.unlocked_stride:d32}"
+        }
+      ]
+    },
+    "content/UruMap1Site": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 1800
+          },
+          "pattern": "48 8D 4F 60 E8 {content/UiUnlockedMapFindOrInsert:rel32}"
+        }
+      ]
+    },
+    "content/UruMap1StrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruMap1Site",
+            "size": 96
+          },
+          "pattern": "48 69 DA {content/ui.unlocked_stride:d32}"
+        }
+      ]
+    },
+    "content/UruTailInitSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 2048
+          },
+          "pattern": "4C 89 A3 {content/ui.unlocked_unread:d32} 4C 89 A3 {content/ui.unlocked_new:d32} C6 83 {content/ui.unlocked_flag:d32} 00 66 44 89 A3 {content/ui.unlocked_count:d32}"
+        }
+      ]
+    },
+    "content/UruMaxSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 2048
+          },
+          "pattern": "0F B7 83 {content/ui.unlocked_count:d32} B9 {content/ui.unlocked_max:d32} 66 3B C1"
+        }
+      ]
+    },
+    "content/UruIncCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruMaxSite",
+            "size": 64
+          },
+          "pattern": "66 FF 83 {content/ui.unlocked_count:d32}"
+        }
+      ]
+    },
+    "content/UruFlagSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruMaxSite",
+            "size": 320
+          },
+          "pattern": "08 83 {content/ui.unlocked_flag:d32}"
+        }
+      ]
+    },
+    "content/UruNewIncSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruMaxSite",
+            "size": 320
+          },
+          "pattern": "48 FF 83 {content/ui.unlocked_new:d32} 48 FF 87 ?? ?? 00 00"
+        }
+      ]
+    },
+    "content/UruUnreadIncSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruMaxSite",
+            "size": 320
+          },
+          "pattern": "74 07 48 FF 83 {content/ui.unlocked_unread:d32}",
+          "offset": 2
+        }
+      ]
+    },
+    "content/UruLoopStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UnlockedRecipeUpdate",
+            "size": 2304
+          },
+          "pattern": "48 69 D0 {content/ui.unlocked_stride:d32} 48 03 97 A0 00 00 00 74 ?? 80 BA {content/ui.unlocked_flag:d32} 00"
+        }
+      ]
+    },
+    "content/UruLoopCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UruLoopStrideSite",
+            "size": 64
+          },
+          "pattern": "66 83 BA {content/ui.unlocked_count:d32} 00"
+        }
+      ]
+    },
+    "content/UiPlayDataInitMapsSite": {
+      "comment": "G38UiPlayData initializer: creates Map 1 (+0x2430 relative to enclosing struct) and Map 2 (+0x2488) with stock xor r9d,r9d (growth OFF) and request 0x40.",
+      "find": [
+        {
+          "pattern": "48 8D 8F 30 24 00 00 45 33 C9 41 B8 {content/ui.map_init_req:d32} E8 {content/UiUnlockedMapCreate:rel32} 48 8B 17 48 8D 8F 88 24 00 00 45 33 C9 41 B8 {content/ui.map_init_req:d32} E8 {content/UiUnlockedMapCreate:rel32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapCreateStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapCreate",
+            "size": 420
+          },
+          "pattern": "48 69 DD {content/ui.unlocked_stride:d32}"
+        }
+      ]
+    },
+    "@content/UiUnlockedMapFindOrInsert.rehash": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapFindOrInsert",
+            "size": 256
+          },
+          "pattern": "49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CF 48 0F 43 D0 E8 {content/UiUnlockedMapRehash:rel32}"
+        }
+      ]
+    },
+    "@content/UiUnlockedMapRehash.helpers": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapRehash",
+            "size": 512
+          },
+          "pattern": "48 89 5D 37 E8 {content/UiUnlockedMapRehashAlloc:rel32} 84 C0 75 05 40 32 FF EB 0F 48 8D 55 E7 48 8B CF E8 {content/UiUnlockedMapMigrate:rel32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapRehashStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapRehash",
+            "size": 400
+          },
+          "pattern": "4D 69 C7 {content/ui.unlocked_stride:d32} 41 B9 08 00 00 00"
+        }
+      ]
+    },
+    "content/UiUnlockedMapRehashAllocStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapRehashAlloc",
+            "size": 512
+          },
+          "pattern": "48 69 EF {content/ui.unlocked_stride:d32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapMigrateStrideSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapMigrate",
+            "size": 256
+          },
+          "pattern": "48 69 F8 {content/ui.unlocked_stride:d32} 48 69 DD {content/ui.unlocked_stride:d32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapMigrateCount0Site": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapMigrate",
+            "size": 256
+          },
+          "pattern": "66 89 87 {content/ui.unlocked_count:d32} 44 0F B7 83 {content/ui.unlocked_count:d32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapMigrateTailSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapMigrate",
+            "size": 360
+          },
+          "pattern": "0F B7 83 {content/ui.unlocked_count:d32} ?? ?? ?? 66 89 87 {content/ui.unlocked_count:d32} ?? ?? 66 89 83 {content/ui.unlocked_count:d32} 0F B6 83 {content/ui.unlocked_flag:d32} 88 87 {content/ui.unlocked_flag:d32} 48 8B 83 {content/ui.unlocked_new:d32} 48 89 87 {content/ui.unlocked_new:d32} 48 8B 83 {content/ui.unlocked_unread:d32} 48 89 87 {content/ui.unlocked_unread:d32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapInsertSlotStrideSite": {
+      "comment": "Direct UI unlocked-map slot initializer: imul rdx, r9, 0x818. Stock stride 0x818 is pinned because other HashMap<u32, T> instantiations share the exact code shape.",
+      "find": [
+        {
+          "pattern": "48 8B 47 08 4D 8B D1 49 69 D1 18 08 00 00 41 83 E2 3F 49 8B C9 48 03 57 40",
+          "offset": 7
+        }
+      ]
+    },
+    "content/UiUnlockedMapInsertSlotTailSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiUnlockedMapInsertSlotStrideSite",
+            "size": 128
+          },
+          "pattern": "66 89 82 {content/ui.unlocked_count:d32} 88 82 {content/ui.unlocked_flag:d32} 48 89 82 {content/ui.unlocked_new:d32} 48 89 82 {content/ui.unlocked_unread:d32}"
+        }
+      ]
+    },
+    "content/UiUnlockedMapFindStrideSite": {
+      "comment": "HashMap<u32, UnlockedRecipeList>::find: imul rax, rax, 0x818. Stock stride 0x818 is pinned because other HashMap<u32, T>::find instantiations share the exact code shape.",
+      "find": [
+        {
+          "pattern": "48 8B 5C 24 08 48 8B 7C 24 10 48 69 C0 18 08 00 00 49 03 41 40 C3",
+          "offset": 10
+        }
+      ]
+    },
+    "content/UiStationSelectMap1Site": {
+      "find": [
+        {
+          "pattern": "48 8B 96 80 22 00 00 49 69 C8 {content/ui.unlocked_stride:d32} 48 03 D1 48 89 96 38 22 00 00",
+          "offset": 7
+        },
+        {
+          "pattern": "49 69 D0 {content/ui.unlocked_stride:d32} 48 03 96 80 22 00 00 48 89 96 38 22 00 00",
+          "offset": 0
+        }
+      ]
+    },
+    "content/UiStationSelectMap2Site": {
+      "find": [
+        {
+          "pattern": "49 69 C0 {content/ui.unlocked_stride:d32} 48 03 86 D8 22 00 00"
+        }
+      ]
+    },
+    "content/UiJournalFlagSite": {
+      "find": [
+        {
+          "pattern": "48 69 CB {content/ui.unlocked_stride:d32} 44 38 A4 01 {content/ui.unlocked_flag:d32}"
+        }
+      ]
+    },
+    "content/UiJournalNewStrideSite": {
+      "find": [
+        {
+          "pattern": "49 69 D8 {content/ui.unlocked_stride:d32} 48 03 9F 80 22 00 00"
+        }
+      ]
+    },
+    "content/UiJournalNewCountSite": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "content/UiJournalNewStrideSite",
+            "size": 512
+          },
+          "pattern": "4C 39 83 {content/ui.unlocked_new:d32}"
+        }
+      ]
+    },
+    "content/UiExtFindCountSite": {
+      "find": [
+        {
+          "pattern": "48 85 C0 74 07 0F B7 B8 {content/ui.unlocked_count:d32} 49 39 7C 24 08 B8 01 00 00",
+          "offset": 5
+        }
+      ]
+    },
+    "content/UiExtFindNewSite": {
+      "find": [
+        {
+          "pattern": "4D 85 F6 74 0E 4D 39 BE {content/ui.unlocked_new:d32} 76 05 41 B6 01 EB 03 45 32",
+          "offset": 5
+        }
+      ]
+    },
+    "content/UiExtActiveNew0Site": {
+      "find": [
+        {
+          "pattern": "48 85 C0 74 0D 4C 39 B0 {content/ui.unlocked_new:d32} 76 04 B3 01 EB 02 32 DB 8B",
+          "offset": 5
+        }
+      ]
+    },
+    "content/UiExtActiveCount0Site": {
+      "find": [
+        {
+          "pattern": "48 85 D2 74 11 66 83 BA {content/ui.unlocked_count:d32} 00 C6 85 ?? 68 00 00 01 77",
+          "offset": 5
+        }
+      ]
+    },
+    "content/UiExtActiveCount1Site": {
+      "find": [
+        {
+          "pattern": "48 85 C0 74 28 66 44 39 80 {content/ui.unlocked_count:d32} 76 1E 48 8B 05",
+          "offset": 5
+        }
+      ]
+    },
+    "content/UiExtActiveCount2Site": {
+      "find": [
+        {
+          "pattern": "85 C0 0F 84 74 03 00 00 0F B7 88 {content/ui.unlocked_count:d32} 66 85 C9 0F 84 64 03 00 00",
+          "offset": 8
+        }
+      ]
+    },
+    "content/UiExtActiveNew1Site": {
+      "find": [
+        {
+          "pattern": "01 48 8B 87 38 22 00 00 48 83 B8 {content/ui.unlocked_new:d32} 00 0F 86 26 01 00 00 48 8B",
+          "offset": 8
+        }
+      ]
+    },
+    "content/UiExtHelperCount0Site": {
+      "find": [
+        {
+          "pattern": "85 D2 74 76 33 ED 8B FD 66 3B AA {content/ui.unlocked_count:d32} 73 69 0F 1F 44 00 00 48 8B",
+          "offset": 8
+        }
+      ]
+    },
+    "content/UiExtHelperCount1Site": {
+      "find": [
+        {
+          "pattern": "40 48 03 C1 39 18 74 26 0F B7 86 {content/ui.unlocked_count:d32} 48 FF C7 48 3B F8 72 9C 32",
+          "offset": 8
+        }
+      ]
+    },
+    "content/UiExtKnowledgeCount0Site": {
+      "comment": "Recipe knowledge check, initial list length before the u32 ID loop calling RecipeFind.",
+      "find": [
+        {
+          "pattern": "33 F6 8B DE 66 3B B2 {content/ui.unlocked_count:d32} 0F 83 BE 00 00 00",
+          "offset": 4
+        }
+      ]
+    },
+    "content/UiExtKnowledgeCount1Site": {
+      "comment": "Recipe knowledge check, end of the same loop.",
+      "find": [
+        {
+          "pattern": "84 C0 75 25 0F B7 87 {content/ui.unlocked_count:d32} 48 FF C3 48 3B D8 0F 82",
+          "offset": 4
+        }
+      ]
+    },
+    "content/UiExtActiveNew2Site": {
+      "find": [
+        {
+          "pattern": "48 85 C9 74 12 48 83 B9 {content/ui.unlocked_new:d32} 00 0F B6 C2 41 0F 47 C4 88",
+          "offset": 5
+        }
+      ]
+    },
+    "content/UiExtActiveNew3Site": {
+      "find": [
+        {
+          "pattern": "48 85 C9 74 12 48 83 B9 {content/ui.unlocked_new:d32} 00 0F B6 C0 41 0F 47 ?? 88",
+          "offset": 5
+        }
+      ]
     }
   },
   "constants": {
@@ -215,7 +666,14 @@
     "content/loca.fallback_language": { "min_votes": 1 },
     "content/shown.name": { "min_votes": 1 },
     "content/shown.description": { "min_votes": 1 },
-    "content/shown.present": { "min_votes": 1 }
+    "content/shown.present": { "min_votes": 1 },
+    "content/ui.unlocked_stride": { "min_votes": 1 },
+    "content/ui.unlocked_count": { "min_votes": 1 },
+    "content/ui.unlocked_flag": { "min_votes": 1 },
+    "content/ui.unlocked_new": { "min_votes": 1 },
+    "content/ui.unlocked_unread": { "min_votes": 1 },
+    "content/ui.unlocked_max": { "min_votes": 1 },
+    "content/ui.map_init_req": { "min_votes": 2 }
   },
   "features": {
     "content.loca": {
@@ -321,6 +779,417 @@
       "symbols": [
         "content/ItemShownPresentation"
       ]
+    },
+    "content.workshop_map": {
+      "comment": "Workshop ID to recipe list map growth and pre-sizing (LIMITS.md row 11, recipes.workshops), client qualification.",
+      "symbols": [
+        "content/RecipeFinishLoading",
+        "content/WorkshopMapInitSite",
+        "content/WorkshopMapCreate",
+        "@content/RecipeFinishLoading.ws_find",
+        "content/WorkshopMapFindOrInsert",
+        "@content/WorkshopMapFindOrInsert.rehash",
+        "content/WorkshopMapRehash",
+        "@content/WorkshopMapRehash.helpers",
+        "content/WorkshopMapRehashAlloc",
+        "@content/WorkshopMapRehashAlloc.release",
+        "content/WorkshopMapRelease",
+        "content/WorkshopMapMigrate"
+      ],
+      "constants": [
+        "content/recipes.workshops",
+        "content/recipes.ws_init_req",
+        "content/recipes.ws_stride",
+        "content/recipes.ws_count",
+        "content/recipes.ws_max"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          }
+        ]
+      }
+    },
+    "content.recipe_lists": {
+      "comment": "All 19 per-workshop recipe list stride/count/max instruction sites across all 7 workshop-map functions (LIMITS.md row 9, recipes.workshop.*), client qualification.",
+      "symbols": [
+        "content/RecipeFind",
+        "content/RecipeFinishLoading",
+        "@content/RecipeFinishLoading.workshops",
+        "content/WorkshopMapInitSite",
+        "content/WorkshopMapCreate",
+        "content/WorkshopMapCreateStrideSite",
+        "content/WorkshopLookupSpan",
+        "content/WorkshopLookupSpanStrideSite",
+        "content/WorkshopLookupSpanCountSite",
+        "content/WorkshopMapInsertSlotStrideSite",
+        "content/WorkshopMapInsertSlotCountSite",
+        "@content/RecipeFinishLoading.ws_find",
+        "content/WorkshopMapFindOrInsert",
+        "@content/WorkshopMapFindOrInsert.rehash",
+        "content/WorkshopMapRehash",
+        "@content/WorkshopMapRehash.helpers",
+        "content/WorkshopMapRehashStrideSite",
+        "content/WorkshopMapRehashAlloc",
+        "content/WorkshopMapRehashAllocStrideSite",
+        "content/WorkshopMapMigrate",
+        "content/WorkshopMapMigrateStrideSite",
+        "content/WorkshopMapMigrateCount0Site",
+        "content/WorkshopMapMigrateCount2Site",
+        "content/RecipeFinishLoadingStrideSite",
+        "content/RecipeFinishLoadingInitCountSite",
+        "content/RecipeFinishLoadingMaxSite",
+        "content/RecipeFinishLoadingIncCountSite"
+      ],
+      "constants": [
+        "content/recipes.workshops",
+        "content/recipes.ws_init_req",
+        "content/recipes.ws_stride",
+        "content/recipes.ws_count",
+        "content/recipes.ws_max"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "content/recipes.workshops": 248,
+              "content/recipes.ws_init_req": 64,
+              "content/recipes.ws_stride": 4104,
+              "content/recipes.ws_count": 4096,
+              "content/recipes.ws_max": 512
+            }
+          }
+        ]
+      }
+    },
+    "content.recipe_ui_lists": {
+      "comment": "All 14 UI unlocked-list stride sites, 41 tail sites (incl. all 13 external readers), 5 inline hand-list redirects, UiPlayDataInit Map 1 & Map 2 growth/request sites, and UnlockedRecipeUpdateDone sync point (LIMITS.md row 10, recipes.unlocked.*).",
+      "symbols": [
+        "content/RecipeAll",
+        "content/WorkshopAll",
+        "@content/RecipeUi.fields",
+        "content/CraftMenuCategories",
+        "content/UnlockedRecipeUpdate",
+        "content/UnlockedRecipeUpdateDone",
+        "content/UruHandResetSite",
+        "content/UruHandLeaSite",
+        "content/UruMap2Site",
+        "content/UruMap2StrideSite",
+        "content/UruMap1Site",
+        "content/UruMap1StrideSite",
+        "content/UruTailInitSite",
+        "content/UruMaxSite",
+        "content/UruIncCountSite",
+        "content/UruFlagSite",
+        "content/UruNewIncSite",
+        "content/UruUnreadIncSite",
+        "content/UruLoopStrideSite",
+        "content/UruLoopCountSite",
+        "content/UiPlayDataInitMapsSite",
+        "content/UiUnlockedMapCreate",
+        "content/UiUnlockedMapCreateStrideSite",
+        "content/UiUnlockedMapFindOrInsert",
+        "@content/UiUnlockedMapFindOrInsert.rehash",
+        "content/UiUnlockedMapRehash",
+        "@content/UiUnlockedMapRehash.helpers",
+        "content/UiUnlockedMapRehashStrideSite",
+        "content/UiUnlockedMapRehashAlloc",
+        "content/UiUnlockedMapRehashAllocStrideSite",
+        "content/UiUnlockedMapMigrate",
+        "content/UiUnlockedMapMigrateStrideSite",
+        "content/UiUnlockedMapMigrateCount0Site",
+        "content/UiUnlockedMapMigrateTailSite",
+        "content/UiUnlockedMapInsertSlotStrideSite",
+        "content/UiUnlockedMapInsertSlotTailSite",
+        "content/UiUnlockedMapFindStrideSite",
+        "content/UiStationSelectMap1Site",
+        "content/UiStationSelectMap2Site",
+        "content/UiJournalFlagSite",
+        "content/UiJournalNewStrideSite",
+        "content/UiJournalNewCountSite",
+        "content/UiExtFindCountSite",
+        "content/UiExtFindNewSite",
+        "content/UiExtActiveNew0Site",
+        "content/UiExtActiveCount0Site",
+        "content/UiExtActiveCount1Site",
+        "content/UiExtActiveCount2Site",
+        "content/UiExtActiveNew1Site",
+        "content/UiExtHelperCount0Site",
+        "content/UiExtHelperCount1Site",
+        "content/UiExtKnowledgeCount0Site",
+        "content/UiExtKnowledgeCount1Site",
+        "content/UiExtActiveNew2Site",
+        "content/UiExtActiveNew3Site"
+      ],
+      "constants": [
+        "content/ui.version_a",
+        "content/ui.version_b",
+        "content/ui.unlocked_stride",
+        "content/ui.unlocked_count",
+        "content/ui.unlocked_flag",
+        "content/ui.unlocked_new",
+        "content/ui.unlocked_unread",
+        "content/ui.unlocked_max",
+        "content/ui.map_init_req"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "content/ui.version_a": 12312,
+              "content/ui.version_b": 12316,
+              "content/ui.unlocked_stride": 2072,
+              "content/ui.unlocked_count": 2048,
+              "content/ui.unlocked_flag": 2052,
+              "content/ui.unlocked_new": 2056,
+              "content/ui.unlocked_unread": 2064,
+              "content/ui.unlocked_max": 512,
+              "content/ui.map_init_req": 64
+            }
+          }
+        ]
+      }
     }
   }
 }

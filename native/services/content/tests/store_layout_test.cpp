@@ -115,6 +115,33 @@ void fresh() {
     for (int i = 0; i < 64; ++i) g_scratch[i] = 100 + i;
 }
 
+void recipe_visibility() {
+    fresh();
+    auto& vis = recipe_visibility_slots;
+    vis = {SYNC, {at(1), at(2)}};
+    const uint8_t hidden[2]{};
+    for (int i : {1, 2})
+        check(store_put(SYNC, registry_seq(i), KILN_CONTENT_RECIPES, 0, -1, -1, at(i), 2, hidden,
+                        "registry hidden recipes"), "stage a visibility layer");
+    const std::map<uintptr_t, uintptr_t> moved{{at(0), at(16)}};
+    bool called = false;
+    auto publish = [&] { called = true; return true; };
+    check(!store_publish_recipe_map(at(0), 32, 32, moved, publish) && !called, "dirty layers prevent a map move");
+    flush();
+    check(!store_publish_recipe_map(at(0), 32, 32, moved, [] { return false; }) &&
+              store_slot_size(at(1)) == 2 && !store_slot_size(at(17)), "a failed header swap retains the old layers");
+    check(store_publish_recipe_map(at(0), 32, 32, moved, publish) && called && !store_slot_size(at(1)) &&
+              store_slot_size(at(17)) == 2 && vis.addresses == std::set<uintptr_t>{at(17), at(18)} &&
+              store_owner_slots(SYNC) == std::vector<uintptr_t>{at(17), at(18)}, "visibility indices follow the buckets");
+    g_scratch[1] = 900;
+    g_scratch[2] = 901;
+    store_drop_owner(SYNC);
+    flush();
+    check(g_scratch[17] == 101 && g_scratch[18] == 102 && g_scratch[1] == 900 && g_scratch[2] == 901,
+          "unhide restores original entries without touching retired buckets");
+    vis = {};
+}
+
 void flag() {
     fresh();
     check(!store_layout_pending(), "a fresh store: nothing pending");
@@ -207,6 +234,7 @@ void measure() {
 }  // namespace
 
 int main() {
+    recipe_visibility();
     flag();
     measure();
     std::printf("store-layout-test: %s, %d checks\n", failures ? "FAIL" : "all passed", checks);

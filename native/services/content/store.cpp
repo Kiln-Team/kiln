@@ -749,6 +749,60 @@ bool store_slot_copy(uintptr_t addr, Slot* out) {
     return true;
 }
 
+// On an exclusive world Pre, move the visibility layers with the compacted lists. A
+// drop/reapply would expose hidden recipes and could leave a dirty slot in freed storage.
+// No game or service calls under either lock. publish only compares and copies the header.
+bool store_publish_recipe_map(uintptr_t values, size_t bytes, size_t stride,
+                              const std::map<uintptr_t, uintptr_t>& moved, const std::function<bool()>& publish) {
+    std::lock_guard lock(g_mu);
+    if (!stride || !values || bytes > UINTPTR_MAX - values) return false;
+    auto& visible = recipe_visibility_slots;
+    const auto owner = g_owner_slots.find(visible.owner);
+    std::vector<std::pair<uintptr_t, uintptr_t>> moves;
+    for (auto it = g_slots.lower_bound(values); it != g_slots.end() && it->first < values + bytes; ++it) {
+        const auto& [addr, s] = *it;
+        const auto offset = (addr - values) % stride;
+        const auto dest = moved.find(addr - offset);
+        uint8_t live[kSlotBytes]{};
+        if (dest == moved.end() || offset + s.n > stride || s.dirty || s.foreign ||
+            s.kind != KILN_CONTENT_RECIPES || !visible.addresses.contains(addr) ||
+            owner == g_owner_slots.end() || !owner->second.contains(addr) || s.layers.size() != 1 ||
+            s.layers.front().owner != visible.owner || s.layers.front().eval ||
+            !rd(addr, live, s.n) || std::memcmp(live, s.current, s.n)) return false;
+        const uintptr_t next = dest->second + offset;
+        if (g_slots.contains(next)) return false;
+        // Migration copies only the visible prefix. Include the cleared tail slots
+        // so removing a visibility layer later can restore the entire original list.
+        if (!rd(addr, reinterpret_cast<void*>(next), s.n)) return false;
+        moves.emplace_back(addr, next);
+    }
+    std::lock_guard pristine_lock(g_pristine_mu);
+    for (const auto& [from, to] : moves)
+        if (!g_pristine.contains(from) || g_pristine.contains(to)) return false;
+    if (!publish()) return false;
+    // Transfer existing nodes. No allocation or fallible operation after publication.
+    for (const auto& [from, to] : moves) {
+        auto slot = g_slots.extract(from);
+        slot.key() = to;
+        g_slots.insert(std::move(slot));
+        auto original = g_pristine.extract(from);
+        original.key() = to;
+        g_pristine.insert(std::move(original));
+        auto index = owner->second.extract(from);
+        index.value() = to;
+        owner->second.insert(std::move(index));
+        auto address = visible.addresses.extract(from);
+        address.value() = to;
+        visible.addresses.insert(std::move(address));
+    }
+    if (!moves.empty()) {
+        ++g_gen;
+        ++g_below_gen;
+        g_eval_epoch.fetch_add(1, std::memory_order_release);
+    }
+    return true;
+}
+
 uint64_t store_slot_signature(uintptr_t addr) {
     std::lock_guard lock(g_mu);
     const auto it = g_slots.find(addr);
