@@ -1327,6 +1327,7 @@ Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!
 Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
 Kiln.CharacterLookDisplayingEvent.Look.set -> void
 Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace
+Kiln.CharacterLookDisplayingEvent.TryGetCarried<T>(string! key, out T? value) -> bool
 Kiln.CharacterPresetInfo
 Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef
 Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef
