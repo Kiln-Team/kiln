@@ -393,6 +393,54 @@ bool ridden_low() {
     return s.rider_hits > 0 && held > 0 && held < 60 && !moved && back;
 }
 
+// A creature walks up a slope and stops. Then it shifts one foot on the spot, as idle clips do. That step lands where the foot
+// stood and not a stride up the hill: the foot leaves the ground no further than on level ground.
+bool step_on_the_spot(float pitch, int fps) {
+    Scene s, level;
+    int late = 0;
+    float ahead = -100, wrong = 0, apart = 0;
+    for (auto* one : {&s, &level}) {
+        one->fps = fps;
+        one->grade = one == &s ? std::tan(pitch*kDegToRad) : 0;
+        one->frame.body_rot = turn(axis, one == &s ? pitch : 0);
+    }
+    auto pose = [&](float hip, float knee) {
+        for (auto* one : {&s, &level}) {
+            one->clip[1].rot = turn(axis, hip + knee/2);
+            one->clip[2].rot = turn(axis, -knee);
+            one->clip[3].rot = turn(axis, -hip + knee/2);
+        }
+    };
+    double z = 0, stands = 0;
+    for (int k = 0; k < 9*fps; ++k) {
+        const double t = double(k)/fps;
+        const float walk = std::clamp((4 - float(t))/0.25f, 0.f, 1.f), step = float(std::fmod(t, 0.8)/0.8);
+        // The foot swings forward for the last third of a stride, then goes back under the body.
+        const float hip = walk * 22 * (step < 0.65f ? 1 - 2*step/0.65f : -1 + 2*(step-0.65f)/0.35f);
+        const float swing = step < 0.65f ? 0 : std::sin(kPi*(step-0.65f)/0.35f);
+        const float shift = t > 6 ? std::max(0.f, float(std::sin(2*kPi*(t-6)/1.5))) : 0;
+        pose(hip, 60*std::max(walk*swing, shift));
+        z += walk*1.6/fps;
+        s.frame.body_pos = {0, z*std::cos(pitch*kDegToRad)*s.grade, z*std::cos(pitch*kDegToRad)};
+        level.frame.body_pos = {0, 0, z};
+        if (!s.tick() || !level.tick()) return false;
+        const auto& foot = s.last.output.legs[0];
+        if (t < 5.9) stands = s.frame.body_pos.z + rotate(s.frame.body_rot, model(s.clip,3).p).z;
+        if (t < 3.7) ahead = std::max(ahead, float(foot.land_world.z - s.frame.body_pos.z));
+        if (t < 6 || !foot.land_valid) continue;
+        if (!foot.planted && foot.swing_phase > 0.5f) {
+            ++late;
+            wrong = std::max(wrong, float(std::abs(foot.land_world.y - stands*s.grade)));
+        }
+        for (auto* one : {&s, &level})
+            for (int j = 1; j <= 3; ++j) one->post[j].rot = one->last.turns[one->rig.slot[j]-1];
+        apart = std::max(apart, std::abs(model(s.post,3).p.y - model(level.post,3).p.y));
+    }
+    std::printf("step on the spot, slope %.0f, %d Hz: walking lands %.2f m ahead, %d pictures of steps, planned ground %.3f m wrong, "
+                "foot %.3f m from the same step on level ground\n", pitch, fps, ahead, late, wrong, apart);
+    return ahead > 0.3f && late > 0 && wrong < 0.05f && apart < 0.03f;
+}
+
 enum class Entry { baseline, refused, flicker, jump };
 
 // The game pose equals the flat clip. Check ownership and finite output on
@@ -458,6 +506,7 @@ int main() {
     for (float pitch : {0.f,-30.f,-15.f,15.f,30.f})
         for (float speed : {0.f,3.f,-3.f,9.f}) check(ridden(pitch,speed,1.3f),"ground under the rider");
     check(ridden_low(),"a solid at the feet");
+    for (float pitch : {-25.f,25.f}) for (int fps : {60,144}) check(step_on_the_spot(pitch,fps),"a step while standing");
     for (float weight : {-1.f,1.f}) check(swing_side(weight),"wide swing");
     for (int fps : {20,60,120,240})
         for (auto mode : {Entry::baseline,Entry::refused,Entry::flicker,Entry::jump})
