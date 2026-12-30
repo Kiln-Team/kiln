@@ -1182,7 +1182,8 @@ public:
                 entry.has_generation = true;
                 entry.ended = (req->readiness == KILN_CAPACITY_WORLD_ENDED);
                 entry.stock_capacity = req->stock_capacity ? req->stock_capacity : desc.stock_default;
-                entry.effective_capacity = req->effective_capacity ? req->effective_capacity : entry.stock_capacity;
+                // Zero is a possible live capacity. Catalogue defaults are not a measurement.
+                entry.effective_capacity = req->effective_capacity;
                 entry.game_used = req->game_used;
                 entry.kiln_used = req->kiln_used;
                 entry.reserved = req->reserved;

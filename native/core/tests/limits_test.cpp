@@ -529,13 +529,16 @@ void test_retirement() {
     obs.key = ks("animation.pose.bytes");
     obs.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
     obs.readiness = KILN_CAPACITY_VALID;
-    obs.effective_capacity = 131072;
     KilnCapacityInfo out{};
     out.size = sizeof out;
     auto ready = [&] {
         return eng.get_room(obs.key, KILN_CAPACITY_NO_WORLD_KIND, &out) == KILN_OK &&
                out.readiness == KILN_CAPACITY_VALID;
     };
+    obs.effective_capacity = 0;
+    check(eng.observe(&obs, nullptr) == KILN_OK && ready() && out.capacity == 0,
+          "zero measured room never inherits the catalogue baseline");
+    obs.effective_capacity = 131072;
     check(eng.observe(&obs, nullptr) == KILN_OK && ready(), "first owner publishes room");
     pause = true;
     KilnResult result = KILN_OK;
