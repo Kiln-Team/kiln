@@ -1191,6 +1191,7 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
         game.read = &res_read;
     game.template_by_name = &template_by_name;
     game.roster_max = &roster_max;  // 64, or 128 with the second unlock page (installed only when a roster needs it)
+    game.item_row_max = &item_row_max;  // 5,000, or up to 16,384 once ItemKnowledgeDatabase+0x40 growth is active
     game.body_layout = &body_layout_ok;  // 16f: asked only when an admitted authored body is built
     if (const auto copy = combat_bridge()) {
         game.combat = [copy](const std::string& block, const qb::Guid& base, const uint8_t* data, size_t len,

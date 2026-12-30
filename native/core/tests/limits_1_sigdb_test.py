@@ -108,6 +108,7 @@ ACTIVE_WRITERS = {
     "recipes.workshops",
     "recipes.ui.state",
     "recipes.ui.seen",
+    "knowledge.items",
 }
 
 

@@ -162,7 +162,7 @@ void test_catalogue_validation() {
     check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options",
                                           "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds",
                                           "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops",
-                                          "recipes.ui.state", "recipes.ui.seen"},
+                                          "recipes.ui.state", "recipes.ui.seen", "knowledge.items"},
           "only the finished writers of batches 1 and 2 have DescActiveWriter");
 
     // Negative compile/runtime catalogue validation tests.

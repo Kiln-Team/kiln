@@ -2212,6 +2212,7 @@ void KILN_CALL on_post(const KilnTickInfo* tick, void*) {
 }
 
 void KILN_CALL on_world(const KilnWorldEvent* e, void*) {
+    if (e->event == KILN_WORLD_STARTED) item_knowledge_note_world_started();
     roster_world_event(e);  // both worlds: their roster snapshots and second pages end with them
     if (e->kind != KILN_WORLD_SERVER) return;
     if (e->event == KILN_WORLD_STOPPING) {
@@ -3152,6 +3153,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     roster_main();        // before the build can ask for the roster's maximum
     summon_room_main();   // before the build can add roster NPCs (summon_room_wanted)
     directory_room_main();   // likewise (directory_room_wanted)
+    item_knowledge_room_main();  // before the build can ask for item knowledge rows past 5,000 (item_row_max)
     native_pack_install();
     std::string dir = api_path(KILN_PATH_CONFIG);
     if (dir.empty()) {

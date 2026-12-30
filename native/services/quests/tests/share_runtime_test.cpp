@@ -80,6 +80,8 @@ bool npc_unlock_pages_server(uint64_t[2], uint32_t*, uint16_t*, uint32_t*) { ret
 void roster_main() {}
 void roster_ready() {}
 void roster_world_event(const KilnWorldEvent*) {}
+void item_knowledge_room_main() {}
+void item_knowledge_note_world_started() {}
 KilnResult roster_world(uint32_t, uint32_t*, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult roster_budget(uint32_t, uint32_t, KilnCapacityInfo*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult npc_unlock_at(uint32_t, uint32_t, uint32_t, KilnNpcUnlockReply*) { return KILN_ERR_UNAVAILABLE; }

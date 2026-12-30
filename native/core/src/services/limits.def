@@ -844,10 +844,10 @@ KILN_LIMIT(126, "knowledge.world", "World knowledge map",
     "save.knowledge", "", "state", 566LL, "lab 566 live states / 5,825 static defs")
 
 KILN_LIMIT(127, "knowledge.items", "Item knowledge for new marks",
-    Both, Process, Process, Rows, 0, ClassB, Extend4, GrowOwnedStorage,
-    "quests", "item_discovery_mark_rows", Live, "quests_auto_item_rows", "sigdb:quests/ItemKnowledgeMapCreate", "quests.item_knowledge",
-    5000ULL, 0ULL, 1ULL, 10240ULL, 0, 0, DescNone,
-    "save.knowledge", "", "item", 4607LL, "4,607 stock item knowledge rows")
+    Both, Process, Process, Rows, 5, ClassB, Extend2, GrowOwnedStorage,
+    "quests", "item_discovery_mark_rows", Live, "quests_auto_item_rows", "sigdb:quests/ItemKnowledgeMapInitSite", "quests.item_knowledge",
+    5000ULL, 0ULL, 1ULL, 16384ULL, 1, 2, DescActiveWriter | DescPow2,
+    "", "", "item", 4607LL, "4,607 stock item knowledge rows")
 
 KILN_LIMIT(128, "map.display.*", "Map display marker lists",
     Client, Instance, Menu, Markers, 0, ClassB, Extend3, GrowOwnedStorage,

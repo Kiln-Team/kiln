@@ -871,11 +871,16 @@ one (only "inspected" locked, no texts or recipes behind it):
 - **Names, descriptions and recipes as before.** The row locks nothing else, so the item stays known (docs/re/content.md
   8.4b "Known"). The objects give no XP and send no notification, and a player holds a state only for the items they looked
   at; removing the mod leaves the save loading. Deleting the record file is safe (Kiln writes it again); it only grows.
-- **At most 5,000 rows and 16,384 player objects.** The game's item knowledge holds 5,000 items (it has 4,607, so about 393
-  rows are left for all mods together) and its player table 16,384 objects (it has 10,744); Kiln stays under both, the
-  recipes' objects first. The rows go to every mod's tracked items first (they had them before 0.2.0-dev.33.4), then to
-  the recorded items in load order; the items over a cap keep their mark, with one warning in kiln.log naming the mods.
-  Like the recipes' objects it never stops a start: a table that does not read, or kiln.assets refusing it, is a warning
+- **Up to 16,384 rows and 16,384 player objects (5,000 stock).** The unmodified game's item knowledge table
+  (`ItemKnowledgeDatabase+0x40`) holds 5,000 items (it ships 4,607, leaving 393 rows for mods) and its static player
+  table holds 16,384 objects (it ships 10,744). When total rows stay at or under 5,000, Kiln patches nothing and uses
+  no extra memory. When mods push total rows past 5,000 on a qualified build, Kiln enables the table's own growth flag
+  before world creation (coordinated through `kiln.internal.limits`, `knowledge.items`), lifting the row cap up to
+  16,384 (zero extra bytes up to 8,192 rows; +251,904 B past 8,192). If growth cannot be enabled on a build, Kiln
+  keeps the safe 5,000-row cap so modded rows cannot displace base-game rows. The recipes' objects go into the player
+  table first; rows go to every mod's tracked items first (they had them before 0.2.0-dev.33.4), then to the recorded
+  items in load order; items over a cap keep their mark, with one warning in kiln.log naming the mods. Like the
+  recipes' objects it never stops a start: a table that does not read, or kiln.assets refusing it, is a warning
   (`auto item knowledge`, `bootpack:kiln-auto-knowledge`). kiln.log at start: `native: ... item row(s)`; the manifest's
   `autoItemKnowledge` says how many rows per mod, and `autoKnowledge`'s `items` how many of its objects are items'.
 
