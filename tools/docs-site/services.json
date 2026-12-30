@@ -19,6 +19,10 @@
           "members": 1
         },
         {
+          "name": "kiln.limits",
+          "members": 1
+        },
+        {
           "name": "mods.boot",
           "members": 1
         },
