@@ -61,7 +61,8 @@ void main() {
         size = min(size, ivec2(used & 4095, used >> 12) + 1);
     }
 #endif
-    if (any(isnan(st)) || any(isinf(st))) discard;
+    // Ordered comparisons reject NaN and infinity even on drivers that drop isnan/isinf.
+    if (!all(lessThanEqual(abs(st), vec2(3.402823466e38)))) discard;
     vec2 p = clamp(st, 0.0, 1.0) * vec2(size) - 0.5;
     ivec2 i = ivec2(floor(p));
     ivec2 edge = size - 1;
@@ -98,7 +99,7 @@ void main() {
     rgb=applyRGB(rgb,op2,alpha,gap);
     rgb=applyRGB(rgb,op3,alpha,gap)*view.x;
 #endif
-    if (any(isnan(rgb)) || any(isinf(rgb)) || isnan(alpha)) discard;
+    if (!all(lessThanEqual(abs(vec4(rgb, alpha)), vec4(3.402823466e38)))) discard;
     result=vec4(clamp(rgb,0,65504),alpha);
 #elif !defined(WRITE_DEPTH)
     result = texel * vec4(colour.rgb * colour.a, colour.a);

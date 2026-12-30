@@ -32,6 +32,7 @@ void main() {
     args=parameters;
     view=frame;
     vec2 v=applyUV(applyUV(applyUV(applyUV(uv,op0),op1),op2),op3);
-    st=any(isnan(v)) || any(isinf(v)) ? vec2(0) : v;
+    // Ordered comparisons reject NaN and infinity even on drivers that drop isnan/isinf.
+    st=all(lessThanEqual(abs(v), vec2(3.402823466e38))) ? v : vec2(0);
 #endif
 }
