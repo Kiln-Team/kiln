@@ -59,8 +59,8 @@ pub mod supervise;
 /// (0.2.0-dev.32.9) The tray icon and "Keep running in the tray when closed".
 pub mod tray;
 pub mod watch;
-/// The page's web process ending (Linux: reload once, then a native fallback screen) and a close that never waits for a
-/// dead page (0.2.0-dev.31.13).
+/// The page's web process ending (Linux WebKitGTK and Windows WebView2: recover once, then a native fallback) and a
+/// close that never waits for a dead or silent page (0.2.0-dev.31.13; Windows added later).
 pub mod webproc;
 /// Remembers the desktop window size, position, and maximized state across restarts (`<data>/state/window.json`).
 pub mod window;
@@ -116,6 +116,9 @@ pub fn run(program: &'static program::Program) {
             window::create_main_window(app)?;
             // the window exists: the render watchdog's clock starts, software mode reaches the webview (render.rs)
             render::window_created(app.handle());
+            // Windows: watch WebView2's ProcessFailed and log its runtime version (Linux hooks inside render::window_created)
+            #[cfg(windows)]
+            webproc::watch_window(app.handle());
             // the data folder first (commands/data_folder.rs): found once, its lock, an unfinished move. The start-up
             // steps that use the folder (`after_folder`) run now; or, while an unfinished move's partial copy is removed,
             // when that task ends; or not at all (a broken pointer, another launcher's move: the window shows only the

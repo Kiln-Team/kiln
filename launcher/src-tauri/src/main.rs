@@ -130,6 +130,9 @@ fn main() {
         attach_parent_console();
         std::process::exit(kiln_launcher_lib::selftest());
     }
+    // A WebView2 recovery waits for the previous launcher to finish before touching its locks or inboxes.
+    #[cfg(windows)]
+    kiln_launcher_lib::webproc::prepare();
     // One launcher per data folder: a launcher that runs comes forward, with this start's link or file, and this process
     // ends (instance.rs)
     let carries = nxm.is_some() || link.is_some() || file.is_some();

@@ -1193,37 +1193,69 @@ is a webview that never painted the page (a player on NVIDIA / X11 with 0.2.0-de
   Web shares (it hangs too) is often a broken font cache: `fc-cache -r`, or move `~/.cache/fontconfig` away, then start
   the launcher again (0.2.0-dev.31.14 offers this itself: the subsection after next).
 
-### When the page's web process ends (Linux) (0.2.0-dev.31.13)
-`src-tauri/src/webproc.rs`, `src/shell/closeGuard.ts`. WebKitGTK runs the page in its own process (`WebKitWebProcess`).
-When that process ends after the page started (WebKit's `web-process-terminated`: `Crashed`, `ExceededMemoryLimit` or
-`TerminatedByApi`), up to 31.12 the window stayed black and its close button did nothing: the page's close guard listens
-to `tauri://close-requested`, so Tauri holds every close for the page, and a dead page never answers (31.10, at load 54;
-only SIGTERM ended it).
-- **Recovery**: the first end loads the page again (a new web process). A second end within 60 s of that reload puts a
-  native GTK screen in the window instead of the webview: "The launcher's page crashed.", where `launcher.log` is, and
-  **Reload** / **Quit**. Reload gives the page one more try (another end within 60 s shows the screen again); an end
-  long after a reload reloads by itself again. Never a loop. The screen's words are English only (the page and its
+### When the page's web process ends (Linux and Windows) (0.2.0-dev.31.13; Windows added later)
+`src-tauri/src/webproc.rs`, `src/shell/closeGuard.ts`. On Linux WebKitGTK runs the page in its own process
+(`WebKitWebProcess`); on Windows WebView2 runs it in its own processes (`msedgewebview2.exe`: browser, renderer, GPU,
+utility). When the page's process ends or hangs (WebKit's `web-process-terminated`: `Crashed`, `ExceededMemoryLimit` or
+`TerminatedByApi`; WebView2's `ProcessFailed`: `RenderProcessExited`, `RenderProcessUnresponsive`,
+`BrowserProcessExited`, or helper processes), the window stayed plain `#080504` and its close button did nothing: the
+page's close guard listens to `tauri://close-requested`, so Tauri holds every close for the page, and a dead or hung
+page never answers.
+- **Recovery (Linux)**: the first end loads the page again (a new web process). A second end within 60 s of that reload
+  puts a native GTK screen in the window instead of the webview: "The launcher's page crashed.", where `launcher.log`
+  is, and **Reload** / **Quit**. Reload gives the page one more try (another end within 60 s shows the screen again); an
+  end long after a reload reloads by itself again. Never a loop. The screen's words are English only (the page and its
   translations are what crashed). A webview that is not in a GTK box (never seen with wry 0.57) gets the same words and
   buttons as a message over the window instead.
-- **Closing always works** (Linux only: on Windows and macOS Tauri and the page's close guard close the window exactly as
-  before 31.13): while the page is dead (ended, not yet started again) or the screen is up, closing the window quits at
-  once. Otherwise the page gets the close and its listener answers first (`app_close_seen`): `asking` when it asks about
+- **Recovery (Windows)**: `ICoreWebView2::add_ProcessFailed` watches the main window's WebView2:
+  - `RenderProcessExited`: reloads the page once (`Recovery`); a second end within 60 s of that reload shows a native
+    Windows fallback dialog (`TaskDialogIndirect`, falling back to `MessageBoxW`) with "The launcher's page crashed.",
+    where `launcher.log` is, and **Reload** / **Quit** (English only, as on GTK). The dialog runs on its own thread so
+    the main window's close button stays live while it is up.
+  - `RenderProcessUnresponsive`: logged only; the launcher does not reload a page that may only be busy, and the close
+    rule below covers a truly hung page.
+  - `BrowserProcessExited`: WebView2's controller and environment are gone and `Reload` cannot work (and Tauri 2 / wry
+    cannot safely recreate a webview inside the existing `WebviewWindow`), so the launcher starts itself again once
+    (guarded against a loop by `KILN_LAUNCHER_WEBVIEW_RESTARTED`, read and cleared before threads start, keeping mode
+    flags `--deck` / `--desktop` and dropping one-shot links and files). The replacement waits for its parent to exit
+    before it takes the locks. A renderer exit and a browser exit within 60 s share one recovery attempt.
+    While a task, file operation, cook, game start, data-folder move, launcher update or supervised server is active,
+    Kiln shows the native fallback instead. **Reload** waits for the player to try again after work finishes.
+    A running server can be handed to the replacement on an explicit **Reload**. A pending server restart must finish
+    first.
+  - `GpuProcessExited`, `UtilityProcessExited`, `FrameRenderProcessExited`, sandbox helper, plugin, broker and unknown
+    process exits: WebView2 recovers these by itself, so only a log line is written.
+- **Closing always works** (Linux and Windows; on macOS Tauri and the page's close guard close the window as before
+  31.13): while the page is dead (ended, not yet started again) or the fallback is up, closing the window quits at once.
+  Otherwise the page gets the close and its listener answers first (`app_close_seen`): `asking` when it asks about
   unsaved work (the player decides), else it closes the window. Without an answer within 5 s, a second close before the
   answer, or a page that said it closes and did not: the launcher quits without the page (`close:` line in
   `launcher.log`). A page that has said it has unsaved work (`app_close_unsaved`, sent at its start and whenever that
-  changes) is never quit that early: it gets 30 s to answer, and more clicks meanwhile neither force the close nor make
-  the wait longer; a page that ended lost its work, so it closes at once. Both commands answer behind every data folder
-  gate. The launcher quits once: a forced close, the screen's Quit or any other exit after one has begun quits nothing
-  more. By default closing the window quits the launcher; with **Keep running in the tray when closed** (Settings > General, off by default, [Tray and desktop notifications](#tray-and-desktop-notifications)) it hides to the tray instead.
-- **What it says**: one `render:` line per end, beginning as before 31.13 (`PROBLEM: the page's web process ended
-  (Crashed)`), then the web process's pid and resident memory at the last sample (every 10 s from `/proc`, also behind
-  bwrap) with the largest this start, the launcher's and this page's uptime, `/proc/loadavg` with the CPU count,
-  MemAvailable of MemTotal, the end's number and the next step. A core dump, if any, is WebKit's
-  (`coredumpctl list WebKitWebProcess`).
-- **Running work keeps running**: only the page loads again. The backend (tasks, downloads, installs, a dedicated server
-  it started, the watchers) is the same process and never stops; the new page reads its state back through the same
-  commands as at a start (task list, server status, the game's state). What only the dead page used goes with it at the
-  end: its log follows (`logs_follow`) and server consoles (`server_console_open`), which a crashed page never closes.
+  changes) gets 30 s to answer. More clicks during that wait have no effect. On Windows, if the page still has
+  unsaved changes at the deadline, a native question asks before discarding them. The default keeps the window open.
+  A timeout or double click cannot force a Windows exit during backend work or server supervision. Hiding in the tray,
+  loading a replacement page or starting the update installer cancels the old close request. Both commands answer
+  behind every data folder gate. The launcher quits once: a forced close, the fallback's Quit or any other exit after one has begun quits nothing
+  more (on Windows, a 5 s failsafe ends the process if teardown stalls on a dead WebView2). By default closing the
+  window quits the launcher; with **Keep running in the tray when closed** (Settings > General, off by default,
+  [Tray and desktop notifications](#tray-and-desktop-notifications)) it hides to the tray instead (never while the page
+  is dead or the fallback is up).
+- **What it says**:
+  - At each Windows start: one `render:` line with the WebView2 runtime version (`WebView2 <version>`).
+  - On Linux, one `render:` line per end, beginning as before 31.13 (`PROBLEM: the page's web process ended (Crashed)`),
+    then the web process's pid and resident memory at the last sample (every 10 s from `/proc`, also behind bwrap) with
+    the largest this start, the launcher's and this page's uptime, `/proc/loadavg` with the CPU count, MemAvailable of
+    MemTotal, the end's number and the next step. A core dump, if any, is WebKit's (`coredumpctl list WebKitWebProcess`).
+  - On Windows, one `render:` line per `ProcessFailed` event: kind, reason, exit code (with hex for NTSTATUS / exception
+    codes), a process label if recognized, WebView2 runtime version, the renderer process's pid and
+    working set at the last sample (every 10 s via `K32GetProcessMemoryInfo` on renderer PIDs tracked through
+    `ICoreWebView2Environment8::ProcessInfosChanged`), the launcher's and this page's uptime, available/total physical
+    memory (`GlobalMemoryStatusEx`), the end's number (for render/browser exits) and what happens next.
+- **Running work keeps running**: on a reload only the page loads again. The backend (tasks, downloads, installs, a
+  dedicated server it started, the watchers) is the same process and never stops; the new page reads its state back
+  through the same commands as at a start (task list, server status, the game's state). What only the dead page used
+  goes with it at the end: its log follows (`logs_follow`) and server consoles (`server_console_open`), which a crashed
+  page never closes.
   Starting a server or an install twice is refused by the backend as before (a running server's pid, the install lock).
   A start Steam was asked for and no game yet (or a direct start's) is the new page's wait too: it asks
   `launch_progress` once per game and shows the wait and "Stop waiting" instead of Play (`askedSteamAt` and
@@ -1247,15 +1279,18 @@ only SIGTERM ended it).
   (no bar), now for the same 5 minutes as a Kiln start (it was 2), so Play is not offered while the backend would
   refuse it. The update's restart waits for a Vanilla start too, as the window's notice already did (the browser
   mock's too: `mockStartTracked`).
-- **Tests**: `cargo test -p kiln-launcher-lib --lib webproc` (the retry window, the close decisions, the line, `/proc`
-  parsing); `bun test unit/close-guard.test.ts unit/startProgress.test.ts unit/update-apply.test.ts` (the answer before
+- **Tests**: `cargo test -p kiln-launcher-lib --lib webproc` (the retry window, the close decisions on Linux/Windows/macOS,
+  Windows `ProcessFailed` kinds and running-work restart guards, the log lines, `/proc` parsing);
+  `bun test unit/close-guard.test.ts unit/startProgress.test.ts unit/update-apply.test.ts` (the answer before
   any question, the unsaved report, the seeded wait and its mode, the refusal told apart, Later);
   `cargo test -p kiln-launcher-lib --lib guard_tests` (the hold of either kind and when it ends, launch_begin's second
   check, `game_running` first); `bun test unit/vanilla-guard-mock.test.ts` (the mock's restart waits for a Vanilla
   start); Playwright
   `tests/vanilla-guard.spec.ts` (a reload during a Vanilla start's wait for Steam shows the wait, not Play; a refused
-  Play ends nothing). Debug and QA (`dev-eval`) builds only: `KILN_LAUNCHER_TEST_KILL_PAGE=<seconds>` ends the web process
-  (SIGKILL: WebKit says `Crashed`) that long after each page start: the first end reloads, the second shows the screen.
+  Play ends nothing). In a debug build, `KILN_LAUNCHER_TEST_KILL_PAGE=<seconds>` ends the web process that long
+  after each page start. The first renderer exit reloads the page and the second shows the fallback. On Windows,
+  `<seconds>:browser` ends the browser process instead. Windows release builds omit the hook even with `dev-eval`.
+  Linux also enables the hook for QA builds with `dev-eval`.
 
 ### A window that can't draw: a broken font cache (Linux) (0.2.0-dev.31.14)
 `src-tauri/src/fonthang.rs`, `src-tauri/src/dialog.rs` (`hint`), the watchdog in `src-tauri/src/render.rs`. A player
