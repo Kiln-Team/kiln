@@ -126,9 +126,16 @@ pub(crate) fn lines(text: &str) -> Vec<IniLine<'_>> {
 /// own INI files (`kiln/chain.ini`, `chain/once.ini`) keep the stricter rules of `dll_sections`.
 pub(crate) fn shared_chain_value(line: &str) -> &str {
     let b = line.as_bytes();
-    let cut = (0..b.len().saturating_sub(1))
-        .find(|&i| matches!(b[i], b' ' | b'\t') && matches!(b[i + 1], b';' | b'#'))
-        .unwrap_or(b.len());
+    let mut quoted = false;
+    let mut cut = b.len();
+    for (i, &byte) in b.iter().enumerate() {
+        if byte == b'"' { quoted = !quoted; }
+        if !quoted && i > 0 && matches!(b[i - 1], b' ' | b'\t')
+            && (matches!(byte, b';' | b'#') || b[i..].starts_with(b"//")) {
+            cut = i;
+            break;
+        }
+    }
     let line = &line[..cut];
     let value = line.split_once('=').map_or(line, |(_, v)| v).trim_matches([' ', '\t']);
     match value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
@@ -378,6 +385,77 @@ fn store(path: &Path, old: &str, out: &str) -> Result<()> {
     }
     crate::util::write_atomic(path, out.as_bytes())
 }
+
+/// Shared loader displacement uses [Kiln], not the private profile/mod list.
+/// Keep every other section, the file encoding and its existing line endings.
+pub(crate) fn check_shared_entry(game: &Path, dll: &str) -> Result<()> {
+    let path = game.join("dinput8-chain.ini");
+    let text = read_text(&path)?;
+    if text.len() + dll.len() + 16 > MAX_BYTES {
+        return Err(crate::Error::new(crate::ErrorCode::Refused, "dinput8-chain.ini is over the shared chain size limit"));
+    }
+    let count = lines(&text).iter().filter(|line| match line {
+        IniLine::Text(section, line) => section.as_deref().is_none_or(|s| s == "chain" || s == "kiln")
+            && shared_chain_value(line).to_ascii_lowercase().ends_with(".dll"),
+        _ => false,
+    }).count();
+    if count >= MAX_ENTRIES {
+        return Err(crate::Error::new(crate::ErrorCode::Refused, "dinput8-chain.ini already has 256 entries"));
+    }
+    Ok(())
+}
+
+fn edit_shared_entry(game: &Path, dll: &str, add: bool) -> Result<()> {
+    locked(|| {
+        let path = game.join("dinput8-chain.ini");
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(crate::util::io_at(&path, "reading")(error)),
+        };
+        if add { check_shared_entry(game, dll)?; }
+        let text = decode(&bytes);
+        let nl = eol(&text);
+        let mut own = false;
+        let mut out = String::new();
+        let mut found = false;
+        for raw in text.split_inclusive('\n') {
+            let line = raw.trim();
+            if line.starts_with('[') && line.ends_with(']') {
+                own = line[1..line.len() - 1].trim().eq_ignore_ascii_case("Kiln");
+            }
+            if own && !is_comment(line) && shared_chain_value(line).replace('\\', "/").eq_ignore_ascii_case(dll) {
+                found = true;
+                if !add { continue; }
+            }
+            out.push_str(raw);
+        }
+        if add && !found {
+            if !out.is_empty() && !out.ends_with('\n') { out.push_str(nl); }
+            out.push_str(&format!("[Kiln]{nl}{dll}{nl}"));
+        }
+        if out == text { return Ok(()); }
+        let encoded = if bytes.starts_with(b"\xff\xfe") {
+            b"\xff\xfe".iter().copied().chain(out.encode_utf16().flat_map(u16::to_le_bytes)).collect()
+        } else if bytes.starts_with(b"\xef\xbb\xbf") {
+            [b"\xef\xbb\xbf".as_slice(), out.as_bytes()].concat()
+        } else if std::str::from_utf8(&bytes).is_ok() { out.into_bytes() }
+        else {
+            out.chars().map(|c| {
+                if (c as u32) < 128 || (160..=255).contains(&(c as u32)) { return Ok(c as u8); }
+                CP1252_HIGH.iter().position(|v| *v as u32 == c as u32).map(|i| 128 + i as u8)
+                    .ok_or_else(|| crate::Error::new(crate::ErrorCode::Refused, "Cannot preserve the chain file's ANSI encoding"))
+            }).collect::<Result<Vec<_>>>()?
+        };
+        if encoded.len() > MAX_BYTES && encoded.len() > bytes.len() {
+            return Err(crate::Error::new(crate::ErrorCode::Refused, "Shared chain file exceeds its byte limit"));
+        }
+        crate::util::write_atomic(&path, &encoded)
+    })
+}
+
+pub(crate) fn add_shared_entry(game: &Path, dll: &str) -> Result<()> { edit_shared_entry(game, dll, true) }
+pub(crate) fn remove_shared_entry(game: &Path, dll: &str) -> Result<()> { edit_shared_entry(game, dll, false) }
 
 fn write_section(path: &Path, section: &str, edit: impl FnOnce(Vec<String>) -> Vec<String>) -> Result<()> {
     locked(|| {
@@ -802,6 +880,8 @@ mod tests {
             ("tabbed.dll\t# a comment", "tabbed.dll"),
             ("key = \"keyed.dll\" ; a comment", "keyed.dll"),
             ("plain.dll", "plain.dll"),
+            ("named.dll // comment", "named.dll"),
+            ("\"a # name.dll\" ; comment", "a # name.dll"),
             ("\"mods\\with space\\x.dll\"", "mods\\with space\\x.dll"),
             ("odd #1.dll", "odd"),
             ("x.dll;c", "x.dll;c"),
@@ -810,6 +890,23 @@ mod tests {
             ("key =", ""),
         ] {
             assert_eq!(shared_chain_value(line), want, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn shared_writer_preserves_encoding_and_foreign_sections() {
+        let game = crate::library::TempDir::new(&std::env::temp_dir(), "shared-writer").unwrap();
+        let text = "[Other]\r\nvalue = \"ümlaut\"\r\n[Chain]\r\nmod.dll\r\n";
+        for original in [text.as_bytes().to_vec(), [b"\xef\xbb\xbf".as_slice(), text.as_bytes()].concat(),
+            b"\xff\xfe".iter().copied().chain(text.encode_utf16().flat_map(u16::to_le_bytes)).collect()] {
+            let path = game.path().join("dinput8-chain.ini");
+            std::fs::write(&path, &original).unwrap();
+            add_shared_entry(game.path(), "shroudforge-loader.dll").unwrap();
+            let written = std::fs::read(&path).unwrap();
+            assert!(written.starts_with(&original));
+            assert!(decode(&written).ends_with("[Kiln]\r\nshroudforge-loader.dll\r\n"));
+            remove_shared_entry(game.path(), "shroudforge-loader.dll").unwrap();
+            assert!(decode(&std::fs::read(path).unwrap()).starts_with(text));
         }
     }
 
