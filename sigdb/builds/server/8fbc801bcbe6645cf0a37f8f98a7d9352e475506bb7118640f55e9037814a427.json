@@ -54,9 +54,9 @@
     }
   },
   "declared": {
-    "symbols": 1746,
-    "constants": 1743,
-    "features": 386
+    "symbols": 1765,
+    "constants": 1762,
+    "features": 387
   },
   "features": {
     "abilities.attributes": true,
@@ -67,6 +67,7 @@
     "abilities.programs": true,
     "abilities.sequences": true,
     "abilities.special_full": true,
+    "anim.pose_stack": true,
     "assets.content": true,
     "assets.resource_room": true,
     "assets.resources": true,
@@ -444,8 +445,7 @@
     "world.travel_casts": true,
     "world.travel_rules": true,
     "world.travel_rules.glide": true,
-    "world.write": true,
-    "anim.pose_stack": true
+    "world.write": true
   },
   "symbols": {
     "AddLogListener": "0x549430",
@@ -478,6 +478,15 @@
     "anim/GraphPoseReady": "0x76e321",
     "anim/NodeFind": "0x76f300",
     "anim/NodeLookup": "0x772020",
+    "anim/PoseInstanceDtorFree": "0x7560ca",
+    "anim/PoseStackFreeHelper": "0x55fe00",
+    "anim/PoseStackInit": "0x758690",
+    "anim/PoseStackTop": "0x776c80",
+    "anim/PoseSyncEval": "0x7872ab",
+    "anim/PoseSyncFree": "0x7873ab",
+    "anim/PoseWorkerCount": "0x14f55f0",
+    "anim/PoseWorkerEval": "0x787c7e",
+    "anim/PoseWorkerFree": "0x787ce2",
     "anim/TimeWalk": "0x772250",
     "assets/AsyncIoCreate": "0x5afa20",
     "assets/ContentSubmit": "0x836d50",
@@ -1546,16 +1555,7 @@
     "world/WaterDispenserAdd": "0x8e46c0",
     "world/WaterDispenserToggle": "0x905460",
     "world/send.radius_far": "0xbee794",
-    "world/send.radius_near": "0xbee78c",
-    "anim/PoseInstanceDtorFree": "0x7560ca",
-    "anim/PoseStackFreeHelper": "0x55fe00",
-    "anim/PoseStackInit": "0x758690",
-    "anim/PoseStackTop": "0x776c80",
-    "anim/PoseSyncEval": "0x7872ab",
-    "anim/PoseSyncFree": "0x7873ab",
-    "anim/PoseWorkerCount": "0x14f55f0",
-    "anim/PoseWorkerEval": "0x787c7e",
-    "anim/PoseWorkerFree": "0x787ce2"
+    "world/send.radius_near": "0xbee78c"
   },
   "constants": {
     "abilities/actor.trigger_context": "0x8",
@@ -1585,6 +1585,7 @@
     "altar/recipe.workshop": "0x24",
     "altar/workshop.altar": "0xb326e042",
     "altar/workshop.flame": "0x6f7d5d2f",
+    "anim/alloc.free_vslot": "0x10",
     "anim/blend.lower": "0x18",
     "anim/blend.share": "0x8",
     "anim/blend.upper": "0x1c",
@@ -1593,6 +1594,9 @@
     "anim/clipdef.duration": "0xc",
     "anim/clipdef.loop": "0x8",
     "anim/clipdef.loop_mode": "0x8e",
+    "anim/desc.default_pose": "0x8",
+    "anim/desc.push_default": "0x10",
+    "anim/dpose.joints": "0x8",
     "anim/graph.node_count": "0xa0",
     "anim/graph.nodes": "0x9c",
     "anim/graph.root": "0x88",
@@ -1614,14 +1618,29 @@
     "anim/node.type": "0x4",
     "anim/nodeval.def": "0x8",
     "anim/nodeval.state": "0xc",
+    "anim/pose.align": "0x10",
+    "anim/pose.alloc": "0x20000",
+    "anim/pose.capacity": "0x20000",
     "anim/pose.joint_count": "0x38",
     "anim/select.inputs": "0xc",
     "anim/select.value": "0x8",
+    "anim/server.task_system": "0x78",
+    "anim/stack.allocator": "0x10",
+    "anim/stack.buffer": "0x18",
+    "anim/stack.capacity": "0x20",
+    "anim/stack.default_pose": "0x8",
+    "anim/stack.depth": "0x30",
+    "anim/stack.frame": "0x28",
+    "anim/stack.joints": "0x38",
+    "anim/stack.valid": "0x40",
     "anim/sys.generations": "0x50",
     "anim/sys.instances": "0x38",
     "anim/transition.count": "0x8",
     "anim/transition.order": "0x25",
     "anim/transition.stride": "0x28",
+    "anim/ts.pool0_count": "0x28",
+    "anim/ts.pool1_count": "0x60",
+    "anim/ts.pool2_count": "0x98",
     "assets/init.area": "0x8",
     "assets/init.kfc": "0x20",
     "assets/svc.by_key": "0x7d8",
@@ -3299,26 +3318,7 @@
     "world/travel.actor": "0xa8",
     "world/travel.ctx": "0xa50",
     "world/travel.mask": "0xa60",
-    "world/world.may_finalize": "0xe19558",
-    "anim/alloc.free_vslot": "0x10",
-    "anim/desc.default_pose": "0x8",
-    "anim/desc.push_default": "0x10",
-    "anim/dpose.joints": "0x8",
-    "anim/pose.align": "0x10",
-    "anim/pose.alloc": "0x20000",
-    "anim/pose.capacity": "0x20000",
-    "anim/server.task_system": "0x78",
-    "anim/stack.allocator": "0x10",
-    "anim/stack.buffer": "0x18",
-    "anim/stack.capacity": "0x20",
-    "anim/stack.default_pose": "0x8",
-    "anim/stack.depth": "0x30",
-    "anim/stack.frame": "0x28",
-    "anim/stack.joints": "0x38",
-    "anim/stack.valid": "0x40",
-    "anim/ts.pool0_count": "0x28",
-    "anim/ts.pool1_count": "0x60",
-    "anim/ts.pool2_count": "0x98"
+    "world/world.may_finalize": "0xe19558"
   },
   "services": {
     "core": {
@@ -6572,6 +6572,53 @@
         "players.singleton_map": "static"
       }
     },
+    "pose-stack": {
+      "level": "static",
+      "date": "2026-12-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@anim/PoseStackFreeHelper.vtable": "static",
+        "@anim/PoseStackInit.alloc": "static",
+        "@anim/PoseStackInit.capacity": "static",
+        "@anim/PoseStackInit.desc": "static",
+        "@anim/PoseStackInit.fields": "static",
+        "@anim/PoseStackInit.free": "static",
+        "@anim/PoseWorkerCount.site": "static",
+        "@anim/TaskSystemPools": "static",
+        "anim/PoseInstanceDtorFree": "static",
+        "anim/PoseStackFreeHelper": "static",
+        "anim/PoseStackInit": "static",
+        "anim/PoseSyncEval": "static",
+        "anim/PoseSyncFree": "static",
+        "anim/PoseWorkerCount": "static",
+        "anim/PoseWorkerEval": "static",
+        "anim/PoseWorkerFree": "static"
+      },
+      "constants": {
+        "anim/alloc.free_vslot": "static",
+        "anim/desc.default_pose": "static",
+        "anim/desc.push_default": "static",
+        "anim/dpose.joints": "static",
+        "anim/pose.align": "static",
+        "anim/pose.alloc": "static",
+        "anim/pose.capacity": "static",
+        "anim/server.task_system": "static",
+        "anim/stack.allocator": "static",
+        "anim/stack.buffer": "static",
+        "anim/stack.capacity": "static",
+        "anim/stack.default_pose": "static",
+        "anim/stack.depth": "static",
+        "anim/stack.frame": "static",
+        "anim/stack.joints": "static",
+        "anim/stack.valid": "static",
+        "anim/ts.pool0_count": "static",
+        "anim/ts.pool1_count": "static",
+        "anim/ts.pool2_count": "static"
+      },
+      "features": {
+        "anim.pose_stack": "static"
+      }
+    },
     "progression": {
       "level": "static",
       "date": "2026-12-15",
@@ -8573,53 +8620,6 @@
         "world.travel_casts": "static",
         "world.travel_rules": "static",
         "world.travel_rules.glide": "static"
-      }
-    },
-    "pose-stack": {
-      "level": "static",
-      "date": "2026-12-30",
-      "evidence": "resolved offline (tools/sigport/build_record.py)",
-      "symbols": {
-        "@anim/PoseStackFreeHelper.vtable": "static",
-        "@anim/PoseStackInit.alloc": "static",
-        "@anim/PoseStackInit.capacity": "static",
-        "@anim/PoseStackInit.desc": "static",
-        "@anim/PoseStackInit.fields": "static",
-        "@anim/PoseStackInit.free": "static",
-        "@anim/PoseWorkerCount.site": "static",
-        "@anim/TaskSystemPools": "static",
-        "anim/PoseInstanceDtorFree": "static",
-        "anim/PoseStackFreeHelper": "static",
-        "anim/PoseStackInit": "static",
-        "anim/PoseSyncEval": "static",
-        "anim/PoseSyncFree": "static",
-        "anim/PoseWorkerCount": "static",
-        "anim/PoseWorkerEval": "static",
-        "anim/PoseWorkerFree": "static"
-      },
-      "constants": {
-        "anim/alloc.free_vslot": "static",
-        "anim/desc.default_pose": "static",
-        "anim/desc.push_default": "static",
-        "anim/dpose.joints": "static",
-        "anim/pose.align": "static",
-        "anim/pose.alloc": "static",
-        "anim/pose.capacity": "static",
-        "anim/server.task_system": "static",
-        "anim/stack.allocator": "static",
-        "anim/stack.buffer": "static",
-        "anim/stack.capacity": "static",
-        "anim/stack.default_pose": "static",
-        "anim/stack.depth": "static",
-        "anim/stack.frame": "static",
-        "anim/stack.joints": "static",
-        "anim/stack.valid": "static",
-        "anim/ts.pool0_count": "static",
-        "anim/ts.pool1_count": "static",
-        "anim/ts.pool2_count": "static"
-      },
-      "features": {
-        "anim.pose_stack": "static"
       }
     }
   }
