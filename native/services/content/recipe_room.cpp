@@ -825,7 +825,9 @@ ForeignProbe probe_live_code(Code& code, bool is_client) {
                         collect_ui_map_init_sites(code, kStockMapRequest, true, &sites, &miss) &&
                         collect_ui_list_sites(code, stock, 0, false, &sites, &bound, &miss) &&
                         code.symbol("content/UnlockedRecipeUpdateDone", &done) &&
+                        // kiln-game-value: sigdb content/UnlockedRecipeUpdateDone, on all 7 clients
                         matches_bytes(code, done, {0x4c, 0x8b, 0xa4, 0x24, 0x98, 0x01, 0x00, 0x00,
+                                                   // kiln-game-value: sigdb content/UnlockedRecipeUpdateDone
                                                    0x4c, 0x8b, 0xb4, 0x24, 0x90, 0x01, 0x00, 0x00});
         sites.push_back(bound);
         p.ui_foreign = p.ui_resolved && PatchGroup::any_foreign(code, sites.data(), sites.size());
@@ -940,12 +942,14 @@ bool verify_rehash_matches_sizes(Code& code, const rl::Sizes& sizes, std::string
         if (why) *why = "invalid workshop list sizes";
         return false;
     }
-    // kiln-game-value: sigdb content/WorkshopMapRehash and content/WorkshopMapRelease, 13 archives.
     uintptr_t rehash = 0, release = 0;
     if (!code.symbol("content/WorkshopMapRehash", &rehash) ||
         !code.symbol("content/WorkshopMapRelease", &release) ||
+        // kiln-game-value: sigdb content/WorkshopMapRehash, 13 archives
         !matches_bytes(code, rehash, {0x40, 0x55, 0x57, 0x41, 0x57, 0x48, 0x8d, 0x6c, 0x24, 0xb9, 0x48, 0x81, 0xec}) ||
+        // kiln-game-value: sigdb content/WorkshopMapRelease, 13 archives
         !matches_bytes(code, release, {0x48, 0x89, 0x5c, 0x24, 0x08, 0x48, 0x89, 0x74, 0x24, 0x10, 0x57, 0x48, 0x83, 0xec, 0x20}) ||
+        // kiln-game-value: sigdb content/WorkshopMapRelease, 13 archives
         !matches_bytes(code, release + 20, {0x39, 0x71, 0x54, 0x74, 0x03, 0x89, 0x71, 0x54, 0x48, 0x8b, 0x51, 0x08})) {
         if (why) *why = "workshop map rehash or release entry changed";
         return false;

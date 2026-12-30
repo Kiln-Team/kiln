@@ -32,6 +32,7 @@ bool calls_target(Code& code, uintptr_t ret, const char* target, const char* ret
     int32_t displacement = 0;
     return (!return_symbol || (code.symbol(return_symbol, &expected_ret) && ret == expected_ret)) &&
            code.symbol(target, &addr) && addr && matches_bytes(code, ret - 5, {0xe8}) &&
+           // kiln-game-value: not a game value: the 4-byte distance in front of a call's return address (x86-64)
            code.read_bytes(ret - 4, &displacement, sizeof displacement) && ret + displacement == addr;
 }
 

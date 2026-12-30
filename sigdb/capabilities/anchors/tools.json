@@ -69,6 +69,9 @@
     "native/services/tools/hooks/presentation.cpp#SelectorCall::selector_family": [
       "if(family&&(!access||!"
     ],
+    "native/services/tools/hooks/presentation.cpp#filter_terrain": [
+      "bool KILN_CALL filter_terrain"
+    ],
     "native/services/tools/hooks/presentation.cpp#install_selector": [
       "bool install_selector",
       "selector_done_sub.assign",
@@ -104,9 +107,6 @@
       "report(\"tools.material_snapshot",
       "report(\"tools.preview",
       "report(\"tools.identity"
-    ],
-    "native/services/tools/hooks/presentation.cpp#selector_leave": [
-      "if(call->groups&&call"
     ],
     "native/services/tools/hooks/terrain_carve.cpp#kernel_prologue": [
       "constexpr uint8_t kernel_prologue"
