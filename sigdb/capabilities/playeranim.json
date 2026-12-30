@@ -160,7 +160,7 @@
         "sigdb/symbols/server.d/pose-stack.json#anim/PoseStackInit"
       ],
       "confidence": "checked",
-      "note": "Enlarges animation pose-stack scratch memory on demand using per-lane non-moving buffers sized from TaskSystem worker counts and coordinated via kiln.internal.limits (animation.pose.bytes). Untouched clean games never install the hook or allocate extra memory; unqualified builds keep the 131,072 B limit and refuse unsafe graphs before reachability."
+      "note": "Makes room for graphs that stack more poses than the game's 131,072 bytes: buffers that stay in place, one per worker, asked for through kiln.internal.limits (animation.pose.bytes). Without such a graph nothing is hooked or allocated. Without the feature the game's room stays, and a graph counted to need more is left out."
     },
     "anim.villager_states": {
       "kind": "service-row",

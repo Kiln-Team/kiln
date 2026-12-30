@@ -129,7 +129,7 @@ feature pages; they are not worst-case runtime guarantees.
 | Rarity upgrades and per-item values | 8 cost items, each at most 100,000; 8 payers and 8 upgrades per server step; 1,024 queued gear writes/upgrades. Power/armour multipliers 0.01–100, 8,192 scaled items/world, max durability 1–1,000,000, levels 1–255. | [Items](../services/items.md). |
 | Rarity creation rules | 65,536 item types with a rule across all mods; 1,024 item selectors per block; latest rule per type wins. | [Rarity rolls](item-blocks.md#rarity-at-creation-rarityrollblock). |
 | Player animation machines | 34 global transitions per machine; full-body states can nest when direct space is exhausted. Available overlay room depends on that machine. | [Animation limits](animations.md#limits); not one fixed mod-state count for every machine. |
-| Player animation states and blends | About 5,700 nested states over all mods; blends at most 8 deep (above 4 warns). | [Animation limits](animations.md#limits). |
+| Player animation states and blends | About 5,700 nested states over all mods; blends at most 64 deep (above 4 warns; 8 before 0.2.0-dev.33.45). | [Animation limits](animations.md#limits). |
 | Creature feet (`animations` with feet) | Up to 255 legs, with 256 joints in all of them. | [Animations](animations.md). |
 | Public block-kind compilation | 32 levels, 4,096 nodes, 64 KiB per product, 1 MiB per plan; one primary product and at most 32 effects. | [Block kinds](block-kinds.md); application has its own expansion budget. |
 | Station menus | 15 tabs, 28 sets per tab, 512 recipes per tab. | [Station menus](world-blocks.md#menus-with-tabs-of-their-own-since-020-dev31). |

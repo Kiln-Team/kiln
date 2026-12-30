@@ -506,7 +506,7 @@ public static LayerBlock Legs { get; } = new()
   of its own over the same state number.
 
 **Limits it reports:**
-- **Errors (format / missing input):** at most 255 joints in a skeleton (u8 bone indices); a clip's joints must match its skeleton (by hierarchy hash); unknown clip or bone names in a blend or layer; a pose stack that overflows the proved limit (including initial default-pose copy, simultaneous live poses, cached pose misses, post-processing, and joint export), or a changed graph with an unknown node, missing referenced input, or cycle.
+- **Errors (format / missing input):** at most 255 joints in a skeleton (u8 bone indices); a clip's joints must match its skeleton (by hierarchy hash); unknown clip or bone names in a blend or layer; a graph that stacks more poses than Kiln can make room for (256 MiB).
 - **Warnings (known to work, and what happens above it):**
   - **Float inputs:** an entity holds 16 float inputs and locomotion fills 12 on a moving creature, leaving 4 known to work (own inputs plus up to 2 for timed states). Above 4 the cook warns and writes the graph as asked; extra inputs may be dropped or read 0.
   - **Clip compression error:** known to work within 2 degrees, 1 cm position, and 0.01 scale. Clips above that warn and still cook (`ok: true`), though joints may visibly drift. A clip with a number that is not finite is an error.
@@ -515,9 +515,21 @@ public static LayerBlock Legs { get; } = new()
 game would refuse the whole block and the mod would not load. In an installed copy it is a warning and the cook goes on. Since
 0.2.0-dev.33.28.
 
-**Poses while it blends** (since 0.2.0-dev.33.28; shared cook/runtime proof and automatic room since 0.2.0-dev.33.45). The stock game gives each animated creature 131,072 bytes to stack poses
-in, whatever its skeleton, and does not check the end: with 104 aligned joints (the 102-joint player skeleton) 26 poses fit (5,008 bytes each), with 256 aligned joints 10 fit (12,304 bytes each).
-The cook and runtime share one calculation that counts the initial default-pose copy, simultaneous live poses across blends (including additive, direct-blending, circular, and asymmetric items), state machines and transitions, cached poses on first evaluation, layers, solvers, post-processing, and joint export (`(exit + 1) * stride + 64 * alignedJoints`). The cook puts the result in its report (`poses`: `most`, `room`, `needBytes`) and warns when fewer than three poses remain in stock room. Changed graphs that cannot be proved (unknown node, missing referenced input, cycle, or malformed counts) or that exceed the available room are refused before reaching the game, naming the mod and graph; untouched game graphs are never refused. On qualified game builds, `kiln.playeranim` automatically reserves larger aligned per-lane pose-stack buffers when an admitted graph needs more than 131,072 bytes, leaving clean games on the stock path.
+**Poses while it blends** (since 0.2.0-dev.33.28). The game gives each animated creature 131,072 bytes to stack poses
+in, whatever its skeleton, and does not check the end: with 92 joints 29 poses fit, with 164 joints 16, with 255 joints 10.
+A clip costs one pose (two if it is additive). A blend by a number works out its two neighbouring items one after the
+other and holds the first meanwhile, so a blend of two clips costs two. A state machine costs one more than its deepest
+state, however many of its changes run at once (the game works them off one after the other), and one more again if a
+change has `"blendIn": 0`. A layer and a leg solver cost one more too.
+
+Since 0.2.0-dev.33.45 Kiln makes more room when a graph needs it, in the player's graph too, where the states of all mods
+come together. The cook counts what a graph needs and puts it in its report (`poses`: `most`, `room`, `needBytes`). When that is
+more than the game's own room it cooks with a warning: put `"kiln": ">=0.2.0-dev.33.45"` under
+[`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release), because on an older Kiln such a creature writes past its
+memory. The game counts and makes room again when it starts, for every graph a mod brings. If there is no more room to be had
+(on a game version Kiln does not know yet, or when memory runs out), a graph that needs more is left out, and `kiln.log` names
+the mod, the graph and the numbers. A graph with a node the count does not know is not counted and never refused: a warning
+names the node.
 
 ### Foot solvers
 
@@ -1383,7 +1395,7 @@ and guard are states of its own, with their clips written by a script):
 | the state's name (the key) | 1 to 64 characters, no `/`, upper and lower case differ, unique in the mod |
 | `clip` | a clip of your mod's cook, by its key in the recipe's [clips](#clips) step; or a clip's GUID written out (`xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`), one that the game or another mod serves |
 | `like` | the game's state yours is placed like (its **neighbour**): its name, or `Machine/State` when several machines have a state of that name |
-| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); deeper than 4 warns and still merges as long as the completed graph's pose-stack proof fits (since 0.2.0-dev.33.45, the completed graph proof replaces the old fixed depth-8 cutoff, and qualified builds enlarge pose-stack memory automatically when needed). Since 0.2.0-dev.33.28 |
+| `blend` | a pose only, instead of `clip`: clips mixed by numbers your mod sets while the pose runs ([a pose that follows numbers](../services/playeranim.md#a-pose-that-follows-numbers)). Known to work up to 4 deep (the game's own graphs go 3 deep); deeper warns and still merges, up to 64 deep. Before 0.2.0-dev.33.45 the most was 8; now Kiln [makes room for the poses](#graph). Since 0.2.0-dev.33.28 |
 | `blendIn` | seconds to blend into your state, 0 or more (known to work from 0 to 5; longer blends warn and still merge). Default: the neighbour's; none with `sync` |
 | `kind` | Set to `"pose"` for a whole-body pose that plays until your mod ends it. Use a supported full-body neighbour in `SM_Main` for `like`, such as `Parry_FullBody`. Omit `kind` for ordinary states. |
 | `loop` | A pose defaults to `true`. With `false` it plays once and holds its last frame ([a pose that plays once](../services/playeranim.md#a-pose-that-plays-once)), since 0.2.0-dev.33.28. Other states default to the clip's own loop flag. |

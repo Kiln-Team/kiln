@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-"""How much pose-stack scratch memory an animation graph needs at most on one creature while the game evaluates it, and whether it fits.
+"""How much pose-stack scratch memory an animation graph needs on one creature while the game evaluates it, and whether it fits.
 
 Proved on client (svn 27410447) and server (svn 27410843), matching native/services/playeranim/pose_stack_cost.cpp 1:1:
   - JointStackInit (C 0x920670 / S 0x758690) allocates 131,072 bytes (0x20000) and stores capacity = 0x20000; nothing in
