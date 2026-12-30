@@ -2,10 +2,10 @@
   "format": 1,
   "side": "client",
   "extends": "server.d/limits-ids.json",
-  "comment": "Client qualification overlay for content.item_map and content.recipe_map (LIMITS.md rows 192 and 193, PLAN-4.md part 4b): every symbol, probe, and constant from server.d/limits-ids.json matches unchanged on all seven archived client builds (26404966..27410447).",
+  "comment": "Client qualification for the two independent ID map layouts in limits-ids.json. No writer is enabled by this evidence.",
   "features": {
     "content.item_map": {
-      "comment": "Dynamic growth of ItemRegistry+0x38 HashMap<ItemId, ItemInfo*> (LIMITS.md row 192, content.items), client qualification.",
+      "comment": "Item ID map layout, native insert and rehash, allocation failure and teardown witnesses.",
       "symbols": [
         "content/ItemRegistryFind",
         "@content/ItemRegistryFind.map_find",
@@ -31,7 +31,12 @@
         "content/ItemRegistryDestroy",
         "@content/ItemRegistryDestroy.item_map",
         "content/ItemIdMapDtor",
-        "@content/ItemIdMapDtor.body"
+        "@content/ItemIdMapDtor.body",
+        "content/ItemIdMapTryAlloc",
+        "content/ItemIdMapFree",
+        "content/ItemIdMapResizeBits",
+        "content/ItemIdMapZeroBits",
+        "@content/ItemIdMapCreate.allocator"
       ],
       "constants": [
         "content/itemmap.reg_offset",
@@ -141,7 +146,7 @@
       }
     },
     "content.recipe_map": {
-      "comment": "Dynamic growth of RecipeRegistry+0x48 HashMap<RecipeId, RecipeInfo*> (LIMITS.md row 193, content.recipes), client qualification.",
+      "comment": "Recipe ID map layout, native insert and rehash, allocation failure and teardown witnesses.",
       "symbols": [
         "content/RecipeFind",
         "@content/RecipeFind.body",
@@ -162,7 +167,12 @@
         "content/RecipeRegistryDestroy",
         "@content/RecipeRegistryDestroy.recipe_map",
         "content/RecipeIdMapDtor",
-        "@content/RecipeIdMapDtor.body"
+        "@content/RecipeIdMapDtor.body",
+        "content/RecipeIdMapTryAlloc",
+        "content/RecipeIdMapFree",
+        "content/RecipeIdMapResizeBits",
+        "content/RecipeIdMapZeroBits",
+        "@content/RecipeIdMapCreate.allocator"
       ],
       "constants": [
         "content/recipemap.reg_offset",

@@ -15,32 +15,20 @@ Read-only static PE analysis only; no game executable is ever executed. Verifies
   normalized machine code (0x20b B, fallible bool try_alloc); ItemIdMapDestroy, RecipeIdMapDestroy, PerkMapDestroy,
   and ProgramMapDestroy have identical normalized machine code (0x90 B) calling the exact same free helper; and
   ItemIdMapInit (0x1a5 B, void aborting with 0x2a trap) is distinct from ItemIdMapCreate.
-- Complete full-.text caller audit across all 13 builds:
-    ItemIdMapFind: 17 callers (every caller immediately dereferences [rax] or tests rax != 0; zero cached bucket ptrs)
-    ItemIdMapInit: 1 caller (ItemRegistryUpdate)
-    ItemIdMapCreate: 1 caller (ItemIdMapRehash)
-    ItemIdMapDestroy: 4 callers (ItemIdMapInit, ItemIdMapCreate, ItemRegistry::destroy, ItemIdMapDtor)
-    ItemIdMapInsert: 3 callers (ItemRegistryUpdate, ItemIdMapMigrate, 1 unreferenced dead function)
-    ItemIdMapRehash: 1 caller (ItemIdMapInsert); ItemIdMapMigrate: 1 caller (ItemIdMapRehash)
-    RecipeIdMapCreate: 2 callers (RecipeFinishLoading, RecipeIdMapRehash)
-    RecipeIdMapDestroy: 3 callers (RecipeIdMapCreate, RecipeRegistry::destroy, RecipeIdMapDtor)
-    RecipeIdMapInsert: 3 callers (RecipeFinishLoading, RecipeIdMapMigrate, 1 unreferenced dead function)
-    RecipeIdMapRehash: 1 caller (RecipeIdMapInsert); RecipeIdMapMigrate: 1 caller (RecipeIdMapRehash)
+- Direct .text call/jump inventory, including item slot consumers, loader contexts, unused wrappers,
+  recipe iterators and both member destructor paths. This does not establish runtime reader exclusion.
 - Reflected TypeDb schemas for keen::ItemRegistryResource, keen::RecipeRegistryResource, keen::ItemInfo, and
   keen::RecipeInfo on every build.
-- Strict negative mutation and isolation tests on newest server and newest client:
-    * Flipping 1 byte inside EVERY new probe/anchor fails the affected feature (or fails qualification constant checks)
-      while sibling features (content.items, content.recipes, content.workshop_map, gamedata.perk_map_layout,
-      abilities.program_map_layout) stay intact.
-    * Deleting each new probe from the merged doc takes down ONLY its own feature.
-    * Injecting a duplicate ItemRegistryDestroy or RecipeRegistryDestroy anchor into .text fails uniqueness.
+- Negative checks for both newest images. Probe deletion, byte drift, lost/extra callers and duplicate anchors.
+  A change in an allocator helper shared by the two maps must invalidate both layout features.
 
-Usage: limits_4_ids_sigdb_test.py [--require-all]
+Usage: limits_4_ids_sigdb_test.py [--require-all] [--compare-records]
 """
 import argparse
 import copy
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -121,6 +109,7 @@ ITEM_NEW_PROBES = [
     "@content/ItemIdMapMigrate.body",
     "@content/ItemIdMapCreate.entry",
     "@content/ItemIdMapCreate.arrays",
+    "@content/ItemIdMapCreate.allocator",
     "@content/ItemIdMapDestroy.body",
     "content/ItemRegistryDestroy",
     "@content/ItemRegistryDestroy.item_map",
@@ -136,6 +125,7 @@ RECIPE_NEW_PROBES = [
     "@content/RecipeIdMapMigrate.body",
     "@content/RecipeIdMapCreate.entry",
     "@content/RecipeIdMapCreate.arrays",
+    "@content/RecipeIdMapCreate.allocator",
     "@content/RecipeIdMapDestroy.body",
     "content/RecipeRegistryDestroy",
     "@content/RecipeRegistryDestroy.recipe_map",
@@ -242,16 +232,60 @@ def full_fn_range(img, rva):
     return (start, end)
 
 
-def mask_calls(b):
-    out = bytearray(b)
-    i = 0
-    while i < len(out) - 4:
-        if out[i] == 0xE8:
-            out[i + 1:i + 5] = b"\x00\x00\x00\x00"
-            i += 5
-        else:
-            i += 1
-    return bytes(out)
+def map_body(img, start, length, calls):
+    """Mask only the displacements of decoded CALL instructions, never a stray E8 (e.g. SHR)."""
+    out = bytearray(img.img[start:start + length])
+    for off in calls:
+        call_target_at(img, start + off)
+        out[off + 1:off + 5] = bytes(4)
+    return out
+
+
+def recipe_iterators(img, migrate):
+    """The three extra readers walk bits, load a RecipeInfo*, then advance using the bucket index."""
+    first = call_target_at(img, migrate + 0x23)
+    advance = call_target_at(img, migrate + 0xb8)
+    starts = []
+    for anchor, at, step, size, result in [
+        ("49 8B 85 88 00 00 00 48 8B 2C D8 48 85 ED 0F 84 7E 00 00 00 45 33 FF 44 39 7D 34",
+         0x40, 0xd9, 0x10e, "48 89 2C C8"),
+        ("49 8B 85 88 00 00 00 48 8B 2C D8 48 85 ED 0F 84 7E 00 00 00 45 33 FF 44 39 7D 2C",
+         0x40, 0xd9, 0x10e, "48 89 2C C8"),
+        ("48 8B 8F 88 00 00 00 48 8B 0C C1 48 85 C9 74 1F 80 B9 A0 00 00 00 00 74 16 39 59 24",
+         0x30, 0x66, 0x8d, "48 8B C1 EB E6"),
+    ]:
+        hits = img.find(anchor)
+        check(len(hits) == 1, f"recipe iterator at +{at:#x} must be unique")
+        start = hits[0] - at
+        check(full_fn_range(img, start) == (start, start + size), f"recipe iterator extent at {start:#x}")
+        check(call_target_at(img, start + at - (0x18 if at == 0x40 else 0x10)) == first and
+              call_target_at(img, start + step) == advance, f"recipe bit walk at {start:#x}")
+        check(bytes.fromhex(result) in img.img[start:start + size], f"recipe pointer use at {start:#x}")
+        starts.append(start)
+    return starts
+
+
+def lookup_counts(side, steam):
+    # Counts include direct tail jumps. They say nothing about indirect calls or thread exclusion.
+    if side == "server":
+        return (235 if steam in (26404334, 26430253) else 241), 8
+    return {26404966: (482, 46), 26430625: (482, 45)}.get(steam, (487, 43))
+
+
+def compare_record(side, sha, doc, syms, consts):
+    record = json.loads((ROOT / "sigdb/builds" / side / f"{sha}.json").read_text(encoding="utf-8"))
+    for name in ("content.item_map", "content.recipe_map"):
+        check(record["features"].get(name) is True, f"{sha}: record lacks {name}")
+        for section, field, resolved in (("symbols", "rva", syms), ("constants", "value", consts)):
+            for key in doc["features"][name][section]:
+                if key.startswith("@"):
+                    continue
+                value = record[section].get(key)
+                if isinstance(value, str):
+                    value = int(value, 0)
+                elif isinstance(value, dict):
+                    value = value.get(field)
+                check(value == resolved[key][field], f"{sha}: record differs for {key}")
 
 
 def call_target_at(img, rva):
@@ -300,7 +334,7 @@ def verify_typedb(path, sha, side, steam):
           f"{side} {steam}: RecipeInfo.recipeId=+0x10, workshopId=+0x24")
 
 
-def verify_build(side, steam, sha, full_doc, sub_doc):
+def verify_build(side, steam, sha, full_doc, sub_doc, compare_records):
     path = find_exe(side, steam, sha)
     if path is None:
         return None
@@ -373,26 +407,31 @@ def verify_build(side, steam, sha, full_doc, sub_doc):
         fr = full_fn_range(img, fn)
         check(fr == (fn, fn + want_len), f"{side} {steam}: {lbl} range {fr} != ({fn:#x}, {fn+want_len:#x})")
 
-    check(mask_calls(bytes(img.img[ic:ic + 0x20B])) ==
-          mask_calls(bytes(img.img[rc:rc + 0x20B])) ==
-          mask_calls(bytes(img.img[pc:pc + 0x20B])) ==
-          mask_calls(bytes(img.img[ac:ac + 0x20B])),
-          f"{side} {steam}: Item/Recipe/Perk/Program MapCreate normalized bodies are byte-identical")
-    check(mask_calls(bytes(img.img[idst:idst + 0x90])) ==
-          mask_calls(bytes(img.img[rdst:rdst + 0x90])) ==
-          mask_calls(bytes(img.img[pd:pd + 0x90])) ==
-          mask_calls(bytes(img.img[ad:ad + 0x90])),
-          f"{side} {steam}: Item/Recipe/Perk/Program MapDestroy normalized bodies are byte-identical")
+    # Check the call targets too. A normalized opcode match alone accepts a change
+    # from try_alloc to the aborting allocator, or a different release function.
+    create_calls = (0x24, 0x8d, 0xb9, 0xd3, 0x108, 0x12f, 0x160, 0x1bd, 0x1db)
+    destroy_calls = (0x4b, 0x69)
+    creators = (ic, rc, pc, ac)
+    destroyers = (idst, rdst, pd, ad)
+    for start, drop in zip(creators, destroyers):
+        check(map_body(img, start, 0x20b, create_calls) == map_body(img, pc, 0x20b, create_calls) and
+              call_target_at(img, start + 0x24) == drop, f"{side} {steam}: creator layout/reset {start:#x}")
+        check(map_body(img, drop, 0x90, destroy_calls) == map_body(img, pd, 0x90, destroy_calls),
+              f"{side} {steam}: destroy layout {drop:#x}")
+        for off in create_calls[1:]:
+            check(call_target_at(img, start + off) == call_target_at(img, pc + off),
+                  f"{side} {steam}: creator helper {start:#x}+{off:#x} matches PerkMapCreate")
+    helpers = {"Free": 0xd3, "TryAlloc": 0x108, "ResizeBits": 0x8d, "ZeroBits": 0xb9}
+    for suffix, off in helpers.items():
+        check(rva("content/ItemIdMap" + suffix) == rva("content/RecipeIdMap" + suffix) == call_target_at(img, pc + off),
+              f"{side} {steam}: both maps use the same {suffix} as PerkMapCreate")
+    free_fn = rva("content/ItemIdMapFree")
+    check(all(call_target_at(img, fn + off) == free_fn for fn in destroyers for off in destroy_calls),
+          f"{side} {steam}: all four destroyers release through the same allocator helper")
+    check(call_target_at(img, iinit + 0xfa) == call_target_at(img, iinit + 0x14d) != rva("content/ItemIdMapTryAlloc"),
+          f"{side} {steam}: Init uses the separate non-fallible allocator")
 
-    free_targets = {call_target_at(img, fn + 0x4B) for fn in (idst, rdst, pd, ad)}
-    free_targets2 = {call_target_at(img, fn + 0x69) for fn in (idst, rdst, pd, ad)}
-    check(len(free_targets) == 1 and free_targets == free_targets2,
-          f"{side} {steam}: all four MapDestroy functions call the exact same free helper")
-    free_fn = next(iter(free_targets))
-    check(bytes(img.img[free_fn:free_fn + 10]) == bytes.fromhex("48 8b 01 45 33 c0 48 ff 60 10"),
-          f"{side} {steam}: free helper tail-jumps to allocator->vtable[2] (+0x10)")
-
-    # 4. Complete full-.text caller invariants across all 13 builds
+    # 4. Direct .text call and jump invariants across all 13 builds
     ifind = rva("content/ItemIdMapFind")
     iins, ireh, imig = rva("content/ItemIdMapInsert"), rva("content/ItemIdMapRehash"), rva("content/ItemIdMapMigrate")
     idtor, irdest = rva("content/ItemIdMapDtor"), rva("content/ItemRegistryDestroy")
@@ -400,7 +439,38 @@ def verify_build(side, steam, sha, full_doc, sub_doc):
     rdtor, rrdest = rva("content/RecipeIdMapDtor"), rva("content/RecipeRegistryDestroy")
     irupd, rfin = rva("content/ItemRegistryUpdate"), rva("content/RecipeFinishLoading")
 
-    cmap = callers_of_many(img, [ifind, iinit, ic, idst, iins, ireh, imig, rc, rdst, rins, rreh, rmig])
+    item_find, recipe_find = rva("content/ItemRegistryFind"), rva("content/RecipeFind")
+    iters = recipe_iterators(img, rmig)
+    cmap = callers_of_many(img, [ifind, iinit, ic, idst, iins, ireh, imig, rc, rdst, rins, rreh, rmig,
+                                 item_find, recipe_find, irupd, rfin, idtor, rdtor, irdest, rrdest, *iters])
+    check((len(cmap[item_find]), len(cmap[recipe_find])) == lookup_counts(side, steam),
+          f"{side} {steam}: unexpected item/recipe lookup reference count")
+
+    # Match the two loader calls by their context fields, including the process-long
+    # menu registry on clients. A hosted world uses the dedicated world's layout.
+    def contexts(fn):
+        return sorted(struct.unpack_from("<I", img.img, site - 4)[0] for site, _, _ in cmap[fn])
+
+    cw = 0x3e20 if steam in (26404966, 26430625) else 0x3e70
+    client = side == "client"
+    check(contexts(irupd) == ([0x1d8, 0x238, cw] if client else [0x1d8]), f"{side} {steam}: item contexts")
+    check(contexts(rfin) == ([0x1e0, cw + 8] if client else [0x1e0]), f"{side} {steam}: recipe contexts")
+    check({fr[0] for _, _, fr in cmap[rfin]} <= {fr[0] for _, _, fr in cmap[irupd]},
+          f"{side} {steam}: every recipe loader shares a world with an item loader")
+    wrappers = []
+    for reg, dtor, location, extra, field, callers in [
+        (irdest, idtor, 0x1ce, 0x65, 0x38, 4 if client else 2),
+        (rrdest, rdtor, 0xe9, 0x31, 0x48, 3 if client else 2),
+    ]:
+        check(len(cmap[reg]) == callers, f"{side} {steam}: registry teardown count at {reg:#x}")
+        check(len(cmap[dtor]) == 2 and call_target_at(img, reg + location) == dtor,
+              f"{side} {steam}: member destructor has two paths")
+        site, = [at for at, _, _ in cmap[dtor] if at != reg + location]
+        check(full_fn_range(img, site)[0] == site - extra and
+              img.img[site - 4:site] == bytes([0x48, 0x8d, 0x4b, field]),
+              f"{side} {steam}: second member destruction uses the same embedded map")
+        wrappers.append(site - extra)
+
     check(len(cmap[ifind]) == 17, f"{side} {steam}: ItemIdMapFind caller count == 17 (got {len(cmap[ifind])})")
     # Every caller of ItemIdMapFind immediately tests rax (48 85 C0) and either loads [rax] or branches on bool
     for site, op, fr in cmap[ifind]:
@@ -418,31 +488,34 @@ def verify_build(side, steam, sha, full_doc, sub_doc):
         )
         check(deref_or_bool, f"{side} {steam}: ItemIdMapFind caller {site:#x} caches bucket ptr? post={post.hex(' ')}")
 
-    check({fr[0] for _, _, fr in cmap[iinit]} == {irupd}, f"{side} {steam}: ItemIdMapInit sole caller is ItemRegistryUpdate")
-    check({fr[0] for _, _, fr in cmap[ic]} == {ireh}, f"{side} {steam}: ItemIdMapCreate sole caller is ItemIdMapRehash")
-    check({fr[0] for _, _, fr in cmap[idst]} == {iinit, ic, irdest, idtor},
-          f"{side} {steam}: ItemIdMapDestroy exact 4 callers")
-    check({fr[0] for _, _, fr in cmap[ireh]} == {iins}, f"{side} {steam}: ItemIdMapRehash sole caller is ItemIdMapInsert")
-    check({fr[0] for _, _, fr in cmap[imig]} == {ireh}, f"{side} {steam}: ItemIdMapMigrate sole caller is ItemIdMapRehash")
-    iins_owners = {fr[0] for _, _, fr in cmap[iins]}
-    check(len(cmap[iins]) == 3 and {irupd, imig} < iins_owners,
-          f"{side} {steam}: ItemIdMapInsert has 3 callers (ItemRegistryUpdate, ItemIdMapMigrate, +1 dead)")
-    dead_iins = next(iter(iins_owners - {irupd, imig}))
-    check(len(callers_of_many(img, [dead_iins])[dead_iins]) == 0,
-          f"{side} {steam}: 3rd ItemIdMapInsert caller {dead_iins:#x} is uncalled")
+    # Check call sites as well as their owners. Two calls in the same function
+    # would be invisible in a set of caller starts.
+    for target, expected in [
+        (iinit, [irupd + 0x2f5]), (ic, [ireh + 0x1a2]),
+        (idst, [iinit + 0x23, ic + 0x24, irdest + 0xc3, idtor + 0xd]),
+        (ireh, [iins + 0xb5]), (imig, [ireh + 0x1b7]),
+        (rc, [rfin + 0xb3, rreh + 0x1a2]), (rdst, [rc + 0x24, rrdest + 0x40, rdtor + 0xd]),
+        (rreh, [rins + 0xb5]), (rmig, [rreh + 0x1b7]),
+    ]:
+        check([(a, op) for a, op, _ in cmap[target]] == [(a, 0xe8) for a in sorted(expected)],
+              f"{side} {steam}: unexpected call to {target:#x}")
+    for insert, loader, migrate in [(iins, irupd + 0xea, imig), (rins, rfin + 0x13f, rmig)]:
+        sites = cmap[insert]
+        check(len(sites) == 3 and {loader, migrate + 0x4e} < {a for a, _, _ in sites},
+              f"{side} {steam}: expected loader, migration and one insert wrapper")
+        wrapper, = [fr[0] for a, _, fr in sites if a not in (loader, migrate + 0x4e)]
+        check(call_target_at(img, wrapper + 0x18) == insert, f"{side} {steam}: insert wrapper")
+        wrappers.append(wrapper)
 
-    check({fr[0] for _, _, fr in cmap[rc]} == {rfin, rreh},
-          f"{side} {steam}: RecipeIdMapCreate exact 2 callers (RecipeFinishLoading, RecipeIdMapRehash)")
-    check({fr[0] for _, _, fr in cmap[rdst]} == {rc, rrdest, rdtor},
-          f"{side} {steam}: RecipeIdMapDestroy exact 3 callers")
-    check({fr[0] for _, _, fr in cmap[rreh]} == {rins}, f"{side} {steam}: RecipeIdMapRehash sole caller is RecipeIdMapInsert")
-    check({fr[0] for _, _, fr in cmap[rmig]} == {rreh}, f"{side} {steam}: RecipeIdMapMigrate sole caller is RecipeIdMapRehash")
-    rins_owners = {fr[0] for _, _, fr in cmap[rins]}
-    check(len(cmap[rins]) == 3 and {rfin, rmig} < rins_owners,
-          f"{side} {steam}: RecipeIdMapInsert has 3 callers (RecipeFinishLoading, RecipeIdMapMigrate, +1 dead)")
-    dead_rins = next(iter(rins_owners - {rfin, rmig}))
-    check(len(callers_of_many(img, [dead_rins])[dead_rins]) == 0,
-          f"{side} {steam}: 3rd RecipeIdMapInsert caller {dead_rins:#x} is uncalled")
+    lo, size = img.sections[".rdata"]
+    unused = callers_of_many(img, wrappers)
+    for target in wrappers + iters:
+        refs = unused[target] if target in unused else cmap[target]
+        check(not refs and img.img.find(struct.pack("<Q", img.base + target), lo, lo + size) < 0,
+              f"{side} {steam}: new reference to wrapper or iterator {target:#x}")
+
+    if compare_records:
+        compare_record(side, sha, full_doc, syms, consts)
 
     print(f"PASS {side:6s} {steam}: Item[Cr={ic:#x} Dst={idst:#x} Find={ifind:#x}(17) Init={iinit:#x} RegDest={irdest:#x}] "
           f"Rec[Cr={rc:#x} Dst={rdst:#x} RegDest={rrdest:#x}] free={free_fn:#x}",
@@ -476,8 +549,8 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
             for sib in SIBLING_FEATS:
                 check(feats.get(sib) is True, f"{side} {steam} drop {probe}: sibling {sib} must stay green")
 
-    # B. Single-byte mutation in EVERY probe/anchor: locate each pattern's exact matched RVA, flip 1 fixed opcode byte,
-    # and assert the affected feature fails while the sibling feature and pre-existing unrelated features stay green.
+    # B. Change a fixed byte in each pattern. Shared allocator code must disable
+    # both ID features. All pre-existing features must keep resolving.
     def find_match_rva(img, doc, sym_name, strat_idx=0):
         f = doc["symbols"][sym_name]["find"][strat_idx]
         lo, hi = img.text_va, img.text_va + len(img.text)
@@ -511,62 +584,64 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
             for si in range(n_strats):
                 m = clone_img()
                 if probe == "@content/ItemRegistryFind.map_find":
-                    # Flip byte at +0x1d (48 8B 00 dereference past ItemRegistryFind's own anchor pattern)
-                    at = base_syms["content/ItemRegistryFind"]["rva"] + 0x1D
+                    # Flip byte at +0x1f (48 8B 00 dereference past ItemRegistryFind's own anchor pattern)
+                    at = base_syms["content/ItemRegistryFind"]["rva"] + 0x1F
                 elif probe == "@content/RecipeFind.body":
-                    # Flip byte at +0x93 (48 8B 00 dereference past RecipeFind's own anchor patterns)
-                    at = base_syms["content/RecipeFind"]["rva"] + 0x93
+                    # Flip byte at +0x95 (48 8B 00 dereference past RecipeFind's own anchor patterns)
+                    at = base_syms["content/RecipeFind"]["rva"] + 0x95
                 else:
                     at = find_match_rva(base_img, sub_doc, probe, si)
                 m.img[at] ^= 0xFF
                 _, _, feats = Resolver(m, sub_doc).run()
                 check(feats.get(own_feat) is False,
                       f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: {own_feat} must fail")
-                check(feats.get(other_feat) is True,
-                      f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: {other_feat} must stay green")
+                shared = probe.endswith("Create.allocator")
+                check(feats.get(other_feat) is (not shared),
+                      f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: unexpected {other_feat} status")
                 for sib in SIBLING_FEATS:
                     check(feats.get(sib) is True,
                           f"{side} {steam} flip1B {probe}[{si}] @{at:#x}: sibling {sib} must stay green")
 
-    # C. Constant-operand drift tests: mutate one multi-vote offset operand in ItemIdMapDestroy (+0x50 limit) and
-    # RecipeIdMapDestroy (+0x40 values) -> multi-vote disagreement fails only the affected feature; also mutate a
-    # single-vote offset operand in RecipeFind (+0x88 reg_values) -> fails layout/qualification constant agreement.
-    for own_feat, other_feat, sym_name, byte_off in [
-        ("content.item_map", "content.recipe_map", "content/ItemIdMapDestroy", 0x7F),
-        ("content.recipe_map", "content.item_map", "content/RecipeIdMapDestroy", 0x57),
-    ]:
-        m = clone_img()
-        at = base_syms[sym_name]["rva"] + byte_off
-        m.img[at] ^= 0x04
-        _, _, feats = Resolver(m, sub_doc).run()
-        check(feats.get(own_feat) is False, f"{side} {steam} const-drift {sym_name}+{byte_off:#x}: {own_feat} must fail")
-        check(feats.get(other_feat) is True, f"{side} {steam} const-drift {sym_name}+{byte_off:#x}: {other_feat} stays green")
+    # C. Drift in a captured field, in the spelling of a loader store,
+    # in target addresses, or on the creator's partial-OOM path must fail.
+    for kind in ("Item", "Recipe"):
+        own = "content." + kind.lower() + "_map"
+        other = "content.recipe_map" if kind == "Item" else "content.item_map"
+        changes = [
+            ("IdMapDestroy", 0x7f), ("IdMapDestroy", 0x4c), ("IdMapCreate", 0x8e),
+            ("IdMapCreate", 0x109), ("IdMapCreate", 0x161), ("IdMapCreate", 0x1e4),
+            ("IdMapInsert", 0xb6), ("IdMapRehash", 0x1a3), ("IdMapRehash", 0x1b8),
+            ("IdMapMigrate", 0xb5), ("RegistryDestroy", 0xc4 if kind == "Item" else 0x41),
+        ]
+        if kind == "Recipe":
+            changes += [("FinishLoading", 0xb4), ("FinishLoading", 0x190), ("IdMapDestroy", 0x57)]
+            changes += [("Find", off) for off in (0x15, 0x1d, 0x23, 0x46, 0x88)]
+        else:
+            changes += [("RegistryUpdate", 0x13d)]
+        for suffix, off in changes:
+            sym = "content/" + kind + suffix
+            m = clone_img()
+            m.img[base_syms[sym]["rva"] + off] ^= 1
+            _, _, feats = Resolver(m, sub_doc).run()
+            check(feats.get(own) is False and feats.get(other) is True,
+                  f"{side} {steam}: drift in {sym}+{off:#x} must fail {own} only of the pair")
+            for sib in SIBLING_FEATS:
+                check(feats.get(sib) is True, f"{side} {steam}: drift in {sym}+{off:#x} changed {sib}")
 
-    m_rf = clone_img()
-    at_rf = base_syms["content/RecipeFind"]["rva"] + 0x88  # d32 operand of mov rax, [r10+0x88]
-    m_rf.img[at_rf] ^= 0x08
-    _, consts_rf, feats_rf = Resolver(m_rf, sub_doc).run()
-    check(consts_rf["content/recipemap.reg_values"]["value"] !=
-          consts_rf["content/recipemap.reg_offset"]["value"] + consts_rf["content/recipemap.values"]["value"],
-          f"{side} {steam} const-drift RecipeFind+0x88: layout invariant detects reg_values drift")
-    check(feats_rf.get("content.item_map") is True, f"{side} {steam} const-drift RecipeFind+0x88: item_map stays green")
-
-    # C2. Call-target (rel32) drift tests: corrupt 1 byte in rel32 operands for ItemIdMapCreate, ItemIdMapDestroy,
-    # RecipeIdMapCreate, and RecipeIdMapDestroy -> capture disagreement or target body mismatch fails affected feature.
-    for own_feat, other_feat, fn_sym, call_rel_off in [
-        ("content.item_map", "content.recipe_map", "content/ItemIdMapRehash", 0x1A3),
-        ("content.item_map", "content.recipe_map", "content/ItemRegistryDestroy", 0xC4),
-        ("content.recipe_map", "content.item_map", "content/RecipeFinishLoading", 0xB4),
-        ("content.recipe_map", "content.item_map", "content/RecipeRegistryDestroy", 0x41),
-    ]:
+    # The caller inventory is part of the offline check. A probe can keep
+    # resolving even after a new caller appears outside the captured function.
+    target = base_syms["content/ItemIdMapFind"]["rva"]
+    reader = base_syms["content/ItemRegistryFind"]["rva"] + 0x15
+    for missing in (True, False):
         m = clone_img()
-        at = base_syms[fn_sym]["rva"] + call_rel_off
-        m.img[at] ^= 0x10
-        _, _, feats = Resolver(m, sub_doc).run()
-        check(feats.get(own_feat) is False, f"{side} {steam} rel32-drift {fn_sym}+{call_rel_off:#x}: {own_feat} must fail")
-        check(feats.get(other_feat) is True, f"{side} {steam} rel32-drift {fn_sym}+{call_rel_off:#x}: {other_feat} stays green")
-        for sib in SIBLING_FEATS:
-            check(feats.get(sib) is True, f"{side} {steam} rel32-drift {fn_sym}+{call_rel_off:#x}: sibling {sib} stays green")
+        if missing:
+            m.img[reader] = 0x90
+        else:
+            lo, size = m.sections[".text"]
+            site = lo + size - 32
+            m.img[site:site + 5] = b"\xe8" + struct.pack("<i", target - site - 5)
+        check(len(callers_of_many(m, [target])[target]) == (16 if missing else 18),
+              f"{side} {steam}: missing or extra bucket reader must break the 17-site inventory")
 
     # D. Uniqueness tests: inject duplicate anchor bytes for ItemRegistryDestroy and RecipeRegistryDestroy into .text tail.
     for own_feat, other_feat, sym_name in [
@@ -589,6 +664,7 @@ def run_negative_tests(side, steam, base_img, base_syms, sub_doc):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--require-all", action="store_true")
+    ap.add_argument("--compare-records", action="store_true", help="require refreshed build records")
     args = ap.parse_args()
 
     srv_full = merged_clean(ROOT / "sigdb/symbols/server.json")
@@ -613,7 +689,7 @@ def main():
     newest_srv, newest_cli = None, None
 
     for steam, sha in SERVERS.items():
-        res = verify_build("server", steam, sha, srv_full, srv_sub)
+        res = verify_build("server", steam, sha, srv_full, srv_sub, args.compare_records)
         if res is None:
             if args.require_all:
                 raise SystemExit(f"FAIL server {steam}: executable absent")
@@ -623,7 +699,7 @@ def main():
         newest_srv = (steam, res[0], res[1])
 
     for steam, sha in CLIENTS.items():
-        res = verify_build("client", steam, sha, cli_full, cli_sub)
+        res = verify_build("client", steam, sha, cli_full, cli_sub, args.compare_records)
         if res is None:
             if args.require_all:
                 raise SystemExit(f"FAIL client {steam}: executable absent")
