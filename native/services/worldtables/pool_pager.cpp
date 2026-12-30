@@ -51,24 +51,6 @@ struct CycleResult {
 // kiln-game-value: sigdb ui/AmmoCycle return struct ({u8 status, pad, u32 item})
 static_assert(sizeof(CycleResult) == 12);
 
-struct ManualSub {
-    const KilnGateFunctionsApi* api{};
-    KilnHandle handle{};
-    void assign(const KilnGateFunctionsApi* a, gf::Subscription&& s) noexcept {
-        reset();
-        if (s.ok()) {
-            api = a;
-            handle = s.detach();
-        }
-    }
-    void reset() noexcept {
-        if (api && handle && api->unsubscribe) api->unsubscribe(handle);
-        api = nullptr;
-        handle = 0;
-    }
-    explicit operator bool() const noexcept { return handle != 0; }
-};
-
 std::mutex g_mu;
 Pager g_pager, g_current;  // input and current-only HUD passes have independent rows and order
 const KilnClientApi* g_client{};
@@ -83,15 +65,9 @@ std::atomic<uint32_t> g_native_width{pool_room::kFallbackCapacity};
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 
-// Installed subscriptions in arm order; disarmed in reverse order.
-ManualSub g_lookup_after_sub;
-ManualSub g_preview_before_sub;
-ManualSub g_preview_after_sub;
-ManualSub g_pick_observe_sub;
-ManualSub g_cycle_before_sub;
-ManualSub g_selector_done_sub;
-ManualSub g_selector_body_sub;
-ManualSub g_row_add_before_sub;
+// Only plain handles survive boot. No service calls from DLL destructors.
+std::array<KilnHandle, 8> g_subs{};
+const KilnGateFunctionsApi* g_gate{};
 
 thread_local std::array<uint32_t, kMaxActiveSlice + 1> t_lookup_slice{};
 thread_local std::vector<uint32_t> t_lookup_copy;
@@ -465,17 +441,6 @@ void on_preview_after(gf::tools::materialPreview::AfterEvent& ev) {
     safe_write(save.group, save.original);
 }
 
-void reset_all_subs() noexcept {
-    g_row_add_before_sub.reset();
-    g_selector_body_sub.reset();
-    g_selector_done_sub.reset();
-    g_cycle_before_sub.reset();
-    g_pick_observe_sub.reset();
-    g_preview_after_sub.reset();
-    g_preview_before_sub.reset();
-    g_lookup_after_sub.reset();
-}
-
 }  // namespace
 
 HookProbe probe_hooks(const KilnApi* api, const pool_room::Probe& room) {
@@ -540,18 +505,39 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
         return false;
     }
 
-    {
-        std::lock_guard lock(g_mu);
-        g_layout = room.layout;
-        g_group_active_off = hooks_probe.group_active_offset;
-        g_bases = {0, 0};
-        if (!g_pager.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools))) {
-            // No pool exceeds native_width: clean/unpressured path installs zero hooks.
-            return true;
-        }
-        g_current = g_pager;
-        g_native_width.store(g_pager.native_width(), std::memory_order_relaxed);
+    Pager input;
+    if (!input.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools))) return true;
+    if (!gf_api->unsubscribe) {
+        if (why) *why = "the game hook service cannot release subscriptions";
+        return false;
     }
+
+    // Pending handles unwind in reverse even if a later callback allocation
+    // throws. Install exit hooks first and never hook the selector entry.
+    std::array<gf::Subscription, g_subs.size()> pending;
+    size_t n = 0;
+    auto add = [&](gf::Subscription sub, const char* name) {
+        if (!sub || n == pending.size()) {
+            if (why) *why = std::string("failed to subscribe ") + name;
+            return false;
+        }
+        pending[n++] = std::move(sub);
+        return true;
+    };
+    if (!add(gf::build::materialPoolLookup::after(gf_api, owner, &on_lookup_after, INT32_MAX, 0,
+                                                  "worldtables/PoolLookup"), "build.materialPoolLookup") ||
+        !add(gf::tools::materialPreview::after(gf_api, owner, &on_preview_after, 50, 0,
+                                               "worldtables/PoolPreview"), "tools.materialPreview (after)") ||
+        !add(gf::tools::materialPreview::before(gf_api, owner, &on_preview_before, 50, 0,
+                                                "worldtables/PoolPreview"), "tools.materialPreview (before)") ||
+        !add(gf::ui::ammoPick::observe(gf_api, owner, &on_pick_observe, 0, 0, "worldtables/PoolPick"), "ui.ammoPick") ||
+        !add(gf::ui::ammoCycle::before(gf_api, owner, &on_cycle_before, 0, 0, "worldtables/PoolCycle"), "ui.ammoCycle") ||
+        !add(gf::tools::materialSelector::tap_done::observe(gf_api, owner, &on_selector_done, 100, KILN_GF_SUB_CHECKED,
+                                                            "worldtables/PoolSelectorDone"), "tools.materialSelector.done") ||
+        !add(gf::tools::materialSelector::tap_body::observe(gf_api, owner, &on_selector_body, 100, KILN_GF_SUB_CHECKED,
+                                                            "worldtables/PoolSelectorBody"), "tools.materialSelector.body") ||
+        !add(gf::build::clientMaterialRowAdd::before(gf_api, owner, &on_row_add_before, 0, 0,
+                                                     "worldtables/PoolRowAdd"), "build.clientMaterialRowAdd")) return false;
 
     g_client = static_cast<const KilnClientApi*>(api->service(ks(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
     if (g_client && (g_client->header.size < sizeof(KilnClientApi) || !g_client->state)) g_client = nullptr;
@@ -559,58 +545,14 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
     if (g_tools && (g_tools->header.size < sizeof(*g_tools) || !g_tools->enable || !g_tools->filter_terrain)) g_tools = nullptr;
     g_api = api;
     g_owner = owner;
+    g_layout = room.layout;
+    g_group_active_off = hooks_probe.group_active_offset;
+    g_current = input;
+    g_pager = std::move(input);
+    g_gate = gf_api;
+    for (size_t i = 0; i < n; ++i) g_subs[i] = pending[i].detach();
+    g_native_width.store(g_pager.native_width(), std::memory_order_relaxed);
     g_warned.store(false, std::memory_order_release);
-
-    auto fail = [&](const char* what) {
-        reset_all_subs();
-        {
-            std::lock_guard lock(g_mu);
-            g_pager.clear();
-            g_current.clear();
-            g_bases = {0, 0};
-        }
-        g_armed.store(false, std::memory_order_release);
-        if (why) *why = std::string("failed to subscribe ") + what;
-        return false;
-    };
-
-    // Install in safe order (consumer/exit hooks before entry/cancel hooks); roll back in reverse on any failure.
-    g_lookup_after_sub.assign(
-        gf_api, gf::build::materialPoolLookup::after(gf_api, owner, &on_lookup_after, 0, 0, "worldtables/PoolLookup"));
-    if (!g_lookup_after_sub) return fail("build.materialPoolLookup");
-
-    g_preview_after_sub.assign(
-        gf_api, gf::tools::materialPreview::after(gf_api, owner, &on_preview_after, 50, 0, "worldtables/PoolPreview"));
-    if (!g_preview_after_sub) return fail("tools.materialPreview (after)");
-
-    g_preview_before_sub.assign(
-        gf_api, gf::tools::materialPreview::before(gf_api, owner, &on_preview_before, 50, 0, "worldtables/PoolPreview"));
-    if (!g_preview_before_sub) return fail("tools.materialPreview (before)");
-
-    g_pick_observe_sub.assign(
-        gf_api, gf::ui::ammoPick::observe(gf_api, owner, &on_pick_observe, 0, 0, "worldtables/PoolPick"));
-    if (!g_pick_observe_sub) return fail("ui.ammoPick");
-
-    g_cycle_before_sub.assign(
-        gf_api, gf::ui::ammoCycle::before(gf_api, owner, &on_cycle_before, 0, 0, "worldtables/PoolCycle"));
-    if (!g_cycle_before_sub) return fail("ui.ammoCycle");
-
-    // NEVER entry-hook tools/MaterialSelector! Always use its checked RSP-paired mid-function taps.
-    g_selector_done_sub.assign(gf_api, gf::tools::materialSelector::tap_done::observe(
-                                           gf_api, owner, &on_selector_done, 100, KILN_GF_SUB_CHECKED,
-                                           "worldtables/PoolSelectorDone"));
-    if (!g_selector_done_sub) return fail("tools.materialSelector.done");
-
-    g_selector_body_sub.assign(gf_api, gf::tools::materialSelector::tap_body::observe(
-                                           gf_api, owner, &on_selector_body, 100, KILN_GF_SUB_CHECKED,
-                                           "worldtables/PoolSelectorBody"));
-    if (!g_selector_body_sub) return fail("tools.materialSelector.body");
-
-    g_row_add_before_sub.assign(
-        gf_api, gf::build::clientMaterialRowAdd::before(gf_api, owner, &on_row_add_before, 0, 0,
-                                                        "worldtables/PoolRowAdd"));
-    if (!g_row_add_before_sub) return fail("build.clientMaterialRowAdd");
-
     if (g_tools) g_tools->enable(true);
     g_armed.store(true, std::memory_order_release);
     return true;
@@ -618,7 +560,8 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
 
 void disarm() noexcept {
     g_armed.store(false, std::memory_order_release);
-    reset_all_subs();
+    for (auto it = g_subs.rbegin(); it != g_subs.rend(); ++it)
+        if (*it) g_gate->unsubscribe(std::exchange(*it, 0));
     if (g_tools) g_tools->enable(false);
     std::lock_guard lock(g_mu);
     g_pager.clear();

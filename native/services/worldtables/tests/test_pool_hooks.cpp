@@ -9,6 +9,63 @@
 
 namespace kwt::pool_pager {
 namespace {
+struct Sub { void* user; KilnGameFuncDestroyFn destroy; };
+std::vector<Sub> installed;
+size_t refuse;
+KilnResult subscribe(void* user, KilnGameFuncDestroyFn destroy, KilnHandle* out) {
+    if (installed.size() == refuse) return KILN_ERR_UNAVAILABLE;
+    installed.push_back({user, destroy});
+    *out = installed.size();
+    return KILN_OK;
+}
+void subscriptions() {
+    KilnGateFunctionsApi gate{};
+    gate.header = {sizeof gate, KILN_GATE_FUNCTIONS_VERSION};
+    gate.subscribe = +[](KilnOwner, const KilnGameFuncSubDesc* d, KilnGameFuncFn, void* user, KilnHandle* out) {
+        assert(d->func_id != gf::tools::materialSelector::kStableId);
+        return subscribe(user, d->destroy_user, out);
+    };
+    gate.subscribe_tap = +[](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn, void* user, KilnHandle* out) {
+        assert(d->func_id == gf::tools::materialSelector::kStableId);
+        assert((d->flags & KILN_GF_SUB_CHECKED) && d->priority > 0);
+        assert(d->tap_index == (installed.size() == 5 ? 1u : 0u));
+        return subscribe(user, d->destroy_user, out);
+    };
+    gate.unsubscribe = +[](KilnHandle h) -> KilnResult {
+        assert(h == installed.size());
+        auto s = installed.back();
+        if (s.destroy) s.destroy(s.user);
+        installed.pop_back();
+        return KILN_OK;
+    };
+    gf::bind(&gate);
+    KilnApi api{};
+    api.service = +[](KilnStr, uint32_t) -> const void* { return nullptr; };
+    for (auto width : {64u, 105u}) {
+        pool_room::Probe room;
+        room.resolved.qualified = true;
+        room.resolved.native_width = room.resolved.preview_width = width;
+        HookProbe probe;
+        probe.ready = true;
+        PagedPoolConfig list{1, 3, "walls", std::vector<uint32_t>(width)};
+        std::iota(list.items.begin(), list.items.end(), 1);
+        std::string why;
+        refuse = SIZE_MAX;
+        assert(arm(&api, 1, room, probe, {list}, &why) && !armed() && installed.empty());
+        list.items.push_back(width + 1);
+        for (refuse = 0; refuse < 8; ++refuse) {
+            assert(!arm(&api, 1, room, probe, {list}, &why));
+            assert(!armed() && !why.empty() && installed.empty());
+        }
+        assert(arm(&api, 1, room, probe, {list}, &why) && armed() && installed.size() == 8);
+        disarm();
+        assert(!armed() && installed.empty());
+    }
+    gf::bind(nullptr);
+    g_api = nullptr;
+    std::puts("material subscriptions: clean widths, checked taps and rollback at all eight sites passed");
+}
+
 struct Call {
     KilnCallFrame frame{};
     KilnGameFuncCall call{};
@@ -230,6 +287,7 @@ int main() {
     assert(!code_clean(&hooks, 0, 32) && !code_clean(nullptr, 1, 32));
     hooks.header.size = sizeof(KilnServiceHeader);
     assert(!code_clean(&hooks, 1, 32));
+    kwt::pool_pager::subscriptions();
     kwt::pool_pager::run<64>();
     kwt::pool_pager::run<105>();
 }
