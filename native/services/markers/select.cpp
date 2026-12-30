@@ -34,8 +34,7 @@ uint32_t ineligible(const View& v, const Candidate& c, uint32_t s, double d2) {
 
 }  // namespace
 
-void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3],
-           uint32_t* map_eligible_out) {
+void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3]) {
     out->assign(rows.size(), Admitted{});
     std::vector<uint32_t> eligible[3];
     for (uint32_t i = 0; i < rows.size(); ++i) {
@@ -54,7 +53,6 @@ void admit(const View& v, const std::vector<Candidate>& rows, std::vector<Admitt
             if (a.reason[s] == KILN_MARKER_READY) eligible[s].push_back(i);
         }
     }
-    if (map_eligible_out) *map_eligible_out = static_cast<uint32_t>(eligible[kSurfMap].size());
     const auto better = [&](uint32_t l, uint32_t r) {
         const Candidate &a = rows[l], &b = rows[r];
         if (a.priority != b.priority) return a.priority > b.priority;

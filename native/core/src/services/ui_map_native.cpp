@@ -58,10 +58,9 @@ struct FogPlan {
     uintptr_t discover = 0;
     int64_t tiles = 0, depth = 0, texels = 0, edge_shift = 0, tile_shift = 0;
     float texel = 0;  // metres a texel (1 / the game's texels per metre)
+    mapmenu::Layout menu;  // the filter lists this build is counted on
 };
 FogPlan g_plan;                       // nmu
-mapmenu::Layout g_menu_layout;        // nmu: row 129 map.menu.{altars,towers,water,npcs,seen}
-mapmenu::MapMenuWatch g_menu_watch;   // UI thread only (reset in map_native_reset_for_tests)
 std::atomic<bool> g_read_on{false};   // map.fog now (a faulted read turns it off for the session)
 std::atomic<bool> g_reveal_on{false}; // map.fog.reveal now (the link went in)
 DiscoverFn g_discover_next = nullptr;
@@ -131,69 +130,55 @@ MapNativeGfSubs& map_native_gf_subs() {
     return *s;
 }
 
-void deliver_map_menu_batch(const mapmenu::SubmenuBatch& batch) {
-    for (size_t i = 0; i < mapmenu::kSubmenuCount; ++i) {
-        const mapmenu::SubmenuAction& act = batch.items[i];
-        if (!act.key) continue;
-        if (act.need_end_prev && env().limits_end) {
-            const KilnLimitScope prev = mapmenu::MapMenuWatch::instance_scope(act.prev_generation);
-            (void)env().limits_end(KilnStr{act.key, std::strlen(act.key)}, &prev);
-        }
-        const bool is_seen = (i == 4);
-        if (act.warn_high) {
-            if (is_seen) {
-                logf(KILN_LOG_WARN,
-                     "kiln.map: seen map markers set reached %llu of %llu entries (85%%); if it fills, newly "
-                     "discovered map markers may stop being remembered as seen",
-                     static_cast<unsigned long long>(act.peak), static_cast<unsigned long long>(act.capacity));
-            } else {
-                logf(KILN_LOG_WARN,
-                     "kiln.map: map filter %s list reached %llu of %llu entries (85%%); if it fills, some %s may not "
-                     "appear in the map filter menu",
-                     act.label ? act.label : act.key, static_cast<unsigned long long>(act.peak),
-                     static_cast<unsigned long long>(act.capacity), act.label ? act.label : "entries");
-            }
-        }
-        if (act.warn_full) {
-            if (is_seen) {
-                logf(KILN_LOG_WARN,
-                     "kiln.map: seen map markers set filled (%llu of %llu entries); newly discovered map markers may "
-                     "stop being remembered as seen",
-                     static_cast<unsigned long long>(act.peak), static_cast<unsigned long long>(act.capacity));
-            } else {
-                logf(KILN_LOG_WARN,
-                     "kiln.map: map filter %s list filled (%llu of %llu entries); some %s may not appear in the map "
-                     "filter menu",
-                     act.label ? act.label : act.key, static_cast<unsigned long long>(act.peak),
-                     static_cast<unsigned long long>(act.capacity), act.label ? act.label : "entries");
-            }
-        }
-        if (act.should_observe && env().limits_observe) {
-            const KilnLimitObserve obs = mapmenu::MapMenuWatch::build_observe(0, act);
-            (void)env().limits_observe(&obs);
-        }
-    }
+uint64_t client_session_now() {
+    ClientNow now;
+    return env().client && env().client(&now) ? now.session : 0;
 }
 
-void sample_map_menu_submenus(void* state) {
-    if (!state || !env().read || !env().tick_ms) return;
-    mapmenu::Layout layout{};
+// How full the map's filter lists get (LIMITS.md row 129). The game rebuilds them on the UI thread while the map is open;
+// at most once a second they are counted before that, and only read.
+constexpr limits::WatchText menu_text(const char* what) {
+    return {what, "", 1, nullptr, "Some of them may be missing there."};
+}
+limits::Watch g_menu_watch[mapmenu::kLists] = {
+    {"map.menu.altars", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for Flame Altars")},
+    {"map.menu.towers", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for towers")},
+    {"map.menu.water", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for water")},
+    {"map.menu.npcs", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, 0, menu_text("the map's filter list for NPCs")},
+    // A well explored world comes near the end of this set by itself, and nobody saw yet what a full one does: no line.
+    {"map.menu.seen", KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT},
+};
+limits::EverySecond g_menu_second;
+uint32_t g_menu_world = 0;  // UI thread: the client world counted last
+
+void count_menu_lists(void* screen) {
+    if (!screen || !env().tick_ms || !env().read || !env().limits_host) return;
+    const uint64_t now = env().tick_ms();
+    if (!g_menu_second.due(now)) return;
+    mapmenu::Layout l;
     {
         std::lock_guard lk(nmu());
-        layout = g_menu_layout;
+        l = g_plan.menu;
     }
-    if (!layout.valid) return;
-    ClientNow cnow{};
-    const uint64_t session = env().client && env().client(&cnow) ? cnow.session : 0;
-    const uint64_t now = env().tick_ms();
-    if (!g_menu_watch.due_to_read(session, now)) return;
+    limits::WatchHost host;
+    const auto world = static_cast<uint32_t>(client_session_now());
+    if (!l.ok || !world || !env().limits_host(&host)) return;
+    g_menu_world = world;
+    const auto counts = mapmenu::read_lists(l, reinterpret_cast<uintptr_t>(screen), env().read);
+    bool reported = false;
+    for (size_t i = 0; i < counts.size(); ++i)
+        reported = g_menu_watch[i].note(host, world, counts[i], now, !reported) || reported;
+}
 
-    const auto samples = mapmenu::sample_memory(layout, reinterpret_cast<uintptr_t>(state), env().read);
-    deliver_map_menu_batch(g_menu_watch.update(session, samples, now));
+void end_menu_lists() {
+    limits::WatchHost host;
+    if (env().limits_host && env().limits_host(&host))
+        for (limits::Watch& w : g_menu_watch) w.end(host, g_menu_world);
+    g_menu_world = 0;
 }
 
 void marker_rebuild_before_impl(void* state) {
-    sample_map_menu_submenus(state);
+    count_menu_lists(state);
     if (t_marker_frame.active && t_marker_frame.pending && g_marker_refresh_on.load()) {
         int64_t offset = 0;
         uint8_t value = 0;
@@ -235,11 +220,6 @@ void reveal_end_locked(const Reveal& q, uint32_t status, uint32_t why, const cha
     e.user = q.user;
     e.owner = q.owner;
     g_rev_ended.push_back(e);
-}
-
-uint64_t client_session_now() {
-    ClientNow now;
-    return env().client && env().client(&now) ? now.session : 0;
 }
 
 bool on_ui_thread() {
@@ -442,13 +422,12 @@ void map_native_plan() {
         if (env().row_off) env().row_off(kMarkerRefreshRow, p.why_refresh.c_str());
         logf(KILN_LOG_WARN, "kiln.map: %s; marker rule changes are refused", p.why_refresh.c_str());
     }
-    const auto menu_qualified = [](const char* name) {
-        return env().feature_open && env().feature_open(name) && env().qualified && env().qualified(name, nullptr);
-    };
-    const mapmenu::Layout menu_layout = mapmenu::resolve_layout(menu_qualified, &sig_symbol, &sig_constant);
+    p.menu = mapmenu::layout(
+        [](const char* row) { return env().feature_open && env().feature_open(row) && env().qualified &&
+                                     env().qualified(row, nullptr); },
+        &sig_symbol, &sig_constant);
     std::lock_guard lk(nmu());
     g_plan = p;
-    g_menu_layout = menu_layout;
     g_read_on = p.read;
 }
 
@@ -556,7 +535,7 @@ KilnResult KILN_CALL map_invalidate_markers(uint32_t request) {
 // too long, their done calls.
 void map_native_tick(bool installed) {
     const uint64_t session = client_session_now();
-    if (session == 0) deliver_map_menu_batch(g_menu_watch.on_session_ended(0));
+    if (!session && g_menu_world) end_menu_lists();
     KilnMapFog f{};
     f.size = sizeof f;
     f.session = session;
@@ -703,8 +682,6 @@ void map_native_reset_for_tests() {
     t_in_reveal = false;
     std::lock_guard lk(nmu());
     g_plan = FogPlan{};
-    g_menu_layout = mapmenu::Layout{};
-    g_menu_watch.reset();
     g_read_on = false;
     g_reveal_on = false;
     g_discover_next = nullptr;

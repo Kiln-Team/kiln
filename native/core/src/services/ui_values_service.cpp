@@ -48,7 +48,7 @@ bool copy(void* dst, const void* src, size_t n);  // hooks_seh.cpp: a write that
 }  // namespace kiln::hooks::seh
 
 namespace kiln::limits {
-const KilnLimitsInternalApi* internal_table();
+const KilnLimitsInternalApi* internal_table();  // limits.cpp
 }  // namespace kiln::limits
 
 namespace kiln::uivalues {
@@ -994,19 +994,11 @@ void wire() {
     e.log = [](int level, const char* text) { kiln::log::write(level, "kiln", text); };
     e.call_damage_handler = &call_damage_handler;
     e.call_enemy_bar_alpha = &call_enemy_bar_alpha;
+    e.limits_host = [](limits::WatchHost* out) {
+        *out = {limits::internal_table(), g_owner, [](const char* line) { logf(KILN_LOG_WARN, "kiln.map: %s", line); }};
+        return g_owner != 0;
+    };
     e.gate_noted = &gate_noted;  // the Gate (G15, ui_gate.cpp): each provider and Gem Forge change recorded under its mod
-    e.limits_observe = [](const KilnLimitObserve* req) -> KilnResult {
-        const KilnLimitsInternalApi* lim = kiln::limits::internal_table();
-        if (!lim || !lim->observe || !g_owner || !req) return KILN_ERR_UNAVAILABLE;
-        KilnLimitObserve stamped = *req;
-        stamped.owner = g_owner;
-        return lim->observe(&stamped, nullptr);
-    };
-    e.limits_end = [](KilnStr key, const KilnLimitScope* scope) -> KilnResult {
-        const KilnLimitsInternalApi* lim = kiln::limits::internal_table();
-        if (!lim || !lim->end || !g_owner || !scope) return KILN_ERR_UNAVAILABLE;
-        return lim->end(g_owner, key, scope);
-    };
 }
 
 bool init() {

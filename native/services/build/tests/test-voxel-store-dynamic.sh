@@ -16,6 +16,5 @@ if [[ ${1:-} == --tsan ]]; then
 fi
 "${CXX:-$(command -v clang++ || command -v g++)}" -std=c++20 -O1 -g -Wall -Wextra -Werror -pthread \
     "${san[@]}" -fno-omit-frame-pointer \
-    -isystem "$here/../../../core/abi" -isystem "$here/../../../core/src" \
     "$here/voxel_store_dynamic_test.cpp" -o "$tmp/voxel_store_dynamic_test"
 "$tmp/voxel_store_dynamic_test"

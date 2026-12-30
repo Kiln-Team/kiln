@@ -7,7 +7,6 @@
 //      multi-threaded OOM stress + primary/extra free + debug poison + wild-pointer safety guard + is_frozen +
 //      world-reload destroy leak check (0 leaked mappings, liveAllocCount == 0, usedBytes == 0).
 #include "../voxel_store_dynamic.h"
-#include "services/limits.h"
 
 #include <sys/mman.h>
 
@@ -95,7 +94,7 @@ void test_store_kinds() {
     }
     // a hosted game's six stores (Solid and Fog both sides, the server's water heap, the host's water display heap),
     // twice over a world switch, fit with room to spare
-    static_assert(kMaxTrackedInstances >= 2 * 6 + 4);
+    static_assert(kTrackedInstancesStep >= 2 * 6 + 4);
 }
 
 void test_os_budget_profiles() {
@@ -842,187 +841,81 @@ void test_concurrent_many_pool_growth_and_free_stress() {
     CHECK(h.ops.live_mappings.empty());
 }
 
-// Row 243 (world.store.instances): non-moving chunked growth from 20 inline slots up to 1,024,
-// one-time 85% / full warning triggers, lock-free concurrent pin across growth, and LimitsEngine reporting.
-void test_tracked_slot_table_growth_and_limits() {
-    static_assert(kStockTrackedInstances == 20);
-    static_assert(kMaxTrackedInstances == 1024);
-    CHECK(watch_85_threshold(1024) == 871);
-    CHECK(watch_85_threshold(2048) == 1741);
-    CHECK(watch_85_threshold(256) == 218);
-    CHECK(watch_85_threshold(128) == 109);
-    CHECK(watch_85_threshold(1025) == 872);
-    CHECK(watch_85_threshold(0) == 0);
+// The registry past its first 20 places: the 21st store gets one, and no slot or pin from before moves.
+void test_slot_table_grows() {
+    SlotTable table;
+    std::array<char, kMaxTrackedInstances> heaps{};
+    size_t seen = 0;
+    for (InstanceSlot& slot : table) CHECK(slot.index == seen++);
+    CHECK(seen == 20 && table.size() == 20);
+    for (size_t i = 0; i < 20; ++i) table[i].publish(&heaps[i]);
+    InstanceSlot* const first = &table[0];
+    SlotPin held;
+    CHECK(held.acquire(*first, &heaps[0]));
 
-    TrackedSlotTable table;
-    CHECK(table.capacity() == 20);
-    CHECK(table.slot_at(0) != nullptr && table.slot_at(19) != nullptr);
-    CHECK(table.slot_at(20) == nullptr);
+    CHECK(table.grow() && table.size() == 40);
+    CHECK(&table[0] == first && first->alloc_ptr.load() == &heaps[0] && (first->lifetime.load() & 1));
+    table[20].publish(&heaps[20]);
+    CHECK(table.find(&heaps[20]) == &table[20] && table.find(&heaps[19]) == &table[19] && !table.find(&heaps[21]));
 
-    std::vector<uint64_t> fake_allocs(kMaxTrackedInstances + 2, 0);
-    std::vector<InstanceSlot*> slots(kMaxTrackedInstances, nullptr);
-
-    // Fill inline chunk (20 slots): zero growth.
-    for (size_t i = 0; i < 20; ++i) {
-        InstanceSlot* s = nullptr;
-        bool grew = false;
-        size_t old_cap = 0, new_cap = 0;
-        CHECK(table.acquire_slot_locked(&fake_allocs[i], &s, &grew, &old_cap, &new_cap) == TrackedAcquire::Ready);
-        CHECK(s != nullptr && s->slot_index == i && !grew && old_cap == 20 && new_cap == 20);
-        s->publish(&fake_allocs[i]);
-        const TrackedStats st = table.note_attached_locked();
-        CHECK(st.active == i + 1 && st.peak == i + 1 && st.capacity == 20);
-        slots[i] = s;
+    while (table.grow()) {
     }
-    // Duplicate alloc is detected cleanly.
-    {
-        InstanceSlot* dup = nullptr;
-        CHECK(table.acquire_slot_locked(&fake_allocs[0], &dup) == TrackedAcquire::AlreadyTracked);
-    }
+    CHECK(table.size() == kMaxTrackedInstances && !table.grow());
+    seen = 0;
+    for (InstanceSlot& slot : table) CHECK(&slot == &table[seen] && slot.index == seen++);
+    CHECK(seen == kMaxTrackedInstances);
+}
 
-    // Hold a SlotPin on slot 0 while growing past 20 -> 40: slot pointer and pin remain valid and unmoved.
-    {
-        SlotPin held;
-        CHECK(table.pin(&fake_allocs[0], held) == slots[0]);
-        InstanceSlot* s20 = nullptr;
-        bool grew = false;
-        size_t old_cap = 0, new_cap = 0;
-        CHECK(table.acquire_slot_locked(&fake_allocs[20], &s20, &grew, &old_cap, &new_cap) == TrackedAcquire::Ready);
-        CHECK(s20 != nullptr && s20->slot_index == 20 && grew && old_cap == 20 && new_cap == 40);
-        s20->publish(&fake_allocs[20]);
-        const TrackedStats st = table.note_attached_locked();
-        CHECK(st.active == 21 && st.peak == 21 && st.capacity == 40);
-        slots[20] = s20;
-        CHECK(table.slot_at(0) == slots[0]);
-        CHECK(table.contains_fast(&fake_allocs[20]));
-    }
-
-    // Release slot 5 and verify lowest free slot reuse without growing again.
-    {
-        slots[5]->close_and_drain(&mock_yield);
-        slots[5]->alloc_ptr.store(nullptr, std::memory_order_release);
-        const TrackedStats rel = table.note_released_locked();
-        CHECK(rel.active == 20 && rel.peak == 21 && rel.capacity == 40);
-
-        InstanceSlot* reused = nullptr;
-        bool grew = false;
-        CHECK(table.acquire_slot_locked(&fake_allocs[5], &reused, &grew) == TrackedAcquire::Ready);
-        CHECK(reused == slots[5] && reused->slot_index == 5 && !grew);
-        reused->publish(&fake_allocs[5]);
-        const TrackedStats st = table.note_attached_locked();
-        CHECK(st.active == 21 && st.peak == 21 && st.capacity == 40);
-    }
-
-    // Grow all the way to 1,024 while checking exact one-time 85% (871) and full (1,024) warnings.
-    int high_warns = 0, full_warns = 0;
-    for (size_t i = 21; i < kMaxTrackedInstances; ++i) {
-        InstanceSlot* s = nullptr;
-        CHECK(table.acquire_slot_locked(&fake_allocs[i], &s) == TrackedAcquire::Ready);
-        CHECK(s != nullptr && s->slot_index == i);
-        s->publish(&fake_allocs[i]);
-        const TrackedStats st = table.note_attached_locked();
-        const TrackedWarn w = table.check_warn(st, false);
-        if (i + 1 == 871) CHECK(w == TrackedWarn::High85);
-        else if (i + 1 == kMaxTrackedInstances) CHECK(w == TrackedWarn::Full);
-        else CHECK(w == TrackedWarn::None);
-        if (w == TrackedWarn::High85) ++high_warns;
-        if (w == TrackedWarn::Full) ++full_warns;
-        slots[i] = s;
-    }
-    CHECK(high_warns == 1 && full_warns == 1);
-    CHECK(table.capacity() == kMaxTrackedInstances);
-    CHECK(table.slot_at(kMaxTrackedInstances - 1) == slots[kMaxTrackedInstances - 1]);
-    CHECK(table.slot_at(kMaxTrackedInstances) == nullptr);
-
-    // 1,025th store fails cleanly with TrackedAcquire::Full and does not repeat the full warning.
-    {
-        InstanceSlot* extra = nullptr;
-        CHECK(table.acquire_slot_locked(&fake_allocs[kMaxTrackedInstances], &extra) == TrackedAcquire::Full);
-        CHECK(extra == nullptr);
-        CHECK(table.check_warn(table.snapshot(), true) == TrackedWarn::None);
-    }
-
-    // Concurrent lock-free pin / contains_fast while another thread grows chunks 0..5 under mutex.
-    {
-        TrackedSlotTable concurrent_table;
-        std::mutex reg_mu;
-        std::array<uint64_t, 120> keys{};
-        std::atomic<bool> done{false};
-        std::thread reader([&] {
-            while (!done.load(std::memory_order_acquire)) {
-                for (size_t i = 0; i < keys.size(); i += 7) {
-                    (void)concurrent_table.contains_fast(&keys[i]);
-                    SlotPin pin;
-                    if (InstanceSlot* s = concurrent_table.pin(&keys[i], pin)) {
-                        CHECK(s->slot_index == i);
-                    }
+// Game threads look their heap up without a lock while worlds come and go and the table grows under them. A pinned slot
+// keeps its owner until the pin goes, in an old place and in a new one.
+void test_slot_table_readers_while_it_grows() {
+    SlotTable table;
+    constexpr size_t kHeaps = 70;
+    std::array<char, kHeaps> heaps{};
+    std::atomic<bool> done{false};
+    std::atomic<uint64_t> pinned{0};
+    std::vector<std::thread> readers;
+    for (size_t t = 0; t < 4; ++t) {
+        readers.emplace_back([&, t] {
+            for (size_t i = t; !done.load(std::memory_order_acquire); ++i) {
+                void* heap = &heaps[i % kHeaps];
+                SlotPin pin;
+                for (InstanceSlot& slot : table) {
+                    if (!pin.acquire(slot, heap)) continue;
+                    CHECK(slot.primary_base == reinterpret_cast<uintptr_t>(heap));
+                    CHECK(slot.kind == ((i % kHeaps) % 2 ? StoreKind::Water : StoreKind::Solid));
+                    pinned.fetch_add(1, std::memory_order_relaxed);
+                    break;
                 }
-                std::this_thread::yield();
             }
         });
-        for (size_t i = 0; i < keys.size(); ++i) {
-            std::lock_guard<std::mutex> lk(reg_mu);
-            InstanceSlot* s = nullptr;
-            CHECK(concurrent_table.acquire_slot_locked(&keys[i], &s) == TrackedAcquire::Ready);
-            s->publish(&keys[i]);
-            (void)concurrent_table.note_attached_locked();
+    }
+    auto open = [&](size_t i) {
+        InstanceSlot* slot = table.find(nullptr);
+        if (!slot) {
+            const size_t next = table.size();
+            CHECK(table.grow());
+            slot = &table[next];
         }
-        done.store(true, std::memory_order_release);
-        reader.join();
-        CHECK(concurrent_table.capacity() == 120 && concurrent_table.snapshot().active == 120);
+        slot->primary_base = reinterpret_cast<uintptr_t>(&heaps[i]);
+        slot->kind = i % 2 ? StoreKind::Water : StoreKind::Solid;
+        slot->publish(&heaps[i]);
+    };
+    auto close = [&](size_t i) {
+        InstanceSlot* slot = table.find(&heaps[i]);
+        CHECK(slot);
+        slot->close_and_drain(&mock_yield);
+        slot->alloc_ptr.store(nullptr, std::memory_order_release);
+    };
+    for (size_t i = 0; i < kHeaps; ++i) open(i);
+    CHECK(table.size() == 80);
+    for (int world = 0; world < 200 || !pinned.load(); ++world) {
+        for (size_t i = 0; i < kHeaps; i += 3) close(i);
+        for (size_t i = 0; i < kHeaps; i += 3) open(i);
     }
-
-    // Verify observation through the real kiln::limits::LimitsEngine.
-    {
-        std::string last_json;
-        kiln::limits::LimitsEngine eng([](KilnOwner) { return true; },
-                                       [&](std::string j) { last_json = std::move(j); },
-                                       []() { return std::string("2026-01-01T00:00:00Z"); });
-        eng.set_runtime("0.2.0-test", 1, KILN_SIDE_CLIENT, "0000", true, true);
-        eng.enable_reporting();
-
-        auto push = [&](const TrackedStats& st, bool refused) {
-            char phase[32];
-            const int n = std::snprintf(phase, sizeof phase, "peak %zu", st.peak);
-            KilnLimitObserve obs{};
-            obs.size = sizeof obs;
-            obs.flags = (st.capacity > kStockTrackedInstances ? KILN_LIMIT_OBSERVE_EXPANDED : KILN_LIMIT_OBSERVE_NONE) |
-                        (refused ? KILN_LIMIT_OBSERVE_REFUSAL : KILN_LIMIT_OBSERVE_NONE);
-            obs.owner = 7;
-            obs.key = KilnStr{"world.store.instances", 21};
-            obs.scope = KilnLimitScope{KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0u, 0u};
-            obs.readiness = KILN_CAPACITY_VALID;
-            obs.refusal_code = refused ? KILN_LIMIT_REFUSAL_EXCEEDS_MAX : KILN_LIMIT_REFUSAL_NONE;
-            obs.stock_capacity = kStockTrackedInstances;
-            obs.effective_capacity = st.capacity;
-            obs.kiln_used = st.active;
-            obs.peak_used = st.peak;
-            obs.requested_add = refused ? 1u : 0u;
-            obs.phase = KilnStr{phase, static_cast<size_t>(n)};
-            if (refused) obs.reason = KilnStr{"registry full", 13};
-            CHECK(eng.observe(&obs, nullptr) == KILN_OK);
-        };
-
-        push({6, 6, 20}, false);
-        KilnCapacityInfo cap{};
-        cap.size = sizeof cap;
-        CHECK(eng.get_room(KilnStr{"world.store.instances", 21}, KILN_CAPACITY_NO_WORLD_KIND, &cap) == KILN_OK);
-        CHECK(cap.readiness == uint32_t{KILN_CAPACITY_VALID} && cap.capacity == 20 && cap.game_used == 0 &&
-              cap.kiln_used == 6 && (cap.flags & KILN_CAPACITY_EXPANDED) == 0);
-
-        push({21, 24, 40}, false);
-        CHECK(eng.get_room(KilnStr{"world.store.instances", 21}, KILN_CAPACITY_NO_WORLD_KIND, &cap) == KILN_OK);
-        CHECK(cap.readiness == uint32_t{KILN_CAPACITY_VALID} && cap.capacity == 40 && cap.game_used == 0 &&
-              cap.kiln_used == 21 && (cap.flags & KILN_CAPACITY_EXPANDED) != 0);
-        CHECK(last_json.find("\"peakUsed\":24") != std::string::npos);
-        CHECK(last_json.find("\"phase\":\"peak 24\"") != std::string::npos);
-
-        push({1024, 1024, 1024}, true);
-        CHECK(eng.get_room(KilnStr{"world.store.instances", 21}, KILN_CAPACITY_NO_WORLD_KIND, &cap) == KILN_OK);
-        CHECK(cap.readiness == uint32_t{KILN_CAPACITY_VALID} && cap.capacity == 1024 && cap.kiln_used == 1024 &&
-              (cap.flags & KILN_CAPACITY_EXPANDED) != 0);
-        CHECK(last_json.find("\"reason\":\"registry full\"") != std::string::npos);
-    }
+    done.store(true, std::memory_order_release);
+    for (auto& r : readers) r.join();
+    CHECK(table.size() == 80);  // free places are taken again before the table grows
 }
 
 }  // namespace
@@ -1043,7 +936,8 @@ int main() {
     test_close_with_growth_in_flight();
     test_dispatch_stays_closed_during_slab_release();
     test_concurrent_many_pool_growth_and_free_stress();
-    test_tracked_slot_table_growth_and_limits();
+    test_slot_table_grows();
+    test_slot_table_readers_while_it_grows();
     std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks.load(std::memory_order_relaxed));
     return 0;
 }

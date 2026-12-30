@@ -29,7 +29,6 @@
 #include <unordered_map>
 #include <vector>
 
-#include "../../core/src/limits_internal.h"
 #include "hide_hud.h"
 #include "hud_screens.h"
 #include "game_functions/ui.g.h"
@@ -285,6 +284,16 @@ bool rd(uintptr_t a, T& out) {
     if (a < 0x10000) return false;
     __try {
         out = *reinterpret_cast<const T*>(a);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool rd_bytes(void* out, uintptr_t a, size_t n) {
+    if (a < 0x10000) return false;
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(a), n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -568,7 +577,33 @@ void on_craft_after(const kiln::gate::functions::ui::craftingMenu::AfterEvent& e
     g_craft.recipe = read_craft_recipe(station);
 }
 
-void ui_watch_after_frame(uintptr_t sys10);
+// ---- how full the game's fixed UI tables get (ui_watch_limits.h; UI thread) ----
+constexpr const char* kLostClicks =
+    "Some buttons or item slots may not react to clicks. Smaller backpacks and chests help.";
+kiln::limits::Watch g_ui_table_watch[watch::kUiTables] = {
+    {watch::kUiTableNames[0].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND},
+    {watch::kUiTableNames[1].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, 0,
+     {"ui: the game's list of buttons", "", 1, nullptr, kLostClicks}},
+    {watch::kUiTableNames[2].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, 0,
+     {"ui: the game's list of pressed buttons", "", 1, nullptr, kLostClicks}},
+    {watch::kUiTableNames[3].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND},
+    {watch::kUiTableNames[4].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND},
+};
+watch::UiTablesLayout g_ui_tables;
+bool g_ui_tables_on = false;  // game_install only
+kiln::limits::EverySecond g_ui_table_second;
+
+void count_ui_tables(uintptr_t sys10) {
+    if (!g_ui_tables_on || !sys10) return;
+    const uint64_t now = GetTickCount64();
+    if (!g_ui_table_second.due(now)) return;
+    const auto samples = watch::read_ui_tables(&rd_bytes, sys10, g_ui_tables);
+    const kiln::limits::WatchHost host{kiln::limits::watch_api(g_api), g_owner,
+                                       [](const char* line) { logf(KILN_LOG_WARN, "%s", line); }};
+    bool reported = false;
+    // The tables live as long as the game's UI: one run, not one world.
+    for (size_t i = 0; i < watch::kUiTables; ++i) reported |= g_ui_table_watch[i].note(host, 1, samples[i], now, !reported);
+}
 
 void after_frame(uintptr_t sys10) {
     t_in_builder = false;  // safety net: never leave CraftingMenu's TLS flag wedged across frames on an unwind
@@ -586,7 +621,7 @@ void after_frame(uintptr_t sys10) {
     scroll_after_frame(g_frame_no);  // the scrolling pause menu's crash guard (menu_scroll.cpp)
     backpack_scroll_after_frame();   // native backpack scrolling's crash guard (backpack_scroll.cpp)
     chat_rich_after_frame();  // rich chat lines: pins, their crash guard (chat_rich.cpp)
-    ui_watch_after_frame(sys10);  // read-only watch limits (row 131 ui.widgets.*; ~1 Hz)
+    count_ui_tables(sys10);
     g_ui_thread = GetCurrentThreadId();
     Raw raw{};
     const bool ok = read_state(sys10, &raw);
@@ -785,144 +820,6 @@ bool sym(const char* n, uintptr_t* out) {
 bool cst(const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; }
 bool feat(const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); }
 
-// ---- read-only UI watch limits (row 131 ui.widgets.*; UI thread only) ----
-struct UiWatchLayout {
-    bool widgets_ok = false;
-    int64_t sys_frame_arg = -1;
-    int64_t sys_context = -1;
-    std::array<int64_t, 4> inline_maps{-1, -1, -1, -1};  // records, hit, press, layout
-    int64_t styles_obj = -1;
-    int64_t styles_map = -1;
-    int64_t hmap_max = -1;
-    int64_t hmap_count = -1;
-    std::array<uint32_t, kui::watch::kWidgetMapCount> widget_stocks{0, 0, 0, 0, 0};
-};
-
-UiWatchLayout g_ui_watch_l{};
-kui::watch::UiWatchState g_ui_watch{};
-
-const KilnLimitsInternalApi* limits_internal_ui() noexcept {
-    if (!g_api || g_api->size < offsetof(KilnApi, service) + sizeof(g_api->service) || !g_api->service || !g_owner) {
-        return nullptr;
-    }
-    const auto* lim = static_cast<const KilnLimitsInternalApi*>(
-        g_api->service(KilnStr{KILN_LIMITS_INTERNAL_SERVICE, sizeof(KILN_LIMITS_INTERNAL_SERVICE) - 1},
-                       KILN_LIMITS_INTERNAL_VERSION));
-    return (lim && lim->header.size >= sizeof(KilnLimitsInternalApi)) ? lim : nullptr;
-}
-
-void resolve_ui_watch_layout() {
-    g_ui_watch_l = UiWatchLayout{};
-    if (!g_api || !g_api->feature || !g_api->constant) return;
-
-    if (feat("qualified/ui.watch_widgets")) {
-        UiWatchLayout wl{};
-        int64_t caps[kui::watch::kWidgetMapCount]{};
-        const bool ok =
-            cst("ui/sys.frame_arg", &wl.sys_frame_arg) && cst("ui/sys.context", &wl.sys_context) &&
-            cst("ui/ctx.map_records", &wl.inline_maps[0]) && cst("ui/ctx.map_hit", &wl.inline_maps[1]) &&
-            cst("ui/ctx.map_press", &wl.inline_maps[2]) && cst("ui/ctx.map_layout", &wl.inline_maps[3]) &&
-            cst("ui/ctx.styles_obj", &wl.styles_obj) && cst("ui/styles.map", &wl.styles_map) &&
-            cst("ui/hmap.max", &wl.hmap_max) && cst("ui/hmap.count", &wl.hmap_count) &&
-            cst("ui/widgets.cap_records", &caps[0]) && cst("ui/widgets.cap_hit", &caps[1]) &&
-            cst("ui/widgets.cap_press", &caps[2]) && cst("ui/widgets.cap_layout", &caps[3]) &&
-            cst("ui/widgets.cap_styles", &caps[4]);
-        bool sane = ok && wl.sys_frame_arg >= 0 && wl.sys_frame_arg <= 0x1000 && wl.sys_context > 0 &&
-                    wl.sys_context <= 0x100000 && wl.styles_obj > 0 && wl.styles_obj <= 0x100000 &&
-                    wl.styles_map > 0 && wl.styles_map <= 0x100000 && wl.hmap_max >= 0 &&
-                    wl.hmap_count > wl.hmap_max && wl.hmap_count <= 256;
-        for (int64_t off : wl.inline_maps) sane = sane && off > 0 && off <= 0x100000;
-        for (size_t i = 0; i < kui::watch::kWidgetMapCount; ++i) {
-            sane = sane && caps[i] > 0 && caps[i] <= 65536;
-            if (sane) wl.widget_stocks[i] = static_cast<uint32_t>(caps[i]);
-        }
-        if (sane) {
-            g_ui_watch_l.widgets_ok = true;
-            g_ui_watch_l.sys_frame_arg = wl.sys_frame_arg;
-            g_ui_watch_l.sys_context = wl.sys_context;
-            g_ui_watch_l.inline_maps = wl.inline_maps;
-            g_ui_watch_l.styles_obj = wl.styles_obj;
-            g_ui_watch_l.styles_map = wl.styles_map;
-            g_ui_watch_l.hmap_max = wl.hmap_max;
-            g_ui_watch_l.hmap_count = wl.hmap_count;
-            g_ui_watch_l.widget_stocks = wl.widget_stocks;
-        }
-    }
-}
-
-void deliver_ui_watch_action(const KilnLimitsInternalApi* lim, const kui::watch::WatchEntryAction& act) {
-    if (!act.key) return;
-    if (act.need_end_prev && lim && lim->end) {
-        const KilnLimitScope prev = kui::watch::UiWatchState::instance_scope(act.prev_generation);
-        (void)lim->end(g_owner, KilnStr{act.key, std::strlen(act.key)}, &prev);
-    }
-    if (act.warn_high) {
-        logf(KILN_LOG_WARN,
-             "ui: widget %s map reached %u of %u widgets (85%%); if it fills, buttons, tooltips, or menu "
-             "widgets may stop responding or misalign",
-             act.label ? act.label : act.key, act.peak, act.capacity);
-    }
-    if (act.warn_full) {
-        logf(KILN_LOG_WARN,
-             "ui: widget %s map filled (%u of %u widgets); buttons, tooltips, or menu widgets may stop "
-             "responding, flicker, or misalign",
-             act.label ? act.label : act.key, act.peak, act.capacity);
-    }
-    if (act.should_observe && lim && lim->observe) {
-        const KilnLimitObserve obs = kui::watch::UiWatchState::build_observe(g_owner, act);
-        (void)lim->observe(&obs, nullptr);
-    }
-}
-
-void ui_watch_after_frame(uintptr_t sys10) {
-    if (!sys10 || !g_ui_watch_l.widgets_ok) return;
-
-    bool in_world = false;
-    uint32_t client_session = 0;
-    if (g_api && g_api->size >= offsetof(KilnApi, session) + sizeof(g_api->session) && g_api->session) {
-        KilnSessionInfo sess{};
-        sess.size = sizeof sess;
-        if (g_api->session(&sess) == KILN_OK && sess.worlds[KILN_WORLD_CLIENT] != 0) {
-            in_world = true;
-            client_session = sess.sessions[KILN_WORLD_CLIENT];
-        }
-    }
-    const uint64_t now = GetTickCount64();
-    if (!g_ui_watch.due_to_read(in_world, client_session, now)) return;
-
-    std::array<kui::watch::CountSample, kui::watch::kWidgetMapCount> widget_samples{};
-    if (sys10 >= static_cast<uintptr_t>(g_ui_watch_l.sys_frame_arg)) {
-        const uintptr_t sys_base = sys10 - static_cast<uintptr_t>(g_ui_watch_l.sys_frame_arg);
-        uintptr_t ui_ctx = 0;
-        if (rd(sys_base + static_cast<uintptr_t>(g_ui_watch_l.sys_context), ui_ctx) && ui_ctx) {
-            for (size_t i = 0; i < 4; ++i) {
-                const uintptr_t m = ui_ctx + static_cast<uintptr_t>(g_ui_watch_l.inline_maps[i]);
-                uint32_t max_e = 0, cnt = 0;
-                if (rd(m + static_cast<uintptr_t>(g_ui_watch_l.hmap_max), max_e) &&
-                    rd(m + static_cast<uintptr_t>(g_ui_watch_l.hmap_count), cnt)) {
-                    widget_samples[i] = kui::watch::validate_widget_map(max_e, cnt, g_ui_watch_l.widget_stocks[i]);
-                }
-            }
-            uintptr_t styles_obj = 0;
-            if (rd(ui_ctx + static_cast<uintptr_t>(g_ui_watch_l.styles_obj), styles_obj) && styles_obj) {
-                const uintptr_t sm = styles_obj + static_cast<uintptr_t>(g_ui_watch_l.styles_map);
-                uint32_t max_e = 0, cnt = 0;
-                if (rd(sm + static_cast<uintptr_t>(g_ui_watch_l.hmap_max), max_e) &&
-                    rd(sm + static_cast<uintptr_t>(g_ui_watch_l.hmap_count), cnt)) {
-                    widget_samples[4] = kui::watch::validate_widget_map(max_e, cnt, g_ui_watch_l.widget_stocks[4]);
-                }
-            }
-        }
-    }
-
-    const kui::watch::UiWatchBatch batch =
-        g_ui_watch.update(in_world, client_session, g_ui_watch_l.widget_stocks, widget_samples, now);
-    const KilnLimitsInternalApi* lim = limits_internal_ui();
-    for (size_t i = 0; i < kui::watch::kWidgetMapCount; ++i) {
-        deliver_ui_watch_action(lim, batch.widgets[i]);
-    }
-}
-
 // The game's Esc-menu "Hide HUD" toggle (0.2.0-dev.33.43, docs/re/game-ui.md "The Esc-menu Hide HUD toggle"): optional;
 // without these three constants Kiln behaves as before and logs once.
 void resolve_hide_hud_layout() {
@@ -952,7 +849,7 @@ bool game_install() {
                             "Kiln.Ui reports factory screens without their station");
     }
     resolve_hide_hud_layout();
-    resolve_ui_watch_layout();
+    g_ui_tables_on = feat("qualified/ui.watch_widgets") && watch::ui_tables_layout(&cst, &g_ui_tables);
     L.language = feat("ui.language") && cst("ui/data.loca_pool", &L.data_loca) && cst("content/loca.language", &L.loca_language);
     L.main_menu = feat("ui.main_menu") && gf::ui::mainMenuEntry::is_resolved(gf_api) &&
                   sym("ui/MainMenuSettingsA", &L.main_ret_a) && sym("ui/MainMenuSettingsB", &L.main_ret_b);

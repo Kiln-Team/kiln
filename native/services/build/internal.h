@@ -231,10 +231,11 @@ void transient_before_save();       // the game builds its save-region list: com
 // Commits one 8x8x8 block (cells x fastest) through the engine's store commit; false when the writer faulted.
 bool vox_commit_block(const VoxelWorld& v, const int32_t borg[3], KilnVoxel* cells);
 
-// ---- read-only watch limits (watch_limits.cpp: row 75 animation.graph.bytes, row 89 water.display.messages) ----
+// ---- how full the game's animation heaps and water message queue get (watch_limits.cpp; counted, never changed) ----
 void watch_limits_install() noexcept;
 void watch_limits_server_pre() noexcept;
-void watch_limits_note_water_queue_dropped() noexcept;
+void watch_limits_water_refused() noexcept;  // the game's log said its queue of water messages refused one
+
 // ---- self-test (selftest.cpp; labs: <kiln>/data/kiln.build/selftest) ----
 void selftest_init();
 void selftest_pre(uint64_t step);

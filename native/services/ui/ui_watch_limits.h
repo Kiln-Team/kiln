@@ -1,198 +1,74 @@
 // SPDX-License-Identifier: MIT
-// gate: exempt kiln record (portable read-only watch state for LIMITS.md row 131 ui.widgets.*; touches no game memory)
+// gate: exempt kiln record (reads through the caller's guarded copy, offsets from sigdb; writes no game memory)
+// How full the game's five fixed UI tables are (LIMITS.md row 131, docs/re/game-ui.md "The widget limit"). Nobody knows
+// their usual counts in a clean game yet, so only the two whose full table is known to lose clicks have a log line, and
+// only when they are full. `read(dst, address, bytes)` is a guarded copy; a failed or odd read is no count.
 #pragma once
-
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 
-#include "../../core/src/limits_internal.h"
+#include "../../core/src/limits_watch.h"
 
 namespace kui::watch {
 
-inline constexpr uint64_t kUiWatchIntervalMs = 1000ULL;
-inline constexpr size_t kWidgetMapCount = 5;
+inline constexpr size_t kUiTables = 5;
 
-inline uint64_t threshold_85(uint64_t cap) noexcept {
-    if (cap == 0) return 0;
-    const uint64_t fifteen = (cap / 100ULL) * 15ULL + ((cap % 100ULL) * 15ULL) / 100ULL;
-    return cap - fifteen;
+struct UiTableNames {
+    const char* key;      // ui.widgets.*
+    const char* offset;   // sigdb: from the UiContext, the last one from its styles object
+    const char* stock;    // sigdb: the game's own size
+};
+inline constexpr std::array<UiTableNames, kUiTables> kUiTableNames{{
+    {"ui.widgets.records", "ui/ctx.map_records", "ui/widgets.cap_records"},
+    {"ui.widgets.hit", "ui/ctx.map_hit", "ui/widgets.cap_hit"},
+    {"ui.widgets.press", "ui/ctx.map_press", "ui/widgets.cap_press"},
+    {"ui.widgets.layout", "ui/ctx.map_layout", "ui/widgets.cap_layout"},
+    {"ui.widgets.styles", "ui/styles.map", "ui/widgets.cap_styles"},
+}};
+
+struct UiTablesLayout {
+    int64_t frame_arg = 0;  // from the game's UI system to what the frame's callback gets
+    int64_t context = 0;    // UI system: its UiContext
+    int64_t styles = 0;     // UiContext: its styles object
+    int64_t max = 0;        // table: the entries it takes
+    int64_t count = 0;      // table: the entries in it
+    std::array<int64_t, kUiTables> table{};
+    std::array<int64_t, kUiTables> stock{};
+};
+
+// False on a build without them; then nothing is ever read.
+template <typename Constant>
+bool ui_tables_layout(Constant&& constant, UiTablesLayout* out) {
+    UiTablesLayout l;
+    bool ok = constant("ui/sys.frame_arg", &l.frame_arg) && constant("ui/sys.context", &l.context) &&
+              constant("ui/ctx.styles_obj", &l.styles) && constant("ui/hmap.max", &l.max) && constant("ui/hmap.count", &l.count);
+    for (size_t i = 0; ok && i < kUiTables; ++i)
+        ok = constant(kUiTableNames[i].offset, &l.table[i]) && constant(kUiTableNames[i].stock, &l.stock[i]) && l.stock[i] > 0;
+    if (ok) *out = l;
+    return ok;
 }
 
-inline constexpr const char* kWidgetKeys[kWidgetMapCount] = {
-    "ui.widgets.records",
-    "ui.widgets.hit",
-    "ui.widgets.press",
-    "ui.widgets.layout",
-    "ui.widgets.styles",
-};
-
-inline constexpr const char* kWidgetLabels[kWidgetMapCount] = {
-    "records",
-    "hit",
-    "press",
-    "layout",
-    "styles",
-};
-
-struct CountSample {
-    bool valid = false;
-    uint32_t count = 0;
-    uint32_t capacity = 0;
-};
-
-// Validates a UI fixed HashMap {max_entries at +0x50, count at +0x54} read.
-inline CountSample validate_widget_map(uint32_t max_entries, uint32_t count, uint32_t expected_stock) noexcept {
-    if (expected_stock == 0 || max_entries < expected_stock || max_entries > 65536u || count > max_entries) {
-        return {};
+// One count per table; capacity 0 where a table did not read as its own.
+template <typename Read>
+std::array<kiln::limits::WatchSample, kUiTables> read_ui_tables(Read&& read, uintptr_t frame_arg, const UiTablesLayout& l) {
+    std::array<kiln::limits::WatchSample, kUiTables> out{};
+    uintptr_t context = 0, styles = 0;
+    if (!read(&context, frame_arg - static_cast<uintptr_t>(l.frame_arg) + static_cast<uintptr_t>(l.context), sizeof context) ||
+        !context)
+        return out;
+    if (!read(&styles, context + static_cast<uintptr_t>(l.styles), sizeof styles)) styles = 0;
+    for (size_t i = 0; i < kUiTables; ++i) {
+        const uintptr_t object = i + 1 == kUiTables ? styles : context;
+        const uintptr_t table = object + static_cast<uintptr_t>(l.table[i]);
+        uint32_t max = 0, count = 0;
+        if (!object || !read(&max, table + static_cast<uintptr_t>(l.max), sizeof max) ||
+            !read(&count, table + static_cast<uintptr_t>(l.count), sizeof count) || max != l.stock[i] || count > max)
+            continue;
+        out[i].capacity = max;
+        out[i].used = count;
     }
-    return {true, count, max_entries};
+    return out;
 }
-
-struct WatchEntryAction {
-    const char* key = nullptr;
-    const char* label = nullptr;
-    bool need_end_prev = false;
-    uint32_t prev_generation = 0;
-    bool should_observe = false;
-    bool warn_high = false;
-    bool warn_full = false;
-    uint32_t generation = 0;
-    uint32_t stock = 0;
-    uint32_t capacity = 0;
-    uint32_t last = 0;
-    uint32_t peak = 0;
-};
-
-struct UiWatchBatch {
-    std::array<WatchEntryAction, kWidgetMapCount> widgets{};
-};
-
-// UI-thread-only state tracking all 5 ui.widgets.* fixed maps with monotonic generations,
-// ~1 Hz sampling throttle, and once-per-world-and-level 85% / full warnings.
-class UiWatchState {
-    struct Slot {
-        uint32_t peak = 0;
-        uint32_t reported_peak = 0;
-        uint32_t reported_cap = 0;
-        bool observed_in_gen = false;
-        bool warned_high = false;
-        bool warned_full = false;
-
-        void reset() noexcept {
-            peak = 0;
-            reported_peak = 0;
-            reported_cap = 0;
-            observed_in_gen = false;
-            warned_high = false;
-            warned_full = false;
-        }
-    };
-
-    uint64_t last_sample_ms_ = 0;
-    bool have_sample_ms_ = false;
-    uint32_t widgets_epoch_ = 1;
-    uint32_t last_client_session_ = 0;
-    bool last_in_world_ = false;
-    std::array<Slot, kWidgetMapCount> widget_slots_{};
-
-    static void apply_sample(Slot& slot, const char* key, const char* label, uint32_t epoch, uint32_t stock,
-                             const CountSample& s, WatchEntryAction& out) noexcept {
-        out.key = key;
-        out.label = label;
-        if (!s.valid) return;
-        if (s.count > slot.peak) slot.peak = s.count;
-
-        const bool hit_full = slot.peak >= s.capacity;
-        const bool hit_high = slot.peak >= threshold_85(s.capacity);
-        if (hit_full && !slot.warned_full) {
-            slot.warned_full = true;
-            slot.warned_high = true;
-            out.warn_full = true;
-        } else if (hit_high && !slot.warned_high) {
-            slot.warned_high = true;
-            out.warn_high = true;
-        }
-
-        out.generation = epoch;
-        out.stock = stock;
-        out.capacity = s.capacity;
-        out.last = s.count;
-        out.peak = slot.peak;
-
-        const bool changed = !slot.observed_in_gen || slot.peak != slot.reported_peak ||
-                             s.capacity != slot.reported_cap;
-        if (changed || out.warn_high || out.warn_full) {
-            out.should_observe = true;
-            slot.observed_in_gen = true;
-            slot.reported_peak = slot.peak;
-            slot.reported_cap = s.capacity;
-        }
-    }
-
-public:
-    bool due_to_read(bool in_world, uint32_t client_session, uint64_t now_ms) const noexcept {
-        if (!have_sample_ms_) return true;
-        if (in_world != last_in_world_) return true;
-        if (in_world && client_session != last_client_session_) return true;
-        return now_ms >= last_sample_ms_ && (now_ms - last_sample_ms_) >= kUiWatchIntervalMs;
-    }
-
-    UiWatchBatch update(bool in_world, uint32_t client_session,
-                        const std::array<uint32_t, kWidgetMapCount>& widget_stocks,
-                        const std::array<CountSample, kWidgetMapCount>& widget_samples,
-                        uint64_t now_ms) noexcept {
-        UiWatchBatch batch{};
-
-        const bool new_world = in_world && client_session != 0 && client_session != last_client_session_;
-        if (new_world) {
-            const uint32_t prev_w = widgets_epoch_;
-            ++widgets_epoch_;
-            for (size_t i = 0; i < kWidgetMapCount; ++i) {
-                batch.widgets[i].key = kWidgetKeys[i];
-                batch.widgets[i].label = kWidgetLabels[i];
-                if (widget_slots_[i].observed_in_gen) {
-                    batch.widgets[i].need_end_prev = true;
-                    batch.widgets[i].prev_generation = prev_w;
-                }
-                widget_slots_[i].reset();
-            }
-            last_client_session_ = client_session;
-        }
-
-        last_in_world_ = in_world;
-        last_sample_ms_ = now_ms;
-        have_sample_ms_ = true;
-
-        for (size_t i = 0; i < kWidgetMapCount; ++i) {
-            apply_sample(widget_slots_[i], kWidgetKeys[i], kWidgetLabels[i], widgets_epoch_, widget_stocks[i],
-                         widget_samples[i], batch.widgets[i]);
-        }
-        return batch;
-    }
-
-    static KilnLimitScope instance_scope(uint32_t generation) noexcept {
-        return KilnLimitScope{KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, generation, 0u};
-    }
-
-    static KilnLimitObserve build_observe(KilnOwner owner, const WatchEntryAction& act) noexcept {
-        KilnLimitObserve obs{};
-        obs.size = sizeof obs;
-        obs.flags = KILN_LIMIT_OBSERVE_PEAK_ONLY;
-        obs.owner = owner;
-        obs.key = KilnStr{act.key, act.key ? std::strlen(act.key) : 0u};
-        obs.scope = instance_scope(act.generation);
-        obs.readiness = KILN_CAPACITY_NOT_READY;
-        obs.stock_capacity = act.stock;
-        obs.effective_capacity = act.capacity;
-        obs.game_used = std::min(act.last, act.capacity);
-        obs.peak_used = act.peak;
-        static constexpr char kPhase[] = "watch";
-        obs.phase = KilnStr{kPhase, sizeof(kPhase) - 1};
-        return obs;
-    }
-};
 
 }  // namespace kui::watch

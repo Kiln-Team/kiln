@@ -36,12 +36,9 @@ StoreAttach store_growth_attach(void* alloc, void* owner, vstore_dyn::StoreKind 
 
 // The pinned slot of a grown heap (nullptr: not one, or it is closing). The pin keeps it alive until it goes.
 vstore_dyn::InstanceSlot* store_growth_pin(void* alloc, vstore_dyn::SlotPin& pin) noexcept;
-// Current live capacity and slot lookup for a walk (pin each with SlotPin::acquire on its alloc_ptr before reading it).
-size_t store_growth_capacity() noexcept;
-vstore_dyn::InstanceSlot* store_growth_slot(size_t index) noexcept;
-size_t store_growth_index(const vstore_dyn::InstanceSlot& st) noexcept;
-// Report the current tracked-store registry state to kiln.internal.limits ("world.store.instances").
-void store_growth_observe_now() noexcept;
+// Every slot, for a walk (pin each with SlotPin::acquire on its alloc_ptr before reading it).
+size_t store_growth_slots() noexcept;
+vstore_dyn::InstanceSlot& store_growth_slot(size_t index) noexcept;  // index < store_growth_slots()
 
 // The OS headroom guard's figures, at most max_age_ms old.
 vstore_dyn::OsMemBudget store_growth_os_budget(uint64_t max_age_ms) noexcept;

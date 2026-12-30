@@ -56,13 +56,11 @@ inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
 // A hosted game holds six tracked stores at once (server and client, Solid and Fog, plus since 0.2.0-dev.33.17 the
 // server's water heap and the host's own water display heap), and a world switch can hold the next world's six before
-// the last world's close frees theirs. Starts with 20 inline slots (zero heap allocation at stock) and grows in
-// non-moving chunks of 20 on demand up to 1,024 (row 243, world.store.instances).
-inline constexpr size_t kStockTrackedInstances = 20;
-inline constexpr size_t kTrackedInstancesChunk = 20;
-inline constexpr size_t kMaxTrackedInstances = 1024;
-inline constexpr size_t kMaxTrackedChunks =
-    (kMaxTrackedInstances + kTrackedInstancesChunk - 1u) / kTrackedInstancesChunk;
+// the last world's close frees theirs. The first 20 places are always there and a 21st store adds 20 more (SlotTable). A
+// store past the last place is left at its stock size. A lookup stops at its own slot (taken lowest first), so unused
+// slots cost the hot path nothing.
+inline constexpr size_t kTrackedInstancesStep = 20;
+inline constexpr size_t kMaxTrackedInstances = 1000;
 
 // Which grown heap an allocator is. Solid and Fog are the world state's two VoxelStores, told apart by their stock
 // terraformingSize (store_kind_for, stock_size). Water is the water simulation's own TLSF heap "WaterData_Server"
@@ -437,30 +435,21 @@ struct ExtraPoolNode {
     ExtraPoolNode* next = nullptr;
 };
 
-// Per-slot water telemetry and debug notes stored alongside InstanceSlot so growing the tracked-store registry never
-// relies on a parallel fixed-size array.
+// What water_store_dynamic.cpp's logs and debug channel need of a water heap, beside the engine's state. Reset when the
+// slot closes (water_store_closing), so a new world's start at zero.
 struct WaterSlotNotes {
-    std::atomic<void*> sim{nullptr};           // the last simulation the meter hook saw on this heap
-    std::atomic<bool> load_logged{false};      // the used/capacity line at load
-    std::atomic<bool> fallback_warned{false};  // the game served a call from its Fallback heap
-    std::atomic<uint32_t> game_answers{0};     // calls Kiln handed back to the game (could not grow)
-    std::atomic<float> last_game_ratio{0.f};   // what the game computed at the last meter call
-    std::atomic<float> last_kiln_ratio{0.f};   // what Kiln answered
-
-    uint32_t reset() noexcept {
-        sim.store(nullptr, std::memory_order_release);
-        load_logged.store(false, std::memory_order_relaxed);
-        fallback_warned.store(false, std::memory_order_relaxed);
-        last_game_ratio.store(0.f, std::memory_order_relaxed);
-        last_kiln_ratio.store(0.f, std::memory_order_relaxed);
-        return game_answers.exchange(0u, std::memory_order_acq_rel);
-    }
+    std::atomic<void*> sim{nullptr};          // the last simulation the meter hook saw on this heap
+    std::atomic<bool> load_logged{false};     // the used/capacity line at load
+    std::atomic<bool> fallback_warned{false}; // the game served a call from its Fallback heap
+    std::atomic<uint32_t> game_answers{0};    // calls Kiln handed back to the game (could not grow)
+    std::atomic<float> last_game_ratio{0.f};  // what the game computed at the last meter call
+    std::atomic<float> last_kiln_ratio{0.f};  // what Kiln answered
 };
 
 // Portable per-instance state + lock-ordered multi-pool TLSF operations.
 // Strict total lock order across the entire module: registry_mu -> slot.grow_mu -> [self + tlsf_spinlock].
 struct InstanceSlot {
-    size_t slot_index = 0;  // stable index inside TrackedSlotTable, written once before publication
+    size_t index = 0;  // its place in the SlotTable, set before the table shows it
     // High 32 bits identify a publication, low 31 count callers. Closing prevents new pins
     // before teardown waits for existing alloc/free/HUD/stats callbacks, including their fast paths.
     static constexpr uint64_t closed = 1ULL << 31;
@@ -504,7 +493,7 @@ struct InstanceSlot {
     std::atomic<uint64_t> extra_pool_bytes{0};
     std::atomic<bool> logged_vanilla_exceeded{false};
     uint64_t last_exhausted_log_ms = 0;
-    WaterSlotNotes water_notes{};
+    WaterSlotNotes water;
 
     ~InstanceSlot() noexcept {
         ExtraPoolNode* cur = extra_pools_head;
@@ -543,205 +532,68 @@ public:
     }
 };
 
-enum class TrackedAcquire : uint8_t {
-    Ready = 0,
-    AlreadyTracked = 1,
-    Full = 2,
-    OutOfMemory = 3,
-};
+// The registry's slots. Only grow() changes it, under the registry lock. A slot never moves and goes only with the
+// process, so readers need no lock and a pointer or pin taken before the table grew stays good. With 20 stores or fewer
+// nothing is allocated.
+class SlotTable {
+    using Chunk = std::array<InstanceSlot, kTrackedInstancesStep>;
+    static_assert(kMaxTrackedInstances % kTrackedInstancesStep == 0);
+    Chunk first_{};
+    std::array<Chunk*, kMaxTrackedInstances / kTrackedInstancesStep> chunks_{&first_};  // the ones below size_
+    std::atomic<size_t> size_{0};
 
-struct TrackedStats {
-    size_t active = 0;
-    size_t peak = 0;
-    size_t capacity = kStockTrackedInstances;
-};
-
-enum class TrackedWarn : uint8_t {
-    None = 0,
-    High85 = 1,
-    Full = 2,
-};
-
-// Overflow-free exact ceil(0.85 * cap) for warning thresholds across all watch lanes.
-inline uint64_t watch_85_threshold(uint64_t cap) noexcept {
-    if (cap == 0) return 0;
-    const uint64_t fifteen = (cap / 100ULL) * 15ULL + ((cap % 100ULL) * 15ULL) / 100ULL;
-    return cap - fifteen;
-}
-
-// Non-moving chunked registry of InstanceSlot: inline chunk 0 holds kStockTrackedInstances (20) with zero heap
-// allocation at stock; extra chunks of 20 allocate on demand under the caller's registry mutex up to
-// kMaxTrackedInstances (1,024). Existing InstanceSlot* pointers and SlotPins stay valid across growth.
-class TrackedSlotTable {
-    struct Chunk {
-        std::array<InstanceSlot, kTrackedInstancesChunk> slots{};
-    };
-
-    Chunk inline_chunk_{};
-    std::array<std::atomic<Chunk*>, kMaxTrackedChunks> chunks_{};
-    std::atomic<size_t> capacity_{kStockTrackedInstances};
-    std::atomic<size_t> active_{0};
-    std::atomic<size_t> peak_{0};
-    std::atomic<bool> warned_high_{false};
-    std::atomic<bool> warned_full_{false};
+    void show(Chunk* chunk, size_t at) noexcept {
+        for (size_t i = 0; i < chunk->size(); ++i) (*chunk)[i].index = at + i;
+        chunks_[at / kTrackedInstancesStep] = chunk;
+        size_.store(at + kTrackedInstancesStep, std::memory_order_release);
+    }
 
 public:
-    TrackedSlotTable() noexcept {
-        for (size_t i = 0; i < kTrackedInstancesChunk; ++i) {
-            inline_chunk_.slots[i].slot_index = i;
+    SlotTable() noexcept { show(&first_, 0); }
+    ~SlotTable() noexcept {
+        const size_t chunks = size_.exchange(kTrackedInstancesStep) / kTrackedInstancesStep;
+        for (size_t c = 1; c < chunks; ++c) delete chunks_[c];
+    }
+    SlotTable(const SlotTable&) = delete;
+    SlotTable& operator=(const SlotTable&) = delete;
+
+    size_t size() const noexcept { return size_.load(std::memory_order_acquire); }
+    InstanceSlot& operator[](size_t index) noexcept {  // index < size()
+        return (*chunks_[index / kTrackedInstancesStep])[index % kTrackedInstancesStep];
+    }
+
+    // Twenty more places; false at the last one or without memory for them.
+    bool grow() noexcept {
+        const size_t size = size_.load(std::memory_order_relaxed);
+        if (size == kMaxTrackedInstances) return false;
+        auto* chunk = new (std::nothrow) Chunk;
+        if (chunk) show(chunk, size);
+        return chunk != nullptr;
+    }
+
+    struct End {};
+    class Iterator {
+        Chunk* const* chunk_;
+        Chunk* const* end_;
+        InstanceSlot* slot_;
+
+    public:
+        Iterator(Chunk* const* chunks, size_t count) noexcept : chunk_(chunks), end_(chunks + count), slot_((*chunks)->data()) {}
+        InstanceSlot& operator*() const noexcept { return *slot_; }
+        Iterator& operator++() noexcept {
+            if (++slot_ == (*chunk_)->data() + kTrackedInstancesStep && ++chunk_ != end_) slot_ = (*chunk_)->data();
+            return *this;
         }
-        chunks_[0].store(&inline_chunk_, std::memory_order_relaxed);
-        for (size_t c = 1; c < kMaxTrackedChunks; ++c) {
-            chunks_[c].store(nullptr, std::memory_order_relaxed);
-        }
-    }
-    TrackedSlotTable(const TrackedSlotTable&) = delete;
-    TrackedSlotTable& operator=(const TrackedSlotTable&) = delete;
+        bool operator!=(End) const noexcept { return chunk_ != end_; }
+    };
+    Iterator begin() noexcept { return {chunks_.data(), size() / kTrackedInstancesStep}; }
+    End end() const noexcept { return {}; }
 
-    ~TrackedSlotTable() noexcept {
-        for (size_t c = 1; c < kMaxTrackedChunks; ++c) {
-            Chunk* ch = chunks_[c].exchange(nullptr, std::memory_order_acq_rel);
-            delete ch;
-        }
-    }
-
-    size_t capacity() const noexcept { return capacity_.load(std::memory_order_acquire); }
-
-    TrackedStats snapshot() const noexcept {
-        return {active_.load(std::memory_order_acquire), peak_.load(std::memory_order_acquire),
-                capacity_.load(std::memory_order_acquire)};
-    }
-
-    InstanceSlot* slot_at(size_t index) noexcept {
-        const size_t cap = capacity_.load(std::memory_order_acquire);
-        if (index >= cap) return nullptr;
-        const size_t chunk_idx = index / kTrackedInstancesChunk;
-        if (chunk_idx >= kMaxTrackedChunks) return nullptr;
-        Chunk* ch = (chunk_idx == 0) ? &inline_chunk_ : chunks_[chunk_idx].load(std::memory_order_acquire);
-        return ch ? &ch->slots[index % kTrackedInstancesChunk] : nullptr;
-    }
-
-    const InstanceSlot* slot_at(size_t index) const noexcept {
-        const size_t cap = capacity_.load(std::memory_order_acquire);
-        if (index >= cap) return nullptr;
-        const size_t chunk_idx = index / kTrackedInstancesChunk;
-        if (chunk_idx >= kMaxTrackedChunks) return nullptr;
-        const Chunk* ch = (chunk_idx == 0) ? &inline_chunk_ : chunks_[chunk_idx].load(std::memory_order_acquire);
-        return ch ? &ch->slots[index % kTrackedInstancesChunk] : nullptr;
-    }
-
-    // Lock-free pin for alloc/free/HUD fast paths.
-    InstanceSlot* pin(void* alloc, SlotPin& pin_out) noexcept {
-        if (!alloc) return nullptr;
-        const size_t cap = capacity_.load(std::memory_order_acquire);
-        for (size_t i = 0; i < cap; ) {
-            const size_t chunk_idx = i / kTrackedInstancesChunk;
-            Chunk* ch = (chunk_idx == 0) ? &inline_chunk_ : chunks_[chunk_idx].load(std::memory_order_acquire);
-            if (!ch) break;
-            const size_t end = std::min<size_t>(kTrackedInstancesChunk, cap - i);
-            for (size_t j = 0; j < end; ++j) {
-                if (pin_out.acquire(ch->slots[j], alloc)) return &ch->slots[j];
-            }
-            i += end;
-        }
+    // The open slot of this allocator, by address alone.
+    InstanceSlot* find(const void* alloc) noexcept {
+        for (InstanceSlot& slot : *this)
+            if (slot.alloc_ptr.load(std::memory_order_acquire) == alloc) return &slot;
         return nullptr;
-    }
-
-    // Lock-free fast filter for TlsfAllocator::destroy (scans only live capacity: 20 at stock).
-    bool contains_fast(const void* alloc) const noexcept {
-        if (!alloc) return false;
-        const size_t cap = capacity_.load(std::memory_order_acquire);
-        for (size_t i = 0; i < cap; ) {
-            const size_t chunk_idx = i / kTrackedInstancesChunk;
-            const Chunk* ch = (chunk_idx == 0) ? &inline_chunk_ : chunks_[chunk_idx].load(std::memory_order_acquire);
-            if (!ch) break;
-            const size_t end = std::min<size_t>(kTrackedInstancesChunk, cap - i);
-            for (size_t j = 0; j < end; ++j) {
-                if (ch->slots[j].alloc_ptr.load(std::memory_order_acquire) == alloc) return true;
-            }
-            i += end;
-        }
-        return false;
-    }
-
-    // Caller holds the registry mutex.
-    InstanceSlot* find_locked(const void* alloc) noexcept {
-        if (!alloc) return nullptr;
-        const size_t cap = capacity_.load(std::memory_order_relaxed);
-        for (size_t i = 0; i < cap; ++i) {
-            InstanceSlot* s = slot_at(i);
-            if (s && s->alloc_ptr.load(std::memory_order_acquire) == alloc) return s;
-        }
-        return nullptr;
-    }
-
-    // Caller holds the registry mutex. Reuses the lowest free slot; grows in chunks of 20 up to kMaxTrackedInstances.
-    TrackedAcquire acquire_slot_locked(const void* alloc, InstanceSlot** out_slot, bool* grew = nullptr,
-                                       size_t* old_cap = nullptr, size_t* new_cap = nullptr) noexcept {
-        if (out_slot) *out_slot = nullptr;
-        if (grew) *grew = false;
-        const size_t cap = capacity_.load(std::memory_order_relaxed);
-        if (old_cap) *old_cap = cap;
-        if (new_cap) *new_cap = cap;
-
-        InstanceSlot* first_free = nullptr;
-        for (size_t i = 0; i < cap; ++i) {
-            InstanceSlot* s = slot_at(i);
-            if (!s) break;
-            void* cur = s->alloc_ptr.load(std::memory_order_relaxed);
-            if (cur == alloc) return TrackedAcquire::AlreadyTracked;
-            if (!first_free && cur == nullptr) first_free = s;
-        }
-        if (first_free) {
-            if (out_slot) *out_slot = first_free;
-            return TrackedAcquire::Ready;
-        }
-        if (cap >= kMaxTrackedInstances) return TrackedAcquire::Full;
-
-        const size_t next_chunk = cap / kTrackedInstancesChunk;
-        if (next_chunk == 0 || next_chunk >= kMaxTrackedChunks) return TrackedAcquire::Full;
-        auto* ch = new (std::nothrow) Chunk{};
-        if (!ch) return TrackedAcquire::OutOfMemory;
-        for (size_t j = 0; j < kTrackedInstancesChunk; ++j) {
-            ch->slots[j].slot_index = next_chunk * kTrackedInstancesChunk + j;
-        }
-        const size_t grown_cap = std::min<size_t>(kMaxTrackedInstances, (next_chunk + 1u) * kTrackedInstancesChunk);
-        chunks_[next_chunk].store(ch, std::memory_order_release);
-        capacity_.store(grown_cap, std::memory_order_release);
-        if (grew) *grew = true;
-        if (new_cap) *new_cap = grown_cap;
-        if (out_slot) *out_slot = &ch->slots[0];
-        return TrackedAcquire::Ready;
-    }
-
-    // Caller holds the registry mutex. Called once a slot's vtable override is live.
-    TrackedStats note_attached_locked() noexcept {
-        const size_t n = active_.fetch_add(1u, std::memory_order_acq_rel) + 1u;
-        size_t p = peak_.load(std::memory_order_relaxed);
-        while (n > p && !peak_.compare_exchange_weak(p, n, std::memory_order_acq_rel, std::memory_order_relaxed)) {
-        }
-        return {n, std::max(p, n), capacity_.load(std::memory_order_relaxed)};
-    }
-
-    // Caller holds the registry mutex. Called when a live slot is released on destroy.
-    TrackedStats note_released_locked() noexcept {
-        const size_t prev = active_.load(std::memory_order_relaxed);
-        const size_t next = prev > 0 ? (prev - 1u) : 0u;
-        active_.store(next, std::memory_order_release);
-        return {next, peak_.load(std::memory_order_relaxed), capacity_.load(std::memory_order_relaxed)};
-    }
-
-    // Decides whether to emit the one-time-per-process 85% or full warning for a snapshot.
-    TrackedWarn check_warn(const TrackedStats& s, bool hit_full) noexcept {
-        if (hit_full || s.active >= kMaxTrackedInstances) {
-            if (!warned_full_.exchange(true, std::memory_order_acq_rel)) return TrackedWarn::Full;
-            return TrackedWarn::None;
-        }
-        if (s.active >= watch_85_threshold(kMaxTrackedInstances) &&
-            !warned_high_.exchange(true, std::memory_order_acq_rel)) {
-            return TrackedWarn::High85;
-        }
-        return TrackedWarn::None;
     }
 };
 

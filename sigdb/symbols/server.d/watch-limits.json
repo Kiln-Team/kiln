@@ -1,7 +1,7 @@
 {
   "format": 1,
   "side": "server",
-  "comment": "Read-only watch counters for limits that Kiln reports without enlarging (LIMITS.md rows 125 and 75; since 0.2.0-dev.33.46). Row 125 (knowledge.triggers) reuses quests/KnowledgeApplyQueue and quests/queue.{count,capacity} from server.d/quests.json. Row 75 (animation.graph.bytes) verifies AnimationSystem +0 -> TlsfAllocator* (build/anim_sys.alloc = 0) and AnimationGraph_Server's 44 MiB stock capacity (0x2c00000), reading stats through server.d/build.json's TLSF offsets without writing game memory.",
+  "comment": "Read-only watch counters for limits that Kiln reports without enlarging (LIMITS.md rows 125 and 75; since 0.2.0-dev.33.45). Row 125 (knowledge.triggers) reuses quests/KnowledgeApplyQueue and quests/queue.{count,capacity} from server.d/quests.json. Row 75 (animation.graph.bytes) verifies AnimationSystem +0 -> TlsfAllocator* (build/anim_sys.alloc = 0) and AnimationGraph_Server's 44 MiB stock capacity (0x2c00000), reading stats through server.d/build.json's TLSF offsets without writing game memory.",
   "symbols": {
     "@build/AnimSystem.alloc": {
       "comment": "AnimatedBodiesCreate loads the world's AnimationGraph TlsfAllocator* from [AnimationSystem + 0] (mov rdx, [rdi]; mov [rbx], rdx). Identical bytes across all 6 dedicated servers and 7 clients.",

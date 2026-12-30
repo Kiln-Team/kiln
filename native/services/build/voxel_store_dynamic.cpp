@@ -21,7 +21,6 @@
 
 #include <atomic>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -30,7 +29,7 @@
 #include <string_view>
 #include <utility>
 
-#include "../../core/src/limits_internal.h"
+#include "../../core/src/limits_watch.h"
 #include "game_functions/build.g.h"
 #include "internal.h"
 #include "nlohmann/json.hpp"
@@ -53,66 +52,10 @@ std::atomic<int> g_shared{0};       // store_growth_install: 0 not yet, 1 on, -1
 const char* g_shared_why = nullptr; // why it is off (plugin main only)
 
 std::mutex g_reg_mu;
-TrackedSlotTable g_slots{};
+SlotTable g_slots;
+size_t g_most_open = 0;  // g_reg_mu: the most stores open at once
 std::atomic<void*> g_orig_vtable_ptr{nullptr};
 TlsfVtable g_dyn_vtable{};
-
-void observe_tracked_stores(const TrackedStats& stats, bool refused = false,
-                            uint32_t refusal_code = KILN_LIMIT_REFUSAL_NONE,
-                            const char* refusal_reason = nullptr) noexcept {
-    if (!g_api || !g_api->service || !g_owner) return;
-    const auto* lim = static_cast<const KilnLimitsInternalApi*>(
-        g_api->service(kstr(KILN_LIMITS_INTERNAL_SERVICE), KILN_LIMITS_INTERNAL_VERSION));
-    if (!lim || lim->header.size < sizeof(KilnLimitsInternalApi) || !lim->observe) return;
-
-    char phase[32];
-    const int pn = std::snprintf(phase, sizeof phase, "peak %zu", stats.peak);
-    const KilnStr phase_str = (pn > 0 && static_cast<size_t>(pn) < sizeof phase)
-                                  ? KilnStr{phase, static_cast<size_t>(pn)}
-                                  : KilnStr{nullptr, 0};
-
-    KilnLimitObserve obs{};
-    obs.size = sizeof obs;
-    obs.flags = (stats.capacity > kStockTrackedInstances ? KILN_LIMIT_OBSERVE_EXPANDED : KILN_LIMIT_OBSERVE_NONE) |
-                (refused ? KILN_LIMIT_OBSERVE_REFUSAL : KILN_LIMIT_OBSERVE_NONE);
-    obs.owner = g_owner;
-    obs.key = kstr("world.store.instances");
-    obs.scope = KilnLimitScope{KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0u, 0u};
-    obs.readiness = KILN_CAPACITY_VALID;
-    obs.refusal_code = refused ? refusal_code : KILN_LIMIT_REFUSAL_NONE;
-    obs.stock_capacity = kStockTrackedInstances;
-    obs.effective_capacity = stats.capacity;
-    obs.game_used = 0;
-    obs.kiln_used = stats.active;
-    obs.peak_used = stats.peak;
-    obs.requested_add = refused ? 1u : 0u;
-    obs.phase = phase_str;
-    if (refused && refusal_reason) obs.reason = kstr(refusal_reason);
-    (void)lim->observe(&obs, nullptr);
-}
-
-void maybe_warn_tracked_stores(const TrackedStats& stats, bool hit_full, bool oom) noexcept {
-    switch (g_slots.check_warn(stats, hit_full)) {
-        case TrackedWarn::None:
-            return;
-        case TrackedWarn::High85:
-            KB_W("tracked stores: %zu of %zu slots are in use (85%%); if all %zu fill, newly loaded terrain or water "
-                 "stores will stay at the game's fixed size instead of growing",
-                 stats.active, kMaxTrackedInstances, kMaxTrackedInstances);
-            return;
-        case TrackedWarn::Full:
-            if (oom && stats.capacity < kMaxTrackedInstances) {
-                KB_W("tracked stores: could not grow past %zu slots (%zu in use); newly loaded terrain or water stores "
-                     "will stay at the game's fixed size instead of growing",
-                     stats.capacity, stats.active);
-            } else {
-                KB_W("tracked stores: all %zu slots are in use; newly loaded terrain or water stores will stay at the "
-                     "game's fixed size instead of growing",
-                     kMaxTrackedInstances);
-            }
-            return;
-    }
-}
 
 // Cached OS memory budget (refreshed on demand for HUD / stats, queried live on actual pool expansion).
 std::mutex g_os_cache_mu;
@@ -154,7 +97,13 @@ void yield_win_thread() noexcept { SwitchToThread(); }
 using WinOps = StoreOps;
 
 // Only a pinned slot may be dereferenced outside the registry lock.
-InstanceSlot* pin_slot(void* alloc, SlotPin& pin) noexcept { return g_slots.pin(alloc, pin); }
+InstanceSlot* pin_slot(void* alloc, SlotPin& pin) noexcept {
+    if (!alloc) return nullptr;
+    for (auto& slot : g_slots) {
+        if (pin.acquire(slot, alloc)) return &slot;
+    }
+    return nullptr;
+}
 
 bool read_store_counters(const void* store, uint32_t& chunks_out, uint32_t& pending_mips_out) noexcept {
     chunks_out = 0;
@@ -345,10 +294,39 @@ void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(void* self, void* ptr, uint8_t tag) {
     dynamic_free_impl(*st, self, ptr, tag, g_off, ops);
 }
 
+// How many heaps Kiln grows now, in the limits report (LIMITS.md row 243). Not under the registry lock.
+void report_open_stores(bool refused = false) noexcept {
+    const KilnLimitsInternalApi* limits = kiln::limits::watch_api(g_api);
+    if (!limits) return;
+    KilnLimitObserve o{};
+    {
+        std::lock_guard<std::mutex> reg_lock(g_reg_mu);
+        size_t open = 0;
+        for (auto& slot : g_slots) open += slot.alloc_ptr.load(std::memory_order_relaxed) != nullptr;
+        g_most_open = std::max(g_most_open, open);
+        o.effective_capacity = g_slots.size();
+        o.kiln_used = open;
+        o.peak_used = g_most_open;
+    }
+    o.size = sizeof o;
+    o.owner = g_owner;
+    o.key = kstr("world.store.instances");
+    o.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    o.readiness = KILN_CAPACITY_VALID;
+    o.stock_capacity = kTrackedInstancesStep;
+    if (refused) {
+        o.flags = KILN_LIMIT_OBSERVE_REFUSAL;
+        o.refusal_code = KILN_LIMIT_REFUSAL_EXCEEDS_MAX;
+        o.requested_add = 1;
+        o.reason = kstr("no place for another store");
+    }
+    (void)limits->observe(&o, nullptr);
+}
+
 // The registry half of every grown heap's attach (store_growth_attach): verify the TlsfAllocator, take a slot, give it
 // the dispatch vtable. Needs the destroy hooks in place (store_growth_install) before the first.
-StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
-                         uint64_t* primary_out) noexcept {
+StoreAttach attach_slot(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                        uint64_t* primary_out) noexcept {
     const auto* abytes = static_cast<const uint8_t*>(alloc);
     void* primary_ptr = nullptr;
     uint64_t primary_size = 0;
@@ -367,82 +345,69 @@ StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide sid
     if (primary_out) *primary_out = primary_size;
     if (!seh_copy(&vt, orig_vt_ptr, sizeof(vt)) || !verify_five_slot_vtable(vt)) return StoreAttach::BadVtable;
 
-    bool grew = false;
-    size_t old_cap = 0, new_cap = 0;
-    TrackedStats stats{};
-    bool oom = false;
-    StoreAttach result = StoreAttach::Attached;
-    {
-        std::lock_guard<std::mutex> reg_lock(g_reg_mu);
-        void* original = g_orig_vtable_ptr.load(std::memory_order_relaxed);
-        if (original != nullptr && original != orig_vt_ptr) return StoreAttach::VtableMismatch;
+    std::lock_guard<std::mutex> reg_lock(g_reg_mu);
+    void* original = g_orig_vtable_ptr.load(std::memory_order_relaxed);
+    if (original != nullptr && original != orig_vt_ptr) return StoreAttach::VtableMismatch;
 
-        InstanceSlot* free_slot = nullptr;
-        const TrackedAcquire acq = g_slots.acquire_slot_locked(alloc, &free_slot, &grew, &old_cap, &new_cap);
-        if (acq == TrackedAcquire::AlreadyTracked) return StoreAttach::Tracked;
-        if (acq == TrackedAcquire::Full || acq == TrackedAcquire::OutOfMemory) {
-            oom = (acq == TrackedAcquire::OutOfMemory);
-            stats = g_slots.snapshot();
-            result = StoreAttach::Full;
-        } else {
-            if (original == nullptr) {
-                g_dyn_vtable = vt;
-                g_dyn_vtable.alloc = &kiln_dyn_tlsf_alloc;
-                g_dyn_vtable.free = &kiln_dyn_tlsf_free;
-                g_orig_vtable_ptr.store(orig_vt_ptr, std::memory_order_release);
-            }
+    // Already tracked?
+    for (auto& slot : g_slots) {
+        if (slot.alloc_ptr.load(std::memory_order_relaxed) == alloc) return StoreAttach::Tracked;
+    }
 
-            {
-                std::lock_guard<std::mutex> grow_lock(free_slot->grow_mu);
-                free_slot->store_ptr.store(owner, std::memory_order_relaxed);
-                free_slot->orig_vt = vt;
-                free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
-                free_slot->primary_size = primary_size;
-                free_slot->side.store(side, std::memory_order_relaxed);
-                free_slot->kind = kind;
-                free_slot->next_step = kMinStepBytes;
-                free_slot->extra_pools_head = nullptr;
-                free_slot->extra_pools_len = 0;
-                free_slot->extra_pool_count.store(0u, std::memory_order_relaxed);
-                free_slot->extra_pool_bytes.store(0ULL, std::memory_order_relaxed);
-                free_slot->logged_vanilla_exceeded.store(false, std::memory_order_relaxed);
-                free_slot->last_exhausted_log_ms = 0;
-                (void)free_slot->water_notes.reset();
-            }
-
-            free_slot->publish(alloc);
-
-            void* dyn_vt_ptr = static_cast<void*>(&g_dyn_vtable);
-            if (!seh_copy(alloc, &dyn_vt_ptr, sizeof(dyn_vt_ptr))) {
-                free_slot->close_and_drain(yield_win_thread);
-                free_slot->alloc_ptr.store(nullptr, std::memory_order_release);
-                free_slot->store_ptr.store(nullptr, std::memory_order_release);
-                stats = g_slots.snapshot();
-                result = StoreAttach::WriteFailed;
-            } else {
-                stats = g_slots.note_attached_locked();
-            }
+    InstanceSlot* free_slot = nullptr;
+    for (auto& slot : g_slots) {
+        if (slot.alloc_ptr.load(std::memory_order_relaxed) == nullptr) {
+            free_slot = &slot;
+            break;
         }
     }
+    if (!free_slot) {
+        const size_t next = g_slots.size();
+        if (!g_slots.grow()) return StoreAttach::Full;
+        free_slot = &g_slots[next];
+    }
 
-    if (grew) {
-        KB_I("tracked stores: grew dynamic store registry from %zu to %zu slots (max %zu)", old_cap, new_cap,
-             kMaxTrackedInstances);
+    if (original == nullptr) {
+        g_dyn_vtable = vt;
+        g_dyn_vtable.alloc = &kiln_dyn_tlsf_alloc;
+        g_dyn_vtable.free = &kiln_dyn_tlsf_free;
+        g_orig_vtable_ptr.store(orig_vt_ptr, std::memory_order_release);
     }
-    if (result == StoreAttach::Full) {
-        maybe_warn_tracked_stores(stats, true, oom);
-        observe_tracked_stores(stats, true, oom ? KILN_LIMIT_REFUSAL_BACKING_FAILED : KILN_LIMIT_REFUSAL_EXCEEDS_MAX,
-                               oom ? "could not allocate another tracked-store chunk"
-                                   : "tracked-store registry reached maximum capacity (1,024)");
-        return StoreAttach::Full;
+
+    {
+        std::lock_guard<std::mutex> grow_lock(free_slot->grow_mu);
+        free_slot->store_ptr.store(owner, std::memory_order_relaxed);
+        free_slot->orig_vt = vt;
+        free_slot->primary_base = reinterpret_cast<uintptr_t>(primary_ptr);
+        free_slot->primary_size = primary_size;
+        free_slot->side.store(side, std::memory_order_relaxed);
+        free_slot->kind = kind;
+        free_slot->next_step = kMinStepBytes;
+        free_slot->extra_pools_head = nullptr;
+        free_slot->extra_pools_len = 0;
+        free_slot->extra_pool_count.store(0u, std::memory_order_relaxed);
+        free_slot->extra_pool_bytes.store(0ULL, std::memory_order_relaxed);
+        free_slot->logged_vanilla_exceeded.store(false, std::memory_order_relaxed);
+        free_slot->last_exhausted_log_ms = 0;
     }
-    if (result == StoreAttach::WriteFailed) {
-        if (grew) observe_tracked_stores(stats);
+
+    free_slot->publish(alloc);
+
+    void* dyn_vt_ptr = static_cast<void*>(&g_dyn_vtable);
+    if (!seh_copy(alloc, &dyn_vt_ptr, sizeof(dyn_vt_ptr))) {
+        free_slot->close_and_drain(yield_win_thread);
+        free_slot->alloc_ptr.store(nullptr, std::memory_order_release);
+        free_slot->store_ptr.store(nullptr, std::memory_order_release);
         return StoreAttach::WriteFailed;
     }
-    maybe_warn_tracked_stores(stats, false, false);
-    observe_tracked_stores(stats);
     return StoreAttach::Attached;
+}
+
+StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                         uint64_t* primary_out) noexcept {
+    const StoreAttach result = attach_slot(alloc, owner, kind, side, expected_primary, primary_out);
+    if (result == StoreAttach::Attached || result == StoreAttach::Full) report_open_stores(result == StoreAttach::Full);
+    return result;
 }
 
 // ---- Hook 1: VoxelStore::create (After) ----
@@ -501,28 +466,28 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 // ---- Hook 2: TlsfAllocator::destroy (Before) ----
 void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
     if (!ev.self) return;
-    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only live capacity (20 at stock) pointer compares.
-    if (!g_slots.contains_fast(ev.self)) return;
+    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only one pointer compare per slot.
+    if (!g_slots.find(ev.self)) return;
 
     DestroyOutcome outcome{};
-    TrackedStats released_stats{};
     bool had_slot = false;
     uint32_t water_game_answers = 0;
     {
         std::lock_guard<std::mutex> reg_lock(g_reg_mu);
-        if (InstanceSlot* slot = g_slots.find_locked(ev.self)) {
-            WinOps ops{};
-            outcome = dynamic_destroy_impl(*slot, ev.self, g_off, ops);
-            if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(*slot);
-            slot->alloc_ptr.store(nullptr, std::memory_order_release);
-            slot->store_ptr.store(nullptr, std::memory_order_release);
-            released_stats = g_slots.note_released_locked();
-            had_slot = true;
+        for (auto& slot : g_slots) {
+            if (slot.alloc_ptr.load(std::memory_order_acquire) == ev.self) {
+                WinOps ops{};
+                outcome = dynamic_destroy_impl(slot, ev.self, g_off, ops);
+                if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(slot);
+                slot.alloc_ptr.store(nullptr, std::memory_order_release);
+                slot.store_ptr.store(nullptr, std::memory_order_release);
+                had_slot = true;
+                break;
+            }
         }
     }
 
-    if (had_slot) observe_tracked_stores(released_stats);
-
+    if (had_slot) report_open_stores();
     if (had_slot && outcome.kind == StoreKind::Water) {
         water_store_closed(outcome, water_game_answers);
     } else if (had_slot && outcome.kind == StoreKind::Fog) {
@@ -689,10 +654,8 @@ StoreAttach store_growth_attach(void* alloc, void* owner, StoreKind kind, StoreS
 }
 
 InstanceSlot* store_growth_pin(void* alloc, SlotPin& pin) noexcept { return pin_slot(alloc, pin); }
-size_t store_growth_capacity() noexcept { return g_slots.capacity(); }
-InstanceSlot* store_growth_slot(size_t index) noexcept { return g_slots.slot_at(index); }
-size_t store_growth_index(const InstanceSlot& st) noexcept { return st.slot_index; }
-void store_growth_observe_now() noexcept { observe_tracked_stores(g_slots.snapshot()); }
+size_t store_growth_slots() noexcept { return g_slots.size(); }
+InstanceSlot& store_growth_slot(size_t index) noexcept { return g_slots[index]; }
 OsMemBudget store_growth_os_budget(uint64_t max_age_ms) noexcept { return query_os_budget_cached(max_age_ms); }
 void store_growth_yield() noexcept { yield_win_thread(); }
 
@@ -830,10 +793,7 @@ KilnResult voxel_store_stats_snapshot(KilnBuildVoxelStoreStats* out) {
         return known_server_store;
     };
 
-    for (size_t i = 0, cap = g_slots.capacity(); i < cap; ++i) {
-        InstanceSlot* sp = g_slots.slot_at(i);
-        if (!sp) continue;
-        InstanceSlot& slot = *sp;
+    for (auto& slot : g_slots) {
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (!pin.acquire(slot, alloc)) continue;

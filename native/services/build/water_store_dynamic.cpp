@@ -98,7 +98,7 @@ KilnHandle g_tick = 0;
 void watch_step(uint64_t step);             // lab only (waterwatch), below
 bool watching() noexcept;
 
-WaterSlotNotes& notes_of(InstanceSlot& st) noexcept { return st.water_notes; }
+WaterSlotNotes& notes_of(InstanceSlot& st) noexcept { return st.water; }
 
 // A player's display heap (StoreSide::Client) rather than the world's (StoreSide::Server).
 bool is_display(const InstanceSlot& st) noexcept { return st.side.load(std::memory_order_acquire) == StoreSide::Client; }
@@ -114,10 +114,8 @@ const char* host_label() noexcept {
 // A display heap's game: "hosting" when this process also runs the world (its world heap is open here, or the session
 // says so; a hosted world makes its heap before its host's own game connects), else "joined".
 const char* display_label() noexcept {
-    for (size_t i = 0, cap = store_growth_capacity(); i < cap; ++i) {
-        InstanceSlot* sp = store_growth_slot(i);
-        if (!sp) continue;
-        InstanceSlot& slot = *sp;
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
+        InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (pin.acquire(slot, alloc) && slot.kind == StoreKind::Water &&
@@ -452,10 +450,8 @@ void KILN_CALL on_tick(const KilnTickInfo* tick, void*) {
     if (watching()) watch_step(tick->step);
     if (g_wcfg.cap_for_vanilla && (tick->step & 7) == 0) poll_vanilla_peers();
     if ((tick->step & 63) != 0) return;
-    for (size_t i = 0, cap = store_growth_capacity(); i < cap; ++i) {
-        InstanceSlot* sp = store_growth_slot(i);
-        if (!sp) continue;
-        InstanceSlot& slot = *sp;
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
+        InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water || is_display(slot)) continue;
@@ -532,13 +528,12 @@ bool resolve_water_offsets() noexcept {
 KilnHandle g_client_log = 0;
 
 void KILN_CALL on_game_log(int32_t, KilnStr text, void*) {
-    if (!text.ptr) return;
+    if (!text.ptr || (g_display_full_said.load(std::memory_order_relaxed) &&
+                      g_message_full_said.load(std::memory_order_relaxed) && g_queue_full_said.load(std::memory_order_relaxed)))
+        return;
     const ClientWaterFull what = client_water_full(std::string_view(text.ptr, text.len));
     if (what == ClientWaterFull::None) return;
-    if (what == ClientWaterFull::Queue) watch_limits_note_water_queue_dropped();
-    if (g_display_full_said.load(std::memory_order_relaxed) &&
-        g_message_full_said.load(std::memory_order_relaxed) && g_queue_full_said.load(std::memory_order_relaxed))
-        return;
+    if (what == ClientWaterFull::Queue) watch_limits_water_refused();
     say_display_note(display_full_note(what, g_display_growth.load(std::memory_order_acquire),
                                        g_display_reserve.load(std::memory_order_acquire)));
 }
@@ -559,7 +554,7 @@ struct HeapId {
     bool operator==(const HeapId&) const = default;
 };
 HeapId heap_id(const InstanceSlot& st, void* alloc) noexcept {
-    return {alloc, store_growth_index(st), st.lifetime.load(std::memory_order_acquire) / InstanceSlot::generation};
+    return {alloc, st.index, st.lifetime.load(std::memory_order_acquire) / InstanceSlot::generation};
 }
 
 struct Ballast {
@@ -574,10 +569,8 @@ Ballast g_ballast;  // tick thread only
 // refuse every later slot).
 InstanceSlot* pin_water(SlotPin& pin) noexcept {
     auto world_water = [](const InstanceSlot& slot) noexcept { return slot.kind == StoreKind::Water && !is_display(slot); };
-    for (size_t i = 0, cap = store_growth_capacity(); i < cap; ++i) {
-        InstanceSlot* sp = store_growth_slot(i);
-        if (!sp) continue;
-        InstanceSlot& slot = *sp;
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
+        InstanceSlot& slot = store_growth_slot(i);
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         bool water = false;
         {
@@ -641,10 +634,8 @@ void debug_store() {
              ? "none (dedicated)"
              : kGrowth[std::min<size_t>(static_cast<size_t>(g_display_growth.load()), 3)],
          g_display_reserve.load() ? ", reserve reached" : "");
-    for (size_t i = 0, cap = store_growth_capacity(); i < cap; ++i) {
-        InstanceSlot* sp = store_growth_slot(i);
-        if (!sp) continue;
-        InstanceSlot& slot = *sp;
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
+        InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water) continue;
@@ -801,7 +792,15 @@ void water_store_free(InstanceSlot& st, void* self, void* ptr, uint8_t tag) noex
     (void)water_free_impl(st, self, ptr, tag, off(), ops);
 }
 
-uint32_t water_store_closing(InstanceSlot& st) noexcept { return st.water_notes.reset(); }
+uint32_t water_store_closing(InstanceSlot& st) noexcept {
+    WaterSlotNotes& notes = st.water;
+    notes.sim.store(nullptr, std::memory_order_release);
+    notes.load_logged.store(false, std::memory_order_relaxed);
+    notes.fallback_warned.store(false, std::memory_order_relaxed);
+    notes.last_game_ratio.store(0.f, std::memory_order_relaxed);
+    notes.last_kiln_ratio.store(0.f, std::memory_order_relaxed);
+    return notes.game_answers.exchange(0u, std::memory_order_acq_rel);
+}
 
 void water_store_closed(const DestroyOutcome& out, uint32_t game_answers) noexcept {
     if (out.side == StoreSide::Client) {

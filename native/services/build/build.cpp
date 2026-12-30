@@ -10,7 +10,6 @@
 
 #include "internal.h"
 #include "prop_bounds.h"
-#include "store_growth.h"
 #include "game_functions/build.g.h"
 #include "game_functions/content.g.h"
 #include "services/kiln_caps.h"
@@ -785,7 +784,6 @@ void KILN_CALL on_ready(void*) {
     tasks_ready();
     block_ready();
     attach_world_state();
-    store_growth_observe_now();
     if (!g_spawn) KB_W("kiln.spawn is unavailable: voxel writes require core lifecycle and kiln.saves confirmed load state");
     if (!g_world) KB_W("kiln.world is unavailable: base protection and prop details are off");
     if (!g_zone_box) KB_W("kiln.gameplay's zone check is unavailable: KILN_BUILD_F_RESPECT_ZONES edits are refused");
@@ -829,7 +827,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     water_reset_install();  // kept water outside bases survives the game's 30-minute SceneChunk reset (0.2.0-dev.33.43)
     voxel_reset_install();  // kept terrain and blocks outside bases survive the 30-minute SceneChunk reset (0.2.0-dev.33.43)
     removed_props_install();  // mod-removed baked world props stay gone across the 30-minute SceneChunk reset (0.2.0-dev.33.43)
-    watch_limits_install();   // read-only watch counters for limits Kiln observes without enlarging (row 75)
+    watch_limits_install();   // counts how full the game's animation heaps and water message queue get (0.2.0-dev.33.45)
     if (api->subscribe_tick(owner, KILN_TICK_PRE, &on_pre, nullptr, &g_pre) != KILN_OK) return KILN_ERR_UNAVAILABLE;
     selftest_init();
     const KilnResult reg_rc = api->register_service(owner, KilnStr{KILN_BUILD_SERVICE, sizeof(KILN_BUILD_SERVICE) - 1}, &kTable);
