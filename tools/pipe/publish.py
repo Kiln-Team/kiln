@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -21,10 +22,12 @@ import known
 import release
 import report
 import runs as runs_
+import store as stores
 from formats import EXIT, PipeError
 from release import is_version  # noqa: F401  (pipe asks it here)
 
 HERE, CHECKS, READY, GO, UNDO = "pc-checks", "publish-checks", "publish-ready", "publish", "publish-undo"
+RELEASE_FOLDER_GB, RELEASE_CHECKS_GB, RELEASE_UPLOAD_GB = 3.5, 5.0, 1.0   # measured on a release: folder, closing checks, upload staging
 INPUTS = ("release", "image", "symbols", "relay")   # relay: what this machine signed (signed.jsonl), and the updater key's public half
 SCOPES = "kiln-build-publish-"      # the machine that publishes also builds: the names of its scopes say so
 AFTER_BUILD = re.compile(r"(docs|tools|pipeline|agent)/.*")   # what may change between the commit that was built and the one that is released
@@ -195,6 +198,104 @@ def worded(tree, version):
     return found
 
 
+def _existing_parent(path):
+    p = os.path.abspath(os.path.expanduser(path))
+    while not os.path.exists(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return p
+
+
+def disk_fault(pipe, p, *, has_release=False):
+    """One plain line when this server lacks the disk room a release needs (folder + closing checks + upload + reserve), else ''."""
+    entries = []
+    if not has_release and p.get("build.to"):
+        entries.append((p["build.to"], RELEASE_FOLDER_GB, f"{RELEASE_FOLDER_GB:g} GB folder"))
+    entries.append((pipe.places()[1], RELEASE_CHECKS_GB, f"{RELEASE_CHECKS_GB:g} GB closing checks"))
+    if p.get("state"):
+        entries.append((p["state"], RELEASE_UPLOAD_GB, f"{RELEASE_UPLOAD_GB:g} GB upload"))
+    by_dev = {}
+    for raw, gb, label in entries:
+        at = _existing_parent(raw)
+        dev = os.stat(at).st_dev
+        rec = by_dev.setdefault(dev, {"at": at, "gb": 0.0, "labels": []})
+        rec["gb"] += gb
+        rec["labels"].append(label)
+    for rec in by_dev.values():
+        at = rec["at"]
+        free = stores.free_bytes(at)
+        reserve = stores.least_free(at)
+        need = rec["gb"] * 1e9 + reserve
+        if free < need:
+            parts = " + ".join([*rec["labels"], f"{reserve / 1e9:.1f} GB reserve"])
+            return f"not enough disk room on {at}: {free / 1e9:.1f} GB free, release needs {need / 1e9:.1f} GB ({parts})"
+    return ""
+
+
+def _read_live_version(raw):
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    try:
+        v = json.loads(text).get("version", "")
+    except (ValueError, AttributeError):
+        return ""
+    return v if isinstance(v, str) else ""
+
+
+def channel_faults(tree, version, data, p, *, strict=True):
+    """Check live channel manifests on web and GitHub before building, so a channel that already names a newer build fails immediately.
+    Returns ([(file, text)], [unreachable notes]). Raises PipeError(..., 'INFRA') when strict=True and a host cannot be reached."""
+    channels = data.get("channels") or []
+    if not channels or data.get("test_keys"):
+        return [], []
+    signed_as = release.build_id(version)
+    want_order = release.order(signed_as)
+    live = {ch: [] for ch in channels}
+    errs = []
+    if p.get("host.name") and p.get("host.root"):
+        ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
+        for ch in channels:
+            path = shlex.quote(f"{p['host.root']}/updates/{ch}/latest.json")
+            r = subprocess.run(["ssh", *ssh_opts, p["host.name"], f"if test -f {path}; then cat {path}; fi"],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            if r.returncode != 0:
+                errs.append(f"web ({ch}): {(r.stderr or r.stdout).strip()[-160:] or f'ssh exit {r.returncode}'}")
+            else:
+                ver = _read_live_version(r.stdout)
+                if ver:
+                    live[ch].append(("web", ver))
+    if p.get("kiln.github"):
+        with tempfile.TemporaryDirectory(prefix="pipe-channels-") as d:
+            r = subprocess.run([sys.executable, "-I", f"{tree.repo}/tools/release/lib/publish_github.py", "save", p["kiln.github"], d, *channels],
+                               stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            if r.returncode != 0:
+                errs.append(f"GitHub: {(r.stderr or r.stdout).strip()[-160:] or f'exit {r.returncode}'}")
+            else:
+                for ch in channels:
+                    f = f"{d}/github-{ch}.json"
+                    if os.path.isfile(f):
+                        ver = _read_live_version(open(f, encoding="utf-8").read())
+                        if ver:
+                            live[ch].append(("GitHub", ver))
+    faults = []
+    for ch in channels:
+        newer = []
+        for host, ver in live[ch]:
+            if release.is_version(release.named(ver)) and release.order(ver) > want_order:
+                newer.append(f"{host} has {ver}")
+        if newer:
+            faults.append((release.data_path(version),
+                           f"channel {ch} already names a newer build ({', '.join(newer)}) than {version}: remove {ch!r} from channels in {release.data_path(version)}"))
+    if faults:
+        return faults, errs
+    if errs and strict:
+        raise PipeError(f"could not check live channels before building: {'; '.join(errs)}", "INFRA")
+    return [], errs
+
+
 def plan(pipe, a):
     version = release_of(a.target)
     if a.only or a.fresh or a.anew or a.ahead or a.post or a.json or a.machines > 1:
@@ -225,6 +326,16 @@ def plan(pipe, a):
         code = EXIT["FAIL"] if faults or words else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
+            low = disk_fault(pipe, p, has_release="release" in l.folders)
+            if low:
+                print(f"FAULT    disk: {low}")
+                code = EXIT["FAIL"]
+            bad_ch, ch_notes = channel_faults(l.tree, version, data, p, strict=False)
+            for path, text in bad_ch:
+                print(f"FAULT    {path}: {text}")
+                code = EXIT["FAIL"]
+            for note in ch_notes:
+                print(f"NOTE     could not check live channels: {note}")
             state = release.State(p["state"], version)
             held = state.hold(l.tree.repo)
             print(f"{held}: nothing leaves this machine until that is lifted" if held else "nothing holds it")
@@ -406,7 +517,14 @@ def build(pipe, version):
     p = release.private()
     at = f"{os.path.abspath(os.path.expanduser(p['build.to']))}/{version}"
     if not os.path.isdir(f"{at}/release"):
+        low = disk_fault(pipe, p, has_release=False)
+        if low:
+            raise PipeError(f"nothing is built yet: {low}", "INFRA")
         with pipe.Loaded([]) as l:
+            data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version) if release.data_path(version) in l.tree.files else {}
+            bad_ch, _ = channel_faults(l.tree, version, data, p, strict=True)
+            if bad_ch:
+                raise PipeError(f"nothing is built yet: {bad_ch[0][1]}", "FAIL")
             words = worded(l.tree, version)
         if words:
             raise PipeError(f"nothing is built yet: {len(words)} of the private lists' words would become public\n" + "".join(f"  {f}: {x}\n" for f, x in words) +
@@ -418,6 +536,10 @@ def build(pipe, version):
             return (r.returncode if r.returncode in EXIT.values() else EXIT["INFRA"]), []
         if not os.path.isdir(f"{at}/release"):
             raise PipeError(f"the build says it is done, and there is no {at}/release: build.to in the private file must be where it delivers", "INFRA")
+    else:
+        low = disk_fault(pipe, p, has_release=True)
+        if low:
+            raise PipeError(low, "INFRA")
     return 0, [f"{k}={at}/{k}" for k in INPUTS if os.path.isdir(f"{at}/{k}")]
 
 
@@ -500,6 +622,14 @@ def asks(pipe, l, target, steps):
     held = holds(l)(None)
     if held:
         raise PipeError(f"{held}: nothing was built", "STOPPED")
+    if os.environ.get(release.PRIVATE_ENV) and not l.release.get("test_keys") and not l.tree.dirty:
+        p = release.private()
+        low = disk_fault(pipe, p, has_release=False)
+        if low:
+            raise PipeError(f"nothing was built: {low}", "INFRA")
+        bad_ch, _ = channel_faults(l.tree, l.release["version"], l.release, p, strict=False)
+        if bad_ch:
+            raise PipeError(f"nothing was built: {bad_ch[0][1]}", "FAIL")
     return {"excuse": excuse(l.release["accept"], earlier(pipe, target)), "before": holds(l)}
 
 

@@ -301,6 +301,33 @@ class Rules(Prepared):
         w.commit("two exceptions")
         w.prepare()
 
+    def test_disk_room_and_channel_checked_before_build_starts(self):
+        """Before build.start runs, low disk room and a channel naming a newer build fail immediately in one line."""
+        w = self.world(self.fresh)
+        w.private(build__start=f"touch {w.base}/started; exit 1")
+        # 1) Disk room check (folder 3.5 + checks 5.0 + upload 1.0 + reserve 10.3 = 19.8 GB)
+        fake_pipe = types.SimpleNamespace(places=lambda: (f"{w.base}/store", f"{w.base}/runs"))
+        priv = {"build.to": f"{w.base}/built", "state": w.state}
+        with unittest.mock.patch("store.free_bytes", return_value=14e9), unittest.mock.patch("store.least_free", return_value=10.3e9):
+            line = publish.disk_fault(fake_pipe, priv, has_release=False)
+            self.assertIn("not enough disk room", line)
+            self.assertIn("14.0 GB free", line)
+            self.assertIn("19.8 GB", line)
+            self.assertEqual(1, len(line.splitlines()))
+            line2 = publish.disk_fault(fake_pipe, priv, has_release=True)
+            self.assertIn("16.3 GB", line2)
+        with unittest.mock.patch("store.free_bytes", return_value=25e9), unittest.mock.patch("store.least_free", return_value=10.3e9):
+            self.assertEqual("", publish.disk_fault(fake_pipe, priv, has_release=False))
+
+        # 2) Live channel check: beta already has a newer build (2.0.0+beta.1 > 1.2.0-dev.4.2)
+        put(f"{w.web}/updates/beta/latest.json", json.dumps({"version": "2.0.0+beta.1"}) + "\n")
+        for command in ("plan", "run"):
+            r = w.pipe(command, f"release:{V}")
+            self.assertEqual(1, r.code, r.out)
+            self.assertIn("channel beta already names a newer build", r.out)
+            self.assertIn("2.0.0+beta.1", r.out)
+        self.assertFalse(os.path.exists(f"{w.base}/started"), "build.start ran despite newer beta channel")
+
 
 if __name__ == "__main__":
     unittest.main()
