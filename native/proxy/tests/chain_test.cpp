@@ -182,7 +182,9 @@ int main(int argc, char** argv) {
         // The proxy's own read of the game's dinput8-chain.ini takes them: proxy.log names each (missing here).
         lstrcpynW(g_game, game.c_str(), kPath);
         lstrcpynW(g_kiln, (game / L"kiln").c_str(), kPath);
-        std::ofstream(file, std::ios::binary) << "[Chain]\r\n\"ghost-a.dll\"\r\nghost-b.dll ; not here\r\n";
+        std::ofstream(file, std::ios::binary) << "[Chain]\r\n\"ghost-a.dll\"\r\nghost-b.dll ; not here\r\n"
+            // kiln#517: [EMF] holds the DLLs EMF 0.5's installer renamed: still read. [ShroudForge] is ShroudForge's own.
+            "[EMF]\r\nghost-emf.dll\r\n[Kiln]\r\nghost-kiln.dll\r\n[ShroudForge]\r\nghost-sf.dll\r\n";
         open_log();
             g_count = 0;  // load_chain sizes g_chain and g_canon for one start: earlier entries must not be counted in
             load_chain(false, nullptr, true);
@@ -193,6 +195,8 @@ int main(int argc, char** argv) {
         std::printf("shared spec: %s", log.c_str());
         CHECK(log.find("ghost-a.dll") != std::string::npos);
         CHECK(log.find("ghost-b.dll") != std::string::npos);
+        CHECK(log.find("ghost-emf.dll") != std::string::npos && log.find("ghost-kiln.dll") != std::string::npos);
+        CHECK(log.find("ghost-sf.dll") == std::string::npos && g_count == 4);
         CHECK(log.find("not here") == std::string::npos);
     }
     // Invalid shared values are visible, without becoming chain entries or changing Kiln's own INI rules.

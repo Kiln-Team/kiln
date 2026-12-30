@@ -22,8 +22,8 @@
 //      game build before telling the proxy to load or skip the chain. An older core gets the usual chain before boot.
 //   4. Chain loading (docs/kiln/launcher/contracts.md, "chain.ini"), in this order:
 //        kiln/chain.ini [chain]    proxies the installer displaced (unknown dinput8 mods)
-//        <game>/dinput8-chain.ini  the shared chain file, [Chain], [Kiln] and lines
-//                                  before any section, in file order, EMF's rules
+//        <game>/dinput8-chain.ini  the shared chain file: [Chain], [Kiln], [EMF] (the DLLs EMF 0.5's installer renamed)
+//                                  and lines before any section, in file order, EMF's rules
 //        kiln/chain.ini [profile]  native mods of the profile with phase "dllmain"
 //      Each DLL: resolved, deduplicated by canonical path (GetFinalPathNameByHandleW), checked through a read-only file
 //      mapping (never loaded for that) and refused when it is this proxy, the system dinput8, another Kiln proxy or
@@ -1043,8 +1043,8 @@ void hint_misplaced_chain_ini(const wchar_t* file) {
          L"Move it there to load the DLLs it lists", misplaced, file);
 }
 
-// kiln\chain.ini [chain] (lines before any section count as [chain]) -> <game>\dinput8-chain.ini ([Chain], [EMF] and
-// lines before any section, EMF's rules) -> kiln\chain.ini [profile], or with play-once mode=profile kiln\chain\once.ini
+// kiln\chain.ini [chain] (lines before any section count as [chain]) -> <game>\dinput8-chain.ini ([Chain], [Kiln], [EMF]
+// and lines before any section, EMF's rules) -> kiln\chain.ini [profile], or with play-once mode=profile kiln\chain\once.ini
 // ([profile], lines before any section count) in place of chain.ini [profile]. once.ini may have a [chain] and a [late]
 // of its own (the play-once profile's compat rules applied, written by the launcher); each one it has replaces the
 // same section of chain.ini for this start, each it lacks leaves chain.ini's (a once.ini from before dev.21).
@@ -1081,9 +1081,11 @@ void load_chain(bool profile_once, const wchar_t* skip_reason, bool allow_profil
     }
     lstrcpynW(file, g_game, kPath - 32);
     lstrcatW(file, L"\\dinput8-chain.ini");
-    // Shared and tool-owned sections, in file order. Other tools own their sections.
-    Section emf_sections[] = {{L"chain", &emf}, {L"kiln", &emf}};
-    read_dll_list(file, &emf, emf_sections, 2, true);
+    // One list, in file order: the shared [Chain], Kiln's own [Kiln], and [EMF], the DLLs EMF 0.5's installer renamed:
+    // Kiln hosts EMF mods in place of EMF's own loader, so nothing else would start them (kiln#517). EMF's loader itself
+    // is refused wherever it is named (kEmf). Every other section belongs to another tool.
+    Section emf_sections[] = {{L"chain", &emf}, {L"kiln", &emf}, {L"emf", &emf}};
+    read_dll_list(file, &emf, emf_sections, 3, true);
     const uint32_t late_n = late.count < kMaxPerList ? late.count : kMaxPerList;  // [late] has no overflow report
     const uint32_t total = chain.count + emf.count + profile.count;  // [late] adds no entries of its own
     if (total == 0) return;
