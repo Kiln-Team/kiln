@@ -159,16 +159,20 @@ Probe probe(const KilnApi* api, uint32_t expected_item_pool_ref) {
         const auto* hooks = static_cast<const KilnHooksApi*>(
             api->service(ks(KILN_HOOKS_SERVICE), KILN_HOOKS_VERSION));
         const KilnGateFunctionsApi* gf_api = gf::bound() ? gf::bound() : gf::bind_from(api);
+        out.lookup_addr = gf_api ? gf::build::materialPoolLookup::address(gf_api) : 0;
+        out.cache_fill_addr = gf_api ? gf::build::materialPoolCacheFill::address(gf_api) : 0;
         out.selector_append_addr = gf_api ? gf::build::clientMaterialRowAdd::address(gf_api) : 0;
         out.preview_entry_addr = gf_api ? gf::tools::materialPreview::address(gf_api) : 0;
         if (hooks && hooks->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) &&
             hooks->code_state) {
-            if ((out.selector_append_addr && !code_clean(hooks, out.selector_append_addr, 308)) ||
+            if ((out.lookup_addr && !code_clean(hooks, out.lookup_addr, 32)) ||
+                (out.cache_fill_addr && !code_clean(hooks, out.cache_fill_addr, 32)) ||
+                (out.selector_append_addr && !code_clean(hooks, out.selector_append_addr, 308)) ||
                 (out.preview_entry_addr && !code_clean(hooks, out.preview_entry_addr, 64))) {
                 out.foreign_code = true;
                 out.resolved.qualified = false;
                 out.resolved.native_width = kFallbackCapacity;
-                out.resolved.reason = "foreign code detected on material selector or preview; keeping 64-entry baseline";
+                out.resolved.reason = "foreign code detected on material pool consumer; keeping 64-entry baseline";
                 return out;
             }
         }

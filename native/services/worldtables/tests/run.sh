@@ -9,21 +9,27 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$KILN_OUT/worldtables-host-test
 mkdir -p "$out"
 python3 -I "$here/test_startup_sections.py"
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I"$here/../../surfaces/cook" -I"$here/../../../third_party" \
-    "$here/test_merge.cpp" "$here/../reflect.cpp" "$here/../merge.cpp" "$here/../terrain.cpp" "$here/../../surfaces/cook/surfacecheck.cpp" -o "$out/test_merge"
+
+cxx=(g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I"$here/../../surfaces/cook" -I"$here/../../../third_party")
+"${cxx[@]}" -c "$here/../reflect.cpp" -o "$out/reflect.o"
+"${cxx[@]}" -c "$here/../merge.cpp" -o "$out/merge.o"
+"${cxx[@]}" -c "$here/../terrain.cpp" -o "$out/terrain.o"
+"${cxx[@]}" -c "$here/../../surfaces/cook/surfacecheck.cpp" -o "$out/surfacecheck.o"
+
+"${cxx[@]}" "$here/test_merge.cpp" "$out/reflect.o" "$out/merge.o" "$out/terrain.o" "$out/surfacecheck.o" -o "$out/test_merge"
 "$out/test_merge" "$@"
 # Terrain materials: the same, and with KILN_TERRAIN_RES=<folder of the game's registry.bin pools.bin world.bin vfx.bin blend.bin simple.bin> it also
 # merges two into them and leaves merged-*.bin there for tests/terrain_roundtrip.py.
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I"$here/../../surfaces/cook" -I"$here/../../../third_party" \
-    "$here/test_terrain.cpp" "$here/../merge.cpp" "$here/../terrain.cpp" "$here/../../surfaces/cook/surfacecheck.cpp" -o "$out/test_terrain"
+"${cxx[@]}" "$here/test_terrain.cpp" "$out/merge.o" "$out/terrain.o" "$out/surfacecheck.o" -o "$out/test_terrain"
 "$out/test_terrain" ${KILN_TERRAIN_RES:+"$KILN_TERRAIN_RES"}
 # Tool-only documents need no unrelated section to register their pools and brushes.
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I"$here/../../surfaces/cook" -I"$here/../../../third_party" \
-    "$here/test_tool_pools.cpp" "$here/../merge.cpp" "$here/../terrain.cpp" "$here/../../surfaces/cook/surfacecheck.cpp" -o "$out/test_tool_pools"
+"${cxx[@]}" "$here/test_tool_pools.cpp" "$out/merge.o" "$out/terrain.o" "$out/surfacecheck.o" -o "$out/test_tool_pools"
 "$out/test_tool_pools"
 # Durable next-start pools use the reviewed shared pending-store boundary.
 KILN_OUT="$KILN_OUT" bash "$here/pool_store_test.sh"
 # Actual pool width qualification and 64 vs 105 admission (LIMITS.md rows 5-6).
-g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I"$here/../../surfaces/cook" -I"$here/../../../third_party" \
-    "$here/test_pool_room.cpp" "$here/../merge.cpp" "$here/../terrain.cpp" "$here/../../surfaces/cook/surfacecheck.cpp" -o "$out/test_pool_room"
+"${cxx[@]}" "$here/test_pool_room.cpp" "$out/merge.o" "$out/terrain.o" "$out/surfacecheck.o" -o "$out/test_pool_room"
 "$out/test_pool_room"
+# Paging past 64 / 105 (LIMITS.md rows 5-6, PLAN-2.md part 2a step 2).
+"${cxx[@]}" "$here/test_pool_pager.cpp" "$out/merge.o" "$out/terrain.o" "$out/surfacecheck.o" -o "$out/test_pool_pager"
+"$out/test_pool_pager"

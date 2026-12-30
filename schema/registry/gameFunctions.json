@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.67",
+  "version": "0.1.68",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -6954,7 +6954,9 @@
       "callingConvention": "win64",
       "stability": "internal",
       "modes": [
-        "call"
+        "call",
+        "before",
+        "cancel"
       ],
       "capability": "crafting.build_ui",
       "doc": "Adds or raises a material item's stock row in a build-menu material selector group.",
@@ -27256,6 +27258,111 @@
         }
       ],
       "returns": "u8"
+    },
+    {
+      "id": "build.materialPoolLookup",
+      "displayName": "Building Material Pool Lookup",
+      "side": "both",
+      "thread": "clientMain",
+      "symbol": "build/MaterialPoolLookup",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe",
+        "before",
+        "after"
+      ],
+      "capability": "worldtables.material_pool_room",
+      "doc": "Looks up the VoxelBlueprintMaterialPool item span ({const uint32_t* data, uint64_t count}) for an ItemInfo before player_ui's MaterialPoolCacheFill loop.",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "item",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "opaquePtr"
+    },
+    {
+      "id": "build.materialPoolCacheFill",
+      "displayName": "Building Material Pool Cache Fill",
+      "side": "both",
+      "thread": "clientMain",
+      "symbol": "build/MaterialPoolCacheFill",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "observe"
+      ],
+      "capability": "worldtables.material_pool_room",
+      "doc": "Fills player_ui's fixed-width per-item material pool cache on the client (never executed on dedicated servers where player_ui is inactive).",
+      "params": [
+        {
+          "name": "cache",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "a1",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "a2",
+          "type": "opaquePtr",
+          "reg": "r8"
+        },
+        {
+          "name": "a3",
+          "type": "opaquePtr",
+          "reg": "r9"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.ammoCycle",
+      "displayName": "Ui: Ammo / Material Selector Cycle",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/AmmoCycle",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "before",
+        "cancel"
+      ],
+      "capability": "ui.ammo.list",
+      "doc": "Steps the active selector group's cursor by a signed 8-bit delta and writes {status, pad, itemId} to out.",
+      "params": [
+        {
+          "name": "out",
+          "type": "sretPtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "group",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "delta",
+          "type": "s8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "opaquePtr"
     }
   ]
 }

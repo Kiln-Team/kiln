@@ -194,6 +194,8 @@
         "native/services/worldtables/worldtables.cpp#kiln_plugin_main",
         "native/services/worldtables/merge.cpp#pool_rows",
         "native/services/worldtables/merge.cpp#merge_pools",
+        "native/services/worldtables/pool_pager.cpp#arm",
+        "native/services/worldtables/pool_pager.h#Pager",
         "managed/services/Kiln.Blocks/Blocks.cs#Define"
       ],
       "confidence": "checked"
@@ -357,10 +359,11 @@
         "sigdb/symbols/server.d/material-pool-room.json#features",
         "sigdb/symbols/client.d/material-pool-room.json#features",
         "native/services/worldtables/pool_room.cpp#probe",
-        "native/services/worldtables/pool_room.h#resolve"
+        "native/services/worldtables/pool_room.h#resolve",
+        "native/services/worldtables/pool_pager.cpp#probe_hooks"
       ],
       "confidence": "checked",
-      "note": "Captures the running build's material-pool cache, selector-group and preview inline widths (64 on older builds, 105 on newer builds) without hard-coding build hashes or offsets."
+      "note": "Captures the running build's material-pool cache, selector-group and preview inline widths (64 on older builds, 105 on newer builds) without hard-coding build hashes or offsets, and arms client-only paging past native width only when a served pool exceeds it."
     }
   }
 }
