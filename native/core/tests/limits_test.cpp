@@ -49,6 +49,7 @@ struct MockPatchTarget final : kiln::limits_util::PatchTarget {
     int fail_unpatch_handle = -1;       // handle whose revert_patch fails (tests fallback_restore)
     uintptr_t foreign_edit_addr = 0;    // overwrite with foreign byte when rollback starts
     bool fail_read = false;
+    uintptr_t change_after_first_write = 0;
 
     explicit MockPatchTarget(size_t n = 256) : mem(n, 0xCC) {}
 
@@ -84,6 +85,7 @@ struct MockPatchTarget final : kiln::limits_util::PatchTarget {
         std::memcpy(mem.data() + (addr - base), bytes, n);
         const KilnHandle h = next_handle++;
         live_patches.emplace(h, std::move(rec));
+        if (call == 0 && change_after_first_write) put_u32(change_after_first_write - base, 9999);
         *out_handle = h;
         return true;
     }
@@ -393,6 +395,18 @@ void test_patch_group_and_rollback_prefixes() {
         check(t.write_order.empty(), "foreign preflight writes nothing");
     }
 
+    {
+        MockPatchTarget t;
+        auto sites = make_sites(t.base);
+        seed(t, sites);
+        t.change_after_first_write = sites[1].address;
+        KilnHandle handles[5]{};
+        auto res = PatchGroup::apply(t, sites.data(), 5, handles, false);
+        check(res.status == PatchStatus::ForeignOrDiffers && t.write_order.size() == 1 &&
+                  t.get_u32(0x10) == 9999 && t.get_u32(0) == 0x60000,
+              "later site changed after preflight stays untouched and prefix rolls back");
+    }
+
     // 3. Every rollback prefix (fail on site 0, 1, 2, 3, 4) + exception + fallback_restore.
     for (int fail_at = 0; fail_at < 5; ++fail_at) {
         MockPatchTarget t;
@@ -437,6 +451,8 @@ void test_patch_group_and_rollback_prefixes() {
         KilnHandle handles[5]{};
         auto res = PatchGroup::apply(t, sites.data(), 5, handles, false);
         check(res.status == PatchStatus::RollbackFailed, "foreign concurrent edit during rollback gives RollbackFailed");
+        check(t.undo_order.size() == 1 && t.undo_order.front() == sites[2].address,
+              "never ask the target to revert somebody else's bytes");
         check(t.get_u32(0x10) == 0xDEADBEEFu, "foreign bytes are NOT overwritten during rollback");
         check(t.get_u32(0x20) == 2048u, "site 2 (newer than foreign site 1) was still rolled back");
     }

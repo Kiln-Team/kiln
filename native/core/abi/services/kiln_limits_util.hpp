@@ -377,7 +377,7 @@ struct PatchSite {
         PatchSite s{};
         s.name = n;
         s.address = addr;
-        s.width = w <= 16 ? w : 0;
+        s.width = orig && repl && w <= 16 ? w : 0;
         if (s.width && orig && repl) {
             std::memcpy(s.original.data(), orig, s.width);
             std::memcpy(s.replacement.data(), repl, s.width);
@@ -417,14 +417,22 @@ struct PatchResult {
 };
 
 namespace detail {
-inline bool site_holds(PatchTarget& target, const PatchSite& site, const std::array<uint8_t, 16>& want) {
+inline bool site_holds(PatchTarget& target, const PatchSite& site, const std::array<uint8_t, 16>& want) noexcept {
     std::array<uint8_t, 16> live{};
-    return target.read_bytes(site.address, live.data(), site.width) &&
-           std::memcmp(live.data(), want.data(), site.width) == 0;
+    if (!site.address || !site.width || site.width > live.size()) return false;
+    try {
+        return target.read_bytes(site.address, live.data(), site.width) &&
+               std::memcmp(live.data(), want.data(), site.width) == 0;
+    } catch (...) {
+        return false;
+    }
 }
 
 // Restores one site ONLY if it still holds our bytes (original or replacement). Foreign concurrent bytes stay untouched.
 inline bool undo_one_site(PatchTarget& target, const PatchSite& site, KilnHandle& handle) {
+    // The target may restore its saved bytes unconditionally. Check before calling it.
+    if (site_holds(target, site, site.original)) return true;
+    if (!site_holds(target, site, site.replacement)) return false;
     if (handle != 0) {
         try {
             if (target.revert_patch(handle)) handle = 0;
@@ -472,13 +480,22 @@ public:
         // Phase 1: preflight every site before mutating anything.
         for (size_t i = 0; i < count; ++i) {
             std::array<uint8_t, 16> live{};
-            if (!target.read_bytes(sites[i].address, live.data(), sites[i].width))
+            try {
+                if (!target.read_bytes(sites[i].address, live.data(), sites[i].width))
+                    return {PatchStatus::ReadFailed, i, sites[i].name};
+            } catch (...) {
                 return {PatchStatus::ReadFailed, i, sites[i].name};
+            }
             if (std::memcmp(live.data(), sites[i].original.data(), sites[i].width) != 0)
                 return {PatchStatus::ForeignOrDiffers, i, sites[i].name};
         }
         // Phase 2: write in exact caller order; undo in reverse on any failure.
         for (size_t i = 0; i < count; ++i) {
+            // The previous write may have changed a later site since the group preflight.
+            if (!detail::site_holds(target, sites[i], sites[i].original)) {
+                const bool undone = detail::undo_sites_reverse(target, sites, i, handles);
+                return {undone ? PatchStatus::ForeignOrDiffers : PatchStatus::RollbackFailed, i, sites[i].name};
+            }
             handles[i] = 0;
             bool ok = false;
             try {
@@ -489,6 +506,11 @@ public:
             }
             if (ok) continue;
             const bool undone = detail::undo_sites_reverse(target, sites, i + 1, handles);
+            return {undone ? PatchStatus::WriteFailed : PatchStatus::RollbackFailed, i, sites[i].name};
+        }
+        for (size_t i = 0; i < count; ++i) {
+            if (detail::site_holds(target, sites[i], sites[i].replacement)) continue;
+            const bool undone = detail::undo_sites_reverse(target, sites, count, handles);
             return {undone ? PatchStatus::WriteFailed : PatchStatus::RollbackFailed, i, sites[i].name};
         }
         return {PatchStatus::Installed, count, nullptr};
