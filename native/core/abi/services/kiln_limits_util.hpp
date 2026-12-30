@@ -153,15 +153,8 @@ inline constexpr SizeResult compute_size(uint64_t occupancy, uint64_t reserved, 
     const uint64_t eff_floor = std::max(p.floor != 0 ? p.floor : p.stock, base);
 
     // Hard bound check on N itself: headroom can trim, N cannot.
-    if (r.demand > p.max_representable) {
+    if (r.demand > p.max_representable || eff_floor > p.max_representable) {
         r.status = SizeStatus::ExceedsMax;
-        return r;
-    }
-
-    // Clean or unchanged inputs keep the native allocation (including existing Kiln floors).
-    if (!p.changed && r.demand <= eff_floor) {
-        r.capacity = eff_floor;
-        r.expanded = false;
         return r;
     }
 
@@ -319,20 +312,22 @@ inline constexpr HashSizeResult compute_hash_size(uint64_t occupancy, uint64_t r
     out.status = sr.status;
     out.demand = sr.demand;
     out.trimmed_headroom = sr.trimmed_headroom;
-    if (sr.status != SizeStatus::Ok) return out;
+    if (sr.status != SizeStatus::Ok || sr.capacity == 0) return out;
 
     uint64_t buckets = 0, request = 0, adm = 0;
-    if (!buckets_for_admissible(sr.capacity, rule, &buckets, &request) || buckets > max_buckets) {
-        // Trim headroom: retry with demand itself if headroom pushed buckets past max_buckets.
-        if (!buckets_for_admissible(sr.demand, rule, &buckets, &request) || buckets > max_buckets) {
+    // The constructor rounds buckets after the load inversion. Its actual threshold must
+    // respect the caller's ceiling too, even when the unrounded request fits.
+    auto fits = [&](uint64_t need) {
+        return buckets_for_admissible(need, rule, &buckets, &request) && buckets <= max_buckets &&
+               admissible_from_buckets(buckets, rule, &adm) && adm <= p.max_representable;
+    };
+    if (!fits(sr.capacity)) {
+        const uint64_t floor = std::max(p.current ? p.current : p.stock, p.floor ? p.floor : p.stock);
+        if (!fits(std::max(sr.demand, floor))) {
             out.status = SizeStatus::ExceedsMax;
             return out;
         }
         out.trimmed_headroom = true;
-    }
-    if (!admissible_from_buckets(buckets, rule, &adm)) {
-        out.status = SizeStatus::Overflow;
-        return out;
     }
     const uint64_t baseline = p.current != 0 ? p.current : p.stock;
     out.admissible = adm;

@@ -286,6 +286,19 @@ void test_checked_arithmetic_and_sizing() {
         check(h33.status == SizeStatus::Ok && h33.admissible == 64 && h33.buckets == 128 && h33.request == 64 && h33.expanded,
               "gradients 33 gives request 64 / 128 buckets");
 
+        p.max_representable = 63;
+        check(compute_hash_size(33, 0, p, half).status == SizeStatus::ExceedsMax,
+              "constructor rounding cannot exceed the admissible ceiling");
+        p.max_representable = 100;
+        auto exact = compute_hash_size(64, 0, p, half);
+        check(exact.status == SizeStatus::Ok && exact.admissible == 64 && exact.trimmed_headroom,
+              "trim extra hash buckets when the exact demand fits");
+        check(compute_hash_size(0, 0, {}, half).buckets == 0, "no demand or stock needs no allocation");
+        check(compute_hash_size(1, 0, p, half, 32).status == SizeStatus::ExceedsMax,
+              "bucket limit cannot silently shrink a stock map");
+        p.max_representable = 31;
+        check(compute_size(1, 0, p).status == SizeStatus::ExceedsMax, "baseline respects device ceiling");
+
         HashMapRule tq{3, 4, 0, false, false};
         uint64_t b = 0, adm = 0;
         check(buckets_for_admissible(96, tq, &b) && b == 128 && admissible_from_buckets(b, tq, &adm) && adm == 96,
