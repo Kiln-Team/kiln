@@ -34,7 +34,7 @@ from pathlib import Path
 from kfc import modjson as J
 
 from . import bodyrig, feet as F
-from .graphgen import game_float
+from .graphgen import game_float, resolve_state_name
 from .playerstates import f32
 
 ENGINE_FIELDS = {"idle": "Idle", "walk": "Walk", "run": "Run", "sprint": "Sprint", "idleCombat": "IdleCombat", "fall": "Fall", "idleSneak": "IdleSneak",
@@ -415,6 +415,19 @@ def plan(mod_dir, installed=False):
     events_of = {}  # (skeleton, file, clip) -> the block and place that said its events
     physics, physics_of = [], {}
     retargets, wanted = {}, []
+    manifest_deps = None
+
+    def check_state_ref(sname, at):
+        nonlocal manifest_deps
+        if not isinstance(sname, str) or ":" not in sname:
+            return
+        if manifest_deps is None:
+            manifest_deps = _manifest_required_mods(mod_dir)
+        mod_name, required_mods = manifest_deps
+        try:
+            resolve_state_name(sname, mod_name, required_mods)
+        except ValueError as e:
+            raise BlocksError(f"{at}: {e}") from e
 
     def skeleton_of(where, file, b):
         sk = b.get("skeleton") or stem(file)
@@ -554,13 +567,16 @@ def plan(mod_dir, installed=False):
                 st, c = source(field, b[field], engine in LOOPED)
                 st = dict({"engine": engine}, **st)
                 if c.get("then"):
+                    check_state_ref(c["then"], f"{where}, {field}.then")
                     st["then"] = c["then"]
                 states[engine] = st
         for sname, v in (b.get("states") or {}).items():
             if sname in ENGINE_FIELDS.values():
                 raise BlocksError(f"{where}, states.{sname}: an engine state is a field of its own: \"{sname[0].lower() + sname[1:]}\"")
+            check_state_ref(sname, f"{where}, states.{sname}")
             st, c = source(f"states.{sname}", v, False)
             if c.get("then"):
+                check_state_ref(c["then"], f"{where}, states.{sname}.then")
                 st["then"] = c["then"]
             states[sname] = st
         if "Idle" not in states:
@@ -586,6 +602,10 @@ def plan(mod_dir, installed=False):
             states["Stun"] = dict(st, engine="Stun")
         if "Dead" not in states:
             states["Dead"] = dict(idle, engine="Dead", loop=False)
+        if isinstance(b.get("gaits"), list):
+            for gi, row in enumerate(b["gaits"]):
+                if isinstance(row, dict) and isinstance(row.get("state"), str):
+                    check_state_ref(row["state"], f"{where}.gaits[{gi}].state")
         wanted_gaits = _speed_gaits(b.get("gaits"), states, where)
         layers = []
         if b.get("hit") is not None:
@@ -612,6 +632,7 @@ def plan(mod_dir, installed=False):
             engine_names = {e.lower(): e for e in ENGINE_FIELDS.values()}
             entries = {}
             for key, v in said.items():
+                check_state_ref(key, f"{at}.{key}")
                 state = key if key in states else engine_names.get(key.lower(), key)
                 if state not in states:
                     raise BlocksError(f"{at}: no state {key!r}; this animation has {', '.join(states)}")
@@ -644,11 +665,18 @@ def plan(mod_dir, installed=False):
             layers.append(lay)
         base = {"tool": "animcook", "op": "graph", "name": name, "skeleton": sk, "states": states, "comment": where}
         if roles is not None:
+            if isinstance(roles, dict):
+                for rname in FLIGHT_ROLES:
+                    if isinstance(roles.get(rname), str):
+                        check_state_ref(roles[rname], f"{where}, flightRoles.{rname}")
             check_flight_roles(roles, states, own, where)
             base["flightRoles"] = roles
         if layers:
             base["layers"] = layers
         if feet is not None:
+            if isinstance(feet, dict) and isinstance(feet.get("off"), list):
+                for off_state in feet["off"]:
+                    check_state_ref(off_state, f"{where}, feet.off")
             base["feet"] = _feet(feet, name, states, where)
         graphs.append(base)
         if wanted_gaits:
@@ -793,6 +821,37 @@ MOTION_ROLES = ("sit", "sleep", "inspect", "greet", "talk", "reaction0", "reacti
                 "interaction", "greetingExtra", "farewell", "dialogOption", "attentionGreeting", "turnLeftSmall", "turnLeftBig",
                 "turnRightSmall", "turnRightBig", "jump", "door")
 FISHER_INTERACTION = "81ed77f9-4c72-4730-8b05-a5ddee9c7164"
+
+
+def _required_dependencies(document):
+    """Required (non-optional, non-'kiln') dependency ids from a parsed kiln.mod.json object."""
+    deps = document.get("dependencies") if isinstance(document, dict) else None
+    out = set()
+    if isinstance(deps, dict):
+        for dep_id, spec in deps.items():
+            if not isinstance(dep_id, str) or dep_id == "kiln":
+                continue
+            if isinstance(spec, str) or (isinstance(spec, dict) and not spec.get("optional")):
+                out.add(dep_id)
+    elif isinstance(deps, list):
+        for entry in deps:
+            if isinstance(entry, dict) and isinstance(entry.get("id"), str) and entry["id"] != "kiln" and not entry.get("optional"):
+                out.add(entry["id"])
+    return out
+
+
+def _manifest_required_mods(root):
+    """Read (mod_id, required_dependencies) from kiln.mod.json; empty deps when no manifest exists."""
+    path = Path(root) / "kiln.mod.json"
+    if not path.exists():
+        return "", set()
+    try:
+        document = J.read(path)
+    except (OSError, ValueError) as error:
+        raise BlocksError(f"kiln.mod.json: cannot read manifest dependencies: {error}") from error
+    if not isinstance(document, dict) or not isinstance(document.get("id"), str) or not document["id"].strip():
+        raise BlocksError("kiln.mod.json: a manifest object with a nonempty mod id is required")
+    return document["id"], _required_dependencies(document)
 
 
 def _manifest_id(root):

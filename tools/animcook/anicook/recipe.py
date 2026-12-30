@@ -250,6 +250,19 @@ def mod_id(doc, recipe_path):
     raise RecipeError(f"{recipe_path}: no \"mod\" and no kiln.mod.json above it: ids need the mod's id")
 
 
+def required_dependencies(recipe_path):
+    """Required (non-optional) dependency ids from the nearest kiln.mod.json above `recipe_path`, or an empty set."""
+    for d in Path(recipe_path).resolve().parents:
+        m = d / "kiln.mod.json"
+        if m.exists():
+            try:
+                _, deps = B._manifest_required_mods(d)
+                return deps
+            except B.BlocksError as error:
+                raise RecipeError(str(error)) from error
+    return set()
+
+
 class Run:
     def __init__(self, path, types, kfc=None):
         self.p = Path(path).absolute()   # cookpaths puts a relative path on the recipe's folder
@@ -260,6 +273,7 @@ class Run:
         self.t, self.k = types, kfc
         self.dec, self.enc = Decoder(types, max_array=1 << 26), Encoder(types)
         self.mod = mod_id(self.doc, self.p)
+        self.required_mods = required_dependencies(self.p)
         self.files, self.entries, self.reports = {}, [], []
         self.skeletons, self.clips, self.inputs = {}, {}, {}
         self.legs_made, self.feet_settings = set(), {}  # skeletons the cook gave legs; solver name -> its settings
@@ -657,7 +671,7 @@ class Run:
             masks = []
         else:
             comp = G.Compiler(self.mod, name, st, sk, {n: c for n, c in self.clips.items() if c["skeleton"] == sk.guid or sk.source == "game"},
-                              feet=feet, make_legs=st["skeleton"] in self.legs_made)
+                              feet=feet, make_legs=st["skeleton"] in self.legs_made, required_mods=self.required_mods)
             if st.get("flightRoles") is not None:
                 try:
                     B.check_flight_roles(st["flightRoles"], st["states"], comp.clips, f"graph {name}")
