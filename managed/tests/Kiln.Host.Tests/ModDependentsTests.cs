@@ -695,6 +695,42 @@ public sealed class ModDependentsTests : ModsFixture
     }
 
     [Fact]
+    public void A_refused_pack_does_not_enter_the_native_file_index()
+    {
+        InstallBase(typeof(ExtensionBaseMod));
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        RunBootPhase(host, mods);
+        mods.LoadAll();
+        var path = WriteDataPackage("pack.kiln", PackManifest("pack", "Pack", "1.0.0"));
+        Assert.False(mods.TryLoad(path, out var error));
+        Assert.StartsWith("RestartRequiredBoot:", error);
+        var file = ModFilesIndex.PathFor(Path.Combine(Root, "state"), Environment.ProcessId);
+        if (!File.Exists(file)) return;
+        using var index = JsonDocument.Parse(File.ReadAllText(file));
+        Assert.DoesNotContain(index.RootElement.GetProperty("mods").EnumerateArray(), m => m.GetProperty("id").GetString() == "pack");
+    }
+
+    [Fact]
+    public void A_running_boot_author_allows_updates_that_do_not_change_its_inputs()
+    {
+        InstallBase(typeof(ExtensionBaseMod));
+        var manifest = PackManifest("pack", "Pack", "1.0.0");
+        WriteDataPackage("pack.kiln", manifest, ("extension.json", """{"marker":"same"}"""));
+        var host = new FakeHost();
+        using var mods = NewManager(host);
+        RunBootPhase(host, mods);
+        mods.LoadAll();
+        WriteDataPackage("pack.kiln", manifest, ("extension.json", """{"marker": "same"}"""), ("other.txt", "new"));
+        var result = mods.ReloadCore("pack");
+        Assert.True(result.Ok, result.Message);
+        var optional = WriteDataFolder("optional", PackManifest("optional", "Optional", "1.0.0", optional: true));
+        Assert.True(mods.TryLoad(optional, out var error), error);
+        Assert.False(host.Has("RestartRequiredBoot"), host.Dump());
+        Assert.Equal("pack", Assert.Single(mods.Find("example-base")!.ModContext.Dependents).Id);
+    }
+
+    [Fact]
     public void Runtime_load_reload_and_unload_update_Dependents_and_retire_old_package_views()
     {
         InstallBase(typeof(RuntimeBaseMod), boot: false);
