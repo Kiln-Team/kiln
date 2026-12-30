@@ -54,13 +54,16 @@ struct BusSubscription {
     uint64_t token = 0;
 };
 
+// A script's lock: recursive for re-entrant callbacks on the same thread, timed so client steps never wait forever.
+using ScriptMutex = std::recursive_timed_mutex;
+
 struct Script {
     LibraryInbox library;
     Host::Impl* host = nullptr;
     Memory mem;
     std::string id, main;
     std::wstring folder;  // <mods>\<id>
-    std::recursive_mutex m;
+    ScriptMutex m;
     lua_State* L = nullptr;
     bool paused = false;
     std::string error;
@@ -113,8 +116,11 @@ struct Script {
     std::string not_run;                               // the core did not keep it as a script mod: never runs again
     uint64_t generation = 1;                         // worlds and proxies made in an older generation are stale
     // Steps in a row of each world kind that left this script out because it was busy in another world's step (only
-    // that kind's step, under its world_step_m, uses its slot): tick_body waits after kMaxBusySkips.
+    // that kind's step, under its world_step_m, uses its slot): tick_body waits boundedly after kMaxBusySkips.
     uint32_t busy_skips[3] = {0, 0, 0};
+    // True once a non-server step's bounded wait for this script timed out (logged once per busy streak until the
+    // script's lock is acquired again). Guarded by world_step_m[lock_kind].
+    bool busy_timed_out[3] = {false, false, false};
     // Read without m by a step or an event that finds the script busy in another world: its bus callbacks and event
     // functions per world kind (only a script that has some for this world is waited for). Changed only under m.
     std::atomic<uint32_t> bus_kind_subs[3]{};

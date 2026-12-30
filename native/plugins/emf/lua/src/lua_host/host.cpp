@@ -1,6 +1,7 @@
 #include "host_impl.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -10,6 +11,7 @@
 
 #include "emf/keys.hpp"
 #include "lua_host/lua_json.h"
+#include "lua_seh.h"
 
 namespace emf::lua {
 
@@ -22,8 +24,9 @@ constexpr uint64_t kCallLimitMs = 1000;  // what one call may run
 constexpr uint64_t kStretchMs = 50;      // the most one stretch between two looks counts: a longer one was a wait
 constexpr int kHookEvery = 500;          // instructions between two looks: a loop around a slow call ends after 21 of them
 // A client or prediction step leaves out a script busy in another world's step at most this many steps in a row (half a
-// second at 60 steps a second), then waits for it.
+// second at 60 steps a second), then waits up to kClientLockWaitMs before giving up and skipping it until it finishes.
 constexpr uint32_t kMaxBusySkips = 30;
+constexpr uint32_t kClientLockWaitMs = 500;
 constexpr size_t kBusMaxTopic = 96;
 constexpr size_t kBusMaxPayload = 64 * 1024;
 constexpr size_t kBusMaxPending = 4096;
@@ -142,11 +145,13 @@ struct ScriptStepTimer {
 // line can name a call that took most of a step. GetTickCount64 only reads memory (a few nanoseconds); its steps of
 // about 16 ms are fine enough for this.
 int l_timed(lua_State* L) {
+    Script* s = script_of(L);
     const uint64_t start = GetTickCount64();
     const int results = lua_tocfunction(L, lua_upvalueindex(1))(L);
+    // If a nested callback faulted and detached this script's Lua state, unwind before touching L again.
+    if (s && !s->L) seh_unwind_fault();
     const uint64_t ms = GetTickCount64() - start;
     if (ms >= kLongCallMs) {
-        Script* s = script_of(L);
         if (s && ms > s->long_call_ms) {
             s->long_call_ms = ms;
             std::snprintf(s->long_call, sizeof s->long_call, "%s", lua_tostring(L, lua_upvalueindex(2)));
@@ -260,10 +265,14 @@ std::string prefixed(const Script& s, const std::string& name) {
 // ---- emf.* functions ----
 int l_log(lua_State* L) {
     Script* s = script_of(L);
-    std::string line;
-    const int n = lua_gettop(L);
-    for (int i = 1; i <= n; ++i) line += (i > 1 ? " " : "") + to_text(L, i);
-    s->host->api->log(s->id.c_str(), "%s", line.c_str());
+    {
+        std::string line;
+        const int n = lua_gettop(L);
+        for (int i = 1; i <= n; ++i) line += (i > 1 ? " " : "") + to_text(L, i);
+        s->host->api->log(s->id.c_str(), "%s", line.c_str());
+    }
+    // print() calls l_log directly (not via l_timed); unwind here if a synchronous log hook faulted this script.
+    if (!s->L) seh_unwind_fault();
     return 0;
 }
 
@@ -271,6 +280,7 @@ int l_notify(lua_State* L) {
     Script* s = script_of(L);
     const std::string text = to_text(L, 1);
     if (s->host->api->notify) s->host->api->notify("%s", text.c_str());
+    if (!s->L) return 0;
     return 0;
 }
 
@@ -278,6 +288,7 @@ int l_reply(lua_State* L) {
     Script* s = script_of(L);
     const std::string text = to_text(L, 1);
     if (s->host->api->command_reply) s->host->api->command_reply("%s", text.c_str());
+    if (!s->L) return 0;
     return 0;
 }
 
@@ -329,6 +340,7 @@ int l_hud(lua_State* L) {
     const uint32_t place = hud_place(L, 3);
     const uint32_t rgba = hud_rgba(L, 4);
     const bool ok = s->host->api->hud_set && s->host->api->hud_set(id.c_str(), text, place, rgba);
+    if (!s->L) return 0;
     // a line the core refused (past its 32, a bad id) is not one to take away at the unload
     if (!text[0]) s->hud.erase(id);
     else if (ok) s->hud.insert(id);
@@ -542,7 +554,7 @@ void command_cb_body(EmfWorld* w, int argc, const char* const* argv, void* user)
         h->api->command_reply("the script that made this command is not loaded");
         return;
     }
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     auto ref = s->commands.find(slot->name);
     if (!s->L || s->paused || ref == s->commands.end()) {
         h->api->command_reply("the script that made this command is not loaded%s",
@@ -712,6 +724,7 @@ int l_save_world_data(lua_State* L) {
     const char* text = luaL_checklstring(L, 1, &n);
     const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
                        s->file->save_with(&s->host->saves_later, std::string(text, n));
+    if (!s->L) return 0;
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -755,6 +768,7 @@ int l_save_player_data(lua_State* L) {
     const char* text = luaL_checklstring(L, 2, &n);
     const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
                        s->file->save_player_with(&s->host->saves_later, account, std::string(text, n));
+    if (!s->L) return 0;
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -813,7 +827,9 @@ int l_set_setting(lua_State* L) {
     std::string value;
     if (lua_isboolean(L, 2)) value = lua_toboolean(L, 2) ? "1" : "0";
     else value = to_text(L, 2);
-    lua_pushboolean(L, s->host->api->setting_set(s->id.c_str(), key.c_str(), value.c_str()));
+    const bool ok = s->host->api->setting_set(s->id.c_str(), key.c_str(), value.c_str());
+    if (!s->L) return 0;
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -834,7 +850,7 @@ void setting_cb_body(EmfWorld* w, const char*, const char* key, void* user) {
     auto* slot = static_cast<SettingSlot*>(user);
     Script* s = slot->host->find(slot->id);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused) return;
     const std::vector<int> cbs = s->setting_cbs;
     for (int ref : cbs) {
@@ -899,7 +915,56 @@ std::string to_text(lua_State* L, int index) {
     return out;
 }
 
+namespace {
+
+// Clears all registry-backed callback tables and fast-path atomic counters after s.L is closed or detached.
+void clear_state_refs(Script& s) {
+    s.world_cb = LUA_NOREF;  // its registry went with the state; the next load hands the text over again
+    s.world_pending = false;
+    s.ticks.clear();
+    s.setting_cbs.clear();
+    s.keys.clear();
+    s.chat_cbs.clear();
+    for (auto& v : s.player_cbs) v.clear();
+    s.buff_cbs.clear();
+    s.buff_cb_count.store(0, std::memory_order_release);
+    s.hit_cbs.clear();
+    s.hit_cb_kinds.clear();
+    s.hit_cb_count.store(0, std::memory_order_release);
+    s.hit_cb_kinds_any.store(0, std::memory_order_release);
+    s.player_intro.clear();
+    s.ws_cbs.clear();
+    s.bus_subs.clear();
+    for (auto& n : s.bus_kind_subs) n.store(0, std::memory_order_release);
+    s.commands.clear();  // the command names stay registered; they answer "not loaded" until registered again
+    s.events.clear();
+    for (auto& n : s.event_kind_subs) n.store(0, std::memory_order_release);
+    ++s.generation;
+}
+
+std::string format_fault_where(uintptr_t address) {
+    char where[160] = "";
+    HMODULE h = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(address), &h) &&
+        h) {
+        wchar_t name[MAX_PATH] = L"";
+        GetModuleFileNameW(h, name, MAX_PATH);
+        const std::wstring w(name);
+        const size_t slash = w.find_last_of(L"\\/");
+        std::snprintf(where, sizeof where, "%s+0x%llx",
+                      utf8(w.substr(slash == std::wstring::npos ? 0 : slash + 1)).c_str(),
+                      static_cast<unsigned long long>(address - reinterpret_cast<uintptr_t>(h)));
+    } else {
+        std::snprintf(where, sizeof where, "0x%llx", static_cast<unsigned long long>(address));
+    }
+    return where;
+}
+
+}  // namespace
+
 bool call_lua(Script& s, int nargs) {
+    if (!s.L) return false;
     const bool nested = s.running;
     if (!nested) {  // one time limit for the outermost call and all the calls inside it
         s.running = true;
@@ -908,15 +973,63 @@ bool call_lua(Script& s, int nargs) {
     }
     const bool armed = s.mem.armed;
     s.mem.armed = true;  // an allocation past the limit fails in here, where Lua can raise it as an error
-    const int r = lua_pcall(s.L, nargs, 0, 0);
-    s.mem.armed = armed;
-    if (!nested) {
+
+    struct CallGuard {
+        Script& s;
+        bool nested;
+        bool armed;
+        bool active = true;
+        void restore() {
+            if (!active) return;
+            active = false;
+            s.mem.armed = armed;
+            if (!nested) {
+                s.running = false;
+                s.looked_at = 0;
+                s.ran_ms = 0;
+                s.timeout.clear();
+                if (s.L) {
+                    lua_pushnil(s.L);  // the callback's world is gone: emf.item outside a callback must not find it
+                    lua_setfield(s.L, LUA_REGISTRYINDEX, "emf.world_now");
+                }
+            }
+        }
+        ~CallGuard() { restore(); }
+    } guard{s, nested, armed};
+
+    int r = LUA_OK;
+    unsigned long fault_code = 0;
+    uintptr_t fault_addr = 0;
+    if (!seh_pcall(s.L, nargs, &r, &fault_code, &fault_addr)) {
+        // Put all call-scoped state back regardless of nesting depth; callers unlock s.m normally on return.
+        guard.active = false;
         s.running = false;
+        s.mem.armed = false;
+        s.looked_at = 0;
+        s.ran_ms = 0;
         s.timeout.clear();
-        lua_pushnil(s.L);  // the callback's world is gone: emf.item outside a callback must not find it
-        lua_setfield(s.L, LUA_REGISTRYINDEX, "emf.world_now");
+        s.long_call_ms = 0;
+        s.long_call[0] = '\0';
+        if (fault_code == kLuaFaultUnwind) return false;  // inner nested call_lua already detached s.L and paused s
+        // Leave the faulted lua_State unclosed for the life of the process.
+        // Calling lua_close() runs __gc finalizers via luaD_rawrunprotected and walks Lua's GC/allocator heap,
+        // which is unsafe after a hardware fault inside lua.dll (the heap or VM structures may be half-mutated,
+        // and unwinding through /EHsc Lua frames skips luaD_rawrunprotected's epilogue, leaving L->errorJmp
+        // pointing into an abandoned stack frame). Detaching s.L = nullptr guarantees no further call (including
+        // lua_close, luaL_unref, or clearing emf.world_now) ever touches this state again; reloading the script
+        // creates a fresh lua_State.
+        s.L = nullptr;
+        clear_state_refs(s);
+        char buf[256];
+        std::snprintf(buf, sizeof buf, "hardware fault (exception 0x%08lx at %s)", fault_code,
+                      format_fault_where(fault_addr).c_str());
+        s.host->pause(s, buf);
+        return false;
     }
+
+    guard.restore();
     if (r == LUA_OK) return true;
+    if (!s.L) return false;
     std::string msg = lua_isstring(s.L, -1) ? lua_tostring(s.L, -1) : "an error without a message";
     lua_pop(s.L, 1);
     if (r == LUA_ERRMEM)
@@ -1072,8 +1185,9 @@ bool Host::Impl::load(Script& s) {
 }
 
 void Host::Impl::unload(Script& s) {
-    if (!s.L) return;
-    if (!s.paused) {
+    // Do not return early when !s.L: a script paused by a hardware fault detached its broken lua_State*,
+    // and reloading or stopping it still has to clear its HUD lines, windows, offers, and host registrations.
+    if (s.L && !s.paused) {
         // raw lookup: a metatable on _G (strict globals) must not run outside a protected call
         lua_rawgeti(s.L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
         lua_pushstring(s.L, "on_unload");
@@ -1100,29 +1214,11 @@ void Host::Impl::unload(Script& s) {
     drop_libraries({s.L, s.library, libraries, s.id});
     drop_bus(s.id);                 // also drops messages published from on_unload
     drop_sections(s.id);  // before the state (and its pick functions) goes
-    lua_close(s.L);
-    s.L = nullptr;
-    s.world_cb = LUA_NOREF;  // its registry went with the state; the next load hands the text over again
-    s.world_pending = false;
-    s.ticks.clear();
-    s.setting_cbs.clear();
-    s.keys.clear();
-    s.chat_cbs.clear();
-    for (auto& v : s.player_cbs) v.clear();
-    s.buff_cbs.clear();
-    s.buff_cb_count = 0;
-    s.hit_cbs.clear();
-    s.hit_cb_kinds.clear();
-    s.hit_cb_count = 0;
-    s.hit_cb_kinds_any = 0;
-    s.player_intro.clear();
-    s.ws_cbs.clear();
-    s.bus_subs.clear();
-    for (auto& n : s.bus_kind_subs) n = 0;
-    s.commands.clear();  // the command names stay registered; they answer "not loaded" until registered again
-    s.events.clear();
-    for (auto& n : s.event_kind_subs) n = 0;
-    ++s.generation;
+    if (s.L) {
+        lua_close(s.L);
+        s.L = nullptr;
+    }
+    clear_state_refs(s);
 }
 
 const LibraryApi* Host::library_api() { return &impl_->library_api; }
@@ -1146,7 +1242,7 @@ void Host::set_perf_clock(double (*clock_ms)()) { impl_->perf_clock = clock_ms; 
 
 Host::~Host() {
     for (auto& s : impl_->scripts) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (s->L) {
             lua_close(s->L);
             s->L = nullptr;
@@ -1182,7 +1278,7 @@ void Host::load_all() {
     for (auto& s : h.scripts) {
         auto* slot = new SettingSlot{&h, s->id};  // lives for the process
         if (h.api->on_setting_changed) h.api->on_setting_changed(s->id.c_str(), setting_cb, slot);
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (h.load(*s)) h.api->log(s->id.c_str(), "running (%s)", s->main.c_str());
     }
     finish_load(h);
@@ -1207,7 +1303,7 @@ void Host::Impl::recheck() {
     for (auto& s : scripts) {
         auto it = status.find(s->id);
         if (it == status.end() || it->second == EMF_MOD_SCRIPT || !s->not_run.empty()) continue;
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         unload(*s);
         s->not_run = "the core did not load it (a dependency is switched off or failed; see the mods command)";
         api->log(s->id.c_str(), "stopped: %s", s->not_run.c_str());
@@ -1272,26 +1368,47 @@ void Host::tick_body(EmfWorld* world) {
     }
     double lock_wait = 0;  // time this step waited for scripts busy in another world's step (perf_report)
     for (auto& s : h.scripts) {
-        std::unique_lock<std::recursive_mutex> l(s->m, std::defer_lock);
+        std::unique_lock<ScriptMutex> l(s->m, std::defer_lock);
         // A client (or prediction) step does not wait for a script busy in the server world's step on another thread:
         // the game's frame waits for the client world, and a server step's Lua work (a search through every entity)
         // would become a hitch. The script is left out of this step (its keys stay for the next one), at most
         // kMaxBusySkips steps in a row; a step that delivers bus messages waits for the scripts that listen on this
         // world (the messages are this step's; a callback added while the script was busy would not get them anyway).
+        // Even then, a non-server step never waits without a limit: it gives up after kClientLockWaitMs, logs once
+        // naming the script, and skips it until its lock is free again (other scripts still get this step's bus
+        // messages in FIFO order).
         uint32_t& skips = s->busy_skips[lock_kind];
+        bool& timed_out = s->busy_timed_out[lock_kind];
         const bool bus_for_it = !bus.empty() && s->bus_kind_subs[lock_kind].load() != 0;
-        if (server || bus_for_it || !l.try_lock()) {
-            if (!server && !bus_for_it && ++skips <= kMaxBusySkips) {
-                static const std::string kLeftOut[3] = {"", "a script busy in another world, left out (prediction)",
-                                                        "a script busy in another world, left out (client)"};
+        if (server) {
+            const double wait_start = perf_now(h);
+            l.lock();
+            lock_wait += perf_now(h) - wait_start;
+        } else if (!l.try_lock()) {
+            static const std::string kLeftOut[3] = {"", "a script busy in another world, left out (prediction)",
+                                                    "a script busy in another world, left out (client)"};
+            if (timed_out || (!bus_for_it && ++skips <= kMaxBusySkips)) {
                 h.perf.add(kLeftOut[lock_kind], 0.0);
                 continue;
             }
             const double wait_start = perf_now(h);
-            l.lock();
+            const bool got = l.try_lock_for(std::chrono::milliseconds(kClientLockWaitMs));
             lock_wait += perf_now(h) - wait_start;
+            if (!got) {
+                skips = 0;
+                if (!timed_out) {
+                    timed_out = true;
+                    h.api->log("lua",
+                               "%s step gave up waiting for %s after %u ms (still busy in another world); skipping it "
+                               "until it finishes",
+                               world_name(lock_kind), s->id.c_str(), kClientLockWaitMs);
+                }
+                h.perf.add(kLeftOut[lock_kind], 0.0);
+                continue;
+            }
         }
         skips = 0;
+        timed_out = false;
         if (!s->L || s->paused) continue;
         const ScriptStepTimer step_timer(h, *s, kind);
         if (server && s->file) {  // the world's data: once per session after its save loaded, again after a reload
@@ -1402,7 +1519,7 @@ void Host::check_reload_now() {
     for (auto& s : h.scripts) {
         std::map<std::wstring, uint64_t> now;
         h.look(s->folder, now);
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         h.reload_if_changed(*s, now);
     }
 }
@@ -1438,7 +1555,7 @@ void Host::Impl::ask_look() {
     try {
         const auto next = std::make_shared<std::vector<FileLook>>();
         for (auto& s : scripts) {
-            std::lock_guard<std::recursive_mutex> l(s->m);
+            std::lock_guard<ScriptMutex> l(s->m);
             next->push_back({s->folder, s->loads, {}});
         }
         asked = saves.ask([this, next, done] {
@@ -1462,7 +1579,7 @@ void Host::Impl::take_look() {
         seen.swap(looks);
     }
     for (size_t i = 0; i < seen.size() && i < scripts.size(); ++i) {
-        std::lock_guard<std::recursive_mutex> l(scripts[i]->m);
+        std::lock_guard<ScriptMutex> l(scripts[i]->m);
         if (seen[i].load == scripts[i]->loads) reload_if_changed(*scripts[i], seen[i].files);
     }
 }
@@ -1528,7 +1645,7 @@ std::vector<std::string> Host::ids() const {
 std::string Host::status(std::string_view id) const {
     Script* s = impl_->find(std::string(id));
     if (!s) return "not loaded";
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->not_run.empty()) return "not run: " + s->not_run;
     if (s->paused) return "paused: " + s->error;
     return s->L ? "running" : "not loaded";

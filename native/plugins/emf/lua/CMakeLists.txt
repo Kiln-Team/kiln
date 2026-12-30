@@ -17,6 +17,7 @@ target_include_directories(emf-lua54 PUBLIC third_party/lua)
 add_library(emf-lua-host STATIC
     src/lua_host/fields.cpp
     src/lua_host/host.cpp
+    src/lua_host/lua_seh.cpp
     src/lua_host/bindings.cpp
     src/lua_host/library_bindings.cpp
     src/lua_host/hit_bindings.cpp
@@ -33,11 +34,11 @@ add_library(emf-lua-host STATIC
     src/core/manifest.cpp)
 target_include_directories(emf-lua-host PUBLIC src "${CMAKE_CURRENT_SOURCE_DIR}/../include")
 target_link_libraries(emf-lua-host PUBLIC emf-lua54 user32)
-# Callback entry wrappers (host.cpp, *_bindings.cpp) use catch(...) for C++ exceptions (Lua errors) only; /EHsc lets
-# hardware faults reach kiln-emf's guarded() SEH handler. bindings.cpp keeps /EHa because copy_guarded uses __try
-# around std::memcpy (under /EHsc, clang-cl drops __try whose body has no throwing call).
+# Callback entry wrappers (host.cpp, bindings.cpp, *_bindings.cpp) use catch(...) for C++ exceptions (Lua errors)
+# only; /EHsc ensures catch(...) never swallows hardware faults. Only lua_seh.cpp keeps /EHa so its __try/__except
+# blocks (seh_pcall around lua_pcall and seh_copy around game memory reads) stay intact under clang-cl.
 target_compile_options(emf-lua-host PRIVATE /EHsc)
-set_source_files_properties(src/lua_host/bindings.cpp PROPERTIES COMPILE_OPTIONS /EHa)
+set_source_files_properties(src/lua_host/lua_seh.cpp PROPERTIES COMPILE_OPTIONS /EHa)
 
 # The mod itself: lua.dll exports emf_mod_load; mod.json next to it ("id": "lua", "emf": 20).
 add_library(emf-lua SHARED mod/lua_mod.cpp)
@@ -57,6 +58,7 @@ add_executable(emf-lua-host-test
     tests/test_lua_buffs.cpp
     tests/test_lua_canvas.cpp
     tests/test_lua_doors.cpp
+    tests/test_lua_fault.cpp
     tests/test_lua_fields.cpp
     tests/test_lua_hits.cpp
     tests/test_lua_host.cpp

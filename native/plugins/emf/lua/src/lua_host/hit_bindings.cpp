@@ -103,7 +103,7 @@ void hit_cb_body(EmfWorld* w, const EmfHit* hit, void* user) {
         // never wait for a script that does not listen to this kind (fall, shroud, cold and drowning come 60 a second)
         if (!s.hit_cb_count.load(std::memory_order_acquire)) continue;
         if (!((s.hit_cb_kinds_any.load(std::memory_order_acquire) >> hit->kind) & 1u)) continue;
-        std::lock_guard<std::recursive_mutex> l(s.m);
+        std::lock_guard<ScriptMutex> l(s.m);
         if (!s.L || s.paused || s.hit_cbs.empty()) continue;
         const std::vector<int> refs = s.hit_cbs;
         const std::vector<uint8_t> kinds = s.hit_cb_kinds;
