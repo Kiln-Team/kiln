@@ -2201,11 +2201,11 @@ void window_cb(EmfWorld* w, const EmfUiEvent* e, void* user) {
 // A text box's confirmed text (kiln.emf.window): fn(world, {kind = "input", key, text}).
 void window_input_cb(EmfWorld* w, const char* window, const char* key, const char* text, void* user) {
     (void)window;
-    try {
+    run_callback([&] {
         auto* slot = static_cast<WindowSlot*>(user);
         Script* s = slot->host->find(slot->id);
         if (!s) return;
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (!s->L || slot->load != s->loads || s->paused || !w) return;
         lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
         push_world(s->L, *s, w);
@@ -2218,8 +2218,7 @@ void window_input_cb(EmfWorld* w, const char* window, const char* key, const cha
         lua_setfield(s->L, -2, "text");
         call_lua(*s, 2);
         ++s->generation;
-    } catch (...) {
-    }
+    });
 }
 
 // A window description built from a Lua table; the strings live as long as it does.
