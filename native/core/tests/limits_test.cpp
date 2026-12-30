@@ -144,6 +144,10 @@ void test_catalogue_validation() {
           "render.material.pbr resolves to exact PBR descriptor (4096)");
     check(kLimitDescriptors[lookup_descriptor("render.material.grid")].stock_default == 128,
           "render.material.grid resolves to effect family descriptor (128)");
+    check(kLimitDescriptors[lookup_descriptor("ui.texture.keys")].stock_default == 0,
+          "directory count plus 128 has no fixed stock capacity");
+    check(kLimitDescriptors[lookup_descriptor("world.programs")].element_size == 0,
+          "world program stride varies by build");
     // Reject bad runtime keys (uppercase, pointer hex, empty, trailing dot, wildcard).
     check(lookup_descriptor("VFX.mesh.bytes") == kLimitCount, "uppercase key rejected");
     check(lookup_descriptor("recipes.workshop.0x7ff712345678") == kLimitCount, "pointer-like suffix rejected");

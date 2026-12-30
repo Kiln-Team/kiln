@@ -92,7 +92,7 @@ KILN_LIMIT(11, "recipes.workshops", "Workshop ID to recipe list map",
     "", "", "workshop", 47LL, "older server census: 46 named + no-workshop key")
 
 KILN_LIMIT(12, "world.programs", "World program records and dependency bits",
-    Both, World, World, Programs, 7984, ClassC | ClassD, CannotExtend, None,
+    Both, World, World, Programs, 0, ClassC | ClassD, CannotExtend, None,
     "world", "registered_program_per_world", Live, "world_program_table_count", "sigdb:world/programs.max", "world.programs",
     896ULL, 0ULL, 1ULL, 896ULL, 0, 0, DescNone,
     "", "", "program", 817LL, "server lab 817 game / 830 with Kiln")
@@ -160,8 +160,8 @@ KILN_LIMIT(22, "ui.texture.loads", "UI texture loader concurrent loads",
 
 KILN_LIMIT(23, "ui.texture.keys", "UI texture registry keys",
     Client, Instance, Renderer, Textures, 0, ClassA, Extend3, SizeAtCreation,
-    "ui", "distinct_ui_texture_key", Live, "ui_texture_directory_plus_late", "sigdb:ui/TextureDirectoryMapInit", "ui.texture_registry",
-    128ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "ui", "distinct_ui_texture_key", Live, "ui_texture_directory_plus_late", "game:directory count plus 128", "ui.texture_registry",
+    0ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
     "ui.texture.bytes", "", "texture", -1LL, "")
 
 KILN_LIMIT(24, "ui.texture.bytes", "UI texture byte budget",
@@ -637,7 +637,7 @@ KILN_LIMIT(94, "world.base.areas", "Full base areas with benefits",
     Both, World, World, Areas, 304, ClassC | ClassD, Extend4, ReplaceFixedLayout,
     "build", "disjoint_merged_base_zone_groups", Live, "base_group_zone_partition", "sigdb:stations/BaseAreaSeed", "build.base_areas",
     16ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescNone,
-    "", "world.base.zones", "base_zone", -1LL, "16 stock areas; 17th seed overwrites zone span at +0x1330")
+    "", "world.base.zones", "base_zone", -1LL, "16 separate areas receive benefits; the game refuses a seventeenth")
 
 KILN_LIMIT(95, "world.base.zones", "Base zone list",
     Both, World, World, Entries, 32, ClassC | ClassD, CannotExtend, None,
