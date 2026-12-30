@@ -2603,6 +2603,7 @@
       "readingFolder": "正在读取游戏目录。",
       "inGame": "游戏已安装 Kiln {version}。",
       "shroudforge": "游戏已安装 ShroudForge。请在桌面界面中切换并安装 Kiln。",
+      "sfReplaced": "ShroudForge 替换了 Kiln 的 dinput8.dll，所以 Kiln 无法启动。点击「修复」即可恢复。",
       "whatDone": "{what}已完成",
       "factsAria": "游戏中安装的 Kiln",
       "version": "版本",
@@ -4937,6 +4938,7 @@
       "checking": "正在检查游戏。",
       "installing": "正在安装 Kiln。",
       "shroudforge": "游戏目录中已有 ShroudForge。请到「运行时」页选择「从 ShroudForge 切换」，让 Kiln 接管它的 dinput8.dll。",
+      "sfReplaced": "ShroudForge 替换了 Kiln 的 dinput8.dll，所以 Kiln 无法启动。在「运行时」页点击「修复」即可恢复。",
       "notInstalled": "此游戏尚未安装 Kiln。",
       "gettingReady": "正在准备模组列表。",
       "noProfile": "当前未加载配置方案，将直接加载游戏目录中已有的模组。",
@@ -5218,6 +5220,10 @@
     "updateQueuedText": "Steam 已将 Enshrouded 更新加入队列，下次由 Steam 启动游戏时会安装它。",
     "switchSf": "从 ShroudForge 切换",
     "sfText": "Kiln 将接管 dinput8.dll（原文件会备份，卸载时恢复）。ShroudForge 自带的 dbghelp.dll、winmm.dll 及其目录均保留原位。",
+    "sfReplacedTitle": "ShroudForge 替换了 Kiln 的 dinput8.dll",
+    "sfReplacedBeside": "Kiln 和它的模组现在无法启动。点击「修复」可恢复 Kiln，此 ShroudForge 会继续与 Kiln 并行运行自己的模组。",
+    "sfReplacedOld": "Kiln 和它的模组现在无法启动。此版本的 ShroudForge 不能与 Kiln 并行运行：点击「修复」会将它的 dinput8.dll 移至 {folder} 并恢复 Kiln，ShroudForge 模组则由 Kiln 运行。",
+    "sfBeside": "此 ShroudForge 可以与 Kiln 并行运行。安装 Kiln 后，它会继续运行自己的模组。",
     "changed": "已更改",
     "changedText": {
       "other": "安装后有 {count} 个文件发生更改：{files}"
@@ -10648,6 +10654,14 @@
           "title": "其他模组的安装程序替换了 Kiln 的 dinput8.dll",
           "text": "游戏目录里的 dinput8.dll 现在不是 Kiln 的了（{proxy}），所以 Kiln 无法启动。请打开「运行时」，查看 Kiln {version} 的修复选项。",
           "mixedNote": "配对的代理 DLL（{mixedPaired}）仍留在游戏文件夹中。修复会恢复 Kiln 自身的加载器，但仅修复并不能证明编辑器可以通过链式加载正常工作。"
+        },
+        "sfBeside": {
+          "title": "ShroudForge 替换了 Kiln 的 dinput8.dll",
+          "text": "Kiln 和它的模组现在无法启动。在「运行时」页点击「修复」可恢复 Kiln，此 ShroudForge 会继续与 Kiln 并行运行自己的模组。"
+        },
+        "sfOld": {
+          "title": "ShroudForge 替换了 Kiln 的 dinput8.dll",
+          "text": "Kiln 和它的模组现在无法启动。此版本的 ShroudForge 不能与 Kiln 并行运行：在「运行时」页点击「修复」会将它的 dinput8.dll 移至 kiln/backups/ 并恢复 Kiln，ShroudForge 模组则由 Kiln 运行。"
         },
         "missing": {
           "title": "缺少部分 Kiln 文件",

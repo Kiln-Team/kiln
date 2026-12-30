@@ -9,11 +9,57 @@ are, and with one switch Kiln can run your own ShroudForge copy instead of the b
 Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
 [kiln mode](shroudforge-kiln-mode.md) and the launcher's [ShroudForge card](launcher/shroudforge-backend.md).
 
+## Standalone ShroudForge 1.8.6 and 1.9.0
+
+From 1.8.6 on, ShroudForge is one file, `dinput8.dll`, that can start beside Kiln. Since 0.2.0-dev.33.45 the two should
+run side by side: ShroudForge runs the ShroudForge mods with its own window, Updater and settings, and Kiln runs
+everything else. This was tested with stand-in files, not yet in the game with the real ones.
+
+**What you do:** nothing special. Install Kiln and ShroudForge in either order.
+
+- Kiln finds ShroudForge's `dinput8.dll`: Kiln's installer renames it to `shroudforge-loader.dll`, in the same folder,
+  and names it in `dinput8-chain.ini`. `shroudforge/`, `mods/` and your settings stay as they are.
+- ShroudForge comes after Kiln: its installer puts its file there as `shroudforge-loader.dll` itself. Its Updater keeps
+  that name later on.
+- **Something put ShroudForge's `dinput8.dll` over Kiln's** (a ZIP unpacked into the game folder, for example): the game
+  then starts without Kiln. The launcher says so on Play, on Runtime and in Doctor. One click on **Repair** on the
+  Runtime page puts Kiln back and keeps that ShroudForge running beside it.
+- **You uninstall Kiln:** ShroudForge's file gets its old name back, in the version that is there then, and starts
+  alone. If you uninstalled ShroudForge before, it stays gone.
+
+**An older ShroudForge** (up to 1.8.5, and the first development builds of 1.8.6 and 1.9.0) can't start beside Kiln. When
+its `dinput8.dll` lies over Kiln's, Repair moves it to `kiln/backups/` and Kiln runs the ShroudForge mods itself, as
+described below. If you want ShroudForge's own window and Updater, update ShroudForge.
+
+**Who runs the ShroudForge mods:** always exactly one. With `shroudforge-loader.dll` in the chain, ShroudForge does, and
+Kiln's own ShroudForge, its interpreter and its EML support leave those mods alone (`kiln/state/shroudforge.json` says
+`self-hosted`). Without it, Kiln does. To let Kiln run them again, uninstall ShroudForge, or put a `;` in front of
+`shroudforge-loader.dll` in `dinput8-chain.ini`. Kiln's start **Without mods** leaves ShroudForge out too. The mods'
+switches in a Kiln profile work as before, because ShroudForge reads the same `mods/` folder.
+
+**When ShroudForge starts:** last, after Kiln's services and mods, just before the game itself. `kiln.log` has the line
+`late: loading ...shroudforge-loader.dll`. Before that, Kiln checks that Windows takes the file at all. If not (a security
+program blocks it, or the file is damaged), Kiln should run the ShroudForge mods itself in that start. If the file only
+fails later, while it starts, no ShroudForge mod runs in that start. `kiln.log` says which of the two it was and what to do.
+
+**ShroudForge first:** ShroudForge also describes the other way round, with its file as `dinput8.dll` and Kiln's renamed
+to `kiln-loader.dll` and named under `[Chain]` in `dinput8-chain.ini`. That works too, and the launcher doesn't call it a
+fault. The next update of Kiln puts Kiln's file first again. While ShroudForge is first, Kiln can't hold it back: a start
+**Without mods** still runs the ShroudForge mods. On a dedicated server in this layout, Kiln's update at the server's start
+waits: update it in the launcher, or with `kilnctl`, while the server is stopped.
+
+**For tool authors:** the shared file comes from [EMF's dinput8-chain specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md);
+see also the [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard) and
+[what Kiln reads](launcher/contracts.md#53-chainini-chainonceini-dinput8-chainini). Kiln takes a ShroudForge file into the
+chain when it exports `ShroudforgeChainInfo`, `ShroudforgeStop`, `KfcRuntimeAbi` and `DirectInput8Create`. DirectInput
+calls go from Kiln to Windows, not to the chained file. Both programs hook the game: that they start side by side does
+not promise that every pair of hooks gets along.
+
 ## For players
 
 1. Install Kiln. Its `shroudforge` component (on by default) puts ShroudForge's runtime in `kiln/plugins/shroudforge/`.
-   If ShroudForge was already installed, Kiln replaces only its `dinput8.dll` and leaves `dbghelp.dll`, `winmm.dll`, the
-   `shroudforge/` folder and `mods/` alone.
+   If ShroudForge up to 1.8.5 was already installed, Kiln replaces only its `dinput8.dll` and leaves `dbghelp.dll`,
+   `winmm.dll`, the `shroudforge/` folder and `mods/` alone.
 2. Put ShroudForge mods where ShroudForge reads them: `<game>/mods/<mod>/`, or the folder set in ShroudForge's settings.
 3. In the game, open **Mods → ShroudForge**, pick a mod, and use its **Switch and settings** panel. This is Kiln's
    existing in-process menu, not a second window; no separate ShroudForge installation is needed. The Kiln Launcher
@@ -36,7 +82,8 @@ Kiln can also run ShroudForge mods itself, without a ShroudForge runtime: see
    logged as info, and the support report's count of errors left them out).
    `kiln/state/shroudforge.json` says how ShroudForge ran:
    - `hosted` (with `source` bundled or installed);
-   - `self-hosted`: ShroudForge started itself through its own `dbghelp.dll`, next to Kiln;
+   - `self-hosted`: ShroudForge starts itself next to Kiln, through its `shroudforge-loader.dll` or an older one's
+     `dbghelp.dll`;
    - `off`, `not-installed`, or `failed` with a `reason`. The game and Kiln run on in every case.
    - When ShroudForge's mods loop stops mid-game (`failed`, `runtime` `stopped`), `failure` says which call stopped it
      (`KfcRuntimeTick` or `shroudforge_update`), how (a fault, with its exception code and `module+offset`, or

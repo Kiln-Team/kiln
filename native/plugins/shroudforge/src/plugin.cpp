@@ -81,6 +81,7 @@
 #include "services/kiln_launch.h"
 #include "services/kiln_progress.h"
 #include "startup_wait.h"
+#include "../../../core/src/boot_with_chain.h"
 
 #include <psapi.h>
 
@@ -305,8 +306,12 @@ std::string module_file(HMODULE h) {
     return to_utf8(p);
 }
 
-// ShroudForge's bootstrap (exports ShroudforgeStop) or its runtime already in this process.
+// ShroudForge's bootstrap (exports ShroudforgeStop) or its runtime already in this process, or its own loader in Kiln's
+// chain, which the core loads when Kiln's start is done (boot_with_chain.h).
 std::string sf_in_process() {
+    std::wstring chained(4096, L'\0');
+    chained.resize(GetEnvironmentVariableW(kShroudforgeLoaderVar, chained.data(), static_cast<DWORD>(chained.size())));
+    if (!chained.empty()) return to_utf8(chained);
     HMODULE mods[1024];
     DWORD needed = 0;
     if (!K32EnumProcessModules(GetCurrentProcess(), mods, sizeof mods, &needed)) return {};

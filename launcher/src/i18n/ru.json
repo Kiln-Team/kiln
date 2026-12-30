@@ -2758,6 +2758,7 @@
       "readingFolder": "Читаем папку игры.",
       "inGame": "Kiln {version} в игре.",
       "shroudforge": "В этой игре есть ShroudForge. Перейдите в обычном интерфейсе, чтобы установить Kiln.",
+      "sfReplaced": "ShroudForge заменил dinput8.dll от Kiln, поэтому Kiln не запускается. «Починить» вернёт этот файл.",
       "whatDone": "{what}: готово",
       "factsAria": "Kiln в игре",
       "version": "Версия",
@@ -5248,6 +5249,7 @@
       "checking": "Проверяем игру.",
       "installing": "Устанавливаем Kiln.",
       "shroudforge": "В этой игре есть ShroudForge. Нажмите «Перейти» на вкладке «Рантайм», чтобы Kiln взял на себя его dinput8.dll.",
+      "sfReplaced": "ShroudForge заменил dinput8.dll от Kiln, поэтому Kiln не запускается. «Починить» на вкладке «Рантайм» вернёт этот файл.",
       "notInstalled": "В этой игре Kiln пока нет.",
       "gettingReady": "Готовим ваш список модов.",
       "noProfile": "Профиль не загружен: моды в папке игры загружаются как есть.",
@@ -5562,6 +5564,10 @@
     "updateQueuedText": "У Steam в очереди обновление Enshrouded; Steam установит его, когда в следующий раз запустит игру.",
     "switchSf": "Перейти с ShroudForge",
     "sfText": "Kiln берёт на себя его dinput8.dll (он сохраняется в резервных копиях и возвращается при удалении). Собственные dbghelp.dll, winmm.dll и папка ShroudForge остаются на месте.",
+    "sfReplacedTitle": "ShroudForge заменил dinput8.dll от Kiln",
+    "sfReplacedBeside": "Сейчас Kiln и его моды не запускаются. «Починить» вернёт Kiln, а этот ShroudForge продолжит запускать свои моды рядом с Kiln.",
+    "sfReplacedOld": "Сейчас Kiln и его моды не запускаются. Эта версия ShroudForge не может работать рядом с Kiln: «Починить» перенесёт её dinput8.dll в {folder} и вернёт Kiln, а моды ShroudForge будет запускать Kiln.",
+    "sfBeside": "Этот ShroudForge может работать рядом с Kiln. После установки Kiln он продолжит запускать свои моды.",
     "changed": "Изменено",
     "changedText": {
       "one": "{count} файл изменён после установки: {files}",
@@ -11413,6 +11419,14 @@
           "title": "Установщик другого мода заменил dinput8.dll от Kiln",
           "text": "dinput8.dll в папке игры теперь не от Kiln ({proxy}), поэтому Kiln не запускается. Откройте «Рантайм», чтобы посмотреть варианты исправления для Kiln {version}.",
           "mixedNote": "Связанные прокси-DLL ({mixedPaired}) остаются в папке игры. Восстановление возвращает загрузчик Kiln, но само по себе не подтверждает работу редактора через цепочку загрузки."
+        },
+        "sfBeside": {
+          "title": "ShroudForge заменил dinput8.dll от Kiln",
+          "text": "Сейчас Kiln и его моды не запускаются. «Починить» на вкладке «Рантайм» вернёт Kiln, а этот ShroudForge продолжит запускать свои моды рядом с Kiln."
+        },
+        "sfOld": {
+          "title": "ShroudForge заменил dinput8.dll от Kiln",
+          "text": "Сейчас Kiln и его моды не запускаются. Эта версия ShroudForge не может работать рядом с Kiln: «Починить» на вкладке «Рантайм» перенесёт её dinput8.dll в kiln/backups/ и вернёт Kiln, а моды ShroudForge будет запускать Kiln."
         },
         "missing": {
           "title": "Не хватает некоторых файлов Kiln",

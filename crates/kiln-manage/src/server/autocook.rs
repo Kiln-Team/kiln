@@ -395,7 +395,7 @@ pub(super) fn prepare(dirs: Option<&DataDirs>, instance: &super::instance::Serve
     let dir = instance.local_dir()?;
     if !dir.join("kiln").is_dir() { return Ok(None); }
     clear(dir);
-    if disabled || !dir.join(crate::install::PROXY).is_file() || !dir.join("kiln/kiln-core.dll").is_file() {
+    if disabled || !super::run::kiln_proxy_present(dir) || !dir.join("kiln/kiln-core.dll").is_file() {
         return Ok(None);
     }
     let mut m = Monitor { dir, progress, capture: None, console: capture.then_some(instance),

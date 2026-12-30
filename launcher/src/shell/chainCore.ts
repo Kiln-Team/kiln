@@ -20,7 +20,8 @@ export function withoutBuild(v: string): string {
 
 export function coreStep(st: InstallState | undefined, boot: BootJson | null): CoreStep {
   const file = st?.coreVersion ?? null;
-  const proxy = st?.proxy?.version ?? null;
+  // another loader's dinput8.dll (ShroudForge's, starting Kiln's proxy) has a version of its own
+  const proxy = (st?.proxy?.kind === "kiln" && st.proxy.version) || null;
   // kiln_manage::install::versions_differ: build metadata does not count (a dev build's receipt has it)
   const differs = !!file && !!proxy && withoutBuild(file) !== withoutBuild(proxy);
   // an older backend has no coreVersion: the last start's, as before

@@ -201,15 +201,19 @@ test("a Kiln an install left half installed before a restart: Play refuses with 
   await expect.poll(() => started(page)).toBe(true);
 });
 
-test("a half-installed Kiln whose undo put ShroudForge's loader back: Runtime's Repair asks to switch from ShroudForge, as its other Repairs do", async ({ page }) => {
+test("a half-installed Kiln whose undo put ShroudForge's loader back: Runtime's Repair puts Kiln back in one click, as its other Repairs do", async ({ page }) => {
   await open(page, "");
   const id = await clientId(page);
   await mock(page, "markHalfInstalled", id, "shroudforge");
   await page.evaluate((game) => { location.hash = `#/runtime?game=${game}`; }, id);
   await page.locator(".k-banner").filter({ has: page.getByTestId("runtime-half-status") }).getByRole("button", { name: "Repair" }).click();
-  await expect(page.getByRole("dialog", { name: "Switch from ShroudForge?" })).toBeVisible();
-  // a plain install would only be refused: ShroudForge's loader is in Kiln's place
+  // one-click Repair (switchFromShroudforge: true): neither the typed first-install switch nor a plain dialog that would be refused
+  await expect(page.getByRole("dialog", { name: "Switch from ShroudForge?" })).toHaveCount(0);
   await expect(page.getByRole("dialog", { name: /^Install Kiln/ })).toHaveCount(0);
+  await expect(page.locator(".k-toast").filter({ hasText: `Kiln ${BUNDLE} installed` })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByTestId("runtime-half-status")).toHaveCount(0);
+  const calls = await page.evaluate(() => (window as unknown as { __kilnMock: { installCalls: () => { version: string; options: Record<string, unknown> }[] } }).__kilnMock.installCalls());
+  expect(calls).toEqual([{ version: BUNDLE, options: { switchFromShroudforge: true } }]);
 });
 
 test("Runtime's Repair that stops halfway, then a canceled retry: Runtime keeps saying so and Play still refuses", async ({ page }) => {

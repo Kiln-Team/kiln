@@ -90,7 +90,9 @@ target_link_libraries(proxy-chain-test PRIVATE user32)
 add_library(proxy-test-addon SHARED proxy/tests/addon.cpp)
 add_library(proxy-test-plain SHARED proxy/tests/addon.cpp)
 target_compile_definitions(proxy-test-plain PRIVATE TEST_PLAIN_PROXY)
-add_dependencies(proxy-chain-test proxy-test-addon proxy-test-plain)
+add_library(proxy-test-shroudforge SHARED proxy/tests/addon.cpp)
+target_compile_definitions(proxy-test-shroudforge PRIVATE TEST_PLAIN_PROXY TEST_SHROUDFORGE)
+add_dependencies(proxy-chain-test proxy-test-addon proxy-test-plain proxy-test-shroudforge)
 
 add_library(kiln-core SHARED
     core/src/api.cpp

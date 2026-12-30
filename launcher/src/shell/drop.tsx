@@ -22,6 +22,7 @@ import { useCrucibleUi } from "../crucible/state";
 
 import { offerAdded, offerGreeneye } from "./greeneye";
 import { followModFiles, takePackFiles } from "./modFiles";
+import { shroudforgeInPlace } from "./shroudforge";
 
 /** "Night Owl", "Night Owl and Dawn Lamp", "3 mods". */
 function names(m: { name: string }[]): string {
@@ -145,7 +146,7 @@ export function useAddMods(): (paths: string[], target?: GameInstall) => Promise
     if (settings?.addToActiveProfile === false) return importOnly(paths, game);
     if (!game) { toast.info(t("shell.drop.noGame"), t("shell.catalogInstall.findGameFirst")); return null; }
     if (status && !status.runtime.installed) {
-      if (status.runtime.proxy?.kind === "shroudforge") toast.info(t("shell.drop.notInGame"), undefined, { actions: [{ label: t("nav.runtime"), onClick: () => nav("/runtime") }] });
+      if (shroudforgeInPlace(status.runtime) === "old") toast.info(t("shell.drop.notInGame"), undefined, { actions: [{ label: t("nav.runtime"), onClick: () => nav("/runtime") }] });
       else toast.info(t("shell.drop.installFirst"), undefined, { actions: [{ label: t("shell.appShell.installKiln"), onClick: () => useInstallPrompt.getState().show({ game, paths }) }] });
       return null;
     }

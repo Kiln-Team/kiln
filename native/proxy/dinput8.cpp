@@ -22,12 +22,12 @@
 //      game build before telling the proxy to load or skip the chain. An older core gets the usual chain before boot.
 //   4. Chain loading (docs/kiln/launcher/contracts.md, "chain.ini"), in this order:
 //        kiln/chain.ini [chain]    proxies the installer displaced (unknown dinput8 mods)
-//        <game>/dinput8-chain.ini  EMF's chain file, [Chain], [EMF] (the DLLs EMF 0.5's installer renamed) and lines
-//                                  before any section, in file order, EMF's rules
+//        <game>/dinput8-chain.ini  the shared chain file: [Chain], [Kiln], [EMF] (the DLLs EMF 0.5's installer renamed)
+//                                  and lines before any section, in file order, EMF's rules
 //        kiln/chain.ini [profile]  native mods of the profile with phase "dllmain"
 //      Each DLL: resolved, deduplicated by canonical path (GetFinalPathNameByHandleW), checked through a read-only file
 //      mapping (never loaded for that) and refused when it is this proxy, the system dinput8, another Kiln proxy or
-//      ShroudForge's dinput8, EMF's loader or emf_core.dll, then LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)
+//      legacy ShroudForge helpers, EMF's loader or emf_core.dll, then LoadLibraryExW(LOAD_WITH_ALTERED_SEARCH_PATH)
 //      under an SEH guard. Never FreeLibrary.
 //      A loaded module whose headers are not the file's (Wine's builtin of the same name mapped in its place, which
 //      still reports the asked path; image_match.h) gets a warning with the WINEDLLOVERRIDES to set in proxy.log.
@@ -40,6 +40,8 @@
 //      play-once mode=profile). A [late] line that names no entry loads nothing (proxy.log says so). An older proxy
 //      ignores the unknown section and loads the entry as before. shroudlink's client addon
 //      (shroudlink_shutdown + DirectInput8Create exports) is never deferred: its live-code scans must finish before Kiln hooks. A late DLL may patch the entry (step 4).
+//      ShroudForge's own loader (1.8.6 and newer, export ShroudforgeChainInfo) is always deferred like a [late] entry when the
+//      core asks for that (boot_with_chain.h kShroudforgeLateVar); with no core or an older one it loads in its place.
 //      A chained DLL that patches the entry point saves the restored bytes. Its patch runs when the gate continues
 //      into the entry point, before the game starts.
 #ifndef WIN32_LEAN_AND_MEAN
@@ -448,7 +450,7 @@ const wchar_t* refusal_text(uint32_t r) {
         case kSelf: return L"this proxy itself";
         case kSystem: return L"the system dinput8";
         case kKiln: return L"a Kiln proxy or core";
-        case kShroudForge: return L"ShroudForge's dinput8 (it runs through its dbghelp.dll)";
+        case kShroudForge: return L"a ShroudForge file that cannot run in a chain (its loader can from ShroudForge 1.8.6)";
         case kNotDll: return L"not a 64-bit PE DLL";
         case kOutside: return L"outside the game folder (dinput8-chain.ini takes relative paths only)";
         case kTooMany: return L"more than 256 entries";
@@ -547,6 +549,9 @@ bool export_flags(const unsigned char* b, size_t n, unsigned* flags) {
             !strcmp(name, "shroudforge_create") || !strcmp(name, "KfcRuntimeInitialize")) *flags |= 4;
         if (!strcmp(name, "shroudlink_shutdown")) *flags |= 8;
         if (!strcmp(name, "DirectInput8Create")) *flags |= 16;
+        if (!strcmp(name, "ShroudforgeChainInfo")) *flags |= 32;
+        if (!strcmp(name, "ShroudforgeStop")) *flags |= 64;
+        if (!strcmp(name, "KfcRuntimeAbi")) *flags |= 128;
     }
     return true;
 }
@@ -603,7 +608,8 @@ void view_close(FileView* v) {
 }
 
 // `gated_addon`: same two-export identity as kiln-manage's is_gated_addon; never defer its live-code scans.
-uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr) {
+// `sf_loader`: ShroudForge's own loader that can run in a chain (kiln-manage pe.rs is_chainable_shroudforge).
+uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr, bool* sf_loader = nullptr) {
     const wchar_t* leaf = path;
     for (const wchar_t* p = path; *p; ++p) if (*p == L'\\' || *p == L'/') leaf = p + 1;
     if (wieq(leaf, L"emf_core.dll")) return kEmf;
@@ -618,6 +624,11 @@ uint32_t classify(const wchar_t* path, bool* gated_addon = nullptr) {
             static const wchar_t kCore[] = L"\\kiln\\kiln-core.dll";
             static const char kWine[] = "Wine builtin DLL";
             if (memcmp(b + 0x40, kWine, sizeof kWine - 1) == 0) result = kSystem;
+            // before the text scans: its loader is one file of 40 MB and more
+            else if (!(flags & (1 | 2)) && (flags & (16 | 32 | 64 | 128)) == (16 | 32 | 64 | 128)) {
+                result = kAccept;
+                if (sf_loader) *sf_loader = true;
+            }
             else if ((flags & 1) || contains(b, n, kCore, sizeof kCore - sizeof(wchar_t)) || marker(b, n, "KilnProxy/"))
                 result = kKiln;
             else if ((flags & 2) || marker(b, n, "EMF-LOADER-7d3c9f")) result = kEmf;
@@ -740,6 +751,28 @@ bool log_chain_swap(uint32_t source, const wchar_t* asked, const wchar_t* asked_
     return true;
 }
 
+// Whether Windows takes this file as a program now, without running any of it: opened and mapped as LoadLibrary does
+// it, never viewed. A file a security program blocks, or a damaged one, fails here already.
+bool image_opens(const wchar_t* path, DWORD* error) {
+    const HANDLE file = CreateFileW(path, GENERIC_READ | GENERIC_EXECUTE, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        *error = GetLastError();
+        return false;
+    }
+    const HANDLE image = CreateFileMappingW(file, nullptr, PAGE_EXECUTE_READ | SEC_IMAGE, 0, 0, nullptr);
+    *error = image ? 0 : GetLastError();
+    if (image) CloseHandle(image);
+    CloseHandle(file);
+    return image != nullptr;
+}
+
+// The core loads ShroudForge's own loader itself, after Kiln's boot (boot_with_chain.h).
+bool core_takes_shroudforge() {
+    wchar_t v[4] = L"";
+    return GetEnvironmentVariableW(kShroudforgeLateVar, v, 4) == 1 && v[0] == L'1';
+}
+
 // One DLL of a list. `base` resolves relative paths. `skip_reason` lists the DLL without loading it.
 void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_t pre_refusal, const wchar_t* skip_reason) {
     wchar_t full[kPath];
@@ -789,13 +822,15 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
             return;
         }
     }
-    bool gated_addon = false;
-    if (refusal == kAccept) refusal = classify(shown, &gated_addon);
+    bool gated_addon = false, sf_loader = false;
+    if (refusal == kAccept) refusal = classify(shown, &gated_addon, &sf_loader);
     if (late_at >= 0 && refusal == kAccept && gated_addon) {
         plog(L"chain: %s: %s is shroudlink's client addon: its scans must finish before Kiln hooks, so chain.ini [late] "
              L"does not defer it; loaded now", source_name(source), shown);
         late_at = -1;
     }
+    const bool sf_late = sf_loader && core_takes_shroudforge();
+    if (sf_loader && !sf_late) late_at = -1;  // no core that tells Kiln's ShroudForge engines about it: they must find it loaded
     KilnChainEntry* e = add(source, shown, KILN_CHAIN_LOADED);
     if (!e) return;
     g_canon[g_count - 1] = canon;
@@ -803,6 +838,22 @@ void chain_one(uint32_t source, const wchar_t* base, const wchar_t* raw, uint32_
         e->status = KILN_CHAIN_REFUSED;
         e->detail = refusal;
         plog(L"chain: %s: %s refused: %s", source_name(source), shown, refusal_text(refusal));
+        return;
+    }
+    if (sf_late) {
+        e->detail = kShroudforgeChained;
+        // Checked now: Kiln's ShroudForge engines can still take the mods. Once they stood aside for it, they can't.
+        DWORD error = 0;
+        if (!image_opens(shown, &error)) {
+            e->status = KILN_CHAIN_FAILED;
+            e->error = static_cast<int32_t>(error);
+            plog(L"chain: %s: %s is ShroudForge's own loader, and Windows can't load it (error %lu): the ShroudForge mods are "
+                 L"left to Kiln in this start", source_name(source), shown, error);
+            return;
+        }
+        e->status = KILN_CHAIN_LATE;
+        plog(L"chain: %s: %s is ShroudForge's own loader: it runs the ShroudForge mods, and the core loads it last, after the "
+             L"plugins", source_name(source), shown);
         return;
     }
     if (late_at >= 0) {
@@ -847,11 +898,15 @@ struct List {
 // the name may stand in double quotes. The comment goes first, then "key =", then the quotes. Kiln's own files keep
 // kini.py's rules, where such a line is not an entry.
 wchar_t* shared_chain_value(wchar_t* line) {
-    for (wchar_t* p = line; *p; ++p)
-        if ((p[0] == L' ' || p[0] == L'\t') && (p[1] == L';' || p[1] == L'#')) {
+    bool quoted = false;
+    for (wchar_t* p = line; *p; ++p) {
+        if (*p == L'"') quoted = !quoted;
+        if (!quoted && p > line && (p[-1] == L' ' || p[-1] == L'\t') &&
+                (*p == L';' || *p == L'#' || (p[0] == L'/' && p[1] == L'/'))) {
             *p = 0;
             break;
         }
+    }
     wchar_t* v = value_of(line);
     wchar_t* e = v + wlen(v);
     while (e > v && (e[-1] == L' ' || e[-1] == L'\t')) *--e = 0;
@@ -1034,8 +1089,8 @@ void hint_misplaced_chain_ini(const wchar_t* file) {
          L"Move it there to load the DLLs it lists", misplaced, file);
 }
 
-// kiln\chain.ini [chain] (lines before any section count as [chain]) -> <game>\dinput8-chain.ini ([Chain], [EMF] and
-// lines before any section, EMF's rules) -> kiln\chain.ini [profile], or with play-once mode=profile kiln\chain\once.ini
+// kiln\chain.ini [chain] (lines before any section count as [chain]) -> <game>\dinput8-chain.ini ([Chain], [Kiln], [EMF]
+// and lines before any section, EMF's rules) -> kiln\chain.ini [profile], or with play-once mode=profile kiln\chain\once.ini
 // ([profile], lines before any section count) in place of chain.ini [profile]. once.ini may have a [chain] and a [late]
 // of its own (the play-once profile's compat rules applied, written by the launcher); each one it has replaces the
 // same section of chain.ini for this start, each it lacks leaves chain.ini's (a once.ini from before dev.21).
@@ -1072,10 +1127,11 @@ void load_chain(bool profile_once, const wchar_t* skip_reason, bool allow_profil
     }
     lstrcpynW(file, g_game, kPath - 32);
     lstrcatW(file, L"\\dinput8-chain.ini");
-    // [EMF]: the DLLs EMF 0.5's installer renamed (only EMF's loader read them). One list with [Chain], in file
-    // order, as EMF's own reader takes them; a DLL that EMF's chained loader also starts is loaded once by Windows.
-    Section emf_sections[] = {{L"chain", &emf}, {L"emf", &emf}};
-    read_dll_list(file, &emf, emf_sections, 2, true);
+    // One list, in file order: the shared [Chain], Kiln's own [Kiln], and [EMF], the DLLs EMF 0.5's installer renamed:
+    // Kiln hosts EMF mods in place of EMF's own loader, so nothing else would start them (kiln#517). EMF's loader itself
+    // is refused wherever it is named (kEmf). Every other section belongs to another tool.
+    Section emf_sections[] = {{L"chain", &emf}, {L"kiln", &emf}, {L"emf", &emf}};
+    read_dll_list(file, &emf, emf_sections, 3, true);
     const uint32_t late_n = late.count < kMaxPerList ? late.count : kMaxPerList;  // [late] has no overflow report
     const uint32_t total = chain.count + emf.count + profile.count;  // [late] adds no entries of its own
     if (total == 0) return;
@@ -1387,17 +1443,32 @@ bool entry_patch_is_dead() {
 // kiln-core, which writes it into kiln.log. Nothing escapes: a transaction it could not finish stays for the next start.
 void apply_staged() {
     if (!g_server) return;
+    wchar_t root_proxy[kPath];
+    lstrcpynW(root_proxy, g_game, kPath - 32);
+    lstrcatW(root_proxy, L"\\dinput8.dll");
+    // This runs BEFORE load_chain fills g_self_canon, and gate_entry has already closed the log.
+    wchar_t self[kPath], root_path[kPath], self_path[kPath];
+    const DWORD n = GetModuleFileNameW(g_self, self, kPath);
+    const bool chained = !n || n >= kPath || (!wieq(self, root_proxy) &&
+            (!canonical(self, self_path) || !canonical(root_proxy, root_path) || !wieq(self_path, root_path)));
     using kiln::staged::Level;
     std::vector<std::pair<Level, std::string>> lines;
     const uint64_t pid = GetCurrentProcessId();
     try {
-        kiln::staged::Env env;
-        env.game = g_game;
-        env.by = "proxy";
-        env.kiln = KILN_VERSION;
-        env.pid = pid;
-        env.log = [&lines](Level level, const std::string& text) { lines.emplace_back(level, text); };
-        kiln::staged::boot_kiln(env);
+        if (chained) {
+            if (!kiln::staged::kiln_update_waiting(g_game)) return;
+            lines.emplace_back(Level::Warn, "staged: a Kiln update waits. This start does not apply it: Kiln runs behind another "
+                                            "loader, whose dinput8.dll the update would replace; keeping runtime updates staged. "
+                                            "Update Kiln with the launcher or kilnctl while the server is stopped");
+        } else {
+            kiln::staged::Env env;
+            env.game = g_game;
+            env.by = "proxy";
+            env.kiln = KILN_VERSION;
+            env.pid = pid;
+            env.log = [&lines](Level level, const std::string& text) { lines.emplace_back(level, text); };
+            kiln::staged::boot_kiln(env);
+        }
     } catch (const std::exception& e) {
         lines.emplace_back(Level::Error, std::string("staged: the Kiln update step stopped: ") + e.what() + " (the next start tries again)");
     } catch (...) {
@@ -1662,11 +1733,28 @@ __declspec(dllexport) const KilnProxyInfoData* KILN_CALL KilnProxyInfo() { retur
 
 }  // extern "C"
 
+// One Kiln proxy per process: another loader may start a second copy of the file under another name. False only when a
+// first copy is there for certain. Where Windows gives no mutex at all this one starts: refused, the game would not.
+HANDLE instance_guard = nullptr;
+bool first_in_process() {
+    wchar_t name[96]{};
+    wsprintfW(name, L"Local\\Kiln.Proxy.%lu", GetCurrentProcessId());
+    instance_guard = CreateMutexW(nullptr, FALSE, name);
+    if (!instance_guard || GetLastError() != ERROR_ALREADY_EXISTS) return true;
+    CloseHandle(instance_guard);
+    instance_guard = nullptr;
+    return false;
+}
+
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void*) {
     if (reason == DLL_PROCESS_ATTACH) {
+        if (!first_in_process()) return FALSE;
         g_self = inst;
         DisableThreadLibraryCalls(inst);
         attach();
+    } else if (reason == DLL_PROCESS_DETACH && instance_guard) {
+        CloseHandle(instance_guard);
+        instance_guard = nullptr;
     }
     return TRUE;
 }

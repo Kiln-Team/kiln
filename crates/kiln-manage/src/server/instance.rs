@@ -506,8 +506,17 @@ fn reflink_copy(src: &Path, dst: &Path) -> Result<()> {
     if d.starts_with(&src) || src.starts_with(&d) {
         return Err(Error::invalid("source and target overlap"));
     }
-    const SKIP: &[&str] = &["kiln", "savegame", "logs", "dinput8.dll", "enshrouded_server.json", "backup", "shroudforge"];
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&src)?.flatten().filter(|e| !SKIP.contains(&e.file_name().to_string_lossy().as_ref())).map(|e| e.path()).collect();
+    const SKIP: &[&str] = &[
+        "kiln", "savegame", "logs", "dinput8.dll", "dinput8-chain.ini",
+        "shroudforge-loader.dll", "kiln-loader.dll", "enshrouded_server.json", "backup", "shroudforge",
+    ];
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&src)?.flatten()
+        .filter(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            !SKIP.iter().any(|s| s.eq_ignore_ascii_case(&name))
+        })
+        .map(|e| e.path())
+        .collect();
     entries.sort();
     let st = crate::hostenv::command("cp").args(["-a", "--reflink=always"]).args(&entries).arg(dst).status()?;
     if !st.success() {

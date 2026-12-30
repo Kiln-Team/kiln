@@ -2860,7 +2860,7 @@ const handlers: Record<string, Handler> = {
       const st = runtime[gameId];
       if (typeof fail === "string") reject("io", fail);
       if (fail) reject(fail.code, fail.message, fail.detail);
-      if (st?.proxy?.kind === "shroudforge" && !opts.switchFromShroudforge) reject("refused", "ShroudForge is installed. Switch from ShroudForge to replace it.");
+      if (st?.proxy?.kind === "shroudforge" && !st.proxy.chainable && !st.shroudforgeStartsKiln && !opts.switchFromShroudforge) reject("refused", "ShroudForge is installed. Switch from ShroudForge to replace it.");
       const prev = st?.receipt ?? null;
       if (opts.greeneye) {
         const ge = "kiln/plugins/kiln-greeneye.dll";
@@ -5263,6 +5263,20 @@ if (typeof window !== "undefined") (window as unknown as { __kilnMock?: unknown 
     edited.set(editKey(kind, id, e.versions[0].hash), change);
   },
   setModified: (files: string[], gameId = "client-steam") => { if (runtime[gameId]) runtime[gameId] = { ...runtime[gameId], modified: files }; emitGame(gameId, "status"); },
+  /** ShroudForge's dinput8.dll in the game folder: over an installed Kiln's, or in a game without Kiln (`installed: false`).
+   *  "beside": 1.8.6 and newer; "old": before; "starts-kiln": it has the place and starts Kiln's kiln-loader.dll. */
+  setShroudforge: (state: "beside" | "old" | "starts-kiln", opts?: { installed?: boolean }, gameId = "client-steam") => {
+    const st = runtime[gameId];
+    if (!st) return;
+    const proxy: ProxyClass = { kind: "shroudforge", version: state === "old" ? null : "1.9.0", abi: null, sha256: hex("shroudforge"), size: 45_000_000, detail: null, ...(state === "old" ? {} : { chainable: true }) };
+    const none = opts?.installed === false;
+    runtime[gameId] = {
+      ...st, proxy, installed: !none, receipt: none ? null : st.receipt,
+      modified: none || state === "starts-kiln" ? [] : ["dinput8.dll"],
+      ...(state === "starts-kiln" ? { shroudforgeStartsKiln: true } : {}),
+    };
+    emitGame(gameId, "status");
+  },
   /** Receipt files gone from the game folder (an antivirus or ShroudForge's Updater took them): missing, and changed as
    *  the backend counts them (install::status). An install puts them back. */
   setMissing: (files: string[], gameId = "client-steam", opts?: { dinput8RecycledByShroudforge?: boolean }) => {

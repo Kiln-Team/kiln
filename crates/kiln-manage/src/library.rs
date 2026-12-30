@@ -437,7 +437,11 @@ fn detect_dll_with_game(
             },
             crate::pe::ProxyKind::ShroudForge => Detected {
                 kind: DetectKind::Unknown,
-                reason: "ShroudForge's mod loader can't run next to Kiln: Kiln runs ShroudForge mods itself".into(),
+                reason: if c.chainable {
+                    "ShroudForge's mod loader, not a mod: install it with ShroudForge's own installer. It then runs beside Kiln"
+                } else {
+                    "ShroudForge's mod loader can't run next to Kiln: Kiln runs ShroudForge mods itself"
+                }.into(),
                 ..d(DetectKind::Unknown, "")
             },
             _ => plain(d(DetectKind::BareDll, "a DLL mod that loads as a DirectInput8 proxy: a native mod, phase dllmain (chain-loaded)")),

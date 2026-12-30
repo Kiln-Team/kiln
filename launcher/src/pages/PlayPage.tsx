@@ -243,7 +243,8 @@ function PlayFor({ game, ctl, onAdded }: { game: GameInstall; ctl: PlayControl; 
   // the live sentence: every kind counts
   let say: string;
   if (!s) say = status.error ? errorText(status.error) : t("play.say.checking");
-  else if (!rt?.installed) say = kilnInstall.installing ? t("play.say.installing") : rt?.proxy?.kind === "shroudforge" ? t("play.say.shroudforge") : t("play.say.notInstalled");
+  else if (!rt?.installed) say = kilnInstall.installing ? t("play.say.installing") : kilnInstall.shroudforge ? t("play.say.shroudforge") : t("play.say.notInstalled");
+  else if (kilnInstall.replaced) say = t("play.say.sfReplaced");
   else if (!mods.profileId && !list.length) say = profiles.isLoading ? t("play.say.checking") : t("play.say.gettingReady");
   else if (!mods.profileId) say = t("play.say.noProfile");
   else if (mods.error) say = t("play.say.unreadable", { error: errorText(mods.error) });

@@ -9,7 +9,8 @@
 //! `ensure_eml_extension` would write.
 //!
 //! Who runs the mods: `<game>/kiln/plugins/kiln-shroudforge.dll` hosts the installed ShroudForge runtime (or steps
-//! aside when ShroudForge's own dbghelp.dll already started it) and writes `kiln/state/shroudforge.json` ([`status`]).
+//! aside when ShroudForge's own loader runs: its dbghelp.dll, or from 1.8.6 its one dinput8.dll, which Kiln's proxy
+//! chains as [`CHAINED_LOADER`]) and writes `kiln/state/shroudforge.json` ([`status`]).
 
 use crate::jsonc::{set_value, Node, PathSeg};
 use crate::{Error, Result};
@@ -23,6 +24,33 @@ pub const RUNTIME_DLL: &str = "shroudforge/shroudforge-runtime.dll";
 /// ShroudForge's settings file (paths, modules, logging).
 pub const CONFIG_FILE: &str = "shroudforge/config/modloader-config.json";
 
+/// ShroudForge's one-file loader (1.8.6 and 1.9.0) next to the game while Kiln's proxy is `dinput8.dll`, which loads it.
+/// ShroudForge's own updater uses the same name.
+pub const CHAINED_LOADER: &str = "shroudforge-loader.dll";
+/// Kiln's proxy next to the game while ShroudForge's loader is `dinput8.dll` and loads it.
+pub const CHAINED_KILN: &str = "kiln-loader.dll";
+
+/// ShroudForge's loader is `dinput8.dll` and starts Kiln: Kiln's proxy lies beside it as [`CHAINED_KILN`] and the
+/// `dinput8-chain.ini` both read names it (the second layout ShroudForge's documentation describes; kiln#517).
+pub fn starts_kiln(game_dir: &Path) -> bool {
+    let is_kiln = |p: &Path| crate::pe::classify_proxy(p).is_ok_and(|c| c.kind == crate::pe::ProxyKind::Kiln);
+    crate::pe::is_chainable_shroudforge(&game_dir.join(crate::install::PROXY))
+        && crate::chain::shroudforge_reads_entry(game_dir, CHAINED_KILN) && is_kiln(&game_dir.join(CHAINED_KILN))
+}
+
+/// ShroudForge's one-file loader (1.8.6 and 1.9.0) is in the game folder, as `dinput8.dll` or beside Kiln. It needs none
+/// of the helper files (`dbghelp.dll`, `winmm.dll`) an older ShroudForge had next to the game.
+pub fn one_file_loader(game_dir: &Path) -> bool {
+    [crate::install::PROXY, CHAINED_LOADER].iter().any(|name| crate::pe::is_chainable_shroudforge(&game_dir.join(name)))
+}
+
+/// ShroudForge's own loader starts with the game whatever Windows or Wine makes of its `dbghelp.dll`: it is
+/// `dinput8.dll`, which the game itself loads, or Kiln's proxy chains it (`dinput8-chain.ini`, `kiln/chain.ini`).
+pub fn own_loader_starts(game_dir: &Path) -> bool {
+    crate::pe::classify_proxy(&game_dir.join(crate::install::PROXY)).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge)
+        || crate::own_loaders::chain_dlls(game_dir).iter().any(|dll| crate::pe::is_chainable_shroudforge(dll))
+}
+
 /// ShroudForge in a game folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,7 +62,8 @@ pub struct SfInstall {
     /// `<game>/winmm.dll` is classified as ShroudForge's bootstrap.
     pub bootstrap: bool,
     /// `<game>/dbghelp.dll` is classified as ShroudForge: on Windows (and under Wine with `dbghelp=n`) it starts SF by itself,
-    /// next to Kiln ("self-hosted"); otherwise kiln-shroudforge hosts it.
+    /// next to Kiln ("self-hosted"); otherwise kiln-shroudforge hosts it. Also true for the one-file loader of 1.8.6 and
+    /// 1.9.0 (`dinput8.dll`, or [`CHAINED_LOADER`] beside Kiln).
     pub dbghelp: bool,
     /// `shroudforge/kfc-runtime.dll` (ShroudForge's native game access) is there.
     pub native_runtime: bool,
@@ -42,7 +71,8 @@ pub struct SfInstall {
 
 /// Is ShroudForge installed in `game_dir`?
 pub fn detect(game_dir: &Path) -> Option<SfInstall> {
-    if !game_dir.join(RUNTIME_DLL).is_file() {
+    let merged = one_file_loader(game_dir);
+    if !merged && !game_dir.join(RUNTIME_DLL).is_file() {
         return None;
     }
     let version = std::fs::read(game_dir.join("shroudforge/version.json"))
@@ -53,7 +83,7 @@ pub fn detect(game_dir: &Path) -> Option<SfInstall> {
         version,
         mods_dir: mods_dir(game_dir),
         bootstrap: crate::pe::classify_proxy(&game_dir.join("winmm.dll")).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge),
-        dbghelp: crate::pe::classify_proxy(&game_dir.join("dbghelp.dll")).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge),
+        dbghelp: merged || crate::pe::classify_proxy(&game_dir.join("dbghelp.dll")).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge),
         native_runtime: game_dir.join("shroudforge/kfc-runtime.dll").is_file(),
     })
 }

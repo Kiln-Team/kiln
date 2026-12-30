@@ -83,7 +83,7 @@ pub fn without_mods(dir: &Path) -> Option<WithoutMods> {
     if !kiln.is_dir() {
         return None;
     }
-    if !dir.join(crate::install::PROXY).is_file() || !kiln.join("kiln-core.dll").is_file() {
+    if !super::run::kiln_proxy_present(dir) || !kiln.join("kiln-core.dll").is_file() {
         let records = crate::saves::server_backup_dirs(dir, dir).into_iter().filter(|d| d.label != "savegame")
             .any(|d| d.path.read_dir().is_ok_and(|mut r| r.next().is_some()));
         return records.then_some(WithoutMods::Vanilla);

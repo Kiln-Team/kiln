@@ -91,6 +91,28 @@ put(os.path.join(s, "staged.json"), json.dumps({
     "base": {"receipt": sha(receipt1)}, "remove": [],
     "files": [{"path": rel, "sha256": sha(data), "size": len(data)} for rel, data in files.items()]}))
 
+# Same gate, same staged files, Kiln behind another root loader. This executable imports kiln-loader.dll directly.
+root = os.path.join(game, "dinput8.dll")
+alias = os.path.join(game, "kiln-loader.dll")
+os.rename(root, alias)
+put(root, b"another loader")
+shutil.copyfile(os.path.join(binary, "chained.exe"), os.path.join(game, "enshrouded_server.exe"))
+os.rename(staged, staged + "-aside")
+out = start("Kiln behind another loader, no update waits")
+check("main reached" in out and last_core() == "core-A", "chained, no update: current core and main both ran")
+check("staged:" not in open(os.path.join(kiln, "logs", "proxy.log")).read(), "chained, no update: nothing to say")
+check(not os.path.exists(staged), "chained, no update: nothing written")
+os.rename(staged + "-aside", staged)
+out = start("Kiln behind another loader")
+check("main reached" in out and last_core() == "core-A", "chained: current core and main both ran")
+check(sha_of(root) == sha(b"another loader") and sha_of(alias) == sha(v1), "chained: neither loader replaced")
+check(os.path.isfile(os.path.join(s, "staged.json")) and not results(), "chained: update still staged")
+check("keeping runtime updates staged" in open(os.path.join(kiln, "logs", "proxy.log")).read(), "chained: logged why")
+said = json.load(open(os.path.join(staged, "proxy-lines.json")))["lines"]
+check(len(said) == 1 and said[0]["level"] == "warn" and "keeping runtime updates staged" in said[0]["text"], "chained: kiln-core gets the reason for kiln.log")
+os.replace(alias, root)
+shutil.copy(os.path.join(binary, "enshrouded_server.exe"), game)
+
 out = start("start 1: the staged update")
 check("main reached" in out, "start 1 reached the game's main")
 check(sha_of(os.path.join(game, "dinput8.dll")) == sha(v2), "start 1: dinput8.dll is the new proxy (the running one renamed away)")

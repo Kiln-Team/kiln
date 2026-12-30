@@ -93,12 +93,12 @@ void part(std::string_view label, uint64_t took_ms) {
         }
 }
 
-void late_dll(std::string_view file) {
+void late_dll(std::string_view file, std::string_view why) {
     static std::pair<std::string, std::string> before;  // the step's own texts; the boot thread's
     if (auto* w = writer()) try {
             if (file.empty()) {
                 w->say(before.first, before.second);
-            } else if (w->say("Loading " + std::string(file), "named in kiln/chain.ini [late]", &before) == progress_file::Result::ok) {
+            } else if (w->say("Loading " + std::string(file), std::string(why), &before) == progress_file::Result::ok) {
                 w->settle(1000);
             }
         } catch (...) {

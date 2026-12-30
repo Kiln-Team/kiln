@@ -2,6 +2,9 @@
 // bytes (src/shell/runtimeFiles.ts).
 import { expect, test } from "bun:test";
 import { asHalfInstalled, blockedFile, fewPaths, fileProblems, gamePath, halfInstalled } from "../src/shell/runtimeFiles";
+import { coreStep } from "../src/shell/chainCore";
+import { shroudforgeInPlace } from "../src/shell/shroudforge";
+import type { InstallState, ProxyClass } from "../src/api/commands";
 
 test("missing files come out of the changed ones; a DLL among them is said", () => {
   const p = fileProblems({ modified: ["kiln/kiln-core.dll", "kiln/plugins/kiln-greeneye.dll"], missingFiles: ["kiln/plugins/kiln-greeneye.dll"] });
@@ -28,6 +31,19 @@ test("paths are said the way the player's system writes them, three at most", ()
   expect(gamePath("kiln/plugins/kiln-greeneye.dll", "proton")).toBe("kiln/plugins/kiln-greeneye.dll");
   expect(fewPaths(["a/1.dll", "a/2.dll", "a/3.dll", "a/4.dll"], "windows")).toBe("a\\1.dll, a\\2.dll, a\\3.dll …");
   expect(fewPaths(["a/1.dll"], "wine")).toBe("a/1.dll");
+});
+
+// kiln#517: whose dinput8.dll it is, and whether that ShroudForge can stay beside Kiln.
+test("ShroudForge at Kiln's place: beside, old, or none when it starts Kiln itself", () => {
+  const proxy = (kind: ProxyClass["kind"], more: Partial<ProxyClass> = {}): ProxyClass => ({ kind, version: null, abi: null, sha256: null, size: null, detail: null, ...more });
+  expect(shroudforgeInPlace({ proxy: proxy("shroudforge") })).toBe("old");
+  expect(shroudforgeInPlace({ proxy: proxy("shroudforge", { chainable: true }) })).toBe("beside");
+  expect(shroudforgeInPlace({ proxy: proxy("shroudforge", { chainable: true }), shroudforgeStartsKiln: true })).toBeNull();
+  for (const none of [null, undefined, { proxy: null }, { proxy: proxy("kiln", { version: "0.2.0" }) }, { proxy: proxy("emf") }]) expect(shroudforgeInPlace(none)).toBeNull();
+  // its version is no Kiln version: no "different Kiln versions" warning beside it
+  const st = (p: ProxyClass) => ({ installed: true, receipt: null, proxy: p, modified: [], upgradeAvailable: null, coreVersion: "0.2.0-dev.33.45" }) satisfies InstallState;
+  expect(coreStep(st(proxy("shroudforge", { version: "1.9.0", chainable: true })), null).differs).toBe(false);
+  expect(coreStep(st(proxy("kiln", { version: "0.2.0-dev.33.44" })), null).differs).toBe(true);
 });
 
 // Inbox 92 (29.18): an install that Windows refused a DLL of (an antivirus) has the file in its error's detail.blocked

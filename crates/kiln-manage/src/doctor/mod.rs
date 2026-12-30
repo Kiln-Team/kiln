@@ -1437,7 +1437,9 @@ fn check_kiln_files(
     let receipt = st.receipt.as_ref()?;
     let version = receipt.runtime.version.clone();
     let proxy = st.proxy.as_ref().map(|p| p.kind);
-    let foreign = proxy.is_some_and(|k| !matches!(k, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
+    // ShroudForge's loader that starts Kiln's own proxy (kiln-loader.dll) took nobody's place
+    let foreign = !st.shroudforge_starts_kiln
+        && proxy.is_some_and(|k| !matches!(k, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
     let missing = &st.missing_files;
     let changed: Vec<&String> = st.modified.iter().filter(|m| !missing.contains(m)).collect();
     let greeneye_hosted = profile.is_some_and(|p| crate::native_hosts::host_for_profile_file(p, game, "greeneye").is_some());
@@ -1459,7 +1461,8 @@ fn check_kiln_files(
             fingerprint: None,
         });
     }
-    let sf = proxy == Some(crate::pe::ProxyKind::ShroudForge);
+    let sf = foreign && proxy == Some(crate::pe::ProxyKind::ShroudForge);
+    let beside = sf && st.proxy.as_ref().is_some_and(|p| p.chainable);
     let mixed_paired: Vec<&str> = inventory
         .filter(|inv| inv.layout == crate::mixed_inventory::DistributionLayout::MixedReplacement)
         .map(|inv| {
@@ -1485,8 +1488,14 @@ fn check_kiln_files(
     let (title, text) = if foreign {
         let who = proxy.and_then(crate::engines::Engine::of_proxy).map(|e| e.name()).unwrap_or("another mod").to_string();
         args.insert("proxy".into(), who.clone());
-        let follow = if sf {
-            "Runtime's \"Switch from ShroudForge\" puts Kiln back and keeps ShroudForge running through Kiln.".to_string()
+        if sf {
+            args.insert("shroudforge".into(), if beside { "beside" } else { "old" }.into());
+        }
+        let follow = if beside {
+            format!("Repair on the Runtime page puts Kiln back, and this ShroudForge keeps running beside it as {}.", crate::shroudforge::CHAINED_LOADER)
+        } else if sf {
+            "This ShroudForge version can't run beside Kiln. Repair on the Runtime page moves its dinput8.dll to kiln/backups/, \
+             puts Kiln back, and Kiln runs the ShroudForge mods itself.".to_string()
         } else if !mixed_paired.is_empty() {
             let paired = mixed_paired.join(", ");
             args.insert("mixedPaired".into(), paired.clone());
@@ -1497,7 +1506,7 @@ fn check_kiln_files(
         } else {
             "Repair puts Kiln's file back and keeps the other DLL: Kiln loads it after itself.".to_string()
         };
-        ("Another mod's installer replaced Kiln's dinput8.dll.".to_string(),
+        (if sf { "ShroudForge took the place of Kiln's dinput8.dll.".to_string() } else { "Another mod's installer replaced Kiln's dinput8.dll.".to_string() },
          format!("dinput8.dll in the game folder is not Kiln's now ({who}), so Kiln doesn't start. {follow}"))
     } else if !missing.is_empty() && !changed.is_empty() {
         ("Some Kiln files are missing and others have changed.".into(),
@@ -1525,7 +1534,7 @@ fn check_kiln_files(
         }
         format!("{text} Greeneye mods affected: {affected}. {}", issue.advice())
     } else { text };
-    let kind = if sf { FixKind::SwitchFromShroudforge } else { FixKind::RuntimeRepair };
+    let kind = if sf && !beside { FixKind::SwitchFromShroudforge } else { FixKind::RuntimeRepair };
     Some(DoctorFinding {
         id: "kiln-files".into(),
         check: Check::KilnFiles,
@@ -2831,7 +2840,7 @@ fn refused(msg: impl Into<String>) -> Error {
 fn kind_words(k: FixKind) -> &'static str {
     match k {
         FixKind::RuntimeRepair => "the Runtime page's Repair",
-        FixKind::SwitchFromShroudforge => "Runtime's Switch from ShroudForge",
+        FixKind::SwitchFromShroudforge => "Runtime's Repair (Switch from ShroudForge)",
         FixKind::RuntimeUpdate => "the Runtime page's update",
         FixKind::Page => "a launcher page",
         FixKind::Advice => "steps for the player",

@@ -42,10 +42,12 @@ export default function Kiln() {
   const bundle = k.bundles.find((b) => b.version === current);
   const closeRepair = () => setParams({}, { replace: true });
   const why = blockedLine(change?.error, game?.platform);
+  const repair = (b: api.RuntimeBundle) => void installBundle(qc, game!, b, k.bundles, current, k.replaced ? { switchFromShroudforge: true } : {});
 
   let say: string;
   if (!game) say = t("deck.shared.noGame");
   else if (!rt) say = t("deck.kiln.readingFolder");
+  else if (k.replaced) say = t("deck.kiln.sfReplaced");
   else if (rt.installed) say = t("deck.kiln.inGame", { version: kilnLabel(current ?? "") });
   else if (k.shroudforge) say = t("deck.kiln.shroudforge");
   else say = t("deck.shared.kilnNotInGame");
@@ -76,8 +78,11 @@ export default function Kiln() {
             {!rt.installed && !k.shroudforge && (
               <DeckButton id="install" primary autoFocus disabled={blocked || !k.bundle} onClick={() => setOpen("install")}>{t("deck.shared.installKiln")}</DeckButton>
             )}
+            {k.replaced && bundle && !rt.repairBlocked && (
+              <DeckButton id="repair" primary autoFocus disabled={blocked} onClick={() => repair(bundle)}>{t("runtime.repair")}</DeckButton>
+            )}
             {rt.installed && upgrade && (
-              <DeckButton id="update" primary autoFocus disabled={blocked} onClick={() => setOpen("update")}>{t("deck.shared.updateTo", { version: kilnLabel(upgrade) })}</DeckButton>
+              <DeckButton id="update" primary={!k.replaced} autoFocus={!k.replaced} disabled={blocked} onClick={() => setOpen("update")}>{t("deck.shared.updateTo", { version: kilnLabel(upgrade) })}</DeckButton>
             )}
             {rt.installed && (
               <HoldButton id="uninstall" disabled={blocked} onConfirm={() => void runRuntimeChange(qc, game, t("deck.kiln.uninstall"), null, t("deck.kiln.removed"), () => api.runtimeUninstall(game.id))}>
@@ -94,9 +99,9 @@ export default function Kiln() {
       {wantRepair && game && rt && (rt.modified.length > 0 || rt.halfInstalled) && (rt.repairBlocked ? <p className="deck-note">{rt.repairBlocked}</p>
         : !bundle ? !k.loading && <><p className="deck-note">{rt.modified.length > 0 ? t("runtime.filesMissingNoBundle", { count: rt.modified.length, version: current ?? "" }) : t("shell.runtimeHalf")}</p>
           <DeckButton onClick={() => nav(`/runtime?${params}`)}>{t("deck.shared.desktopUi")}</DeckButton></>
-        : !fresh.isFetching && !blocked && rt.proxy?.kind !== "shroudforge" && <Dialog name="repair" title={t("runtime.repair")} onClose={closeRepair} buttons={<>
+        : !fresh.isFetching && !blocked && <Dialog name="repair" title={t("runtime.repair")} onClose={closeRepair} buttons={<>
           <DeckButton onClick={closeRepair}>{t("common.cancel")}</DeckButton>
-          <DeckButton primary onClick={() => { closeRepair(); void installBundle(qc, game, bundle, k.bundles, current); }}>{t("runtime.repair")}</DeckButton>
+          <DeckButton primary onClick={() => { closeRepair(); repair(bundle); }}>{t("runtime.repair")}</DeckButton>
         </>}><span className="deck-mono">{kilnLabel(bundle.version)}</span></Dialog>)}
       {open && game && <InstallDialog game={game} update={open === "update"} onClose={() => setOpen(null)} />}
     </Screen>

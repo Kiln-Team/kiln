@@ -22,6 +22,10 @@ cl=(clang-cl --target=x86_64-pc-windows-msvc /std:c++20 /EHsc /O1 /MT -Wno-msvc-
 libs=(-libpath:"$xwin/crt/lib/x86_64" -libpath:"$xwin/sdk/lib/um/x86_64" -libpath:"$xwin/sdk/lib/ucrt/x86_64")
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 (cd "$tmp" && "${cl[@]}" "$here/staged_gate/fake_server.cpp" /Fe:"$out/bin/enshrouded_server.exe" /link "${libs[@]}" dinput8.lib >/dev/null
+ # A server importing the same proxy by its chained name, with someone else's dinput8.dll in the root slot.
+ printf 'LIBRARY kiln-loader.dll\nEXPORTS\nDirectInput8Create\n' > kiln-loader.def
+ lld-link /lib /def:kiln-loader.def /machine:x64 /out:kiln-loader.lib
+ "${cl[@]}" "$here/staged_gate/fake_server.cpp" /Fe:"$out/bin/chained.exe" /link "${libs[@]}" kiln-loader.lib >/dev/null
  for v in A B; do "${cl[@]}" /LD /DCORE_TAG=core-$v "$here/staged_gate/fake_core.cpp" /Fe:"$out/bin/core-$v.dll" /link "${libs[@]}" >/dev/null; done)
 export WINEPREFIX=${KILN_WINEPREFIX:-$out/pfx}
 mkdir -p "$WINEPREFIX"

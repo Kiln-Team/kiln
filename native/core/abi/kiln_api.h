@@ -362,7 +362,7 @@ enum {
      * not load it. kiln-core loads it after Kiln's services, plugins and native mods ran (module is NULL here;
      * state/boot.json and state/native.json report the outcome). An older core reads an unknown status as failed. EMF's own
      * loader (it starts EMF itself, which kiln-emf has to see when the plugins start) is never LATE: the proxy loads it in
-     * its place. */
+     * its place. ShroudForge's own loader is always LATE (since 0.2.0-dev.33.45), named in [late] or not. */
     KILN_CHAIN_LATE = 6,
 };
 
@@ -379,7 +379,7 @@ enum {
     KILN_CHAIN_REFUSED_SELF = 1,        /* this proxy itself (<game>\dinput8.dll) */
     KILN_CHAIN_REFUSED_SYSTEM = 2,      /* the system dinput8, or a Wine builtin DLL */
     KILN_CHAIN_REFUSED_KILN = 3,        /* another Kiln proxy, or kiln-core.dll */
-    KILN_CHAIN_REFUSED_SHROUDFORGE = 4, /* ShroudForge's dinput8 (ShroudForge runs through its dbghelp.dll) */
+    KILN_CHAIN_REFUSED_SHROUDFORGE = 4, /* a ShroudForge file that cannot run in a chain (no ShroudforgeChainInfo) */
     KILN_CHAIN_REFUSED_NOT_DLL = 5,     /* not a 64-bit PE DLL */
     KILN_CHAIN_REFUSED_OUTSIDE = 6,     /* dinput8-chain.ini: absolute path, drive, UNC or '..' (EMF's rule) */
     KILN_CHAIN_REFUSED_TOO_MANY = 7,    /* more than 256 entries in its list */

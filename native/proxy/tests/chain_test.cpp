@@ -13,7 +13,7 @@ static unsigned checks = 0;
 #define CHECK(test) do { ++checks; if (!(test)) { std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #test); return 1; } } while (0)
 
 int main(int argc, char** argv) {
-    if (argc != 4) return 2; // scratch folder, addon DLL, ordinary proxy DLL
+    if (argc != 5) return 2; // scratch folder, addon DLL, ordinary proxy DLL, a DLL with ShroudForge's exports
     namespace fs = std::filesystem;
     const auto root = fs::absolute(argv[1]);
     fs::create_directories(root);
@@ -24,6 +24,19 @@ int main(int argc, char** argv) {
     Late late{};
     g_late = &late;
     g_late_count = 1;
+    // A second copy of the proxy in one process is refused. No mutex (its name is taken by something else) is no second
+    // copy: refused then, the game would not start.
+    {
+        wchar_t name[96]{};
+        wsprintfW(name, L"Local\\Kiln.Proxy.%lu", GetCurrentProcessId());
+        const HANDLE event = CreateEventW(nullptr, FALSE, FALSE, name);
+        CHECK(event && first_in_process() && !instance_guard);
+        CloseHandle(event);
+        CHECK(first_in_process() && instance_guard);
+        const HANDLE first = instance_guard;
+        CHECK(!first_in_process() && !instance_guard);
+        CloseHandle(first);
+    }
     // Classification-only PE fixtures: never load these bytes. Match kiln-manage's ShroudForge rules even when a
     // helper or runtime is renamed in a chain file, and leave a DLL mod that merely mentions ShroudForge alone.
     {
@@ -79,6 +92,55 @@ int main(int argc, char** argv) {
             fixture({"DirectInput8Create"}, wide);
             CHECK(classify(file.c_str()) == kShroudForge);
         }
+        fixture({"DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"});
+        bool gated = false, standalone = false;
+        CHECK(classify(file.c_str(), &gated, &standalone) == kAccept && standalone && !gated);
+        // Its own loader names Kiln's files to work beside them: that text makes it no Kiln proxy.
+        fixture({"DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"}, "KilnProxy/ kiln-loader.dll");
+        CHECK(classify(file.c_str()) == kAccept);
+        // The core is told to load it last (every list, [late] or not); refused, missing and skipped entries stay so.
+        const auto real_file = root / L"sf-loader.dll";
+        fs::copy_file(fs::absolute(argv[4]), real_file, fs::copy_options::overwrite_existing);
+        for (uint32_t source : {KILN_CHAIN_SOURCE_CHAIN, KILN_CHAIN_SOURCE_PROFILE, KILN_CHAIN_SOURCE_EMF}) {
+            for (const bool named_late : {false, true}) {
+                late = named_late ? Late{nullptr, real_file.c_str(), canonical(real_file.c_str()), false} : Late{nullptr, L"-", nullptr, false};
+                SetEnvironmentVariableW(kShroudforgeLateVar, L"1");
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-loader.dll", kAccept, nullptr);
+                CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_LATE && g_chain[0].detail == kShroudforgeChained);
+                CHECK(!g_chain[0].module && late.used == named_late);
+                KilnBootInfo info{};
+                info.chain = g_chain;
+                info.chain_count = g_count;
+                CHECK(deferred_shroudforge(info) == &g_chain[0]);
+                CHECK(!GetModuleHandleW(L"sf-loader.dll"));  // checked, not loaded
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-loader.dll", kAccept, L"Kiln is idle");
+                CHECK(g_chain[0].status == KILN_CHAIN_SKIPPED && !deferred_shroudforge(info));
+                // A file Windows can't load (the fixture has its exports and no program): no engine stands aside for it.
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, nullptr);
+                CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_FAILED && g_chain[0].error != 0);
+                CHECK(g_chain[0].detail == kShroudforgeChained && !deferred_shroudforge(info));
+                {   // one that another program holds back
+                    const HANDLE held = CreateFileW(real_file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                    CHECK(held != INVALID_HANDLE_VALUE);
+                    DWORD error = 0;
+                    CHECK(!image_opens(real_file.c_str(), &error) && error == ERROR_SHARING_VIOLATION);
+                    CloseHandle(held);
+                    CHECK(image_opens(real_file.c_str(), &error) && error == 0);
+                }
+                // An older core does not know it: loaded in its place (this fixture is no real DLL, so that fails).
+                SetEnvironmentVariableW(kShroudforgeLateVar, nullptr);
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, nullptr);
+                CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_FAILED && !deferred_shroudforge(info));
+            }
+        }
+        g_count = 0;
+        late = {};
+        fixture({"DirectInput8Create", "ShroudforgeChainInfo"}, "shroudforge/config/modloader-config.json");
+        CHECK(classify(file.c_str()) == kShroudForge); // marker alone never makes a helper safe
         fixture({"DirectInput8Create"}, "use the ShroudForge package; Loot Rarity Leveler loaded (ShroudForge)");
         CHECK(classify(file.c_str()) == kAccept);
         fixture({"DirectInput8Create"}, "ShroudforgeSetDinput8Provider ShroudforgeStop shroudforge_create KfcRuntimeInitialize");
@@ -177,7 +239,9 @@ int main(int argc, char** argv) {
         // The proxy's own read of the game's dinput8-chain.ini takes them: proxy.log names each (missing here).
         lstrcpynW(g_game, game.c_str(), kPath);
         lstrcpynW(g_kiln, (game / L"kiln").c_str(), kPath);
-        std::ofstream(file, std::ios::binary) << "[Chain]\r\n\"ghost-a.dll\"\r\nghost-b.dll ; not here\r\n";
+        std::ofstream(file, std::ios::binary) << "[Chain]\r\n\"ghost-a.dll\"\r\nghost-b.dll ; not here\r\n"
+            // kiln#517: [EMF] holds the DLLs EMF 0.5's installer renamed: still read. [ShroudForge] is ShroudForge's own.
+            "[EMF]\r\nghost-emf.dll\r\n[Kiln]\r\nghost-kiln.dll\r\n[ShroudForge]\r\nghost-sf.dll\r\n";
         open_log();
             g_count = 0;  // load_chain sizes g_chain and g_canon for one start: earlier entries must not be counted in
             load_chain(false, nullptr, true);
@@ -188,6 +252,8 @@ int main(int argc, char** argv) {
         std::printf("shared spec: %s", log.c_str());
         CHECK(log.find("ghost-a.dll") != std::string::npos);
         CHECK(log.find("ghost-b.dll") != std::string::npos);
+        CHECK(log.find("ghost-emf.dll") != std::string::npos && log.find("ghost-kiln.dll") != std::string::npos);
+        CHECK(log.find("ghost-sf.dll") == std::string::npos && g_count == 4);
         CHECK(log.find("not here") == std::string::npos);
     }
     // Invalid shared values are visible, without becoming chain entries or changing Kiln's own INI rules.
@@ -243,7 +309,7 @@ int main(int argc, char** argv) {
             std::ofstream out(game / L"dinput8-chain.ini");
             out << std::string(8000, 'x') << "TAIL\n";
             for (uint32_t i = 1; i < kMaxPerList + 3; ++i)
-                out << (i == 128 ? "[EMF]\n" : "") << "bad-" << i << '\n';
+                out << (i == 128 ? "[Kiln]\n" : "") << "bad-" << i << '\n';
         }
         log = start();
         CHECK(count(log, reason) == kMaxPerList);

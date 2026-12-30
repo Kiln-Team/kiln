@@ -2748,6 +2748,11 @@ fn review_stale_backup_chain_precision_proton_case_dinput8_hint_and_mod_sanitiza
         assert!(f.text.contains("dinput8-chain.ini") && !f.text.contains("kiln/chain.ini"), "must name exact chain file: {}", f.text);
         assert!(f.text.contains("a stale backup file remains"), "singular grammar for one stale backup: {}", f.text);
         assert!(f.args.contains_key("staleBackupDetails"), "{:?}", f.args);
+
+        // [Kiln] in dinput8-chain.ini (where Kiln chains ShroudForge 1.8.6+) is read too.
+        fx.write("dinput8-chain.ini", b"[Kiln]\r\nextra\\sf-on.dll\r\n");
+        let fk = fx.finding(MIXED_ID).expect("[Kiln] entry in dinput8-chain.ini must be detected");
+        assert!(fk.text.contains("extra/sf-on.dll (ShroudForge)"), "{}", fk.text);
     }
 
     // 3. Proton mixed-case WinMM.Dll matches user.reg "winmm"="native,builtin".

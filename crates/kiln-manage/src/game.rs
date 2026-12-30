@@ -1143,6 +1143,7 @@ fn fallback_install_state(install: &GameInstall) -> crate::install::InstallState
         modified: Vec::new(),
         missing_files: Vec::new(),
         dinput8_recycled_by_shroudforge: false,
+        shroudforge_starts_kiln: false,
         repair_blocked: None,
         upgrade_available: None,
         missing_parts: Vec::new(),

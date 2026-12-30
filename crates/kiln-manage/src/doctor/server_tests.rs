@@ -400,3 +400,52 @@ fn backup_rejects_untrusted_receipt_names_and_oversize_receipts() {
     std::fs::write(&path, format!("{receipt}{}", " ".repeat(2 << 20))).unwrap();
     assert!(fx.check(false).token.is_empty());
 }
+
+#[test]
+fn server_check_and_repair_respect_shroudforge_starting_or_replacing_kiln() {
+    let sf = crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0");
+    let kiln_proxy = crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 1.0.2\0");
+
+    // 1. ShroudForge starts Kiln (dinput8.dll = SF, kiln-loader.dll = Kiln, dinput8-chain.ini names kiln-loader.dll):
+    //    Doctor backs up kiln-loader.dll (never ShroudForge's dinput8.dll) and checks kiln-loader.dll afterwards.
+    {
+        let fx = Fx::new("sf-starts-kiln", 4);
+        fx.kiln_installed();
+        std::fs::write(fx.dir.join("dinput8.dll"), &sf).unwrap();
+        std::fs::write(fx.dir.join("kiln-loader.dll"), &kiln_proxy).unwrap();
+        std::fs::write(fx.dir.join("dinput8-chain.ini"), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
+        fx.write(EXE, 3);
+        let c = fx.check(false);
+        assert_eq!(c.kept, ["kiln-loader.dll"], "ShroudForge's dinput8.dll must not be backed up as Kiln's");
+        let mut takes_chained = |dir: &Path, _: &mut dyn Progress| -> Result<Option<String>> {
+            std::fs::write(dir.join(EXE), vec![7u8; 12]).unwrap();
+            std::fs::remove_file(dir.join("kiln-loader.dll")).unwrap();
+            Ok(None)
+        };
+        let r = repair_with(&fx, &c.token, false, &mut takes_chained).unwrap();
+        assert_eq!(r.record.files.len(), 1);
+        assert_eq!(r.record.files[0].from, "kiln-loader.dll");
+        assert_eq!(std::fs::read(fx.dirs.root.join(&r.record.files[0].backup)).unwrap(), kiln_proxy);
+        assert!(r.kiln_files_missing);
+        assert_eq!(r.kiln_files, ["kiln-loader.dll"]);
+    }
+
+    // 2. ShroudForge replaced dinput8.dll without starting Kiln: never backed up as Kiln's (and since Kiln's proxy
+    //    was already gone before SteamCMD ran, the repair does not blame SteamCMD for taking dinput8.dll).
+    {
+        let fx = Fx::new("sf-replaced", 4);
+        fx.kiln_installed();
+        std::fs::write(fx.dir.join("dinput8.dll"), &sf).unwrap();
+        fx.write(EXE, 3);
+        let c = fx.check(false);
+        assert!(c.kept.is_empty(), "ShroudForge's dinput8.dll must not count as Kiln's: {:?}", c.kept);
+        let mut restores_exe = |dir: &Path, _: &mut dyn Progress| -> Result<Option<String>> {
+            std::fs::write(dir.join(EXE), vec![7u8; 12]).unwrap();
+            Ok(None)
+        };
+        let r = repair_with(&fx, &c.token, false, &mut restores_exe).unwrap();
+        assert!(r.record.files.is_empty());
+        assert!(!r.kiln_files_missing);
+        assert!(r.kiln_files.is_empty());
+    }
+}

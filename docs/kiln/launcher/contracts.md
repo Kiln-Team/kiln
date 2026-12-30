@@ -47,7 +47,7 @@ Machine-readable copies:
 | `<game>/kiln/unverified-start.json` | launcher (0.2.0-dev.32.7), for a start whose unverified-build question the player answered with Continue; any other start removes it | kiln-core (client; reads and deletes it at every start) | `{"build": "<exe sha256, lower case>", "created": <unix seconds>, "nonce": "<32 random hex>"}`; counts for that exe only when `--kiln-unverified-start=<nonce>` is also in this process's command line (Steam's per-launch `steam://run` args or the direct command, never saved launch options), at most 10 minutes old (60 s ahead), and only where the core would ask (policy `ask`, no play-once no-mods): the game then does not ask again. A file left after a failed handoff or early boot error cannot answer a later Steam Play start, which has no nonce (`kiln_manage::launch::write_unverified_answer`, `native/core/src/config.h` `launcher_allowed_unverified`) |
 | `<game>/kiln/chain.ini` | installer ([chain]), activation ([profile]) | proxy | section 5.3, `fixtures/ini/chain/`, `examples/chain.ini` |
 | `<game>/kiln/chain/once.ini` | launcher (launch mode once) | proxy | section 5.3, `examples/once.ini` |
-| `<game>/dinput8-chain.ini` | EMF's installer | proxy (EMF rules) | `docs/modding/other_mods.md` in matenm/emf-enshrouded |
+| `<game>/dinput8-chain.ini` | cooperating installers, Kiln owns `[Kiln]` | proxy (shared standard) | [original EMF specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md), [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard), section 5.3 |
 | `native.json` (mod folder) | mod author | native loader, launcher | `native.schema.json`, `examples/native.json`, `native-plain.json` |
 | `<configDir>/native.json` | launcher | native loader | `native-state.schema.json`, `examples/native-state.json` |
 | `<configDir>/.schema/<file>.json` | Kiln.Api `Config.Register`, kiln-emf | launcher | `config-schema.schema.json`, `examples/config-schema*.json` |
@@ -111,7 +111,7 @@ is not written again after `ready`, `idle` or `failed`. boot.json is unchanged.
 | `services` | the tick hook, the in-core services, every service DLL's `kiln_plugin_main` | the service; service DLLs; parts `<name>: starting` |
 | `plugins` | every plugin's `kiln_plugin_main`, then every module's `on_ready` (label "Getting Kiln's services and plugins ready"; kiln-vfx builds the mods' materials and VFX here), the exit link | the module (kiln-vfx: how many of the mods' materials are ready, then the mod and effect it builds); modules with on_ready; parts `<name>: getting ready` |
 | `native` | native mods of phase boot, world armed | - |
-| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host`; while a `[late]` DLL starts the label is `Loading <file>` and the detail `named in kiln/chain.ini [late]` (since 0.2.0-dev.33.36) |
+| `dotnet` | .NET and Kiln.Host start; chain.ini `[late]` DLLs | `Kiln.Host`; while a `[late]` DLL starts the label is `Loading <file>` and the detail `named in kiln/chain.ini [late]` (since 0.2.0-dev.33.36), for `shroudforge-loader.dll` `ShroudForge's own loader` (0.2.0-dev.33.45) |
 | `mods` | from the end of boot (state `loading`; label "Waiting for the game to load the mods") until Kiln.Host has loaded the managed mods (client: the game's first menu frame; server: the world's first step) | the mod; mods |
 | `content` | Kiln.Blocks compiles the loaded mods' `blocks/*.json` (materials are checked against kiln-vfx's boot build); none: it ends at once | `<mod>: <section> <block>`; data blocks |
 | `game` | Kiln is done; the game goes on loading | - |
@@ -697,7 +697,8 @@ Grammar (same dialect as 5.2):
   nothing (proxy.log says so). Refused, missing and duplicate entries keep that status. Play-once `no-mods` defers
   nothing (all entries are `skipped`). EMF's own loader (a `[chain]` entry with its exports or marker text) is never
   deferred, whatever `[late]` says: it starts EMF itself, and kiln-emf decides when the plugins start whether the real
-  EMF is in the process; proxy.log says so. A deferred DLL may patch the game's entry point: the gate puts the entry's
+  EMF is in the process; proxy.log says so. ShroudForge's own loader (`shroudforge-loader.dll`, 1.8.6 and newer) is
+  always deferred, named in `[late]` or not (0.2.0-dev.33.45, below). A deferred DLL may patch the game's entry point: the gate puts the entry's
   bytes back before the core starts, so the patch saves the right bytes and runs when the gate continues (proxy.log
   and kiln.log note it). The core does not load a late DLL of a native mod that
   is disabled, on the other side or refused by `native.policy`, and it says `already-loaded` for a DLL that was in the
@@ -717,23 +718,39 @@ Grammar (same dialect as 5.2):
 
 The proxy loads the chain at the entry gate, after Kiln's build decision and before the game starts. Load order:
 1. `kiln/chain.ini [chain]`;
-2. `<game>/dinput8-chain.ini` with EMF's rules (`[Chain]`, lines before any section, and `[EMF]` (the DLLs EMF 0.5's
-   installer renamed), in file order; `;`/`#`/`//` comments, a `key=value` counts by its value, only DLLs inside the
-   game folder: an entry outside is REFUSED `outside`; at most 256 entries across both sections, with the same
-   overflow rule as above);
+2. `<game>/dinput8-chain.ini` with the shared rules (`[Chain]`, lines before any section, Kiln's own `[Kiln]`, and
+   `[EMF]`, in file order. `[EMF]` holds the DLLs EMF 0.5's installer renamed: Kiln hosts EMF mods in place of EMF's own
+   loader, so nothing else would start them; EMF's loader itself is refused there as everywhere. Other tools' sections,
+   `[ShroudForge]` too, are ignored; a DLL meant for every loader belongs in `[Chain]`.
+   The original source is [EMF's specification](https://github.com/matenm/emf-enshrouded/blob/main/docs/modding/dinput8-chain.md),
+   followed by the [ShroudForge standard](https://wiki.shroudforge.net/index.php?title=DInput8_chain_loading_standard).
+   This list supports `;`/`#`/`//` comments, a `key=value` counts by its value, only DLLs inside the
+   game folder: an entry outside is REFUSED `outside`; at most 256 entries across these sections, with the same
+   overflow rule as above). Kiln's installer writes only `[Kiln]`, and takes its entry out of every section it reads;
 3. `kiln/chain.ini [profile]`, or `kiln/chain/once.ini` for play-once mode=profile (whose `[chain]` and `[late]`, when it
    has them, were used for steps 1 and the deferral instead of chain.ini's).
 
 Decisions per entry (`KilnChainEntry`, `state/boot.json` `chain[]`): dedupe by canonical path (`duplicate`, loaded
 once); refuse (`refused` + detail): `self` (the proxy itself), `system` (the system dinput8 or Wine's builtin), `kiln`
-(a Kiln proxy or kiln-core.dll), `shroudforge`, `not-dll` (not a 64-bit PE DLL), `outside`, `too-many`; `missing`;
+(a Kiln proxy or kiln-core.dll), `shroudforge` (old helpers or bootstraps without the shared-chain capability), `not-dll` (not a 64-bit PE DLL), `outside`, `too-many`; `missing`;
 `failed` (LoadLibrary error, `error` = Win32 code); `skipped` (idle, play-once no-mods or a refused profile entry); `late` (dev.21, in `KilnChainEntry`
-only: deferred to the core, see `[late]`); else `loaded`. The proxy never calls FreeLibrary on a chained DLL. One line per decision goes to `kiln/logs/proxy.log` (rewritten at each start).
+only: deferred to the core, see `[late]` and ShroudForge's own loader below); else `loaded`. The proxy never calls FreeLibrary on a chained DLL. One line per decision goes to `kiln/logs/proxy.log` (rewritten at each start).
 
 `KilnChainEntry` (kiln_api.h) = `{KilnStr path; u32 status; i32 error; void* module; u32 source; u32 detail}`
 (`detail` = `KILN_CHAIN_REFUSED_SELF=1, _SYSTEM=2, _KILN=3, _SHROUDFORGE=4, _NOT_DLL=5, _OUTSIDE=6, _TOO_MANY=7`;
 the native loader renames an older `reserved` field, layout unchanged). `source`: `chain=0, profile=1, emf=2`.
 `status` adds `KILN_CHAIN_LATE = 6` (appended; an older core reads an unknown status as `failed`).
+
+**ShroudForge's own loader** (0.2.0-dev.33.45, kiln#517): a DLL that exports `ShroudforgeChainInfo`, `ShroudforgeStop`,
+`KfcRuntimeAbi` and `DirectInput8Create` is loaded last, by the core's late phase. It does its work when the game's
+entry point runs and ends the game when that takes more than 30 seconds after its own load; loaded before Kiln's boot,
+a long first start would run into that. The core sets `KILN_INTERNAL_SHROUDFORGE_LATE=1` only while it asks the proxy
+for the chain. The proxy then lists the DLL as `late` with `detail` 9 instead of loading it. When Windows can't load the
+file (the proxy opens and maps it as a program without running it), the entry is `failed` with `detail` 9, no engine stands
+aside and Kiln runs the mods. With an older core, or none, the proxy loads the DLL in its place in the list. Until its plugins have started, the core keeps the file's path in
+`KILN_INTERNAL_SHROUDFORGE_LOADER`: kiln-shroudforge, the interpreter (kiln-sfi) and kiln-eml stand aside for it as they
+do for a ShroudForge that is already in the process. Both variables are Kiln's own and may change. A Kiln boot that
+fails still loads the DLL.
 
 Proxy exports: `DirectInput8Create` (forwarded), `GetdfDIJoystick` (forwarded to the system DLL if it exports it,
 else the proxy's own `c_dfDIJoystick`), and `const KilnProxyInfoData* __cdecl KilnProxyInfo(void)` returning
@@ -750,7 +767,8 @@ case ignored. Table and markers: `engines::ENGINES` ([engines.md](../engines.md)
 |---|---|---|---|
 | `kiln` | export `KilnProxyInfo`, ASCII `KilnProxy/<abi>`, UTF-16LE `\kiln\kiln-core.dll` | replace | refuse (`kiln`) |
 | `emf` | exports `emf_loader_identity` / `emf_loader_play_once`, text `EMF-LOADER-7d3c9f` (checked before ShroudForge: EMF 0.4+ also exports `ShroudforgeSetDinput8Provider`) | chain | load |
-| `shroudforge` | `shroudforge/shroudforge-runtime.dll`, `shroudforge/config/modloader-config.json`, export `ShroudforgeSetDinput8Provider`, text `shroudforge` | refuse unless "switch from ShroudForge" (then backed up, never chained; `dbghelp.dll`, `winmm.dll`, `shroudforge/` stay) | refuse (`shroudforge`) |
+| `shroudforge` with the exports `ShroudforgeChainInfo`, `ShroudforgeStop`, `KfcRuntimeAbi`, `DirectInput8Create` (1.8.6 and newer; `ProxyClass.chainable`) | the same as the next row | moved to `shroudforge-loader.dll` next to the game and named in `dinput8-chain.ini` `[Kiln]` unless a line there names it already; of two copies the one `shroudforge/version.json` lists stays, the other goes to the backup | load last (above) |
+| `shroudforge`, any other | `shroudforge/shroudforge-runtime.dll`, `shroudforge/config/modloader-config.json`, export `ShroudforgeSetDinput8Provider`, text `shroudforge` | refuse unless "switch from ShroudForge" (then backed up, never chained; `dbghelp.dll`, `winmm.dll`, `shroudforge/` stay) | refuse (`shroudforge`) |
 | `eml` | `EML_LOG_FILE_PATH` | chain | load |
 | `set` | `shrouded_engine_tweaks` | chain | load |
 | `enshwick` | `enshwick` | chain | load |
@@ -1584,11 +1602,11 @@ Shared types (TypeScript names, defined in `commands.ts`; Rust in kiln-manage un
 | runtime | `runtime_import` | path: string | `RuntimeBundle`. A direct build refuses a zip that says it is the launcher's own runtime but has other bytes (`hash_mismatch`) |
 | runtime | `runtime_old` | - | `OldRuntime[]`, newest first: every Kiln runtime that is a plain file directly in `<data>/runtime/` or `<data>/runtime/replaced/` (never through a link), as `{file, stamp, version, created, size, setAside, ticked, kept}`. `file`: the path below `runtime/`; `stamp`: which file it was; `setAside`: it is in `replaced/`; `ticked`: it can go and its version is none of the two newest for a side; `kept`: null when the player can remove it, else `{why: 'launcher'}` (the launcher's own), `{why: 'installing'}`, `{why: 'used', by: {name, path}[]}` or `{why: 'unknown', by}` (what these games and servers have cannot be read, and it could be this one) (`kiln_manage::runtime_cleanup`; every build) |
 | runtime | `runtime_remove_old` | files: `{file, stamp}[]` from `runtime_old` | `{removed: {file, version, size}[], stayed[], freed}`. Looks at everything again before each file and goes on after one that stays: `{file, stayed: 'gone' \| 'changed'}`, `{file, stayed: 'kept', kept}` or `{file, stayed: 'failed', message}` (another program holds it). `freed`: the bytes of `removed`. Strikes what is gone out of `runtime/fetched.json`. An install that starts meanwhile waits for it |
-| runtime | `runtime_status` | gameId | `InstallState` (0.2.0-dev.32.37: `coreVersion?`, kiln/kiln-core.dll's own version for the load chain; bundle.md "The core's version") |
+| runtime | `runtime_status` | gameId | `InstallState` (0.2.0-dev.32.37: `coreVersion?`, kiln/kiln-core.dll's own version for the load chain; bundle.md "The core's version"; 0.2.0-dev.33.45: `shroudforgeStartsKiln?`, `dinput8.dll` is ShroudForge's loader and starts Kiln's proxy, which lies beside it as `kiln-loader.dll`: `modified` leaves `dinput8.dll` out then) |
 | runtime | `runtime_install` | gameId, version: string, options: InstallOptions (0.2.0-dev.32.37: `add?: string[]`, parts added to the automatic choice; Play sends `ResolvePreview.runtimeParts`), forStart?: boolean (0.2.0-dev.33.31: the install a start needs before its cook waits for a `cook_run` of the game, and for another program that holds the game's lock; canceled then: `detail: {kind: "waiting_for_cook"}`; without it such an install is `busy` after ten seconds) | `TaskId` -> `InstallReceipt` + `changedBackedUp: string[]` (Kiln files changed by hand that the install replaced, kept in the backup) + `backup: string \| null` (`<data>/backups/install/<installId>/install-<ts>`) + `restoredShroudforge: string[]` (legacy helpers recovered) + `warnings: string[]` (player replacements kept, with recovery paths). A `version` that is still `pending` is downloaded and checked first (stage `runtime_download`, which Cancel stops; then `runtime_install`), and a game started meanwhile refuses the install (`game_running`) with the download kept; the same for `runtime_rollback`, `server_deploy` and `rented_kiln_plan` |
 | runtime | `runtime_uninstall` | gameId | `TaskId` -> `UninstallReport {removed, restored, adopted, kept, placements: PlacementCleanup, warnings}`; changed player replacements remain, original backup paths are in warnings |
 | runtime | `runtime_rollback` | gameId, version: string | `TaskId` -> `InstallReceipt` + `changedBackedUp`, `backup`, `restoredShroudforge`, `warnings` (as `runtime_install`) |
-| runtime | `runtime_classify` | path: string | `ProxyClass` |
+| runtime | `runtime_classify` | path: string | `ProxyClass` (0.2.0-dev.33.45: `chainable?`, a ShroudForge loader that runs beside Kiln) |
 | profile | `profile_list` | - | `ProfileSummary[]` |
 | profile | `profile_get` | profileId | `Profile` |
 | profile | `profile_create` | name: string, copyFrom: ProfileId \| null | `Profile` |

@@ -72,7 +72,7 @@ export function InstallDialog({ game, onClose, update }: { game: GameInstall; on
   const go = async () => {
     if (!target) return;
     onClose();
-    const ok = await installBundle(qc, game, target, k.bundles, current);
+    const ok = await installBundle(qc, game, target, k.bundles, current, k.replaced ? { switchFromShroudforge: true } : {});
     if (!ok || update) return;
     const installed = await qc.fetchQuery({ queryKey: qk.games, queryFn: api.gameList }).then((gs) => gs.find((g) => g.path === game.path) ?? game).catch(() => game);
     try {

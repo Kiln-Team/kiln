@@ -289,14 +289,32 @@ fn pack_note(dir: &Path) -> Option<crate::buildpacks::PackNote> {
     crate::buildpacks::note(dir, "server", &sha, kiln.as_deref())
 }
 
+/// Whether the server in `dir` has a `dinput8.dll` that starts Kiln. Only ShroudForge's is looked at more closely (it
+/// starts Kiln when it chains `kiln-loader.dll`): any other loader counts, as it may start Kiln itself.
+pub(super) fn kiln_proxy_present(dir: &Path) -> bool {
+    let p = dir.join(crate::install::PROXY);
+    let shroudforge = || crate::pe::classify_proxy(&p).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge);
+    p.is_file() && (!shroudforge() || crate::shroudforge::starts_kiln(dir))
+}
+
 /// Kiln in a server folder: its install receipt's runtime version, else the version of a Kiln proxy put there without
-/// the installer (a deploy script; `"unknown"` when the proxy names none). None: no Kiln.
+/// the installer (a deploy script; `"unknown"` when the proxy names none), including `kiln-loader.dll` when
+/// ShroudForge starts Kiln. None: no Kiln.
 pub fn installed_kiln(dir: &Path) -> Option<String> {
     if let Ok(Some(r)) = crate::install::read_receipt(dir) {
         return Some(r.runtime.version);
     }
     let c = crate::pe::classify_proxy(&dir.join(crate::install::PROXY)).ok()?;
-    (c.kind == crate::pe::ProxyKind::Kiln).then(|| c.version.unwrap_or_else(|| "unknown".into()))
+    if c.kind == crate::pe::ProxyKind::Kiln {
+        return Some(c.version.unwrap_or_else(|| "unknown".into()));
+    }
+    if crate::shroudforge::starts_kiln(dir) {
+        let chained = crate::pe::classify_proxy(&dir.join(crate::shroudforge::CHAINED_KILN)).ok()?;
+        if chained.kind == crate::pe::ProxyKind::Kiln {
+            return Some(chained.version.unwrap_or_else(|| "unknown".into()));
+        }
+    }
+    None
 }
 
 /// Kiln's log in a server folder; Kiln renames the last run's to kiln.prev.log when it starts.
@@ -1859,9 +1877,18 @@ mod installed_tests {
         let emf = crate::pe::build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b"EMF loader");
         std::fs::write(dir.join("dinput8.dll"), emf).unwrap();
         assert_eq!(installed_kiln(&dir), None, "EMF's proxy");
-        // a Kiln proxy put there by a deploy script, without a receipt
+        // ShroudForge alone is no Kiln; ShroudForge chaining kiln-loader.dll reports Kiln's proxy version
+        let sf = crate::pe::build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], b"1.9.0");
         let kiln = crate::pe::build_test_dll(&["DirectInput8Create", "KilnProxyInfo"], b"KilnProxy/2 0.2.0-dev+20261106\0");
-        std::fs::write(dir.join("dinput8.dll"), kiln).unwrap();
+        std::fs::write(dir.join("dinput8.dll"), &sf).unwrap();
+        assert_eq!(installed_kiln(&dir), None, "bare ShroudForge proxy");
+        std::fs::write(dir.join(crate::shroudforge::CHAINED_KILN), &kiln).unwrap();
+        std::fs::write(dir.join(crate::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
+        assert_eq!(installed_kiln(&dir).as_deref(), Some("0.2.0-dev+20261106"), "ShroudForge starting kiln-loader.dll");
+        std::fs::remove_file(dir.join(crate::shroudforge::CHAINED_KILN)).unwrap();
+        std::fs::remove_file(dir.join(crate::paths::game::EMF_CHAIN)).unwrap();
+        // a Kiln proxy put there by a deploy script, without a receipt
+        std::fs::write(dir.join("dinput8.dll"), &kiln).unwrap();
         assert_eq!(installed_kiln(&dir).as_deref(), Some("0.2.0-dev+20261106"));
         // the installer's receipt wins
         let receipt = serde_json::json!({

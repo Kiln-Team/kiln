@@ -7,6 +7,7 @@ import { GREENEYE_DLL, GREENEYE_PART } from "./parts";
 import { t } from "../i18n";
 import { toast } from "../ui";
 import { runRuntimeChange } from "./runtimeChange";
+import { shroudforgeInPlace } from "./shroudforge";
 
 type Item = Pick<api.LibraryRef, "kind" | "id"> & { name?: string };
 
@@ -44,7 +45,7 @@ export function runtimeGreeneyeAction(
   opts: { running?: boolean; steamUpdating?: boolean; busy?: boolean; hasBundle?: boolean } = {},
 ): RuntimeGreeneyeAction | null {
   if (!st?.installed || !st.receipt) return null;
-  if (st.proxy?.kind === "shroudforge" || st.repairBlocked) return null;
+  if (shroudforgeInPlace(st) || st.repairBlocked) return null;
   const issue = st.greeneye;
   if (!issue || issue === "unverified" || st.greeneyeCanApply !== true) return null;
   if (opts.hasBundle === false) return null;
