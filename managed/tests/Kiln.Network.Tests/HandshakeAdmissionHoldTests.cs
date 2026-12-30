@@ -66,6 +66,88 @@ public sealed class HandshakeAdmissionHoldTests : IDisposable
         return p;
     }
 
+    private static void Tick(ulong step = 1) =>
+        typeof(NetEngine).GetMethod("ServerTick", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+            .Invoke(null, [new TickInfo(step, 0, 0, 0, 0)]);
+
+    [Fact]
+    public void A_listener_alone_does_not_add_the_vanilla_timeout_or_change_other_gate_rules()
+    {
+        using var sub = Events.On<NetClientHandshakeEvent>(_ => { });
+        var peer = ConnectHeld(proved: false);
+        NetAdmission.UpdateGate(false, false, 0);
+        NetAdmission.Step(DateTime.UtcNow);
+        NetAdmission.UpdateGate(true, true, 0);
+        NetAdmission.Step(DateTime.UtcNow);
+        NetAdmission.UpdateGate(true, false, 1);
+        NetAdmission.Step(DateTime.UtcNow);
+        NetAdmission.UpdateGate(true, false, 0);
+        using (NetAdmission.HoldJoins("test", "wait", TimeSpan.FromSeconds(10)))
+            NetAdmission.Step(DateTime.UtcNow);
+        Assert.Empty(_gate.Released);
+
+        NetAdmission.Step(DateTime.UtcNow);
+        Assert.Equal([Peer], _gate.Released);
+        Assert.Equal(NetPeerState.Connecting, peer.State); // no premature vanilla event
+        Assert.Null(peer.KickAt);
+    }
+
+    [Fact]
+    public void The_first_and_last_listener_take_effect_on_the_next_server_step()
+    {
+        NetAdmission.UpdateGate(true, false, 0);
+        var first = ConnectHeld();
+        NetEngine.AdmissionChanged = false;
+        using (Events.On<NetClientHandshakeEvent>(_ => throw new InvalidOperationException("oops")))
+        {
+            using var other = Events.On<NetClientHandshakeEvent>(_ => Assert.Empty(_gate.Released));
+            Tick();
+            Assert.Equal(NetAdmission.GateHoldAll, _gate.Mode);
+            Assert.Empty(_gate.Released);
+            NetEngine.OnPeer(Peer, false);
+            Assert.Equal(NetPeerState.Closed, first.State);
+            var second = ConnectHeld();
+            NetEngine.OnFrame(Peer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 1, [], [], new Dictionary<string, string>())));
+            Assert.Equal(NetPeerState.Ready, second.State);
+            Tick();
+            Assert.Equal([Peer], _gate.Released);
+        }
+        NetEngine.AdmissionChanged = false;
+        Tick();
+        Assert.NotEqual(NetAdmission.GateHoldAll, _gate.Mode);
+    }
+
+    [Fact]
+    public void Proved_client_can_still_send_hello_on_its_third_attempt()
+    {
+        using var sub = Events.On<NetClientHandshakeEvent>(_ => { });
+        NetAdmission.UpdateGate(true, false, 0);
+        var p = ConnectHeld();
+        p.HeldSince = DateTime.UtcNow.AddSeconds(-6);
+        Tick(25);
+        Assert.Equal(NetPeerState.Connecting, p.State);
+        Assert.Empty(_gate.Released);
+        NetEngine.OnFrame(Peer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 1, [], [], new Dictionary<string, string>())));
+        Tick();
+        Assert.Equal([Peer], _gate.Released);
+    }
+
+    [Fact]
+    public void A_missing_hello_has_a_deadline_and_leaving_cancels_the_kick()
+    {
+        using var sub = Events.On<NetClientHandshakeEvent>(_ => { });
+        NetAdmission.UpdateGate(true, false, 0);
+        var p = ConnectHeld();
+        p.HeldSince = DateTime.UtcNow.AddSeconds(-26);
+        Tick(25);
+        Assert.Equal(NetPeerState.Rejected, p.State);
+        Assert.Empty(_gate.Released);
+        NetEngine.OnPeer(Peer, false);
+        ConnectHeld();
+        NetEngine.RunDueKicks(DateTime.UtcNow.AddSeconds(2));
+        Assert.Empty(_gate.Kicked);
+    }
+
     private static IDisposable SubscribePackCheck(IReadOnlyDictionary<string, string> serverPacks) =>
         Events.On<NetClientHandshakeEvent>(e =>
         {
