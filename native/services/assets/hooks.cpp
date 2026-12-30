@@ -97,7 +97,7 @@ bool rd(uintptr_t a, void* out, size_t n) {
     }
 }
 
-bool copy_vfx_keys(const uint8_t* keys, uint64_t count, std::vector<Key>* out) {
+bool copy_vfx_keys(const uint8_t* keys, uint64_t count, std::vector<Key>* out, uint32_t type = kVfxType) {
     out->clear();
     if (count > kVfxMaxListedKeys || (count && !keys)) return false;
     try {
@@ -106,7 +106,7 @@ bool copy_vfx_keys(const uint8_t* keys, uint64_t count, std::vector<Key>* out) {
         out->resize(static_cast<size_t>(count));
         for (size_t i = 0; i < count; ++i) {
             std::memcpy(&(*out)[i], raw.data() + i * 32, sizeof(Key));
-            if ((*out)[i].type != kVfxType) { out->clear(); return false; }
+            if ((*out)[i].type != type) { out->clear(); return false; }
         }
         return true;
     } catch (...) { out->clear(); return false; }
@@ -373,6 +373,95 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         if (why) report_vfx_omissions(omitted, why);
         else if (!trim.mods.empty()) report_vfx_trim(trim.mods, trim.room, trim.left);
         return;
+    }
+    if (type == kMeshType) {
+        const MeshListing ml = mesh_listing();
+        if (ml.active) {
+            std::vector<MeshTrim> trimmed;
+            {
+                ReadGuard g;
+                const ResView* s = g_res.load(kEbrLoad);
+                if (!s || !s->any_new()) return;
+                std::vector<Key> original, added;
+                try {
+                    s->new_keys(type, &added);
+                    if (!out->error && copy_vfx_keys(out->keys, out->count, &original, type)) {
+                        std::lock_guard lock(s->merged_mu);
+                        if (auto it = s->merged.find(type); it != s->merged.end() && s->mesh_active &&
+                                                            s->mesh_live_bytes == ml.live_bytes &&
+                                                            s->mesh_generation == ml.generation &&
+                                                            s->mesh_original == original) {
+                            out->keys = it->second->data();
+                            out->count = it->second->size() / 32;
+                            return;
+                        }
+                        // Group added mod mesh resources by mod in loader order and admit whole mods that fit live_bytes.
+                        struct Group {
+                            std::string mod;
+                            std::vector<Key> keys;
+                            uint64_t bytes = 0;
+                        };
+                        std::vector<Group> groups;
+                        std::unordered_map<std::string, size_t> group_at;
+                        VfxKeys seen(original.begin(), original.end());
+                        for (const Key& k : added) {
+                            if (!seen.insert(k).second) continue;
+                            const Served* sv = s->key(k);
+                            if (!sv || !sv->data || sv->size < 12) continue;
+                            uint32_t payload = 0;
+                            // kiln-game-value: kept: keen::VfxMeshResource.meshData.hash.size offset +8 (verified by MeshLoad [r15+8])
+                            std::memcpy(&payload, sv->data + 8, sizeof payload);
+                            const std::string gkey = (sv->mod && !sv->mod->empty())
+                                                         ? *sv->mod
+                                                         : ("owner " + std::to_string(static_cast<unsigned long long>(sv->owner)));
+                            auto [it, fresh] = group_at.try_emplace(gkey, groups.size());
+                            if (fresh) groups.push_back(Group{sv->mod ? *sv->mod : std::string(), {}, 0});
+                            groups[it->second].keys.push_back(k);
+                            groups[it->second].bytes += payload;
+                        }
+                        std::vector<Key> merged = original;
+                        uint64_t used_bytes = s->base->mesh_base_bytes.value_or(ml.game_bytes);
+                        constexpr uint32_t kMeshRecordCap = 1024;
+                        for (const Group& grp : groups) {
+                            const uint64_t room_bytes =
+                                (used_bytes < ml.live_bytes && ml.reserve_bytes < ml.live_bytes - used_bytes)
+                                    ? ml.live_bytes - used_bytes - ml.reserve_bytes : 0;
+                            const bool rec_ok = merged.size() + grp.keys.size() <= kMeshRecordCap;
+                            if (rec_ok && used_bytes != UINT64_MAX && grp.bytes <= room_bytes) {
+                                used_bytes += grp.bytes;
+                                merged.insert(merged.end(), grp.keys.begin(), grp.keys.end());
+                            } else {
+                                MeshTrim mt{};
+                                mt.mod = grp.mod;
+                                mt.needed_bytes = grp.bytes;
+                                mt.room_bytes = room_bytes;
+                                mt.missing_bytes = grp.bytes > room_bytes ? grp.bytes - room_bytes : 0;
+                                for (const Key& k : grp.keys) {
+                                    if (const Served* sv = s->key(k); sv && sv->is_new) {
+                                        mt.omitted.push_back({k, sv->registration});
+                                    }
+                                }
+                                trimmed.push_back(std::move(mt));
+                            }
+                        }
+                        if (added.empty() && original.size() == merged.size()) return;
+                        auto v = std::make_unique<std::vector<uint8_t>>(merged.size() * 32, 0);
+                        for (size_t i = 0; i < merged.size(); ++i) std::memcpy(v->data() + i * 32, &merged[i], sizeof(Key));
+                        s->merged[type] = v.get();
+                        s->mesh_original = std::move(original);
+                        s->mesh_live_bytes = ml.live_bytes;
+                        s->mesh_generation = ml.generation;
+                        s->mesh_active = true;
+                        out->keys = v->data();
+                        out->count = merged.size();
+                        v.release();
+                    }
+                } catch (...) {
+                }
+            }
+            if (!trimmed.empty()) report_mesh_trim(trimmed, ml.live_bytes);
+            return;
+        }
     }
     ReadGuard g;
     const ResView* s = g_res.load(kEbrLoad);

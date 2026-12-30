@@ -120,6 +120,9 @@
     "native/core/abi/services/kiln_launch.h#KILN_LAUNCH_SERVICE": [
       "#define KILN_LAUNCH_SERVICE"
     ],
+    "native/core/abi/services/kiln_limits.h#KILN_LIMITS_SERVICE": [
+      "#define KILN_LIMITS_SERVICE"
+    ],
     "native/core/abi/services/kiln_mod_values.h#KILN_MOD_VALUES_SERVICE": [
       "#define KILN_MOD_VALUES_SERVICE"
     ],
@@ -499,6 +502,9 @@
     ],
     "native/core/src/services/hooks_protect.cpp#h_protect_code_ranges": [
       "KilnResult KILN_CALL h_protect_code_ranges"
+    ],
+    "native/core/src/services/limits.cpp#api_get_room": [
+      "KilnResult KILN_CALL api_get_room"
     ],
     "native/core/src/services/log_time.cpp": [
       "int64_t KILN_CALL l_line_time"

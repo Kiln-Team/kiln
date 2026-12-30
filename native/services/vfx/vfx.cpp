@@ -17,6 +17,7 @@
 #include "boot.h"
 #include "data_store_hook.h"
 #include "expand_runtime.h"
+#include "mesh_room_runtime.h"
 #include "game.h"
 #include "kiln_boot_collector.hpp"
 #include "ledger.h"
@@ -195,6 +196,7 @@ const KilnVfxSubsurfaceInternalApi kSkin = {
 // including with a boot profile. Retain failures for the required-participant check in prepare.
 void KILN_CALL on_ready(void*) {
     expansion::register_room_request();  // if kiln.assets was not there at the plugin's main
+    mesh_room::watch_resources();        // if kiln.assets was not there at the plugin's main
     if (const auto* ia = static_cast<const KilnAssetsInternalApi*>(
             g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
         ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_set_data_sink) + sizeof(void*) && ia->vfx_set_data_sink)
@@ -332,8 +334,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             if (api->register_service(owner, KilnStr{"kiln.internal.vfx.subsurface", sizeof(KILN_VFX_SUBSURFACE_INTERNAL_SERVICE) - 1}, &kSkin) != KILN_OK)
                 skin_report(KILN_VFX_SUBSURFACE_OFF, KILN_CAP_REASON_FAULTED, "Kiln could not register the service for light under the skin.");
         }
-        // The larger VFX table: before kiln.assets' manifests are put (its on_ready), which may ask for it.
-        if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
+        // The larger VFX table and dynamic mesh memory: before kiln.assets' manifests are put (its on_ready), which may ask for them.
+        if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) {
+            expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
+            mesh_room::start({api, owner, &build_retract_mesh_mods, nullptr, 0});
+        }
         info->on_ready = &on_ready;
         // Keep client file builds at start until boot staging is implemented. Server/config-off
         // cases returned above; non-client lab routes preserve their previous choice.

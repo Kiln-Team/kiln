@@ -241,6 +241,18 @@ public sealed class CharacterEditorPresetsTests : IDisposable
     }
 
     [Fact]
+    public void A_tab_that_grows_shows_every_face()
+    {
+        _host.PresetTilesGrow = true;
+        for (var i = 0; i < 150; i++) Give(0x7b000000u + (uint)i);
+        Frame();
+        Creator();
+        Assert.Equal(150, _host.Tiles.Length);
+        Assert.Equal(150, CharacterEditor.PresetTiles.Count);
+        Assert.DoesNotContain(_host.Logs, l => l.StartsWith("Warn", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_full_tab_leaves_the_last_ones_out_and_names_them_once()
     {
         var room = CharacterEditorPresets.TabHolds - CharacterCatalog.Presets.Count(p => p.Offered);

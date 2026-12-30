@@ -2162,9 +2162,193 @@ bool boot_state_graph_tests(const std::string& cases, const std::string& types_j
     boot_owner_states.clear();
     return all;
 }
+
+// Pose-stack runtime admission tests (Part A): boot raw overrides, new creature graphs, untouched vanilla graphs,
+// and late runtime graph puts via kiln.internal.assets set_resource_admit.
+bool pose_admission_tests(const std::string& posestack_dir, const std::string& types_json) {
+    bool all = true;
+    auto say = [&](bool ok, const char* what) {
+        std::cout << (ok ? "PASS" : "FAIL") << " " << what << std::endl;
+        all = all && ok;
+    };
+    auto db = std::make_unique<TypeDb>();
+    std::string why;
+    const Bytes types_text = slurp(types_json);
+    if (!TypeDb::from_json(std::string(types_text.begin(), types_text.end()), db.get(), &why)) {
+        std::cout << "FAIL pose_admission_tests types: " << why << std::endl;
+        return false;
+    }
+    const auto manifest = nlohmann::json::parse(slurp(posestack_dir + "/cases.json"));
+    auto load_case = [&](const char* name) -> Bytes {
+        for (const auto& c : manifest.at("cases"))
+            if (c.at("name") == name) return slurp(posestack_dir + "/" + c.at("file").get<std::string>());
+        return {};
+    };
+    const Bytes safe_graph = load_case("align_104_26poses_fits");
+    const Bytes bad_graph = load_case("j104_27poses_overflow");
+    const Bytes odd_graph = load_case("err_invalid_node_type");
+    if (safe_graph.empty() || bad_graph.empty() || odd_graph.empty()) {
+        std::cout << "FAIL pose_admission_tests missing posestack case files" << std::endl;
+        return false;
+    }
+    // Build a 104-joint ModelHierarchyResource blob matching the graph's hierarchy guid.
+    auto make_hierarchy = [&](uint32_t joints) -> Bytes {
+        const Type* ht = db->get(kHierarchyType);
+        Bytes b(ht->size, 0);
+        for (const Field* f : db->all_fields(ht)) {
+            if (f->name == "jointCount") {
+                const Type* ft = db->resolve(f->t);
+                std::memcpy(b.data() + f->offset, &joints, std::min<size_t>(sizeof joints, ft->size));
+            }
+        }
+        return b;
+    };
+    const Bytes hier104 = make_hierarchy(104);
+    Guid safe_g, bad_g, vanilla_g, creature_g, odd_g;
+    Guid::parse("eeeeeeee-5555-4555-8555-555555555555", &odd_g);
+    Guid::parse("aaaaaaaa-1111-4111-8111-111111111111", &safe_g);
+    Guid::parse("bbbbbbbb-2222-4222-8222-222222222222", &bad_g);
+    Guid::parse("cccccccc-3333-4333-8333-333333333333", &vanilla_g);
+    Guid::parse("dddddddd-4444-4444-8444-444444444444", &creature_g);
+    const uint32_t gtype = fnv1a(kGraphType);
+    const uint32_t htype = fnv1a(kHierarchyType);
+
+    static struct PoseEnv {
+        std::map<std::string, Bytes> graphs;
+        std::map<std::string, std::string> mods;  // empty = game (vanilla)
+        Bytes hier;
+        uint32_t gtype = 0, htype = 0;
+        std::map<std::string, std::string> rejected;
+        KilnResourceAdmitFn admit_fn = nullptr;
+        void* admit_user = nullptr;
+        uint32_t admit_type = 0;
+    } env;
+    env = {};
+    env.gtype = gtype;
+    env.htype = htype;
+    env.hier = hier104;
+    env.graphs[safe_g.text()] = safe_graph;
+    env.graphs[bad_g.text()] = bad_graph;
+    env.graphs[vanilla_g.text()] = bad_graph;   // untouched vanilla, even if huge
+    env.graphs[creature_g.text()] = bad_graph;  // new creature graph from a mod
+    env.graphs[odd_g.text()] = odd_graph;       // a mod's graph with a node the count does not know
+    env.mods[odd_g.text()] = "odd-mod";
+    env.mods[safe_g.text()] = "safe-mod";
+    env.mods[bad_g.text()] = "deep-mod";
+    env.mods[vanilla_g.text()] = "";            // game
+    env.mods[creature_g.text()] = "boss-mod";
+
+    KilnAssetsApi pa_assets{};
+    pa_assets.header.size = sizeof pa_assets;
+    pa_assets.resource_list = [](uint32_t type, KilnAssetKey* out, size_t cap, size_t* count) -> KilnResult {
+        if (type != env.gtype) {
+            *count = 0;
+            return KILN_OK;
+        }
+        *count = env.graphs.size();
+        if (!out || cap < env.graphs.size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        size_t i = 0;
+        for (const auto& [gs, _] : env.graphs) {
+            Guid g;
+            Guid::parse(gs, &g);
+            out[i] = key_of(g, env.gtype);
+            ++i;
+        }
+        return KILN_OK;
+    };
+    pa_assets.resource_read = [](const KilnAssetKey* k, void* buf, size_t cap, size_t* n) -> KilnResult {
+        const Bytes* b = nullptr;
+        if (k->type == env.htype) {
+            b = &env.hier;
+        } else if (k->type == env.gtype) {
+            const auto it = env.graphs.find(guid_of(k));
+            if (it != env.graphs.end()) b = &it->second;
+        }
+        if (!b) return KILN_ERR_NOT_FOUND;
+        *n = b->size();
+        if (!buf || cap < b->size()) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(buf, b->data(), b->size());
+        return KILN_OK;
+    };
+
+    KilnAssetsInternalApi pa_int{};
+    pa_int.header = {sizeof pa_int, KILN_ASSETS_INTERNAL_VERSION};
+    pa_int.registry_entry = [](const KilnAssetKey* k, char* out, size_t cap, size_t* n) -> KilnResult {
+        const auto it = env.mods.find(guid_of(k));
+        if (it == env.mods.end() || it->second.empty()) return KILN_ERR_NOT_FOUND;
+        const std::string text = R"({"id":"game:animation/)" + it->first +
+                                 R"(","layers":[{"who":"kiln.assets","mod":")" + it->second + R"(","generation":1,"served":true}]})";
+        *n = text.size();
+        if (cap < text.size() + 1) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::memcpy(out, text.c_str(), text.size() + 1);
+        return KILN_OK;
+    };
+    pa_int.reject_resource_layer = [](KilnOwner, const KilnAssetKey* k, KilnStr reason) -> KilnResult {
+        env.rejected[guid_of(k)] = std::string(reason.ptr, reason.len);
+        return KILN_OK;
+    };
+    pa_int.set_resource_admit = [](KilnOwner, uint32_t type, KilnResourceAdmitFn fn, void* user) -> KilnResult {
+        env.admit_type = type;
+        env.admit_fn = fn;
+        env.admit_user = user;
+        return KILN_OK;
+    };
+
+    static const KilnAssetsInternalApi* s_pa_int = nullptr;
+    s_pa_int = &pa_int;
+    KilnApi pa_api = api;
+    pa_api.service = [](KilnStr name, uint32_t) -> const void* {
+        if (std::string_view(name.ptr, name.len) == KILN_ASSETS_INTERNAL_SERVICE) return s_pa_int;
+        return nullptr;
+    };
+
+    g_db = std::move(db);
+    g_assets = &pa_assets;
+    g_api = &pa_api;
+    g_pose_capacity.store(kStockPoseStackBytes);
+    g_pose_peak_bytes = 0;
+    g_pose_peak_joints = 0;
+    g_pose_peak_mod.clear();
+    g_pose_peak_graph.clear();
+    g_pose_refusals.clear();
+    logged.clear();
+
+    verify_effective_graphs_locked();
+    install_late_graph_admit_locked();
+
+    say(!env.rejected.contains(safe_g.text()) && !env.rejected.contains(vanilla_g.text()) &&
+            env.rejected.contains(bad_g.text()) && env.rejected.contains(creature_g.text()),
+        "pose admission: safe mod graph and untouched vanilla pass; overflowing raw override and new creature graph are refused");
+    say(!env.rejected.contains(odd_g.text()) && logged.find("odd-mod") != std::string::npos && logged.find("could not be counted") != std::string::npos,
+        "pose admission: a mod's graph that cannot be counted is served, and the log says so");
+    const std::string bad_reason = env.rejected[bad_g.text()];
+    const std::string creature_reason = env.rejected[creature_g.text()];
+    say(bad_reason.find("deep-mod") != std::string::npos && bad_reason.find(bad_g.text()) != std::string::npos &&
+            bad_reason.find("135216") != std::string::npos &&
+            creature_reason.find("boss-mod") != std::string::npos && creature_reason.find(creature_g.text()) != std::string::npos,
+        "pose admission: refusal lines name mod, graph, and needed bytes");
+    say(g_pose_peak_bytes == 130208 && g_pose_peak_mod == "safe-mod" && g_pose_peak_graph == safe_g.text(),
+        "pose admission: peak pose demand tracks highest admitted graph");
+
+    // Late runtime graph puts via the registered pre-admission callback
+    say(env.admit_type == gtype && env.admit_fn != nullptr, "pose admission: late graph validator registered for AnimationGraphResource2_0");
+    const KilnAssetKey late_key = key_of(creature_g, gtype);
+    const int32_t late_ok = env.admit_fn(&late_key, KilnStr{"late-mod", 8}, safe_graph.data(), safe_graph.size(), KILN_ASSET_PUT_OVERRIDE, env.admit_user);
+    logged.clear();
+    const int32_t late_bad = env.admit_fn(&late_key, KilnStr{"late-mod", 8}, bad_graph.data(), bad_graph.size(), KILN_ASSET_PUT_OVERRIDE, env.admit_user);
+    say(late_ok == 1 && late_bad == 0 && logged.find("late-mod") != std::string::npos && logged.find(creature_g.text()) != std::string::npos,
+        "pose admission: late put admits safe graph and refuses overflowing graph naming mod and graph");
+    say(env.admit_fn(&late_key, KilnStr{"late-mod", 8}, odd_graph.data(), odd_graph.size(), KILN_ASSET_PUT_OVERRIDE, env.admit_user) == 1,
+        "pose admission: a late graph that cannot be counted is served");
+
+    g_assets = &assets;
+    g_api = &api;
+    g_db.reset();
+    return all;
+}
 }
 int main(int argc, char** argv) {
-    if (argc != 2 && argc != 4 && argc != 5) return 2;
+    if (argc != 2 && argc != 4 && argc != 5 && argc != 6) return 2;
     root = argv[1];
     fs::remove_all(root);
     fs::create_directories(root + "/mods/a/assets");
@@ -2390,9 +2574,11 @@ int main(int argc, char** argv) {
     // PlayerAnimStates.Define in OnBoot: staging, then (with the synthetic graph of gen_cases.py) the actual merge.
     const bool boot_staging = boot_state_staging_tests();
     bool boot_graph = true;
-    if (argc == 5) boot_graph = boot_state_graph_tests(argv[4], argv[3]);
+    if (argc >= 5) boot_graph = boot_state_graph_tests(argv[4], argv[3]);
     else std::cout << "SKIP OnBoot state graph fixture: no gen_cases.py cases directory given" << std::endl;
+    bool pose_admit = true;
+    if (argc >= 6) pose_admit = pose_admission_tests(argv[5], argv[3]);
     fs::remove_all(root);
     return persisted && missing && no_file_line && watched && incomplete && closed && numbers && ok && ref && malformed && sentinel && manifest &&
-           villager && playback_ok && mixed && revoked && origins && multi_pose && boot_staging && boot_graph ? 0 : 1;
+           villager && playback_ok && mixed && revoked && origins && multi_pose && boot_staging && boot_graph && pose_admit ? 0 : 1;
 }

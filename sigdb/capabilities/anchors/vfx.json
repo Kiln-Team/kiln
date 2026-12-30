@@ -174,6 +174,21 @@
     ],
     "sigdb/symbols/client.d/vfx.json#vfx/SetTransform": [
       "\"vfx/SetTransform\": {"
+    ],
+    "native/services/vfx/mesh_room.cpp#apply_pair": [
+      "PatchOutcome apply_pair"
+    ],
+    "native/services/vfx/mesh_room_runtime.cpp#install_guards_locked": [
+      "bool install_guards_locked"
+    ],
+    "native/services/vfx/mesh_room_runtime.cpp#request_room": [
+      "RoomAnswer request_room"
+    ],
+    "native/services/vfx/mesh_room_runtime.cpp#verify_renderer": [
+      "void verify_renderer"
+    ],
+    "sigdb/symbols/client.d/vfx.json#vfx.mesh_room": [
+      "\"vfx.mesh_room\": {"
     ]
   }
 }

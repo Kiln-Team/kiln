@@ -381,13 +381,13 @@ void room() {
     short_picks.selected[0] = 60;
     short_page.before_grid(reinterpret_cast<uintptr_t>(short_picks.state), reinterpret_cast<uintptr_t>(short_picks.draft), 0);
     CHECK(short_picks.selected[0] == 60 && short_picks.state[0xb9] == 0);
-    // A smaller game list doesn't expand the mod budget.
+    // A smaller game list leaves more room, never more than the tab's own 64.
     Game fewer;
-    CHECK(page(fewer, 20, 64).count() == 20 + 39);
+    CHECK(page(fewer, 20, 64).count() == 64);
     PresetTiles list;
     std::vector<KilnCharEditorPresetTile> many;
     for (uint32_t i = 0; i < 50; ++i) many.push_back(tile(i, preset_id(i % kPresets)));
-    CHECK(list.set(7, many.data(), 50) == KILN_OK && list.list().size() == 39);
+    CHECK(list.set(7, many.data(), 50) == KILN_OK && list.list().size() == 50);
     // A locked tile picked from an index that is no record's: back to the draft's own, not to that one.
     Game g;
     auto q = page(g, kPresets, 64);
@@ -397,6 +397,52 @@ void room() {
         g.selected[0] = now;
         CHECK(q.after_grid(reinterpret_cast<uintptr_t>(g.draft), 1000).refused && g.selected[0] == 3);
     }
+
+    // Heap-backed expanded Tab 0 (> 64 options) accepts mod tiles cleanly without tripping the inline guard.
+    Game expanded;
+    expanded.build_tabs();
+    std::vector<uint8_t> heap_opts(128 * 0x38, 0);
+    for (size_t i = 0; i < 70; ++i) {
+        const uint32_t id = i < kPresets ? preset_id(i) : (0x90000000u + static_cast<uint32_t>(i));
+        Game::put(heap_opts.data() + i * 0x38 + 0x18, id);
+        heap_opts[i * 0x38 + 0x2c] = 1;
+    }
+    Game::put(expanded.tab(0) + 0x20, uint64_t{reinterpret_cast<uintptr_t>(heap_opts.data())});
+    Game::put(expanded.tab(0) + 0x28, uint64_t{70});
+    Game::put(expanded.tab(0) + 0x30, uint64_t{128});
+    PresetPage ep{Mem{&mem_read, &mem_write}, kLayout};
+    ep.begin();
+    std::vector<PresetTile> extra;
+    for (uint32_t i = 0; i < 10; ++i) extra.push_back({0xA1A2000000000000ull + i, preset_id(3), 0u, 0, "Expanded"});
+    CHECK(ep.append(reinterpret_cast<uintptr_t>(expanded.tabs), kTabs, extra) == 10);
+    CHECK(expanded.count(0) == 80 && ep.count() == 80 && ep.tile(79)->key == extra[9].key);
+
+    // A tab that can grow takes every face: 25 of the game's and 150 of mods'. One that can't stops at 64.
+    std::vector<PresetTile> all;
+    for (uint32_t i = 0; i < 150; ++i) all.push_back({0xA1A3000000000000ull + i, preset_id(3), 0u, 0, "Grown"});
+    static std::vector<uint8_t> grown;
+    const GrowOptionsFn grow = [](uintptr_t arr, uint64_t want, void* user) -> bool {
+        ++*static_cast<int*>(user);
+        grown.assign(256 * 0x38, 0);
+        if (want > 256) return false;
+        std::memcpy(grown.data(), reinterpret_cast<const void*>(Game::get<uint64_t>(reinterpret_cast<const uint8_t*>(arr))),
+                    kPresets * 0x38);
+        Game::put(reinterpret_cast<uint8_t*>(arr), uint64_t{reinterpret_cast<uintptr_t>(grown.data())});
+        Game::put(reinterpret_cast<uint8_t*>(arr) + 0x10, uint64_t{256});
+        return true;
+    };
+    Game wide;
+    wide.build_tabs();
+    int grows = 0;
+    PresetPage wp{Mem{&mem_read, &mem_write}, kLayout};
+    wp.begin();
+    CHECK(wp.append(reinterpret_cast<uintptr_t>(wide.tabs), kTabs, all, grow, &grows) == 150 && grows == 1);
+    CHECK(wide.count(0) == kPresets + 150 && wp.tile(kPresets + 149)->key == all[149].key);
+    Game narrow;
+    narrow.build_tabs();
+    PresetPage np{Mem{&mem_read, &mem_write}, kLayout};
+    np.begin();
+    CHECK(np.append(reinterpret_cast<uintptr_t>(narrow.tabs), kTabs, all) == 64 - kPresets && narrow.count(0) == 64);
 }
 
 // Everything at once, in any order.

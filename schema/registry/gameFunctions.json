@@ -36249,6 +36249,250 @@
         }
       ],
       "returns": "u8"
+    },
+    {
+      "id": "characters.gradientRefill",
+      "displayName": "Color Gradient Registry Refill",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientRefill",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "override"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Refills a client ColorGradientRegistry from the colour source when its version advances; Kiln builds an expanded replacement map when distinct gradient colours exceed the stock 32-entry table.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "characters.gradientDestroy",
+      "displayName": "Color Gradient Registry Destroy",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientDestroy",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "before"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Destroys a client ColorGradientRegistry instance; Kiln observes teardown to retire its kiln.internal.limits instance record.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "characters.gradientGetRows",
+      "displayName": "Color Gradient Get Rows",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientGetRows",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Reads the CustomizationColorResource row span and version from a ColorGradientRegistry's colour source.",
+      "params": [
+        {
+          "name": "outSpan",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "outVersion",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "source",
+          "type": "constOpaquePtr",
+          "reg": "r8"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "characters.gradientMapCreateFallible",
+      "displayName": "Color Gradient Map Create Fallible",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientMapCreateFallible",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Fallibly initializes a HashMap<u32, u32> using the registry's own engine allocator and exact bucket layout.",
+      "params": [
+        {
+          "name": "map",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "allocator",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        },
+        {
+          "name": "request",
+          "type": "u64",
+          "reg": "r8"
+        },
+        {
+          "name": "allowGrow",
+          "type": "u8",
+          "reg": "r9b"
+        }
+      ],
+      "returns": "u8"
+    },
+    {
+      "id": "characters.gradientMapDtor",
+      "displayName": "Color Gradient Map Destroy",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientMapDtor",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Frees the bitset, key and value buffers of a HashMap<u32, u32> through its owning engine allocator.",
+      "params": [
+        {
+          "name": "map",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "characters.gradientClear",
+      "displayName": "Color Gradient Registry Clear",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientClear",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Releases every live gradient texture handle held by a ColorGradientRegistry and empties its occupancy bits.",
+      "params": [
+        {
+          "name": "registry",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "characters.gradientTexAcquire",
+      "displayName": "Color Gradient Texture Acquire",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientTexAcquire",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Acquires a RenderSystem texture handle for a 32-byte colour gradient ResourceKey.",
+      "params": [
+        {
+          "name": "renderSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "resourceKey",
+          "type": "constOpaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "u32"
+    },
+    {
+      "id": "characters.gradientTexRelease",
+      "displayName": "Color Gradient Texture Release",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "body/GradientTexRelease",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call"
+      ],
+      "capability": "body.gradient_room",
+      "doc": "Releases a RenderSystem texture handle acquired for a colour gradient and zeroes the handle slot.",
+      "params": [
+        {
+          "name": "renderSystem",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "handlePtr",
+          "type": "opaquePtr",
+          "reg": "rdx"
+        }
+      ],
+      "returns": "void"
+    },
+    {
+      "id": "ui.optionArrayResize",
+      "displayName": "Customization Option Array Resize",
+      "side": "client",
+      "thread": "clientMain",
+      "symbol": "ui/OptionArrayResize",
+      "callingConvention": "win64",
+      "stability": "internal",
+      "modes": [
+        "call",
+        "override"
+      ],
+      "capability": "ui.creator_options",
+      "doc": "Changes the capacity of a creator or barber tab's embedded BaseDynamicArray<Option56, 64>; Kiln supplies a pooled tagged allocator when growing past 64 options and returns false cleanly on refusal or OOM.",
+      "params": [
+        {
+          "name": "list",
+          "type": "opaquePtr",
+          "reg": "rcx"
+        },
+        {
+          "name": "newCapacity",
+          "type": "u64",
+          "reg": "rdx"
+        },
+        {
+          "name": "canFail",
+          "type": "u8",
+          "reg": "r8b"
+        }
+      ],
+      "returns": "u8"
     }
   ]
 }

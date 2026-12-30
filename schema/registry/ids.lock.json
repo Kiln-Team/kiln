@@ -15286,6 +15286,9 @@
           "version": "0.1.66"
         },
         {
+          "version": "0.1.67"
+        },
+        {
           "version": "1.0.0",
           "freeze": true
         }
@@ -47157,6 +47160,196 @@
           "tapCapabilities": [],
           "callingConvention": "win64",
           "sret": false
+        },
+        "characters.gradientRefill": {
+          "id": 1348,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientRefill",
+          "modes": [
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "registry:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientDestroy": {
+          "id": 1349,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientDestroy",
+          "modes": [
+            "before"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "registry:opaquePtr@rcx"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientGetRows": {
+          "id": 1350,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientGetRows",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "outSpan:opaquePtr@rcx",
+            "outVersion:opaquePtr@rdx",
+            "source:constOpaquePtr@r8"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientMapCreateFallible": {
+          "id": 1351,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientMapCreateFallible",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "map:opaquePtr@rcx",
+            "allocator:opaquePtr@rdx",
+            "request:u64@r8",
+            "allowGrow:u8@r9b"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientMapDtor": {
+          "id": 1352,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientMapDtor",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "map:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientClear": {
+          "id": 1353,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientClear",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "registry:opaquePtr@rcx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientTexAcquire": {
+          "id": 1354,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientTexAcquire",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderSystem:opaquePtr@rcx",
+            "resourceKey:constOpaquePtr@rdx"
+          ],
+          "returns": "u32",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "characters.gradientTexRelease": {
+          "id": 1355,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "body/GradientTexRelease",
+          "modes": [
+            "call"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "renderSystem:opaquePtr@rcx",
+            "handlePtr:opaquePtr@rdx"
+          ],
+          "returns": "void",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
+        },
+        "ui.optionArrayResize": {
+          "id": 1356,
+          "since": "0.1.67",
+          "kind": "function",
+          "side": "client",
+          "stability": "internal",
+          "symbol": "ui/OptionArrayResize",
+          "modes": [
+            "call",
+            "override"
+          ],
+          "taps": [],
+          "thread": "clientMain",
+          "params": [
+            "list:opaquePtr@rcx",
+            "newCapacity:u64@rdx",
+            "canFail:u8@r8b"
+          ],
+          "returns": "u8",
+          "returnSize": 0,
+          "stackArgs": 0,
+          "tapMasks": []
         }
       },
       "retired": {},
@@ -48239,7 +48432,7 @@
           "joinedClient": "serverOnly",
           "min": 1.401298464324817e-45,
           "max": 3.4028234663852886e+38,
-          "unit": "m/s\u00b2"
+          "unit": "m/s²"
         },
         "turnRate": {
           "kind": "float",

@@ -131,7 +131,7 @@ feature pages; they are not worst-case runtime guarantees.
 | Rarity upgrades and per-item values | 8 cost items, each at most 100,000; 8 payers and 8 upgrades per server step; 1,024 queued gear writes/upgrades. Power/armour multipliers 0.01–100, 8,192 scaled items/world, max durability 1–1,000,000, levels 1–255. | [Items](../services/items.md). |
 | Rarity creation rules | 65,536 item types with a rule across all mods; 1,024 item selectors per block; latest rule per type wins. | [Rarity rolls](item-blocks.md#rarity-at-creation-rarityrollblock). |
 | Player animation machines | 34 global transitions per machine; full-body states nest up to two levels deep (since 0.2.0-dev.33.31) when direct space is exhausted, and the whole graph holds at most 255 state machines and saved poses (81 used by the game's player graph today: room for about 5,700 nested states across all mods, sharing the fixed animation memory pool). Available overlay room depends on that machine. Player pose blend trees refuse depth >8 (5–8 warn); the foot solver refuses >256 leg joints. | [Animation limits](animations.md#limits); not one fixed mod-state count for every machine. |
-| Player animation states and blends | About 5,700 nested states over all mods; blends at most 8 deep (above 4 warns). | [Animation limits](animations.md#limits). |
+| Player animation states and blends | About 5,700 nested states over all mods; blends at most 64 deep (above 4 warns; 8 before 0.2.0-dev.33.45). | [Animation limits](animations.md#limits). |
 | Creature feet (`animations` with feet) | Up to 255 legs, with 256 joints in all of them. | [Animations](animations.md). |
 | Public block-kind compilation | 32 levels, 4,096 nodes, 64 KiB per product, 1 MiB per plan; one primary product and at most 32 effects. | [Block kinds](block-kinds.md); application has its own expansion budget. |
 | Station menus | 15 tabs, 28 sets per tab, 512 recipes per tab. | [Station menus](world-blocks.md#menus-with-tabs-of-their-own-since-020-dev31). |
@@ -152,6 +152,53 @@ share ui.values' 128/mod budget; captions share its permanent text-store budget.
 and active client session are required. Callbacks run after the chest builder on the UI thread; five consecutive
 faults remove a button. No gameplay state is written. Placement and native controller navigation have not been
 observed in a real game ([chest buttons](../ui.md#native-chest-row-buttons-since-0217)).
+
+## Checking room at runtime and offline (since 0.2.0-dev.33.45)
+
+Run `kiln limits --game DIR` to check the last start without opening the game. Add `--json` for a machine-readable
+report. Kiln checks `kiln/state/limits.json` against `boot.json`. If it cannot match the run or read the counts,
+it says why and leaves out the figures. A finished run is labelled. A question mark means Kiln could not measure
+that value. A peak is the largest count seen, so it cannot tell you how much room is free now.
+
+Refusals and nearly full tables come first. For example, a mod called Ochre asking for one more colour on a game
+that can hold only 32 might see this line.
+
+```text
+client  body.gradients  used 32 of 32 colours  room 0  unchanged  game 23  Indigo +9  refused Ochre +1  no texture slots left
+```
+
+Support reports should include the same text in `limits.txt` when the file exists. They include a redacted copy
+of the matching counts when it fits. These reports and the mod query have been tested with sample data.
+Which tables report live counts depends on the game build and the service that measures each table.
+
+Mods can call `Kiln.Limits.GetRoom(string name, CapacityWorldKind? world = null)` on any thread when
+`kiln.limits` is available. Use a lowercase dotted key. Leave out the world for process and instance keys.
+For a world key pass `CapacityWorldKind.Server` or `CapacityWorldKind.Client`. Prediction shares the client world.
+
+Read `Budget.Available` on the returned `CapacityQueryResult`. It gives the room left at the last committed
+measurement, after reservations. The query reserves nothing. For multiple open instances it uses the most
+recently updated live one. A missing measurement or a peak-only list returns `NotReady`. A key that is unknown
+or unavailable on this side returns `NotFound`. Without a world the result is `NoWorld`, and after it closes
+the result is `WorldEnded`. When the result is unavailable, `Budget.Available` is null. Check `Reason` before
+using the counts. A key in the list below does not guarantee that Kiln can enlarge that table.
+
+### Key and unit reference
+
+| Key | Scope | Unit | What it measures |
+|---|---|---|---|
+| `vfx.mesh.bytes` | client instance (renderer) | bytes (`B`) | Resident VFX mesh payload across effective mesh resources (16,384 B reserved) |
+| `vfx.mesh.records` | client instance (renderer) | meshes | Distinct effect mesh resources |
+| `animation.pose.bytes` | process (client & server) | bytes (`B`) | Maximum simultaneous pose-stack scratch in any one graph evaluation |
+| `body.gradients` | client instance (renderer) | colours | Distinct eligible hair/beard colour IDs with nonzero gradient |
+| `creator.options` | client instance (menu, peak) | entries | Largest filtered/emitted option list in one character creator or barber tab |
+| `building.materials.*` | process (client & server) | items | Distinct item IDs in one blueprint material pool (`building.materials.0`, …) |
+| `world.programs` | world (`Server` / `Client`) | programs | Occupied ECS program rows in the engine table |
+| `world.callbacks` | process (client & server) | callbacks | Registered Kiln ECS program callbacks |
+| `recipes.workshop.<id>` | process (`recipes.workshop.*`) | recipes | Recipe pointers attached to workshop `<id>` (e.g. `recipes.workshop.42`) |
+| `assets.kfc.bytes` | process (client & server) | bytes (`B`) | Unpacked KFC resource data area (16 MiB reserved) |
+| `render.stream.shapes` | client instance (renderer) | shapes | Streamed texture-shape table entries (kiln#524) |
+| `render.stream.hashes` | client instance (renderer) | hashes | Distinct non-empty streamed texture content hashes |
+| `save.knowledge` | world (when saving) | records | Serialized world knowledge records (hard game save bound, 10,240) |
 
 ## Known to work, and above it
 

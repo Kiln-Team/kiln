@@ -29,7 +29,9 @@ extern "C" int __wrap_pthread_mutex_lock(pthread_mutex_t* lock) {
 #include "services/kiln_launch.h"
 #include "../src/launch_internal.h"
 #include "../src/hooks_protect_internal.h"
+#include "../src/limits_internal.h"
 #include "../src/owners_internal.h"
+#include "services/kiln_limits.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_progress.h"
 #include "services/kiln_start_guard.h"
@@ -117,6 +119,11 @@ namespace hooks {
 const KilnHooksInternalApi internal_own{{sizeof(KilnHooksInternalApi), KILN_HOOKS_INTERNAL_VERSION}, nullptr, nullptr, nullptr, nullptr};
 const KilnHooksInternalApi* internal_table() { return &internal_own; }  // stands for hooks_protect.cpp's table
 }  // namespace hooks
+namespace limits {
+const KilnLimitsInternalApi internal_own{{sizeof(KilnLimitsInternalApi), KILN_LIMITS_INTERNAL_VERSION},
+                                         nullptr, nullptr, nullptr, nullptr, nullptr, nullptr};
+const KilnLimitsInternalApi* internal_table() { return &internal_own; }
+}  // namespace limits
 namespace mod_values {
 const KilnServiceHeader backend{sizeof(KilnServiceHeader), 1};  // stands for the core's kiln.internal.mod-values.backend
 bool running = true;
@@ -861,6 +868,19 @@ void tickstats_views() {
     check(api_register_service_services(10, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
               api_register_service(2, post_gate, &spoof) == KILN_ERR_INVALID_ARGUMENT,
           "nobody publishes kiln.internal.tick.post, not even a Kiln service owner");
+    const KilnStr limits_internal{KILN_LIMITS_INTERNAL_SERVICE, std::strlen(KILN_LIMITS_INTERNAL_SERVICE)};
+    check(internal_name(sv(limits_internal)) && api_service_services(limits_internal, 1) == &limits::internal_own &&
+              api_service_services(limits_internal, 2) == nullptr,
+          "the services' view resolves kiln.internal.limits (and rejects higher versions)");
+    check(api_service(limits_internal, 1) == nullptr && api_service_managed_host(limits_internal, 1) == nullptr,
+          "the plugins' and managed host's views never resolve kiln.internal.limits");
+    const KilnStr limits_pub{KILN_LIMITS_SERVICE, std::strlen(KILN_LIMITS_SERVICE)};
+    last_log.clear();
+    check(api_register_service_services(10, limits_internal, &spoof) == KILN_ERR_INVALID_ARGUMENT && last_log == "warn" &&
+              api_register_service(2, limits_internal, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service_services(10, limits_pub, &spoof) == KILN_ERR_INVALID_ARGUMENT &&
+              api_register_service(2, limits_pub, &spoof) == KILN_ERR_INVALID_ARGUMENT,
+          "nobody publishes kiln.internal.limits or kiln.limits, not even a Kiln service owner");
     const KilnStr author{boot_svc::author_service, sizeof(boot_svc::author_service) - 1};
     check(sv(author) == "kiln.internal.boot.author" && api_service_services(author, 1) == &boot_svc::author_own &&
               !api_service_services(author, 2) && !api_service(author, 1) && !api_service_managed_host(author, 1),

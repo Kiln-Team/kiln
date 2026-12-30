@@ -99,6 +99,24 @@
     ],
     "native/services/characters/server_wire.h#Result": [
       "struct Result {"
+    ],
+    "native/services/characters/creator_options.cpp#hk_option_array_resize": [
+      "void hk_option_array_resize"
+    ],
+    "native/services/characters/creator_options.cpp#initialize": [
+      "void initialize(const"
+    ],
+    "native/services/characters/creator_options_core.h#OptionsController": [
+      "class OptionsController"
+    ],
+    "native/services/characters/gradient_room.cpp#hk_gradient_refill": [
+      "void hk_gradient_refill"
+    ],
+    "native/services/characters/gradient_room.cpp#initialize": [
+      "void initialize(const"
+    ],
+    "native/services/characters/gradient_room_core.h#RefillEngine": [
+      "class RefillEngine {"
     ]
   }
 }

@@ -47,9 +47,8 @@ internal sealed record EditorPresetTiles(uint Own, (uint Id, bool Allowed)[] Til
 
 internal static class CharacterEditorPresets
 {
-    /// <summary>What the game's tab holds, its own tiles counted.</summary>
+    /// <summary>What the game's tab holds before it grows, its own tiles counted.</summary>
     internal const int TabHolds = 64; // kiln-game-value: sigdb ui/BuildCustomizationTabs (the tab's inline capacity)
-    private const int MostModTiles = 39; // kiln-game-value: sigdb ui/BuildCustomizationTabs (64 minus 25 game faces)
     internal const int PictureWidth = 256, PictureHeight = 384;
     private const int MostPictureEdge = 1024;
     private const long MostPictureBytes = 16 << 20;
@@ -147,10 +146,10 @@ internal static class CharacterEditorPresets
             if (!listed && !CharacterCatalog.FromGame) continue;  // nothing says that this game has the base
             tiles.Add(new(p.Id, p.Base.Value, locked, !listed, ImageOf(p), p.Name));
         }
-        var room = Math.Clamp(TabHolds - CharacterCatalog.Presets.Count(static p => p.Offered), 0, MostModTiles);
+        var room = host.PresetTilesGrow ? EditorPresetTiles.Most : Math.Max(0, TabHolds - CharacterCatalog.Presets.Count(static p => p.Offered));
         var left = string.Join(", ", tiles.Skip(room).Select(t => ModLooks.Preset(t.Id) is { } p ? $"{p.Mod}:{p.Block}" : t.Name));
         if (left != _leftOut && left.Length != 0)
-            host.Log(LogLevel.Warn, $"the game's tab holds {TabHolds} tiles, {room} beside its own: no tile for {left} (mods' own pickers still have them)");
+            host.Log(LogLevel.Warn, $"the game's first tab has room for {room} mods' faces: no tile for {left} (mods' own pickers still have them)");
         _leftOut = left;
         PresetTile[] next = [.. tiles.Take(room)];
         if (!next.AsSpan().SequenceEqual(_sent))

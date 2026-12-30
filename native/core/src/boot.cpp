@@ -77,6 +77,12 @@ void fragment_rows(std::string_view id);
 void set_boot(const std::string& id, const std::string& started);
 }  // namespace kiln::caps
 
+// kiln.limits (services/limits.cpp): boot identity and state/limits.json reporting.
+namespace kiln::limits {
+void set_boot(const std::string& id, const std::string& started);
+void boot_complete(bool hooks, bool verified);
+}  // namespace kiln::limits
+
 // kiln.boot, Mod.OnBoot's definition phase (services/boot_service.cpp, abi/services/kiln_boot.h).
 namespace kiln::boot_svc {
 void decide(bool hooks, const std::string& safe_idle);
@@ -1014,7 +1020,9 @@ void boot() {
     hooks::add_map_extension(&sigdb::code_patch_map);  // state/hooks.json "codePatches": who changed which code (inbox 39)
     if (profile::state().mode == KILN_PROFILE_INVALID)
         f.errors.push_back("profile " + profile::state().file + " is invalid (" + profile::state().error + "): no mods loaded");
-    if (!init_image()) {
+    const bool image_ready = init_image();
+    limits::set_boot(f.boot_id, f.boot_started);  // the process side is known before any service can publish
+    if (!image_ready) {
         progress_state::begin(kiln_build, side_by_name(), f.started_ms, started_utc, start_plan());
         KLOG_E("cannot parse the game image; staying idle");
         f.safe_idle = "the game image cannot be parsed";
@@ -1027,6 +1035,7 @@ void boot() {
         write_boot_json(f);
         caps::core_rows(false, false, f.safe_idle);
         caps::boot_complete();
+        limits::boot_complete(false, false);
         progress_state::idle(f.safe_idle);
         return;
     }
@@ -1231,6 +1240,7 @@ void boot() {
     boot_svc::late_hold(&late_hold_boot, nullptr);
     g_stop_before_entry.store(false);
     caps::boot_complete();  // capabilities.json, then a write after each change (at most one a second)
+    limits::boot_complete(hooks, verified);  // state/limits.json via state_report.h
     hooks::boot_complete();  // state/hooks.json + the foreign-hook check (kiln.hooks v2)
     compat::boot_done();
     // Without .NET no mod loads, so Kiln.Host never confirms a Kiln update this start booted: done here instead.

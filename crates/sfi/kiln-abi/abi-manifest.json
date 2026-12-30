@@ -20061,6 +20061,21 @@
         }
       },
       "sha256": "0f51aa262553ce635801744de2b16b84f4b8fa4086a807ea2360e72bd830e4c3"
+    },
+    "native/core/abi/services/kiln_limits.h": {
+      "function_macros": [],
+      "inline_helpers": [],
+      "layouts": {
+        "KilnLimitsApi": {
+          "align": 8,
+          "fields": {
+            "get_room": 8,
+            "header": 0
+          },
+          "size": 16
+        }
+      },
+      "sha256": "cfb51ebf75f1e3da1e0d7eb459bc96a59347b877d89cd19c79794d9da6a20838"
     }
   },
   "name_collisions": {
@@ -20522,7 +20537,8 @@
     "src/services/kiln_world_relevance.rs": "342a997c22a113b567404884700de22d56a1edc647ef40d846773b96cda708bf",
     "src/services/kiln_world_travel.rs": "141080f8c6587c98d2a352c6f285b348bd807cbb83f35801c51d06820483b34f",
     "src/services/kiln_worldtables.rs": "71deaafe8bee9c6daee605c8bcf85bf06c3af797424ffe2edce9e3e893d029bf",
-    "src/services/mod.rs": "2ebb465f01dbb74cd85501fb61378c1fae654f9f703fa37db6275f992e75a2ac"
+    "src/services/mod.rs": "2ebb465f01dbb74cd85501fb61378c1fae654f9f703fa37db6275f992e75a2ac",
+    "src/services/kiln_limits.rs": "88d2e46e97638ede689c9da81b3b7eae49268cb925b80674b2107dccdcc966d4"
   },
   "schema": 1,
   "target": "x86_64-pc-windows-msvc"

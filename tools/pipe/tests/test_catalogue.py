@@ -71,6 +71,15 @@ mkdir -p "$to/gen"
 for w in $(cat src/value.txt); do echo "made from $w" >"$to/gen/$w.txt"; done
 if [ "$1" = --check ]; then diff -r "$to/gen" gen; fi
 '''
+TABLES_TWIN = '''
+[check.twin]
+run = "run/twin.sh --check"
+fix = "run/twin.sh"
+fixes = ["twin/*.txt"]
+src = ["src/value.txt", "twin/*.txt"]
+why = "twin/ is what value.txt makes"
+tier = "edit"
+'''
 
 
 class Checks(SmallBuild):
@@ -461,6 +470,19 @@ class Fix(Checks):
         self.pipe("fix", "table", "--patch", f"{self.home}/table.patch", want=0)
         self.assertEqual((before, status), (self.folder(), self.git("status", "--porcelain")))
         self.git("apply", f"{self.home}/table.patch")
+        self.assertEqual({"42.txt": "made from 42\n", "43.txt": "made from 43\n"}, self.folder())
+
+    def test_one_patch_holds_what_every_fixer_made(self):
+        self.write("pipeline/checks/b.toml", "schema = 1\n" + TABLES_TWIN)
+        self.write("run/twin.sh", TABLE.replace("gen", "twin"))
+        self.write("twin/42.txt", "old\n")
+        for order in (("table", "twin"), ("twin", "table")):
+            self.pipe("fix", *order, "--patch", f"{self.home}/both.patch", want=0)
+            text = pathlib.Path(self.home, "both.patch").read_text()
+            self.assertIn("gen/43.txt", text)
+            self.assertIn("twin/43.txt", text)
+        self.git("apply", f"{self.home}/both.patch")
+        self.assertEqual("made from 43\n", pathlib.Path(self.repo, "twin/43.txt").read_text())
         self.assertEqual({"42.txt": "made from 42\n", "43.txt": "made from 43\n"}, self.folder())
 
     def test_changes_nobody_committed_are_named_and_kept(self):

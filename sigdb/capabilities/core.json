@@ -2319,6 +2319,26 @@
       "confidence": "checked",
       "note": "which ShroudForge backend this start runs, decided by the core before anything runs (a decision, no game memory)"
     },
+    "kiln.limits": {
+      "kind": "service",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.limits",
+      "class": 1,
+      "game": false,
+      "api": [
+        "Kiln.Limits.GetRoom"
+      ],
+      "evidence": [
+        "native/core/abi/services/kiln_limits.h",
+        "native/core/abi/services/kiln_limits.h#KILN_LIMITS_SERVICE",
+        "native/core/src/services/limits.cpp#api_get_room"
+      ],
+      "confidence": "checked",
+      "note": "read-only snapshot of the room left in Kiln's limit catalogue; reads only Kiln's own committed ledger, never game memory"
+    },
     "kiln.log": {
       "kind": "service",
       "sides": [

@@ -1225,10 +1225,75 @@ ojson new_report() {
 
 class Merger {
 public:
-    Merger(const TypeDb& types, const ClipFactsFn& facts, const MergeHooks* hooks, MergeGraph into)
-        : types_(types), facts_(facts), hooks_(hooks), into_(into) {}
+    Merger(const TypeDb& types, const ClipFactsFn& facts, const MergeHooks* hooks, MergeGraph into,
+           uint64_t pose_capacity_bytes, uint64_t skeleton_joints)
+        : types_(types),
+          facts_(facts),
+          hooks_(hooks),
+          into_(into),
+          pose_capacity_bytes_(pose_capacity_bytes),
+          skeleton_joints_(skeleton_joints) {}
 
     uint32_t nid(const std::vector<std::string>& parts) const { return hooks_ && hooks_->ids.node_id ? hooks_->ids.node_id(parts) : node_id(parts); }
+
+    bool refuse_pose_offenders(const std::vector<MachinePlan>& plan, const PoseStackNeed& after,
+                               const char* graph_label, uint64_t limit) {
+        char buf[512];
+        std::snprintf(buf, sizeof buf,
+                      "graph %s: pose stack needs %llu bytes (peak %llu pose(s), export depth %llu -> %llu B, stride %llu B for %llu joint(s)), above limit %llu bytes",
+                      graph_label, static_cast<unsigned long long>(after.need_bytes),
+                      static_cast<unsigned long long>(after.peak_depth), static_cast<unsigned long long>(after.export_depth),
+                      static_cast<unsigned long long>(after.export_bytes), static_cast<unsigned long long>(after.pose_stride),
+                      static_cast<unsigned long long>(after.joints), static_cast<unsigned long long>(limit));
+        const std::string why(buf);
+
+        std::vector<Work*> live;
+        for (const MachinePlan& mp : plan)
+            for (const Item& it : mp.items) live.push_back(it.w);
+        if (live.empty()) return false;
+
+        auto cost_of = [&](const Work* w) -> std::pair<uint64_t, uint64_t> {
+            const auto it = after.node_costs.find(w->rid("state"));
+            return it == after.node_costs.end() ? std::pair<uint64_t, uint64_t>{1, 1} : it->second;
+        };
+        std::pair<uint64_t, uint64_t> best{1, 1};
+        for (const Work* w : live) best = std::max(best, cost_of(w));
+        if (best > std::pair<uint64_t, uint64_t>{1, 1}) {
+            bool refused = false;
+            for (Work* w : live)
+                if (cost_of(w) == best) {
+                    w->st.refuse(why);
+                    refused = true;
+                }
+            return refused;
+        }
+        // All accepted states have cost <= (1, 1): check if rule 8 nesting pushed depth over limit.
+        for (size_t i = plan.size(); i-- > 0;) {
+            const MachinePlan& mp = plan[i];
+            if (mp.groups && !mp.groups->empty()) {
+                const int64_t num = sint_of(mp.M->at("numGlobalTransitions"));
+                const size_t free_slots = static_cast<size_t>(std::max<int64_t>(0, static_cast<int64_t>(kMaxGlobal) - num));
+                if (mp.items.size() > free_slots) {
+                    for (size_t j = free_slots; j < mp.items.size(); ++j) mp.items[j].w->st.refuse(why);
+                    return true;
+                }
+            }
+        }
+        // Check if any instant-transition state (blendIn <= 0) triggered an instant-transition leak.
+        bool refused_inst = false;
+        for (Work* w : live) {
+            if (w->st.blend_in && *w->st.blend_in <= 0.0) {
+                w->st.refuse(why);
+                refused_inst = true;
+            }
+        }
+        if (refused_inst) return true;
+        Work* last = live[0];
+        for (Work* w : live)
+            if (key_less(last, w)) last = w;
+        last->st.refuse(why);
+        return true;
+    }
 
     MergeResult run(const GraphSource& src, const std::vector<ModStates>& mods) {
         start_ = last_ = std::chrono::steady_clock::now();
@@ -1269,21 +1334,52 @@ public:
             check_uses(types_, hooks_ ? hooks_->missing_field : std::string());
             const Decoder dec(types_, kMaxArray);
             const Encoder enc(types_);
-            Value value = dec.decode(gt, raw->data(), raw->size(), 0, kGraphType);
-            if (encode(enc, gt, value) != *raw) off("the game's graph does not encode back to its own bytes with this reflection");
-            const Value pristine = value;  // the Python decodes the same bytes again: the same value
+            const Value pristine = dec.decode(gt, raw->data(), raw->size(), 0, kGraphType);
+            if (encode(enc, gt, pristine) != *raw) off("the game's graph does not encode back to its own bytes with this reflection");
             lap(&times_.read);
-            Graph g(value);
-            if (hooks_)
-                for (const std::string& k : hooks_->drop_first) g.first.erase(k);
-            std::vector<MachinePlan> plan = accept(g);
-            lap(&times_.accept);
-            if (plan.empty()) return finish("untouched", std::nullopt, raw->size());
-            std::set<Id> new_ids, tm, tl, ts;
-            build(g, plan, &new_ids, &tm, &tl, &ts);
-            lap(&times_.build);
-            validate(types_, pristine, value, tm, tl, ts, new_ids);
-            lap(&times_.validate);
+            const char* graph_label = into_ == MergeGraph::Villagers ? "villager" : "player";
+            std::map<uint64_t, std::optional<PoseStackNeed>> baseline_cache;
+            Value value;
+            for (;;) {
+                report_ = new_report();
+                neighbours_.clear();
+                value = pristine;
+                Graph g(value);
+                if (hooks_)
+                    for (const std::string& k : hooks_->drop_first) g.first.erase(k);
+                std::vector<MachinePlan> plan = accept(g);
+                lap(&times_.accept);
+                if (plan.empty()) return finish("untouched", std::nullopt, raw->size());
+                std::set<Id> new_ids, tm, tl, ts;
+                build(g, plan, &new_ids, &tm, &tl, &ts);
+                lap(&times_.build);
+                validate(types_, pristine, value, tm, tl, ts, new_ids);
+                lap(&times_.validate);
+                uint64_t joints = skeleton_joints_;
+                for (const MachinePlan& mp : plan)
+                    for (const Item& it : mp.items)
+                        for (const auto& [guid, f] : it.w->facts)
+                            if (f.joint_count > joints) joints = f.joint_count;
+                if (joints > 0) {
+                    auto bit = baseline_cache.find(joints);
+                    if (bit == baseline_cache.end()) {
+                        PoseStackNeed b = measure_pose_stack(pristine, joints);
+                        bit = baseline_cache.emplace(joints, b.ok ? std::optional<PoseStackNeed>(std::move(b)) : std::nullopt).first;
+                    }
+                    const uint64_t base_need = bit->second ? bit->second->need_bytes : 0;
+                    const uint64_t limit = std::max(pose_capacity_bytes_, base_need);
+                    const PoseStackNeed after = measure_pose_stack(value, joints);
+                    if (after.ok && after.need_bytes > limit) {
+                        if (!refuse_pose_offenders(plan, after, graph_label, limit))
+                            off(format_pose_refusal("", graph_label, after, limit));
+                        continue;
+                    }
+                    pose_need_bytes_ = after.need_bytes;  // 0 when it could not be counted: the graph is merged all the same
+                    pose_joints_ = joints;
+                    pose_uncounted_ = after.ok ? std::string() : after.error;
+                }
+                break;
+            }
             Bytes merged = encode(enc, gt, value);
             const Value back = dec.decode(gt, merged.data(), merged.size(), 0, kGraphType);
             if (!equal(back, value) || encode(enc, gt, back) != merged) off("the merged graph does not decode to itself");
@@ -1342,7 +1438,7 @@ private:
         }
         report_["states"] = std::move(states);
         report_["bytes"] = {{"before", before ? ojson(*before) : ojson(nullptr)}, {"after", merged && out ? ojson(out->size()) : ojson(nullptr)}};
-        if (merged) r.graph = std::move(out), r.spare_floats = spare_;
+        if (merged) r.graph = std::move(out), r.spare_floats = spare_, r.pose_need_bytes = pose_need_bytes_, r.pose_joints = pose_joints_, r.pose_uncounted = pose_uncounted_;
         r.report = std::move(report_);
         return r;
     }
@@ -2002,6 +2098,11 @@ private:
     const ClipFactsFn& facts_;
     const MergeHooks* hooks_;
     const MergeGraph into_;
+    const uint64_t pose_capacity_bytes_;
+    const uint64_t skeleton_joints_;
+    uint64_t pose_need_bytes_ = 0;
+    uint64_t pose_joints_ = 0;
+    std::string pose_uncounted_;
     ojson report_;
     std::vector<std::unique_ptr<Work>> work_;
     std::unordered_map<Id, std::unique_ptr<Neighbour>> neighbours_;
@@ -2013,8 +2114,8 @@ private:
 
 }  // namespace
 
-MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts, const MergeHooks* hooks, MergeGraph into) {
-    Merger m(types, clip_facts, hooks, into);
+MergeResult merge(const GraphSource& raw, const TypeDb& types, const std::vector<ModStates>& mods, const ClipFactsFn& clip_facts, const MergeHooks* hooks, MergeGraph into, uint64_t pose_capacity_bytes, uint64_t skeleton_joints) {
+    Merger m(types, clip_facts, hooks, into, pose_capacity_bytes, skeleton_joints);
     return m.run(raw, mods);
 }
 

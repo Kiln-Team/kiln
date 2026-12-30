@@ -652,7 +652,7 @@ class Run:
             else:
                 raise RecipeError(f"{where}, state {s.name}: clip {s.clip_ref!r} is not made for its skeleton by an earlier step "
                                   f"(has {', '.join(mine) or 'none'})")
-        info = FR.add_states(value, self.t, self.mod, adds, self.clip_facts(), len(sk.names))
+        info = FR.add_states(value, self.t, self.mod, adds, self.clip_facts(), len(sk.names), graph_name=name)
         info["warnings"] = warnings + info["warnings"]
         info["from"] = source
         return value, info
@@ -694,11 +694,11 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
-        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st or "from" in st)  # the game's own nodes are not ours to refuse
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st or "from" in st, mod=self.mod, graph=name)
         if refused:
-            raise RecipeError(f"graph {name}: {said}")
+            raise RecipeError(said)
         if said:
-            info["warnings"].append(f"graph {name}: {said}")
+            info["warnings"].append(said)
         raw = self.encode(GRAPH, value)
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:

@@ -79,6 +79,10 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_launch.h `KilnLaunchApi.status` @8 `0.2.12` — The frozen record.
 - kiln_launch.h `KilnLaunchApi.notice_copy` @16 `0.2.12` — The notice for the player about this start's selection, for a loader that has to show it itself when...
 
+## services/kiln_limits.h — service `kiln.limits`
+### KilnLimitsApi — 16 bytes
+- kiln_limits.h `KilnLimitsApi.get_room` @8 `upcoming` — Observational read of the last committed revision for 'name' (lowercase dotted catalogue key).
+
 ## services/kiln_log.h — service `kiln.log`
 ### KilnLogApi — 16 bytes
 - kiln_log.h `KilnLogApi.line_time` @8 `0.2.4` — In a KilnLogLineFn callback, on Kiln's log thread: when the game logged the line being delivered (see above).

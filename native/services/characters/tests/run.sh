@@ -13,6 +13,10 @@ python3 -I "$here/character_body_sigdb_test.py"
 python3 -I "$here/character_editor_sigdb_test.py"
 # The character editor native UI & draft preview anchors (char-2-creator; offline always, archived clients when present).
 python3 -I "$here/character_editor_ui_sigdb_test.py"
+# Hair and beard colour gradient room anchors (body.gradients, LIMITS.md row 3; all 7 clients + 6 servers when present).
+python3 -I "$here/gradient_room_sigdb_test.py"
+# Creator and barber option-list room anchors (creator.options, LIMITS.md row 4; all 7 clients + 6 servers when present).
+python3 -I "$here/creator_options_sigdb_test.py"
 flags=(-std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all)
 # The local character a game client plays (local_character_core.h), on a fake memory.
 g++ "${flags[@]}" "$here/local_character_test.cpp" -o "$out/local_character"
@@ -45,3 +49,9 @@ g++ "${flags[@]}" -I"$here/../../../core/abi" "$here/character_editor_core_test.
 ASAN_OPTIONS=detect_leaks=0 "$out/char_editor_core"
 g++ -std=c++20 -O1 -g -pthread -Wall -Wextra -Werror -fsanitize=thread -fno-sanitize-recover=all -I"$here/../../../core/abi" "$here/character_editor_core_test.cpp" "$here/../character_editor_core.cpp" -o "$out/char_editor_core_tsan"
 "$out/char_editor_core_tsan"
+# Dynamic colour gradient room host tests under ASan/UBSan (wired to real LimitsEngine).
+g++ "${flags[@]}" -isystem "$here/../../../core/abi" -I"$here/../../../core/src" "$here/gradient_room_test.cpp" -o "$out/gradient_room"
+"$out/gradient_room"
+# Dynamic creator/barber option-list room host tests under ASan/UBSan (wired to real LimitsEngine).
+g++ "${flags[@]}" -isystem "$here/../../../core/abi" -I"$here/../../../core/src" "$here/creator_options_test.cpp" -o "$out/creator_options"
+"$out/creator_options"

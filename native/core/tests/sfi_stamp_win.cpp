@@ -30,12 +30,14 @@
 #include "services/kiln_caps.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_launch.h"
+#include "services/kiln_limits.h"
 #include "services/kiln_profile.h"
 #include "services/kiln_progress.h"
 #include "services/kiln_start_guard.h"
 #include "services/kiln_native_reload.h"
 #include "../src/tasks_host.h"              // the lookup block names the core's managed-host table (kiln.tasks)
 #include "../src/hooks_protect_internal.h"  // and the core's kiln.internal.hooks table
+#include "../src/limits_internal.h"         // and the core's kiln.internal.limits table
 #include "../src/owners_internal.h"         // and the core's kiln.internal.owners table
 #include "../src/launch_internal.h"         // and the core's kiln.launch tables
 #include "../src/boot_internal.h"
@@ -99,6 +101,7 @@ const KilnLaunchApi* table() { return nullptr; }
 const KilnLaunchInternalApi* internal_table() { return nullptr; }
 }  // namespace launch
 namespace hooks { const KilnHooksInternalApi* internal_table() { return nullptr; } }
+namespace limits { const KilnLimitsInternalApi* internal_table() { return nullptr; } }
 namespace caps {
 const void* table() { return nullptr; }
 void service_published(KilnOwner, std::string_view, uint32_t) {}

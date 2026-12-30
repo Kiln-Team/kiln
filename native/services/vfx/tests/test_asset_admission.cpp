@@ -2,6 +2,7 @@
 // Runs the boot cook's actual option assignments with a tiny combined registry, and boot.cpp's count of the mods' effects
 // that asks for the larger table.
 #include "cook/vfxcook.h"
+#include "mesh_room_runtime.h"
 #include "ledger.h"
 #include "services/kiln_assets_vfx.h"
 
@@ -27,6 +28,7 @@ namespace {
 using namespace kvx;
 using kvb::ojson;
 #include "ask_room.inc"
+#include "mesh_request.inc"
 
 int g_set = 0;
 uint32_t g_capacity = 2048;
@@ -119,4 +121,60 @@ int main() {
         return 1;
     }
     std::puts("PASS VFX boot admission: 473 refused, 472 fit with one external VFX resource");
+
+    {
+        kvb::CookOptions opt{};
+        kvb::Guid a{}, b{};
+        b.b[0] = 1;
+        opt.existing_meshes = {{a, 60000, false, 0, "replaced"}, {b, 28000, false, 0, "raw"}};
+        kvb::CookResult final{};
+        final.used_meshes = 2;
+        final.used_mesh_bytes = 28140;
+        kvb::ServedResource item{};
+        item.type = kvb::kTypeMesh;
+        item.guid = a;
+        item.mod = "cooked";
+        item.data.resize(56);
+        item.data[8] = 140;
+        final.resources.push_back(item);
+        const auto req = final_mesh_request(opt, final, true);
+        if (req.mod_new_meshes != 2 || req.mod_added_bytes != 28140 || req.contributors.size() != 2 ||
+            req.contributors[0].mod != "cooked" || req.contributors[0].bytes != 140 ||
+            req.contributors[1].mod != "raw" || req.contributors[1].bytes != 28000) return 1;
+        std::puts("PASS final mesh request: two winning GUIDs, no charge for the replaced layer");
+    }
+    // Mesh byte admission: 19,860 B fits stock; 19,861 B exceeds stock and grows via request_mesh_bytes;
+    // duplicate blobs across 2 distinct GUIDs charge twice; GUID replacement charges net delta only.
+    {
+        kvb::Budget mb;
+        kvb::Guid g1{}, g2{};
+        g1.b[0] = 1;
+        g2.b[0] = 2;
+        kvb::BudgetNeed fit;
+        fit.mesh_entries.push_back({g1, 19860, false, 0, "m1"});
+        auto c0 = mb.check_add(fit);
+        if (!c0.ok || c0.mesh_bytes_over) return std::fprintf(stderr, "FAIL: 19,860 B must fit stock\n"), 1;
+
+        kvb::BudgetNeed over;
+        over.mesh_entries.push_back({g1, 19861, false, 0, "m1"});
+        auto c1 = mb.check_add(over);
+        if (c1.ok || !c1.only_mesh_bytes_over || c1.why != "mesh memory (bytes): needs 19861, 19860 left")
+            return std::fprintf(stderr, "FAIL: 19,861 B stock refusal mismatch: %s\n", c1.why.c_str()), 1;
+
+        mb.set_mesh_bytes_capacity(17891328u);  // +64 KiB
+        kvb::BudgetNeed dup;
+        dup.mesh_entries.push_back({g1, 32768, false, 0, "m1"});
+        dup.mesh_entries.push_back({g2, 32768, false, 0, "m1"});
+        auto c2 = mb.check_add(dup);
+        if (!c2.ok || c2.new_meshes != 2 || c2.mesh_bytes_needed != 65536 || !mb.commit_add(dup, &c2))
+            return std::fprintf(stderr, "FAIL: duplicate blob on 2 GUIDs must charge 65,536 B and 2 records\n"), 1;
+
+        kvb::BudgetNeed rep;
+        rep.mesh_entries.push_back({g1, 10000, false, 0, "m2"});
+        auto c3 = mb.check_add(rep);
+        if (!c3.ok || c3.new_meshes != 0 || c3.mesh_bytes_delta != -22768 || !mb.commit_add(rep, &c3) ||
+            mb.used_meshes() != 2 || mb.used_mesh_bytes() != 42768)
+            return std::fprintf(stderr, "FAIL: GUID replacement accounting wrong\n"), 1;
+        std::puts("PASS VFX mesh admission: 19,860 stock, 19,861 growth, duplicate blobs and GUID replacement");
+    }
 }

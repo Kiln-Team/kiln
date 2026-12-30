@@ -72,6 +72,13 @@
  * on_windy_model(fn, user) (appended in 0.2.0-dev.33.42; check header.size): fn is called once, when a mod has registered a RenderModel with a
  * swinging line that has a wind (../line_wind_format.h): at once when one is there already, else on the thread that registers it, with none of the
  * store's locks held. A null fn takes it back; a call that is running then still ends. Any thread; never throws.
+ *
+ * vfx_mesh_layers(fn, user) (appended in 0.2.0-dev.33.45; check header.size): enumerates effective keen::VfxMeshResource
+ * layers currently registered in kiln.assets in loader order (snapshot delivered with no store lock held).
+ *
+ * vfx_set_mesh_limit(owner, live_bytes, game_bytes, reserve_bytes, generation, active) (appended in 0.2.0-dev.33.45; check
+ * header.size): records the verified live VFX mesh geometry buffer capacity for the current renderer generation so
+ * resourcesByType(keen::VfxMeshResource) filters out oversized mod meshes before MeshLoad can abort. At boot and renderer initialization.
  */
 #pragma once
 #include <stddef.h>
@@ -99,6 +106,20 @@
 extern "C" {
 #endif
 
+typedef struct KilnAssetsMeshLayer {
+    uint8_t guid[16];
+    uint64_t mesh_bytes;
+    uint32_t is_override;
+    uint32_t replaced_bytes; /* measured original for this GUID, zero for additions */
+    KilnOwner owner;
+    KilnStr mod;
+    uint64_t game_bytes;     /* unswapped original bytes, zero before the game binds handles */
+    uint32_t game_count;
+} KilnAssetsMeshLayer;
+
+typedef int32_t(KILN_CALL* KilnResourceAdmitFn)(const KilnAssetKey* key, KilnStr mod, const void* data, size_t len,
+                                                uint32_t flags, void* user);
+
 typedef struct KilnAssetsInternalApi {
     KilnServiceHeader header;                       /* { sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION } */
     uint64_t(KILN_CALL* registry_generation)(void); /* 0: no registry */
@@ -124,6 +145,21 @@ typedef struct KilnAssetsInternalApi {
     /* Boot diagnostics only. kiln.content supplies this start's journal and kiln.surfaces its
      * texture chains, before renderer registration. Neither serves nor changes a blob. */
     void(KILN_CALL* texture_source)(KilnStr mod, const KilnContentHash* hash);                    /* 0.2.0-dev.33.45 */
+    /* VFX mesh memory coordination (0.2.0-dev.33.45; check header.size): enumerate effective keen::VfxMeshResource layers
+     * in loader order, and publish the verified live mesh byte limit for the active renderer generation. */
+    void(KILN_CALL* vfx_mesh_layers)(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user);
+    void(KILN_CALL* vfx_set_mesh_limit)(KilnOwner owner, uint64_t live_bytes, uint64_t game_bytes, uint64_t reserve_bytes,
+                                        uint32_t generation, uint32_t active);
+    /* Pre-reachability resource admission (0.2.0-dev.33.45, pose-stack limit 1c):
+     * - game_resource_read: reads the unmodified game resource copy for `key`, bypassing Kiln overrides.
+     * - reject_resource_layer: marks non-Kiln served layer(s) of `key` skipped with `reason` and rebuilds the view
+     *   (an override falls back to the game's unmodified copy; a new mod resource is omitted before worlds load).
+     * - set_resource_admit: registers a pre-admission validator for `type_hash` called on late puts (after resources
+     *   are ready, outside the store lock, before mutating the store); returning 0 rejects the put (KILN_ERR_UNAVAILABLE)
+     *   and retains any previously served resource. */
+    KilnResult(KILN_CALL* game_resource_read)(const KilnAssetKey* key, void* buf, size_t cap, size_t* out_len);
+    KilnResult(KILN_CALL* reject_resource_layer)(KilnOwner caller, const KilnAssetKey* key, KilnStr reason);
+    KilnResult(KILN_CALL* set_resource_admit)(KilnOwner owner, uint32_t type_hash, KilnResourceAdmitFn fn, void* user);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

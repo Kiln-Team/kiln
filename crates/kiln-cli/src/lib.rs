@@ -14,6 +14,7 @@ mod control;
 mod debug;
 mod debug_inspect;
 mod blocks;
+mod limits;
 mod logs;
 mod mcp;
 mod new;
@@ -78,6 +79,8 @@ enum Cmd {
     DebugInspect(debug_inspect::InspectArgs),
     /// Show or follow kiln/logs/kiln.log (filter by mod or level).
     Logs(logs::LogsArgs),
+    /// Show the latest committed game and Kiln limit room, extensions and refusals offline.
+    Limits(limits::LimitsArgs),
     /// Lint mod files (manifests, data packs, recipes) with the Kiln linter.
     Lint(LintArgs),
     /// What a server's mods' building blocks became: items, templates, programs, and what went wrong.
@@ -217,6 +220,7 @@ pub fn main(version: &'static str, sdk_version: Option<&'static str>) {
         Cmd::Debug(a) => debug::run(a, json),
         Cmd::DebugInspect(a) => debug_inspect::run(a, json),
         Cmd::Logs(a) => logs::run(a, json),
+        Cmd::Limits(a) => limits::run(a, json),
         Cmd::Lint(a) => lint_cmd(a, json),
         Cmd::Blocks(a) => blocks::run(a, json),
         Cmd::Catalog(a) => catalog_cmd(a, json),

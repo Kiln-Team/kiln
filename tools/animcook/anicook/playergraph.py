@@ -69,6 +69,7 @@ from kfc.blobwrite import Encoder, EncodeError
 from kfc.util import fnv1a32
 
 from . import playerstates as PS
+from . import posestack
 
 PLAYER_GRAPH = "21319e83-5087-4fff-8795-22997843649e"  # the player's AnimationGraphResource2_0: the resource this merge reads and serves
 GRAPH_TYPE = NODE + "AnimationGraphResource2_0"
@@ -211,8 +212,7 @@ class MergeOff(Exception):
 
 # What one graph can hold. The game counts the state machines, saved poses and blend spaces that allow direct blending in 8 bits (client
 # 0x94c5f6, server 0x785e76) and gives each instance that many places for kept poses, 64 at most: 256 wraps to none, and no saved pose or
-# interrupted fade could be kept. It numbers the nodes in 16 bits (0x922170). The stack the poses are worked out on is another one, of a fixed
-# size (posestack.py; the depth it leaves: playerstates.BLEND_DEPTH_MOST).
+# The stack the poses are worked out on is another one, of a fixed size (posestack.py), proved on the completed merged graph.
 MAX_COUNTED = 255
 MAX_NODES = 1 << 16
 
@@ -762,11 +762,55 @@ def _finish(report, states, graph, reason=None, raw=None, out=None):
     return (out if graph == "merged" else None), report
 
 
-def merge(raw, types, mods, clip_facts, villagers=False):
+def _pose_refuse_offenders(g, accepted, after, graph_label, limit):
+    """Refuse the offending accepted state(s) that pushed `after` above `limit` (deterministic, matched 1:1 with merge.cpp)."""
+    why = (f"graph {graph_label}: pose stack needs {after['need_bytes']} bytes (peak {after['peak_depth']} pose(s), "
+           f"export depth {after['export_depth']} -> {after['export_bytes']} B, stride {after['pose_stride']} B "
+           f"for {after['joints']} joint(s)), above limit {limit} bytes")
+    costs = after["node_costs"]
+    live = [(mid, st) for M in g.machines for mid in (M["id"]["value"],) if mid in accepted for st, _ in accepted[mid][1]]
+    if not live:
+        return False
+    best = max((costs.get(st.rids["state"], (1, 1)) for _, st in live), default=(1, 1))
+    if best > (1, 1):
+        refused = False
+        for _, st in live:
+            if costs.get(st.rids["state"], (1, 1)) == best:
+                st.refuse(why)
+                refused = True
+        return refused
+    # All accepted states have cost <= (1, 1): check if machine nesting pushed depth over limit.
+    for M in reversed(g.machines):
+        mid = M["id"]["value"]
+        if mid not in accepted:
+            continue
+        _, items, groups, _ = accepted[mid]
+        if groups:
+            free = max(0, MAX_GLOBAL - M["numGlobalTransitions"])
+            tail = [st for st, nb in items if not nb.own_ways][free:]
+            if tail:
+                for st in tail:
+                    st.refuse(why)
+                return True
+    # Check if any instant-transition state (blendIn <= 0) triggered an instant-transition leak.
+    inst = [st for _, st in live if st.blend_in is not None and st.blend_in <= 0.0]
+    if inst:
+        for st in inst:
+            st.refuse(why)
+        return True
+    # Otherwise refuse the last accepted state in canonical order.
+    last = max((st for _, st in live), key=PS.State.key)
+    last.refuse(why)
+    return True
+
+
+def merge(raw, types, mods, clip_facts, villagers=False, pose_capacity_bytes=None, skeleton_joints=0):
     """`raw`: the game's graph bytes, or a function that returns them (called only when a state is left to merge). `mods`:
     playerstates.ModStates. `clip_facts(guid)` -> {hierarchyHash, jointCount, fps, frameCount, loop, rootMotion, sequences} or None.
     `villagers`: `raw` is the villagers' graph with the player's combat machines in it (villagergraph.py).
+    `pose_capacity_bytes`: admissible pose-stack scratch bytes (default posestack.ROOM_BYTES = 131072).
     -> (merged bytes or None, report)."""
+    cap = posestack.ROOM_BYTES if pose_capacity_bytes is None else pose_capacity_bytes
     report = _new_report()
     copies = [(m, [copy.copy(st) for st in m.states]) for m in mods]  # the definitions are not changed: they can be merged again
     states = [st for _, sts in copies for st in sts]
@@ -789,21 +833,48 @@ def merge(raw, types, mods, clip_facts, villagers=False):
     if raw is None:
         return _finish(report, states, "off", "no graph to merge into")
     dec, enc = Decoder(types, max_array=MAX_ARRAY), Encoder(types)
+    graph_label = "villager" if villagers else "player"
     try:
         if types.get(GRAPH_TYPE) is None:
             raise MergeOff(f"the reflection has no {GRAPH_TYPE}")
         check_uses(types)
-        value = dec.decode(GRAPH_TYPE, raw)
-        if enc.encode(GRAPH_TYPE, value) != raw:
-            raise MergeOff("the game's graph does not encode back to its own bytes with this reflection")
         pristine = dec.decode(GRAPH_TYPE, raw)
-        g = Graph(value)
-        accepted = _accept(g, types, states, clip_facts, report, villagers)
-        if not accepted:
-            return _finish(report, states, "untouched", raw=raw)
-        out = _build(g, types, accepted, report)
-        new_ids, tm, tl, ts = out
-        validate(types, pristine, value, tm, tl, ts, new_ids)
+        if enc.encode(GRAPH_TYPE, pristine) != raw:
+            raise MergeOff("the game's graph does not encode back to its own bytes with this reflection")
+        baseline_cache = {}
+        while True:
+            report = _new_report()
+            value = copy.deepcopy(pristine)
+            g = Graph(value)
+            accepted = _accept(g, types, states, clip_facts, report, villagers)
+            if not accepted:
+                return _finish(report, states, "untouched", raw=raw)
+            out = _build(g, types, accepted, report)
+            new_ids, tm, tl, ts = out
+            validate(types, pristine, value, tm, tl, ts, new_ids)
+            joints = skeleton_joints
+            for _, items, _, _ in accepted.values():
+                for st, _ in items:
+                    for f in st.facts.values():
+                        if f.get("jointCount", 0) > joints:
+                            joints = f["jointCount"]
+            if joints > 0:
+                if joints not in baseline_cache:
+                    try:
+                        baseline_cache[joints] = posestack.measure(pristine, joints)
+                    except posestack.Unknown:
+                        baseline_cache[joints] = None
+                base_m = baseline_cache[joints]
+                limit = max(cap, base_m["need_bytes"] if base_m is not None else 0)
+                try:
+                    after = posestack.measure(value, joints)
+                except posestack.Unknown:
+                    break  # not counted: merged all the same, as the runtime does (it says so in the log)
+                if after["need_bytes"] > limit:
+                    if not _pose_refuse_offenders(g, accepted, after, graph_label, limit):
+                        raise MergeOff(posestack.format_refusal("", graph_label, after, limit))
+                    continue
+            break
         merged = enc.encode(GRAPH_TYPE, value)
         back = dec.decode(GRAPH_TYPE, merged)
         if back != value or enc.encode(GRAPH_TYPE, back) != merged:

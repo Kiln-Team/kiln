@@ -1476,6 +1476,7 @@ pub fn file_kind(path: &str) -> (FileGroup, &'static str) {
     match path {
         "summary.txt" => return (Kiln, "summary"),
         "report.json" => return (Kiln, "findings"),
+        "limits.txt" => return (Kiln, "limits"),
         "launcher/launcher.log" => return (Kiln, "launcher-log"),
         "launcher/game-start.log" => return (Kiln, "game-start"),
         "game/kiln/logs/kiln.log" => return (Kiln, "kiln-log"),
@@ -4768,6 +4769,23 @@ pub fn build(input: &ReportInput) -> Report {
     }
     // (owner 12-10) Kiln's small files and the listings before the game's log: a large log is cut, never them
     let early_state = add_early_files(&mut cx, game);
+    let limits_report = crate::limits::inspect_with(game, boot.as_ref(), Some(facts.running));
+    if limits_report.exists() {
+        cx.add_text("limits.txt", &crate::limits::format_text(&limits_report), None);
+        // Only the typed fields survive. "key" is the validated dotted catalogue name.
+        // Never include the raw file, a partial JSON document or another run's data.
+        if let Some(snapshot) = &limits_report.snapshot {
+            let name = "game/kiln/state/limits.json";
+            let body = redact(&serde_json::to_string(snapshot).unwrap_or_default(), cx.red);
+            if body.len() <= (FILE_MAX as usize).min(ENTRY_MAX).min(TOTAL_MAX.saturating_sub(cx.total))
+                && serde_json::from_str::<serde_json::Value>(&body).is_ok()
+            {
+                cx.add_redacted(name, body, None, false);
+            } else {
+                cx.err(name, "The full limits snapshot could not fit safely in this report.");
+            }
+        }
+    }
     if let Some(logs) = &game_logs {
         check_game_logs(&mut cx, &mut ls, game, logs);
     }
@@ -4848,7 +4866,7 @@ pub fn build(input: &ReportInput) -> Report {
         .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| (n.ends_with(".json") && !n.starts_with('.')) || format!("kiln/state/{n}") == OVERLAY_GUARD)
-        .filter(|n| !early_state.contains(n))
+        .filter(|n| !early_state.contains(n) && !n.eq_ignore_ascii_case("limits.json"))
         .collect();
     state_files.sort();
     for n in state_files {
@@ -4981,7 +4999,7 @@ struct Facts {
 
 // ---------------------------------------------------------------- the definition phase (boot.json "boot")
 
-const BOOT_JSON_MAX: u64 = 8 << 20;
+pub(crate) const BOOT_JSON_MAX: u64 = 8 << 20;
 const BOOT_CAUSES_MAX: usize = 5;
 
 /// What the definition phase (Mod.OnBoot's content) refused at the last start: the causes, not the mods that fell with
@@ -5061,7 +5079,7 @@ const PACK_SMALL_MAX: u64 = 1 << 20;
 const PACK_FOLDERS_MAX: usize = 64;
 const PACK_SKIPPED_MAX: usize = 8;
 
-fn read_plain_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
+pub(crate) fn read_plain_bounded(path: &Path, max: u64) -> Option<Vec<u8>> {
     match head(path, max) {
         Ok(Some((bytes, false))) => Some(bytes),
         _ => None,
@@ -6409,7 +6427,7 @@ const ALLOCATOR_FATAL: &str = "No allocator set in BaseDynamicArray";
 /// that side's game data ([`crate::sf_startup::applied`]) is the warning `allocator-fatal-startup-mods`; otherwise a line in
 /// "The last start" ([`allocator_fatal`]). In Kiln's interpreter mode ShroudForge's record is not read (as for `sf-startup-failed`).
 /// The state files that say what the last start did, read before the game's log ([`add_early_files`]).
-const EARLY_STATE: [&str; 4] = ["boot.json", "mods.json", "native.json", "progress.json"];
+const EARLY_STATE: [&str; 5] = ["boot.json", "mods.json", "native.json", "progress.json", "limits.json"];
 /// registry.json goes in with them when it is at most this large on disk (HTR's, 12-08: 925 KB, so it waits).
 const EARLY_REGISTRY_MAX: u64 = 256 * 1024;
 
@@ -6423,7 +6441,10 @@ fn add_early_files(cx: &mut Ctx, game: &Path) -> Vec<String> {
         state.push("registry.json".into());
     }
     for n in &state {
-        cx.add_file(&format!("{}/{n}", crate::paths::game::STATE));
+        // limits.json is included from the same validated snapshot as limits.txt.
+        if n != "limits.json" {
+            cx.add_file(&format!("{}/{n}", crate::paths::game::STATE));
+        }
     }
     for f in [crate::paths::game::PROFILE, crate::paths::game::CHAIN, "kiln/kiln.json", crate::paths::game::RECEIPT, crate::paths::game::EMF_CHAIN] {
         cx.add_file(f);

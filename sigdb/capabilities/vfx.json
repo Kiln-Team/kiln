@@ -635,6 +635,59 @@
       ],
       "confidence": "guess",
       "note": "the hook goes in only before the five values are written, or where they are not the game's own: an ordinary start has none. static audit of client 27410447 and host tests only: an effect at index 2,048 or above has not been seen in the game"
+    },
+    "vfx.mesh_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "confidence": "checked",
+      "hooks": [
+        {
+          "symbol": "vfx/GpuBufferCreate",
+          "mode": "steer",
+          "at": "native/services/vfx/mesh_room_runtime.cpp#install_guards_locked"
+        },
+        {
+          "symbol": "vfx/MeshStoreInit",
+          "mode": "steer",
+          "at": "native/services/vfx/mesh_room_runtime.cpp#install_guards_locked"
+        },
+        {
+          "symbol": "caps/VfxInitResources",
+          "mode": "observe",
+          "at": "native/services/vfx/mesh_room_runtime.cpp#install_guards_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the paired 17 MiB GPU buffer and MeshStore byte operands in VfxCreateSystem, grown to checked 64 KiB-aligned mod demand before construction when qualified and admitted; retries stock 17 MiB and retracts oversized mod meshes if backing fails",
+          "via": [
+            "vfx/MeshGpuBytesSite",
+            "vfx/MeshStoreBytesSite"
+          ],
+          "constants": [
+            "vfx/mesh.gpu_bytes",
+            "vfx/mesh.store_bytes",
+            "vfx/mesh.blocks",
+            "vfx/sys.mesh_buf",
+            "vfx/sys.mesh_store",
+            "vfx/mesh_store.base_offset",
+            "vfx/mesh_store.alloc_offset",
+            "caps/vfx.init_state"
+          ],
+          "at": "native/services/vfx/mesh_room.cpp#apply_pair"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/vfx.json#vfx.mesh_room",
+        "native/services/vfx/mesh_room.cpp#apply_pair",
+        "native/services/vfx/mesh_room_runtime.cpp#request_room",
+        "native/services/vfx/mesh_room_runtime.cpp#verify_renderer"
+      ],
+      "note": "Clean games and mods fitting stock 17 MiB keep zero patches and zero hooks. Static audit across all 7 archived client builds and host tests only; no live client GPU run yet."
     }
   }
 }

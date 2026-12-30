@@ -31,6 +31,7 @@
 #include "core.h"
 #include "data_store_hook.h"
 #include "expand_runtime.h"
+#include "mesh_room_runtime.h"
 #include "generated.h"
 #include "pending.h"
 #include "texture_pool_hook.h"
@@ -130,6 +131,13 @@ struct SurfaceServed {
 };
 std::map<std::pair<std::string, std::string>, SurfaceServed> g_surface_tags;
 uint32_t g_next_surface_tag = 1;
+struct ServedMeshMod {
+    std::string mod;
+    std::vector<kvb::Guid> vfx_guids;
+    std::vector<std::pair<kvb::Guid, uint64_t>> meshes;
+};
+std::vector<ServedMeshMod> g_served_mesh_mods;
+std::vector<kvb::StagedMesh> g_committed_meshes;
 std::atomic<bool> g_off{false};           // the late check failed
 std::atomic<bool> g_decals_off{false};    // the late check found the decal list's bindings changed: effects with decals are refused
 std::atomic<bool> g_grass_off{false};     // or the grass list's: effects whose decals flatten grass are refused
@@ -582,8 +590,10 @@ std::string check_decal_layouts() { return kvb::compare_layouts(kvb::read_layout
 bool game_has_blob(const kvb::ContentHash& hash) { return kvb::kfc_has_content(to_utf8(to_path(api_path(KILN_PATH_GAME)) / L"enshrouded.kfc"), hash); }
 
 // `vfx_counted`: the game's own VfxResources were counted in its archive (false: the known number stands in for them).
-kvb::GameCounts counts_from_game(bool* vfx_counted) {
+// `mesh_archive_known`: true only when the archive's VfxMeshResource bundle matches the measured count and layout hash.
+kvb::GameCounts counts_from_game(bool* vfx_counted, bool* mesh_archive_known = nullptr) {
     *vfx_counted = false;
+    if (mesh_archive_known) *mesh_archive_known = false;
     const fs::path game = to_path(api_path(KILN_PATH_GAME));
     std::map<uint32_t, kvb::KfcBundle> bundles;
     std::string why;
@@ -593,6 +603,18 @@ kvb::GameCounts counts_from_game(bool* vfx_counted) {
     }
     const auto vfx = bundles.find(kvb::kTypeVfx);
     *vfx_counted = vfx != bundles.end() && vfx->second.count != 0;
+    if (mesh_archive_known) {
+        const auto mesh = bundles.find(kvb::kTypeMesh);
+        uint32_t expected_mesh_layout = 0;
+        for (const kvb::LayoutExpect& e : kvb::expected_layouts()) {
+            if (e.type_hash == kvb::kTypeMesh) {
+                expected_mesh_layout = e.layout;
+                break;
+            }
+        }
+        *mesh_archive_known = mesh != bundles.end() && mesh->second.count == kvb::GameCounts{}.meshes &&
+                              expected_mesh_layout != 0 && mesh->second.layout == expected_mesh_layout;
+    }
     return kvb::game_counts_from(bundles);
 }
 
@@ -924,7 +946,9 @@ bool serve(const kvb::CookResult& r, const kiln::boot::Input* boot = nullptr, st
             if (boot && boot->strict(s.mod) && g_reskins.back().failed) return false;
             continue;
         }
-        const KilnResult rc = g_assets->resource_put(g_self, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW);
+        const KilnResult rc = vfx && s.type == kvb::kTypeMesh
+            ? vfx->resource_put(g_self, KilnStr{s.mod.data(), s.mod.size()}, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW)
+            : g_assets->resource_put(g_self, &k, s.data.data(), s.data.size(), KILN_ASSET_PUT_NEW);
         if (rc != KILN_OK) {
             KV_E("vfx: %s: kiln.assets refused it (%d): no Kiln VFX this session", s.what.c_str(), static_cast<int>(rc));
             return false;
@@ -1143,6 +1167,29 @@ void ask_room(const std::vector<kvb::ModInput>& mods, uint32_t archive_vfx, cons
 
 }  // namespace
 
+mesh_room::RoomRequest final_mesh_request(const kvb::CookOptions& opt, const kvb::CookResult& result, bool known) {
+    mesh_room::RoomRequest req{};
+    req.game_bytes = opt.game.mesh_bytes;
+    req.game_meshes = opt.game.meshes;
+    req.mod_added_bytes = result.used_mesh_bytes;
+    req.mod_new_meshes = result.used_meshes;
+    req.archive_known = known;
+    std::map<kvb::Guid, mesh_room::Contributor> winners;
+    for (const auto& layer : opt.existing_meshes)
+        winners[layer.guid] = {layer.mod.empty() ? "external" : layer.mod, layer.bytes};
+    for (const auto& resource : result.resources) {
+        if (resource.type != kvb::kTypeMesh || resource.data.size() < 12) continue;
+        uint32_t size = 0;
+        // kiln-game-value: kept: VfxMeshResource.meshData.hash.size, verified at MeshLoad
+        std::memcpy(&size, resource.data.data() + 8, sizeof size);
+        winners[resource.guid] = {resource.mod, size};
+    }
+    std::map<std::string, uint64_t> totals;
+    for (const auto& [guid, c] : winners) totals[c.mod] += c.bytes;
+    for (const auto& [mod, bytes] : totals) req.contributors.push_back({mod, bytes});
+    return req;
+}
+
 void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input* boot, std::vector<BuildFailure>* failures) {
     g_api = api;
     g_self = self;
@@ -1245,7 +1292,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         }
         if (!diff.empty()) refuse_required(true, false, "this game build changed what Kiln's particle modules are written for (kiln.log says what)");
         if (!material_diff.empty()) refuse_required(false, true, "this game build changed what Kiln's materials are written for (kiln.log says what)");
-        g_game = counts_from_game(&lb.b.game_counted);
+        bool mesh_archive_known = false;
+        g_game = counts_from_game(&lb.b.game_counted, &mesh_archive_known);
         const uint32_t archive_vfx = g_game.vfx;
         std::string vfx_admission_error;
         // In an ordinary start the assets manifests have been read by now. In a boot generation
@@ -1299,6 +1347,48 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         opt.game.vfx += lb.b.reserved;
         opt.capacity.vfx = lb.b.admission;  // the game's own count limit where its code says it (the budget reads the live one)
         opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
+        // Collect pre-existing raw keen::VfxMeshResource layers from kiln.assets in loader order so cooked blocks and
+        // raw mesh mods share one exact mesh-byte accounting and trigger mesh room extension before refusal.
+        struct MeshCollector {
+            KilnOwner self = 0;
+            std::vector<kvb::StagedMesh>* out = nullptr;
+        };
+        MeshCollector mc{self, &opt.existing_meshes};
+        if (const auto* ia = api->service
+                ? static_cast<const KilnAssetsInternalApi*>(
+                      api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1},
+                                   KILN_ASSETS_INTERNAL_VERSION))
+                : nullptr;
+            ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_mesh_layers) + sizeof(void*) && ia->vfx_mesh_layers) {
+            ia->vfx_mesh_layers(
+                [](const KilnAssetsMeshLayer* layer, void* user) {
+                    if (!layer || !user) return;
+                    auto* c = static_cast<MeshCollector*>(user);
+                    if (layer->owner == c->self) return;
+                    kvb::StagedMesh sm{};
+                    std::memcpy(sm.guid.b, layer->guid, 16);
+                    sm.bytes = layer->mesh_bytes;
+                    sm.override_game = layer->is_override != 0;
+                    sm.replaced_bytes = 0;  // original game mesh size unknown without KFC decompression -> conservative
+                    if (layer->mod.ptr && layer->mod.len) sm.mod.assign(layer->mod.ptr, layer->mod.len);
+                    c->out->push_back(std::move(sm));
+                },
+                &mc);
+        }
+        const bool real_client_mesh = api->side() == KILN_SIDE_CLIENT && core_game() && !core_game()->is_sim();
+        if (real_client_mesh) {
+            // A candidate can still be replaced by another resource with the same GUID.
+            // Preview the arithmetic only. Reserve and change the constructor once, for
+            // the actual winners, after all mods have been cooked and before serving any.
+            opt.request_mesh_bytes = [mesh_archive_known](uint64_t, uint64_t added, const std::string&) -> uint64_t {
+                mesh_room::PlanInput in{};
+                in.game_bytes = g_game.mesh_bytes;
+                in.mod_added_bytes = added;
+                in.archive_known = mesh_archive_known;
+                in.qualified = true;  // request_room checks the real qualification before any change
+                return mesh_room::compute_plan(in).capacity;
+            };
+        }
         opt.read_file = &read_all;
         opt.cache = disk_cache();
         opt.game_has_blob = game_has_blob;
@@ -1419,7 +1509,26 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             KV_I("vfx: the carry-over index is not used (it could not be read): every material is built from its textures");
         }
         const uint64_t t0 = GetTickCount64();
-        const kvb::CookResult r = kvb::cook_mods(mods, opt);
+        kvb::CookResult r = kvb::cook_mods(mods, opt);
+        if (real_client_mesh) {
+            const auto request = final_mesh_request(opt, r, mesh_archive_known);
+            const auto grant = mesh_room::request_room(request);
+            if (!grant.ok && r.capacity.mesh_bytes > grant.capacity) {
+                // Nothing has been served. Apply the original per-mod refusal at the
+                // actual limit without keeping preview material or file records.
+                records.clear();
+                g_file_records.clear();
+                opt.request_mesh_bytes = {};
+                opt.capacity.mesh_bytes = grant.capacity;
+                r = kvb::cook_mods(mods, opt);
+                KV_W("vfx: using the original mesh limit: %s", grant.why.c_str());
+            } else {
+                r.capacity.mesh_bytes = grant.capacity;
+            }
+            // Raw-only mods also need to be present in later code-definition checks.
+            std::lock_guard lk(g_mu);
+            g_committed_meshes = opt.existing_meshes;
+        }
         // a required participant whose VFX or materials did not all build is refused before anything is served (the prepare's
         // catch takes back what this build did); another mod's errors are logged below as they always were
         record_cook_failures(failures, r.mod_errors);
@@ -1459,6 +1568,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         for (const std::string& n : r.notes) KV_I("vfx: %s", n.c_str());  // once, here: Kiln.Blocks' define reads only the warnings
         if (r.blocks.empty() && r.materials.empty()) {
             kvx::surface::publish_build(r, opt);  // no transparent material: the row says so
+            if (real_client_mesh && opt.existing_meshes.empty()) mesh_room::forget();
             set_status(fingerprint, fingerprint_detail, &r);
             if (r.mods_with_vfx) KV_W("vfx: no Kiln VFX or materials built from %u mod(s) with such blocks", r.mods_with_vfx);
             return;
@@ -1500,9 +1610,35 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                         it->second.served = bytes_hash(s.data.data(), s.data.size());
                         it->second.served_size = static_cast<uint32_t>(s.data.size());
                     }
+            g_served_mesh_mods.clear();
+            g_committed_meshes = opt.existing_meshes;
+            std::map<kvb::Guid, uint64_t> cooked_mesh_sizes;
+            for (const kvb::ServedResource& s : r.resources) {
+                if (s.type == kvb::kTypeMesh && s.data.size() >= 12) {
+                    uint32_t sz = 0;
+                    // kiln-game-value: kept: keen::VfxMeshResource.meshData.hash.size offset +8 (verified by MeshLoad [r15+8])
+                    std::memcpy(&sz, s.data.data() + 8, sizeof sz);
+                    cooked_mesh_sizes[s.guid] = sz;
+                    g_committed_meshes.push_back({s.guid, sz, false, 0, s.mod});
+                }
+            }
+            std::map<std::string, size_t> mod_at;
+            for (const kvb::BuiltBlock& b : r.blocks) {
+                auto [it, fresh] = mod_at.try_emplace(b.mod, g_served_mesh_mods.size());
+                if (fresh) g_served_mesh_mods.push_back(ServedMeshMod{b.mod, {}, {}});
+                g_served_mesh_mods[it->second].vfx_guids.push_back(b.guid);
+            }
+            for (const kvb::ServedResource& s : r.resources) {
+                if (s.type != kvb::kTypeMesh) continue;
+                const std::string owner_mod = !s.mod.empty() ? s.mod : (!r.blocks.empty() ? r.blocks.front().mod : std::string("kiln"));
+                auto [it, fresh] = mod_at.try_emplace(owner_mod, g_served_mesh_mods.size());
+                if (fresh) g_served_mesh_mods.push_back(ServedMeshMod{owner_mod, {}, {}});
+                g_served_mesh_mods[it->second].meshes.emplace_back(s.guid, cooked_mesh_sizes[s.guid]);
+            }
         }
         lb.served = true;
         kvx::surface::publish_build(r, opt);  // kiln.ui grafts it into the game's Grid shader
+        if (real_client_mesh) mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
         texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
         datastore::set_mods(r.effect_data);    // and its effect data store after that
         for (const kvb::BuiltBlock& b : r.blocks) {
@@ -1535,9 +1671,11 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         });
         g_late_done.store(false);
         if (r.mod_modules) KV_I("vfx: %u particle shader(s) of mods passed their checks and are served (kiln/config/vfx.json \"shaders\": false turns them off)", r.mod_modules);
+        const uint64_t mesh_used = g_game.mesh_bytes + r.used_mesh_bytes;
+        const uint64_t mesh_free = cap.mesh_bytes > mesh_used ? cap.mesh_bytes - mesh_used : 0;
         KV_I("vfx: built %u Kiln VFX in %llu ms: VFX %u game + %u external + %u cooked of %u, meshes %u+%u of %u (%s%llu of %llu bytes free), sounds %u+%u of %u, curves %u+%u of %u; fingerprint ok",
              r.used_vfx, static_cast<unsigned long long>(GetTickCount64() - t0), g_game.vfx, lb.b.reserved, r.used_vfx, cap.vfx, g_game.meshes, r.used_meshes, cap.meshes, g_game.meshes == kvb::GameCounts{}.meshes ? "" : "about ",
-             static_cast<unsigned long long>(cap.mesh_bytes - g_game.mesh_bytes - r.used_mesh_bytes), static_cast<unsigned long long>(cap.mesh_bytes), g_game.sounds,
+             static_cast<unsigned long long>(mesh_free), static_cast<unsigned long long>(cap.mesh_bytes), g_game.sounds,
              r.used_sounds, cap.sounds, g_game.curves, r.used_curves, cap.curves);
     } catch (const kiln::boot::Refusal&) {
         throw;  // a boot document: the boot generation's prepare refuses the mod
@@ -1565,6 +1703,7 @@ uint32_t subsurface::built_count() {
 void build_forget() {
     texpool::set_mods({});
     datastore::set_mods({});
+    mesh_room::forget();
     std::lock_guard lk(g_mu);
     if (g_assets) {
         g_assets->revert_owner(g_self);
@@ -1572,6 +1711,8 @@ void build_forget() {
             if (r.owner) g_assets->revert_owner(r.owner);
     }
     g_built.clear();
+    g_served_mesh_mods.clear();
+    g_committed_meshes.clear();
     g_subsurface_count = 0;
     g_reskins.clear();
     g_reskin_defs.clear();
@@ -1850,7 +1991,7 @@ kvx_lookup::Files g_lookup;  // the materials of the last mod's data files that 
 
 // The builder on one definition from code (define_json, define_vfx_result): a particle may name a material (`named`) of the mod's
 // data files or one already kept from code, so those are read for it. The data files come first: the cook keeps the first of a name.
-kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
+kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, bool allow_next_start = true) {
     if (!named.empty()) {
         const fs::path d = to_path(m.dir);
         {
@@ -1879,6 +2020,7 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
     {
         std::lock_guard lk(g_mu);
         modules = g_modules;
+        opt.existing_meshes = g_committed_meshes;
     }
     opt.modules = &modules;
     opt.game = g_game;
@@ -1892,6 +2034,32 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
         std::lock_guard lk(g_mu);
         const auto it = g_surface_tags.find({mod, name});
         return it != g_surface_tags.end() && it->second.definition == definition ? it->second.tag : 0;
+    };
+    const mesh_room::ActiveState ms = mesh_room::active_state();
+    opt.capacity.mesh_bytes = ms.committed_capacity;
+    std::string late_mesh_note;
+    opt.request_mesh_bytes = [ms, allow_next_start, &late_mesh_note](uint64_t total_mesh_bytes, uint64_t added_mesh_bytes,
+                                                                     const std::string& mod_id) -> uint64_t {
+        const uint64_t cand_added = added_mesh_bytes > ms.committed_mod_bytes ? (added_mesh_bytes - ms.committed_mod_bytes) : 0;
+        mesh_room::LateInput li{};
+        li.game_bytes = ms.game_bytes ? ms.game_bytes : g_game.mesh_bytes;
+        li.committed_mod_bytes = ms.committed_mod_bytes;
+        li.candidate_added_bytes = cand_added;
+        li.committed_capacity = ms.committed_capacity;
+        li.reserve_bytes = mesh_room::kMeshReserveBytes;
+        li.max_next_start_bytes = ms.max_next_start_bytes;
+        li.next_start_growable = ms.next_start_growable;
+        li.allow_next_start = allow_next_start;
+        li.archive_known = ms.archive_known;
+        const mesh_room::LateDecision ld = mesh_room::admit_late(li);
+        (void)total_mesh_bytes;
+        if (ld.status == mesh_room::LateStatus::WaitForNextStart) {
+            late_mesh_note = mod_id + ": needs " + std::to_string(cand_added) + " B more mesh memory than the " +
+                             std::to_string(ld.committed_room) + " B free in this start; queued for the next start (" +
+                             std::to_string(ld.next_start_capacity) + " B)";
+            return ld.next_start_capacity;
+        }
+        return ms.committed_capacity;
     };
     opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
     opt.read_file = &read_all;
@@ -1910,6 +2078,7 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named) {
     opt.known_files = &g_file_records;  // an effect's files the boot build read and that are still the same are not built again
     if (g_api && g_api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // model particles (api-appearance D); not on a dedicated server
     kvb::CookResult r = kvb::cook_mods({std::move(m)}, opt);
+    if (!late_mesh_note.empty()) r.notes.push_back(std::move(late_mesh_note));
     if (g_api && g_self) kvx::mp::start(g_api, g_self);
     return r;
 }
@@ -2158,7 +2327,7 @@ KilnResult build_define_vfx_result(KilnOwner owner, KilnStr name, KilnStr json, 
             only["vfx"][block_name] = doc["block"];
             m.documents.emplace_back("code", only.dump());
             // the same validation and builder as a blocks file; a block it refuses is a bad argument, as for define_json
-            const kvb::CookResult r = cook_code(m, kvx_lookup::named(only));
+            const kvb::CookResult r = cook_code(m, kvx_lookup::named(only), timing == KILN_DEFINE_ALLOW_NEXT_START);
             const auto built = std::find_if(r.blocks.begin(), r.blocks.end(), [&](const kvb::BuiltBlock& b) { return b.name == block_name; });
             if (!r.errors.empty()) bad(r.errors.front());
             else if (!r.refused_mods.empty()) bad(r.refused_mods.front());
@@ -2206,6 +2375,69 @@ KilnResult build_vfx_registration(KilnOwner, const uint8_t registration_id[16], 
         rep = ledger::report_json(e.what(), {});
     }
     return answer(rc, rep, report, cap, out_len);
+}
+
+void build_retract_mesh_mods(uint64_t live_capacity, uint64_t target_bytes, const char* why, void*) {
+    std::vector<ServedMeshMod> mods;
+    kvb::GameCounts game{};
+    {
+        std::lock_guard lk(g_mu);
+        mods = g_served_mesh_mods;
+        game = g_game;
+    }
+    if (mods.empty() || !g_assets) return;
+
+    std::vector<mesh_room::ModMeshGroup> groups;
+    groups.reserve(mods.size());
+    for (const ServedMeshMod& m : mods) {
+        mesh_room::ModMeshGroup g{};
+        g.mod = m.mod;
+        for (const auto& [guid, sz] : m.meshes) {
+            mesh_room::MeshItem it{};
+            std::memcpy(it.guid.data(), guid.b, 16);
+            it.bytes = sz;
+            g.items.push_back(it);
+        }
+        groups.push_back(std::move(g));
+    }
+
+    std::vector<mesh_room::ModRefusal> refusals;
+    const std::vector<std::string> drop = mesh_room::plan_retraction(
+        groups, game.mesh_bytes, live_capacity, kvb::Capacity{}.mesh_margin, game.meshes, kvb::Capacity{}.meshes, &refusals);
+    if (drop.empty()) return;
+
+    const std::set<std::string> dropped(drop.begin(), drop.end());
+    std::vector<kvb::Guid> refused_vfx;
+    for (const ServedMeshMod& m : mods) {
+        if (!dropped.count(m.mod)) continue;
+        for (const kvb::Guid& vg : m.vfx_guids) {
+            KilnAssetKey k{};
+            std::memcpy(k.guid, vg.b, 16);
+            k.type = kvb::kTypeVfx;
+            g_assets->resource_remove(g_self, &k);
+            refused_vfx.push_back(vg);
+        }
+        for (const auto& [mg, sz] : m.meshes) {
+            (void)sz;
+            KilnAssetKey k{};
+            std::memcpy(k.guid, mg.b, 16);
+            k.type = kvb::kTypeMesh;
+            g_assets->resource_remove(g_self, &k);
+        }
+    }
+    if (!refused_vfx.empty()) {
+        std::lock_guard lk(g_mu);
+        g_foreign.insert(refused_vfx.begin(), refused_vfx.end());
+        g_any_foreign.store(true, std::memory_order_release);
+    }
+    for (const mesh_room::ModRefusal& rf : refusals) {
+        KV_E("vfx: %s: over the game's limits after mesh backing stayed at %llu B (wanted %llu B; %s): refused "
+             "(mesh memory (bytes): needs %llu, %llu left, missing %llu B)",
+             rf.mod.c_str(), static_cast<unsigned long long>(live_capacity),
+             static_cast<unsigned long long>(target_bytes), why ? why : "backing unavailable",
+             static_cast<unsigned long long>(rf.needed_bytes), static_cast<unsigned long long>(rf.room_bytes),
+             static_cast<unsigned long long>(rf.missing_bytes));
+    }
 }
 
 }  // namespace kvx

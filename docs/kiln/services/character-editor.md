@@ -478,8 +478,9 @@ A [`characterPresets`](appearance.md#mod-looks) block with `"inCreator": true` a
 - **The picture** is the block's `preview`: upright, 2 wide to 3 high, best at 512 x 768 (at most 1024 x 1024). Kiln cuts
   another shape to 2:3 around its middle. Without one, the tile shows the base's picture with the preset's name on it.
 - **The order** is the same every time: by mod, then by the order in the block file.
-- **The tab holds 64 tiles** with the game's own. What doesn't fit has no tile and is named in one warning in the log. Mods'
-  own pickers still have it.
+- **The tab grows with the faces**, up to 1,024 of mods' beside the game's own. On a game version Kiln doesn't know well enough
+  for that it holds 64 with the game's. What doesn't fit has no tile and is named in one warning in the log. Mods' own pickers still
+  have it.
 - **Reloading or removing a mod** while the screen is open changes the list. If the chosen tile goes, the base's is marked.
 
 **What is saved.** The game's own bytes always hold the base: the page, the change it sends, the character and the save
