@@ -19,3 +19,21 @@ after = "0.2.0-dev.33.44"
 name     = "the server labs and the one full check ran on this commit"
 file     = "all-in.txt"
 must_say = ["OK by", "{commit}"]
+
+[[accept]]
+check = "check-commit-words"
+file = "commit ddefbc58c36a of kiln"
+finding = "line 1 matches entry 6 of words.banned"
+reason = "the message names the contributor of pull request 518 by their public GitHub name"
+
+[[accept]]
+check = "check-commit-words"
+file = "commit db087f363fae of kiln"
+finding = "line 3 matches entry 6 of words.banned"
+reason = "the contributor's own message names their public ShroudForge repository"
+
+[[accept]]
+check = "check-commit-words"
+file = "notes.md"
+finding = "line 46 matches entry 6 of words.banned"
+reason = "the notes credit the contributor of pull request 518 by their public GitHub name"
