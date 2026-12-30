@@ -4,6 +4,7 @@
 #include <optional>
 #include <windows.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
@@ -231,8 +232,11 @@ void report_resource_omission(const ResourceOmission& omission);
 void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, const char* why);
 // One level of the resource index (immutable once published).
 struct ResSnap {
-    // Includes accepted replacements of original mesh handles. The listing adds only new GUIDs.
+    // Includes accepted replacements of original mesh/curve handles. The listing adds only new GUIDs.
     std::optional<uint64_t> mesh_base_bytes;
+    std::optional<uint64_t> curve_base_bytes;
+    std::optional<uint32_t> curve_base_max_slack;
+    std::vector<std::array<uint8_t, 16>> sound_baseline;  // distinct sound GUIDs after admitted overrides
     std::unordered_map<Key, Served, KeyHash> keys;
     std::unordered_map<uint32_t, Served> handles;
     std::unordered_map<uint32_t, std::vector<Key>> new_by_type;
@@ -323,10 +327,18 @@ struct ResView {
     mutable std::vector<Key> vfx_original;  // VFX cache also follows other loaders' original enumeration
     mutable uint32_t vfx_capacity = 0;
     mutable bool vfx_final = false;  // the cached list's omissions were reported (vfx_listing)
+    mutable uint32_t vfx_sound_live = 0;
+    mutable uint32_t vfx_sound_generation = 0;
+    mutable bool vfx_sound_active = false;
     mutable std::vector<Key> mesh_original;
     mutable uint64_t mesh_live_bytes = 0;
     mutable uint32_t mesh_generation = 0;
     mutable bool mesh_active = false;
+    mutable std::vector<Key> curve_original;
+    mutable uint32_t curve_live_count = 0;
+    mutable uint64_t curve_live_bytes = 0;
+    mutable uint32_t curve_generation = 0;
+    mutable bool curve_active = false;
     const Served* key(const Key& k) const;
     const Served* handle(uint32_t h) const;
     const Key* synth(uint32_t h) const;
@@ -565,6 +577,7 @@ KilnResult op_resource_put(KilnOwner owner, const KilnAssetKey* key, const void*
 KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key);
 KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, size_t* out_len);
 KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* len);
+KilnResult KILN_CALL store_vfx_after_ready(void(KILN_CALL* fn)(void*), void* user);
 KilnResult op_when_resources_ready(void(KILN_CALL* fn)(void*), void* user);
 KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count);
 KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t* out_count);
@@ -696,6 +709,47 @@ struct MeshTrim {
     std::vector<ResourceRegistration> omitted;
 };
 void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes);
+
+struct CurveListing {
+    uint32_t live_curves = 16;
+    uint64_t live_bytes = 0x2000;
+    uint32_t game_curves = 0;
+    uint64_t game_bytes = 0;
+    uint32_t generation = 0;
+    bool active = false;
+};
+CurveListing curve_listing();
+void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* layer, void* user), void* user);
+void store_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t live_bytes, uint32_t game_curves,
+                               uint64_t game_bytes, uint32_t generation, bool active);
+struct CurveTrim {
+    std::string mod;
+    uint32_t needed_curves = 0;
+    uint32_t room_curves = 0;
+    uint64_t needed_bytes = 0;
+    uint64_t room_bytes = 0;
+    uint64_t missing_bytes = 0;
+    std::vector<ResourceRegistration> omitted;
+};
+void report_curve_trim(const std::vector<CurveTrim>& mods, uint32_t live_curves, uint64_t live_bytes);
+
+struct SoundListing {
+    uint32_t live_sounds = 16;
+    uint32_t game_sounds = 0;
+    uint32_t generation = 0;
+    bool active = false;
+};
+SoundListing sound_listing();
+void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* layer, void* user), void* user);
+void store_vfx_set_sound_limit(KilnOwner owner, uint32_t live_sounds, uint32_t game_sounds, uint32_t generation,
+                               bool active);
+struct SoundTrim {
+    std::string mod;
+    uint32_t needed_sounds = 0;
+    uint32_t room_sounds = 0;
+    std::vector<ResourceRegistration> omitted;
+};
+void report_sound_trim(const std::vector<SoundTrim>& mods, uint32_t live_sounds);
 
 void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
 void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);

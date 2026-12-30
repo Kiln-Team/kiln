@@ -849,10 +849,85 @@ class BudgetLimits(Base):
 
     def test_sounds(self):
         ok = Mod(self.tmp / "s1", "m", {f"v{i}": {"light": {}, "sound": f"s{i}"} for i in range(10)})
-        self.assertEqual(len(cook(ok, tmp=self.tmp / "s1").report["blocks"]), 10)
+        c_fit = cook(ok, tmp=self.tmp / "s1")
+        self.assertEqual(len(c_fit.report["blocks"]), 10)
+        self.assertEqual(c_fit.report["budget"]["sounds"]["capacity"], 16, "6+10=16 sounds stays at stock 16")
         over = Mod(self.tmp / "s2", "m", {f"v{i}": {"light": {}, "sound": f"s{i}"} for i in range(11)})
-        c = cook(over, tmp=self.tmp / "s2", ok=(1,))
-        self.assertIn("sounds in VFX: needs 11, 10 left", c.report["refusedMods"][0])
+        # Pinned to stock 16 cap: refuses whole mod cleanly.
+        c_stock = cook(over, extra=["--sounds-cap", "16"], tmp=self.tmp / "s2s", ok=(1,))
+        self.assertIn("sounds in VFX: needs 11, 10 left", c_stock.report["refusedMods"][0])
+        # Default offline/server cook grows sounds past stock 16 instead of refusing (17 + ceil(17/8) = 20).
+        c_grow = cook(over, tmp=self.tmp / "s2g")
+        self.assertEqual(c_grow.report["refusedMods"], [])
+        self.assertEqual(len(c_grow.report["blocks"]), 11)
+        self.assertEqual(c_grow.report["budget"]["sounds"]["capacity"], 20)
+        self.assertEqual(c_grow.report["budget"]["sounds"]["mods"], 11)
+
+    def test_sounds_curves_and_curve_memory_boundaries(self):
+        # Sound boundaries: 15 (6+9) and 16 (6+10) keep stock 16; 17 (6+11) grows to 24; 63 (6+57) grows; over max 65535 refuses.
+        m9 = Mod(self.tmp / "snd9", "m", {f"v{i}": {"light": {}, "sound": f"s{i}"} for i in range(9)})
+        c9 = cook(m9, tmp=self.tmp / "snd9_out")
+        self.assertEqual(c9.report["budget"]["sounds"]["capacity"], 16)
+        m57 = Mod(self.tmp / "snd57", "m", {f"v{i}": {"light": {}, "sound": f"s{i}"} for i in range(57)})
+        c57 = cook(m57, tmp=self.tmp / "snd57_out")
+        self.assertEqual(c57.report["refusedMods"], [])
+        self.assertEqual(c57.report["budget"]["sounds"]["mods"], 57)
+        self.assertGreaterEqual(c57.report["budget"]["sounds"]["capacity"], 63)
+        c_smax = cook(Mod(self.tmp / "sndmax", "m", {"v0": {"light": {}, "sound": "s0"}}),
+                      extra=["--counts", "sounds=65535"], tmp=self.tmp / "sndmax_out", ok=(1,))
+        self.assertIn("sounds in VFX: needs 1", c_smax.report["refusedMods"][0])
+
+        # Curve count & curve bytes boundaries around 15/16/17, 63/64/65 curves, and 8191/8192/8193 bytes.
+        base = Mod(self.tmp / "cb", "m", {"a": {"light": {}}})
+        c_clean = cook(base, tmp=self.tmp / "cb0")
+        self.assertEqual(c_clean.report["budget"]["curves"]["capacity"], 16)
+        self.assertEqual(c_clean.report["budget"]["curveBytes"]["capacity"], 8192)
+
+        def guid(n):
+            return f"11111111-1111-1111-1111-{n:012x}"
+
+        # 8 game + 8 raw curves = 16 -> fits stock 16; 8 + 9 = 17 -> grows past 16.
+        c_16 = cook(base, extra=[arg for i in range(8) for arg in ("--raw-curve", f"cm:{guid(i)}:64")],
+                    tmp=self.tmp / "cb16")
+        self.assertEqual(c_16.report["budget"]["curves"]["capacity"], 16)
+        self.assertEqual(c_16.report["budget"]["curveBytes"]["capacity"], 8192)
+        self.assertEqual(c_clean.resource(c_clean.blocks()["a"]["guid"], "keen::VfxResource"),
+                         c_16.resource(c_16.blocks()["a"]["guid"], "keen::VfxResource"))
+
+        c_17 = cook(base, extra=[arg for i in range(9) for arg in ("--raw-curve", f"cm:{guid(i)}:64")],
+                    tmp=self.tmp / "cb17")
+        self.assertEqual(c_17.report["refusedMods"], [])
+        self.assertGreaterEqual(c_17.report["budget"]["curves"]["capacity"], 17)
+        self.assertEqual(c_17.report["budget"]["curveBytes"]["capacity"], 8192)
+
+        # 63, 64, 65 curves across word boundary!
+        for total in (63, 64, 65):
+            n_mod = total - 8
+            c_n = cook(base, extra=[arg for i in range(n_mod) for arg in ("--raw-curve", f"cm:{guid(i)}:16")],
+                       tmp=self.tmp / f"cb_{total}")
+            self.assertEqual(c_n.report["refusedMods"], [])
+            self.assertGreaterEqual(c_n.report["budget"]["curves"]["capacity"], total)
+
+        # Curve bytes: 8192 fits stock; 8196 (4-byte float over 8192) grows curveBytes while keeping curves=16!
+        c_b_fit = cook(base, extra=["--counts", "curveBytes=4096", "--raw-curve", f"cm:{guid(1)}:4096"],
+                       tmp=self.tmp / "cbb_fit")
+        self.assertEqual(c_b_fit.report["budget"]["curveBytes"]["capacity"], 8192)
+        self.assertEqual(c_b_fit.report["budget"]["curves"]["capacity"], 16)
+
+        c_b_over = cook(base, extra=["--counts", "curveBytes=4096", "--raw-curve", f"cm:{guid(1)}:4100"],
+                        tmp=self.tmp / "cbb_over")
+        self.assertEqual(c_b_over.report["refusedMods"], [])
+        self.assertGreater(c_b_over.report["budget"]["curveBytes"]["capacity"], 8192)
+        self.assertEqual(c_b_over.report["budget"]["curves"]["capacity"], 16)
+
+        # Curve GUID replacement charges net bytes only and does not double-count.
+        c_rep = cook(base, extra=["--counts", "curveBytes=4096",
+                                  "--raw-curve", f"c1:{guid(1)}:6000",
+                                  "--raw-curve", f"c2:{guid(1)}:2048"],
+                     tmp=self.tmp / "cbb_rep")
+        self.assertEqual(c_rep.report["budget"]["curves"]["mods"], 1)
+        self.assertEqual(c_rep.report["budget"]["curveBytes"]["mods"], 2048)
+        self.assertEqual(c_rep.report["budget"]["curveBytes"]["capacity"], 8192)
 
     def test_a_shared_sound_counts_once(self):
         m = Mod(self.tmp / "s3", "m", {f"v{i}": {"light": {}, "sound": "same"} for i in range(20)})

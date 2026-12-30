@@ -76,6 +76,27 @@
     "native/services/vfx/data_store_hook.cpp#make_buffer": [
       "const auto set_size ="
     ],
+    "native/services/vfx/effect_room.cpp#apply_curve_group": [
+      "PatchOutcome apply_curve_group"
+    ],
+    "native/services/vfx/effect_room.cpp#apply_sound_group": [
+      "PatchOutcome apply_sound_group"
+    ],
+    "native/services/vfx/effect_room_runtime.cpp#install_curve_guards": [
+      "bool install_curve_guards"
+    ],
+    "native/services/vfx/effect_room_runtime.cpp#install_init_hook": [
+      "bool install_init_hook"
+    ],
+    "native/services/vfx/effect_room_runtime.cpp#on_curve_alloc_init": [
+      "void on_curve_alloc_init"
+    ],
+    "native/services/vfx/effect_room_runtime.cpp#request_room": [
+      "RoomAnswer request_room("
+    ],
+    "native/services/vfx/effect_room_runtime.cpp#verify_renderer": [
+      "void verify_renderer"
+    ],
     "native/services/vfx/expand.cpp#apply": [
       "Result apply(Code& code"
     ],
@@ -152,8 +173,14 @@
     "sigdb/symbols/client.d/vfx.json#caps.vfx.expansion_sites": [
       "\"caps.vfx.expansion_sites"
     ],
+    "sigdb/symbols/client.d/vfx.json#vfx.curve_room": [
+      "\"vfx.curve_room\": {"
+    ],
     "sigdb/symbols/client.d/vfx.json#vfx.mesh_room": [
       "\"vfx.mesh_room\": {"
+    ],
+    "sigdb/symbols/client.d/vfx.json#vfx.sound_room": [
+      "\"vfx.sound_room\": {"
     ],
     "sigdb/symbols/client.d/vfx.json#vfx/SetTransform": [
       "\"vfx/SetTransform\": {"

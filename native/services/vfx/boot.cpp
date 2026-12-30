@@ -30,6 +30,7 @@
 #include "cook/vfxcook.h"
 #include "core.h"
 #include "data_store_hook.h"
+#include "effect_room_runtime.h"
 #include "expand_runtime.h"
 #include "mesh_room_runtime.h"
 #include "generated.h"
@@ -1172,6 +1173,17 @@ mesh_room::RoomRequest final_mesh_request(const kvb::CookOptions& opt, const kvb
     return req;
 }
 
+// Block sound names are budget estimates. build_vfx currently emits an empty
+// sounds array. Only resolved patch points in the final asset view consume slots.
+static uint32_t preview_block_sounds(uint32_t total, uint32_t added, const std::string&) {
+    effect_room::SoundPlanInput in{};
+    in.game_sounds = total - added;
+    in.mod_added_sounds = added;
+    in.archive_known = true;
+    in.qualified = true;
+    return effect_room::plan_sounds(in).capacity;
+}
+
 void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input* boot, std::vector<BuildFailure>* failures) {
     g_api = api;
     g_self = self;
@@ -1368,6 +1380,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 return mesh_room::compute_plan(in).capacity;
             };
         }
+        opt.request_sounds = &preview_block_sounds;
         opt.read_file = &read_all;
         opt.cache = disk_cache();
         opt.game_has_blob = game_has_blob;
@@ -1638,26 +1651,30 @@ void build_forget() {
     texpool::set_mods({});
     datastore::set_mods({});
     mesh_room::forget();
-    std::lock_guard lk(g_mu);
+    effect_room::forget();
+    std::vector<Reskin> reskins;
+    {
+        std::lock_guard lk(g_mu);
+        reskins.swap(g_reskins);
+        g_built.clear();
+        g_served_mesh_mods.clear();
+        g_committed_meshes.clear();
+        g_subsurface_count = 0;
+        g_reskin_defs.clear();
+        g_material_records.clear();
+        g_file_records.clear();
+        g_foreign.clear();
+        g_own_checks.store(0);
+        g_reskin_watch.store(false);
+        g_late_done.store(true);
+        g_off.store(false);
+        g_status = "{}";
+    }
     if (g_assets) {
         g_assets->revert_owner(g_self);
-        for (const Reskin& r : g_reskins)
+        for (const Reskin& r : reskins)
             if (r.owner) g_assets->revert_owner(r.owner);
     }
-    g_built.clear();
-    g_served_mesh_mods.clear();
-    g_committed_meshes.clear();
-    g_subsurface_count = 0;
-    g_reskins.clear();
-    g_reskin_defs.clear();
-    g_material_records.clear();
-    g_file_records.clear();
-    g_foreign.clear();
-    g_own_checks.store(0);
-    g_reskin_watch.store(false);
-    g_late_done.store(true);
-    g_off.store(false);
-    g_status = "{}";
     ledger::forget();
     kvx::mp::forget();
     KV_I("vfx: the boot generation's prepared VFX and materials are taken back");
@@ -1944,6 +1961,7 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, b
         }
         return ms.committed_capacity;
     };
+    opt.request_sounds = &preview_block_sounds;
     opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
     opt.read_file = &read_all;
     opt.cache = disk_cache();

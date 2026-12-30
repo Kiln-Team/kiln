@@ -2,6 +2,8 @@
 // Runs the boot cook's actual option assignments with a tiny combined registry, and boot.cpp's count of the mods' effects
 // that asks for the larger table.
 #include "cook/vfxcook.h"
+#include "effect_room_runtime.h"
+#include "../assets/kiln_assets_internal.h"
 #include "mesh_room_runtime.h"
 #include "ledger.h"
 #include "services/kiln_assets_vfx.h"
@@ -29,6 +31,10 @@ using namespace kvx;
 using kvb::ojson;
 #include "ask_room.inc"
 #include "mesh_request.inc"
+namespace effect_test {
+using namespace kvx::effect_room;
+#include "effect_request.inc"
+}
 
 int g_set = 0;
 uint32_t g_capacity = 2048;
@@ -176,5 +182,100 @@ int main() {
             mb.used_meshes() != 2 || mb.used_mesh_bytes() != 42768)
             return std::fprintf(stderr, "FAIL: GUID replacement accounting wrong\n"), 1;
         std::puts("PASS VFX mesh admission: 19,860 stock, 19,861 growth, duplicate blobs and GUID replacement");
+    }
+    // Effect room request + sound/curve/curve-bytes admission boundaries.
+    {
+        KilnAssetsInternalApi assets{};
+        assets.vfx_sound_layers = [](void (*fn)(const KilnAssetsSoundLayer*, void*), void* user) {
+            KilnAssetsSoundLayer l{};
+            l.game_sound_count = 6;
+            l.game_known = 1;
+            l.mod = {"rawmod", 6};
+            l.sound_guid[0] = 1;
+            fn(&l, user);
+            l.sound_guid[0] = 2;
+            fn(&l, user);
+            l.mod = {"cookmod", 7};
+            fn(&l, user);  // shared key
+            l.sound_guid[0] = 3;
+            fn(&l, user);
+        };
+        assets.vfx_curve_layers = [](void (*fn)(const KilnAssetsCurveLayer*, void*), void* user) {
+            KilnAssetsCurveLayer l{};
+            l.game_count = 8;
+            l.game_bytes = 2048;
+            l.game_max_slack = 128;
+            l.game_known = 1;
+            l.guid[0] = 11;
+            l.mod = {"oldmod", 6};
+            l.curve_bytes = 4000;
+            fn(&l, user);
+            l.mod = {"winmod", 6};
+            l.curve_bytes = 1024;
+            fn(&l, user);
+            l.guid[0] = 12;
+            l.mod = {"raw2", 4};
+            l.curve_bytes = 2048;
+            fn(&l, user);
+        };
+        const auto ereq = effect_test::final_effect_request(assets);
+        if (ereq.mod_added_sounds != 3 || ereq.mod_added_curves != 2 || ereq.mod_added_curve_bytes != 3072 ||
+            ereq.max_curve_slack != 128 || ereq.sound_contributors.size() != 2 || ereq.curve_contributors.size() != 2 ||
+            ereq.curve_byte_contributors.size() != 2)
+            return std::fprintf(stderr, "FAIL: final_effect_request contributor rollup mismatch\n"), 1;
+        // Verify winning curve layer (c1 -> winmod 1024, not oldmod 4000)
+        bool saw_winmod = false, saw_oldmod = false;
+        for (const auto& c : ereq.curve_byte_contributors) {
+            if (c.mod == "winmod" && c.quantity == 1024) saw_winmod = true;
+            if (c.mod == "oldmod") saw_oldmod = true;
+        }
+        if (!saw_winmod || saw_oldmod) return std::fprintf(stderr, "FAIL: replaced curve layer was charged\n"), 1;
+
+        kvb::Guid c1{};
+        kvb::Budget unrelated;
+        if (!unrelated.seed_curve({c1, 9000, false, 0, "raw"}) || !unrelated.check_add({}).ok)
+            return std::fprintf(stderr, "FAIL: raw curve pressure refused an unrelated block\n"), 1;
+        kvb::Budget eb;
+        kvb::BudgetNeed s10;
+        for (int i = 0; i < 10; ++i) s10.sounds.insert("s" + std::to_string(i));
+        if (!eb.check_add(s10).ok) return std::fprintf(stderr, "FAIL: 6+10=16 sounds must fit stock\n"), 1;
+        kvb::BudgetNeed s11 = s10;
+        s11.sounds.insert("s10");
+        auto cs = eb.check_add(s11);
+        if (cs.ok || !cs.sounds_over || !cs.growable_only_over)
+            return std::fprintf(stderr, "FAIL: 6+11=17 sounds must trip sounds_over\n"), 1;
+        eb.set_sounds_capacity(24);
+        if (!eb.commit_add(s11, nullptr) || eb.used_sounds() != 11)
+            return std::fprintf(stderr, "FAIL: enlarged sound cap 24 must accept 11 mod sounds\n"), 1;
+
+        // Curve count (8+8=16 fits, 8+9=17 trips) and curve bytes (8192 fits, 8193 trips, plus OA slack).
+        kvb::BudgetNeed c9;
+        for (int i = 0; i < 9; ++i) {
+            kvb::Guid g{};
+            g.b[0] = static_cast<uint8_t>(50 + i);
+            c9.curve_entries.push_back({g, 64, false, 0, "cm"});
+        }
+        auto cc = eb.check_add(c9);
+        if (cc.ok || !cc.curves_over || !cc.growable_only_over)
+            return std::fprintf(stderr, "FAIL: 8+9=17 curves must trip curves_over\n"), 1;
+        eb.set_curves_capacity(65);
+        if (!eb.commit_add(c9, nullptr) || eb.used_curves() != 9)
+            return std::fprintf(stderr, "FAIL: enlarged curve cap 65 must accept 9 mod curves\n"), 1;
+
+        // Curve bytes around 8,192 B (current used_curve_bytes = 9 * 64 = 576 B; 8192 - 576 = 7616 B left).
+        kvb::Guid gbig{};
+        gbig.b[0] = 99;
+        kvb::BudgetNeed bfit;
+        bfit.curve_entries.push_back({gbig, 7168, false, 0, "bm"});  // 7168 = 7<<10, 0 OA slack, 576+7168=7744 <= 8192
+        if (!eb.check_add(bfit).ok) return std::fprintf(stderr, "FAIL: 7744 curve bytes must fit stock 8192\n"), 1;
+        kvb::BudgetNeed bover;
+        bover.curve_entries.push_back({gbig, 7620, false, 0, "bm"});  // 576+7620 = 8196 > 8192
+        auto cb = eb.check_add(bover);
+        if (cb.ok || !cb.curve_bytes_over || !cb.growable_only_over)
+            return std::fprintf(stderr, "FAIL: >8192 curve bytes must trip curve_bytes_over\n"), 1;
+        eb.set_curve_bytes_capacity(16384);
+        if (!eb.commit_add(bover, nullptr) || eb.used_curve_bytes() != 576 + 7620)
+            return std::fprintf(stderr, "FAIL: enlarged curve bytes 16384 must accept 7620 B curve\n"), 1;
+        std::puts("PASS VFX effect admission: final_effect_request, sounds 16/17, curves 16/17, curve bytes 8192");
     }
 }
