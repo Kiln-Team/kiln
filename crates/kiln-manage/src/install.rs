@@ -574,7 +574,6 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
         )),
         _ => None,
     };
-    let half_installed = half_refusal(&install.path).is_some();
     let repair_blocked = collision_block.or_else(|| {
         modified.iter().find_map(|rel| {
             let (path, actual_rel): (PathBuf, String) = if rel == PROXY {
@@ -596,21 +595,6 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
             };
             check().err().map(|e| e.message)
         })
-    }).or_else(|| {
-        // When ShroudForge starts Kiln, dinput8.dll is left out of `modified`, but a repair of a half-installed Kiln
-        // still moves ShroudForge into its chained slot.
-        (half_installed && shroudforge_starts_kiln).then(|| {
-            let check = || -> Result<()> {
-                let (path, actual_rel) = match &proxy_disk {
-                    ProxyOnDisk::Single(p, name) => (p.clone(), name.clone()),
-                    _ => (install.path.join(PROXY), PROXY.to_string()),
-                };
-                refuse_symlinks(&install.path, &actual_rel)?;
-                proxy_chain_slot(&install.path, &crate::pe::classify_proxy(&path)?)?;
-                Ok(())
-            };
-            check().err().map(|e| e.message)
-        }).flatten()
     });
     let side = side_of(install);
     let bundles = receipt.as_ref().and_then(|_| crate::bundle::list(dirs).ok());
@@ -640,7 +624,7 @@ pub fn status(dirs: &DataDirs, install: &GameInstall) -> Result<InstallState> {
     let upgrade_available = receipt.as_ref().and_then(|r| newer_bundle(r, side, bundles.as_deref()?));
     crate::filecache::flush();
     let core_version = core_version(&install.path, receipt.as_ref(), &modified);
-    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, shroudforge_starts_kiln, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version, half_installed })
+    Ok(InstallState { installed: receipt.is_some(), greeneye, greeneye_can_apply, receipt, proxy, modified, missing_files, dinput8_recycled_by_shroudforge, shroudforge_starts_kiln, repair_blocked, upgrade_available, missing_parts, switch_back: None, core_version, half_installed: half_refusal(&install.path).is_some() })
 }
 
 /// The newest of `bundles` (newest first, [`crate::bundle::list`]) for `side` that is newer than the runtime of `receipt`:

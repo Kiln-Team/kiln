@@ -380,6 +380,20 @@ fn proof_candidate(source: &Path, copy: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What the gate copy takes from the instance's folder: the game's files, `kiln/` and every file there that starts Kiln
+/// (kiln::LOADER_FILES), so the copy starts as the instance does.
+fn copy_entries(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(dir)?
+        .flatten()
+        .filter(|e| !kiln::INSTANCE_FILES.contains(&e.file_name().to_string_lossy().as_ref()))
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    entries.push(dir.join("kiln"));
+    entries.extend(kiln::LOADER_FILES.iter().map(|f| dir.join(f)).filter(|p| p.exists()));
+    Ok(entries)
+}
+
 /// Lays out `<dir>.gate` and writes the `<name>-gate` instance file. The instance is only read.
 pub fn prepare(inst: &Instance, o: &GateOpts) -> Result<Instance> {
     if !kiln::is_deployed(inst) {
@@ -436,16 +450,7 @@ pub fn prepare(inst: &Instance, o: &GateOpts) -> Result<Instance> {
         std::fs::remove_dir_all(&gdir).with_context(|| format!("removing the old copy {}", gdir.display()))?;
     }
     std::fs::create_dir_all(&gdir)?;
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(&inst.dir)?
-        .flatten()
-        .filter(|e| !kiln::INSTANCE_FILES.contains(&e.file_name().to_string_lossy().as_ref()))
-        .map(|e| e.path())
-        .collect();
-    entries.sort();
-    entries.push(inst.dir.join("kiln"));
-    if inst.dir.join("dinput8.dll").exists() {
-        entries.push(inst.dir.join("dinput8.dll"));
-    }
+    let entries = copy_entries(&inst.dir)?;
     let mut args: Vec<&std::ffi::OsStr> = entries.iter().map(|p| p.as_os_str()).collect();
     args.push(gdir.as_os_str());
     cp(&args)?;
@@ -666,6 +671,28 @@ mod tests {
         assert_eq!(rel, "kiln/data/content/registry/proof/request.json");
         assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap()["format"], 1);
         assert!(proof_request(&["world-test".to_string()]).is_none());
+    }
+
+    /// The copy starts Kiln the way the instance does: with every loader file that is there, and without its save and logs.
+    #[test]
+    fn the_copy_takes_every_file_that_starts_kiln() {
+        let dir = std::env::temp_dir().join(format!("kilnctl-gate-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["kiln", "savegame", "logs"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        for f in ["enshrouded_server.exe", "enshrouded_server.json", "dinput8.dll"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let names = || -> Vec<String> {
+            copy_entries(&dir).unwrap().iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect()
+        };
+        assert_eq!(names(), ["enshrouded_server.exe", "kiln", "dinput8.dll"]);
+        for f in ["dinput8-chain.ini", "shroudforge-loader.dll", "kiln-loader.dll"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        assert_eq!(names(), ["enshrouded_server.exe", "kiln", "dinput8.dll", "dinput8-chain.ini", "shroudforge-loader.dll", "kiln-loader.dll"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

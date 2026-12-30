@@ -289,20 +289,12 @@ fn pack_note(dir: &Path) -> Option<crate::buildpacks::PackNote> {
     crate::buildpacks::note(dir, "server", &sha, kiln.as_deref())
 }
 
-/// Whether `dir`'s `dinput8.dll` will load Kiln on start: false when missing, or when another PE loader (such as
-/// ShroudForge) occupies `dinput8.dll` without chaining `kiln-loader.dll`. Placeholder non-DLL files in unit tests
-/// still count as present.
+/// Whether the server in `dir` has a `dinput8.dll` that starts Kiln. Only ShroudForge's is looked at more closely (it
+/// starts Kiln when it chains `kiln-loader.dll`): any other loader counts, as it may start Kiln itself.
 pub(super) fn kiln_proxy_present(dir: &Path) -> bool {
     let p = dir.join(crate::install::PROXY);
-    if !p.is_file() {
-        return false;
-    }
-    match crate::pe::classify_proxy(&p) {
-        Ok(c) if c.kind == crate::pe::ProxyKind::ShroudForge => crate::shroudforge::starts_kiln(dir),
-        Ok(c) if matches!(c.kind, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::NotDll) => true,
-        Ok(_) => false,
-        Err(_) => true,
-    }
+    let shroudforge = || crate::pe::classify_proxy(&p).is_ok_and(|c| c.kind == crate::pe::ProxyKind::ShroudForge);
+    p.is_file() && (!shroudforge() || crate::shroudforge::starts_kiln(dir))
 }
 
 /// Kiln in a server folder: its install receipt's runtime version, else the version of a Kiln proxy put there without

@@ -661,6 +661,11 @@ fn which_server_starts_run_without_kilns_mods() {
     std::fs::write(dir.join(crate::shroudforge::CHAINED_KILN), &kiln_proxy).unwrap();
     std::fs::write(dir.join(crate::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
     assert_eq!(super::backup::without_mods(&dir), None, "ShroudForge chaining kiln-loader.dll starts Kiln");
+    // another loader at dinput8.dll may start Kiln itself
+    fake_kiln(&dir, true, "ask");
+    let emf = crate::pe::build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b"EMF loader");
+    std::fs::write(dir.join(crate::install::PROXY), emf).unwrap();
+    assert_eq!(super::backup::without_mods(&dir), None, "another loader counts as before");
     std::fs::remove_dir_all(root).unwrap();
 }
 

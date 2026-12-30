@@ -15,6 +15,10 @@ pub const INSTANCE_FILES: &[&str] = &[
     "shroudforge-loader.dll", "kiln-loader.dll", "enshrouded_server.json", "backup",
 ];
 
+/// The files next to the program that start Kiln, and ShroudForge beside it. A copy of a server with its Kiln
+/// (kilnctl port/gate) takes them along.
+pub const LOADER_FILES: &[&str] = &["dinput8.dll", "dinput8-chain.ini", "shroudforge-loader.dll", "kiln-loader.dll"];
+
 pub fn kiln_dir(inst: &Instance) -> PathBuf {
     inst.dir.join("kiln")
 }
@@ -126,13 +130,14 @@ pub fn checks(inst: &Instance, exe_sha: Option<&str>, out: &mut Vec<Check>) {
     let root_proxy = inst.dir.join("dinput8.dll");
     let sf_starts_kiln = kiln_manage::shroudforge::starts_kiln(&inst.dir);
     let root_kind = root_proxy.exists().then(|| kiln_manage::pe::classify_proxy(&root_proxy).ok().map(|c| c.kind)).flatten();
-    let root_is_foreign = root_kind.is_some_and(|kind| !matches!(kind, kiln_manage::pe::ProxyKind::Kiln | kiln_manage::pe::ProxyKind::NotDll));
+    // only ShroudForge's file counts as "not Kiln's": another loader may start Kiln itself
+    let sf_replaced_kiln = !sf_starts_kiln && root_kind == Some(kiln_manage::pe::ProxyKind::ShroudForge);
     let (proxy, proxy_name) = if sf_starts_kiln {
         (inst.dir.join(kiln_manage::shroudforge::CHAINED_KILN), kiln_manage::shroudforge::CHAINED_KILN)
     } else {
         (root_proxy.clone(), "dinput8.dll")
     };
-    match (root_proxy.exists() && !root_is_foreign || sf_starts_kiln, k.exists()) {
+    match (root_proxy.exists() && !sf_replaced_kiln, k.exists()) {
         (false, false) => {
             out.push(Check::warn("kiln", format!("not deployed: the server runs vanilla (kilnctl deploy {})", inst.name)));
             return;
@@ -142,7 +147,7 @@ pub fn checks(inst: &Instance, exe_sha: Option<&str>, out: &mut Vec<Check>) {
             return;
         }
         (false, true) => {
-            if root_kind == Some(kiln_manage::pe::ProxyKind::ShroudForge) {
+            if sf_replaced_kiln {
                 out.push(Check::fail("kiln", "kiln/ is present, but ShroudForge's dinput8.dll replaced Kiln's proxy (redeploy)"));
             } else {
                 out.push(Check::fail("kiln", "kiln/ without dinput8.dll next to the exe: Kiln never loads (redeploy)"));
@@ -415,7 +420,15 @@ mod tests {
         assert_eq!(out[0].level, crate::preflight::Level::Fail);
         assert!(out[0].msg.contains("ShroudForge"), "{}", out[0].msg);
 
+        // another loader's dinput8.dll may start Kiln itself: no failure, as before
+        let emf = kiln_manage::pe::build_test_dll(&["DirectInput8Create", "emf_loader_identity"], b"EMF loader");
+        std::fs::write(dir.join("dinput8.dll"), &emf).unwrap();
+        out.clear();
+        checks(&inst, None, &mut out);
+        assert_eq!(out[0].level, crate::preflight::Level::Ok, "{out:?}");
+
         // ShroudForge chaining kiln-loader.dll: passes and reports kiln-loader.dll
+        std::fs::write(dir.join("dinput8.dll"), &sf).unwrap();
         std::fs::write(dir.join(kiln_manage::shroudforge::CHAINED_KILN), &kiln_proxy).unwrap();
         std::fs::write(dir.join(kiln_manage::paths::game::EMF_CHAIN), b"[Chain]\r\nkiln-loader.dll\r\n").unwrap();
         out.clear();

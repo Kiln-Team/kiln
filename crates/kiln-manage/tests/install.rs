@@ -3589,26 +3589,3 @@ fn uninstall_half_installed_kiln_with_shroudforge_clears_mark_and_restores_shrou
         assert!(!report.kept.contains(&"dinput8.dll".to_string()), "ShroudForge's file must not count as a kept Kiln file: {report:?}");
     }
 }
-
-/// When ShroudForge starts Kiln and Kiln is half-installed, ShroudForge's file does not count in `modified`, while a
-/// blocked `shroudforge-loader.dll` slot is still surfaced in `repair_blocked`.
-#[test]
-fn half_installed_shroudforge_first_blocks_repair_only_when_slot_is_blocked() {
-    let t = tmp("sf-half-first-slot");
-    let (dirs, game, inst, a) = sf_game(&t);
-    go(&dirs, &inst, &a);
-    let loader = sf_loader("1.9.0");
-    std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
-    put(&game, "dinput8.dll", &loader);
-    put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
-    sf_manifest(&game, "1.9.0", &loader);
-    put(&game, "kiln/.install.changing", b"not json");
-
-    let st = install::status(&dirs, &inst).unwrap();
-    assert!(st.half_installed && st.shroudforge_starts_kiln && st.modified.is_empty() && st.repair_blocked.is_none(), "{st:?}");
-
-    std::fs::create_dir(game.join("shroudforge-loader.dll")).unwrap();
-    let blocked = install::status(&dirs, &inst).unwrap();
-    assert!(blocked.half_installed && blocked.shroudforge_starts_kiln && blocked.modified.is_empty());
-    assert!(blocked.repair_blocked.as_deref().is_some_and(|s| s.contains("shroudforge-loader.dll")), "{blocked:?}");
-}
