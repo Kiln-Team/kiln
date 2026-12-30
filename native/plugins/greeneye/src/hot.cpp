@@ -651,13 +651,22 @@ void* RedirectCall(uint8_t* call, void* detour)
 
 void* Keep(const char* key, size_t size)
 {
-    EnterCriticalSection(&g_keepLock);
-    void*& p = g_keep[key];
-    if (!p)
-        p = VirtualAlloc(nullptr, size ? size : 1, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    void* result = p;
-    LeaveCriticalSection(&g_keepLock);
-    return result;
+    if (!key)
+        return nullptr;
+    std::string owned(key);
+    struct KeepLock {
+        KeepLock() { EnterCriticalSection(&g_keepLock); }
+        ~KeepLock() { LeaveCriticalSection(&g_keepLock); }
+    } lock;
+    auto [it, inserted] = g_keep.try_emplace(std::move(owned), nullptr);
+    if (!it->second) {
+        it->second = VirtualAlloc(nullptr, size ? size : 1, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (!it->second && inserted) {
+            g_keep.erase(it);
+            return nullptr;
+        }
+    }
+    return it->second;
 }
 
 // host->log has no context argument, so every mod gets its own function: HostLogAt<N> logs under the tag of the mod

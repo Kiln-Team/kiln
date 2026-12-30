@@ -131,20 +131,39 @@ pub unsafe extern "C" fn api_raise_event(hash: u32, data: *const u8, len: usize)
         return false;
     }
     let Some(types) = crate::kiln_svc::types() else { return false };
-    let payload = std::slice::from_raw_parts(data, len);
-    RAISED.lock().is_ok_and(|mut raised| queue(&mut raised, &types, types.events(), hash, payload))
+    raise_into(&RAISED, &types, types.events(), hash, data, len)
 }
 
-/// kiln: queues `payload` when `hash` is an ECS event type of this build and the payload is all of it.
+/// kiln: validates `hash` and `len` and copies `data` before locking `raised`, so an unreadable payload faults
+/// into `plugins::guarded` without stranding the queue mutex across the SEH boundary.
 #[cfg(feature = "kiln")]
-fn queue(raised: &mut Vec<Raised>, types: &crate::kiln_svc::Types, events: &std::collections::HashSet<crate::kiln_svc::TypeRef>, hash: u32, payload: &[u8]) -> bool {
-    if payload.is_empty() || payload.len() >= MAX_PAYLOAD || raised.len() >= MAX_RAISED {
+unsafe fn raise_into(
+    raised: &Mutex<Vec<Raised>>,
+    types: &crate::kiln_svc::Types,
+    events: &std::collections::HashSet<crate::kiln_svc::TypeRef>,
+    hash: u32,
+    data: *const u8,
+    len: usize,
+) -> bool {
+    if data.is_null() || len == 0 || len >= MAX_PAYLOAD {
         return false;
     }
-    if types.event_size(hash, events) != Some(payload.len() as u32) {
+    if types.event_size(hash, events) != Some(len as u32) {
         return false;
     }
-    raised.push(Raised { hash, payload: payload.to_vec(), tries: 0 });
+    let mut buf = [0u8; MAX_PAYLOAD];
+    std::ptr::copy_nonoverlapping(data, buf.as_mut_ptr(), len);
+    let payload = buf[..len].to_vec();
+    raised.lock().is_ok_and(|mut r| push_raised(&mut r, hash, payload))
+}
+
+/// kiln: appends an already-validated, already-copied event to `raised` while the queue has room.
+#[cfg(feature = "kiln")]
+fn push_raised(raised: &mut Vec<Raised>, hash: u32, payload: Vec<u8>) -> bool {
+    if raised.len() >= MAX_RAISED {
+        return false;
+    }
+    raised.push(Raised { hash, payload, tries: 0 });
     true
 }
 
@@ -370,6 +389,13 @@ mod tests {
             (t, events)
         }
 
+        fn queue(raised: &mut Vec<Raised>, types: &Types, events: &HashSet<TypeRef>, hash: u32, payload: &[u8]) -> bool {
+            let guard = Mutex::new(std::mem::take(raised));
+            let ok = unsafe { raise_into(&guard, types, events, hash, payload.as_ptr(), payload.len()) };
+            *raised = guard.into_inner().unwrap();
+            ok
+        }
+
         #[test]
         fn raised_events_need_a_dispatch_hook_and_this_build_s_event_type_and_size() {
             unsafe { assert!(!api_raise_event(TEST_EVENT, [0u8; 4].as_ptr(), 4), "no dispatch hook") };
@@ -418,6 +444,32 @@ mod tests {
             assert!(raised.is_empty(), "any other refusal drops it at once");
             assert_eq!(done, [(TEST_EVENT, KILN_ERR_WRONG_THREAD)]);
             assert_eq!(POSTED.with(|p| p.borrow().len()), 2);
+        }
+
+        #[test]
+        fn a_faulting_raise_leaves_the_queue_unlocked_and_empty() {
+            use windows_sys::Win32::System::Memory::{VirtualAlloc, VirtualFree, MEM_RELEASE, MEM_RESERVE, PAGE_NOACCESS};
+            let (t, events) = reflection();
+            let raised = Mutex::new(Vec::new());
+            let bad = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_RESERVE, PAGE_NOACCESS) } as *const u8;
+            assert!(!bad.is_null(), "allocated an inaccessible address");
+            let fault = crate::plugins::guarded(|| unsafe { raise_into(&raised, &t, &events, TEST_EVENT, bad, 4) });
+            unsafe { VirtualFree(bad as *mut _, 0, MEM_RELEASE) };
+            let err = fault.expect_err("unreadable payload must fault into kiln_sl_guard");
+            assert!(err.contains("c0000005"), "expected access violation, got: {err}");
+            {
+                let guard = raised.try_lock().expect("RAISED mutex stayed locked after a faulting raise_event");
+                assert!(guard.is_empty(), "faulting raise_event must leave nothing queued");
+            }
+            assert!(unsafe { raise_into(&raised, &t, &events, TEST_EVENT, [9, 8, 7, 6].as_ptr(), 4) });
+            let mut done = Vec::new();
+            let mut guard = raised.lock().unwrap();
+            POST_RESULT.with(|r| *r.borrow_mut() = 0);
+            POSTED.with(|p| p.borrow_mut().clear());
+            post_all(&mut guard, |hash, data| t.post(0, hash, data), |hash, rc| done.push((hash, rc)));
+            assert!(guard.is_empty());
+            assert_eq!(done, [(TEST_EVENT, 0)]);
+            assert_eq!(POSTED.with(|p| p.borrow().clone()), [(TEST_EVENT, vec![9, 8, 7, 6])]);
         }
     }
 }
