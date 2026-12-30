@@ -51,8 +51,23 @@
     "native/services/playeranim/playeranim.cpp#status_text": [
       "o[\"capability\"] = {{\""
     ],
+    "native/services/playeranim/pose_room.cpp#ensure_capacity": [
+      "bool ensure_capacity(const KilnApi*,"
+    ],
+    "native/services/playeranim/pose_room.cpp#init_stack_into_lane": [
+      "bool init_stack_into_lane"
+    ],
+    "native/services/playeranim/pose_room.cpp#install_hook_locked": [
+      "bool install_hook_locked"
+    ],
+    "native/services/playeranim/pose_room.cpp#resolve_sites": [
+      "bool resolve_sites(const"
+    ],
     "sigdb/symbols/client.d/playeranim.json#playeranim/ViewTime": [
       "\"playeranim/ViewTime\":"
+    ],
+    "sigdb/symbols/server.d/pose-stack.json#anim/PoseStackInit": [
+      "\"anim/PoseStackInit\":"
     ]
   }
 }
