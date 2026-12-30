@@ -170,6 +170,22 @@ class TheStore(MadeUp):
         with mock.patch("store.free_bytes", return_value=0):
             self.assertEqual(0, self.s.trim(), "used in the last two hours")
 
+    def test_trim_idle_min_age_and_env_cap(self):
+        """An idle trim with min_age=0 (or PIPE_STORE_MIN_AGE_S=0) drops fresh blobs down to cap, and PIPE_STORE_CAP_GB sets the fallback cap."""
+        blobs = [self.s.put_bytes(bytes([i]) * 1000) for i in range(4)]
+        now = time.time()
+        for i, sha in enumerate(blobs):
+            os.utime(self.blob(sha), (now - 10 + i, now))
+        self.assertEqual(4000, self.s.blob_bytes())
+        with mock.patch.dict(os.environ, PIPE_STORE_CAP_GB="0.0000025"):
+            self.assertEqual(0, self.s.trim(), "fresh blobs stay by default")
+            self.assertEqual(2000, self.s.trim(min_age=0))
+        self.assertEqual([None, None], [self.s.get(x) for x in blobs[:2]])
+        self.assertEqual(2000, self.s.blob_bytes())
+        with mock.patch.dict(os.environ, PIPE_STORE_CAP_GB="0", PIPE_STORE_MIN_AGE_S="0"):
+            self.assertEqual(2000, self.s.trim())
+        self.assertEqual(0, self.s.blob_bytes())
+
     def cache(self, name, image, days, mb):
         path = self.s.cache(name, image)
         os.makedirs(f"{path}/closed")
