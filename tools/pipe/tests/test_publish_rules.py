@@ -328,6 +328,64 @@ class Rules(Prepared):
             self.assertIn("2.0.0+beta.1", r.out)
         self.assertFalse(os.path.exists(f"{w.base}/started"), "build.start ran despite newer beta channel")
 
+    def test_accepted_unsure_door_run_resumes_via_release_command(self):
+        """When {at}/release already exists and its door run ended UNSURE (exit 2) but was accepted,
+        pipe run release:VERSION invokes build.start automatically to finish it and continues."""
+        w = self.world(self.fresh)
+        put(f"{w.kiln}/pipeline/run/check-sums.sh", "#!/bin/sh\necho '{\"verdict\": \"UNSURE\", \"message\": \"look\"}' >\"$PIPE_REPORT\"\nexit 1\n", 0o755)
+        w.commit("unsure check")
+        # Recreate release folder referencing HEAD so build.commit == HEAD
+        put(f"{w.release}/README.txt", f"Kiln {V} built from commit {w.git('rev-parse', 'HEAD').strip()}\n")
+        run("python3", "-I", f"{KILN}/tools/release/lib/release.py", "sums", w.release)
+        # Run release-checks locally -> ends UNSURE (exit 2), then move it into runs-of-the-door as a door release run
+        w.check_whole(want=2)
+        runs_dir = f"{w.base}/runs"
+        door_runs = f"{w.base}/runs-of-the-door"
+        os.makedirs(door_runs, exist_ok=True)
+        local_runs = sorted(os.listdir(runs_dir))
+        checks_run = next(n for n in local_runs if n.startswith("release-checks-"))
+        door_run = f"{door_runs}/release-door-1"
+        shutil.move(f"{runs_dir}/{checks_run}", door_run)
+        # Also move any gate run away so only door_run is present, or keep gate green in door_runs
+        plan_path = f"{door_run}/plan.json"
+        plan = json.loads(read(plan_path))
+        plan["target"] = "release"
+        plan["door"] = {"trust": "release", "exit": 2}
+        put(plan_path, json.dumps(plan) + "\n")
+        # Place delivered folders under build.to/V
+        at = f"{w.base}/built/{V}"
+        for k in ("release", "image", "symbols", "relay"):
+            shutil.copytree(f"{w.base}/{k}", f"{at}/{k}")
+
+        # Finish script simulates the door finishing the accepted run (door.exit 2 -> 0)
+        finish_py = f"{w.base}/finish_door.py"
+        put(finish_py, f"""import json, pathlib
+p = pathlib.Path({plan_path!r})
+d = json.loads(p.read_text())
+d["door"]["exit"] = 0
+p.write_text(json.dumps(d) + "\\n")
+pathlib.Path({f"{w.base}/resumed"!r}).write_text("ok\\n")
+""")
+        w.private(build__start=f"python3 {finish_py}")
+
+        # Before accepting: build.start must NOT run (UNSURE not yet accepted)
+        r0 = w.pipe("run", f"release:{V}")
+        self.assertNotEqual(0, r0.code, r0.out)
+        self.assertFalse(os.path.exists(f"{w.base}/resumed"), "must not resume before accept")
+
+        # Accept the UNSURE step in the door run's accept.jsonl
+        sums_res = json.loads(read(f"{door_run}/steps/check-sums/result.json"))
+        put(f"{door_run}/accept.jsonl", json.dumps({
+            "schema": 1, "t": "2026-12-30T08:42:48Z", "step": "check-sums",
+            "key": sums_res["key"], "reason": "verified", "by": "tester",
+        }) + "\n")
+
+        # Now pipe run release:V automatically invokes build.start to finish the accepted UNSURE run!
+        r1 = w.pipe("run", f"release:{V}")
+        self.assertTrue(os.path.exists(f"{w.base}/resumed"), r1.out)
+        self.assertIn("was accepted after UNSURE: finishing it with", r1.out)
+        self.assertEqual(0, json.loads(read(plan_path))["door"]["exit"])
+
 
 if __name__ == "__main__":
     unittest.main()

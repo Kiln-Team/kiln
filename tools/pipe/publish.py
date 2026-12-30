@@ -512,6 +512,38 @@ def full_check(pipe, l, built, data):
     return found
 
 
+def _accepted_unsure_run(pipe, l, at):
+    """If {at}/release already exists and its commit has no green release run yet, find a release run for that commit
+    whose UNSURE step(s) were all accepted (report.state == ACCEPTED) and whose door still ended with 2 (or steps remain)."""
+    try:
+        with open(f"{at}/release/README.txt", encoding="utf-8") as f:
+            m = re.search(r"\bfrom commit ([0-9a-f]{7,40})\b", f.read())
+    except OSError:
+        return None, ""
+    if not m:
+        return None, ""
+    r = subprocess.run(["git", "-C", l.tree.repo, "rev-parse", "--verify", "-q", f"{m[1]}^{{commit}}"],
+                       capture_output=True, text=True, env=l.tree.env)
+    built = r.stdout.strip()
+    if not built:
+        return None, ""
+    candidate = None
+    for run, brought in known.runs_in(run_folders(pipe)):
+        plan = run.plan()
+        if plan.get("target") != "release" or plan.get("dirty") or plan.get("commit") != built:
+            continue
+        state = report.state(run)
+        if not known.refused(plan, brought) and state["answer"] in ("PASS", "ACCEPTED"):
+            return None, built
+        if candidate is None and state["answer"] == "ACCEPTED":
+            door = plan.get("door") or {}
+            door_unsure = brought and door.get("trust") == "release" and door.get("exit") == 2
+            local_open = (not brought) and any(s["state"] != "ended" for s in state["steps"])
+            if door_unsure or local_open:
+                candidate = run
+    return candidate, built
+
+
 def build(pipe, version):
     """(exit code, the --input words) of a release that nobody gave a folder of: the one a build left where the private file says, or a new one."""
     p = release.private()
@@ -540,6 +572,18 @@ def build(pipe, version):
         low = disk_fault(pipe, p, has_release=True)
         if low:
             raise PipeError(low, "INFRA")
+        with pipe.Loaded([]) as l:
+            resume, built = _accepted_unsure_run(pipe, l, at)
+            head = l.tree.commit
+        if resume is not None:
+            if head != built:
+                raise PipeError(f"{at}/release has an accepted UNSURE run ({resume.name} @{built[:12]}), but HEAD is {head[:12]}: "
+                                f"check out {built[:12]} and run pipe run release:{version} again", "FAIL")
+            print(f"{at}/release exists and {resume.name} was accepted after UNSURE: finishing it with {p['build.start']}", flush=True)
+            r = subprocess.run(["bash", "-c", p["build.start"]], env={**os.environ, "VERSION": version})
+            if r.returncode:
+                print(f"the build ended with {r.returncode}, see above. Mended, the same command again goes on")
+                return (r.returncode if r.returncode in EXIT.values() else EXIT["INFRA"]), []
     return 0, [f"{k}={at}/{k}" for k in INPUTS if os.path.isdir(f"{at}/{k}")]
 
 
