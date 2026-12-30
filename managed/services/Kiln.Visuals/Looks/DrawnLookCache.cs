@@ -138,7 +138,7 @@ internal static class DrawnLookCache
         // lossier drawn snapshot once the sidecar is current for this session.
         if (host.IsHosting)
         {
-            var (sidecar, sidecarTs) = ReadSidecar(guid);
+            var (sidecar, sidecarTs) = ReadSidecar(guid, out _);
             if (sidecar is not null && !sidecar.IsEmpty && sidecarTs >= worldStartMs) return;
         }
 
@@ -288,13 +288,14 @@ internal static class DrawnLookCache
 
     /// <summary>Resolves the newest look layer for displaying <paramref name="characterId"/> outside a world by comparing the
     /// client sidecar (<c>kiln/data/characters/&lt;id&gt;.json</c>) and <c>drawn.json</c> by timestamp (sidecar wins ties).</summary>
-    internal static (LookOverlayValue? Overlay, DrawnBodyColors ExtraColors, bool HideHair, bool HideBeard) ResolveForDisplay(Guid characterId)
+    internal static (LookOverlayValue? Overlay, DrawnBodyColors ExtraColors, bool HideHair, bool HideBeard,
+        CharacterSidecar.Contents? Carried) ResolveForDisplay(Guid characterId)
     {
         if (characterId == Guid.Empty) return default;
-        var (sidecar, sidecarTs) = ReadSidecar(characterId);
+        var (sidecar, sidecarTs) = ReadSidecar(characterId, out var carried);
         var d = TryGet(characterId);
         if (d is null || (sidecar is not null && sidecarTs >= d.UpdatedUnixMs))
-            return (sidecar, DrawnBodyColors.None, false, false);
+            return (sidecar, DrawnBodyColors.None, false, false, carried);
 
         var extra = new DrawnBodyColors(
             d.SkinAbgr,
@@ -302,15 +303,16 @@ internal static class DrawnLookCache
             d.EyeAbgr,
             d.Look?.HairColor ?? 0u,
             d.Look?.BeardColor ?? 0u);
-        return (d.Look, extra, d.HideHair, d.HideBeard);
+        return (d.Look, extra, d.HideHair, d.HideBeard, carried);
     }
 
-    private static (LookOverlayValue? Overlay, long UpdatedUnixMs) ReadSidecar(Guid characterId)
+    private static (LookOverlayValue? Overlay, long UpdatedUnixMs) ReadSidecar(Guid characterId, out CharacterSidecar.Contents? contents)
     {
+        contents = null;
         if (SidecarReaderOverride is { } reader) return reader(characterId);
         try
         {
-            var contents = CharacterSidecar.TryLoad(characterId);
+            contents = CharacterSidecar.TryLoad(characterId);
             if (contents is null) return (null, 0);
             if (!contents.Mods.TryGetValue(LiveAppearanceHost.Owner, out var keys) ||
                 !keys.TryGetValue(LiveAppearanceHost.KeyName, out var json) ||
@@ -321,7 +323,7 @@ internal static class DrawnLookCache
                 return (null, contents.UpdatedUnixMs);
             return (parsed, contents.UpdatedUnixMs);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or ArgumentException)
         {
             return (null, 0);
         }

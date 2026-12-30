@@ -175,7 +175,7 @@ internal static class CharacterSelectionLooks
             var baseLook = info.Setup44.Length == CharacterLook.ComponentSize && info.Setup44.AsSpan().IndexOfAnyExcept((byte)0) >= 0
                 ? CharacterLook.DecodeComponent(info.Setup44)
                 : new CharacterLook();
-            var (overlay, extraColors, hideHair, hideBeard) = DrawnLookCache.ResolveForDisplay(info.CharacterId);
+            var (overlay, extraColors, hideHair, hideBeard, carried) = DrawnLookCache.ResolveForDisplay(info.CharacterId);
             var fp = new SlotFingerprint(
                 info.CharacterId,
                 baseLook.GetHashCode(),
@@ -195,7 +195,7 @@ internal static class CharacterSelectionLooks
             var displayLook = knownLook;
             if (hasEventSubs)
             {
-                var ev = new CharacterLookDisplayingEvent(info.CharacterId, CharacterDisplayPlace.CharacterList, knownLook);
+                var ev = new CharacterLookDisplayingEvent(info.CharacterId, CharacterDisplayPlace.CharacterList, knownLook, carried);
                 Events.Post(ev);
                 displayLook = ev.Look;
             }

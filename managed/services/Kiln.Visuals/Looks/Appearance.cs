@@ -2,6 +2,7 @@
 // The public face of a character's look (KILNX037): Appearance.Of / GameLook / Set and the CharacterLookChanging /
 // CharacterLookChanged events. The runtime is AppearanceRuntime.cs.
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 
 namespace Kiln;
 
@@ -182,9 +183,11 @@ public enum CharacterDisplayPlace
 public sealed class CharacterLookDisplayingEvent : KilnEvent
 {
     private CharacterLook _look;
+    private readonly CharacterSidecar.Contents? _carried;
 
-    internal CharacterLookDisplayingEvent(Guid characterId, CharacterDisplayPlace place, CharacterLook look)
+    internal CharacterLookDisplayingEvent(Guid characterId, CharacterDisplayPlace place, CharacterLook look, CharacterSidecar.Contents? carried)
     {
+        _carried = carried;
         CharacterId = characterId;
         Place = place;
         _look = look;
@@ -195,6 +198,30 @@ public sealed class CharacterLookDisplayingEvent : KilnEvent
 
     /// <summary>Where the character is being drawn. Since 0.2.0-dev.33.45.</summary>
     public CharacterDisplayPlace Place { get; }
+
+    /// <summary>Reads a copy of the calling mod's <see cref="CharacterData.Carried"/> value from this character's
+    /// local file as it was when the event was raised. Returns false if the value is missing or cannot be read as
+    /// <typeparamref name="T"/>. Changes to the copy are never saved. Since 0.2.0-dev.33.45.</summary>
+    /// <exception cref="ArgumentException">The key is empty, longer than 200 characters or reserved by Kiln.</exception>
+    [TickThreadOnly]
+    public bool TryGetCarried<T>(string key, [NotNullWhen(true)] out T? value) where T : class
+    {
+        var mod = WorldStore.CallerMod("CharacterLookDisplayingEvent.TryGetCarried");
+        CharacterStore.CheckModKey(key);
+        value = null;
+        if (_carried is null || !_carried.Mods.TryGetValue(mod.Info.Id, out var keys) ||
+            !keys.TryGetValue(key, out var json)) return false;
+        try
+        {
+            value = JsonSerializer.Deserialize<T>(json, SavesRuntime.Store.JsonFor(mod));
+            return value is not null;
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException
+            or FormatException or ArgumentException or OverflowException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The look Kiln is about to draw (the save slot's look with any saved or cached look layer applied).
     /// Assign a new value to dress the character for display only. Since 0.2.0-dev.33.45.</summary>
