@@ -383,14 +383,14 @@ fn init_logging(logs: Option<&Utf8Path>) {
 // ---- standing aside for EML's own loader ----
 
 /// A module path EML's loader may have: its proxy names (`dbghelp.dll`, `dinput8.dll`), the renamed builds mods bundle
-/// (`dbghelp_<mod>.dll`, `dinput8_<name>.dll`: issue 23 had `dinput8_eml.dll` next to a mod's `dbghelp_*.dll`), or
-/// Kiln's chain folder.
+/// (`dbghelp_<mod>.dll`, `dinput8_<name>.dll`: issue 23 had `dinput8_eml.dll` next to a mod's `dbghelp_*.dll`), the
+/// name ShroudForge's loader has beside Kiln (kiln#517), or Kiln's chain folder.
 fn loader_module_candidate(path: &str) -> bool {
     let lower = path.to_lowercase().replace('/', "\\");
     let name = lower.rsplit('\\').next().unwrap_or("");
     let renamed = |stem: &str| name.strip_prefix(stem).is_some_and(|rest| rest.starts_with('_') && rest.ends_with(".dll"));
     name == "dbghelp.dll" || renamed("dbghelp") || name == "dinput8.dll" || renamed("dinput8")
-        || lower.contains("\\kiln\\chain\\")
+        || name == "shroudforge-loader.dll" || lower.contains("\\kiln\\chain\\")
 }
 
 /// A modified EML loader runs in this process (its own code reads its settings file next to the game).
@@ -408,6 +408,13 @@ fn unloaded_line(path: &str, who: &str, modified: Option<&str>) -> String {
         override): kiln-eml runs the EML mods{own}")
 }
 
+const SHROUDFORGE_LOADER: &str = "ShroudForge's loader (it runs EML packages itself)";
+
+/// kiln-core's private handoff (native/core/src/boot_with_chain.h kShroudforgeLoaderVar, set before the early plugins):
+/// the file of ShroudForge's own loader when it is in Kiln's chain. The core loads it when Kiln's start is done, so it
+/// is no module of this process yet, but it patches the game files all the same.
+const SHROUDFORGE_LOADER_VAR: &str = "KILN_INTERNAL_SHROUDFORGE_LOADER";
+
 /// Who an EML-marked loader file is: ShroudForge's loader (it carries EML) or EML's own. None: not an EML loader (no
 /// `EML_LOG_FILE_PATH`, or Kiln's own proxy, which names every engine).
 fn eml_loader_who(bytes: &[u8]) -> Option<&'static str> {
@@ -416,7 +423,7 @@ fn eml_loader_who(bytes: &[u8]) -> Option<&'static str> {
         return None;
     }
     Some(if has(b"shroudforge") || has(b"ShroudForge") {
-        "ShroudForge's loader (it runs EML packages itself)"
+        SHROUDFORGE_LOADER
     } else {
         "EML's own loader"
     })
@@ -492,7 +499,7 @@ fn eml_loader_loaded() -> Option<LoadedLoaders> {
         }
         found.push((path, who));
     }
-    loaded_loaders(found)
+    loaded_loaders(found, std::env::var(SHROUDFORGE_LOADER_VAR).ok().filter(|p| !p.is_empty()))
 }
 
 /// The EML loaders found in this process, as kiln-eml reports them: the first one names who patched the game files;
@@ -505,14 +512,20 @@ struct LoadedLoaders {
     several: Option<String>,
 }
 
+/// `chained`: ShroudForge's own loader that kiln-core loads after Kiln's start ([`SHROUDFORGE_LOADER_VAR`]).
 #[cfg_attr(not(windows), allow(dead_code))]
-fn loaded_loaders(found: Vec<(String, &'static str)>) -> Option<LoadedLoaders> {
+fn loaded_loaders(mut found: Vec<(String, &'static str)>, chained: Option<String>) -> Option<LoadedLoaders> {
+    let only_chained = found.is_empty();
+    if let Some(path) = chained {
+        found.push((path, SHROUDFORGE_LOADER));
+    }
     let (path, who) = found.first().cloned()?;
     let short = if who.starts_with("ShroudForge") { "ShroudForge's loader" } else { "EML's own loader" };
     let paths: Vec<String> = found.into_iter().map(|(p, _)| p).collect();
     let several = several_loaders_note(&paths);
     let why = match &several {
         Some(note) => format!("{note}. {path} is loaded: {who} patched the game files this start"),
+        None if only_chained => format!("{path} starts with the game: {who} patches the game files"),
         None => format!("{path} is loaded: {who} patched the game files this start"),
     };
     Some(LoadedLoaders { why, who: short, paths, several })
@@ -1247,7 +1260,7 @@ mod tests {
     #[test]
     fn recognizes_renamed_eml_loaders_before_deciding_to_patch() {
         for path in [r"C:\Game\dbghelp.dll", r"C:\Game\dbghelp_mod.dll", r"C:\Game\DBGHELP_HoardersHelper.DLL",
-            r"C:\Game\dinput8.dll", r"C:\Game\kiln\chain\custom-eml.dll"] {
+            r"C:\Game\dinput8.dll", r"C:\Game\shroudforge-loader.dll", r"C:\Game\kiln\chain\custom-eml.dll"] {
             assert!(loader_module_candidate(path), "loaded EML at {path} must be inspected before kiln-eml runs");
         }
         assert!(!loader_module_candidate(r"C:\Game\unrelated.dll"));
@@ -1265,10 +1278,10 @@ mod tests {
         assert_eq!(eml_loader_who(&eml(b"")), Some("EML's own loader"));
         assert_eq!(eml_loader_who(b"MZ plain proxy"), None);
         assert_eq!(eml_loader_who(&eml(b"KilnProxy/2 0.2.0")), None, "Kiln's proxy names EML but is not its loader");
-        let one = loaded_loaders(vec![(b.clone(), "EML's own loader")]).unwrap();
+        let one = loaded_loaders(vec![(b.clone(), "EML's own loader")], None).unwrap();
         assert!(one.several.is_none() && one.paths == [b.clone()]);
         assert!(one.why.starts_with(&format!("{b} is loaded: EML's own loader patched")), "{}", one.why);
-        let two = loaded_loaders(vec![(a.clone(), "EML's own loader"), (b.clone(), "EML's own loader")]).unwrap();
+        let two = loaded_loaders(vec![(a.clone(), "EML's own loader"), (b.clone(), "EML's own loader")], None).unwrap();
         let note = two.several.as_deref().expect("two loaders are reported");
         assert!(note.starts_with(&format!("two EML loaders in this process ({a}, {b})")), "{note}");
         assert!(note.contains("Keep one"), "{note}");
@@ -1284,6 +1297,22 @@ mod tests {
         assert_eq!(v["loaders"].as_array().map(Vec::len), Some(2));
         assert!(v["reason"].as_str().unwrap().contains("Keep one"));
         assert!(serde_json::to_value(Outcome::new(Phase::Aside, Vec::new())).unwrap().get("loaders").is_none());
+    }
+    /// kiln#517: ShroudForge's own loader beside Kiln. It runs EML packages itself and starts after Kiln, so it is no
+    /// module yet when kiln-eml looks: kiln-core's handoff names it, and kiln-eml must not patch the game files too.
+    #[test]
+    fn shroudforge_beside_kiln_has_the_eml_mods_before_it_is_loaded() {
+        assert!(loaded_loaders(Vec::new(), None).is_none());
+        let sf = r"C:\Game\shroudforge-loader.dll".to_string();
+        let found = loaded_loaders(Vec::new(), Some(sf.clone())).expect("kiln-eml stands aside");
+        assert_eq!(found.who, "ShroudForge's loader");
+        assert_eq!(found.paths, [sf.clone()]);
+        assert!(found.several.is_none());
+        assert_eq!(found.why, format!("{sf} starts with the game: ShroudForge's loader (it runs EML packages itself) patches the game files"));
+        let two = loaded_loaders(vec![(r"C:\Game\dbghelp.dll".into(), "EML's own loader")], Some(sf.clone())).unwrap();
+        assert!(two.several.is_some_and(|n| n.contains(&sf)), "EML's own loader beside it is still reported");
+        let core = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../native/core/src/boot_with_chain.h")).unwrap();
+        assert!(core.contains(&format!("L\"{SHROUDFORGE_LOADER_VAR}\"")), "kiln-core hands it over under another name");
     }
     /// fix-emf-beside (0.2.0-dev.32.24): kiln-core found EMF's own loader running next to Kiln (its private handoff,
     /// native/core/src/emf_loader.h kRunningVar). kiln-eml keeps running, and eml.json names the loader's file.

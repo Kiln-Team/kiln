@@ -175,6 +175,9 @@ void log_proxy() {
     }
     const bool skipped_emf = skipped_emf_chain(b);
     SetEnvironmentVariableW(kEmfChainNotice, skipped_emf ? L"1" : nullptr);
+    // ShroudForge's own loader waits for run_late: Kiln's engines step aside for it all the same (boot_with_chain.h)
+    const KilnChainEntry* sf = deferred_shroudforge(b);
+    SetEnvironmentVariableW(kShroudforgeLoaderVar, sf ? to_wide(sv(sf->path)).c_str() : nullptr);
     compat::note_emf_loader();  // EMF's own loader running anyway: kiln.log, then kiln-emf's notice and kiln-eml's eml.json
 }
 
@@ -207,7 +210,9 @@ void start_proxy_chain(bool allowed) {
     if (g_chain_started) return;
     g_chain_started = true;
     if (g_prepare_chain) {
+        SetEnvironmentVariableW(kShroudforgeLateVar, L"1");  // run_late takes ShroudForge's own loader (boot_with_chain.h)
         g_prepare_chain(allowed, config().native_policy != NativePolicy::Never);
+        SetEnvironmentVariableW(kShroudforgeLateVar, nullptr);
         take_boot_info(g_proxy_boot_info);
     } else if (!allowed && g_boot_info.chain_count) {
         KLOG_W("This Kiln proxy can load chained DLLs before the game version check. Update dinput8.dll with kiln-core.dll.");
@@ -226,6 +231,15 @@ void start_proxy_chain_after_failure() noexcept {
     }
     try {
         start_proxy_chain(g_chain_allowed);
+    } catch (...) {
+    }
+}
+
+// The deferred DLLs of a boot that failed before run_late: loaded all the same, as the rest of the chain. Nothing when
+// run_late ran already or the player's No skipped the chain. Never throws.
+void run_late_after_failure() noexcept {
+    try {
+        native_mods::run_late();
     } catch (...) {
     }
 }
@@ -1185,6 +1199,7 @@ void boot() {
     if (hooks) load_plugins();  // kiln/services/*.dll, then plugins (profile-aware), then on_ready
     else progress_state::step("plugins");
     SetEnvironmentVariableW(emf_loader::kRunningVar, nullptr); // both consumers captured it; later mods/children need no handoff
+    SetEnvironmentVariableW(kShroudforgeLoaderVar, nullptr);   // its three consumers too
     if (allow_mods) native_mods::plugins_ready();
     if (hooks) boot_svc::bound();  // every on_ready ran: the collectors are registered
     if (hooks) arm_unload();    // on_unload at the process's exit call
@@ -1282,7 +1297,10 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(const KilnBootI
     kiln::g_booted = true;
     // All plugin callbacks see the handoff; neither a completed boot nor its failure fallback leaves it in children.
     struct EmfHandoffReset {
-        ~EmfHandoffReset() { SetEnvironmentVariableW(kiln::emf_loader::kRunningVar, nullptr); }
+        ~EmfHandoffReset() {
+            SetEnvironmentVariableW(kiln::emf_loader::kRunningVar, nullptr);
+            SetEnvironmentVariableW(kShroudforgeLoaderVar, nullptr);
+        }
     } emf_handoff;
     kiln::g_prepare_chain = prepare;
     kiln::g_proxy_boot_info = info;
@@ -1309,6 +1327,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_boot_with_chain(const KilnBootI
     // DLLs, unless boot() already asked
     kiln::without_mods_backup_after_failure();
     kiln::start_proxy_chain_after_failure();
+    kiln::run_late_after_failure();
     return KILN_ERR_INTERNAL;
 }
 

@@ -80,8 +80,36 @@ int main(int argc, char** argv) {
             CHECK(classify(file.c_str()) == kShroudForge);
         }
         fixture({"DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"});
-        bool standalone = false;
-        CHECK(classify(file.c_str(), &standalone) == kAccept && standalone);
+        bool gated = false, standalone = false;
+        CHECK(classify(file.c_str(), &gated, &standalone) == kAccept && standalone && !gated);
+        // Its own loader names Kiln's files to work beside them: that text makes it no Kiln proxy.
+        fixture({"DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"}, "KilnProxy/ kiln-loader.dll");
+        CHECK(classify(file.c_str()) == kAccept);
+        // The core is told to load it last (every list, [late] or not); refused, missing and skipped entries stay so.
+        for (uint32_t source : {KILN_CHAIN_SOURCE_CHAIN, KILN_CHAIN_SOURCE_PROFILE, KILN_CHAIN_SOURCE_EMF}) {
+            for (const bool named_late : {false, true}) {
+                late = named_late ? Late{nullptr, file.c_str(), canonical(file.c_str()), false} : Late{nullptr, L"-", nullptr, false};
+                SetEnvironmentVariableW(kShroudforgeLateVar, L"1");
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, nullptr);
+                CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_LATE && g_chain[0].detail == kShroudforgeChained);
+                CHECK(!g_chain[0].module && late.used == named_late);
+                KilnBootInfo info{};
+                info.chain = g_chain;
+                info.chain_count = g_count;
+                CHECK(deferred_shroudforge(info) == &g_chain[0]);
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, L"Kiln is idle");
+                CHECK(g_chain[0].status == KILN_CHAIN_SKIPPED && !deferred_shroudforge(info));
+                // An older core does not know it: loaded in its place (this fixture is no real DLL, so that fails).
+                SetEnvironmentVariableW(kShroudforgeLateVar, nullptr);
+                g_count = 0;
+                chain_one(source, root.c_str(), L"sf-marker.dll", kAccept, nullptr);
+                CHECK(g_count == 1 && g_chain[0].status == KILN_CHAIN_FAILED && !deferred_shroudforge(info));
+            }
+        }
+        g_count = 0;
+        late = {};
         fixture({"DirectInput8Create", "ShroudforgeChainInfo"}, "shroudforge/config/modloader-config.json");
         CHECK(classify(file.c_str()) == kShroudForge); // marker alone never makes a helper safe
         fixture({"DirectInput8Create"}, "use the ShroudForge package; Loot Rarity Leveler loaded (ShroudForge)");

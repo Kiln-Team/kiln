@@ -493,8 +493,25 @@ fn env_off() -> bool {
     std::env::var_os("KILN_SHROUDFORGE").is_some_and(|v| v == "0")
 }
 
+/// kiln-core's private handoff (native/core/src/boot_with_chain.h `kShroudforgeLoaderVar`):
+/// the file of ShroudForge's own loader when it is in Kiln's chain. The core loads
+/// it when Kiln's start is done, so it is not in the process yet when kiln-sfi asks.
+const CHAINED_LOADER_VAR: &str = "KILN_INTERNAL_SHROUDFORGE_LOADER";
+
+/// ShroudForge's own loader that starts with the game although no module shows it yet.
+fn chained_loader() -> Option<String> {
+    std::env::var_os(CHAINED_LOADER_VAR)
+        .filter(|file| !file.is_empty())
+        .map(|file| own_loader_text(&file.to_string_lossy()))
+}
+
+fn own_loader_text(file: &str) -> String {
+    format!("ShroudForge's own loader ({file}) runs it")
+}
+
 /// ShroudForge's own loader in this process: a module exporting `ShroudforgeStop`
-/// (its bootstrap), as kiln-shroudforge's `sf_in_process` finds it.
+/// (its bootstrap), as kiln-shroudforge's `sf_in_process` finds it, or the one in
+/// Kiln's chain ([`chained_loader`]).
 #[cfg(windows)]
 fn own_loader_in_process() -> Option<String> {
     use core::ffi::c_void;
@@ -509,6 +526,9 @@ fn own_loader_in_process() -> Option<String> {
         ) -> i32;
         fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
         fn GetModuleFileNameW(module: *mut c_void, name: *mut u16, size: u32) -> u32;
+    }
+    if let Some(chained) = chained_loader() {
+        return Some(chained);
     }
     let mut modules = vec![core::ptr::null_mut::<c_void>(); 1024];
     let mut needed = 0u32;
@@ -539,14 +559,14 @@ fn own_loader_in_process() -> Option<String> {
         } else {
             String::from_utf16_lossy(&path[..len])
         };
-        return Some(format!("ShroudForge's own loader ({file}) runs it"));
+        return Some(own_loader_text(&file));
     }
     None
 }
-/// No other platform has ShroudForge's loader.
+/// No other platform has a module of ShroudForge's loader.
 #[cfg(not(windows))]
 fn own_loader_in_process() -> Option<String> {
-    None
+    chained_loader()
 }
 
 pub const ID: &str = "kiln-sfi";
@@ -1717,6 +1737,45 @@ mod audit_tests {
         assert!(core::ptr::fn_addr_eq(BOUNDARY.own_loader, real));
         let replaced = Boundary::new().with_own_loader(|| None);
         assert!(!core::ptr::fn_addr_eq(replaced.own_loader, real));
+    }
+
+    /// kiln#517: ShroudForge's own loader in Kiln's chain is loaded after Kiln's start, so no module shows it when
+    /// kiln-sfi asks: kiln-core's handoff names it. In a process of its own, for the variable.
+    #[test]
+    fn shroudforge_beside_kiln_is_found_before_it_is_loaded() {
+        const CHILD: &str = "KILN_SFI_CHAINED_LOADER_TEST_CHILD";
+        let loader = r"C:\Game\shroudforge-loader.dll";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "audit_tests::shroudforge_beside_kiln_is_found_before_it_is_loaded",
+                ])
+                .env(CHILD, "1")
+                .env(CHAINED_LOADER_VAR, loader)
+                .output()
+                .unwrap();
+            let text = String::from_utf8_lossy(&output.stdout).into_owned()
+                + &String::from_utf8_lossy(&output.stderr);
+            assert!(
+                output.status.success() && text.contains("1 passed"),
+                "{text}"
+            );
+            return;
+        }
+        assert_eq!(
+            own_loader_in_process().as_deref(),
+            Some(r"ShroudForge's own loader (C:\Game\shroudforge-loader.dll) runs it")
+        );
+        let core = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../native/core/src/boot_with_chain.h"
+        ))
+        .unwrap();
+        assert!(
+            core.contains(&format!("L\"{CHAINED_LOADER_VAR}\"")),
+            "kiln-core hands it over under another name"
+        );
     }
 
     #[test]
