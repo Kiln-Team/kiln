@@ -141,6 +141,28 @@ void mesh_listing_test() {
     check(count(324, 2) == 2, "refusing the larger mesh leaves room for a smaller one");
     check(count(323, 3) == 1, "no extra mesh fits");
     check(count(464, 4) == 3, "renderer recreation uses the new grant");
+    g_client = true;
+    check(put(105, mesh(5), payload(29), KILN_ASSET_PUT_NEW) == KILN_ERR_INVALID_ARGUMENT,
+          "an unpadded payload cannot shift every later vertex offset");
+    check(put(103, mesh(1), payload(420), KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "existing handle replaced");
+    check(count(464, 5) == 2 && read(mesh(1)) == payload(420),
+          "replacement costs its delta and leaves 28 for one new mesh");
+    check(count(324, 6) == 2 && read(mesh(1)) == payload(280),
+          "smaller renderer restores the game handle before allowing one new mesh");
+    check(count(604, 7) == 3 && read(mesh(1)) == payload(420),
+          "a later renderer can use the original replacement again");
+    KilnAssetsMeshLayer charge{};
+    store_vfx_mesh_layers([](const KilnAssetsMeshLayer* layer, void* user) {
+        if (layer->is_override) *static_cast<KilnAssetsMeshLayer*>(user) = *layer;
+    }, &charge);
+    check(charge.game_count == 1 && charge.game_bytes == 280 && charge.replaced_bytes == 280 && charge.mesh_bytes == 420,
+          "the GPU request can subtract the original allocation");
+    g_fake_type_list_readable = false;
+    on_resource_system_ready(1);
+    g_fake_type_list_readable = true;
+    TypeList list{};
+    vfx_hook::hk_by_type(&list, 1, kMeshType, nullptr);
+    check(list.count == 1 && read(mesh(1)) == payload(280), "unverified census grants no extra space");
 }
 void retries() {
     check(put(100, vk(10000), "A", 0) == KILN_OK && put(101, vk(10000), "B", 0) == KILN_OK,

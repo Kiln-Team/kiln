@@ -419,13 +419,14 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                             groups[it->second].bytes += payload;
                         }
                         std::vector<Key> merged = original;
-                        uint64_t used_bytes = ml.game_bytes;
+                        uint64_t used_bytes = s->base->mesh_base_bytes.value_or(ml.game_bytes);
                         constexpr uint32_t kMeshRecordCap = 1024;
                         for (const Group& grp : groups) {
                             const uint64_t room_bytes =
-                                (ml.live_bytes > used_bytes + ml.reserve_bytes) ? (ml.live_bytes - used_bytes - ml.reserve_bytes) : 0;
+                                (used_bytes < ml.live_bytes && ml.reserve_bytes < ml.live_bytes - used_bytes)
+                                    ? ml.live_bytes - used_bytes - ml.reserve_bytes : 0;
                             const bool rec_ok = merged.size() + grp.keys.size() <= kMeshRecordCap;
-                            if (rec_ok && grp.bytes <= room_bytes) {
+                            if (rec_ok && used_bytes != UINT64_MAX && grp.bytes <= room_bytes) {
                                 used_bytes += grp.bytes;
                                 merged.insert(merged.end(), grp.keys.begin(), grp.keys.end());
                             } else {

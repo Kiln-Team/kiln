@@ -68,7 +68,7 @@
  *
  * vfx_set_mesh_limit(owner, live_bytes, game_bytes, reserve_bytes, generation, active) (appended in 0.2.0-dev.33.45; check
  * header.size): records the verified live VFX mesh geometry buffer capacity for the current renderer generation so
- * resourcesByType(keen::VfxMeshResource) filters out oversized mod meshes before MeshLoad can abort. Any thread, lock-free.
+ * resourcesByType(keen::VfxMeshResource) filters out oversized mod meshes before MeshLoad can abort. At boot and renderer initialization.
  */
 #pragma once
 #include <stddef.h>
@@ -96,9 +96,11 @@ typedef struct KilnAssetsMeshLayer {
     uint8_t guid[16];
     uint64_t mesh_bytes;
     uint32_t is_override;
-    uint32_t reserved0;
+    uint32_t replaced_bytes; /* measured original for this GUID, zero for additions */
     KilnOwner owner;
     KilnStr mod;
+    uint64_t game_bytes;     /* unswapped original bytes, zero before the game binds handles */
+    uint32_t game_count;
 } KilnAssetsMeshLayer;
 
 typedef struct KilnAssetsInternalApi {

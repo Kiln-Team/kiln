@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // kiln.assets internals (native/services/assets). Public contract: native/core/abi/services/kiln_assets.h.
 #pragma once
+#include <optional>
 #include <windows.h>
 
 #include <atomic>
@@ -230,6 +231,8 @@ void report_resource_omission(const ResourceOmission& omission);
 void report_vfx_omissions(const std::vector<ResourceRegistration>& omitted, const char* why);
 // One level of the resource index (immutable once published).
 struct ResSnap {
+    // Includes accepted replacements of original mesh handles. The listing adds only new GUIDs.
+    std::optional<uint64_t> mesh_base_bytes;
     std::unordered_map<Key, Served, KeyHash> keys;
     std::unordered_map<uint32_t, Served> handles;
     std::unordered_map<uint32_t, std::vector<Key>> new_by_type;

@@ -465,6 +465,42 @@ void test_renderer_reuse() {
     check(verified_live_capacity(partial, 0) == 0, "a large allocator alone proves no GPU capacity");
 }
 
+void test_bound_replacement_and_expired_ticket() {
+    fresh();
+    start_runtime();
+    RoomRequest req{kGameMeshBytes, 65536, kGameMeshes, 0, true, {{"override", 65536}}};
+    check(request_room(req).expanded, "unknown original provisionally stages extra room");
+    g_iassets.vfx_mesh_layers = [](void (*fn)(const KilnAssetsMeshLayer*, void*), void* user) {
+        KilnAssetsMeshLayer layer{};
+        layer.game_bytes = kGameMeshBytes;
+        layer.game_count = kGameMeshes;
+        layer.is_override = 1;
+        layer.mesh_bytes = layer.replaced_bytes = 65536;
+        fn(&layer, user);
+    };
+    if (w.ready_cb) w.ready_cb(w.ready_user);
+    g_iassets.vfx_mesh_layers = nullptr;
+    run_renderer(kSysBase);
+    check(w.gpu_requested_sizes == std::vector<uint64_t>{kStockMeshBytes} &&
+          w.store_init_sizes == std::vector<uint32_t>{kStockMeshBytes} && w.retracts.empty(),
+          "an equal sized replacement buys only the original GPU buffer and allocator");
+    KilnCapacityInfo cap{};
+    cap.size = sizeof cap;
+    check(w.engine->get_room(KilnStr{"vfx.mesh.bytes", 14}, KILN_CAPACITY_NO_WORLD_KIND, &cap) == KILN_OK &&
+          cap.capacity == kStockMeshBytes && cap.readiness == KILN_CAPACITY_VALID,
+          "cancelled growth publishes the measured stock allocation");
+
+    fresh();
+    start_runtime();
+    check(request_room(req).expanded, "stage a second reservation");
+    auto commit = g_limits.commit;
+    g_limits.commit = [](const KilnLimitCommit*, uint64_t*) -> KilnResult { return KILN_ERR_REVOKED; };
+    run_renderer(kSysBase);
+    g_limits.commit = commit;
+    check(w.retracts.size() == 1 && active_state().committed_capacity == kStockMeshBytes,
+          "a failed ledger commit does not authorize expanded listings");
+}
+
 void test_missing_or_refusing_limits_service_and_edge_cases() {
     // 1. Missing kiln.internal.limits -> stock stays, zero patches, zero hooks!
     fresh();
@@ -539,6 +575,7 @@ int main() {
     test_grow_and_verify_and_second_renderer();
     test_gpu_backing_failure_retries_stock_and_retracts();
     test_renderer_reuse();
+    test_bound_replacement_and_expired_ticket();
     test_missing_or_refusing_limits_service_and_edge_cases();
     std::printf("test_mesh_room_runtime: %d passed, %d failed\n", passes, failures);
     return failures ? 1 : 0;

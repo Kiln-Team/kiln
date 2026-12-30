@@ -202,6 +202,7 @@ void* on_gpu_buffer_create(void* device, void* desc) {
         }
     }
 
+    bool fits_stock = false;
     bool exceeded_policy = false;
     uint64_t policy_max = device_max_bytes(vram);
     {
@@ -212,6 +213,8 @@ void* on_gpu_buffer_create(void* device, void* desc) {
         g_renderer_verified = false;
         g_committed_capacity = kStockMeshBytes;
         g_device_vram = vram;
+        constexpr uint64_t usable = kStockMeshBytes - kMeshReserveBytes;
+        fits_stock = g_game_bytes <= usable && g_committed_mod_bytes <= usable - g_game_bytes;
         if (g_start.max_override_bytes > 0) {
             policy_max = std::min<uint64_t>(
                 policy_max, kiln::limits_util::checked_align_down(g_start.max_override_bytes, kMeshQuantumBytes));
@@ -224,9 +227,9 @@ void* on_gpu_buffer_create(void* device, void* desc) {
 
     const auto set_desc_size = [&](uint64_t bytes) { std::memcpy(desc, &bytes, sizeof bytes); };
 
-    if (read_ok && req_size > kStockMeshBytes && req_size > policy_max) {
-        // Device memory policy refuses the enlarged buffer before calling the driver: ask directly for stock 17 MiB.
-        exceeded_policy = true;
+    if (read_ok && req_size > kStockMeshBytes && (fits_stock || req_size > policy_max)) {
+        // Bound replacements may make the provisional expansion unnecessary.
+        exceeded_policy = !fits_stock;
         set_desc_size(kStockMeshBytes);
     }
 
@@ -235,7 +238,7 @@ void* on_gpu_buffer_create(void* device, void* desc) {
     bool failed = exceeded_policy;
 
     if (read_ok && req_size > kStockMeshBytes) {
-        if (exceeded_policy) {
+        if (fits_stock || exceeded_policy) {
             set_desc_size(req_size);
             made = buf ? kStockMeshBytes : 0;
         } else if (buf) {
@@ -372,6 +375,10 @@ void verify_renderer(uintptr_t sys) {
             lim->end(start_copy.owner, ks(kBytesKey), &old_scope);
             lim->end(start_copy.owner, ks(kRecordsKey), &old_scope);
         }
+        if (!need_retract && prev_ticket && live_cap == kStockMeshBytes && lim->cancel) {
+            lim->cancel(start_copy.owner, prev_ticket, KILN_LIMIT_REFUSAL_NONE, ks("bound meshes fit at stock"));
+            prev_ticket = 0;
+        }
         if (need_retract) {
             if (prev_ticket && lim->cancel) {
                 lim->cancel(start_copy.owner, prev_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(retract_why));
@@ -388,14 +395,19 @@ void verify_renderer(uintptr_t sys) {
             cm.owner = start_copy.owner;
             cm.ticket = prev_ticket;
             cm.actual_capacity = live_cap;
-            cm.actual_game_used = KILN_LIMIT_KEEP_PREPARED;
+            cm.actual_game_used = game_bytes;
             cm.actual_kiln_used = mod_bytes;
             cm.actual_reserved = KILN_LIMIT_KEEP_PREPARED;
             cm.phase = ks("renderer_init");
-            if (lim->commit(&cm, nullptr) != KILN_OK && lim->cancel) {
-                lim->cancel(start_copy.owner, prev_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks("commit rejected"));
-            }
-            KV_I("vfx: mesh memory verified at %u B (%u B stock): %llu B game + %llu B mods + %llu B reserve",
+            if (lim->commit(&cm, nullptr) != KILN_OK) {
+                retract_why = "mesh memory reservation expired before renderer verification";
+                if (lim->cancel)
+                    lim->cancel(start_copy.owner, prev_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(retract_why));
+                need_retract = true;
+                live_cap = std::min(live_cap, kStockMeshBytes);
+                std::lock_guard lock(g_mu);
+                g_committed_capacity = live_cap;
+            } else KV_I("vfx: mesh memory verified at %u B (%u B stock): %llu B game + %llu B mods + %llu B reserve",
                  live_cap, kStockMeshBytes, static_cast<unsigned long long>(game_bytes),
                  static_cast<unsigned long long>(mod_bytes), static_cast<unsigned long long>(kMeshReserveBytes));
         } else {
@@ -408,7 +420,7 @@ void verify_renderer(uintptr_t sys) {
     }
 
     push_assets_mesh_limit(start_copy.api, start_copy.owner, live_cap, game_bytes, kMeshReserveBytes, gen,
-                           need_retract || live_cap > kStockMeshBytes);
+                           need_retract || mod_bytes || live_cap > kStockMeshBytes);
 
     if (need_retract) {
         KV_W("vfx: %s; retracting oversized mod meshes before enumeration", retract_why.c_str());
@@ -464,6 +476,58 @@ bool install_guards_locked(std::string* why) {
 
 void KILN_CALL on_resources_ready(void*) {
     g_resources.store(true, std::memory_order_release);
+    RuntimeStart start{};
+    {
+        std::lock_guard lock(g_mu);
+        if (!g_started || !g_committed_mod_bytes) return;
+        start = g_start;
+    }
+    const auto* ia = get_service<KilnAssetsInternalApi>(
+        start.api, KILN_ASSETS_INTERNAL_SERVICE, KILN_ASSETS_INTERNAL_VERSION,
+        offsetof(KilnAssetsInternalApi, vfx_mesh_layers) + sizeof(void*));
+    if (!ia || !ia->vfx_mesh_layers) return;
+
+    // The archive gives only a total. Once the game has bound handles, charge
+    // each winning replacement instead of both it and its original allocation.
+    struct Usage {
+        uint64_t game = 0, mods = 0, replaced = 0;
+        uint32_t records = 0, added = 0;
+        bool valid = true;
+    } usage;
+    ia->vfx_mesh_layers([](const KilnAssetsMeshLayer* layer, void* user) {
+        auto& u = *static_cast<Usage*>(user);
+        if (!layer || !layer->game_count || !layer->game_bytes ||
+            (layer->is_override && !layer->replaced_bytes) ||
+            !kiln::limits_util::checked_add(u.mods, layer->mesh_bytes, &u.mods) ||
+            !kiln::limits_util::checked_add(u.replaced, layer->replaced_bytes, &u.replaced)) {
+            u.valid = false;
+            return;
+        }
+        u.game = layer->game_bytes;
+        u.records = layer->game_count;
+        if (!layer->replaced_bytes) ++u.added;
+    }, &usage);
+    if (!usage.valid || !usage.records || usage.replaced > usage.game) return;
+    usage.game -= usage.replaced;
+    uint32_t gen = 0;
+    {
+        std::lock_guard lock(g_mu);
+        if (!g_started || g_renderer_count) return;
+        g_game_bytes = usage.game;
+        g_game_meshes = usage.records;
+        g_committed_mod_bytes = usage.mods;
+        g_mod_new_meshes = usage.added;
+        gen = g_generation;
+        if (g_written) return;  // observe after the constructor confirms both allocations
+    }
+    const auto* lim = limits_api(start.api);
+    if (usage.records <= kStockMeshBlocks && usage.added <= kStockMeshBlocks - usage.records &&
+        usage.game <= kStockMeshBytes - kMeshReserveBytes &&
+        usage.mods <= kStockMeshBytes - kMeshReserveBytes - usage.game) {
+        observe_records(lim, start.owner, gen, usage.records, usage.added, true);
+        observe_bytes(lim, start.owner, gen, kStockMeshBytes, usage.game, usage.mods, KILN_CAPACITY_VALID,
+                      KILN_LIMIT_OBSERVE_NONE, KILN_LIMIT_REFUSAL_NONE, "resources_ready", {}, {});
+    }
 }
 
 }  // namespace
