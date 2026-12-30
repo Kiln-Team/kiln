@@ -2103,6 +2103,11 @@
           "symbol": "preview/Update",
           "mode": "steer",
           "at": "native/services/visuals/preview_parts.cpp#in_locked"
+        },
+        {
+          "symbol": "preview/HairGradientTap",
+          "mode": "steer",
+          "at": "native/services/visuals/preview_parts.cpp#sync_grad_tap_locked"
         }
       ],
       "writes": [
@@ -2146,13 +2151,22 @@
             "preview/figure.pose"
           ],
           "at": "native/services/visuals/preview_parts.cpp#on_update"
+        },
+        {
+          "what": "the hair's and beard's gradient texture for the marked figure, one of the game's own textures",
+          "via": [
+            "preview/HairGradientTap"
+          ],
+          "at": "native/services/visuals/preview_parts.cpp#on_hair_gradient_modify"
         }
       ],
       "api": [
         "CharacterEditor.SetPreview",
         "CharacterEditor.SetDraft",
         "CharacterEditor.PreviewPartsAvailable",
-        "KilnVisualsFigureApi.figure"
+        "CharacterLookDisplayingEvent",
+        "KilnVisualsFigureApi.figure",
+        "KilnVisualsFigureApi.selection_figure"
       ],
       "evidence": [
         "sigdb/symbols/client.d/preview-parts.json",
@@ -2160,7 +2174,7 @@
         "native/services/visuals/body_places.cpp#preview_step"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.42: the figure in the barber, the character creator and the inventory wears mods' body parts. The hooks are in only while it wears one, and until the last is off. Only the figure that is meant is touched: its records carry the same mark as for visuals.body_preview. Off on client 26430625, whose creator is another. Host tests; not seen in a real client."
+      "note": "Since 0.2.0-dev.33.42: the figure in the barber, the character creator and the inventory wears mods' body parts. Since 0.2.0-dev.33.45 also on the dye screen, in the main menu's character list and in Ui.CreateCharacterPreview, with hair and beard gradients. The hooks are in only while a figure wears something, and until the last is off. Only the figure that is meant is touched: its records carry the same mark as for visuals.body_preview. Each screen's caller is optional: without one the game's figure stays there (client 26430625 lacks the creator's and the barber's). Host tests; not seen in a real client."
     },
     "visuals.body_preview": {
       "kind": "sigdb-feature",
@@ -2251,7 +2265,7 @@
         "native/services/visuals/preview_shape.cpp#on_pose_ready"
       ],
       "confidence": "checked",
-      "note": "Since 0.2.0-dev.33.42: the figure in the barber, the character creator and the inventory has the height, width and proportions Kiln.Visuals gives it. The hooks are in only while there is a shape. Kiln's own previews (UiCharacterPreview) are left alone: only calls out of the game's own code count. Host tests; not seen in a real client."
+      "note": "Since 0.2.0-dev.33.42: the figure in the barber, the character creator and the inventory has the height, width and proportions Kiln.Visuals gives it. The hooks are in only while there is a shape. Since 0.2.0-dev.33.45 also on the dye screen, in the main menu's character list and in Ui.CreateCharacterPreview; the journal's figures and Ui.CreateEntityPreview are left alone. Host tests; not seen in a real client."
     },
     "kiln.internal.bone_layer": {
       "kind": "service",

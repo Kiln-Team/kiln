@@ -403,13 +403,19 @@
       "void ready(const KilnCapsApi"
     ],
     "native/services/visuals/preview_parts.cpp#in_locked": [
-      "bool in_locked() {"
+      "bool in_locked(bool want_grad"
+    ],
+    "native/services/visuals/preview_parts.cpp#on_hair_gradient_modify": [
+      "void on_hair_gradient_modify"
     ],
     "native/services/visuals/preview_parts.cpp#on_prefix": [
       "void on_prefix(Prefix"
     ],
     "native/services/visuals/preview_parts.cpp#on_update": [
       "void on_update(Update"
+    ],
+    "native/services/visuals/preview_parts.cpp#sync_grad_tap_locked": [
+      "void sync_grad_tap_locked"
     ],
     "native/services/visuals/preview_shape.cpp#arm": [
       "KilnResult arm(bool thickness"
