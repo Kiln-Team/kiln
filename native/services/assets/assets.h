@@ -236,8 +236,7 @@ struct ResSnap {
     std::optional<uint64_t> mesh_base_bytes;
     std::optional<uint64_t> curve_base_bytes;
     std::optional<uint32_t> curve_base_max_slack;
-    bool sound_baseline_known = false;
-    std::vector<std::array<uint8_t, 16>> sound_baseline;  // sorted distinct vanilla VFX sound GUIDs
+    std::vector<std::array<uint8_t, 16>> sound_baseline;  // distinct sound GUIDs after admitted overrides
     std::unordered_map<Key, Served, KeyHash> keys;
     std::unordered_map<uint32_t, Served> handles;
     std::unordered_map<uint32_t, std::vector<Key>> new_by_type;

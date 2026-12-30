@@ -225,6 +225,13 @@ void curve_listing_test() {
     g_fake_type_list_readable = true;
     vfx_hook::hk_by_type(&list, 1, kCurveType, nullptr);
     check(list.count == 2, "a known record limit still applies with unknown original sizes");
+    g_game[curve(1)] = {4001, cpayload(513)};
+    on_resource_system_ready(1);
+    store_vfx_curve_layers([](const KilnAssetsCurveLayer* layer, void* user) {
+        if (layer->is_override) *static_cast<KilnAssetsCurveLayer*>(user) = *layer;
+    }, &layer_ov);
+    check(layer_ov.game_known && layer_ov.replaced_bytes == 2052 && !layer_ov.game_max_slack,
+          "a replaced 2052-byte curve does not retain 252 bytes of allocator slack");
 }
 void sound_listing_test() {
     // Build a valid keen::VfxResource header with BlobArray<VfxSoundPatchPoint> at +0x5c (stride 20 B, 16-byte GUID at +4).
@@ -287,6 +294,26 @@ void sound_listing_test() {
     TypeList list{};
     vfx_hook::hk_by_type(&list, 1, vtype, nullptr);
     check(list.count == 1578, "an unknown game sound set does not reject fitting effects");
+    check(put(103, vk(20001), empty_vfx, KILN_ASSET_PUT_NEW) == KILN_OK, "silent winner replaces A");
+    const auto replacement = vfx_with_sounds({20, 21, 21});
+    check(put(104, vk(1), replacement, KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "replace stock sound 1");
+    counts = {};
+    store_vfx_sound_layers([](const KilnAssetsSoundLayer* l, void* user) {
+        auto& c = *static_cast<std::pair<uint32_t, uint32_t>*>(user);
+        c.first = l->game_sound_count;
+        if (!l->in_game_baseline) ++c.second;
+    }, &counts);
+    check(counts.first == 1 && counts.second == 3, "only sound 2 remains, winners add 12, 20 and 21");
+    check(list_at(4, 5) == 1578 && read(vk(1)) == replacement, "replacement and all additions fit four sounds");
+    check(list_at(3, 6) == 1577 && read(vk(1)) == replacement, "replacement uses the third slot before B");
+    check(list_at(2, 7) == 1577 && read(vk(1)) == vfx_with_sounds({1}), "smaller renderer restores original VFX handle");
+    check(list_at(4, 8) == 1578 && read(vk(1)) == replacement, "larger renderer re-admits sound replacement");
+    check(put(105, vk(2), empty_vfx, KILN_ASSET_PUT_OVERRIDE) == KILN_OK, "silence last game sound");
+    bool known_zero = false;
+    store_vfx_sound_layers([](const KilnAssetsSoundLayer* l, void* user) {
+        *static_cast<bool*>(user) = l->game_known && l->game_sound_count == 0;
+    }, &known_zero);
+    check(known_zero, "all stock references replaced is a measured zero");
 }
 void retries() {
     check(put(100, vk(10000), "A", 0) == KILN_OK && put(101, vk(10000), "B", 0) == KILN_OK,

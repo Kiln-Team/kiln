@@ -547,7 +547,6 @@ SoundListing g_sound_limit{};
 struct CurveCensus {
     std::unordered_map<Key, uint32_t, KeyHash> sizes;
     uint64_t bytes = 0;
-    uint32_t max_slack = 0;
     bool known = false;
 };
 CurveCensus g_curve_census;  // g_mu
@@ -578,16 +577,17 @@ CurveCensus measure_curves(uintptr_t S) {
         std::memcpy(&sample_count, hdr + 12, sizeof sample_count);
         if (sample_count > kMaxCurveSampleCount) return {};
         const uint32_t sz = sample_count * 4u;
-        if (!result.sizes.emplace(k, sz).second) return {};
+        if (!result.sizes.emplace(k, sz).second) continue;
         result.bytes += sz;
-        result.max_slack = std::max(result.max_slack, curve_oa_slack(sz));
     }
     result.known = true;
     return result;
 }
 
+using SoundGuid = std::array<uint8_t, 16>;
 struct SoundCensus {
-    std::vector<std::array<uint8_t, 16>> sounds;  // sorted unique non-zero vanilla VFX sound GUIDs
+    // A key disappears only when its last referring effect is replaced.
+    std::unordered_map<Key, std::vector<SoundGuid>, KeyHash> by_effect;
     bool known = false;
 };
 SoundCensus g_sound_census;  // g_mu
@@ -603,7 +603,6 @@ SoundCensus measure_sounds(uintptr_t S) {
     if (!keys) return {};
     std::vector<uint8_t> raw(count * 32);
     if (!game_copy(raw.data(), keys, raw.size())) return {};
-    std::set<std::array<uint8_t, 16>> unique;
     std::vector<uint8_t> buf;
     std::vector<std::array<uint8_t, 16>> found;
     for (uint64_t i = 0; i < count; ++i) {
@@ -617,9 +616,8 @@ SoundCensus measure_sounds(uintptr_t S) {
         buf.resize(data.size);
         if (!game_copy(buf.data(), data.data, data.size)) return {};
         if (!vfx_sound_guids(buf.data(), buf.size(), &found)) return {};
-        for (const auto& g : found) unique.insert(g);
+        if (!found.empty()) result.by_effect.emplace(k, found);
     }
-    result.sounds.assign(unique.begin(), unique.end());
     result.known = true;
     return result;
 }
@@ -996,6 +994,47 @@ void fit_curve_overrides_locked(ResSnap& b) {
     b.curve_base_max_slack = current_max_slack();
 }
 
+// Replacements use original handles. Check the whole set before falling back
+// in registration order so simultaneous swaps can release each other's keys.
+void fit_sound_overrides_locked(ResSnap& b) {
+    const SoundListing sl = sound_listing();
+    if (!sl.active) return;
+    std::map<SoundGuid, size_t> refs;
+    for (const auto& [k, sounds] : g_sound_census.by_effect)
+        for (const auto& sound : sounds) ++refs[sound];
+    std::vector<const ResItem*> overrides;
+    std::vector<SoundGuid> found;
+    auto swap = [&](const ResItem& it, bool restore) {
+        if (!vfx_sound_guids(it.bytes, it.size, &found)) return false;
+        auto count = [&](const SoundGuid& sound, bool add) {
+            if (add) ++refs[sound];
+            else if (--refs.at(sound) == 0) refs.erase(sound);
+        };
+        if (auto at = g_sound_census.by_effect.find(it.key); at != g_sound_census.by_effect.end())
+            for (const auto& sound : at->second) count(sound, restore);
+        for (const auto& sound : found) count(sound, !restore);
+        return true;
+    };
+    for (const auto& it : g_items) {
+        if (it.key.type != kVfxType || it.is_new || !it.bound || !it.handle || it.skipped) continue;
+        const auto at = b.keys.find(it.key);
+        if (at == b.keys.end() || at->second.registration != it.registration) continue;
+        if (swap(it, false)) overrides.push_back(&it);
+    }
+    if (refs.size() > sl.live_sounds) {
+        for (auto it = overrides.rbegin(); it != overrides.rend(); ++it) swap(**it, true);
+        for (const auto* it : overrides) {
+            const size_t before = refs.size();
+            swap(*it, false);
+            if (refs.size() <= sl.live_sounds || refs.size() <= before) continue;
+            swap(*it, true);
+            b.handles.erase(it->handle);
+            b.keys.erase(it->key);
+        }
+    }
+    for (const auto& [sound, unused] : refs) b.sound_baseline.push_back(sound);
+}
+
 // Everything again: a new base from every bound item, an empty delta.
 void rebuild_resources_locked() {
     auto* b = new ResSnap();
@@ -1009,10 +1048,7 @@ void rebuild_resources_locked() {
         if (it.bound) add_served(b, it, nullptr);
     fit_mesh_overrides_locked(*b);
     fit_curve_overrides_locked(*b);
-    if (g_sound_census.known) {
-        b->sound_baseline_known = true;
-        b->sound_baseline = g_sound_census.sounds;
-    }
+    fit_sound_overrides_locked(*b);
     FlatHandleTable* vh = nullptr;
     for (const auto& [h, sv] : b->handles) {
         if (h && h < kSynthBase) {
@@ -1938,6 +1974,20 @@ void store_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t l
         rebuild_resources_locked();
     }
 }
+// Match add_served: choose the last layer of the highest generation before
+// looking at its payload. A replacement can have no sounds at all.
+static std::vector<const ResItem*> effect_winners_locked(uint32_t type) {
+    std::vector<const ResItem*> ordered;
+    std::unordered_map<Key, size_t, KeyHash> at;
+    for (const ResItem& it : g_items) {
+        if (it.key.type != type || it.key.part != 0 || it.skipped || (it.bound && !it.handle)) continue;
+        const auto [pos, fresh] = at.try_emplace(it.key, ordered.size());
+        if (fresh) ordered.push_back(&it);
+        else if (it.gen >= ordered[pos->second]->gen) ordered[pos->second] = &it;
+    }
+    return ordered;
+}
+
 void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* layer, void* user), void* user) {
     if (!fn) return;
     struct Snapshot {
@@ -1946,40 +1996,23 @@ void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* laye
         bool is_override = false;
         KilnOwner owner = 0;
         std::string mod;
-        uint32_t gen = 0;
         uint32_t original = 0;
     };
     uint64_t game_bytes = 0;
     uint32_t game_count = 0;
     uint32_t game_max_slack = 0;
     std::vector<Snapshot> ordered;
-    std::unordered_map<Key, size_t, KeyHash> at;
+    bool game_known = false;
     bool need_measure = false;
     const uintptr_t S = g_S.load();
     {
         StoreLock lock;
         drain_retired_locked();
-        for (const ResItem& it : g_items) {
-            uint32_t payload_bytes = 0;
-            if (it.key.type != kCurveType || it.key.part != 0 || it.skipped ||
-                !curve_payload_bytes(it.bytes, it.size, &payload_bytes)) {
-                continue;
-            }
-            std::string mod = !it.mod.empty() ? it.mod : it.ctx.mod;
-            const bool is_over = it.bound ? !it.is_new : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
-            if (auto found = at.find(it.key); found != at.end()) {
-                Snapshot& cur = ordered[found->second];
-                if (it.gen >= cur.gen) {
-                    cur.curve_bytes = payload_bytes;
-                    cur.is_override = is_over;
-                    cur.owner = it.owner;
-                    cur.mod = std::move(mod);
-                    cur.gen = it.gen;
-                }
-            } else {
-                at.emplace(it.key, ordered.size());
-                ordered.push_back(Snapshot{it.key, payload_bytes, is_over, it.owner, std::move(mod), it.gen});
-            }
+        for (const auto* it : effect_winners_locked(kCurveType)) {
+            uint32_t bytes = 0;
+            if (!curve_payload_bytes(it->bytes, it->size, &bytes)) continue;
+            const bool over = it->bound ? !it->is_new : (it->flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+            ordered.push_back({it->key, bytes, over, it->owner, it->mod.empty() ? it->ctx.mod : it->mod});
         }
         need_measure = S != 0 && !ordered.empty() && !g_curve_census.known;
     }
@@ -1993,12 +2026,16 @@ void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* laye
         if (g_curve_census.known) {
             game_bytes = g_curve_census.bytes;
             game_count = static_cast<uint32_t>(g_curve_census.sizes.size());
-            game_max_slack = g_curve_census.max_slack;
+            game_known = true;
+            VfxKeys replaced;
             for (Snapshot& s : ordered) {
                 if (auto orig = g_curve_census.sizes.find(s.key); orig != g_curve_census.sizes.end()) {
                     s.original = orig->second;
+                    replaced.insert(s.key);
                 }
             }
+            for (const auto& [key, bytes] : g_curve_census.sizes)
+                if (!replaced.count(key)) game_max_slack = std::max(game_max_slack, curve_oa_slack(bytes));
         }
     }
     for (Snapshot& s : ordered) {
@@ -2013,6 +2050,7 @@ void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* laye
         out.replaced_bytes = s.original;
         out.game_count = game_count;
         out.game_max_slack = game_max_slack;
+        out.game_known = game_known;
         out.game_bytes = game_bytes;
         out.is_override = s.is_override ? 1u : 0u;
         out.owner = s.owner;
@@ -2057,37 +2095,23 @@ void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* laye
         bool is_override = false;
         KilnOwner owner = 0;
         std::string mod;
-        uint32_t gen = 0;
-        std::vector<std::array<uint8_t, 16>> sounds;
+        std::vector<SoundGuid> sounds;
     };
-    uint32_t game_sound_count = 0;
-    std::vector<std::array<uint8_t, 16>> baseline;
+    std::set<SoundGuid> baseline;
     std::vector<VfxSnap> ordered;
-    std::unordered_map<Key, size_t, KeyHash> at;
-    bool need_measure = false;
+    VfxKeys replaced;
+    bool need_measure = false, game_known = false;
     const uintptr_t S = g_S.load();
     {
         StoreLock lock;
         drain_retired_locked();
-        for (const ResItem& it : g_items) {
-            if (it.key.type != kVfxType || it.key.part != 0 || it.skipped || !it.bytes || it.size < 0x64u) continue;
-            std::vector<std::array<uint8_t, 16>> sounds;
-            if (!vfx_sound_guids(it.bytes, it.size, &sounds) || sounds.empty()) continue;
-            std::string mod = !it.mod.empty() ? it.mod : it.ctx.mod;
-            const bool is_over = it.bound ? !it.is_new : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
-            if (auto found = at.find(it.key); found != at.end()) {
-                VfxSnap& cur = ordered[found->second];
-                if (it.gen >= cur.gen) {
-                    cur.is_override = is_over;
-                    cur.owner = it.owner;
-                    cur.mod = std::move(mod);
-                    cur.gen = it.gen;
-                    cur.sounds = std::move(sounds);
-                }
-            } else {
-                at.emplace(it.key, ordered.size());
-                ordered.push_back(VfxSnap{it.key, is_over, it.owner, std::move(mod), it.gen, std::move(sounds)});
-            }
+        for (const auto* it : effect_winners_locked(kVfxType)) {
+            std::vector<SoundGuid> sounds;
+            if (!vfx_sound_guids(it->bytes, it->size, &sounds)) continue;
+            const bool over = it->bound ? !it->is_new : (it->flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+            if (over) replaced.insert(it->key);
+            if (sounds.empty()) continue;
+            ordered.push_back({it->key, over, it->owner, it->mod.empty() ? it->ctx.mod : it->mod, std::move(sounds)});
         }
         need_measure = S != 0 && !ordered.empty() && !g_sound_census.known;
     }
@@ -2099,8 +2123,9 @@ void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* laye
     {
         StoreLock lock;
         if (g_sound_census.known) {
-            game_sound_count = static_cast<uint32_t>(g_sound_census.sounds.size());
-            baseline = g_sound_census.sounds;
+            game_known = true;
+            for (const auto& [key, sounds] : g_sound_census.by_effect)
+                if (!replaced.count(key)) baseline.insert(sounds.begin(), sounds.end());
         }
     }
     for (VfxSnap& s : ordered) {
@@ -2116,8 +2141,9 @@ void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* laye
             std::memcpy(out.sound_guid, sg.data(), 16);
             std::memcpy(out.vfx_guid, s.key.g, 16);
             out.is_override = s.is_override ? 1u : 0u;
-            out.in_game_baseline = std::binary_search(baseline.begin(), baseline.end(), sg) ? 1u : 0u;
-            out.game_sound_count = game_sound_count;
+            out.in_game_baseline = baseline.count(sg) ? 1u : 0u;
+            out.game_sound_count = static_cast<uint32_t>(baseline.size());
+            out.game_known = game_known;
             out.owner = s.owner;
             out.mod = KilnStr{s.mod.data(), s.mod.size()};
             fn(&out, user);
@@ -2718,7 +2744,9 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     if (fresh) {
         ResItem& it = g_items.back();
         bind_item_locked(it, S, game, &reports);
-        if (it.bound && (it.key.type == kMeshType || it.key.type == kCurveType) && !it.is_new) rebuild_resources_locked();
+        if (it.bound && !it.is_new && (it.key.type == kMeshType || it.key.type == kCurveType ||
+                                        (it.key.type == kVfxType && sound_listing().active)))
+            rebuild_resources_locked();
         else if (it.bound) add_resource_locked(it);
         if (it.vfx_refused) r = KILN_ERR_UNAVAILABLE;
     } else {  // a replaced resource, or another owner's under the same key: everything again, as the order of items decides

@@ -114,10 +114,11 @@ typedef struct KilnAssetsCurveLayer {
     uint32_t is_override;
     uint32_t replaced_bytes; /* measured original for this GUID, zero for additions */
     uint32_t game_count;     /* unswapped original curve count, zero before the game binds handles */
-    uint32_t game_max_slack; /* max OffsetAllocator minifloat overshoot across original curves */
+    uint32_t game_max_slack; /* max OffsetAllocator minifloat overshoot across unreplaced curves */
     uint64_t game_bytes;     /* unswapped original curve bytes, zero before the game binds handles */
     KilnOwner owner;
     KilnStr mod;
+    uint32_t game_known; /* a measured zero is valid */
 } KilnAssetsCurveLayer;
 
 typedef struct KilnAssetsSoundLayer {
@@ -125,9 +126,10 @@ typedef struct KilnAssetsSoundLayer {
     uint8_t vfx_guid[16];
     uint32_t is_override;      /* VFX resource overrides a game VFX */
     uint32_t in_game_baseline; /* sound GUID already present in vanilla VFX sound set */
-    uint32_t game_sound_count; /* distinct non-zero sound GUIDs in vanilla VFX, zero before bind */
+    uint32_t game_sound_count; /* distinct sounds in unreplaced game effects */
     KilnOwner owner;
     KilnStr mod;
+    uint32_t game_known; /* a measured zero is valid */
 } KilnAssetsSoundLayer;
 
 typedef int32_t(KILN_CALL* KilnResourceAdmitFn)(const KilnAssetKey* key, KilnStr mod, const void* data, size_t len,
