@@ -447,12 +447,43 @@ typedef struct KilnVisualsFigure {
     const KilnVisualsFigurePart* parts;
 } KilnVisualsFigure;
 
+/* Since 0.2.0-dev.33.45. Selection-slot figure flags for main-menu character selection (KilnVisualsSelectionFigure.flags). */
+enum {
+    KILN_VISUALS_SLOT_SKIN_COLOR     = 1u << 0, /* skin_abgr overrides body skin colour (keen::Color 0xAABBGGRR) */
+    KILN_VISUALS_SLOT_EYEBROW_COLOR  = 1u << 1, /* eyebrow_abgr overrides body eyebrow colour */
+    KILN_VISUALS_SLOT_EYE_COLOR      = 1u << 2, /* eye_abgr overrides body eye colour */
+    KILN_VISUALS_SLOT_HAIR_GRADIENT  = 1u << 3, /* hair_color_id overrides hair gradient (ColorPresetId) */
+    KILN_VISUALS_SLOT_BEARD_GRADIENT = 1u << 4, /* beard_color_id overrides beard gradient (ColorPresetId) */
+    KILN_VISUALS_SLOT_BASE_PRESET    = 1u << 5  /* preset_id overrides setup's preset for body slot lookup */
+};
+#define KILN_VISUALS_SLOT_CLEAR_ALL 0xffffffffu /* save_slot: clear every selection slot owned by owner */
+
+typedef struct KilnVisualsSelectionFigure {
+    uint32_t size;           /* sizeof(KilnVisualsSelectionFigure) = 56 */
+    uint32_t save_slot;      /* game u16 slot, or KILN_VISUALS_SLOT_CLEAR_ALL */
+    uint32_t flags;          /* KILN_VISUALS_SLOT_* */
+    uint32_t list;           /* placed_parts entity id for this slot's places/regions; 0: none */
+    uint32_t preset_id;      /* base preset override when KILN_VISUALS_SLOT_BASE_PRESET is set */
+    uint32_t skin_abgr;      /* keen::Color 0xAABBGGRR */
+    uint32_t eyebrow_abgr;   /* keen::Color 0xAABBGGRR */
+    uint32_t eye_abgr;       /* keen::Color 0xAABBGGRR */
+    uint32_t hair_color_id;  /* ColorPresetId */
+    uint32_t beard_color_id; /* ColorPresetId */
+    uint32_t count;          /* rows in parts (0 = none) */
+    uint32_t reserved;       /* 0 */
+    const KilnVisualsFigurePart* parts;
+} KilnVisualsSelectionFigure;
+
 typedef struct KilnVisualsFigureApi {
     KilnVisualsWingsApi base;
     /* Replaces what the figure wears (NULL or KIND_NONE: nothing). Any thread. *left (may be NULL): 1 while something of
      * Kiln's is still on a figure the game has not updated since; call again to have the last links taken out.
      * KILN_ERR_INVALID_ARGUMENT, KILN_ERR_REVOKED, or KILN_ERR_UNAVAILABLE where the row is off. */
     KilnResult (KILN_CALL* figure)(KilnOwner owner, const KilnVisualsFigure* figure, uint32_t* left);
+    /* Since 0.2.0-dev.33.45. Replaces one main-menu character-selection slot's parts, placed-parts list, body tints and
+     * hair/beard gradient. NULL or save_slot == KILN_VISUALS_SLOT_CLEAR_ALL clears all selection slots owned by owner;
+     * flags == 0 && list == 0 && count == 0 clears that one slot. Independent of figure(). Any thread. */
+    KilnResult (KILN_CALL* selection_figure)(KilnOwner owner, const KilnVisualsSelectionFigure* figure, uint32_t* left);
 } KilnVisualsFigureApi;
 
 #ifdef __cplusplus
@@ -477,7 +508,9 @@ static_assert(sizeof(KilnVisualsPlacedPartDef) == 56 && offsetof(KilnVisualsPlac
 static_assert(sizeof(KilnVisualsPlacedPart) == 24 && sizeof(KilnVisualsPlacedPartState) == 32, "placed part layouts");
 static_assert(sizeof(KilnVisualsWing) == 36 && sizeof(KilnVisualsWingsApi) == 192, "KilnVisualsWingsApi (1.0's row; no managed mirror in this release)");
 static_assert(sizeof(KilnVisualsFigure) == 40 && offsetof(KilnVisualsFigure, parts) == 32 && sizeof(KilnVisualsFigurePart) == 8 &&
-              offsetof(KilnVisualsFigureApi, figure) == sizeof(KilnVisualsWingsApi), "preview figure layouts");
+              sizeof(KilnVisualsSelectionFigure) == 56 && offsetof(KilnVisualsSelectionFigure, parts) == 48 &&
+              offsetof(KilnVisualsFigureApi, figure) == sizeof(KilnVisualsWingsApi) &&
+              offsetof(KilnVisualsFigureApi, selection_figure) == sizeof(KilnVisualsWingsApi) + 8, "preview figure layouts");
 static_assert(sizeof(KilnVisualsCreatureModel) == 36 && offsetof(KilnVisualsCreatureModel, model_guid) == 20,
               "creature model row layout");
 static_assert(sizeof(KilnVisualsCreatureModelState) == 48 && offsetof(KilnVisualsCreatureModelState, drawn_model) == 32,

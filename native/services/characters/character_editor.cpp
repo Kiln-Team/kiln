@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (creator and barber lifecycle, native mod tabs and 3D draft preview on this client; schema/registry/localUi.json; nothing of it reaches another player)
-// gate: raw-function resolves non-function data and return-address anchors ui/UiApp, ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet via api->symbol; all game function hooks and calls use kiln::gate::functions
+// gate: raw-function resolves non-function data and return-address anchors ui/UiApp, ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet via api->symbol, and hooks ui/CharacterSelectionPreviews via kiln.hooks raw_detour (no gameFunctions id) to read main-menu save slot GUIDs; all other game function hooks and calls use kiln::gate::functions
 // kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33.18, KILNX037).
 #include <windows.h>
 
@@ -29,6 +29,7 @@
 #include "game_functions/visuals.g.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_content.h"
+#include "services/kiln_hooks.h"
 #include "services/kiln_native_image.h"
 #include "services/kiln_types.h"
 
@@ -152,7 +153,7 @@ struct Layout {
     // Preview
     uintptr_t barber_ap_ret = 0;
     uintptr_t charsel_ap_ret = 0;
-    int64_t sel_slot = 0, sel_records = 0;
+    int64_t sel_slot = 0, sel_records = 0, sel_save_system = 0;
     int64_t update_gradients = 0;
     PreviewRecordLayout preview{};
 };
@@ -185,9 +186,13 @@ struct HookSubs {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnCapsApi* g_caps = nullptr;
+const KilnHooksApi* g_hooks = nullptr;
 Layout g_l;
 Core& g_core = *new Core();
 HookSubs& g_subs = *new HookSubs();
+KilnHandle g_sel_previews_hook = 0;
+void* g_sel_previews_orig = nullptr;
+std::atomic<bool> g_sel_slots_faulted{false};
 
 std::atomic<uint32_t> g_avail{0};
 std::atomic<uint64_t> g_ui_frame{0};
@@ -1825,6 +1830,89 @@ void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent&
     if (r.ok() && r.value != 0) ev.texture = r.value;
 }
 
+// ---- Main-menu save slot snapshot hook (ui/CharacterSelectionPreviews) ----
+bool capture_tab_slots_body(void* pregame, uint8_t storage, KilnCharEditorSlot out[16], uint32_t* out_count,
+                            uint16_t* out_selected) {
+    *out_count = 0;
+    *out_selected = 0xffffu;
+    if (!pregame || storage > 1u) return false;
+    void* save_sys = nullptr;
+    if (!rd(reinterpret_cast<uintptr_t>(pregame) + static_cast<uintptr_t>(g_l.sel_save_system), save_sys) || !save_sys)
+        return false;
+    uint8_t sel_valid = 0;
+    uint16_t sel_slot = 0xffffu;
+    if (rd(reinterpret_cast<uintptr_t>(save_sys) + static_cast<uintptr_t>(g_l.sys_fallback_flag), sel_valid) && sel_valid &&
+        rd(reinterpret_cast<uintptr_t>(save_sys) + static_cast<uintptr_t>(g_l.sys_fallback_slot), sel_slot)) {
+        *out_selected = sel_slot;
+    }
+    uint32_t count = 0;
+    for (uint16_t idx = 0; idx < 16u; ++idx) {
+        const uint16_t slot = static_cast<uint16_t>((static_cast<uint16_t>(storage) << 8) | static_cast<uint16_t>(idx + 1u));
+        const auto r = gf::save::resolveCharacterSlot::call(gf_api(), g_owner, save_sys, slot);
+        if (!r.ok() || !r.value) continue;
+        const uintptr_t rec_addr = reinterpret_cast<uintptr_t>(r.value);
+        uint8_t state = 0;
+        // Only states 2 (exists), 3 (loaded/new), 4 (changed) are live saves; 0/1/5/6/7 are empty or deleted.
+        if (!rd(rec_addr, state) || state < 2u || state > 4u) continue;
+        KilnCharEditorSlot entry{};
+        entry.size = sizeof(entry);
+        entry.slot = slot;
+        entry.state = state;
+        bool has_guid = false;
+        if (seh_read(entry.character_guid, rec_addr + static_cast<uintptr_t>(g_l.rec_guid), sizeof(entry.character_guid))) {
+            for (uint8_t b : entry.character_guid) {
+                if (b != 0) {
+                    has_guid = true;
+                    break;
+                }
+            }
+        }
+        entry.has_guid = has_guid ? 1u : 0u;
+        if (!has_guid && state != 3u) continue;
+        (void)seh_read(entry.setup, rec_addr + static_cast<uintptr_t>(g_l.rec_setup), sizeof(entry.setup));
+        out[count++] = entry;
+    }
+    *out_count = count;
+    return true;
+}
+
+bool capture_tab_slots_seh(void* pregame, uint8_t storage, KilnCharEditorSlot out[16], uint32_t* out_count,
+                           uint16_t* out_selected, bool* faulted) {
+    *faulted = false;
+    __try {
+        return capture_tab_slots_body(pregame, storage, out, out_count, out_selected);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        *faulted = true;
+        *out_count = 0;
+        *out_selected = 0xffffu;
+        return false;
+    }
+}
+
+void* hk_char_sel_previews(void* pregame, void* result, void* out_list, void* item_reg, void* preset_reg, uint8_t tab_flag) {
+    using Fn = void* (*)(void*, void*, void*, void*, void*, uint8_t);
+    Fn orig = nullptr;
+    std::memcpy(&orig, &g_sel_previews_orig, sizeof orig);
+    void* ret = orig(pregame, result, out_list, item_reg, preset_reg, tab_flag);
+    if (!g_sel_slots_faulted.load(std::memory_order_relaxed)) {
+        // Snapshot both local (storage 0) and Steam cloud (storage 1) slots so landing cards and both tabs stay current.
+        for (uint8_t storage = 0; storage <= 1u; ++storage) {
+            KilnCharEditorSlot slots[16]{};
+            uint32_t count = 0;
+            uint16_t selected = 0xffffu;
+            bool faulted = false;
+            if (capture_tab_slots_seh(pregame, storage, slots, &count, &selected, &faulted)) {
+                g_core.update_selection_slots(storage, slots, count, selected);
+            } else if (faulted) {
+                if (!g_sel_slots_faulted.exchange(true, std::memory_order_relaxed))
+                    logf(KILN_LOG_WARN, "character_editor: main-menu slot snapshot faulted; main menu keeps game figures");
+                break;
+            }
+        }
+    }
+    return ret;
+}
+
 // ---- Owner retirement ----
 void KILN_CALL on_owner_retiring(KilnOwner owner, void*) {
     kiln::retire::mark(owner);
@@ -1923,6 +2011,10 @@ KilnResult KILN_CALL api_get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntr
     if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS)) return KILN_ERR_UNAVAILABLE;
     return g_core.get_tab_order(mode, out, cap, out_count);
 }
+KilnResult KILN_CALL api_get_slots(uint64_t* out_generation, uint16_t* out_selected_slot,
+                                   KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count) {
+    return g_core.get_slots(out_generation, out_selected_slot, out, cap, out_count);
+}
 
 const KilnCharacterEditorApi kTable = {
     {sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION},
@@ -1945,6 +2037,7 @@ const KilnCharacterEditorApi kTable = {
     &api_set_tab_order,
     &api_remove_tab_order,
     &api_get_tab_order,
+    &api_get_slots,
 };
 
 // ---- Sigdb resolution & hook installation ----
@@ -2127,6 +2220,8 @@ bool load_preview_layout(std::string* why) {
 void shutdown() {
     g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed);
     g_presets_ready.store(false, std::memory_order_relaxed);
+    if (g_sel_previews_hook && g_hooks && g_hooks->revoke) (void)g_hooks->revoke(g_sel_previews_hook);
+    g_sel_previews_hook = 0;
     g_core.presets().clear();
 }
 
@@ -2330,6 +2425,34 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE,
                    preview_held ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING, preview_why.c_str());
         logf(KILN_LOG_INFO, "character_editor: draft preview unavailable (%s)", preview_why.c_str());
+    }
+
+    // ---- 3. Optional main-menu character-selection slot observer (ui/CharacterSelectionPreviews) ----
+    // Independent of creator/barber tabs: if missing on an older build, main menu keeps the game's figure.
+    g_hooks = static_cast<const KilnHooksApi*>(
+        api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, KILN_HOOKS_VERSION));
+    uintptr_t sel_previews_fn = 0;
+    int64_t sel_save_sys = 0, rec_guid = 0, rec_setup = 0, fb_flag = 0, fb_slot = 0;
+    if (!preview_held && g_hooks &&
+        g_hooks->header.size >= offsetof(KilnHooksApi, raw_detour) + sizeof(g_hooks->raw_detour) && g_hooks->raw_detour &&
+        gf::save::resolveCharacterSlot::is_resolved(gf) &&
+        sym("ui/CharacterSelectionPreviews", &sel_previews_fn) && cst("ui/selection_previews.save_system", &sel_save_sys) &&
+        sel_save_sys >= 0 && cst("save/char_record.guid", &rec_guid) && cst("save/char_record.setup", &rec_setup) &&
+        cst("save/system.fallback_flag", &fb_flag) && cst("save/system.fallback_slot", &fb_slot)) {
+        g_l.sel_save_system = sel_save_sys;
+        g_l.rec_guid = rec_guid;
+        g_l.rec_setup = rec_setup;
+        g_l.sys_fallback_flag = fb_flag;
+        g_l.sys_fallback_slot = fb_slot;
+        KilnHookOrder order{};
+        order.size = sizeof(order);
+        order.label = ks("chareditor.sel_slots");
+        if (g_hooks->raw_detour(owner, sel_previews_fn, &order, reinterpret_cast<void*>(&hk_char_sel_previews),
+                                &g_sel_previews_orig, &g_sel_previews_hook) == KILN_OK) {
+            logf(KILN_LOG_INFO, "character_editor: main-menu character-slot observer ready");
+        } else {
+            g_sel_previews_hook = 0;
+        }
     }
 }
 

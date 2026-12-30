@@ -139,6 +139,11 @@ typedef struct KilnBoneLayerApi {
      * world: it works in the main menu. */
     KilnResult (KILN_CALL* preview)(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count,
                                     uint32_t row_size);
+    /* Since 0.2.0-dev.33.45. Body shape for one main-menu character-selection save slot (u16 slot id from
+     * KilnCharEditorSlot.slot). height 1 and count 0 clears that slot; save_slot == 0xFFFFFFFFu clears every selection
+     * slot owned by owner. Independent of preview() (which drives the open editor and own-character previews). Any thread. */
+    KilnResult (KILN_CALL* preview_slot)(KilnOwner owner, uint32_t save_slot, float height, const KilnBoneSizeRow* rows,
+                                         uint32_t count, uint32_t row_size);
 } KilnBoneLayerApi;
 
 #ifdef __cplusplus
@@ -154,12 +159,15 @@ static_assert(sizeof(KilnBoneDrawn) == 80 && offsetof(KilnBoneDrawn, rotation) =
               "KilnBoneDrawn layout (x64)");
 static_assert(sizeof(KilnBoneStatus) == 32 && offsetof(KilnBoneStatus, poses) == 16, "KilnBoneStatus layout (x64)");
 static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, status) == 48 && offsetof(KilnBoneLayerApi, silhouette) == 56 &&
-                  offsetof(KilnBoneLayerApi, preview) == 64 && sizeof(KilnBoneLayerApi) == 72,
+                  offsetof(KilnBoneLayerApi, preview) == 64 && offsetof(KilnBoneLayerApi, preview_slot) == 72 &&
+                  sizeof(KilnBoneLayerApi) == 80,
               "KilnBoneLayerApi v1 layout (x64)");
 #else
 _Static_assert(sizeof(KilnBoneClipRow) == 48 && sizeof(KilnBoneTurnRow) == 56 && sizeof(KilnBoneDrawn) == 80,
                "kiln bone layer row layout (x64)");
 _Static_assert(offsetof(KilnBoneLayerApi, clips) == 8 && offsetof(KilnBoneLayerApi, silhouette) == 56 &&
-                   offsetof(KilnBoneLayerApi, preview) == 64 && sizeof(KilnBoneLayerApi) == 72, "KilnBoneLayerApi v1 layout (x64)");
+                   offsetof(KilnBoneLayerApi, preview) == 64 && offsetof(KilnBoneLayerApi, preview_slot) == 72 &&
+                   sizeof(KilnBoneLayerApi) == 80,
+               "KilnBoneLayerApi v1 layout (x64)");
 #endif
 #endif /* KILN_BONE_LAYER_H */

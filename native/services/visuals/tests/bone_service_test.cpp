@@ -61,7 +61,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads&, PreviewMasks* out) {
     *out = {};
     return true;
 }
-bool preview_drop(const void*, kpp::Loads&, bool) { return true; }
+bool preview_drop(const void*, const void*, kpp::Loads&, bool) { return true; }
 uint32_t preview_gradient(const void*, uint32_t) { return 0; }
 }  // namespace kpl
 
@@ -1488,7 +1488,7 @@ void figure_identity() {
     assert(show(kMod, 1.5f, {{40, 0, 1, 2}}) == KILN_OK);
     update(p);
     assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
-    // Item tinting (dye window) produces a local-player mark and keeps the shape.
+    // Item tinting (dye window) produces an Own mark and keeps the shape.
     update(p, kFromTheGame, nullptr, kTinting);
     assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
     // The same preview, pose handle, caller and even an identical outfit, but a different subject.
@@ -1524,6 +1524,31 @@ void figure_clear() {
     update(p);
     assert(!as_the_game_has_it(p.figure));
     assert(show(kOther, 1, {}) == KILN_OK && nothing_in_the_game());
+    stop();
+}
+
+void figure_selection_slots() {
+    start(1);
+    Preview card0(true), card1(true);
+    const std::vector<KilnBoneSizeRow> thick0 = {{40, 0, 1, 2.0f}};
+    const std::vector<KilnBoneSizeRow> thick1 = {{40, 0, 1, 1.4f}};
+    assert(g_layer->header.size >= offsetof(KilnBoneLayerApi, preview_slot) + sizeof(void*));
+    assert(g_layer->preview_slot(kMod, 0, 1.2f, thick0.data(), 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
+    assert(g_layer->preview_slot(kMod, 1, 0.9f, thick1.data(), 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
+    // Two distinct selection slots rendered concurrently never collide or leak.
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    update(card0, kFromTheGame, nullptr, kSelection, 0);
+    update(card1, kFromTheGame, nullptr, kSelection, 1);
+    assert(std::fabs(axis_length(card0.matrices() + 40 * 16, 1) - 2.4f) < 1e-3f);
+    assert(std::fabs(axis_length(card1.matrices() + 40 * 16, 1) - 1.26f) < 1e-3f);
+    // Unsized slot 2 on the same preview clears prior thickness cleanly.
+    update(card0, kFromTheGame, nullptr, kSelection, 2);
+    assert(as_the_game_has_it(card0.figure) && std::fabs(axis_length(card0.matrices() + 40 * 16, 1) - 1.0f) < 1e-3f);
+    // Card 1 still holds slot 1's shape.
+    update(card1, kFromTheGame, nullptr, kSelection, 1);
+    assert(std::fabs(axis_length(card1.matrices() + 40 * 16, 1) - 1.26f) < 1e-3f);
+    // Clearing all selection slots for kMod disarms cleanly.
+    assert(g_layer->preview_slot(kMod, UINT32_MAX, 1.0f, nullptr, 0, 0) == KILN_OK && nothing_in_the_game());
     stop();
 }
 
@@ -1682,6 +1707,7 @@ int main(int argc, char** argv) {
                                                             {"figure", &figure},
                                                             {"figure_identity", &figure_identity},
                                                             {"figure_clear", &figure_clear},
+                                                            {"figure_selection_slots", &figure_selection_slots},
                                                             {"figure_threads", &figure_threads},
                                                             {"parts_threads", &parts_threads},
                                                             {"bench", &bench}};

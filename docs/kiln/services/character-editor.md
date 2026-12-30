@@ -295,10 +295,11 @@ void SetLegs(float length)
 - **When it goes.** Finishing or cancelling clears the preview. Leaving the inventory pages or the world clears it too.
   A call to `SetPreviewShape` after the screen closes does nothing. Pass null to remove your own preview.
   Unloading a mod clears its preview and keeps the player's draft. Switching body type keeps the shape.
-- **The inventory, character and tinting pages** show the player's own shape, also when a server's mod set it. The journal
-  doesn't: its figure can be somebody else.
-- **Not covered:** the character select screen in the main menu, and `Ui.CreateCharacterPreview`. The game's camera doesn't
-  move back for a tall figure.
+- **The inventory, character and tinting pages, and the main menu's character list** show the character's shape, also when
+  a server's mod set it (tinting and the character list since 0.2.0-dev.33.45). `Ui.CreateCharacterPreview`, the journal's
+  NPC directory and `Ui.CreateEntityPreview` stay at the game's size.
+- **The game's camera** doesn't move back for a tall figure, so very tall or wide figures can reach the edge of the card in
+  the character list or the preview frame.
 - Kiln accepts every positive finite factor. The preview tests cover ordinary sizes around 0.5 to 2 times the game's.
   Beyond that, the figure can leave the picture or its joints can look wrong. Kiln logs a warning. The bone renderer
   skips factors above 1,000 and the preview uses the game's height above 1,000. These drawing limits leave the saved size intact.
@@ -324,15 +325,18 @@ void Hover(LookItemRef? chest)
   picked in the game's list replaces the character's own parts. After Apply, the inventory shows the accepted look.
 - At the barber, `CurrentLook` can omit parts the character already wears. Use `WithPart` or `WithPlace` on that draft
   to change just one slot or place. If you keep the opening body and stage no preset, the figure keeps the other worn parts.
-- **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages always do.
+- **With nothing staged** the barber shows the parts the character has. The inventory, character and tinting pages, and
+  the main menu's character list show them too (tinting and the character list since
+  0.2.0-dev.33.45).
 - **Same rules as in the world:** a worn helmet or chestpiece hides what it hides there, and sizes, fits, materials and skin
   colours apply. Until a model is loaded, the game's own part shows. A model made for
   another skeleton is turned away as in the world.
 - Reloading a mod clears its temporary preview and keeps the player's draft. Closing the screen ends the preview.
 - **It is a picture on this player's screen.** Nothing is sent, and Kiln has no rule about what may be shown. The server
   decides on Apply, as before.
-- **Not covered:** parts bound to bones of a mod's own, the journal's figure and the character list of the main menu. A free
-  hair colour shows the game's nearest one. On client 26430625 `PreviewPartsAvailable` is `false`.
+- **Not covered:** parts bound to bones of a mod's own, `Ui.CreateCharacterPreview`, the journal's NPC directory figure, and
+  `Ui.CreateEntityPreview`. A free hair colour shows the game's nearest hair colour gradient (the preview uses its `Base` or
+  nearest game gradient since 0.2.0-dev.33.45; exact colours need Kiln-made gradient textures). On client 26430625 `PreviewPartsAvailable` is `false`.
 - On an older Kiln the figure keeps the game's body; the parts show in the world once applied.
 
 ### A draft on a server the player joined
@@ -437,7 +441,9 @@ void LogTiles()
 ```
 
 `CharacterEditor.CurrentLook` names the picked preset, and the server's `CharacterLookChangingEvent` handlers can refuse it, as with any
-choice at the barber. The main menu's character list and the journal draw the base's face.
+choice at the barber. Since 0.2.0-dev.33.45 the main menu's character list draws the character's preset and parts too (from the
+character's saved layer, Kiln's last-drawn client cache, or a mod's [`CharacterLookDisplayingEvent`](appearance.md#events)
+handler); the journal's NPC directory draws NPCs, not the player.
 
 If no preset asks for a tile, Kiln leaves the game's list alone and sends nothing.
 
@@ -458,5 +464,8 @@ tests; it has not yet run in a live client. Until it has:
 - Mods' presets as tiles: their pictures and names on screen, scrolling to the chosen one, and picking with a controller.
 - Reordered creator and barber tabs, opening on a custom first tab, `Next` across reordered tabs, and controller focus
   after a reorder.
+- Item tinting, the main menu's character list (across local and cloud tabs, including PreGame item registration, last-drawn
+  cache `kiln/data/looks/drawn.json`, `CharacterLookDisplayingEvent`, strand-solved hair and subsurface skin glow), and
+  preview hair/beard colour gradients have not yet run in a live client.
 - It is qualified on client builds 27054636 to 27410447; on 26430625 and any unmeasured build the service is off
   (`Available`, `NativeTabsAvailable` and `PreviewAvailable` stay `false`).

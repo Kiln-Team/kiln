@@ -42,6 +42,52 @@ public sealed unsafe class CharacterEditorTests : IDisposable
             WornReads++;
             return character == LocalPlayer ? Worn : WornParts.None;
         }
+        public DrawnBodyColors BodyColors { get; set; } = DrawnBodyColors.None;
+        public DrawnBodyColors BodyColorsOf(EntityId character) => character == LocalPlayer ? BodyColors : DrawnBodyColors.None;
+        public bool SelectionSlotsAvailable { get; set; }
+        public ulong SelectionSlotsGen;
+        public ushort SelectedMenuSlot = ushort.MaxValue;
+        public List<SelectionSlotInfo> SelectionSlots { get; } = [];
+        public IReadOnlyList<SelectionSlotInfo>? GetSelectionSlots(out ulong generation, out ushort selectedSlot)
+        {
+            generation = SelectionSlotsGen;
+            selectedSlot = SelectedMenuSlot;
+            return SelectionSlotsAvailable ? [.. SelectionSlots] : null;
+        }
+        public readonly Dictionary<ushort, DrawnShape> AppliedSelectionShapes = new();
+        public int SelectionShapeCalls;
+        public bool ShowSelectionShape(ushort saveSlot, DrawnShape shape)
+        {
+            SelectionShapeCalls++;
+            if (shape.IsGame) AppliedSelectionShapes.Remove(saveSlot);
+            else AppliedSelectionShapes[saveSlot] = shape;
+            return true;
+        }
+        public int SelectionShapesCleared;
+        public bool ClearSelectionShapes()
+        {
+            SelectionShapesCleared++;
+            AppliedSelectionShapes.Clear();
+            return true;
+        }
+        public readonly Dictionary<ushort, SelectionFigureParts> AppliedSelectionFigures = new();
+        public int SelectionFigureCalls;
+        public bool ShowSelectionFigure(ushort saveSlot, SelectionFigureParts? parts, out bool left)
+        {
+            left = false;
+            SelectionFigureCalls++;
+            if (parts is null || parts.IsEmpty) AppliedSelectionFigures.Remove(saveSlot);
+            else AppliedSelectionFigures[saveSlot] = parts;
+            return true;
+        }
+        public int SelectionFiguresCleared;
+        public bool ClearSelectionFigures(out bool left)
+        {
+            left = false;
+            SelectionFiguresCleared++;
+            AppliedSelectionFigures.Clear();
+            return true;
+        }
         // Mods' presets as tiles, as native's PresetTiles: the last list stands, answers to an older pick are refused.
         public bool PresetTilesAvailable { get; set; } = true;
         public readonly List<PresetTile[]> PresetLists = [];

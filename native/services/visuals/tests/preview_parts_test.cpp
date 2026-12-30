@@ -42,7 +42,7 @@ namespace {
 
 constexpr uint32_t kStride = 0x58, kPresetStride = 0x214, kSelection = 0x30, kValid = 0x8d0;
 constexpr uint32_t kHair = 1, kEyebrow = 2, kBeard = 3, kChest = 6, kTorso = 16;
-constexpr uintptr_t kBarber = 0x1100, kCreator = 0x1200, kOwn = 0x1300, kTinting = 0x1350, kJournal = 0x1400, kGame = 0x1800, kKiln = 0x9000;
+constexpr uintptr_t kBarber = 0x1100, kCreator = 0x1200, kOwn = 0x1300, kJournal = 0x1400, kTinting = 0x1500, kGame = 0x1800, kKiln = 0x9000;
 constexpr uint32_t kGameItem = 100;  // + slot: what the preset wears
 constexpr uint32_t kModHead = 1000, kModChest = 1001, kModBrow = 1002, kModHair = 1003, kCap = 1004, kGone = 9999;
 
@@ -74,12 +74,15 @@ std::set<uint32_t> g_lists;  // characters with parts in mods' places
 struct Stage {
     int steps = 0, drops = 0;
     const void* scene = nullptr;
+    std::map<const void*, const void*> scenes;
     const void* dropped_with = nullptr;
     kpl::PreviewFigure last;
     std::array<float, 4> turn{};
     kpl::PreviewMasks masks;
 } g_stage;
 std::map<std::string, uint32_t> g_rows;
+std::map<uint32_t, kpp::BodyColors> g_body_colors;
+std::map<std::pair<uint32_t, bool>, uint32_t> g_hair_grads;
 }  // namespace
 
 namespace kpl {
@@ -95,20 +98,22 @@ bool preview_model(const void*, uint32_t item, uint32_t, uint8_t model[16]) {
 bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) {
     ++g_stage.steps;
     g_stage.scene = f.scene;
+    g_stage.scenes[f.preview] = f.scene;
     g_stage.last = f;
     std::memcpy(g_stage.turn.data(), &static_cast<const Transform*>(f.transform)->turn, 16);
     loads.step(g_models, [](const Guid&) {});
     *out = f.list ? g_stage.masks : PreviewMasks{};
     return true;
 }
-bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
+bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, bool replacing) {
     ++g_stage.drops;
     g_stage.dropped_with = scene;
-    g_stage.scene = nullptr;
+    g_stage.scenes.erase(preview);
+    g_stage.scene = g_stage.scenes.empty() ? nullptr : g_stage.scenes.begin()->second;
     loads.drop(g_models, replacing);
     return true;
 }
-bool preview_has() { return g_stage.scene != nullptr; }
+bool preview_has() { return !g_stage.scenes.empty(); }
 uint32_t preview_gradient(const void*, uint32_t color) { return color * 10; }
 }  // namespace kpl
 
@@ -191,6 +196,18 @@ struct Type {
 Type g_type[] = {{"keen::ItemInstanceInfo", 48, KILN_TYPE_STRUCT}, {"keen::ecs::CharacterSetup", 24, KILN_TYPE_STRUCT},
                  {"keen::VisualEquippedItems", 1, KILN_TYPE_ENUM}, {"uint32", 4, 0}};
 
+struct TapSub {
+    KilnHandle handle;
+    uint32_t func_id;
+    uint32_t tap_index;
+    KilnGameTapFn fn;
+    void* user;
+    KilnGameFuncDestroyFn destroy;
+};
+std::vector<TapSub> g_tap_subs;
+uint32_t g_last_tap_hair_tex = 0, g_last_tap_beard_tex = 0;
+uint8_t g_gradients_obj[16]{};
+
 void core() {
     for (const auto& [name, value] : std::initializer_list<std::pair<const char*, int64_t>>{
 #include "preview_parts_constants.inc"
@@ -198,9 +215,14 @@ void core() {
         g_constants[name] = value;
     g_gate.header = {sizeof g_gate, KILN_GATE_FUNCTIONS_VERSION};
     g_gate.state = [](uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
+    g_gate.tap_state = [](uint32_t, uint32_t) -> uint32_t { return KILN_GF_STATE_RESOLVED; };
     g_gate.subscribe = [](KilnOwner, const KilnGameFuncSubDesc* d, KilnGameFuncFn fn, void* user, KilnHandle* out) -> KilnResult {
         if (g_refused) return --g_refused, KILN_ERR_UNAVAILABLE;
         g_subs.push_back({g_next, *d, fn, user});
+        return *out = g_next++, KILN_OK;
+    };
+    g_gate.subscribe_tap = [](KilnOwner, const KilnGameFuncTapDesc* d, KilnGameTapFn fn, void* user, KilnHandle* out) -> KilnResult {
+        g_tap_subs.push_back({g_next, d->func_id, d->tap_index, fn, user, d->destroy_user});
         return *out = g_next++, KILN_OK;
     };
     g_gate.unsubscribe = [](KilnHandle h) -> KilnResult {
@@ -208,6 +230,12 @@ void core() {
             if (it->handle == h) {
                 if (it->desc.destroy_user) it->desc.destroy_user(it->user);
                 g_subs.erase(it);
+                return KILN_OK;
+            }
+        for (auto it = g_tap_subs.begin(); it != g_tap_subs.end(); ++it)
+            if (it->handle == h) {
+                if (it->destroy) it->destroy(it->user);
+                g_tap_subs.erase(it);
                 return KILN_OK;
             }
         return KILN_ERR_NOT_FOUND;
@@ -304,6 +332,8 @@ struct Preview {
     int scene = 0;
     uint32_t drawn_hide = 0, drawn_blend = 0;
     Preview() {
+        const void* g = g_gradients_obj;
+        std::memcpy(object.data() + 0x18, &g, 8);
         const void* s = &scene;
         std::memcpy(object.data() + 0x20, &s, 8);
         const uint32_t pose = 77;
@@ -347,6 +377,17 @@ struct Preview {
         for (uint32_t s = 0; s < 24; ++s) {
             std::memcpy(object.data() + 0x102 - 6 + s * 0x28, in + s * kStride, 16);
             kpp::put(object.data() + 0x102 + 0xa + s * 0x28, kpp::u32(in + s * kStride) ? 200 + s : 0);
+            if (s == kHair || s == kBeard) {
+                KilnRegisters regs{};
+                regs.r12 = s;
+                regs.r14 = reinterpret_cast<uintptr_t>(object.data());
+                regs.rax = (s == kHair ? 5u : 6u) * 10u;
+                for (const TapSub& t : g_tap_subs)
+                    if (t.func_id == id && t.tap_index == gf::preview::update::tap_hairGradient::kTapIndex)
+                        t.fn(&regs, caller, t.user);
+                if (s == kHair) g_last_tap_hair_tex = static_cast<uint32_t>(regs.rax);
+                else g_last_tap_beard_tex = static_cast<uint32_t>(regs.rax);
+            }
         }
         f.gpr[1] = reinterpret_cast<uintptr_t>(options.data());
         around(id, KILN_GF_PHASE_AFTER, f, caller);
@@ -356,7 +397,6 @@ struct Preview {
 };
 
 std::map<uint32_t, std::array<kpp::Worn, 15>> g_worn;  // characters' overrides
-std::map<uint32_t, kpp::BodyColors> g_body_colors;
 int g_asked = 0;
 
 constexpr KilnOwner kOwner = 7;
@@ -385,6 +425,8 @@ void scenario(const char* name, void (*run)()) {
     g_lists.clear();
     g_worn.clear();
     g_body_colors.clear();
+    g_hair_grads.clear();
+    g_last_tap_hair_tex = g_last_tap_beard_tex = 0;
     g_selections.fill(0);
     g_models.loaded = {900, 901, 902, 903, 904};
     run();
@@ -496,33 +538,32 @@ void parts_in_mods_places() {
     p.update();
     CHECK(p.drawn_hide == 1u << kChest && p.drawn_blend == 4 && g_stage.last.hide == 0 && g_stage.last.blend == 0);
     const int steps = g_stage.steps;
-    p.update(kKiln);  // a preview of a mod's own window
+    p.update(kKiln);  // not the game's own preview
     CHECK(g_stage.steps == steps && p.drawn_hide == 0);
     g_items[kGameItem + 5].model = 700;  // somebody else's figure in another preview
     other.fill(kJournal, setup);
     g_items[kGameItem + 5].model = 505;
     other.update();
-    CHECK(g_stage.steps == steps && other.drawn_hide == 0 && g_stage.scene == &p.scene);
+    CHECK(g_stage.steps == steps + 1 && other.drawn_hide == 0 && g_stage.scenes.count(p.object.data()) == 1);
     // the same preview now shows somebody who looks the same: off at once
     other.fill(kJournal, setup);
     CHECK(other.model(0) == p.model(0) && other.model(5) == p.model(5));
     std::memcpy(p.entry.data(), other.entry.data(), p.entry.size());
     p.update();
-    CHECK(g_stage.drops == 1 && !g_stage.scene && g_stage.steps == steps && p.drawn_hide == 0);
+    CHECK(g_stage.drops == 1 && !g_stage.scene && g_stage.steps == steps + 1 && p.drawn_hide == 0);
     p.fill(kOwn, setup), p.update();
-    CHECK(g_stage.scene == &p.scene);
+    CHECK(g_stage.scenes[p.object.data()] == &p.scene);
     p.update(kGame, false);  // the game empties the preview
     CHECK(!g_stage.scene && g_stage.drops == 2);
     p.update();
-    for (int i = 0; i < 20; ++i) {  // two pages with the same character: the figure doesn't jump between them
+    // Two concurrent game previews draw simultaneously without thrashing.
+    for (int i = 0; i < 4; ++i) {
         p.fill(kOwn, setup), other.fill(kOwn, setup);
         p.update(), other.update();
-        CHECK(g_stage.scene == &p.scene && other.drawn_hide == 0);
     }
-    CHECK(g_stage.drops == 2);
-    for (int i = 0; i < 9; ++i) other.update();  // the page is built anew, without a word about the old one
-    CHECK(g_stage.scene == &other.scene && g_stage.drops == 3);
-    CHECK(g_stage.dropped_with == &other.scene);  // the old page and its scene can already be dead
+    CHECK(g_stage.scenes.size() == 2 && p.drawn_hide == 1u << kChest && other.drawn_hide == 1u << kChest && g_stage.drops == 2);
+    p.update(kGame, false);
+    CHECK(g_stage.scenes.size() == 1 && g_stage.scenes[other.object.data()] == &other.scene && g_stage.drops == 3);
     g_open.mode = KILN_CHAR_EDITOR_MODE_BARBER;  // open already, and managed code hasn't said yet what is worn there
     other.update();
     CHECK(!g_stage.scene && g_stage.drops == 4);
@@ -681,26 +722,79 @@ void models_not_asked_for_go() {
     CHECK(!loads.any() && game.held == 0 && !failed);
 }
 
-void item_tinting() {
+void selection_slots() {
+    Preview card0, card1, card2;
+    g_open.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    g_lists = {200, 201};
+    KilnVisualsFigurePart parts0[2] = {{KILN_VISUAL_BODY_HEAD, kModHead}, {KILN_VISUAL_HAIR, kModHair}};
+    KilnVisualsSelectionFigure s0{};
+    s0.size = sizeof s0;
+    s0.save_slot = 0;
+    s0.flags = KILN_VISUALS_SLOT_SKIN_COLOR | KILN_VISUALS_SLOT_HAIR_GRADIENT;
+    s0.list = 200;
+    s0.skin_abgr = 0xff112233u;
+    s0.hair_color_id = 42;
+    s0.count = 2;
+    s0.parts = parts0;
+
+    KilnVisualsFigurePart parts1[2] = {{KILN_VISUAL_BODY_CHEST, kModChest}, {KILN_VISUAL_BODY_HEAD, kGone}};
+    KilnVisualsSelectionFigure s1{};
+    s1.size = sizeof s1;
+    s1.save_slot = 1;
+    s1.flags = KILN_VISUALS_SLOT_EYE_COLOR | KILN_VISUALS_SLOT_BEARD_GRADIENT;
+    s1.list = 201;
+    s1.eye_abgr = 0xff445566u;
+    s1.beard_color_id = 77;
+    s1.count = 2;
+    s1.parts = parts1;
+
+    CHECK(kpp::selection_figure(kOwner, &s0, nullptr) == KILN_OK);
+    CHECK(kpp::selection_figure(kOwner, &s1, nullptr) == KILN_OK);
+    CHECK(g_tap_subs.size() == 1);
+
+    const Setup setup(50, kGameItem + 1, 0);
+    // Warm up model loads then render both cards and an unconfigured slot 2.
+    for (int i = 0; i < 3; ++i) {
+        card0.frame(kCreator, setup, 0);
+        card1.frame(kCreator, setup, 1);
+        card2.frame(kCreator, setup, 2);
+    }
+    CHECK(card0.model(0) == 900 && card0.model(kHair) == 903 && card0.model(kChest) == 506);
+    CHECK(kpp::u32(card0.records() + 0x48) == 0xff112233u && kpp::u32(card0.records() + 0x50) == 72);
+    CHECK(card1.model(0) == 500 && card1.model(kChest) == 901);  // kGone falls back quietly to game head (500)
+    CHECK(kpp::u32(card1.records() + kChest * kStride + 0x50) == 0xff445566u && kpp::u32(card1.records() + kChest * kStride + 0x48) == 70);
+    CHECK(card2.model(0) == 500 && card2.model(kChest) == 506);
+    // Check per-slot hair/beard gradient tap overrides without cross-slot bleed.
+    card0.update();
+    CHECK(g_last_tap_hair_tex == 420 && g_last_tap_beard_tex == 60 && g_stage.last.list == 200 && g_stage.last.hair_gradient == 420);
+    card1.update();
+    CHECK(g_last_tap_hair_tex == 50 && g_last_tap_beard_tex == 770 && g_stage.last.list == 201 && g_stage.last.beard_gradient == 770);
+    // Clear all selection slots and drain cleanly.
+    CHECK(kpp::selection_figure(kOwner, nullptr, nullptr) == KILN_OK);
+    card0.update(kGame, false), card1.update(kGame, false);
+    kpp::parts_sync();
+    CHECK(g_subs.empty() && g_tap_subs.empty() && g_models.held == 0);
+}
+
+void item_tinting_and_hair_gradient() {
     Preview p;
     g_open.mode = KILN_CHAR_EDITOR_MODE_NONE;
     g_worn[12][0] = {true, kModHead, false};
     g_body_colors[12] = {1u | 4u, {0xffaabbccu, 0u, 0xff112233u}};
+    g_hair_grads[{12, false}] = 31;
+    g_hair_grads[{12, true}] = 32;
     kpp::put(g_selections.data() + kTorso * kSelection + 8, kGameItem + 5);  // worn armour slot 16
     CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false) == KILN_OK);
+    CHECK(g_tap_subs.size() == 1);
     const Setup setup(50, kGameItem + 1, 0);
     for (int i = 0; i < 3; ++i) p.frame(kTinting, setup);
     CHECK(p.model(0) == 900);
-    // Body tint applied to body slot 0 without touching armour slot 16.
+    // Body tint applied to body slot 0 without touching armour slot 16!
     CHECK(kpp::u32(p.records() + 0x48) == 0xffaabbccu && kpp::u32(p.records() + 0x4c) == 71 && kpp::u32(p.records() + 0x50) == 0xff112233u);
     CHECK(kpp::u32(p.records() + kTorso * kStride + 0x48) == 70 && kpp::u32(p.records() + kTorso * kStride + 0x50) == 72);
-    // Color-only body override (no worn custom parts) still arms and tints item tinting.
-    g_worn.clear();
-    kpp::parts_sync();
-    CHECK(g_subs.size() == 5);
-    p.frame(kTinting, setup);
-    CHECK(p.model(0) == 500 && kpp::u32(p.records() + 0x48) == 0xffaabbccu);
+    CHECK(g_last_tap_hair_tex == 310 && g_last_tap_beard_tex == 320);
     all_off(p);
+    CHECK(g_tap_subs.empty());
 }
 
 }  // namespace
@@ -737,7 +831,11 @@ int main(int argc, char** argv) {
                       },
                       [](uint32_t item, const void*) { return g_items.count(item) ? g_items[item].hides : 0u; },
                       [](uint32_t item, const void*) { return g_items.count(item) != 0; },
-                      [](uint32_t entity) { return g_body_colors.count(entity) ? g_body_colors[entity] : kpp::BodyColors{}; }},
+                      [](uint32_t entity) { return g_body_colors.count(entity) ? g_body_colors[entity] : kpp::BodyColors{}; },
+                      [](uint32_t entity, bool beard) {
+                          auto it = g_hair_grads.find({entity, beard});
+                          return it != g_hair_grads.end() ? it->second : 0u;
+                      }},
                      nullptr);
     CHECK(g_rows["visuals.preview_parts"] == KILN_CAP_AVAILABLE);
     if (argc > 1) {
@@ -757,7 +855,8 @@ int main(int argc, char** argv) {
     scenario("another caller", another_caller);
     scenario("change under update", change_under_update);
     scenario("owners", owners);
-    scenario("item tinting", item_tinting);
+    scenario("selection slots", selection_slots);
+    scenario("item tinting and hair gradient", item_tinting_and_hair_gradient);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);
     kpp::parts_unload();

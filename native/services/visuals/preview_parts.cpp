@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 // gate: binder visuals (the figure in the game's own character preview: before and after preview.appearancePrefix, which
-// fills its models, and before and after preview.update, which draws them; client drawing only)
-// kiln.visuals preview parts (KilnVisualsFigureApi.figure; docs/re/building.md 3.2.5). Managed code says which figure is up
-// and what it wears; here it is put on:
+// fills its models, before and after preview.update, which draws them, and optional modify tap preview.update.hairGradient;
+// client drawing only)
+// kiln.visuals preview parts (KilnVisualsFigureApi.figure / selection_figure; docs/re/building.md 3.2.5). Managed code says
+// which figure or main-menu character-selection slots are up and what they wear; here it is put on:
 //  - The game's 15 body slots: the call that fills the figure's records gets a registry with a copy of the character's
 //    preset in it, the mod's items in place of the game's (preview_parts_core.h). A part whose model is not loaded yet keeps
 //    the game's own; the models are asked for and held in the preview's update.
-//  - Parts in mods' places and hidden regions: after the preview's update, by the rules of the world, on the preview's own
-//    scene and pose (body_places.cpp, preview_step). A part bound to bones of a mod's own is not drawn: those bones have
-//    their pose in the world.
+//  - Body tints on item tinting and main-menu selection slots, and hair/beard gradient overrides in all covered previews
+//    via preview.update.hairGradient (runs before strand_figure's observer).
+//  - Parts in mods' places and hidden regions: after the preview's update, by the rules of the world, on each preview's own
+//    scene and pose (body_places.cpp, preview_step), isolated per preview pointer so concurrent previews (e.g. inventory
+//    and local Ui.CreateCharacterPreview, or main-menu selection cards) never collide.
 // Only the figure that is meant is touched: its records carry the mark of preview_subject.cpp, and are the ones Kiln filled.
-// The links are in only while the figure wears something, and until what was on it is off again.
+// The links are in only while at least one figure wears something, and until what was on it is off again.
 #include "preview_parts.h"
 
 #include <algorithm>
@@ -19,9 +22,11 @@
 #include <cstddef>
 #include <cstring>
 #include <iterator>
+#include <map>
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "../owner_retire.h"
 #include "body_places.h"
@@ -45,9 +50,14 @@ constexpr uint32_t kSlots = kpl::kSlots;
 // kiln-game-value: not a game value: room for a copy of the update's options; updates with older records of the figure before
 // it counts as gone (they are filled a step before they are drawn)
 constexpr uint32_t kMaxOptions = 0x1000, kMaxMisses = 3;
-// kiln-game-value: not a game value: updates of any preview without one of the figure's before another preview shows it
+// kiln-game-value: not a game value: updates of any preview without one of the figure's before stale entries drop on disarm
 constexpr uint64_t kQuiet = 8;
 constexpr uint32_t kMaxSetup = 64;
+// kiln-game-value: not a game value: Gate visits higher priorities first in taps (runs before strand_figure's -100 observer)
+constexpr int32_t kGradTapPriority = 50;
+constexpr uint32_t kValidSlotFlags =
+    KILN_VISUALS_SLOT_SKIN_COLOR | KILN_VISUALS_SLOT_EYEBROW_COLOR | KILN_VISUALS_SLOT_EYE_COLOR |
+    KILN_VISUALS_SLOT_HAIR_GRADIENT | KILN_VISUALS_SLOT_BEARD_GRADIENT | KILN_VISUALS_SLOT_BASE_PRESET;
 
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
@@ -62,6 +72,12 @@ struct At {
 uintptr_t g_game_from = 0, g_game_to = 0;
 std::atomic<bool> g_can{false};
 
+struct SubjectKey {
+    kpw::Kind kind = kpw::Kind::None;
+    uint16_t slot = 0;
+    auto operator<=>(const SubjectKey&) const = default;
+};
+
 struct Figure {
     uint32_t kind = KILN_VISUALS_FIGURE_NONE, entity = 0, list = 0, save_slot = 0;
     uint64_t sequence = 0;
@@ -69,48 +85,80 @@ struct Figure {
     Outfit outfit{};
     bool operator==(const Figure&) const = default;
 };
-std::mutex g_mu;  // everything down to g_arm_mu; never held over the game
+
+struct SelectionSlot {
+    KilnOwner owner = 0;
+    uint32_t flags = 0;
+    uint32_t list = 0;
+    uint64_t sequence = 0;
+    uint64_t revision = 0;
+    uint32_t preset_id = 0;
+    uint32_t colors[3]{};        // skin, eyebrow, eye (0xAABBGGRR)
+    uint32_t hair_color_id = 0;  // ColorPresetId
+    uint32_t beard_color_id = 0;
+    Outfit outfit{};
+    bool has_outfit() const {
+        for (const Worn& w : outfit)
+            if (w.set) return true;
+        return false;
+    }
+    bool active() const { return flags != 0 || list != 0 || has_outfit(); }
+    bool same_content(const SelectionSlot& o) const {
+        return owner == o.owner && flags == o.flags && list == o.list && sequence == o.sequence &&
+               preset_id == o.preset_id && std::memcmp(colors, o.colors, sizeof colors) == 0 &&
+               hair_color_id == o.hair_color_id && beard_color_id == o.beard_color_id &&
+               std::equal(std::begin(outfit), std::end(outfit), std::begin(o.outfit));
+    }
+};
+
+std::mutex g_mu;  // everything down to g_arm_mu; never held over the game or g_knows calls
 KilnOwner g_figure_owner = 0;
 Figure g_figure;
-// An Update can straddle a change of character or look even while the shared shape link stays in.
-std::atomic<uint64_t> g_revision{0};
-struct Filled {  // by the last call for the figure
+uint64_t g_next_rev = 0;
+uint64_t g_figure_rev = 0;
+std::map<uint16_t, SelectionSlot>& g_selection = *new std::map<uint16_t, SelectionSlot>();
+
+struct Filled {  // by the last call for one SubjectKey
     bool there = false;
     uint8_t models[kSlots][16]{};
     uint32_t worn_hide = 0;
     std::shared_ptr<const kpl::PreviewItems> items;
-} g_filled;
-kpl::PreviewMasks g_masks;  // of the last update
+};
+std::map<SubjectKey, Filled>& g_filled = *new std::map<SubjectKey, Filled>();
 
 std::mutex g_loads_mu;  // taken before body_places' lock
 Loads& g_loads = *new Loads();
-// The preview that shows the figure (the thread the game updates it on).
+// Each live preview that shows a Kiln figure (isolated per preview pointer for concurrent previews).
 struct Shown {
-    const uint8_t* preview = nullptr;
+    SubjectKey key{};
     uint64_t revision = 0;
     uint32_t misses = 0;
     uint64_t seen = 0;  // the update it was last seen in
     bool dropping = false;
+    kpl::PreviewMasks masks{};
 };
 std::mutex g_shown_mu;
 uint64_t g_updates = 0;  // of the game's previews, while the link is in
-Shown g_shown;
+std::map<const uint8_t*, Shown>& g_shown = *new std::map<const uint8_t*, Shown>();
 
 std::mutex g_arm_mu;
 gf::Subscription& g_prefix_before = *new gf::Subscription();
 gf::Subscription& g_prefix_after = *new gf::Subscription();
 gf::Subscription& g_update_before = *new gf::Subscription();
 gf::Subscription& g_update_after = *new gf::Subscription();
+gf::Subscription& g_grad_tap = *new gf::Subscription();
 std::atomic<bool> g_on{false};
-std::atomic<bool> g_fault_cleanup{false}, g_update_lost{false};
+std::atomic<bool> g_fault_cleanup{false}, g_update_lost{false}, g_grad_tap_faulted{false};
 bool g_said = false;
 
 struct Call {
     bool active = false;
+    SubjectKey key{};
     uint64_t revision = 0;
     uint32_t list = 0;
     uint32_t color_mask = 0;
     uint32_t colors[3]{};
+    uint32_t override_preset = 0;
     Outfit outfit{};
     uint32_t setup_beard_was = 0, setup_hair_was = 0;
     alignas(16) uint8_t setup[kMaxSetup]{};
@@ -121,8 +169,12 @@ struct Call {
 thread_local Call t_call;
 struct Drawing {
     const uint8_t* preview = nullptr;
+    SubjectKey key{};
     uint64_t revision = 0;
     uint32_t hide = 0, blend = 0;  // as the game asked for them
+    const uint8_t* grad_preview = nullptr;
+    uint32_t grad_hair_tex = 0, grad_beard_tex = 0;
+    uint32_t grad_hair_id = 0, grad_beard_id = 0;
     alignas(16) uint8_t options[kMaxOptions];
 };
 thread_local Drawing t_draw;
@@ -147,6 +199,7 @@ void update_disabled(KilnHandle) {
     g_update_lost.store(true);
     faulted();
 }
+void grad_tap_disabled(KilnHandle) { g_grad_tap_faulted.store(true, std::memory_order_release); }
 
 bool copy(uintptr_t at, void* out, size_t bytes) { return kvis::seh::copy_in(at, out, bytes); }
 template <class T>
@@ -161,43 +214,87 @@ bool of(const Figure& f, const KilnCharEditorState& now) {
     return now.mode == KILN_CHAR_EDITOR_MODE_BARBER ? f.save_slot == KILN_VISUALS_FIGURE_BARBER : f.save_slot == now.slot;
 }
 
+// Caller holds g_mu.
+bool subject_matches_revision_locked(const SubjectKey& key, uint64_t rev) {
+    if (key.kind == kpw::Kind::Selection) {
+        const auto it = g_selection.find(key.slot);
+        return it != g_selection.end() && it->second.revision == rev;
+    }
+    return g_figure.kind != KILN_VISUALS_FIGURE_NONE && g_figure_rev == rev;
+}
+
 // ---- the figure's records ----
 void on_prefix(Prefix& ev) {
     t_call.active = false;
-    if (!g_on.load(std::memory_order_acquire) || !ev.out || !ev.characterSetup || !ev.selections || !ev.presetRegistry || !ev.itemRegistry) return;
-    Figure f;
+    if (!g_on.load(std::memory_order_acquire) || !ev.out || !ev.characterSetup || !ev.selections || !ev.presetRegistry || !ev.itemRegistry)
+        return;
+    KilnCharEditorState state{};
+    kpw::Subject sub{};
+    if (!kpw::produced(ev.caller(), ev.out, &sub, &state)) return;
+
     Call& c = t_call;
-    {
-        std::lock_guard lock(g_mu);
-        f = g_figure;
-        c.revision = g_revision.load();
-    }
-    KilnCharEditorState state;
-    bool tinting = false;
-    if (f.kind == KILN_VISUALS_FIGURE_NONE || !kpw::produced(ev.caller(), ev.out, &state, &tinting) || !of(f, state)) return;
-    if (!copy(reinterpret_cast<uintptr_t>(ev.characterSetup), c.setup, g_l.setup_bytes)) return;
-    const uint32_t hair = u32(c.setup + g_l.setup_hair), beard = u32(c.setup + g_l.setup_beard);
+    c.key = {sub.kind, sub.slot};
     c.color_mask = 0;
     std::memset(c.colors, 0, sizeof c.colors);
+    c.override_preset = 0;
     for (Worn& w : c.outfit) w = {};
-    if (f.rows) {
-        std::memcpy(c.outfit, f.outfit, sizeof c.outfit);
-    } else if (f.entity) {
-        (void)g_knows.worn(f.entity, c.outfit);
-        if (tinting && f.kind == KILN_VISUALS_FIGURE_OWN && g_knows.body_colors) {
-            const BodyColors bc = g_knows.body_colors(f.entity);
+
+    bool use_entity = false;
+    uint32_t entity = 0;
+    if (sub.kind == kpw::Kind::Selection) {
+        std::lock_guard lock(g_mu);
+        const auto it = g_selection.find(sub.slot);
+        if (it == g_selection.end()) return;
+        const SelectionSlot& s = it->second;
+        c.revision = s.revision;
+        c.list = s.list;
+        c.color_mask = s.flags & (KILN_VISUALS_SLOT_SKIN_COLOR | KILN_VISUALS_SLOT_EYEBROW_COLOR | KILN_VISUALS_SLOT_EYE_COLOR);
+        std::memcpy(c.colors, s.colors, sizeof c.colors);
+        c.override_preset = (s.flags & KILN_VISUALS_SLOT_BASE_PRESET) ? s.preset_id : 0u;
+        std::memcpy(c.outfit, s.outfit, sizeof c.outfit);
+    } else {
+        Figure f;
+        {
+            std::lock_guard lock(g_mu);
+            f = g_figure;
+            c.revision = g_figure_rev;
+        }
+        if (f.kind == KILN_VISUALS_FIGURE_NONE || !of(f, state)) return;
+        c.list = f.list;
+        if (f.rows) {
+            std::memcpy(c.outfit, f.outfit, sizeof c.outfit);
+        } else if (f.entity) {
+            use_entity = true;
+            entity = f.entity;
+        }
+    }
+
+    if (use_entity) {
+        (void)g_knows.worn(entity, c.outfit);
+        if (sub.kind == kpw::Kind::Own && sub.tinting && g_knows.body_colors) {
+            const BodyColors bc = g_knows.body_colors(entity);
             c.color_mask = bc.mask & 7u;
             std::memcpy(c.colors, bc.color, sizeof c.colors);
         }
     }
+    if (!copy(reinterpret_cast<uintptr_t>(ev.characterSetup), c.setup, g_l.setup_bytes)) return;
     for (Worn& w : c.outfit)
         if (w.set && w.item && !g_knows.there(w.item, ev.itemRegistry)) w = {};  // the game's part, as in the world
-    c.preset = u32(c.setup + g_l.setup_preset);
-    c.list = f.list;
+
+    const uint32_t orig_preset = u32(c.setup + g_l.setup_preset);
+    c.preset = orig_preset;
     c.registry = ev.presetRegistry;
-    if (!c.table.fill(g_l, c.registry, c.preset, &copy)) return;
-    c.setup_hair_was = hair;
-    c.setup_beard_was = beard;
+    bool filled_table = false;
+    if (c.override_preset && c.override_preset != orig_preset) {
+        if (c.table.fill(g_l, c.registry, c.override_preset, &copy)) {
+            c.preset = c.override_preset;
+            put(c.setup + g_l.setup_preset, c.preset);
+            filled_table = true;
+        }
+    }
+    if (!filled_table && !c.table.fill(g_l, c.registry, c.preset, &copy)) return;
+    c.setup_hair_was = u32(c.setup + g_l.setup_hair);
+    c.setup_beard_was = u32(c.setup + g_l.setup_beard);
     for (uint32_t s = 0; s < kBodySlots; ++s) c.table.wear(g_l, c.setup, s, c.outfit[s]);
     ev.presetRegistry = c.table.registry;
     ev.characterSetup = c.setup;
@@ -215,10 +312,16 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     const auto out = reinterpret_cast<uintptr_t>(ev.out);
     if (bytes > sizeof records || !copy(out, records, bytes)) return;
 
+    const auto still_current = [&]() -> bool {
+        if (!g_on.load(std::memory_order_acquire)) return false;
+        std::lock_guard lock(g_mu);
+        return subject_matches_revision_locked(c.key, c.revision);
+    };
+
     uint32_t held = 0;
     {
         std::lock_guard lock(g_loads_mu);
-        if (!g_on.load() || c.revision != g_revision.load()) return;
+        if (!still_current()) return;
         for (uint32_t s = 0; s < kBodySlots; ++s) {
             if (s == g_l.eyebrow || !c.outfit[s].set || !c.outfit[s].item) continue;
             const Guid model = guid_of(records, g_l, s);
@@ -262,7 +365,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
             bool loaded = false;
             {
                 std::lock_guard lock(g_loads_mu);
-                if (!g_on.load() || c.revision != g_revision.load()) return;
+                if (!still_current()) return;
                 loaded = g_loads.want(Guid::of(model));
             }
             if (loaded) {
@@ -273,7 +376,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
             }
         }
     }
-    // Body tints on item tinting (which does not call ResolveEquipmentVisuals). Armour records (15..23) stay untouched.
+    // Body tints for main-menu selection slots and item tinting (where ResolveEquipmentVisuals never runs).
     if (c.color_mask) {
         for (uint32_t s = 0; s < kBodySlots; ++s) {
             if (guid_of(records, g_l, s).zero()) continue;
@@ -285,13 +388,15 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
         }
     }
     if (dirty && !kvis::seh::copy_out(out, records, bytes)) return;
+
     auto items = kpl::preview_items(ev.itemRegistry, c.list, blend);
     std::lock_guard lock(g_mu);
-    if (!g_on.load() || c.revision != g_revision.load()) return;
-    g_filled.there = true;
-    g_filled.worn_hide = hide;
-    g_filled.items = std::move(items);
-    for (uint32_t s = 0; s < kSlots; ++s) guid_of(records, g_l, s).put(g_filled.models[s]);
+    if (!g_on.load() || !subject_matches_revision_locked(c.key, c.revision)) return;
+    Filled& fl = g_filled[c.key];
+    fl.there = true;
+    fl.worn_hide = hide;
+    fl.items = std::move(items);
+    for (uint32_t s = 0; s < kSlots; ++s) guid_of(records, g_l, s).put(fl.models[s]);
 }
 
 // ---- the figure's update ----
@@ -303,22 +408,46 @@ bool same_records(const uint8_t* options, const Filled& filled) {
 }
 
 // Only borrow a scene from the current Update. Even the last page's RenderScene may already be gone.
-bool take_off(const void* scene, bool replacing = false) {
-    std::lock_guard loads(g_loads_mu);
-    if (!kpl::preview_drop(scene, g_loads, replacing)) {
-        g_shown.dropping = true;
-        return false;
+// Caller holds g_shown_mu.
+bool take_off_locked(const uint8_t* preview, const void* scene, bool replacing = false) {
+    if (!preview) {
+        std::lock_guard loads(g_loads_mu);
+        return kpl::preview_drop(nullptr, scene, g_loads, replacing);
     }
-    g_shown = {};
-    std::lock_guard lock(g_mu);
-    g_masks = {};
+    const auto it = g_shown.find(preview);
+    const bool drop_shared_loads = g_shown.size() <= 1;
+    if (drop_shared_loads) {
+        std::lock_guard loads(g_loads_mu);
+        if (!kpl::preview_drop(preview, scene, g_loads, replacing)) {
+            if (it != g_shown.end()) it->second.dropping = true;
+            return false;
+        }
+    } else {
+        Loads unused;
+        if (!kpl::preview_drop(preview, scene, unused, replacing)) {
+            if (it != g_shown.end()) it->second.dropping = true;
+            return false;
+        }
+    }
+    if (it != g_shown.end()) g_shown.erase(it);
     return true;
+}
+
+void on_hair_gradient_modify(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
+    if (!t_draw.grad_preview || ev.context != t_draw.grad_preview || g_grad_tap_faulted.load(std::memory_order_relaxed)) return;
+    if (ev.slot == g_l.hair && t_draw.grad_hair_tex) ev.texture = t_draw.grad_hair_tex;
+    else if (ev.slot == g_l.beard && t_draw.grad_beard_tex) ev.texture = t_draw.grad_beard_tex;
 }
 
 void on_update(Update& ev) {
     Drawing& d = t_draw;
     d.preview = nullptr;
-    // Kiln's own previews (UiCharacterPreview) go through the same function with characters of their own
+    d.grad_preview = nullptr;
+    d.grad_hair_tex = 0;
+    d.grad_beard_tex = 0;
+    d.grad_hair_id = 0;
+    d.grad_beard_id = 0;
+    // Kiln's own previews (UiCharacterPreview) go through the same function with characters of their own.
     if (!ev.preview || !ev.options || ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
     const auto options = reinterpret_cast<uintptr_t>(ev.options);
     const auto* preview = static_cast<const uint8_t*>(ev.preview);
@@ -326,58 +455,110 @@ void on_update(Update& ev) {
     if (!read(options + g_at.valid, &valid)) return;
     const void* scene = nullptr;
     (void)read(reinterpret_cast<uintptr_t>(preview) + g_at.scene, &scene);
+
     std::lock_guard shown(g_shown_mu);
-    if (g_shown.dropping && !take_off(scene)) return;
-    bool mine = g_shown.preview == preview;
+    auto it = g_shown.find(preview);
+    bool mine = it != g_shown.end();
+    if (mine && it->second.dropping) {
+        if (!take_off_locked(preview, scene)) return;
+        it = g_shown.end();
+        mine = false;
+    }
     ++g_updates;
     const bool on = g_on.load(std::memory_order_acquire);
     if (!valid || !on) {  // the game empties the preview, or nothing is worn any more
-        if (mine || (!on && g_shown.preview && g_updates - g_shown.seen >= kQuiet)) take_off(scene);
-        else if (!g_shown.preview && !on) {
-            std::unique_lock loads(g_loads_mu);
-            const bool any = g_loads.any();
-            loads.unlock();
-            if (any) take_off(scene);
+        if (mine) take_off_locked(preview, scene);
+        if (!on) {
+            std::vector<const uint8_t*> stale;
+            for (const auto& [pv, entry] : g_shown)
+                if (g_updates - entry.seen >= kQuiet) stale.push_back(pv);
+            for (const uint8_t* pv : stale) take_off_locked(pv, scene);
+            if (g_shown.empty()) {
+                std::unique_lock loads(g_loads_mu);
+                const bool any = g_loads.any();
+                loads.unlock();
+                if (any) take_off_locked(nullptr, scene);
+            }
         }
         return;
     }
     if (!copy(options, d.options, g_at.valid + 1)) return;
     d.hide = u32(d.options + g_at.hide);
     d.blend = u32(d.options + g_at.blend);
-    KilnCharEditorState state;
+    KilnCharEditorState state{};
+    kpw::Subject sub{};
     bool fault = false;
-    const bool subject = kpw::shows(d.options, &state, &fault);
-    kpl::PreviewMasks masks;
-    bool same = false, meant = false;
-    {
-        std::lock_guard lock(g_mu);
-        d.revision = g_revision.load();
-        meant = subject && of(g_figure, state);
-        same = meant && same_records(d.options, g_filled);
-        masks = g_masks;
-    }
-    if (!meant) {  // somebody else's figure, also one that looks the same
-        if (mine) take_off(scene);
+    const bool subject = kpw::shows(d.options, &sub, &state, &fault);
+    if (fault) {
+        fail("reading the preview subject marker faulted");
         return;
     }
-    if (mine && g_shown.revision != d.revision) {
-        if (!take_off(scene, same)) return;
+
+    const SubjectKey key{sub.kind, sub.slot};
+    bool meant = false, same = false;
+    uint64_t rev = 0;
+    uint32_t hair_id = 0, beard_id = 0;
+    uint32_t own_entity = 0;
+    {
+        std::lock_guard lock(g_mu);
+        if (subject && sub.kind == kpw::Kind::Selection) {
+            if (const auto sit = g_selection.find(sub.slot); sit != g_selection.end()) {
+                meant = true;
+                rev = sit->second.revision;
+                if (sit->second.flags & KILN_VISUALS_SLOT_HAIR_GRADIENT) hair_id = sit->second.hair_color_id;
+                if (sit->second.flags & KILN_VISUALS_SLOT_BEARD_GRADIENT) beard_id = sit->second.beard_color_id;
+            }
+        } else if (subject && g_figure.kind != KILN_VISUALS_FIGURE_NONE && of(g_figure, state)) {
+            meant = true;
+            rev = g_figure_rev;
+            if (sub.kind == kpw::Kind::Own && !g_figure.rows && g_figure.entity) own_entity = g_figure.entity;
+        }
+        if (meant) {
+            const auto fit = g_filled.find(key);
+            same = fit != g_filled.end() && same_records(d.options, fit->second);
+        }
+    }
+    if (!meant) {  // somebody else's figure, also one that looks the same
+        if (mine) take_off_locked(preview, scene);
+        return;
+    }
+
+    if (own_entity && g_knows.hair_gradient) {
+        hair_id = g_knows.hair_gradient(own_entity, false);
+        beard_id = g_knows.hair_gradient(own_entity, true);
+    }
+    if (hair_id || beard_id) {
+        const void* gradients = nullptr;
+        if (read(reinterpret_cast<uintptr_t>(preview) + g_at.gradients, &gradients) && gradients) {
+            d.grad_hair_tex = hair_id ? kpl::preview_gradient(gradients, hair_id) : 0u;
+            d.grad_beard_tex = beard_id ? kpl::preview_gradient(gradients, beard_id) : 0u;
+            if (d.grad_hair_tex || d.grad_beard_tex) d.grad_preview = preview;
+            d.grad_hair_id = hair_id;
+            d.grad_beard_id = beard_id;
+        }
+    }
+
+    d.key = key;
+    d.revision = rev;
+    if (mine && (it->second.revision != rev || it->second.key != key)) {
+        if (!take_off_locked(preview, scene, same)) return;
+        it = g_shown.end();
         mine = false;
     }
     if (!same) {  // the figure's records of a step before
-        if (mine && ++g_shown.misses >= kMaxMisses) take_off(scene);
-        if (g_shown.preview == preview) d.preview = preview;
+        if (mine) {
+            if (++it->second.misses >= kMaxMisses) take_off_locked(preview, scene);
+            else d.preview = preview;
+        }
         return;
     }
     if (!mine) {
-        // Two previews can show the same character: the figure stays in one while that one is updated.
-        if (g_shown.preview && g_updates - g_shown.seen < kQuiet) return;
-        if (g_shown.preview && !take_off(scene, true)) return;
-        g_shown = {preview, d.revision};
-        masks = {};
+        auto [ins, _] = g_shown.emplace(preview, Shown{key, rev, 0, g_updates, false, {}});
+        it = ins;
     }
-    g_shown.misses = 0;
-    g_shown.seen = g_updates;
+    it->second.misses = 0;
+    it->second.seen = g_updates;
+    const kpl::PreviewMasks masks = it->second.masks;
     d.preview = preview;
     if (!(masks.hides | masks.fits)) return;
     put(d.options + g_at.hide, d.hide | masks.hides);
@@ -388,19 +569,37 @@ void on_update(Update& ev) {
 void on_updated(gf::preview::update::AfterEvent& ev) {
     Drawing& d = t_draw;
     const uint8_t* preview = d.preview;
+    const uint32_t hair_id = d.grad_hair_id, beard_id = d.grad_beard_id;
     d.preview = nullptr;
+    d.grad_preview = nullptr;
+    d.grad_hair_tex = 0;
+    d.grad_beard_tex = 0;
+    d.grad_hair_id = 0;
+    d.grad_beard_id = 0;
     if (!preview || ev.cancelled() || ev.unwinding() || !g_on.load(std::memory_order_acquire)) return;
     const auto at = reinterpret_cast<uintptr_t>(preview);
     std::lock_guard shown(g_shown_mu);
-    if (g_shown.preview != preview || g_shown.revision != d.revision || g_shown.dropping) return;
+    const auto sit = g_shown.find(preview);
+    if (sit == g_shown.end() || sit->second.revision != d.revision || sit->second.key != d.key || sit->second.dropping) return;
     kpl::PreviewFigure f;
+    f.preview = preview;
     {
         std::lock_guard lock(g_mu);
-        if (!g_on.load() || d.revision != g_revision.load()) return;
-        f.list = g_figure.list;
-        f.sequence = g_figure.sequence;
-        f.worn_hide = g_filled.worn_hide;
-        f.items = g_filled.items;
+        if (!g_on.load() || !subject_matches_revision_locked(d.key, d.revision)) return;
+        if (d.key.kind == kpw::Kind::Selection) {
+            const auto sel = g_selection.find(d.key.slot);
+            if (sel == g_selection.end()) return;
+            f.list = sel->second.list;
+            f.sequence = sel->second.sequence;
+        } else {
+            f.list = g_figure.list;
+            f.sequence = g_figure.sequence;
+        }
+        const auto fit = g_filled.find(d.key);
+        if (fit != g_filled.end()) {
+            f.worn_hide = fit->second.worn_hide;
+            f.items = fit->second.items;
+        }
     }
     const void* gradients = nullptr;
     if (!read(at + g_at.scene, &f.scene) || !read(at + g_at.pose, &f.pose) || !read(at + g_at.gradients, &gradients)) return;
@@ -408,7 +607,7 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         if (!read(at + g_at.handles + size_t{s} * g_at.stride, &f.handles[s]) ||
             !read(at + g_at.models + size_t{s} * g_at.stride, &f.models[s]))
             return;
-    f.hide = g_shown.misses ? kpl::kAllHidden : d.hide;
+    f.hide = sit->second.misses ? kpl::kAllHidden : d.hide;
     f.blend = d.blend;
     for (uint32_t s = 0; s < kBodySlots; ++s) {
         const uint8_t* r = d.options + size_t{s} * g_l.stride;
@@ -416,8 +615,8 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         for (int i = 0; i < 3; ++i) f.colors[i] = u32(r + g_l.color[i]);
         break;
     }
-    f.hair_gradient = kpl::preview_gradient(gradients, u32(d.options + g_at.hair_color));
-    f.beard_gradient = kpl::preview_gradient(gradients, u32(d.options + g_at.beard_color));
+    f.hair_gradient = kpl::preview_gradient(gradients, hair_id ? hair_id : u32(d.options + g_at.hair_color));
+    f.beard_gradient = kpl::preview_gradient(gradients, beard_id ? beard_id : u32(d.options + g_at.beard_color));
     // The game stands the figure in the middle and turns it about its own axis (building.md 3.2.5).
     alignas(16) kpl::Transform where;
     float turn = 0;
@@ -429,43 +628,77 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         std::lock_guard loads(g_loads_mu);
         if (!kpl::preview_step(f, g_loads, &masks)) masks = {};
     }
-    std::lock_guard lock(g_mu);
-    if (d.revision == g_revision.load()) g_masks = masks;
+    if (sit->second.revision == d.revision && sit->second.key == d.key) sit->second.masks = masks;
 }
 
 // ---- in and out ----
-bool wears_something(const Figure& f) {
-    if (f.kind == KILN_VISUALS_FIGURE_NONE) return false;
-    if (kpl::preview_worn(f.list)) return true;
+struct Need {
+    bool active = false;
+    bool hair_grad = false;
+};
+
+Need compute_need() {
+    Figure f;
+    bool has_sel = false, sel_grad = false;
+    {
+        std::lock_guard lock(g_mu);
+        f = g_figure;
+        has_sel = !g_selection.empty();
+        for (const auto& [_, s] : g_selection)
+            if (s.flags & (KILN_VISUALS_SLOT_HAIR_GRADIENT | KILN_VISUALS_SLOT_BEARD_GRADIENT)) sel_grad = true;
+    }
+    Need n{has_sel, sel_grad};
+    if (f.kind == KILN_VISUALS_FIGURE_NONE) return n;
+    if (kpl::preview_worn(f.list)) n.active = true;
     Outfit worn{};
     if (!f.rows && f.entity) (void)g_knows.worn(f.entity, worn);
     const Outfit& all = f.rows ? f.outfit : worn;
     for (const Worn& w : all)
-        if (w.set) return true;
-    if (!f.rows && f.entity && f.kind == KILN_VISUALS_FIGURE_OWN && g_knows.body_colors &&
-        g_knows.body_colors(f.entity).mask != 0)
-        return true;
-    return false;
+        if (w.set) n.active = true;
+    if (!f.rows && f.entity && f.kind == KILN_VISUALS_FIGURE_OWN) {
+        if (g_knows.body_colors && g_knows.body_colors(f.entity).mask != 0) n.active = true;
+        if (g_knows.hair_gradient && (g_knows.hair_gradient(f.entity, false) || g_knows.hair_gradient(f.entity, true))) {
+            n.active = true;
+            n.hair_grad = true;
+        }
+    }
+    return n;
 }
 
 bool anything_left() {
     {
         std::lock_guard shown(g_shown_mu);
-        if (g_shown.preview) return true;
+        if (!g_shown.empty()) return true;
     }
     std::lock_guard loads(g_loads_mu);
     return g_loads.any();
 }
 
 void out_locked() {
-    if (g_on.exchange(false)) ++g_revision;
+    if (g_on.exchange(false)) {
+        std::lock_guard lock(g_mu);
+        g_figure_rev = ++g_next_rev;
+    }
+    g_grad_tap.reset();
     g_prefix_before.reset();
     g_prefix_after.reset();
     (void)kpw::use(kpw::kParts, false, nullptr);
 }
 
+void sync_grad_tap_locked(bool want_grad) {
+    if (want_grad && !g_grad_tap_faulted.load(std::memory_order_acquire) && gf::preview::update::tap_hairGradient::is_resolved()) {
+        if (!g_grad_tap) {
+            g_grad_tap = gf::preview::update::tap_hairGradient::modify<&on_hair_gradient_modify>(
+                g_owner, kGradTapPriority, 0, "visuals/PartsHairGradient", &grad_tap_disabled);
+            if (!g_grad_tap) g_grad_tap_faulted.store(true, std::memory_order_release);
+        }
+    } else {
+        g_grad_tap.reset();
+    }
+}
+
 // g_arm_mu held. False: a link could not be made.
-bool in_locked() {
+bool in_locked(bool want_grad) {
     if (!g_update_after) {
         g_update_after = gf::preview::update::after<&on_updated>(g_owner, 0, 0, "visuals/PartsUpdated", &update_disabled);
         g_update_before = gf::preview::update::before<&on_update>(g_owner, 0, 0, "visuals/PartsUpdate", &update_disabled);
@@ -476,6 +709,7 @@ bool in_locked() {
         g_prefix_before = gf::preview::appearancePrefix::before<&on_prefix>(g_owner, -100, 0, "visuals/PartsFill", &link_disabled);
     }
     if (kpw::use(kpw::kParts, true, &faulted) == KILN_OK && g_update_after && g_update_before && g_prefix_after && g_prefix_before) {
+        sync_grad_tap_locked(want_grad);
         g_on.store(true, std::memory_order_release);
         return true;
     }
@@ -484,14 +718,13 @@ bool in_locked() {
 }
 
 void sync_locked() {
-    Figure f;
-    {
-        std::lock_guard lock(g_mu);
-        f = g_figure;
-    }
-    if (g_can.load() && wears_something(f)) {
-        if (g_on.load(std::memory_order_acquire)) return;
-        if (in_locked()) {
+    const Need need = compute_need();
+    if (g_can.load() && need.active) {
+        if (g_on.load(std::memory_order_acquire)) {
+            sync_grad_tap_locked(need.hair_grad);
+            return;
+        }
+        if (in_locked(need.hair_grad)) {
             if (!g_said) {
                 g_said = true;
                 say(KILN_LOG_INFO, "visuals: the game's character preview shows mods' body parts here");
@@ -503,7 +736,7 @@ void sync_locked() {
     out_locked();
     {
         std::lock_guard lock(g_mu);
-        g_filled = {};
+        g_filled.clear();
     }
     // The update's links stay until the figure has nothing of Kiln's on it: only there can it be taken off.
     // A fault disables every subscription of the service on that function. Bind only the
@@ -642,11 +875,78 @@ KilnResult KILN_CALL figure(KilnOwner owner, const KilnVisualsFigure* in, uint32
         std::lock_guard lock(g_mu);
         if (!any && g_figure_owner && g_figure_owner != owner) return KILN_OK;
         if (g_figure != f || g_figure_owner != owner) {
-            ++g_revision;
-            g_filled = {};
+            g_figure_rev = ++g_next_rev;
+            std::erase_if(g_filled, [](const auto& kv) { return kv.first.kind != kpw::Kind::Selection; });
         }
         g_figure = f;
         g_figure_owner = any ? owner : 0;
+    }
+    sync_locked();
+    if (left) *left = !g_on.load() && (g_update_before || g_fault_cleanup.load()) ? 1u : 0u;
+    return KILN_OK;
+}
+
+KilnResult KILN_CALL selection_figure(KilnOwner owner, const KilnVisualsSelectionFigure* in, uint32_t* left) {
+    if (left) *left = 0;
+    if (!owner) return KILN_ERR_INVALID_ARGUMENT;
+    if (!in || in->save_slot == KILN_VISUALS_SLOT_CLEAR_ALL) {
+        if (in && in->size < sizeof *in) return KILN_ERR_INVALID_ARGUMENT;
+        std::lock_guard arming(g_arm_mu);
+        {
+            std::lock_guard lock(g_mu);
+            for (auto it = g_selection.begin(); it != g_selection.end();) {
+                if (it->second.owner == owner) {
+                    g_filled.erase({kpw::Kind::Selection, it->first});
+                    it = g_selection.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        sync_locked();
+        if (left) *left = !g_on.load() && (g_update_before || g_fault_cleanup.load()) ? 1u : 0u;
+        return KILN_OK;
+    }
+    if (in->size < sizeof *in || in->save_slot > UINT16_MAX || (in->flags & ~kValidSlotFlags) || (in->count && !in->parts) ||
+        in->count > KILN_VISUAL_SLOT_COUNT || in->reserved != 0)
+        return KILN_ERR_INVALID_ARGUMENT;
+
+    SelectionSlot s;
+    s.owner = owner;
+    s.flags = in->flags;
+    s.list = in->list;
+    s.preset_id = in->preset_id;
+    s.colors[0] = in->skin_abgr;
+    s.colors[1] = in->eyebrow_abgr;
+    s.colors[2] = in->eye_abgr;
+    s.hair_color_id = in->hair_color_id;
+    s.beard_color_id = in->beard_color_id;
+    for (uint32_t i = 0; g_can.load() && i < in->count; ++i) {
+        uint32_t slot = 0;
+        if (!g_knows.slot(in->parts[i].slot, &slot) || slot >= kBodySlots) return KILN_ERR_INVALID_ARGUMENT;
+        s.outfit[slot] = {true, in->parts[i].item_id, true};
+    }
+    const bool any = s.active() || in->count > 0;
+    if (any && !g_can.load()) return KILN_ERR_UNAVAILABLE;
+    const auto slot = static_cast<uint16_t>(in->save_slot);
+    std::lock_guard arming(g_arm_mu);
+    if (any && kiln::retire::gone(owner)) return KILN_ERR_REVOKED;
+    if (s.list) s.sequence = kpl::preview_sequence(s.list);
+    {
+        std::lock_guard lock(g_mu);
+        if (!any) {
+            if (auto it = g_selection.find(slot); it != g_selection.end() && it->second.owner == owner) {
+                g_selection.erase(it);
+                g_filled.erase({kpw::Kind::Selection, slot});
+            }
+        } else {
+            const auto it = g_selection.find(slot);
+            if (it == g_selection.end() || !it->second.same_content(s)) {
+                s.revision = ++g_next_rev;
+                g_selection[slot] = s;
+                g_filled.erase({kpw::Kind::Selection, slot});
+            }
+        }
     }
     sync_locked();
     if (left) *left = !g_on.load() && (g_update_before || g_fault_cleanup.load()) ? 1u : 0u;
@@ -658,6 +958,7 @@ void parts_ready(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps, c
     g_owner = owner;
     g_caps = caps;
     g_knows = knows;
+    g_grad_tap_faulted.store(false, std::memory_order_release);
     if (api->size >= offsetof(KilnApi, side) + sizeof api->side && api->side && api->side() == KILN_SIDE_SERVER)
         return report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_WRONG_SIDE, "client drawing only");
     if (caps && kiln_caps_held(caps, ks(kRow))) return report(KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_POLICY, "held by the client gate");
@@ -685,25 +986,48 @@ void parts_sync() {
 bool parts_items() {
     if (!g_can.load(std::memory_order_acquire)) return false;
     std::lock_guard lock(g_mu);
-    if (g_figure.kind == KILN_VISUALS_FIGURE_NONE || !g_figure.rows) return false;
-    return std::any_of(std::begin(g_figure.outfit), std::end(g_figure.outfit), [](const Worn& w) { return w.set && w.item; });
+    if (g_figure.kind != KILN_VISUALS_FIGURE_NONE && g_figure.rows &&
+        std::any_of(std::begin(g_figure.outfit), std::end(g_figure.outfit), [](const Worn& w) { return w.set && w.item; }))
+        return true;
+    for (const auto& [_, s] : g_selection)
+        if (std::any_of(std::begin(s.outfit), std::end(s.outfit), [](const Worn& w) { return w.set && w.item; })) return true;
+    return false;
 }
 
-PartsMeta parts_meta(const KilnCharEditorState& state) {
+PartsMeta parts_meta(const kpw::Subject& sub, const KilnCharEditorState& state) {
     std::lock_guard lock(g_mu);
+    if (sub.kind == kpw::Kind::Selection) {
+        const auto it = g_selection.find(sub.slot);
+        if (it == g_selection.end()) return {};
+        return {true, it->second.revision, it->second.sequence};
+    }
     if (g_figure.kind == KILN_VISUALS_FIGURE_NONE || !of(g_figure, state)) return {};
-    return {true, g_revision.load(std::memory_order_acquire), g_figure.sequence};
+    return {true, g_figure_rev, g_figure.sequence};
 }
 
 void parts_retire(KilnOwner owner) {
     std::lock_guard arming(g_arm_mu);
+    bool changed = false;
     {
         std::lock_guard lock(g_mu);
-        if (g_figure_owner != owner || !g_figure_owner) return;
-        g_figure = {};
-        g_figure_owner = 0;
+        if (g_figure_owner == owner && g_figure_owner) {
+            g_figure = {};
+            g_figure_owner = 0;
+            g_figure_rev = ++g_next_rev;
+            std::erase_if(g_filled, [](const auto& kv) { return kv.first.kind != kpw::Kind::Selection; });
+            changed = true;
+        }
+        for (auto it = g_selection.begin(); it != g_selection.end();) {
+            if (it->second.owner == owner) {
+                g_filled.erase({kpw::Kind::Selection, it->first});
+                it = g_selection.erase(it);
+                changed = true;
+            } else {
+                ++it;
+            }
+        }
     }
-    sync_locked();
+    if (changed) sync_locked();
 }
 
 void parts_unload() {
@@ -718,11 +1042,11 @@ void parts_unload() {
     std::lock_guard loads(g_loads_mu);
     std::lock_guard lock(g_mu);
     g_loads.forget();
-    g_shown = {};
+    g_shown.clear();
     g_figure = {};
     g_figure_owner = 0;
-    g_filled = {};
-    g_masks = {};
+    g_selection.clear();
+    g_filled.clear();
 }
 
 }  // namespace kpp

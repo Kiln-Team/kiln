@@ -64,6 +64,7 @@ internal static unsafe class CharacterEditorNative
     public const uint DraftHasMore = 1;   // MarkPreset: the barber's Apply is on
 
     public const int MaxOrderEntries = 266;
+    public const int MaxSlots = 32;
     public const uint TabRefGame = 1;
     public const uint TabRefMod = 2;
 
@@ -253,6 +254,19 @@ internal static unsafe class CharacterEditorNative
         public KilnStr Name;
     }
 
+    /// <summary>KilnCharEditorSlot (72 B, since 0.2.0-dev.33.45).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct SlotStruct
+    {
+        public uint Size;
+        public ushort Slot;
+        public byte State;
+        public byte HasGuid;
+        public fixed byte CharacterGuid[16];
+        public fixed byte Setup[SetupBytes];
+        public uint Reserved;
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -279,11 +293,14 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<ulong, TabOrderStruct*, int> SetTabOrder;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> RemoveTabOrder;
         public delegate* unmanaged[Cdecl]<uint, TabOrderEntryStruct*, uint, uint*, int> GetTabOrder;
+        // 0.2.0-dev.33.45: read only through SlotsTable, which checks Header.Size covers it.
+        public delegate* unmanaged[Cdecl]<ulong*, ushort*, SlotStruct*, uint, uint*, int> GetSlots;
     }
 
     internal static readonly int BaseTabSize = (int)Marshal.OffsetOf<TabStruct>(nameof(TabStruct.ModId));
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
     internal static readonly int V2Size = (int)Marshal.OffsetOf<Table>(nameof(Table.SetTabOrder));
+    internal static readonly int TabOrderSize = (int)Marshal.OffsetOf<Table>(nameof(Table.GetSlots));
 
     /// <summary>The table with its v2 members, or null with an older kiln-core.</summary>
     internal static Table* OpenTable
@@ -301,8 +318,18 @@ internal static unsafe class CharacterEditorNative
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(Table) &&
+            return t != null && t->Header.Size >= (uint)TabOrderSize &&
                    t->SetTabOrder != null && t->RemoveTabOrder != null && t->GetTabOrder != null ? t : null;
+        }
+    }
+
+    /// <summary>The table with main-menu character-selection slot discovery (0.2.0-dev.33.45), or null with an older kiln-core.</summary>
+    internal static Table* SlotsTable
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table) && t->GetSlots != null ? t : null;
         }
     }
 

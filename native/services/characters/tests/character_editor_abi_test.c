@@ -15,7 +15,8 @@ _Static_assert(KILN_CHAR_EDITOR_PLACE_NONE == 0 && KILN_CHAR_EDITOR_PLACE_FIRST 
 _Static_assert(KILN_CHAR_EDITOR_TAB_REF_NONE == 0 && KILN_CHAR_EDITOR_TAB_REF_GAME == 1 && KILN_CHAR_EDITOR_TAB_REF_MOD == 2,
                "tab ref kinds");
 _Static_assert(offsetof(KilnCharEditorTab, mod_id) == 72 && sizeof(KilnCharEditorTab) == 176, "additive KilnCharEditorTab");
-_Static_assert(offsetof(KilnCharacterEditorApi, set_tab_order) == 136 && sizeof(KilnCharacterEditorApi) == 160,
+_Static_assert(offsetof(KilnCharacterEditorApi, set_tab_order) == 136 &&
+                   offsetof(KilnCharacterEditorApi, get_slots) == 160 && sizeof(KilnCharacterEditorApi) == 168,
                "additive KilnCharacterEditorApi");
 
 int main(void) {
@@ -41,7 +42,8 @@ int main(void) {
     ev.size = sizeof(ev);
     return (st.size == 184u && state.size == 232u && item.size == 32u && row.size == 88u && ref.size == 64u &&
             ord.size == 48u && ent.size == 168u && tab.size == 176u && prev.size == 80u && ev.size == 256u &&
-            sizeof(KilnCharEditorPresetTile) == 48u && sizeof(KilnCharacterEditorApi) == 160u)
+            sizeof(KilnCharEditorPresetTile) == 48u && sizeof(KilnCharEditorSlot) == 72u &&
+            sizeof(KilnCharacterEditorApi) == 168u)
                ? 0
                : 1;
 }

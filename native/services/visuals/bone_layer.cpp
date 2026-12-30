@@ -1039,7 +1039,7 @@ uint32_t KILN_CALL silhouette_later(uint32_t, double*, float*, float*, float*, u
 
 const KilnBoneLayerApi kTable{{sizeof(KilnBoneLayerApi), KILN_BONE_LAYER_VERSION},
                               &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status, &silhouette_later,
-                              &kps::preview_set};
+                              &kps::preview_set, &kps::preview_slot_set};
 
 bool cst(const char* name, uint32_t* out) {
     int64_t v = -1;

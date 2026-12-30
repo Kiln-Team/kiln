@@ -1099,7 +1099,7 @@ static void eight_characters() {
         f.scene = &g_scene;
         kpl::PreviewMasks masks;
         CHECK(kpl::preview_step(f, loads, &masks));
-        CHECK(kpl::preview_drop(f.scene, loads));
+        CHECK(kpl::preview_drop(f.preview, f.scene, loads));
     };
     step();
     g_before_stage = {};
@@ -1241,8 +1241,8 @@ static void preview_cleanup() {
     CHECK(model_of(kPartA).refs == 1 && model_of(kPartB).refs == 1);
     g_scene_full = false;
     // Device reset between Update and emptying the page. No live scene until the next update.
-    kpl::preview_drop(nullptr, loads);
-    kpl::preview_drop(&g_scene, loads);
+    kpl::preview_drop(f.preview, nullptr, loads);
+    kpl::preview_drop(f.preview, &g_scene, loads);
     CHECK(!loads.any() && !kpl::preview_has());
     CHECK(model_of(kPartA).refs == 0 && model_of(kPartB).refs == 0);
     CHECK(kpl::preview_step(f, loads, &masks));
@@ -1256,7 +1256,7 @@ static void preview_cleanup() {
     f.sequence = kpl::preview_sequence(f.list);
     CHECK(kpl::preview_step(f, loads, &masks));
     CHECK(part_of(kPartB) && model_of(kPartB).refs == 1);
-    kpl::preview_drop(&g_scene, loads);
+    kpl::preview_drop(f.preview, &g_scene, loads);
     CHECK(!part_of(kPartB) && !model_of(kPartB).refs);
     CHECK(!part_of(kPartA) && !model_of(kPartA).refs);
     g_in_program = false;
@@ -1280,7 +1280,7 @@ static void preview_mesh_bounds() {
         CHECK(!loads.want(kPartA));
         CHECK(kpl::preview_step(f, loads, &masks));
         const bool ready = loads.want(kPartA);
-        kpl::preview_drop(&g_scene, loads);
+        kpl::preview_drop(f.preview, &g_scene, loads);
         CHECK(!model_of(kPartA).refs);
         return ready;
     };
@@ -1306,7 +1306,7 @@ static void preview_fault() {
     g_fault_in = "AcquireModel";
     CHECK(!kpl::preview_step(f, loads, &masks));
     g_fault_in = {};
-    kpl::preview_drop(&g_scene, loads);
+    kpl::preview_drop(f.preview, &g_scene, loads);
     g_in_program = false;
     CHECK(kpp::preview_failed);
     CHECK(kpl::places_drawn() && kbr::regions_active());

@@ -164,3 +164,47 @@ public sealed class CharacterLookChangedEvent : KilnEvent
     /// <summary>A short description, never empty: the source and the look.</summary>
     public string DisplayName => $"{Source}: {Look.DisplayName}";
 }
+
+/// <summary>Where the game is about to draw a character outside a world (<see cref="CharacterLookDisplayingEvent.Place"/>).
+/// Since 0.2.0-dev.33.45.</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public enum CharacterDisplayPlace
+{
+    /// <summary>The main menu's character list (selection, management and landing cards). Since 0.2.0-dev.33.45.</summary>
+    CharacterList = 0,
+}
+
+/// <summary>A character is about to be drawn outside a world (for example in the main menu's character list). Client
+/// tick thread. Edit <see cref="Look"/> to change how the character is drawn there; edits are for display only and are
+/// never saved to the character's file or sent to any server. Raised when the list fills or a character's known look
+/// changes, never on every frame. Since 0.2.0-dev.33.45.</summary>
+[Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
+public sealed class CharacterLookDisplayingEvent : KilnEvent
+{
+    private CharacterLook _look;
+
+    internal CharacterLookDisplayingEvent(Guid characterId, CharacterDisplayPlace place, CharacterLook look)
+    {
+        CharacterId = characterId;
+        Place = place;
+        _look = look;
+    }
+
+    /// <summary>The character's unique identifier from its save slot. Since 0.2.0-dev.33.45.</summary>
+    public Guid CharacterId { get; }
+
+    /// <summary>Where the character is being drawn. Since 0.2.0-dev.33.45.</summary>
+    public CharacterDisplayPlace Place { get; }
+
+    /// <summary>The look Kiln is about to draw (the save slot's look with any saved or cached look layer applied).
+    /// Assign a new value to dress the character for display only. Since 0.2.0-dev.33.45.</summary>
+    /// <exception cref="ArgumentNullException">Set to null.</exception>
+    public CharacterLook Look
+    {
+        get => _look;
+        set => _look = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>A short description, never empty: the place and the look. Since 0.2.0-dev.33.45.</summary>
+    public string DisplayName => $"{Place}: {Look.DisplayName}";
+}

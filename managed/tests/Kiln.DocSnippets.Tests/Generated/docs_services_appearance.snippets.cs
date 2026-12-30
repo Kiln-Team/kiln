@@ -66,7 +66,7 @@ namespace DocSnippets.docs_services_appearance_4
     {
         public async Task Run()
         {
-#line 132 "docs/kiln/services/appearance.md"
+#line 139 "docs/kiln/services/appearance.md"
 CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
 var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
 CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
@@ -87,7 +87,7 @@ namespace DocSnippets.docs_services_appearance_5
     {
         public async Task Run()
         {
-#line 194 "docs/kiln/services/appearance.md"
+#line 203 "docs/kiln/services/appearance.md"
 // a dwarf
 CharacterBody.Set(player.Entity, BodyShape.Uniform(0.8f) with { Proportions = new()
 {
@@ -117,7 +117,7 @@ namespace DocSnippets.docs_services_appearance_6
     {
         public async Task Run()
         {
-#line 264 "docs/kiln/services/appearance.md"
+#line 273 "docs/kiln/services/appearance.md"
 var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
 var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
 {
@@ -140,7 +140,7 @@ namespace DocSnippets.docs_services_appearance_7
     {
         public async Task Run()
         {
-#line 350 "docs/kiln/services/appearance.md"
+#line 359 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent

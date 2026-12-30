@@ -289,15 +289,17 @@ if (Visuals.Available && Visuals.BodyAvailable)
   `hideMask` and `blendShapeMask` recomputation loop, so wearing a chestpiece, helmet, gloves or boots hides underlying
   custom body parts just as it hides vanilla body parts, and a custom body part's own `Hides` / `Fits` flags participate
   in mask computation as well.
-- **Previews**: the equipment screen's paper doll and `Ui.CreateCharacterPreview` show the local player's skin, eyebrow
-  and eye colours too (with `visuals.colors_preview` and `visuals.body_colors`; char-1b-body): the AppearancePrefix hook
-  that writes item colours into the preview's records also writes the body records the game gave the character's colours
-  (records 0..`body/slot.body_last`), each colour the entity sets and no other. Each preview keeps its own copy. A hair
-  colour's gradient is not shown there yet (the preview binds it in `preview/Update`), and the creator's and the
-  character select screen's previews (other `AppearancePrefix` callers with no resolve) show the saved look. Body-part
-  slots show on the barber's, the creator's and the player's own figure since 0.2.0-dev.33.42 (`visuals.preview_parts`,
-  [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local `SetLocalPreview` on them rides
-  `ResolveEquipmentVisuals` and shows in the world and on the player's own pages.
+- **Previews**: the equipment screen's paper doll, item tinting, the main menu's character list, and
+  `Ui.CreateCharacterPreview` show the character's skin, eyebrow and eye colours (with `visuals.colors_preview` and
+  `visuals.body_colors` for inventory/local previews, and `visuals.preview_parts` for item tinting and main-menu selection
+  slots since 0.2.0-dev.33.45). Hair and beard colour gradients apply in covered previews through `preview/Update`'s gradient
+  tap since 0.2.0-dev.33.45 (using the preset or nearest game gradient; exact custom textures are still not synthesized).
+  Body-part slots, placed parts, hidden regions, body shapes and strand-solved hair apply on the barber's, creator's,
+  inventory/character/tinting pages', and main-menu character list's figures (tinting and character list since
+  0.2.0-dev.33.45; [character-editor.md](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); a local
+  `SetLocalPreview` rides `ResolveEquipmentVisuals` on the player's own pages. `Ui.CreateCharacterPreview`, the journal's
+  NPC directory and `Ui.CreateEntityPreview` keep the game's size and resting parts.
+  Not yet seen in a live client.
 - **Players without Kiln** see the character's saved look.
 
 How it works: `visuals.bodyEquipmentWorker` (the client job that draws a character's body) has two Kiln taps. `bodyColors`

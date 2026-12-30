@@ -1233,7 +1233,7 @@ int main(int argc, char** argv) {
         const auto* rest = g_scene1.lookup(g_scene1.find_inst_with_model(src_bytes));
         CHECK(rest && rest->pose() == pv.base_pose && rest->views() == kAllViews);
         CHECK(!g_scene1.find_inst_with_model(comp_bytes));
-        CHECK(kpl::preview_drop(figure.scene, loads));
+        CHECK(kpl::preview_drop(figure.preview, figure.scene, loads));
         CHECK(g_models_mgr.total_refs() == 0);
         kpp::parts_unload();
         ksf::figure_unload();
@@ -1431,13 +1431,24 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.removes == old_removes && g_scene1.poses.releases == old_releases);
     CHECK(g_models_mgr.total_refs() == 0);
 
-    // 8b. Item tinting (mode == NONE, kTintingRet) receives strand-solved companions.
+    // 8b. Item tinting (mode == NONE, kTintingRet) and main-menu Selection slots (mode == NONE, kCreatorRet) receive
+    //     strand-solved companions and reset cleanly when switching slots.
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
     pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0);
     pv.run_update(t += dt, dt);
     pv.run_update(t += dt, dt);
     CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
-    pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0, /*valid=*/false);
+    pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    const int rel_before_sel_switch = g_scene1.poses.releases;
+    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.poses.releases > rel_before_sel_switch);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0, /*valid=*/false);
     pv.run_update(0, 0);
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
 

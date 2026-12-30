@@ -55,14 +55,15 @@ internal static class CharacterEditorParts
     {
         if (any && Interlocked.Exchange(ref _any, 1) == 0) Volatile.Write(ref _wanted, 1);
         if (Volatile.Read(ref _any) != 0) Volatile.Write(ref _changed, 1);
+        DrawnLookCache.NotifyChanged();
     }
 
-    /// <summary>The body's slots among a client's overrides (Skin..BodyFeet: parts, hiding, and body tints).</summary>
+    /// <summary>The body's slots among a client's overrides (Skin..BodyFeet: parts, hiding, body tints and hair/beard gradients).</summary>
     internal static void Overrides(ReadOnlySpan<VisualsNative.OverrideEntry> entries)
     {
         foreach (ref readonly var e in entries)
         {
-            if ((e.Slot is >= (uint)VisualSlot.Skin and <= (uint)VisualSlot.Eyes && (e.Flags & VisualsNative.FlagColors) != 0) ||
+            if ((e.Slot is >= (uint)VisualSlot.Skin and <= (uint)VisualSlot.Beard && (e.Flags & VisualsNative.FlagColors) != 0) ||
                 (e.Slot is >= (uint)VisualSlot.Hair and <= (uint)VisualSlot.BodyFeet && e.Mode is VisualsNative.ModeItem or VisualsNative.ModeHide))
             {
                 WornMayHaveChanged(any: true);

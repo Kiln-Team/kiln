@@ -93,6 +93,7 @@ internal static class CharacterEditorShape
     internal static void OwnMayHaveChanged(bool any)
     {
         Volatile.Write(ref _changed, 1);
+        DrawnLookCache.NotifyChanged();
         if (any) Volatile.Write(ref _wanted, 1);
     }
 

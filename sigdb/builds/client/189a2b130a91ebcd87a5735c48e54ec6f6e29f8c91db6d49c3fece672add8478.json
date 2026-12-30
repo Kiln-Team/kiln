@@ -5254,6 +5254,7 @@
     "ui/scroll.layout_tail": "0x468",
     "ui/selection_preview.records": "0x2c",
     "ui/selection_preview.slot": "0x18",
+    "ui/selection_previews.save_system": "0x140",
     "ui/slot.appearanceEnd": "0x94",
     "ui/slot.hoverCandidate": "0x10",
     "ui/slot.resultBytes": "0x20",
@@ -6843,6 +6844,7 @@
       "symbols": {
         "@save/BeginNewCharacter.resolve": "static",
         "@save/CharacterRecord.fields": "static",
+        "@ui/CharSelPreviews.save_system": "static",
         "@ui/CharSelPreviews.slot": "static",
         "@ui/CommitSelections.preset": "static",
         "@ui/CustomizationOptionGrid.clock": "static",
@@ -6902,7 +6904,8 @@
         "ui/customization_page.tab_stride": "static",
         "ui/customization_page.time": "static",
         "ui/selection_preview.records": "static",
-        "ui/selection_preview.slot": "static"
+        "ui/selection_preview.slot": "static",
+        "ui/selection_previews.save_system": "static"
       },
       "features": {
         "ui.character_editor.controller": "static",

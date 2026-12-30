@@ -47,9 +47,11 @@ void link_disabled(KilnHandle) { lost(); }
 // can belong to different characters. Carry the producer through those copies in two bytes of padding after the
 // last (one-byte) flag in each of six records. No setup, item, save or pointer is changed. See docs/re/bone-layer.md.
 constexpr char kMark[] = "Kiln";
-uint64_t subject(const KilnCharEditorState& state) {
-    const uint16_t slot = state.mode == KILN_CHAR_EDITOR_MODE_CREATOR ? state.slot : 0;
-    return (uint64_t{g_round.load()} << 32) | (state.mode << 16) | slot;
+uint64_t encode_mark(const Subject& sub) {
+    const uint16_t slot = (sub.kind == Kind::Creator || sub.kind == Kind::Selection) ? sub.slot : 0u;
+    const uint64_t flags = sub.tinting ? 1u : 0u;
+    return (uint64_t{g_round.load(std::memory_order_acquire)} << 32) | (flags << 24) |
+           (uint64_t{static_cast<uint8_t>(sub.kind)} << 16) | uint64_t{slot};
 }
 uint16_t read16(const uint8_t* at) {
     uint16_t v;
@@ -73,12 +75,13 @@ bool current(KilnCharEditorState* state) {
 void on_prefix(gf::preview::appearancePrefix::AfterEvent& ev) {
     if (g_dead.load() || !ev.out || ev.cancelled() || ev.unwinding() || ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
     KilnCharEditorState state;
-    const bool own = produced(ev.caller(), ev.out, &state);
+    Subject sub{};
+    const bool own = produced(ev.caller(), ev.out, &sub, &state);
     if (!guarded([&] {
             auto* records = static_cast<uint8_t*>(ev.out);
             // The producer can reuse a buffer without clearing its padding.
             if (!own && !marked(records)) return;
-            uint64_t value = own ? subject(state) : 0;
+            uint64_t value = own ? encode_mark(sub) : 0;
             std::memcpy(records + 5 * g_at.stride - 2, own ? kMark : "\0\0", 2);
             std::memcpy(records + 6 * g_at.stride - 2, own ? kMark + 2 : "\0\0", 2);
             for (unsigned i = 4; i; --i, value >>= 16) {
@@ -146,30 +149,72 @@ KilnResult use(User user, bool on, Lost tell) {
     return KILN_OK;
 }
 
-bool produced(uintptr_t caller, const void* records, KilnCharEditorState* state, bool* tinting) {
-    if (tinting) *tinting = false;
+bool produced(uintptr_t caller, const void* records, Subject* out, KilnCharEditorState* state) {
+    if (out) *out = {};
     if (!current(state)) return false;
-    if (caller == g_at.local) return state->mode == KILN_CHAR_EDITOR_MODE_NONE;
-    if (g_at.tinting && caller == g_at.tinting) {
+    if (caller == g_at.local) {
         if (state->mode != KILN_CHAR_EDITOR_MODE_NONE) return false;
-        if (tinting) *tinting = true;
+        if (out) *out = {Kind::Own, 0, false};
         return true;
     }
-    if (caller == g_at.barber) return state->mode == KILN_CHAR_EDITOR_MODE_BARBER;
-    if (caller != g_at.selection || state->mode != KILN_CHAR_EDITOR_MODE_CREATOR || state->slot == UINT16_MAX) return false;
+    if (g_at.tinting && caller == g_at.tinting) {
+        if (state->mode != KILN_CHAR_EDITOR_MODE_NONE) return false;
+        if (out) *out = {Kind::Own, 0, true};
+        return true;
+    }
+    if (caller == g_at.barber) {
+        if (state->mode != KILN_CHAR_EDITOR_MODE_BARBER) return false;
+        if (out) *out = {Kind::Barber, 0, false};
+        return true;
+    }
+    if (caller != g_at.selection || !records) return false;
     uint16_t slot = 0;
-    return guarded([&] { slot = read16(static_cast<const uint8_t*>(records) - g_at.records + g_at.slot); }) && slot == state->slot;
+    if (!guarded([&] { slot = read16(static_cast<const uint8_t*>(records) - g_at.records + g_at.slot); })) return false;
+    if (state->mode == KILN_CHAR_EDITOR_MODE_CREATOR && state->slot != UINT16_MAX && slot == state->slot) {
+        if (out) *out = {Kind::Creator, slot, false};
+        return true;
+    }
+    // Every other save slot in ui/CharacterSelectionPreviews gets its own Selection subject.
+    if (state->mode == KILN_CHAR_EDITOR_MODE_BARBER) return false;
+    if (out) *out = {Kind::Selection, slot, false};
+    return true;
 }
 
-bool shows(const void* records, KilnCharEditorState* state, bool* faulted) {
+bool shows(const void* records, Subject* out, KilnCharEditorState* state, bool* faulted) {
+    if (out) *out = {};
     *faulted = false;
-    if (g_dead.load() || !current(state)) return false;
-    bool is = false;
+    if (g_dead.load() || !records || !current(state)) return false;
+    bool has = false;
+    uint64_t val = 0;
     *faulted = !guarded([&] {
         const auto* at = static_cast<const uint8_t*>(records);
-        is = marked(at) && marker(at) == subject(*state);
+        has = marked(at);
+        if (has) val = marker(at);
     });
-    return is && !*faulted;
+    if (*faulted || !has) return false;
+    if (static_cast<uint32_t>(val >> 32) != g_round.load(std::memory_order_acquire)) return false;
+    const auto flags = static_cast<uint8_t>((val >> 24) & 0xffu);
+    const auto kind = static_cast<Kind>((val >> 16) & 0xffu);
+    const auto slot = static_cast<uint16_t>(val & 0xffffu);
+    switch (kind) {
+        case Kind::Own:
+            if (state->mode != KILN_CHAR_EDITOR_MODE_NONE || slot != 0) return false;
+            break;
+        case Kind::Barber:
+            if (state->mode != KILN_CHAR_EDITOR_MODE_BARBER || slot != 0) return false;
+            break;
+        case Kind::Creator:
+            if (state->mode != KILN_CHAR_EDITOR_MODE_CREATOR || state->slot == UINT16_MAX || slot != state->slot) return false;
+            break;
+        case Kind::Selection:
+            if (state->mode == KILN_CHAR_EDITOR_MODE_BARBER) return false;
+            if (state->mode == KILN_CHAR_EDITOR_MODE_CREATOR && state->slot != UINT16_MAX && slot == state->slot) return false;
+            break;
+        default:
+            return false;
+    }
+    if (out) *out = {kind, slot, (flags & 1u) != 0};
+    return true;
 }
 
 uint32_t current_round() { return g_round.load(std::memory_order_acquire); }

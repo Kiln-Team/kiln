@@ -261,15 +261,23 @@ uint32_t lookup_gradient(const void* gradients, uint32_t color_id) {
     return r.ok() ? r.value : 0u;
 }
 
-Subject subject_of(const KilnCharEditorState& st, const kpp::PartsMeta& meta) {
+Subject subject_of(const kpw::Subject& sub, const kpp::PartsMeta& meta) {
     Subject s{};
-    if (st.mode == KILN_CHAR_EDITOR_MODE_BARBER) {
-        s.mode = SubjectMode::Barber;
-    } else if (st.mode == KILN_CHAR_EDITOR_MODE_CREATOR) {
-        s.mode = SubjectMode::Creator;
-        s.creator_slot = st.slot;
-    } else {
-        s.mode = SubjectMode::None;
+    switch (sub.kind) {
+        case kpw::Kind::Barber:
+            s.mode = SubjectMode::Barber;
+            break;
+        case kpw::Kind::Creator:
+            s.mode = SubjectMode::Creator;
+            s.creator_slot = sub.slot;
+            break;
+        case kpw::Kind::Selection:
+            s.mode = SubjectMode::Selection;
+            s.creator_slot = sub.slot;
+            break;
+        default:
+            s.mode = SubjectMode::None;
+            break;
     }
     s.link_generation = kpw::current_round();
     s.figure_generation = meta.active ? meta.revision : 0u;
@@ -557,8 +565,7 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
     t_call.have_tap_hair_grad = false;
     t_call.have_tap_beard_grad = false;
     if (g_unloaded.load(std::memory_order_acquire) || !ev.preview || !ev.options) return;
-    // Exclude Kiln's own previews (UiCharacterPreview): only calls from the game's own code count.
-    if (ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
+    const bool in_game = ev.caller() >= g_game_from && ev.caller() < g_game_to;
 
     const bool draw_on = g_draw_on.load(std::memory_order_acquire);
     if (!draw_on && !g_has_live.load(std::memory_order_acquire)) return;
@@ -569,14 +576,8 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
     uint8_t valid = 0;
     if (!read_mem(options_addr + g_at.opt_valid, &valid)) return;
 
-    void* scene = reinterpret_cast<void*>(read_ptr(preview_addr + g_at.scene));
-    void* renderer = scene ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_instances))
-                           : nullptr;
-    const uintptr_t pose_store = scene ? read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_scene_poses) : 0;
-    void* models =
-        renderer ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(renderer) + g_cst.scene_models)) : nullptr;
-
     bool marked = false;
+    kpw::Subject sub{};
     KilnCharEditorState state{};
     kpp::PartsMeta meta{};
     bool effective_enabled = draw_on;
@@ -585,16 +586,28 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
             effective_enabled = false;
         } else {
             bool fault = false;
-            marked = kpw::shows(t_call.options, &state, &fault);
+            const bool shown = kpw::shows(t_call.options, &sub, &state, &fault);
             if (fault) {
                 disable_figure(KILN_CAP_REASON_FAULTED, "reading the preview subject marker faulted");
                 effective_enabled = false;
                 marked = false;
-            } else if (marked) {
-                meta = kpp::parts_meta(state);
+            } else if (shown && in_game) {
+                marked = true;
+                meta = kpp::parts_meta(sub, state);
             }
         }
     }
+    if (!in_game) {
+        std::lock_guard lock(g_fig_mu);
+        if (!g_figures.count(preview_addr)) return;
+    }
+
+    void* scene = reinterpret_cast<void*>(read_ptr(preview_addr + g_at.scene));
+    void* renderer = scene ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_instances))
+                           : nullptr;
+    const uintptr_t pose_store = scene ? read_ptr(reinterpret_cast<uintptr_t>(scene) + g_cst.render_scene_poses) : 0;
+    void* models =
+        renderer ? reinterpret_cast<void*>(read_ptr(reinterpret_cast<uintptr_t>(renderer) + g_cst.scene_models)) : nullptr;
 
     BeforeInput bi{};
     bi.preview = preview_addr;
@@ -605,7 +618,7 @@ void on_update_before(gf::preview::update::BeforeEvent& ev) {
     bi.valid = (valid != 0);
     bi.enabled = effective_enabled;
     bi.marked_subject = marked;
-    bi.subject = marked ? subject_of(state, meta) : Subject{};
+    bi.subject = marked ? subject_of(sub, meta) : Subject{};
 
     LiveFigureGame game{ev.preview, scene, renderer, models};
     BeforeToken tok{};
@@ -672,11 +685,12 @@ void on_update_after(gf::preview::update::AfterEvent& ev) {
                              models == t_call.models && scene != nullptr && renderer != nullptr && pose_store != 0);
     ai.scene_changed = !same_scene;
     ai.live_models = models;
+    kpw::Subject sub{};
     KilnCharEditorState state{};
     bool faulted = false;
     ai.subject_still_current = same_scene && !ai.unwinding && g_draw_on.load(std::memory_order_acquire) &&
-                               kpw::shows(t_call.options, &state, &faulted) &&
-                               subject_of(state, kpp::parts_meta(state)) == ai.token.subject;
+                               kpw::shows(t_call.options, &sub, &state, &faulted) &&
+                               subject_of(sub, kpp::parts_meta(sub, state)) == ai.token.subject;
     if (faulted) disable_figure(KILN_CAP_REASON_FAULTED, "reading the preview subject marker faulted");
     const bool read_figure = ai.subject_still_current;
     const uintptr_t graph = read_figure ? read_ptr(preview_addr + g_at.graph) : 0;

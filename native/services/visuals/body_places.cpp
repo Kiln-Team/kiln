@@ -873,11 +873,12 @@ bool resolve() {
     return true;
 }
 
-// ---- the figure of the game's character preview (preview_parts.cpp): the same rules on another scene, under g_stage_mu ----
+// ---- the figure of the game's character preview (preview_parts.cpp): the same rules per preview instance, under g_stage_mu ----
 struct Preview {
     Runner runner;
     Plan plan;               // one character, always under the same number
     uint64_t version = 0;    // of the table it was taken from
+    uint64_t defs_gen = 0;   // last defs generation seen by this preview
     uint64_t sequence = 0;
     uint32_t list = 0;
     uint64_t steps = 0;
@@ -887,8 +888,9 @@ struct Preview {
     bool raised = false;     // a slot carries a region's shape
     bool failed = false;     // only cleanup may call the renderer after a preview fault
 };
-Preview& g_preview = *new Preview();
-std::atomic<bool> g_preview_defs_changed{false};
+std::map<const void*, Preview>& g_previews = *new std::map<const void*, Preview>();
+std::atomic<uint64_t> g_preview_defs_gen{0};
+std::atomic<bool> g_preview_failed{false};
 
 bool accepting() { return g_ready.load(std::memory_order_acquire) || g_server.load(std::memory_order_acquire); }
 
@@ -936,7 +938,7 @@ bool places_drawn() { return g_ready.load(std::memory_order_acquire); }
 void places_retire(KilnOwner owner) {
     g_table.retire(owner);
     g_defs_changed.store(true);
-    g_preview_defs_changed.store(true);
+    g_preview_defs_gen.fetch_add(1, std::memory_order_release);
 }
 
 void places_unload() {
@@ -1009,7 +1011,7 @@ KilnResult KILN_CALL placed_part_defs(KilnOwner owner, const KilnVisualsPlacedPa
     if (g_server.load(std::memory_order_acquire)) return KILN_OK;
     const KilnResult rc = g_table.set_defs(owner, std::move(in));
     g_defs_changed.store(true);
-    g_preview_defs_changed.store(true);
+    g_preview_defs_gen.fetch_add(1, std::memory_order_release);
     return rc;
 }
 
@@ -1086,14 +1088,14 @@ bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t mod
     bool there = false;
     {
         std::lock_guard lock(g_stage_mu);
-        if (g_preview.failed) return false;
+        if (g_preview_failed.load(std::memory_order_acquire)) return false;
         Live game;
         game.items = items;
         Guid g;
         there = game.select_model(item, blend, &g) && !g.zero();
         if (there) g.put(model);
         if (game.faulted) {
-            g_preview.failed = true;
+            g_preview_failed.store(true, std::memory_order_release);
             say_fault(faulted, game);
         }
     }
@@ -1125,7 +1127,8 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     char faulted[160] = "";
     {
         std::lock_guard lock(g_stage_mu);
-        Preview& p = g_preview;
+        if (g_preview_failed.load(std::memory_order_acquire)) return false;
+        Preview& p = g_previews[f.preview];
         if (p.failed) return false;
         Live game;
         game.in_world = false;
@@ -1153,7 +1156,9 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
             logf(KILN_LOG_WARN, "visuals: the character preview keeps the game's part: the model %s is not in this game or did "
                                 "not load. Kiln keeps trying", text);
         });
-        if (g_preview_defs_changed.exchange(false)) {
+        const uint64_t defs_gen = g_preview_defs_gen.load(std::memory_order_acquire);
+        if (p.defs_gen != defs_gen) {
+            p.defs_gen = defs_gen;
             p.runner.try_again();
             p.version = 0;
         }
@@ -1204,6 +1209,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         }
         if (game.faulted) {
             p.failed = true;
+            g_preview_failed.store(true, std::memory_order_release);
             say_fault(faulted, game);
         }
     }
@@ -1211,15 +1217,21 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
     return !*faulted;
 }
 
-bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
+bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, bool replacing) {
     char faulted[160] = "";
     {
         std::lock_guard lock(g_stage_mu);
-        Preview& p = g_preview;
+        auto it = g_previews.find(preview);
         Live game;
         game.in_world = false;
         game.renderer = scene ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(scene) + g_cst.renderer)) : nullptr;
         game.models = game.renderer ? reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models)) : nullptr;
+        if (it == g_previews.end()) {
+            if (game.models) loads.drop(game, replacing);
+            else if (!loads.any()) loads.forget();
+            return true;
+        }
+        Preview& p = it->second;
         // A temporary loss of the scene is not proof the manager is gone. Retain both sets of
         // references until another Update supplies a live renderer, as on a world change.
         if (p.models && !game.models) return false;
@@ -1237,7 +1249,10 @@ bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
         p.raised = false;
         if (game.faulted) {
             p.failed = true;
+            g_preview_failed.store(true, std::memory_order_release);
             say_fault(faulted, game);
+        } else if (!p.models) {
+            g_previews.erase(it);
         }
     }
     if (*faulted) kpp::parts_fault(faulted);
@@ -1246,7 +1261,9 @@ bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing) {
 
 bool preview_has() {
     std::lock_guard lock(g_stage_mu);
-    return g_preview.runner.instances() != 0;
+    for (const auto& [_, p] : g_previews)
+        if (p.runner.instances() != 0) return true;
+    return false;
 }
 
 uint32_t preview_gradient(const void* registry, uint32_t color) { return gradient_of(registry, color); }
@@ -1261,23 +1278,25 @@ void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& o
     out.clear();
     if (!renderer) return;
     std::lock_guard lock(g_stage_mu);
-    const Preview& p = g_preview;
-    if (p.failed || p.renderer != renderer) return;
-    const auto* drawn = p.runner.drawn_of(kPreviewCharacter);
-    if (!drawn) return;
-    out.reserve(drawn->size());
-    for (const Runner::Drawn& d : *drawn) {
-        if (!d.handle || d.model.zero()) continue;
-        PreviewPlacedRef ref{};
-        ref.place = d.place;
-        ref.handle = d.handle;
-        d.model.put(ref.model);
-        ref.color[0] = d.color[0];
-        ref.color[1] = d.color[1];
-        ref.color[2] = d.color[2];
-        ref.gradient = d.gradient;
-        ref.visible = d.visible;
-        out.push_back(ref);
+    for (const auto& [_, p] : g_previews) {
+        if (p.failed || p.renderer != renderer) continue;
+        const auto* drawn = p.runner.drawn_of(kPreviewCharacter);
+        if (!drawn) return;
+        out.reserve(drawn->size());
+        for (const Runner::Drawn& d : *drawn) {
+            if (!d.handle || d.model.zero()) continue;
+            PreviewPlacedRef ref{};
+            ref.place = d.place;
+            ref.handle = d.handle;
+            d.model.put(ref.model);
+            ref.color[0] = d.color[0];
+            ref.color[1] = d.color[1];
+            ref.color[2] = d.color[2];
+            ref.gradient = d.gradient;
+            ref.visible = d.visible;
+            out.push_back(ref);
+        }
+        return;
     }
 }
 

@@ -88,8 +88,10 @@ public sealed class CharacterEditorPartsTests : IDisposable
     {
         Assert.Equal(184, sizeof(VisualsNative.TablePlaced));
         Assert.Equal(192, (int)Marshal.OffsetOf<CharacterEditorPartsNative.Table>(nameof(CharacterEditorPartsNative.Table.Figure)));
-        Assert.Equal(200, sizeof(CharacterEditorPartsNative.Table));
+        Assert.Equal(200, (int)Marshal.OffsetOf<CharacterEditorPartsNative.Table>(nameof(CharacterEditorPartsNative.Table.SelectionFigure)));
+        Assert.Equal(208, sizeof(CharacterEditorPartsNative.Table));
         Assert.Equal(40, sizeof(CharacterEditorPartsNative.Figure));
+        Assert.Equal(56, sizeof(CharacterEditorPartsNative.SelectionFigure));
         Assert.Equal(8, sizeof(CharacterEditorPartsNative.Part));
     }
 

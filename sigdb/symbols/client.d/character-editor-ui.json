@@ -249,6 +249,18 @@
         }
       ]
     },
+    "@ui/CharSelPreviews.save_system": {
+      "comment": "Pins the SaveSystem pointer offset (+0x140) on the PreGame object passed to ui/CharacterSelectionPreviews (used to resolve every selection slot's CharacterRecord GUID and setup). Optional: builds without it keep the game's figure in the character list.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/CharacterSelectionPreviews",
+            "size": 1024
+          },
+          "pattern": "48 8D 54 24 30 4C 8B 83 {ui/selection_previews.save_system:d32} 48 8D 8D"
+        }
+      ]
+    },
     "preview/HairGradientTap": {
       "comment": "Mid-hook right after body/GradientLookup returns inside preview/Update: eax is the gradient texture handle bound next, r12b is the slot (1 hair / 3 beard), [r14 + preview/update.gradients] is the ColorGradientRegistry.",
       "find": [
@@ -447,6 +459,9 @@
     },
     "ui/selection_preview.records": {
       "value": 44
+    },
+    "ui/selection_previews.save_system": {
+      "value": 320
     },
     "preview/update.gradients": {
       "value": 24

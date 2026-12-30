@@ -2351,6 +2351,65 @@ void test_concurrent_stress() {
     reader.join();
 }
 
+void test_selection_slots_tracking() {
+    Core core;
+    uint64_t gen = 99;
+    uint32_t count = 99;
+    uint16_t selected = 0;
+    KilnCharEditorSlot out[8]{};
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 0 && selected == UINT16_MAX && count == 0);
+
+    KilnCharEditorSlot tab0[2]{};
+    tab0[0].size = sizeof(KilnCharEditorSlot);
+    tab0[0].slot = 0;
+    tab0[0].state = 3;
+    tab0[0].has_guid = 1;
+    tab0[0].character_guid[0] = 0x11;
+    tab0[0].setup[8] = 50;
+
+    tab0[1].size = sizeof(KilnCharEditorSlot);
+    tab0[1].slot = 2;
+    tab0[1].state = 3;
+    tab0[1].has_guid = 1;
+    tab0[1].character_guid[0] = 0x22;
+    tab0[1].setup[8] = 51;
+
+    core.update_selection_slots(0, tab0, 2, 0);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 1 && selected == 0 && count == 2);
+    assert(out[0].slot == 0 && out[0].character_guid[0] == 0x11 && out[1].slot == 2 && out[1].character_guid[0] == 0x22);
+
+    // Identical frame must NOT bump generation.
+    core.update_selection_slots(0, tab0, 2, 0);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK && gen == 1);
+
+    // Cloud tab (tab 1) merges alongside local tab without overwriting it.
+    KilnCharEditorSlot tab1[1]{};
+    tab1[0].size = sizeof(KilnCharEditorSlot);
+    tab1[0].slot = 10;
+    tab1[0].state = 3;
+    tab1[0].has_guid = 1;
+    tab1[0].character_guid[0] = 0xaa;
+    core.update_selection_slots(1, tab1, 1, UINT16_MAX);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 2 && selected == 0 && count == 3 && out[2].slot == 10 && out[2].character_guid[0] == 0xaa);
+
+    // New character GUID in same slot bumps generation cleanly.
+    tab0[0].character_guid[0] = 0x33;
+    core.update_selection_slots(0, tab0, 2, 2);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 3 && selected == 2 && count == 3 && out[0].character_guid[0] == 0x33);
+
+    // Deleting a slot shrinks the list and bumps generation.
+    core.update_selection_slots(0, &tab0[1], 1, 2);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 4 && count == 2 && out[0].slot == 2 && out[1].slot == 10);
+
+    // Capacity smaller than total returns KILN_ERR_BUFFER_TOO_SMALL and writes total count.
+    assert(core.get_slots(&gen, &selected, out, 1, &count) == KILN_ERR_BUFFER_TOO_SMALL && count == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -2381,6 +2440,7 @@ int main() {
     test_frame_identity();
     test_pill_identity();
     test_order_limits_and_ownership();
+    test_selection_slots_tracking();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;
