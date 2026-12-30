@@ -130,7 +130,7 @@ template<size_t N> void run() {
     enter(full, 0);
     assert(wall.h.count == ids.size() && wall.h.data[0].stock == 0);
     auto add = [&](uint64_t slot, uintptr_t caller) {
-        Call c(&wall, ids.data(), 51, slot);
+        Call c(&wall, &wall.h.data[0].item, 51, slot);
         c.call.caller = caller;
         gf::build::clientMaterialRowAdd::BeforeEvent event(&c.call);
         on_row_add_before(event);
