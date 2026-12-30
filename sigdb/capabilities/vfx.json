@@ -588,6 +588,115 @@
         "native/services/vfx/mesh_room_runtime.cpp#verify_renderer"
       ],
       "note": "Clean games and mods fitting stock 17 MiB keep zero patches and zero hooks. Static audit across all 7 archived client builds and host tests only; no live client GPU run yet."
+    },
+    "vfx.sound_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "confidence": "checked",
+      "hooks": [
+        {
+          "symbol": "caps/VfxInitResources",
+          "mode": "observe",
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_init_hook_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the three VFX sound table operands (record alloc bytes, record capacity, map limit request) in VfxCreateSystem, grown to checked mod demand before construction when qualified; stock 16 kept untouched when mods fit",
+          "via": [
+            "vfx/SoundRecordsSite",
+            "vfx/SoundMapRequestSite"
+          ],
+          "constants": [
+            "vfx/sound.record_bytes",
+            "vfx/sound.record_count",
+            "vfx/sound.map_request",
+            "vfx/sys.sound_map",
+            "vfx/sys.sound_records",
+            "vfx/sys.sound_count",
+            "caps/vfx.init_state"
+          ],
+          "at": "native/services/vfx/effect_room.cpp#apply_sound_group"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/vfx.json#vfx.sound_room",
+        "native/services/vfx/effect_room.cpp#apply_sound_group",
+        "native/services/vfx/effect_room_runtime.cpp#request_room",
+        "native/services/vfx/effect_room_runtime.cpp#verify_renderer"
+      ],
+      "note": "Clean games and mods fitting stock 16 sounds keep zero patches and zero hooks. Static audit across all 7 archived client builds and host tests only; no live client run yet."
+    },
+    "vfx.curve_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.vfx",
+      "class": 4,
+      "confidence": "checked",
+      "hooks": [
+        {
+          "symbol": "vfx/GpuBufferCreate",
+          "mode": "steer",
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_curve_guards_locked"
+        },
+        {
+          "symbol": "vfx/OffsetAllocatorInit",
+          "mode": "steer",
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_curve_guards_locked"
+        },
+        {
+          "symbol": "caps/VfxInitResources",
+          "mode": "observe",
+          "at": "native/services/vfx/effect_room_runtime.cpp#install_init_hook_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "the VFX curve table and curve GPU byte operands in VfxCreateSystem, grown to checked mod demand before construction when qualified; hook initializes curve records 16..N-1 past the unrolled 16-record initializer, retries stock 8,192 B on GPU failure, and retracts oversized mod curves if GPU or OffsetAllocator backing fails",
+          "via": [
+            "vfx/CurveRecordsSite",
+            "vfx/CurvePendingFastSite",
+            "vfx/CurvePendingAllocSite",
+            "vfx/CurveGpuBytesSite",
+            "vfx/CurveAllocSite",
+            "vfx/CurveMapRequestSite"
+          ],
+          "constants": [
+            "vfx/curve.record_bytes",
+            "vfx/curve.record_count",
+            "vfx/curve.pending_bytes",
+            "vfx/curve.pending_bits",
+            "vfx/curve.pending_mask",
+            "vfx/curve.gpu_bytes",
+            "vfx/curve.alloc_bytes",
+            "vfx/curve.alloc_blocks",
+            "vfx/curve.map_request",
+            "vfx/sys.curve_map",
+            "vfx/sys.curve_records",
+            "vfx/sys.curve_count",
+            "vfx/sys.curve_pending",
+            "vfx/sys.curve_pending_bits",
+            "vfx/sys.curve_buf",
+            "vfx/sys.curve_alloc",
+            "caps/vfx.init_state"
+          ],
+          "at": "native/services/vfx/effect_room.cpp#apply_curve_group"
+        }
+      ],
+      "evidence": [
+        "sigdb/symbols/client.d/vfx.json#vfx.curve_room",
+        "native/services/vfx/effect_room.cpp#apply_curve_group",
+        "native/services/vfx/effect_room_runtime.cpp#request_room",
+        "native/services/vfx/effect_room_runtime.cpp#on_curve_alloc_init",
+        "native/services/vfx/effect_room_runtime.cpp#verify_renderer"
+      ],
+      "note": "Clean games and mods fitting stock 16 curves and 8,192 B keep zero patches and zero hooks. Static audit across all 7 archived client builds and host tests only; no live client GPU run yet."
     }
   }
 }

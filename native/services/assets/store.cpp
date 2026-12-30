@@ -537,6 +537,92 @@ MeshCensus measure_meshes(uintptr_t S) {
     result.known = true;
     return result;
 }
+
+// Active renderer's verified VFX curve and sound limits (curve_listing / sound_listing).
+std::mutex g_curve_limit_mu;
+CurveListing g_curve_limit{};
+std::mutex g_sound_limit_mu;
+SoundListing g_sound_limit{};
+
+struct CurveCensus {
+    std::unordered_map<Key, uint32_t, KeyHash> sizes;
+    uint64_t bytes = 0;
+    uint32_t max_slack = 0;
+    bool known = false;
+};
+CurveCensus g_curve_census;  // g_mu
+CurveCensus measure_curves(uintptr_t S) {
+    const uint8_t* keys = nullptr;
+    uint64_t count = 0;
+    if (!game_type_list(S, kCurveType, &keys, &count) || count > 65535) return {};
+    CurveCensus result;
+    if (count == 0) {
+        result.known = true;
+        return result;
+    }
+    if (!keys) return {};
+    std::vector<uint8_t> raw(count * 32);
+    if (!game_copy(raw.data(), keys, raw.size())) return {};
+    for (uint64_t i = 0; i < count; ++i) {
+        Key k{};
+        std::memcpy(&k, raw.data() + i * 32, sizeof k);
+        if (k.type != kCurveType) return {};
+        const uint32_t handle = game_handle(S, k);
+        DataSpan data{};
+        uint8_t hdr[16]{};
+        if (!handle || !game_data(S, handle, &data) || !data.data || data.size < 16 ||
+            !game_copy(hdr, data.data, sizeof hdr)) {
+            return {};
+        }
+        uint32_t sample_count = 0;
+        std::memcpy(&sample_count, hdr + 12, sizeof sample_count);
+        if (sample_count > kMaxCurveSampleCount) return {};
+        const uint32_t sz = sample_count * 4u;
+        if (!result.sizes.emplace(k, sz).second) return {};
+        result.bytes += sz;
+        result.max_slack = std::max(result.max_slack, curve_oa_slack(sz));
+    }
+    result.known = true;
+    return result;
+}
+
+struct SoundCensus {
+    std::vector<std::array<uint8_t, 16>> sounds;  // sorted unique non-zero vanilla VFX sound GUIDs
+    bool known = false;
+};
+SoundCensus g_sound_census;  // g_mu
+SoundCensus measure_sounds(uintptr_t S) {
+    const uint8_t* keys = nullptr;
+    uint64_t count = 0;
+    if (!game_type_list(S, kVfxType, &keys, &count) || count > kVfxMaxListedKeys) return {};
+    SoundCensus result;
+    if (count == 0) {
+        result.known = true;
+        return result;
+    }
+    if (!keys) return {};
+    std::vector<uint8_t> raw(count * 32);
+    if (!game_copy(raw.data(), keys, raw.size())) return {};
+    std::set<std::array<uint8_t, 16>> unique;
+    std::vector<uint8_t> buf;
+    std::vector<std::array<uint8_t, 16>> found;
+    for (uint64_t i = 0; i < count; ++i) {
+        Key k{};
+        std::memcpy(&k, raw.data() + i * 32, sizeof k);
+        if (k.type != kVfxType) return {};
+        const uint32_t handle = game_handle(S, k);
+        DataSpan data{};
+        if (!handle || !game_data(S, handle, &data) || !data.data || data.size < 0x64u || data.size > (4u << 20))
+            return {};
+        buf.resize(data.size);
+        if (!game_copy(buf.data(), data.data, data.size)) return {};
+        if (!vfx_sound_guids(buf.data(), buf.size(), &found)) return {};
+        for (const auto& g : found) unique.insert(g);
+    }
+    result.sounds.assign(unique.begin(), unique.end());
+    result.known = true;
+    return result;
+}
 // kiln.vfx's answer for a larger table (set_room_request): asked once, with no store lock held.
 using VfxRoomFn = uint32_t(KILN_CALL*)(void*, uint32_t);
 KilnOwner g_vfx_room_owner = 0;
@@ -750,7 +836,7 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     // What the game does not get (skipped, a refused VFX) must not be read or served, nor hide what is served for the key.
     if (it.skipped || (it.key.type == kVfxType && !it.handle)) return;
     Served sv{it.bytes, it.size, it.handle, it.is_new, it.registration, it.gen};
-    if (it.key.type == kVfxType || it.key.type == kMeshType) {
+    if (it.key.type == kVfxType || it.key.type == kMeshType || it.key.type == kCurveType) {
         const std::string& m = !it.mod.empty() ? it.mod : it.ctx.mod;
         sv.owner = it.owner, sv.mod = &*g_vfx_mod_names.insert(m).first;
     }
@@ -769,7 +855,7 @@ void add_served(ResSnap* s, const ResItem& it, const ResSnap* known) {
     if (it.is_new) {
         if (!(known && known->ever_new.count(it.key)) && s->ever_new.emplace(it.key, true).second) ++s->ever_new_by_type[it.key.type];
         auto& keys = s->new_by_type[it.key.type];
-        if ((it.key.type != kVfxType && it.key.type != kMeshType) ||
+        if ((it.key.type != kVfxType && it.key.type != kMeshType && it.key.type != kCurveType) ||
             std::find(keys.begin(), keys.end(), it.key) == keys.end()) keys.push_back(it.key);
         s->synth_keys[it.handle] = it.key;
     }
@@ -864,6 +950,60 @@ void fit_mesh_overrides_locked(ResSnap& b) {
     b.mesh_base_bytes = g_mesh_census.known ? used : UINT64_MAX;
 }
 
+void fit_curve_overrides_locked(ResSnap& b) {
+    const CurveListing cl = curve_listing();
+    if (!cl.active) return;
+    if (!g_curve_census.known) {
+        for (const auto& it : g_items) {
+            if (it.key.type != kCurveType || it.is_new || !it.bound || it.skipped) continue;
+            if (auto winner = b.keys.find(it.key); winner != b.keys.end() && winner->second.registration == it.registration) {
+                b.handles.erase(it.handle);
+                b.keys.erase(winner);
+            }
+        }
+        b.curve_base_bytes = UINT64_MAX;
+        b.curve_base_max_slack = 0;
+        return;
+    }
+    std::unordered_map<Key, uint32_t, KeyHash> active_sizes = g_curve_census.sizes;
+    uint64_t used = g_curve_census.bytes;
+    auto current_max_slack = [&]() {
+        uint32_t ms = 0;
+        for (const auto& [k, sz] : active_sizes) ms = std::max(ms, curve_oa_slack(sz));
+        return ms;
+    };
+    for (const bool reductions : {true, false}) {
+        for (const auto& it : g_items) {
+            if (it.key.type != kCurveType || it.is_new || !it.bound || it.skipped) continue;
+            auto winner = b.keys.find(it.key);
+            if (winner == b.keys.end() || winner->second.registration != it.registration) continue;
+            auto orig = g_curve_census.sizes.find(it.key);
+            uint32_t size = 0;
+            const bool valid = curve_payload_bytes(it.bytes, it.size, &size);
+            if (reductions != (valid && orig != g_curve_census.sizes.end() && size <= orig->second)) continue;
+            bool ok = false;
+            if (valid && orig != g_curve_census.sizes.end() && used >= orig->second) {
+                const uint64_t next_used = used - orig->second + size;
+                const uint32_t old_sz = active_sizes[it.key];
+                active_sizes[it.key] = size;
+                const uint32_t next_slack = current_max_slack();
+                if (next_used <= cl.live_bytes && uint64_t{next_slack} <= cl.live_bytes - next_used) {
+                    used = next_used;
+                    ok = true;
+                } else {
+                    active_sizes[it.key] = old_sz;
+                }
+            }
+            if (!ok) {
+                b.handles.erase(it.handle);
+                b.keys.erase(winner);
+            }
+        }
+    }
+    b.curve_base_bytes = used;
+    b.curve_base_max_slack = current_max_slack();
+}
+
 // Everything again: a new base from every bound item, an empty delta.
 void rebuild_resources_locked() {
     auto* b = new ResSnap();
@@ -876,6 +1016,11 @@ void rebuild_resources_locked() {
     for (const auto& it : g_items)
         if (it.bound) add_served(b, it, nullptr);
     fit_mesh_overrides_locked(*b);
+    fit_curve_overrides_locked(*b);
+    if (g_sound_census.known) {
+        b->sound_baseline_known = true;
+        b->sound_baseline = g_sound_census.sounds;
+    }
     FlatHandleTable* vh = nullptr;
     for (const auto& [h, sv] : b->handles) {
         if (h && h < kSynthBase) {
@@ -1557,6 +1702,54 @@ void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes) {
     }
 }
 
+void report_curve_trim(const std::vector<CurveTrim>& mods, uint32_t live_curves, uint64_t live_bytes) {
+    for (const CurveTrim& m : mods) {
+        std::string who = m.mod;
+        if (who.empty() && !m.omitted.empty()) {
+            std::vector<ResourceOmission> reports;
+            {
+                StoreLock lock;
+                drain_retired_locked();
+                queue_current_locked(m.omitted, "the game's VFX curve table or curve buffer is full", &reports);
+            }
+            if (!reports.empty()) {
+                std::string label;
+                who = !reports.front().mod.empty() ? reports.front().mod : owner_mod(reports.front().owner, &label);
+                if (who.empty())
+                    who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(reports.front().owner));
+            }
+        }
+        if (who.empty()) who = "unknown mod";
+        LOGW("assets: %s: %zu VFX curve(s) not loaded (curves: needs %u, %u left of %u; curve bytes: needs %llu, %llu left of %llu B)",
+             who.c_str(), m.omitted.size(), m.needed_curves, m.room_curves, live_curves,
+             static_cast<unsigned long long>(m.needed_bytes), static_cast<unsigned long long>(m.room_bytes),
+             static_cast<unsigned long long>(live_bytes));
+    }
+}
+
+void report_sound_trim(const std::vector<SoundTrim>& mods, uint32_t live_sounds) {
+    for (const SoundTrim& m : mods) {
+        std::string who = m.mod;
+        if (who.empty() && !m.omitted.empty()) {
+            std::vector<ResourceOmission> reports;
+            {
+                StoreLock lock;
+                drain_retired_locked();
+                queue_current_locked(m.omitted, "the game's VFX sound table is full", &reports);
+            }
+            if (!reports.empty()) {
+                std::string label;
+                who = !reports.front().mod.empty() ? reports.front().mod : owner_mod(reports.front().owner, &label);
+                if (who.empty())
+                    who = !label.empty() ? label : "owner " + std::to_string(static_cast<unsigned long long>(reports.front().owner));
+            }
+        }
+        if (who.empty()) who = "unknown mod";
+        LOGW("assets: %s: %zu VFX effect(s) not loaded (sounds in VFX: needs %u, %u left of %u)", who.c_str(),
+             m.omitted.size(), m.needed_sounds, m.room_sounds, live_sounds);
+    }
+}
+
 void vfx_required_mods(std::set<std::string> mods) {
     std::lock_guard lock(g_vfx_req_mu);
     g_vfx_required = std::move(mods);
@@ -1723,6 +1916,194 @@ void store_vfx_mesh_layers(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer,
         fn(&out, user);
     }
 }
+
+CurveListing curve_listing() {
+    std::lock_guard lock(g_curve_limit_mu);
+    return g_curve_limit;
+}
+void store_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t live_bytes, uint32_t game_curves,
+                               uint64_t game_bytes, uint32_t generation, bool active) {
+    if (!owner) return;
+    const uintptr_t S = g_S.load();
+    bool measure = false;
+    {
+        StoreLock lock;
+        if (!active && !curve_listing().active) return;
+        measure = S && active && !g_curve_census.known;
+    }
+    CurveCensus measured;
+    if (measure) measured = measure_curves(S);
+    StoreLock lock;
+    {
+        std::lock_guard listing_lock(g_curve_limit_mu);
+        g_curve_limit = CurveListing{live_curves, live_bytes, game_curves, game_bytes, generation, active};
+    }
+    if (S) {
+        if (measure && !g_curve_census.known) g_curve_census = std::move(measured);
+        rebuild_resources_locked();
+    }
+}
+void store_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* layer, void* user), void* user) {
+    if (!fn) return;
+    struct Snapshot {
+        Key key;
+        uint32_t curve_bytes = 0;
+        bool is_override = false;
+        KilnOwner owner = 0;
+        std::string mod;
+        uint32_t gen = 0;
+        uint32_t original = 0;
+    };
+    uint64_t game_bytes = 0;
+    uint32_t game_count = 0;
+    uint32_t game_max_slack = 0;
+    std::vector<Snapshot> ordered;
+    std::unordered_map<Key, size_t, KeyHash> at;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        for (const ResItem& it : g_items) {
+            uint32_t payload_bytes = 0;
+            if (it.key.type != kCurveType || it.key.part != 0 || it.skipped ||
+                !curve_payload_bytes(it.bytes, it.size, &payload_bytes)) {
+                continue;
+            }
+            std::string mod = !it.mod.empty() ? it.mod : it.ctx.mod;
+            const bool is_over = it.bound ? !it.is_new : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+            if (auto found = at.find(it.key); found != at.end()) {
+                Snapshot& cur = ordered[found->second];
+                if (it.gen >= cur.gen) {
+                    cur.curve_bytes = payload_bytes;
+                    cur.is_override = is_over;
+                    cur.owner = it.owner;
+                    cur.mod = std::move(mod);
+                    cur.gen = it.gen;
+                }
+            } else {
+                at.emplace(it.key, ordered.size());
+                ordered.push_back(Snapshot{it.key, payload_bytes, is_over, it.owner, std::move(mod), it.gen});
+            }
+        }
+        if (g_curve_census.known) {
+            game_bytes = g_curve_census.bytes;
+            game_count = static_cast<uint32_t>(g_curve_census.sizes.size());
+            game_max_slack = g_curve_census.max_slack;
+            for (Snapshot& s : ordered) {
+                if (auto orig = g_curve_census.sizes.find(s.key); orig != g_curve_census.sizes.end()) {
+                    s.original = orig->second;
+                }
+            }
+        }
+    }
+    for (Snapshot& s : ordered) {
+        if (s.mod.empty()) {
+            std::string label;
+            s.mod = owner_mod(s.owner, &label);
+            if (s.mod.empty()) s.mod = label;
+        }
+        KilnAssetsCurveLayer out{};
+        std::memcpy(out.guid, s.key.g, 16);
+        out.curve_bytes = s.curve_bytes;
+        out.replaced_bytes = s.original;
+        out.game_count = game_count;
+        out.game_max_slack = game_max_slack;
+        out.game_bytes = game_bytes;
+        out.is_override = s.is_override ? 1u : 0u;
+        out.owner = s.owner;
+        out.mod = KilnStr{s.mod.data(), s.mod.size()};
+        fn(&out, user);
+    }
+}
+
+SoundListing sound_listing() {
+    std::lock_guard lock(g_sound_limit_mu);
+    return g_sound_limit;
+}
+void store_vfx_set_sound_limit(KilnOwner owner, uint32_t live_sounds, uint32_t game_sounds, uint32_t generation,
+                               bool active) {
+    if (!owner) return;
+    const uintptr_t S = g_S.load();
+    bool measure = false;
+    {
+        StoreLock lock;
+        if (!active && !sound_listing().active) return;
+        measure = S && active && !g_sound_census.known;
+    }
+    SoundCensus measured;
+    if (measure) measured = measure_sounds(S);
+    StoreLock lock;
+    {
+        std::lock_guard listing_lock(g_sound_limit_mu);
+        g_sound_limit = SoundListing{live_sounds, game_sounds, generation, active};
+    }
+    if (S) {
+        if (measure && !g_sound_census.known) g_sound_census = std::move(measured);
+        rebuild_resources_locked();
+    }
+}
+void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* layer, void* user), void* user) {
+    if (!fn) return;
+    struct VfxSnap {
+        Key key;
+        bool is_override = false;
+        KilnOwner owner = 0;
+        std::string mod;
+        uint32_t gen = 0;
+        std::vector<std::array<uint8_t, 16>> sounds;
+    };
+    uint32_t game_sound_count = 0;
+    std::vector<std::array<uint8_t, 16>> baseline;
+    std::vector<VfxSnap> ordered;
+    std::unordered_map<Key, size_t, KeyHash> at;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        for (const ResItem& it : g_items) {
+            if (it.key.type != kVfxType || it.key.part != 0 || it.skipped || !it.bytes || it.size < 0x64u) continue;
+            std::vector<std::array<uint8_t, 16>> sounds;
+            if (!vfx_sound_guids(it.bytes, it.size, &sounds) || sounds.empty()) continue;
+            std::string mod = !it.mod.empty() ? it.mod : it.ctx.mod;
+            const bool is_over = it.bound ? !it.is_new : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+            if (auto found = at.find(it.key); found != at.end()) {
+                VfxSnap& cur = ordered[found->second];
+                if (it.gen >= cur.gen) {
+                    cur.is_override = is_over;
+                    cur.owner = it.owner;
+                    cur.mod = std::move(mod);
+                    cur.gen = it.gen;
+                    cur.sounds = std::move(sounds);
+                }
+            } else {
+                at.emplace(it.key, ordered.size());
+                ordered.push_back(VfxSnap{it.key, is_over, it.owner, std::move(mod), it.gen, std::move(sounds)});
+            }
+        }
+        if (g_sound_census.known) {
+            game_sound_count = static_cast<uint32_t>(g_sound_census.sounds.size());
+            baseline = g_sound_census.sounds;
+        }
+    }
+    for (VfxSnap& s : ordered) {
+        if (s.mod.empty()) {
+            std::string label;
+            s.mod = owner_mod(s.owner, &label);
+            if (s.mod.empty()) s.mod = label;
+        }
+        std::set<std::array<uint8_t, 16>> emitted;
+        for (const auto& sg : s.sounds) {
+            if (!emitted.insert(sg).second) continue;
+            KilnAssetsSoundLayer out{};
+            std::memcpy(out.sound_guid, sg.data(), 16);
+            std::memcpy(out.vfx_guid, s.key.g, 16);
+            out.is_override = s.is_override ? 1u : 0u;
+            out.in_game_baseline = std::binary_search(baseline.begin(), baseline.end(), sg) ? 1u : 0u;
+            out.game_sound_count = game_sound_count;
+            out.owner = s.owner;
+            out.mod = KilnStr{s.mod.data(), s.mod.size()};
+            fn(&out, user);
+        }
+    }
+}
 KilnResult KILN_CALL op_vfx_set_live_capacity(KilnOwner owner, uint32_t capacity) {
     if (!owner || !capacity || capacity > 4096) return KILN_ERR_INVALID_ARGUMENT;
     g_vfx_listed.store(capacity);
@@ -1847,9 +2228,15 @@ void on_resource_system_ready(uintptr_t S) {
     std::vector<ResourceOmission> reports;
     MeshCensus measured;
     if (mesh_listing().active) measured = measure_meshes(S);
+    CurveCensus measured_curves;
+    if (curve_listing().active) measured_curves = measure_curves(S);
+    SoundCensus measured_sounds;
+    if (sound_listing().active) measured_sounds = measure_sounds(S);
     {
         StoreLock lock;
         g_mesh_census = std::move(measured);
+        g_curve_census = std::move(measured_curves);
+        g_sound_census = std::move(measured_sounds);
         g_vfx_ready_started = true;
         drain_retired_locked();
         bind_resources_locked(S, &reports);
@@ -2194,6 +2581,11 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
         if (!header[2] || header[2] % 28 || uint64_t{header[0]} * 2 + uint64_t{header[1]} * 28 > header[2])
             return KILN_ERR_INVALID_ARGUMENT;
     }
+    if (k.type == kCurveType && g_client) {
+        uint32_t curve_bytes = 0;
+        if (!curve_payload_bytes(static_cast<const uint8_t*>(data), len, &curve_bytes))
+            return KILN_ERR_INVALID_ARGUMENT;
+    }
     // Late pre-admission check (after resources are ready, outside g_mu so the validator can inspect resources safely).
     if (g_S.load(std::memory_order_acquire) && g_has_admit.load(std::memory_order_acquire)) {
         AdmitEntry ae{};
@@ -2306,7 +2698,7 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
     if (fresh) {
         ResItem& it = g_items.back();
         bind_item_locked(it, S, game, &reports);
-        if (it.bound && it.key.type == kMeshType && !it.is_new) rebuild_resources_locked();
+        if (it.bound && (it.key.type == kMeshType || it.key.type == kCurveType) && !it.is_new) rebuild_resources_locked();
         else if (it.bound) add_resource_locked(it);
         if (it.vfx_refused) r = KILN_ERR_UNAVAILABLE;
     } else {  // a replaced resource, or another owner's under the same key: everything again, as the order of items decides

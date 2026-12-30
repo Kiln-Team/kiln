@@ -30,6 +30,7 @@
 #include "cook/vfxcook.h"
 #include "core.h"
 #include "data_store_hook.h"
+#include "effect_room_runtime.h"
 #include "expand_runtime.h"
 #include "mesh_room_runtime.h"
 #include "generated.h"
@@ -119,6 +120,14 @@ struct ServedMeshMod {
 };
 std::vector<ServedMeshMod> g_served_mesh_mods;
 std::vector<kvb::StagedMesh> g_committed_meshes;
+struct ServedEffectMod {
+    std::string mod;
+    std::vector<kvb::Guid> vfx_guids;
+    std::vector<std::string> sounds;
+};
+std::vector<ServedEffectMod> g_served_effect_mods;
+std::vector<kvb::StagedCurve> g_committed_curves;
+std::vector<kvb::StagedSound> g_committed_sounds;
 std::atomic<bool> g_off{false};           // the late check failed
 std::atomic<bool> g_late_done{true};      // nothing to check until something was built
 // Kiln's particle modules for this game's binding layout (cook/bindings.json): chosen in on_ready from the running build, used by every
@@ -599,9 +608,11 @@ bool read_game_materials(const fs::path& path, std::set<kvb::Guid>* out) {
 
 // `vfx_counted`: the game's own VfxResources were counted in its archive (false: the known number stands in for them).
 // `mesh_archive_known`: true only when the archive's VfxMeshResource bundle matches the measured count and layout hash.
-kvb::GameCounts counts_from_game(bool* vfx_counted, bool* mesh_archive_known = nullptr) {
+kvb::GameCounts counts_from_game(bool* vfx_counted, bool* mesh_archive_known = nullptr,
+                                 bool* curve_archive_known = nullptr) {
     *vfx_counted = false;
     if (mesh_archive_known) *mesh_archive_known = false;
+    if (curve_archive_known) *curve_archive_known = false;
     const fs::path game = to_path(api_path(KILN_PATH_GAME));
     std::map<uint32_t, kvb::KfcBundle> bundles;
     std::string why;
@@ -622,6 +633,12 @@ kvb::GameCounts counts_from_game(bool* vfx_counted, bool* mesh_archive_known = n
         }
         *mesh_archive_known = mesh != bundles.end() && mesh->second.count == kvb::GameCounts{}.meshes &&
                               expected_mesh_layout != 0 && mesh->second.layout == expected_mesh_layout;
+    }
+    if (curve_archive_known) {
+        const auto curve = bundles.find(kvb::kTypeCurve);
+        // kiln-game-value: kept: keen::VfxCurveResource reflection layout hash verified on all 7 archived clients
+        constexpr uint32_t kCurveLayoutHash = 0x3968b0bcu;
+        *curve_archive_known = curve != bundles.end() && curve->second.layout == kCurveLayoutHash;
     }
     return kvb::game_counts_from(bundles);
 }
@@ -1172,6 +1189,49 @@ mesh_room::RoomRequest final_mesh_request(const kvb::CookOptions& opt, const kvb
     return req;
 }
 
+effect_room::RoomRequest final_effect_request(const kvb::CookOptions& opt, const kvb::CookResult& result,
+                                              bool sounds_known, bool curves_known) {
+    effect_room::RoomRequest req{};
+    req.game_sounds = opt.game.sounds;
+    req.mod_added_sounds = result.used_sounds;
+    req.sounds_archive_known = sounds_known;
+
+    req.game_curves = opt.game.curves;
+    req.mod_added_curves = result.used_curves;
+    req.game_curve_bytes = opt.game.curve_bytes;
+    req.mod_added_curve_bytes = result.used_curve_bytes;
+    req.max_curve_slack = result.max_curve_slack;
+    req.curves_archive_known = curves_known;
+    req.curve_bytes_archive_known = true;  // refined to exact game_curve_bytes at when_resources_ready before VfxCreateSystem
+
+    std::map<std::string, uint64_t> sound_by_mod;
+    std::set<std::string> seen_sounds;
+    for (const auto& s : opt.existing_sounds) {
+        if (!s.key.empty() && seen_sounds.insert(s.key).second) {
+            sound_by_mod[s.mod.empty() ? "external" : s.mod] += 1;
+        }
+    }
+    for (const auto& b : result.blocks) {
+        if (!b.sound.empty() && seen_sounds.insert(b.sound).second) {
+            sound_by_mod[b.mod.empty() ? "kiln" : b.mod] += 1;
+        }
+    }
+    for (const auto& [mod, qty] : sound_by_mod) req.sound_contributors.push_back({mod, qty});
+
+    std::map<kvb::Guid, std::pair<std::string, uint32_t>> curve_winners;
+    for (const auto& c : opt.existing_curves) {
+        curve_winners[c.guid] = {c.mod.empty() ? "external" : c.mod, c.bytes};
+    }
+    std::map<std::string, uint64_t> curves_by_mod, curve_bytes_by_mod;
+    for (const auto& [guid, info] : curve_winners) {
+        curves_by_mod[info.first] += 1;
+        curve_bytes_by_mod[info.first] += info.second;
+    }
+    for (const auto& [mod, qty] : curves_by_mod) req.curve_contributors.push_back({mod, qty});
+    for (const auto& [mod, qty] : curve_bytes_by_mod) req.curve_byte_contributors.push_back({mod, qty});
+    return req;
+}
+
 void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input* boot, std::vector<BuildFailure>* failures) {
     g_api = api;
     g_self = self;
@@ -1272,7 +1332,8 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         if (!diff.empty()) refuse_required(true, false, "this game build changed what Kiln's particle modules are written for (kiln.log says what)");
         if (!material_diff.empty()) refuse_required(false, true, "this game build changed what Kiln's materials are written for (kiln.log says what)");
         bool mesh_archive_known = false;
-        g_game = counts_from_game(&lb.b.game_counted, &mesh_archive_known);
+        bool curve_archive_known = false;
+        g_game = counts_from_game(&lb.b.game_counted, &mesh_archive_known, &curve_archive_known);
         const uint32_t archive_vfx = g_game.vfx;
         std::string vfx_admission_error;
         // In an ordinary start the assets manifests have been read by now. In a boot generation
@@ -1333,12 +1394,12 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
             std::vector<kvb::StagedMesh>* out = nullptr;
         };
         MeshCollector mc{self, &opt.existing_meshes};
-        if (const auto* ia = api->service
-                ? static_cast<const KilnAssetsInternalApi*>(
-                      api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1},
-                                   KILN_ASSETS_INTERNAL_VERSION))
-                : nullptr;
-            ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_mesh_layers) + sizeof(void*) && ia->vfx_mesh_layers) {
+        const auto* ia = api->service
+                             ? static_cast<const KilnAssetsInternalApi*>(
+                                   api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1},
+                                                KILN_ASSETS_INTERNAL_VERSION))
+                             : nullptr;
+        if (ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_mesh_layers) + sizeof(void*) && ia->vfx_mesh_layers) {
             ia->vfx_mesh_layers(
                 [](const KilnAssetsMeshLayer* layer, void* user) {
                     if (!layer || !user) return;
@@ -1354,6 +1415,48 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 },
                 &mc);
         }
+        // Collect pre-existing raw keen::VfxCurveResource and keen::VfxResource sound layers in loader order.
+        if (ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_sound_layers) + sizeof(void*)) {
+            if (ia->vfx_curve_layers) {
+                struct CurveCollector {
+                    KilnOwner self = 0;
+                    std::vector<kvb::StagedCurve>* out = nullptr;
+                } cc{self, &opt.existing_curves};
+                ia->vfx_curve_layers(
+                    [](const KilnAssetsCurveLayer* layer, void* user) {
+                        if (!layer || !user) return;
+                        auto* c = static_cast<CurveCollector*>(user);
+                        if (layer->owner == c->self) return;
+                        kvb::StagedCurve sc{};
+                        std::memcpy(sc.guid.b, layer->guid, 16);
+                        sc.bytes = layer->curve_bytes;
+                        sc.override_game = layer->is_override != 0;
+                        sc.replaced_bytes = layer->replaced_bytes;
+                        if (layer->mod.ptr && layer->mod.len) sc.mod.assign(layer->mod.ptr, layer->mod.len);
+                        c->out->push_back(std::move(sc));
+                    },
+                    &cc);
+            }
+            if (ia->vfx_sound_layers) {
+                struct SoundCollector {
+                    KilnOwner self = 0;
+                    std::vector<kvb::StagedSound>* out = nullptr;
+                } sc{self, &opt.existing_sounds};
+                ia->vfx_sound_layers(
+                    [](const KilnAssetsSoundLayer* layer, void* user) {
+                        if (!layer || !user || layer->in_game_baseline) return;
+                        auto* c = static_cast<SoundCollector*>(user);
+                        if (layer->owner == c->self) return;
+                        kvb::Guid g{};
+                        std::memcpy(g.b, layer->sound_guid, 16);
+                        kvb::StagedSound ss{};
+                        ss.key = kvb::guid_text(g);
+                        if (layer->mod.ptr && layer->mod.len) ss.mod.assign(layer->mod.ptr, layer->mod.len);
+                        c->out->push_back(std::move(ss));
+                    },
+                    &sc);
+            }
+        }
         const bool real_client_mesh = api->side() == KILN_SIDE_CLIENT && core_game() && !core_game()->is_sim();
         if (real_client_mesh) {
             // A candidate can still be replaced by another resource with the same GUID.
@@ -1366,6 +1469,32 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 in.archive_known = mesh_archive_known;
                 in.qualified = true;  // request_room checks the real qualification before any change
                 return mesh_room::compute_plan(in).capacity;
+            };
+            const bool sounds_known = lb.b.game_counted;
+            opt.request_sounds = [sounds_known](uint32_t, uint32_t added, const std::string&) -> uint32_t {
+                effect_room::SoundPlanInput in{};
+                in.game_sounds = g_game.sounds;
+                in.mod_added_sounds = added;
+                in.archive_known = sounds_known;
+                in.qualified = true;
+                return effect_room::plan_sounds(in).capacity;
+            };
+            opt.request_curves = [curve_archive_known](uint32_t, uint32_t added, const std::string&) -> uint32_t {
+                effect_room::CurvePlanInput in{};
+                in.game_curves = g_game.curves;
+                in.mod_added_curves = added;
+                in.curves_archive_known = curve_archive_known;
+                in.qualified = true;
+                return effect_room::plan_curves(in).curves_capacity;
+            };
+            opt.request_curve_bytes = [](uint64_t, uint64_t added, uint32_t slack, const std::string&) -> uint64_t {
+                effect_room::CurvePlanInput in{};
+                in.game_bytes = g_game.curve_bytes;
+                in.mod_added_bytes = added;
+                in.max_curve_slack = slack;
+                in.bytes_archive_known = true;
+                in.qualified = true;
+                return effect_room::plan_curves(in).bytes_capacity;
             };
         }
         opt.read_file = &read_all;
@@ -1467,21 +1596,54 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         if (real_client_mesh) {
             const auto request = final_mesh_request(opt, r, mesh_archive_known);
             const auto grant = mesh_room::request_room(request);
-            if (!grant.ok && r.capacity.mesh_bytes > grant.capacity) {
+            const auto eff_req = final_effect_request(opt, r, lb.b.game_counted, curve_archive_known);
+            const auto eff_grant = effect_room::request_room(eff_req);
+            const bool mesh_trimmed = !grant.ok && r.capacity.mesh_bytes > grant.capacity;
+            const bool sounds_trimmed = !eff_grant.sounds_ok && r.capacity.sounds > eff_grant.sounds_capacity;
+            const bool curves_trimmed = !eff_grant.curves_ok &&
+                                        (r.capacity.curves > eff_grant.curves_capacity ||
+                                         r.capacity.curve_bytes > eff_grant.curve_bytes_capacity);
+            if (mesh_trimmed || sounds_trimmed || curves_trimmed) {
                 // Nothing has been served. Apply the original per-mod refusal at the
                 // actual limit without keeping preview material or file records.
                 records.clear();
                 g_file_records.clear();
-                opt.request_mesh_bytes = {};
-                opt.capacity.mesh_bytes = grant.capacity;
+                if (mesh_trimmed) {
+                    opt.request_mesh_bytes = {};
+                    opt.capacity.mesh_bytes = grant.capacity;
+                    KV_W("vfx: using the original mesh limit: %s", grant.why.c_str());
+                } else {
+                    opt.capacity.mesh_bytes = grant.capacity;
+                }
+                if (sounds_trimmed) {
+                    opt.request_sounds = {};
+                    opt.capacity.sounds = eff_grant.sounds_capacity;
+                    KV_W("vfx: using the original sound limit: %s", eff_grant.sounds_why.c_str());
+                } else {
+                    opt.capacity.sounds = eff_grant.sounds_capacity;
+                }
+                if (curves_trimmed) {
+                    opt.request_curves = {};
+                    opt.request_curve_bytes = {};
+                    opt.capacity.curves = eff_grant.curves_capacity;
+                    opt.capacity.curve_bytes = eff_grant.curve_bytes_capacity;
+                    KV_W("vfx: using the original curve limit: %s", eff_grant.curves_why.c_str());
+                } else {
+                    opt.capacity.curves = eff_grant.curves_capacity;
+                    opt.capacity.curve_bytes = eff_grant.curve_bytes_capacity;
+                }
                 r = kvb::cook_mods(mods, opt);
-                KV_W("vfx: using the original mesh limit: %s", grant.why.c_str());
             } else {
                 r.capacity.mesh_bytes = grant.capacity;
+                r.capacity.sounds = eff_grant.sounds_capacity;
+                r.capacity.curves = eff_grant.curves_capacity;
+                r.capacity.curve_bytes = eff_grant.curve_bytes_capacity;
             }
             // Raw-only mods also need to be present in later code-definition checks.
             std::lock_guard lk(g_mu);
             g_committed_meshes = opt.existing_meshes;
+            g_committed_curves = opt.existing_curves;
+            g_committed_sounds = opt.existing_sounds;
         }
         // a required participant whose VFX or materials did not all build is refused before anything is served (the prepare's
         // catch takes back what this build did); another mod's errors are logged below as they always were
@@ -1522,6 +1684,7 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
         for (const std::string& n : r.notes) KV_I("vfx: %s", n.c_str());  // once, here: Kiln.Blocks' define reads only the warnings
         if (r.blocks.empty() && r.materials.empty()) {
             if (real_client_mesh && opt.existing_meshes.empty()) mesh_room::forget();
+            if (real_client_mesh && opt.existing_curves.empty() && opt.existing_sounds.empty()) effect_room::forget();
             set_status(fingerprint, fingerprint_detail, &r);
             if (r.mods_with_vfx) KV_W("vfx: no Kiln VFX or materials built from %u mod(s) with such blocks", r.mods_with_vfx);
             return;
@@ -1580,9 +1743,22 @@ void build_on_ready(const KilnApi* api, KilnOwner self, const kiln::boot::Input*
                 if (fresh) g_served_mesh_mods.push_back(ServedMeshMod{owner_mod, {}, {}});
                 g_served_mesh_mods[it->second].meshes.emplace_back(s.guid, cooked_mesh_sizes[s.guid]);
             }
+            g_served_effect_mods.clear();
+            std::map<std::string, size_t> eff_at;
+            for (const kvb::BuiltBlock& b : r.blocks) {
+                auto [it, fresh] = eff_at.try_emplace(b.mod, g_served_effect_mods.size());
+                if (fresh) g_served_effect_mods.push_back(ServedEffectMod{b.mod, {}, {}});
+                g_served_effect_mods[it->second].vfx_guids.push_back(b.guid);
+                if (!b.sound.empty()) g_served_effect_mods[it->second].sounds.push_back(b.sound);
+            }
         }
         lb.served = true;
-        if (real_client_mesh) mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
+        if (real_client_mesh) {
+            mesh_room::note_committed_mods(g_game.mesh_bytes, r.used_mesh_bytes, mesh_archive_known);
+            effect_room::note_committed_mods(g_game.sounds, r.used_sounds, lb.b.game_counted, g_game.curves,
+                                             r.used_curves, g_game.curve_bytes, r.used_curve_bytes,
+                                             r.max_curve_slack, curve_archive_known, true);
+        }
         texpool::set_mods(r.effect_textures);  // the game makes its texture pool after this
         datastore::set_mods(r.effect_data);    // and its effect data store after that
         for (const kvb::BuiltBlock& b : r.blocks) {
@@ -1638,6 +1814,7 @@ void build_forget() {
     texpool::set_mods({});
     datastore::set_mods({});
     mesh_room::forget();
+    effect_room::forget();
     std::lock_guard lk(g_mu);
     if (g_assets) {
         g_assets->revert_owner(g_self);
@@ -1647,6 +1824,9 @@ void build_forget() {
     g_built.clear();
     g_served_mesh_mods.clear();
     g_committed_meshes.clear();
+    g_served_effect_mods.clear();
+    g_committed_curves.clear();
+    g_committed_sounds.clear();
     g_subsurface_count = 0;
     g_reskins.clear();
     g_reskin_defs.clear();
@@ -1915,12 +2095,18 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, b
         std::lock_guard lk(g_mu);
         modules = g_modules;
         opt.existing_meshes = g_committed_meshes;
+        opt.existing_curves = g_committed_curves;
+        opt.existing_sounds = g_committed_sounds;
     }
     opt.modules = &modules;
     opt.game = g_game;
     const mesh_room::ActiveState ms = mesh_room::active_state();
+    const effect_room::ActiveState es = effect_room::active_state();
     opt.capacity.mesh_bytes = ms.committed_capacity;
-    std::string late_mesh_note;
+    opt.capacity.sounds = es.committed_sounds;
+    opt.capacity.curves = es.committed_curves;
+    opt.capacity.curve_bytes = es.committed_curve_bytes;
+    std::string late_mesh_note, late_sound_note, late_curve_note;
     opt.request_mesh_bytes = [ms, allow_next_start, &late_mesh_note](uint64_t total_mesh_bytes, uint64_t added_mesh_bytes,
                                                                      const std::string& mod_id) -> uint64_t {
         const uint64_t cand_added = added_mesh_bytes > ms.committed_mod_bytes ? (added_mesh_bytes - ms.committed_mod_bytes) : 0;
@@ -1944,6 +2130,80 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, b
         }
         return ms.committed_capacity;
     };
+    opt.request_sounds = [es, allow_next_start, &late_sound_note](uint32_t, uint32_t added_sounds,
+                                                                  const std::string& mod_id) -> uint32_t {
+        const uint32_t cand = added_sounds > es.committed_mod_sounds ? (added_sounds - es.committed_mod_sounds) : 0;
+        effect_room::LateSoundInput li{};
+        li.game_sounds = es.game_sounds ? es.game_sounds : g_game.sounds;
+        li.committed_mod_sounds = es.committed_mod_sounds;
+        li.candidate_added_sounds = cand;
+        li.committed_capacity = es.committed_sounds;
+        li.max_next_start = es.max_next_sounds;
+        li.next_start_growable = es.sounds_next_start_growable;
+        li.allow_next_start = allow_next_start;
+        li.archive_known = es.sounds_archive_known;
+        const effect_room::LateSoundDecision ld = effect_room::admit_late_sounds(li);
+        if (ld.status == effect_room::LateStatus::WaitForNextStart) {
+            late_sound_note = mod_id + ": needs " + std::to_string(cand) + " more VFX sound(s) than the " +
+                              std::to_string(ld.committed_room) + " free in this start; queued for the next start (" +
+                              std::to_string(ld.next_start_capacity) + ")";
+            return ld.next_start_capacity;
+        }
+        return es.committed_sounds;
+    };
+    opt.request_curves = [es, allow_next_start, &late_curve_note](uint32_t, uint32_t added_curves,
+                                                                  const std::string& mod_id) -> uint32_t {
+        const uint32_t cand = added_curves > es.committed_mod_curves ? (added_curves - es.committed_mod_curves) : 0;
+        effect_room::LateCurveInput li{};
+        li.game_curves = es.game_curves ? es.game_curves : g_game.curves;
+        li.committed_mod_curves = es.committed_mod_curves;
+        li.candidate_added_curves = cand;
+        li.committed_curves = es.committed_curves;
+        li.game_bytes = es.game_curve_bytes;
+        li.committed_mod_bytes = es.committed_mod_curve_bytes;
+        li.max_curve_slack = es.committed_max_curve_slack;
+        li.committed_bytes = es.committed_curve_bytes;
+        li.max_next_curves = es.max_next_curves;
+        li.max_next_bytes = es.max_next_curve_bytes;
+        li.next_start_growable = es.curves_next_start_growable;
+        li.allow_next_start = allow_next_start;
+        li.curves_archive_known = es.curves_archive_known;
+        li.bytes_archive_known = es.curve_bytes_archive_known;
+        const effect_room::LateCurveDecision ld = effect_room::admit_late_curves(li);
+        if (ld.status == effect_room::LateStatus::WaitForNextStart) {
+            late_curve_note = mod_id + ": needs more VFX curves than free in this start; queued for the next start (" +
+                              std::to_string(ld.next_start_curves) + ")";
+            return ld.next_start_curves;
+        }
+        return es.committed_curves;
+    };
+    opt.request_curve_bytes = [es, allow_next_start, &late_curve_note](uint64_t, uint64_t added_bytes, uint32_t slack,
+                                                                       const std::string& mod_id) -> uint64_t {
+        const uint64_t cand =
+            added_bytes > es.committed_mod_curve_bytes ? (added_bytes - es.committed_mod_curve_bytes) : 0;
+        effect_room::LateCurveInput li{};
+        li.game_curves = es.game_curves ? es.game_curves : g_game.curves;
+        li.committed_mod_curves = es.committed_mod_curves;
+        li.committed_curves = es.committed_curves;
+        li.game_bytes = es.game_curve_bytes;
+        li.committed_mod_bytes = es.committed_mod_curve_bytes;
+        li.candidate_added_bytes = cand;
+        li.max_curve_slack = std::max(es.committed_max_curve_slack, slack);
+        li.committed_bytes = es.committed_curve_bytes;
+        li.max_next_curves = es.max_next_curves;
+        li.max_next_bytes = es.max_next_curve_bytes;
+        li.next_start_growable = es.curves_next_start_growable;
+        li.allow_next_start = allow_next_start;
+        li.curves_archive_known = es.curves_archive_known;
+        li.bytes_archive_known = es.curve_bytes_archive_known;
+        const effect_room::LateCurveDecision ld = effect_room::admit_late_curves(li);
+        if (ld.status == effect_room::LateStatus::WaitForNextStart) {
+            late_curve_note = mod_id + ": needs more VFX curve memory than free in this start; queued for the next start (" +
+                              std::to_string(ld.next_start_bytes) + " B)";
+            return ld.next_start_bytes;
+        }
+        return es.committed_curve_bytes;
+    };
     opt.game_has_material = [](const kvb::Guid& g) { return g_game_materials.count(g) != 0; };
     opt.read_file = &read_all;
     opt.cache = disk_cache();
@@ -1962,6 +2222,8 @@ kvb::CookResult cook_code(kvb::ModInput m, const std::set<std::string>& named, b
     if (g_api && g_api->side() == KILN_SIDE_CLIENT) opt.model_of = &kvx::mp::model_of;  // model particles (api-appearance D); not on a dedicated server
     kvb::CookResult r = kvb::cook_mods({std::move(m)}, opt);
     if (!late_mesh_note.empty()) r.notes.push_back(std::move(late_mesh_note));
+    if (!late_sound_note.empty()) r.notes.push_back(std::move(late_sound_note));
+    if (!late_curve_note.empty()) r.notes.push_back(std::move(late_curve_note));
     if (g_api && g_self) kvx::mp::start(g_api, g_self);
     return r;
 }
@@ -2305,6 +2567,58 @@ void build_retract_mesh_mods(uint64_t live_capacity, uint64_t target_bytes, cons
              static_cast<unsigned long long>(rf.needed_bytes), static_cast<unsigned long long>(rf.room_bytes),
              static_cast<unsigned long long>(rf.missing_bytes));
     }
+}
+
+void build_retract_sound_mods(uint32_t live_sounds, uint32_t target_sounds, const char* why, void*) {
+    std::vector<ServedEffectMod> mods;
+    kvb::GameCounts game{};
+    {
+        std::lock_guard lk(g_mu);
+        mods = g_served_effect_mods;
+        game = g_game;
+    }
+    if (mods.empty() || !g_assets) return;
+
+    std::vector<effect_room::ModSoundGroup> groups;
+    for (const ServedEffectMod& m : mods) {
+        if (!m.sounds.empty()) groups.push_back({m.mod, m.sounds});
+    }
+    std::vector<effect_room::SoundRefusal> refusals;
+    const std::vector<std::string> drop =
+        effect_room::plan_sound_retraction(groups, game.sounds, live_sounds, &refusals);
+    if (drop.empty()) return;
+
+    const std::set<std::string> dropped(drop.begin(), drop.end());
+    std::vector<kvb::Guid> refused_vfx;
+    for (const ServedEffectMod& m : mods) {
+        if (!dropped.count(m.mod)) continue;
+        for (const kvb::Guid& vg : m.vfx_guids) {
+            KilnAssetKey k{};
+            std::memcpy(k.guid, vg.b, 16);
+            k.type = kvb::kTypeVfx;
+            g_assets->resource_remove(g_self, &k);
+            refused_vfx.push_back(vg);
+        }
+    }
+    if (!refused_vfx.empty()) {
+        std::lock_guard lk(g_mu);
+        g_foreign.insert(refused_vfx.begin(), refused_vfx.end());
+        g_any_foreign.store(true, std::memory_order_release);
+    }
+    for (const effect_room::SoundRefusal& rf : refusals) {
+        KV_E("vfx: %s: over the game's limits after sound backing stayed at %u (wanted %u; %s): refused "
+             "(sounds in VFX: needs %u, %u left, missing %u)",
+             rf.mod.c_str(), live_sounds, target_sounds, why ? why : "backing unavailable", rf.needed, rf.room,
+             rf.missing);
+    }
+}
+
+void build_retract_curve_mods(uint32_t live_curves, uint64_t live_bytes, uint32_t target_curves, uint64_t target_bytes,
+                              const char* why, void*) {
+    // Raw keen::VfxCurveResource layers are filtered in kiln.assets (hooks.cpp) via vfx_set_curve_limit.
+    KV_E("vfx: curve backing stayed at %u curves / %llu B (wanted %u / %llu B; %s): oversized mod curves retracted before enumeration",
+         live_curves, static_cast<unsigned long long>(live_bytes), target_curves,
+         static_cast<unsigned long long>(target_bytes), why ? why : "backing unavailable");
 }
 
 }  // namespace kvx

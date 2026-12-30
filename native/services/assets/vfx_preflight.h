@@ -2,6 +2,8 @@
 // KFC4 metadata only, never resource/content payloads. Layout: tools/kfc/kfc/archive.py.
 #pragma once
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <filesystem>
 #include <fstream>
 #include <unordered_map>
@@ -12,9 +14,74 @@
 namespace ka {
 constexpr uint32_t kVfxType = 0xe64ee036u;
 constexpr uint32_t kMeshType = 0x8e2c1e03u;
+constexpr uint32_t kCurveType = 0x10d3c781u;
 constexpr uint32_t kVfxMetadataMaxKeys = 1u << 20;
 constexpr uint32_t kVfxMaxListedKeys = 65536;
+constexpr uint32_t kMaxCurveSampleCount = 0x04000000u;  // 256 MiB / 4 B per float
 using VfxKeys = std::unordered_set<Key, KeyHash>;
+
+// Exact OffsetAllocator 3-bit-mantissa minifloat rounding overshoot for a curve allocation of `size` bytes.
+inline uint32_t curve_oa_slack(uint32_t size) noexcept {
+    if (size < 8u) return 0u;
+    const uint32_t msb = 31u - static_cast<uint32_t>(std::countl_zero(size));
+    const uint32_t exp = msb - 3u;
+    uint32_t mantissa = (size >> exp) & 7u;
+    uint32_t out_exp = exp + 1u;
+    if ((size & ((1u << exp) - 1u)) != 0u) {
+        if (++mantissa == 8u) {
+            mantissa = 0u;
+            ++out_exp;
+        }
+    }
+    const uint32_t f_exp = out_exp - 1u;
+    const uint32_t rounded = f_exp >= 29u ? UINT32_MAX : ((mantissa | 8u) << f_exp);
+    return rounded > size ? (rounded - size) : 0u;
+}
+
+// keen::VfxCurveResource: +0x00 f32 minTime, +0x04 f32 maxTime, +0x08 i32 samplesRel, +0x0c u32 sampleCount.
+// Returns false on malformed header, out-of-bounds sample slice, or overflowing byte count.
+inline bool curve_payload_bytes(const uint8_t* data, size_t len, uint32_t* out_bytes) noexcept {
+    if (!data || len < 16u || !out_bytes) return false;
+    int32_t rel = 0;
+    uint32_t count = 0;
+    // kiln-game-value: kept: keen::VfxCurveResource samplesRel (+0x08) and sampleCount (+0x0c), verified by CurveUpload
+    std::memcpy(&rel, data + 8, sizeof rel);
+    std::memcpy(&count, data + 12, sizeof count);
+    if (count > kMaxCurveSampleCount) return false;
+    const uint64_t bytes = uint64_t{count} * 4u;
+    if (count > 0) {
+        if (rel < 0 || static_cast<uint64_t>(8) + static_cast<uint64_t>(rel) > len ||
+            bytes > len - (static_cast<uint64_t>(8) + static_cast<uint64_t>(rel))) {
+            return false;
+        }
+    }
+    *out_bytes = static_cast<uint32_t>(bytes);
+    return true;
+}
+
+// keen::VfxResource: +0x5c BlobArray<VfxSoundPatchPoint> ({i32 rel, u32 count}); stride 20 B, 16-byte sound GUID at +4.
+inline bool vfx_sound_guids(const uint8_t* data, size_t len, std::vector<std::array<uint8_t, 16>>* out) {
+    if (!out) return false;
+    out->clear();
+    if (!data || len < 0x64u) return false;
+    int32_t rel = 0;
+    uint32_t count = 0;
+    // kiln-game-value: kept: keen::VfxResource.sounds BlobArray at +0x5c (rel) / +0x60 (count), stride 20 B, GUID at +4
+    std::memcpy(&rel, data + 0x5c, sizeof rel);
+    std::memcpy(&count, data + 0x60, sizeof count);
+    if (count == 0) return true;
+    if (rel < 0 || count > 65536u) return false;
+    const uint64_t base = static_cast<uint64_t>(0x5c) + static_cast<uint64_t>(rel);
+    const uint64_t need = uint64_t{count} * 20u;
+    if (base > len || need > len - base) return false;
+    static constexpr std::array<uint8_t, 16> kZero{};
+    for (uint32_t i = 0; i < count; ++i) {
+        std::array<uint8_t, 16> g{};
+        std::memcpy(g.data(), data + base + uint64_t{i} * 20u + 4u, 16u);
+        if (g != kZero) out->push_back(g);
+    }
+    return true;
+}
 
 inline bool read_vfx_census(const std::filesystem::path& path, VfxKeys* out, std::string* why) {
     out->clear();

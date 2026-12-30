@@ -15,6 +15,7 @@
 #include "../assets/kiln_assets_internal.h"
 #include "boot.h"
 #include "data_store_hook.h"
+#include "effect_room_runtime.h"
 #include "expand_runtime.h"
 #include "mesh_room_runtime.h"
 #include "game.h"
@@ -195,6 +196,7 @@ const KilnVfxSubsurfaceInternalApi kSkin = {
 void KILN_CALL on_ready(void*) {
     expansion::register_room_request();  // if kiln.assets was not there at the plugin's main
     mesh_room::watch_resources();        // if kiln.assets was not there at the plugin's main
+    effect_room::watch_resources();      // if kiln.assets was not there at the plugin's main
     if (const auto* ia = static_cast<const KilnAssetsInternalApi*>(
             g_api->service(KilnStr{KILN_ASSETS_INTERNAL_SERVICE, sizeof(KILN_ASSETS_INTERNAL_SERVICE) - 1}, KILN_ASSETS_INTERNAL_VERSION));
         ia && ia->header.size >= offsetof(KilnAssetsInternalApi, vfx_set_data_sink) + sizeof(void*) && ia->vfx_set_data_sink)
@@ -313,10 +315,11 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
             if (api->register_service(owner, KilnStr{"kiln.internal.vfx.subsurface", sizeof(KILN_VFX_SUBSURFACE_INTERNAL_SERVICE) - 1}, &kSkin) != KILN_OK)
                 skin_report(KILN_VFX_SUBSURFACE_OFF, KILN_CAP_REASON_FAULTED, "Kiln could not register the service for light under the skin.");
         }
-        // The larger VFX table and dynamic mesh memory: before kiln.assets' manifests are put (its on_ready), which may ask for them.
+        // The larger VFX table, dynamic mesh memory, and dynamic sound/curve tables: before kiln.assets' manifests are put.
         if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) {
             expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
             mesh_room::start({api, owner, &build_retract_mesh_mods, nullptr, 0});
+            effect_room::start({api, owner, &build_retract_sound_mods, &build_retract_curve_mods, nullptr, 0, 0, 0});
         }
         info->on_ready = &on_ready;
         // Keep client file builds at start until boot staging is implemented. Server/config-off

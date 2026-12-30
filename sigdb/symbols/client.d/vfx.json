@@ -182,6 +182,72 @@
     },
     "vfx/mesh_store.alloc_offset": {
       "min_votes": 2
+    },
+    "vfx/sound.map_request": {
+      "min_votes": 1
+    },
+    "vfx/sound.record_bytes": {
+      "min_votes": 1
+    },
+    "vfx/sound.record_count": {
+      "min_votes": 1
+    },
+    "vfx/sys.sound_map": {
+      "min_votes": 1
+    },
+    "vfx/sys.sound_records": {
+      "min_votes": 2
+    },
+    "vfx/sys.sound_count": {
+      "min_votes": 3
+    },
+    "vfx/curve.map_request": {
+      "min_votes": 1
+    },
+    "vfx/curve.record_bytes": {
+      "min_votes": 1
+    },
+    "vfx/curve.record_count": {
+      "min_votes": 1
+    },
+    "vfx/curve.pending_bytes": {
+      "min_votes": 1
+    },
+    "vfx/curve.pending_bits": {
+      "min_votes": 1
+    },
+    "vfx/curve.pending_mask": {
+      "min_votes": 1
+    },
+    "vfx/curve.gpu_bytes": {
+      "min_votes": 1
+    },
+    "vfx/curve.alloc_bytes": {
+      "min_votes": 1
+    },
+    "vfx/curve.alloc_blocks": {
+      "min_votes": 1
+    },
+    "vfx/sys.curve_map": {
+      "min_votes": 1
+    },
+    "vfx/sys.curve_records": {
+      "min_votes": 2
+    },
+    "vfx/sys.curve_count": {
+      "min_votes": 1
+    },
+    "vfx/sys.curve_pending": {
+      "min_votes": 3
+    },
+    "vfx/sys.curve_pending_bits": {
+      "min_votes": 2
+    },
+    "vfx/sys.curve_buf": {
+      "min_votes": 2
+    },
+    "vfx/sys.curve_alloc": {
+      "min_votes": 3
     }
   },
   "symbols": {
@@ -747,6 +813,207 @@
           "pattern": "41 8B 47 08 48 8D 51 01 89 45 ?? 48 8B 87 {vfx/sys.mesh_buf:d32} 48 89 45 ?? 8B 43 1C 48 89 45 ?? 8B 43 20 89 45 00"
         }
       ]
+    },
+    "vfx/SoundMapRequestSite": {
+      "comment": "VFX sound GUID map request in VfxCreateSystem: mov r8d, 0x10 (+2) before SoundMapCreate (grow=false).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8D 8B {vfx/sys.sound_map:d32} 45 33 C9 41 B8 {vfx/sound.map_request:d32} 48 8B D6 E8 {vfx/SoundMapCreate:rel32} 48 8B 93 ?? ?? ?? ?? 48 85 D2",
+          "offset": 10
+        }
+      ]
+    },
+    "vfx/SoundRecordsSite": {
+      "comment": "VFX sound Guid array allocation (0x100 B = 16 * 16 B) and capacity (0x10) in VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "BA {vfx/sound.record_bytes:d32} 4C 89 AB ?? ?? ?? ?? 41 B8 04 00 00 00 48 89 B3 ?? ?? ?? ?? 48 8B CE 44 88 AD 90 08 00 00 E8 ?? ?? ?? ?? 48 89 83 {vfx/sys.sound_records:d32} 48 C7 83 {vfx/sys.sound_count:d32} {vfx/sound.record_count:d32}"
+        }
+      ]
+    },
+    "@vfx/SoundReader.bounds": {
+      "comment": "Runtime sound event reader dynamically bounds-checks 0-based u32 sound index against [sys+sound_count].",
+      "find": [
+        {
+          "pattern": "46 8B 74 3F 04 41 FF CE 45 3B B5 {vfx/sys.sound_count:d32} 0F 83 ?? ?? ?? ?? 49 8D 9C 24 88 06 00 00 48 8B 53 08 4C 8D 43 10"
+        }
+      ]
+    },
+    "@vfx/SoundDestroy.reset": {
+      "comment": "VfxDestroyResources dynamically zeroes [sys+sound_records] for [sys+sound_count] << 4 bytes.",
+      "find": [
+        {
+          "pattern": "89 AF ?? ?? ?? ?? 4C 8B 87 {vfx/sys.sound_count:d32} 33 D2 48 8B 8F {vfx/sys.sound_records:d32} 49 C1 E0 04 E8 ?? ?? ?? ?? 48 8B 8F 20 01 00 00"
+        }
+      ]
+    },
+    "vfx/CurveMapRequestSite": {
+      "comment": "VFX curve GUID map request in VfxCreateSystem: mov r8d, 0x10 (+2) before CurveMapCreate (grow=false).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8D 8B {vfx/sys.curve_map:d32} 45 33 C9 41 B8 {vfx/curve.map_request:d32} 48 8B D6 E8 {vfx/CurveMapCreate:rel32} 48 8B 93 ?? ?? ?? ??",
+          "offset": 10
+        }
+      ]
+    },
+    "vfx/CurveRecordsSite": {
+      "comment": "VFX curve record array allocation (0x280 B = 16 * 40 B) and capacity (0x10) before unrolled 16-record init in VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "BA {vfx/curve.record_bytes:d32} 4C 89 AB ?? ?? ?? ?? 41 B8 08 00 00 00 48 89 B3 ?? ?? ?? ?? 48 8B CE 44 88 AD 90 08 00 00 E8 ?? ?? ?? ?? 48 89 83 {vfx/sys.curve_records:d32} 33 C9 48 C7 83 {vfx/sys.curve_count:d32} {vfx/curve.record_count:d32} 4C 89 68 08 48 89 48 10"
+        }
+      ]
+    },
+    "@vfx/CurveRecords.unrolled_init": {
+      "comment": "Tail of unrolled 16-record initializer (record 15 at +0x258 + {8,16,24}) proving records 16..N-1 require hook initialization.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "4C 89 A8 60 02 00 00 48 89 88 68 02 00 00 4C 89 A8 70 02 00 00 89 88"
+        }
+      ]
+    },
+    "vfx/CurvePendingFastSite": {
+      "comment": "Pending curve bitset fast-path compare (cmp rax, 0x40); patched to 0x01 when N_curves > 16 to force slow allocation path.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8B 83 ?? ?? ?? ?? 48 83 C0 3F 48 83 E0 C0 48 83 F8 40 75 1B 48 8B 83 ?? ?? ?? ?? 48 C7 83 ?? ?? ?? ?? 10 00 00 00 48 81 20 FF FF 00 00 EB 67",
+          "offset": 15
+        }
+      ]
+    },
+    "vfx/CurvePendingAllocSite": {
+      "comment": "Pending curve bitset slow-path allocation (8 B), bit count (16), and word-0 tail mask (0xffff) before memset in VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "BA {vfx/curve.pending_bytes:d32} 44 88 6C 24 20 41 B8 10 00 00 00 FF 50 08 48 8B F8 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B 93 ?? ?? ?? ?? 48 85 D2 74 14 48 8B 8B ?? ?? ?? ?? 4C 8B 01 4D 8B 48 10 45 33 C0 41 FF D1 48 89 BB {vfx/sys.curve_pending:d32} 48 C7 83 {vfx/sys.curve_pending_bits:d32} {vfx/curve.pending_bits:d32} 48 81 27 {vfx/curve.pending_mask:d32}"
+        }
+      ]
+    },
+    "vfx/CurveGpuBytesSite": {
+      "comment": "VFX curve GPU buffer byte size (0x2000) in VfxCreateSystem before vfx/GpuBufferCreate.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 78 {vfx/curve.gpu_bytes:d32} 66 C7 44 24 48 04 01 0F 1F 84 00 00 00 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 4A 89 4D 80 48 3B D0 75 EA 48 8B 8B 18 01 00 00 48 8D 54 24 78 44 88 6D 84 E8 {vfx/GpuBufferCreate:rel32} 48 8B 93 20 01 00 00 48 8D 4C 24 78 48 89 83 {vfx/sys.curve_buf:d32}"
+        }
+      ]
+    },
+    "vfx/CurveBufferReturn": {
+      "comment": "Return address of the VFX curve GPU buffer creation call to vfx/GpuBufferCreate inside VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 C7 44 24 78 ?? ?? ?? ?? 66 C7 44 24 48 04 01 0F 1F 84 00 00 00 00 00 0F B6 02 48 FF C2 0F AB C1 48 8D 44 24 4A 89 4D 80 48 3B D0 75 EA 48 8B 8B 18 01 00 00 48 8D 54 24 78 44 88 6D 84 E8 ?? ?? ?? ?? 48 8B 93 20 01 00 00 48 8D 4C 24 78 48 89 83 ?? ?? ?? ??",
+          "offset": 67
+        }
+      ]
+    },
+    "vfx/CurveAllocSite": {
+      "comment": "VFX curve OffsetAllocator init arguments (0x10 blocks, 0x2000 bytes) in VfxCreateSystem before vfx/OffsetAllocatorInit.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8D 8B {vfx/sys.curve_alloc:d32} 41 B9 {vfx/curve.alloc_blocks:d32} 41 B8 {vfx/curve.alloc_bytes:d32} 48 8B D6 0F 10 00 0F 11 83 ?? ?? ?? ?? E8 {vfx/OffsetAllocatorInit:rel32}",
+          "offset": 7
+        }
+      ]
+    },
+    "vfx/CurveAllocatorReturn": {
+      "comment": "Return address of the VFX curve OffsetAllocatorInit call inside VfxCreateSystem.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "caps/VfxCreateSystem",
+            "size": 6000
+          },
+          "pattern": "48 8D 8B ?? ?? ?? ?? 41 B9 ?? ?? ?? ?? 41 B8 ?? ?? ?? ?? 48 8B D6 0F 10 00 0F 11 83 ?? ?? ?? ?? E8 ?? ?? ?? ??",
+          "offset": 37
+        }
+      ]
+    },
+    "vfx/CurveUpload": {
+      "comment": "Uploads pending VfxCurveResource sample floats into the curve GPU buffer via OffsetAllocator; aborts with \"out of vfx curve data memory\" on failure.",
+      "find": [
+        {
+          "pattern": "40 55 56 41 54 48 8D 6C 24 B9 48 81 EC E0 00 00 00 83 B9 ?? ?? ?? ?? 00 48 8B F1 0F 86 ?? ?? ?? ?? 48 81 C1 {vfx/sys.curve_pending:d32} E8 ?? ?? ?? ?? 3B 86 {vfx/sys.curve_pending_bits:d32}"
+        }
+      ]
+    },
+    "@vfx/CurveUpload.alloc": {
+      "comment": "CurveUpload reads [curve+0x0c] (sampleCount), shifts <<2, and calls OffsetAllocator::allocate(&sys+curve_alloc, &out, size, align=1); nonzero branches to \"out of vfx curve data memory\".",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/CurveUpload",
+            "size": 512
+          },
+          "pattern": "44 8B 47 0C 48 8D 45 67 41 C1 E0 02 48 8D 8E {vfx/sys.curve_alloc:d32} 41 B9 01 00 00 00 44 88 6D 68 48 8D 55 97 48 89 44 24 20 E8 ?? ?? ?? ?? 44 38 6D 97 0F 85 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "@vfx/CurveUpload.transfer": {
+      "comment": "CurveUpload indexes 40-byte records from [sys+curve_records] and transfers float samples to [sys+curve_buf].",
+      "find": [
+        {
+          "scope": {
+            "symbol": "vfx/CurveUpload",
+            "size": 512
+          },
+          "pattern": "44 8B F8 48 8B 86 {vfx/sys.curve_records:d32} 4B 8D 0C BF 48 8B 7C C8 08 48 8D 1C C8 48 85 FF"
+        },
+        {
+          "scope": {
+            "symbol": "vfx/CurveUpload",
+            "size": 512
+          },
+          "pattern": "48 8B 86 {vfx/sys.curve_buf:d32} 4C 8D 0D ?? ?? ?? ?? 48 8B 8E 18 01 00 00 4C 8D 45 D7 48 89 45 97"
+        }
+      ]
+    },
+    "@vfx/SystemDtor.cleanup": {
+      "comment": "~VfxSystem tears down sound map/records, curve OffsetAllocator, and pending curve bitset dynamically.",
+      "find": [
+        {
+          "pattern": "48 89 B7 ?? ?? ?? ?? 48 89 B7 ?? ?? ?? ?? 48 89 B7 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 8D 8F {vfx/sys.curve_alloc:d32} E8 ?? ?? ?? ?? 48 8B 97 {vfx/sys.curve_pending:d32} 48 85 D2 74"
+        }
+      ]
     }
   },
   "features": {
@@ -1060,6 +1327,333 @@
               "vfx/sys.mesh_store": 1584,
               "vfx/mesh_store.base_offset": 1184,
               "vfx/mesh_store.alloc_offset": 8
+            }
+          }
+        ]
+      }
+    },
+    "vfx.sound_room": {
+      "symbols": [
+        "caps/VfxCreateSystem",
+        "caps/VfxInitResources",
+        "@caps/VfxInitResources.state",
+        "vfx/SoundMapCreate",
+        "vfx/SoundMapRequestSite",
+        "vfx/SoundRecordsSite",
+        "@vfx/SoundReader.bounds",
+        "@vfx/SoundDestroy.reset"
+      ],
+      "constants": [
+        "caps/vfx.init_state",
+        "vfx/sound.map_request",
+        "vfx/sound.record_bytes",
+        "vfx/sound.record_count",
+        "vfx/sys.sound_map",
+        "vfx/sys.sound_records",
+        "vfx/sys.sound_count"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/sound.map_request": 16,
+              "vfx/sound.record_bytes": 256,
+              "vfx/sound.record_count": 16,
+              "vfx/sys.sound_map": 4304,
+              "vfx/sys.sound_records": 4400,
+              "vfx/sys.sound_count": 4408
+            }
+          }
+        ]
+      }
+    },
+    "vfx.curve_room": {
+      "symbols": [
+        "caps/VfxCreateSystem",
+        "caps/VfxInitResources",
+        "@caps/VfxInitResources.state",
+        "vfx/GpuBufferCreate",
+        "vfx/OffsetAllocatorInit",
+        "vfx/CurveMapCreate",
+        "vfx/CurveMapRequestSite",
+        "vfx/CurveRecordsSite",
+        "@vfx/CurveRecords.unrolled_init",
+        "vfx/CurvePendingFastSite",
+        "vfx/CurvePendingAllocSite",
+        "vfx/CurveGpuBytesSite",
+        "vfx/CurveBufferReturn",
+        "vfx/CurveAllocSite",
+        "vfx/CurveAllocatorReturn",
+        "vfx/CurveUpload",
+        "@vfx/CurveUpload.alloc",
+        "@vfx/CurveUpload.transfer",
+        "@vfx/SystemDtor.cleanup"
+      ],
+      "constants": [
+        "caps/vfx.init_state",
+        "vfx/curve.map_request",
+        "vfx/curve.record_bytes",
+        "vfx/curve.record_count",
+        "vfx/curve.pending_bytes",
+        "vfx/curve.pending_bits",
+        "vfx/curve.pending_mask",
+        "vfx/curve.gpu_bytes",
+        "vfx/curve.alloc_bytes",
+        "vfx/curve.alloc_blocks",
+        "vfx/sys.curve_map",
+        "vfx/sys.curve_records",
+        "vfx/sys.curve_count",
+        "vfx/sys.curve_pending",
+        "vfx/sys.curve_pending_bits",
+        "vfx/sys.curve_buf",
+        "vfx/sys.curve_alloc"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "caps/vfx.init_state": 8504,
+              "vfx/curve.map_request": 16,
+              "vfx/curve.record_bytes": 640,
+              "vfx/curve.record_count": 16,
+              "vfx/curve.pending_bytes": 8,
+              "vfx/curve.pending_bits": 16,
+              "vfx/curve.pending_mask": 65535,
+              "vfx/curve.gpu_bytes": 8192,
+              "vfx/curve.alloc_bytes": 8192,
+              "vfx/curve.alloc_blocks": 16,
+              "vfx/sys.curve_map": 2960,
+              "vfx/sys.curve_records": 3056,
+              "vfx/sys.curve_count": 3064,
+              "vfx/sys.curve_pending": 3072,
+              "vfx/sys.curve_pending_bits": 3080,
+              "vfx/sys.curve_buf": 3104,
+              "vfx/sys.curve_alloc": 3128
             }
           }
         ]

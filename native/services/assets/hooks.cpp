@@ -329,6 +329,8 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         // actual originals on every VFX enumeration, and preserve them if we cannot safely add our keys.
         std::vector<ResourceRegistration> omitted;
         VfxTrim trim;
+        std::vector<SoundTrim> sound_trimmed;
+        const SoundListing sl = sound_listing();
         const char* why = nullptr;
         {
             ReadGuard g;
@@ -344,13 +346,64 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                     std::lock_guard lock(s->merged_mu);
                     const VfxListing listing = vfx_listing();
                     if (auto it = s->merged.find(type); it != s->merged.end() && s->vfx_capacity == listing.capacity &&
-                                                        s->vfx_final == listing.final && s->vfx_original == original) {
+                                                        s->vfx_final == listing.final && s->vfx_original == original &&
+                                                        s->vfx_sound_active == sl.active &&
+                                                        (!sl.active || (s->vfx_sound_live == sl.live_sounds &&
+                                                                        s->vfx_sound_generation == sl.generation))) {
                         out->keys = it->second->data();
                         out->count = it->second->size() / 32;
                         return;
                     }
                     vfx_list(*s, original, added, listing.capacity, &merged, &trim);
                     if (!listing.final) trim.mods.clear();  // the table may still turn out to hold them
+                    if (sl.active && merged.size() > original.size()) {
+                        // Filter whole mod VFX groups whose new non-zero sound GUIDs would exceed verified live_sounds.
+                        VfxKeys orig_set(original.begin(), original.end());
+                        std::vector<Key> added_kept;
+                        for (const Key& k : merged)
+                            if (!orig_set.count(k)) added_kept.push_back(k);
+                        const auto groups = vfx_by_mod(*s, added_kept);
+                        std::set<std::array<uint8_t, 16>> used_sounds(s->base->sound_baseline.begin(),
+                                                                      s->base->sound_baseline.end());
+                        const uint32_t base_count =
+                            s->base->sound_baseline_known ? static_cast<uint32_t>(used_sounds.size()) : sl.game_sounds;
+                        uint32_t added_sound_count = 0;
+                        std::vector<Key> sound_ok_merged = original;
+                        std::vector<std::array<uint8_t, 16>> vfx_sounds;
+                        for (const auto& grp : groups) {
+                            std::set<std::array<uint8_t, 16>> grp_new;
+                            std::string mod_name;
+                            for (const Key& k : grp) {
+                                const Served* sv = s->key(k);
+                                if (!sv) continue;
+                                if (mod_name.empty()) mod_name = vfx_mod_of(*sv).mod;
+                                if (sv->data && vfx_sound_guids(sv->data, sv->size, &vfx_sounds)) {
+                                    for (const auto& sg : vfx_sounds) {
+                                        if (!used_sounds.count(sg)) grp_new.insert(sg);
+                                    }
+                                }
+                            }
+                            const uint32_t cur_total = base_count + added_sound_count;
+                            const uint32_t room = sl.live_sounds > cur_total ? (sl.live_sounds - cur_total) : 0u;
+                            if (grp_new.empty() || (s->base->sound_baseline_known && grp_new.size() <= room)) {
+                                used_sounds.insert(grp_new.begin(), grp_new.end());
+                                added_sound_count += static_cast<uint32_t>(grp_new.size());
+                                sound_ok_merged.insert(sound_ok_merged.end(), grp.begin(), grp.end());
+                            } else {
+                                SoundTrim st{};
+                                st.mod = mod_name;
+                                st.needed_sounds = static_cast<uint32_t>(grp_new.size());
+                                st.room_sounds = s->base->sound_baseline_known ? room : 0u;
+                                for (const Key& k : grp) {
+                                    if (const Served* sv = s->key(k); sv && sv->is_new) {
+                                        st.omitted.push_back({k, sv->registration});
+                                    }
+                                }
+                                sound_trimmed.push_back(std::move(st));
+                            }
+                        }
+                        merged = std::move(sound_ok_merged);
+                    }
                     if (added.empty() && original.size() == merged.size()) return;
                     auto v = std::make_unique<std::vector<uint8_t>>(merged.size() * 32, 0);
                     for (size_t i = 0; i < merged.size(); ++i) std::memcpy(v->data() + i * 32, &merged[i], sizeof(Key));
@@ -358,6 +411,9 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                     s->vfx_original = std::move(original);
                     s->vfx_capacity = listing.capacity;
                     s->vfx_final = listing.final;
+                    s->vfx_sound_live = sl.live_sounds;
+                    s->vfx_sound_generation = sl.generation;
+                    s->vfx_sound_active = sl.active;
                     out->keys = v->data();
                     out->count = merged.size();
                     v.release();  // the game retains these lists
@@ -371,6 +427,7 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
         // Taking the store lock inside the reader/merged mutex can deadlock a snapshot publisher.
         if (why) report_vfx_omissions(omitted, why);
         else if (!trim.mods.empty()) report_vfx_trim(trim.mods, trim.room, trim.left);
+        if (!sound_trimmed.empty()) report_sound_trim(sound_trimmed, sl.live_sounds);
         return;
     }
     if (type == kMeshType) {
@@ -459,6 +516,104 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                 }
             }
             if (!trimmed.empty()) report_mesh_trim(trimmed, ml.live_bytes);
+            return;
+        }
+    }
+    if (type == kCurveType) {
+        const CurveListing cl = curve_listing();
+        if (cl.active) {
+            std::vector<CurveTrim> trimmed;
+            {
+                ReadGuard g;
+                const ResView* s = g_res.load(kEbrLoad);
+                if (!s || !s->any_new()) return;
+                std::vector<Key> original, added;
+                try {
+                    s->new_keys(type, &added);
+                    if (!out->error && copy_vfx_keys(out->keys, out->count, &original, type)) {
+                        std::lock_guard lock(s->merged_mu);
+                        if (auto it = s->merged.find(type); it != s->merged.end() && s->curve_active &&
+                                                            s->curve_live_count == cl.live_curves &&
+                                                            s->curve_live_bytes == cl.live_bytes &&
+                                                            s->curve_generation == cl.generation &&
+                                                            s->curve_original == original) {
+                            out->keys = it->second->data();
+                            out->count = it->second->size() / 32;
+                            return;
+                        }
+                        struct Group {
+                            std::string mod;
+                            std::vector<Key> keys;
+                            uint64_t bytes = 0;
+                            uint32_t max_slack = 0;
+                        };
+                        std::vector<Group> groups;
+                        std::unordered_map<std::string, size_t> group_at;
+                        VfxKeys seen(original.begin(), original.end());
+                        for (const Key& k : added) {
+                            if (!seen.insert(k).second) continue;
+                            const Served* sv = s->key(k);
+                            uint32_t payload = 0;
+                            if (!sv || !curve_payload_bytes(sv->data, sv->size, &payload)) continue;
+                            const std::string gkey = (sv->mod && !sv->mod->empty())
+                                                         ? *sv->mod
+                                                         : ("owner " + std::to_string(static_cast<unsigned long long>(sv->owner)));
+                            auto [it, fresh] = group_at.try_emplace(gkey, groups.size());
+                            if (fresh) groups.push_back(Group{sv->mod ? *sv->mod : std::string(), {}, 0, 0});
+                            groups[it->second].keys.push_back(k);
+                            groups[it->second].bytes += payload;
+                            groups[it->second].max_slack = std::max(groups[it->second].max_slack, curve_oa_slack(payload));
+                        }
+                        std::vector<Key> merged = original;
+                        uint64_t used_bytes = s->base->curve_base_bytes.value_or(cl.game_bytes);
+                        uint32_t cur_slack = s->base->curve_base_max_slack.value_or(0u);
+                        for (const Group& grp : groups) {
+                            const uint32_t next_slack = std::max(cur_slack, grp.max_slack);
+                            const uint64_t room_bytes =
+                                (used_bytes != UINT64_MAX && used_bytes < cl.live_bytes &&
+                                 uint64_t{next_slack} <= cl.live_bytes - used_bytes)
+                                    ? (cl.live_bytes - used_bytes - next_slack)
+                                    : 0u;
+                            const uint32_t room_curves =
+                                cl.live_curves > merged.size() ? cl.live_curves - static_cast<uint32_t>(merged.size()) : 0u;
+                            const bool rec_ok = grp.keys.size() <= room_curves;
+                            if (rec_ok && used_bytes != UINT64_MAX && grp.bytes <= room_bytes) {
+                                used_bytes += grp.bytes;
+                                cur_slack = next_slack;
+                                merged.insert(merged.end(), grp.keys.begin(), grp.keys.end());
+                            } else {
+                                CurveTrim ct{};
+                                ct.mod = grp.mod;
+                                ct.needed_curves = static_cast<uint32_t>(grp.keys.size());
+                                ct.room_curves = room_curves;
+                                ct.needed_bytes = grp.bytes;
+                                ct.room_bytes = room_bytes;
+                                ct.missing_bytes = grp.bytes > room_bytes ? grp.bytes - room_bytes : 0;
+                                for (const Key& k : grp.keys) {
+                                    if (const Served* sv = s->key(k); sv && sv->is_new) {
+                                        ct.omitted.push_back({k, sv->registration});
+                                    }
+                                }
+                                trimmed.push_back(std::move(ct));
+                            }
+                        }
+                        if (added.empty() && original.size() == merged.size()) return;
+                        auto v = std::make_unique<std::vector<uint8_t>>(merged.size() * 32, 0);
+                        for (size_t i = 0; i < merged.size(); ++i) std::memcpy(v->data() + i * 32, &merged[i], sizeof(Key));
+                        s->merged[type] = v.get();
+                        s->curve_original = std::move(original);
+                        s->curve_live_count = cl.live_curves;
+                        s->curve_live_bytes = cl.live_bytes;
+                        s->curve_generation = cl.generation;
+                        s->curve_active = true;
+                        out->keys = v->data();
+                        out->count = merged.size();
+                        v.release();
+                    }
+                } catch (...) {
+                }
+            }
+            if (!trimmed.empty()) report_curve_trim(trimmed, cl.live_curves, cl.live_bytes);
             return;
         }
     }

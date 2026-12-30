@@ -1386,13 +1386,43 @@ KilnResult KILN_CALL t_set_resource_admit(KilnOwner owner, uint32_t type_hash, R
         return KILN_ERR_INTERNAL;
     }
 }
+void KILN_CALL t_vfx_curve_layers(void(KILN_CALL* fn)(const KilnAssetsCurveLayer* layer, void* user), void* user) {
+    if (!fn) return;
+    try {
+        store_vfx_curve_layers(fn, user);
+    } catch (...) {
+    }
+}
+void KILN_CALL t_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* layer, void* user), void* user) {
+    if (!fn) return;
+    try {
+        store_vfx_sound_layers(fn, user);
+    } catch (...) {
+    }
+}
+void KILN_CALL t_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t live_bytes, uint32_t game_curves,
+                                     uint64_t game_bytes, uint32_t generation, uint32_t active) {
+    try {
+        store_vfx_set_curve_limit(owner, live_curves, live_bytes, game_curves, game_bytes, generation, active != 0);
+    } catch (...) {
+    }
+}
+void KILN_CALL t_vfx_set_sound_limit(KilnOwner owner, uint32_t live_sounds, uint32_t game_sounds, uint32_t generation,
+                                     uint32_t active) {
+    try {
+        store_vfx_set_sound_limit(owner, live_sounds, game_sounds, generation, active != 0);
+    } catch (...) {
+    }
+}
 const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION}, &t_registry_generation,
                                               &t_carry_now, &t_carry_scalars, &t_sound_take, &t_composed_by, &t_serves, &t_registry_entry,
                                               &t_memory, &t_model_mods, &t_blob_for, nullptr, nullptr, /* 1.0's two */
                                               &t_vfx_need_room, &t_vfx_data_notify, &t_vfx_set_data_sink,
                                               &store_on_windy_model, &store_texture_source,
                                               &t_vfx_mesh_layers, &t_vfx_set_mesh_limit,
-                                              &t_game_resource_read, &t_reject_resource_layer, &t_set_resource_admit};
+                                              &t_game_resource_read, &t_reject_resource_layer, &t_set_resource_admit,
+                                              &t_vfx_curve_layers, &t_vfx_sound_layers,
+                                              &t_vfx_set_curve_limit, &t_vfx_set_sound_limit};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }
