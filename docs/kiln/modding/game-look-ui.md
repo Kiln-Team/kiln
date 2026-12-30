@@ -536,7 +536,9 @@ ring pattern and the game's ornamented frame: a detail) or `Book` (a list's grad
 height in UI units: 0 the space available, negative the space available less that much. Call `EndGamePanel` only when
 `BeginGamePanel` answered true. Panels nest. A panel for a rectangle you laid out in pixels takes `rect.Width / ui.Scale`
 by `rect.Height / ui.Scale` units (`kit.Scale` with `UiKit`); in a game-look window that is the rectangle exactly, with
-**Match game UI scale** on or off (since 0.2.0-dev.32.17).
+**Match game UI scale** on or off (since 0.2.0-dev.32.17) and with a `ContentScale` (since 0.2.0-dev.33.46). In a window
+without the game-look frame (`ClassicLook`, your own `Theme`, `UiStyle.Kiln`, a mod whose `apiVersion` starts below 0.2.35)
+`ui.Scale` is the display's DPI scale and panels keep the game look's: divide by `UiGameLook.Scale.Scale` there.
 
 ```csharp
 if (ui.BeginGamePanel("details", UiPanelStyle.Framed, 520, 0))

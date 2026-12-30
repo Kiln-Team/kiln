@@ -473,7 +473,10 @@ public sealed unsafe partial class UiDraw
     {
         ArgumentNullException.ThrowIfNull(id);
         var w = W;
-        return w != null && w->PanelBegin(Utf8.Of(id), (uint)style, width, height) != 0;
+        // kiln.ui.widgets knows the window's look scale but not its content scale: the size is this window's units, as Scale
+        // and UiWidgetOptions.Width are (kiln#527), so a panel of rect.Width / Scale fills its rectangle
+        var k = UiWindowChrome.ContentScale;
+        return w != null && w->PanelBegin(Utf8.Of(id), (uint)style, width * k, height * k) != 0;
     }
 
     /// <summary>Ends a panel <see cref="BeginGamePanel"/> returned true for. Experimental (KILNX033).</summary>
