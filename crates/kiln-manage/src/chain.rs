@@ -485,8 +485,9 @@ fn edit_shared_entry(game: &Path, dll: &str, add: bool) -> Result<()> {
         if encoded.len() > MAX_BYTES && encoded.len() > bytes.len() {
             return Err(crate::Error::new(crate::ErrorCode::Refused, "Shared chain file exceeds its byte limit"));
         }
-        // nothing left in it: the file was made for this entry
-        if !add && out.trim_matches(['\u{feff}', '\r', '\n', ' ', '\t']).is_empty() {
+        // nothing left in it but empty sections: the file was made for this entry (ShroudForge's updater writes [Chain])
+        let header = |line: &str| line.is_empty() || (line.starts_with('[') && line.ends_with(']'));
+        if !add && out.lines().all(|line| header(line.trim_matches(['\u{feff}', '\r', ' ', '\t']))) {
             return std::fs::remove_file(&path).map_err(crate::util::io_at(&path, "removing"));
         }
         crate::util::write_atomic(&path, &encoded)
@@ -986,6 +987,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("[Kiln]{0}{dll}{0}", eol("")));
         remove_shared_entry(game.path(), dll).unwrap();
         assert!(!path.exists());
+        for (text, left) in [("[Chain]\r\nshroudforge-loader.dll\r\n", None), ("; mine\n[Chain]\nshroudforge-loader.dll\n", Some("; mine\n[Chain]\n"))] {
+            std::fs::write(&path, text).unwrap();
+            remove_shared_entry(game.path(), dll).unwrap();
+            assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), left, "a comment is the player's");
+        }
         std::fs::write(&path, "[Kiln]\nshroudforge-loader.dll\nmod.dll\n[Other]\nx = 1\n").unwrap();
         remove_shared_entry(game.path(), dll).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[Kiln]\nmod.dll\n[Other]\nx = 1\n");
