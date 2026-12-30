@@ -1427,6 +1427,7 @@
     "where": "Wyłącz Co nowego dla wszystkich modów w ustawieniach Kiln na stronie Mody."
   },
   "refusal": {
+    "server_restart": "Nowe materiały wymagają restartu serwera.",
     "server": "Serwer odrzucił tę grę.",
     "named": "{server} odrzucił tę grę.",
     "needs_one": "Wymaga moda, którego nie masz:",

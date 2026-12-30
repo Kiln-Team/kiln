@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <map>
 
 #include "kiln_game_enum.hpp"
 
@@ -53,6 +54,13 @@ const char* const kUnbound =
 std::atomic<uint64_t (*)()> g_clock{&steady_ms};
 std::mutex g_mu;  // the slot below; never held across a call out of this file
 Command g_cmd;
+std::map<uint32_t, Stock> g_shapes;  // under g_mu, filled once before the first world
+
+void KILN_CALL add_shape(uint32_t item, Stock stock) {
+    std::lock_guard lock(g_mu);
+    g_shapes[item] = stock;
+}
+
 uint32_t g_next_id = 0;
 uint32_t g_ended = 0;  // the newest client session whose world stopped
 Layout g_layout{};
@@ -215,9 +223,11 @@ void apply(const Observation& o, const Memory& m, const Layout& l, Command& c, u
         const auto slot = static_cast<uint8_t>(c.slot);
         if (!put(l.create + 4, &slot, 1) || !put(l.create + 8, &c.item, 4) || !put(l.create, &o.version, 4)) return fault(c);
         if (c.material) {
-            // The terrain and default building material; roof and overgrowth stay the game's.
-            const uint32_t materials[2] = {c.material, c.material};
-            if (!put(l.stock + 4, materials, sizeof materials) || !put(l.stock, &o.version, 4)) return fault(c);
+            // The shape being selected chooses the slot, even for a material from another pool.
+            const auto it = g_shapes.find(c.item);
+            const Stock stock = it == g_shapes.end() ? Stock::Unknown : it->second;
+            const uint32_t at = stock == Stock::Terrain ? 4 : stock == Stock::Wall ? 8 : stock == Stock::Roof ? 12 : 0;
+            if (at && (!put(l.stock + at, &c.material, 4) || !put(l.stock, &o.version, 4))) return fault(c);
         }
         c.status = KILN_BUILDING_INPUT_DISPATCHED;
     } else {
@@ -249,6 +259,8 @@ KilnResult caller_ok(const Env& env, KilnOwner owner) {
 }
 
 }  // namespace
+
+const ShapeStockApi shape_stock{{sizeof(ShapeStockApi), 1}, &add_shape};
 
 KilnResult submit(const Env& env, KilnOwner owner, uint64_t expected_session, const KilnBuildingInput* input,
                   uint32_t* request_id) {
@@ -364,7 +376,7 @@ const char* resolve_names(const KilnTypesApi* types, Layout* l, std::string* mis
     // The record's parts lie inside the build's own component (its reflected size; the verdict words after the check below).
     const uint32_t record = game_enum::type_size(types, "keen::ecs::ClientPlayerInput");
     const auto inside = [&](uint64_t at, uint64_t n) { return record && at + n <= record; };
-    if (!inside(l->cursor, 112) || !inside(l->digital, 8) || !inside(l->create, 12) || !inside(l->stock, 12))
+    if (!inside(l->cursor, 112) || !inside(l->digital, 8) || !inside(l->create, 12) || !inside(l->stock, 16))
         return done("a client.input_observation offset lies outside this build's keen::ecs::ClientPlayerInput");
     if (l->cursor_flags && !inside(l->cursor_flags, 8))
         keep_verdict("the client.cursor_verdict words lie outside this build's keen::ecs::ClientPlayerInput");
@@ -466,6 +478,7 @@ void reset_for_tests() {
     changed();
     std::lock_guard lock(g_mu);
     g_cmd = {};
+    g_shapes.clear();
     g_next_id = 0;
     g_ended = 0;
     g_layout = {};

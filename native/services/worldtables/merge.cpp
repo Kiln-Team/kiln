@@ -1179,7 +1179,8 @@ std::string pool_of(const Material& m,const std::set<Guid>& grouped) {
     return !m.terrain && grouped.count(m.guid)?"":pool_of(m);
 }
 
-bool pool_counts(const Bytes& game, const Layouts& L, std::map<std::string, uint32_t>* out, std::string* why) {
+bool pool_counts(const Bytes& game, const Layouts& L, std::map<std::string, uint32_t>* out, std::string* why,
+                 std::map<uint32_t, std::string>* names_by_id) {
     ArrayView pools;
     if (!array_at(game, L.pools, L.pool_stride, &pools)) {
         *why = "the material pools don't read as their layout says";
@@ -1196,7 +1197,12 @@ bool pool_counts(const Bytes& game, const Layouts& L, std::map<std::string, uint
             *why = "a material pool's name or list doesn't read";
             return false;
         }
-        (*out)[std::string(reinterpret_cast<const char*>(game.data() + at), len)] = items.count;
+        const std::string name(reinterpret_cast<const char*>(game.data() + at), len);
+        (*out)[name] = items.count;
+        if (names_by_id && uint64_t{L.pool_id} + 4 <= L.pool_stride) {
+            auto [it, unique] = names_by_id->emplace(rd<uint32_t>(game.data() + rec + L.pool_id), name);
+            if (!unique) it->second.clear();  // an ambiguous id cannot tell the client which slot to change
+        }
     }
     return true;
 }

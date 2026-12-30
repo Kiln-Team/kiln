@@ -748,6 +748,39 @@ public sealed class HostDisabledModTests : IDisposable
     }
 
     [Fact]
+    public void A_missing_mod_and_a_pending_pool_are_both_reported_even_when_live_materials_match()
+    {
+        WriteMod();
+        using var mods = StartManager();
+        WorldTablesGate.PoolWaits(ModId, "walls");
+        try
+        {
+            Assert.Null(WorldTablesGate.Difference(WorldTablesGate.Properties())); // no mod refusal
+            NetEngine.OnPeer(RemotePeer, true);
+            NetEngine.OnFrame(RemotePeer, Wire.EncodeHello(new Wire.Hello(Wire.Protocol, Game.KilnVersion, 37, [], [], WorldTablesGate.Properties())));
+            var reject = LastRejectTo(RemotePeer)!;
+            Assert.Contains($"{ModId} {ModVersion} (missing)", reject.Reason);
+            Assert.Contains("new building material choices from Altar Helper", reject.Reason);
+            Assert.Contains(WorldTablesGate.RestartNeeded, reject.Reason);
+            Assert.Equal([ModId], NetRefusal.Missing(reject.Details, []));
+
+            KilnText.Directory = RepoLocalesDir();
+            foreach (var language in new[] { "en", "de", "es", "fr", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-CN", "zh-TW" })
+            {
+                KilnText.Configure(language);
+                var lines = NetRefusal.Notice(null, reject.Reason, reject.Details, true).Split('\n');
+                Assert.Equal(KilnText.T("refusal.server_restart"), lines[1]);
+                // This build ships zh-CN only. zh-TW tries zh and then English, as for the rest of the notice.
+                Assert.Equal(language is "en" or "zh-TW", lines[1] == "New materials need a server restart.");
+                Assert.Equal(KilnText.T("refusal.needs_one"), lines[2]);
+                Assert.Equal($"  {ModId} {ModVersion}", lines[3]);
+                Assert.Equal(KilnText.T("refusal.modpack"), lines[4]);
+            }
+        }
+        finally { WorldTablesGate.PoolGone(ModId, "walls"); }
+    }
+
+    [Fact]
     public void Handshake_whitespace_reason_and_malformed_reject_localize_from_real_locales()
     {
         KilnText.Directory = RepoLocalesDir();

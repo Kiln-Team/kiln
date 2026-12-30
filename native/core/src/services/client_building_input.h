@@ -27,6 +27,7 @@
 
 #include "services/kiln_client.h"
 #include "services/kiln_types.h"
+#include "shape_stock.h"
 
 namespace kiln::building_input {
 
@@ -36,7 +37,7 @@ struct Layout {
     uint32_t cursor;   // data.cursorInput: primaryTransform, then secondaryTransform (56 bytes each)
     uint32_t digital;  // data.digitalInput: Bitmask64<PlayerInputType>
     uint32_t create;   // data.createBuildingItemAction: u32 versionData @0, u8 selectedIndex @4, u32 itemId @8
-    uint32_t stock;    // data.buildingStockCycleAction: u32 versionData @0, terrain @4, blueprintMaterialDefault @8
+    uint32_t stock;    // data.buildingStockCycleAction: u32 versionData @0, terrain @4, default @8, roof @12
     uint8_t mainhand, mainhand_tap, mainhand_hold, mainhand_release;  // MainhandAction, _Tap, _Hold, _Release
     uint8_t secondary;                                                // SecondaryBuildingAction
     uint8_t contextual, contextual_hold;                              // ContextualAction, ContextualAction_Hold
@@ -49,6 +50,8 @@ struct Layout {
     // player's cursor (sigdb's captures of its merge), checked against the build's own names (resolve_names). 0: none.
     uint32_t verdict;
 };
+
+extern const ShapeStockApi shape_stock;
 
 // The game's numbers by name, on the running build (0.2.0-dev.32.5): never compiled in. Game update 27054636 (client)
 // / 27054986 (server) inserted BuildingModeFlyHorizonLock at 40 into keen::ecs::PlayerInputType (BuildingUndo 40 -> 41)

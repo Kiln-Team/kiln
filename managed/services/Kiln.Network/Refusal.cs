@@ -68,14 +68,18 @@ internal static partial class NetRefusal
     public static string Notice(string? serverName, string reason, IReadOnlyList<string> details, bool modpack)
     {
         var header = string.IsNullOrWhiteSpace(serverName) ? KilnText.T("refusal.server") : KilnText.T("refusal.named", ("server", Clip(serverName.Trim(), 64)));
-        return header + "\n" + Body(reason, NamedHere(details, Mods.All), modpack);
+        return header + "\n" + Body(reason, NamedHere(details, Mods.All), modpack, details);
     }
 
-    internal static string Body(string? reason, List<LocalMod> named, bool modpack)
+    internal static string Body(string? reason, List<LocalMod> named, bool modpack, IReadOnlyList<string> details)
     {
         var sb = new StringBuilder();
         var mods = named.Where(m => !m.Off).ToList();
         var off = named.Where(m => m.Off).ToList();
+        // The game look has four body lines. Put the restart ahead of the list so long mod names can't hide it.
+        // REJECT cuts the reason and details independently, so either can still carry the server's sentence.
+        if (named.Count > 0 && (NeedsRestart(reason) || details.Any(NeedsRestart)))
+            sb.Append(KilnText.T("refusal.server_restart"));
         if (mods.Count > 0)
         {
             sb.Append('\n').Append(mods.Count == 1 ? KilnText.T("refusal.needs_one") : KilnText.T("refusal.needs_many"));
@@ -99,6 +103,8 @@ internal static partial class NetRefusal
             if (emptyModList && modpack) sb.Append('\n').Append(KilnText.T("refusal.modpack"));
         }
         return sb.ToString().TrimStart('\n');
+
+        static bool NeedsRestart(string? text) => text?.Contains(". " + WorldTablesGate.RestartNeeded, StringComparison.Ordinal) == true;
 
         void List(List<LocalMod> list)
         {

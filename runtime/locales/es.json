@@ -982,6 +982,7 @@
     "where": "Desactiva Novedades para todos los mods en los ajustes de Kiln, en la página Mods."
   },
   "refusal": {
+    "server_restart": "El servidor debe reiniciarse para activar los nuevos materiales.",
     "server": "El servidor rechazó este juego.",
     "named": "{server} rechazó este juego.",
     "needs_one": "Necesita un mod que no tienes:",

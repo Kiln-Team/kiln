@@ -213,7 +213,8 @@ std::string pool_of(const Material& m);
 // Actual vanilla selector ownership, also used by late-definition admission.
 std::string pool_of(const Material& m,const std::set<Guid>& grouped);
 // Every pool's name and how many items it lists. false + *why: the pools don't read as their layout says.
-bool pool_counts(const Bytes& pools, const Layouts& L, std::map<std::string, uint32_t>* out, std::string* why);
+bool pool_counts(const Bytes& pools, const Layouts& L, std::map<std::string, uint32_t>* out, std::string* why,
+                 std::map<uint32_t, std::string>* names_by_id = nullptr);
 // "the game's build menu lists at most 64 wall materials and has 61 of its own: 3 new ones fit across all mods"
 std::string pool_room_text(const std::string& pool, uint32_t game_count);
 // Live materials with an item take room in their pool in sorted GUID order, the order ids go in, so every game with the same mods agrees. One past
@@ -404,6 +405,7 @@ struct GameShape {
     std::string id, debug_name;
     Guid item, model;
     ShapeEntry entry;
+    Guid pool{};  // equipment.voxelBlueprintMaterialPool
 };
 // The game shape a Kiln id names, or nullptr and *why: no game shape has that id, or (written without its ~ suffix) more than one does.
 const GameShape* find_game_shape(const std::vector<GameShape>& shapes, const std::string& id, std::string* why);
