@@ -182,18 +182,19 @@ class StepImages(MadeUp):
         env = popen.call_args.kwargs["env"]
         self.assertEqual({**cfg, "PIPE_TRUST": "release"}, {k: env.get(k) for k in (*cfg, "PIPE_TRUST")})
 
-    def test_release_object_caches_belong_to_the_engine(self):
+    def test_release_object_caches_stay_in_the_lane_of_releases(self):
+        """What releases and their checks compiled serves the next one (packs of the same lane too); what other runs compiled never does."""
         run = types.SimpleNamespace(path=f"{self.home}/run")
         step = types.SimpleNamespace(kind="check")
-        with mock.patch.dict(os.environ, PIPE_TRUST="release"), mock.patch("seal.sealed", return_value=False):
-            engine = execute.Engine(run, None, {}, Store(self.store), types.SimpleNamespace(name="box"), cores=1, ram_gb=1)
-            with mock.patch.object(engine, "cache_image", return_value="box"):
-                for name in ("cargo", "nuget", "xwin", "sccache"):
-                    folder = engine._cache(step, name)
-                    self.assertTrue(folder.startswith(run.path + "/"), folder)
-                    self.assertEqual(folder, engine._cache(step, name))
-                    again = execute.Engine(run, None, {}, Store(self.store), types.SimpleNamespace(name="box"), cores=1, ram_gb=1)
-                    self.assertNotEqual(folder, again._cache(step, name))
+        folders = {}
+        for trust in ("", "release"):
+            with (mock.patch.dict(os.environ, PIPE_TRUST=trust), mock.patch("seal.sealed", return_value=False),
+                  mock.patch.object(execute.Engine, "cache_image", return_value="box")):
+                first, again = (execute.Engine(run, None, {}, Store(self.store), types.SimpleNamespace(name="box"), cores=1, ram_gb=1) for _ in range(2))
+                folders[trust] = first._cache(step, "cargo")
+                self.assertEqual(folders[trust], again._cache(step, "cargo"))
+        self.assertIn("/cache.release/", folders["release"])
+        self.assertNotIn("/cache.release/", folders[""])
 
     def test_graph_validates_images_field(self):
         import graph as graphs
