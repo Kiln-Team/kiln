@@ -332,7 +332,7 @@ refused most of the second table.
 | Meshes of a model **without a skin**, all LODs together (a mesh is one primitive of one LOD) | any number on a placed block: Flamebound Ledger has 122 | as fixed scenery **the game ends on a 65th**. A skinned model's meshes are not counted |
 | Weights per vertex | 4 | the heaviest 4 are kept. A vertex that loses more than 10 % of its weight visibly moves differently than in your tool |
 | Material's effect on a skinned model | `Pbr`, as every skinned model of the game | not known |
-| Cloth colliders of a model | 32 spheres, a capsule counting as two | **the game uses none of them**: the cloth passes through the model |
+| Cloth colliders of a model | 32 spheres per cloth mesh together with the character's own (a capsule counting as two). A worn piece needs no colliders for the body: the player's own 28 shapes are already there, leaving room for up to 4 spheres or 2 capsules more | with more than 4 on a worn piece, the cook warns and switches the body's shapes off so only your own should count; above 32 of your own, **the game uses none of them** and the cloth passes through the model |
 | Colliders of a bone chain | 4 spheres | **the game uses none of them**: the chain passes through the model |
 | Rest pose matching the skeleton | within 2 mm of the skeleton's bind pose | the game poses the mesh from the skeleton's bind pose, so vertices shift by the difference |
 | `globalScale` with cloth or chains | 1 | the game multiplies cloth colliders by `globalScale`, so colliders and simulation may sit wrong; untested on chains |
@@ -565,7 +565,7 @@ One file names every model's physics, by the model file's path in the mod (as a 
 | `gravity` | 9.81, [0, 50] | m/s², downwards (float32); values outside [0, 50] warn |
 | `damping` | 0.4, [0, 0.99] | float32; values outside [0, 0.99] warn |
 | `stiffness` | 0.8, (0, 1] | one stiffness for stretch and bend (float32); values outside (0, 1] warn |
-| `colliders` | none | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` and capsules `{ "type": "capsule", "a": {…}, "b": {…} }` in bind pose (metres, glTF axes; on a model attached to one joint, in the file's space like its vertices, the joint at the origin), radius > 0 (known to work up to 8 m; larger radii warn); on a skinned model each names the joint it follows (both ends of a capsule the same one), on an unskinned one none. All colliders of a model: up to 32 spheres work, a capsule counting two ([Limits](#limits)) |
+| `colliders` | none | spheres `{ "type": "sphere", "x", "y", "z", "radius", "joint" }` and capsules `{ "type": "capsule", "a": {…}, "b": {…} }` in bind pose (metres, glTF axes; on a model attached to one joint, in the file's space like its vertices, the joint at the origin), radius > 0 (known to work up to 8 m; larger radii warn); on a skinned model each names the joint it follows (both ends of a capsule the same one), on an unskinned one none. The game counts up to 32 spheres per cloth mesh together with the character's own (a capsule counting two). A worn piece needs no colliders for the body: the body's own 28 shapes are already there, leaving room for up to 4 spheres or 2 capsules more; with more, only your own should count and the cook warns ([Limits](#limits)) |
 | `rootJoint`, `tipJoint` | required | a chain from the first joint that swings to the last, along one branch of the skeleton |
 | `particleMassKg` | 1, [0.001, 100] | one moving joint's mass (must be > 0, float32); values outside [0.001, 100] warn |
 | `damping` (chain) | 0.01, [0, 0.99] | float32; values outside [0, 0.99] warn |
@@ -622,7 +622,7 @@ own joints.
 |---|---|---|
 | Gravity | Yes | Yes |
 | Wind | With the chain's own [`wind`](#wind-on-a-chain); the game itself works out the wind for a chain and does not use it | Yes (fixed strength) |
-| What it does not pass through | Spheres, up to 4 per chain | Spheres and capsules, up to 32 spheres a model |
+| What it does not pass through | Spheres, up to 4 per chain | Spheres and capsules, up to 32 spheres per cloth mesh including the character's own (a worn piece already has the body's 28, so leave `colliders` out or add up to 4 spheres / 2 capsules; with more, only yours should count) |
 | Together with animation | The joint the chain hangs from follows the clips; the chain's own joints only swing (no clip may move them) | Pinned particles follow the animated model, the rest swing around it |
 | LODs | Any number | One |
 

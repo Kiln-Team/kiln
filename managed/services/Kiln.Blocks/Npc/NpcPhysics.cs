@@ -59,7 +59,9 @@ public sealed record ModelClothBlock
     /// <summary>One stiffness for stretch and bend (known to work in (0, 1]). Default 0.8.</summary>
     public double Stiffness { get; init; } = .8;
     /// <summary>What it does not pass through. The colliders of all cloth of a model are one list, a collider named twice counting once.
-    /// Up to 32 spheres work, a capsule counting as two; above that the game uses none of them, and the cook warns.</summary>
+    /// The game allows up to 32 spheres per cloth mesh together with the character's own, a capsule counting as two; above 32 the game uses
+    /// none of them, and the cook warns. A worn piece on the player needs no colliders for the body (the body's own 28 shapes are already
+    /// there, leaving room for up to 4 spheres or 2 capsules more; with more, the cook warns and only the mod's own shapes should count).</summary>
     public IReadOnlyList<ClothColliderBlock> Colliders { get; init; } = [];
 }
 

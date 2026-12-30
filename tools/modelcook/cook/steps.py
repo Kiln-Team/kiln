@@ -223,10 +223,21 @@ def _collider_skin(target, joint, where):
     return {"jointIndices": [j, 0, 0, 0], "jointWeights": [255, 0, 0, 0]}
 
 
+def _is_player_skeleton(target):
+    """Whether `target` binds to the player's own skeleton (and so shares the player pose's body colliders).
+    A bone set with non-swinging bones binds to its own skeleton GUID (`target.guid != PLAYER_SKELETON`), whose pose carries none."""
+    if target is None:
+        return False
+    try:
+        return _norm_guid(target.guid) == PLAYER_SKELETON
+    except ValueError:
+        return False
+
+
 def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
     """The model's keen::RenderModelClothColliderData: every cloth entry's colliders once (bind pose, the game's axes), and per cloth mesh an
     instance naming its own (as the game's models have one per cloth mesh). offset: what the model's vertices moved by (glTF space): a model
-    attached to one joint has its file's origin at the joint, and its colliders go with its vertices."""
+    attached to one joint has its file's origin at the joint, and its colliders go with its vertices. -> (collider, warnings)."""
     ox, oy, oz = offset
     spheres, capsules, where = [], [], {}
     for ci, c in enumerate(physics.cloth):
@@ -241,12 +252,23 @@ def _colliders(physics, target, offset=(0.0, 0.0, 0.0)):
                                  "center1": FB._v3(FB.to_game((x.b.x + ox, x.b.y + oy, x.b.z + oz))), "radius1": x.b.radius,
                                  "skinningData": _collider_skin(target, x.joint, w + ".a")}))
     if not spheres and not capsules:
-        return dict(RM.NO_COLLIDER)
+        return dict(RM.NO_COLLIDER), []
     s_at = {x: i for i, (x, _) in enumerate(spheres)}
     c_at = {x: i for i, (x, _) in enumerate(capsules)}
     instances = [{"sphereIndices": [s_at[x] for x in c.colliders if x in s_at], "capsuleIndices": [c_at[x] for x in c.colliders if x in c_at]} for c in physics.cloth]
-    return {"hasSkinning": target is not None, "ignoreClothCollider": False, "spheres": [r for _, r in spheres], "capsules": [r for _, r in capsules],
-            "instances": instances}
+    ignore_body, warns = False, []
+    if _is_player_skeleton(target):
+        room = PH.MAX_COLLIDER_SPHERES - PH.PLAYER_BODY_COLLIDER_SPHERES
+        counts = [len(inst["sphereIndices"]) + 2 * len(inst["capsuleIndices"]) for inst in instances]
+        if max(counts, default=0) > room:
+            ignore_body = True
+            for ci, (c, n) in enumerate(zip(physics.cloth, counts)):
+                if room < n <= PH.MAX_COLLIDER_SPHERES:
+                    at = f"{c.where}.colliders" if c.where else f"cloth[{ci}].colliders"
+                    warns.append(f"{at}: {n} spheres (a capsule is two) are more than the {room} that fit beside the body's own "
+                                 f"{PH.PLAYER_BODY_COLLIDER_SPHERES}: the cloth collides with yours only. Leave `colliders` out to use the body's shapes.")
+    return {"hasSkinning": target is not None, "ignoreClothCollider": ignore_body, "spheres": [r for _, r in spheres], "capsules": [r for _, r in capsules],
+            "instances": instances}, warns
 
 
 def _chain_collider(chain, target, swinging):
@@ -318,7 +340,9 @@ def _cloth(t, doc, lod0, physics, target, features, global_scale, swinging=None,
             raise StepError(f"{c.where}: {e}") from e
         meshes.append(FB.cloth_mesh(c, res))
         primitives[pi] = ci + 1
-    return RM.cloth_block(meshes, primitives, _colliders(physics, target, offset), target is not None), warns
+    collider, col_warns = _colliders(physics, target, offset)
+    warns.extend(col_warns)
+    return RM.cloth_block(meshes, primitives, collider, target is not None), warns
 
 
 def taken_chains(plan, weighted):

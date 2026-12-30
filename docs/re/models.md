@@ -464,10 +464,17 @@ Fabric: particle count u32 `+0`, BlobArrays phases/sets/rest values/stiffness/pa
 triangles `+4/+0xc/+0x14/+0x1c/+0x24/+0x2c/+0x34/+0x3c`. Pair count=2×rest count; final set endpoint=rest count;
 parallel particle/render arrays must agree; pinned skinned indices address inverse-mass-zero particles.
 
-ClothColliderData 28 B: flags `+0/+1`, spheres/capsules/instances `+4/+0xc/+0x14`. Sphere 24 B has center/radius `+0/+0xc`,
-skin `+0x10`; Capsule 40 B has center/radius pairs `+0/+0xc` and `+0x10/+0x1c`, skin `+0x20`. Skin is four u8 joints
-then four u8 weights. Runtime allows **spheres+2×capsules<=32** after expansion, otherwise clears collision lists;
-raw lists>32 reject setup. globalScale multiplies centers/radii; do not scale bind geometry twice.
+ClothColliderData 28 B: flags `+0/+1` (`hasSkinning`, `ignoreClothCollider`), spheres/capsules/instances `+4/+0xc/+0x14`.
+Sphere 24 B has center/radius `+0/+0xc`, skin `+0x10`; Capsule 40 B has center/radius pairs `+0/+0xc` and `+0x10/+0x1c`,
+skin `+0x20`. Skin is four u8 joints then four u8 weights. Per model and frame (client 27410447 `0xea850`), the runtime
+fills the character's own collider first (`0xeaa35`–`0xeaba0`), appends each cloth mesh's instance list (`0xeaf9f`–`0xeb134`),
+and skips the character's prefix only when `ignoreClothCollider` (`+0xe5`) is set (`0xeb142`). It checks
+**spheres+2×capsules<=32** (`0xeb1b0`–`0xeb1b9`) over that combined list and clears both spans above 32 (`0xeb1bf`–`0xeb1da`);
+raw lists>32 reject setup (`0xe8f14`/`0xe8f22`). In SVN 1326332 both player gender colliders count 28 (4S+12C and 8S+10C),
+leaving 4 spheres beside the body unless `ignoreClothCollider` is set; all 28 character colliders in game data count 9–29.
+Of the game's 117 player-skeleton cloth models (40 without own colliders, 77 with), 36 of the 77 set `ignoreClothCollider`
+(including all ten largest, 28–32 counted, never above 32), while 33 of the 41 without the flag have at most 4 and 8 have
+5–8 without the flag. globalScale multiplies centers/radii; do not scale bind geometry twice.
 
 ### Chain2 palette, packing and frame [refl] [data] [static]
 
@@ -500,10 +507,11 @@ in chapter 16e is not byte-identical vanilla cooking. Full tuning/encoder algori
 
 ### Runtime ownership and backend correction [static]
 
-| C RVA | Reconstructed inspection contract |
+| C RVA (26430625; 27410447 in notes) | Reconstructed inspection contract |
 |---|---|
-| `0xe7360` | `bool CreateCloth(RenderSystem*,ClothFactory*,RenderInstance*)` |
-| `0xe8770` | `void GatherColliders(out,sphereScratch,capsuleScratch,const RenderModel*,float globalScale)` |
+| `0xe7360` (27410447: `0xe87e0`) | `bool CreateCloth(RenderSystem*,ClothFactory*,RenderInstance*)` |
+| `0xe8770` (27410447: `0xe9bf0`) | `void GatherColliders(out,sphereScratch,capsuleScratch,const RenderModel*,float globalScale)` |
+| `0xea850` (27410447) | per-frame cloth update: appends character collider then each cloth mesh's own, tests `ignoreClothCollider` (`+0xe5`) and the 32-sphere cap (`0xeb1b9`) |
 | `0x11ddfa0` | `ClothFactory*(Allocator*,TaskQueueSetup*)`, null on failure |
 | `0x11e0e50` | `void StepCloth(adapter*,s64 deltaNs)`, **upper-only 100000000 ns clamp** |
 | `0xe7e30` | `bool CreateChains2(RenderSystem*,RenderInstance*)`, expands config to 128 B |
