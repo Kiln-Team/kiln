@@ -523,7 +523,7 @@ enum: None, Ctrl, Shift, Alt
 - `Update(SceneSurface surface, SurfacePass pass) -> SurfaceDrawReason` — Registers the surface again with a new placement and pass: the new native record replaces the old in the same step...
 
 ## SurfaceDrawOutcome `0.2.61` — What Kiln's last overlay frame did with a live `SurfaceDraw`.
-enum: Drawn, Waiting, Hidden, NoTexture, OutOfView, NoDepth, NoCamera, Ended, Gpu, GameMenu `upcoming`
+enum: Drawn, Waiting, Hidden, NoTexture, OutOfView, NoDepth, NoCamera, Ended, Gpu, GameMenu `0.2.84`
 
 ## SurfaceDrawOutcomes `0.2.61` — Display names of `SurfaceDrawOutcome`.
 - `static DisplayName(this SurfaceDrawOutcome outcome) -> string` — A short, readable name of the outcome.
@@ -548,7 +548,7 @@ enum: Live, Ended, Unavailable
 - `DepthBiasPerMetre { get; init; } -> float` — Plus this share of the part's distance, 0..1 (default 0.001: 1 mm per metre).
 - `DisplayName { get; init; } -> string` — The name given, or "Surface pass".
 - `Hidden { get; init; } -> bool` — Kept but not drawn (no overlay frame is drawn for it).
-- `OverMenus { get; init; } -> bool` `upcoming` — Also draw while one of the game's menus covers the world (map, inventory, crafting, pause, settings, ...), matching...
+- `OverMenus { get; init; } -> bool` `0.2.84` — Also draw while one of the game's menus covers the world (map, inventory, crafting, pause, settings, ...), matching...
 - `Priority { get; init; } -> int` — The drawing order among surfaces (higher later: on top), then the order of creation.
 - `Tint { get; init; } -> Color` — Multiplies each texel, alpha included (`Color.White`: as captured).
 - `UvTransform { get; init; } -> Vector4` — Texture coordinates: X, Y scale and Z, W offset (a corner's 0..1 position times the scale plus the offset; (1, 1, 0...
