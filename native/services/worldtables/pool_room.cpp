@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder materials (reads sigdb material-pool room captures, checks server player_ui descriptor in PE image, and verifies code_state of pool consumers; writes nothing)
+// gate: raw-function resolves the inline overflow check inside tools.materialPreview (build/MaterialPreviewAppend)
 // See pool_room.h. Runs on Windows at boot once kiln.worldtables' reflected layouts are ready.
 #include "pool_room.h"
 
@@ -104,14 +105,6 @@ bool server_player_ui_inactive() {
     }
 }
 
-bool code_clean(const KilnHooksApi* hooks, uintptr_t addr, size_t span) {
-    if (!hooks || !hooks->code_state || !addr) return false;
-    uint32_t state = KILN_CODE_UNKNOWN;
-    uint64_t gen = 0;
-    if (hooks->code_state(addr, span, &state, &gen) != KILN_OK) return false;
-    return state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED;
-}
-
 }  // namespace
 
 Probe probe(const KilnApi* api, uint32_t expected_item_pool_ref) {
@@ -155,29 +148,22 @@ Probe probe(const KilnApi* api, uint32_t expected_item_pool_ref) {
     if (!out.resolved.qualified) return out;
 
     // On clients, verify consumer code has not been altered by an unknown foreign module before widening past 64.
-    if (is_client && api->service) {
-        const auto* hooks = static_cast<const KilnHooksApi*>(
-            api->service(ks(KILN_HOOKS_SERVICE), KILN_HOOKS_VERSION));
-        const KilnGateFunctionsApi* gf_api = gf::bound() ? gf::bound() : gf::bind_from(api);
-        out.lookup_addr = gf_api ? gf::build::materialPoolLookup::address(gf_api) : 0;
-        out.cache_fill_addr = gf_api ? gf::build::materialPoolCacheFill::address(gf_api) : 0;
-        out.selector_append_addr = gf_api ? gf::build::clientMaterialRowAdd::address(gf_api) : 0;
-        out.preview_entry_addr = gf_api ? gf::tools::materialPreview::address(gf_api) : 0;
-        if (hooks && hooks->header.size >= offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) &&
-            hooks->code_state) {
-            if ((out.lookup_addr && !code_clean(hooks, out.lookup_addr, 32)) ||
-                (out.cache_fill_addr && !code_clean(hooks, out.cache_fill_addr, 32)) ||
-                (out.selector_append_addr && !code_clean(hooks, out.selector_append_addr, 308)) ||
-                (out.preview_entry_addr && !code_clean(hooks, out.preview_entry_addr, 64))) {
-                out.foreign_code = true;
-                out.resolved.qualified = false;
-                out.resolved.native_width = kFallbackCapacity;
-                out.resolved.reason = "foreign code detected on material pool consumer; keeping 64-entry baseline";
-                return out;
-            }
+    if (is_client) {
+        const auto* hooks = api->service ? static_cast<const KilnHooksApi*>(
+            api->service(ks(KILN_HOOKS_SERVICE), KILN_HOOKS_VERSION)) : nullptr;
+        const auto* gate = gf::bound() ? gf::bound() : gf::bind_from(api);
+        uintptr_t append{};
+        if (!gate || !api->symbol || api->symbol(ks("build/MaterialPreviewAppend"), &append) != KILN_OK ||
+            !code_clean(hooks, gf::build::materialPoolLookup::address(gate), 32) ||
+            !code_clean(hooks, gf::build::materialPoolCacheFill::address(gate), 32) ||
+            !code_clean(hooks, gf::build::clientMaterialRowAdd::address(gate), 308) ||
+            !code_clean(hooks, gf::tools::materialPreview::address(gate), 64) ||
+            !code_clean(hooks, append, 32)) {
+            out.resolved.qualified = false;
+            out.resolved.native_width = kFallbackCapacity;
+            out.resolved.reason = "a material menu or preview check is missing or changed. Keeping 64 entries";
         }
     }
-
     return out;
 }
 

@@ -211,6 +211,20 @@ template<size_t N> void run() {
 } // namespace kwt::pool_pager
 
 int main() {
+    KilnHooksApi hooks{};
+    hooks.header.size = sizeof hooks;
+    hooks.code_state = +[](uintptr_t addr, size_t, uint32_t* state, uint64_t*) -> KilnResult {
+        *state = static_cast<uint32_t>(addr - 1);
+        return KILN_OK;
+    };
+    using kwt::pool_room::code_clean;
+    assert(code_clean(&hooks, KILN_CODE_ORIGINAL + 1, 32));
+    assert(code_clean(&hooks, KILN_CODE_MANAGED + 1, 32));
+    assert(!code_clean(&hooks, KILN_CODE_FOREIGN + 1, 32));
+    assert(!code_clean(&hooks, KILN_CODE_UNKNOWN + 1, 32));
+    assert(!code_clean(&hooks, 0, 32) && !code_clean(nullptr, 1, 32));
+    hooks.header.size = sizeof(KilnServiceHeader);
+    assert(!code_clean(&hooks, 1, 32));
     kwt::pool_pager::run<64>();
     kwt::pool_pager::run<105>();
 }

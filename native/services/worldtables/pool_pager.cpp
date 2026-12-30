@@ -147,14 +147,6 @@ bool group_index_from_ptr(uintptr_t group_addr, uintptr_t base, uint32_t* out_gr
     return true;
 }
 
-bool code_clean(const KilnHooksApi* hooks, uintptr_t addr, size_t span) noexcept {
-    if (!hooks || !hooks->code_state || !addr) return false;
-    uint32_t state = KILN_CODE_UNKNOWN;
-    uint64_t gen = 0;
-    if (hooks->code_state(addr, span, &state, &gen) != KILN_OK) return false;
-    return state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED;
-}
-
 // The selector and its finalizer work on a dynamic array. Lend them room for
 // the whole gather, including station stock and other mods' rows. Restore the
 // caller's actual storage before the parent copies the list or renders it.
@@ -497,37 +489,15 @@ HookProbe probe_hooks(const KilnApi* api, const pool_room::Probe& room) {
         return out;
     }
 
-    const uintptr_t lookup = gf::build::materialPoolLookup::address(gf_api);
-    const uintptr_t cache_fill = gf::build::materialPoolCacheFill::address(gf_api);
-    const uintptr_t row_add = gf::build::clientMaterialRowAdd::address(gf_api);
-    const uintptr_t sel_body = gf::tools::materialSelector::tap_body::address(gf_api);
-    const uintptr_t sel_done = gf::tools::materialSelector::tap_done::address(gf_api);
-    const uintptr_t preview = gf::tools::materialPreview::address(gf_api);
-    const uintptr_t pick = gf::ui::ammoPick::address(gf_api);
-    const uintptr_t cycle = gf::ui::ammoCycle::address(gf_api);
-
-    if (!lookup || !cache_fill || !row_add || !sel_body || !sel_done || !preview || !pick || !cycle) {
-        out.reason = "one or more paging hook symbols did not resolve through kiln.gate.functions";
+    // pool_room::probe covered the lookup, cache, append and preview. The
+    // selector's entry and its last call belong to Building Tools when present.
+    const auto* hooks = static_cast<const KilnHooksApi*>(api->service(ks(KILN_HOOKS_SERVICE), KILN_HOOKS_VERSION));
+    if (!pool_room::code_clean(hooks, gf::tools::materialSelector::tap_body::address(gf_api), 7) ||
+        !pool_room::code_clean(hooks, gf::tools::materialSelector::tap_done::address(gf_api), 8) ||
+        !pool_room::code_clean(hooks, gf::ui::ammoPick::address(gf_api), 32) ||
+        !pool_room::code_clean(hooks, gf::ui::ammoCycle::address(gf_api), 32)) {
+        out.reason = "a material selection hook is missing or changed";
         return out;
-    }
-
-    const auto* hooks =
-        static_cast<const KilnHooksApi*>(api->service(ks(KILN_HOOKS_SERVICE), KILN_HOOKS_VERSION));
-    if (!hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) ||
-        !hooks->code_state) {
-        out.reason = "kiln.hooks code_state is unavailable";
-        return out;
-    }
-
-    const std::pair<uintptr_t, size_t> checks[] = {
-        {lookup, 32},    {cache_fill, 32}, {row_add, 32}, {sel_body, 7}, {sel_done, 8},
-        {preview, 32},   {pick, 32},    {cycle, 32},
-    };
-    for (const auto& [addr, span] : checks) {
-        if (!code_clean(hooks, addr, span)) {
-            out.reason = "foreign code detected on one of the material pool paging hook sites";
-            return out;
-        }
     }
 
     out.ready = true;
@@ -538,7 +508,7 @@ HookProbe probe_hooks(const KilnApi* api, const pool_room::Probe& room) {
 bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, const HookProbe& hooks_probe,
          std::vector<PagedPoolConfig> paged_pools, std::string* why) {
     if (g_armed.load(std::memory_order_acquire)) return true;
-    if (!api || !owner || !hooks_probe.ready || !room.resolved.qualified) {
+    if (!api || !api->service || !owner || !hooks_probe.ready || !room.resolved.qualified) {
         if (why) *why = hooks_probe.reason.empty() ? "pool paging prerequisites not met" : hooks_probe.reason;
         return false;
     }

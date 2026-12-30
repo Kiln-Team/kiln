@@ -12,6 +12,7 @@
 
 #if defined(_WIN32) || defined(KWT_PAGER_HOST_TEST)
 #include "kiln_api.h"
+#include "services/kiln_hooks.h"
 #endif
 
 namespace kwt::pool_room {
@@ -166,13 +167,17 @@ inline std::string limit_key_for_pool(const std::string& pool) {
 struct Probe {
     Resolution resolved;
     Layout layout;
-    bool foreign_code = false;
-    uintptr_t lookup_addr = 0;
-    uintptr_t cache_fill_addr = 0;
-    uintptr_t selector_append_addr = 0;
-    uintptr_t preview_append_addr = 0;
-    uintptr_t preview_entry_addr = 0;
 };
+
+inline bool code_clean(const KilnHooksApi* hooks, uintptr_t addr, size_t span) noexcept {
+    if (!addr || !hooks || hooks->header.size < offsetof(KilnHooksApi, code_state) + sizeof(hooks->code_state) ||
+        !hooks->code_state) return false;
+    uint32_t state = KILN_CODE_UNKNOWN;
+    uint64_t generation = 0;
+    return hooks->code_state(addr, span, &state, &generation) == KILN_OK &&
+           (state == KILN_CODE_ORIGINAL || state == KILN_CODE_MANAGED);
+}
+
 Probe probe(const KilnApi* api, uint32_t expected_item_pool_ref);
 #endif
 
