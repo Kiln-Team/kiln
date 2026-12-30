@@ -75,6 +75,12 @@ void fragment_rows(std::string_view id);
 void set_boot(const std::string& id, const std::string& started);
 }  // namespace kiln::caps
 
+// kiln.limits (services/limits.cpp): boot identity and state/limits.json reporting.
+namespace kiln::limits {
+void set_boot(const std::string& id, const std::string& started);
+void boot_complete(bool hooks, bool verified);
+}  // namespace kiln::limits
+
 // kiln.boot, Mod.OnBoot's definition phase (services/boot_service.cpp, abi/services/kiln_boot.h).
 namespace kiln::boot_svc {
 void decide(bool hooks, const std::string& safe_idle);
@@ -999,6 +1005,7 @@ void boot() {
     g_boot_id = f.boot_id;
     f.boot_started = started_utc;
     caps::set_boot(f.boot_id, f.boot_started);
+    limits::set_boot(f.boot_id, f.boot_started);
     const std::string kiln_build = std::string(kVersion) + KILN_BUILD;
     log::start();
     if (f.boot_id.empty()) KLOG_W("boot: system random sources failed; reports have no bootId (run pairing unavailable)");
@@ -1024,6 +1031,7 @@ void boot() {
         write_boot_json(f);
         caps::core_rows(false, false, f.safe_idle);
         caps::boot_complete();
+        limits::boot_complete(false, false);
         progress_state::idle(f.safe_idle);
         return;
     }
@@ -1213,6 +1221,7 @@ void boot() {
     boot_svc::late_hold(&late_hold_boot, nullptr);
     g_stop_before_entry.store(false);
     caps::boot_complete();  // capabilities.json, then a write after each change (at most one a second)
+    limits::boot_complete(hooks, verified);  // state/limits.json via state_report.h
     hooks::boot_complete();  // state/hooks.json + the foreign-hook check (kiln.hooks v2)
     compat::boot_done();
     // Without .NET no mod loads, so Kiln.Host never confirms a Kiln update this start booted: done here instead.

@@ -123,6 +123,14 @@ printf '%s\n' "$render_probe" | "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-on
 printf '%s\n' "$render_probe" | "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -x c++ -; n=$((n + 1))
 # ...and kiln.internal.hooks (src/hooks_protect_internal.h, C++ only: Kiln-internal, like launch_internal.h)
 "$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include hooks_protect_internal.h /dev/null; n=$((n + 1))
+# ...and kiln.limits v1 (abi/services/kiln_limits.h as C11/C++20 and Windows x64) + kiln.internal.limits v1 (src/limits_internal.h, C++20)
+"$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_limits.h -x c /dev/null; n=$((n + 1))
+"$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_limits.h -x c++ /dev/null; n=$((n + 1))
+"$cxx" -std=c++20 -x c++ -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -I"$here/../src" -include limits_internal.h /dev/null; n=$((n + 1))
+if [[ $("$cc" --version) == *clang* ]]; then
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_limits.h -x c /dev/null; n=$((n + 1))
+fi
 # kiln.eml.startup v1 (Kiln-internal, not in the SDK's headers): the probe's size, offset, width, enum and signature
 # asserts and its table extent checks, built and run as C11 and as C++20 (C++ with the archive header included first),
 # and its layout part compile-only for Windows x64 in both languages (when cc is clang)

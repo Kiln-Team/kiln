@@ -1,0 +1,1664 @@
+// SPDX-License-Identifier: MIT
+// Single source of truth for Kiln's limit catalogue (all 248 rows of LIMITS.md, expanded into independent descriptors
+// where a register row bundles independent storage). Compiled into kiln-core once and validated at build time via
+// consteval (limits.h): rejects cycles, duplicate keys/bindings, unsupported units, missing measurement/stock sources,
+// growable E rows, or missing register rows.
+//
+// Census columns are kept beside their source metadata and NEVER promoted to live occupancy.
+//
+// KILN_LIMIT(
+//   row, key, display_name, side, scope, reset_point, unit, element_size, class_mask, decision, binding,
+//   owner, identity_rule, measure_kind, measure_source, stock_source, site_group,
+//   stock_default, reserve, quantum, max_value, load_num, load_den, flags,
+//   prereq_key, sibling_key, refusal_unit, census_fill, census_provenance)
+
+// ---- First two batches: crashes, overwrites and refused content (rows 1..13) ----
+KILN_LIMIT(1, "vfx.mesh.bytes", "VFX mesh bytes",
+    Client, Instance, Renderer, Bytes, 0, ClassA, Extend1, SizeAtCreation,
+    "vfx", "mesh_resource_guid", Live, "vfx_mesh_loader_resources", "sigdb:vfx/mesh.gpu_bytes", "vfx.mesh_room",
+    17825792ULL, 16384ULL, 65536ULL, 0x7FFFFFFFULL, 0, 0, DescActiveWriter | DescByteHeap,
+    "vfx.mesh.records", "vfx.mesh.records", "block", 17789548LL, "655 resources / 653 blobs census")
+
+KILN_LIMIT(2, "animation.pose.bytes", "Blend evaluation scratch",
+    Both, Process, Process, Bytes, 0, ClassA, Extend1, SizeAtCreation,
+    "playeranim", "eval_max_simultaneous_scratch", Live, "graph_eval_high_water", "sigdb:anim/pose.alloc", "anim.pose_stack",
+    131072ULL, 0ULL, 4096ULL, 0x10000000ULL, 0, 0, DescActiveWriter,
+    "", "", "graph", -1LL, "")
+
+KILN_LIMIT(3, "body.gradients", "Hair and beard gradient lookup",
+    Client, Instance, Renderer, Colours, 36, ClassA, Extend1, SizeAtCreation,
+    "characters", "distinct_nonzero_gradient_color_id", Live, "gradient_eligible_color_rows", "sigdb:body/GradientMapCreate", "body.gradient_room",
+    32ULL, 0ULL, 1ULL, 65536ULL, 1, 2, DescActiveWriter | DescPow2,
+    "render.texture.records", "render.texture.records", "colour", 23LL, "23 eligible rows among 61 colours")
+
+KILN_LIMIT(4, "creator.options", "Creator and barber options per tab",
+    Client, Instance, Menu, Entries, 56, ClassB, Extend1, GrowOwnedStorage,
+    "characters", "filtered_emitted_option_per_tab", Peak, "creator_tab_emit_count", "sigdb:ui/OptionArrayGrow", "ui.creator_options",
+    64ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescActiveWriter | DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    "", "", "tab", 25LL, "body tab observed 25 options")
+
+KILN_LIMIT(5, "building.materials.*", "Blueprint material pool and player UI cache",
+    Both, Process, Process, Items, 24, ClassC, Extend2, ReplaceFixedLayout,
+    "worldtables", "ordered_unique_item_id_per_pool", Live, "worldtables_pool_merge", "sigdb:build/client.MaterialRows", "build.material_pools",
+    64ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescFamily,
+    "", "building.selector.*", "material", -1LL, "older census: walls 61, roof 14, terrain 56, overgrowth 5")
+
+KILN_LIMIT(6, "building.selector.*", "Material selector group rows",
+    Client, Instance, Menu, Rows, 24, ClassB | ClassC, Extend2, ReplaceFixedLayout,
+    "tools", "inventory_and_stock_row_per_group", Peak, "material_selector_build", "sigdb:tools/MaterialSelector", "tools.material_selector",
+    64ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescFamily | DescPeakOnly,
+    "", "building.materials.*", "row", -1LL, "")
+
+KILN_LIMIT(6, "building.preview", "Material preview rows",
+    Client, Instance, Menu, Rows, 24, ClassB | ClassC, Extend2, ReplaceFixedLayout,
+    "tools", "preview_material_row", Peak, "material_preview_build", "sigdb:tools/MaterialPreview", "tools.material_preview",
+    64ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescPeakOnly,
+    "", "building.materials.*", "row", -1LL, "")
+
+KILN_LIMIT(7, "vfx.curves", "VFX curve records",
+    Client, Instance, Renderer, Curves, 40, ClassA | ClassC, Extend2, SizeAtCreation,
+    "vfx", "distinct_curve_guid", Live, "vfx_curve_resources", "sigdb:vfx/CurveMapCreate", "vfx.curve_room",
+    16ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "", "vfx.curve.bytes", "curve", 8LL, "8 curve records census")
+
+KILN_LIMIT(7, "vfx.curve.bytes", "VFX curve sample data bytes",
+    Client, Instance, Renderer, Bytes, 0, ClassA | ClassC, Extend2, SizeAtCreation,
+    "vfx", "aligned_curve_sample_bytes", Live, "vfx_curve_upload_bytes", "sigdb:vfx/CurveUpload", "vfx.curve_room",
+    8192ULL, 0ULL, 256ULL, 0x10000000ULL, 0, 0, DescByteHeap,
+    "vfx.curves", "vfx.curves", "curve", -1LL, "")
+
+KILN_LIMIT(8, "vfx.sounds", "VFX sound keys",
+    Client, Instance, Renderer, Sounds, 16, ClassA, Extend2, SizeAtCreation,
+    "vfx", "distinct_effect_sound_key", Live, "vfx_sound_resources", "sigdb:vfx/SoundMapCreate", "vfx.sound_room",
+    16ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "", "", "sound", 6LL, "6 sound keys census")
+
+KILN_LIMIT(9, "recipes.workshop.*", "Recipes in one workshop",
+    Both, Process, Process, Recipes, 8, ClassC, Extend2, ReplaceFixedLayout,
+    "content", "recipe_pointer_per_workshop_id", Live, "recipe_finish_loading_workshops", "sigdb:content/recipes.ws_max", "content.recipe_lists",
+    512ULL, 0ULL, 2ULL, 65534ULL, 0, 0, DescFamily,
+    "recipes.workshops", "recipes.unlocked.*", "recipe", -1LL, "older no-workshop group 57")
+
+KILN_LIMIT(10, "recipes.unlocked.*", "Unlocked recipe IDs per UI list",
+    Client, Process, Process, Recipes, 4, ClassC, Extend2, ReplaceFixedLayout,
+    "content", "eligible_recipe_id_per_ui_list", Live, "recipe_ui_list_census", "sigdb:content/UnlockedRecipeUpdate", "content.recipe_ui_lists",
+    512ULL, 0ULL, 2ULL, 65534ULL, 0, 0, DescFamily,
+    "", "recipes.workshop.*", "recipe", -1LL, "")
+
+KILN_LIMIT(11, "recipes.workshops", "Workshop ID to recipe list map",
+    Both, Process, Process, Workshops, 4104, ClassB | ClassC, Extend2, GrowOwnedStorage,
+    "content", "distinct_workshop_id_incl_zero", Live, "recipe_finish_loading_map", "sigdb:content/WorkshopMapCreate", "content.workshop_map",
+    64ULL, 0ULL, 1ULL, 16777216ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
+    "", "", "workshop", 47LL, "older server census: 46 named + no-workshop key")
+
+KILN_LIMIT(12, "world.programs", "World program records and dependency bits",
+    Both, World, World, Programs, 7984, ClassC | ClassD, CannotExtend, None,
+    "world", "registered_program_per_world", Live, "world_program_table_count", "sigdb:world/programs.max", "world.programs",
+    896ULL, 0ULL, 1ULL, 896ULL, 0, 0, DescNone,
+    "", "", "program", 817LL, "server lab 817 game / 830 with Kiln")
+
+KILN_LIMIT(13, "world.callbacks", "Kiln world program callbacks",
+    Both, Process, Process, Callbacks, 8, ClassB, Extend2, GrowOwnedStorage,
+    "world", "kiln_program_callback_slot", Live, "world_callback_bank", "policy:kiln.world.callbacks", "",
+    64ULL, 8ULL, 1ULL, 1792ULL, 0, 0, DescNone,
+    "world.programs", "", "program", -1LL, "dev.28 used 13 under old 32 cap")
+
+// ---- Other startup and content limits (rows 14..74) ----
+KILN_LIMIT(14, "assets.kfc.bytes", "KFC unpacked data area in bytes",
+    Both, Process, Process, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "assets", "kfc_unpacked_stream_end", Live, "kfc4_stream_chunk_extent", "policy:assets.resource_room", "assets.resource_room",
+    513802240ULL, 16777216ULL, 1048576ULL, 68719476736ULL, 0, 0, DescByteHeap,
+    "", "", "archive", 486877496LL, "client clean 486,877,496 B / server 352,625,770 B")
+
+KILN_LIMIT(15, "render.stream.shapes", "Streamed texture shapes",
+    Client, Instance, Renderer, Shapes, 176, ClassA | ClassB | ClassD, AlreadyGood, ReplaceFixedLayout,
+    "assets", "distinct_width_height_levels_format", Live, "stream_texture_sorted_list", "sigdb:assets/shape.page", "assets.stream_shapes",
+    128ULL, 0ULL, 128ULL, 16384ULL, 0, 0, DescNone,
+    "", "render.stream.hashes", "texture", 121LL, "clean client 27410447 measured 121 / 128")
+
+KILN_LIMIT(16, "render.stream.hashes", "Streamed content hashes",
+    Client, Instance, Renderer, Hashes, 16, ClassA | ClassD, Extend3, SizeAtCreation,
+    "assets", "distinct_nonempty_16b_content_hash", Live, "stream_texture_sorted_list", "sigdb:assets/shape.slots", "render.stream_hashes",
+    16383ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescExcludesNullSlot,
+    "", "render.stream.shapes", "texture", 14169LL, "clean client 27410447 measured 14,169")
+
+KILN_LIMIT(17, "render.material.feedback_images", "Feedback images per material",
+    Client, Process, Process, Entries, 0, ClassC, NameOnly, None,
+    "vfx", "maps_and_tints_per_material", Unsampled, "vfx_cook_material_feedback", "policy:vfx.cook.feedback_images", "",
+    8ULL, 0ULL, 1ULL, 8ULL, 0, 0, DescUnsampled,
+    "", "", "material", 8LL, "15 stock materials at 8")
+
+KILN_LIMIT(18, "vfx.definitions", "Effect definitions",
+    Client, Instance, Renderer, Records, 192, ClassA, AlreadyGood, SizeAtCreation,
+    "vfx", "distinct_effect_guid", Live, "vfx_system_table_live", "sigdb:caps/vfx.table_capacity", "caps.vfx.expansion_sites",
+    2048ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescNone,
+    "", "", "vfx", 1611LL, "stock 1,611 / 2,048")
+
+KILN_LIMIT(19, "vfx.mesh.records", "VFX mesh records",
+    Client, Instance, Renderer, Meshes, 0, ClassA, Extend3, SizeAtCreation,
+    "vfx", "distinct_mesh_guid", Live, "vfx_mesh_loader_resources", "sigdb:vfx/MeshRecordInit", "vfx.mesh_records",
+    1024ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "", "vfx.mesh.bytes", "mesh", 655LL, "655 mesh resources census")
+
+KILN_LIMIT(20, "vfx.effect.emitters", "Emitters per effect",
+    Client, Process, Process, Entries, 0, ClassC, NameOnly, None,
+    "vfx", "emitters_inside_one_effect", Unsampled, "vfx_cook_emitter_count", "policy:vfx.cook.emitters", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "vfx", 55LL, "largest stock effect 55")
+
+KILN_LIMIT(21, "render.decals.materials", "Decal materials",
+    Client, Instance, Renderer, Decals, 0, ClassA, Extend3, SizeAtCreation,
+    "vfx", "distinct_decal_material_guid", Live, "vfx_decal_material_census", "sigdb:render/DecalLoaderCreate", "render.decals",
+    2048ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "", "render.decals", "decal", 52LL, "52 stock decal resources")
+
+KILN_LIMIT(22, "ui.texture.loads", "UI texture loader concurrent loads",
+    Client, Instance, Renderer, Entries, 132, ClassA, Extend3, SizeAtCreation,
+    "ui", "concurrent_ui_texture_load", Peak, "ui_texture_loader_concurrency", "sigdb:ui/TextureLoaderInit", "ui.texture_loader",
+    256ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescPeakOnly,
+    "ui.texture.bytes", "", "texture", -1LL, "")
+
+KILN_LIMIT(23, "ui.texture.keys", "UI texture registry keys",
+    Client, Instance, Renderer, Textures, 0, ClassA, Extend3, SizeAtCreation,
+    "ui", "distinct_ui_texture_key", Live, "ui_texture_directory_plus_late", "sigdb:ui/TextureDirectoryMapInit", "ui.texture_registry",
+    128ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "ui.texture.bytes", "", "texture", -1LL, "")
+
+KILN_LIMIT(24, "ui.texture.bytes", "UI texture byte budget",
+    Client, Instance, Renderer, Bytes, 0, ClassA, Extend3, SizeAtCreation,
+    "ui", "decoded_resident_ui_texture_bytes", Live, "ui_texture_decoded_bytes", "sigdb:limits/UiTextureBudget", "ui.texture_budget",
+    134217728ULL, 0ULL, 1048576ULL, 2147483647ULL, 0, 0, DescByteHeap,
+    "", "", "texture", -1LL, "")
+
+KILN_LIMIT(25, "physics.world.surfaces", "PhysicsWorld surface array",
+    Both, World, World, Entries, 24, ClassA, NameOnly, None,
+    "surfaces", "physics_surface_definition", Unsampled, "unsampled_physics_surfaces", "game:physics.surfaces", "",
+    600ULL, 0ULL, 1ULL, 600ULL, 0, 0, DescUnsampled,
+    "", "", "surface", -1LL, "")
+
+KILN_LIMIT(26, "animation.export.joints", "Joint export destination",
+    Both, Instance, Frame, Entries, 0, ClassA, NameOnly, None,
+    "playeranim", "exported_hierarchy_joint_count", Unsampled, "unsampled_joint_export_dest", "game:anim.export_dest", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "skeleton", -1LL, "")
+
+KILN_LIMIT(27, "render.texture.mip_levels", "Texture mip-level test",
+    Client, Process, Process, Layers, 0, ClassC, NameOnly, None,
+    "assets", "mip_chain_levels", Unsampled, "unsampled_mip_level_test", "game:render.mip_levels", "",
+    12ULL, 0ULL, 1ULL, 12ULL, 0, 0, DescUnsampled,
+    "", "", "texture", -1LL, "")
+
+KILN_LIMIT(28, "render.stream.mip_ranges", "Streamed mip ranges",
+    Client, Process, Process, Entries, 0, ClassC | ClassD, CannotExtend, None,
+    "assets", "encoded_streamed_mip_range", Unsampled, "vfx_cook_mip_ranges", "policy:vfx.cook.mip_ranges", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescUnsampled,
+    "", "", "texture", -1LL, "")
+
+KILN_LIMIT(29, "ui.font.bytes", "Font data arena",
+    Client, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "ui", "loaded_typeface_glyph_bytes", Unsampled, "unsampled_font_arena", "game:ui.font_arena", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "font", -1LL, "")
+
+KILN_LIMIT(30, "render.gpu.counters", "GPU query counters",
+    Client, Instance, Renderer, Slots, 0, ClassA | ClassD, NameOnly, None,
+    "render", "allocated_gpu_query_handle", Unsampled, "unsampled_gpu_counters", "game:render.gpu_counters", "",
+    65535ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescUnsampled,
+    "", "", "query", -1LL, "")
+
+KILN_LIMIT(31, "render.material.param_bytes", "Material parameter block",
+    Client, Process, Process, Bytes, 0, ClassC, NameOnly, None,
+    "render", "material_param_block_bytes", Unsampled, "unsampled_material_params", "game:render.material_params", "",
+    2048ULL, 0ULL, 1ULL, 2048ULL, 0, 0, DescUnsampled,
+    "", "", "material", -1LL, "")
+
+KILN_LIMIT(32, "render.descriptor.layouts", "Static descriptor layouts",
+    Client, Instance, Renderer, Entries, 0, ClassC, NameOnly, None,
+    "render", "static_pipeline_descriptor_layout", Unsampled, "unsampled_descriptor_layouts", "game:render.descriptor_layouts", "",
+    18ULL, 0ULL, 1ULL, 18ULL, 0, 0, DescUnsampled,
+    "", "", "pipeline", -1LL, "")
+
+KILN_LIMIT(33, "assets.temp.bytes", "Temporary resource allocator",
+    Client, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "assets", "peak_temp_resource_bytes", Unsampled, "unsampled_temp_resource_alloc", "game:assets.temp_alloc", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "resource", -1LL, "")
+
+KILN_LIMIT(34, "assets.kfc.containers", "KFC containers",
+    Both, Process, Process, Entries, 0, ClassB | ClassC, AlreadyGood, GrowOwnedStorage,
+    "assets", "kfc_physical_and_virtual_container", Live, "assets_container_count", "game:assets.kfc_containers", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescNone,
+    "", "assets.kfc.container_keys", "container", 64LL, "64 client / 10 server files in older census")
+
+KILN_LIMIT(34, "assets.kfc.container_keys", "KFC distinct container lookup keys",
+    Both, Process, Process, Entries, 32, ClassC, AlreadyGood, None,
+    "assets", "kfc_distinct_container_key", Unsampled, "assets_container_key_list", "game:assets.kfc_container_keys", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "assets.kfc.containers", "container", -1LL, "")
+
+KILN_LIMIT(35, "assets.kfc.lookup_buckets", "KFC lookup hash buckets",
+    Both, Process, Process, Buckets, 0, ClassA, NameOnly, None,
+    "assets", "kfc_merged_archive_keys", Unsampled, "unsampled_kfc_lookup", "game:assets.kfc_lookup", "",
+    131072ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "archive", -1LL, "146 bundles reported")
+
+KILN_LIMIT(36, "assets.reflection.strings", "Reflected blob strings",
+    Both, Process, Process, Strings, 0, ClassD, CannotExtend, None,
+    "assets", "unique_referenced_blob_string", Unsampled, "unsampled_blob_strings", "game:assets.blob_strings", "",
+    65535ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescUnsampled,
+    "", "", "resource", -1LL, "")
+
+KILN_LIMIT(37, "characters.presets", "Appearance preset registry",
+    Client, Process, Process, Entries, 0, ClassA, NameOnly, None,
+    "characters", "registered_appearance_preset", Unsampled, "unsampled_preset_registry", "game:characters.presets", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescUnsampled,
+    "", "", "preset", 54LL, "54 presets in collection")
+
+KILN_LIMIT(38, "ui.dialog.texts", "Dialogue texts per line",
+    Client, Instance, Menu, Entries, 0, ClassC, Extend3, ReplaceFixedLayout,
+    "ui", "text_entries_in_dialogue_line", Peak, "dialogue_line_text_count", "sigdb:ui/DialogLineBuild", "ui.dialog_paging",
+    32ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescPeakOnly,
+    "", "ui.dialog.voices", "line", -1LL, "")
+
+KILN_LIMIT(38, "ui.dialog.voices", "Dialogue parallel voiceovers per line",
+    Client, Instance, Menu, Entries, 0, ClassC, Extend3, ReplaceFixedLayout,
+    "ui", "voice_entries_in_dialogue_line", Peak, "dialogue_line_voice_count", "sigdb:ui/DialogLineBuild", "ui.dialog_paging",
+    32ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescPeakOnly,
+    "", "ui.dialog.texts", "line", -1LL, "")
+
+KILN_LIMIT(39, "ui.difficulty.steps", "Difficulty slider choices",
+    Client, Instance, Menu, Steps, 0, ClassB, Extend3, GrowOwnedStorage,
+    "content", "steps_in_difficulty_setting", Peak, "difficulty_ui_step_count", "sigdb:ui/DifficultyStepsGrow", "ui.difficulty_steps",
+    32ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    "", "", "setting", 17LL, "reported max 17 stock steps")
+
+KILN_LIMIT(40, "ui.crafting.tabs", "Entity crafting navigation tabs",
+    Client, Instance, Menu, Tabs, 0, ClassB, Extend3, ReplaceFixedLayout,
+    "core", "station_and_npc_nav_tabs", Peak, "ui_native_entity_nav_tabs", "sigdb:ui/EntityNavTabs", "ui.entity_nav_tabs",
+    10ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescPeakOnly,
+    "", "", "tab", -1LL, "")
+
+KILN_LIMIT(41, "creator.tabs.bar", "Creator tab bar records",
+    Client, Instance, Menu, Tabs, 0, ClassC, AlreadyGood, ReplaceFixedLayout,
+    "characters", "creator_bar_categories", Live, "character_editor_tab_bar", "sigdb:ui/CustomizationTabBar", "",
+    10ULL, 0ULL, 1ULL, 10ULL, 0, 0, DescNone,
+    "", "creator.tabs.page", "tab", 10LL, "10 bar slots")
+
+KILN_LIMIT(41, "creator.tabs.page", "Creator page tab records",
+    Client, Instance, Menu, Tabs, 0, ClassC, AlreadyGood, ReplaceFixedLayout,
+    "characters", "creator_page_categories", Live, "character_editor_page_tabs", "sigdb:ui/CustomizationPage", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescNone,
+    "", "creator.tabs.bar", "tab", 10LL, "10 of 16 page slots")
+
+KILN_LIMIT(42, "visuals.preview.chains", "Preview swinging chains",
+    Client, Instance, Renderer, Entries, 0, ClassA | ClassD, AlreadyGood, SizeAtCreation,
+    "visuals", "chains_in_preview_model", Live, "figure_lines_chain_count", "policy:visuals.figure_lines", "",
+    32ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescNone,
+    "", "", "chain", -1LL, "")
+
+KILN_LIMIT(43, "models.static.meshes", "Static model meshes across LODs",
+    Client, Process, Process, Meshes, 0, ClassC, NameOnly, None,
+    "assets", "static_submeshes_across_lods", Unsampled, "modelcook_static_submeshes", "policy:modelcook.static_meshes", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "model", -1LL, "")
+
+KILN_LIMIT(44, "models.chain.joints", "Joints per moving chain",
+    Client, Process, Process, Entries, 0, ClassC | ClassD, CannotExtend, None,
+    "assets", "joints_in_simulated_chain", Unsampled, "modelcook_chain_joints", "policy:modelcook.chain_joints", "",
+    8ULL, 0ULL, 1ULL, 8ULL, 0, 0, DescUnsampled,
+    "", "", "chain", -1LL, "")
+
+KILN_LIMIT(45, "ui.backpack.rows", "Backpack display rows",
+    Client, Instance, Menu, Rows, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "ui", "visible_inventory_stacks", Peak, "ui_backpack_scroll_rows", "policy:ui.backpack_scroll", "",
+    128ULL, 0ULL, 1ULL, 512ULL, 0, 0, DescPeakOnly,
+    "", "", "row", -1LL, "")
+
+KILN_LIMIT(46, "items.sort.pages", "Inventory sort scratch pages",
+    Both, Instance, Frame, Pages, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "items", "pages_in_one_sort", Peak, "items_sort_workspace", "policy:items.sort_workspace", "",
+    16ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescPeakOnly,
+    "", "items.sort.stacks", "sort", -1LL, "")
+
+KILN_LIMIT(46, "items.sort.stacks", "Inventory sort scratch stacks",
+    Both, Instance, Frame, Entries, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "items", "stacks_in_one_sort", Peak, "items_sort_workspace", "policy:items.sort_workspace", "",
+    128ULL, 0ULL, 1ULL, 16384ULL, 0, 0, DescPeakOnly,
+    "", "items.sort.pages", "sort", -1LL, "")
+
+KILN_LIMIT(47, "quests.summon.rows", "Summoning roster lists",
+    Client, Instance, Menu, Rows, 72, ClassB, AlreadyGood, GrowOwnedStorage,
+    "quests", "summon_choices_per_roster", Peak, "quests_summon_room", "sigdb:quests/npcsumlist.room", "quests.npc_summon_room",
+    16ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescPeakOnly,
+    "", "", "npc", -1LL, "roster 35 total")
+
+KILN_LIMIT(48, "quests.directory.rows", "Journal NPC directory",
+    Client, Instance, Menu, Rows, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "quests", "npcs_per_journal_tab", Peak, "quests_directory_room", "policy:quests.directory_room", "",
+    64ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescPeakOnly,
+    "", "", "npc", 35LL, "35 roster total")
+
+KILN_LIMIT(49, "skills.page.nodes", "Skills screen nodes",
+    Client, Instance, Menu, Entries, 0, ClassC | ClassD, AlreadyGood, ReplaceFixedLayout,
+    "skills", "skill_tree_nodes_on_page", Live, "skills_page_overflow", "policy:skills.page_overflow", "",
+    256ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescNone,
+    "", "skills.page.links", "skill", 243LL, "243 stock nodes")
+
+KILN_LIMIT(49, "skills.page.links", "Skills screen links",
+    Client, Instance, Menu, Links, 0, ClassC | ClassD, AlreadyGood, ReplaceFixedLayout,
+    "skills", "skill_tree_links_on_page", Live, "skills_page_overflow", "policy:skills.page_overflow", "",
+    512ULL, 0ULL, 1ULL, 16384ULL, 0, 0, DescNone,
+    "", "skills.page.nodes", "skill", -1LL, "")
+
+KILN_LIMIT(50, "worldtables.preview.cells", "Shape ghost and rotation voxels",
+    Client, Instance, Menu, Entries, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "worldtables", "voxels_in_blueprint_preview", Peak, "worldtables_preview_cells", "policy:worldtables.preview", "",
+    1024ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescPeakOnly,
+    "", "", "blueprint", -1LL, "")
+
+KILN_LIMIT(51, "content.template.spans", "Template component spans",
+    Both, World, World, Entries, 0, ClassB | ClassC, AlreadyGood, GrowOwnedStorage,
+    "content", "components_attached_to_templates", Live, "gamedata_span_arena", "policy:content.span_arena", "",
+    340000ULL, 0ULL, 65536ULL, 0ULL, 0, 0, DescNone,
+    "", "content.templates", "template", -1LL, "")
+
+KILN_LIMIT(52, "content.templates", "Template records and GUID map",
+    Both, World, World, Records, 0, ClassC, AlreadyGood, ReplaceFixedLayout,
+    "content", "entity_template_guid", Live, "gamedata_template_room", "policy:content.template_room", "",
+    13000ULL, 32ULL, 1ULL, 16384ULL, 0, 0, DescNone,
+    "", "content.template.spans", "template", 12454LL, "12,454 later census / 12,269 older")
+
+KILN_LIMIT(53, "ecs.component_masks", "ECS component mask pool",
+    Both, World, World, Entries, 0, ClassA, NameOnly, None,
+    "world", "distinct_component_mask", Unsampled, "unsampled_ecs_masks", "game:ecs.component_masks", "",
+    3072ULL, 0ULL, 1ULL, 12288ULL, 0, 0, DescUnsampled,
+    "", "", "component", -1LL, "")
+
+KILN_LIMIT(54, "ecs.component.bytes", "Component payload bytes",
+    Both, Process, Process, Bytes, 0, ClassD, CannotExtend, None,
+    "world", "single_component_payload_bytes", Unsampled, "unsampled_component_payload", "game:ecs.component_bytes", "",
+    32768ULL, 0ULL, 1ULL, 32768ULL, 0, 0, DescUnsampled,
+    "", "", "component", -1LL, "")
+
+KILN_LIMIT(55, "ecs.program_storage", "Program storage map and packed components",
+    Both, World, World, Entries, 0, ClassB, NameOnly, None,
+    "world", "program_storage_entries", Unsampled, "unsampled_program_storage", "game:ecs.program_storage", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "program", -1LL, "")
+
+KILN_LIMIT(56, "ecs.event_types", "Event type slots",
+    Both, World, World, Slots, 0, ClassC, NameOnly, None,
+    "world", "registered_event_kind", Unsampled, "unsampled_event_types", "game:ecs.event_types", "",
+    160ULL, 0ULL, 1ULL, 160ULL, 0, 0, DescUnsampled,
+    "", "", "event", -1LL, "132 reflected definitions (not live occupancy)")
+
+KILN_LIMIT(57, "ecs.component_bits", "Component type mask bits",
+    Both, Process, Process, Bits, 80, ClassD, CannotExtend, None,
+    "world", "component_type_bit", Unsampled, "unsampled_component_bits", "game:ecs.component_bits", "",
+    640ULL, 0ULL, 1ULL, 640ULL, 0, 0, DescUnsampled,
+    "", "", "component", -1LL, "682 reflected definitions")
+
+KILN_LIMIT(58, "ecs.archetypes", "Archetype storage",
+    Both, World, World, Entries, 4096, ClassA, NameOnly, None,
+    "world", "distinct_live_entity_layout", Unsampled, "unsampled_ecs_archetypes", "game:ecs.archetypes", "",
+    1300ULL, 0ULL, 1ULL, 1300ULL, 0, 0, DescUnsampled,
+    "", "", "archetype", -1LL, "")
+
+KILN_LIMIT(59, "save2.family_arrays", "Save2 family working arrays",
+    Both, World, Save, Entries, 0, ClassC, NameOnly, None,
+    "saves", "active_families_in_save_op", Unsampled, "unsampled_save2_families", "game:save2.families", "",
+    14ULL, 0ULL, 1ULL, 170ULL, 0, 0, DescUnsampled,
+    "", "", "save", -1LL, "")
+
+KILN_LIMIT(60, "save2.allocator_pools", "Save2 allocator pool directory",
+    Both, Process, Save, Entries, 0, ClassC, NameOnly, None,
+    "saves", "concurrent_save_scratch_pools", Unsampled, "unsampled_save2_pools", "game:save2.pools", "",
+    8ULL, 0ULL, 1ULL, 8ULL, 0, 0, DescUnsampled,
+    "", "", "save", -1LL, "")
+
+KILN_LIMIT(61, "impact.vm.stack", "Impact VM stack depth",
+    Both, Process, Process, Entries, 0, ClassD, CannotExtend, None,
+    "abilities", "impact_vm_stack_slots", Unsampled, "abilities_verifier_stack", "policy:abilities.vm_stack", "",
+    31ULL, 0ULL, 1ULL, 31ULL, 0, 0, DescUnsampled,
+    "", "impact.vm.code_bytes", "program", -1LL, "")
+
+KILN_LIMIT(61, "impact.vm.code_bytes", "Impact VM code size",
+    Both, Process, Process, Bytes, 0, ClassD, CannotExtend, None,
+    "abilities", "impact_program_code_bytes", Unsampled, "abilities_verifier_code", "policy:abilities.vm_code", "",
+    65535ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescUnsampled,
+    "", "impact.vm.stack", "program", -1LL, "")
+
+KILN_LIMIT(62, "impact.heap.bytes", "Impact VM heap",
+    Both, World, World, Bytes, 0, ClassB, Extend4, GrowOwnedStorage,
+    "abilities", "active_impact_script_heap_bytes", Live, "impact_watch_allocator", "sigdb:impact/alloc.capacity", "abilities.impact_heap",
+    16777216ULL, 0ULL, 1048576ULL, 0x40000000ULL, 0, 0, DescByteHeap,
+    "", "", "script", -1LL, "")
+
+KILN_LIMIT(63, "world.weather.layers", "Weather layers",
+    Both, World, World, Layers, 0, ClassC, NameOnly, None,
+    "time", "concurrent_weather_effect", Unsampled, "unsampled_weather_layers", "game:world.weather_layers", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescUnsampled,
+    "", "", "weather", -1LL, "")
+
+KILN_LIMIT(64, "stations.factory.outputs", "Factory completion outputs",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "items", "items_emitted_per_completion", Unsampled, "unsampled_factory_outputs", "game:stations.factory_outputs", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescUnsampled,
+    "", "", "recipe", -1LL, "")
+
+KILN_LIMIT(65, "build.voxel.grid_init", "Voxel grid init results",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "build", "simultaneous_grid_init", Unsampled, "unsampled_voxel_grid_init", "game:build.voxel_grid_init", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "grid", -1LL, "")
+
+KILN_LIMIT(66, "net.proxy.chunk_list", "Proxy chunk list and queue",
+    Both, World, World, Entries, 0, ClassC, NameOnly, None,
+    "net", "entity_proxies_per_chunk", Unsampled, "unsampled_proxy_chunk_list", "game:net.proxy_chunk_list", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(67, "ecs.static_queues", "ECS static queues",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "world", "simultaneous_ecs_changes", Unsampled, "unsampled_ecs_static_queues", "game:ecs.static_queues", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "change", -1LL, "")
+
+KILN_LIMIT(68, "ecs.inline_work_lists", "ECS inline work lists",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "world", "pending_entities_and_job_work", Unsampled, "unsampled_ecs_work_lists", "game:ecs.inline_work_lists", "",
+    6000ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(69, "saves.async_writes", "Concurrent async writes",
+    Both, Process, Save, Jobs, 0, ClassC, NameOnly, None,
+    "saves", "overlapping_persistence_writes", Unsampled, "unsampled_async_writes", "game:saves.async_writes", "",
+    2ULL, 0ULL, 1ULL, 2ULL, 0, 0, DescUnsampled,
+    "", "", "save", -1LL, "")
+
+KILN_LIMIT(70, "world.entity_grid.slabs", "Entity grid slabs",
+    Both, World, World, Entries, 0, ClassC, NameOnly, None,
+    "world", "spatial_entity_grid_slabs", Unsampled, "unsampled_entity_grid_slabs", "game:world.entity_grid_slabs", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescUnsampled,
+    "", "", "slab", -1LL, "")
+
+KILN_LIMIT(71, "world.logic_graph.queues", "Logic graph work queues",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "world", "queued_logic_graph_ops", Unsampled, "unsampled_logic_graph_queues", "game:world.logic_graph_queues", "",
+    200ULL, 0ULL, 1ULL, 200ULL, 0, 0, DescUnsampled,
+    "", "", "operation", -1LL, "")
+
+KILN_LIMIT(72, "physics.jolt.materials", "Jolt physics materials",
+    Both, Process, Process, Materials, 0, ClassD, CannotExtend, None,
+    "surfaces", "encoded_jolt_material_id", Unsampled, "unsampled_jolt_materials", "game:physics.jolt_materials", "",
+    255ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescUnsampled,
+    "", "", "material", -1LL, "")
+
+KILN_LIMIT(73, "core.flow_states", "Game flow states",
+    Both, Process, Process, States, 0, ClassC, NameOnly, None,
+    "core", "registered_game_flow_state", Unsampled, "unsampled_flow_states", "game:core.flow_states", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "state", -1LL, "")
+
+KILN_LIMIT(74, "core.log_listeners", "Game log listeners",
+    Both, Process, Process, Entries, 0, ClassC, NameOnly, None,
+    "core", "registered_log_listener", Unsampled, "unsampled_log_listeners", "game:core.log_listeners", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescUnsampled,
+    "", "", "listener", -1LL, "")
+
+// ---- World and renderer pressure (rows 75..146) ----
+KILN_LIMIT(75, "animation.graph.bytes", "Persistent animation graph heaps",
+    Both, World, World, Bytes, 0, ClassB, Extend4, GrowOwnedStorage,
+    "build", "resident_animation_graph_bytes", Live, "body_store_tlsf_heaps", "sigdb:build/bodies.heaps", "build.body_store",
+    46137344ULL, 0ULL, 1048576ULL, 0x40000000ULL, 0, 0, DescByteHeap,
+    "", "animation.bodies", "graph", -1LL, "44 MiB host/server, 25 MiB display, 16 MiB prediction")
+
+KILN_LIMIT(76, "animation.bodies", "Animated body slots",
+    Both, World, World, Bodies, 0, ClassA | ClassD, Extend4, SizeAtCreation,
+    "build", "simultaneously_animated_actors", Live, "body_store_slot_demand", "sigdb:build/bodies.slots", "build.body_store",
+    2048ULL, 0ULL, 1ULL, 65534ULL, 0, 0, DescNone,
+    "", "animation.graph.bytes", "body", -1LL, "2,048 normal, 8 prediction; u16 free-list sentinel 0xffff")
+
+KILN_LIMIT(77, "render.view.queues", "View task queues",
+    Client, Instance, Renderer, Queues, 0, ClassA, Extend3, SizeAtCreation,
+    "ui", "simultaneous_world_view_queues", Live, "view_reserve_queues", "sigdb:views/tasks.queues", "render.view_room",
+    32ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescNone,
+    "", "render.fog.tiles", "view", 29LL, "hosted example 29 / 32")
+
+KILN_LIMIT(77, "render.fog.tiles", "Fog tile atlas",
+    Client, Instance, Renderer, Tiles, 0, ClassA, Extend3, SizeAtCreation,
+    "ui", "fog_atlas_tiles_for_views", Live, "view_reserve_fog_tiles", "sigdb:views/fog.tiles", "render.view_room",
+    9216ULL, 0ULL, 256ULL, 65536ULL, 0, 0, DescNone,
+    "", "render.view.queues", "view", -1LL, "24x24x16 stock, 32x32x16 expanded")
+
+KILN_LIMIT(78, "render.scenes", "Renderer scenes and drawn views",
+    Client, Instance, Renderer, Slots, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "ui", "active_renderer_scenes", Live, "character_preview_scene_ledger", "policy:ui.preview_scenes", "",
+    2ULL, 0ULL, 1ULL, 32ULL, 0, 0, DescNone,
+    "", "", "scene", 2LL, "world + preview 2 / 2 stock")
+
+KILN_LIMIT(79, "render.fog.models", "Fog model cache",
+    Client, Instance, Renderer, Models, 0, ClassA, NameOnly, None,
+    "render", "distinct_visible_fog_model", Unsampled, "unsampled_fog_model_cache", "game:render.fog_models", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescUnsampled,
+    "", "", "model", -1LL, "")
+
+KILN_LIMIT(80, "memory.client.permanent_bytes", "Client permanent heap",
+    Client, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "net", "long_lived_client_allocations", Unsampled, "receive_store_headroom_probe", "game:memory.client_permanent", "",
+    220200960ULL, 4194304ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "allocation", -1LL, "join logs ~194 / 210 MiB mixed")
+
+KILN_LIMIT(81, "memory.fallback_bytes", "Fallback allocator",
+    Both, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "core", "spill_from_other_heaps", Unsampled, "unsampled_fallback_heap", "game:memory.fallback", "",
+    536870912ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "allocation", -1LL, "")
+
+KILN_LIMIT(82, "memory.client.root_heaps", "Other client root heaps",
+    Client, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "core", "switch_render_ui_root_heaps", Unsampled, "unsampled_root_heaps", "game:memory.client_roots", "",
+    0ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "allocation", -1LL, "")
+
+KILN_LIMIT(83, "memory.subsystem_heaps", "Other subsystem heaps",
+    Both, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "core", "subsystem_heap_allocations", Unsampled, "unsampled_subsystem_heaps", "game:memory.subsystems", "",
+    0ULL, 0ULL, 65536ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "allocation", -1LL, "")
+
+KILN_LIMIT(84, "build.voxel.data_bytes", "Voxel mesh scratch and voxel data",
+    Both, World, World, Bytes, 0, ClassB, NameOnly, None,
+    "build", "voxel_data_and_mesh_scratch", Unsampled, "unsampled_voxel_data", "game:build.voxel_data", "",
+    67108864ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "chunk", -1LL, "")
+
+KILN_LIMIT(85, "build.voxel.content_bytes", "Voxel content and baked tiles",
+    Both, World, World, Bytes, 0, ClassB, NameOnly, None,
+    "build", "baked_terrain_content_cache", Unsampled, "unsampled_voxel_content", "game:build.voxel_content", "",
+    157286400ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "tile", -1LL, "")
+
+KILN_LIMIT(86, "build.solid_edits.bytes", "Solid edit store",
+    Both, World, World, Bytes, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "build", "retained_terrain_edit_bytes", Live, "voxel_store_dynamic_solid", "policy:build.voxel_store_dynamic", "",
+    39845888ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescByteHeap,
+    "", "", "edit", -1LL, "")
+
+KILN_LIMIT(87, "build.fog_edits.bytes", "Fog edit store",
+    Both, World, World, Bytes, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "build", "retained_fog_edit_bytes", Live, "voxel_store_dynamic_fog", "policy:build.voxel_store_dynamic", "",
+    20971520ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescByteHeap,
+    "", "", "edit", -1LL, "")
+
+KILN_LIMIT(88, "build.water.data_bytes", "Water data store",
+    Both, World, World, Bytes, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "build", "active_and_replicated_water_bytes", Live, "water_store_dynamic", "policy:build.water_store_dynamic", "",
+    199229440ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescByteHeap,
+    "", "", "chunk", -1LL, "40 MiB display, 190 MiB host/server")
+
+KILN_LIMIT(89, "water.display.bytes", "Display water message store bytes",
+    Client, World, World, Bytes, 0, ClassA | ClassB, Extend4, GrowOwnedStorage,
+    "build", "pending_client_water_update_bytes", Live, "water_display_queue_bytes", "sigdb:build/WaterDisplayCreate", "build.water_display_backlog",
+    6291456ULL, 0ULL, 65536ULL, 0x10000000ULL, 0, 0, DescByteHeap,
+    "", "water.display.messages", "update", -1LL, "")
+
+KILN_LIMIT(89, "water.display.messages", "Display water message queue",
+    Client, World, World, Messages, 0, ClassA | ClassB, Extend4, GrowOwnedStorage,
+    "build", "pending_client_water_updates", Live, "water_display_queue_count", "sigdb:build/WaterDisplayQueueInit", "build.water_display_backlog",
+    1024ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescPow2 | DescDoubleOnGrow,
+    "", "water.display.bytes", "update", -1LL, "")
+
+KILN_LIMIT(90, "build.water.failed_wakes", "Failed water wake set and retry copy",
+    Both, World, World, Entries, 0, ClassB | ClassC, AlreadyGood, GrowOwnedStorage,
+    "build", "failed_water_wakes_awaiting_retry", Live, "water_wake_tracker", "policy:build.water_wake", "",
+    100ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescNone,
+    "", "", "chunk", -1LL, "")
+
+KILN_LIMIT(91, "build.reset.exclusion_boxes", "Scene reset exclusion boxes",
+    Both, World, Frame, Boxes, 0, ClassC, AlreadyGood, None,
+    "build", "protected_areas_crossing_chunk", Peak, "water_reset_exclusion_boxes", "policy:build.water_reset", "",
+    255ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescPeakOnly,
+    "", "build.reset.water_boxes", "box", -1LL, "")
+
+KILN_LIMIT(92, "build.reset.water_boxes", "Static water reload boxes",
+    Both, World, Frame, Boxes, 0, ClassC, AlreadyGood, None,
+    "build", "water_exclusions_in_reset_chunk", Peak, "water_reset_reload_boxes", "policy:build.water_reset", "",
+    32ULL, 0ULL, 1ULL, 32ULL, 0, 0, DescPeakOnly,
+    "", "build.reset.exclusion_boxes", "box", -1LL, "")
+
+KILN_LIMIT(93, "build.fog.removal_jobs", "Shroud removal jobs",
+    Both, World, World, Jobs, 0, ClassB | ClassC, AlreadyGood, GrowOwnedStorage,
+    "build", "nearby_altar_clearing_jobs", Live, "fog_jobs_queue", "policy:build.fog_jobs", "",
+    16ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescNone,
+    "", "", "job", -1LL, "")
+
+KILN_LIMIT(94, "world.base.areas", "Full base areas with benefits",
+    Both, World, World, Areas, 304, ClassC | ClassD, Extend4, ReplaceFixedLayout,
+    "build", "disjoint_merged_base_zone_groups", Live, "base_group_zone_partition", "sigdb:stations/BaseAreaSeed", "build.base_areas",
+    16ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescNone,
+    "", "world.base.zones", "base_zone", -1LL, "16 stock areas; 17th seed overwrites zone span at +0x1330")
+
+KILN_LIMIT(95, "world.base.zones", "Base zone list",
+    Both, World, World, Entries, 32, ClassC | ClassD, CannotExtend, None,
+    "build", "placed_and_protected_base_zones", Live, "base_zone_span_count", "sigdb:stations/bases.zones", "",
+    255ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescNone,
+    "", "world.base.areas", "base_zone", -1LL, "")
+
+KILN_LIMIT(96, "ui.altar.rows", "Altar screen visible entries",
+    Client, Instance, Menu, Rows, 0, ClassC, Extend3, ReplaceFixedLayout,
+    "content", "visible_altar_entries", Peak, "altar_ui_guard", "sigdb:limits/AltarUiFill", "ui.altar_paging",
+    16ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescPeakOnly,
+    "", "ui.altar.borders", "altar", -1LL, "")
+
+KILN_LIMIT(96, "ui.altar.borders", "Altar screen border entries",
+    Client, Instance, Menu, Entries, 0, ClassC, Extend3, ReplaceFixedLayout,
+    "content", "visible_altar_borders", Peak, "altar_border_fill", "sigdb:ui/AltarBorderFill", "ui.altar_paging",
+    32ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescPeakOnly,
+    "", "ui.altar.rows", "altar", -1LL, "")
+
+KILN_LIMIT(97, "net.receive.bytes", "Session receive allocator",
+    Both, Process, Process, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "net", "pending_inbound_session_bytes", Live, "net_receive_store", "policy:net.receive_store", "net.receive_store",
+    1048576ULL, 0ULL, 1048576ULL, 52428800ULL, 0, 0, DescByteHeap,
+    "", "", "message", -1LL, "client 1 MiB -> 8 MiB, server 50 MiB")
+
+KILN_LIMIT(98, "net.send.bytes", "Session send, metadata and old ACKs",
+    Both, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "net", "outbound_data_and_unacked_traffic", Unsampled, "unsampled_net_send", "game:net.send_bytes", "",
+    52428800ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "message", -1LL, "")
+
+KILN_LIMIT(99, "net.packets.pool", "Network packet pool",
+    Both, Process, Process, Entries, 1528, ClassA, NameOnly, None,
+    "net", "packets_in_flight", Unsampled, "unsampled_packet_pool", "game:net.packet_pool", "",
+    2048ULL, 0ULL, 1ULL, 2048ULL, 0, 0, DescUnsampled,
+    "", "", "packet", -1LL, "")
+
+KILN_LIMIT(100, "net.peer.acks", "Peer ACK list",
+    Both, World, Frame, Entries, 0, ClassB, NameOnly, None,
+    "net", "unprocessed_peer_acks", Unsampled, "unsampled_peer_acks", "game:net.peer_acks", "",
+    255ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescUnsampled,
+    "", "", "ack", -1LL, "")
+
+KILN_LIMIT(101, "net.channel.waiting", "Channel waiting messages",
+    Both, World, World, Messages, 0, ClassA, NameOnly, None,
+    "net", "backlog_on_one_channel", Unsampled, "unsampled_channel_waiting", "game:net.channel_waiting", "",
+    4096ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescUnsampled,
+    "", "", "message", -1LL, "")
+
+KILN_LIMIT(102, "net.socket.send_work", "Socket send work per frame",
+    Both, Process, Frame, Entries, 0, ClassA, NameOnly, None,
+    "net", "outgoing_burst_per_frame", Unsampled, "unsampled_socket_send", "game:net.socket_send", "",
+    512ULL, 0ULL, 1ULL, 512ULL, 0, 0, DescUnsampled,
+    "", "", "packet", -1LL, "")
+
+KILN_LIMIT(103, "net.packets.pending", "Pending outbound packets",
+    Both, Process, Frame, Entries, 0, ClassA, NameOnly, None,
+    "net", "outstanding_sends", Unsampled, "unsampled_pending_packets", "game:net.pending_packets", "",
+    1536ULL, 0ULL, 1ULL, 1536ULL, 0, 0, DescUnsampled,
+    "", "", "packet", -1LL, "")
+
+KILN_LIMIT(104, "net.world_updates.backlog", "World update backlog ticks",
+    Both, World, World, Entries, 0, ClassA, NameOnly, None,
+    "net", "updates_awaiting_slow_client", Unsampled, "unsampled_world_update_backlog", "game:net.world_update_backlog", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "tick", -1LL, "")
+
+KILN_LIMIT(105, "net.replication.bytes", "Replication state heaps",
+    Both, World, World, Bytes, 0, ClassA, NameOnly, None,
+    "repl", "per_peer_and_shared_repl_bytes", Unsampled, "unsampled_repl_state", "game:net.repl_state", "",
+    146800640ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "peer", -1LL, "")
+
+KILN_LIMIT(106, "net.entity_proxies.bytes", "Entity proxy pools",
+    Both, World, World, Bytes, 0, ClassA, NameOnly, None,
+    "repl", "replicated_objects_per_view", Unsampled, "unsampled_entity_proxies", "game:net.entity_proxies", "",
+    6656000ULL, 0ULL, 1024ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(107, "world.entities", "World entity map",
+    Both, World, World, Slots, 0, ClassB | ClassD, NameOnly, None,
+    "world", "live_world_entity_population", Unsampled, "unsampled_entity_map", "game:world.entity_map", "",
+    1048576ULL, 0ULL, 1ULL, 1048576ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(108, "world.entity_queues", "Entity create, destroy and hide queues",
+    Both, World, Frame, Entries, 0, ClassA, NameOnly, None,
+    "world", "spawn_or_removal_burst", Unsampled, "unsampled_entity_queues", "game:world.entity_queues", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(109, "queries.path.grid_search", "Path grid search nodes",
+    Both, World, Frame, Entries, 0, ClassA, NameOnly, None,
+    "queries", "navigation_search_nodes", Unsampled, "unsampled_path_search", "game:queries.path_search", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "path", -1LL, "")
+
+KILN_LIMIT(110, "net.culled_entities", "Culled entities per client",
+    Both, World, World, Entries, 0, ClassA, NameOnly, None,
+    "repl", "entities_relevant_per_player", Unsampled, "unsampled_culled_entities", "game:net.culled_entities", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(111, "net.ack_maps", "Received and destroy ACK maps",
+    Both, World, World, Entries, 0, ClassA, NameOnly, None,
+    "repl", "unconfirmed_object_changes", Unsampled, "unsampled_ack_maps", "game:net.ack_maps", "",
+    512ULL, 0ULL, 1ULL, 512ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(112, "physics.collider_queries.bytes", "Collider query queue",
+    Both, World, Frame, Bytes, 0, ClassA, NameOnly, None,
+    "queries", "simultaneous_physics_test_bytes", Unsampled, "unsampled_collider_queries", "game:physics.collider_queries", "",
+    32768ULL, 0ULL, 1ULL, 32768ULL, 0, 0, DescUnsampled,
+    "", "", "query", -1LL, "")
+
+KILN_LIMIT(113, "ecs.job_command_buffer.bytes", "Job command buffer",
+    Both, World, Frame, Bytes, 0, ClassA, NameOnly, None,
+    "world", "commands_accumulated_per_job", Unsampled, "unsampled_job_cmd_buffer", "game:ecs.job_cmd_buffer", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "command", -1LL, "")
+
+KILN_LIMIT(114, "ecs.chunks.bytes", "ECS chunks and backing heaps",
+    Both, World, World, Bytes, 0, ClassA, NameOnly, None,
+    "world", "live_component_and_event_heaps", Unsampled, "unsampled_ecs_chunks", "game:ecs.chunks", "",
+    293601280ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "chunk", -1LL, "")
+
+KILN_LIMIT(115, "build.water.repl_bytes", "Water replication and ACKs",
+    Both, World, World, Bytes, 0, ClassA, NameOnly, None,
+    "build", "unconfirmed_fluid_chunk_repl", Unsampled, "unsampled_water_repl", "game:build.water_repl", "",
+    94371840ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "chunk", -1LL, "")
+
+KILN_LIMIT(116, "build.fluid.columns", "Fluid column and chunk pools",
+    Both, World, World, Entries, 12, ClassA | ClassD, NameOnly, None,
+    "build", "active_fluid_columns_and_layers", Unsampled, "unsampled_fluid_columns", "game:build.fluid_columns", "",
+    65535ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescUnsampled,
+    "", "", "column", -1LL, "")
+
+KILN_LIMIT(117, "build.fog.queries", "Fog mapping and query pools",
+    Both, World, Frame, Queries, 0, ClassA, NameOnly, None,
+    "build", "simultaneous_fog_operations", Unsampled, "unsampled_fog_queries", "game:build.fog_queries", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "query", -1LL, "")
+
+KILN_LIMIT(118, "build.water.propagation", "Water propagation work",
+    Both, World, Frame, Entries, 0, ClassA, NameOnly, None,
+    "build", "expanding_water_fronts_per_step", Unsampled, "unsampled_water_prop", "game:build.water_prop", "",
+    5000ULL, 0ULL, 1ULL, 5000ULL, 0, 0, DescUnsampled,
+    "", "", "column", -1LL, "")
+
+KILN_LIMIT(119, "combat.impact.step_events", "Impact step events",
+    Both, World, Frame, Events, 0, ClassA, NameOnly, None,
+    "combat", "simultaneous_impact_contacts", Unsampled, "unsampled_impact_events", "game:combat.impact_events", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "event", -1LL, "")
+
+KILN_LIMIT(120, "combat.hit_conclusions.roots", "Hit conclusion roots",
+    Both, World, Frame, Entries, 0, ClassA, AlreadyGood, None,
+    "combat", "hit_conclusion_roots_per_step", Peak, "combat_hit_conclusion_roots", "policy:combat.hit_roots", "",
+    256ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescPeakOnly,
+    "", "combat.hit_conclusions.per_root", "hit", -1LL, "")
+
+KILN_LIMIT(120, "combat.hit_conclusions.per_root", "Hit conclusions per root per step",
+    Both, World, Frame, Entries, 0, ClassA, AlreadyGood, None,
+    "combat", "impacts_per_root_per_step", Peak, "combat_hit_deferral", "policy:combat.hit_per_root", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescPeakOnly,
+    "", "combat.hit_conclusions.roots", "hit", -1LL, "")
+
+KILN_LIMIT(121, "combat.resource_changes", "Concurrent stat resource changes",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "combat", "concurrent_stat_changes", Unsampled, "unsampled_resource_changes", "game:combat.resource_changes", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescUnsampled,
+    "", "", "change", -1LL, "")
+
+KILN_LIMIT(122, "physics.active_impulses", "Active physical impulses",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "abilities", "overlapping_physical_impulses", Unsampled, "unsampled_active_impulses", "game:physics.active_impulses", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescUnsampled,
+    "", "", "impulse", -1LL, "")
+
+KILN_LIMIT(123, "combat.consecutive_hits", "Consecutive hit records",
+    Both, World, World, Records, 0, ClassC, NameOnly, None,
+    "combat", "repeated_contact_dedup_records", Unsampled, "unsampled_consecutive_hits", "game:combat.consecutive_hits", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "hit", -1LL, "")
+
+KILN_LIMIT(124, "markers.personal_pins", "Personal pin node pool",
+    Both, World, World, Markers, 192, ClassA, NameOnly, None,
+    "markers", "player_created_pins", Live, "markers_pins_diff", "policy:markers.pins_cap", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescNone,
+    "", "", "pin", -1LL, "")
+
+KILN_LIMIT(125, "knowledge.triggers", "Knowledge trigger queue",
+    Both, World, Frame, Triggers, 16, ClassA, Extend4, GrowOwnedStorage,
+    "quests", "unlock_triggers_in_burst", Live, "quests_knowledge_trigger_queue", "sigdb:quests/KnowledgeApplyQueue", "quests.knowledge_triggers",
+    2048ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescNone,
+    "", "", "trigger", -1LL, "")
+
+KILN_LIMIT(126, "knowledge.world", "World knowledge map",
+    Both, World, World, States, 0, ClassB, Extend4, GrowOwnedStorage,
+    "quests", "world_quest_and_progression_states", Live, "quests_world_knowledge_map", "sigdb:quests/WorldStateMapCreate", "quests.world_knowledge",
+    6050ULL, 0ULL, 1ULL, 10240ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
+    "save.knowledge", "", "state", 566LL, "lab 566 live states / 5,825 static defs")
+
+KILN_LIMIT(127, "knowledge.items", "Item knowledge for new marks",
+    Both, Process, Process, Rows, 0, ClassB, Extend4, GrowOwnedStorage,
+    "quests", "item_discovery_mark_rows", Live, "quests_auto_item_rows", "sigdb:quests/ItemKnowledgeMapCreate", "quests.item_knowledge",
+    5000ULL, 0ULL, 1ULL, 10240ULL, 0, 0, DescNone,
+    "save.knowledge", "", "item", 4607LL, "4,607 stock item knowledge rows")
+
+KILN_LIMIT(128, "map.display.*", "Map display marker lists",
+    Client, Instance, Menu, Markers, 0, ClassB, Extend3, GrowOwnedStorage,
+    "markers", "filtered_map_markers_per_list", Peak, "markers_map_list_build", "sigdb:ui/MapListsInit", "markers.map_lists",
+    1024ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescFamily | DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    "", "", "marker", 833LL, "observed normal 833, pins 528")
+
+KILN_LIMIT(129, "map.menu.*", "Map filter submenu lists",
+    Client, Instance, Menu, Entries, 0, ClassB, Extend3, GrowOwnedStorage,
+    "markers", "entries_per_map_filter_submenu", Peak, "markers_submenu_build", "sigdb:ui/MapSubmenuBuild", "markers.map_submenus",
+    1024ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescFamily | DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    "", "", "entry", -1LL, "")
+
+KILN_LIMIT(130, "map.tombstones", "Tombstone map display list",
+    Client, Instance, Menu, Entries, 0, ClassB, Extend3, GrowOwnedStorage,
+    "markers", "active_grave_locations_on_map", Peak, "markers_tombstone_build", "sigdb:ui/TombstoneListBuild", "markers.tombstones",
+    16ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    "", "", "tombstone", -1LL, "")
+
+KILN_LIMIT(131, "ui.widgets.*", "Widget hit, record and press maps",
+    Client, Instance, Menu, Widgets, 0, ClassB, Extend3, GrowOwnedStorage,
+    "ui", "interactive_widget_map_entries", Peak, "ui_widget_maps", "sigdb:ui/WidgetMapsCreate", "ui.widget_maps",
+    256ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescFamily | DescPow2 | DescDoubleOnGrow | DescPeakOnly,
+    "", "", "widget", -1LL, "256/256/128 and siblings 1,024/1,025")
+
+KILN_LIMIT(132, "ui.inspect.effects", "Item inspection perks and stats",
+    Client, Instance, Menu, Lines, 0, ClassB, NameOnly, None,
+    "ui", "displayed_effects_per_item", Unsampled, "unsampled_item_inspect", "game:ui.item_inspect", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescUnsampled,
+    "", "", "line", -1LL, "")
+
+KILN_LIMIT(133, "ui.scissor_rects", "Scissor rectangles per frame",
+    Client, Instance, Frame, Entries, 0, ClassB, AlreadyGood, None,
+    "core", "nested_clipping_regions_per_frame", Peak, "ui_map_canvas_scissor_monitor", "policy:ui.scissor_reserve", "",
+    1024ULL, 128ULL, 1ULL, 1024ULL, 0, 0, DescPeakOnly,
+    "", "", "rect", -1LL, "")
+
+KILN_LIMIT(134, "ui.text_styles", "Text style slots",
+    Client, Process, Process, Slots, 0, ClassC, AlreadyGood, None,
+    "characters", "distinct_ui_text_styles", Unsampled, "character_editor_style_reuse", "game:ui.text_styles", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "style", -1LL, "")
+
+KILN_LIMIT(135, "ui.ammo_selector", "Ammo selector entries",
+    Client, Instance, Menu, Entries, 0, ClassC, NameOnly, None,
+    "ui", "eligible_ammunition_stacks", Unsampled, "unsampled_ammo_selector", "game:ui.ammo_selector", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "stack", -1LL, "")
+
+KILN_LIMIT(136, "ui.lore.entries", "Lore categories and documents",
+    Client, Instance, Menu, Entries, 0, ClassB, NameOnly, None,
+    "ui", "unlocked_lore_entries", Unsampled, "unsampled_lore_lists", "game:ui.lore", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "entry", -1LL, "")
+
+KILN_LIMIT(137, "ui.mesh.vertices", "UI mesh vertices",
+    Client, Instance, Frame, Vertices, 24, ClassD, CannotExtend, None,
+    "ui", "vertices_in_single_ui_draw", Unsampled, "unsampled_ui_mesh_vertices", "game:ui.mesh_vertices", "",
+    65536ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescUnsampled,
+    "", "", "draw", -1LL, "")
+
+KILN_LIMIT(138, "ui.notifications.toasts", "NPC speech, unlock toasts and centre messages",
+    Client, Instance, Frame, Messages, 0, ClassB | ClassC, NameOnly, None,
+    "ui", "concurrent_notices_and_toasts", Unsampled, "unsampled_ui_toasts", "game:ui.toasts", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "message", -1LL, "")
+
+KILN_LIMIT(139, "ui.strings.scratch_bytes", "UI string scratch per frame",
+    Client, Instance, Frame, Bytes, 0, ClassA, NameOnly, None,
+    "ui", "formatted_ui_text_per_frame", Unsampled, "unsampled_ui_string_scratch", "game:ui.string_scratch", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "string", -1LL, "")
+
+KILN_LIMIT(140, "input.hid.devices", "HID input devices",
+    Client, Process, Process, Devices, 0, ClassC, NameOnly, None,
+    "core", "attached_hid_devices", Unsampled, "unsampled_hid_devices", "game:input.hid_devices", "",
+    8ULL, 0ULL, 1ULL, 8ULL, 0, 0, DescUnsampled,
+    "", "input.events.bytes", "device", -1LL, "")
+
+KILN_LIMIT(140, "input.events.bytes", "Input event ring bytes",
+    Both, Process, Frame, Bytes, 0, ClassA, NameOnly, None,
+    "core", "input_event_burst_bytes", Unsampled, "unsampled_input_events", "game:input.event_bytes", "",
+    131072ULL, 0ULL, 1ULL, 131072ULL, 0, 0, DescUnsampled,
+    "", "input.hid.devices", "event", -1LL, "")
+
+KILN_LIMIT(141, "assets.zip.tasks", "ZipFile map and task queue",
+    Both, Process, Frame, Jobs, 0, ClassA, NameOnly, None,
+    "assets", "archive_tasks_in_flight", Unsampled, "unsampled_zip_tasks", "game:assets.zip_tasks", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "task", -1LL, "")
+
+KILN_LIMIT(142, "audio.ui.instances", "UI sound instances",
+    Client, Instance, Frame, Sounds, 0, ClassA, NameOnly, None,
+    "audio", "overlapping_ui_sounds", Unsampled, "unsampled_ui_sounds", "game:audio.ui_sounds", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "sound", -1LL, "")
+
+KILN_LIMIT(143, "ui.interaction.queue", "Interaction event queue",
+    Client, Instance, Frame, Events, 0, ClassA, NameOnly, None,
+    "ui", "queued_ui_interactions", Unsampled, "unsampled_interaction_queue", "game:ui.interaction_queue", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "event", -1LL, "")
+
+KILN_LIMIT(144, "audio.voice.decoders", "Remote voice decoders",
+    Client, World, World, Slots, 0, ClassC, NameOnly, None,
+    "audio", "simultaneous_remote_speakers", Unsampled, "unsampled_voice_decoders", "game:audio.voice_decoders", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "speaker", -1LL, "")
+
+KILN_LIMIT(145, "core.os_timers", "OS timers",
+    Client, Process, Process, Timers, 0, ClassC, NameOnly, None,
+    "core", "active_platform_timers", Unsampled, "unsampled_os_timers", "game:core.os_timers", "",
+    62ULL, 0ULL, 1ULL, 62ULL, 0, 0, DescUnsampled,
+    "", "", "timer", -1LL, "")
+
+KILN_LIMIT(146, "map.zoom_scales", "Map zoom scales",
+    Client, Process, Process, Entries, 0, ClassC, NameOnly, None,
+    "markers", "map_zoom_levels", Unsampled, "unsampled_map_zoom_scales", "game:map.zoom_scales", "",
+    5ULL, 0ULL, 1ULL, 5ULL, 0, 0, DescUnsampled,
+    "", "", "scale", 5LL, "5 fixed zoom scales")
+
+// ---- Rendering, audio and formats (rows 147..183) ----
+KILN_LIMIT(147, "render.material.pbr", "PBR material pool",
+    Client, Instance, Renderer, Materials, 0, ClassA, Extend3, SizeAtCreation,
+    "vfx", "resident_pbr_materials", Live, "vfx_cook_pbr_materials", "sigdb:render/MaterialTableCreate", "render.materials",
+    4096ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "render.feedback", "", "material", 3471LL, "3,471 nominal on 27410447")
+
+KILN_LIMIT(148, "render.material.*", "Effect material pools (Grid, Gizmo, VfxGrid, Cursor, Sky)",
+    Client, Instance, Renderer, Materials, 0, ClassA, Extend3, SizeAtCreation,
+    "vfx", "resident_materials_by_effect", Live, "vfx_cook_effect_materials", "sigdb:render/MaterialTableCreate", "render.materials",
+    128ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescFamily,
+    "render.feedback", "", "material", -1LL, "cursor 48, sky 7, grid archive 0")
+
+KILN_LIMIT(149, "render.feedback", "Streaming feedback lists",
+    Client, Instance, Renderer, Lists, 0, ClassA | ClassD, Extend3, SizeAtCreation,
+    "assets", "distinct_material_feedback_list", Live, "render_feedback_census", "sigdb:render/FeedbackCreate", "render.feedback",
+    4095ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescExcludesNullSlot,
+    "", "", "material", -1LL, "4,096 less null handle")
+
+KILN_LIMIT(150, "worldtables.terrain.blend_layers", "Terrain blend layers",
+    Client, Process, Process, Layers, 0, ClassC | ClassD, AlreadyGood, None,
+    "worldtables", "terrain_blend_layer_assignment", Live, "worldtables_terrain_layers", "policy:worldtables.terrain_layers", "",
+    224ULL, 0ULL, 1ULL, 224ULL, 0, 0, DescNone,
+    "", "worldtables.terrain.texture_layers", "layer", 222LL, "222 / 224 layers")
+
+KILN_LIMIT(150, "worldtables.terrain.texture_layers", "Terrain texture layers",
+    Client, Process, Process, Layers, 0, ClassC | ClassD, AlreadyGood, None,
+    "worldtables", "terrain_texture_layer_assignment", Live, "worldtables_terrain_textures", "policy:worldtables.terrain_layers", "",
+    768ULL, 0ULL, 1ULL, 768ULL, 0, 0, DescNone,
+    "", "worldtables.terrain.blend_layers", "layer", 499LL, "499 / 768 textures")
+
+KILN_LIMIT(151, "worldtables.simple_materials", "Simple world material tables",
+    Client, Process, Process, Materials, 0, ClassC, NameOnly, None,
+    "worldtables", "simple_world_material_defs", Unsampled, "unsampled_simple_materials", "game:worldtables.simple_materials", "",
+    512ULL, 0ULL, 1ULL, 512ULL, 0, 0, DescUnsampled,
+    "", "", "material", 352LL, "352 / 512 materials")
+
+KILN_LIMIT(152, "worldtables.building.blend_slots", "Building lighting and blend slots",
+    Client, Process, Process, Slots, 0, ClassD, AlreadyGood, None,
+    "worldtables", "building_material_registration", Live, "worldtables_building_slots", "policy:worldtables.building_slots", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescNone,
+    "", "", "material", 85LL, "85 / 128")
+
+KILN_LIMIT(153, "vfx.texture.bytes", "Effect texture memory",
+    Client, Instance, Renderer, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "vfx", "resident_effect_texture_bytes", Live, "vfx_texture_pool_budget", "policy:vfx.texture_pool", "",
+    268435456ULL, 0ULL, 1048576ULL, 1073741824ULL, 0, 0, DescByteHeap,
+    "", "vfx.texture.records", "texture", -1LL, "256 MiB or 80 MiB stock, up to 1 GiB")
+
+KILN_LIMIT(154, "vfx.texture.records", "Effect texture records",
+    Client, Instance, Renderer, Textures, 0, ClassA, Extend3, SizeAtCreation,
+    "vfx", "distinct_effect_texture_handle", Live, "vfx_texture_pool_records", "sigdb:vfx/TextureLoaderCreate", "vfx.texture_records",
+    512ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "vfx.texture.bytes", "vfx.texture.bytes", "texture", 147LL, "147 reported")
+
+KILN_LIMIT(155, "render.texture.records", "Nonstreamed texture records",
+    Client, Instance, Renderer, Textures, 72, ClassA, Extend3, SizeAtCreation,
+    "assets", "distinct_nonstreamed_texture", Live, "render_nonstreamed_census", "sigdb:render/NonStreamedCreate", "render.nonstreamed_textures",
+    512ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "render.texture.bytes", "render.texture.bytes", "texture", 304LL, "304 directory resources")
+
+KILN_LIMIT(155, "render.texture.bytes", "Nonstreamed texture memory",
+    Client, Instance, Renderer, Bytes, 0, ClassA, Extend3, SizeAtCreation,
+    "assets", "resident_nonstreamed_texture_bytes", Live, "render_nonstreamed_bytes", "sigdb:render/NonStreamedCreate", "render.nonstreamed_textures",
+    134217728ULL, 0ULL, 1048576ULL, 1073741824ULL, 0, 0, DescByteHeap,
+    "", "render.texture.records", "texture", -1LL, "128 MiB reported")
+
+KILN_LIMIT(156, "vfx.data.bytes", "Effect GPU data bytes",
+    Client, Instance, Renderer, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "vfx", "effect_gpu_param_bytes", Live, "vfx_data_store_bytes", "policy:vfx.data_store", "",
+    524288ULL, 0ULL, 65536ULL, 4194304ULL, 0, 0, DescByteHeap,
+    "", "vfx.data.blocks", "vfx", -1LL, "512 KiB stock, up to 4 MiB")
+
+KILN_LIMIT(156, "vfx.data.blocks", "Effect GPU data blocks",
+    Client, Instance, Renderer, Entries, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "vfx", "effect_gpu_param_blocks", Live, "vfx_data_store_blocks", "policy:vfx.data_store", "",
+    2048ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescNone,
+    "", "vfx.data.bytes", "vfx", -1LL, "2,048 stock, up to 4,096")
+
+KILN_LIMIT(157, "vfx.pipelines", "Loaded effect pipelines",
+    Client, Instance, Renderer, Entries, 0, ClassA, NameOnly, None,
+    "vfx", "distinct_loaded_shader_variants", Unsampled, "unsampled_vfx_pipelines", "game:vfx.pipelines", "",
+    2048ULL, 0ULL, 1ULL, 2048ULL, 0, 0, DescUnsampled,
+    "", "", "shader", -1LL, "2,921 modules on disk, resident unknown")
+
+KILN_LIMIT(158, "vfx.controller.entries", "FX controller live entries",
+    Client, World, World, Entries, 0, ClassA, NameOnly, None,
+    "vfx", "live_effects_and_audio_entries", Unsampled, "unsampled_fx_controller", "game:vfx.controller", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "effect", -1LL, "")
+
+KILN_LIMIT(159, "vfx.instances.cpu", "Active CPU VFX instances",
+    Client, World, World, Entries, 0, ClassA, NameOnly, None,
+    "vfx", "active_world_vfx_instances", Unsampled, "unsampled_vfx_instances", "game:vfx.instances_cpu", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "vfx.instances.gpu", "effect", -1LL, "")
+
+KILN_LIMIT(159, "vfx.instances.gpu", "Active GPU VFX instances",
+    Client, Instance, Renderer, Entries, 0, ClassA, NameOnly, None,
+    "vfx", "active_gpu_vfx_instances", Unsampled, "unsampled_vfx_instances_gpu", "game:vfx.instances_gpu", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescUnsampled,
+    "", "vfx.instances.cpu", "effect", -1LL, "")
+
+KILN_LIMIT(160, "vfx.particles.bytes", "Particle simulation state bytes",
+    Client, Instance, Renderer, Bytes, 0, ClassA, NameOnly, None,
+    "vfx", "particle_simulation_gpu_bytes", Unsampled, "vfx_cook_particle_bound", "policy:vfx.cook.particles", "",
+    67108864ULL, 0ULL, 1048576ULL, 67108864ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "effect", -1LL, "")
+
+KILN_LIMIT(161, "vfx.effect.gpu_offset_bytes", "Per-effect GPU data range",
+    Client, Process, Process, Bytes, 0, ClassD, CannotExtend, None,
+    "vfx", "single_effect_packed_u16_offset", Unsampled, "vfx_cook_effect_data_range", "policy:vfx.cook.gpu_range", "",
+    65532ULL, 0ULL, 4ULL, 65532ULL, 0, 0, DescUnsampled,
+    "", "", "vfx", -1LL, "")
+
+KILN_LIMIT(162, "render.decals", "Decal loader records",
+    Client, Instance, Renderer, Decals, 0, ClassA, Extend3, SizeAtCreation,
+    "assets", "active_loaded_decals", Live, "render_decal_loader_census", "sigdb:render/DecalLoaderCreate", "render.decals",
+    2048ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "", "render.decals.materials", "decal", 52LL, "52 decal resources")
+
+KILN_LIMIT(162, "render.clusters", "Card cluster loader records",
+    Client, Instance, Renderer, Clusters, 0, ClassA, Extend3, SizeAtCreation,
+    "assets", "active_loaded_card_clusters", Live, "render_cluster_loader_census", "sigdb:render/CardClusterCreate", "render.clusters",
+    1024ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
+    "", "", "cluster", -1LL, "")
+
+KILN_LIMIT(163, "render.decals.frame_queues", "Ground and grass decal frame queues",
+    Client, Instance, Frame, Decals, 0, ClassA, NameOnly, None,
+    "render", "visible_decal_projections_per_frame", Unsampled, "unsampled_decal_queues", "game:render.decal_queues", "",
+    1024ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescUnsampled,
+    "", "", "decal", -1LL, "1,024 ground and 4,096 grass")
+
+KILN_LIMIT(164, "render.geometry.instances", "Streaming, model and voxel buffers and instances",
+    Client, Instance, Renderer, Entries, 0, ClassA, NameOnly, None,
+    "render", "resident_geometry_and_visible_instances", Unsampled, "unsampled_geometry_instances", "game:render.geometry_instances", "",
+    65536ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescUnsampled,
+    "", "", "instance", -1LL, "")
+
+KILN_LIMIT(165, "render.graph.handles", "Render graph handles and dynamic bytes",
+    Client, Instance, Frame, Bytes, 0, ClassA, NameOnly, None,
+    "render", "transient_draw_pass_resources", Unsampled, "unsampled_render_graph", "game:render.graph", "",
+    8388608ULL, 0ULL, 1024ULL, 8388608ULL, 0, 0, DescUnsampled,
+    "", "", "pass", -1LL, "")
+
+KILN_LIMIT(166, "render.gpu.batches", "GPU values batches",
+    Client, Instance, Frame, Entries, 0, ClassA, NameOnly, None,
+    "render", "outstanding_gpu_work_batches", Unsampled, "unsampled_gpu_batches", "game:render.gpu_batches", "",
+    8ULL, 0ULL, 1ULL, 8ULL, 0, 0, DescUnsampled,
+    "", "", "batch", -1LL, "")
+
+KILN_LIMIT(167, "render.radix_sort.elements", "Radix sort scratch",
+    Client, Instance, Frame, Entries, 0, ClassA, NameOnly, None,
+    "render", "objects_sorted_in_one_dispatch", Unsampled, "unsampled_radix_sort", "game:render.radix_sort", "",
+    262144ULL, 0ULL, 1ULL, 262144ULL, 0, 0, DescUnsampled,
+    "", "", "object", -1LL, "")
+
+KILN_LIMIT(168, "render.foliage.data", "Foliage shader data",
+    Client, Instance, Frame, Entries, 0, ClassA, NameOnly, None,
+    "render", "visible_foliage_data", Unsampled, "unsampled_foliage_data", "game:render.foliage", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "foliage", -1LL, "")
+
+KILN_LIMIT(169, "render.lights", "Active lights and shadows",
+    Client, Instance, Frame, Entries, 0, ClassA, NameOnly, None,
+    "render", "simultaneous_light_sources", Unsampled, "unsampled_active_lights", "game:render.lights", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "light", -1LL, "")
+
+KILN_LIMIT(170, "render.models", "Model GUID map",
+    Client, Instance, Renderer, Models, 0, ClassA, Extend3, SizeAtCreation,
+    "assets", "distinct_render_model_guid", Live, "render_model_guid_census", "sigdb:render/ModelMapCreate", "render.models",
+    16384ULL, 0ULL, 1ULL, 131072ULL, 0, 0, DescPow2,
+    "", "", "model", 10624LL, "10,624 later / 10,470 older directory")
+
+KILN_LIMIT(171, "audio.samples.cache", "Sound samples and maps",
+    Client, Process, Process, Sounds, 0, ClassA, NameOnly, None,
+    "audio", "loaded_sounds_and_sample_keys", Unsampled, "unsampled_sound_samples", "game:audio.samples", "",
+    8192ULL, 0ULL, 1ULL, 24000ULL, 0, 0, DescUnsampled,
+    "", "", "sound", -1LL, "16,531 resources on disk, active unknown")
+
+KILN_LIMIT(172, "audio.geometry.bytes", "Sound geometry heap",
+    Client, World, World, Bytes, 0, ClassA, NameOnly, None,
+    "audio", "world_audio_geometry_bytes", Unsampled, "unsampled_sound_geometry", "game:audio.geometry", "",
+    0ULL, 0ULL, 1024ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "geometry", -1LL, "")
+
+KILN_LIMIT(173, "render.skin_matrices.bytes", "GPU skin matrices",
+    Client, Instance, Frame, Bytes, 0, ClassA, NameOnly, None,
+    "render", "visible_animated_joint_matrices", Unsampled, "unsampled_skin_matrices", "game:render.skin_matrices", "",
+    8388576ULL, 0ULL, 64ULL, 8388576ULL, 0, 0, DescUnsampled,
+    "", "", "joint", -1LL, "")
+
+KILN_LIMIT(174, "visuals.world.chains", "World swinging chains",
+    Client, World, World, Entries, 0, ClassA, NameOnly, None,
+    "visuals", "simulated_accessory_chains", Unsampled, "unsampled_world_chains", "game:visuals.world_chains", "",
+    512ULL, 0ULL, 1ULL, 2112ULL, 0, 0, DescUnsampled,
+    "", "", "chain", -1LL, "139 authored in 52 models, live unknown")
+
+KILN_LIMIT(175, "models.cloth.colliders", "Cloth colliders",
+    Client, Process, Process, Entries, 0, ClassC | ClassD, NameOnly, None,
+    "assets", "cloth_collision_sphere_units", Unsampled, "modelcook_cloth_colliders", "policy:modelcook.cloth_colliders", "",
+    32ULL, 0ULL, 1ULL, 32ULL, 0, 0, DescUnsampled,
+    "", "", "collider", -1LL, "")
+
+KILN_LIMIT(176, "models.chain.spheres", "Chain collision spheres",
+    Client, Process, Process, Entries, 0, ClassC | ClassD, NameOnly, None,
+    "assets", "spheres_assigned_per_chain", Unsampled, "modelcook_chain_spheres", "policy:modelcook.chain_spheres", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescUnsampled,
+    "", "", "sphere", -1LL, "")
+
+KILN_LIMIT(177, "models.blend.weights", "Simultaneous blend weights",
+    Client, Process, Process, Entries, 0, ClassD, CannotExtend, None,
+    "assets", "concurrent_blend_targets", Unsampled, "modelcook_blend_weights", "policy:modelcook.blend_weights", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescUnsampled,
+    "", "", "blend", -1LL, "4 of 26 GUIDs")
+
+KILN_LIMIT(178, "models.vertex.indices", "Vertex, skin and cloth indices",
+    Client, Process, Process, Vertices, 0, ClassD, CannotExtend, None,
+    "assets", "u16_group_and_skin_indices", Unsampled, "modelcook_rendermodel_indices", "policy:modelcook.indices", "",
+    65535ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescUnsampled,
+    "", "", "mesh", -1LL, "")
+
+KILN_LIMIT(179, "build.voxel.mesh_indices", "Voxel mesh vertex indices",
+    Client, Instance, Frame, Vertices, 0, ClassD, CannotExtend, None,
+    "build", "u16_vertices_per_voxel_mesh", Unsampled, "unsampled_voxel_mesh_indices", "game:build.voxel_mesh_indices", "",
+    65535ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescUnsampled,
+    "", "", "mesh", -1LL, "")
+
+KILN_LIMIT(180, "characters.equipment.slots", "Equipment model slots",
+    Client, Process, Process, Slots, 0, ClassC | ClassD, CannotExtend, None,
+    "characters", "attachable_gear_categories", Unsampled, "unsampled_equipment_slots", "game:characters.equipment_slots", "",
+    24ULL, 0ULL, 1ULL, 24ULL, 0, 0, DescUnsampled,
+    "", "", "slot", 24LL, "24 defined (15 body + 9 gear)")
+
+KILN_LIMIT(181, "render.outline.groups", "Outline highlight groups",
+    Client, Instance, Frame, Entries, 0, ClassD, CannotExtend, None,
+    "render", "independent_outline_channels", Unsampled, "render_outline_channels", "policy:render.outlines", "",
+    2ULL, 0ULL, 1ULL, 2ULL, 0, 0, DescUnsampled,
+    "", "", "group", -1LL, "")
+
+KILN_LIMIT(182, "visuals.preview.poses", "Preview multi-pose store",
+    Client, Instance, Renderer, Entries, 0, ClassA, NameOnly, None,
+    "visuals", "concurrent_preview_skeletons", Unsampled, "unsampled_preview_poses", "game:visuals.preview_poses", "",
+    256ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescUnsampled,
+    "", "", "pose", -1LL, "256 poses, 32,768 joints")
+
+KILN_LIMIT(183, "render.bindless.images", "Bindless descriptor set 4 images",
+    Client, Instance, Renderer, Textures, 0, ClassA | ClassD, CannotExtend, None,
+    "render", "gpu_resident_bindless_images", Unsampled, "unsampled_bindless_images", "game:render.bindless_images", "",
+    32768ULL, 0ULL, 1ULL, 32768ULL, 0, 0, DescUnsampled,
+    "", "render.bindless.samplers", "texture", -1LL, "")
+
+KILN_LIMIT(183, "render.bindless.samplers", "Bindless descriptor set 4 samplers",
+    Client, Instance, Renderer, Entries, 0, ClassA | ClassD, CannotExtend, None,
+    "render", "gpu_resident_bindless_samplers", Unsampled, "unsampled_bindless_samplers", "game:render.bindless_samplers", "",
+    256ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescUnsampled,
+    "", "render.bindless.images", "sampler", -1LL, "")
+
+// ---- Registries, identifiers and gameplay (rows 184..206) ----
+KILN_LIMIT(184, "content.perks", "Perk ID map",
+    Both, World, World, Entries, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "content", "distinct_perk_id", Live, "gamedata_perk_map", "sigdb:gamedata/PerkMapCreate", "",
+    512ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
+    "", "", "perk", 372LL, "372 / 512 stock")
+
+KILN_LIMIT(185, "content.sequences", "Sequence ID map",
+    Both, World, World, Entries, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "content", "distinct_sequence_id", Live, "gamedata_sequence_map", "policy:content.sequence_room", "",
+    4096ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
+    "", "", "sequence", 2170LL, "2,170 / 4,096 stock")
+
+KILN_LIMIT(186, "abilities.programs", "Impact program map",
+    Both, World, World, Programs, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "abilities", "distinct_impact_program_id", Live, "abilities_program_map", "sigdb:abilities/ProgramMapCreate", "",
+    2047ULL, 0ULL, 1ULL, 8388607ULL, 0, 0, DescPow2 | DescLeaveOneEmpty | DescDoubleOnGrow,
+    "", "", "program", 572LL, "572 / 2,047 direct (1,024 half-load)")
+
+KILN_LIMIT(187, "content.buffs", "Buff definition clones",
+    Both, Process, Process, Records, 0, ClassC | ClassD, AlreadyGood, ReplaceFixedLayout,
+    "content", "writable_buff_clone_record", Live, "gamedata_buff_clones", "policy:content.buff_clones", "",
+    4096ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescNone,
+    "", "", "buff", 278LL, "278 stock read-only defs")
+
+KILN_LIMIT(188, "abilities.natives", "Impact native keys",
+    Both, Process, Process, Slots, 0, ClassD, AlreadyGood, None,
+    "abilities", "callable_impact_native_key", Live, "abilities_native_registry", "policy:abilities.natives", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescNone,
+    "", "", "native", 107LL, "107 / 128 stock")
+
+KILN_LIMIT(189, "playeranim.global_transitions", "Animation machine global transitions",
+    Both, Process, Process, Entries, 0, ClassD, AlreadyGood, None,
+    "playeranim", "top_level_machine_transitions", Live, "playeranim_merge_transitions", "policy:playeranim.transitions", "",
+    34ULL, 0ULL, 1ULL, 34ULL, 0, 0, DescNone,
+    "", "", "state", 28LL, "main 28 / 34, overlays 4..13")
+
+KILN_LIMIT(190, "playeranim.graph.counted_nodes", "Counted animation graph nodes",
+    Both, Process, Process, Entries, 0, ClassD, CannotExtend, None,
+    "playeranim", "counted_nodes_in_composed_graph", Live, "playeranim_merge_nodes", "policy:playeranim.counted_nodes", "",
+    255ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescNone,
+    "", "playeranim.graph.node_indices", "graph", 81LL, "81 / 255 stock")
+
+KILN_LIMIT(190, "playeranim.graph.node_indices", "Animation graph node indices",
+    Both, Process, Process, Entries, 0, ClassD, CannotExtend, None,
+    "playeranim", "u16_node_index_positions", Live, "playeranim_merge_indices", "policy:playeranim.node_indices", "",
+    65536ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescNone,
+    "", "playeranim.graph.counted_nodes", "graph", 2944LL, "2,944 / 65,536 stock")
+
+KILN_LIMIT(191, "world.state_flags", "State flag bits",
+    Both, Process, Process, Bits, 8, ClassD, CannotExtend, None,
+    "world", "independent_state_flag_bit", Unsampled, "unsampled_state_flags", "game:world.state_flags", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "flag", 63LL, "63 / 64 reflected")
+
+KILN_LIMIT(192, "content.items", "Item ID map",
+    Both, Process, Process, Items, 0, ClassB, Extend4, GrowOwnedStorage,
+    "content", "distinct_item_id", Live, "content_item_id_map", "sigdb:content/ItemIdMapCreate", "content.item_map",
+    8192ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
+    "", "", "item", 4213LL, "4,213 / 8,192 stock")
+
+KILN_LIMIT(193, "content.recipes", "Recipe ID map",
+    Both, Process, Process, Recipes, 0, ClassB, Extend4, GrowOwnedStorage,
+    "content", "distinct_recipe_id", Live, "content_recipe_id_map", "sigdb:content/RecipeIdMapCreate", "content.recipe_map",
+    4096ULL, 0ULL, 1ULL, 8388608ULL, 1, 2, DescPow2 | DescDoubleOnGrow,
+    "", "", "recipe", 2546LL, "2,546 / 4,096 stock")
+
+KILN_LIMIT(194, "content.near_addressing.bytes", "Self-relative i32 address reach",
+    Both, Process, Process, Bytes, 0, ClassD, CannotExtend, None,
+    "content", "signed_i32_relative_offset", Unsampled, "content_nearmem_reach", "policy:content.nearmem", "",
+    2147483647ULL, 0ULL, 1ULL, 2147483647ULL, 0, 0, DescUnsampled,
+    "", "", "allocation", -1LL, "")
+
+KILN_LIMIT(195, "items.transaction.remaps", "Inventory transaction remaps",
+    Both, World, Frame, Entries, 0, ClassB | ClassC, AlreadyGood, None,
+    "items", "batched_inventory_remaps", Peak, "items_move_checked", "policy:items.transaction_remaps", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescPeakOnly,
+    "", "items.transaction.ops", "transaction", -1LL, "")
+
+KILN_LIMIT(195, "items.transaction.ops", "Inventory transaction operations",
+    Both, World, Frame, Entries, 0, ClassB | ClassC, AlreadyGood, None,
+    "items", "batched_inventory_operations", Peak, "items_move_checked", "policy:items.transaction_ops", "",
+    512ULL, 0ULL, 1ULL, 512ULL, 0, 0, DescPeakOnly,
+    "", "items.transaction.remaps", "transaction", -1LL, "")
+
+KILN_LIMIT(196, "loot.random_selector", "Random loot selector entries",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "loot", "entries_in_one_loot_choice", Unsampled, "unsampled_loot_selector", "game:loot.random_selector", "",
+    64ULL, 0ULL, 1ULL, 64ULL, 0, 0, DescUnsampled,
+    "", "", "loot_entry", -1LL, "")
+
+KILN_LIMIT(197, "abilities.limited_summons", "Limited summons per pool",
+    Both, World, World, Entries, 0, ClassC, NameOnly, None,
+    "abilities", "concurrent_summons_by_group", Unsampled, "unsampled_limited_summons", "game:abilities.limited_summons", "",
+    12ULL, 0ULL, 1ULL, 12ULL, 0, 0, DescUnsampled,
+    "", "", "summon", -1LL, "12 in each of 8 pools")
+
+KILN_LIMIT(198, "loot.generator.tables", "Loot generator tables",
+    Both, Process, Process, Entries, 0, ClassA, NameOnly, None,
+    "loot", "registered_loot_sources", Unsampled, "unsampled_loot_tables", "game:loot.generator_tables", "",
+    65536ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescUnsampled,
+    "", "", "table", -1LL, "")
+
+KILN_LIMIT(199, "creatures.animal_queries", "Live animal range queries",
+    Both, World, World, Queries, 0, ClassA, NameOnly, None,
+    "creatures", "active_animal_range_queries", Unsampled, "unsampled_animal_queries", "game:creatures.animal_queries", "",
+    2048ULL, 0ULL, 1ULL, 2048ULL, 0, 0, DescUnsampled,
+    "", "", "query", -1LL, "")
+
+KILN_LIMIT(200, "spawn.component_overrides", "Spawn component overrides",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "spawn", "overrides_applied_to_one_spawn", Unsampled, "unsampled_spawn_overrides", "game:spawn.overrides", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "override", -1LL, "")
+
+KILN_LIMIT(201, "abilities.sequence_tags", "Sequence context tags and unlocks",
+    Both, World, Frame, Entries, 0, ClassC, NameOnly, None,
+    "abilities", "context_tags_per_sequence", Unsampled, "unsampled_sequence_tags", "game:abilities.sequence_tags", "",
+    8ULL, 0ULL, 1ULL, 8ULL, 0, 0, DescUnsampled,
+    "", "", "tag", -1LL, "")
+
+KILN_LIMIT(202, "creatures.npc_history", "Associated NPCs and movement history",
+    Both, World, World, Entries, 0, ClassC, NameOnly, None,
+    "creatures", "npc_path_history_and_assignments", Unsampled, "unsampled_npc_history", "game:creatures.npc_history", "",
+    60ULL, 0ULL, 1ULL, 60ULL, 0, 0, DescUnsampled,
+    "", "", "entry", -1LL, "")
+
+KILN_LIMIT(203, "playeranim.graph.inputs", "Graph inputs and attachment slots",
+    Both, Process, Process, Slots, 0, ClassC | ClassD, CannotExtend, None,
+    "playeranim", "fixed_graph_input_and_attachment_slots", Unsampled, "unsampled_graph_inputs", "game:playeranim.graph_inputs", "",
+    36ULL, 0ULL, 1ULL, 36ULL, 0, 0, DescUnsampled,
+    "", "", "slot", -1LL, "16 float, 8 uint, 17 bool, 2 int, 4 ID, 36 slots")
+
+KILN_LIMIT(204, "players.skill_points", "Skill point accumulator",
+    Both, World, World, Entries, 0, ClassD, AlreadyGood, None,
+    "players", "accumulated_skill_rewards", Live, "players_knowledge_points", "policy:players.knowledge_points", "",
+    255ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescNone,
+    "", "", "point", -1LL, "")
+
+KILN_LIMIT(205, "quests.roster", "NPC unlock mask and roster",
+    Both, World, World, Entries, 0, ClassD, AlreadyGood, ReplaceFixedLayout,
+    "quests", "distinct_unlocked_npcs", Live, "quests_roster_budget", "policy:quests.roster_core", "",
+    64ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescNone,
+    "", "", "npc", 35LL, "35 stock NPCs")
+
+KILN_LIMIT(206, "chat.history.lines", "Chat history lines",
+    Both, Process, Process, Lines, 0, ClassA, NameOnly, None,
+    "chat", "stored_chat_lines", Unsampled, "unsampled_chat_history", "game:chat.history", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescUnsampled,
+    "", "", "line", -1LL, "")
+
+// ---- Network and save boundaries: Class E, NEVER growable (rows 207..234) ----
+KILN_LIMIT(207, "save.world.bytes", "World save container bytes",
+    Both, World, Save, Bytes, 0, ClassE, CannotExtend, None,
+    "saves", "serialized_world_and_terrain_bytes", Live, "saves_budget_watch", "policy:saves.world_container", "",
+    67108864ULL, 0ULL, 1ULL, 67108864ULL, 0, 0, DescByteHeap,
+    "", "", "save", -1LL, "reported 13.7..31.2 MB samples")
+
+KILN_LIMIT(208, "save.retries", "Consecutive failed save retries",
+    Both, World, Save, Entries, 0, ClassB, AlreadyGood, None,
+    "saves", "consecutive_failed_save_writes", Live, "saves_retry_counter", "policy:saves.retries", "",
+    5ULL, 0ULL, 1ULL, 5ULL, 0, 0, DescNone,
+    "", "", "save", 0LL, "0 / 5 after success in Kiln")
+
+KILN_LIMIT(209, "save.base.chunks", "Edited voxel chunks per base record",
+    Both, World, Save, Chunks, 0, ClassE, CannotExtend, None,
+    "build", "edited_chunks_intersecting_base", Live, "build_voxel_save_compaction", "policy:build.voxel_save_chunks", "",
+    4096ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescNone,
+    "", "", "chunk", -1LL, "")
+
+KILN_LIMIT(210, "save.family_blocks", "Saved component family blocks",
+    Both, World, Save, Records, 0, ClassE, CannotExtend, None,
+    "saves", "serialized_component_families", Unsampled, "unsampled_save_families", "game:save.family_blocks", "",
+    1700ULL, 0ULL, 1ULL, 1700ULL, 0, 0, DescUnsampled,
+    "", "", "family", -1LL, "")
+
+KILN_LIMIT(211, "save.inventory_pages", "Saved inventory pages",
+    Both, World, Save, Pages, 0, ClassE, CannotExtend, None,
+    "saves", "persisted_inventory_pages", Unsampled, "unsampled_save_inv_pages", "game:save.inventory_pages", "",
+    65536ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescUnsampled,
+    "", "", "page", -1LL, "")
+
+KILN_LIMIT(212, "save.knowledge", "Saved knowledge records",
+    Both, World, Save, Records, 0, ClassE, CannotExtend, None,
+    "saves", "actual_serialized_knowledge_entries", Unsampled, "save_reader_knowledge_bound", "game:save.knowledge", "",
+    10240ULL, 0ULL, 1ULL, 10240ULL, 0, 0, DescUnsampled,
+    "", "", "knowledge", -1LL, "")
+
+KILN_LIMIT(213, "save.entities", "Saved world entities",
+    Both, World, Save, Records, 0, ClassE, CannotExtend, None,
+    "saves", "persisted_world_entities", Unsampled, "unsampled_save_entities", "game:save.entities", "",
+    262144ULL, 0ULL, 1ULL, 262144ULL, 0, 0, DescUnsampled,
+    "", "", "entity", -1LL, "")
+
+KILN_LIMIT(214, "save.blobs", "Save blobs per world",
+    Both, World, Save, Entries, 0, ClassE, CannotExtend, None,
+    "saves", "serialized_resource_blobs", Unsampled, "unsampled_save_blobs", "game:save.blobs", "",
+    256ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescUnsampled,
+    "", "save.world_slots", "blob", -1LL, "")
+
+KILN_LIMIT(214, "save.world_slots", "Save directory world slots",
+    Client, Process, Save, Slots, 0, ClassE, CannotExtend, None,
+    "saves", "world_directory_slots", Unsampled, "unsampled_world_slots", "game:save.world_slots", "",
+    20ULL, 0ULL, 1ULL, 20ULL, 0, 0, DescUnsampled,
+    "", "save.blobs", "world", -1LL, "")
+
+KILN_LIMIT(215, "save.character.skill_nodes", "Character saved skill nodes",
+    Both, World, Save, Entries, 0, ClassE, CannotExtend, None,
+    "skills", "persisted_character_skill_nodes", Unsampled, "unsampled_char_skills", "game:save.char_skill_nodes", "",
+    256ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescUnsampled,
+    "", "save.character.levels", "skill", 243LL, "243 / 256 stock nodes")
+
+KILN_LIMIT(215, "save.character.levels", "Character saved level cap",
+    Both, World, Save, Entries, 0, ClassE, CannotExtend, None,
+    "players", "persisted_character_level", Unsampled, "unsampled_char_levels", "game:save.char_levels", "",
+    100ULL, 0ULL, 1ULL, 100ULL, 0, 0, DescUnsampled,
+    "", "save.character.skill_nodes", "level", 91LL, "91 reported")
+
+KILN_LIMIT(216, "save.player.knowledge", "Player knowledge and upload",
+    Both, World, Save, Records, 8, ClassE, CannotExtend, None,
+    "quests", "player_knowledge_entries", Unsampled, "unsampled_player_knowledge", "game:save.player_knowledge", "",
+    11000ULL, 0ULL, 1ULL, 11000ULL, 0, 0, DescUnsampled,
+    "", "", "knowledge", 10744LL, "10,744 objects nominal")
+
+KILN_LIMIT(217, "save.character.buffs", "Persistent and replicated generic buffs",
+    Both, World, Save, Slots, 0, ClassE, CannotExtend, None,
+    "content", "persisted_generic_buffs_per_player", Live, "gamedata_buff_slots", "policy:content.buff_slots_save", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescNone,
+    "", "", "buff", -1LL, "16 saved/replicated + 112 live Kiln bank")
+
+KILN_LIMIT(218, "save.character.debuffs", "Persistent debuff slots",
+    Both, World, Save, Slots, 0, ClassC | ClassE, CannotExtend, None,
+    "content", "persisted_debuffs_per_player", Unsampled, "unsampled_debuff_slots", "game:save.debuffs", "",
+    16ULL, 0ULL, 1ULL, 16ULL, 0, 0, DescUnsampled,
+    "", "save.character.food_buffs", "debuff", -1LL, "")
+
+KILN_LIMIT(218, "save.character.food_buffs", "Persistent food buff slots",
+    Both, World, Save, Slots, 0, ClassC | ClassE, CannotExtend, None,
+    "content", "persisted_food_buffs_per_player", Unsampled, "unsampled_food_slots", "game:save.food_buffs", "",
+    4ULL, 0ULL, 1ULL, 4ULL, 0, 0, DescUnsampled,
+    "", "save.character.debuffs", "buff", -1LL, "")
+
+KILN_LIMIT(219, "save.account.characters", "Known characters per account",
+    Both, World, Save, Records, 0, ClassE, CannotExtend, None,
+    "characters", "character_records_per_account", Unsampled, "unsampled_account_chars", "game:save.account_chars", "",
+    10ULL, 0ULL, 1ULL, 10ULL, 0, 0, DescUnsampled,
+    "", "", "character", -1LL, "")
+
+KILN_LIMIT(220, "net.character.upload_bytes", "Character upload size",
+    Both, World, Message, Bytes, 0, ClassE, CannotExtend, None,
+    "net", "serialized_character_upload_bytes", Unsampled, "unsampled_char_upload", "game:net.char_upload", "",
+    131072ULL, 0ULL, 1ULL, 131072ULL, 0, 0, DescUnsampled,
+    "", "", "character", -1LL, "")
+
+KILN_LIMIT(221, "save.personal_markers", "Saved personal markers",
+    Client, Process, Save, Markers, 0, ClassE, CannotExtend, None,
+    "markers", "persisted_player_pins", Unsampled, "unsampled_saved_pins", "game:save.personal_markers", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescUnsampled,
+    "", "", "pin", -1LL, "")
+
+KILN_LIMIT(222, "world.materials.terrain", "Terrain cell IDs",
+    Both, Process, Process, Materials, 1, ClassD | ClassE, CannotExtend, None,
+    "worldtables", "nonair_terrain_cell_byte_ids", Live, "worldtables_material_budget", "policy:worldtables.terrain_ids", "",
+    127ULL, 0ULL, 1ULL, 127ULL, 0, 0, DescNone,
+    "", "world.materials.building", "material", 116LL, "116 / 127")
+
+KILN_LIMIT(222, "world.materials.building", "Building cell IDs",
+    Both, Process, Process, Materials, 1, ClassD | ClassE, CannotExtend, None,
+    "worldtables", "building_cell_byte_ids", Live, "worldtables_material_budget", "policy:worldtables.building_ids", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescNone,
+    "", "world.materials.terrain", "material", 85LL, "85 / 128")
+
+KILN_LIMIT(223, "world.altars.admission", "Altar admission",
+    Both, World, World, Entries, 1, ClassE, CannotExtend, None,
+    "rules", "placed_altars_and_level_allowance", Live, "rules_base_count", "sigdb:limits/AltarLimit", "",
+    16ULL, 0ULL, 1ULL, 255ULL, 0, 0, DescNone,
+    "", "world.base.areas", "altar", 10LL, "10 / 16 at cited flame level")
+
+KILN_LIMIT(224, "net.custom_strings", "Custom strings table and wire text",
+    Both, World, Save, Strings, 320, ClassC | ClassE, CannotExtend, None,
+    "items", "encoded_custom_names", Live, "items_custom_names", "policy:items.custom_strings", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescNone,
+    "", "", "string", 0LL, "empty world 0 / 1,024")
+
+KILN_LIMIT(225, "items.perks", "Item perks per item",
+    Both, Process, Save, Slots, 0, ClassC | ClassE, CannotExtend, None,
+    "items", "perks_attached_to_one_item", Unsampled, "unsampled_item_perks", "game:items.perks", "",
+    5ULL, 0ULL, 1ULL, 5ULL, 0, 0, DescUnsampled,
+    "", "", "perk", 5LL, "up to 5 per item")
+
+KILN_LIMIT(226, "items.container.links", "Inventory pages, links and deposit targets",
+    Both, World, Save, Slots, 0, ClassC | ClassE, CannotExtend, None,
+    "items", "container_links_and_deposit_targets", Unsampled, "unsampled_container_links", "game:items.container_links", "",
+    16ULL, 0ULL, 1ULL, 32ULL, 0, 0, DescUnsampled,
+    "", "", "link", -1LL, "8 slots, 16 setup links, 32 deposit targets")
+
+KILN_LIMIT(227, "items.water_charges", "Water container charges",
+    Both, Process, Save, Entries, 2, ClassD | ClassE, CannotExtend, None,
+    "items", "packed_u16_water_charges", Unsampled, "unsampled_water_charges", "game:items.water_charges", "",
+    1023ULL, 0ULL, 1ULL, 1023ULL, 0, 0, DescUnsampled,
+    "", "", "charge", -1LL, "")
+
+KILN_LIMIT(228, "net.peers", "Peer and machine slots",
+    Both, World, World, Slots, 0, ClassE, CannotExtend, None,
+    "net", "connected_players_and_machines", Unsampled, "unsampled_net_peers", "game:net.peers", "",
+    16ULL, 0ULL, 1ULL, 17ULL, 0, 0, DescUnsampled,
+    "", "", "peer", -1LL, "16 peers, 17 machines")
+
+KILN_LIMIT(229, "net.water_chunk.bytes", "Water chunk message bytes",
+    Both, World, Message, Bytes, 0, ClassE, CannotExtend, None,
+    "net", "encoded_fluid_update_bytes", Unsampled, "unsampled_water_msg", "game:net.water_chunk_msg", "",
+    8192ULL, 0ULL, 1ULL, 8192ULL, 0, 0, DescUnsampled,
+    "", "", "message", -1LL, "")
+
+KILN_LIMIT(230, "net.session_message.bytes", "Session message bytes",
+    Both, World, Message, Bytes, 0, ClassE, CannotExtend, None,
+    "net", "single_encoded_session_message", Unsampled, "unsampled_session_msg", "game:net.session_msg", "",
+    8192ULL, 0ULL, 1ULL, 16384ULL, 0, 0, DescUnsampled,
+    "", "", "message", -1LL, "8,192 common, 16 KiB some paths")
+
+KILN_LIMIT(231, "net.knowledge_batch.entries", "Knowledge message parallel arrays",
+    Both, World, Message, Entries, 0, ClassE, CannotExtend, None,
+    "quests", "knowledge_changes_per_message", Unsampled, "unsampled_knowledge_batch", "game:net.knowledge_batch", "",
+    100ULL, 0ULL, 1ULL, 100ULL, 0, 0, DescUnsampled,
+    "", "", "entry", -1LL, "")
+
+KILN_LIMIT(232, "net.chat.bytes", "Chat message payload bytes",
+    Both, World, Message, Bytes, 0, ClassE, CannotExtend, None,
+    "chat", "encoded_chat_payload_bytes", Unsampled, "unsampled_chat_payload", "game:net.chat_payload", "",
+    1024ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescUnsampled,
+    "", "", "message", -1LL, "")
+
+KILN_LIMIT(233, "net.reply.list_entries", "Bans, blocked users and drops reply lists",
+    Both, World, Message, Entries, 0, ClassE, CannotExtend, None,
+    "net", "entries_per_reply_message", Unsampled, "unsampled_reply_lists", "game:net.reply_lists", "",
+    128ULL, 0ULL, 1ULL, 128ULL, 0, 0, DescUnsampled,
+    "", "", "entry", -1LL, "")
+
+KILN_LIMIT(234, "net.schema_fields.*", "Declared wire message fields (S119)",
+    Both, World, Message, Entries, 0, ClassE, CannotExtend, None,
+    "net", "elements_per_declared_wire_field", Unsampled, "unsampled_wire_schema_fields", "game:net.schema_fields", "",
+    0ULL, 0ULL, 1ULL, 0ULL, 0, 0, DescFamily | DescUnsampled,
+    "", "", "field", -1LL, "44 wire message fields in LIMITS.md S119")
+
+// ---- Framework and tool budgets: separate from game storage (rows 235..248) ----
+KILN_LIMIT(235, "kiln.managed_heap.bytes", "Managed CLR heap",
+    Both, Process, Process, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "core", "live_managed_mod_objects", Unsampled, "clr_gc_region_probe", "policy:core.clr_gc", "",
+    0ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "allocation", -1LL, "")
+
+KILN_LIMIT(236, "kiln.packages.bytes", "Mod package archive size",
+    Both, Process, Process, Bytes, 0, ClassD, NameOnly, None,
+    "core", "package_and_unpacked_bytes", Unsampled, "kiln_manage_mod_size", "policy:manage.mod_size", "",
+    68719476736ULL, 0ULL, 1ULL, 137438953472ULL, 0, 0, DescUnsampled,
+    "", "", "package", -1LL, "")
+
+KILN_LIMIT(237, "kiln.handshake.properties", "Kiln handshake properties",
+    Both, World, Message, Entries, 0, ClassE, CannotExtend, None,
+    "net", "advertised_mod_properties", Unsampled, "kiln_network_wire_handshake", "policy:net.handshake", "",
+    256ULL, 0ULL, 1ULL, 256ULL, 0, 0, DescUnsampled,
+    "", "", "property", -1LL, "4,096 B property, 256 properties")
+
+KILN_LIMIT(238, "kiln.eml.lua_refs", "EML Lua references",
+    Both, Process, Process, Entries, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "eml", "held_lua_registry_refs", Unsampled, "eml_runner_refs", "policy:eml.lua_refs", "",
+    1000000ULL, 0ULL, 1ULL, 1000000ULL, 0, 0, DescUnsampled,
+    "", "", "reference", -1LL, "")
+
+KILN_LIMIT(239, "kiln.emf.execution_ms", "EMF active script execution",
+    Both, Process, Frame, Milliseconds, 0, ClassA, NameOnly, None,
+    "emf", "active_script_execution_ms", Unsampled, "emf_lua_host_budget", "policy:emf.execution_ms", "",
+    1000ULL, 0ULL, 1ULL, 1000ULL, 0, 0, DescUnsampled,
+    "", "", "script", -1LL, "")
+
+KILN_LIMIT(240, "kiln.items.station_scans", "Station and altar scan sanity bound",
+    Both, World, Frame, Entries, 0, ClassB, AlreadyGood, GrowOwnedStorage,
+    "items", "loaded_stations_and_altars_scan", Unsampled, "items_stations_scan", "policy:items.station_scans", "",
+    1048576ULL, 0ULL, 1ULL, 1048576ULL, 0, 0, DescUnsampled,
+    "", "", "station", -1LL, "")
+
+KILN_LIMIT(241, "kiln.assets.blob_residency", "Served blob residency",
+    Both, Process, Process, Bytes, 0, ClassA, AlreadyGood, SizeAtCreation,
+    "assets", "served_replacement_asset_bytes", Unsampled, "assets_blob_residency", "policy:assets.blob_residency", "",
+    0ULL, 0ULL, 1048576ULL, 0ULL, 0, 0, DescUnsampled | DescByteHeap,
+    "", "", "blob", -1LL, "")
+
+KILN_LIMIT(242, "kiln.hooks.targets", "Hook target addresses",
+    Both, Process, Process, Targets, 0, ClassC, NameOnly, None,
+    "core", "distinct_hooked_addresses", Live, "hooks_chain_targets", "policy:core.hooks_targets", "",
+    512ULL, 0ULL, 1ULL, 512ULL, 0, 0, DescNone,
+    "", "kiln.hooks.links", "hook", -1LL, "")
+
+KILN_LIMIT(242, "kiln.hooks.links", "Hook link records",
+    Both, Process, Process, Links, 0, ClassC, NameOnly, None,
+    "core", "lifetime_hook_links", Live, "hooks_chain_links", "policy:core.hooks_links", "",
+    65536ULL, 0ULL, 1ULL, 65536ULL, 0, 0, DescNone,
+    "", "kiln.hooks.targets", "hook", -1LL, "")
+
+KILN_LIMIT(243, "world.store.instances", "Tracked dynamic voxel/water stores",
+    Both, Process, Process, Stores, 0, ClassC, Extend4, ReplaceFixedLayout,
+    "build", "concurrent_and_retiring_store_instances", Live, "voxel_store_dynamic_registry", "policy:build.tracked_stores", "",
+    20ULL, 0ULL, 1ULL, 1024ULL, 0, 0, DescNone,
+    "", "", "store", -1LL, "hosted overlap up to 12 in 33.x, 18 in 1.0")
+
+KILN_LIMIT(244, "kiln.ui.overlay_images", "Overlay and editor images",
+    Client, Process, Process, Textures, 0, ClassA, NameOnly, None,
+    "ui", "overlay_and_editor_images", Live, "ui_image_budget", "policy:ui.image_budget", "",
+    960ULL, 0ULL, 1ULL, 960ULL, 0, 0, DescNone,
+    "", "", "image", -1LL, "")
+
+KILN_LIMIT(245, "kiln.saves.retention", "Kiln deferred and retained mod data",
+    Both, World, Save, Records, 0, ClassE, CannotExtend, None,
+    "saves", "deferred_mod_item_and_entity_records", Unsampled, "kiln_saves_instance_store", "policy:saves.retention", "",
+    256ULL, 0ULL, 1ULL, 10000ULL, 0, 0, DescUnsampled,
+    "", "", "record", -1LL, "256 items/holder/mod, 10,000 entities/mod")
+
+KILN_LIMIT(246, "kiln.registry.ir_bytes", "Registry IR and reporting budgets",
+    Both, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "content", "manifest_edits_caches_and_reports", Unsampled, "content_registry_ir", "policy:content.registry_ir", "",
+    16777216ULL, 0ULL, 1ULL, 67108864ULL, 0, 0, DescUnsampled,
+    "", "", "manifest", -1LL, "")
+
+KILN_LIMIT(247, "kiln.script_bus.queued", "Script sandbox and bus queue",
+    Both, Process, Process, Messages, 0, ClassA, NameOnly, None,
+    "emf", "scripts_and_queued_bus_messages", Unsampled, "emf_script_bus_budget", "policy:emf.script_bus", "",
+    4096ULL, 0ULL, 1ULL, 4096ULL, 0, 0, DescUnsampled,
+    "", "", "message", -1LL, "")
+
+KILN_LIMIT(248, "kiln.cook.shader_bytes", "Shader validation and cook workers",
+    Both, Process, Process, Bytes, 0, ClassA, NameOnly, None,
+    "vfx", "shader_size_and_cook_worker_budget", Unsampled, "vfx_cook_shader_validation", "policy:vfx.cook.shader", "",
+    1048576ULL, 0ULL, 1ULL, 1048576ULL, 0, 0, DescUnsampled,
+    "", "", "shader", -1LL, "")

@@ -40,7 +40,9 @@
 #include "boot_internal.h"
 #include "services/boot_author_internal.h"
 #include "hooks_protect_internal.h"
+#include "limits_internal.h"
 #include "owners_internal.h"
+#include "services/kiln_limits.h"
 #include "mod_values_host.h"
 #include "gate_internal.h"  // KILN_GATE_INTERNAL_SERVICE: the core's own in-core table (services/gate_service.cpp)
 #include "services/game_functions_host.h"
@@ -58,6 +60,14 @@ bool flush();  // a last write of capabilities.json when something is dirty; wai
 void exit_begins();  // a normal exit begins: capabilities.json keeps the rows as they are now (caps.cpp "The exit")
 void exit_plugins_begin();  // Kiln's own exit steps are over: what plugins report from now on reaches the file
 }  // namespace kiln::caps
+
+// kiln.limits / kiln.internal.limits (services/limits.cpp)
+namespace kiln::limits {
+const KilnLimitsApi* table();
+const KilnLimitsInternalApi* internal_table();
+void owner_gone(KilnOwner owner);
+void shutdown();
+}  // namespace kiln::limits
 
 #include "kiln_version.h"
 // The build metadata native/cmake/kiln_build_stamp.sh writes for every build ("+<yyyymmdd>.<git>", or "+nogit.<nonce>"
@@ -171,6 +181,7 @@ void KILN_CALL api_owner_revoke(KilnOwner owner) {
     trusted_plugin_owner_remove(owner);
     reg::owner_revoke(owner);
     caps::owner_gone(owner);
+    limits::owner_gone(owner);
 }
 
 KilnResult KILN_CALL api_subscribe_tick(KilnOwner owner, int32_t phase, KilnTickFn fn, void* user, KilnHandle* out) {
@@ -310,6 +321,9 @@ const void* lookup_service(KilnStr name, uint32_t min_version, bool services) {
     // name. Opt-in lazy WaitWorldJobs / Post demand gating for server-world Post subscribers.
     if (sv(name) == KILN_TICK_POST_INTERNAL_SERVICE)
         return min_version <= KILN_TICK_POST_INTERNAL_VERSION ? tick::tick_post_internal_table() : nullptr;
+    // kiln.internal.limits (limits_internal.h): the core's own, for Kiln's services only; nobody publishes the name.
+    if (sv(name) == KILN_LIMITS_INTERNAL_SERVICE)
+        return min_version <= KILN_LIMITS_INTERNAL_VERSION ? limits::internal_table() : nullptr;
 
     // kiln.profile works in safe idle too: early native mods and the managed host read it to find their mods/configs.
     if (sv(name) == KILN_PROFILE_SERVICE) return min_version <= KILN_PROFILE_VERSION ? profile::table() : nullptr;
@@ -364,7 +378,8 @@ KilnResult register_published(KilnOwner owner, KilnStr name, const void* table, 
         sv(name) == KILN_LAUNCH_SERVICE || sv(name) == KILN_LAUNCH_INTERNAL_SERVICE ||
         sv(name) == KILN_HOOKS_INTERNAL_SERVICE || sv(name) == KILN_OWNERS_INTERNAL_SERVICE ||
         sv(name) == KILN_GATE_INTERNAL_SERVICE || sv(name) == KILN_TICKSTATS_INTERNAL_SERVICE ||
-        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE) {
+        sv(name) == KILN_TICK_POST_INTERNAL_SERVICE || sv(name) == KILN_LIMITS_INTERNAL_SERVICE ||
+        sv(name) == KILN_LIMITS_SERVICE) {
         KLOG_W("service %.*s: reserved for the core, refused for %s", static_cast<int>(name.len), name.ptr,
                reg::owner_name(owner).c_str());
         return KILN_ERR_INVALID_ARGUMENT;
@@ -1368,6 +1383,7 @@ void unload_run(uint32_t exit_code, const char* via) {
     // reported; the rows only Kiln's own steps changed stay as caps::exit_begins kept them.
     caps::exit_plugins_begin();
     call_jobs(c, Pick::Plugins);
+    limits::shutdown();
     // The handlers may have reported rows (kiln.caps): capabilities.json is written a last time when something is
     // dirty: the rows of the exit's start, with what the plugins reported in their handlers and any name first
     // reported during the exit. Its worker's whole wait is bounded at 2 s, outside the handlers' limits.
