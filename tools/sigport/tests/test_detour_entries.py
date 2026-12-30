@@ -145,8 +145,9 @@ class EntryDetoursOnClients(unittest.TestCase):
         cls.builds, cls.images = [], {}
         for exe in exes:
             img, syms, feats = resolve(exe)
-            cls.builds.append((Path(exe).name, Entries(img), syms, feats))
-            cls.images[Path(exe).name] = img
+            name = "/".join(Path(exe).parts[-2:])  # with its folder: every build's file can be called enshrouded.exe
+            cls.builds.append((name, Entries(img), syms, feats))
+            cls.images[name] = img
 
     def test_every_entry_detour_resolves_to_a_function_start(self):
         for exe, entries, syms, _ in self.builds:
