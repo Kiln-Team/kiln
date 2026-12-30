@@ -512,8 +512,8 @@ Blocks.Define("staff-made", new KnowledgeBlock { Trigger = KnowledgeTrigger.Craf
   row by itself in the same boot build: nothing more to write. Since 0.2.0-dev.33.4 that holds for every item the mod registers, tracked or not
   (an untracked item got no row and kept the diamond for ever): Kiln records the mod's items and, from the next start, gives each the player
   object and the row. A `Pickup` block is not needed for it; tracking in the `World` scope only is the one choice that keeps the mark. The
-  unmodified game holds 5,000 rows (4,607 are the game's, leaving 393); when mods need more on a qualified build, Kiln enables the table's
-  growth flag before world creation (`knowledge.items`) so rows can grow up to 16,384. Tracked items get theirs first, then the other items
+  unmodified client caches 5,000 rows (4,607 in the measured game data). On a qualified build Kiln should enable growth
+  before world creation when more rows are needed (`knowledge.items`), up to 16,384 rows. Tracked items get theirs first, then the other items
   in load order, and any left over keep the mark, with one warning in kiln.log ([../services/content.md](../services/content.md) "New marks").
 - The table is built at start, before any mod runs: what a block adds is there from the next start, or from the first one when the mod is built
   with Kiln.Sdk (its build bakes it into `quests/generated/<mod>.json`). Until then the mod's report says so.

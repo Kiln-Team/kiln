@@ -45,6 +45,10 @@ inline constexpr uint8_t kInitMiddle[6] = {0x48u, 0x8Du, 0x4Fu, 0x40u, 0x41u, 0x
 inline constexpr uint8_t kInitTail[9] = {0x8Bu, 0x10u, 0x89u, 0x57u, 0x10u, 0x48u, 0x8Bu, 0x17u, 0xE8u};
 // not a game value: total length of the verified ItemKnowledgeMapInitSite instruction sequence
 inline constexpr size_t kInitSiteLength = 26u;
+// kiln-game-value: sigdb @quests/ItemKnowledgeMapCreate.grow at +338 on all 13 qualified images.
+inline constexpr size_t kGrowOffset = 338;
+// kiln-game-value: sigdb @quests/ItemKnowledgeMapCreate.grow
+inline constexpr uint8_t kGrowBranch[] = {0x45,0x84,0xff,0x74,0x0a,0xd1,0xed,0x89,0x6f,0x50,0x48,0x89,0x37,0xeb,0x04,0x44,0x89,0x77,0x50};
 
 struct PlanInput {
     uint32_t game_rows = 0;
@@ -108,7 +112,7 @@ inline PlanResult plan_item_knowledge(const PlanInput& in) {
     }
     if (!in.already_expanded && in.already_started) {
         out.status = PlanStatus::Late;
-        out.reason = "a world has already started; ItemKnowledgeDatabase was already created at stock 5,000";
+        out.reason = "a world has already started and its item table may already exist";
         return out;
     }
     if (!in.already_expanded && in.foreign) {
@@ -137,8 +141,9 @@ inline PlanResult plan_item_knowledge(const PlanInput& in) {
     }
 
     out.status = PlanStatus::Expand;
-    out.target_capacity = static_cast<uint32_t>(hr.admissible);
-    out.buckets = hr.buckets;
+    // The flag keeps the initial bucket count. Only an insert above half load triggers the 4x rehash.
+    out.target_capacity = demand <= kInitialGrowThreshold ? kInitialGrowThreshold : kMaxItemRowCap;
+    out.buckets = demand <= kInitialGrowThreshold ? kStockBuckets : kFirstRehashBuckets;
     out.estimated_extra_bytes = demand > kInitialGrowThreshold ? kFirstRehashExtraBytes : 0u;
     out.needs_patch = !in.already_expanded;
     out.reason = "expand item knowledge capacity to " + std::to_string(out.target_capacity) + " for " +
@@ -196,7 +201,9 @@ inline ProbeResult probe_item_knowledge_code(Code& code) {
     int32_t rel32 = 0;
     std::memcpy(&rel32, bytes + 22, 4);
     const uintptr_t target = static_cast<uintptr_t>(static_cast<int64_t>(site + kInitSiteLength) + static_cast<int64_t>(rel32));
-    if (target != ctor) {
+    uint8_t grow[sizeof kGrowBranch]{};
+    if (target != ctor || !code.read_bytes(ctor + kGrowOffset, grow, sizeof grow) ||
+        std::memcmp(grow, kGrowBranch, sizeof grow) != 0) {
         out.what = "quests/ItemKnowledgeMapCreate";
         return out;
     }

@@ -116,9 +116,9 @@ std::vector<KilnLimitContribution> build_contributions(const std::vector<std::pa
     return out;
 }
 
-void observe_stock(const KilnLimitsInternalApi* lim, uint32_t game_rows, uint32_t mod_add,
+void observe_rows(const KilnLimitsInternalApi* lim, uint32_t game_rows, uint32_t mod_add,
                    const std::vector<std::pair<std::string, uint32_t>>& mod_rows, uint32_t refusal,
-                   const std::string& reason, bool known) {
+                   const std::string& reason, bool known, uint32_t capacity = ikr::kStockItemRowCap) {
     if (!lim || !lim->observe) return;
     const auto list = build_contributions(mod_rows, KILN_LIMIT_CONTRIB_MOD);
     KilnLimitObserve obs{};
@@ -130,7 +130,8 @@ void observe_stock(const KilnLimitsInternalApi* lim, uint32_t game_rows, uint32_
     obs.scope = process_scope();
     obs.readiness = known ? KILN_CAPACITY_VALID : KILN_CAPACITY_UNKNOWN_EXTERNAL;
     obs.refusal_code = refusal;
-    obs.stock_capacity = obs.effective_capacity = ikr::kStockItemRowCap;
+    obs.stock_capacity = ikr::kStockItemRowCap;
+    obs.effective_capacity = capacity;
     obs.game_used = game_rows;
     obs.kiln_used = mod_add;
     obs.contributions = list.data();
@@ -150,8 +151,9 @@ void item_knowledge_room_main() {
         g_unqualified_why = "Kiln API unavailable";
         return;
     }
-    if (!g_api->feature || !g_api->feature(ks(kFeatItemKnowledge))) {
-        g_unqualified_why = "feature quests.item_knowledge did not resolve on this build";
+    if (!g_api->feature || !g_api->feature(ks(kFeatItemKnowledge)) ||
+        !g_api->feature(ks("qualified/quests.item_knowledge"))) {
+        g_unqualified_why = "feature quests.item_knowledge is unavailable or unqualified on this build";
         return;
     }
     LiveCode code(g_api, g_owner);
@@ -176,25 +178,28 @@ uint32_t item_row_max(uint32_t game_rows, const std::vector<std::pair<std::strin
         mod_sum += count;
     }
     const uint32_t mod_add = mod_sum > UINT32_MAX ? UINT32_MAX : static_cast<uint32_t>(mod_sum);
-    if (mod_add == 0 || uint64_t{game_rows} + mod_add <= ikr::kStockItemRowCap) return ikr::kStockItemRowCap;
+    if (uint64_t{game_rows} + mod_add <= ikr::kStockItemRowCap) return ikr::kStockItemRowCap;
 
     std::lock_guard lock(g_mu);
-    if (g_expanded && uint64_t{game_rows} + mod_add <= g_capacity) return g_capacity;
-
     const uint32_t fallback_cap = g_expanded ? g_capacity : ikr::kStockItemRowCap;
     const auto* lim = limits_api(g_api);
     LiveCode code(g_api, g_owner);
 
     bool foreign = false;
-    if (!g_expanded && g_qualified) {
+    if (g_qualified) {
         const ikr::ProbeResult probe = ikr::probe_item_knowledge_code(code);
-        if (!probe.resolved) {
+        if (!probe.resolved || (g_expanded && (!probe.already_patched || probe.foreign_req ||
+                                               probe.site_addr != g_patch.site.address))) {
             const std::string reason = std::string("quests.item_knowledge site differs at ") +
                                        (probe.what ? probe.what : "quests/ItemKnowledgeMapInitSite");
             if (why) *why = reason;
-            observe_stock(lim, game_rows, mod_add, mod_rows, KILN_LIMIT_REFUSAL_UNQUALIFIED, reason, true);
+            observe_rows(lim, game_rows, mod_add, mod_rows, KILN_LIMIT_REFUSAL_UNQUALIFIED, reason, false);
             KW("item knowledge room: %s; keeping stock %u-row cap", reason.c_str(), ikr::kStockItemRowCap);
             return ikr::kStockItemRowCap;
+        }
+        if (g_expanded && uint64_t{game_rows} + mod_add <= g_capacity) {
+            observe_rows(lim, game_rows, mod_add, mod_rows, KILN_LIMIT_REFUSAL_NONE, "", true, g_capacity);
+            return g_capacity;
         }
         foreign = probe.foreign_req || probe.foreign_grow;
     }
@@ -218,7 +223,7 @@ uint32_t item_row_max(uint32_t game_rows, const std::vector<std::pair<std::strin
         else if (plan.status == ikr::PlanStatus::Overflow) refusal = KILN_LIMIT_REFUSAL_OVERFLOW;
         else if (plan.status == ikr::PlanStatus::Late) refusal = KILN_LIMIT_REFUSAL_BACKING_FAILED;
         if (why) *why = reason;
-        if (!g_expanded) observe_stock(lim, game_rows, mod_add, mod_rows, refusal, reason, plan.status != ikr::PlanStatus::Foreign);
+        if (!g_expanded) observe_rows(lim, game_rows, mod_add, mod_rows, refusal, reason, plan.status != ikr::PlanStatus::Foreign);
         KW("item knowledge room: %s; keeping %u-row cap", reason.c_str(), fallback_cap);
         return fallback_cap;
     }
@@ -283,7 +288,7 @@ uint32_t item_row_max(uint32_t game_rows, const std::vector<std::pair<std::strin
     cm.flags = KILN_LIMIT_COMMIT_EXPANDED;
     cm.owner = g_owner;
     cm.ticket = reply.ticket;
-    cm.actual_capacity = reply.proposed_capacity;
+    cm.actual_capacity = plan.target_capacity;
     cm.actual_game_used = game_rows;
     cm.actual_kiln_used = mod_add;
     cm.actual_reserved = KILN_LIMIT_KEEP_PREPARED;
@@ -292,7 +297,7 @@ uint32_t item_row_max(uint32_t game_rows, const std::vector<std::pair<std::strin
         const bool restored = !plan.needs_patch || ikr::restore_item_knowledge_growth(code, staged);
         const std::string reason = "could not commit knowledge.items";
         lim->cancel(g_owner, reply.ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(reason));
-        if (!g_expanded) observe_stock(lim, game_rows, mod_add, mod_rows, KILN_LIMIT_REFUSAL_BACKING_FAILED, reason, restored);
+        if (!g_expanded) observe_rows(lim, game_rows, mod_add, mod_rows, KILN_LIMIT_REFUSAL_BACKING_FAILED, reason, restored);
         if (why) *why = reason;
         KE("item knowledge room: %s; code restoration %s", reason.c_str(), restored ? "succeeded" : "failed");
         return fallback_cap;
@@ -302,8 +307,8 @@ uint32_t item_row_max(uint32_t game_rows, const std::vector<std::pair<std::strin
         g_patch = staged;
         g_expanded = true;
     }
-    g_capacity = static_cast<uint32_t>(reply.proposed_capacity);
-    KI("item knowledge room: enabled growth on ItemKnowledgeDatabase+0x40 (%u game + %u mod = %llu rows, "
+    g_capacity = plan.target_capacity;
+    KI("item knowledge room: enabled growth for the item knowledge constructor (%u game + %u mod = %llu rows, "
        "capacity %u, est +%llu B)",
        game_rows, mod_add, static_cast<unsigned long long>(plan.demand), g_capacity,
        static_cast<unsigned long long>(plan.estimated_extra_bytes));

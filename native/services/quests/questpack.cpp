@@ -1001,7 +1001,7 @@ ModInput auto_layer_input(const std::vector<ModInput>& mods) {
         if (std::vector<uint32_t> items = tracked_items(m); !items.empty()) layer.auto_items.emplace_back(m.id, std::move(items));
     }
     // ... then the items kiln.content recorded, so a mod's many untracked items never take a tracked item's place under the
-    // client's 5,000-row cap (the game's 4,607 rows leave about 393). auto_item_rows skips a repeat.
+    // active item row cap. auto_item_rows skips a repeat.
     for (const ModInput& m : mods)
         if (!m.auto_layer && !m.items.empty()) layer.auto_items.emplace_back(m.id, m.items);
     return layer;

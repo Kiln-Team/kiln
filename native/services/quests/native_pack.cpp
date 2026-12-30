@@ -1140,6 +1140,15 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     if (g_built) return;
     g_built = true;
     ensure_layout();
+    // This once-only build runs at ResourceInit or the held boot barrier. An earlier loader can
+    // already have served a large resource, even without a single Kiln mod or eligible new row.
+    qb::Guid items{};
+    const uint8_t* item_data = nullptr;
+    size_t length = 0;
+    uint32_t rows = 0;
+    if (qb::parse_guid(qb::kGuidItemKnowledge, &items) && res_read(items, qb::kTypeItemKnowledge, &item_data, &length) &&
+        qb::item_knowledge_count(item_data, length, &rows) && rows > qb::kItemRowCap)
+        (void)item_row_max(rows, {}, nullptr);
     const auto bridge = content_boot_bridge();
     g_pack_used = bridge != nullptr;  // even an empty early plan must not withdraw the shared knowledge owner
     g_pack_applied.clear();

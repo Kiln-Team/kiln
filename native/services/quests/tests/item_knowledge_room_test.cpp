@@ -96,6 +96,7 @@ struct SyntheticImage final : public Code {
         std::memcpy(p + 13, kInitTail, 9);
         const int32_t rel = static_cast<int32_t>(kCtorOff - (kSiteOff + kInitSiteLength));
         std::memcpy(p + 22, &rel, 4);
+        std::memcpy(mem.data() + kCtorOff + kGrowOffset, kGrowBranch, sizeof kGrowBranch);
     }
 
     uint8_t* ptr(uintptr_t addr, size_t n) {
@@ -156,7 +157,7 @@ struct SyntheticImage final : public Code {
 
 void test_planner() {
     // Clean game & stock boundaries (including real player log low 4,335 items & stock 4,607 rows)
-    for (const auto [g, m] : {std::pair{4335u, 0u}, {4607u, 0u}, {4607u, 392u}, {4607u, 393u}, {5000u, 0u}}) {
+    for (const auto& [g, m] : {std::pair{4335u, 0u}, {4607u, 0u}, {4607u, 392u}, {4607u, 393u}, {5000u, 0u}}) {
         PlanInput in{g, m, kStockItemRowCap, true, false, false, false};
         const PlanResult r = plan_item_knowledge(in);
         check(r.status == PlanStatus::Stock && !r.needs_patch && r.target_capacity == kStockItemRowCap &&
@@ -173,13 +174,13 @@ void test_planner() {
               "5,001..7,281 rows expands to 8,192 with 0 extra bytes");
     }
 
-    // 7,282 .. 8,192: limits plans 16,384, engine still 0 extra bytes until 8,193!
+    // Planner headroom alone must never claim the next native growth step.
     for (const uint32_t total : {7282u, 8192u}) {
         PlanInput in{4607u, total - 4607u, kStockItemRowCap, true, false, false, false};
         const PlanResult r = plan_item_knowledge(in);
-        check(r.status == PlanStatus::Expand && r.needs_patch && r.target_capacity == 16384u &&
-                  r.estimated_extra_bytes == 0u,
-              "7,282..8,192 rows plans 16,384 with 0 extra engine bytes");
+        check(r.status == PlanStatus::Expand && r.needs_patch && r.target_capacity == 8192u &&
+                  r.buckets == 16384 && r.estimated_extra_bytes == 0u,
+              "7,282..8,192 rows use the existing buckets");
     }
 
     // 8,193 .. 16,384: 16,384 capacity, +251,904 B for 16,384 -> 65,536 rehash!
@@ -187,7 +188,7 @@ void test_planner() {
         PlanInput in{4607u, total - 4607u, kStockItemRowCap, true, false, false, false};
         const PlanResult r = plan_item_knowledge(in);
         check(r.status == PlanStatus::Expand && r.needs_patch && r.target_capacity == 16384u &&
-                  r.estimated_extra_bytes == kFirstRehashExtraBytes,
+                  r.buckets == 65536 && r.estimated_extra_bytes == kFirstRehashExtraBytes,
               "8,193..16,384 rows plans 16,384 with +251,904 B rehash cost");
     }
 
@@ -295,7 +296,7 @@ struct RuntimeHarness {
     KilnLimitsInternalApi lim{};
     std::unique_ptr<kiln::limits::LimitsEngine> engine;
 
-    bool feature_ok = true;
+    bool feature_ok = true, qualified = true;
     bool provide_limits = true;
     bool fail_commit = false;
     uint32_t side = KILN_SIDE_CLIENT;
@@ -308,7 +309,7 @@ struct RuntimeHarness {
     void reset(uint32_t s = KILN_SIDE_CLIENT) {
         cur = this;
         side = s;
-        feature_ok = true;
+        feature_ok = qualified = true;
         provide_limits = true;
         fail_commit = false;
         prepared = committed = cancelled = observed = 0;
@@ -379,7 +380,8 @@ struct RuntimeHarness {
         api.size = sizeof api;
         api.side = []() -> uint32_t { return cur->side; };
         api.feature = [](KilnStr name) -> bool {
-            return str(name) == "quests.item_knowledge" && cur->feature_ok;
+            return (str(name) == "quests.item_knowledge" && cur->feature_ok) ||
+                   (str(name) == "qualified/quests.item_knowledge" && cur->qualified);
         };
         api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
             return cur->img.symbol(str(name).c_str(), out) ? KILN_OK : KILN_ERR_NOT_FOUND;
@@ -421,10 +423,21 @@ void test_runtime_real_limits() {
         check(h.prepared == 0 && h.committed == 0 && h.observed == 0 && h.img.apply_calls == 0 && h.img.mem == orig,
               "<= 5,000 touches zero bytes and makes zero limits calls");
 
-        // 5,001 / 6,096 / 7,281 -> 8,192; 7,282 / 8,192 / 8,193 / 10,000 / 16,384 -> 16,384
-        for (const auto [total, want_cap] : {
+        check(item_row_max(6096, {}, &why) == 8192 && h.committed == 1, "served rows alone need growth");
+        check(item_row_max(6096, {{"more", 75}}, &why) == 8192 && h.img.apply_calls == 1 && h.observed == 1,
+              "served plus added rows reuse the constructor and refresh usage");
+        h.img.mem[SyntheticImage::kCtorOff + kGrowOffset] ^= 1;
+        check(item_row_max(6096, {{"more", 76}}, &why) == 5000 && !why.empty() && h.img.apply_calls == 1,
+              "changed constructor cannot reuse committed room");
+        h.reset(side);
+        h.qualified = false;
+        item_knowledge_room_main();
+        check(item_row_max(6096, {}, &why) == 5000 && !h.img.apply_calls && !h.prepared,
+              "resolved but unqualified refuses growth");
+        // 8,193 is the first actual rehash.
+        for (const auto& [total, want_cap] : {
                  std::pair{5001u, 8192u}, {6096u, 8192u}, {7281u, 8192u},
-                 {7282u, 16384u}, {8192u, 16384u}, {8193u, 16384u}, {10000u, 16384u}, {16384u, 16384u},
+                 {7282u, 8192u}, {8192u, 8192u}, {8193u, 16384u}, {10000u, 16384u}, {16384u, 16384u},
              }) {
             h.reset(side);
             item_knowledge_room_main();

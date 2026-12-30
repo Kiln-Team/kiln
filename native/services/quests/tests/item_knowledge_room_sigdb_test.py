@@ -28,6 +28,7 @@ Usage: item_knowledge_room_sigdb_test.py [--require-all]
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 import struct
 import sys
@@ -144,7 +145,38 @@ def check_build(side: str, build: int, sha: str, path: Path, doc: dict, run_nega
     text = img[lo:lo + sz]
     check(text.count(INIT_PREFIX) == 1, f"{side} {build}: InitSite prefix is not unique in .text")
     grow_off = img.find(GROW_BRANCH, ctor_rva, ctor_rva + 512)
-    check(grow_off != -1, f"{side} {build}: allowGrow branch missing in ItemKnowledgeMapCreate")
+    check(grow_off == ctor_rva + 338, f"{side} {build}: allowGrow branch moved in ItemKnowledgeMapCreate")
+
+    # The server links the same code. Only client world setup calls the enclosing database constructor.
+    db = site_rva - 219
+    check(img.startswith(bytes.fromhex("48 89 6c 24 18 48"), db), f"{side} {build}: database constructor")
+    start = bytes.fromhex("48 89 5c 24 08 89 54 24 10 57 48 83 ec 20 8b da 48 8b f9 48 8d 54 24 38 e8")
+    matches = [lo + m.start() for m in re.finditer(re.escape(start), text)
+               if text.startswith(bytes.fromhex("48 85 c0 75"), m.start() + 29)
+               and text.startswith(bytes.fromhex("4c 8b c0 48 3b 47 10"), m.start() + 47)]
+    check(len(matches) == 1, f"{side} {build}: find-or-insert helper")
+    helper = matches[0]
+
+    def target(at):
+        return at + 5 + struct.unpack_from("<i", img, at + 1)[0]
+
+    callers = {db: [], helper: []}
+    for m in re.finditer(rb"[\xe8\xe9]", text):
+        at = lo + m.start()
+        to = target(at)
+        if to in callers:
+            callers[to].append(at)
+    check(len(callers[db]) == (1 if side == "client" else 0), f"{side} {build}: direct DB constructor references")
+    check(len(callers[helper]) == 4 and
+          all(img.startswith(bytes.fromhex("48 85 c0"), at + 5) for at in callers[helper]),
+          f"{side} {build}: four checked value-pointer uses")
+    insert = target(helper + 42)
+    grow = target(insert + 181)
+    check(img[helper + 42] == img[insert + 181] == 0xe8 and
+          img.startswith(bytes.fromhex("49 81 fa 00 00 02 00 4b 8d 04 12 4a 8d 14 95"), insert + 155) and
+          img.startswith(bytes.fromhex("4c 8b 4f 10 84 c0"), insert + 186) and
+          img.startswith(bytes.fromhex("48 8b 11 48 85 d2 75 0e"), grow + 23),
+          f"{side} {build}: rehash uses the saved allocator, insert reloads storage")
 
     # Verify qualification table lists this exact build + SHA
     qual = doc["features"][FEATURE]["qualification"]
