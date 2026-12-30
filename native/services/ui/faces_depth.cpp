@@ -6,7 +6,8 @@
 // reads it (sigdb feature ui.world_faces.depth, client.d/world-faces.json; docs/kiln/render.md "World faces").
 //
 // PassRecord(pass context, upscaler state, inputs) records the game's upscaler pass (FSR 3, DLSS/DLAA or the game's third
-// kind; state byte 0: no upscaler pass). Kiln's link runs the game's pass first, then:
+// kind). Even with state byte 0 the renderer passes its current inputs before PassRecord returns without dispatching
+// (docs/re/client-upscale.md). Kiln's link runs the game's pass first, then:
 //  - declares the depth texture (the inputs' handle) with the use the FSR 3 branch gives its inputs (DeclareUse with the
 //    captured kind and use: SHADER_READ_ONLY_OPTIMAL, proven for the depth by the upscaler swap's spike B0), so the
 //    game's own barrier tracker knows the state and the game's next use declares its own;
@@ -202,6 +203,9 @@ bool write_guarded(void* ctx, const uint8_t* cmd) {
 
 // A texture of this frame's inputs by its handle: its view, size and format. False: it did not resolve or read.
 bool read_texture(const uint8_t (&handle)[16], uint64_t* view, uint32_t* w, uint32_t* h, uint8_t* format) {
+    uintptr_t owner = 0;
+    std::memcpy(&owner, handle, sizeof owner);
+    if (!owner) return false;
     const auto resolved = kiln::gate::functions::render::resolveHandle::call(kui::g_owner, handle);
     const uint8_t* tex = resolved.ok() ? static_cast<const uint8_t*>(resolved.value) : nullptr;
     return tex && copy_guarded(view, tex + L.tex_view, sizeof *view) && copy_guarded(w, tex + L.tex_width, sizeof *w) &&
@@ -233,7 +237,7 @@ bool read_color(const uint8_t* inputs, const kui::stages::Image* finished, uint8
 }
 
 // The depth texture of this frame's inputs: its view, sizes, planes and sub-pixel render jitter. False: skipped, `why` says so.
-bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view, kfaces::DepthFrame* df, const char** why) {
+bool read_frame(const uint8_t* inputs, bool upscaling, uint8_t (&handle)[16], VkImageView* view, kfaces::DepthFrame* df, const char** why) {
     std::memcpy(handle, inputs + L.in_depth, sizeof handle);
     uint32_t render[2] = {};
     float plane_a = 0, plane_b = 0;
@@ -253,7 +257,7 @@ bool read_frame(const uint8_t* inputs, uint8_t (&handle)[16], VkImageView* view,
     uint32_t w = 0, h = 0;
     uint8_t format = 0;
     if (!read_texture(handle, &v, &w, &h, &format)) return *why = "the depth texture could not be read", false;
-    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df, jx, jy))
+    if (!kfaces::depth_frame(render[0], render[1], plane_a, plane_b, w, h, format, df, jx, jy, upscaling))
         return *why = "this frame's depth is not one Kiln reads (its format, size or planes)", false;
     *view = reinterpret_cast<VkImageView>(v);
     return true;
@@ -362,16 +366,13 @@ void tap(void* ctx, const uint8_t* state, const uint8_t* in, bool depth, bool wo
     if (view) {
         if (!kui::stages::secondary_colour(*f, state, in, finished))
             return kui::rtex::view_no_source(view, "the pass did not belong to this view");
-    } else if (!kfaces::upscaler_on(mode)) {
-        if (world) kui::rtex::world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)", id);
-        return skip("the game's anti-aliasing does not upscale (turn on DLSS, FSR or another upscaler): no scene depth");
     }
     uint8_t inputs[kfaces::kInMax] = {};
     if (!copy_guarded(inputs, in, kfaces::inputs_read(L))) return skip("the upscaler inputs could not be read");
     Recorded rec;
     uint8_t depth_handle[16], color_handle[16];
     const char* why = "";
-    if (depth && !read_frame(inputs, depth_handle, &rec.view, &rec.frame, &why)) {
+    if (depth && !read_frame(inputs, kfaces::upscaler_on(mode), depth_handle, &rec.view, &rec.frame, &why)) {
         skip(why);
         depth = false;
     }

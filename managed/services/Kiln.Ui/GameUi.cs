@@ -566,6 +566,8 @@ public static class Screens
         try
         {
             var cur = GameScreen.From(*now);
+            try { RefusalNotice.Tick(cur); }
+            catch (Exception e) { UiEngine.Log(LogLevel.Error, $"refusal notice: {e}"); }
             try { GameHintsRuntime.Tick(cur); }  // Ui.GameHints: what the game's key-hint bar shows from the next frame on
             catch (Exception e) { UiEngine.Log(LogLevel.Error, $"game hints: {e}"); }
             try { GameHudParts.Tick(cur); }  // the game's HUD parts: the player's layout, mods' hides, one edit set for kiln-core

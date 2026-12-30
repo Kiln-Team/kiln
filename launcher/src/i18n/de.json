@@ -5606,7 +5606,9 @@
       "forceUnused": "Ohne NVIDIA, beim Zeichnen ohne GPU oder ohne WebKits DMA-BUF-Renderer nicht verwendet.",
       "forceYours": "Deine eigene Variable WEBKIT_FORCE_DMABUF_RENDERER oder WEBKIT_DMABUF_RENDERER_FORCE_SHM entscheidet.",
       "forceNextOn": "Der nächste Start zeichnet an der NVIDIA-Sperre von Ubuntus WebKit vorbei",
-      "forceNextOff": "Der nächste Start lässt die NVIDIA-Sperre von Ubuntus WebKit in Ruhe"
+      "forceNextOff": "Der nächste Start lässt die NVIDIA-Sperre von Ubuntus WebKit in Ruhe",
+      "noGpuWebviewEnv": "WebView2 zeichnet ohne GPU. Die Option --disable-gpu in WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS hat Vorrang vor diesem Schalter.",
+      "windowsAutomatic": "Kiln hat diese Option aktiviert, als das Fenster schwarz blieb. Nach einem Update von WebView2 oder des Grafiktreibers versucht Kiln es erneut mit der GPU."
     },
     "dev": {
       "mock": "Entwickler: Beispieldaten als Ersatz",
@@ -6112,7 +6114,8 @@
       "kilnjson": "Kilns Datei",
       "developer": "Entwickler",
       "tabs": "Tabs",
-      "computer": "Auf diesem Computer"
+      "computer": "Auf diesem Computer",
+      "drawingHintWindows": "Wie WebView2 dieses Fenster unter Windows zeichnet. Eine Änderung gilt ab dem nächsten Start."
     },
     "tray": {
       "keep": "Beim Schließen in der Systemleiste weiterlaufen",

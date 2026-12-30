@@ -64,7 +64,7 @@ typedef struct KilnBuildingInput {
     uint32_t action;           /* KILN_BUILDING_ACTION_* */
     KilnEntity player;         /* whose ClientPlayerInput carries it: the local player (KilnClientState.local_player) */
     uint32_t item_id;          /* SELECT: the building item, required */
-    uint32_t material_item_id; /* SELECT: terrain and default building material, 0 = leave the game's choice */
+    uint32_t material_item_id; /* SELECT: the shape's terrain, wall or roof material. 0 or unknown shape leaves all alone */
     uint32_t slot;             /* SELECT: the actionbar slot, 0..255 */
     uint32_t target_entity_id; /* DISMANTLE: the exact prop, required; 0 for every other action */
     uint32_t reserved;         /* 0 */

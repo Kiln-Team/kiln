@@ -1,6 +1,7 @@
 #include "host_impl.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -23,13 +24,13 @@ constexpr uint64_t kCallLimitMs = 1000;  // what one call may run
 constexpr uint64_t kStretchMs = 50;      // the most one stretch between two looks counts: a longer one was a wait
 constexpr int kHookEvery = 500;          // instructions between two looks: a loop around a slow call ends after 21 of them
 // A client or prediction step leaves out a script busy in another world's step at most this many steps in a row (half a
-// second at 60 steps a second), then waits for it.
+// second at 60 steps a second), then waits up to kClientLockWaitMs before giving up and skipping it until it finishes.
 constexpr uint32_t kMaxBusySkips = 30;
+constexpr uint32_t kClientLockWaitMs = 500;
 constexpr size_t kBusMaxTopic = 96;
 constexpr size_t kBusMaxPayload = 64 * 1024;
 constexpr size_t kBusMaxPending = 4096;
 constexpr size_t kBusMaxPerMod = 256;
-constexpr const char* kScriptKey = "emf.script";
 constexpr uint64_t kLongCallMs = 25;  // an emf call from here on is remembered for the "slow:" line
 
 std::wstring wide(const std::string& s) {
@@ -143,11 +144,13 @@ struct ScriptStepTimer {
 // line can name a call that took most of a step. GetTickCount64 only reads memory (a few nanoseconds); its steps of
 // about 16 ms are fine enough for this.
 int l_timed(lua_State* L) {
+    Script* s = script_of(L);
     const uint64_t start = GetTickCount64();
     const int results = lua_tocfunction(L, lua_upvalueindex(1))(L);
+    // If a nested callback faulted and detached this script's Lua state, unwind before touching L again.
+    if (s && !s->L) seh_unwind_fault();
     const uint64_t ms = GetTickCount64() - start;
     if (ms >= kLongCallMs) {
-        Script* s = script_of(L);
         if (s && ms > s->long_call_ms) {
             s->long_call_ms = ms;
             std::snprintf(s->long_call, sizeof s->long_call, "%s", lua_tostring(L, lua_upvalueindex(2)));
@@ -261,10 +264,14 @@ std::string prefixed(const Script& s, const std::string& name) {
 // ---- emf.* functions ----
 int l_log(lua_State* L) {
     Script* s = script_of(L);
-    std::string line;
-    const int n = lua_gettop(L);
-    for (int i = 1; i <= n; ++i) line += (i > 1 ? " " : "") + to_text(L, i);
-    s->host->api->log(s->id.c_str(), "%s", line.c_str());
+    {
+        std::string line;
+        const int n = lua_gettop(L);
+        for (int i = 1; i <= n; ++i) line += (i > 1 ? " " : "") + to_text(L, i);
+        s->host->api->log(s->id.c_str(), "%s", line.c_str());
+    }
+    // print() calls l_log directly (not via l_timed); unwind here if a synchronous log hook faulted this script.
+    if (!s->L) seh_unwind_fault();
     return 0;
 }
 
@@ -330,6 +337,7 @@ int l_hud(lua_State* L) {
     const uint32_t place = hud_place(L, 3);
     const uint32_t rgba = hud_rgba(L, 4);
     const bool ok = s->host->api->hud_set && s->host->api->hud_set(id.c_str(), text, place, rgba);
+    if (!s->L) return 0;
     // a line the core refused (past its 32, a bad id) is not one to take away at the unload
     if (!text[0]) s->hud.erase(id);
     else if (ok) s->hud.insert(id);
@@ -543,7 +551,7 @@ void command_cb_body(EmfWorld* w, int argc, const char* const* argv, void* user)
         h->api->command_reply("the script that made this command is not loaded");
         return;
     }
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     auto ref = s->commands.find(slot->name);
     if (!s->L || s->paused || ref == s->commands.end()) {
         h->api->command_reply("the script that made this command is not loaded%s",
@@ -563,10 +571,7 @@ void command_cb_body(EmfWorld* w, int argc, const char* const* argv, void* user)
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void command_cb(EmfWorld* w, int argc, const char* const* argv, void* user) {
-    try {
-        command_cb_body(w, argc, argv, user);
-    } catch (...) {
-    }
+    run_callback([&] { command_cb_body(w, argc, argv, user); });
 }
 
 // The core's rule for command names: 1..32 of [A-Za-z0-9_.-].
@@ -713,6 +718,7 @@ int l_save_world_data(lua_State* L) {
     const char* text = luaL_checklstring(L, 1, &n);
     const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
                        s->file->save_with(&s->host->saves_later, std::string(text, n));
+    if (!s->L) return 0;
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -756,6 +762,7 @@ int l_save_player_data(lua_State* L) {
     const char* text = luaL_checklstring(L, 2, &n);
     const bool saved = s->file && s->world_delivered == s->loads && !s->host->saves.closed() &&
                        s->file->save_player_with(&s->host->saves_later, account, std::string(text, n));
+    if (!s->L) return 0;
     lua_pushboolean(L, saved);
     return 1;
 }
@@ -814,7 +821,9 @@ int l_set_setting(lua_State* L) {
     std::string value;
     if (lua_isboolean(L, 2)) value = lua_toboolean(L, 2) ? "1" : "0";
     else value = to_text(L, 2);
-    lua_pushboolean(L, s->host->api->setting_set(s->id.c_str(), key.c_str(), value.c_str()));
+    const bool ok = s->host->api->setting_set(s->id.c_str(), key.c_str(), value.c_str());
+    if (!s->L) return 0;
+    lua_pushboolean(L, ok);
     return 1;
 }
 
@@ -835,7 +844,7 @@ void setting_cb_body(EmfWorld* w, const char*, const char* key, void* user) {
     auto* slot = static_cast<SettingSlot*>(user);
     Script* s = slot->host->find(slot->id);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused) return;
     const std::vector<int> cbs = s->setting_cbs;
     for (int ref : cbs) {
@@ -849,10 +858,7 @@ void setting_cb_body(EmfWorld* w, const char*, const char* key, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void setting_cb(EmfWorld* w, const char*, const char* key, void* user) {
-    try {
-        setting_cb_body(w, nullptr, key, user);
-    } catch (...) {
-    }
+    run_callback([&] { setting_cb_body(w, nullptr, key, user); });
 }
 
 }  // namespace
@@ -866,10 +872,9 @@ std::string utf8(const std::wstring& w) {
 }
 
 Script* script_of(lua_State* L) {
-    lua_getfield(L, LUA_REGISTRYINDEX, kScriptKey);
-    auto* s = static_cast<Script*>(lua_touserdata(L, -1));
-    lua_pop(L, 1);
-    return s;
+    // Lua 5.4 copies the main thread's extra space into every coroutine. l_timed needs this pointer on
+    // every call, including calls that detach the state, so keep it off the Lua stack and out of the registry.
+    return *static_cast<Script**>(lua_getextraspace(L));
 }
 
 LibraryPeer library_peer(lua_State* L) {
@@ -900,7 +905,56 @@ std::string to_text(lua_State* L, int index) {
     return out;
 }
 
+namespace {
+
+// Clears all registry-backed callback tables and fast-path atomic counters after s.L is closed or detached.
+void clear_state_refs(Script& s) {
+    s.world_cb = LUA_NOREF;  // its registry went with the state; the next load hands the text over again
+    s.world_pending = false;
+    s.ticks.clear();
+    s.setting_cbs.clear();
+    s.keys.clear();
+    s.chat_cbs.clear();
+    for (auto& v : s.player_cbs) v.clear();
+    s.buff_cbs.clear();
+    s.buff_cb_count.store(0, std::memory_order_release);
+    s.hit_cbs.clear();
+    s.hit_cb_kinds.clear();
+    s.hit_cb_count.store(0, std::memory_order_release);
+    s.hit_cb_kinds_any.store(0, std::memory_order_release);
+    s.player_intro.clear();
+    s.ws_cbs.clear();
+    s.bus_subs.clear();
+    for (auto& n : s.bus_kind_subs) n.store(0, std::memory_order_release);
+    s.commands.clear();  // the command names stay registered; they answer "not loaded" until registered again
+    s.events.clear();
+    for (auto& n : s.event_kind_subs) n.store(0, std::memory_order_release);
+    ++s.generation;
+}
+
+std::string format_fault_where(uintptr_t address) {
+    char where[160] = "";
+    HMODULE h = nullptr;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           reinterpret_cast<LPCWSTR>(address), &h) &&
+        h) {
+        wchar_t name[MAX_PATH] = L"";
+        GetModuleFileNameW(h, name, MAX_PATH);
+        const std::wstring w(name);
+        const size_t slash = w.find_last_of(L"\\/");
+        std::snprintf(where, sizeof where, "%s+0x%llx",
+                      utf8(w.substr(slash == std::wstring::npos ? 0 : slash + 1)).c_str(),
+                      static_cast<unsigned long long>(address - reinterpret_cast<uintptr_t>(h)));
+    } else {
+        std::snprintf(where, sizeof where, "0x%llx", static_cast<unsigned long long>(address));
+    }
+    return where;
+}
+
+}  // namespace
+
 bool call_lua(Script& s, int nargs) {
+    if (!s.L) return false;
     const bool nested = s.running;
     if (!nested) {  // one time limit for the outermost call and all the calls inside it
         s.running = true;
@@ -909,15 +963,63 @@ bool call_lua(Script& s, int nargs) {
     }
     const bool armed = s.mem.armed;
     s.mem.armed = true;  // an allocation past the limit fails in here, where Lua can raise it as an error
-    const int r = lua_pcall(s.L, nargs, 0, 0);
-    s.mem.armed = armed;
-    if (!nested) {
+
+    struct CallGuard {
+        Script& s;
+        bool nested;
+        bool armed;
+        bool active = true;
+        void restore() {
+            if (!active) return;
+            active = false;
+            s.mem.armed = armed;
+            if (!nested) {
+                s.running = false;
+                s.looked_at = 0;
+                s.ran_ms = 0;
+                s.timeout.clear();
+                if (s.L) {
+                    lua_pushnil(s.L);  // the callback's world is gone: emf.item outside a callback must not find it
+                    lua_setfield(s.L, LUA_REGISTRYINDEX, "emf.world_now");
+                }
+            }
+        }
+        ~CallGuard() { restore(); }
+    } guard{s, nested, armed};
+
+    int r = LUA_OK;
+    unsigned long fault_code = 0;
+    uintptr_t fault_addr = 0;
+    if (!seh_pcall(s.L, nargs, &r, &fault_code, &fault_addr)) {
+        // Put all call-scoped state back regardless of nesting depth; callers unlock s.m normally on return.
+        guard.active = false;
         s.running = false;
+        s.mem.armed = false;
+        s.looked_at = 0;
+        s.ran_ms = 0;
         s.timeout.clear();
-        lua_pushnil(s.L);  // the callback's world is gone: emf.item outside a callback must not find it
-        lua_setfield(s.L, LUA_REGISTRYINDEX, "emf.world_now");
+        s.long_call_ms = 0;
+        s.long_call[0] = '\0';
+        if (fault_code == kLuaFaultUnwind && !s.L) return false;  // already detached and paused by the inner call
+        // Leave the faulted lua_State unclosed for the life of the process.
+        // Calling lua_close() runs __gc finalizers via luaD_rawrunprotected and walks Lua's GC/allocator heap,
+        // which is unsafe after a hardware fault inside lua.dll (the heap or VM structures may be half-mutated,
+        // and unwinding through /EHsc Lua frames skips luaD_rawrunprotected's epilogue, leaving L->errorJmp
+        // pointing into an abandoned stack frame). Detaching s.L = nullptr guarantees no further call (including
+        // lua_close, luaL_unref, or clearing emf.world_now) ever touches this state again; reloading the script
+        // creates a fresh lua_State.
+        s.L = nullptr;
+        clear_state_refs(s);
+        char buf[256];
+        std::snprintf(buf, sizeof buf, "hardware fault (exception 0x%08lx at %s)", fault_code,
+                      format_fault_where(fault_addr).c_str());
+        s.host->pause(s, buf);
+        return false;
     }
+
+    guard.restore();
     if (r == LUA_OK) return true;
+    if (!s.L) return false;
     std::string msg = lua_isstring(s.L, -1) ? lua_tostring(s.L, -1) : "an error without a message";
     lua_pop(s.L, 1);
     if (r == LUA_ERRMEM)
@@ -952,7 +1054,21 @@ void Host::Impl::drop_bus(const std::string& id) {
     bus_refusal_logged.erase(id);
 }
 
+// A detached script cannot respond to its prompts. Release them just as on reload, even if nobody edits its files.
+static void drop_prompts(Host::Impl& h, Script& s) {
+    for (const auto& id : s.hud)
+        if (h.api->hud_set) h.api->hud_set(id.c_str(), "", 0, 0);
+    s.hud.clear();
+    // CLOSED can run synchronously and edit the set.
+    const std::set<std::string> windows(s.windows.begin(), s.windows.end());
+    s.windows.clear();
+    for (const auto& id : windows)
+        if (h.api->window_close) h.api->window_close(id.c_str());
+    queue_script_offers(h, s);  // removal needs a world, so the next server step does it
+}
+
 void Host::Impl::pause(Script& s, const std::string& why) {
+    if (!s.L) drop_prompts(*this, s);
     drop_libraries({s.L, s.library, libraries, s.id});
     drop_bus(s.id);
     // The state is kept for error reporting, but no callback from it may run again.
@@ -1006,8 +1122,8 @@ bool Host::Impl::load(Script& s) {
     s.mem.used = static_cast<size_t>(lua_gc(L, LUA_GCCOUNT, 0)) * 1024 + static_cast<size_t>(lua_gc(L, LUA_GCCOUNTB, 0));
     lua_setallocf(L, capped_alloc, &s.mem);
     luaL_openlibs(L);
-    lua_pushlightuserdata(L, &s);
-    lua_setfield(L, LUA_REGISTRYINDEX, kScriptKey);
+    static_assert(LUA_EXTRASPACE >= sizeof(Script*));
+    *static_cast<Script**>(lua_getextraspace(L)) = &s;
     lua_sethook(L, count_hook, LUA_MASKCOUNT, kHookEvery);
     if (luaL_loadbufferx(L, kSandbox, std::strlen(kSandbox), "=sandbox", "t") != LUA_OK ||
         (lua_pushcfunction(L, l_deadline), lua_pushcfunction(L, l_log), lua_pcall(L, 2, 0, 0)) != LUA_OK) {
@@ -1079,8 +1195,9 @@ bool Host::Impl::load(Script& s) {
 }
 
 void Host::Impl::unload(Script& s) {
-    if (!s.L) return;
-    if (!s.paused) {
+    // Do not return early when !s.L: a script paused by a hardware fault detached its broken lua_State*,
+    // and reloading or stopping it still has to clear its HUD lines, windows, offers, and host registrations.
+    if (s.L && !s.paused) {
         // raw lookup: a metatable on _G (strict globals) must not run outside a protected call
         lua_rawgeti(s.L, LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS);
         lua_pushstring(s.L, "on_unload");
@@ -1089,15 +1206,7 @@ void Host::Impl::unload(Script& s) {
         if (lua_isfunction(s.L, -1)) call_lua(s, 0);
         else lua_pop(s.L, 1);
     }
-    for (const auto& id : s.hud)
-        if (api->hud_set) api->hud_set(id.c_str(), "", 0, 0);
-    s.hud.clear();
-    // its open window closes too (an id is only kept after a v24 core opened it); a copy: the CLOSED edits the set
-    const std::set<std::string> windows(s.windows.begin(), s.windows.end());
-    s.windows.clear();
-    for (const auto& id : windows)
-        if (api->window_close) api->window_close(id.c_str());
-    queue_script_offers(*this, s);  // its offers come off on the next server step (only a world call may)
+    drop_prompts(*this, s);
     drop_hit_rules(*this, s);       // its hit rules leave the core
     drop_enemy_orders(*this, s);    // its enemy orders end
     drop_enemy_moves(*this, s);     // and its moves
@@ -1107,29 +1216,11 @@ void Host::Impl::unload(Script& s) {
     drop_libraries({s.L, s.library, libraries, s.id});
     drop_bus(s.id);                 // also drops messages published from on_unload
     drop_sections(s.id);  // before the state (and its pick functions) goes
-    lua_close(s.L);
-    s.L = nullptr;
-    s.world_cb = LUA_NOREF;  // its registry went with the state; the next load hands the text over again
-    s.world_pending = false;
-    s.ticks.clear();
-    s.setting_cbs.clear();
-    s.keys.clear();
-    s.chat_cbs.clear();
-    for (auto& v : s.player_cbs) v.clear();
-    s.buff_cbs.clear();
-    s.buff_cb_count = 0;
-    s.hit_cbs.clear();
-    s.hit_cb_kinds.clear();
-    s.hit_cb_count = 0;
-    s.hit_cb_kinds_any = 0;
-    s.player_intro.clear();
-    s.ws_cbs.clear();
-    s.bus_subs.clear();
-    for (auto& n : s.bus_kind_subs) n = 0;
-    s.commands.clear();  // the command names stay registered; they answer "not loaded" until registered again
-    s.events.clear();
-    for (auto& n : s.event_kind_subs) n = 0;
-    ++s.generation;
+    if (s.L) {
+        lua_close(s.L);
+        s.L = nullptr;
+    }
+    clear_state_refs(s);
 }
 
 const LibraryApi* Host::library_api() { return &impl_->library_api; }
@@ -1153,7 +1244,7 @@ void Host::set_perf_clock(double (*clock_ms)()) { impl_->perf_clock = clock_ms; 
 
 Host::~Host() {
     for (auto& s : impl_->scripts) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (s->L) {
             lua_close(s->L);
             s->L = nullptr;
@@ -1189,7 +1280,7 @@ void Host::load_all() {
     for (auto& s : h.scripts) {
         auto* slot = new SettingSlot{&h, s->id};  // lives for the process
         if (h.api->on_setting_changed) h.api->on_setting_changed(s->id.c_str(), setting_cb, slot);
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         if (h.load(*s)) h.api->log(s->id.c_str(), "running (%s)", s->main.c_str());
     }
     finish_load(h);
@@ -1197,13 +1288,17 @@ void Host::load_all() {
 }
 
 void Host::tick(EmfWorld* world) {
-    try {
-        tick_body(world);
-    } catch (...) {
-    }
+    run_callback([&] { tick_body(world); });
 }
 
-void Host::Impl::recheck() {
+// A long server callback can outlive server_seen's one second window. A client doing the reload check then
+// must not wait for that callback before reaching the bounded step lock. Busy files are checked again next time.
+static std::unique_lock<ScriptMutex> reload_lock(Script& s, bool wait) {
+    if (wait) return std::unique_lock<ScriptMutex>(s.m);
+    return std::unique_lock<ScriptMutex>(s.m, std::try_to_lock);
+}
+
+void Host::Impl::recheck(bool wait) {
     std::map<std::string, uint32_t> status;  // id -> what the core made of it after every DLL loaded
     for (uint32_t i = 0;; ++i) {
         EmfModInfo info{};
@@ -1213,8 +1308,9 @@ void Host::Impl::recheck() {
     }
     for (auto& s : scripts) {
         auto it = status.find(s->id);
-        if (it == status.end() || it->second == EMF_MOD_SCRIPT || !s->not_run.empty()) continue;
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        if (it == status.end() || it->second == EMF_MOD_SCRIPT) continue;
+        auto l = reload_lock(*s, wait);
+        if (!l || !s->not_run.empty()) continue;
         unload(*s);
         s->not_run = "the core did not load it (a dependency is switched off or failed; see the mods command)";
         api->log(s->id.c_str(), "stopped: %s", s->not_run.c_str());
@@ -1235,7 +1331,7 @@ void Host::tick_body(EmfWorld* world) {
         std::lock_guard<std::mutex> l(h.m);
         ready_sequence = h.bus_next_sequence;
     }
-    if (!h.rechecked.exchange(true)) h.recheck();
+    if (!h.rechecked.exchange(true)) h.recheck(kind == EMF_WORLD_SERVER);
     const uint64_t now = GetTickCount64();
     const bool server = kind == EMF_WORLD_SERVER;
     if (server) {
@@ -1253,9 +1349,9 @@ void Host::tick_body(EmfWorld* world) {
     const bool due = checks && now > last && now - last >= 1000 && h.last_check.compare_exchange_strong(last, now);
     if (due || (checks && h.look_ready.load(std::memory_order_acquire))) {
         const double start = perf_now(h);
-        h.take_look();
-        if (due && h.saves.running()) h.ask_look();
-        else if (due) check_reload_now();
+        h.take_look(server);
+        if (due && h.saves.running()) h.ask_look(server);
+        else if (due) h.check_reload(server);
         static const std::string kReload = "reload check (once a second)";
         h.perf.add(kReload, perf_now(h) - start);
     }
@@ -1263,6 +1359,10 @@ void Host::tick_body(EmfWorld* world) {
     // Sequence watermarks invalidate pre-reload and pre-subscribe messages without stealing
     // the same publication from other mods that are still subscribed.
     std::vector<BusMessage> bus;
+    const bool client = kind == EMF_WORLD_CLIENT;
+    if (client) bus.swap(h.client_backlog);
+    const size_t previous = bus.size();
+    size_t keep = 0;
     {
         std::lock_guard<std::mutex> l(h.m);
         for (auto it = h.bus_outbox.begin(); it != h.bus_outbox.end();) {
@@ -1279,26 +1379,62 @@ void Host::tick_body(EmfWorld* world) {
     }
     double lock_wait = 0;  // time this step waited for scripts busy in another world's step (perf_report)
     for (auto& s : h.scripts) {
-        std::unique_lock<std::recursive_mutex> l(s->m, std::defer_lock);
+        std::unique_lock<ScriptMutex> l(s->m, std::defer_lock);
         // A client (or prediction) step does not wait for a script busy in the server world's step on another thread:
         // the game's frame waits for the client world, and a server step's Lua work (a search through every entity)
         // would become a hitch. The script is left out of this step (its keys stay for the next one), at most
         // kMaxBusySkips steps in a row; a step that delivers bus messages waits for the scripts that listen on this
         // world (the messages are this step's; a callback added while the script was busy would not get them anyway).
+        // Even then, a non-server step never waits without a limit: it gives up after kClientLockWaitMs, logs once
+        // naming the script, and skips it until its lock is free again (other scripts still get this step's bus
+        // messages in FIFO order).
         uint32_t& skips = s->busy_skips[lock_kind];
-        const bool bus_for_it = !bus.empty() && s->bus_kind_subs[lock_kind].load() != 0;
-        if (server || bus_for_it || !l.try_lock()) {
-            if (!server && !bus_for_it && ++skips <= kMaxBusySkips) {
-                static const std::string kLeftOut[3] = {"", "a script busy in another world, left out (prediction)",
-                                                        "a script busy in another world, left out (client)"};
-                h.perf.add(kLeftOut[lock_kind], 0.0);
-                continue;
-            }
+        bool& timed_out = s->busy_timed_out[lock_kind];
+        // Each listener sees its own missed suffix followed by fresh messages. This cursor belongs to the
+        // client step, so it can advance even when the server holds s.m. No Lua references are retained.
+        const size_t missed = client ? (std::min)(previous, s->pending_client_messages) : 0;
+        const size_t first = previous - missed;
+        if (client) s->pending_client_messages = 0;
+        const bool bus_for_it = first < bus.size() && s->bus_kind_subs[lock_kind].load() != 0;
+        if (server) {
             const double wait_start = perf_now(h);
             l.lock();
             lock_wait += perf_now(h) - wait_start;
+        } else if (!l.try_lock()) {
+            static const std::string kLeftOut[3] = {"", "a script busy in another world, left out (prediction)",
+                                                    "a script busy in another world, left out (client)"};
+            if (!timed_out && (bus_for_it || ++skips > kMaxBusySkips)) {
+                const double wait_start = perf_now(h);
+                const bool got = l.try_lock_for(std::chrono::milliseconds(kClientLockWaitMs));
+                lock_wait += perf_now(h) - wait_start;
+                if (!got) {
+                    skips = 0;
+                    timed_out = true;
+                    h.api->log("lua",
+                               "%s step gave up waiting for %s after %u ms (still busy in another world); skipping it "
+                               "until it finishes",
+                               world_name(lock_kind), s->id.c_str(), kClientLockWaitMs);
+                }
+            }
+            if (!l) {
+                if (client && bus_for_it) {
+                    // A permanently stuck listener must not consume the publishers' queues or grow without
+                    // bound. Keep the latest batch up to the bus limit, and warn once if that fills up.
+                    const size_t pending = bus.size() - first;
+                    if (pending > kBusMaxPending && !s->backlog_warned) {
+                        s->backlog_warned = true;
+                        h.api->log("lua", "client bus backlog for %s is full, dropping oldest messages", s->id.c_str());
+                    }
+                    s->pending_client_messages = (std::min)(pending, kBusMaxPending);
+                    keep = (std::max)(keep, s->pending_client_messages);
+                }
+                h.perf.add(kLeftOut[lock_kind], 0.0);
+                continue;
+            }
         }
         skips = 0;
+        timed_out = false;
+        if (client) s->backlog_warned = false;
         if (!s->L || s->paused) continue;
         const ScriptStepTimer step_timer(h, *s, kind);
         if (server && s->file) {  // the world's data: once per session after its save loaded, again after a reload
@@ -1328,7 +1464,8 @@ void Host::tick_body(EmfWorld* world) {
             if (!s->L || s->paused) continue;
         }
         bool bus_stopped = false;
-        for (const auto& msg : bus) {
+        for (size_t i = first; i < bus.size(); ++i) {
+            const auto& msg = bus[i];
             auto it = s->bus_subs.find(msg.topic);
             if (it == s->bus_subs.end()) continue;
             // A sender may have stopped after this message was drained. Do not deliver
@@ -1397,20 +1534,25 @@ void Host::tick_body(EmfWorld* world) {
         }
         ++s->generation;
     }
+    if (keep) {
+        bus.erase(bus.begin(), bus.end() - keep);
+        h.client_backlog.swap(bus);
+    }
     // after the scripts' ticks: a reloaded script that offered again kept its entities; the rest come off
     if (lock_wait > 0.01) h.perf.add(std::string("waiting for scripts busy in another world (") + world_name(kind) + ")", lock_wait);
     if (server) run_offer_drops(h, world);
 }
 
-void Host::check_reload_now() {
-    Impl& h = *impl_;
+void Host::check_reload_now() { impl_->check_reload(true); }
+
+void Host::Impl::check_reload(bool wait) {
     // Also stop a mod switched off after startup. It must not retain bus subscriptions.
-    h.recheck();
-    for (auto& s : h.scripts) {
+    recheck(wait);
+    for (auto& s : scripts) {
         std::map<std::wstring, uint64_t> now;
-        h.look(s->folder, now);
-        std::lock_guard<std::recursive_mutex> l(s->m);
-        h.reload_if_changed(*s, now);
+        look(s->folder, now);
+        auto l = reload_lock(*s, wait);
+        if (l) reload_if_changed(*s, now);
     }
 }
 
@@ -1428,8 +1570,8 @@ void Host::Impl::reload_if_changed(Script& s, const std::map<std::wstring, uint6
     }
 }
 
-void Host::Impl::ask_look() {
-    recheck();
+void Host::Impl::ask_look(bool wait) {
+    recheck(wait);
     {
         std::lock_guard<std::mutex> l(look_m);
         if (looking || look_ready) return;  // the disk is slow: asked again a second later
@@ -1445,12 +1587,14 @@ void Host::Impl::ask_look() {
     try {
         const auto next = std::make_shared<std::vector<FileLook>>();
         for (auto& s : scripts) {
-            std::lock_guard<std::recursive_mutex> l(s->m);
-            next->push_back({s->folder, s->loads, {}});
+            auto l = reload_lock(*s, wait);
+            // Keep the result indices aligned even if this script is busy.
+            next->push_back(l ? FileLook{s->folder, s->loads, {}} : FileLook{});
         }
         asked = saves.ask([this, next, done] {
             try {
-                for (auto& l : *next) look(l.folder, l.files);
+                for (auto& l : *next)
+                    if (l.load) look(l.folder, l.files);
             } catch (...) {  // out of memory: no look this time
                 next->clear();
             }
@@ -1461,7 +1605,7 @@ void Host::Impl::ask_look() {
     if (!asked) done({});
 }
 
-void Host::Impl::take_look() {
+void Host::Impl::take_look(bool wait) {
     if (!look_ready.exchange(false, std::memory_order_acq_rel)) return;
     std::vector<FileLook> seen;
     {
@@ -1469,8 +1613,9 @@ void Host::Impl::take_look() {
         seen.swap(looks);
     }
     for (size_t i = 0; i < seen.size() && i < scripts.size(); ++i) {
-        std::lock_guard<std::recursive_mutex> l(scripts[i]->m);
-        if (seen[i].load == scripts[i]->loads) reload_if_changed(*scripts[i], seen[i].files);
+        if (!seen[i].load) continue;
+        auto l = reload_lock(*scripts[i], wait);
+        if (l && seen[i].load == scripts[i]->loads) reload_if_changed(*scripts[i], seen[i].files);
     }
 }
 
@@ -1535,7 +1680,7 @@ std::vector<std::string> Host::ids() const {
 std::string Host::status(std::string_view id) const {
     Script* s = impl_->find(std::string(id));
     if (!s) return "not loaded";
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->not_run.empty()) return "not run: " + s->not_run;
     if (s->paused) return "paused: " + s->error;
     return s->L ? "running" : "not loaded";

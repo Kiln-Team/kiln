@@ -410,6 +410,8 @@ pub fn close_requested(window: &tauri::Window) -> bool {
     if window.hide().is_err() {
         return false;
     }
+    #[cfg(windows)]
+    crate::webproc::hidden_in_tray();
     if set_hidden(window.app_handle(), true) {
         log("the window was closed: the launcher keeps running in the tray");
     }
@@ -504,6 +506,9 @@ pub fn quit(app: &AppHandle) {
         return;
     }
     log("the tray's Quit: the launcher quits");
+    #[cfg(windows)]
+    crate::webproc::tray_quit(app);
+    #[cfg(not(windows))]
     app.exit(0);
 }
 

@@ -64,6 +64,19 @@ public sealed class RefusalTests
     }
 
     [Fact]
+    public void The_notice_keeps_the_33_42_restart_warning_from_either_part_of_a_mixed_refusal()
+    {
+        var warning = WorldTablesGate.Describe([], "213=05aa", null, null, [new("05aa", null, "moss (mod pack)", "pack")]);
+        var reason = NetEngine.MissingModsPrefix + string.Join(", ", DefaultPolicyDetails);
+        var expected = NetRefusal.Notice(null, reason + " " + warning, DefaultPolicyDetails, false);
+        Assert.Equal(expected, NetRefusal.Notice(null, reason, [.. DefaultPolicyDetails, warning], false));
+        Assert.Contains("server restart", expected.Split('\n')[1]);
+        Assert.Contains("npcsample 0.1.0", expected);
+        Assert.DoesNotContain("restarting your game doesn't help", expected);
+        Assert.DoesNotContain("server restart", NetRefusal.Notice(null, reason, DefaultPolicyDetails, false));
+    }
+
+    [Fact]
     public void The_notice_points_at_the_modpack_when_the_server_has_one() =>
         Assert.Contains("modpack", NetRefusal.Notice("Ember Isles", "", ["isle-icons 1.1.0 (missing)"], modpack: true));
 

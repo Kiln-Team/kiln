@@ -39,8 +39,8 @@ pub struct AppInfo {
     /// page instead): the build's `self-update` feature (crate::distribution).
     #[serde(default)]
     pub distribution: crate::distribution::Distribution,
-    /// Linux only: how this start draws the window (the GPU or software mode, and why) and whether the marker asks the
-    /// next start for software mode (crate::render). Absent elsewhere.
+    /// Linux and Windows only: how this start draws the window (the GPU or software mode, and why) and whether the
+    /// marker asks the next start for software mode (crate::render). Absent elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub render: Option<crate::render::RenderInfo>,
     /// Linux AppImage only: the app menu entry Kiln writes so taskbars show its icon (crate::desktop). Absent elsewhere.
@@ -484,6 +484,12 @@ fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, (Tas
         // under the task table's lock, as the move's check of running tasks (begin_alone): a task never starts once a
         // move holds the data folder, and a move never starts while a task runs
         let mut map = TASKS.lock().unwrap();
+        #[cfg(windows)]
+        if crate::webproc::closing() {
+            let e = Error::new(ErrorCode::Busy, crate::folder::LEAVING);
+            return Err((Task { state: TaskState::Failed, finished: Some(kiln_manage::util::now_rfc3339()),
+                message: Some(e.message.clone()), error: Some(e), ..task }, cancel));
+        }
         if !ALONE_KINDS.contains(&kind)
             && let Some(e) = crate::folder::current().held_error()
         {
@@ -566,6 +572,15 @@ pub fn cancel_tasks(kind: &str) {
     }
 }
 
+/// Kinds of tasks that are queued or running right now (including the background cook), for deciding whether an
+/// automatic restart of the launcher must stand aside (crate::webproc on Windows).
+pub fn running_tasks() -> Vec<String> {
+    let map = TASKS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut running: Vec<String> = map.values().filter(|e| !finished(e.task.state)).map(|e| e.task.kind.clone()).collect();
+    running.sort();
+    running
+}
+
 /// Serializes a task result (for `spawn_task` closures).
 pub fn to_value<T: Serialize>(v: T) -> Result<serde_json::Value, Error> {
     serde_json::to_value(v).map_err(|e| Error::new(ErrorCode::Internal, e.to_string()))
@@ -644,8 +659,22 @@ pub async fn app_render_report(report: crate::render::PageRender) -> Result<(), 
     Ok(())
 }
 
+/// Windows WebView2 frame-stall report (launcher/src/shell/frameWatch.ts, crate::winframes): probes native window and
+/// controller state, logs once when shown and uncovered, nudges WebView2 once, and falls back to `--disable-gpu` if
+/// frames still do not return. No-op (`Stop`) off Windows.
+#[tauri::command]
+pub async fn app_render_stall(
+    app: AppHandle,
+    window: tauri::WebviewWindow,
+    report: crate::winframes::FrameStallReport,
+) -> Result<crate::winframes::StallAction, Error> {
+    tauri::async_runtime::spawn_blocking(move || crate::winframes::report_stall(&app, &window, report))
+        .await
+        .map_err(|e| Error::new(ErrorCode::Internal, format!("frame-stall worker failed: {e}")))
+}
+
 /// Settings, "Draw the launcher without the GPU": sets (`software`) or clears the marker; applies at the next start.
-/// Linux only (else `unsupported`).
+/// Linux and Windows only (else `unsupported`).
 #[tauri::command]
 pub async fn app_render_set(software: bool) -> Result<crate::render::RenderInfo, Error> {
     crate::state::blocking(move || crate::render::set_next(software)).await

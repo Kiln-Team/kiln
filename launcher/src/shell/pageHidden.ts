@@ -40,6 +40,11 @@ export function subscribePageHidden(changed: () => void) {
   };
 }
 
+/** True when the backend reported that the window is hidden in the tray (independent of document.visibilityState). */
+export function isInTray(): boolean {
+  return inTray;
+}
+
 /** The page is out of sight: hidden in the tray (the backend says it), or document.visibilityState says hidden. */
 export function pageHidden(): boolean {
   return inTray || (typeof document !== "undefined" && (document.hidden || document.visibilityState === "hidden"));

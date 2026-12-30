@@ -1961,6 +1961,7 @@
     "where": "Disattiva «Novità» per tutte le mod nelle impostazioni di Kiln, nella pagina Mod."
   },
   "refusal": {
+    "server_restart": "Il server deve riavviarsi per i nuovi materiali.",
     "server": "Il server ha rifiutato questo gioco.",
     "named": "{server} ha rifiutato questo gioco.",
     "needs_one": "Richiede una mod che non hai:",

@@ -23,7 +23,7 @@ void map_action_cb_body(EmfWorld* w, const EmfMapDone& d, void* user) {
     auto* slot = static_cast<MapActionSlot*>(user);
     Script* s = slot->host->find(slot->script);
     if (!s) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused) return;
     const auto it = s->map_actions.find(slot->full);
     if (it == s->map_actions.end()) return;  // removed while the player held
@@ -39,10 +39,7 @@ void map_action_cb_body(EmfWorld* w, const EmfMapDone& d, void* user) {
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
 void map_action_cb(EmfWorld* w, const EmfMapDone* d, void* user) {
-    try {
-        if (d) map_action_cb_body(w, *d, user);
-    } catch (...) {
-    }
+    run_callback([&] { if (d) map_action_cb_body(w, *d, user); });
 }
 
 MapActionSlot* slot_for(Host::Impl& h, const std::string& script, const std::string& full) {
@@ -67,7 +64,7 @@ void ground_cb_body(EmfWorld* w, const EmfGround* g, void* user) {
     auto* slot = static_cast<GroundSlot*>(user);
     Script* s = slot->host->find(slot->id);
     if (s) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         const bool same_state = s->L && slot->load == s->loads;  // the reference lives in the state that asked
         if (same_state) {
             if (!s->paused) {
@@ -97,10 +94,7 @@ void ground_cb_body(EmfWorld* w, const EmfGround* g, void* user) {
 }
 
 void ground_cb(EmfWorld* w, const EmfGround* g, void* user) {
-    try {
-        ground_cb_body(w, g, user);
-    } catch (...) {
-    }
+    run_callback([&] { ground_cb_body(w, g, user); });
 }
 
 // ---- clicks ----

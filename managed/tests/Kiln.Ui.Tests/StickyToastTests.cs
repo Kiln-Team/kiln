@@ -21,6 +21,47 @@ public sealed class StickyToastTests : IDisposable
 
     public void Dispose() => UiEngine.ClearToasts();
 
+    [Fact]
+    public void A_join_refusal_is_renewed_once_on_error_dismissal_even_before_the_menu()
+    {
+        var pending = new RefusalNotice.Pending("Refused\nMissing mod", T0);
+        var loading = GameScreen.None with { Frame = 50, Kind = ScreenKind.Loading };
+        var error = new UiNative.Popups { Frame = 50, Flags = UiNative.PopupError };
+        var clear = new UiNative.Popups { Frame = 50 };
+        var first = Assert.Single(UiEngine.ToastsNow());
+        Assert.False(pending.Finished(loading, error, false, T0.AddSeconds(2)));
+        Assert.False(pending.Finished(loading, null, false, T0.AddSeconds(50)));
+        Assert.Same(first, Assert.Single(UiEngine.ToastsNow()));
+        var closed = T0.AddSeconds(80);
+        Assert.True(first.Until < closed);
+        Assert.False(pending.Finished(loading, clear, false, closed));
+        var renewed = Assert.Single(UiEngine.ToastsNow());
+        Assert.Equal(closed, renewed.Start);
+        Assert.Equal(first.Text, renewed.Text);
+        Assert.False(pending.Finished(loading, clear, false, closed.AddSeconds(1)));
+        Assert.Same(renewed, Assert.Single(UiEngine.ToastsNow()));
+        Assert.True(pending.Finished(loading with { Kind = ScreenKind.MainMenu }, clear, true, closed.AddSeconds(2)));
+        Assert.Equal(RefusalNotice.MenuSeconds, Assert.Single(UiEngine.ToastsNow()).Seconds);
+    }
+
+    [Fact]
+    public void A_menu_behind_the_error_waits_for_dismissal_and_other_popups_do_not_trigger_it()
+    {
+        var menu = GameScreen.None with { Frame = 3, Kind = ScreenKind.MainMenu };
+        var panel = new UiNative.Popups { Frame = 3, Flags = UiNative.PopupPanel };
+        var pending = new RefusalNotice.Pending("Rejected", T0);
+        Assert.False(pending.Finished(menu, panel, false, T0.AddSeconds(1)));
+        Assert.False(pending.Finished(menu, new UiNative.Popups { Frame = 3 }, false, T0.AddSeconds(2)));
+        Assert.False(pending.Finished(menu, new UiNative.Popups { Frame = 3, Flags = UiNative.PopupError }, true, T0.AddSeconds(3)));
+        Assert.Equal(T0, Assert.Single(UiEngine.ToastsNow()).Start);
+        Assert.True(pending.Finished(menu, panel, false, T0.AddSeconds(80)));
+        Assert.Equal(T0.AddSeconds(80 + RefusalNotice.MenuSeconds), Assert.Single(UiEngine.ToastsNow()).Until);
+        UiEngine.ClearToasts();
+        var fallback = new RefusalNotice.Pending("Rejected", T0);
+        Assert.True(fallback.Finished(menu, null, true, T0.AddSeconds(12)));
+        Assert.Equal(RefusalNotice.MenuSeconds, Assert.Single(UiEngine.ToastsNow()).Seconds);
+    }
+
     private static (ToastItem Sticky, ToastItem Everyday) Both()
     {
         UiEngine.AddToast("Kiln: 3 mods did not start.\nA, B, C\nSee Mods.", ToastKind.Warning, ModStartNotice.Seconds, HudAnchor.BottomRight, dismiss: true);

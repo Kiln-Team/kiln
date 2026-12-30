@@ -1965,6 +1965,7 @@
     "where": "Turn What's new off for every mod in Kiln settings on the Mods page."
   },
   "refusal": {
+    "server_restart": "New materials need a server restart.",
     "server": "The server refused this game.",
     "named": "{server} refused this game.",
     "needs_one": "It needs a mod you don't have:",

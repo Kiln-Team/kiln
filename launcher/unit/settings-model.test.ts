@@ -8,7 +8,7 @@ import type { AppInfo, SchemaSnapshot } from "../src/api/commands";
 import snapshot from "../src/data/kiln-json.snapshot.json";
 import { registerLocale, resetLocalesForTests, setLanguage, t } from "../src/i18n";
 import { GROUPS, SECTIONS, bestHit, countBySection, fold, keyWords, markParts, matchItem, queryWords, resolveAnchor, search, sectionFor, snippet, type SettingsCtx } from "../src/pages/settings/model";
-import { KILN_GAME_PATHS, buildIndex, desktopHint, forceHint, kilnGroupOf, kilnLabels, kilnSchema } from "../src/pages/settings/searchIndex";
+import { KILN_GAME_PATHS, buildIndex, desktopHint, forceHint, kilnGroupOf, kilnLabels, kilnSchema, renderHint } from "../src/pages/settings/searchIndex";
 
 const SRC = join(import.meta.dirname, "..", "src");
 const schema = snapshot as unknown as SchemaSnapshot;
@@ -228,4 +228,18 @@ test("in every language a search finds each row by its translated name and by it
     // looking the English names up leaves the language as it was
     expect(t("common.save"), lang).not.toBe("Save");
   }
+});
+
+test("Windows distinguishes automatic recovery and WebView2 arguments from a permanent switch", () => {
+  const software = { mode: "software", marker: true } as const;
+  for (const why of ["restart", "marker"] as const) {
+    const automatic = renderHint({ ...software, why, automatic: true }, true);
+    expect(automatic).toContain("graphics driver update");
+    expect(automatic).not.toContain("until you turn it off");
+    expect(automatic).not.toContain("did not start");
+  }
+  const external = renderHint({ ...software, why: "environment", webviewEnv: true }, true);
+  expect(external).toContain("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS");
+  expect(external).toContain("--disable-gpu");
+  expect(external).not.toContain("KILN_LAUNCHER_RENDER");
 });

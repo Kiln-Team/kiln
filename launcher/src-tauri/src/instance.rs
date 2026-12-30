@@ -292,6 +292,17 @@ mod tests {
             let mut f = std::fs::File::options().create(true).append(true).open(desk.join("said")).unwrap();
             f.write_all(format!("{me} {what}\n").as_bytes()).unwrap();
         };
+        #[cfg(windows)]
+        if var(crate::webproc::WEBVIEW_RESTARTED).is_some() || var(crate::render::RESTARTED).is_some() {
+            let gpu = var(crate::render::RESTARTED).is_some();
+            say("waiting for previous launcher");
+            crate::webproc::prepare();
+            assert!(var(crate::webproc::WEBVIEW_RESTARTED).is_none());
+            assert!(var(crate::render::RESTARTED).is_none());
+            assert!(crate::webproc::is_replacement());
+            assert_eq!(crate::render::win_restarted(), gpu);
+            say("restart ready");
+        }
         folder::replace(Arc::new(folder::Folder::open(kiln_manage::paths::DataEnv { kiln_data_dir: Some(root.clone().into()), ..Default::default() })));
         let _gate = crate::snapshot::startup::TestGate::preparing();
         if let Some(link) = var("KILN_TEST_LINK") {
@@ -500,6 +511,44 @@ mod tests {
         d.does(first, &format!("link {PACK}"));
         d.does(first, &format!("link {MOD}"));
         assert_eq!(d.said().iter().filter(|l| l.contains(" link ")).count(), 2, "{:#?}", d.said());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn webview_replacement_waits_for_the_old_launcher_before_taking_its_locks() {
+        replacement_handoff("webview", crate::webproc::WEBVIEW_RESTARTED);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn webview_replacement_after_frame_stall_also_waits_and_consumes_its_guard() {
+        replacement_handoff("frame-stall", crate::render::RESTARTED);
+    }
+
+    #[cfg(windows)]
+    fn replacement_handoff(tag: &str, restart: &str) {
+        let mut d = Desk::new(tag);
+        // A WebView2 restart is the same installed build, with the first start's migration already complete.
+        let root = d.at.join("data");
+        let marker = root.join(crate::snapshot::LAST_BUILD);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(marker, r#"{"format":1,"version":"0.2.0-dev.1","channel":"dev"}"#).unwrap();
+        let check_locks = || {
+            assert!(matches!(links::find_instance(&DataDirs::at(&root)), Ok(links::Found::Running)));
+            assert!(kiln_manage::data_folder::DataLock::exclusive(&root).unwrap().is_none());
+        };
+        let first = d.click(None);
+        d.does(first, "window ready");
+        check_locks();
+        let mut c = d.command(None);
+        let next = d.start(c.env(restart, first.to_string()));
+        d.does(next, "waiting for previous launcher");
+        d.tell(first, "leave"); // cleanup holds the locks for another second
+        d.does(next, "restart ready");
+        assert!(d.started[0].try_wait().unwrap().is_some());
+        d.does(next, "window ready");
+        check_locks();
+        assert_eq!(d.count("came forward"), 0);
     }
 
     /// A restart, or a click while the launcher closes: the next one waits for the lock instead of asking.

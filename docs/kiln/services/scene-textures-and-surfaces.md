@@ -26,7 +26,7 @@ instance's material slot (`render.model_texture`). No public API, row or switch 
 |---|---|
 | C# | `managed/services/Kiln.Ui/RenderTexture.cs` (`CaptureWorld`, `CaptureWorldEvery`, `WorldCapture`, `RenderTextureReason.NoWorldSource`, `Render.WorldCaptureAvailable`), `SceneSurface.cs` (`SceneSurface`, `SurfaceDraw`, `SurfaceDrawState`/`Reason`/`Outcome`, `SceneSurfaceStats`, `Render.DrawSurface`, `Render.OverrideSurface`, `Render.SurfaceStats`), `SurfacePass.cs` (`SurfacePass`), `RenderNative.cs` (table mirror) |
 | C table | `native/core/abi/services/kiln_render.h`: `KILN_RENDER_CAPTURE_WORLD` (texture_capture flag), reason `KILN_RENDER_TEXTURE_NO_WORLD_SOURCE` (15), info flag `KILN_RENDER_TEXTURE_WORLD_CAPTURE`; `surface_create`, `surface_info`, `surface_release`, `surface_clear`, `surface_status` appended at offset 312 (table 352 bytes, version stays 9) |
-| Native | `native/services/ui/render_texture.cpp` (world capture slots and copy), `faces_depth.cpp` (the upscaler-pass tap, shared with world faces), `scene_surface_core.h` (validation, records, ownership, per-frame plan; no Vulkan), `scene_surface.cpp` (pipeline, depth and texture sets, draw), `vk.cpp` (frame order), `render.cpp` (table, overlay demand) |
+| Native | `native/services/ui/render_texture.cpp` (world capture slots and copy), `faces_depth.cpp` (the upscaler-pass tap, shared with world faces), `scene_surface_core.h` (validation, records, ownership, per-frame plan; no Vulkan), `scene_surface.cpp` (pipeline, depth and texture sets, draw), `ui.cpp` (game-menu frame bridge via `kiln.internal.ui.hudpanels`), `vk.cpp` (frame order), `render.cpp` (table, overlay demand) |
 | Shaders | `native/services/ui/shaders/scene_surface.vert`, `scene_surface.frag` (an SDR fragment variant and an HDR one built with `KILN_HDR_OUTPUT`, its output mode a specialization constant), and the world capture's `scene_capture.comp`, compiled by `gen_scene.sh` into `scene_spv.h` |
 | Capabilities | `render.capture_world`, `render.surface_pass`, `render.surface_depth` (`sigdb/capabilities/ui.json`); symbols `sigdb/symbols/client.d/scene-capture.json` |
 | Tests | `native/services/ui/tests/scene_test.sh` (wiring scan + `scene_surface_test.cpp`), `render_texture_test.sh`, `faces_depth_gate_test.sh`; `managed/tests/Kiln.Ui.Tests/SceneSurfaceTests.cs`, `RenderTextureTests.cs`; `managed/tests/Kiln.TestKit.Tests/SceneSurfaceKitTests.cs` |
@@ -35,7 +35,7 @@ instance's material slot (`render.model_texture`). No public API, row or switch 
 
 | Row | Side | Available when | Otherwise |
 |---|---|---|---|
-| `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. A frame without the upscaler's pass (main menu, loading screens, an anti-aliasing path that does not upscale) refuses the capture with `NoWorldSource` |
+| `render.capture_world` | client | sigdb knows this game build's upscaler-pass colour input (the row `requires` `ui.render_texture` and `ui.world_faces.depth`; the tap's links go in at the first world capture) | unavailable with the reason; the service turns it off for the session when the colour's layout check, a link or the tap fails. Kiln refuses a capture with `NoWorldSource` if it cannot read the scene colour |
 | `render.scene_picture` | client | `render.capture_world`, `ui.native_images` and the game's own declaration of a compute output are known on this build | a mesh cannot show a render texture (`mesh_texture` says why); every other use of a world capture stays |
 | `render.work_time` | client | the game's time stamps are known on this build (`requires` `render.gpu_frames`) | `Render.ReadFrameCost` has Kiln's processor time alone |
 | `render.second_view` | client | the game's code that makes, steps, draws and ends a view of the world is known on this build (`requires` `render.scene_views`, `render.frame_stages`, `render.terrain_region`) | `Render.CreateView` gives a view that has ended and says why |
@@ -168,9 +168,8 @@ or the texture ends. A missing camera link leaves ordinary photos available.
 `CaptureWorld(area, readBack)` queues one copy; `CaptureWorldEvery(interval, area, readBack)` repeats it (16 ms to one
 hour) until `StopCapturing`, another request or the texture's end. Both return `None` when queued, else the refusal.
 
-- **Source.** The colour input of the game's upscaler pass (FSR or DLSS), the same pass whose depth world faces read.
-  Kiln's command is recorded in that pass's own chunk of the frame, after the scene and before the HUD. One tap serves
-  both consumers.
+- **Source.** The renderer supplies scene colour and depth together before the HUD, even when it skips upscaling.
+  Kiln records one command for both inputs. World captures should also work with TAA or anti-aliasing off.
 - **Format.** Kiln's own 8-bit sRGB RGBA whatever the swapchain is; HDR output converts when the overlay draws it.
   Read-back gives the same 8-bit sRGB RGBA as a presented capture.
 - **Publication.** A copy recorded at present K is published at the overlay frame of present K+1 at the earliest, once
@@ -198,6 +197,7 @@ record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string
     bool Hidden                             // kept, not drawn
     RenderTexture? LightFrom                // optional full-view world capture with read-back (1.0)
     float LightGain = 1                     // 1..16: what LightFrom's estimate is multiplied by, the wall's colour out (1.0)
+    bool OverMenus                          // also draw while a game menu covers the world (default false)
 SurfacePass.Default                         // White, Tested, (1, 1, 0, 0), "Surface pass"
 Render.DrawSurface(SceneSurface, SurfacePass) -> SurfaceDraw      // never null
 Render.OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass>) -> IDisposable
@@ -278,10 +278,16 @@ The mod's end or a client world change clears the readings. A device loss ends p
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
 windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera
 from `camera/VisualFrameReady` (stamped to match the same present as the scene and depth copy; falling back to
-`ClientPlayerInput.camera` when unavailable — not yet seen in a real game). A surface whose texture is not Ready
-(`NoTexture`), which is behind the camera or wholly off one side of the screen (`OutOfView`), which has no camera this
-frame (`NoCamera`, a menu) or is `Hidden` is skipped for that frame and says so in `LastFrame`. `Frame` is the present
-count of the last frame that drew it.
+`ClientPlayerInput.camera` when unavailable — not yet seen in a real game). By default a surface is skipped while one
+of the game's menus covers the world (`LastFrame` is `SurfaceDrawOutcome.GameMenu`), reusing `GameScreen.CoversWorld`
+(the same test `RenderFrameEvent.World` uses, reported per frame from `Kiln.Ui` through `kiln.internal.ui.hudpanels`);
+setting `SurfacePass.OverMenus` (`KILN_RENDER_SURFACE_OVER_MENUS`) opts in to draw over menus. This default changed in
+0.2.0-dev.33.44: earlier builds drew surfaces over menus too, so an older mod that relied on that sets
+`SurfacePass.OverMenus` to `true`. Surfaces stay visible
+while the game's "Hide HUD" toggle is on in play, in the text chat, on unknown screens (`ScreenKind.Other`) and when the
+screen is not known (`ScreenKind.None`). A surface whose texture is not Ready (`NoTexture`), which is behind the camera
+or wholly off one side of the screen (`OutOfView`), which has no camera this frame (`NoCamera`) or is `Hidden` is
+skipped for that frame and says so in `LastFrame`. `Frame` is the present count of the last frame that drew it.
 
 **Upscaling and frame generation.** Upscalers (DLSS, FSR) add no camera delay. The game has no built-in frame
 generation. Next to external frame-generation injectors (Streamline, OptiScaler), Kiln's overlay defaults to off; if
@@ -328,7 +334,9 @@ KilnResult surface_status(KilnRenderSurfaceStatus* out);                        
 ```
 
 `in->replaces` names a live surface of the same owner that ends `REPLACED` when the new one is made (else
-`NOT_FOUND`, and nothing is made). `texture` is a kiln.render texture handle of any owner. A refused create on an
+`NOT_FOUND`, and nothing is made). `in->flags` takes `KILN_RENDER_SURFACE_HIDDEN` (`1u`) and
+`KILN_RENDER_SURFACE_OVER_MENUS` (`4u`); without `OVER_MENUS`, frames where a game menu covers the world skip the
+surface with `KILN_RENDER_SURFACE_SHOWN_GAME_MENU` (`9`). `texture` is a kiln.render texture handle of any owner. A refused create on an
 unavailable backend still returns `OK` with an `UNAVAILABLE` record so `surface_info` can say why. Results: `OK`,
 `INVALID_ARGUMENT`, `NOT_FOUND`, `REVOKED` (the owner is retiring). Callers probe the members by the header's size and
 non-null pointers; the version stays 9.
@@ -346,8 +354,8 @@ non-null pointers; the version stays 9.
   lantern against the picture while standing still and walking. Also check a picture close to a slanted wall at a
   grazing angle, and alignment with the `VisualFrameReady` camera during turns, aiming and camera shake. The 4×4
   filter has not yet been seen in a real game.
-- Switch to anti-aliasing without an upscaler pass. Once the last usable depth copy expires, `Tested` surfaces should
-  disappear (`LastFrame = NoDepth`) and `TestedOrPlain` surfaces should draw untested.
+- Switch from DLSS to TAA, then turn anti-aliasing off. Once the depth copy catches up, `Tested` surfaces should
+  remain visible and objects in front should still cover them. Check rings and world captures at each setting.
 - `Crosshair.TryGet` on world pillars, props and displaced stone walls in a running client.
 - Whether a world capture publishes one present after the copy (the copy recorded on the present thread) or two.
 - A world capture with the HUD visible on screen showing no HUD pixels.

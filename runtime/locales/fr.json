@@ -1722,6 +1722,7 @@
     "where": "Désactivez « Nouveautés » pour tous les mods dans les paramètres de Kiln, sur la page Mods."
   },
   "refusal": {
+    "server_restart": "Le serveur doit redémarrer pour activer les nouveaux matériaux.",
     "server": "Le serveur a refusé ce jeu.",
     "named": "{server} a refusé ce jeu.",
     "needs_one": "Il faut un mod que vous n'avez pas :",

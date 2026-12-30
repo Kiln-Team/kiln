@@ -3192,3 +3192,6 @@ static Kiln.RenderViewCount.operator !=(Kiln.RenderViewCount left, Kiln.RenderVi
 static Kiln.RenderViewCount.operator ==(Kiln.RenderViewCount left, Kiln.RenderViewCount right) -> bool
 ~override Kiln.RenderViewCount.Equals(object obj) -> bool
 ~override Kiln.RenderViewCount.ToString() -> string
+Kiln.SurfaceDrawOutcome.GameMenu = 9 -> Kiln.SurfaceDrawOutcome
+Kiln.SurfacePass.OverMenus.get -> bool
+Kiln.SurfacePass.OverMenus.init -> void

@@ -86,12 +86,13 @@ public sealed class SceneSurfaceKitTests
         {
             using var texture = Render.CreateTexture(16, 16);
             using var draw = Render.DrawSurface(At(texture), SurfacePass.Default);
-            var red = Render.OverrideSurface((s, p) => p with { Tint = Color.Red, DisplayName = "Red" });
+            Assert.False(draw.EffectivePass.OverMenus);
+            var red = Render.OverrideSurface((s, p) => p with { Tint = Color.Red, DisplayName = "Red", OverMenus = true });
             using var late = Render.OverrideSurface((s, p) => p with { Priority = p.Priority + 3 });
-            Assert.Equal((Color.Red, 3, "Red"), (draw.EffectivePass.Tint, draw.EffectivePass.Priority, draw.EffectivePass.DisplayName));
+            Assert.Equal((Color.Red, 3, "Red", true), (draw.EffectivePass.Tint, draw.EffectivePass.Priority, draw.EffectivePass.DisplayName, draw.EffectivePass.OverMenus));
             Assert.Equal(SurfacePass.Default, draw.Pass);
             red.Dispose();
-            Assert.Equal((Color.White, 3), (draw.EffectivePass.Tint, draw.EffectivePass.Priority));
+            Assert.Equal((Color.White, 3, false), (draw.EffectivePass.Tint, draw.EffectivePass.Priority, draw.EffectivePass.OverMenus));
             Assert.Equal(SurfaceDrawState.Unavailable, draw.State);
         });
     }

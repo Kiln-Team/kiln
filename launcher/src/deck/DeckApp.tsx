@@ -16,7 +16,9 @@ import { useAutoDetect } from "../shell/firstRun";
 import { ElapsedClock, PlayControlProvider, clock, usePlayControl, usePlayControlSource } from "../shell/play";
 import { useFireEnabled, useNewLook } from "../shell/newLook";
 import { flatDrawing } from "../shell/Stage";
-import { useGameActive } from "../shell/gameActive";
+import { isGameActive, useGameActive } from "../shell/gameActive";
+import { reportFacts } from "../shell/renderReport";
+import { startWinFrameWatch } from "../shell/frameWatch";
 import { deckRoutes, DeckUpdatesWatcher, moreDeckTabs, nexusName, usePageHere } from "../modInstall";
 import { startWords } from "../shell/startProgress";
 import { cancelForgeEggs, deckPadPress, quenchMasterwork, useForgeEggs } from "../shell/forgeEggs";
@@ -263,6 +265,16 @@ export default function DeckApp() {
   const fire = useFireEnabled(newLook);
   const gameActive = useGameActive();
   const fireNow = fire && !gameActive;
+  useEffect(() => {
+    if (info.data?.platform !== "windows" || !api.isTauri() || gameActive) return;
+    let stop: (() => void) | undefined;
+    const timer = setTimeout(() => {
+      if (isGameActive()) return;
+      reportFacts(fireNow);
+      stop = startWinFrameWatch(() => { void info.refetch(); });
+    }, 1000);
+    return () => { clearTimeout(timer); stop?.(); };
+  }, [info.data?.platform, gameActive, fireNow]);
   // the new look's ember glimmers and entrances stop with the fire (ui/motion.ts; its CSS: theme/newLook.css)
   // (33.12 Round 4) the forge eggs stop with them, in the same frame (shell/forgeEggs.ts)
   useLayoutEffect(() => { if (gameActive) { stopMotion(); cancelForgeEggs(); } }, [gameActive]);

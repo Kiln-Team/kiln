@@ -575,11 +575,18 @@ public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
   overlay off, an older Kiln) it is `Unavailable` and `Detail` says why. Bad values throw before anything is drawn.
-- **What the last frame did.** `LastFrame` says `Drawn`, or why not: `Waiting` (no frame yet), `Hidden`, `NoTexture`
-  (the texture has no picture yet), `OutOfView`, `NoDepth` (a Tested surface in a frame without the scene depth),
-  `NoCamera` (a menu), `Gpu`. `DepthTested` says the last draw was tested against the scene.
-- **Depth.** `SurfacePass.Default` is `WorldFaceDepth.Tested`: if the game's frame has no scene depth (no upscaler pass:
-  menus, loading, an anti-aliasing mode that does not upscale), the surface is not drawn. Use `TestedOrPlain` to draw it
+- **What the last frame did.** `LastFrame` says `Drawn`, or why not: `Waiting` (no frame yet), `Hidden`, `GameMenu`
+  (a game menu covers the world), `NoTexture` (the texture has no picture yet), `OutOfView`, `NoDepth` (a Tested
+  surface in a frame without the scene depth), `NoCamera`, `Gpu`. `DepthTested` says the last draw was tested against
+  the scene.
+- **Over the game's menus and Hide HUD.** By default a surface is not drawn while one of the game's menus covers the
+  world (pause, settings, map, inventory, crafting, chests, character, journal, skill tree, NPC dialog, and the title,
+  main menu, loading, cinematic and credits screens — the same rule as `RenderFrameEvent.World`; `LastFrame` is
+  `GameMenu`). This default changed in 0.2.0-dev.33.44: earlier builds drew surfaces over menus too, so an older mod
+  that relied on drawing over menus sets `SurfacePass.OverMenus` to `true`. Pictures on a wall stay visible while
+  the game's own "Hide HUD" toggle is on, in the text chat, on unknown screens and when the screen is not known.
+- **Depth.** `SurfacePass.Default` is `WorldFaceDepth.Tested`. Since 0.2.0-dev.33.44 the test should also work with TAA
+  or anti-aliasing off. A frame without scene depth skips the surface. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
 - **Placing on walls and pillars (`Crosshair.TryGet`).** `Crosshair.TryGet` gives the game's own ray hit on terrain,
@@ -596,8 +603,8 @@ public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
   world too (`RenderTextureState.Ended`): make a new one first, as the example does, or the surface shows `NoTexture`. A
   surface made at the menu joins the next world.
 - **Moving it.** `Update` with the new placement: the new record takes the old one's place in the same frame.
-- **No world picture.** A world capture is refused with `NoWorldSource` when the game draws no upscaler pass (an
-  anti-aliasing mode that does not upscale) or no world for 2 s; a repeating one ends then (`Repeating` is false) and
+- **No world picture.** A world capture is refused with `NoWorldSource` when the frame has no readable scene colour
+  or the game draws no world for 2 s. A repeating one ends then (`Repeating` is false) and
   keeps the picture it has. Ask again later, as `Place` does.
 - **Overrides.** An edit runs on the thread that draws or updates, never inside the game's frame. It must not draw,
   update or override surfaces itself. One that throws or returns a bad value is skipped for that surface and logged once.

@@ -78,13 +78,16 @@ export function desktopHint(d: DesktopInfo): string {
 }
 
 /** What the render switch says: when it applies, how this start draws and why, who turned it on. */
-export function renderHint(r: RenderInfo): string {
+export function renderHint(r: RenderInfo, windows = false): string {
   const sw = r.mode === "software";
-  const now = r.why === "restart" ? (sw ? t("settings.render.noGpuRestart") : t("settings.render.gpuRestart"))
+  const now = r.webviewEnv ? t("settings.render.noGpuWebviewEnv")
+    : r.why === "restart" && windows ? t("settings.render.noGpu")
+    : r.why === "restart" ? (sw ? t("settings.render.noGpuRestart") : t("settings.render.gpuRestart"))
     : r.why === "environment" ? (sw ? t("settings.render.noGpuEnv") : t("settings.render.gpuEnv"))
     : r.why === "argument" ? (sw ? t("settings.render.noGpuArg", { flag: "--software-render" }) : t("settings.render.gpuArg", { flag: "--gpu-render" }))
-    : r.why === "marker" && sw && r.marker ? t("settings.render.noGpuMarker")
+    : r.why === "marker" && sw && r.marker && !r.automatic ? t("settings.render.noGpuMarker")
     : sw ? t("settings.render.noGpu") : t("settings.render.gpu");
+  if (r.automatic) return `${t("settings.render.intro")} ${now} ${t("settings.render.windowsAutomatic")}`;
   // markerWhy: the backend's sentence, as it is
   return `${t("settings.render.intro")} ${now}${r.marker && r.markerWhy ? ` ${r.markerWhy}.` : ""}`;
 }
@@ -241,7 +244,7 @@ function itemsOf(c: SettingsCtx): SearchItem[] {
 
   // Advanced
   if (info?.render) {
-    add("advanced", "drawing", "noGpu", t("settings.appearance.noGpu"), t("settings.rows.noGpu"), renderHint(info.render), ["GPU", "software", "black"]);
+    add("advanced", "drawing", "noGpu", t("settings.appearance.noGpu"), t("settings.rows.noGpu"), renderHint(info.render, info.platform === "windows"), ["GPU", "software", "black"]);
     if (info.render.x11) add("advanced", "drawing", "x11", t("settings.render.x11"), t("settings.rows.x11"), x11Hint(info.render.x11), ["X11", "Wayland", "XWayland", "HiDPI"]);
     if (info.render.force) add("advanced", "drawing", "forceDmabuf", t("settings.render.force"), t("settings.rows.forceDmabuf"), forceHint(info.render.force),
       ["NVIDIA", "GPU", "DMA-BUF", "WebKit", "Ubuntu", "WEBKIT_FORCE_DMABUF_RENDERER"]);

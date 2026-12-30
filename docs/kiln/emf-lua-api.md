@@ -120,6 +120,8 @@ A script error or an endless loop does not crash or freeze the game. EMF runs ev
 
 - An error stops that call, the log gets `[hello_lua] hello_lua/main.lua:12: attempt to ...` and a note shows on
   screen. The mod is **paused**: its callbacks stop until you save one of its files again, then it reloads.
+- If a hardware fault interrupts a protected call, the host abandons that Lua state and pauses the mod.
+  Its HUD lines and windows close, and the next server step removes its offers. Reload starts a fresh state.
 - A call that runs longer than 1 second (an endless loop) is stopped the same way, with the line it was running;
   `pcall` cannot catch that stop. Waiting is not running: when your script waits for a disk or for a slow `emf` call,
   at most about 50 ms of that wait counts. A step that took long is named in the log (`slow: ... took ... ms`, with the
@@ -149,7 +151,7 @@ right away.
 | `emf.log(...)` / `print(...)` | a line in `emf\emf_core.log` (and the console), prefixed `[id]` |
 | `emf.notify(text)` | a note at the top of the screen for a few seconds |
 | `emf.hud(id, text [, place [, rgba]])` | a line kept on screen; `""` removes it; place `"top_right"` (below the quest tracker), `"bottom_right"` or `"bottom_left"` (or 0, 1, 2), so a `select` setting's value fits; `rgba` a `color` setting's `"#rrggbb"`, `"#rrggbbaa"` (with alpha: a line can fade), a number like `0xFFD070FF` or the text `"0xFFD070FF"`; 0 (or none) means the usual colour; the player can move, scale and hide each place in Kiln's HUD editor (the three places are Kiln's top right, bottom right and bottom left line boxes, shared with other mods' lines) |
-| `emf.on_tick(fn)` | `fn(world)` after every world step (server, client). In a game you host, a client step leaves your mod out while it is still busy in the server step (at most 30 steps in a row), so the game's frame seldom waits for your server work (it still does when your mod has a client bus callback with messages due, a client `on_event`, or after 30 steps); keep heavy work in the server world |
+| `emf.on_tick(fn)` | `fn(world)` after each world step. A client step skips a busy mod up to 30 times, then waits up to 500 ms for it. A client bus listener with messages due gets that wait immediately. After a timeout the host logs once and skips the mod until it is free. Skipped ticks are not replayed. A client `on_event` callback can still wait for the mod separately. |
 | `emf.bus.subscribe(topic, fn [, world])` | (1.17) listen for a topic in `"server"` (default) or `"client"` world; `fn(world, source_mod_id, payload)` runs on that world's next step when a publication arrives; true when registered |
 | `emf.bus.publish(topic, payload [, world])` | (1.17) queue a copy of a text/binary payload for `"server"` (default) or `"client"`; true when queued, false if the topic, payload or queue limit is invalid (logged once per rejection streak) |
 | `emf.bus.unsubscribe(topic)` | (1.17) remove all this mod's callbacks for a topic in both worlds; true if any were removed, false if none existed |
@@ -429,6 +431,11 @@ a bus callback is held for the *following* step, never delivered recursively in 
 its own messages** if subscribed to that topic. During the initial load, a message published by one mod's `main.lua`
 can reach another mod even if that receiver's `main.lua` is loaded later, before the first world step. Subscriptions
 added at runtime do not consume older publications.
+
+If a client listener times out, it receives missed messages in order on its first available client step, before
+newer messages. Other listeners still receive each message once. The host keeps up to 4,096 recent client
+publications for delayed delivery, shared by all busy listeners. If that fills up, the oldest publications
+expire and the host logs a warning.
 
 Each publisher may have at most **256** pending messages; all publishers together may have at most **4,096**.
 A rejected publication returns `false` and EMF logs the reason once until that mod next publishes successfully.

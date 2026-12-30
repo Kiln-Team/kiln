@@ -54,6 +54,11 @@ pub struct Writing(#[allow(dead_code)] Flight);
 pub async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> Result<T, Error> {
     IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
     let flight = Flight;
+    // A queued save must either count towards the Windows exit check or see that exit has already begun.
+    #[cfg(windows)]
+    if crate::webproc::closing() {
+        return Err(Error::new(ErrorCode::Busy, crate::folder::LEAVING));
+    }
     let r = tauri::async_runtime::spawn_blocking(move || {
         let _flight = flight;
         crate::process_check::interactive(f)

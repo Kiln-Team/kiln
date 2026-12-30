@@ -150,14 +150,14 @@ depth the way the FSR 3 branch hands it to its passes:
 - The input struct (PassRecord's third argument): the depth handle at `+0x20` (16 bytes), the render size at `+0x70`
   (two u32), the planes at `+0x90` / `+0x94` (min and max taken, as FSR's port does). The texture object comes from
   ResolveHandle as for the swap (view `+0x38`, size `+0x10`/`+0x14`, format byte `+0x21`: R32_SFLOAT; D32_SFLOAT on the
-  first frame after a set-up, which Kiln skips). Reverse Z with finite planes: 1 at the near plane, 0 at the far one and
+  first frame after upscaler set-up, which Kiln skips). Reverse Z with finite planes: 1 at the near plane, 0 at the far one and
   the sky.
 - The DLSS branch's flush mask (`0x7ffffffff`, two 32-bit halves captured), and its chunk code: the writer's current
   chunk `{next +0x00, write +0x08, end +0x10, count +0x18}`, a new chunk from CmdChunkAlloc on the writer's allocator
   (`+0x00`) when 32 bytes do not fit (`DlssChunkAdvance`: one strategy for 26430625's interleaved code, one for the newer
   builds). The command header's type byte at `+2` (`cmd.header` in CmdExecute and the chunk code agree). Kiln's command
   is type `0xF1` (below `cmd.last` on no build: `0x2e`, then `0x30`), apart from the swap's `0xF0`.
-- State byte 0 (no upscaler kind: the game's anti-aliasing does not upscale) means no upscaler pass at all: no depth there.
+- State byte 0 skips the upscaler dispatch. The caller still supplies the scene inputs (below).
 Every value is the same on the four builds; `tools/sigport/tests/test_world_faces_depth.py` checks the addresses and that
 the depth use is the call of DeclareUse with the depth's handle.
 
@@ -187,6 +187,27 @@ Sigdb `client.d/frame-stamps.json`; read by `native/services/ui/work_time.cpp`; 
 - **The game's own sum is wrong above 128 lists.** Its read takes at most 256 values, 128 pairs, but the loop adds up every pair
   of the frame, so the rest comes from uninitialised memory of its stack. `device+0xc30` feeds dynamic resolution. Kiln reads the
   stamps itself, before they are cleared, and has no such limit.
+
+### TAA and no anti-aliasing (kiln#520)
+
+Static reading, no game run. Each archived client calls PassRecord at the same point in renderView even with
+upscaling off (26430625 at `0x13d5ab`, 27054636 and 27063612 at `0x13ef99`, 27093864 at `0x13eea9`, 27234833 and
+27410447 at `0x13eef9`). RVAs below are for 27410447.
+
+- `0x13edf0..0x13eef9` builds the same third argument for every setting. State zero branches at `0x11bf88` to
+  the return at `0x11c36f`. Kiln's after-link still sees the live pass context and inputs before the next effect.
+- The lit colour at input +0x10 is the view's +0x140 (RGBA16 float, allocated at `0x14bc19..0x14bc2b`).
+  `0x13ef1a..0x13ef38` uses that same image for subsequent processing when the upscaler is off. Only an active
+  upscaler selects the +0x180 output. This is the world before the HUD, without the final display transform.
+- Depth at +0x20 is the current visibility depth (`0x1363ce`, `0x1278a0`, view +0x120 or +0x130, D32 float
+  at `0x14b921..0x14b958`) or the renderer's chosen R32 float depth (selection at `0x13ed9b..0x13ee49`,
+  getter `0x1f1e30`, allocation `0x1ef98e..0x1ef9c6`). Both have sampled views. The FSR declarations of these
+  two inputs at `0x11c406` and `0x11c459` give kind 7, use `0x8490`. The barrier executor at `0x1046fc2`
+  translates layout 7 via `0x101be08[7]` and `0x101bd7c` to Vulkan layout 5 (SHADER_READ_ONLY_OPTIMAL).
+  Kiln makes those declarations and flushes even when the game's dispatch did nothing.
+- The optional jitter at +0/+8 is the pair used by the projection (`0x12e726..0x12e75a`, `0x12ed38..0x12ee4d`).
+  With no upscaler the renderer can still supply Halton jitter for TAA. An absent pair gives zero. The same
+  render rectangle (+0x70) and reversed-Z planes (+0x90/+0x94) apply.
 
 ## Latency
 The client has no Reflex or Anti-Lag code and sets no latency markers (see "What the game ships"), so there is

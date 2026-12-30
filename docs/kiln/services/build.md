@@ -229,6 +229,9 @@ in a running game.
 `Water.Draw(at, cells, radius, options)` call the game's water add/remove operations; amounts are full voxel cells
 (`Water.UnitsPerCell` = 256, one cell is 0.125 cubic metres on the current grid). `Water.Fill(box, options)` counts
 empty voxel cells per column, subtracts sampled water already there, and pours at the lowest empty cell.
+Just after digging, the game can add nothing even when the voxels read as air. In that case `Fill` checks the
+column again on later ticks and retries only the volume still needed. If a column still takes nothing after the retries,
+the result says why the fill was incomplete. A full or solid column needs no water.
 Unpainted building cells are occupied, not air. `Water.Clear(box, options)` uses the altar's water-clear operation.
 All world operations run on the server tick between updates, never in game hooks or world programs.
 

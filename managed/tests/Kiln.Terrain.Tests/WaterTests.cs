@@ -248,18 +248,43 @@ public sealed partial class WaterTests
         Assert.Equal(128, f.Wet[Box.Min]);
     }
 
-    [Fact]
-    public async Task A_write_budget_wait_replans_from_the_water_now_there()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_budget_wait_or_an_empty_add_replans_from_the_water_now_there(bool emptyAdd)
     {
         using var kiln = Start(out var f);
-        f.UnloadedWrites = 1; f.RetryStatus = WaterStatus.Budget;
+        f.UnloadedWrites = 1; f.RetryStatus = emptyAdd ? WaterStatus.Ok : WaterStatus.Budget;
         f.Waiting = () => f.Wet[Box.Min] = 128;
         var r = await kiln.Run(() => Water.Fill(Box, new() { Actor = new(94008) }));
         Assert.True(r.Ok, r.Reason); Assert.Equal(1.5, r.CellsAdded);
+        Assert.Equal(1, f.Waits); Assert.Equal(2, f.Calls.Count);
         f.Waiting = null;
         var undo = await kiln.Run(() => Build.Undo("player:94008"));
         Assert.True(undo!.Complete, undo.Reason); Assert.Equal(1.5, undo.WaterRestored);
         Assert.Equal(128, f.Wet[Box.Min]);
+    }
+
+    [Fact]
+    public async Task Fill_reports_zero_added_when_the_game_never_accepts_water_after_a_dig()
+    {
+        using var kiln = Start(out var f);
+        f.UnloadedWrites = int.MaxValue; f.RetryStatus = WaterStatus.Ok;
+        var r = await kiln.Run(() => Water.Fill(Box with { SizeX = 2 }, new() { Actor = new(94034), LoadTimeout = TimeSpan.Zero }));
+        Assert.False(r.Ok); Assert.Contains("took no water", r.Reason);
+        Assert.Equal(0, r.CellsAdded); Assert.Equal(2, r.ColumnsRefused); Assert.Equal(2, f.Calls.Count);
+        Assert.Equal(0, f.Waits); Assert.Equal(0, r.JournalId); Assert.Empty(Build.History("player:94034"));
+    }
+
+    [Fact]
+    public async Task Fill_does_not_add_again_if_the_column_fills_during_the_wait()
+    {
+        using var kiln = Start(out var f);
+        f.UnloadedWrites = 1; f.RetryStatus = WaterStatus.Ok;
+        f.Waiting = () => f.Wet[Box.Min] = 256;
+        var r = await kiln.Run(() => Water.Fill(Box with { SizeY = 1 }));
+        Assert.True(r.Ok, r.Reason); Assert.Equal(0, r.CellsAdded); Assert.Equal(0, r.JournalId);
+        Assert.Single(f.Calls); Assert.Equal(1, f.Waits);
     }
 
     [Fact]

@@ -24,11 +24,15 @@ r = BuildingInput.Place(at, Quaternion.Identity);
 
 | Member | Does | Then |
 |---|---|---|
-| `Select(item, slot, material = default)` | picks a building item (and its terrain and building material) for an actionbar slot | dispatched at once |
+| `Select(item, slot, material = default)` | picks a building item for an actionbar slot and optionally sets the shape's material | dispatched at once |
 | `Place(position, rotation, scale = null)` | the primary building action at a transform | pressed, released at the next input |
 | `Remove(position, rotation, scale = null)` | the secondary building action at a transform | pressed, released at the next input |
 | `Undo()` | the game's own building undo | pressed, released at the next input |
 | `Dismantle(prop, position, rotation, scale = null)` | dismantles one exact prop | held for 1.2 s |
+
+Since 0.2.0-dev.33.44, `Select` changes only the material for the shape you select (terrain, wall or roof). If Kiln
+can't identify the shape's pool, or you omit `material`, it still selects the item and leaves all materials alone.
+The game can still put the old material back if the player doesn't have the one you picked.
 
 Each takes `expectedSession` last: 0 for the live client world, or `Client.ClientWorldSession` to refuse when the
 world changed. Positions are world metres, rotations quaternions (normalized for you), each scale component in

@@ -75,7 +75,7 @@ void path_cb_body(EmfWorld* w, uint32_t, const EmfPathResult* r, const EmfPathPo
     const std::unique_ptr<PathSlot> slot(static_cast<PathSlot*>(user));
     Script* s = slot->host->find(slot->id);
     if (!s || !r) return;
-    std::lock_guard<std::recursive_mutex> l(s->m);
+    std::lock_guard<ScriptMutex> l(s->m);
     if (!s->L || s->paused || slot->load != s->loads) return;
     lua_State* L = s->L;
     lua_rawgeti(L, LUA_REGISTRYINDEX, slot->ref);
@@ -135,10 +135,7 @@ void path_cb_body(EmfWorld* w, uint32_t, const EmfPathResult* r, const EmfPathPo
 }
 
 void path_cb(EmfWorld* w, uint32_t id, const EmfPathResult* r, const EmfPathPoint* pts, void* user) {
-    try {
-        path_cb_body(w, id, r, pts, user);
-    } catch (...) {
-    }
+    run_callback([&] { path_cb_body(w, id, r, pts, user); });
 }
 
 }  // namespace
@@ -207,7 +204,9 @@ int l_path_cancel(lua_State* L) {
     Script* s = script_of(L);
     const lua_Integer id = luaL_checkinteger(L, 1);
     const EmfApi* a = s->host->api;
-    lua_pushboolean(L, has_v37(a) && id > 0 && id <= 0xffffffff && a->path_cancel(static_cast<uint32_t>(id)));
+    const bool ok = has_v37(a) && id > 0 && id <= 0xffffffff && a->path_cancel(static_cast<uint32_t>(id));
+    if (!s->L) return 0;
+    lua_pushboolean(L, ok);
     return 1;
 }
 

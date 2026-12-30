@@ -5511,7 +5511,9 @@
       "forceUnused": "NVIDIA がない場合、GPU を使わずに描画している場合、WebKit の DMA-BUF レンダラーがない場合は使いません。",
       "forceYours": "あなた自身の WEBKIT_FORCE_DMABUF_RENDERER または WEBKIT_DMABUF_RENDERER_FORCE_SHM が優先されます。",
       "forceNextOn": "次回の起動は Ubuntu の WebKit の NVIDIA 制限を解除して描画します",
-      "forceNextOff": "次回の起動は Ubuntu の WebKit の NVIDIA 制限をそのままにします"
+      "forceNextOff": "次回の起動は Ubuntu の WebKit の NVIDIA 制限をそのままにします",
+      "noGpuWebviewEnv": "WebView2 は GPU を使わずに描画しています。WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS の --disable-gpu がこの設定より優先されます。",
+      "windowsAutomatic": "ウィンドウの描画が止まったため、Kiln がこの設定をオンにしました。WebView2 またはグラフィックスドライバーの更新後に、再び GPU での描画を試します。"
     },
     "dev": {
       "mock": "開発者: モックデータで代用",
@@ -6012,7 +6014,8 @@
       "kilnjson": "Kiln のファイル",
       "developer": "開発者",
       "tabs": "タブ",
-      "computer": "このコンピューター"
+      "computer": "このコンピューター",
+      "drawingHintWindows": "Windows で WebView2 がこのウィンドウを描画する方法です。変更は次回の起動時に反映されます。"
     },
     "tray": {
       "keep": "閉じてもトレイで動作を続ける",

@@ -237,17 +237,31 @@ internal static unsafe class WorldTablesGate
     }
 
     /// <summary>Null when a client with these handshake properties has this server's ids; else what a player reads.
-    /// <paramref name="leftOut"/>: what the decoder left out of them (an older Kiln's list over its limit).</summary>
-    public static string? Difference(IReadOnlyDictionary<string, string> client, IReadOnlyList<Wire.LeftOutProperty>? leftOut = null)
+    /// <paramref name="leftOut"/>: what the decoder left out of them (an older Kiln's list over its limit).
+    /// With <paramref name="missingMods"/> the join is already refused. A player installing those mods needs to know
+    /// about the next start even if neither side has the new materials live yet.</summary>
+    public static string? Difference(IReadOnlyDictionary<string, string> client, IReadOnlyList<Wire.LeftOutProperty>? leftOut = null,
+        bool missingMods = false)
     {
         var mine = OwnHash();
         var theirs = client.GetValueOrDefault(KeyHash, EmptyHash);
-        if (mine == theirs) return null;
+        if (mine == theirs && !missingMods) return null;
+        var waiting = WaitingNow();
+        if (mine == theirs) return waiting.Count == 0 ? null : RestartText(waiting) + ".";
         // no list: no materials (a hash over crafting props or pools alone comes without one), unless the decoder left it out
         var ids = client.GetValueOrDefault(KeyIds) ?? (leftOut?.Any(x => x.Key == KeyIds) == true ? null : "");
         // pools the decoder left out are a list cut to nothing: they name nothing, and nobody can say that they agree
         var pools = client.GetValueOrDefault(KeyPools) ?? (leftOut?.Any(x => x.Key == KeyPools) == true ? CutPart : null);
-        return Describe(Live(), ids, Pools(), pools, WaitingNow());
+        return Describe(Live(), ids, Pools(), pools, waiting, missingMods);
+    }
+
+    // Also sent by 33.42. The client keeps this warning when it replaces the mod list with local instructions.
+    internal const string RestartNeeded = "The server needs one more restart";
+
+    private static string RestartText(IReadOnlyList<Waiting> waiting)
+    {
+        var things = waiting.Any(w => w.Pool == null) ? "new building or terrain materials" : "new building material choices";
+        return $"This server has {things} from {ModNames(waiting.Select(w => w.Mod))} that come in when it starts again. {RestartNeeded}";
     }
 
     /// <summary>The difference in words: which materials, by name where this side knows it. Plain text, no game state: the handshake tests read it.</summary>
@@ -259,7 +273,7 @@ internal static unsafe class WorldTablesGate
     /// makes a material or pool "missing". <paramref name="waiting"/>: what this server keeps for its next start. When the client has some
     /// of it, the text says first that the server needs a restart, and then only what that restart doesn't settle.</summary>
     internal static string Describe(IReadOnlyList<(int Id, string Guid, string Label)> server, string? clientIds,
-        IReadOnlyDictionary<string, string>? serverPools, string? clientPools, IReadOnlyList<Waiting>? waiting = null)
+        IReadOnlyDictionary<string, string>? serverPools, string? clientPools, IReadOnlyList<Waiting>? waiting = null, bool missingMods = false)
     {
         var theirs = new Dictionary<string, int>(StringComparer.Ordinal);
         var parts = (clientIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -323,16 +337,15 @@ internal static unsafe class WorldTablesGate
                 notes.Add($"your game has the material pool {name}, and this server doesn't (another version of mod {ModOf(name)}, or a pool your game kept from an earlier version)");
         }
         var first = "";
-        if (comes.Count > 0)
+        var restart = missingMods && waiting is not null ? waiting : comes;
+        if (restart.Count > 0)
         {
             // still missing on the client once the server has restarted
             if (!cut) notes.AddRange((waiting ?? []).Where(w => w.Pool == null && !comes.Contains(w)).Select(w => $"you don't have {w.Label}"));
             // The server alone has to act only when everything could be compared: whole lists, and no pool (its content here isn't known before the restart).
             var compared = !cut && comes.All(w => w.Pool == null) && !(clientPools == null ? serverPools is { Count: > 0 } : clientPools.Split(',').Contains(CutPart));
-            var things = comes.Any(w => w.Pool == null) ? "new building or terrain materials" : "new building material choices";
-            first = $"This server has {things} from {ModNames(comes.Select(w => w.Mod))} that come in when it starts again. The server needs one more restart" +
-                (compared && notes.Count == 0 ? "; restarting your game doesn't help." : ".");
-            if (notes.Count == 0) return first;
+            first = RestartText(restart) + (!missingMods && compared && notes.Count == 0 ? "; restarting your game doesn't help." : ".");
+            if (notes.Count == 0 && comes.Count > 0) return first;
             first += " Apart from that: ";
         }
         var unnamed = cut ? "the lists differ (too long to name each material in the handshake)" : "the lists differ";

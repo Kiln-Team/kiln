@@ -600,8 +600,8 @@ corner and two edges in metres from the batch's origin, a colour each; `WorldFac
 Kiln's overlay at every frame until the batch is disposed, under Kiln's windows and `RenderDraw`'s drawings. Unlike
 `WorldDraw`'s shapes they can be tested against the game's scene depth (`WorldFaceOptions.Depth`: `Tested`,
 `TestedOrPlain`, `Plain`), so terrain, walls and characters in front hide them (or dim them: `OccludedAlpha`). The depth
-is read at the game's upscaler pass (sigdb feature `ui.world_faces.depth`): with anti-aliasing that does not upscale a
-frame has none. One GPU draw a batch, up to 131,072 faces a frame. Check `Render.FacesAvailable` (capability
+is read at the game's upscaler pass (sigdb feature `ui.world_faces.depth`), even when the game skips the dispatch.
+One GPU draw a batch, up to 131,072 faces a frame. Check `Render.FacesAvailable` (capability
 `ui.world_faces`) and `Render.FaceDepthAvailable` (`ui.world_faces.depth`). Where world faces are off, draw the shapes
 with `RenderDraw.FillPolygon` in a `RenderFrameEvent` instead (untested against the scene). Faces tested against the
 scene's depth follow GreeneyeDS' Town Portals (MIT). C: `kiln.render` v7 `faces_*`. The whole guide:
@@ -610,7 +610,7 @@ scene's depth follow GreeneyeDS' Town Portals (MIT). C: `kiln.render` v7 `faces_
 ### Rings on the scene (since 0.2.0-dev.33.27)
 `Render.CreateRings(rings, options)` draws circles that lie on what the game shows: a `WorldRing` (centre, radius, colour,
 line width in pixels, fill) marks where a ball around its centre meets the ground, slopes, walls and everything else inside
-it, characters and furniture too. It needs the scene depth, so one of the game's upscalers: check
+it, characters and furniture too. It needs the scene depth. Check
 `Render.RingsAvailable`, and `WorldRingBatch.CanDraw` for a stand-in while it cannot draw. A ring costs graphics time for
 every pixel its ball covers, so keep big ones few. C: `faces_*` with the flag `KILN_RENDER_FACES_RINGS`. The guide:
 [rings on the scene](services/world-faces.md#rings-on-the-scene-since-020-dev3327).

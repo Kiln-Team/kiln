@@ -96,6 +96,17 @@ public class WorldTablesGateTests
     private static readonly WorldTablesGate.Waiting New = new("05aa", null, "moss (mod pack)", "pack");
     private const string Restart = "This server has new building or terrain materials from pack that come in when it starts again. The server needs one more restart";
 
+    [Theory]
+    [InlineData("213=05aa")]
+    [InlineData("213=other")]
+    public void MissingModsAndAWaitingMaterialNeedBothActions(string ids)
+    {
+        var text = WorldTablesGate.Describe([], ids, null, null, [New], missingMods: true);
+        Assert.StartsWith(Restart + ".", text);
+        Assert.DoesNotContain("restarting your game doesn't help", text);
+        if (ids == "213=other") Assert.Contains("your game has material other", text);
+    }
+
     [Fact]
     public void SaysThatTheServerNeedsARestartWhenWhatWaitsExplainsIt()
     {

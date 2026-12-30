@@ -30,6 +30,7 @@
 #include "pool_store.h"
 #include "preview.h"
 #include "reflect.h"
+#include "shape_stock.h"
 #include "surfacecheck.h"
 #include "terrain.h"
 #include "../game_build_name.h"
@@ -603,7 +604,7 @@ void read_game_shapes(const Bytes& table, const Layouts& L) {
     std::map<uint32_t, size_t> entry_of;
     for (size_t i = 0; i < entries.size(); ++i) entry_of.emplace(entries[i].item_id, i);
     std::map<std::string, int> named;  // stable name -> how many of the game's items have it (a shared one takes a ~ suffix)
-    struct Item { std::string name; Guid guid, model; };
+    struct Item { std::string name; Guid guid, model, pool; };
     std::map<uint32_t, Item> items;
     const ItemLayout& I = g_item_layout;
     for (const KilnAssetKey& k : keys_of(kTypeItem)) {
@@ -617,6 +618,7 @@ void read_game_shapes(const Bytes& table, const Layouts& L) {
         std::memcpy(it.guid.b.data(), b + I.object_id, 16);
         const uint32_t id = item_id_of(it.guid);
         if (!entry_of.count(id)) continue;
+        if (uint64_t{L.item_pool_ref} + 16 <= n) std::memcpy(it.pool.b.data(), b + L.item_pool_ref, 16);
         if (g_item_models_ok && uint64_t{std::max(g_item_models.voxel_object, g_item_models.terrain_voxel_object)} + 16 <= n) {
             Guid voxel, terrain;
             std::memcpy(voxel.b.data(), b + g_item_models.voxel_object, 16);
@@ -632,6 +634,7 @@ void read_game_shapes(const Bytes& table, const Layouts& L) {
         g.debug_name = it->second.name;
         g.item = it->second.guid;
         g.model = it->second.model;
+        g.pool = it->second.pool;
         g.id = game_item_id(g.debug_name, g.item, named[stable_item_name(g.debug_name)] > 1);
         g.entry = std::move(e);
         g_game_shapes.push_back(std::move(g));
@@ -1074,7 +1077,8 @@ void merge_locked() {
 
     // The build menu's pools: 64 items each in a player's game, the game's own among them. A material whose item has no room left there is refused
     // by name before it takes an id; one a world has cells of is kept as an absent mod's is.
-    if (!pool_counts(pools.game, L, &g_pool_game, &why)) {
+    std::map<uint32_t, std::string> pool_names;
+    if (!pool_counts(pools.game, L, &g_pool_game, &why, g_client ? &pool_names : nullptr)) {
         go_off(why);
         return;
     }
@@ -1326,6 +1330,13 @@ void merge_locked() {
     g_changes = std::move(changes);
     g_hash = g_custom_pools.empty()?handshake_hash(g_placed,g_craft):handshake_hash(g_placed,g_craft,g_custom_pools,g_shapes_in);
     g_state.store(any ? KILN_WT_MERGED : KILN_WT_UNTOUCHED);
+    if (g_client) {
+        using namespace kiln::building_input;
+        const auto* input = static_cast<const ShapeStockApi*>(g_api->service({kShapeStock, sizeof kShapeStock - 1}, 1));
+        if (input && input->header.version == 1 && input->header.size >= sizeof(ShapeStockApi) && input->add)
+            publish_shape_stock(*input, pool_names, g_game_shapes, g_shapes_in);
+        else WT_W("worldtables: no matching client shape table, building input will leave materials alone");
+    }
     g_game_material_used[0]=uint32_t(128-free_ids.size()-deprecated.size());
     g_game_material_used[1]=uint32_t(127-g_terrain_room);
     g_budgets_ready=true;

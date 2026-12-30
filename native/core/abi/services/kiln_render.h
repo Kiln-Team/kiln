@@ -329,10 +329,9 @@ typedef struct KilnRenderShapeStatus {
  * World captures (KILN_RENDER_CAPTURE_WORLD, since 0.2.0-dev.33.3; no new table member, the row render.capture_world says
  * whether they work; an older kiln.render refuses the flag with KILN_ERR_INVALID_ARGUMENT): the picture comes from the
  * game's lit scene colour as the game hands it to its upscaler pass, before that pass, the game's post-processing and its
- * HUD (and never Kiln's overlay). Read at render size where the game's upscaler pass reads it (FSR 3, DLSS/DLAA or the
- * game's third upscaler kind: the same links on the pass and the render command executor as world faces' depth), copied
- * by a compute pass inside the game's own command buffer into Kiln's image. Anti-aliasing that does not upscale has no
- * such pass: a world capture is then refused (NO_WORLD_SOURCE), never replaced by a capture of the presented picture.
+ * HUD (and never Kiln's overlay). The renderer provides that input even when it skips upscaling. The same links as
+ * world faces' depth copy it at render size by a compute pass inside the game's command buffer into Kiln's image.
+ * Missing scene colour refuses a world capture (NO_WORLD_SOURCE). Kiln never substitutes the presented picture.
  * The texture's pixels are then always 8-bit sRGB RGBA (format VK_FORMAT_R8G8B8A8_UNORM holding sRGB-encoded values,
  * whatever the swapchain): the scene's linear colour clipped at 1 and encoded, without the game's tone mapping or colour
  * grading. A world capture is published at the first overlay frame of a present after the game frame that copied it
@@ -368,8 +367,8 @@ enum {
     KILN_RENDER_TEXTURE_PICTURE_CHANGED = 13,/* WAITING: the swapchain's format or colour space changed since the capture */
     KILN_RENDER_TEXTURE_IMAGE_LIMIT = 14,    /* FAILED: kiln.ui's 960 overlay images exist */
     KILN_RENDER_TEXTURE_NO_WORLD_SOURCE = 15,/* refusal (WORLD): no picture of the world before the HUD here: the sigdb feature
-                                                render.capture_world is off, the tap is off, or the game's anti-aliasing has no
-                                                upscaler pass (detail says which). Since 0.2.0-dev.33.3 */
+                                                render.capture_world is off, the tap is off, or the game has no readable
+                                                scene colour (detail says which). Since 0.2.0-dev.33.3 */
     KILN_RENDER_TEXTURE_PHOTO_BUSY = 16,    /* 1.0: a photo holds this texture */
 };
 /* KilnRenderCapture.flags */
@@ -469,14 +468,14 @@ typedef struct KilnRenderTextureReads {
  * parallelogram with its own colour and alpha, drawn translucent by Kiln's overlay at every overlay frame while the batch
  * lives. Unlike the drawing calls above, the faces can be tested against the game's scene depth: a face behind terrain, a
  * wall or a character is hidden (or dimmed: occluded_alpha), one in front is drawn over the picture.
- * Depth: the game's scene depth is read where its upscaler pass reads it (FSR 3, DLSS/DLAA or the game's third upscaler
- * kind: sigdb feature ui.world_faces.depth, docs/kiln/render.md "World faces"). The first batch that asks for depth
+ * Depth: the renderer supplies the scene depth to the upscaler pass even when it skips upscaling
+ * (sigdb feature ui.world_faces.depth, docs/kiln/render.md "World faces"). The first batch that asks for depth
  * installs, on demand, Kiln's links on that pass (PassRecord and the render command executor): after the game's pass,
  * kiln.render declares the depth texture with the use the game's FSR 3 branch gives it, flushes the barriers and writes a
  * command of its own into the pass's command stream; when the game executes it, the depth is copied into a Kiln image.
- * Nothing is installed for a player whose mods never ask. With anti-aliasing that does not upscale (no upscaler pass), on
- * a build whose feature is off, or before the first frame there is no depth: depth_mode decides (TESTED: not drawn;
- * TESTED_OR_PLAIN: drawn untested; PLAIN: never tested). faces_status says whether this frame had depth and why not.
+ * Nothing is installed for a player whose mods never ask. When scene depth is unavailable (feature off, missing input
+ * or before the first copy), depth_mode decides (TESTED: not drawn; TESTED_OR_PLAIN: drawn untested; PLAIN: never
+ * tested). faces_status says whether this frame had depth and why not.
  * Drawing: in Kiln's overlay render pass, before ImGui's draw lists (under every kiln.render drawing and Kiln window),
  * colours as the overlay writes them (like the drawing calls' colours), alpha blended, no depth written: faces of
  * one batch are drawn in their order, batches in the frame plan's order (below).
@@ -648,6 +647,7 @@ typedef struct KilnRenderGpuFrames {
 enum {
     KILN_RENDER_SURFACE_HIDDEN = 1u, /* kept but not drawn */
     KILN_RENDER_SURFACE_LIGHT = 2u,  /* KilnRenderLitSurface, since 1.0 */
+    KILN_RENDER_SURFACE_OVER_MENUS = 4u, /* also draw while a game menu covers the world */
 };
 /* KilnRenderSurfaceInfo.state */
 enum {
@@ -676,11 +676,12 @@ enum {
     KILN_RENDER_SURFACE_SHOWN_NO_CAMERA = 6,  /* no camera this frame (feature render.camera, a menu) */
     KILN_RENDER_SURFACE_SHOWN_ENDED = 7,      /* not live */
     KILN_RENDER_SURFACE_SHOWN_GPU = 8,        /* the surfaces' pipeline could not be made on this device */
+    KILN_RENDER_SURFACE_SHOWN_GAME_MENU = 9,  /* a game menu covers the world (without OVER_MENUS) */
 };
 
 typedef struct KilnRenderSurface {
     uint32_t size;          /* sizeof(KilnRenderSurface) */
-    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN, KILN_RENDER_SURFACE_LIGHT */
+    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_LIGHT | KILN_RENDER_SURFACE_OVER_MENUS */
     double center[3];       /* world metres (finite, within 1e9 m) */
     float right[3];         /* the texture's +x direction in the world (normalized by Kiln; not 0, not parallel to up) */
     float up[3];            /* the texture's -y direction (its top) in the world (normalized by Kiln) */

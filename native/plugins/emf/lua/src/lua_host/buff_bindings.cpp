@@ -109,7 +109,7 @@ void buff_done_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
     auto* slot = static_cast<BuffSlot*>(user);
     Script* s = slot->host->find(slot->id);
     if (s && e) {
-        std::lock_guard<std::recursive_mutex> l(s->m);
+        std::lock_guard<ScriptMutex> l(s->m);
         const bool same_state = s->L && slot->load == s->loads;
         if (same_state && !s->paused) {
             lua_rawgeti(s->L, LUA_REGISTRYINDEX, slot->ref);
@@ -118,16 +118,13 @@ void buff_done_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
             call_lua(*s, 2);
             ++s->generation;
         }
-        if (same_state) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
+        if (same_state && s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
     delete slot;
 }
 
 void buff_done(EmfWorld* w, const EmfBuffEvent* e, void* user) {
-    try {
-        buff_done_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { buff_done_body(w, e, user); });
 }
 
 void buff_event_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
@@ -136,7 +133,7 @@ void buff_event_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
     for (auto& sp : h->scripts) {
         Script& s = *sp;
         if (!s.buff_cb_count.load(std::memory_order_acquire)) continue;  // never wait for a script that does not listen
-        std::lock_guard<std::recursive_mutex> l(s.m);
+        std::lock_guard<ScriptMutex> l(s.m);
         if (!s.L || s.paused || s.buff_cbs.empty()) continue;
         const std::vector<int> refs = s.buff_cbs;
         for (int ref : refs) {
@@ -150,10 +147,7 @@ void buff_event_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
 }
 
 void buff_event(EmfWorld* w, const EmfBuffEvent* e, void* user) {
-    try {
-        buff_event_body(w, e, user);
-    } catch (...) {
-    }
+    run_callback([&] { buff_event_body(w, e, user); });
 }
 
 int slot_arg(lua_State* L, int index, const char* fn) {

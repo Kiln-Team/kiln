@@ -144,6 +144,11 @@ pub fn ahead_of(game_id: &str) -> Arc<Ahead> {
     with_worker(game_id, |w| w.ahead.clone())
 }
 
+/// Any background cook round is running right now (crate::webproc on Windows).
+pub fn any_running() -> bool {
+    WORKERS.lock().unwrap_or_else(|e| e.into_inner()).values().any(|w| w.ahead.running())
+}
+
 /// The launcher ends: the running tools are stopped, their mods put back; nothing half done counts.
 pub fn shutdown() {
     CLOSING.store(true, Ordering::SeqCst);

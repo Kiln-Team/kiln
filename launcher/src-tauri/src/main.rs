@@ -130,6 +130,9 @@ fn main() {
         attach_parent_console();
         std::process::exit(kiln_launcher_lib::selftest());
     }
+    // A WebView2 crash or GPU-fallback recovery waits for the previous launcher to finish before touching its locks or inboxes.
+    #[cfg(windows)]
+    kiln_launcher_lib::webproc::prepare();
     // One launcher per data folder: a launcher that runs comes forward, with this start's link or file, and this process
     // ends (instance.rs)
     let carries = nxm.is_some() || link.is_some() || file.is_some();
@@ -150,7 +153,7 @@ fn main() {
     // Error 71 (Protocol error)" on GNOME + NVIDIA, which made large windows lag), with its start guard and the
     // watchdog's step without it before software mode; `--dmabuf` / `--no-dmabuf`, `KILN_LAUNCHER_DMABUF`, and the
     // user's own WEBKIT_DISABLE_DMABUF_RENDERER, which always wins (render.rs).
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     kiln_launcher_lib::render::prepare(&args);
     // WebKit's sandbox (`--no-webkit-sandbox` / `--webkit-sandbox`, KILN_LAUNCHER_WEBKIT_SANDBOX, the marker; its
     // variable before GTK and WebKit start), the probe of bwrap and, when WebKit would run a sandbox that cannot start,

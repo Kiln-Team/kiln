@@ -139,7 +139,9 @@ const libGroup = (page: Page) => libPane(page).getByRole("radiogroup", { name: "
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const libChip = (page: Page, name: string) => libGroup(page).getByRole("radio", { name: new RegExp(`^${esc(name)} \\d+$`) });
 const libCount = async (page: Page, name: string) => Number((await libChip(page, name).innerText()).replace(/^.*?(\d+)$/s, "$1"));
-const libItems = (page: Page) => libPane(page).getByRole("list", { name: "Library mods" }).getByRole("listitem");
+// The separate list of mods left out of server sync has no row states.
+const libList = (page: Page) => libPane(page).getByRole("list", { name: "Library mods" });
+const libItems = (page: Page) => libList(page).getByRole("listitem");
 const libRow = (page: Page, id: string) => libPane(page).locator(`li[data-entry="${id}"]`);
 
 test("the server page's Library pane: Server + Both keeps what a dedicated server loads, Client what players only need", async ({ page }) => {
@@ -162,7 +164,7 @@ test("the server page's Library pane: Server + Both keeps what a dedicated serve
   for (const id of ["big-stacks", "new-items", "chestsort", "better-chests"]) await expect(libRow(page, id), id).toBeVisible();
   // the ones a server never needs are gone
   await expect(libRow(page, "more-hotbars")).toHaveCount(0);
-  await expect(libPane(page).locator('li[data-state="notNeeded"]')).toHaveCount(0);
+  await expect(libList(page).locator('li[data-state="notNeeded"]')).toHaveCount(0);
   await expect(libPane(page)).toContainText(`${await libCount(page, "Server + Both")} of ${total}`);
 
   await libChip(page, "Server").click();
@@ -170,9 +172,10 @@ test("the server page's Library pane: Server + Both keeps what a dedicated serve
   await expect(libRow(page, "new-items")).toHaveCount(0);
 
   await libChip(page, "Client").click();
+  await expect(libItems(page)).toHaveCount(await libCount(page, "Client"));
   await expect(libRow(page, "more-hotbars")).toBeVisible();
   await expect(libRow(page, "big-stacks")).toHaveCount(0);
-  await expect(libPane(page).locator('li:not([data-state="notNeeded"])')).toHaveCount(0);
+  await expect(libList(page).locator('li:not([data-state="notNeeded"])')).toHaveCount(0);
 
   // with the search: the chips count what it leaves
   await libChip(page, "Server + Both").click();

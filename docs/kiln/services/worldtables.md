@@ -178,7 +178,9 @@ A material defined while the server runs waits for its next start (above), and u
 then says who has to act: `This server has new building or terrain materials from Brick Pack that come in when it starts again. The server needs one more restart;
 restarting your game doesn't help.` (material pools that wait: `new building material choices`.) The server compares what waits, by GUID and a pool by its name, with the client's lists, so a client of any version reads it.
 Ids that differ only because the new materials move them aren't named. What the restart doesn't settle follows after `Apart from that:` in the text above, and
-then, or with a list cut by the limit, or for a pool, `restarting your game doesn't help` is left out. When nothing the client has is waiting, the text is the one above.
+then, or with a list cut by the limit, or for a pool, `restarting your game doesn't help` is left out. Since 0.2.0-dev.33.44,
+a refusal for missing mods also warns about materials waiting for the server's next start, even if the current lists
+match. This warning alone never refuses a join.
 A dedicated server's log says it once, and again when the number changes: `restart needed: 3 new materials (from Brick Pack) wait for the server's next start;
 until then nobody with these mods can join` (without the last part with `modSync: off`). Materials that a native mod gives to `define_json` itself aren't counted in either.
 

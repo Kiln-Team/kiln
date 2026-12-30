@@ -5490,7 +5490,9 @@
       "forceUnused": "Sans effet sans NVIDIA, lors d'un affichage sans le GPU ou sans le moteur DMA-BUF de WebKit.",
       "forceYours": "C'est votre variable WEBKIT_FORCE_DMABUF_RENDERER ou WEBKIT_DMABUF_RENDERER_FORCE_SHM qui décide.",
       "forceNextOn": "Le prochain démarrage passera outre le blocage NVIDIA du WebKit d'Ubuntu",
-      "forceNextOff": "Le prochain démarrage ne touchera pas au blocage NVIDIA du WebKit d'Ubuntu"
+      "forceNextOff": "Le prochain démarrage ne touchera pas au blocage NVIDIA du WebKit d'Ubuntu",
+      "noGpuWebviewEnv": "WebView2 affiche la fenêtre sans le GPU. L’option --disable-gpu de WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS est prioritaire sur ce réglage.",
+      "windowsAutomatic": "Kiln a activé cette option quand la fenêtre est restée noire. Kiln réessaiera d’utiliser le GPU après une mise à jour de WebView2 ou du pilote graphique."
     },
     "dev": {
       "mock": "Développeur : données factices de secours",
@@ -5996,7 +5998,8 @@
       "kilnjson": "Le fichier de Kiln",
       "developer": "Développeur",
       "tabs": "Onglets",
-      "computer": "Sur cet ordinateur"
+      "computer": "Sur cet ordinateur",
+      "drawingHintWindows": "Comment WebView2 affiche cette fenêtre sous Windows. Un changement s'applique au prochain démarrage."
     },
     "tray": {
       "keep": "Rester dans la zone de notification à la fermeture",

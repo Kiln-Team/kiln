@@ -153,7 +153,11 @@ char g_detail[160] = "not registered";
 // Iterator slots (from kiln.world) and the verified accessors of the current server world.
 int g_sing[4] = {-1, -1, -1, -1}, g_acc[A_COUNT], g_ev[2] = {-1, -1};
 bool g_slots = false;
-uint8_t* g_tx = nullptr;  // one InventoryTx: the program is serial (other-write)
+// The game runs this program for several players at once on its workers. other_write only keeps other programs from
+// running beside it. So one player's requests at a time: they share g_tx and the singletons. Taken before g_mu, never
+// while g_mu is held.
+std::mutex g_tx_mu;
+uint8_t* g_tx = nullptr;  // one InventoryTx, under g_tx_mu
 uint32_t g_hash_input = 0;
 int g_actor_slot = -1;           // the program's read slot of the player's Actor (the death check)
 int64_t g_dead_offset = -1;      // Actor.currentState (u64 StateMask), from kiln.types
@@ -882,6 +886,8 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity player, void*)
         g_pending_n.store(static_cast<uint32_t>(g_pending.size()), std::memory_order_release);
     }
     if (n == 0 && !have_set) return;
+    // held to the end: the state check, the transactions, and what a fault leaves to abandon (kiln#522)
+    const std::lock_guard serial(g_tx_mu);
     std::sort(batch, batch + n, [](const Request& x, const Request& y) { return x.ticket < y.ticket; });
     const uint64_t step = current_step();
     unsigned long code = 0;

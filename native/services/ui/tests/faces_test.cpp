@@ -525,7 +525,7 @@ static void rings() {
     };
     CHECK(says(true, "", "sigdb feature"));
     ds.feature = true;
-    CHECK(says(true, "the game's anti-aliasing does not upscale", "does not upscale") && says(true, "", "last two frames") && says(false, "x", "Vulkan objects"));
+    CHECK(says(true, "the depth texture could not be read", "could not be read") && says(true, "", "last two frames") && says(false, "x", "Vulkan objects"));
     ds.faulted = true;
     CHECK(says(true, "x", "the depth tap stopped"));
     std::snprintf(ds.why, sizeof ds.why, "a fault in the game's DeclareUse");
@@ -608,7 +608,7 @@ static void depth_tap() {
     CHECK(!kfaces::read_tap(l, cmd, &t));
     CHECK(kfaces::kTapType != 0xF0);  // never the upscaler swap's command (its executor link takes every valid 0xF0)
 
-    // the upscaler state: 0 = no upscaler pass (anti-aliasing without upscaling): no depth this frame
+    // Zero skips the game's dispatch. The renderer can still supply depth.
     CHECK(!kfaces::upscaler_on(0) && kfaces::upscaler_on(1) && kfaces::upscaler_on(3));
     // the planes from the inputs, either order; a frame whose planes or render size are odd is skipped; jitter validated
     kfaces::DepthFrame df;
@@ -624,7 +624,10 @@ static void depth_tap() {
     CHECK(!kfaces::depth_frame(3000, 960, 0.01f, 10000.0f, 2560, 1440, 100, &df));  // larger than the texture
     CHECK(!kfaces::depth_frame(1707, 960, 0.0f, 10000.0f, 2560, 1440, 100, &df));
     CHECK(!kfaces::depth_frame(1707, 960, 5.0f, 5.0f, 2560, 1440, 100, &df));
-    CHECK(!kfaces::depth_frame(1707, 960, 0.01f, 10000.0f, 2560, 1440, 126, &df));  // D32 (the first frame): skipped
+    CHECK(!kfaces::depth_frame(1707, 960, 0.01f, 10000.0f, 2560, 1440, VK_FORMAT_D32_SFLOAT, &df));  // upscaler setup
+    CHECK(kfaces::depth_frame(1707, 960, 10000.0f, 0.01f, 2560, 1440, VK_FORMAT_D32_SFLOAT, &df, 0.25f, 0.0f, false) &&
+          df.near_plane == 0.01f && df.far_plane == 10000.0f && df.jitter_x == 0.25f);
+    CHECK(!kfaces::depth_frame(1707, 960, 0.01f, 10000.0f, 1280, 720, VK_FORMAT_D32_SFLOAT, &df, 0.0f, 0.0f, false));
 }
 
 static void capability_rows() {

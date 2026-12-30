@@ -201,6 +201,9 @@ std::atomic<int> g_state{KILN_ITEMS_PROGRAM_NONE};
 bool g_slots = false;
 int g_s_equipment = -1, g_s_sing[6] = {-1, -1, -1, -1, -1, -1}, g_s_tpl = -1, g_s_other[9] = {}, g_s_ev[3] = {-1, -1, -1};
 int g_s_transform = -1, g_s_bases = -1;  // CurrentTransform (read), PlayerBasesSystemServer (a singleton read)
+// Several players' updates run at once on the game's workers (as in equip.cpp): one at a time uses g_tx, g_input,
+// g_consumed, the slots and the singletons. Taken before g_mu, never while g_mu is held.
+std::mutex g_tx_mu;
 uint8_t* g_tx = nullptr;
 int g_v_sing[4] = {}, g_v_acc[A_COUNT] = {}, g_v_ev[2] = {};  // resolve_slots: the slots in verify_access' order
 alignas(16) uint8_t g_input[kInputBytes];
@@ -1653,6 +1656,7 @@ void KILN_CALL each(KilnProgramCtx* ctx, uint64_t* it, KilnEntity player, void*)
         g_forge_probe_n.store(0, std::memory_order_release);
     }
     if (!n && !pn) return;
+    const std::lock_guard serial(g_tx_mu);  // held to the end, a fault's abandon too (kiln#522)
     Access acc{};
     bool ok = false;
     char why[160] = "";

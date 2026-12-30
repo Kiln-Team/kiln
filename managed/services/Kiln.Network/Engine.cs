@@ -880,7 +880,8 @@ internal static partial class NetEngine
         }
         var reason = refuse ? RefusalReason(refusedFor, bootDiffers, registryDifference) : "";
         // Different material ids show the wrong walls whatever the mod lists say. modSync off is the operator's own call.
-        if (_config.ModSync != ModSyncPolicy.Off && WorldTablesGate.Difference(hello.Properties, hello.LeftOut) is { } tables)
+        if (_config.ModSync != ModSyncPolicy.Off && WorldTablesGate.Difference(hello.Properties, hello.LeftOut,
+            missingMods: refuse && NetRefusal.NamedMods(refusedFor).Count > 0) is { } tables)
         {
             reason = refuse ? reason + " " + tables : tables;
             refuse = true;

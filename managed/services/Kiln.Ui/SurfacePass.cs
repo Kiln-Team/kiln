@@ -52,6 +52,11 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     /// picture never gets brighter than it was made. Used only while <see cref="LightFrom"/> is set. Since 1.0.</summary>
     public float LightGain { get; init; } = 1f;
 
+    /// <summary>Also draw while one of the game's menus covers the world (map, inventory, crafting, pause, settings, ...),
+    /// matching <see cref="RenderFrameEvent.WorldOverMenus"/>. Default false: surfaces hide over the game's menus and stay
+    /// visible when the game's "Hide HUD" toggle is on. Since 0.2.0-dev.33.44.</summary>
+    public bool OverMenus { get; init; }
+
     private static string NameOf(string? name) => string.IsNullOrWhiteSpace(name) ? "Surface pass" : name;
 
     internal void Validate(string param)

@@ -65,9 +65,11 @@ pub mod tray;
 /// (1.0) Which of Kiln's own names the loaded mods use: made and sent after a game this launcher started.
 pub mod usage_counts;
 pub mod watch;
-/// The page's web process ending (Linux: reload once, then a native fallback screen) and a close that never waits for a
-/// dead page (0.2.0-dev.31.13).
+/// The page's web process ending (Linux WebKitGTK and Windows WebView2: recover once, then a native fallback) and a
+/// close that never waits for a dead or silent page (0.2.0-dev.31.13; Windows added later).
 pub mod webproc;
+/// Windows WebView2 frame-stall detection, one-shot controller nudge, and guarded `--disable-gpu` fallback.
+pub mod winframes;
 /// Remembers the desktop window size, position, and maximized state across restarts (`<data>/state/window.json`).
 pub mod window;
 /// (0.2.0-dev.32.35) "Let AI assistants manage Kiln": the launcher's MCP server on 127.0.0.1 and `--mcp`'s stdio bridge.
@@ -125,6 +127,9 @@ pub fn run(program: &'static program::Program) {
             window::create_main_window(app)?;
             // the window exists: the render watchdog's clock starts, software mode reaches the webview (render.rs)
             render::window_created(app.handle());
+            // Windows: watch WebView2's ProcessFailed and log its runtime version (Linux hooks inside render::window_created)
+            #[cfg(windows)]
+            webproc::watch_window(app.handle());
             // the data folder first (commands/data_folder.rs): found once, its lock, an unfinished move. The start-up
             // steps that use the folder (`after_folder`) run now; or, while an unfinished move's partial copy is removed,
             // when that task ends; or not at all (a broken pointer, another launcher's move: the window shows only the
@@ -455,6 +460,7 @@ pub fn run(program: &'static program::Program) {
             commands::app::app_render_x11_set,
             commands::app::app_render_force_set,
             commands::app::app_render_report,
+            commands::app::app_render_stall,
             commands::updates::updates_check,
             commands::updates::updates_crucible_install,
             commands::app::app_desktop_set,
@@ -753,9 +759,13 @@ fn gated(
     handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
-        // the close path's commands always get through: closing never waits for the folder (webproc.rs)
+        // the close path's commands and the Windows frame-stall probe always get through: closing and frame recovery
+        // never wait for the folder (webproc.rs, winframes.rs; winframes never writes a held folder)
         let cmd = invoke.message.command();
-        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd)).then(|| folder::current().command_refusal(cmd)).flatten() {
+        if let Some(e) = (!webproc::CLOSE_COMMANDS.contains(&cmd) && cmd != "app_render_stall")
+            .then(|| folder::current().command_refusal(cmd))
+            .flatten()
+        {
             invoke.resolver.reject(e);
             return true;
         }

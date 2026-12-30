@@ -5606,7 +5606,9 @@
       "forceUnused": "No se usa sin NVIDIA, al dibujar sin la GPU o sin el renderizador DMA-BUF de WebKit.",
       "forceYours": "Decide tu propia variable WEBKIT_FORCE_DMABUF_RENDERER o WEBKIT_DMABUF_RENDERER_FORCE_SHM.",
       "forceNextOn": "El siguiente inicio se salta el bloqueo de NVIDIA del WebKit de Ubuntu",
-      "forceNextOff": "El siguiente inicio deja en paz el bloqueo de NVIDIA del WebKit de Ubuntu"
+      "forceNextOff": "El siguiente inicio deja en paz el bloqueo de NVIDIA del WebKit de Ubuntu",
+      "noGpuWebviewEnv": "WebView2 dibuja sin la GPU. La opción --disable-gpu de WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS tiene prioridad sobre este ajuste.",
+      "windowsAutomatic": "Kiln activó esta opción cuando la ventana se quedó en negro. Volverá a probar la GPU cuando se actualice WebView2 o el controlador gráfico."
     },
     "dev": {
       "mock": "Desarrollo: datos de ejemplo de respaldo",
@@ -6112,7 +6114,8 @@
       "kilnjson": "El archivo de Kiln",
       "developer": "Desarrollo",
       "tabs": "Pestañas",
-      "computer": "En este equipo"
+      "computer": "En este equipo",
+      "drawingHintWindows": "Cómo dibuja WebView2 esta ventana en Windows. El cambio se aplica en el siguiente inicio."
     },
     "tray": {
       "keep": "Seguir en la bandeja al cerrar",

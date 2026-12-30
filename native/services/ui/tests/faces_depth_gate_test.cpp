@@ -11,7 +11,7 @@
 //  - Two threads changing the link at once (N1).
 //  - World captures (0.2.0-dev.33.x): the colour is declared with its own kind and use and copied at Kiln's command,
 //    after the game's commands before the upscaler pass and before those after it (the HUD's); depth and colour share
-//    one command; a frame without an upscaler pass or with a colour the copy does not read refuses the capture; the
+//    one command, including when upscaling is off. Missing or unsupported inputs fail independently. Also the
 //    feature's layout check; a fault in the copy stops the tap and turns world captures off.
 //  - Second views (1.0): a pass nobody checked does nothing at all; a checked one feeds only its own textures, with or
 //    without an upscaler, before or after the player's own pass, and never a face or an ordinary capture.
@@ -638,13 +638,66 @@ void world_cases() {
     check(kiln_cmds(w3) == 1 && g_copies.size() == 1 && g_world.size() == 1, "surfaces want depth: the depth copy runs, no world copy");
     kui::faces_depth::surfaces_wanted(false);
 
-    // W4. No upscaler pass: the waiting world capture is refused (no fallback), no command.
+    // W4. The caller still supplies the world inputs when PassRecord itself returns immediately.
+    g_game.state[0] = 0;
     g_want_world = true;
     g_no_source.clear();
-    g_game.state[0] = 0;
+    g_world.clear();
+    g_copies.clear();
+    g_game.declared.clear();
+    g_game.declared_use.clear();
+    g_game.game_ran.clear();
+    const auto flushes = g_game.flushes;
+    kui::faces_depth::surfaces_wanted(true);
+    g_game.tex[0x21] = VK_FORMAT_D32_SFLOAT;
+    put<float>(g_game.input, 0, -0.25f);
+    put<float>(g_game.input, 4, 0.375f);
+    g_game.input[8] = 1;
     Chunk* w4 = record_frame();
-    check(kiln_cmds(w4) == 0 && g_no_source.size() == 1, "no upscaler pass: the world capture is refused, no command");
+    check(kiln_cmds(w4) == 1 && g_game.flushes == flushes + 1 && g_game.declared.size() == 2 &&
+              g_game.declared[0].first == 0xA0 && g_game.declared[0].second == 7 && g_game.declared_use[0] == 0x8490 &&
+              g_game.declared[1].first == 0xC0 && g_game.declared[1].second == 7 && g_game.declared_use[1] == 0x8490,
+          "TAA: declare scene depth and colour, flush once and write one command");
+    execute(w4);
+    check(g_no_source.empty() && g_world.size() == 1 && g_world[0].ran_before == 1 && ran(0x06) == 1 &&
+              reinterpret_cast<uintptr_t>(g_world[0].src.view) == 0xC010 && g_world[0].src.render_w == 1280 &&
+              g_world[0].src.render_h == 720, "TAA: capture the lit scene before the HUD");
+    check(g_copies.size() == 1 && g_last_frame.render_w == 1280 && g_last_frame.render_h == 720 &&
+              g_last_frame.near_plane == 0.1f && g_last_frame.far_plane == 1000.0f &&
+              g_last_frame.jitter_x == -0.25f && g_last_frame.jitter_y == 0.375f,
+          "TAA: copy the D32 render rectangle with its planes and jitter for a surface");
+    kui::faces_depth::surfaces_wanted(false);
+    kui::faces_depth::wanted(true);
+    g_game.input[8] = 0;
+    g_game.tex[0x21] = VK_FORMAT_R32_SFLOAT;
+    g_want_world = false;
+    g_copies.clear();
+    execute(record_frame());
+    check(g_copies.size() == 1 && g_last_frame.jitter_x == 0 && g_last_frame.jitter_y == 0,
+          "AA off: a ring gets R32 scene depth without stale jitter");
+
+    g_want_world = true;
+    g_world.clear();
+    g_copies.clear();
+    g_game.tex[0x21] = VK_FORMAT_R8_UNORM;
+    execute(record_frame());
+    check(g_copies.empty() && g_world.size() == 1 && g_no_source.empty(), "unknown depth does not lose a valid world capture");
+    const auto depth_owner = get<uint64_t>(g_game.input, 0x20);
+    const auto color_owner = get<uint64_t>(g_game.input, 0x10);
+    put<uint64_t>(g_game.input, 0x20, 0);
+    put<uint64_t>(g_game.input, 0x10, 0);
+    g_game.tex[0x21] = VK_FORMAT_D32_SFLOAT;
+    g_no_source.clear();
+    g_game.declared.clear();
+    check(kiln_cmds(record_frame()) == 0 && g_game.declared.empty() && g_no_source.size() == 1,
+          "no scene handles: refuse the capture and leave the frame alone");
+    put<uint64_t>(g_game.input, 0x20, depth_owner);
+    put<uint64_t>(g_game.input, 0x10, color_owner);
     g_game.state[0] = 1;
+    g_want_world = false;
+    check(kiln_cmds(record_frame()) == 0, "upscaler setup: still skip the first D32 frame");
+    g_game.tex[0x21] = VK_FORMAT_R32_SFLOAT;
+    g_want_world = true;
 
     // W5. A colour in a format the copy does not read: refused; the depth part of the same frame still runs.
     g_game.color[0x21] = static_cast<uint8_t>(VK_FORMAT_R8G8B8A8_UNORM);
@@ -858,16 +911,16 @@ void run() {
     execute(f6);
     check(exec_subs() == 1 && g_copies.size() == 1, "the next command after it is taken");
 
-    // 6. The gate closed with the link still in (depth wanted, but no upscaler pass for longer than the window): a stale
+    // 6. The gate closed with the link still in (depth wanted, but no valid depth for longer than the window): a stale
     //    Kiln command is left to the game (its executor ignores the type), its type is not even read by Kiln's link.
-    g_game.state[0] = 0;  // the game's anti-aliasing does not upscale
+    g_game.tex[0x21] = VK_FORMAT_UNDEFINED;
     for (uint64_t i = 0; i <= kui::CmdWindow::kWindow; ++i) record_frame();
-    check(exec_subs() == 1 && !g_window.open(), "wanted but no upscaler pass: the link stays, the gate closes");
+    check(exec_subs() == 1 && !g_window.open(), "wanted but no valid depth: the link stays, the gate closes");
     g_copies.clear();
     g_game.game_ran.clear();
     execute(f6);  // replay an old frame's depth command
     check(g_copies.empty() && ran(kfaces::kTapType) == 1, "a closed gate passes every command to the game");
-    g_game.state[0] = 1;
+    g_game.tex[0x21] = VK_FORMAT_R32_SFLOAT;
 
     // 7. A retiring owner (kiln-core marked it, its links not yet removed): no command, no fault, no ERROR in the log.
     kui::faces_depth::wanted(false);
