@@ -31,7 +31,8 @@ var tool = Blocks.Define("stone-tool", new BuildingToolBlock {
 });
 ```
 
-A pool contains **1–64 distinct items and distinct terrain cells** (1–127). `VoxelsPerItem` is 1–1,000,000;
+A tool pool can name **1–127 distinct items**, each placing a different non-air terrain cell (1–127).
+The stock snapshot still exposes up to 64 entries. `VoxelsPerItem` is 1–1,000,000 and
 placement pays the ceiling of actual added volume divided by that rate. It is not inferred from the material's mining
 drop. Native compilation checks that each item actually places its declared terrain cell **and belongs to the
 qualified vanilla `TerrainMaterials` pool**. A non-member is a compiler error, not a fallback to a broader pool.

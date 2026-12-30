@@ -4267,6 +4267,25 @@ inline constexpr KilnSigArg kParams_Ui_OptionArrayResize[] = {
     {{"canFail", 7}, KILN_SIG_U8, 1u},
 };
 
+inline constexpr KilnSigArg kParams_Build_MaterialPoolLookup[] = {
+    {{"out", 3}, KILN_SIG_PTR, 8u},
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+    {{"item", 4}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Build_MaterialPoolCacheFill[] = {
+    {{"cache", 5}, KILN_SIG_PTR, 8u},
+    {{"a1", 2}, KILN_SIG_PTR, 8u},
+    {{"a2", 2}, KILN_SIG_PTR, 8u},
+    {{"a3", 2}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_AmmoCycle[] = {
+    {{"out", 3}, KILN_SIG_PTR, 8u},
+    {{"group", 5}, KILN_SIG_PTR, 8u},
+    {{"delta", 5}, KILN_SIG_S8, 1u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 2u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -4454,7 +4473,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"world.currentEntityId", "Dye Program Entity", "world/CurrentEntityId", "", 0x003600a8u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"dyes.clientPaletteGrid", "Client Dye Palette Grid Draw", "dyes/client.PaletteGrid", "crafting.dye_ui", 0x003600a9u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Dyes_ClientPaletteGrid, 2u},
     {"dyes.clientPaletteBuild", "Client Dye Palette List Build", "dyes/client.PaletteBuild", "crafting.dye_ui", 0x003600aau, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
-    {"build.clientMaterialRowAdd", "Client Build Material Row Add", "build/client.MaterialRowAdd", "crafting.build_ui", 0x003600abu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"build.clientMaterialRowAdd", "Client Build Material Row Add", "build/client.MaterialRowAdd", "crafting.build_ui", 0x003600abu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL, 5u, 1u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"respec.freeSkills", "Free Skills Setting", "respec/FreeSkills", "", 0x003600acu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 0u, 0u, KILN_SIG_BOOL, 1u, false, nullptr, 0u},
     {"content.recipeFind", "Recipe Registry Find", "content/RecipeFind", "", 0x003600adu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_ANY, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
     {"gameplay.programTime", "ECS Program Time", "gameplay/ProgramTime", "", 0x003600aeu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
@@ -4978,6 +4997,9 @@ inline constexpr FuncDesc kFunctions[] = {
     {"characters.gradientTexAcquire", "Color Gradient Texture Acquire", "body/GradientTexAcquire", "body.gradient_room", 0x0036054au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
     {"characters.gradientTexRelease", "Color Gradient Texture Release", "body/GradientTexRelease", "body.gradient_room", 0x0036054bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.optionArrayResize", "Customization Option Array Resize", "ui/OptionArrayResize", "ui.creator_options", 0x0036054cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"build.materialPoolLookup", "Building Material Pool Lookup", "build/MaterialPoolLookup", "worldtables.material_pool_room", 0x0036054du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
+    {"build.materialPoolCacheFill", "Building Material Pool Cache Fill", "build/MaterialPoolCacheFill", "worldtables.material_pool_room", 0x0036054eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OBSERVE, 4u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.ammoCycle", "Ui: Ammo / Material Selector Cycle", "ui/AmmoCycle", "ui.ammo.list", 0x0036054fu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_BEFORE | KILN_GF_MODE_CANCEL, 3u, 0u, KILN_SIG_PTR, 8u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -5693,6 +5715,9 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Characters_GradientTexAcquire, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Characters_GradientTexRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 3u, kParams_Ui_OptionArrayResize, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Build_MaterialPoolLookup, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Build_MaterialPoolCacheFill, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_AmmoCycle, KILN_SIG_PTR, 8u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

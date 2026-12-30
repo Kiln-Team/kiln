@@ -6303,7 +6303,10 @@ void build_rows_add_impl(void* p) {
     bool has_row = false;
     for (uint64_t i = 0; i < n && !has_row; ++i) has_row = rd<uint32_t>(rows, i * kRowStride) == item;
     // the game's add appends with its grow callback when the rows are full, and stops the game without one
-    if (!has_row && n + 1 > capacity && !rd<void*>(group, 0x18)) return;
+    // (SelectorGroup's constructor sets grow at +0x18 while leaving the allocator word at +0x20 null, which traps inside resize).
+    // kiln-game-value: sigdb build/pool.selector_inline (BaseDynamicArray allocator word at +0x20 before inline_rows +0x28)
+    const bool has_allocator = (rd<uintptr_t>(group, 0x20) & ~uintptr_t{1}) != 0;
+    if (!has_row && n + 1 > capacity && (!rd<void*>(group, 0x18) || !has_allocator)) return;
     const uint32_t record[3] = {item, static_cast<uint32_t>(std::min<uint64_t>(it->second, UINT32_MAX)), 0};
     const auto cr = gf::build::clientMaterialRowAdd::call(g_owner, group, record, rd<uint32_t>(reinterpret_cast<const void*>(g_build_no_container), 0), 0, 0);
     if (gf_check_fault(cr) || !cr.ok()) return;

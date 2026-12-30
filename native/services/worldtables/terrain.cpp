@@ -255,7 +255,7 @@ bool merge_terrain_registry(const Bytes& reg, const Layouts& L, const std::vecto
     return true;
 }
 
-bool merge_terrain_pool(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why) {
+bool merge_terrain_pool(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why, uint32_t pool_capacity) {
     *out = game;
     std::vector<uint32_t> ids;
     for (const Placed& p : placed)
@@ -285,8 +285,8 @@ bool merge_terrain_pool(const Bytes& game, const Layouts& L, const std::vector<P
         return false;
     }
     const uint32_t count = cur.count;
-    if (size_t{count} + ids.size() > kPoolCapacity) {
-        *why = std::string("the material pool ") + kTerrainPool + " would list " + std::to_string(size_t{count} + ids.size()) + " items, past the " + std::to_string(kPoolCapacity) +
+    if (size_t{count} + ids.size() > pool_capacity) {
+        *why = std::string("the material pool ") + kTerrainPool + " would list " + std::to_string(size_t{count} + ids.size()) + " items, past the " + std::to_string(pool_capacity) +
                " a player's game holds";
         return false;
     }

@@ -104,9 +104,9 @@
     }
   },
   "declared": {
-    "symbols": 3011,
-    "constants": 3203,
-    "features": 608
+    "symbols": 3023,
+    "constants": 3217,
+    "features": 609
   },
   "features": {
     "abilities.attributes": true,
@@ -716,6 +716,7 @@
     "world.teleport": true,
     "world.template_values": true,
     "world.write": true,
+    "worldtables.material_pool_room": true,
     "worldtables.preview_layout": true
   },
   "symbols": {
@@ -872,6 +873,10 @@
     "build/CursorZoneConfig": "0x29b031",
     "build/FogJobPush": "0x10f3830",
     "build/ItemFind": "0xeb53c0",
+    "build/MaterialPoolCacheFill": "0x3d2090",
+    "build/MaterialPoolLookup": "0xebfc00",
+    "build/MaterialPreviewAppend": "0xb214cb",
+    "build/MaterialSelectorAppend": "0x411450",
     "build/NoBuildZoneQuery": "0xec4fb0",
     "build/PlayableAreaContains": "0xec4ad0",
     "build/RetSaveRegionsBaseQuery": "0xe79616",
@@ -2842,6 +2847,20 @@
     "build/mip_set.count": "0x38",
     "build/nobuild.lenient": "0x1",
     "build/nobuild.strict": "0x2",
+    "build/pool.cache_cells": "0x9e0",
+    "build/pool.cache_count": "0x9d8",
+    "build/pool.cache_stride": "0x9e8",
+    "build/pool.item_pool_ref": "0x4a8",
+    "build/pool.preview_cap": "0x69",
+    "build/pool.preview_guard_hi": "0x6a",
+    "build/pool.preview_guard_lo": "0x69",
+    "build/pool.selector_cap": "0x69",
+    "build/pool.selector_inline": "0x28",
+    "build/pool.selector_mode": "0xa10",
+    "build/pool.selector_selected": "0xa00",
+    "build/pool.selector_stride": "0xa20",
+    "build/pool.selector_valid": "0xa08",
+    "build/pool.stack_max": "0x69",
     "build/region.size": "0x30",
     "build/save.zones": "0x30",
     "build/scene_asset.entities": "0x18",
@@ -10197,6 +10216,44 @@
       },
       "features": {
         "markers.game_identity": "static"
+      }
+    },
+    "material-pool-room": {
+      "level": "static",
+      "date": "2026-12-30",
+      "evidence": "resolved offline (tools/sigport/build_record.py)",
+      "symbols": {
+        "@build/MaterialPoolCacheFill.loop": "static",
+        "@build/MaterialPoolCacheFill.store": "static",
+        "@build/MaterialPreviewCtor": "static",
+        "@build/MaterialPreviewTeardown": "static",
+        "@build/MaterialSelectorAppend.overflow": "static",
+        "@build/MaterialSelectorGroupCtor": "static",
+        "@build/MaterialSelectorLayout": "static",
+        "@build/MaterialSelectorSelect": "static",
+        "build/MaterialPoolCacheFill": "static",
+        "build/MaterialPoolLookup": "static",
+        "build/MaterialPreviewAppend": "static",
+        "build/MaterialSelectorAppend": "static"
+      },
+      "constants": {
+        "build/pool.cache_cells": "static",
+        "build/pool.cache_count": "static",
+        "build/pool.cache_stride": "static",
+        "build/pool.item_pool_ref": "static",
+        "build/pool.preview_cap": "static",
+        "build/pool.preview_guard_hi": "static",
+        "build/pool.preview_guard_lo": "static",
+        "build/pool.selector_cap": "static",
+        "build/pool.selector_inline": "static",
+        "build/pool.selector_mode": "static",
+        "build/pool.selector_selected": "static",
+        "build/pool.selector_stride": "static",
+        "build/pool.selector_valid": "static",
+        "build/pool.stack_max": "static"
+      },
+      "features": {
+        "worldtables.material_pool_room": "static"
       }
     },
     "menu-start": {

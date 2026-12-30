@@ -13,6 +13,7 @@
 #include "action_trace.h"
 #include "impact_entry.h"
 #include "internal.h"
+#include "presentation.h"
 #include "qualified_entry.h"
 #include <array>
 #include <atomic>
@@ -343,7 +344,7 @@ void on_impact_after(gf::gameplay::terraformImpact::AfterEvent& ev) {
 
 bool kiln_tools_bind_programs(KilnOwner owner,const KilnToolFamilyDef& family) noexcept {
     if (!owner || !family.tool || !family.brushes || !family.brush_count || family.brush_count>64 ||
-        family.material_count>64 || (family.material_count && !family.materials)) return false;
+        family.material_count>kiln::tools::material_policy_capacity || (family.material_count && !family.materials)) return false;
     try {
         std::lock_guard lock(binding_gate);
         auto current=bindings.load(std::memory_order_acquire);

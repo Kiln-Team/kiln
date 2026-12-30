@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.67, stable
+- Version: 0.1.68, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -200,7 +200,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `world.currentEntityId` | Dye Program Entity | both | jobWorker | service | call | `-` | `world/CurrentEntityId` | - |
 | `dyes.clientPaletteGrid` | Client Dye Palette Grid Draw | client | clientMain | service | before, after | `crafting.dye_ui` | `dyes/client.PaletteGrid` | rowCount, detailCount |
 | `dyes.clientPaletteBuild` | Client Dye Palette List Build | client | clientMain | internal | call | `crafting.dye_ui` | `dyes/client.PaletteBuild` | - |
-| `build.clientMaterialRowAdd` | Client Build Material Row Add | client | clientMain | internal | call | `crafting.build_ui` | `build/client.MaterialRowAdd` | - |
+| `build.clientMaterialRowAdd` | Client Build Material Row Add | client | clientMain | internal | call, before, cancel | `crafting.build_ui` | `build/client.MaterialRowAdd` | - |
 | `respec.freeSkills` | Free Skills Setting | both | any | service | call | `-` | `respec/FreeSkills` | - |
 | `content.recipeFind` | Recipe Registry Find | both | any | service | call | `-` | `content/RecipeFind` | - |
 | `gameplay.programTime` | ECS Program Time | both | jobWorker | service | call | `-` | `gameplay/ProgramTime` | - |
@@ -724,6 +724,9 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `characters.gradientTexAcquire` | Color Gradient Texture Acquire | client | clientMain | internal | call | `body.gradient_room` | `body/GradientTexAcquire` | - |
 | `characters.gradientTexRelease` | Color Gradient Texture Release | client | clientMain | internal | call | `body.gradient_room` | `body/GradientTexRelease` | - |
 | `ui.optionArrayResize` | Customization Option Array Resize | client | clientMain | internal | call, override | `ui.creator_options` | `ui/OptionArrayResize` | - |
+| `build.materialPoolLookup` | Building Material Pool Lookup | both | clientMain | internal | observe, before, after | `worldtables.material_pool_room` | `build/MaterialPoolLookup` | - |
+| `build.materialPoolCacheFill` | Building Material Pool Cache Fill | both | clientMain | internal | observe | `worldtables.material_pool_room` | `build/MaterialPoolCacheFill` | - |
+| `ui.ammoCycle` | Ui: Ammo / Material Selector Cycle | client | clientMain | internal | call, before, cancel | `ui.ammo.list` | `ui/AmmoCycle` | - |
 
 ## Signatures and taps
 
@@ -8527,4 +8530,34 @@ Changes the capacity of a creator or barber tab's embedded BaseDynamicArray<Opti
 - Stability: internal; capability: `ui.creator_options`
 - Parameters: list: opaquePtr (rcx), newCapacity: u64 (rdx), canFail: u8 (r8b)
 - Returns: `u8`
+
+### `build.materialPoolLookup`
+
+Looks up the VoxelBlueprintMaterialPool item span ({const uint32_t* data, uint64_t count}) for an ItemInfo before player_ui's MaterialPoolCacheFill loop.
+
+- Stable id: `0x0036054d`
+- Symbol: `build/MaterialPoolLookup` (both, clientMain, win64)
+- Stability: internal; capability: `worldtables.material_pool_room`
+- Parameters: out: sretPtr (rcx), registry: opaquePtr (rdx), item: constOpaquePtr (r8)
+- Returns: `opaquePtr`
+
+### `build.materialPoolCacheFill`
+
+Fills player_ui's fixed-width per-item material pool cache on the client (never executed on dedicated servers where player_ui is inactive).
+
+- Stable id: `0x0036054e`
+- Symbol: `build/MaterialPoolCacheFill` (both, clientMain, win64)
+- Stability: internal; capability: `worldtables.material_pool_room`
+- Parameters: cache: opaquePtr (rcx), a1: opaquePtr (rdx), a2: opaquePtr (r8), a3: opaquePtr (r9)
+- Returns: `void`
+
+### `ui.ammoCycle`
+
+Steps the active selector group's cursor by a signed 8-bit delta and writes {status, pad, itemId} to out.
+
+- Stable id: `0x0036054f`
+- Symbol: `ui/AmmoCycle` (client, clientMain, win64)
+- Stability: internal; capability: `ui.ammo.list`
+- Parameters: out: sretPtr (rcx), group: opaquePtr (rdx), delta: s8 (r8b)
+- Returns: `opaquePtr`
 

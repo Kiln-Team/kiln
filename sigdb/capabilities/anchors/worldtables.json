@@ -31,6 +31,21 @@
     "native/services/worldtables/merge.cpp#terrain_pool_items": [
       "if(found || rd<uint32_t"
     ],
+    "native/services/worldtables/pool_pager.cpp#arm": [
+      "bool arm(const KilnApi"
+    ],
+    "native/services/worldtables/pool_pager.cpp#probe_hooks": [
+      "HookProbe probe_hooks"
+    ],
+    "native/services/worldtables/pool_pager.h#Pager": [
+      "class Pager {"
+    ],
+    "native/services/worldtables/pool_room.cpp#probe": [
+      "Probe probe(const KilnApi"
+    ],
+    "native/services/worldtables/pool_room.h#resolve": [
+      "inline Resolution resolve"
+    ],
     "native/services/worldtables/preview.cpp#guarded_give": [
       "bool guarded_give(uintptr_t"
     ],
@@ -84,10 +99,16 @@
     "native/services/worldtables/worldtables.cpp#t_pool_budget": [
       "KilnResult KILN_CALL t_pool_budget"
     ],
+    "sigdb/symbols/client.d/material-pool-room.json#features": [
+      "\"features\": {"
+    ],
     "sigdb/symbols/client.d/shape-preview.json": [
       "\"format\": 1,"
     ],
     "sigdb/symbols/client.d/shape-preview.json#features": [
+      "\"features\": {"
+    ],
+    "sigdb/symbols/server.d/material-pool-room.json#features": [
       "\"features\": {"
     ]
   }

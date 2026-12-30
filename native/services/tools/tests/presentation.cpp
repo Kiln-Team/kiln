@@ -62,6 +62,27 @@ int main() {
 
     auto bad = family(); bad.materials.resize(65, {11, 8, 16});
     CHECK(!registry.add(1, bad));
+    // Distinct terrain materials up to the 127 non-air terrain cells are accepted (65, 105, 127); 128 is rejected.
+    {
+        auto wide = family(300);
+        wide.brushes[0].item = 301; wide.brushes[1].item = 302;
+        wide.materials.clear();
+        for (uint32_t i = 0; i < 105; ++i) wide.materials.push_back({10000 + i, 1 + i, 16});
+        CHECK(registry.add(3, wide));
+        auto resolved = registry.resolve(Selection{7, 3, 300, 10099}, 3, 300, 7);
+        CHECK(resolved && resolved->material == 100);
+        auto snap = registry.snapshot(3, 300, 7, 16, Selection{7, 3, 300, 10063}, {{10063, 5, 2}});
+        CHECK(snap.count == material_capacity && snap.selected_item == 10063 && snap.selected_material == 64);
+        registry.remove_owner(3);
+
+        wide.materials.clear();
+        for (uint32_t i = 0; i < material_policy_capacity; ++i) wide.materials.push_back({20000 + i, 1 + i, 16});
+        CHECK(registry.add(3, wide));
+        registry.remove_owner(3);
+
+        wide.materials.push_back({20999, 127, 16});
+        CHECK(!registry.add(3, wide));
+    }
     bad = family(); bad.materials.push_back({11, 9, 16}); CHECK(!registry.add(1, bad));
     bad = family(); bad.materials[0].material = 128; CHECK(!registry.add(1, bad));
     bad = family(); bad.materials[0].voxels_per_item = 0; CHECK(!registry.add(1, bad));

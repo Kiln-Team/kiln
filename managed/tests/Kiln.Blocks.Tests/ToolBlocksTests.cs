@@ -19,6 +19,12 @@ public sealed class ToolBlocksTests
     {
         Assert.Throws<ArgumentException>(()=>ToolBlockValidation.PoolNode(new() {Name="x",Entries=[]}));
         Assert.Throws<ArgumentException>(()=>ToolBlockValidation.PoolNode(new() {Name="x",Entries=Enumerable.Repeat(new ToolMaterialPoolEntry("a",8,16),65).ToArray()}));
+        // Distinct terrain entries up to all 127 non-air terrain cells validate cleanly (65, 105, 127); 128 refuses.
+        var entries105=Enumerable.Range(1,105).Select(i=>new ToolMaterialPoolEntry($"item_{i}",(byte)i,16)).ToArray();
+        Assert.Equal(105,ToolBlockValidation.PoolNode(new() {Name="x",Entries=entries105})["entries"]!.AsArray().Count);
+        var entries127=Enumerable.Range(1,127).Select(i=>new ToolMaterialPoolEntry($"item_{i}",(byte)i,16)).ToArray();
+        Assert.Equal(127,ToolBlockValidation.PoolNode(new() {Name="x",Entries=entries127})["entries"]!.AsArray().Count);
+        Assert.Throws<ArgumentException>(()=>ToolBlockValidation.PoolNode(new() {Name="x",Entries=entries127.Append(new ToolMaterialPoolEntry("item_128",1,16)).ToArray()}));
         Assert.Throws<ArgumentException>(()=>ToolBlockValidation.PoolNode(new() {Name="x",Entries=[new("a",8,16),new("a",66,5)]}));
         Assert.Throws<ArgumentException>(()=>ToolBlockValidation.PoolNode(new() {Name="x",Entries=[new("a",8,16),new("b",8,5)]}));
         Assert.Throws<ArgumentException>(()=>ToolBlockValidation.PoolNode(new() {Name="x",Entries=[new("a",128,16)]}));

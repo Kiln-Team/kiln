@@ -1,0 +1,188 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/material-pool-room.json",
+  "comment": "Client material-pool consumers (MaterialPoolCacheFill, MaterialSelectorAppend/SelectorGroup, MaterialPreviewAppend): qualifies all three consumers together before raising native pool width from 64 to 105 or arming client-side paging. Own probes and constants keep exact feature scope isolation.",
+  "symbols": {
+    "build/MaterialSelectorAppend": {
+      "comment": "MaterialRowAdd(SelectorGroup* group, const ItemRecord* rec, uint32_t containerId, uint8_t slotFlag, bool forceAdd): the single row-append function for all 7 material selector groups. Captures build/pool.selector_mode.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 18 48 89 74 24 20 57 41 56 41 57 48 83 EC 40 48 8B F9 4D 8B F9 48 8D 4C 24 20 41 8B D8 4C 8B F2 E8 ?? ?? ?? ?? 80 BC 24 80 00 00 00 00 8B 68 08 75 14 0F B6 87 {build/pool.selector_mode:d32} 3C 01 74 04 3C 04"
+        }
+      ]
+    },
+    "@build/MaterialSelectorAppend.overflow": {
+      "comment": "Overflow check inside build/MaterialSelectorAppend: count + 1 > capacity -> grow callback (fatal 0x2a if null, deliberate null deref if grow fails).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/MaterialSelectorAppend",
+            "size": 320
+          },
+          "pattern": "48 8B 57 08 4C 8D 47 10 48 FF C2 48 8B D8 48 89 54 24 68 49 3B 10 76 29 48 8B 47 18 48 85 C0 74 70 48 F7 DA 45 33 C0 48 8B CF FF D0 84 C0 75 11 41 8B 06 33 C9 89 01"
+        }
+      ]
+    },
+    "@build/MaterialSelectorGroupCtor": {
+      "comment": "Single-group SelectorGroup constructor: initializes capacity (64 or 105), inline rows (+0x28), null allocator (+0x20), grow callback (+0x18), and has_selected offset.",
+      "find": [
+        {
+          "pattern": "33 D2 48 C7 41 10 {build/pool.selector_cap:d32} 48 8D 41 {build/pool.selector_inline:d8} 48 89 51 20 48 89 01 48 8D 05 ?? ?? ?? ?? 48 89 41 18 48 8B C1 48 89 51 08 88 91 {build/pool.selector_valid:d32} 89 91 ?? ?? ?? ?? C3"
+        }
+      ]
+    },
+    "@build/MaterialSelectorLayout": {
+      "comment": "Selector group stride (0x648 or 0xa20) across the seven groups in MaterialSelector.",
+      "find": [
+        {
+          "pattern": "49 FF C6 49 81 C7 {build/pool.selector_stride:d32} 49 83 FE 07 0F 82 ?? ?? ?? ?? 48 8D 86"
+        }
+      ]
+    },
+    "@build/MaterialSelectorSelect": {
+      "comment": "Selected-index (+0x628 or +0xa00) and selection-valid (+0x630 or +0xa08) offsets written by selection reconciliation.",
+      "find": [
+        {
+          "pattern": "80 7C 24 40 00 75 33 80 BF {build/pool.selector_valid:d32} 00 75 07 C6 87 {build/pool.selector_valid:d32} 01 48 8B 44 24 48 48 89 87 {build/pool.selector_selected:d32} 33 C0 48 89 43 04 48 8B C3 C6 03 04"
+        }
+      ]
+    },
+    "build/MaterialPreviewAppend": {
+      "comment": "Inline-array overflow check inside MaterialPreview: count + 1 > capacity -> grow callback (traps with null allocator) or fatal 0x2a.",
+      "find": [
+        {
+          "pattern": "48 8B 4D E0 48 8D 41 01 48 89 85 ?? ?? ?? ?? 48 3B 45 E8 76 24 48 8B 45 F0 48 85 C0 0F 84 ?? ?? ?? ?? 48 C7 C2 FF FF FF FF 45 33 C0 48 2B D1 48 8D 4D D8 FF D0 84 C0 74 25"
+        }
+      ]
+    },
+    "@build/MaterialPreviewCtor": {
+      "comment": "MaterialPreview constructor initializing owned.capacity to 64 (old) or 105 (new).",
+      "find": [
+        {
+          "pattern": "48 BA 25 23 22 84 E4 9C F2 CB 48 89 59 48 48 8D 45 00 48 C7 41 50 {build/pool.preview_cap:d32} 44 8B C3 48 89 59 08 48 8D 0D ?? ?? ?? ?? 48 89 4F 58"
+        }
+      ]
+    },
+    "@build/MaterialPreviewTeardown": {
+      "comment": "MaterialPreview stack-array teardown guard comparing capacity against preview_cap + 1 and preview_cap.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "build/MaterialPreviewAppend",
+            "size": 512
+          },
+          "pattern": "48 83 F8 {build/pool.preview_guard_hi:d8} 72 1C 48 8B 55 D8 48 85 D2 74 13 48 83 F8 {build/pool.preview_guard_lo:d8} 76 0D 48 8B 4D F8 48 83 E1 FE E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "build/pool.selector_cap": {
+      "min_votes": 1,
+      "comment": "SelectorGroup inline row capacity: 64 on 26404966/26430625, 105 from 27054636 on"
+    },
+    "build/pool.selector_inline": {
+      "min_votes": 1,
+      "comment": "SelectorGroup inline_rows byte offset (0x28)"
+    },
+    "build/pool.selector_selected": {
+      "min_votes": 1,
+      "comment": "SelectorGroup selected u64 offset: 0x628 on old builds, 0xa00 on new builds"
+    },
+    "build/pool.selector_valid": {
+      "min_votes": 3,
+      "comment": "SelectorGroup has_selected u8 offset: 0x630 on old builds, 0xa08 on new builds"
+    },
+    "build/pool.selector_mode": {
+      "min_votes": 1,
+      "comment": "SelectorGroup sort mode u8 offset: 0x638 on old builds, 0xa10 on new builds"
+    },
+    "build/pool.selector_stride": {
+      "min_votes": 1,
+      "comment": "SelectorGroup stride: 0x648 on old builds, 0xa20 on new builds"
+    },
+    "build/pool.preview_cap": {
+      "min_votes": 1,
+      "comment": "MaterialPreview inline row capacity: 64 on old builds, 105 on new builds"
+    },
+    "build/pool.preview_guard_lo": {
+      "min_votes": 1,
+      "comment": "MaterialPreview teardown inline capacity lower compare (64 or 105)"
+    },
+    "build/pool.preview_guard_hi": {
+      "min_votes": 1,
+      "comment": "MaterialPreview teardown inline capacity upper compare (65 or 106)"
+    }
+  },
+  "features": {
+    "worldtables.material_pool_room": {
+      "comment": "Proves all three client material-pool consumers (MaterialPoolCacheFill, MaterialSelectorAppend/SelectorGroup, MaterialPreviewAppend) and their exact inline capacities across all seven archived client builds.",
+      "symbols": [
+        "build/MaterialPoolLookup",
+        "build/MaterialPoolCacheFill",
+        "@build/MaterialPoolCacheFill.loop",
+        "@build/MaterialPoolCacheFill.store",
+        "build/MaterialSelectorAppend",
+        "@build/MaterialSelectorAppend.overflow",
+        "@build/MaterialSelectorGroupCtor",
+        "@build/MaterialSelectorLayout",
+        "@build/MaterialSelectorSelect",
+        "build/MaterialPreviewAppend",
+        "@build/MaterialPreviewCtor",
+        "@build/MaterialPreviewTeardown"
+      ],
+      "constants": [
+        "build/pool.stack_max",
+        "build/pool.cache_stride",
+        "build/pool.cache_count",
+        "build/pool.cache_cells",
+        "build/pool.item_pool_ref",
+        "build/pool.selector_cap",
+        "build/pool.selector_inline",
+        "build/pool.selector_selected",
+        "build/pool.selector_valid",
+        "build/pool.selector_mode",
+        "build/pool.selector_stride",
+        "build/pool.preview_cap",
+        "build/pool.preview_guard_lo",
+        "build/pool.preview_guard_hi"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "static only: MaterialPoolLookup, MaterialPoolCacheFill, MaterialSelectorAppend, SelectorGroup ctor/layout, and MaterialPreview ctor/append/teardown verified across all seven archived client builds."
+      }
+    }
+  }
+}
