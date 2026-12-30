@@ -148,6 +148,9 @@ struct Env {
     // resources-ready run, after kiln.content's on_ready armed it), never when the Env is made (kiln_plugin_main, before
     // on_ready). Unset or false: the warning stays (overflow held, unavailable on this build, or not armed).
     std::function<bool()> template_span_overflow;
+    // Row 39 (ui.difficulty.steps): true only when the running client image qualified all 27 verified sliders,
+    // layout constants, original code and limits service. Unset or false clamps difficultyUi to stock 32 steps.
+    std::function<bool()> difficulty_steps_qualified;
 };
 
 // The boot back-end's part of one resource: the registry rows of each boot-routed field, evaluated over the value the old

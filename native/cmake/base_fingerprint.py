@@ -54,6 +54,7 @@ NON_DECODER_REGISTRY_SOURCES = {
     "native/services/content/registry/compose.cpp",
     "native/services/content/registry/declared_service.cpp",
     "native/services/content/registry/declared_table.cpp",
+    "native/services/content/registry/difficulty_steps.cpp",
     "native/services/content/registry/entry_compat.cpp",
     "native/services/content/registry/fog_render.cpp",
     "native/services/content/registry/limits.cpp",

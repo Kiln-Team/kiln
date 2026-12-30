@@ -399,7 +399,9 @@ def main():
     a = ap.parse_args()
     schema = json.loads(SCHEMA.read_text(encoding="utf-8"))
     options = list(schema["fields"])
-    assert all(f.get("maxItems") == LIMIT for f in schema["fields"].values()), "the schema's maxItems is the menu's limit"
+    for name, f in schema["fields"].items():
+        want = LIMIT if name in UNREAD else 4096
+        assert f.get("maxItems") == want, f"{name}: expected maxItems {want}, got {f.get('maxItems')}"
     exes = [Path(e) for e in a.exe if e]
     if not exes:
         for build, sha, path in recorded_builds():

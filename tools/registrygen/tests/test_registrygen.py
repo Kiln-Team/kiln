@@ -1662,14 +1662,17 @@ class Repository(unittest.TestCase):
         reg, rows, mapping = self.client_look(
             "difficultyUi", "DifficultyUi", 47,
             {"kind": "single", "resourceType": "keen::FbUiBundle", "resourceGuid": "46e14df6-fb8f-4f66-9463-e23b9e19e48e",
-             "unnamed": "difficulty_ui", "side": "client"}, never_read=("durability", "worldRefreshTime"), version="0.2.0")
+             "unnamed": "difficulty_ui", "side": "client"}, never_read=("durability", "worldRefreshTime"), version="0.2.1")
         self.assertEqual(list(rows), options)
-        # 0.2.0 (0.2.0-dev.33.17): every list holds at most 32 steps, the menu's own limit (its copy cannot grow past 32 and the game
-        # closes to the desktop, docs/re/world-settings.md); a narrower contract, so a breaking step, with an empty migration
-        self.assertEqual({n: r.spec.get("maxItems") for n, r in rows.items()}, {n: 32 for n in options})
-        self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"], [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}])
+        # 0.2.1 (Row 39): the 27 verified sliders allow up to 4,096 candidate steps; durability and worldRefreshTime keep 32
+        untraced = {"durability", "worldRefreshTime"}
+        expected_max = {n: (32 if n in untraced else 4096) for n in options}
+        self.assertEqual({n: r.spec.get("maxItems") for n, r in rows.items()}, expected_max)
+        self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"],
+                         [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}, {"version": "0.2.1"}])
         mig = json.loads((REPO / "schema" / "registry" / "migrations" / "difficultyUi-0.1.0-0.2.0.json").read_text(encoding="utf-8"))
         self.assertEqual((mig["ids"], mig["fields"]), ({}, {}))
+        self.assertIn("1 to 4,096 steps", reg.doc["doc"])
         self.assertIn("1 to 32 steps", reg.doc["doc"])
         # and at least 1 (minItems, 0.2.0-dev.33.17 review: an empty slider draws nothing and its keys read a step past the list):
         # in the lock's contract, the native table the stage reads (schema_ir.h), and the lint schema (no empty replace; a clear
@@ -1684,9 +1687,12 @@ class Repository(unittest.TestCase):
         clear, ops = section["list.enemyDamage"]["anyOf"]
         self.assertEqual(clear, {"const": "clear"})
         self.assertEqual((sorted(ops["properties"]), ops["properties"]["replace"]["minItems"], ops["properties"]["replace"]["maxItems"]),
-                         (["append", "clear", "remove", "replace"], 1, 32))
+                         (["append", "clear", "remove", "replace"], 1, 4096))
+        _, dur_ops = section["list.durability"]["anyOf"]
+        self.assertEqual((dur_ops["properties"]["replace"]["minItems"], dur_ops["properties"]["replace"]["maxItems"]), (1, 32))
         then = {c["if"]["properties"]["field"]["const"]: c["then"]["properties"] for c in section["edit"]["allOf"]}
-        self.assertEqual(then["dayTime"]["op"], {"maxItems": 32, "minItems": 1, "properties": {"set": {"maxItems": 32, "minItems": 1}}})
+        self.assertEqual(then["dayTime"]["op"], {"maxItems": 4096, "minItems": 1, "properties": {"set": {"maxItems": 4096, "minItems": 1}}})
+        self.assertEqual(then["worldRefreshTime"]["op"], {"maxItems": 32, "minItems": 1, "properties": {"set": {"maxItems": 32, "minItems": 1}}})
         flt = 3.4028234663852886e+38
         for name, r in rows.items():
             el = r.spec["of"]

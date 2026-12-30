@@ -4,6 +4,7 @@
 #include "base_early.h"
 #include "base_parts.h"
 #include "boot_hooks.h"
+#include "difficulty_steps.h"
 #include "saves.h"
 #include "archive_journal.h"
 #include "replay.h"
@@ -2191,6 +2192,8 @@ std::vector<BootResource> Runner::run(const OldWritesFn& old_fn, const std::vect
         phase_.store(Phase::Add, std::memory_order_release);
         d.merge_declared();  // G13: declared registries are the stage's registries too
         d.load_regmap();
+        if (!d.env.schema && !(d.env.difficulty_steps_qualified && d.env.difficulty_steps_qualified()))
+            difficulty_steps::clamp_to_stock(&d.schema);
     }
     // Read the running layouts once, outside the stage lock. The recorded layouts are only a claim.
     d.text_layouts.clear();

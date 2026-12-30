@@ -14,6 +14,7 @@
 
 #include "../gamedata.h"
 #include "../../../core/src/services/boot_gamedata.h"
+#include "difficulty_steps.h"
 #include "model.h"
 
 namespace kc::registry::boothook {
@@ -764,10 +765,336 @@ std::string reward_copy_refusal(const std::string& type, const void* before, siz
            " and would overflow the game's " + std::to_string(max) + "-point sum. The original resource is still served";
 }
 
+// Validates a BlobArray<float> header in `buf` (signed relative offset bounds and 4-byte element stride).
+bool check_f32_blob_header(const gd::TType* type, const std::vector<uint8_t>& buf, const std::string& path,
+                           uint32_t* out_count, std::string* why) {
+    if (!type || !type->resolved()) return *why = "resource type is unresolved", false;
+    const uintptr_t lo = reinterpret_cast<uintptr_t>(buf.data()), hi = lo + buf.size();
+    std::vector<gd::Resolved> found;
+    std::string err;
+    if (!gd::resolve(gd::Root::Plain, gd::Node{type->resolved(), lo}, path, &found, &err) || found.size() != 1 || !found[0].node.t)
+        return *why = "\"" + path + "\": " + (err.empty() ? "no such member" : err), false;
+    const gd::TType* list = found[0].node.t->resolved();
+    if (!list || list->kind != gd::K_BLOBARRAY) return *why = "\"" + path + "\" is not a list member", false;
+    const gd::TType* el = list->inner() ? list->inner()->resolved() : nullptr;
+    if (!el || el->size != 4) return *why = "\"" + path + "\" is not a 4-byte float list", false;
+    if (found[0].node.addr < lo || found[0].node.addr + 8 > hi)
+        return *why = "\"" + path + "\" lies outside the resource's own bytes", false;
+    const size_t where = found[0].node.addr - lo;
+    int32_t rel = 0;
+    uint32_t count = 0;
+    std::memcpy(&rel, buf.data() + where, 4);
+    std::memcpy(&count, buf.data() + where + 4, 4);
+    const int64_t at = static_cast<int64_t>(where) + static_cast<int64_t>(rel);
+    if (count && (!rel || at < 0 || static_cast<uint64_t>(at) + uint64_t{count} * 4u > buf.size()))
+        return *why = "\"" + path + "\" has out-of-bounds relative list storage", false;
+    if (out_count) *out_count = count;
+    return true;
+}
+
+// Writes one already-evaluated list field (`difficultyUi` preview or stock-32 replay), checking effective
+// min/max bounds BEFORE the equal-length vs resize_list split.
+bool write_list_value(const KilnAssetKey& key, const std::string& type_name, const gd::TType* type,
+                      const stage::BootField& f, const FieldSpec& spec, const Value& below, const Value& v,
+                      const std::string& side, std::vector<uint8_t>* copy, size_t* out_written,
+                      std::vector<std::string>* notes, std::string* why) {
+    *out_written = 0;
+    if (v.kind != Value::List || below.kind != Value::List) return *why = "not a list", false;
+    if (spec.max_items && v.list.size() > spec.max_items)
+        return *why = spec.name + ": at most " + std::to_string(spec.max_items) + " values, not " +
+                      std::to_string(v.list.size()), false;
+    if (v.list.size() < spec.min_items)
+        return *why = spec.name + ": at least " + std::to_string(spec.min_items) +
+                      (spec.min_items == 1 ? " value" : " values") + ", not " + std::to_string(v.list.size()), false;
+    if (f.row->resize && v.list.size() != below.list.size()) {
+        size_t n = 0;
+        if (!resize_list(type_name, gd::Root::Plain, *f.reg, *f.row, spec, below, v, copy, &n, why, {}, side))
+            return false;
+        *out_written = n;
+        notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() +
+                         " (" + std::to_string(v.list.size()) + " element(s) in a list of another length, after the resource patches)");
+        return true;
+    }
+    std::vector<std::pair<std::string, json>> writes;
+    if (!model::encode(*f.reg, *f.row, spec, v, below, &writes, why, side)) return false;
+    const uintptr_t lo = reinterpret_cast<uintptr_t>(copy->data()), hi = lo + copy->size();
+    std::vector<std::pair<uintptr_t, std::vector<uint8_t>>> bytes;
+    for (const auto& [path, value] : writes) {
+        std::vector<gd::Resolved> found;
+        std::string err;
+        if (!gd::resolve(gd::Root::Plain, gd::Node{type->resolved(), lo}, path, &found, &err) || found.size() != 1)
+            return *why = "\"" + path + "\": " + (err.empty() ? "no such member" : err), false;
+        Field leaf;
+        const gd::Resolved& r = found[0];
+        if (!r.node.t || !gd::leaf_of(r.node.t, &leaf) || leaf.ref || leaf.vt == KILN_CV_GUID ||
+            r.node.addr < lo || r.node.addr + leaf.bytes > hi)
+            return *why = "\"" + path + "\" is not a scalar member of the resource", false;
+        uint8_t b[16] = {};
+        bool reset = false;
+        if (!gd::parse_leaf(leaf, gjson::parse(value.dump()), reinterpret_cast<const uint8_t*>(r.node.addr), b, &reset, &err))
+            return *why = "\"" + path + "\": " + err, false;
+        bytes.emplace_back(r.node.addr, std::vector<uint8_t>(b, b + leaf.bytes));
+    }
+    for (const auto& [addr, b] : bytes) std::memcpy(reinterpret_cast<void*>(addr), b.data(), b.size());
+    *out_written = bytes.size();
+    if (!bytes.empty())
+        notes->push_back("registry: " + type_name + " " + guid_text(key.guid) + ": " + f.field.text() + " = " + v.text_of() +
+                         " (" + std::to_string(bytes.size()) + " value(s), after the resource patches)");
+    return true;
+}
+
+// Private preview, kiln.internal.limits staging and stock-32 failure replay for difficultyUi lists on keen::FbUiBundle
+// (LIMITS.md row 39, PROOF-menus.md). Clean starts (N <= 32) install zero hooks and reserve zero bytes.
+size_t write_difficulty_ui(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy,
+                           const stage::BootResource& rb, std::vector<stage::BootOutcome>* outcomes,
+                           std::vector<std::string>* notes) {
+    size_t total_written = 0;
+    stage::BootResource other_rb = rb;
+    other_rb.fields.clear();
+    std::vector<const stage::BootField*> diff_fields;
+    for (const stage::BootField& f : rb.fields) {
+        if (f.field.registry == "difficultyUi") diff_fields.push_back(&f);
+        else other_rb.fields.push_back(f);
+    }
+    if (!other_rb.fields.empty()) total_written += write(key, type_name, copy, other_rb, outcomes, notes);
+
+    std::vector<const stage::BootField*> active_diff;
+    for (const stage::BootField* fp : diff_fields) {
+        if (!side_available(fp->spec.side, rb.side) || (fp->reg && !side_available(fp->reg->entries.side, rb.side))) {
+            const std::string reason = CLIENT_ONLY_SKIP_REASON;
+            outcomes->push_back({fp->field, false, {}, reason});
+            notes->push_back("registry: skipped " + fp->field.text() + ": " + reason);
+        } else {
+            active_diff.push_back(fp);
+        }
+    }
+    if (active_diff.empty()) return total_written;
+
+    const gd::TType* type = gd::type_named(type_name);
+    if (!type || !type->resolved()) {
+        for (const stage::BootField* fp : active_diff)
+            outcomes->push_back({fp->field, false, {}, "this game build has no type " + type_name});
+        return total_written;
+    }
+
+    // 1. Privately preview every difficultyUi field on a scratch copy after prior resource patches.
+    std::vector<uint8_t> preview = *copy;
+    std::vector<stage::BootOutcome> p_outcomes;
+    std::vector<std::string> p_notes;
+    size_t p_written = 0;
+    uint64_t max_verified_steps = 0;
+    std::map<std::string, uint64_t> contrib_max;
+    std::set<std::string> edited_fields;
+
+    for (const stage::BootField* fp : active_diff) {
+        const stage::BootField& f = *fp;
+        edited_fields.insert(f.field.field);
+        stage::BootOutcome o;
+        o.field = f.target.registry.empty() ? f.field : f.target;
+        const bool verified = difficulty_steps::is_verified_field(f.field.field);
+        const bool untraced = difficulty_steps::is_untraced_field(f.field.field);
+        if (!f.reg || !f.row || f.row->paths.empty() || (!verified && !untraced)) {
+            o.why = f.field.field + ": unknown difficulty slider field";
+            p_outcomes.push_back(std::move(o));
+            continue;
+        }
+        std::string why;
+        uint32_t existing_count = 0;
+        if (!check_f32_blob_header(type, preview, f.row->paths[0], &existing_count, &why)) {
+            o.why = f.field.field + ": " + why;
+            p_outcomes.push_back(std::move(o));
+            continue;
+        }
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* err) {
+            return model::bytes_member(preview.data(), preview.size(), type_name, path, out, err);
+        };
+        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
+        if (!below) {
+            o.why = "the value in the resource cannot be read (" + why + ")";
+            p_outcomes.push_back(std::move(o));
+            continue;
+        }
+        FieldSpec cand = f.spec;
+        cand.min_items = std::max<size_t>(cand.min_items, 1);
+        if (untraced) cand.max_items = difficulty_steps::kStockMaxSteps;  // durability & worldRefreshTime stay <= 32
+        else cand.max_items = cand.max_items ? std::min<size_t>(cand.max_items, difficulty_steps::kCandidateMaxSteps)
+                                             : difficulty_steps::kCandidateMaxSteps;
+        Value v;
+        if (!evaluate(f.rows, *below, cand, &v, &o.why)) {
+            p_outcomes.push_back(std::move(o));
+            continue;
+        }
+        size_t n = 0;
+        if (!write_list_value(key, type_name, type, f, cand, *below, v, rb.side, &preview, &n, &p_notes, &why)) {
+            o.why = why;
+            p_outcomes.push_back(std::move(o));
+            continue;
+        }
+        p_written += n;
+        o.ok = true;
+        o.written = v;
+        if (verified && v.kind == Value::List) {
+            const uint64_t len = static_cast<uint64_t>(v.list.size());
+            if (len > max_verified_steps) max_verified_steps = len;
+            std::string winner;
+            for (auto it = f.rows.rbegin(); it != f.rows.rend(); ++it) {
+                if (it->kind == WriterKind::Registry && !it->mod.empty()) {
+                    winner = it->mod;
+                    break;
+                }
+            }
+            if (winner.empty() && !f.rows.empty()) winner = f.rows.back().who;
+            if (!winner.empty()) contrib_max[winner] = std::max(contrib_max[winner], len);
+        }
+        p_outcomes.push_back(std::move(o));
+    }
+
+    // 2. Clean path (all verified sliders <= 32): zero hooks, zero slab reserves, zero limits calls.
+    if (max_verified_steps <= difficulty_steps::kStockMaxSteps) {
+        *copy = std::move(preview);
+        outcomes->insert(outcomes->end(), std::make_move_iterator(p_outcomes.begin()), std::make_move_iterator(p_outcomes.end()));
+        notes->insert(notes->end(), std::make_move_iterator(p_notes.begin()), std::make_move_iterator(p_notes.end()));
+        return total_written + p_written;
+    }
+
+    // 3. Above 32: inspect untouched verified sliders in the served blob for external overrides that cannot be
+    // counted (or that already require a wider slab). Never refuse an existing <= 32 setup for external bytes,
+    // and never grant extra room when an external input is unreadable/out-of-range.
+    bool external_unknown = false;
+    for (std::string_view name : difficulty_steps::kVerifiedFields) {
+        const std::string sname(name);
+        if (edited_fields.count(sname)) continue;
+        uint32_t ext_count = 0;
+        std::string why;
+        if (!check_f32_blob_header(type, *copy, "difficultySettings.settingValues." + sname + ".steps", &ext_count, &why)) {
+            external_unknown = true;
+            break;
+        }
+        if (ext_count > difficulty_steps::kCandidateMaxSteps) {
+            external_unknown = true;
+            break;
+        }
+        if (ext_count > max_verified_steps) max_verified_steps = ext_count;
+    }
+
+    difficulty_steps::PlanRequest preq{};
+    preq.max_steps = max_verified_steps;
+    preq.external_unknown = external_unknown;
+    for (const auto& [who, qty] : contrib_max) preq.contributors.emplace_back(who, qty);
+
+    const auto expand = difficulty_steps::expander();
+    const difficulty_steps::PlanOutcome eres =
+        expand ? expand(preq)
+               : difficulty_steps::PlanOutcome{false, difficulty_steps::kStockMaxSteps, 0,
+                                               "difficulty slider expansion is not armed on this build"};
+    if (eres.ok && eres.capacity >= max_verified_steps) {
+        *copy = std::move(preview);
+        outcomes->insert(outcomes->end(), std::make_move_iterator(p_outcomes.begin()), std::make_move_iterator(p_outcomes.end()));
+        notes->insert(notes->end(), std::make_move_iterator(p_notes.begin()), std::make_move_iterator(p_notes.end()));
+        return total_written + p_written;
+    }
+
+    // 4. Expansion refused or failed: replay staged edits on the original copy under the stock 32 spec so every
+    // earlier valid winner and unrelated working edit survives. Never trim to 32 or leave an empty list.
+    size_t replay_written = 0;
+    for (const stage::BootField* fp : active_diff) {
+        const stage::BootField& f = *fp;
+        const FieldRef target_field = f.target.registry.empty() ? f.field : f.target;
+        const bool known = difficulty_steps::is_verified_field(f.field.field) ||
+                           difficulty_steps::is_untraced_field(f.field.field);
+        if (!f.reg || !f.row || f.row->paths.empty() || !known) {
+            outcomes->push_back({target_field, false, {}, f.field.field + ": unknown difficulty slider field"});
+            continue;
+        }
+        std::string why;
+        uint32_t existing_count = 0;
+        if (!check_f32_blob_header(type, *copy, f.row->paths[0], &existing_count, &why)) {
+            outcomes->push_back({target_field, false, {}, f.field.field + ": " + why});
+            continue;
+        }
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* err) {
+            return model::bytes_member(copy->data(), copy->size(), type_name, path, out, err);
+        };
+        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
+        if (!below) {
+            outcomes->push_back({target_field, false, {}, "the value in the resource cannot be read (" + why + ")"});
+            continue;
+        }
+
+        FieldSpec stock_spec = f.spec;
+        stock_spec.max_items = difficulty_steps::kStockMaxSteps;
+        stock_spec.min_items = std::max<size_t>(stock_spec.min_items, 1);
+
+        Value cur = *below;
+        std::vector<size_t> accepted;
+        std::vector<Value> accepted_after;
+        std::vector<std::pair<size_t, std::string>> rejected;
+        for (size_t ri = 0; ri < f.rows.size(); ++ri) {
+            Value next;
+            std::string step_why;
+            if (!evaluate({f.rows[ri]}, cur, stock_spec, &next, &step_why)) {
+                rejected.emplace_back(ri, std::move(step_why));
+                continue;
+            }
+            if (next.kind == Value::List && next.list.size() > stock_spec.max_items) {
+                rejected.emplace_back(ri, stock_spec.name + ": at most " + std::to_string(stock_spec.max_items) +
+                                              " values, not " + std::to_string(next.list.size()));
+                continue;
+            }
+            cur = std::move(next);
+            accepted.push_back(ri);
+            if (f.rows[ri].kind == WriterKind::Registry) accepted_after.push_back(cur);
+        }
+        // Never allow a rejected > 32 append to leave an earlier clear's 0-element list behind.
+        while (!accepted.empty() && cur.kind == Value::List && cur.list.size() < stock_spec.min_items) {
+            const size_t drop_idx = accepted.back();
+            accepted.pop_back();
+            rejected.emplace_back(drop_idx, stock_spec.name + ": at least " + std::to_string(stock_spec.min_items) +
+                                                (stock_spec.min_items == 1 ? " value" : " values") + ", not " +
+                                                std::to_string(cur.list.size()));
+            cur = *below;
+            accepted_after.clear();
+            for (const size_t keep_idx : accepted) {
+                Value next;
+                std::string step_why;
+                if (evaluate({f.rows[keep_idx]}, cur, stock_spec, &next, &step_why)) cur = std::move(next);
+                if (f.rows[keep_idx].kind == WriterKind::Registry) accepted_after.push_back(cur);
+            }
+        }
+        for (const auto& [ri, rwhy] : rejected) {
+            stage::BootOutcome ro;
+            ro.field = target_field;
+            ro.ok = false;
+            ro.why = rwhy;
+            ro.rejected_writer = f.rows[ri];
+            outcomes->push_back(std::move(ro));
+        }
+        if (accepted.empty()) continue;
+
+        size_t n = 0;
+        if (!write_list_value(key, type_name, type, f, stock_spec, *below, cur, rb.side, copy, &n, notes, &why)) {
+            outcomes->push_back({target_field, false, {}, why});
+            continue;
+        }
+        replay_written += n;
+        stage::BootOutcome ok_out;
+        ok_out.field = target_field;
+        ok_out.ok = true;
+        ok_out.written = cur;
+        ok_out.writer_values = std::move(accepted_after);
+        outcomes->push_back(std::move(ok_out));
+    }
+    return total_written + replay_written;
+}
+
 // The registry's boot writes on one copy, after the old documents: each field's registry rows evaluated over the value the
 // copy holds now, written where it differs. *outcomes: what each field became (or why it was not written).
 size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
              std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
+    if (type_name == "keen::FbUiBundle" &&
+        std::any_of(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return f.field.registry == "difficultyUi"; })) {
+        return write_difficulty_ui(key, type_name, copy, rb, outcomes, notes);
+    }
     if (std::any_of(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return f.family; })) {
         // Family controls are a lower band than every per-entry override, irrespective of mod order. Each family is
         // all-or-nothing: relative operations on unequal starting rewards must not leave a half-written family.
@@ -978,6 +1305,20 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
                                  " (the template " + (v.b ? "gained" : "lost") + " a component, after the resource patches)");
             outcomes->push_back(std::move(o));
             continue;
+        }
+        if (f.row->conv == "list" && v.kind == Value::List) {
+            if (f.spec.max_items && v.list.size() > f.spec.max_items) {
+                o.why = f.spec.name + ": at most " + std::to_string(f.spec.max_items) + " values, not " +
+                        std::to_string(v.list.size());
+                outcomes->push_back(std::move(o));
+                continue;
+            }
+            if (v.list.size() < f.spec.min_items) {
+                o.why = f.spec.name + ": at least " + std::to_string(f.spec.min_items) +
+                        (f.spec.min_items == 1 ? " value" : " values") + ", not " + std::to_string(v.list.size());
+                outcomes->push_back(std::move(o));
+                continue;
+            }
         }
         if (f.row->conv == "list" && f.row->resize && v.kind == Value::List && below->kind == Value::List && v.list.size() != below->list.size()) {
             size_t n = 0;

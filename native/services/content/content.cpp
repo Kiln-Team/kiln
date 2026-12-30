@@ -33,6 +33,7 @@
 #include "pre_parts.h"
 #include "recipe_room_runtime.h"
 #include "registry/altar_ui_guard.h"
+#include "registry/difficulty_steps.h"
 #include "registry/report_writer.h"
 #include "registry/stage.h"
 #include "registry_live.h"
@@ -1721,6 +1722,7 @@ void KILN_CALL registry_exit_step(void*) {
 void KILN_CALL registry_ready(void*) {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     registry::altar_ui::arm(g_api, g_owner);
+    registry::difficulty_steps::arm(g_api, g_owner);
     gd::span_arena::arm(g_api, g_owner);
     gd::template_room::arm(g_api, g_owner);  // over the span arena's two hooks
     gd::template_flags::arm(g_api, g_owner);

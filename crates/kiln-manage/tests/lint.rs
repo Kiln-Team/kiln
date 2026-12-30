@@ -1547,10 +1547,8 @@ fn content_pack_registry_section() {
     }
 }
 
-/// 0.2.0-dev.33.17 (HadToRegister's report): a difficultyUi list holds at most 32 steps, as Kiln holds it (ir.cpp): the world
-/// settings menu copies each list into 32 places that cannot grow and the game closes to the desktop when Detailed Settings
-/// opens with a longer one. lint says it where Kiln refuses it: a longer replace, append, "op" or {"set": ...}, with the length
-/// and the limit (KL108); 32 steps pass. An empty list is an error too (1 step at least).
+/// Row 39 (difficultyUi 0.2.1): the 27 verified sliders hold 1 to 4,096 steps while durability and worldRefreshTime
+/// keep the 32-step cap. lint reports over-limit lists (4,097 on verified sliders, 33 on untraced) and empty lists (KL108).
 #[test]
 fn difficulty_ui_lists_hold_1_to_32_steps() {
     let dir = tmp("difficulty-ui-steps");
@@ -1558,19 +1556,25 @@ fn difficulty_ui_lists_hold_1_to_32_steps() {
     let edit = |field: &str, how: String| {
         format!(r#"{{"registry": {{"alter": [{{"registry": "difficultyUi", "select": "game:difficulty_ui", "field": "{field}", {how}}}]}}}}"#)
     };
-    for (name, doc, n) in [
-        ("replace", edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(166))), 166),
-        ("append", edit("enemyHealth", format!(r#""list": {{"append": [{}]}}"#, steps(33))), 33),
-        ("op", edit("dayTime", format!(r#""op": [{}]"#, steps(33))), 33),
-        ("set", edit("nightTime", format!(r#""op": {{"set": [{}]}}"#, steps(40))), 40),
+    for (name, doc, n, cap) in [
+        ("replace-over", edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(4097))), 4097, 4096),
+        ("append-over", edit("enemyHealth", format!(r#""list": {{"append": [{}]}}"#, steps(4097))), 4097, 4096),
+        ("durability-over", edit("durability", format!(r#""op": [{}]"#, steps(33))), 33, 32),
+        ("refresh-over", edit("worldRefreshTime", format!(r#""op": {{"set": [{}]}}"#, steps(40))), 40, 32),
     ] {
         let r = lint_as(&dir.join(name), "content/a.json", &doc);
         let said: Vec<(Severity, &str)> =
             r.diagnostics.iter().filter(|d| d.code == "KL108").map(|d| (d.severity, d.message.as_str())).collect();
-        assert_eq!(said, [(Severity::Error, format!("{n} entries, at most 32 allowed").as_str())], "{name}: {}", r.to_text());
+        assert_eq!(said, [(Severity::Error, format!("{n} entries, at most {cap} allowed").as_str())], "{name}: {}", r.to_text());
     }
-    let r = lint_as(&dir.join("fits"), "content/a.json", &edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(32))));
-    assert!(refuses(&r, &[]).is_empty(), "32 steps: {:?}", refuses(&r, &[]));
+    for (name, doc) in [
+        ("fits-217", edit("enemyDamage", format!(r#""list": {{"replace": [{}]}}"#, steps(217)))),
+        ("fits-4096", edit("dayTime", format!(r#""list": {{"replace": [{}]}}"#, steps(4096)))),
+        ("durability-32", edit("durability", format!(r#""list": {{"replace": [{}]}}"#, steps(32)))),
+    ] {
+        let r = lint_as(&dir.join(name), "content/a.json", &doc);
+        assert!(refuses(&r, &[]).is_empty(), "{name}: {:?}", refuses(&r, &[]));
+    }
     // and at least 1 step (minItems, 0.2.0-dev.33.17 review): an empty list draws no slider and its keys read past it, so an empty
     // replace, "op" [] or {"set": []} is an error where Kiln refuses it; a clear passes (appends may fill the list again: Kiln
     // refuses a list still empty after every stage, which one edit cannot show); one step passes
