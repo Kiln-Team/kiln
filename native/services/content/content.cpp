@@ -31,6 +31,7 @@
 #include "loot_roll.h"
 #include "menulayout.h"  // kiln.stationmenus (registered next to kiln.content)
 #include "pre_parts.h"
+#include "recipe_room_runtime.h"
 #include "registry/altar_ui_guard.h"
 #include "registry/report_writer.h"
 #include "registry/stage.h"
@@ -1728,6 +1729,7 @@ void KILN_CALL on_ready(void* user) {
     (void)user;
 #endif
     nc_ready();
+    kc::recipe_room::on_ready();
 }
 }  // namespace
 
@@ -1742,6 +1744,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     resolve();
     kiln::loot::main(api, owner);  // independent service; its status explains unavailable signatures/context/owner cleanup
     if (E.items && E.reflection) nc_boot();
+    kc::recipe_room::boot(api, owner);
     nc_text_boot();  // the row content.text (also where nc_boot did not run: unavailable, with why)
     localtexts::attach();  // the Gate's localTexts: the game client's text tables (dev.32 G3b; every side, a server's to be refused)
 #if KC_GAMEDATA

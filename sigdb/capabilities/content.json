@@ -831,6 +831,191 @@
       "confidence": "guess",
       "note": "the recipe map members must sit at the item map's distances (checked); the recipe record type name (keen::RecipeData) is not confirmed against the reflection catalog here"
     },
+    "content.workshop_map": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.recipes"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.code_state"
+        ]
+      },
+      "writes": [
+        {
+          "what": "the workshop ID map's initial bucket request in RecipeFinishLoading when staged workshops exceed 64, and checked live WorkshopMapRehash calls in exclusive world-load phases when direct Kiln additions pass the three-quarter ceiling",
+          "via": [
+            "content/WorkshopMapInitSite",
+            "content/WorkshopMapRehash"
+          ],
+          "constants": [
+            "content/recipes.workshops",
+            "content/recipes.ws_init_req",
+            "content/recipes.ws_stride",
+            "content/recipes.ws_count",
+            "content/recipes.ws_max"
+          ],
+          "at": "native/services/content/recipe_room.cpp#apply_transaction"
+        }
+      ],
+      "evidence": [
+        "native/services/content/recipe_room.cpp#apply_transaction",
+        "native/services/content/recipe_room.cpp#grow_workshop_map",
+        "native/services/content/recipe_room_runtime.cpp#rt_grow_workshop_map",
+        "native/services/content/tests/limits_2_recipes_sigdb_test.py"
+      ],
+      "note": "LIMITS.md row 11 (recipes.workshops). Stock stays untouched when mods fit 64 workshops; live rehash verifies rehash/alloc/migrate operands and every migrated probe plus vacant bitset masks. Static verification across all 7 clients and 6 servers; not seen in a running game"
+    },
+    "content.recipe_lists": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "server",
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.workshop_map"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.code_state"
+        ]
+      },
+      "writes": [
+        {
+          "what": "all 19 per-workshop SmallDynamicArray<RecipeInfo*, N> stride, count and max immediates across all 7 workshop-map functions, patched as one transaction before RecipeFinishLoading builds the map when staged recipes exceed 512 in any workshop",
+          "via": [
+            "content/WorkshopMapCreateStrideSite",
+            "content/WorkshopLookupSpanStrideSite",
+            "content/WorkshopLookupSpanCountSite",
+            "content/WorkshopMapInsertSlotStrideSite",
+            "content/WorkshopMapInsertSlotCountSite",
+            "content/WorkshopMapMigrateStrideSite",
+            "content/WorkshopMapMigrateCount0Site",
+            "content/WorkshopMapMigrateCount2Site",
+            "content/WorkshopMapRehashAllocStrideSite",
+            "content/WorkshopMapRehashStrideSite",
+            "content/RecipeFinishLoadingStrideSite",
+            "content/RecipeFinishLoadingInitCountSite",
+            "content/RecipeFinishLoadingMaxSite",
+            "content/RecipeFinishLoadingIncCountSite"
+          ],
+          "constants": [
+            "content/recipes.workshops",
+            "content/recipes.ws_init_req",
+            "content/recipes.ws_stride",
+            "content/recipes.ws_count",
+            "content/recipes.ws_max"
+          ],
+          "at": "native/services/content/recipe_room.cpp#apply_transaction"
+        }
+      ],
+      "evidence": [
+        "native/services/content/recipe_room.cpp#apply_transaction",
+        "native/services/content/recipe_room_runtime.cpp#plan_and_apply_before_load",
+        "native/services/content/tests/limits_2_recipes_sigdb_test.py"
+      ],
+      "note": "LIMITS.md row 9 (recipes.workshop.*). Zero patches when mods fit 512; admitting bound ws_max written strictly last in the same PatchGroup as client UI lists on client. Static verification across all 7 clients and 6 servers; not seen in a running game"
+    },
+    "content.recipe_ui_lists": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "features": [
+          "content.recipe_lists",
+          "content.workshop_map"
+        ],
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.code_state"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "content/UnlockedRecipeUpdateDone",
+          "mode": "observe",
+          "at": "native/services/content/recipe_room_runtime.cpp#plan_and_apply_before_load"
+        }
+      ],
+      "writes": [
+        {
+          "what": "all 14 client UI unlocked-list stride immediates, all 39 tail-field immediates (including all 11 external readers), all 5 inline hand-list redirects, UiPlayDataInit Map 1/Map 2 growth flags and requests, and UnlockedRecipeUpdate ui_max bound as one transaction with content.recipe_lists",
+          "via": [
+            "content/UiPlayDataInitMapsSite",
+            "content/UruHandResetSite",
+            "content/UruHandLeaSite",
+            "content/UruMap2StrideSite",
+            "content/UruMap1StrideSite",
+            "content/UruTailInitSite",
+            "content/UruMaxSite",
+            "content/UruIncCountSite",
+            "content/UruFlagSite",
+            "content/UruNewIncSite",
+            "content/UruUnreadIncSite",
+            "content/UruLoopStrideSite",
+            "content/UruLoopCountSite",
+            "content/UiUnlockedMapCreateStrideSite",
+            "content/UiUnlockedMapRehashStrideSite",
+            "content/UiUnlockedMapRehashAllocStrideSite",
+            "content/UiUnlockedMapMigrateStrideSite",
+            "content/UiUnlockedMapMigrateCount0Site",
+            "content/UiUnlockedMapMigrateTailSite",
+            "content/UiUnlockedMapInsertSlotStrideSite",
+            "content/UiUnlockedMapInsertSlotTailSite",
+            "content/UiUnlockedMapFindStrideSite",
+            "content/UiStationSelectMap1Site",
+            "content/UiStationSelectMap2Site",
+            "content/UiJournalFlagSite",
+            "content/UiJournalNewStrideSite",
+            "content/UiJournalNewCountSite",
+            "content/UiExtFindCountSite",
+            "content/UiExtFindNewSite",
+            "content/UiExtActiveNew0Site",
+            "content/UiExtActiveCount0Site",
+            "content/UiExtActiveCount1Site",
+            "content/UiExtActiveCount2Site",
+            "content/UiExtActiveNew1Site",
+            "content/UiExtHelperCount0Site",
+            "content/UiExtHelperCount1Site",
+            "content/UiExtActiveNew2Site",
+            "content/UiExtActiveNew3Site"
+          ],
+          "constants": [
+            "content/ui.unlocked_stride",
+            "content/ui.unlocked_count",
+            "content/ui.unlocked_flag",
+            "content/ui.unlocked_new",
+            "content/ui.unlocked_unread",
+            "content/ui.unlocked_max",
+            "content/ui.map_init_req"
+          ],
+          "at": "native/services/content/recipe_room.cpp#apply_transaction"
+        }
+      ],
+      "evidence": [
+        "native/services/content/recipe_room.cpp#apply_transaction",
+        "native/services/content/recipe_room.cpp#sync_hand_list_to_inline",
+        "native/services/content/recipe_room_runtime.cpp#plan_and_apply_before_load",
+        "native/services/content/tests/limits_2_recipes_sigdb_test.py"
+      ],
+      "note": "LIMITS.md row 10 (recipes.unlocked.*). Zero patches, zero hooks, zero near-memory allocation when mods fit 512. Static verification across all 7 clients; not seen in a running game"
+    },
     "content.references": {
       "kind": "managed-row",
       "sides": [

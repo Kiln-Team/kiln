@@ -901,4 +901,27 @@ inline bool (*game_text_overlay_buff)(uint32_t id, uintptr_t orig_addr, uintptr_
 // (registry_live.cpp sets it; a template clone's drop-table reference in kiln.gamedata asks it). Unset, or false + *why: not known.
 inline bool (*registry_drop_table_guid)(const std::string& id, uint8_t out[16], std::string* why) = nullptr;
 
+// LIMITS.md rows 9, 10, 11 (recipes.workshop.*, recipes.unlocked.*, recipes.workshops): runtime bridge between
+// newcontent.cpp and recipe_room_runtime.cpp so host tests that #include "../newcontent.cpp" compile standalone.
+struct RecipeRoomStagedDef {
+    uint32_t recipe_id = 0;
+    std::string name;
+    std::string guid_s;
+    std::string base;
+    std::string station;
+    std::string mod;
+    bool orphan = false;
+};
+struct RecipeRoomOps {
+    bool (*kiln_sizes)(int64_t* stride, int64_t* count, int64_t* max) = nullptr;
+    uint32_t (*admitted_ui_max)() = nullptr;
+    bool (*can_grow_workshop_map)() = nullptr;
+    bool (*grow_workshop_map)(uintptr_t map_addr, int64_t stride, int64_t count, int64_t max, uint64_t batch_add,
+                              std::string* why) = nullptr;
+    void (*note_construction_started)() = nullptr;
+    void (*note_runtime_overflow)(uint32_t wid, uint64_t list_need, uint64_t ws_need) = nullptr;
+};
+inline const RecipeRoomOps* g_recipe_room_ops = nullptr;
+inline void (*nc_staged_recipe_defs)(std::vector<RecipeRoomStagedDef>* out) = nullptr;
+
 }  // namespace kc
