@@ -23,8 +23,10 @@ ARG APT_SNAPSHOT=20261106T000000Z
 # loaders and SVG support the GTK plugin bundles), python3 for notices.py (the AppImage's libraries come from this
 # image's dpkg database). The snapshot service is https only and the base image has no CA certificates, so
 # ca-certificates comes first from the base image's own archive; everything else (ca-certificates again included)
-# comes from the pinned snapshot.
-RUN apt-get update \
+# comes from the pinned snapshot. That service answers 503 for single lists and packages when it is busy: ask again, and
+# stop at a list that is missing instead of going on with half an archive.
+RUN printf 'Acquire::Retries "10";\nAPT::Update::Error-Mode "any";\n' > /etc/apt/apt.conf.d/80kiln \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && sed -i "s/^deb /deb [snapshot=${APT_SNAPSHOT}] /" /etc/apt/sources.list \
