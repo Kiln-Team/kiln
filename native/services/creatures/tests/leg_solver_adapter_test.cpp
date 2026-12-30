@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Both real observers over private memory. The first stack disappears before the ray job.
 #include <cassert>
+#include <cstdio>
 #include <thread>
 #include "../leg_solver.cpp"
 
@@ -226,10 +227,10 @@ struct Creature {
         put(stack + 0x30, uint64_t{1});
         put(stack + 0x38, uint64_t{4});
     }
-    void begin() {
+    void begin(int64_t ns = -1) {
         before_sample = calls;
         pose = untouched;
-        put(inst + 0x1b8, int64_t{1000000000} + counter*int64_t{16666667});
+        put(inst + 0x1b8, ns < 0 ? int64_t{1000000000} + counter*int64_t{16666667} : ns);
         put(inst + 0x420, counter);
         put(node + 4, counter++);
         attach();
@@ -357,6 +358,34 @@ void adapter() {
         assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Miss);
         probe.reply = {{}, {}, {}, 0, 0, 0};
         assert(Query::down(&q, 10.5, 4.25, -6.5, 3.5f).status == GroundStatus::Unknown);
+
+        // A short miss doesn't prove a longer ray empty. A moving platform is measured again at 12 ms.
+        Looks cache{};
+        q.looks = &cache;
+        cache.begin(0, 1);
+        probe.reply.updated = 1;
+        assert(Query::ground(&q, 0, 2, 0, 1).status == GroundStatus::Miss);
+        cache.end();
+        cache.begin(4000000, 1);
+        probe.reply = {{}, {0, 0.25f, 0}, {0, 1, 0}, 1, 1, 0};
+        assert(Query::ground(&q, 0, 2, 0, 3).y == 0.25f);
+        cache.end();
+        cache.begin(8000000, 1);
+        probe.reply.point.y = 0.5f;
+        assert(Query::ground(&q, 0, 2, 0, 3).y == 0.25f);
+        probe.reply.point.x = 0.3f;  // a turn moves the foot outside the known patch
+        assert(Query::ground(&q, 0.3, 2, 0, 3).y == 0.5f);
+        cache.end();
+        cache.begin(12000000, 1);
+        probe.reply.point.x = 0;
+        assert(Query::ground(&q, 0, 2, 0, 3).y == 0.5f);
+        cache.end();
+        // An invalid result rejected by the planner must not reappear in the next, longer search.
+        cache.begin(24000000, 2);
+        Query::ground(&q, 0, 2, 0, 1);
+        cache.end();
+        GroundSample hit;
+        assert(!cache.find(0, 2, 0, 3, hit));
     }
     tuning_rows();
     assert(install() == KILN_OK && install(52) == KILN_ERR_INVALID_ARGUMENT);
@@ -396,8 +425,11 @@ void adapter() {
     std::thread first([&] { a.run(); }), second([&] { b.run(); });
     first.join(); second.join();
     assert(read_foot(42) == KILN_OK && !target.state);
+    const auto shown = a.pose;
+    const int asked = a.calls;
     a.pose = a.untouched;
-    assert(!a.finish_pose()); // already consumed
+    a.observe();
+    assert(a.finish_pose() && a.pose == shown && a.calls == asked);  // drawn twice: the same turns, no second step
     post(nullptr, nullptr);
     assert(read_foot(42) == KILN_OK && target.state == 1 && target.point.y == 0.25 && target.point.z == 42);
     assert(target.blend > 0 && target.blend < 1 && target.swing_phase == 0);
@@ -407,7 +439,16 @@ void adapter() {
     a.run(); post(nullptr, nullptr);
     assert(read_foot(42) == KILN_OK && target.state == 1);
     const float before_release = target.blend;
-    assert(read_foot(43) == KILN_ERR_NOT_FOUND);  // absent at this Post
+    // Steps without a picture of this creature keep its landing for a quarter of a second, then it is gone.
+    assert(read_foot(43) == KILN_OK && target.point.z == 43);
+    {
+        const uint64_t now = epoch;
+        epoch += landing_steps - 2;  // two steps ago already
+        assert(read_foot(43) == KILN_OK);
+        ++epoch;
+        assert(read_foot(43) == KILN_ERR_NOT_FOUND);
+        epoch = now;
+    }
     a.unknown = false;
     a.begin();
     // Only the ray sample has the stale clock. The final pose is continuous.
@@ -419,8 +460,15 @@ void adapter() {
     assert(read_foot(42) == KILN_OK && !target.state);
     assert(target.blend > 0 && target.blend < before_release && target.swing_phase == 0);
     a.run(); post(nullptr, nullptr);
-    a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); // missing ray frame fades
-    assert(read_foot(42) == KILN_OK && !target.state);
+    {
+        // The game asks for no ground in one picture: the plan goes on over what it knows. Without any for 50 ms it fades.
+        const int known = a.calls;
+        const float before = target.blend;
+        a.begin(); assert(a.finish_pose()); post(nullptr, nullptr);
+        assert(read_foot(42) == KILN_OK && target.state == 1 && target.blend > before && a.calls == known);
+        for (int i = 0; i < 3; ++i) { a.begin(); assert(a.finish_pose()); post(nullptr, nullptr); }
+        assert(read_foot(42) == KILN_OK && !target.state && a.calls == known);
+    }
     a.run(); post(nullptr, nullptr);
     a.begin(); a.observe();
     put(a.inst+0x1b8, int64_t{1000000000} + (a.counter-1)*int64_t{16666667} + 1);
@@ -556,6 +604,289 @@ void adapter() {
     post(nullptr, nullptr);
     assert(!sample_hook && !commit_hook);
 }
+
+// A client drawing at any speed over its own 60 steps a second. The game poses every picture, but its steps (and with them
+// Kiln's Post) come only when one is due. Whether the graph's clock, its update counter and the ground worker run in the
+// pictures between is the game's business: every way has to hold.
+struct Game { const char* name; bool clock, count, worker; };
+constexpr Game games[]{{"everything runs", true, true, true}, {"no ground between steps", true, true, false},
+                       {"clock stands between steps", false, true, true}, {"clock and ground stand", false, true, false},
+                       {"counter stands between steps", true, false, true}};
+struct Walker : Creature {
+    int64_t body_ns = 0;
+    double speed = 1.5;
+    using Creature::Creature;
+    static float hill(double z) { return static_cast<float>(0.12 * (z - 42)); }
+    // One leg that swings and bends while the body walks up a gentle hill.
+    void clip(int64_t ns, int64_t body) {
+        body_ns = ns;
+        const double z = 42 + speed * 1.e-9 * body, phase = ns * 1.e-9 * 1.1 * 2 * 3.14159265358979;
+        put(inst + 0x3d8, Body{0, static_cast<int64_t>(hill(z) * 4294967296.), static_cast<int64_t>(z * 4294967296.), {}, {1, 1, 1}});
+        const auto hip = turn({1, 0, 0}, static_cast<float>(14 * std::sin(phase)));
+        const auto knee = turn({-1, 0, 0}, 12 + 24 * std::max(0.f, static_cast<float>(-std::cos(phase))));
+        const Quat pair[2]{hip, knee};
+        locals[1].rot = pair[0];
+        locals[2].rot = pair[1];
+        std::memcpy(before, locals, sizeof locals);
+        std::memcpy(&untouched[4], pair, sizeof pair);
+    }
+    // One picture. True if our turns are in the pose at its end.
+    bool picture(int64_t clip_ns, int64_t body, bool counts, bool worker) {
+        clip(clip_ns, body);
+        counter += counts;
+        before_sample = calls;
+        pose = untouched;
+        put(inst + 0x1b8, int64_t{1000000000} + clip_ns);
+        put(inst + 0x420, counter);
+        put(node + 4, counter);
+        attach();
+        on_pose({inst, stack, graph, 0, 0});
+        std::memset(stack, 0, 0x40);
+        if (worker) sample({frame, inst, def, 0, 1, 0}, [](void* ctx, const Ray& ray, Hit& hit) {
+            ++static_cast<Walker*>(ctx)->calls;
+            const float y = hill(ray.foot.z);
+            const auto n = normalized(Quat{0, 1, -0.12f, 0});
+            hit = {ray.foot, {ray.foot.x, y, ray.foot.z}, {0, n.y, n.z}, uint8_t(y <= ray.foot.y && y >= ray.foot.y - ray.below), 1, 0};
+            return true;
+        }, this);
+        return finish_pose();
+    }
+    Quat joint(int j) const { return {pose[4 * j], pose[4 * j + 1], pose[4 * j + 2], pose[4 * j + 3]}; }
+};
+float apart(Quat a, Quat b) { return 2 * kRadToDeg * std::acos(std::min(1.f, std::abs(dot(a, b)))); }
+
+struct Shown { int64_t ns; Quat hip, knee; };
+struct Run {
+    std::vector<Shown> shown;
+    int bare = 0, off = 0, unread = 0, rays = 0;
+    float slowest = 1;  // the lowest share of the plan after the fade in
+};
+// pattern gives the length of each picture in seconds.
+template<class Pattern>
+Run play(Walker& w, double seconds, const Game& game, Pattern pattern) {
+    Run run;
+    KilnWorldEvent start{};
+    start.kind = KILN_WORLD_CLIENT;
+    world_event(&start, nullptr);
+    double at = 0;
+    int64_t steps = 0;
+    const int before = w.calls;
+    for (int i = 0; at < seconds; ++i) {
+        at += pattern(i);
+        const auto due = static_cast<int64_t>(at * 60 + 1.e-6);
+        const bool step = due > steps || !i;
+        const int64_t now = std::llround(at * 1.e9);
+        const bool ours = w.picture(game.clock ? now : due * 16666667, now, game.count || step, game.worker || step);
+        if (steps < due) {
+            KilnTickInfo ticks{};
+            ticks.clock_delta = static_cast<uint32_t>(due - steps);
+            post(&ticks, nullptr);
+            steps = due;
+        }
+        if (at < 0.5) continue;  // the fade in
+        run.shown.push_back({w.body_ns, w.joint(1), w.joint(2)});
+        run.bare += !ours;
+        Target foot{};
+        uint32_t count = 0;
+        if (get(w.entity, &foot, 1, &count) != KILN_OK || !count) { ++run.unread; continue; }
+        run.off += !foot.state;
+        run.slowest = std::min(run.slowest, foot.blend);
+    }
+    run.rays = w.calls - before;
+    return run;
+}
+void interruptions() {
+    KilnWorldEvent reset{};
+    reset.kind = KILN_WORLD_CLIENT;
+    world_event(&reset, nullptr);
+    Creature a(42);
+    Target target{};
+    uint32_t count;
+    auto read = [&] { return get(a.entity, &target, 1, &count) == KILN_OK; };
+    auto picture = [&](int64_t ns) {
+        a.begin(ns);
+        a.observe();
+        const bool changed = a.finish_pose();
+        post(nullptr, nullptr);
+        return changed;
+    };
+    constexpr int64_t start = 2000000000;
+    assert(picture(start) && read() && target.state == 1);
+    const float first = target.blend;
+    // A client at 30 pictures a second sends one Post for two ticks.
+    KilnTickInfo ticks{};
+    ticks.clock_delta = 2;
+    for (int i = 0; i < 7; ++i) post(&ticks, nullptr);
+    assert(read());
+    post(&ticks, nullptr);
+    assert(!read());
+    // The creature was hidden for one second. Its graph clock and counter slept too.
+    for (int i = 8; i < 30; ++i) post(&ticks, nullptr);
+    --a.counter;
+    const int before = a.calls;
+    assert(picture(start) && a.calls > before && read() && target.blend == first);
+    // A stopped counter must not lock out fresh samples after a clock rewind.
+    --a.counter;
+    picture(1000000000);
+    --a.counter;
+    assert(picture(1016666667) && read() && target.state == 1);
+    // The same moment drawn with the node disabled must not reapply an active plan.
+    a.node[0x54] = 0;
+    assert(!picture(1016666667) && read() && !target.state);
+    a.node[0x54] = 1;
+
+    // A wrapping update number goes forward. A clock near its upper bound still has a valid difference.
+    a.counter = UINT32_MAX;
+    assert(picture(INT64_MAX - 20000000) && read() && target.blend == first);
+    assert(picture(INT64_MAX - 1) && read() && target.blend > first);
+    assert(!picture(INT64_MAX));
+    // With no ray worker, a sleeping clock cannot keep the old platform fresh.
+    assert(picture(start));
+    for (int i = 0; i < 3; ++i) post(nullptr, nullptr);
+    a.begin(start + 4000000);
+    assert(a.finish_pose());
+    post(nullptr, nullptr);
+    assert(read() && !target.state);
+
+    world_event(&reset, nullptr);
+    assert(picture(start));
+    // Warp away and back inside 12 ms. The old surface must not survive either warp.
+    put(a.inst + 0x3d8, int64_t{2} << 32);
+    assert(picture(start + 4000000) && read() && target.point.x == 2 && target.blend == first);
+    put(a.inst + 0x3d8, int64_t{0});
+    const int away = a.calls;
+    assert(picture(start + 8000000) && a.calls > away && read() && target.blend == first);
+
+    // Once a second instance takes over, its first Post is still ahead. It must not expose the other pose.
+    post(nullptr, nullptr);
+    post(nullptr, nullptr);
+    Creature successor(42);
+    successor.begin(start);
+    assert(!read());
+    successor.observe();
+    assert(successor.finish_pose());
+    post(nullptr, nullptr);
+    assert(read() && target.blend == first);
+
+    // A new occupant of this number can have the same template and no pose yet.
+    Record replacement{{}, 42, &guid};
+    const auto old = world_map.values[0];
+    world_map.values[0] = address(&replacement);
+    post(nullptr, nullptr);
+    assert(!read());
+    assert(picture(start + 12000000) && read() && target.blend == first);
+    replacement.guid = &other;
+    post(nullptr, nullptr);
+    assert(!read());
+    world_map.values[0] = old;
+
+    // Another pose cannot take a busy track. A world change can retire it and accept a new job for that number
+    // while the first cast is still running. Its return must not replace the new world's snapshot.
+    a.begin(start);
+    Creature other_view(42);
+    put(other_view.inst + 0x3d8, int64_t{7} << 32);
+    sample({a.frame, a.inst, a.def, 0, 1, 0}, [](void* raw, const Ray& ray, Hit& hit) {
+        auto& next = *static_cast<Creature*>(raw);
+        std::thread change([&] {
+            next.begin(); next.observe();
+            assert(!next.finish_pose() && !next.calls);
+            KilnWorldEvent stop{};
+            stop.kind = KILN_WORLD_CLIENT;
+            world_event(&stop, nullptr);
+            next.run();
+            post(nullptr, nullptr);
+        });
+        change.join();
+        hit = {ray.foot, {ray.foot.x, 0.25f, ray.foot.z}, {0, 1, 0}, 1, 1, 0};
+        return true;
+    }, &other_view);
+    assert(!a.finish_pose() && read() && target.point.x == 7);
+}
+
+void pictures() {
+    constexpr uint64_t rider = 60;
+    uint64_t bits = 1;
+    KilnEntity keys[1]{42};
+    Record records[1]{{{}, 42, &guid}};
+    uintptr_t values[1]{address(records)};
+    world_map = {&bits, 1, keys, values};
+    sample_hook = gf::Subscription{nullptr, 1};
+    commit_hook = gf::Subscription{nullptr, 2};
+    assert(install(rider) == KILN_OK);
+    interruptions();
+    // The straight line to hold every other pattern against.
+    auto fine = std::make_unique<Walker>(42);
+    const auto line = play(*fine, 6, games[0], [](int) { return 1 / 60.; });
+    const auto near = [&](int64_t ns) {
+        size_t i = 1;
+        while (i + 1 < line.shown.size() && line.shown[i].ns < ns) ++i;
+        const auto &a = line.shown[i-1], &b = line.shown[i];
+        const float t = std::clamp(static_cast<float>(ns - a.ns) / static_cast<float>(b.ns - a.ns), 0.f, 1.f);
+        return Shown{ns, slerp(a.hip, b.hip, t), slerp(a.knee, b.knee, t)};
+    };
+    int failures = 0;
+    const auto check = [&](const std::string& name, double seconds, double allowed, auto pattern, double speed = 1.5) {
+        for (const auto& game : games) {
+            auto w = std::make_unique<Walker>(42);
+            w->speed = speed;
+            const auto run = play(*w, seconds, game, pattern);
+            float far = 0;
+            for (const auto& s : run.shown) {
+                if (s.ns > line.shown.back().ns) break;
+                const auto n = near(s.ns);
+                far = std::max({far, apart(s.hip, n.hip), apart(s.knee, n.knee)});
+            }
+            const double rays = run.rays / seconds;
+            const bool good = !run.bare && !run.off && !run.unread && run.slowest == 1 && far <= allowed && rays <= 3 * 84;
+            if (!good) std::fprintf(stderr, "%s, %s: %d of %zu bare, %d off, %d unread, share %.2f, %.2f deg from 60, %.0f rays/s\n",
+                                   name.c_str(), game.name, run.bare, run.shown.size(), run.off, run.unread, run.slowest, far, rays);
+            failures += !good;
+        }
+    };
+    // The knee turns up to 170 degrees a second, and a foot leaves or lands at some picture: a picture's worth may differ.
+    const auto one_picture = [](double s) { return 1 + 200 * std::max(s, 1 / 60.); };
+    for (const int rate : {30, 45, 58, 60, 62, 66, 72, 90, 120, 144, 165, 240})
+        check(std::to_string(rate) + " a second", 6, one_picture(1. / rate), [rate](int) { return 1. / rate; });
+    // As measured in the game: 62 to 68, never even, now and then a long one.
+    const auto uneven = [](int i) {
+        const uint32_t n = static_cast<uint32_t>(i) * 2654435761u;
+        return 1 / (62 + 6 * ((n >> 16) & 1023) / 1023.);
+    };
+    check("62 to 68 a second", 6, one_picture(0), uneven);
+    check("62 to 68, some of 30-50 ms", 6, one_picture(0.05), [&](int i) { return i % 40 == 17 ? 0.03 + 0.02 * (i % 3) / 2 : uneven(i); });
+    check("62 to 68, one of 200 ms", 6, 12, [&](int i) { return i == 150 ? 0.2 : uneven(i); });
+    check("10 to 200 a second", 6, 14, [](int i) {
+        const uint32_t n = static_cast<uint32_t>(i) * 2246822519u;
+        return 1 / (10 + 190 * ((n >> 16) & 1023) / 1023.);
+    });
+    // At full speed a body goes 0.3 m on in a step. Only the going on counts here: such a leg is far beyond this walk.
+    for (const int rate : {30, 45, 60, 66, 144, 240})
+        check(std::to_string(rate) + " a second at 18 m/s", 3, 180, [rate](int) { return 1. / rate; }, 18);
+    assert(!failures);
+
+    // A second instance of the same creature in every picture (a portrait): its own pose stays, and the first goes on.
+    auto one = std::make_unique<Walker>(42), two = std::make_unique<Walker>(42);
+    int bare = 0, ours = 0;
+    const auto twice = play(*one, 0.5, games[0], [](int) { return 1 / 66.; });
+    assert(!twice.bare);
+    for (int i = 1; i <= 120; ++i) {
+        const int64_t ns = 500000000 + i * int64_t{15151515};
+        bare += !one->picture(ns, ns, true, true);
+        ours += two->picture(ns, ns, true, true);
+        if (i % 11) post(nullptr, nullptr);
+    }
+    assert(!bare && !ours && !two->calls);
+    // The first is gone: the other one takes over after a moment.
+    for (int i = 121; i <= 160; ++i) {
+        const int64_t ns = 500000000 + i * int64_t{15151515};
+        ours += two->picture(ns, ns, true, true);
+        post(nullptr, nullptr);
+    }
+    assert(ours >= 36);
+    kcr::leg_solver_release_owner(rider);
+    post(nullptr, nullptr);
+    assert(!sample_hook && !commit_hook);
+}
 }  // namespace
 // The log says once why no plan came, and once when the legs run after all. A state with the solver off counts for nothing.
 void log_lines() {
@@ -572,6 +903,7 @@ void log_lines() {
 }
 int main() {
     adapter();
+    pictures();
     assert(kcr::said_runs > 0);
     log_lines();
 }

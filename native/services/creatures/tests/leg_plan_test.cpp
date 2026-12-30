@@ -682,16 +682,30 @@ void transient() {
     c.status = GroundStatus::Hit;
     assert(c.run() && c.commit(true));
     assert(continuous(c.prev, c.key, c.frame.body_pos));
+    // Pictures and client steps do not go one to one, and a creature may miss some pictures.
+    {
+        Stamp other = c.key;
+        other.step += 3;
+        assert(continuous(c.prev, other, c.frame.body_pos));
+        other.counter += 4;
+        assert(continuous(c.prev, other, c.frame.body_pos));
+        other.ns = c.prev.key.ns;  // the clock stands
+        assert(continuous(c.prev, other, c.frame.body_pos));
+        other.counter = c.prev.key.counter;  // the same moment again
+        assert(continuous(c.prev, other, c.frame.body_pos));
+        other.ns += 5000000;  // the counter stands
+        assert(continuous(c.prev, other, c.frame.body_pos));
+    }
     for (int field = 0; field < 8; ++field) {
         Stamp wrong = c.key;
         switch (field) {
         case 0: ++wrong.entity; break;
-        case 1: ++wrong.step; break;
+        case 1: wrong.ns = c.prev.key.ns - 1; break;
         case 2: ++wrong.generation; break;
         case 3: ++wrong.graph; break;
         case 4: ++wrong.rig; break;
         case 5: ++wrong.instance; break;
-        case 6: ++wrong.counter; break;
+        case 6: wrong.counter = c.prev.key.counter - 1; break;
         case 7: wrong.ns += 260000000; break;
         }
         assert(!continuous(c.prev, wrong, c.frame.body_pos));

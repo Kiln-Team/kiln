@@ -44,6 +44,52 @@ struct Table {
 // kiln-game-value: not a game value: private Kiln.Blocks interop structures.
 static_assert(sizeof(LegRow) == 168 && sizeof(Link) == 28 && sizeof(Target) == 64 && sizeof(Table) == 48);
 
+// The ground a creature looked up a moment ago. Above 60 pictures a second the pictures in between stand on the surfaces the
+// last look hit, so the rays follow the time and not the number of pictures. The caller still gets an answer for each query.
+struct Looks {
+    static constexpr int64_t again_ns = 12000000;   // new rays after this long: every picture up to 83 a second
+    static constexpr int64_t worker_ns = 50000000;  // a picture for which the game asks no ground can stand on them this long
+    static constexpr int room = 2 * kMaxRaysPerFrame;
+    struct Entry { double x, top, z; GroundSample hit; float span; } entries[room];
+    int count = 0, known = 0;  // known: from earlier pictures. Two legs of one picture never share a ray
+    int64_t ns = -1;
+    uint64_t seen = 0;
+    void begin(int64_t now, uint64_t tick) {
+        if (ns < 0 || now < ns || now - ns >= again_ns || tick - seen > 1) {
+            ns = now;
+            seen = tick;
+            count = 0;
+        }
+        known = count;
+    }
+    void end() { known = count; }
+    bool find(double x, double top, double z, float span, GroundSample& out) const {
+        double best = 1;
+        for (int i = 0; i < known; ++i) {
+            const auto& e = entries[i];
+            const double dx = x - e.x, dz = z - e.z, dt = top - e.top, far = dx*dx + dz*dz;
+            if (far > 0.0625 || std::abs(dt) > 0.5 || far + dt*dt >= best) continue;
+            GroundSample hit = e.hit;
+            if (hit.status == GroundStatus::Hit) {
+                hit.y -= (dx*hit.normal.x + dz*hit.normal.z) / hit.normal.y;
+                if (hit.y > top || hit.y < top - span) continue;
+            } else {
+                // Empty space has no plane to extrapolate. Only the segment actually tested is known empty.
+                if (far != 0 || dt > 0 || top - span < e.top - e.span) continue;
+            }
+            best = far + dt*dt;
+            out = hit;
+        }
+        return best < 1;
+    }
+    void add(double x, double top, double z, float span, const GroundSample& hit) {
+        if (count < room && (hit.status == GroundStatus::Miss ||
+                             (hit.status == GroundStatus::Hit && unit(hit.normal) && hit.normal.y > 0.5f &&
+                              hit.y <= top + 0.005 && hit.y >= top - span - 0.005)))
+            entries[count++] = {x, top, z, hit, span};
+    }
+};
+
 // One writer per track, from reservation to return. Only the identity, reservation
 // and publication fields are shared under mu. A racing retirement clears identity,
 // never reuses scratch storage until the worker gives it back.
@@ -51,15 +97,21 @@ struct Track {
     KilnEntity entity{};
     Guid guid{};
     uint32_t leg_count{};
-    uint64_t generation{}, sampled{}, consumed{}, published_at{}, touched{};
+    // step counts this creature's own pictures. epoch counts client steps, which are fewer above 60 pictures a second and
+    // more below. shown, published_at and touched are epochs.
+    uint64_t generation{}, record{}, instance{}, step{}, sampled{}, consumed{}, shown{}, published_at{}, touched{};
+    uint32_t counter{};  // the animation's own update counter and clock in that picture
+    int64_t ns{};
     bool busy{}, pending{};
     StepOutput published{};
     float published_weight[kMaxLegs]{};
     Stamp hierarchy_key{};
     Work work{};
     Plan previous{}, candidate{};
+    Looks looks{};
 };
 constexpr size_t capacity = 128;
+constexpr uint64_t landing_steps = 15;  // a landing stays for client steps without a picture, as long as a plan can go on
 using Pool = std::array<Track, capacity>;
 std::unique_ptr<Pool> pool;
 std::mutex admin, mu;
@@ -94,16 +146,32 @@ void retire(uint64_t id) {
     if (pool) for (auto& t : *pool) if (!id || t.generation == id) t.entity = 0;
 }
 
+// An entity number can be reused even for the same template. Keep only an equality token for its record.
+uint64_t record_of(uintptr_t world, uint32_t entity, Guid& guid) {
+    if (!world) return 0;
+    const auto record = record_read::record_of(foot_job::read_bytes, build.records, world, entity);
+    uintptr_t info;
+    if (!record || !read(record + build.template_offset, info) || !read(info, guid)) return 0;
+    return identity(record);
+}
+
 enum class Phase { Parents, SampleFeet, Final };
 struct Job {
     std::shared_ptr<const Setup> setup;
     Track* track{};
     Stamp key{};
-    bool fresh{};
+    uint64_t record{};
+    bool fresh{}, sampled{};
+    bool identify(uint32_t entity, Guid& guid) {
+        record = record_of(g_api->world(KILN_WORLD_CLIENT), entity, guid);
+        return record != 0;
+    }
     bool current() const { // mu held
-        return !failed.load() && key.step == epoch && track->entity == key.entity && track->generation == key.generation &&
+        return !failed.load() && key.step == track->step && track->entity == key.entity && track->generation == key.generation &&
                !kiln::retire::down() && !kiln::retire::gone(setup->owner);
     }
+    // key holds the stamp of the instance. A picture begins with an update counter or a time the track has not seen, in
+    // whichever phase that is: the client steps and the pictures do not go one to one.
     bool take(const Guid& guid, uint32_t entity, Phase phase, uint32_t solver = 0) {
         const bool sampling = phase == Phase::SampleFeet;
         std::lock_guard lock(mu);
@@ -116,39 +184,58 @@ struct Job {
             if (!free && !t.busy && !t.entity) free = &t;
             if (t.entity != entity) continue;
             if (t.busy) return false;
-            if (t.generation != setup->generation) {
+            if (t.generation != setup->generation || t.record != record) {
                 t.entity = 0;
                 free = &t;
             } else track = &t;
             break;
         }
+        // The same creature drawn once more by another instance (a portrait) gets no turn in this plan, unless the
+        // instance that owns it has gone.
+        const bool replaced = track && track->instance != key.instance;
+        if (replaced && (phase != Phase::Parents || epoch - track->touched <= 2)) return false;
         if (!track) {
             if (phase != Phase::Parents || !free) return false;
             track = free;
             track->entity = entity;
+            track->record = record;
             track->guid = guid;
             track->leg_count = static_cast<uint32_t>(setup->rig.config.leg_count);
             track->generation = setup->generation;
-            track->sampled = track->consumed = track->published_at = 0;
+            track->step = track->sampled = track->consumed = track->shown = track->published_at = 0;
             track->pending = track->previous.committed = false;
             track->published = {};
             track->hierarchy_key = {};
             entities.fetch_or(bit(entity));
         }
         auto& t = *track;
-        if (t.consumed == epoch || (phase != Phase::Final && t.sampled == epoch) ||
-            (phase == Phase::Parents && t.hierarchy_key.step == epoch)) return false;
+        if (replaced || !t.step) {
+            t.looks.ns = -1;
+            t.previous.committed = false;
+            t.shown = t.published_at = 0;
+        }
+        if (replaced || !t.step || t.counter != key.counter || key.ns < t.ns || key.ns - t.ns >= 1000000) {
+            ++t.step;
+            t.pending = false;
+            t.instance = key.instance;
+            t.counter = key.counter;
+            t.ns = key.ns;
+        }
+        // The last pose may be asked for twice and gets the same turns. Nothing else runs twice in a picture.
+        if (phase != Phase::Final && (t.consumed == t.step || t.sampled == t.step ||
+                                      (phase == Phase::Parents && t.hierarchy_key.step == t.step))) return false;
         key.entity = entity;
         key.generation = setup->generation;
-        key.step = epoch;
+        key.step = t.step;
         t.busy = true;
-        if (phase == Phase::Parents) {
-            t.touched = epoch;
-        } else if (sampling) {
-            t.sampled = epoch;
-        } else {
-            t.consumed = epoch;
-            fresh = t.pending && t.sampled == epoch;
+        t.touched = epoch;
+        if (sampling) {
+            t.sampled = t.step;
+        } else if (phase == Phase::Final) {
+            t.consumed = t.step;
+            t.shown = epoch;
+            sampled = t.sampled == t.step;
+            fresh = t.pending;
         }
         t.pending = false;
         return true;
@@ -158,8 +245,18 @@ struct Job {
 using Cast = bool (*)(void*, const Ray&, Hit&);
 struct Query {
     Ray ray;
-    Cast cast;
+    Cast cast;  // none: only the ground already looked up
     void* context;
+    Looks* looks = nullptr;
+    static GroundSample ground(void* raw, double x, double y, double z, float span) {
+        const auto& q = *static_cast<Query*>(raw);
+        GroundSample hit;
+        if (q.looks->find(x, y, z, span, hit)) return hit;
+        if (!q.cast || q.looks->count == Looks::room) return {};
+        hit = down(raw, x, y, z, span);
+        q.looks->add(x, y, z, span, hit);
+        return hit;
+    }
     static GroundSample down(void* raw, double x, double y, double z, float span) {
         const auto& q = *static_cast<Query*>(raw);
         Ray ray = q.ray;
@@ -206,10 +303,11 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
     Query q{{}, cast, context};
     Guid guid;
     Job job;
-    if (!foot_job::template_of(build, entity, guid) || !job.take(guid, entity, Phase::SampleFeet, solver)) return;
+    FrameInput frame;
+    if (!job.identify(entity, guid) || !stamp(build, inst, job.key, frame) ||
+        !job.take(guid, entity, Phase::SampleFeet, solver)) return;
     auto& t = *job.track;
     auto& s = *job.setup;
-    FrameInput frame;
     Span mixed;
     auto& w = t.work;
     uintptr_t node = 0;
@@ -217,18 +315,28 @@ void sample(const Sample::Event& ev, Cast cast, void* context) {
     const bool guards = ev.count == t.leg_count && stack > 0x58 &&
                         // kiln-game-value: sigdb anim/FootResult and @anim/GenericFeetRaycast.node pin both RBP locals.
                         read(stack - 0x20, q.ray) && q.ray.entity == entity && read(stack - 0x58, node) && node &&
-                        stamp(build, inst, job.key, frame) && layout(build, s, inst, def) &&
+                        layout(build, s, inst, def) &&
                         same_rig(t.hierarchy_key, job.key) && mixed_pose(build, s.rig, inst, w, mixed) &&
                         valid_input(s.rig, frame, w.mixed);
-    const bool ready = guards && q.ray.physics && t.hierarchy_key == job.key &&
-                       (!t.previous.committed || continuous(t.previous, job.key, frame.body_pos));
-    const bool on = ready && enabled(build, s, inst, node, frame, false, job.key.counter);
-    const bool ok = on && propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::down, &q,
+    const bool ready = guards && q.ray.physics && t.hierarchy_key == job.key;
+    // A new run starts from the current clip and fresh ground, including on the first picture after a warp.
+    const bool goes_on = t.previous.committed && continuous(t.previous, job.key, frame.body_pos);
+    if (ready && t.previous.committed && !goes_on) t.looks.ns = -1;
+    // The animation's clock stands still in this picture: the last turns stay, no ground to look for.
+    const bool still = ready && goes_on && job.key.ns == t.previous.key.ns;
+    const bool on = ready && !still && enabled(build, s, inst, node, frame, false, job.key.counter);
+    q.looks = &t.looks;
+    if (on) t.looks.begin(job.key.ns, t.touched);
+    const bool ok = on && propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::ground, &q,
                                   &kiln::leg_walk::step);
-    note(s, ok ? Why::NotWritten : on ? Why::NoPlan : ready ? Why::Off : guards ? Why::Query : Why::Layout);
+    if (on) t.looks.end();
+    if (!still) note(s, ok ? Why::NotWritten : on ? Why::NoPlan : ready ? Why::Off : guards ? Why::Query : Why::Layout);
     std::lock_guard lock(mu);
     if (job.current()) {
-        if (!guards) t.previous.committed = false;
+        if (!guards) {
+            t.previous.committed = false;
+            t.looks.ns = -1;
+        }
         t.pending = ok;
     }
     t.busy = false;
@@ -239,11 +347,10 @@ void on_result(const Sample::Event& ev) {
     }, nullptr);
 }
 
-bool prepare_commit(Job& job, uintptr_t inst, uintptr_t stack, uintptr_t graph, uintptr_t& top) {
+bool prepare_commit(Job& job, FrameInput& frame, uintptr_t inst, uintptr_t stack, uintptr_t graph, uintptr_t& top) {
     auto& t = *job.track;
     auto& w = t.work;
     const auto& s = *job.setup;
-    FrameInput frame;
     Span mixed;
     // Look up the node afresh in this evaluation. The event lends the definition
     // only for this call. Bound all indirect reads, including signed displacements.
@@ -251,13 +358,22 @@ bool prepare_commit(Job& job, uintptr_t inst, uintptr_t stack, uintptr_t graph, 
     const Walk walk{build.nodes, read_bytes, inst, graph, 64u << 20};
     Walk::Node node;
     uint16_t parents[max_joints];
-    if (!stamp(build, inst, job.key, frame) || !walk.node(s.solver, &node) || !layout(build, s, inst, node.def) ||
+    if (!walk.node(s.solver, &node) || !layout(build, s, inst, node.def) ||
         !hierarchy_of(build, s.rig, inst, parents) ||
         (t.hierarchy_key.step == job.key.step && std::memcmp(parents, w.parents, s.rig.count * sizeof(uint16_t)))) return false;
     std::copy_n(parents, s.rig.count, w.parents);
-    if (!mixed_pose(build, s.rig, inst, w, mixed) || !valid_input(s.rig, frame, w.mixed) ||
-        !top_frame(build, s.rig, stack, mixed, w, top) || !valid_input(s.rig, frame, w.scratch)) return false;
+    if (!mixed_pose(build, s.rig, inst, w, mixed) || !valid_input(s.rig, frame, w.mixed)) return false;
     const bool running = enabled(build, s, inst, node.state, frame, true, job.key.counter);
+    const bool goes_on = t.previous.committed && continuous(t.previous, job.key, frame.body_pos);
+    // The game did not ask for ground in this picture. The legs go on over the ground they know.
+    if (!job.sampled && running && goes_on && t.previous.output.active && job.key.ns > t.previous.key.ns &&
+        t.looks.ns >= 0 && job.key.ns >= t.looks.ns && job.key.ns - t.looks.ns <= Looks::worker_ns &&
+        t.touched - t.looks.seen <= 3) {
+        Query q{{}, nullptr, nullptr, &t.looks};
+        job.fresh = propose(s.rig, job.key, frame, w.mixed, w.scratch, t.previous, t.candidate, &Query::ground, &q,
+                            &kiln::leg_walk::step);
+    }
+    if (!top_frame(build, s.rig, stack, mixed, w, top) || !valid_input(s.rig, frame, w.scratch)) return false;
     const auto& candidate = t.candidate;
     const bool accepted = job.fresh && candidate.key == job.key && running && frame.state_id == candidate.frame.state_id &&
                           frame.weight == candidate.frame.weight && frame.body_rot.x == candidate.frame.body_rot.x &&
@@ -266,7 +382,13 @@ bool prepare_commit(Job& job, uintptr_t inst, uintptr_t stack, uintptr_t graph, 
                           frame.body_scale.y == candidate.frame.body_scale.y && frame.body_scale.z == candidate.frame.body_scale.z &&
                           candidate.frame.body_pos.x == frame.body_pos.x && candidate.frame.body_pos.y == frame.body_pos.y &&
                           candidate.frame.body_pos.z == frame.body_pos.z;
-    if (t.previous.committed && !continuous(t.previous, job.key, frame.body_pos)) return false;
+    if (t.previous.committed && !goes_on && !accepted) return false;
+    if (goes_on && job.key.ns == t.previous.key.ns) {
+        if (t.previous.output.active && (!running || frame.state_id != t.previous.frame.state_id ||
+                                         frame.weight != t.previous.frame.weight)) return false;
+        repeat(job.key, t.previous, t.candidate);
+        return true;
+    }
     return finish(s.rig, job.key, frame, t.previous, t.candidate, w.mixed, w.scratch, accepted);
 }
 void on_pose(const Commit::Event& ev) {
@@ -276,35 +398,39 @@ void on_pose(const Commit::Event& ev) {
     Guid guid;
     if (stack != inst + build.stack || !matches(build, inst, entity)) return;
     Job job;
+    FrameInput frame;
     if (ev.pass == 0) {
         // The job clears stack[0] after the first pass (27410447, 0x94e5f8).
         // Copy only parent indices while the hierarchy is live. No pose edits here.
         Span chains;
         if (!read(inst + build.chains, chains) || !chains.data || !chains.count || chains.count > UINT8_MAX ||
-            !foot_job::template_of(build, entity, guid) || !(templates.load() & guid_bit(guid)) ||
-            !job.take(guid, entity, Phase::Parents)) return;
+            !job.identify(entity, guid) || !(templates.load() & guid_bit(guid)) ||
+            !stamp(build, inst, job.key, frame) || !job.take(guid, entity, Phase::Parents)) return;
         auto& t = *job.track;
-        FrameInput frame;
-        const bool good = stamp(build, inst, job.key, frame) &&
-                          hierarchy_of(build, job.setup->rig, inst, t.work.parents);
+        const bool good = hierarchy_of(build, job.setup->rig, inst, t.work.parents);
         std::lock_guard lock(mu);
         if (job.current()) {
             t.hierarchy_key = good ? job.key : Stamp{};
-            if (!good) t.previous.committed = false;
+            if (!good) {
+                t.previous.committed = false;
+                t.looks.ns = -1;
+            }
         }
         t.busy = false;
         return;
     }
-    if (!(entities.load() & bit(entity)) || !foot_job::template_of(build, entity, guid) ||
-        !(templates.load() & guid_bit(guid)) || !job.take(guid, entity, Phase::Final)) return;
+    if (!(entities.load() & bit(entity)) || !job.identify(entity, guid) ||
+        !(templates.load() & guid_bit(guid)) || !stamp(build, inst, job.key, frame) ||
+        !job.take(guid, entity, Phase::Final)) return;
     uintptr_t top = 0;
-    const bool ready = prepare_commit(job, inst, stack, reinterpret_cast<uintptr_t>(ev.graph), top);
+    const bool ready = prepare_commit(job, frame, inst, stack, reinterpret_cast<uintptr_t>(ev.graph), top);
     bool broken = false, runs = false;
     {
         std::lock_guard lock(mu);
         auto& t = *job.track;
         if (job.current()) {
             t.previous.committed = false;
+            if (!ready) t.looks.ns = -1;
             if (ready) {
                 // The lock serializes only the guarded copies with retirement, never a game call.
                 broken = !write_turns(job.setup->rig, top, t.work, t.candidate);
@@ -325,20 +451,32 @@ void disarm() {
     if (worlds) g_api->unsubscribe(worlds);
     tick = worlds = 0;
 }
-void KILN_CALL post(const KilnTickInfo*, void*) {
+void KILN_CALL post(const KilnTickInfo* info, void*) {
+    const auto world = solvers.load() ? g_api->world(KILN_WORLD_CLIENT) : 0;
     {
         std::lock_guard lock(mu);
+        // A slow picture has just one Post even when the game's 60 Hz clock advanced several ticks.
+        // Date work completed in that picture at the end of the interval.
+        const auto now = epoch + (info && info->clock_delta ? info->clock_delta - 1 : 0);
         uint64_t mask = 0;
         if (pool) for (auto& t : *pool) {
             if (!t.entity) continue;
-            if (t.busy || epoch - t.touched > 120) {
+            Guid guid;
+            if (t.busy || record_of(world, t.entity, guid) != t.record || guid != t.guid) {
                 t.entity = 0;
                 continue;
             }
-            t.pending = false;
-            if (t.consumed != epoch) t.previous.committed = false;
-            t.published_at = t.consumed == epoch ? epoch : 0;
-            if (t.published_at) {
+            if (t.touched == epoch) t.touched = now;
+            if (t.looks.seen == epoch) t.looks.seen = now;
+            if (t.shown == epoch) t.shown = now;
+            // A culled graph can resume with exactly the old stamp. Expire the plan and ground with the snapshot.
+            if (now - (t.shown ? t.shown : t.touched) >= landing_steps) {
+                t.entity = 0;
+                continue;
+            }
+            // A step without a picture says nothing about the plan. It goes on, and its landings stay for a moment.
+            if (t.shown == now) {
+                t.published_at = now;
                 t.published = t.previous.committed ? t.previous.output : StepOutput{};
                 for (uint32_t i = 0; i < t.leg_count; ++i)
                     t.published_weight[i] = t.previous.committed ? t.previous.blend_weight[i] : 0;
@@ -346,7 +484,7 @@ void KILN_CALL post(const KilnTickInfo*, void*) {
             mask |= bit(t.entity);
         }
         entities.store(mask);
-        ++epoch;
+        epoch = now + 1;
     }
     if (solvers.load() && !failed.load()) return;
     std::unique_lock lock(admin, std::try_to_lock);
@@ -493,14 +631,14 @@ KilnResult KILN_CALL set(KilnOwner owner, const Guid* guid, uint32_t solver, uin
     if (result != KILN_OK && !solvers.load()) disarm();
     return result;
 }
-// One locked snapshot for all feet. No caller can mix two client steps in a body correction.
+// One locked snapshot for all feet, from the last picture before a client Post. No caller can mix two in a body correction.
 KilnResult KILN_CALL get(KilnEntity entity, Target* out, uint32_t room, uint32_t* count) {
     if (!entity || !out || !count) return KILN_ERR_INVALID_ARGUMENT;
     *count = 0;
     std::lock_guard lock(mu);
     if (failed.load() || !pool) return KILN_ERR_UNAVAILABLE;
     for (const auto& t : *pool) {
-        if (t.entity != entity || !t.published_at || t.published_at + 1 != epoch) continue;
+        if (t.entity != entity || !t.published_at || epoch - t.published_at > landing_steps) continue;
         if (room < t.leg_count) return KILN_ERR_INVALID_ARGUMENT;
         for (uint32_t i = 0; i < t.leg_count; ++i) {
             const auto& leg = t.published.legs[i];
