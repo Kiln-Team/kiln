@@ -170,6 +170,29 @@ class TheStore(MadeUp):
         with mock.patch("store.free_bytes", return_value=0):
             self.assertEqual(0, self.s.trim(), "used in the last two hours")
 
+    def test_another_engine_cannot_trim_an_active_store(self):
+        sha = self.s.put_bytes(b"needed")
+        with mock.patch.dict(os.environ, PIPE_STORE_CAP_GB="0", PIPE_STORE_MIN_AGE_S="0"), self.s.in_use():
+            self.assertEqual(0, Store(self.store).trim())
+            self.assertEqual(b"needed", self.s.read(sha))
+
+    def test_trim_keeps_an_unsure_runs_outputs_through_accept(self):
+        import runs
+        sha = self.s.put_bytes(b"needed")
+        other = self.s.put_bytes(b"unused")
+        run, _ = runs.Runs(self.runs).open("release", ["x"], {"schema": formats.PLAN_SCHEMA, "target": "release", "steps": [{"step": "x"}]})
+        self.addCleanup(os.close, run.lock)
+        self.addCleanup(run.journal.close)
+        run.keep(formats.new_result(step="x", key=KEY, verdict="PASS", exit=0,
+                                    outputs=[{"path": "a", "mode": "644", "sha256": sha, "size": 6}]))
+        run.journal.write("done", verdict="UNSURE", exit=2, wall_s=1, message="")
+        with mock.patch.dict(os.environ, PIPE_RUNS=self.runs, PIPE_STORE_CAP_GB="0"):
+            self.s.trim(min_age=0)
+            self.assertIsNone(self.s.get(other))
+            self.assertEqual(b"needed", self.s.read(sha))
+            run.journal.write("done", verdict="PASS", exit=0, wall_s=1, message="")
+            self.assertEqual(6, self.s.trim(min_age=0))
+
     def test_trim_idle_min_age_and_env_cap(self):
         """An idle trim with min_age=0 (or PIPE_STORE_MIN_AGE_S=0) drops fresh blobs down to cap, and PIPE_STORE_CAP_GB sets the fallback cap."""
         blobs = [self.s.put_bytes(bytes([i]) * 1000) for i in range(4)]

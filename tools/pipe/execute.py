@@ -850,11 +850,8 @@ class Engine:
             return False
         low = self.run.disk_low()
         if low and not running:
-            self.tidy_store()
-            low = self.run.disk_low()
-            if low:
-                self._halt("INFRA", low)
-                return True
+            self._halt("INFRA", low)
+            return True
         if low:
             return False
         if not self.mine(t):
@@ -1360,7 +1357,6 @@ class Engine:
             self.say(f"pipe itself failed: it ended without a reason before {', '.join(open_[:5])}")
         self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1),
                                message=self.stopped_by)
-        self.tidy_store()
         try:
             self.run.clear_work()
         except (OSError, PipeError) as e:

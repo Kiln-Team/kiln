@@ -592,12 +592,16 @@ def start(l, machine, target, *, only=(), fresh=False, keep_going=False, anew=()
                                        f"{run.path}/compare", cold.products(l.graph) if same_bytes else None)
     if began:
         began(engine)
-    verdict = engine.go(can, compare)
-    if proof:
-        cold.lighten(store, run, steps)
-    finish(run)
-    if far:
-        far.close()
+    if run.disk_low():
+        engine.tidy_store()
+    with store.in_use():
+        verdict = engine.go(can, compare)
+        if proof:
+            cold.lighten(store, run, steps)
+        finish(run)
+        if far:
+            far.close()
+    engine.tidy_store()
     damage(store)
     store_runs.tidy()
     return EXIT[verdict], run
@@ -694,11 +698,12 @@ def cmd_work(a):
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, lambda *_: engine.halt_now())
         say(f"{machine.name} helps with {a.target} @{l.tree.commit[:7]}: {machine.cores} cores, {machine.ram_gb:g} GB")
-        try:
-            why = work.Worker(engine, line, shared, steps, kinds, say, not a.no_timing).go()
-        finally:
-            shared.close()
-            execute.make_away(run.path)
+        with store.in_use():
+            try:
+                why = work.Worker(engine, line, shared, steps, kinds, say, not a.no_timing).go()
+            finally:
+                shared.close()
+                execute.make_away(run.path)
         engine.tidy_store()
         say(f"ended: {why}")
         damage(store)

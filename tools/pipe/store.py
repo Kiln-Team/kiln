@@ -4,6 +4,7 @@
 Several engines may use it at once and any of them may be killed at any moment: everything is written under a temporary
 name, synced and renamed. A blob is only given out after its hash was checked; a damaged one is moved aside and is a miss.
 """
+import contextlib
 import errno
 import fcntl
 import hashlib
@@ -315,11 +316,41 @@ class Store:
         except ValueError:
             raise PipeError(f"{self.root}/cap must hold one number, the store's size in GB") from None
 
+    @contextlib.contextmanager
+    def in_use(self):
+        """Engines and helpers may share the store, but eviction waits for the last user."""
+        with open(f"{self.root}/use.lock", "a") as guard:
+            fcntl.flock(guard, fcntl.LOCK_SH)
+            yield
+
+    def _waiting_blobs(self):
+        """An UNSURE run can resume after acceptance even if it waited longer than the age limit."""
+        from runs import Runs
+        keep = set()
+        for run in Runs(os.environ.get("PIPE_RUNS") or "~/kiln-runs").all():
+            if (run.done() or {}).get("verdict") != "UNSURE":
+                continue
+            for step in run.plan()["steps"]:
+                r = run.result(step["step"])
+                if r:
+                    keep.add(r["key"])
+                    keep.add((r["log"] or "").removeprefix("sha256:"))
+                    keep.update(o["sha256"] for o in r["outputs"])
+        return keep
+
     def trim(self, min_age=None):
         """Removes what was not used for longest until the blobs are under the store's cap (GB, in the file `cap`, or PIPE_STORE_CAP_GB).
         What was used in the last day stays, so a running engine loses nothing; and a blob that is gone is only a miss. On a drive that gets full
         it is the last two hours: one night of releases can use three times the cap. An idle caller may pass min_age=0 (or set PIPE_STORE_MIN_AGE_S)
         to trim immediately down to the cap. part/ belongs to the labs, which tidy it themselves."""
+        with open(f"{self.root}/use.lock", "a") as guard:
+            try:
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0
+            return self._trim_idle(min_age)
+
+    def _trim_idle(self, min_age):
         fd = self.try_lock("trim")
         if fd is None:
             return 0
@@ -343,10 +374,13 @@ class Store:
                         continue
                     blobs.append((s.st_atime, s.st_size, e.path))
             total, freed, room = sum(b[1] for b in blobs), 0, free_bytes(self.root)
+            keep = self._waiting_blobs() if total > cap else set()
             for when, size, path in sorted(blobs):
                 keep_s = (DAY if room + freed >= ROOM_GB * 1e9 else SHORT_DAY) if min_age is None else min_age
                 if total - freed <= cap or time.time() - when < keep_s:
                     break
+                if os.path.basename(path) in keep:
+                    continue
                 gone(path)
                 freed += size
             return freed
