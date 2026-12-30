@@ -67,8 +67,10 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+/// The site's API.
+pub const SITE_API: &str = "https://kiln.nexus/api/v1";
 /// The API's bases, in the order they are asked.
-const APIS: [&str; 2] = ["https://kiln.nexus/api/v1", crate::crucible::API];
+const APIS: [&str; 2] = [SITE_API, crate::crucible::API];
 /// The only host files come from.
 const CDN_HOST: &str = "cdn.frostdev.io";
 /// The hosts an index may name.

@@ -86,17 +86,21 @@ impl ModBug {
     }
 }
 
-/// Called only by the direct build's mod page. Never accept a URL, arbitrary API path or session from IPC.
-pub fn mod_feedback(project: &str, report: Option<ModBug>) -> Result<serde_json::Value, Error> {
+/// Called only by the direct build's mod page, which names the site's API: the address is in no other program. Never accept
+/// a URL, arbitrary API path or session from IPC.
+pub fn mod_feedback(api: &str, project: &str, report: Option<ModBug>) -> Result<serde_json::Value, Error> {
     if !project.strip_prefix("prj_").is_some_and(|id| id.len() == 26 && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))) {
         return Err(Error::new(ErrorCode::InvalidArgument, "Invalid project."));
     }
-    let (ep, transport) = enabled()?;
-    feedback_request(ep, transport.as_ref(), project, report, super::community::session_key())
+    let (mut ep, transport) = enabled()?;
+    if !ep.dev {
+        ep.api = api.into();
+    }
+    feedback_request(&ep, transport.as_ref(), project, report, super::community::session_key())
 }
 
 fn feedback_request(
-    mut ep: Endpoints,
+    ep: &Endpoints,
     transport: &dyn Transport,
     project: &str,
     report: Option<ModBug>,
@@ -105,10 +109,7 @@ fn feedback_request(
     use kiln_manage::net::Method;
     use serde_json::json;
 
-    if !ep.dev {
-        ep.api = "https://kiln.nexus/api/v1".into();
-    }
-    let c = Crucible::new(&ep, transport, &version());
+    let c = Crucible::new(ep, transport, &version());
     if let Some(report) = report {
         if !report.valid() {
             return Err(Error::new(ErrorCode::InvalidArgument, "Check the report fields."));
@@ -136,7 +137,7 @@ mod bug_tests {
         struct Site;
         impl Transport for Site {
             fn exchange(&self, req: WireRequest) -> kiln_manage::Result<Response> {
-                assert_eq!(req.url.host, "kiln.nexus");
+                assert_eq!(req.url.host, "site.test");
                 let auth = req.headers.iter().any(|(k,_)| k.eq_ignore_ascii_case("authorization"));
                 let mut response = Response::default();
                 if req.method == Method::Get {
@@ -158,7 +159,8 @@ mod bug_tests {
             }
         }
         let submit = || Some(ModBug { title: "Title".into(), description: "Steps".into(), version: Some("1.0".into()) });
-        let call = |body, account| feedback_request(Endpoints::production(), &Site, PROJECT, body, account);
+        let ep = Endpoints { api: "https://site.test/api/v1".into(), ..Endpoints::production() };
+        let call = |body, account| feedback_request(&ep, &Site, PROJECT, body, account);
         assert_eq!(call(None, Some("fixture".into())).unwrap(), json!({"enabled":true,"signedIn":true}));
         assert_eq!(call(submit(), None).unwrap_err().code, ErrorCode::AuthFailed);
         assert_eq!(call(submit(), Some("fixture".into())).unwrap(), json!({"sent":true}));
@@ -174,7 +176,7 @@ mod bug_tests {
         b.description = "a".repeat(4001);
         assert!(!b.valid());
         assert!(serde_json::from_str::<ModBug>(r#"{"title":"a","description":"b","logs":"private"}"#).is_err());
-        assert!(mod_feedback("../me", None).is_err());
+        assert!(mod_feedback("https://site.test/api/v1", "../me", None).is_err());
     }
 }
 

@@ -27,7 +27,7 @@ use kiln_mod_updates::crucible::site::flights::{Flights, Landed};
 use kiln_mod_updates::crucible::site::install::{self, Found, Looked};
 use kiln_mod_updates::crucible::site::updates::Site;
 use kiln_mod_updates::crucible::site::updates::marks::{self, At, Marks, ModPage, PackMark};
-use kiln_mod_updates::crucible::site::{Client, Failure, ModLink, Unavailable, server};
+use kiln_mod_updates::crucible::site::{Client, Failure, ModLink, SITE_API, Unavailable, server};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -87,7 +87,7 @@ pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
 /// GET when reading permission, POST only when the player explicitly submits the form.
 #[tauri::command]
 pub async fn mod_browse_feedback(project: String, report: Option<kiln_launcher_lib::commands::crucible::ModBug>) -> Result<Value, Error> {
-    blocking(move || kiln_launcher_lib::commands::crucible::mod_feedback(&project, report)).await
+    blocking(move || kiln_launcher_lib::commands::crucible::mod_feedback(SITE_API, &project, report)).await
 }
 
 /// The kind of the task of an install from a card.
