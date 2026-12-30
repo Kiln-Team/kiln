@@ -33,6 +33,7 @@ import supervise
 from formats import PipeError, infra
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+IMAGE_ENV = ("KILN_IMAGE_CACHE_HELPER", "KILN_IMAGE_TRUST_FILE")
 LAB_ENV = ("KILN_LAB_GAME",)   # where this machine has the game's server. It is in no key: a lab always runs, and its result names the game by its hash
 OVERSELL = 1.25          # so many times the cores are promised at most
 LEAST_GB, LEAST_CORES = 0.5, 0.5   # minimum reservations, capped at the step limit
@@ -480,6 +481,9 @@ class Engine:
         self.cores, self.ram_gb = cores, ram_gb
         self.fresh, self.anew, self.keep_going, self.say = fresh, set(anew), keep_going, say
         self.far = far           # other machines and their store (far.Far), or None
+        self.release = store.trust == "release"
+        self.session = f"{run.path}/work/session-{os.urandom(12).hex()}"
+        self.image_session = f"{self.session}/trusted-images"
         self.packs = None        # what other machines have in their object caches (packs.Packs), or None
         self.saved = None        # the build image as another machine saved it (saved.Saved), or None
         self.given = given       # {step: result} that stand for effects, which are not run (--cold), or None
@@ -857,11 +861,8 @@ class Engine:
             return False
         low = self.run.disk_low()
         if low and not running:
-            self.tidy_store()
-            low = self.run.disk_low()
-            if low:
-                self._halt("INFRA", low)
-                return True
+            self._halt("INFRA", low)
+            return True
         if low:
             return False
         if not self.mine(t):
@@ -936,6 +937,49 @@ class Engine:
                     raise infra(str(e)) from None
         return self._slice
 
+    _STEP_IMAGES = {
+        "linux-build": ("tools/release/linux-build/image.sh",),
+        "start-bare": ("tools/release/linux-build/start-image.sh", "--part", "bare"),
+        "start-desktop": ("tools/release/linux-build/start-image.sh", "--part", "desktop"),
+        "start-update": ("tools/release/linux-build/start-image.sh", "--update"),
+    }
+
+    def _bring_step_images(self, step):
+        """Prepare container images declared in step.images BEFORE limit_s starts counting, using the engine's own environment
+        (so shared cache helper, trust file, and PIPE_TRUST apply, and failures are INFRA rather than FAIL/UNSURE)."""
+        ds = self._docker_slice() if "docker" in step.needs else ""
+        prepared = getattr(self, "_prepared_images", None)
+        if prepared is None:
+            prepared = self._prepared_images = set()
+        for img in step.images:
+            with self.sealing:
+                if img in prepared:
+                    continue
+                if not self.release and img == "linux-build" and os.environ.get("KILN_LINUX_IMAGE"):
+                    chk = subprocess.run(["docker", "image", "inspect", os.environ["KILN_LINUX_IMAGE"]],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if chk.returncode == 0:
+                        prepared.add(img)
+                        continue
+                cmd = self._STEP_IMAGES[img]
+                script = f"{self.run.path}/src/{cmd[0]}"
+                if not os.path.exists(script):
+                    raise infra(f"preparing container image {img}: {cmd[0]} is not in the checkout")
+                env = dict(os.environ)
+                env["KILN_IMAGE_SESSION_TRUST"] = self.image_session
+                if self.release:
+                    env["PIPE_TRUST"] = "release"
+                    env.pop("KILN_IMAGE_CACHE_DIR", None)
+                if ds:
+                    env["PATH"] = f"{HERE}/shims:{env.get('PATH', '/usr/bin:/bin')}"
+                    env["PIPE_DOCKER_SLICE"] = ds
+                r = subprocess.run([script, *cmd[1:]], cwd=f"{self.run.path}/src", env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if r.returncode != 0:
+                    tail = (r.stderr or r.stdout).strip()[-400:]
+                    raise infra(f"preparing container image {img} failed (exit {r.returncode}): {tail}")
+                prepared.add(img)
+
     def _runner(self, step):
         """What starts this step: the seal, or run_step for one that is not sealed."""
         import seal as seals
@@ -943,6 +987,8 @@ class Engine:
             if "docker" in step.needs and "pipeline/image/**" in step.src:   # a check of the image itself: without it no test of it runs
                 with self.sealing:
                     self._bring_image()
+            if getattr(step, "images", ()):
+                self._bring_step_images(step)
             return run_step
         with self.sealing:
             if self._seal is None:
@@ -1000,8 +1046,8 @@ class Engine:
                             parts=f"{self.store.root}/part" if s.kind == "lab" else "")
             for c, folder in limits.caches.items() if self.packs and not self.fresh else ():
                 self.packs.fill(c, self.cache_image(s), folder)
-            began = formats.now()
             start = self._runner(s)
+            began = formats.now()
             e = start(s, v, f"{work}/out", limits)
             if s.verify and e.why == "exit" and e.exit == 0:
                 e2 = start(dataclasses.replace(s, run=s.verify), v, f"{work}/out", dataclasses.replace(limits, tmp=_fresh(limits.tmp)))
@@ -1051,6 +1097,13 @@ class Engine:
                "PIPE_MARK": f"{self.run.mark}-{os.urandom(6).hex()}",
                "PIPE_RAM_GB": f"{ram:g}", "CMAKE_BUILD_PARALLEL_LEVEL": str(cores), "CARGO_BUILD_JOBS": str(cores)}
         env.update({n: os.environ[n] for n in (*s.env, *s.private, *(LAB_ENV if s.kind == "lab" else ())) if n in os.environ})
+        if getattr(s, "images", ()):
+            env.update({k: os.environ[k] for k in IMAGE_ENV if k in os.environ})
+            env["KILN_IMAGE_SESSION_TRUST"] = self.image_session
+            if self.release:
+                env["PIPE_TRUST"] = "release"
+                for k in ("KILN_LINUX_IMAGE", "KILN_GLIBC_DIR", "KILN_IMAGE_CACHE_DIR"):
+                    env.pop(k, None)
         if "docker" in s.needs and self._docker_slice():
             env.update(PATH=f"{HERE}/shims:{env['PATH']}", PIPE_DOCKER_SLICE=self._docker_slice())
         if s.out:
@@ -1325,7 +1378,6 @@ class Engine:
             self.say(f"pipe itself failed: it ended without a reason before {', '.join(open_[:5])}")
         self.run.journal.write("done", verdict=verdict, exit=formats.EXIT[verdict], wall_s=round(time.monotonic() - self.began, 1),
                                message=self.stopped_by)
-        self.tidy_store()
         try:
             self.run.clear_work()
         except (OSError, PipeError) as e:

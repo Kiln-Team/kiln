@@ -7,6 +7,7 @@ HOME holds an empty stand-in updater key so they get past that check (nothing is
 The Cargo case needs cargo and builds a one-file crate in a scratch folder (skipped without cargo).
     python3 -I tools/release/test_release_locks.py"""
 import fcntl
+import json
 import os
 from pathlib import Path
 import shutil
@@ -257,7 +258,8 @@ esac
         (self.d / "docker").chmod(0o755)
 
     def start(self, *args, **env):
-        env = {**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), "KILN_LINUX_BUILD_LOCK": str(self.d / "lock"), **env}
+        base = {k: v for k, v in os.environ.items() if not k.startswith(("KILN_IMAGE_", "PIPE_TRUST"))}
+        env = {**base, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), "KILN_LINUX_BUILD_LOCK": str(self.d / "lock"), **env}
         return subprocess.Popen([HERE / "linux-build/image.sh", *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def test_two_that_miss_it_build_it_once(self):
@@ -275,6 +277,195 @@ esac
                 p = self.start(*args, **env)
                 out, err = p.communicate(timeout=60)
                 self.assertEqual((p.returncode, bool(out)), (code, code == 0), err)
+
+
+@unittest.skipUnless(shutil.which("zstd"), "no zstd here")
+class LinuxImageSharedCache(unittest.TestCase):
+    """Shared fetch/store and PIPE_TRUST=release digest verification in image.sh and start-image.sh."""
+
+    DOCKER = """#!/usr/bin/env python3
+import hashlib, json, os, sys
+from pathlib import Path
+
+state_dir = Path(os.environ["S"])
+db_path = state_dir / "images.json"
+builds_log = state_dir / "builds.log"
+args = sys.argv[1:]
+
+def load_db():
+    return json.loads(db_path.read_text()) if db_path.exists() else {}
+
+def save_db(d):
+    db_path.write_text(json.dumps(d))
+
+if not args or args[0] == "info":
+    sys.exit(0)
+if args[0] == "image" and len(args) >= 3 and args[1] == "inspect":
+    fmt = ""
+    rest = args[2:]
+    if rest and rest[0] == "--format":
+        fmt, rest = rest[1], rest[2:]
+    tag = rest[0]
+    db = load_db()
+    if tag not in db:
+        sys.exit(1)
+    if fmt == "{{.Id}}":
+        print(db[tag]["id"])
+    sys.exit(0)
+if args[0] == "build":
+    tag = args[args.index("--tag") + 1]
+    nonce = os.environ.get("BUILD_NONCE", "built-1")
+    iid = "sha256:" + hashlib.sha256(f"{tag}:{nonce}".encode()).hexdigest()
+    db = load_db()
+    db[tag] = {"id": iid, "payload": f"tar-for-{tag}-{nonce}"}
+    save_db(db)
+    with open(builds_log, "a") as f:
+        f.write(json.dumps({"tag": tag, "args": args}) + "\\n")
+    sys.exit(0)
+if args[0] == "save":
+    tag = args[1]
+    db = load_db()
+    if tag not in db:
+        sys.exit(1)
+    sys.stdout.write(json.dumps({"tag": tag, **db[tag]}))
+    sys.exit(0)
+if args[0] == "load":
+    doc = json.loads(sys.stdin.read())
+    db = load_db()
+    db[doc["tag"]] = {"id": doc["id"], "payload": doc["payload"]}
+    save_db(db)
+    sys.exit(0)
+sys.exit(2)
+"""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.d = Path(d.name)
+        self.cache = self.d / "shared"
+        self.cache.mkdir()
+        (self.d / "docker").write_text(self.DOCKER)
+        (self.d / "docker").chmod(0o755)
+
+    def run_script(self, script, *args, **env):
+        full_env = {k: v for k, v in os.environ.items()
+                    if not k.startswith(("KILN_IMAGE_", "PIPE_TRUST"))}
+        full_env.update(PATH=f"{self.d}:{os.environ['PATH']}", S=str(self.d), KILN_LINUX_BUILD_LOCK=str(self.d / "lock"))
+        full_env.update(env)
+        return subprocess.run([HERE / "linux-build" / script, *args], env=full_env, capture_output=True, text=True, timeout=60)
+
+    def builds(self):
+        p = self.d / "builds.log"
+        return [json.loads(x) for x in p.read_text().splitlines()] if p.exists() else []
+
+    def test_release_local_build_always_refreshes_the_base_and_layers(self):
+        for cmd in (("image.sh",), ("start-image.sh", "--part", "desktop")):
+            with self.subTest(cmd=cmd):
+                r = self.run_script(*cmd, PIPE_TRUST="release")
+                self.assertEqual(0, r.returncode, r.stderr)
+                self.assertTrue({"--no-cache", "--pull"} <= set(self.builds()[-1]["args"]))
+
+    def test_slow_shared_helper_is_optional(self):
+        helper = self.d / "helper"
+        helper.write_text("#!/bin/sh\nexec sleep 2\n")
+        helper.chmod(0o755)
+        began = time.monotonic()
+        r = self.run_script("image.sh", KILN_IMAGE_CACHE_HELPER=str(helper), KILN_IMAGE_TRANSFER_TIMEOUT="0.1")
+        self.assertEqual(0, r.returncode, r.stderr)
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(1, len(self.builds()))
+
+    def test_miss_builds_and_stores_then_hit_fetches_without_build(self):
+        r1 = self.run_script("image.sh", KILN_IMAGE_CACHE_DIR=str(self.cache))
+        self.assertEqual(0, r1.returncode, r1.stderr)
+        tag = r1.stdout.strip()
+        archive = self.cache / "images" / f"{tag.replace(':', '-')}.tar.zst"
+        self.assertTrue(archive.is_file(), r1.stderr)
+        self.assertEqual(1, len(self.builds()))
+
+        # Fresh runner: local docker has no image, fetches from shared cache instead of building
+        (self.d / "images.json").unlink()
+        r2 = self.run_script("image.sh", KILN_IMAGE_CACHE_DIR=str(self.cache))
+        self.assertEqual(0, r2.returncode, r2.stderr)
+        self.assertEqual(tag, r2.stdout.strip())
+        self.assertEqual(1, len(self.builds()), "fetched image must not rebuild")
+        self.assertIn("loaded", r2.stderr)
+
+    def test_release_trust_enforces_server_digest_and_image_id(self):
+        import hashlib
+        # Non-release job populates shared cache
+        r0 = self.run_script("image.sh", KILN_IMAGE_CACHE_DIR=str(self.cache), BUILD_NONCE="good")
+        self.assertEqual(0, r0.returncode, r0.stderr)
+        tag = r0.stdout.strip()
+        arch_name = f"{tag.replace(':', '-')}.tar.zst"
+        archive = self.cache / "images" / arch_name
+        good_sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+        good_id = json.loads((self.d / "images.json").read_text())[tag]["id"]
+
+        # 1) Release with NO trust file refuses shared cache and builds locally
+        (self.d / "images.json").unlink()
+        r1 = self.run_script("image.sh", PIPE_TRUST="release", KILN_IMAGE_CACHE_DIR=str(self.cache), BUILD_NONCE="local-1")
+        self.assertEqual(0, r1.returncode, r1.stderr)
+        self.assertEqual(2, len(self.builds()), r1.stderr)
+        self.assertIn("not in the trusted list", r1.stderr)
+
+        # Restore known good archive in cache and write server trust file
+        (self.d / "images.json").unlink()
+        archive.unlink()
+        r_good = self.run_script("image.sh", KILN_IMAGE_CACHE_DIR=str(self.cache), BUILD_NONCE="good")
+        self.assertEqual(0, r_good.returncode, r_good.stderr)
+        good_sha = hashlib.sha256(archive.read_bytes()).hexdigest()
+        good_id = json.loads((self.d / "images.json").read_text())[tag]["id"]
+        trust_file = self.d / "trusted-shared.json"
+        trust_file.write_text(json.dumps({"schema": 1, "images": {arch_name: {"sha256": good_sha, "image_id": good_id}}}))
+
+        # 2) Release with matching trust file fetches without building
+        (self.d / "images.json").unlink()
+        before_builds = len(self.builds())
+        r2 = self.run_script("image.sh", PIPE_TRUST="release", KILN_IMAGE_CACHE_DIR=str(self.cache), KILN_IMAGE_TRUST_FILE=str(trust_file))
+        self.assertEqual(0, r2.returncode, r2.stderr)
+        self.assertEqual(before_builds, len(self.builds()), r2.stderr)
+        self.assertIn("loaded", r2.stderr)
+
+        # 3) Release with poisoned local Docker image ID ignores it and fetches trusted archive
+        (self.d / "images.json").write_text(json.dumps({tag: {"id": "sha256:" + "f" * 64, "payload": "poison"}}))
+        r3 = self.run_script("image.sh", PIPE_TRUST="release", KILN_IMAGE_CACHE_DIR=str(self.cache), KILN_IMAGE_TRUST_FILE=str(trust_file))
+        self.assertEqual(0, r3.returncode, r3.stderr)
+        self.assertEqual(before_builds, len(self.builds()), r3.stderr)
+        self.assertEqual(good_id, json.loads((self.d / "images.json").read_text())[tag]["id"])
+
+        # 4) Release with tampered archive on shared storage refuses it and rebuilds with --no-cache --pull
+        archive.write_bytes(archive.read_bytes() + b"tampered")
+        (self.d / "images.json").write_text(json.dumps({tag: {"id": "sha256:" + "f" * 64, "payload": "poison"}}))
+        r4 = self.run_script("image.sh", PIPE_TRUST="release", KILN_IMAGE_CACHE_DIR=str(self.cache), KILN_IMAGE_TRUST_FILE=str(trust_file), BUILD_NONCE="clean-rebuild")
+        self.assertEqual(0, r4.returncode, r4.stderr)
+        self.assertEqual(before_builds + 1, len(self.builds()), r4.stderr)
+        self.assertIn("REFUSED", r4.stderr)
+        self.assertIn("--no-cache", self.builds()[-1]["args"])
+
+    def test_start_image_helper_and_part_flag(self):
+        helper = self.d / "helper.sh"
+        helper.write_text(f"""#!/usr/bin/env bash
+set -euo pipefail
+root={self.cache}
+case $1 in
+  fetch) [ -f "$root/$2" ] && cp "$root/$2" "$3" ;;
+  store) mkdir -p "$(dirname "$root/$2")"; cp "$3" "$root/$2" ;;
+  *) exit 2 ;;
+esac
+""")
+        helper.chmod(0o755)
+        r1 = self.run_script("start-image.sh", "--part", "bare", KILN_IMAGE_CACHE_HELPER=str(helper))
+        self.assertEqual(0, r1.returncode, r1.stderr)
+        tag = r1.stdout.strip()
+        self.assertTrue(tag.endswith("-bare"), tag)
+        self.assertEqual(1, len(self.builds()))
+
+        (self.d / "images.json").unlink()
+        r2 = self.run_script("start-image.sh", "--part", "bare", KILN_IMAGE_CACHE_HELPER=str(helper))
+        self.assertEqual(0, r2.returncode, r2.stderr)
+        self.assertEqual(tag, r2.stdout.strip())
+        self.assertEqual(1, len(self.builds()), "second run fetched via helper")
 
 
 if __name__ == "__main__":

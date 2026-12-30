@@ -157,6 +157,23 @@ class Machine(unittest.TestCase):
         self.assertEqual({"kiln-build:c", ids["f"]}, set(removed))
         self.assertEqual({"a", "b", "d", "e"}, {p.name[0] for p in image.STORE.glob("*.json")})
 
+    def test_release_validates_the_pinned_contents_and_builds_without_cached_layers(self):
+        iid = "sha256:" + "a" * 64
+        rec = {"schema": image.RECORD, "contents": "c" * 64, "versions": {}}
+        image.note(iid, "json").write_text(json.dumps(rec))
+        with (mock.patch.dict(os.environ, PIPE_TRUST="release"),
+              mock.patch.object(image, "pinned", return_value=rec),
+              mock.patch.object(image, "docker", return_value=json.dumps([{"Id": iid}])),
+              mock.patch.object(image, "verify", return_value=rec) as verify):
+            with self.subTest("verify"):
+                self.assertEqual(iid, image.ready()[0])
+                verify.assert_called_once_with(iid)
+            with (mock.patch.object(image, "context"), mock.patch.object(image, "cgroup_parent", return_value=[]),
+                  mock.patch.object(image, "run", side_effect=RuntimeError("stop at build")) as build):
+                with self.assertRaisesRegex(RuntimeError, "stop at build"):
+                    image._build({"file": [], "base": {"image": "base", "apt_snapshot": "date"}}, "b"*64, rec["contents"])
+                self.assertTrue({"--no-cache", "--pull"} <= set(build.call_args.args))
+
     def test_two_jobs_that_want_the_image_build_it_once(self):
         built, there = [], threading.Event()
 

@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -21,10 +22,12 @@ import known
 import release
 import report
 import runs as runs_
+import store as stores
 from formats import EXIT, PipeError
 from release import is_version  # noqa: F401  (pipe asks it here)
 
 HERE, CHECKS, READY, GO, UNDO = "pc-checks", "publish-checks", "publish-ready", "publish", "publish-undo"
+RELEASE_FOLDER_GB, RELEASE_CHECKS_GB, RELEASE_UPLOAD_GB = 3.5, 5.0, 1.0   # measured on a release: folder, closing checks, upload staging
 INPUTS = ("release", "image", "symbols", "relay")   # relay: what this machine signed (signed.jsonl), and the updater key's public half
 SCOPES = "kiln-build-publish-"      # the machine that publishes also builds: the names of its scopes say so
 AFTER_BUILD = re.compile(r"(docs|tools|pipeline|agent)/.*")   # what may change between the commit that was built and the one that is released
@@ -195,6 +198,119 @@ def worded(tree, version):
     return found
 
 
+def _existing_parent(path):
+    p = os.path.abspath(os.path.expanduser(path))
+    while not os.path.exists(p):
+        parent = os.path.dirname(p)
+        if parent == p:
+            break
+        p = parent
+    return p
+
+
+def disk_fault(pipe, p, *, has_release=False):
+    """One plain line when this server lacks the disk room a release needs (folder + closing checks + upload + reserve), else ''."""
+    entries = []
+    if not has_release and p.get("build.to"):
+        entries.append((p["build.to"], RELEASE_FOLDER_GB, f"{RELEASE_FOLDER_GB:g} GB folder"))
+    entries.append((pipe.places()[1], RELEASE_CHECKS_GB, f"{RELEASE_CHECKS_GB:g} GB closing checks"))
+    if p.get("state"):
+        entries.append((p["state"], RELEASE_UPLOAD_GB, f"{RELEASE_UPLOAD_GB:g} GB upload"))
+    by_dev = {}
+    for raw, gb, label in entries:
+        at = _existing_parent(raw)
+        dev = os.stat(at).st_dev
+        rec = by_dev.setdefault(dev, {"at": at, "gb": 0.0, "labels": []})
+        rec["gb"] += gb
+        rec["labels"].append(label)
+    for rec in by_dev.values():
+        at = rec["at"]
+        free = stores.free_bytes(at)
+        reserve = stores.least_free(at)
+        need = rec["gb"] * 1e9 + reserve
+        if free < need:
+            parts = " + ".join([*rec["labels"], f"{reserve / 1e9:.1f} GB reserve"])
+            return f"not enough disk room on {at}: {free / 1e9:.1f} GB free, release needs {need / 1e9:.1f} GB ({parts})"
+    return ""
+
+
+def _read_live_version(raw):
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    try:
+        v = json.loads(text).get("version", "")
+    except (ValueError, AttributeError):
+        return ""
+    return v if isinstance(v, str) else ""
+
+
+def channel_faults(tree, version, data, p, *, strict=True):
+    """Check live channel manifests on web and GitHub before building, so a channel that already names a newer build fails immediately.
+    Returns ([(file, text)], [unreachable notes]). Raises PipeError(..., 'INFRA') when strict=True and a host cannot be reached."""
+    channels = data.get("channels") or []
+    if not channels or data.get("test_keys"):
+        return [], []
+    signed_as = release.build_id(version)
+    want_order = release.order(signed_as)
+    live = {ch: [] for ch in channels}
+    errs = []
+
+    def probe(label, cmd):
+        try:
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        except subprocess.TimeoutExpired:
+            errs.append(f"{label} timed out after 30s")
+        except (OSError, UnicodeError) as e:
+            errs.append(f"{label}: {e}")
+        else:
+            if not r.returncode:
+                return r.stdout
+            errs.append(f"{label}: exit {r.returncode}")
+
+    def record(host, ch, text):
+        ver = _read_live_version(text)
+        if not ver or not release.is_version(release.named(ver)):
+            errs.append(f"{host} ({ch}): invalid latest.json")
+        else:
+            live[ch].append((host, ver))
+
+    if p.get("host.name") and p.get("host.root"):
+        ssh_opts = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=2"]
+        for ch in channels:
+            path = shlex.quote(f"{p['host.root']}/updates/{ch}/latest.json")
+            raw = probe(f"web ({ch})", ["ssh", *ssh_opts, p["host.name"],
+                                        f"if test -f {path}; then cat {path}; else echo MISSING; fi"])
+            if raw is not None and raw.strip() != "MISSING":
+                record("web", ch, raw)
+    if p.get("kiln.github"):
+        with tempfile.TemporaryDirectory(prefix="pipe-channels-") as d:
+            if probe("GitHub", [sys.executable, "-I", f"{tree.repo}/tools/release/lib/publish_github.py",
+                                "save", p["kiln.github"], d, *channels]) is not None:
+                for ch in channels:
+                    try:
+                        with open(f"{d}/github-{ch}.json", encoding="utf-8") as f:
+                            record("GitHub", ch, f.read())
+                    except FileNotFoundError:
+                        pass  # no pointer on this host yet
+                    except (OSError, UnicodeError) as e:
+                        errs.append(f"GitHub ({ch}): {e}")
+    faults = []
+    for ch in channels:
+        newer = []
+        for host, ver in live[ch]:
+            if release.order(ver) > want_order:
+                newer.append(f"{host} has {ver}")
+        if newer:
+            faults.append((release.data_path(version),
+                           f"channel {ch} already names a newer build ({', '.join(newer)}) than {version}: remove {ch!r} from channels in {release.data_path(version)}"))
+    if faults:
+        return faults, errs
+    if errs and strict:
+        raise PipeError(f"could not check live channels before building: {'; '.join(errs)}", "INFRA")
+    return [], errs
+
+
 def plan(pipe, a):
     version = release_of(a.target)
     if a.only or a.fresh or a.anew or a.ahead or a.post or a.json or a.machines > 1:
@@ -227,6 +343,16 @@ def plan(pipe, a):
         code = EXIT["FAIL"] if faults or words else 0
         if os.environ.get(release.PRIVATE_ENV):
             p = release.private()
+            low = disk_fault(pipe, p, has_release="release" in l.folders)
+            if low:
+                print(f"FAULT    disk: {low}")
+                code = EXIT["FAIL"]
+            bad_ch, ch_notes = channel_faults(l.tree, version, data, p, strict=False)
+            for path, text in bad_ch:
+                print(f"FAULT    {path}: {text}")
+                code = EXIT["FAIL"]
+            for note in ch_notes:
+                print(f"NOTE     could not check live channels: {note}")
             state = release.State(p["state"], version)
             held = state.hold(l.tree.repo)
             print(f"{held}: nothing leaves this machine until that is lifted" if held else "nothing holds it")
@@ -325,18 +451,18 @@ def run(pipe, a):
         raise PipeError(f"pipe run release:{version} always does all of it, on the machine with the private file: it takes --input, --cores, --ram-gb and --has; "
                         "for one check: pipe run STEP")
     state, machine = state_of(version), machine_of(a)
-    if not a.input:
-        code, a.input = build(pipe, version)
-        if code:
-            return code
-    given = runs_.folders_of(a.input)
-    lacks = [k for k in INPUTS if k not in given]
-    if lacks:
-        raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
     with working(state, "pipe run"):
         if state.now()["public"]:
             raise PipeError(f"{version} is public already, and a version never gets other files: pipe go {version} finishes what is open, "
                             f"pipe undo {version} takes it back")
+        if not a.input:
+            code, a.input = build(pipe, version)
+            if code:
+                return code
+        given = runs_.folders_of(a.input)
+        lacks = [k for k in INPUTS if k not in given]
+        if lacks:
+            raise PipeError("a release needs its folders: add " + " ".join(f"--input {k}=DIR" for k in lacks))
         with pipe.Loaded(a.input) as l:
             newest = release.newest(l.tree.files)
             if release.data_path(version) not in l.tree.files:
@@ -403,12 +529,53 @@ def full_check(pipe, l, built, data):
     return found
 
 
+def _accepted_unsure_run(pipe, l, at):
+    """If {at}/release already exists and its commit has no green release run yet, find a release run for that commit
+    whose UNSURE step(s) were all accepted (report.state == ACCEPTED) and whose door still ended with 2 (or steps remain)."""
+    try:
+        with open(f"{at}/release/README.txt", encoding="utf-8") as f:
+            m = re.search(r"\bfrom commit ([0-9a-f]{7,40})\b", f.read())
+    except OSError:
+        return None, ""
+    if not m:
+        return None, ""
+    r = subprocess.run(["git", "-C", l.tree.repo, "rev-parse", "--verify", "-q", f"{m[1]}^{{commit}}"],
+                       capture_output=True, text=True, env=l.tree.env)
+    built = r.stdout.strip()
+    if not built:
+        return None, ""
+    # Each folder is newest first, but local and door runs can interleave.
+    matches = []
+    for run, brought in known.runs_in(run_folders(pipe)):
+        plan = run.plan()
+        if plan.get("target") == "release" and not plan.get("only") and not plan.get("dirty") and plan.get("commit") == built:
+            matches.append((run, brought, plan))
+    for run, brought, plan in sorted(matches, key=lambda row: row[2].get("began", ""), reverse=True):
+        state = report.state(run)
+        if state["answer"] == "ACCEPTED":
+            door = plan.get("door") or {}
+            if brought and door.get("trust") == "release" and door.get("exit") == 2:
+                return run, built
+            if not brought and not door and any(s["state"] != "ended" for s in state["steps"]):
+                return run, built
+        if not known.refused(plan, brought) and state["answer"] in ("PASS", "ACCEPTED"):
+            return None, built
+    return None, built
+
+
 def build(pipe, version):
     """(exit code, the --input words) of a release that nobody gave a folder of: the one a build left where the private file says, or a new one."""
     p = release.private()
     at = f"{os.path.abspath(os.path.expanduser(p['build.to']))}/{version}"
     if not os.path.isdir(f"{at}/release"):
+        low = disk_fault(pipe, p, has_release=False)
+        if low:
+            raise PipeError(f"nothing is built yet: {low}", "INFRA")
         with pipe.Loaded([]) as l:
+            data = release.parse_data(reader(l.tree)(release.data_path(version)) or "", version) if release.data_path(version) in l.tree.files else {}
+            bad_ch, _ = channel_faults(l.tree, version, data, p, strict=True)
+            if bad_ch:
+                raise PipeError(f"nothing is built yet: {bad_ch[0][1]}", "FAIL")
             words = worded(l.tree, version)
         if words:
             raise PipeError(f"nothing is built yet: {len(words)} of the private lists' words would become public\n" + "".join(f"  {f}: {x}\n" for f, x in words) +
@@ -420,6 +587,27 @@ def build(pipe, version):
             return (r.returncode if r.returncode in EXIT.values() else EXIT["INFRA"]), []
         if not os.path.isdir(f"{at}/release"):
             raise PipeError(f"the build says it is done, and there is no {at}/release: build.to in the private file must be where it delivers", "INFRA")
+    else:
+        low = disk_fault(pipe, p, has_release=True)
+        if low:
+            raise PipeError(low, "INFRA")
+        with pipe.Loaded([]) as l:
+            resume, built = _accepted_unsure_run(pipe, l, at)
+            head = l.tree.commit
+            if resume is not None and release.data_path(version) in l.tree.files:
+                data = release.parse_data(reader(l.tree)(release.data_path(version)), version)
+                bad_ch, _ = channel_faults(l.tree, version, data, p)
+                if bad_ch:
+                    raise PipeError(bad_ch[0][1], "FAIL")
+        if resume is not None:
+            if head != built:
+                raise PipeError(f"{at}/release has an accepted UNSURE run ({resume.name} @{built[:12]}), but HEAD is {head[:12]}: "
+                                f"check out {built[:12]} and run pipe run release:{version} again", "FAIL")
+            print(f"{at}/release exists and {resume.name} was accepted after UNSURE: finishing it with {p['build.start']}", flush=True)
+            r = subprocess.run(["bash", "-c", p["build.start"]], env={**os.environ, "VERSION": version})
+            if r.returncode:
+                print(f"the build ended with {r.returncode}, see above. Mended, the same command again goes on")
+                return (r.returncode if r.returncode in EXIT.values() else EXIT["INFRA"]), []
     return 0, [f"{k}={at}/{k}" for k in INPUTS if os.path.isdir(f"{at}/{k}")]
 
 
@@ -502,6 +690,14 @@ def asks(pipe, l, target, steps):
     held = holds(l)(None)
     if held:
         raise PipeError(f"{held}: nothing was built", "STOPPED")
+    if os.environ.get(release.PRIVATE_ENV) and not l.release.get("test_keys") and not l.tree.dirty:
+        p = release.private()
+        low = disk_fault(pipe, p, has_release=False)
+        if low:
+            raise PipeError(f"nothing was built: {low}", "INFRA")
+        bad_ch, _ = channel_faults(l.tree, l.release["version"], l.release, p, strict=True)
+        if bad_ch:
+            raise PipeError(f"nothing was built: {bad_ch[0][1]}", "FAIL")
     return {"excuse": excuse(l.release["accept"], earlier(pipe, target)), "before": holds(l)}
 
 
