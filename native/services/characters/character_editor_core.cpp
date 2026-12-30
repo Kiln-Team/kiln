@@ -2005,33 +2005,37 @@ uint32_t Core::resolve_preview_gradient_color(uint8_t slot, uint8_t hair_slot, u
     return 0u;
 }
 
-void Core::update_selection_slots(uint8_t tab, const KilnCharEditorSlot* slots, uint32_t count, uint16_t selected_slot) {
-    if (tab > 1u) return;
-    if (count > 16u) count = 16u;
+void Core::update_selection_slots(const KilnCharEditorSlot* slots, uint32_t count, uint16_t selected_slot) {
+    if (count > KILN_CHAR_EDITOR_MAX_SLOTS || (count && !slots)) return;
     std::lock_guard lk(mu_);
-    const uint16_t next_selected = selected_slot;
-    bool changed = !tab_seen_[tab] || selected_slot_ != next_selected || tab_counts_[tab] != count;
-    if (!changed && count > 0) {
-        for (uint32_t i = 0; i < count; ++i) {
-            const KilnCharEditorSlot& a = tab_slots_[tab][i];
-            const KilnCharEditorSlot& b = slots[i];
-            if (a.slot != b.slot || a.state != b.state || a.has_guid != b.has_guid ||
-                std::memcmp(a.character_guid, b.character_guid, sizeof a.character_guid) != 0 ||
-                std::memcmp(a.setup, b.setup, sizeof a.setup) != 0) {
-                changed = true;
+    if (slot_count_ == count && selected_slot_ == selected_slot && slots_generation_) {
+        uint32_t i = 0;
+        while (i < count && !std::memcmp(&slots_[i], &slots[i], offsetof(KilnCharEditorSlot, display_id))) ++i;
+        if (i == count) return;
+    }
+    // An old record can still be on its way to Update and an old managed decision can still be on its way here.
+    // Give the new occupant a different key even if the menu reused the slot between consecutive ticks.
+    KilnCharEditorSlot next[KILN_CHAR_EDITOR_MAX_SLOTS]{};
+    for (uint32_t i = 0; i < count; ++i) {
+        auto& row = next[i];
+        row = slots[i];
+        row.size = sizeof(row);
+        row.display_id = 0;
+        for (uint32_t j = 0; j < slot_count_; ++j) {
+            const auto& old = slots_[j];
+            if (old.slot == row.slot && !std::memcmp(old.character_guid, row.character_guid, sizeof row.character_guid)) {
+                row.display_id = old.display_id;
                 break;
             }
         }
+        if (!row.display_id) {
+            if (!++next_display_id_) ++next_display_id_;
+            row.display_id = next_display_id_;
+        }
     }
-    if (!changed) return;
-    tab_seen_[tab] = true;
-    selected_slot_ = next_selected;
-    tab_counts_[tab] = count;
-    for (uint32_t i = 0; i < count; ++i) {
-        tab_slots_[tab][i] = slots[i];
-        tab_slots_[tab][i].size = sizeof(KilnCharEditorSlot);
-        tab_slots_[tab][i].reserved = 0;
-    }
+    std::copy_n(next, count, slots_);
+    slot_count_ = count;
+    selected_slot_ = selected_slot;
     ++slots_generation_;
 }
 
@@ -2039,18 +2043,12 @@ KilnResult Core::get_slots(uint64_t* out_generation, uint16_t* out_selected_slot
                            KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count) const {
     if (cap > 0 && !out) return KILN_ERR_INVALID_ARGUMENT;
     std::lock_guard lk(const_cast<std::mutex&>(mu_));
-    const uint32_t total = tab_counts_[0] + tab_counts_[1];
     if (out_generation) *out_generation = slots_generation_;
     if (out_selected_slot) *out_selected_slot = selected_slot_;
-    if (out_count) *out_count = total;
+    if (out_count) *out_count = slot_count_;
     if (out && cap > 0) {
-        uint32_t written = 0;
-        for (uint8_t t = 0; t < 2 && written < cap; ++t) {
-            for (uint32_t i = 0; i < tab_counts_[t] && written < cap; ++i) {
-                out[written++] = tab_slots_[t][i];
-            }
-        }
-        if (cap < total) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::copy_n(slots_, std::min(cap, slot_count_), out);
+        if (cap < slot_count_) return KILN_ERR_BUFFER_TOO_SMALL;
     }
     return KILN_OK;
 }

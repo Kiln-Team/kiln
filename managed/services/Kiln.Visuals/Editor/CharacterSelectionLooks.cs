@@ -9,7 +9,10 @@ using System.Runtime.InteropServices;
 namespace Kiln;
 
 /// <summary>Managed snapshot of one main-menu character-selection save slot from native get_slots.</summary>
-internal readonly record struct SelectionSlotInfo(ushort Slot, ushort State, Guid CharacterId, byte[] Setup44);
+internal readonly record struct SelectionSlotInfo(ushort Slot, ushort State, Guid CharacterId, byte[] Setup44, ushort? DisplayId = null)
+{
+    internal ushort Key => DisplayId ?? Slot;
+}
 
 internal static class CharacterSelectionLooks
 {
@@ -145,7 +148,7 @@ internal static class CharacterSelectionLooks
         foreach (var s in slots)
         {
             if (s.State < 2 || s.State > 4 || s.CharacterId == Guid.Empty || s.Slot == creatorSlot) continue;
-            liveSlots.Add(s.Slot);
+            liveSlots.Add(s.Key);
             work.Add(s);
         }
 
@@ -182,7 +185,7 @@ internal static class CharacterSelectionLooks
 
             AppliedSlot prev;
             bool hadPrev;
-            lock (Gate) hadPrev = Applied.TryGetValue(info.Slot, out prev);
+            lock (Gate) hadPrev = Applied.TryGetValue(info.Key, out prev);
             if (hadPrev && prev.Fingerprint == fp) continue;
 
             var knownLook = overlay is not null && !overlay.IsEmpty ? overlay.Over(baseLook) : baseLook;
@@ -202,17 +205,17 @@ internal static class CharacterSelectionLooks
             var (shape, figure) = BuildDisplay(baseLook, overlay, extraColors, displayLook, editedByEvent);
 
             if (!hadPrev || !prev.Shape.Equals(shape))
-                host.ShowSelectionShape(info.Slot, shape);
+                host.ShowSelectionShape(info.Key, shape);
 
             var figChanged = !hadPrev || !Equals(prev.Figure, figure);
             if (figChanged)
             {
-                host.ShowSelectionFigure(info.Slot, figure, out var left);
+                host.ShowSelectionFigure(info.Key, figure, out var left);
                 anyLeft |= left;
             }
 
             lock (Gate)
-                Applied[info.Slot] = new AppliedSlot(fp, shape, figure);
+                Applied[info.Key] = new AppliedSlot(fp, shape, figure);
         }
 
         lock (Gate) _leaving = anyLeft;

@@ -1638,7 +1638,7 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, has_guid) == 7);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, character_guid) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, setup) == 24);
-    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, reserved) == 68);
+    assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharEditorSlot, display_id) == 68);
     assert!(core::mem::size_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 168);
     assert!(core::mem::align_of::<crate::services::kiln_character_editor::KilnCharacterEditorApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_character_editor::KilnCharacterEditorApi, header) == 0);

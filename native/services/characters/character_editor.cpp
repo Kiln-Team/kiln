@@ -154,6 +154,7 @@ struct Layout {
     uintptr_t barber_ap_ret = 0;
     uintptr_t charsel_ap_ret = 0;
     int64_t sel_slot = 0, sel_records = 0, sel_save_system = 0;
+    int64_t save_records = 0, storage_stride = 0, record_size = 0, list_job = 0;
     int64_t update_gradients = 0;
     PreviewRecordLayout preview{};
 };
@@ -192,7 +193,6 @@ Core& g_core = *new Core();
 HookSubs& g_subs = *new HookSubs();
 KilnHandle g_sel_previews_hook = 0;
 void* g_sel_previews_orig = nullptr;
-std::atomic<bool> g_sel_slots_faulted{false};
 
 std::atomic<uint32_t> g_avail{0};
 std::atomic<uint64_t> g_ui_frame{0};
@@ -1831,86 +1831,43 @@ void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent&
 }
 
 // ---- Main-menu save slot snapshot hook (ui/CharacterSelectionPreviews) ----
-bool capture_tab_slots_body(void* pregame, uint8_t storage, KilnCharEditorSlot out[16], uint32_t* out_count,
-                            uint16_t* out_selected) {
-    *out_count = 0;
-    *out_selected = 0xffffu;
-    if (!pregame || storage > 1u) return false;
-    void* save_sys = nullptr;
-    if (!rd(reinterpret_cast<uintptr_t>(pregame) + static_cast<uintptr_t>(g_l.sel_save_system), save_sys) || !save_sys)
-        return false;
-    uint8_t sel_valid = 0;
-    uint16_t sel_slot = 0xffffu;
-    if (rd(reinterpret_cast<uintptr_t>(save_sys) + static_cast<uintptr_t>(g_l.sys_fallback_flag), sel_valid) && sel_valid &&
-        rd(reinterpret_cast<uintptr_t>(save_sys) + static_cast<uintptr_t>(g_l.sys_fallback_slot), sel_slot)) {
-        *out_selected = sel_slot;
-    }
-    uint32_t count = 0;
-    for (uint16_t idx = 0; idx < 16u; ++idx) {
-        const uint16_t slot = static_cast<uint16_t>((static_cast<uint16_t>(storage) << 8) | static_cast<uint16_t>(idx + 1u));
-        const auto r = gf::save::resolveCharacterSlot::call(gf_api(), g_owner, save_sys, slot);
-        if (!r.ok() || !r.value) continue;
-        const uintptr_t rec_addr = reinterpret_cast<uintptr_t>(r.value);
+// As in menu_start.cpp, walk the two fixed arrays at their measured strides. No per-slot calls into the game.
+bool capture_slots(void* pregame, KilnCharEditorSlot* slots, uint32_t& count, uint16_t& selected) {
+    uintptr_t save = 0;
+    if (!pregame || !rd(reinterpret_cast<uintptr_t>(pregame) + g_l.sel_save_system, save) || !save) return false;
+    uint8_t busy = 0, valid = 0;
+    if (!rd(save + g_l.list_job, busy) || busy == 1) return false;
+    if (rd(save + g_l.sys_fallback_flag, valid) && valid && !rd(save + g_l.sys_fallback_slot, selected))
+        selected = UINT16_MAX;
+    constexpr uint32_t per_tab = KILN_CHAR_EDITOR_MAX_SLOTS / 2;
+    for (uint32_t i = 0; i < KILN_CHAR_EDITOR_MAX_SLOTS; ++i) {
+        const auto storage = i / per_tab, index = i % per_tab;
+        const uintptr_t rec = save + g_l.save_records + storage * g_l.storage_stride + index * g_l.record_size;
         uint8_t state = 0;
-        // Only states 2 (exists), 3 (loaded/new), 4 (changed) are live saves; 0/1/5/6/7 are empty or deleted.
-        if (!rd(rec_addr, state) || state < 2u || state > 4u) continue;
+        if (!rd(rec, state) || state < 2u || state > 4u) continue;
         KilnCharEditorSlot entry{};
         entry.size = sizeof(entry);
-        entry.slot = slot;
+        entry.slot = static_cast<uint16_t>((storage << 8) | (index + 1));
         entry.state = state;
-        bool has_guid = false;
-        if (seh_read(entry.character_guid, rec_addr + static_cast<uintptr_t>(g_l.rec_guid), sizeof(entry.character_guid))) {
-            for (uint8_t b : entry.character_guid) {
-                if (b != 0) {
-                    has_guid = true;
-                    break;
-                }
-            }
-        }
-        entry.has_guid = has_guid ? 1u : 0u;
-        if (!has_guid && state != 3u) continue;
-        (void)seh_read(entry.setup, rec_addr + static_cast<uintptr_t>(g_l.rec_setup), sizeof(entry.setup));
-        out[count++] = entry;
+        if (!seh_read(entry.character_guid, rec + g_l.rec_guid, sizeof entry.character_guid) ||
+            !seh_read(entry.setup, rec + g_l.rec_setup, sizeof entry.setup)) continue;
+        for (const auto b : entry.character_guid)
+            if (b) entry.has_guid = 1;
+        if (entry.has_guid) slots[count++] = entry;
     }
-    *out_count = count;
     return true;
-}
-
-bool capture_tab_slots_seh(void* pregame, uint8_t storage, KilnCharEditorSlot out[16], uint32_t* out_count,
-                           uint16_t* out_selected, bool* faulted) {
-    *faulted = false;
-    __try {
-        return capture_tab_slots_body(pregame, storage, out, out_count, out_selected);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        *faulted = true;
-        *out_count = 0;
-        *out_selected = 0xffffu;
-        return false;
-    }
 }
 
 void* hk_char_sel_previews(void* pregame, void* result, void* out_list, void* item_reg, void* preset_reg, uint8_t tab_flag) {
     using Fn = void* (*)(void*, void*, void*, void*, void*, uint8_t);
     Fn orig = nullptr;
     std::memcpy(&orig, &g_sel_previews_orig, sizeof orig);
-    void* ret = orig(pregame, result, out_list, item_reg, preset_reg, tab_flag);
-    if (!g_sel_slots_faulted.load(std::memory_order_relaxed)) {
-        // Snapshot both local (storage 0) and Steam cloud (storage 1) slots so landing cards and both tabs stay current.
-        for (uint8_t storage = 0; storage <= 1u; ++storage) {
-            KilnCharEditorSlot slots[16]{};
-            uint32_t count = 0;
-            uint16_t selected = 0xffffu;
-            bool faulted = false;
-            if (capture_tab_slots_seh(pregame, storage, slots, &count, &selected, &faulted)) {
-                g_core.update_selection_slots(storage, slots, count, selected);
-            } else if (faulted) {
-                if (!g_sel_slots_faulted.exchange(true, std::memory_order_relaxed))
-                    logf(KILN_LOG_WARN, "character_editor: main-menu slot snapshot faulted; main menu keeps game figures");
-                break;
-            }
-        }
-    }
-    return ret;
+    KilnCharEditorSlot slots[KILN_CHAR_EDITOR_MAX_SLOTS]{};
+    uint32_t count = 0;
+    uint16_t selected = UINT16_MAX;
+    if (capture_slots(pregame, slots, count, selected)) g_core.update_selection_slots(slots, count, selected);
+    else g_core.update_selection_slots(nullptr, 0, UINT16_MAX);
+    return orig(pregame, result, out_list, item_reg, preset_reg, tab_flag);
 }
 
 // ---- Owner retirement ----
@@ -2435,10 +2392,14 @@ void initialize(const KilnApi* api, KilnOwner owner) {
     int64_t sel_save_sys = 0, rec_guid = 0, rec_setup = 0, fb_flag = 0, fb_slot = 0;
     if (!preview_held && g_hooks &&
         g_hooks->header.size >= offsetof(KilnHooksApi, raw_detour) + sizeof(g_hooks->raw_detour) && g_hooks->raw_detour &&
-        gf::save::resolveCharacterSlot::is_resolved(gf) &&
         sym("ui/CharacterSelectionPreviews", &sel_previews_fn) && cst("ui/selection_previews.save_system", &sel_save_sys) &&
-        sel_save_sys >= 0 && cst("save/char_record.guid", &rec_guid) && cst("save/char_record.setup", &rec_setup) &&
-        cst("save/system.fallback_flag", &fb_flag) && cst("save/system.fallback_slot", &fb_slot)) {
+        sel_save_sys > 0 && cst("save/char_record.guid", &rec_guid) && cst("save/char_record.setup", &rec_setup) &&
+        cst("save/system.fallback_flag", &fb_flag) && cst("save/system.fallback_slot", &fb_slot) &&
+        cst("menu/character.list_job", &g_l.list_job) && cst("menu/character.records", &g_l.save_records) &&
+        cst("menu/character.storage_stride", &g_l.storage_stride) && cst("menu/character.record_size", &g_l.record_size) &&
+        g_l.list_job > 0 && g_l.save_records > g_l.list_job && fb_flag > 0 && fb_slot > 0 &&
+        rec_guid > 0 && rec_setup >= rec_guid + static_cast<int64_t>(sizeof(KilnCharEditorSlot::character_guid)) && rec_setup + KILN_CHAR_EDITOR_SETUP_BYTES <= g_l.record_size &&
+        g_l.record_size * (KILN_CHAR_EDITOR_MAX_SLOTS / 2) == g_l.storage_stride) {
         g_l.sel_save_system = sel_save_sys;
         g_l.rec_guid = rec_guid;
         g_l.rec_setup = rec_setup;

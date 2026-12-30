@@ -154,8 +154,8 @@ measured client.
   call to `preview/Update` cannot distinguish identical outfits on different characters. On client 27410447 the local
   equipment, item tinting, barber and selection list call `preview/AppearancePrefix` at `0x38dbce`, `0xc199b5`, `0xbfc05f`
   and `0x84ef75` (the fifth caller, `0x463860`, fills the Journal's NPC-only directory and stays unmarked). Every slot in
-  the selection list is marked with its `u16` slot number (the active creator slot as `Creator`, other slots as `Selection`);
-  the character editor service supplies the active mode/slot and the PreGame slot table (`[pregame+0x140]` → `SaveSystem*`).
+  the selection list carries a `u16` key. The creator uses the save slot. Selection uses the slot occupant's display ID, which changes with its GUID.
+  The character editor service supplies the active mode/slot and the PreGame slot table (`[pregame+0x140]` → `SaveSystem*`).
   Local `Ui.CreateCharacterPreview` copies the marked `0x840`-byte local records verbatim and passes them to `preview/Update`,
   so `preview_shape` accepts valid current-round `Own` marks from outside the game image while `Ui.CreateEntityPreview`
   (which calls `AppearancePrefix` from `kiln.ui`, unmarked) stays untouched.

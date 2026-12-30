@@ -261,7 +261,7 @@ pub struct KilnCharEditorSlot {
     pub has_guid: u8,
     pub character_guid: [u8; 16],
     pub setup: [u8; 44],
-    pub reserved: u32,
+    pub display_id: u32,
 }
 
 #[repr(C)]

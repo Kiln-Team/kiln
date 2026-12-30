@@ -264,7 +264,8 @@ class OfflineFragment(unittest.TestCase):
 def subdoc(full_doc, frag_doc):
     """Collect only the symbols, recursive scopes, constants, and features needed by character-editor-ui.json."""
     symbols = {}
-    pending = list(frag_doc["symbols"].keys())
+    pending = [*frag_doc["symbols"], "@menu/SelectCharacter.layout", "@menu/CharacterSelected.layout",
+               "@menu/ResolveCharacterSlot.record"]
     for feat in frag_doc["features"].values():
         pending.extend(feat.get("symbols", []))
     while pending:
@@ -284,6 +285,8 @@ def subdoc(full_doc, frag_doc):
             if "scope" in f:
                 pending.append(f["scope"]["symbol"])
     consts = {n: full_doc["constants"][n] for n in frag_doc["constants"] if n in full_doc.get("constants", {})}
+    for name in ("menu/character.list_job", "menu/character.records", "menu/character.storage_stride", "menu/character.record_size"):
+        consts[name] = full_doc["constants"][name]
     for feat in frag_doc["features"].values():
         for n in feat.get("constants", []):
             if n in full_doc.get("constants", {}):
@@ -325,6 +328,10 @@ def exe_cases(build, path):
             for feat, builds in FEATURES.items():
                 self.assertEqual(bool(self.features.get(feat)), build in builds, feat)
             if build in NEW_CLIENTS:
+                size = self.constants["menu/character.record_size"]["value"]
+                self.assertGreaterEqual(size, EXPECTED_CONSTS["save/char_record.setup"] + 44)
+                self.assertEqual(self.constants["menu/character.storage_stride"]["value"], size * 16)
+                self.assertGreater(self.constants["menu/character.records"]["value"], self.constants["menu/character.list_job"]["value"])
                 for cname, cval in EXPECTED_CONSTS.items():
                     c = self.constants.get(cname, {})
                     self.assertTrue(c.get("ok"), (cname, c))

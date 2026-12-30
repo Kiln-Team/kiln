@@ -697,8 +697,8 @@ public:
     uint32_t resolve_preview_gradient_color(uint8_t slot, uint8_t hair_slot, uint8_t beard_slot);
 
     // ---- Main-menu save slot snapshot (0.2.0-dev.33.45) ----
-    // Updates one storage tab (0 = local, 1 = cloud) of up to 16 slots; bumps generation only on change (or first seen).
-    void update_selection_slots(uint8_t tab, const KilnCharEditorSlot* slots, uint32_t count, uint16_t selected_slot);
+    // Publish both storage tabs together, before the game fills any of their preview records.
+    void update_selection_slots(const KilnCharEditorSlot* slots, uint32_t count, uint16_t selected_slot);
     KilnResult get_slots(uint64_t* out_generation, uint16_t* out_selected_slot,
                          KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count) const;
 
@@ -771,9 +771,9 @@ private:
     // Main-menu save slot snapshot (fixed storage: zero allocations on PreGame frame updates)
     uint64_t slots_generation_ = 0;
     uint16_t selected_slot_ = 0xffffu;
-    bool tab_seen_[2]{};
-    uint32_t tab_counts_[2]{};
-    KilnCharEditorSlot tab_slots_[2][16]{};
+    uint16_t next_display_id_ = 0;
+    uint32_t slot_count_ = 0;
+    KilnCharEditorSlot slots_[KILN_CHAR_EDITOR_MAX_SLOTS]{};
 };
 
 }  // namespace kiln::chareditor

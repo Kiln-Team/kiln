@@ -258,6 +258,27 @@ public sealed class CharacterSelectionLooksTests : IDisposable
     }
 
     [Fact]
+    public void A_replacement_with_the_same_look_gets_a_new_display_key()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        _sidecars[first] = _sidecars[second] = (new LookOverlayValue
+        {
+            Shape = LookShapeValue.From(BodyShape.Uniform(1.21f)),
+            Parts = new() { [nameof(BodyPartSlot.Head)] = ModHead },
+        }, 100);
+        _host.SelectionSlots.Add(new(0x101, 4, first, EncodeSetup(BaseLook), 7));
+        _host.SelectionSlotsGen = 1;
+        Tick();
+        Assert.True(_host.AppliedSelectionFigures.ContainsKey(7));
+        _host.SelectionSlots[0] = new(0x101, 4, second, EncodeSetup(BaseLook), 9);
+        _host.SelectionSlotsGen++;
+        Tick();
+        Assert.Equal((ushort)9, Assert.Single(_host.AppliedSelectionFigures).Key);
+        Assert.Equal((ushort)9, Assert.Single(_host.AppliedSelectionShapes).Key);
+    }
+
+    [Fact]
     public void Deleted_and_newly_created_character_in_same_slot_never_inherits_old_look()
     {
         var oldId = new Guid(7, 0, 0, new byte[8]);

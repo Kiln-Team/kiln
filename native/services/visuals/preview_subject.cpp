@@ -72,6 +72,24 @@ bool current(KilnCharEditorState* state) {
     return g_editor->state(state) == KILN_OK;
 }
 
+// Resolve a raw slot while filling or a copied display key while drawing. The snapshot contains no game pointers.
+const KilnCharEditorSlot* selection(uint16_t key, bool by_display_id) {
+    if (g_editor->header.size < sizeof(KilnCharacterEditorApi) || !g_editor->get_slots) return nullptr;
+    thread_local KilnCharEditorSlot slots[KILN_CHAR_EDITOR_MAX_SLOTS]{};
+    thread_local uint64_t generation = 0;
+    thread_local uint32_t count = 0;
+    uint64_t now = 0;
+    if (g_editor->get_slots(&now, nullptr, nullptr, 0, nullptr) != KILN_OK || !now) return nullptr;
+    if (generation != now) {
+        if (g_editor->get_slots(&now, nullptr, slots, KILN_CHAR_EDITOR_MAX_SLOTS, &count) != KILN_OK ||
+            count > KILN_CHAR_EDITOR_MAX_SLOTS) return nullptr;
+        generation = now;
+    }
+    for (uint32_t i = 0; i < count; ++i)
+        if ((by_display_id ? slots[i].display_id : slots[i].slot) == key) return &slots[i];
+    return nullptr;
+}
+
 void on_prefix(gf::preview::appearancePrefix::AfterEvent& ev) {
     if (g_dead.load() || !ev.out || ev.cancelled() || ev.unwinding() || ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
     KilnCharEditorState state;
@@ -176,7 +194,9 @@ bool produced(uintptr_t caller, const void* records, Subject* out, KilnCharEdito
     }
     // Every other save slot in ui/CharacterSelectionPreviews gets its own Selection subject.
     if (state->mode == KILN_CHAR_EDITOR_MODE_BARBER) return false;
-    if (out) *out = {Kind::Selection, slot, false};
+    const auto* row = selection(slot, false);
+    if (!row) return false;
+    if (out) *out = {Kind::Selection, static_cast<uint16_t>(row->display_id), false};
     return true;
 }
 
@@ -206,10 +226,12 @@ bool shows(const void* records, Subject* out, KilnCharEditorState* state, bool* 
         case Kind::Creator:
             if (state->mode != KILN_CHAR_EDITOR_MODE_CREATOR || state->slot == UINT16_MAX || slot != state->slot) return false;
             break;
-        case Kind::Selection:
-            if (state->mode == KILN_CHAR_EDITOR_MODE_BARBER) return false;
-            if (state->mode == KILN_CHAR_EDITOR_MODE_CREATOR && state->slot != UINT16_MAX && slot == state->slot) return false;
+        case Kind::Selection: {
+            const auto* row = selection(slot, true);
+            if (!row || state->mode == KILN_CHAR_EDITOR_MODE_BARBER) return false;
+            if (state->mode == KILN_CHAR_EDITOR_MODE_CREATOR && row->slot == state->slot) return false;
             break;
+        }
         default:
             return false;
     }

@@ -37,6 +37,7 @@
 #include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_character_editor.h"
+#include "preview_slots.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_own_bones.h"
@@ -563,6 +564,7 @@ void fake_core() {
         return s == all.end() ? KILN_ERR_NOT_FOUND : (*out = s->second, KILN_OK);
     };
     g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_editor.get_slots = &preview_slots::get;
     g_editor.state = [](KilnCharEditorState* s) -> KilnResult { *s = g_editor_state; return KILN_OK; };
     g_api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n = text(name);

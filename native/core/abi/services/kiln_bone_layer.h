@@ -140,7 +140,7 @@ typedef struct KilnBoneLayerApi {
     KilnResult (KILN_CALL* preview)(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count,
                                     uint32_t row_size);
     /* Since 0.2.0-dev.33.45. Body shape for one main-menu character-selection save slot (u16 slot id from
-     * KilnCharEditorSlot.slot). height 1 and count 0 clears that slot; save_slot == 0xFFFFFFFFu clears every selection
+     * KilnCharEditorSlot.display_id). height 1 and count 0 clears that slot; save_slot == 0xFFFFFFFFu clears every selection
      * slot owned by owner. Independent of preview() (which drives the open editor and own-character previews). Any thread. */
     KilnResult (KILN_CALL* preview_slot)(KilnOwner owner, uint32_t save_slot, float height, const KilnBoneSizeRow* rows,
                                          uint32_t count, uint32_t row_size);

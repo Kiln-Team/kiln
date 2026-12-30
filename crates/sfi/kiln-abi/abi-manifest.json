@@ -2245,8 +2245,8 @@
           "align": 4,
           "fields": {
             "character_guid": 8,
+            "display_id": 68,
             "has_guid": 7,
-            "reserved": 68,
             "setup": 24,
             "size": 0,
             "slot": 4,

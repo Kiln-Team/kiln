@@ -460,7 +460,7 @@ enum {
 
 typedef struct KilnVisualsSelectionFigure {
     uint32_t size;           /* sizeof(KilnVisualsSelectionFigure) = 56 */
-    uint32_t save_slot;      /* game u16 slot, or KILN_VISUALS_SLOT_CLEAR_ALL */
+    uint32_t save_slot;      /* KilnCharEditorSlot.display_id, or KILN_VISUALS_SLOT_CLEAR_ALL */
     uint32_t flags;          /* KILN_VISUALS_SLOT_* */
     uint32_t list;           /* placed_parts entity id for this slot's places/regions; 0: none */
     uint32_t preset_id;      /* base preset override when KILN_VISUALS_SLOT_BASE_PRESET is set */

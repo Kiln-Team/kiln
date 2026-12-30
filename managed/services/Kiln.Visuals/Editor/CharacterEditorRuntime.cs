@@ -184,7 +184,7 @@ internal static unsafe class CharacterEditorRuntime
                     var s = p + i;
                     var guid = s->HasGuid != 0 ? new Guid(new ReadOnlySpan<byte>(s->CharacterGuid, 16)) : Guid.Empty;
                     var setup = new ReadOnlySpan<byte>(s->Setup, CharacterEditorNative.SetupBytes).ToArray();
-                    result[i] = new SelectionSlotInfo(s->Slot, s->State, guid, setup);
+                    result[i] = new SelectionSlotInfo(s->Slot, s->State, guid, setup, (ushort)s->DisplayId);
                 }
             }
             _cachedSlotsGen = gen;

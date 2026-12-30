@@ -321,7 +321,7 @@ typedef struct KilnCharEditorSlot {
     uint8_t has_guid;                              /* 1 when character_guid is non-zero */
     uint8_t character_guid[16];                    /* save/char_record.guid */
     uint8_t setup[KILN_CHAR_EDITOR_SETUP_BYTES];   /* save/char_record.setup (44 bytes) */
-    uint32_t reserved;                             /* 0 */
+    uint32_t display_id;                           /* u16 preview key, changes when this slot changes occupant */
 } KilnCharEditorSlot;                              /* 72 bytes */
 
 typedef struct KilnCharacterEditorApi {

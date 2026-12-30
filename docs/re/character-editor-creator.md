@@ -176,8 +176,9 @@ and builds one 0x8c0 B entry per slot: name text and its FNV-64 (+0..+0x10), pac
 (`(storage << 8) | (index + 1)`), record fields, then the slot's stored look through `AppearancePrefix` (`C 0x84ef75`,
 return anchor `ui/CharSelAppearancePrefixRet`: out +0x2c, setup at +0x870, the 24 visual records). `C 0xc7e990` submits
 the selected or hovered slot's 0x840 B records via `memcpy` to `[pregame + 0x250]` (`preview/Update`), preserving Kiln's
-`+0x56/+0x57` padding marks. Kiln observes `ui/CharacterSelectionPreviews` in `kiln.characters` (`get_slots`), marks each
-non-creator slot as `Selection(slot)` in `preview_subject.cpp`, and applies per-slot shapes, parts, placed parts, hidden
+`+0x56/+0x57` padding marks. Before this call fills the records, Kiln reads both save tables using the same
+`menu/character.*` strides and list-job check as the menu bridge. The snapshot (`get_slots`) assigns a new display ID
+when a slot changes occupant. Kiln marks each non-creator slot as `Selection(display_id)` in `preview_subject.cpp`, and applies per-slot shapes, parts, placed parts, hidden
 regions, body tints, hair/beard gradients and strand-solved companions in `kiln.visuals`. **read**
 
 ## 8. The preset registry (R6)

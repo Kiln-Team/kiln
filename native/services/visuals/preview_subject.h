@@ -24,7 +24,7 @@ enum class Kind : uint8_t {
 
 struct Subject {
     Kind kind = Kind::None;
-    uint16_t slot = 0;     // Creator or Selection save slot; 0 for Own / Barber
+    uint16_t slot = 0;     // Creator save slot or Selection display_id; 0 for Own / Barber
     bool tinting = false;  // true only in produced() when caller == ui/TintingAppearancePrefixRet
     bool operator==(const Subject&) const = default;
 };

@@ -17,6 +17,7 @@
 #include "preview_parts.h"
 #include "seh.h"
 #include "services/kiln_character_editor.h"
+#include "preview_slots.h"
 #include "services/kiln_types.h"
 
 namespace gf = kiln::gate::functions;
@@ -291,6 +292,7 @@ void core() {
         return KILN_OK;
     };
     g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_editor.get_slots = &preview_slots::get;
     g_editor.state = [](KilnCharEditorState* s) -> KilnResult { return *s = g_open, KILN_OK; };
     g_api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n = text(name);
@@ -774,6 +776,15 @@ void selection_slots() {
     CHECK(g_last_tap_hair_tex == 420 && g_last_tap_beard_tex == 60 && g_stage.last.list == 200 && g_stage.last.hair_gradient == 420);
     card1.update();
     CHECK(g_last_tap_hair_tex == 50 && g_last_tap_beard_tex == 770 && g_stage.last.list == 201 && g_stage.last.beard_gradient == 770);
+    // Replace the occupant before managed code can clear the old display key. Neither a copied mark nor a
+    // fresh prefix in the same slot may draw the deleted character's colours or placed parts.
+    preview_slots::first = 4;
+    ++preview_slots::generation;
+    const auto steps = g_stage.steps;
+    card0.update();
+    CHECK(g_last_tap_hair_tex == 50 && g_stage.steps == steps);
+    card0.frame(kCreator, setup, 0);
+    CHECK(card0.model(0) == 500 && kpp::u32(card0.records() + 0x48) == 70 && g_stage.steps == steps);
     // Clear all selection slots and drain cleanly.
     CHECK(kpp::selection_figure(kOwner, nullptr, nullptr) == KILN_OK);
     card0.update(kGame, false), card1.update(kGame, false);

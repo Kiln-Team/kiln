@@ -264,7 +264,7 @@ internal static unsafe class CharacterEditorNative
         public byte HasGuid;
         public fixed byte CharacterGuid[16];
         public fixed byte Setup[SetupBytes];
-        public uint Reserved;
+        public uint DisplayId;
     }
 
     [StructLayout(LayoutKind.Sequential)]
