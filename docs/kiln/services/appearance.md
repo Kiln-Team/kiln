@@ -136,11 +136,12 @@ or a value that cannot be read as `T` gives `false`. For example, if your mod st
 its body, face and figure changes, respect that choice and give characters new to the mod its usual preview.
 
 ```csharp
-Events.On<CharacterLookDisplayingEvent>(e =>
+[Subscribe]
+void OnDisplaying(CharacterLookDisplayingEvent e)
 {
     if (e.TryGetCarried<string>("body-choice", out var choice) && choice == "off") return;
     e.Look = e.Look with { Shape = BodyShape.Uniform(1.1f) };
-});
+}
 ```
 
 ## Body shape

@@ -57,22 +57,16 @@ void OnLook(CharacterLookChangingEvent e)
 
 namespace DocSnippets.docs_services_appearance_4
 {
-    using static DocSnippets.docs_services_appearance_4.Stubs;
-    internal static class Stubs
-    {
-        public static Player player => default!;
-    }
     public sealed partial class Snippet : Mod
     {
-        public async Task Run()
-        {
 #line 139 "docs/kiln/services/appearance.md"
-CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
-var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
-CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
-CharacterBody.Reset(player.Entity);                                       // the game's size
+[Subscribe]
+void OnDisplaying(CharacterLookDisplayingEvent e)
+{
+    if (e.TryGetCarried<string>("body-choice", out var choice) && choice == "off") return;
+    e.Look = e.Look with { Shape = BodyShape.Uniform(1.1f) };
+}
 #line default
-        }
     }
 }
 
@@ -87,7 +81,28 @@ namespace DocSnippets.docs_services_appearance_5
     {
         public async Task Run()
         {
-#line 203 "docs/kiln/services/appearance.md"
+#line 153 "docs/kiln/services/appearance.md"
+CharacterBody.Set(player.Entity, new BodyShape { Height = 1.2f });        // 1.2 times as tall and as wide
+var shape = CharacterBody.Of(player.Entity) ?? BodyShape.Normal;          // null until the character is set up
+CharacterBody.Set(player.Entity, shape with { Camera = 1f });            // camera at the game's height
+CharacterBody.Reset(player.Entity);                                       // the game's size
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_appearance_6
+{
+    using static DocSnippets.docs_services_appearance_6.Stubs;
+    internal static class Stubs
+    {
+        public static Player player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 217 "docs/kiln/services/appearance.md"
 // a dwarf
 CharacterBody.Set(player.Entity, BodyShape.Uniform(0.8f) with { Proportions = new()
 {
@@ -106,29 +121,6 @@ var legs = CharacterBody.Of(player.Entity)?.Proportions?.Legs;               // 
     }
 }
 
-namespace DocSnippets.docs_services_appearance_6
-{
-    using static DocSnippets.docs_services_appearance_6.Stubs;
-    internal static class Stubs
-    {
-        public static Player player => default!;
-    }
-    public sealed partial class Snippet : Mod
-    {
-        public async Task Run()
-        {
-#line 273 "docs/kiln/services/appearance.md"
-var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
-var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
-{
-    Name = "Tiefling", Group = "Race", Base = "Preset 08", Skin = ember, Data = new { darkvision = 18 },
-});
-Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new CharacterPresetRef(tiefling.Id)));
-#line default
-        }
-    }
-}
-
 namespace DocSnippets.docs_services_appearance_7
 {
     using static DocSnippets.docs_services_appearance_7.Stubs;
@@ -140,7 +132,30 @@ namespace DocSnippets.docs_services_appearance_7
     {
         public async Task Run()
         {
-#line 359 "docs/kiln/services/appearance.md"
+#line 287 "docs/kiln/services/appearance.md"
+var ember = Blocks.Define("ember-skin", new CharacterColorBlock { Name = "Ember", Kind = CharacterColorKind.Skin, Color = "#b8452c" });
+var tiefling = Blocks.Define("tiefling", new CharacterPresetBlock
+{
+    Name = "Tiefling", Group = "Race", Base = "Preset 08", Skin = ember, Data = new { darkvision = 18 },
+});
+Appearance.Set(player.Entity, Appearance.Of(player.Entity)!.WithPreset(new CharacterPresetRef(tiefling.Id)));
+#line default
+        }
+    }
+}
+
+namespace DocSnippets.docs_services_appearance_8
+{
+    using static DocSnippets.docs_services_appearance_8.Stubs;
+    internal static class Stubs
+    {
+        public static Player player => default!;
+    }
+    public sealed partial class Snippet : Mod
+    {
+        public async Task Run()
+        {
+#line 373 "docs/kiln/services/appearance.md"
 var places = BodyPlaces.All;                                   // every place of the loaded mods, with its parts
 var parts = BodyPlaces.PartsFor("my-mod:back");                // also the registry kiln:bodyPlaces
 BodyPlaces.Set(player.Entity, "my-mod:back", "my-mod:pack");   // server: saved and sent
