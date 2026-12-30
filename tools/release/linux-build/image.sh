@@ -19,19 +19,33 @@ case ${1:-} in
 esac
 command -v docker >/dev/null || { echo "image.sh: docker is not installed (release builds need it; see releasing.md)" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "image.sh: cannot reach the Docker daemon (is it running, are you in the docker group?)" >&2; exit 1; }
+# shellcheck source=tools/release/linux-build/image-cache.sh
+. "$here/image-cache.sh"
 sum=$(sha256sum "$here/Dockerfile" | cut -c1-12)
 tag=kiln-linux-build:$sum
-have() { docker image inspect "$tag" >/dev/null 2>&1; }
+have() { kiln_image_local_ok "$tag"; }
 if ((rebuild)) || ! have; then
   exec 9>"/tmp/kiln-linux-build-$(id -u).lock"
   flock 9
 fi
 if ((rebuild)) || ! have; then
-  echo "image.sh: building $tag (rebuild=$rebuild; first time: a few minutes)" >&2
-  args=(--tag "$tag" --label "io.frostdev.kiln.dockerfile-sha256=$(sha256sum "$here/Dockerfile" | cut -d' ' -f1)")
-  ((rebuild)) && args+=(--no-cache --pull)
-  # no build context: the Dockerfile copies nothing in
-  # it may fail because another user or a script without the lock made the same image meanwhile ("already exists"): then that one is as good
-  docker build --platform linux/amd64 "${args[@]}" - <"$here/Dockerfile" >&2 9>&- || { ((!rebuild)) && have; } || exit 1
+  if ((!rebuild)) && kiln_image_fetch "$tag"; then
+    :
+  else
+    had_untrusted=0
+    if kiln_image_require_trust && docker image inspect "$tag" >/dev/null 2>&1; then
+      had_untrusted=1
+    fi
+    echo "image.sh: building $tag (rebuild=$rebuild; first time: a few minutes)" >&2
+    args=(--tag "$tag" --label "io.frostdev.kiln.dockerfile-sha256=$(sha256sum "$here/Dockerfile" | cut -d' ' -f1)")
+    ((rebuild || had_untrusted)) && args+=(--no-cache --pull)
+    # no build context: the Dockerfile copies nothing in
+    # it may fail because another user or a script without the lock made the same image meanwhile ("already exists"): then that one is as good
+    if docker build --platform linux/amd64 "${args[@]}" - <"$here/Dockerfile" >&2 9>&-; then
+      kiln_image_store "$tag" 9>&-
+    else
+      { ((!rebuild)) && have; } || exit 1
+    fi
+  fi
 fi
 echo "$tag"

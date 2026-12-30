@@ -294,6 +294,7 @@ src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "to
            "release:runtime/kilnctl", "release:sdk/kiln", "release:linux/*.AppImage"]
 out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
 needs   = ["docker"]
+images  = ["start-bare", "start-desktop"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
 tier    = "release"
 class   = "network"
@@ -311,6 +312,7 @@ src     = ["pipeline/run/release-version.sh", "tools/release/linux-build/*", "to
            "release:runtime/kilnctl", "release:sdk/kiln", "release:nexus/linux/*.AppImage"]
 out     = ["*.log", "selftest.json", "windows.txt", "screen.*"]
 needs   = ["docker"]
+images  = ["start-bare", "start-desktop"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_NEXUS_OAUTH_CLIENT_ID", "KILN_NEXUS_OAUTH_REDIRECT_URI"]
 only    = ["stable", "dev"]
 tier    = "release"
@@ -332,6 +334,7 @@ src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION
            "managed/tests/Kiln.Host.Tests/*.txt", "native/core/**", "native/plugins/emf/tests/**", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
 deps    = ["stage:launcher-linux-final"]
 needs   = ["docker"]
+images  = ["linux-build"]
 cache   = ["linux-build"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
 tier    = "release"
@@ -352,6 +355,7 @@ src     = ["pipeline/run/rustc-threads.sh", "Cargo.toml", "Cargo.lock", "VERSION
            "managed/tests/Kiln.Host.Tests/*.txt", "native/core/**", "native/plugins/emf/tests/**", "native/services/abilities/tests/full_list_lines.txt", "native/services/content/**", "native/services/ui/**", "native/services/vfx/**"]
 deps    = ["stage:launcher-linux-final"]
 needs   = ["docker"]
+images  = ["linux-build"]
 cache   = ["linux-build"]
 env     = ["KILN_NEXUS_ENABLED", "KILN_GLIBC_DIR", "KILN_LINUX_IMAGE"]
 tier    = "release"

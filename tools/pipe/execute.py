@@ -929,6 +929,47 @@ class Engine:
                     raise infra(str(e)) from None
         return self._slice
 
+    _STEP_IMAGES = {
+        "linux-build": ("tools/release/linux-build/image.sh",),
+        "start-bare": ("tools/release/linux-build/start-image.sh", "--part", "bare"),
+        "start-desktop": ("tools/release/linux-build/start-image.sh", "--part", "desktop"),
+        "start-update": ("tools/release/linux-build/start-image.sh", "--update"),
+    }
+
+    def _bring_step_images(self, step):
+        """Prepare container images declared in step.images BEFORE limit_s starts counting, using the engine's own environment
+        (so shared cache helper, trust file, and PIPE_TRUST apply, and failures are INFRA rather than FAIL/UNSURE)."""
+        prepared = getattr(self, "_prepared_images", None)
+        if prepared is None:
+            prepared = self._prepared_images = set()
+        for img in step.images:
+            with self.sealing:
+                if img in prepared:
+                    continue
+                if img == "linux-build" and os.environ.get("KILN_LINUX_IMAGE"):
+                    chk = subprocess.run(["docker", "image", "inspect", os.environ["KILN_LINUX_IMAGE"]],
+                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    if chk.returncode == 0:
+                        prepared.add(img)
+                        continue
+                cmd = self._STEP_IMAGES[img]
+                script = f"{self.run.path}/src/{cmd[0]}"
+                if not os.path.exists(script):
+                    raise infra(f"preparing container image {img}: {cmd[0]} is not in the checkout")
+                env = dict(os.environ)
+                env.setdefault("KILN_IMAGE_SESSION_TRUST", f"{self.run.path}/trusted-images.txt")
+                if "docker" in step.needs:
+                    ds = self._docker_slice()
+                    if ds:
+                        env["PATH"] = f"{HERE}/shims:{env.get('PATH', '/usr/bin:/bin')}"
+                        env["PIPE_DOCKER_SLICE"] = ds
+                r = subprocess.run([script, *cmd[1:]], cwd=f"{self.run.path}/src", env=env,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                if r.returncode != 0:
+                    tail = (r.stderr or r.stdout).strip()[-400:]
+                    raise infra(f"preparing container image {img} failed (exit {r.returncode}): {tail}")
+                prepared.add(img)
+
     def _runner(self, step):
         """What starts this step: the seal, or run_step for one that is not sealed."""
         import seal as seals
@@ -936,6 +977,8 @@ class Engine:
             if "docker" in step.needs and "pipeline/image/**" in step.src:   # a check of the image itself: without it no test of it runs
                 with self.sealing:
                     self._bring_image()
+            if getattr(step, "images", ()):
+                self._bring_step_images(step)
             return run_step
         with self.sealing:
             if self._seal is None:
@@ -993,8 +1036,8 @@ class Engine:
                             parts=f"{self.store.root}/part" if s.kind == "lab" else "")
             for c, folder in limits.caches.items() if self.packs and not self.fresh else ():
                 self.packs.fill(c, self.cache_image(s), folder)
-            began = formats.now()
             start = self._runner(s)
+            began = formats.now()
             e = start(s, v, f"{work}/out", limits)
             if s.verify and e.why == "exit" and e.exit == 0:
                 e2 = start(dataclasses.replace(s, run=s.verify), v, f"{work}/out", dataclasses.replace(limits, tmp=_fresh(limits.tmp)))

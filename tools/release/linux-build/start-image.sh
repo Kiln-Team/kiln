@@ -9,25 +9,46 @@
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 parts=(bare desktop)
-for a in "$@"; do
-  case $a in
-    --update) parts=(update) ;;
+while (($# > 0)); do
+  case $1 in
+    --update) parts=(update); shift ;;
+    --part)
+      shift
+      (($# > 0)) || { echo "usage: $0 [--update | --part bare|desktop|update]" >&2; exit 2; }
+      case $1 in
+        bare|desktop|update) parts=("$1") ;;
+        *) echo "usage: $0 [--update | --part bare|desktop|update]" >&2; exit 2 ;;
+      esac
+      shift ;;
     -h|--help) sed -n '3,/^set -euo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
-    *) echo "usage: $0 [--update]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--update | --part bare|desktop|update]" >&2; exit 2 ;;
   esac
 done
 command -v docker >/dev/null || { echo "start-image.sh: docker is not installed" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "start-image.sh: cannot reach the Docker daemon (is it running, are you in the docker group?)" >&2; exit 1; }
-missing() { local part; for part in "${parts[@]}"; do docker image inspect "$tag-$part" >/dev/null 2>&1 || return 0; done; return 1; }
+# shellcheck source=tools/release/linux-build/image-cache.sh
+. "$here/image-cache.sh"
+missing() { local part; for part in "${parts[@]}"; do kiln_image_local_ok "$tag-$part" || return 0; done; return 1; }
 tag=kiln-start-test:$(sha256sum "$here/start-image.Dockerfile" | cut -c1-12)
 if missing; then
   exec 9>"/tmp/kiln-start-image-$(id -u).lock"
   flock 9
 fi
 for part in "${parts[@]}"; do
-  docker image inspect "$tag-$part" >/dev/null 2>&1 && continue
-  echo "start-image.sh: building $tag-$part (first time: a few minutes)" >&2
+  full="$tag-$part"
+  kiln_image_local_ok "$full" && continue
+  if kiln_image_fetch "$full"; then
+    continue
+  fi
+  had_untrusted=0
+  if kiln_image_require_trust && docker image inspect "$full" >/dev/null 2>&1; then
+    had_untrusted=1
+  fi
+  echo "start-image.sh: building $full (first time: a few minutes)" >&2
+  args=(--platform linux/amd64 --target "$part" --tag "$full")
+  ((had_untrusted)) && args+=(--no-cache --pull)
   # no build context: the Dockerfile copies nothing in
-  docker build --platform linux/amd64 --target "$part" --tag "$tag-$part" - <"$here/start-image.Dockerfile" >&2 9>&-
+  docker build "${args[@]}" - <"$here/start-image.Dockerfile" >&2 9>&-
+  kiln_image_store "$full" 9>&-
 done
 printf '%s\n' "${parts[@]/#/$tag-}"
