@@ -4,9 +4,6 @@
 //! black (`#080504`) and `requestAnimationFrame` stops firing while JavaScript, timers, and Tauri IPC keep running.
 //! Starting with `--disable-gpu` avoids it.
 //!
-//! - **Startup/show sync** ([`sync_webview_after_show`]): wry 0.57 creates the WebView2 controller while `window.rs`'s
-//!   `defer_show` parent HWND is hidden, and wry's parent subclass ignores `WM_SHOWWINDOW`; we sync controller
-//!   visibility, bounds, and parent position right after `w.show()` in `window.rs` and `tray.rs`.
 //! - **Detector**: the Windows frontend runs a light timer watch (`launcher/src/shell/frameWatch.ts`) that asks for
 //!   one animation frame every few seconds during the first minute after start and after the window is shown again,
 //!   and immediately when `GpuProcessExited` fires (`kiln://render-probe`). When frames stop (or never arrive), the
@@ -713,41 +710,6 @@ mod win_impl {
         w.hwnd().ok().map(|h| h.0 as usize)
     }
 
-    /// Syncs the WebView2 controller's visibility, bounds, container HWND size, and parent position right after
-    /// `w.show()` (fixes wry 0.57 creating the controller while `defer_show`'s parent HWND is hidden and ignoring
-    /// `WM_SHOWWINDOW`).
-    pub fn sync_webview_after_show<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) {
-        let Some(parent_raw) = window_hwnd_raw(w) else { return };
-        let _ = w.with_webview(move |pw| {
-            let parent_hwnd = HWND(parent_raw as *mut core::ffi::c_void);
-            let controller = pw.controller();
-            let mut client = RECT::default();
-            // SAFETY: UI thread; valid top-level HWND and COM controller.
-            unsafe {
-                let _ = controller.SetIsVisible(true);
-                if GetClientRect(parent_hwnd, &mut client).is_ok() {
-                    let width = (client.right - client.left).max(0);
-                    let height = (client.bottom - client.top).max(0);
-                    let target = RECT { left: 0, top: 0, right: width, bottom: height };
-                    let _ = controller.SetBounds(target);
-                    let mut container = HWND::default();
-                    if controller.ParentWindow(&mut container).is_ok() && !container.0.is_null() {
-                        let _ = SetWindowPos(
-                            container,
-                            None,
-                            0,
-                            0,
-                            width,
-                            height,
-                            SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER,
-                        );
-                    }
-                }
-                let _ = controller.NotifyParentWindowPositionChanged();
-            }
-        });
-    }
-
     /// One-shot WebView2 controller nudge on the UI thread: toggles `SetIsVisible(false)` -> `SetIsVisible(true)`,
     /// re-applies bounds to the parent client rect + container HWND, and calls `NotifyParentWindowPositionChanged`.
     fn nudge_webview(w: &tauri::WebviewWindow) -> bool {
@@ -1106,9 +1068,6 @@ mod win_impl {
         let child = std::env::current_exe().and_then(|exe| {
             let mut cmd = std::process::Command::new(exe);
             cmd.args(args).env(crate::render::RESTARTED, std::process::id().to_string());
-            if let Some(user_args) = crate::render::win_user_browser_args() {
-                cmd.env(crate::render::WEBVIEW2_ARGS_ENV, user_args);
-            }
             cmd.spawn()
         });
         match child {
@@ -1221,10 +1180,7 @@ mod win_impl {
 }
 
 #[cfg(windows)]
-pub use win_impl::{on_gpu_process_exited, read_gpu_driver, report_stall, sync_webview_after_show};
-
-#[cfg(not(windows))]
-pub fn sync_webview_after_show<R: tauri::Runtime>(_w: &tauri::WebviewWindow<R>) {}
+pub use win_impl::{on_gpu_process_exited, read_gpu_driver, report_stall};
 
 #[cfg(not(windows))]
 pub fn report_stall(_app: &tauri::AppHandle, _w: &tauri::WebviewWindow, _report: FrameStallReport) -> StallAction {

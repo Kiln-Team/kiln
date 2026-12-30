@@ -950,9 +950,10 @@ pub fn says_win_end(
 
 /// Arguments to keep when restarting the launcher on Windows after `BrowserProcessExited`: drops one-shot link and
 /// file invocations (`--nxm <url>`, `--link <url>`, bare URLs and mod files) while keeping mode flags (`--deck`,
-/// `--desktop`).
+/// `--desktop` and the explicit render mode).
 pub fn restart_args(args: &[std::ffi::OsString]) -> Vec<std::ffi::OsString> {
-    args.iter().filter(|a| *a == "--deck" || *a == "--desktop").cloned().collect()
+    args.iter().filter(|a| *a == "--deck" || *a == "--desktop"
+        || *a == crate::render::ARG_GPU || *a == crate::render::ARG_SOFTWARE).cloned().collect()
 }
 
 #[cfg(any(test, all(windows, debug_assertions)))]
@@ -1719,12 +1720,7 @@ mod windows {
             return;
         }
         let child = std::env::current_exe().and_then(|exe| {
-            let mut cmd = std::process::Command::new(exe);
-            cmd.args(args).env(WEBVIEW_RESTARTED, std::process::id().to_string());
-            if let Some(user_args) = crate::render::win_user_browser_args() {
-                cmd.env(crate::render::WEBVIEW2_ARGS_ENV, user_args);
-            }
-            cmd.spawn()
+            std::process::Command::new(exe).args(args).env(WEBVIEW_RESTARTED, std::process::id().to_string()).spawn()
         });
         match child {
             Ok(_) => {
@@ -2376,6 +2372,8 @@ mod tests {
     fn win_restart_args_keeps_mode_flags_and_drops_one_shot_links_and_files() {
         let os = |xs: &[&str]| xs.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
         assert_eq!(restart_args(&os(&["--deck"])), os(&["--deck"]));
+        assert_eq!(restart_args(&os(&["--desktop", "--gpu-render", "--software-render"])),
+                   os(&["--desktop", "--gpu-render", "--software-render"]));
         assert_eq!(restart_args(&os(&["--desktop", "--nxm", "nxm://enshrouded/mods/1/files/2"])), os(&["--desktop"]));
         assert_eq!(restart_args(&os(&["--link", "kiln://crucible/H7QK-3MZP"])), os(&[]));
         assert_eq!(restart_args(&os(&[r"C:\Users\Alice\Downloads\mod.kiln"])), os(&[]));

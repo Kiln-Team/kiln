@@ -473,7 +473,6 @@ pub fn show_window(app: &AppHandle) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
-        crate::winframes::sync_webview_after_show(&w);
     }
     set_hidden(app, false);
 }

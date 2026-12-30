@@ -956,10 +956,10 @@ pub fn marker_matches_env(
 
 /// WebView2's own environment variable for extra browser arguments.
 pub const WEBVIEW2_ARGS_ENV: &str = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
-/// wry 0.57.1's default WebView2 browser arguments (`wry/src/webview2/mod.rs:311`). Setting
-/// `additional_browser_args` replaces these instead of appending, so we always keep them.
-pub const WRY_DEFAULT_BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
-const WRY_DEFAULT_DISABLED_FEATURES: [&str; 3] = ["msWebOOUI", "msPdfOOUI", "msSmartScreenProtection"];
+/// wry 0.57.1 src/lib.rs (WebViewAttributes::default) enables autoplay. Supplying additional_browser_args
+/// replaces both defaults in src/webview2/mod.rs. Kiln has no proxy_config.
+const WRY_DEFAULT_BROWSER_ARGS: &str =
+    "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
 
 /// Splits a Chromium/WebView2 browser-arguments string on ASCII whitespace while keeping double-quoted values intact.
 pub fn split_browser_args(raw: &str) -> Vec<String> {
@@ -991,42 +991,13 @@ pub fn has_disable_gpu(raw: &str) -> bool {
     split_browser_args(raw).iter().any(|tok| tok.trim_matches('"') == "--disable-gpu")
 }
 
-/// Builds WebView2 `additional_browser_args` preserving wry's default `--disable-features=...` list, any flags in
-/// `base_config` and the user's `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`, and adding `--disable-gpu` when requested.
-/// Duplicate `--disable-features=` switches are merged into one (Chromium's CommandLine keeps only the last switch of
-/// a given name).
-pub fn merge_browser_args(base_config: Option<&str>, user_env: Option<&str>, add_disable_gpu: bool) -> String {
-    let mut disabled: Vec<String> = WRY_DEFAULT_DISABLED_FEATURES.iter().map(|s| (*s).to_string()).collect();
-    let mut other: Vec<String> = Vec::new();
-    let mut has_gpu_flag = false;
-
-    for src in [base_config, user_env].into_iter().flatten() {
-        for tok in split_browser_args(src) {
-            let unquoted = tok.trim_matches('"');
-            if let Some(rest) = unquoted.strip_prefix("--disable-features=") {
-                for feat in rest.split(',').map(|f| f.trim().trim_matches('"')).filter(|f| !f.is_empty()) {
-                    if !disabled.iter().any(|d| d == feat) {
-                        disabled.push(feat.to_string());
-                    }
-                }
-            } else if unquoted == "--disable-gpu" {
-                if !has_gpu_flag {
-                    has_gpu_flag = true;
-                    other.push("--disable-gpu".into());
-                }
-            } else {
-                other.push(tok);
-            }
-        }
+/// WebView2 appends WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS itself and unions disabled features. Leave it
+/// byte-for-byte intact for this environment, later WebViews, updates, games and launcher restarts.
+pub fn software_browser_args(base_config: Option<&str>) -> String {
+    match base_config {
+        Some(base) if !base.is_empty() => format!("{WRY_DEFAULT_BROWSER_ARGS} --disable-gpu {base}"),
+        _ => format!("{WRY_DEFAULT_BROWSER_ARGS} --disable-gpu"),
     }
-
-    let mut out = Vec::with_capacity(other.len() + 2);
-    out.push(format!("--disable-features={}", disabled.join(",")));
-    out.extend(other);
-    if add_disable_gpu && !has_gpu_flag {
-        out.push("--disable-gpu".into());
-    }
-    out.join(" ")
 }
 
 /// Windows startup render decision (reuses [`decide`], also recognizing a user-supplied `--disable-gpu` in
@@ -1040,7 +1011,7 @@ pub fn win_decide(
 ) -> (Choice, bool) {
     let c = decide(args, env, restarted, active_marker);
     let env_disable_gpu = user_webview_args.is_some_and(has_disable_gpu);
-    if env_disable_gpu && !matches!(c.why, Why::Argument | Why::Environment) {
+    if env_disable_gpu && c.mode != Mode::Software {
         return (Choice { mode: Mode::Software, why: Why::Environment, ignored: c.ignored }, true);
     }
     let from_wv_env = env_disable_gpu && c.mode == Mode::Software && c.why == Why::Environment;
@@ -1240,10 +1211,6 @@ static LEFT: OnceLock<(PathBuf, String)> = OnceLock::new();
 /// Windows: set in `prepare_restart()` before threads start when this process was launched by a GPU-fallback restart.
 #[cfg(windows)]
 static WIN_RESTARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Windows: original user `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` when `prepare()` cleared it from this process's
-/// environment so `options.AdditionalBrowserArguments` could merge wry's defaults, the user's flags and `--disable-gpu`.
-#[cfg(windows)]
-static WIN_USER_BROWSER_ARGS: OnceLock<String> = OnceLock::new();
 /// Windows: `(webview_version, gpu_driver)` probed cheaply at startup before creating the window.
 #[cfg(windows)]
 static WIN_ENV_VERSIONS: OnceLock<(Option<String>, Option<String>)> = OnceLock::new();
@@ -2276,17 +2243,6 @@ pub fn prepare(args: &[String]) {
     );
     WIN_ENV_DISABLE_GPU.store(env_disable_gpu, std::sync::atomic::Ordering::SeqCst);
 
-    if c.mode == Mode::Software
-        && let Some(raw) = user_webview_args
-    {
-        // Keep the user's original env value so we merge it into `additional_browser_args` alongside wry's defaults
-        // and `--disable-gpu`, and remove it from this process's env so WebView2 does not let the raw env var replace
-        // `options.AdditionalBrowserArguments`.
-        let _ = WIN_USER_BROWSER_ARGS.set(raw);
-        // SAFETY: main calls prepare() before any thread exists.
-        unsafe { std::env::remove_var(WEBVIEW2_ARGS_ENV) };
-    }
-
     if let Some(note) = stale_note {
         log(&note);
     }
@@ -2318,20 +2274,11 @@ pub fn win_browser_args(base_config: Option<&str>) -> Option<String> {
     if choice()?.mode != Mode::Software {
         return None;
     }
-    let user_env = WIN_USER_BROWSER_ARGS.get().map(String::as_str);
-    Some(merge_browser_args(base_config, user_env, true))
-}
-
-#[cfg(not(windows))]
-pub fn win_browser_args(_base_config: Option<&str>) -> Option<String> {
-    None
-}
-
-#[cfg(windows)]
-/// Original user `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` value if `prepare()` captured and removed it from this
-/// process's env, so a restarted launcher can inherit the user's own value cleanly.
-pub(crate) fn win_user_browser_args() -> Option<&'static str> {
-    WIN_USER_BROWSER_ARGS.get().map(String::as_str)
+    // A user-supplied --disable-gpu already applies, including any overrides that accompany it.
+    if WIN_ENV_DISABLE_GPU.load(std::sync::atomic::Ordering::SeqCst) {
+        return None;
+    }
+    Some(software_browser_args(base_config))
 }
 
 #[cfg(windows)]
@@ -3721,31 +3668,13 @@ mod tests {
 
     #[test]
     fn win_browser_args_keeps_wry_defaults_user_flags_and_adds_disable_gpu() {
-        assert_eq!(
-            merge_browser_args(None, None, true),
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu"
-        );
-        // Preserves user flags, merges --disable-features without overwriting wry's defaults, keeps quoted values
-        assert_eq!(
-            merge_browser_args(
-                None,
-                Some(r#"--disable-features=CustomFeature,msWebOOUI --proxy-server="http://my proxy:8080" --remote-debugging-port=9222"#),
-                true,
-            ),
-            r#"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CustomFeature --proxy-server="http://my proxy:8080" --remote-debugging-port=9222 --disable-gpu"#
-        );
-        // Deduplicates --disable-gpu when user already supplied it
-        assert_eq!(
-            merge_browser_args(None, Some("--disable-gpu --lang=en"), true),
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu --lang=en"
-        );
-        // Does NOT mistake --disable-gpu-vsync for --disable-gpu
+        let defaults = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required";
+        assert_eq!(software_browser_args(None), format!("{defaults} --disable-gpu"));
+        let custom = r#"--disable-features=CustomFeature --proxy-server="http://my proxy:8080" --lang=en"#;
+        assert_eq!(software_browser_args(Some(custom)), format!("{defaults} --disable-gpu {custom}"));
         assert!(!has_disable_gpu("--disable-gpu-vsync --disable-gpu-sandbox"));
+        assert!(!has_disable_gpu(r#"--foo="some --disable-gpu switch""#));
         assert!(has_disable_gpu("--foo --disable-gpu --bar"));
-        assert_eq!(
-            merge_browser_args(None, Some("--disable-gpu-vsync"), true),
-            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu-vsync --disable-gpu"
-        );
     }
 
     #[test]

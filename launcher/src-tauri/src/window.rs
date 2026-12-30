@@ -919,7 +919,6 @@ pub fn create_main_window<R: tauri::Runtime>(app: &mut tauri::App<R>) -> tauri::
             if plan.maximized {
                 let _ = w.maximize();
             }
-            crate::winframes::sync_webview_after_show(&w);
         }
     } else if !(plan.deck_mode && deck.gamescope)
         && monitors.is_empty()
