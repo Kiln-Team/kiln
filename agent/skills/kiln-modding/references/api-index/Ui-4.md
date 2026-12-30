@@ -1,8 +1,5 @@
 # Ui (Kiln.Ui): part 4 of 7
 
-## RenderViewState `1.0.0` — How far a second view of the world is (`RenderView.Read`).
-enum: Waiting, Making, Loading, Live, Ended
-
 ## RumbleHandle `0.2.56` — An effect `PadRumble.Play` started: pass it to `PadRumble.Stop`.
 - `RumbleHandle()`
 - `RumbleHandle(ulong Value)`
@@ -173,7 +170,7 @@ enum: None, Ctrl, Shift, Alt
 - `Update(SceneSurface surface, SurfacePass pass) -> SurfaceDrawReason` — Registers the surface again with a new placement and pass: the new native record replaces the old in the same step...
 
 ## SurfaceDrawOutcome `0.2.61` — What Kiln's last overlay frame did with a live `SurfaceDraw`.
-enum: Drawn, Waiting, Hidden, NoTexture, OutOfView, NoDepth, NoCamera, Ended, Gpu
+enum: Drawn, Waiting, Hidden, NoTexture, OutOfView, NoDepth, NoCamera, Ended, Gpu, GameMenu `1.0.0`
 
 ## SurfaceDrawOutcomes `0.2.61` — Display names of `SurfaceDrawOutcome`.
 - `static DisplayName(this SurfaceDrawOutcome outcome) -> string` — A short, readable name of the outcome.
@@ -200,6 +197,7 @@ enum: Live, Ended, Unavailable
 - `Hidden { get; init; } -> bool` — Kept but not drawn (no overlay frame is drawn for it).
 - `LightFrom { get; init; } -> RenderTexture?` `1.0.0` — An optional full-view `RenderTexture.CaptureWorldEvery` with read-back.
 - `LightGain { get; init; } -> float` `1.0.0` — How bright white paint is under the `SurfacePass.LightFrom` estimate, 1..16 (default 1).
+- `OverMenus { get; init; } -> bool` `1.0.0` — Also draw while one of the game's menus covers the world (map, inventory, crafting, pause, settings, ...), matching...
 - `Priority { get; init; } -> int` — The drawing order among surfaces (higher later: on top), then the order of creation.
 - `Tint { get; init; } -> Color` — Multiplies each texel, alpha included (`Color.White`: as captured).
 - `UvTransform { get; init; } -> Vector4` — Texture coordinates: X, Y scale and Z, W offset (a corner's 0..1 position times the scale plus the offset; (1, 1, 0...
