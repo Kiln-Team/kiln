@@ -68,7 +68,7 @@ internal static class LastServer
             : hosted ? [] : Lacking(advert.Required, local, game);
         var off = named.Where(m => m.Off).Select(m => (JsonNode)m.Id).ToArray();
         // Older launchers show reason verbatim and offer every advertised pack on rejection.
-        if (named.Any(m => m.DisabledHere)) reason = NetRefusal.Body(reason, named, advert.Modpack is not null);
+        if (named.Any(m => m.DisabledHere)) reason = NetRefusal.Body(reason, named, advert.Modpack is not null, refusedFor!);
         var entry = Build(outcome, reason, advert, serverKiln, missing, now);
         entry["hosted"] = hosted;
         entry["switchedOff"] = new JsonArray(off);

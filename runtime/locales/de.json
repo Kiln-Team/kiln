@@ -982,6 +982,7 @@
     "where": "Das Fenster „Was ist neu“ schaltest du für alle Mods in den Kiln-Einstellungen auf der Seite Mods aus."
   },
   "refusal": {
+    "server_restart": "Neue Materialien erfordern einen Serverneustart.",
     "server": "Der Server hat dieses Spiel abgewiesen.",
     "named": "{server} hat dieses Spiel abgewiesen.",
     "needs_one": "Er braucht eine Mod, die du nicht hast:",
