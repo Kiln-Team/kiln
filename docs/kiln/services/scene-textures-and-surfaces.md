@@ -173,7 +173,7 @@ KilnResult surface_status(KilnRenderSurfaceStatus* out);                        
 
 `in->replaces` names a live surface of the same owner that ends `REPLACED` when the new one is made (else
 `NOT_FOUND`, and nothing is made). `in->flags` takes `KILN_RENDER_SURFACE_HIDDEN` (`1u`) and
-`KILN_RENDER_SURFACE_OVER_MENUS` (`2u`); without `OVER_MENUS`, frames where a game menu covers the world skip the
+`KILN_RENDER_SURFACE_OVER_MENUS` (`4u`); without `OVER_MENUS`, frames where a game menu covers the world skip the
 surface with `KILN_RENDER_SURFACE_SHOWN_GAME_MENU` (`9`). `texture` is a kiln.render texture handle of any owner. A refused create on an
 unavailable backend still returns `OK` with an `UNAVAILABLE` record so `surface_info` can say why. Results: `OK`,
 `INVALID_ARGUMENT`, `NOT_FOUND`, `REVOKED` (the owner is retiring). Callers probe the members by the header's size and

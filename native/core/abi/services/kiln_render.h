@@ -594,7 +594,7 @@ typedef struct KilnRenderGpuFrames {
 /* KilnRenderSurface.flags */
 enum {
     KILN_RENDER_SURFACE_HIDDEN = 1u,     /* kept but not drawn */
-    KILN_RENDER_SURFACE_OVER_MENUS = 2u, /* also draw while a game menu covers the world */
+    KILN_RENDER_SURFACE_OVER_MENUS = 4u, /* also draw while a game menu covers the world (2u is reserved) */
 };
 /* KilnRenderSurfaceInfo.state */
 enum {

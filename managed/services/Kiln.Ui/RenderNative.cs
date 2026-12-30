@@ -286,7 +286,7 @@ internal static unsafe class RenderNative
 
     // ---- scene surfaces (0.2.0-dev.33.3, appended at 312 without a version bump) ----
     public const uint SurfaceHidden = 1;
-    public const uint SurfaceOverMenus = 2;
+    public const uint SurfaceOverMenus = 4;
 
     /// <summary>KilnRenderSurface (128 bytes).</summary>
     [StructLayout(LayoutKind.Sequential)]

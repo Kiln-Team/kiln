@@ -68,7 +68,7 @@ void request_checks() {
         return ksurf::read_surface(&b, &d) == KILN_ERR_INVALID_ARGUMENT;
     };
     CHECK(bad([](KilnRenderSurface& b) { b.size = sizeof b - 8; }));
-    CHECK(bad([](KilnRenderSurface& b) { b.flags = 4; }));
+    CHECK(bad([](KilnRenderSurface& b) { b.flags = 8; }));
     CHECK(bad([](KilnRenderSurface& b) { b.depth_mode = 3; }));
     CHECK(bad([](KilnRenderSurface& b) { b.center[1] = std::numeric_limits<double>::infinity(); }));
     CHECK(bad([](KilnRenderSurface& b) { b.center[0] = 2e9; }));
