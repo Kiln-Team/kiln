@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -29,6 +30,7 @@ def mark_published(state_dir: Path, version: str, *, undone: bool = False) -> No
     lines = [
         {"schema": 1, "t": "2026-12-29T00:00:00Z", "ev": "public", "receipt": "a" * 64},
     ]
+    lines.append({"schema": 1, "t": "2026-12-29T00:01:00Z", "ev": "finished", "receipt": "a" * 64})
     if undone:
         lines.append({"schema": 1, "t": "2026-12-29T01:00:00Z", "ev": "undo", "reason": "rolled back"})
     (d / "ledger.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n", encoding="utf-8")
@@ -55,6 +57,56 @@ class ArchiveReleasesTests(unittest.TestCase):
         if published:
             mark_published(self.state, version, undone=undone)
         return folder
+
+    def test_public_without_finished_is_not_published(self):
+        self.make_release("1.0.0")
+        self.make_release("1.0.1")
+        ledger = self.state / "1.0.0/ledger.jsonl"
+        ledger.write_text(ledger.read_text().splitlines()[0] + "\n")
+        self.assertFalse(ar.is_published(self.state, "1.0.0"))
+
+    def test_work_lock_is_held_for_copy_and_source_is_checked_again(self):
+        src = self.make_release("1.0.0")
+        self.make_release("1.0.1")
+        copy = ar.copy_and_verify_local
+        def change(src, dst):
+            self.assertTrue(ar.work_lock_held(self.state, "1.0.0"))
+            result = copy(src, dst)
+            write_file(src / "late.debug", b"late")
+            return result
+        with mock.patch.object(ar, "copy_and_verify_local", change), self.assertRaises(ar.ArchiveError):
+            ar.run_archive(self.source, self.state, dest=self.dest, go=True)
+        self.assertTrue((src / "late.debug").exists())
+
+    def test_no_overlapping_archives_or_state_removal(self):
+        src = self.make_release("1.0.0")
+        self.make_release("1.0.1")
+        for dest in (self.source, src / "archive", self.state):
+            with self.subTest(dest=dest), self.assertRaises(ar.ArchiveError):
+                ar.run_archive(self.source, self.state, dest=dest, go=True)
+        self.assertTrue((src / "release/bin.dat").exists())
+
+    def test_interrupted_removal_never_leaves_a_partial_release(self):
+        src = self.make_release("1.0.0")
+        self.make_release("1.0.1")
+        (src / "latest-symbols").symlink_to("symbols")
+        for f in ("receipt/receipt.json", "sign-off.txt"):
+            write_file(self.state / "1.0.0" / f, b"kept")
+        with mock.patch.object(ar.shutil, "rmtree", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            ar.run_archive(self.source, self.state, dest=self.dest, go=True)
+        self.assertFalse(src.exists())
+        self.assertTrue((self.source / "1.0.0.archived.txt").exists())
+        self.assertEqual("symbols", os.readlink(self.dest / "1.0.0/latest-symbols"))
+        for f in ("receipt/receipt.json", "sign-off.txt"):
+            self.assertEqual(b"kept", (self.state / "1.0.0" / f).read_bytes())
+
+    def test_success_without_matching_files_keeps_original(self):
+        src = self.make_release("1.0.0")
+        self.make_release("1.0.1")
+        with mock.patch.object(ar.subprocess, "run", return_value=ar.subprocess.CompletedProcess([], 0, "", "")):
+            with self.assertRaises(ar.ArchiveError):
+                ar.run_archive(self.source, self.state, rclone_dest="remote:/archive", go=True)
+        self.assertTrue(src.exists())
 
     def test_release_line_grouping(self):
         self.assertEqual("0.2.0-dev.33", ar.release_line("0.2.0-dev.33.42"))
@@ -127,7 +179,13 @@ class ArchiveReleasesTests(unittest.TestCase):
         self.make_release("0.2.0-dev.33.44", published=True)
         log = self.root / "rclone.log"
         fake_rclone = self.root / "fake-rclone-ok"
-        fake_rclone.write_text(f"#!/bin/sh\necho \"$@\" >> {log}\nexit 0\n", encoding="utf-8")
+        fake_rclone.write_text(f"""#!/bin/sh
+echo "$@" >> {log}
+if [ "$1" = check ]; then
+  printf '%s\\n' release/README.txt release/bin.dat symbols/kiln.debug release/LATEST.txt.rclonelink
+fi
+exit 0
+""", encoding="utf-8")
         fake_rclone.chmod(0o755)
         done = ar.run_archive(self.source, self.state, symbols_dir=self.symbols,
                               rclone_dest="remote:/archive/kiln-releases",
@@ -136,6 +194,8 @@ class ArchiveReleasesTests(unittest.TestCase):
         self.assertFalse((self.source / "0.2.0-dev.33.43").exists())
         calls = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(2, len(calls))
+        self.assertTrue(all("--links" in c for c in calls))
+        self.assertIn("--match -", calls[1])
         self.assertIn("copy --config=/tmp/rclone-test.conf", calls[0])
         self.assertIn("check --download --config=/tmp/rclone-test.conf", calls[1])
 

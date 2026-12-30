@@ -12,6 +12,7 @@ Paths default from KILN_RELEASE_PRIVATE (build.to, state, symbols.to) when set, 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import fcntl
 import hashlib
@@ -21,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -53,7 +55,7 @@ def is_published(state_dir: Path, version: str) -> bool:
         return False
     try:
         now = release.State(str(state_dir), version).now()
-        return bool(now["public"]) and not now.get("undoing")
+        return now["public"] and now["finished"] and not now["open"] and not now["undoing"]
     except Exception:
         return False
 
@@ -71,7 +73,7 @@ def work_lock_held(state_dir: Path, version: str) -> bool:
             except BlockingIOError:
                 return True
     except OSError:
-        return False
+        return True
 
 
 def dir_stats(folder: Path) -> tuple[int, int]:
@@ -102,14 +104,18 @@ def sha256_file(path: Path) -> str:
 def inventory(folder: Path) -> dict[str, tuple[str, str]]:
     """{rel_posix_path: ('file', sha256) | ('link', target)} for every file and symlink under folder."""
     out: dict[str, tuple[str, str]] = {}
-    for base, _, names in os.walk(folder):
-        for n in sorted(names):
+    def failed(err):
+        raise err
+    for base, dirs, names in os.walk(folder, onerror=failed):
+        for n in sorted(names + [d for d in dirs if (Path(base) / d).is_symlink()]):
             full = Path(base) / n
             rel = full.relative_to(folder).as_posix()
             if full.is_symlink():
                 out[rel] = ("link", os.readlink(full))
             elif full.is_file():
                 out[rel] = ("file", sha256_file(full))
+            else:
+                raise ArchiveError(f"cannot verify {full}")
     return out
 
 
@@ -157,56 +163,56 @@ def copy_and_verify_local(src: Path, dst: Path) -> dict[str, tuple[str, str]]:
     if not src_inv:
         raise ArchiveError(f"{src} has no files to archive")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    stage = dst.parent / f".{dst.name}.part.{os.getpid()}"
-    if stage.exists():
-        shutil.rmtree(stage)
-    target = dst if dst.exists() else stage
+    name = "ARCHIVED-MANIFEST.sha256"
+    if name in src_inv or dst.is_symlink():
+        raise ArchiveError(f"archive name conflict at {dst}")
+    if dst.exists():
+        # A retry after the copy must never rewrite the only remaining good copy.
+        existing = inventory(dst)
+        existing.pop(name, None)
+        if existing != src_inv:
+            raise ArchiveError(f"existing archive differs at {dst}")
+        return src_inv
+    stage = Path(tempfile.mkdtemp(dir=dst.parent, prefix=f".{dst.name}.part."))
     try:
         for rel, (kind, val) in sorted(src_inv.items()):
-            to = target / rel
+            to = stage / rel
             to.parent.mkdir(parents=True, exist_ok=True)
             if kind == "link":
-                if to.is_symlink() or to.exists():
-                    to.unlink()
                 os.symlink(val, to)
             else:
-                if to.exists() and not to.is_symlink() and sha256_file(to) == val:
-                    continue
                 shutil.copy2(src / rel, to)
-        # Re-read destination independently and verify every single entry
-        dst_inv = inventory(target)
-        for rel, want in src_inv.items():
-            got = dst_inv.get(rel)
-            if got != want:
-                raise ArchiveError(f"verification failed for {rel}: expected {want}, got {got}")
-        manifest_lines = [f"{val}  {rel}\n" for rel, (kind, val) in sorted(src_inv.items()) if kind == "file"]
-        manifest_tmp = target / ".ARCHIVED-MANIFEST.sha256.tmp"
-        manifest_tmp.write_text("".join(manifest_lines), encoding="utf-8")
-        os.replace(manifest_tmp, target / "ARCHIVED-MANIFEST.sha256")
-        if target is stage:
-            os.replace(stage, dst)
+        if inventory(stage) != src_inv:
+            raise ArchiveError(f"verification failed for {src}")
+        (stage / name).write_text("".join(f"{val}  {rel}\n" for rel, (kind, val) in sorted(src_inv.items())
+                                          if kind == "file"), encoding="utf-8")
+        os.replace(stage, dst)
     except BaseException:
-        if target is stage and stage.exists():
-            shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(stage, ignore_errors=True)
         raise
     return src_inv
 
 
-def copy_and_verify_rclone(src: Path, remote_dir: str, rclone_config: str = "", rclone_bin: str = "rclone") -> int:
+def copy_and_verify_rclone(src: Path, remote_dir: str, rclone_config: str = "", rclone_bin: str = "rclone") -> dict:
     """Copy src -> remote_dir via rclone and byte-verify with `rclone check --download` (zero local VFS cache)."""
-    files, _ = dir_stats(src)
-    if files == 0:
+    src_inv = inventory(src)
+    if not src_inv:
         raise ArchiveError(f"{src} has no files to archive")
     cfg = [f"--config={rclone_config}"] if rclone_config else []
-    copy_cmd = [rclone_bin, "copy", *cfg, "--transfers", "16", str(src), remote_dir]
+    if any(rel.endswith(".rclonelink") or len(rel.splitlines()) != 1 for rel in src_inv):
+        raise ArchiveError("name cannot be verified with rclone --links")
+    expected = {rel + (".rclonelink" if kind == "link" else "") for rel, (kind, _) in src_inv.items()}
+    copy_cmd = [rclone_bin, "copy", *cfg, "--links", "--ignore-existing", "--transfers", "16", str(src), remote_dir]
     r = subprocess.run(copy_cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise ArchiveError(f"rclone copy failed (rc={r.returncode}): {(r.stderr or r.stdout).strip()[-400:]}")
-    check_cmd = [rclone_bin, "check", "--download", *cfg, "--checkers", "16", str(src), remote_dir]
+    check_cmd = [rclone_bin, "check", "--download", *cfg, "--links", "--match", "-", "--checkers", "16", str(src), remote_dir]
     r = subprocess.run(check_cmd, capture_output=True, text=True)
     if r.returncode != 0:
         raise ArchiveError(f"rclone byte check failed (rc={r.returncode}): {(r.stderr or r.stdout).strip()[-400:]}")
-    return files
+    if set(r.stdout.splitlines()) != expected:
+        raise ArchiveError(f"rclone did not match every file in {src}")
+    return src_inv
 
 
 def find_kept_symbols(symbols_dir: Path | None, version: str) -> list[str]:
@@ -259,20 +265,46 @@ def run_archive(source: Path, state_dir: Path, *, symbols_dir: Path | None = Non
         return plan
     if bool(dest) == bool(rclone_dest):
         raise ArchiveError("specify exactly one of --dest or --rclone-dest with --go")
+    if published is not None:
+        raise ArchiveError("only a release ledger can authorize removal")
+    if rclone_dest and ":" not in rclone_dest.split("/", 1)[0]:
+        raise ArchiveError("use --dest for a local path")
+    if dest is not None:
+        for root in (source, state_dir, symbols_dir):
+            if root and (dest.resolve().is_relative_to(root.resolve()) or root.resolve().is_relative_to(dest.resolve())):
+                raise ArchiveError(f"archive destination overlaps {root}")
     for item in plan["archive"]:
-        ver = item["version"]
+        ver, newer = item["version"], item["newer_kept"]
         src = source / ver
-        has_syms = (src / "symbols").is_dir()
-        if dest is not None:
-            target = dest / ver
-            copy_and_verify_local(src, target)
-            loc = str(target)
-        else:
-            loc = f"{rclone_dest.rstrip('/')}/{ver}"
-            copy_and_verify_rclone(src, loc, rclone_config=rclone_config, rclone_bin=rclone_bin)
-        write_pointer_notes(source, symbols_dir, ver, item["line"], loc, item["files"], item["bytes"], has_syms)
-        shutil.rmtree(src)
-        plan["archived"].append({**item, "archive": loc})
+        if state_dir.resolve().is_relative_to(src.resolve()) or src.resolve().is_relative_to(state_dir.resolve()) or (
+                symbols_dir and symbols_dir.resolve().is_relative_to(src.resolve())):
+            raise ArchiveError(f"private state or kept symbols overlap {src}")
+        with contextlib.ExitStack() as locks:
+            for v in (ver, newer):
+                state = release.State(str(state_dir), v)
+                if not locks.enter_context(release.working(state, "archive", wait=0.01)):
+                    raise ArchiveError(f"{v} is busy, try again later")
+            def eligible():
+                return all((source / v).is_dir() and not (source / v).is_symlink() and is_published(state_dir, v)
+                           for v in (ver, newer))
+            if not eligible():
+                raise ArchiveError(f"publication changed for {ver} or {newer}")
+            if dest is not None:
+                target = dest / ver
+                checked = copy_and_verify_local(src, target)
+                loc = str(target)
+            else:
+                loc = f"{rclone_dest.rstrip('/')}/{ver}"
+                checked = copy_and_verify_rclone(src, loc, rclone_config=rclone_config, rclone_bin=rclone_bin)
+            item.update(files=len(checked), bytes=dir_stats(src)[1])
+            if not eligible() or inventory(src) != checked:
+                raise ArchiveError(f"{ver} changed during archive, keeping the local copy")
+            write_pointer_notes(source, symbols_dir, ver, item["line"], loc, item["files"], item["bytes"], (src / "symbols").is_dir())
+            # From this point an interruption can leave a hidden remnant, never a partial release.
+            retired = source / f".{ver}.archived"
+            src.rename(retired)
+            shutil.rmtree(retired)
+            plan["archived"].append({**item, "archive": loc})
     return plan
 
 
@@ -303,7 +335,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         res = run_archive(source, state_dir, symbols_dir=symbols_dir, dest=dest,
                           rclone_dest=a.rclone_dest, rclone_config=a.rclone_config, go=a.go)
-    except ArchiveError as e:
+    except (ArchiveError, OSError) as e:
         print(f"archive_releases.py: {e}", file=sys.stderr)
         return 1
 
