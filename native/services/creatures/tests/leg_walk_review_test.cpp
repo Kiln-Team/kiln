@@ -441,6 +441,47 @@ bool step_on_the_spot(float pitch, int fps) {
     return ahead > 0.3f && late > 0 && wrong < 0.05f && apart < 0.03f;
 }
 
+// A creature runs along a slope and brakes hard late in a step, with the landing spot already locked. The foot comes down near
+// the body and not where the stride would have ended, so it must not wait up there until the lock runs out.
+bool brake(float pitch, int fps) {
+    Scene s, level;
+    s.grade = std::tan(pitch*kDegToRad);
+    s.frame.body_rot = turn(axis, pitch);
+    s.fps = level.fps = fps;
+    const double stop = 3*0.8 + 0.8*(0.65 + 0.35*0.85);
+    double z = 0;
+    float before = 0, wrong = 0, apart = 0;
+    int held = 0;
+    for (int k = 0; k < (stop + 0.45)*fps; ++k) {
+        const double t = double(k)/fps, braked = std::clamp((t - stop)/0.1, 0., 1.);
+        const float step = float(std::fmod(std::min(t, stop), 0.8)/0.8);  // the foot stays up while the body stops
+        const float hip = 22 * (step < 0.65f ? 1 - 2*step/0.65f : -1 + 2*(step-0.65f)/0.35f);
+        const float knee = step < 0.65f ? 0 : 60*std::sin(kPi*(step-0.65f)/0.35f);
+        for (auto* one : {&s, &level}) {
+            one->clip[1].rot = turn(axis, hip + knee/2);
+            one->clip[2].rot = turn(axis, -knee);
+            one->clip[3].rot = turn(axis, -hip + knee/2);
+        }
+        z += 8*(1 - braked)/fps;
+        s.frame.body_pos = {0, z*std::cos(pitch*kDegToRad)*s.grade, z*std::cos(pitch*kDegToRad)};
+        level.frame.body_pos = {0, 0, z};
+        if (!s.tick() || !level.tick()) return false;
+        const auto& foot = s.last.output.legs[0];
+        for (auto* one : {&s, &level})
+            for (int j = 1; j <= 3; ++j) one->post[j].rot = one->last.turns[one->rig.slot[j]-1];
+        const float off = std::abs(model(s.post,3).p.y - model(level.post,3).p.y);
+        const float far = std::abs(float(foot.land_world.z - s.frame.body_pos.z - rotate(s.frame.body_rot, model(s.clip,3).p).z));
+        if (t < stop) before = foot.planted ? 0 : far;
+        if (t < stop + 0.35) continue;
+        held += !foot.planted;
+        wrong = std::max(wrong, far);
+        apart = std::max(apart, off);
+    }
+    std::printf("brake in a step, slope %.0f, %d Hz: spot %.2f m ahead of the foot, %d pictures later still in the air %.2f m, "
+                "foot %.3f m from the same stop on level ground\n", pitch, fps, before, held, wrong, apart);
+    return before > 0.3f && held > 0 && wrong < 0.3f && apart < 0.10f;
+}
+
 enum class Entry { baseline, refused, flicker, jump };
 
 // The game pose equals the flat clip. Check ownership and finite output on
@@ -506,7 +547,10 @@ int main() {
     for (float pitch : {0.f,-30.f,-15.f,15.f,30.f})
         for (float speed : {0.f,3.f,-3.f,9.f}) check(ridden(pitch,speed,1.3f),"ground under the rider");
     check(ridden_low(),"a solid at the feet");
-    for (float pitch : {-25.f,25.f}) for (int fps : {60,144}) check(step_on_the_spot(pitch,fps),"a step while standing");
+    for (float pitch : {-25.f,25.f}) for (int fps : {60,144}) {
+        check(step_on_the_spot(pitch,fps),"a step while standing");
+        check(brake(pitch,fps),"a stop in the middle of a step");
+    }
     for (float weight : {-1.f,1.f}) check(swing_side(weight),"wide swing");
     for (int fps : {20,60,120,240})
         for (auto mode : {Entry::baseline,Entry::refused,Entry::flicker,Entry::jump})
