@@ -2,6 +2,7 @@
 // Parts in mods' places (KilnVisualsApi.placed_part_defs / placed_parts / placed_part_state): body_places.cpp; the rules
 // are in body_places_core.h.
 #pragma once
+#include <cstring>
 #include <memory>
 #include <vector>
 #include "kiln_api.h"
@@ -43,12 +44,24 @@ KilnResult KILN_CALL placed_part_state(uint32_t entity, KilnVisualsPlacedPartSta
 // ---- the figure of the game's own character preview (preview_parts.cpp), on the thread the game updates it on ----
 // kiln-game-value: not a game value: the number the figure goes by in its own list
 constexpr uint32_t kPreviewCharacter = 1;
-struct PreviewItems;
 // Only model IDs cross from the prefix to Update. The item registry belongs to the producer.
-std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t blend);
+// One entry at most per placed part in the plan, all resolved for the same blend.
+struct PreviewItems {
+    struct Entry { uint32_t item; uint8_t model[16]; };
+    // kiln-game-value: not a game value: the placed list limit, checked against kMaxParts in body_places.cpp
+    Entry entries[255];
+    uint32_t count = 0, blend = 0;
+    void copy_from(const PreviewItems& source) {
+        count = source.count;
+        blend = source.blend;
+        std::memcpy(entries, source.entries, count * sizeof(Entry));
+    }
+};
+void preview_items(const void* registry, uint32_t list, uint32_t blend, PreviewItems& out);
 struct PreviewFigure {
+    const void* preview = nullptr;    // the preview instance key (isolates concurrent previews, e.g. Inventory + UiCharacterPreview)
     const void* scene = nullptr;      // the preview's own RenderScene
-    std::shared_ptr<const PreviewItems> items;
+    const PreviewItems* items = nullptr;  // borrowed only for preview_step
     uint32_t list = 0;                // whose parts it wears (placed_parts' entity); 0: none
     uint64_t sequence = 0;            // an editor list at the time the figure was named; 0 follows the world
     const void* transform = nullptr;  // WorldTransform, 16-byte aligned
@@ -66,7 +79,7 @@ uint64_t preview_sequence(uint32_t list);
 bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t model[16]);
 bool preview_step(const PreviewFigure& figure, kpp::Loads& loads, PreviewMasks* out);
 // False while the renderer is unavailable. Retry on the next Update with a live scene.
-bool preview_drop(const void* scene, kpp::Loads& loads, bool replacing = false);
+bool preview_drop(const void* preview, const void* scene, kpp::Loads& loads, bool replacing = false);
 bool preview_has();
 uint32_t preview_gradient(const void* registry, uint32_t color);
 
@@ -113,7 +126,7 @@ struct FigureStrandHooks {
     uint32_t (*preview_pose_for)(const void* scene, uint32_t set, uint32_t base_pose) = nullptr;
 };
 void set_figure_strand_hooks(const FigureStrandHooks* hooks);
-void preview_placed_drawn(const void* renderer, std::vector<PreviewPlacedRef>& out);
+void preview_placed_drawn(const void* preview, const void* renderer, std::vector<PreviewPlacedRef>& out);
 void wake_stage();
 bool stage_healthy();
 bool layout_resolved();

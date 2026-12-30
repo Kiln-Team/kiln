@@ -1068,7 +1068,7 @@ KilnResult KILN_CALL api_status(KilnBoneStatus* out) {
 
 const KilnBoneLayerApi kTable{{sizeof(KilnBoneLayerApi), KILN_BONE_LAYER_VERSION},
                               &api_clips, &api_playing, &api_turns, &api_drawn, &api_proportions, &api_status, &api_silhouette,
-                              &kps::preview_set};
+                              &kps::preview_set, &kps::preview_slot_set};
 
 bool cst(const char* name, uint32_t* out) {
     int64_t v = -1;

@@ -5,9 +5,7 @@
 python3 -I native/services/visuals/tests/strand_figure_sigdb_test.py [--bin-dir <dir>]
 
 Checks, per client (26430625..27410447):
-  - client 26430625: visuals.strands_figure is OFF with exact missing feature symbols
-    {ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet}, while @preview/Update.finished
-    itself still resolves preview/figure.locals == 0xe8 and preview/figure.count == 0xf0
+  - client 26430625: the shared preview probes resolve but the build is not qualified.
   - clients 27054636..27410447: visuals.strands_figure and its neighbor features (visuals.strands,
     visuals.body_preview, visuals.preview_parts, visuals.body_places_blend,
     visuals.creature_model_loading) resolve ON
@@ -175,15 +173,7 @@ def make_case(steam, path):
 
         def test_feature_and_offsets(self):
             if steam == NO_CREATOR:
-                self.assertFalse(self.features.get(FEATURE), "client-26430625: visuals.strands_figure must be OFF")
-                missing_feat_syms = {
-                    n for n, _ in self.missing() if n in self.doc["features"][FEATURE]["symbols"]
-                }
-                self.assertEqual(
-                    missing_feat_syms,
-                    {"ui/BarberAppearancePrefixRet", "ui/CharSelAppearancePrefixRet"},
-                    f"client-26430625: unexpected missing symbols {missing_feat_syms}",
-                )
+                self.assertTrue(self.features.get(FEATURE), f"shared probes missing: {self.missing()}")
                 # @preview/Update.finished itself still resolves the exact span offsets on 26430625.
                 self.assertEqual(self.constants["preview/figure.locals"].get("value"), 0xE8)
                 self.assertEqual(self.constants["preview/figure.count"].get("value"), 0xF0)
@@ -228,7 +218,7 @@ def make_case(steam, path):
 
         def test_mutations_turn_only_strands_figure_off(self):
             if steam == NO_CREATOR:
-                self.skipTest("visuals.strands_figure is off on 26430625")
+                self.skipTest("visuals.strands_figure is unqualified on 26430625")
             upd = self.rva("preview/Update")
             rx_fin, _, _ = parse(self.doc["symbols"]["@preview/Update.finished"]["find"][0]["pattern"])
             hits = self.resolver.scan(rx_fin, upd, upd + 4815)

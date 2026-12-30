@@ -1186,6 +1186,8 @@ Kiln.CharacterColorRef.Equals(Kiln.CharacterColorRef other) -> bool
 Kiln.CharacterColorRef.IsNone.get -> bool
 Kiln.CharacterColorRef.Value.get -> uint
 Kiln.CharacterColorRef.Value.init -> void
+Kiln.CharacterDisplayPlace
+Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace
 Kiln.CharacterEditor
 Kiln.CharacterEditorCamera
 Kiln.CharacterEditorCamera.Default = 0 -> Kiln.CharacterEditorCamera
@@ -1319,6 +1321,12 @@ Kiln.CharacterLookChangingEvent.Look.get -> Kiln.CharacterLook!
 Kiln.CharacterLookChangingEvent.Look.set -> void
 Kiln.CharacterLookChangingEvent.Old.get -> Kiln.CharacterLook?
 Kiln.CharacterLookChangingEvent.Source.get -> Kiln.LookChangeSource
+Kiln.CharacterLookDisplayingEvent
+Kiln.CharacterLookDisplayingEvent.CharacterId.get -> System.Guid
+Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!
+Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
+Kiln.CharacterLookDisplayingEvent.Look.set -> void
+Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace
 Kiln.CharacterPresetInfo
 Kiln.CharacterPresetInfo.Base.get -> Kiln.CharacterPresetRef
 Kiln.CharacterPresetInfo.Beard.get -> Kiln.LookItemRef

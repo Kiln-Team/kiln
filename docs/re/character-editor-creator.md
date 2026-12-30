@@ -169,12 +169,17 @@ draft B for its preview. **read**
 
 ## 7. The selection screen
 
-`ui/CharacterSelectionPreviews` `C 0x84e6e0(app, result, list, resources, registry, flag)` (called from `C 0x858a75`) asks the
-save for the slot list (`C 0xdfca40`) and builds one 0x8c0 B entry per slot: name text and its FNV-64 (+0..+0x10), slot +0x18,
-record fields, then the slot's stored look through `AppearancePrefix` (`C 0x84ef75`: out +0x2c, setup at +0x870, the 24
-visual records). So the selection screen draws from the save's setup (+0x168); Kiln overlays that the save doesn't hold
-are not seen there unless Kiln patches the records after `AppearancePrefix` (as `visuals.colors_preview` does, **known**
-`docs/re/building.md` 3.2.1). **read**
+`ui/CharacterSelectionPreviews` `C 0x84e6e0(app, result, list, resources, registry, flag)` (called twice at `C 0x858a75`
+for local and Steam cloud tabs) reads `SaveSystem*` from `[app + 0x140]` (`ui/selection_previews.save_system`, pinned on
+client builds 27054636 to 27410447 via `@ui/CharSelPreviews.save_system`), asks the save for the slot list (`C 0xdfca40`)
+and builds one 0x8c0 B entry per slot: name text and its FNV-64 (+0..+0x10), packed `u16` slot `+0x18`
+(`(storage << 8) | (index + 1)`), record fields, then the slot's stored look through `AppearancePrefix` (`C 0x84ef75`,
+return anchor `ui/CharSelAppearancePrefixRet`: out +0x2c, setup at +0x870, the 24 visual records). `C 0xc7e990` submits
+the selected or hovered slot's 0x840 B records via `memcpy` to `[pregame + 0x250]` (`preview/Update`), preserving Kiln's
+`+0x56/+0x57` padding marks. Before this call fills the records, Kiln reads both save tables using the same
+`menu/character.*` strides and list-job check as the menu bridge. The snapshot (`get_slots`) assigns a new display ID
+when a slot changes occupant. Kiln marks each non-creator slot as `Selection(display_id)` in `preview_subject.cpp`, and applies per-slot shapes, parts, placed parts, hidden
+regions, body tints, hair/beard gradients and strand-solved companions in `kiln.visuals`. **read**
 
 ## 8. The preset registry (R6)
 

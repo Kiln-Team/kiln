@@ -28,6 +28,8 @@ struct Shared {
 // Once lengths and thicknesses can be drawn; without them there is no row for the preview either.
 void preview_ready(const KilnCapsApi* caps, const Shared& shared);
 KilnResult KILN_CALL preview_set(KilnOwner owner, float height, const KilnBoneSizeRow* rows, uint32_t count, uint32_t row_size);
+KilnResult KILN_CALL preview_slot_set(KilnOwner owner, uint32_t save_slot, float height, const KilnBoneSizeRow* rows,
+                                      uint32_t count, uint32_t row_size);
 bool preview_draws();
 // Per-joint thickness factor for the 102 player joints of the preview figure (false when unsized or off).
 bool preview_thickness(const void* preview, float out[102]);

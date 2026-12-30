@@ -929,6 +929,29 @@ internal static unsafe partial class VisualsRuntime
         return items;
     }
 
+    /// <summary>Body tints (Skin/EyeBrows/Eyes ABGR) and Hair/Beard gradient preset ids currently drawn on this client.</summary>
+    internal static DrawnBodyColors BodyColorsOn(EntityId character)
+    {
+        uint? skin = null, brow = null, eye = null;
+        uint hairGrad = 0, beardGrad = 0;
+        if (_host.NativeGetEffective(character.Value, (uint)VisualSlot.Skin, out var rSkin, out var cSkin) == VisualsNative.Ok &&
+            (rSkin.Flags & VisualsNative.FlagColors) != 0)
+            skin = cSkin.Color0;
+        if (_host.NativeGetEffective(character.Value, (uint)VisualSlot.EyeBrows, out var rBrow, out var cBrow) == VisualsNative.Ok &&
+            (rBrow.Flags & VisualsNative.FlagColors) != 0)
+            brow = cBrow.Color0;
+        if (_host.NativeGetEffective(character.Value, (uint)VisualSlot.Eyes, out var rEye, out var cEye) == VisualsNative.Ok &&
+            (rEye.Flags & VisualsNative.FlagColors) != 0)
+            eye = cEye.Color0;
+        if (_host.NativeGetEffective(character.Value, (uint)VisualSlot.Hair, out var rHair, out var cHair) == VisualsNative.Ok &&
+            rHair.Mode != VisualsNative.ModeHide && (rHair.Flags & VisualsNative.FlagColors) != 0)
+            hairGrad = cHair.Color1;
+        if (_host.NativeGetEffective(character.Value, (uint)VisualSlot.Beard, out var rBeard, out var cBeard) == VisualsNative.Ok &&
+            rBeard.Mode != VisualsNative.ModeHide && (rBeard.Flags & VisualsNative.FlagColors) != 0)
+            beardGrad = cBeard.Color1;
+        return new DrawnBodyColors(skin, brow, eye, hairGrad, beardGrad);
+    }
+
     internal static VisualOverride? Effective(EntityId entity, VisualSlot slot)
     {
         if (!Enum.IsDefined(slot))

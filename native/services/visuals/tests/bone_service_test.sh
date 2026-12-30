@@ -73,7 +73,7 @@ run parts-tsan "$out/service-tsan" parts_threads
 run files "$out/files-asan" "$out/cooked/line.kbones" "$out/cooked/line.kbclip" "${KILN_FUZZ_SECONDS:-3}"
 run hips "$out/service-asan" hips
 all_done
-for scenario in unused drawn lengths lengths_rejected lengths_wrong_pass lengths_unreached lengths_unavailable late stopped refused threads figure figure_identity figure_clear figure_threads parts_threads fault_create fault_submit fault_joints fault_instance fault_release fault_layer_instance; do
+for scenario in unused drawn lengths lengths_rejected lengths_wrong_pass lengths_unreached lengths_unavailable late stopped refused threads figure figure_identity figure_clear figure_selection_slots figure_threads parts_threads fault_create fault_submit fault_joints fault_instance fault_release fault_layer_instance; do
     run "$scenario" "$out/service-asan" "$scenario"
     [[ ${#pids[@]} -lt 4 ]] || all_done
 done

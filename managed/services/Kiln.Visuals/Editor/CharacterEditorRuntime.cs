@@ -28,6 +28,35 @@ internal interface ICharacterEditorHost
     bool ShowPreviewParts(FigureParts parts, out bool left);
     /// <summary>What a character of this client's world wears of mods' parts.</summary>
     WornParts PartsOf(EntityId character);
+    /// <summary>Body tints and hair/beard gradient presets drawn on a character of this client's world.</summary>
+    DrawnBodyColors BodyColorsOf(EntityId character) => DrawnBodyColors.None;
+    /// <summary>True while any mod holds an open local <see cref="UiCharacterPreview"/>.</summary>
+    bool HasLocalPreview => false;
+    /// <summary>True when native main-menu character-selection slot discovery is available.</summary>
+    bool SelectionSlotsAvailable => false;
+    /// <summary>Reads the currently observed main-menu character-selection save slots.</summary>
+    IReadOnlyList<SelectionSlotInfo>? GetSelectionSlots(out ulong generation, out ushort selectedSlot)
+    {
+        generation = 0;
+        selectedSlot = ushort.MaxValue;
+        return null;
+    }
+    /// <summary>Sets or clears one main-menu character-selection slot's drawn body shape.</summary>
+    bool ShowSelectionShape(ushort saveSlot, DrawnShape shape) => true;
+    /// <summary>Clears all main-menu character-selection slot body shapes.</summary>
+    bool ClearSelectionShapes() => true;
+    /// <summary>Sets or clears one main-menu character-selection slot's parts, places, tints, and gradients.</summary>
+    bool ShowSelectionFigure(ushort saveSlot, SelectionFigureParts? parts, out bool left)
+    {
+        left = false;
+        return true;
+    }
+    /// <summary>Clears all main-menu character-selection slot figures.</summary>
+    bool ClearSelectionFigures(out bool left)
+    {
+        left = false;
+        return true;
+    }
     /// <summary>Mods' presets can be tiles of the game's own list here.</summary>
     bool PresetTilesAvailable { get; }
     /// <summary>The tiles after the game's; the list replaces the last one.</summary>
@@ -43,6 +72,7 @@ internal interface ICharacterEditorHost
     /// <summary>The same as it is drawn: a joined client gets the bones resolved.</summary>
     DrawnShape OwnDrawnShape { get; }
     uint ClientWorldSession { get; }
+    bool InGame { get; }
     bool IsDedicatedServer { get; }
     bool IsHosting { get; }
     EntityId LocalPlayer { get; }
@@ -106,6 +136,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool PreviewAvailable => ReadAvailBit(CharacterEditorNative.AvailPreview);
         public bool OpenAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailOpen);
         public uint ClientWorldSession => Client.Available ? Client.ClientWorldSession : 0u;
+        public bool InGame => Client.InGame;
         public bool PreviewShapeAvailable => PlayerBonesNative.PreviewDrawn;
         public bool ShowPreviewShape(DrawnShape shape) => PlayerBonesNative.ShowInPreview(shape.Height, shape.Bones);
 
@@ -117,6 +148,67 @@ internal static unsafe class CharacterEditorRuntime
             var draw = BodyPlacesClient.DrawnOn(character.Value);
             return items.Count == 0 && draw is null ? WornParts.None : new(items, draw);
         }
+        public DrawnBodyColors BodyColorsOf(EntityId character) => VisualsRuntime.BodyColorsOn(character);
+        public bool HasLocalPreview => UiCharacterPreview.HasLiveLocal;
+        public bool SelectionSlotsAvailable => CharacterEditorNative.SlotsTable != null;
+        private ulong _cachedSlotsGen;
+        private ushort _cachedSelectedSlot = ushort.MaxValue;
+        private IReadOnlyList<SelectionSlotInfo> _cachedSlots = [];
+        public IReadOnlyList<SelectionSlotInfo>? GetSelectionSlots(out ulong generation, out ushort selectedSlot)
+        {
+            generation = 0;
+            selectedSlot = ushort.MaxValue;
+            var t = CharacterEditorNative.SlotsTable;
+            if (t == null) return null;
+            ulong gen = 0;
+            uint count = 0;
+            ushort sel = ushort.MaxValue;
+            if (t->GetSlots(&gen, &sel, null, 0, &count) != Ok) return null;
+            generation = gen;
+            selectedSlot = sel;
+            if (gen == _cachedSlotsGen && sel == _cachedSelectedSlot && (count == 0 ? _cachedSlots.Count == 0 : _cachedSlots.Count > 0))
+                return _cachedSlots;
+            if (count == 0)
+            {
+                _cachedSlotsGen = gen;
+                _cachedSelectedSlot = sel;
+                _cachedSlots = [];
+                return _cachedSlots;
+            }
+            var buf = new CharacterEditorNative.SlotStruct[CharacterEditorNative.MaxSlots];
+            fixed (CharacterEditorNative.SlotStruct* p = buf)
+            {
+                if (t->GetSlots(&gen, &sel, p, (uint)buf.Length, &count) != Ok) return null;
+            }
+            generation = gen;
+            selectedSlot = sel;
+            var result = new SelectionSlotInfo[Math.Min(count, (uint)buf.Length)];
+            fixed (CharacterEditorNative.SlotStruct* p = buf)
+            {
+                for (var i = 0; i < result.Length; i++)
+                {
+                    var s = p + i;
+                    var guid = s->HasGuid != 0 ? new Guid(new ReadOnlySpan<byte>(s->CharacterGuid, 16)) : Guid.Empty;
+                    var setup = new ReadOnlySpan<byte>(s->Setup, CharacterEditorNative.SetupBytes).ToArray();
+                    result[i] = new SelectionSlotInfo(s->Slot, s->State, guid, setup, (ushort)s->DisplayId);
+                }
+            }
+            _cachedSlotsGen = gen;
+            _cachedSelectedSlot = sel;
+            _cachedSlots = result;
+            return result;
+        }
+        public bool ShowSelectionShape(ushort saveSlot, DrawnShape shape) =>
+            !PlayerBonesNative.PreviewSlotDrawn ? shape.IsGame : PlayerBonesNative.ShowInPreviewSlot(saveSlot, shape.Height, shape.Bones);
+        public bool ClearSelectionShapes() => PlayerBonesNative.ClearPreviewSlots();
+        public bool ShowSelectionFigure(ushort saveSlot, SelectionFigureParts? parts, out bool left)
+        {
+            left = false;
+            if (CharacterEditorPartsNative.TSelection == null || !Capabilities.Is(CharacterEditor.PreviewPartsCapability))
+                return parts is null || parts.IsEmpty;
+            return CharacterEditorPartsNative.ShowSelectionSlot(saveSlot, parts, out left);
+        }
+        public bool ClearSelectionFigures(out bool left) => CharacterEditorPartsNative.ClearSelectionSlots(out left);
 
         public bool PresetTilesAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailPresets);
         public uint HeldPreset(EntityId player) => AppearanceRuntime.HeldPreset(player);
@@ -599,6 +691,7 @@ internal static unsafe class CharacterEditorRuntime
                     },
                 };
                 CharacterSidecar.Apply(characterId, existing.Revision + 1, changes, world: null);
+                CharacterSelectionLooks.NotifySidecarSaved();
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException)
             {
@@ -778,6 +871,7 @@ internal static unsafe class CharacterEditorRuntime
             CharacterEditorShape.ResetForTests();
             CharacterEditorParts.ResetForTests();
             CharacterEditorPresets.ResetForTests();
+            CharacterSelectionLooks.ResetForTests();
             CharacterEditorNative.ResetCache();
         }
         PendingEvents.Clear();
@@ -1001,6 +1095,7 @@ internal static unsafe class CharacterEditorRuntime
     {
         DispatchBarberDraft(retry: false);
         CharacterEditorPresets.AskRules(_cachedMode);
+        CharacterSelectionLooks.OnServiceTick(_host, _cachedMode);
     }
 
     // The game sends Apply before native queues FINISHED (three frames without

@@ -45,6 +45,13 @@ pub const KILN_VISUALS_PLACED_RIGID: u32 = 8;
 pub const KILN_VISUALS_PLACED_SCENE_FULL: i32 = 4;
 pub const KILN_VISUALS_PLACED_UNAVAILABLE: i32 = 5;
 pub const KILN_VISUALS_SERVICE: &[u8] = b"kiln.visuals\0";
+pub const KILN_VISUALS_SLOT_BASE_PRESET: i32 = 32;
+pub const KILN_VISUALS_SLOT_BEARD_GRADIENT: i32 = 16;
+pub const KILN_VISUALS_SLOT_CLEAR_ALL: u32 = 4294967295;
+pub const KILN_VISUALS_SLOT_EYEBROW_COLOR: i32 = 2;
+pub const KILN_VISUALS_SLOT_EYE_COLOR: i32 = 4;
+pub const KILN_VISUALS_SLOT_HAIR_GRADIENT: i32 = 8;
+pub const KILN_VISUALS_SLOT_SKIN_COLOR: i32 = 1;
 pub const KILN_VISUALS_VERSION: u32 = 2;
 pub const KILN_VISUAL_ARMS: i32 = 2;
 pub const KILN_VISUAL_BEARD: i32 = 12;
@@ -314,7 +321,26 @@ pub struct KilnVisualsFigure {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnVisualsSelectionFigure {
+    pub size: u32,
+    pub save_slot: u32,
+    pub flags: u32,
+    pub list: u32,
+    pub preset_id: u32,
+    pub skin_abgr: u32,
+    pub eyebrow_abgr: u32,
+    pub eye_abgr: u32,
+    pub hair_color_id: u32,
+    pub beard_color_id: u32,
+    pub count: u32,
+    pub reserved: u32,
+    pub parts: *const KilnVisualsFigurePart,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnVisualsFigureApi {
     pub base: KilnVisualsWingsApi,
     pub figure: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsFigure, *mut u32) -> KilnResult>,
+    pub selection_figure: Option<unsafe extern "C" fn(KilnOwner, *const KilnVisualsSelectionFigure, *mut u32) -> KilnResult>,
 }

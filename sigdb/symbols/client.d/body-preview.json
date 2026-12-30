@@ -16,6 +16,15 @@
         }
       ]
     },
+    "ui/TintingAppearancePrefixRet": {
+      "comment": "The Item Tinting (dye station) preview producer returns here after filling its 24 preview records for the local player (27410447 0xc199ba; 27234833 0xc198ea; 26430625 0xc0db8a). Optional: builds without it keep the game's figure on the tinting screen while other screens continue working.",
+      "find": [
+        {
+          "pattern": "48 89 44 24 28 49 8B 86 ?? ?? 46 00 48 89 44 24 20 89 9C CD ?? ?? 00 00 48 8D 8D ?? ?? 00 00 E8 {preview/AppearancePrefix:rel32}",
+          "offset": 36
+        }
+      ]
+    },
     "@preview/Update.figure_submit": {
       "comment": "After the graph's evaluation the finished joints go to the preview's pose: the pose handle and the scene's submit (27410447 0x246eaa).",
       "find": [
@@ -46,7 +55,6 @@
     "visuals.body_preview": {
       "comment": "Height, lengths and thickness of the character in the game's own character preview.",
       "symbols": [
-        "preview/LocalAppearancePrefixRet",
         "preview/AppearancePrefix",
         "@preview/AppearancePrefix.pin",
         "@preview/AppearancePrefix.contract",
