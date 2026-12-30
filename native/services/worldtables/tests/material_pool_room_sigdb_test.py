@@ -249,6 +249,26 @@ def check_one(side: str, build: int, sha: str, width: int, item_pool_ref: int, e
         assert constants["build/pool.selector_mode"]["value"] == constants["ui/ammo.group_mode"]["value"]
         checks += 7
 
+        # Building Tools finds Stocks by the first 35 bytes, follows these calls and
+        # may redirect the last. Neither selector tap nor StockRowsRet covers one.
+        start = symbols["tools/MaterialSelector"]["rva"]
+        assert start == symbols["build/client.MaterialRows"]["rva"]
+        body, done = start + 0x23, start + 0xa8a
+        assert body == symbols["tools/MaterialSelectorBody"]["rva"] == symbols["build/client.MaterialRowsBody"]["rva"]
+        assert done == symbols["tools/MaterialSelectorDone"]["rva"] == symbols["build/client.MaterialRowsDone"]["rva"]
+        stock = symbols["build/client.StockRowsRet"]["rva"]
+        assert stock == start + 0x87b
+        assert image.text.count(image.img[start:body]) == 1
+        calls = {off: start + off + 5 + struct.unpack_from("<i", image.img, start + off + 1)[0]
+                 for off in (0x705, 0x721, 0x876, 0x89d, 0xa76)}
+        assert all(image.img[start + off] == 0xe8 for off in calls)
+        assert calls[0x876] == symbols["build/client.MaterialRowAdd"]["rva"]
+        assert calls[0xa76] == symbols["ui/AmmoFinalizer"]["rva"]
+        assert constants["ui/ammo.group_active"]["value"] == 7 * want["build/pool.selector_stride"]
+        assert all(symbols[key].get("ok") for key in ("ui/AmmoPick", "ui/AmmoCycle"))
+        assert features["ui.ammo.list"] and features["crafting.build_ui"]
+        checks += 11
+
     # Negative mutation tests (on oldest and newest per side for speed + complete coverage)
     if mutate:
         # Full-doc mutation on the primary symbol proves no unrelated feature moves when our feature fails.
