@@ -462,24 +462,21 @@ inline size_t lookup_descriptor(std::string_view key) noexcept {
 inline std::string sanitize_text(std::string_view in, size_t max_bytes) {
     std::string out;
     out.reserve(std::min(in.size(), max_bytes));
-    auto looks_like_path_or_ptr = [](std::string_view tok) -> bool {
-        if (tok.size() >= 3 && std::isalpha(static_cast<unsigned char>(tok[0])) && tok[1] == ':' &&
-            (tok[2] == '\\' || tok[2] == '/'))
-            return true;
-        if (tok.starts_with("\\\\") || tok.starts_with("/root/") || tok.starts_with("/home/") ||
-            tok.starts_with("/mnt/") || tok.starts_with("/Users/") || tok.starts_with("/tmp/"))
-            return true;
-        if (tok.size() >= 10 && (tok.starts_with("0x") || tok.starts_with("0X"))) {
-            bool all_hex = true;
-            for (size_t i = 2; i < tok.size(); ++i)
-                if (!std::isxdigit(static_cast<unsigned char>(tok[i]))) {
-                    all_hex = false;
-                    break;
-                }
-            if (all_hex) return true;
-        }
-        return false;
-    };
+    // A prefix or a space in a user directory defeats token-by-token path removal.
+    // Drop the whole field. Only service-provided mod IDs belong in contributor labels.
+    if (in.find_first_of("/\\") != std::string_view::npos || in.find("Player '") != std::string_view::npos ||
+        in.find("players: ") != std::string_view::npos)
+        return "<redacted>";
+    size_t digits = 0;
+    for (size_t pos = 0; pos < in.size(); ++pos) {
+        const auto c = static_cast<unsigned char>(in[pos]);
+        digits = c >= '0' && c <= '9' ? digits + 1 : 0;
+        if (digits >= 17) return "<redacted>";
+        if (c == '0' && pos + 10 <= in.size() && (in[pos + 1] == 'x' || in[pos + 1] == 'X') &&
+            std::all_of(in.begin() + pos + 2, in.begin() + pos + 10,
+                        [](unsigned char ch) { return std::isxdigit(ch); }))
+            return "<redacted>";
+    }
 
     size_t i = 0;
     while (i < in.size()) {
@@ -487,8 +484,7 @@ inline std::string sanitize_text(std::string_view in, size_t max_bytes) {
         if (i >= in.size()) break;
         const size_t start = i;
         while (i < in.size() && static_cast<unsigned char>(in[i]) > 0x20 && in[i] != 0x7F) ++i;
-        const std::string_view tok = in.substr(start, i - start);
-        const std::string_view emit = looks_like_path_or_ptr(tok) ? std::string_view("<redacted>") : tok;
+        const std::string_view emit = in.substr(start, i - start);
         if (!out.empty()) {
             if (out.size() + 1 > max_bytes) break;
             out.push_back(' ');
@@ -1750,11 +1746,19 @@ private:
         std::array<bool, kLimitCount> observed_desc{};
         j += "  \"limits\": [";
         bool first = true;
+        // Leave one MiB of the reader's four for the bounded refusal list and JSON tail.
+        // Stop only between complete rows, and make omissions explicit.
+        constexpr size_t row_budget = 3 * 1024 * 1024;
+        size_t omitted = 0;
         for (const auto& [ek, e] : entries) {
             if (!e.has_generation || e.desc_index >= kLimitCount) continue;
             const LimitDescriptor& d = kLimitDescriptors[e.desc_index];
             if ((static_cast<uint32_t>(d.side) & side_bit) == 0) continue;
             observed_desc[e.desc_index] = true;
+            if (j.size() >= row_budget) {
+                ++omitted;
+                continue;
+            }
             if (!first) j += ",";
             first = false;
             const uint64_t eff_res =
@@ -1812,6 +1816,10 @@ private:
             if ((d.flags & DescFamily) != 0) continue;
             if ((static_cast<uint32_t>(d.side) & side_bit) == 0) continue;
             if (d.decision == Decision::NameOnly) continue;
+            if (j.size() >= row_budget) {
+                ++omitted;
+                continue;
+            }
             if (!first) j += ",";
             first = false;
             j += "\n    {";
@@ -1832,6 +1840,7 @@ private:
         }
         j += first ? "],\n" : "\n  ],\n";
 
+        if (omitted) j += "  \"omittedLimits\": " + std::to_string(omitted) + ",\n";
         j += "  \"refusals\": [";
         bool rfirst = true;
         for (const auto& r : refusals) {

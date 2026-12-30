@@ -898,6 +898,11 @@ void test_engine_transactions_and_concurrency() {
           "transient peak-only list reports NotReady on generic get_room");
     check(eng.snapshot_json().find("\"peakUsed\":65") != std::string::npos, "JSON snapshot records peakUsed=65");
 
+    check(sanitize_text("invalid (C:\\Users\\Ada Smith\\mod)", 64) == "<redacted>" &&
+              sanitize_text("source=/home/ada/data", 64) == "<redacted>" &&
+              sanitize_text("Player 'Alice'", 64) == "<redacted>" &&
+              sanitize_text("account=76561198000000000", 64) == "<redacted>",
+          "redact prefixed paths, player labels and account IDs");
     // 8. Sanitization: raw paths and pointer hex strings redacted; contributor list bounded with preserved totals.
     std::vector<KilnLimitContribution> many;
     std::vector<std::string> names;
