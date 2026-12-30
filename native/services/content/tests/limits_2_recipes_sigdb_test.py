@@ -186,16 +186,18 @@ def verify_typedb(path, sha, side, steam):
           f"{side} {steam}: WorkshopResource layout exact (0x38, id +0x14, ignoreInJournalUi +1)")
 
 
-def compare_build_record(side, sha, syms, consts, feats):
+def compare_build_record(side, sha, syms, consts, feats, full_doc):
     rec_path = ROOT / "sigdb/builds" / side / f"{sha}.json"
     if not rec_path.is_file():
         raise AssertionError(f"missing build record {rec_path}")
     rec = json.loads(rec_path.read_text(encoding="utf-8"))
     for f in feats:
         check(rec.get("features", {}).get(f) is True, f"{side} {sha[:12]}: record feature {f} is True")
+        # Proven on this build by the definition's own list, or by the build record (sigdb.cpp qualified()).
         q = rec.get("qualified", {}).get(f)
-        check(isinstance(q, dict) and q.get("level") in ("static", "lab", "seen"),
-              f"{side} {sha[:12]}: record qualified {f} present")
+        listed = any(b["exe_sha256"] == sha for b in full_doc["features"][f]["qualification"]["builds"])
+        check(listed or isinstance(q, dict) and q.get("level") in ("static", "lab", "seen"),
+              f"{side} {sha[:12]}: {f} is qualified by its definition or the build record")
     for k, v in syms.items():
         if k.startswith("@"):
             continue
@@ -316,7 +318,7 @@ def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records, la
     check(rec_meta.get("steam_build") == steam, f"{side} {steam}: build record steam_build matches")
     newest_steam = max(CLIENTS if side == "client" else SERVERS)
     if compare_records and steam == newest_steam:
-        compare_build_record(side, sha, syms, consts, feats)
+        compare_build_record(side, sha, syms, consts, feats, full_doc)
 
     print(f"PASS {side} {steam}: RFL={syms['content/RecipeFinishLoading']['rva']:#x} "
           f"Rehash={syms['content/WorkshopMapRehash']['rva']:#x} "

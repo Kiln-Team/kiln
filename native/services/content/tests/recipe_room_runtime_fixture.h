@@ -3,10 +3,14 @@
 #define __except(...) catch (...)
 #include "../recipe_room_runtime.cpp"
 #undef __except
+#include "../../../core/src/limits_internal.h"
+#include "../../../core/src/services/limits.h"
+
+#include <memory>
 
 namespace startup {
 SyntheticImage image(true);
-alignas(8) uint8_t hand[4096]{};
+alignas(8) uint8_t hand[0x10000]{};  // ends where base() starts
 KilnApi api{};
 KilnAssetsApi assets{};
 KilnHooksApi hooks{};
@@ -18,7 +22,7 @@ struct Archive {
     uint32_t workshop_id = 0;
 } archive;
 unsigned hooks_live = 0, allocations = 0, prepared = 0, committed = 0, cancelled = 0, observations = 0;
-unsigned reject = 0, extra = 0;
+unsigned reject = 0, extra = 0, extra_workshops = 0;
 bool unknown = false;
 std::string str(KilnStr name) { return {name.ptr, name.len}; }
 // Keep differences between synthetic instruction addresses and the host hand buffer in rel32 range.
@@ -121,8 +125,7 @@ void nc_recipe_census(const std::vector<PackFile>&, std::unordered_map<std::stri
                       std::unordered_map<uint32_t, uint32_t>&, std::vector<recipe_room::RecipeEntry>& recipes,
                       std::vector<recipe_room::WorkshopInfo>&) {
     for (unsigned i = 0; i < startup::extra; ++i) recipes.push_back({i + 2, 0, "pack", false});
-    if (startup::extra > 511)
-        for (unsigned i = 1; i <= 64; ++i) recipes.push_back({i + 1000, i, "pack", false});
+    for (unsigned i = 1; i <= startup::extra_workshops; ++i) recipes.push_back({i + 100000, i, "pack", false});
 }
 }  // namespace kc
 
@@ -176,6 +179,82 @@ void migration() {
     release(&header);
 }
 
+// The table above agrees to everything. Here Kiln's real limits service decides.
+std::unique_ptr<kiln::limits::LimitsEngine> engine;
+
+void use_real_limits() {
+    engine = std::make_unique<kiln::limits::LimitsEngine>([](KilnOwner o) { return o != 0; }, nullptr);
+    kiln::limits::EngineMeta meta{};
+    meta.side = KILN_SIDE_CLIENT;
+    meta.boot_id = "test-boot";
+    meta.kiln_version = "test-build";
+    engine->set_meta(meta);
+    prepared = committed = cancelled = observations = 0;
+    limits.prepare = [](const KilnLimitPrepareRequest* r, KilnLimitPrepareReply* out) -> KilnResult {
+        const KilnResult rc = engine->prepare(r, out);
+        const bool ok = rc == KILN_OK && out->admitted && out->ticket && out->proposed_capacity == r->max_capacity;
+        if (!ok)
+            std::printf("  %s: rc %d admitted %u proposed %llu of %llu: %s\n", str(r->key).c_str(), int(rc),
+                        unsigned(out->admitted), static_cast<unsigned long long>(out->proposed_capacity),
+                        static_cast<unsigned long long>(r->max_capacity), out->reason);
+        check(ok, "the real limits service reserves exactly the planned size");
+        ++prepared;
+        return rc;
+    };
+    limits.commit = [](const KilnLimitCommit* cm, uint64_t* rev) -> KilnResult {
+        check(engine->commit(cm, rev) == KILN_OK, "the real limits service accepts the size that was built");
+        return ++committed == reject ? KILN_ERR_INVALID_ARGUMENT : KILN_OK;
+    };
+    limits.cancel = [](KilnOwner o, uint64_t ticket, uint32_t code, KilnStr why) -> KilnResult {
+        ++cancelled;
+        return engine->cancel(o, ticket, code, why);
+    };
+    limits.observe = [](const KilnLimitObserve* obs, uint64_t* rev) -> KilnResult {
+        const KilnResult rc = engine->observe(obs, rev);
+        check(rc == KILN_OK, "the real limits service accepts the report");
+        ++observations;
+        return rc;
+    };
+}
+
+uint64_t room(const char* key) {
+    KilnCapacityInfo info{};
+    info.size = sizeof info;
+    const KilnResult rc = engine->get_room(KilnStr{key, std::strlen(key)}, KILN_CAPACITY_NO_WORLD_KIND, &info);
+    return rc == KILN_OK && info.readiness == KILN_CAPACITY_VALID ? info.capacity : 0;
+}
+
+// Each size goes all the way through the real service; the last commit is then refused,
+// so the startup code puts the stock tables back and the next size can be tried.
+void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original) {
+    struct Case { unsigned recipes, workshops, rows; };
+    for (const Case c : {Case{512, 0, 2}, {513, 0, 2}, {575, 0, 2}, {1000, 0, 2}, {2047, 0, 2}, {4000, 0, 2},
+                         {0, 64, 1}, {0, 95, 1}, {0, 96, 1}, {0, 127, 1}, {0, 128, 1}, {0, 200, 1}, {0, 500, 1},
+                         {512, 64, 3}, {1000, 128, 3}, {2000, 300, 3}}) {
+        extra = c.recipes;
+        extra_workshops = c.workshops;
+        use_real_limits();
+        reject = c.rows;
+        on_resources_ready(nullptr);
+        if (prepared != c.rows || committed != c.rows)
+            std::printf("  %u recipes, %u workshops: %u reserved, %u committed\n", c.recipes, c.workshops, prepared,
+                        committed);
+        check(prepared == c.rows && committed == c.rows, "every table that must grow is reserved and committed");
+        check(!hooks_live && image.mem == original && rt_admitted_ui_max() == 512,
+              "a late refusal restores the stock tables");
+        // A table with more in it than the stock size has no room to offer (0), never the size that was taken back.
+        const uint64_t map_room = room("recipes.workshops"), list_room = room("recipes.workshop.0");
+        if (map_room != (c.workshops < 64 ? 64 : 0) || (c.recipes && list_room != 0))
+            std::printf("  %u recipes, %u workshops: map %llu, list %llu\n", c.recipes, c.workshops,
+                        static_cast<unsigned long long>(map_room), static_cast<unsigned long long>(list_room));
+        check(map_room == (c.workshops < 64 ? 64 : 0) && (!c.recipes || list_room == 0),
+              "after the way back the real service offers no room that is not there");
+    }
+    reject = 0;
+    extra = 512;
+    extra_workshops = 64;
+}
+
 void run() {
     using namespace kc::recipe_room;
     setup();
@@ -189,6 +268,7 @@ void run() {
     check(!prepared && observations == 3 && !hooks_live && !allocations && image.mem == original,
           "512 on startup has no patches, hooks or hand allocation");
     extra = 512;
+    extra_workshops = 64;
     unknown = true;
     on_resources_ready(nullptr);
     unknown = false;
@@ -205,8 +285,11 @@ void run() {
                   !hooks_live && image.mem == original && rt_admitted_ui_max() == 512,
               "a rejection at any commit restores instructions, hand hook and published capacity");
     }
-    reject = prepared = committed = observations = 0;
+    real_limits_accept_every_planned_size(original);
+    use_real_limits();
     on_resources_ready(nullptr);
+    check(room("recipes.workshops") == 128 && room("recipes.workshop.0") == 578,
+          "the real service reports the new sizes to mods");
     check(committed == 3 && !observations && hooks_live == 1 && image.mem != original &&
               rt_admitted_ui_max() == 578 && rt_can_grow_workshop_map(), "all three commitments publish together");
     uint8_t ui[0x110 + kStockUiStride + 16]{};

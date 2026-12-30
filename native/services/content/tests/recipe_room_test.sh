@@ -8,5 +8,5 @@ out=$KILN_OUT/content-tests
 mkdir -p "$out"
 echo "== recipe-room-test (host)"
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=undefined \
-    -D__fastcall= -I"$here/host" -I"$here/../../../core/abi" "$here/recipe_room_test.cpp" "$here/../recipe_room.cpp" -o "$out/recipe-room-test"
+    -D__fastcall= -I"$here/host" -isystem "$here/../../../core/abi" "$here/recipe_room_test.cpp" "$here/../recipe_room.cpp" -o "$out/recipe-room-test"
 "$out/recipe-room-test"

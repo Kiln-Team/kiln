@@ -103,6 +103,9 @@ ACTIVE_WRITERS = {
     "vfx.curves",
     "vfx.curve.bytes",
     "vfx.sounds",
+    "recipes.workshop.*",
+    "recipes.unlocked.*",
+    "recipes.workshops",
 }
 
 

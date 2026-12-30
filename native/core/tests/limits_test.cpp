@@ -159,7 +159,8 @@ void test_catalogue_validation() {
     for (size_t i = 0; i < kLimitCount; ++i)
         if ((kLimitDescriptors[i].flags & DescActiveWriter) != 0) active.emplace(kLimitDescriptors[i].key);
     check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options",
-                                          "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds"},
+                                          "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds",
+                                          "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops"},
           "only the finished writers of batches 1 and 2 have DescActiveWriter");
 
     // Negative compile/runtime catalogue validation tests.
