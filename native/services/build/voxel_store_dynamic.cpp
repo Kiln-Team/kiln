@@ -51,7 +51,7 @@ std::atomic<int> g_shared{0};       // store_growth_install: 0 not yet, 1 on, -1
 const char* g_shared_why = nullptr; // why it is off (plugin main only)
 
 std::mutex g_reg_mu;
-std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
+SlotTable g_slots;
 std::atomic<void*> g_orig_vtable_ptr{nullptr};
 TlsfVtable g_dyn_vtable{};
 
@@ -332,7 +332,11 @@ StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide sid
             break;
         }
     }
-    if (!free_slot) return StoreAttach::Full;
+    if (!free_slot) {
+        const size_t next = g_slots.size();
+        if (!g_slots.grow()) return StoreAttach::Full;
+        free_slot = &g_slots[next];
+    }
 
     if (original == nullptr) {
         g_dyn_vtable = vt;
@@ -426,10 +430,8 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 // ---- Hook 2: TlsfAllocator::destroy (Before) ----
 void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
     if (!ev.self) return;
-    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only kMaxTrackedInstances pointer compares.
-    if (std::none_of(g_slots.begin(), g_slots.end(), [&](const auto& slot) {
-            return slot.alloc_ptr.load(std::memory_order_acquire) == ev.self;
-        })) return;
+    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only one pointer compare per slot.
+    if (!g_slots.find(ev.self)) return;
 
     DestroyOutcome outcome{};
     bool had_slot = false;
@@ -441,8 +443,8 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
             if (slot.alloc_ptr.load(std::memory_order_acquire) == ev.self) {
                 WinOps ops{};
                 outcome = dynamic_destroy_impl(slot, ev.self, g_off, ops);
-                if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(store_growth_index(slot));
-                if (outcome.kind == StoreKind::Bodies) body_notes = body_store_closing(store_growth_index(slot));
+                if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(slot);
+                if (outcome.kind == StoreKind::Bodies) body_notes = body_store_closing(slot);
                 slot.alloc_ptr.store(nullptr, std::memory_order_release);
                 slot.store_ptr.store(nullptr, std::memory_order_release);
                 had_slot = true;
@@ -619,8 +621,8 @@ StoreAttach store_growth_attach(void* alloc, void* owner, StoreKind kind, StoreS
 }
 
 InstanceSlot* store_growth_pin(void* alloc, SlotPin& pin) noexcept { return pin_slot(alloc, pin); }
+size_t store_growth_slots() noexcept { return g_slots.size(); }
 InstanceSlot& store_growth_slot(size_t index) noexcept { return g_slots[index]; }
-size_t store_growth_index(const InstanceSlot& st) noexcept { return static_cast<size_t>(&st - g_slots.data()); }
 OsMemBudget store_growth_os_budget(uint64_t max_age_ms) noexcept { return query_os_budget_cached(max_age_ms); }
 void store_growth_yield() noexcept { yield_win_thread(); }
 

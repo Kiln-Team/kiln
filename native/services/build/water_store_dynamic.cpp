@@ -94,22 +94,11 @@ std::atomic<bool> g_display_reserve{false};  // a display heap's growth stopped 
 
 const Offsets& off() noexcept { return store_growth_offsets(); }
 
-// Per slot, beside the engine's state: what the logs and the debug channel need.
-struct SlotNotes {
-    std::atomic<void*> sim{nullptr};          // the last simulation the meter hook saw on this heap
-    std::atomic<bool> load_logged{false};     // the used/capacity line at load
-    std::atomic<bool> fallback_warned{false}; // the game served a call from its Fallback heap
-    std::atomic<uint32_t> game_answers{0};    // calls Kiln handed back to the game (could not grow)
-    std::atomic<float> last_game_ratio{0.f};  // what the game computed at the last meter call
-    std::atomic<float> last_kiln_ratio{0.f};  // what Kiln answered
-};
-// Indexed as the registry's slots; reset when the slot closes (water_store_closing), so a new world's start at zero.
-std::array<SlotNotes, kMaxTrackedInstances> g_notes{};
 KilnHandle g_tick = 0;
 void watch_step(uint64_t step);             // lab only (waterwatch), below
 bool watching() noexcept;
 
-SlotNotes& notes_of(const InstanceSlot& st) noexcept { return g_notes[store_growth_index(st)]; }
+WaterSlotNotes& notes_of(InstanceSlot& st) noexcept { return st.water; }
 
 // A player's display heap (StoreSide::Client) rather than the world's (StoreSide::Server).
 bool is_display(const InstanceSlot& st) noexcept { return st.side.load(std::memory_order_acquire) == StoreSide::Client; }
@@ -125,7 +114,7 @@ const char* host_label() noexcept {
 // A display heap's game: "hosting" when this process also runs the world (its world heap is open here, or the session
 // says so; a hosted world makes its heap before its host's own game connects), else "joined".
 const char* display_label() noexcept {
-    for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
@@ -368,7 +357,7 @@ void on_water_used_budget_after(gf::build::waterUsedBudget::AfterEvent& ev) {
     const OsMemBudget os = store_growth_os_budget(kMeterBudgetCacheMs);
     const float ratio = effective_water_meter_ratio(stats.used_bytes, stats.total_capacity_bytes, sub_capacity(ev.simulation),
                                                     os.safe_headroom, g_cfg.max_bytes, st->primary_size, vanilla_cap_active());
-    SlotNotes& notes = notes_of(*st);
+    WaterSlotNotes& notes = notes_of(*st);
     notes.sim.store(ev.simulation, std::memory_order_release);
     notes.last_game_ratio.store(ev.result(), std::memory_order_relaxed);
     notes.last_kiln_ratio.store(ratio, std::memory_order_relaxed);
@@ -461,12 +450,12 @@ void KILN_CALL on_tick(const KilnTickInfo* tick, void*) {
     if (watching()) watch_step(tick->step);
     if (g_wcfg.cap_for_vanilla && (tick->step & 7) == 0) poll_vanilla_peers();
     if ((tick->step & 63) != 0) return;
-    for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water || is_display(slot)) continue;
-        SlotNotes& notes = g_notes[i];
+        WaterSlotNotes& notes = notes_of(slot);
         void* sim = notes.sim.load(std::memory_order_acquire);
         if (notes.load_logged.load(std::memory_order_relaxed) || !sim || !world_running()) continue;
         notes.load_logged.store(true, std::memory_order_relaxed);
@@ -564,7 +553,7 @@ struct HeapId {
     bool operator==(const HeapId&) const = default;
 };
 HeapId heap_id(const InstanceSlot& st, void* alloc) noexcept {
-    return {alloc, store_growth_index(st), st.lifetime.load(std::memory_order_acquire) / InstanceSlot::generation};
+    return {alloc, st.index, st.lifetime.load(std::memory_order_acquire) / InstanceSlot::generation};
 }
 
 struct Ballast {
@@ -579,7 +568,7 @@ Ballast g_ballast;  // tick thread only
 // refuse every later slot).
 InstanceSlot* pin_water(SlotPin& pin) noexcept {
     auto world_water = [](const InstanceSlot& slot) noexcept { return slot.kind == StoreKind::Water && !is_display(slot); };
-    for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         bool water = false;
@@ -644,12 +633,12 @@ void debug_store() {
              ? "none (dedicated)"
              : kGrowth[std::min<size_t>(static_cast<size_t>(g_display_growth.load()), 3)],
          g_display_reserve.load() ? ", reserve reached" : "");
-    for (size_t i = 0; i < kMaxTrackedInstances; ++i) {
+    for (size_t i = 0; i < store_growth_slots(); ++i) {
         InstanceSlot& slot = store_growth_slot(i);
         SlotPin pin;
         void* alloc = slot.alloc_ptr.load(std::memory_order_acquire);
         if (!pin.acquire(slot, alloc) || slot.kind != StoreKind::Water) continue;
-        const SlotNotes& notes = g_notes[i];
+        const WaterSlotNotes& notes = notes_of(slot);
         if (is_display(slot)) {
             const AllocatorStatsSnapshot s = snapshot_stats(alloc, off(), &store_growth_yield);
             KB_I("build debug: water display heap %p (%s) used %llu KiB of %llu KiB (stock %llu KiB), live %u, pools %u "
@@ -802,9 +791,8 @@ void water_store_free(InstanceSlot& st, void* self, void* ptr, uint8_t tag) noex
     (void)water_free_impl(st, self, ptr, tag, off(), ops);
 }
 
-uint32_t water_store_closing(size_t index) noexcept {
-    if (index >= g_notes.size()) return 0;
-    SlotNotes& notes = g_notes[index];
+uint32_t water_store_closing(InstanceSlot& st) noexcept {
+    WaterSlotNotes& notes = st.water;
     notes.sim.store(nullptr, std::memory_order_release);
     notes.load_logged.store(false, std::memory_order_relaxed);
     notes.fallback_warned.store(false, std::memory_order_relaxed);
