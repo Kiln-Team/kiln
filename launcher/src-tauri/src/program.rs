@@ -180,6 +180,8 @@ pub trait ModUpdates: Sync {
     fn with_sources(&self, dirs: &DataDirs, quick: bool, work: &mut dyn FnMut());
     /// Check for withdrawals before putting back a previous pack.
     fn undo_pack(&self, dirs: &DataDirs, profile: &str) -> Result<kiln_manage::profile::Profile, Error>;
+    /// The mods that update by themselves (`<kind>/<id>`). None: automatic updates are off.
+    fn by_themselves(&self, dirs: &DataDirs) -> Option<Vec<String>>;
     /// Add this program's provider for the duration of an update check.
     fn check(&self, dirs: &DataDirs, providers: &[&dyn kiln_manage::updates::UpdateProvider],
              request: &crate::commands::updates::UpdatesRequest) -> Result<kiln_manage::updates::CheckReport, Error>;

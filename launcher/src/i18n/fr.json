@@ -11794,10 +11794,6 @@
       "sharedWithServer": "Le serveur et les joueurs ont besoin de la même version.",
       "dataTooBig": "Ses données sont trop grosses pour être copiées.",
       "noWayBack": "Les paramètres ne gardent aucune version à laquelle revenir.",
-      "noDate": "Sa source ne donne pas de date de sortie.",
-      "futureDate": "Sa date de sortie est dans le futur.",
-      "wrongClock": "L'horloge de votre ordinateur semble fausse.",
-      "tooNew": "Il s'installe tout seul un jour après sa sortie.",
       "groupWaits": "Il se met à jour avec {other}, qui attend."
     },
     "choice": {
@@ -11851,13 +11847,13 @@
     },
     "settings": {
       "automatic": "Mettre les mods à jour automatiquement",
-      "automaticHint": "Kiln vérifie une fois par jour et met à jour les mods que vous réglez sur Automatiques dans leurs détails. Une nouvelle version attend d'abord un jour.",
+      "automaticHint": "Kiln vérifie environ toutes les heures et met à jour les mods que vous réglez sur Automatiques dans leurs détails.",
       "shared": "Aussi les mods dont le serveur et ses joueurs ont besoin dans la même version",
       "sharedHint": "Laissez désactivé, sauf si vous savez que votre serveur accepte une autre version.",
       "newer": "Un Kiln Launcher plus récent a enregistré ces choix : les mises à jour automatiques sont désactivées.",
       "unreadable": "Kiln ne peut pas lire les choix enregistrés : les mises à jour automatiques sont désactivées. En changer un les enregistre à nouveau.",
       "notSaved": "Le choix n'a pas été enregistré",
-      "checkMore": "Désactivé : Kiln cherche quand vous appuyez sur « Rechercher des mises à jour » au-dessus de vos mods, et quand même une fois par jour tant que les mises à jour automatiques sont activées. La recherche elle-même ne fait que chercher des versions plus récentes."
+      "checkMore": "Désactivé : Kiln cherche quand vous appuyez sur « Rechercher des mises à jour » au-dessus de vos mods, et quand même environ toutes les heures tant que les mises à jour automatiques sont activées. La recherche elle-même ne fait que chercher des versions plus récentes."
     },
     "server": {
       "live": "Prêt. Actif au prochain redémarrage.",

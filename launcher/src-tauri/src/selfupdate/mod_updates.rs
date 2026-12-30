@@ -858,7 +858,7 @@ pub async fn mod_updates_manage(profile: String, kind: kiln_manage::manifest::Mo
     imp::manage(profile, kind, id, on).await
 }
 
-/// The pass after the daily check (a task; result `auto::Report`).
+/// The pass after a check nobody started (a task; result `auto::Report`).
 #[tauri::command]
 pub async fn mod_updates_auto(app: AppHandle, game_id: Option<String>, profile: String) -> Result<TaskId, Error> {
     imp::automatic(app, game_id, profile).await

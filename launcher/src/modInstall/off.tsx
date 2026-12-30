@@ -66,7 +66,7 @@ export const rentedTaken: typeof On.rentedTaken = () => {};
 export const rentedWrote: typeof On.rentedWrote = async () => {};
 export const rentedCheck: typeof On.rentedCheck = async () => {};
 export const beforePlay: typeof On.beforePlay = async () => {};
-export const afterDailyCheck: typeof On.afterDailyCheck = async () => {};
+export const afterCheck: typeof On.afterCheck = async () => true;
 export const foundDetail: typeof On.foundDetail = () => t("shell.modUpdates.foundDetail");
 export const settingsItems: typeof On.settingsItems = () => [];
 export const whereHint: typeof On.whereHint = () => t("shell.modUpdates.whereHint");

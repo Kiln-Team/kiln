@@ -58,7 +58,6 @@ for the file, or the one in `kiln-release.json`. Without one, players get a link
 - the release has a `kiln-release.json` (`kiln publish` writes it, [publishing.md](../modding/publishing.md)) that says
   the new version loads on the player's Kiln;
 - its version number is higher than the player's;
-- it has been out for at least a day (a file you replace in a release counts from the day you replaced it);
 - it comes from the same repository and account as the player's copy, and its manifest names the same authors;
 - it brings no mod the player doesn't have yet.
 

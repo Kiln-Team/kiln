@@ -97,8 +97,6 @@ pub enum Source {
         size: u64,
         /// The project's beta, offered because it has no release.
         beta: bool,
-        /// When the site signed the list the version was found in (Unix seconds).
-        signed: i64,
         /// Kiln saw the copy the profile has come from this project. None: it was only matched by its name.
         same_source: Option<bool>,
         /// The mark of whose the project is, as the plan saw it: a download of somebody else's by then is refused. None:

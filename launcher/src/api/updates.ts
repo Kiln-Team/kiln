@@ -99,7 +99,7 @@ export interface UpdatesRequest {
   offline?: boolean;
   /** Ask again although a recent answer is remembered (a provider's request limit still holds). */
   refresh?: boolean;
-  /** The daily background check. */
+  /** A check nobody started (daily; hourly while automatic updates are on). */
   automatic?: boolean;
   /** The providers asked; the others answer from what is remembered, with no request. Absent: all. The Catalog page
    *  asks Nexus Mods only, so opening it sends nothing to GitHub. */
@@ -301,7 +301,7 @@ export function offeredFor(s: ModUpdateStatus, installed: string): boolean {
 export const hasUpdate = (s: ModUpdateStatus) => (s.state === "available" || s.state === "new-upload") && offeredFor(s, s.installedVersion);
 
 const DAY = 24 * 60 * 60_000;
-/** The daily check's timing: the first one 2 to 15 minutes after the start, then every 24 to 25 hours; while the
+/** The daily check's timing (the hourly one of automatic updates: shell/updateRhythm.ts): the first one 2 to 15 minutes after the start, then every 24 to 25 hours; while the
  *  launcher is busy it looks again in 5 minutes. `rand`: 0..1. */
 export function dailyDelay(kind: "first" | "next" | "busy", rand: number): number {
   const r = Math.min(1, Math.max(0, rand));

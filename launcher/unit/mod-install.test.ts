@@ -52,7 +52,7 @@ describe("every reason is a sentence of the launcher's own", () => {
   test("why an automatic update waits", () => {
     const rules: Rule[] = ["server-bound", "server-elsewhere", "pack-brings", "pack-copy", "from-nexus", "game-open", "busy", "not-checked", "same-version",
       "not-compatible", "other-source", "other-owner", "other-author", "brings-another", "shared-with-server", "data-too-big", "no-way-back",
-      "no-date", "future-date", "wrong-clock", "just-seen", "too-new", "group-waits"];
+      "group-waits"];
     const waiting = { profile: "p", kind: "kiln" as const, id: "a", name: "A", version: "1.1.0", blocked: null, with: "Other Mod" };
     for (const r of rules) said(waitingSentence(t, { ...waiting, rules: [r] }));
     // the player's own choices are not news

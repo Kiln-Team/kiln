@@ -1298,28 +1298,6 @@ impl Hub {
     }
 }
 
-/// [`Hub`] whose answers carry the time, as GitHub's do.
-struct Dated<'a>(&'a Hub);
-
-impl Dated<'_> {
-    fn dated(mut r: Response) -> Response {
-        const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-        let at = kiln_manage::util::rfc3339(kiln_manage::util::now_unix());
-        let month = MONTHS[at[5..7].parse::<usize>().unwrap() - 1];
-        r.headers.push(("Date".into(), format!("Mon, {} {month} {} {} GMT", &at[8..10], &at[..4], &at[11..19])));
-        r
-    }
-}
-
-impl Transport for Dated<'_> {
-    fn exchange(&self, req: WireRequest) -> kiln_manage::Result<Response> {
-        self.0.exchange(req).map(Self::dated)
-    }
-    fn download(&self, req: WireRequest, sink: &mut dyn Write) -> kiln_manage::Result<Response> {
-        self.0.download(req, sink).map(Self::dated)
-    }
-}
-
 #[test]
 fn a_mod_set_to_automatic_updates_itself_when_every_rule_holds_and_is_told_once() {
     let w = world("auto");
@@ -1329,24 +1307,22 @@ fn a_mod_set_to_automatic_updates_itself_when_every_rule_holds_and_is_told_once(
     hub.declare("lamp", "1.1.0");
     choice::set_automatic(&w.dirs, true).unwrap();
     choice::set_mod(&w.dirs, ModKind::Kiln, "lamp", Choice::Automatic).unwrap();
-    // the daily check, then the pass
-    let pass = |source: &dyn Transport| {
+    // a check, then the pass
+    let pass = || {
         let statuses = w.check(&hub);
-        let ctx = Ctx { github: source, ..ctx(&w, &hub, &CLOSED) };
         let now = kiln_manage::util::now_unix();
-        auto::run(&ctx, &statuses, &Pass { profile: &w.pid, busy: &|| false, now }, &mut NoProgress)
+        auto::run(&ctx(&w, &hub, &CLOSED), &statuses, &Pass { profile: &w.pid, busy: &|| false, now }, &mut NoProgress)
     };
 
-    // server and players share it, and the answers carry no time: Kiln has to have known the version for a day itself
-    let report = pass(&hub);
+    // server and players share it
+    let report = pass();
     assert!(report.updated.is_empty(), "{report:?}");
-    assert_eq!(report.waiting[0].rules, [Rule::SharedWithServer, Rule::JustSeen], "{report:?}");
+    assert_eq!(report.waiting[0].rules, [Rule::SharedWithServer], "{report:?}");
     assert_eq!(auto::waiting(&w.dirs, &w.pid), report.waiting);
     assert_eq!(w.mods(), ["lamp 1.0.0"]);
 
-    // the second switch, and an answer that says the time: the release is weeks old
     choice::set_shared_too(&w.dirs, true).unwrap();
-    let report = pass(&Dated(&hub));
+    let report = pass();
     assert!(report.waiting.is_empty(), "{report:?}");
     assert_eq!((report.updated.len(), w.mods()), (1, vec!["lamp 1.1.0".to_string()]), "{report:?}");
     let news = auto::untold(&w.dirs).unwrap();
@@ -1382,9 +1358,7 @@ fn a_pass_never_touches_what_the_player_queued() {
         false
     };
     let running = |_: &GameInstall| Ok(started.get());
-    let source = Dated(&hub);
-    let ctx = Ctx { github: &source, ..ctx(&w, &hub, &running) };
-    let report = auto::run(&ctx, &statuses, &Pass { profile: &w.pid, busy: &busy, now: kiln_manage::util::now_unix() }, &mut NoProgress);
+    let report = auto::run(&ctx(&w, &hub, &running), &statuses, &Pass { profile: &w.pid, busy: &busy, now: kiln_manage::util::now_unix() }, &mut NoProgress);
     assert!(started.get(), "{report:?}");
     assert!(report.updated.is_empty(), "{report:?}");
     assert_eq!(report.waiting.len(), 1, "{report:?}");

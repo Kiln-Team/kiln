@@ -49,6 +49,12 @@ impl Choices {
     pub fn server_on(&self, server: &str) -> bool {
         self.servers.contains(server)
     }
+
+    /// The mods set to Automatic (`<kind>/<id>`). None: neither the main switch nor a server's is on.
+    pub fn by_themselves(&self) -> Option<Vec<String>> {
+        (self.automatic || !self.servers.is_empty())
+            .then(|| self.mods.iter().filter(|(_, c)| **c == Choice::Automatic).map(|(key, _)| key.clone()).collect())
+    }
 }
 
 /// `<kind>/<id>`, the key of a mod in `choices.json`.

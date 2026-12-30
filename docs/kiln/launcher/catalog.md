@@ -225,15 +225,23 @@ read the same result (`CheckReport`, also sent as the event `kiln://mod-updates`
   (as before this check existed); GitHub sources then show what the last check remembered. The list first shows
   what the last check remembered, without asking anybody. Settings > Mods & profiles > **Check for mod updates once a
   day** (`LauncherSettings.modUpdatesDaily`, off by default; it also runs while automatic updates are on, for your mods
-  or for a server) adds a background check: the first one 2 to 15 minutes after
+  or for a server) adds a background check of every source: the first one 2 to 15 minutes after
   the launcher starts, then about once a day (24 to 25 hours), and only while no task runs and the game is closed.
+  Automatic updates have a check of their own beside it, of the sources they install from: kiln.nexus and GitHub.
+  It runs 10 to 30 seconds after the launcher starts, then about every hour (60 to 75 minutes), and soon after the game
+  closes when the last one is over an hour old. It never runs while the game or a task runs, and Play ends one that is
+  going on. Nexus Mods and Crucible are not asked by it.
   When the Library changes (a drop, Add mod, an import, an install from the Catalog, a roll back), the notices are
   worked out again at once from what was remembered, without asking anybody: an update you installed stops being
-  offered, and a notice never names the version you have. The daily check asks a source at most once a day; a check
+  offered, and a notice never names the version you have. The daily check asks a source at most once a day, and so
+  does the hourly one, except for the mods set to Automatic: their GitHub sources are asked again when the last answer is
+  over 30 minutes old, and kiln.nexus answers for all mods in one request. A check
   you start asks again after 30 minutes, or at once when another copy of the mod is installed since and the last
   answer has nothing above it (so the check after an update names the newest version published by then). GitHub's
   anonymous limit is 60 requests an hour for your connection: when it is used up, checks stop until it resets
-  ("the provider's request limit is used up for now"), also for a check you start.
+  ("the provider's request limit is used up for now"), also for a check you start. A check nobody started leaves half of
+  it for you: once half is used, by whatever program, it asks GitHub nothing more until the limit resets. With many mods
+  set to Automatic, the ones that waited longest come first, so each is asked less often.
 - **A source that changes.** When a new version of a mod names another repository or file than the one it was checked
   against, Kiln asks before it checks there ("Its update source changed", **Use the new source**: in the mod's
   Updates… dialog, and where the launcher installs updates also in the mod's details). Setting a source by
@@ -312,11 +320,10 @@ stay on that page. For a site rules violation, use the separate flag link to con
 
 ### Updates that install themselves
 Off until you switch on Settings > Mods & profiles > **Update mods by themselves**. Then set a mod to **Automatic** in
-its details (the others stay on **Ask me**; **Stay on** a version stops the offer). Kiln checks once a day, never holds
-up Play, and says what it updated. It installs a version by itself only when all of this is true:
+its details (the others stay on **Ask me**; **Stay on** a version stops the offer). Kiln checks about every hour, never holds
+up Play, and says what it updated. A new version needs no waiting time: the next check installs it. It installs a version by itself only when all of this is true:
 
-- the last check succeeded, within a day, and your computer's clock is right;
-- the version has been out for at least a day;
+- the last check succeeded, within a day;
 - the author's release says it loads on your Kiln, and it comes from the same place and account as your copy and names
   the same authors (a GitHub release with `kiln-release.json`, see [catalog-authors.md](catalog-authors.md));
 - it is a higher version and the mod's data is small enough to copy;

@@ -158,6 +158,10 @@ impl ModUpdates for DirectUpdate {
         site::with_down(dirs, |down| kiln_manage::modpack::pack::undo_unless(dirs, profile, down))
     }
 
+    fn by_themselves(&self, dirs: &kiln_manage::paths::DataDirs) -> Option<Vec<String>> {
+        kiln_mod_updates::choice::load(dirs).choices.by_themselves()
+    }
+
     fn check(&self, dirs: &kiln_manage::paths::DataDirs, providers: &[&dyn kiln_manage::updates::UpdateProvider],
              request: &commands::updates::UpdatesRequest) -> Result<kiln_manage::updates::CheckReport, Error> {
         let connections = site::Connections::new(false);

@@ -11706,10 +11706,6 @@
       "sharedWithServer": "Servers and players need the same version of it.",
       "dataTooBig": "Its data is too big to copy.",
       "noWayBack": "Settings keeps no earlier version to go back to.",
-      "noDate": "Its source gives no release date.",
-      "futureDate": "Its release date is in the future.",
-      "wrongClock": "Your computer's clock looks wrong.",
-      "tooNew": "It installs itself a day after it came out.",
       "groupWaits": "It updates together with {other}, which is waiting."
     },
     "choice": {
@@ -11763,13 +11759,13 @@
     },
     "settings": {
       "automatic": "Update mods by themselves",
-      "automaticHint": "Kiln checks once a day and updates the mods you set to Automatic in their details. A new version waits a day first.",
+      "automaticHint": "Kiln checks about every hour and updates the mods you set to Automatic in their details.",
       "shared": "Also mods that a server and its players need in the same version",
       "sharedHint": "Leave this off unless you know your server accepts another version.",
       "newer": "A newer Kiln Launcher saved these choices, so automatic updates are off.",
       "unreadable": "Kiln can't read the saved choices, so automatic updates are off. Changing one saves them again.",
       "notSaved": "The choice wasn't saved",
-      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still once a day while automatic updates are on. The check itself only looks for newer versions."
+      "checkMore": "Off: Kiln checks when you press Check for updates above your mods, and still about every hour while automatic updates are on. The check itself only looks for newer versions."
     },
     "server": {
       "live": "Ready. Live at the next restart.",

@@ -59,8 +59,6 @@ pub struct Found {
     newest: Option<String>,
     owner: Option<String>,
     beta: bool,
-    /// When the site signed its list (Unix seconds).
-    signed: i64,
 }
 
 fn why_of(why: RevokedWhy) -> Pulled {
@@ -142,7 +140,6 @@ pub fn look(site: &Site, link: &ModLink) -> Looked {
         newest: newest.map(|e| e.mv.clone()),
         owner: listed.o.clone(),
         beta,
-        signed: feed.generated() / 1000,
         other,
         shown,
         record,
@@ -265,7 +262,6 @@ impl Found {
             sha256: self.record.primary().sha256.clone(),
             size: self.record.primary().size,
             beta: self.beta,
-            signed: self.signed,
             same_source,
             owner: self.owner.clone(),
             owner_changed,

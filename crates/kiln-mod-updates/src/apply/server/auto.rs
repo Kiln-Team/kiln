@@ -9,9 +9,8 @@ use crate::manifest::ModKind;
 use crate::paths::DataDirs;
 use crate::server::instance::{ServerInstance, ServerRunner};
 use crate::task::Progress;
-use crate::updates::apply::{authors, shared_with_server, Ctx, Outcome, Plan, PlanMod, Ready, Source, Wanted, Why};
-use crate::updates::auto::{by_name, came_from, checked_source, goes_with, keep_downloads, owner_of, remember, same, version_key, waits_for,
-    Download, Facts, Known, Pass, Report, Rule, Scope, ServerClock, Waiting};
+use crate::updates::apply::{authors, shared_with_server, Ctx, Outcome, Plan, PlanMod, Ready, Source, Why};
+use crate::updates::auto::{asked, came_from, checked_source, owner_of, same, waits_for, Download, Facts, Pass, Report, Rule, Scope, Waiting};
 use crate::updates::choice::{self, Choice, Choices};
 use crate::updates::receipt::{self, ReceiptFile};
 use crate::updates::status::{ModUpdateStatus, Provider, UpdateState};
@@ -19,12 +18,10 @@ use crate::util::parse_rfc3339;
 #[cfg(feature = "catalog")]
 use crate::updates::auto::of_site;
 use crate::Result;
-use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 /// Why the server's mods that are set to Automatic have not updated, as of the last pass.
 pub fn waiting_automatic(dirs: &DataDirs, instance: &ServerInstance) -> Result<Vec<Waiting>> {
-    Ok(record::load(dirs, instance)?.waiting)
+    Ok(record::load(dirs, instance)?.waiting.into_iter().filter(Waiting::has_reason).collect())
 }
 
 /// One pass over one server. It never complains: when something fails nothing is updated and a later pass tries again.
@@ -48,8 +45,6 @@ struct Judge<'a> {
     pass: &'a Pass<'a>,
     choices: Choices,
     receipts: ReceiptFile,
-    known: BTreeMap<String, Known>,
-    server_time: Option<i64>,
 }
 
 impl Judge<'_> {
@@ -61,7 +56,6 @@ impl Judge<'_> {
         let status = self.statuses.iter().find(|s| s.library_ref.kind == m.kind && s.library_ref.id == m.id);
         let new = status.and_then(checked_source);
         let old = came_from(self.dirs, &self.receipts, &m.from);
-        let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
         #[allow(unused_mut)] // only the site's facts change it
         let mut facts = Facts {
             scope: Scope::Server { local: true },
@@ -83,14 +77,11 @@ impl Judge<'_> {
             shared_too: false,
             data_too_big: false,
             keeps_none: false,
-            published: m.published.as_deref().and_then(parse_rfc3339).or_else(|| known.and_then(|k| k.published)),
             now: self.pass.now,
-            server_time: self.server_time,
-            first_seen: known.map(|k| k.first_seen),
             group_waits: false,
             download: None,
         };
-        // the site's own rules: a version out for a day by its clock, the same owner
+        // the site's own word on whose the project is
         #[cfg(feature = "catalog")]
         of_site(&mut facts, m);
         facts
@@ -98,10 +89,6 @@ impl Judge<'_> {
 
     fn downloaded(&self, m: &PlanMod, to: &LibraryRef, brings_another: bool) -> Facts {
         let mut f = self.facts(m);
-        if m.published.is_none() {
-            let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
-            f.published = known.filter(|k| k.hash.as_deref() == Some(to.hash.as_str())).and_then(|k| k.published);
-        }
         f.from_nexus |= came_from(self.dirs, &self.receipts, to).is_some_and(|s| s.provider == Provider::Nexus);
         f.shared_with_server |= shared_with_server(self.dirs, to);
         f.download = Some(Download { brings_another, author: same(authors(self.dirs, &m.from), authors(self.dirs, to)) });
@@ -154,18 +141,10 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
         return Ok(());
     }
     let chosen = |s: &ModUpdateStatus| choices.of(s.library_ref.kind, &s.library_ref.id) == Choice::Automatic;
-    // a source asked about a mod by its name is asked only about what was chosen and what goes with it
-    let asked = |s: &ModUpdateStatus| chosen(s) || !by_name(s) || goes_with(dirs, s, statuses.iter().filter(|c| chosen(c)));
-    let wanted: Vec<Wanted> = statuses.iter()
-        .filter(|s| (matches!(s.state, UpdateState::Available | UpdateState::NewUpload) && asked(s)) || (s.state == UpdateState::Current && chosen(s)))
-        .map(|s| Wanted { status: s.clone(), confirmed: false })
-        .collect();
+    let wanted = asked(dirs, statuses, chosen);
     if !wanted.iter().any(|w| chosen(&w.status)) {
         return keep_waiting(dirs, instance, &[]);
     }
-    let clock = ServerClock { inner: ctx.github, seen: Mutex::new(None) };
-    let ctx = Ctx { github: &clock, ..*ctx };
-    let ctx = &ctx;
     let planned = match plan(ctx, host, &wanted, progress) {
         Ok(plan) => plan,
         // it runs and can't take an update like this: everything chosen waits for a stop
@@ -186,8 +165,6 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
         statuses,
         pass,
         receipts: receipt::load(dirs)?,
-        known: remember(dirs, &planned, pass.now)?,
-        server_time: clock.time(),
         choices: choices.clone(),
     };
     for b in planned.blocked.iter().filter(|b| b.why != Why::NotNewer && judge.chosen(b.kind, &b.id)) {
@@ -229,7 +206,6 @@ fn one_pass(ctx: &Ctx, host: &dyn Host, statuses: &[ModUpdateStatus], pass: &Pas
             crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", failed.names.join(", "), failed.error.message));
         }
     }
-    judge.known = keep_downloads(dirs, &planned, &fetched)?;
     judge.receipts = receipt::load(dirs)?;
     for ready in &fetched.ready {
         // what the player chose, as it is now: a download takes a while
@@ -277,7 +253,7 @@ mod tests {
             origin: SourceOrigin::Manifest, authenticated: false, spec: None, crucible: None }));
         status.checked_at = at.map(crate::util::rfc3339);
         let judge = Judge { dirs: &dirs, server: "t", statuses: &[status], pass: &Pass { profile: "@server.t", busy: &|| false, now },
-            choices: Choices::default(), receipts: ReceiptFile::default(), known: BTreeMap::new(), server_time: None };
+            choices: Choices::default(), receipts: ReceiptFile::default() };
         let new = PlanMod { kind: ModKind::Kiln, id: "lamp".into(), name: "Lamp".into(), from: lamp(), version: "1.1.0".into(),
             source, fit: Compatibility::Compatible, side: None, shared_with_server: false, published: None, notes: None, size: None,
             data_too_big: false, confirmed: false, page_url: None };

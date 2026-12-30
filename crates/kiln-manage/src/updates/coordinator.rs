@@ -64,7 +64,8 @@ pub struct CheckOptions {
     pub offline: bool,
     /// Ask again although a recent answer is remembered. Never gets around a provider's request limit.
     pub refresh: bool,
-    /// The daily background check: a source answered within the last day is not asked again.
+    /// A check nobody started: a source answered within the last day is not asked again, except GitHub about the mods that
+    /// update by themselves (`GithubProvider::by_themselves`).
     pub automatic: bool,
     /// Unix seconds.
     pub now: i64,

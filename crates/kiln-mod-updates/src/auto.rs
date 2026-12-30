@@ -1,17 +1,17 @@
 //! Updates that install themselves: which mods may, and why the others wait.
 //!
 //! Every condition is one named [`Rule`], and a mod is updated only when all of them hold for it ([`waits_for`]).
-//! What Kiln does not know counts against: no date, no verdict, no record of where the installed copy came from.
+//! What Kiln does not know counts against: no verdict, no record of where the installed copy came from. How long the
+//! version has been out does not matter: it installs itself as soon as a check finds it (James, 2026-12-30).
 //!
-//! [`run`] is one pass over the profile on screen. The launcher calls it after the daily check, while nothing else
-//! runs. It never complains: offline, or when something fails, nothing is updated and a later pass tries again. What
-//! it did is told to the player once ([`untold`], [`told`]); why a mod waits is kept ([`waiting`]).
+//! [`run`] is one pass over the profile on screen. The launcher calls it after each check it makes by itself, while
+//! nothing else runs. It never complains: offline, or when something fails, nothing is updated and a later pass tries
+//! again. What it did is told to the player once ([`untold`], [`told`]); why a mod waits is kept ([`waiting`]).
 //!
-//! The wait of a day is by the date the mod's source gives the version. A PC clock that is ahead must not shorten it:
-//! the clock is compared with the time the source's answers carry, and where none does, Kiln has to have known of the
-//! version for a day itself.
+//! A pass asks the sources only about the mods set to Automatic and what goes with them, and never Nexus Mods: nothing
+//! from there installs itself.
 //!
-//! A pass keeps its memory in `<data>/updates/auto.json`. Losing it only makes updates wait longer.
+//! A pass keeps its memory in `<data>/updates/auto.json`.
 
 use super::apply::{self, authors, Fetched, Outcome, Plan, PlanMod, Ready, Switched, Wanted, Why};
 use super::choice::{self, Choice, Choices};
@@ -20,24 +20,17 @@ use super::receipt::{self, ReceiptFile, ReceiptProvider, SourceIdentity, NEXUS_D
 use super::status::{Compatibility, ModUpdateStatus, Provider, UpdateState};
 use crate::library::LibraryRef;
 use crate::manifest::ModKind;
-use crate::net::{self, Transport, WireRequest};
 use crate::paths::DataDirs;
 use crate::task::Progress;
 use crate::util::parse_rfc3339;
 use crate::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
 
-/// How long a version has been out before it installs itself.
-pub const WAIT_SECS: i64 = 24 * 60 * 60;
-/// How far the PC's clock may be from the source's.
+/// How far ahead of the PC's clock a check may be dated: the clock was set back a little since.
 pub const CLOCK_SKEW_SECS: i64 = 60 * 60;
 pub const STATE_FILE: &str = "auto.json";
 const FORMAT: u32 = 1;
-/// The most versions remembered; the ones seen longest ago go first.
-const KNOWN_MAX: usize = 200;
 
 // ------------------------------------------------------------------------------------------------ the rules
 
@@ -85,16 +78,6 @@ pub enum Rule {
     DataTooBig,
     /// Settings keeps an earlier version to go back to.
     NoWayBack,
-    /// The source says when the version came out.
-    NoDate,
-    /// That date is not in the future.
-    FutureDate,
-    /// This PC's clock agrees with the source's.
-    WrongClock,
-    /// Without a source's clock: Kiln has known of the version for a day.
-    JustSeen,
-    /// The version has been out for a day.
-    TooNew,
     /// Every mod that goes together with it may install itself.
     GroupWaits,
 }
@@ -148,31 +131,18 @@ pub struct Facts {
     pub shared_too: bool,
     pub data_too_big: bool,
     pub keeps_none: bool,
-    /// When the source says the new version came out.
-    pub published: Option<i64>,
     /// The PC's clock.
     pub now: i64,
-    /// The time a source's answer carried.
-    pub server_time: Option<i64>,
-    /// When a pass first saw this version, by the PC's clock.
-    pub first_seen: Option<i64>,
     /// Another mod of the group waits.
     pub group_waits: bool,
     /// None before the download: the rules about it hold until then.
     pub download: Option<Download>,
 }
 
-impl Facts {
-    /// The earlier of the two clocks, so a PC clock that is ahead does not make a version older.
-    fn earliest_now(&self) -> i64 {
-        self.server_time.map_or(self.now, |s| s.min(self.now))
-    }
-}
-
 impl Rule {
     /// Every rule, in the order a player is told them: what they decided, what is in the way now, then what is the
     /// matter with the new version.
-    pub const ALL: [Rule; 26] = [
+    pub const ALL: [Rule; 21] = [
         Rule::SwitchedOff,
         Rule::NotChosen,
         Rule::ServerBound,
@@ -193,11 +163,6 @@ impl Rule {
         Rule::SharedWithServer,
         Rule::DataTooBig,
         Rule::NoWayBack,
-        Rule::NoDate,
-        Rule::FutureDate,
-        Rule::WrongClock,
-        Rule::JustSeen,
-        Rule::TooNew,
         Rule::GroupWaits,
     ];
 
@@ -224,12 +189,6 @@ impl Rule {
             Rule::SharedWithServer => !f.shared_with_server || (f.shared_too && matches!(f.scope, Scope::Profile { .. })),
             Rule::DataTooBig => !f.data_too_big,
             Rule::NoWayBack => !f.keeps_none,
-            Rule::NoDate => f.published.is_some(),
-            Rule::FutureDate => f.published.is_none_or(|p| p <= f.earliest_now()),
-            Rule::WrongClock => f.server_time.is_none_or(|s| s.abs_diff(f.now) <= CLOCK_SKEW_SECS as u64),
-            Rule::JustSeen => f.server_time.is_some() || f.first_seen.is_some_and(|at| f.now - at >= WAIT_SECS),
-            // a date in the future is FutureDate's to say
-            Rule::TooNew => f.published.is_none_or(|p| p > f.earliest_now() || f.earliest_now() - p >= WAIT_SECS),
             Rule::GroupWaits => !f.group_waits,
         }
     }
@@ -283,10 +242,10 @@ pub(crate) fn owner_of(s: &SourceIdentity) -> (Provider, &str) {
 }
 
 /// What the site itself says of a version of one of its projects stands for the comparisons other sources need: whose
-/// the project is, where the copy came from, and how long the version has been out by the site's own clock.
+/// the project is and where the copy came from.
 #[cfg(feature = "catalog")]
 pub(crate) fn of_site(f: &mut Facts, m: &PlanMod) {
-    let apply::Source::Catalog { beta, signed, same_source, owner_changed, .. } = &m.source else { return };
+    let apply::Source::Catalog { beta, same_source, owner_changed, .. } = &m.source else { return };
     f.beta = *beta;
     let matched = |known: Option<bool>| match known {
         Some(true) => Match::Same,
@@ -295,11 +254,6 @@ pub(crate) fn of_site(f: &mut Facts, m: &PlanMod) {
     };
     f.source = matched(*same_source);
     f.owner = matched(owner_changed.map(|changed| !changed));
-    // The list the version was found in says when it was signed, so the version is at least `signed - published` old,
-    // whatever this PC's clock says. A list from the future says the clock is wrong.
-    let age = f.published.map(|p| (*signed - p).max(0));
-    f.published = age.map(|a| f.now - a);
-    f.server_time = Some(if *signed > f.now + CLOCK_SKEW_SECS { *signed } else { f.now });
 }
 
 // ------------------------------------------------------------------------------------------------ what a pass keeps
@@ -314,11 +268,26 @@ pub struct Waiting {
     pub name: String,
     pub version: Option<String>,
     /// The rules that did not hold, the most telling first. Empty: [`Waiting::blocked`] says why.
+    #[serde(deserialize_with = "known_rules")]
     pub rules: Vec<Rule>,
     /// The plan has no Update button for it either.
     pub blocked: Option<Why>,
     /// With [`Rule::GroupWaits`]: the name of the mod that holds the group back.
     pub with: Option<String>,
+}
+
+/// The rules this Kiln knows. One that is gone (the wait of a day and what guarded it) or that a newer Kiln wrote must
+/// not make the file around it unreadable: a server's holds its whole list of updates.
+fn known_rules<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<Rule>, D::Error> {
+    let names = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(names.into_iter().filter_map(|n| serde_json::from_value(n).ok()).collect())
+}
+
+impl Waiting {
+    /// Whether there is still a reason: one kept by an earlier Kiln may have had none but rules that are gone.
+    pub(crate) fn has_reason(&self) -> bool {
+        !self.rules.is_empty() || self.blocked.is_some()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -327,18 +296,7 @@ struct State {
     format: u32,
     /// History entries made by a pass that the player has not been told about.
     untold: Vec<u64>,
-    /// By `<kind>/<id>@<version>`.
-    known: BTreeMap<String, Known>,
     waiting: Vec<Waiting>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-pub(crate) struct Known {
-    pub(crate) first_seen: i64,
-    pub(crate) published: Option<i64>,
-    /// The Library entry a pass downloaded as this version.
-    pub(crate) hash: Option<String>,
 }
 
 fn state_path(dirs: &DataDirs) -> PathBuf {
@@ -368,7 +326,7 @@ fn update_state<T>(dirs: &DataDirs, f: impl FnOnce(&mut State) -> T) -> Result<T
 
 /// Why the profile's mods that are set to Automatic have not updated, as of the last pass.
 pub fn waiting(dirs: &DataDirs, profile: &str) -> Vec<Waiting> {
-    read_state(dirs).unwrap_or_default().waiting.into_iter().filter(|w| w.profile == profile).collect()
+    read_state(dirs).unwrap_or_default().waiting.into_iter().filter(|w| w.profile == profile && w.has_reason()).collect()
 }
 
 fn of_these(entries: Vec<history::Entry>, ids: &[u64]) -> Vec<history::Entry> {
@@ -389,29 +347,6 @@ pub fn told(dirs: &DataDirs, ids: &[u64]) -> Result<()> {
     update_state(dirs, |s| s.untold.retain(|id| !ids.contains(id)))
 }
 
-pub(crate) fn version_key(kind: ModKind, id: &str, version: &str) -> String {
-    format!("{}@{version}", choice::key(kind, id))
-}
-
-/// Notes each planned version the first time it is seen, with its date. -> what is known of all of them.
-pub(crate) fn remember(dirs: &DataDirs, plan: &Plan, now: i64) -> Result<BTreeMap<String, Known>> {
-    update_state(dirs, |s| {
-        for m in plan.groups.iter().flat_map(|g| &g.mods) {
-            let k = s.known.entry(version_key(m.kind, &m.id, &m.version)).or_insert_with(|| Known { first_seen: now, ..Default::default() });
-            // seen "later than now": the clock was set back since, and the count starts again
-            k.first_seen = k.first_seen.min(now);
-            if let Some(p) = m.published.as_deref().and_then(parse_rfc3339) {
-                k.published = Some(p);
-            }
-        }
-        while s.known.len() > KNOWN_MAX {
-            let Some(oldest) = s.known.iter().min_by_key(|(_, k)| k.first_seen).map(|(key, _)| key.clone()) else { break };
-            s.known.remove(&oldest);
-        }
-        s.known.clone()
-    })
-}
-
 // ------------------------------------------------------------------------------------------------ one pass
 
 /// The calls a pass makes into [`apply`], so a test can stand in for them.
@@ -420,74 +355,19 @@ pub trait Updates {
     fn fetch(&self, plan: &Plan, groups: &[String], progress: &mut dyn Progress) -> Result<Fetched>;
     /// [`Outcome::Waiting`]: a game runs. Nothing that installs itself waits in the queue.
     fn switch(&self, ready: &Ready) -> Result<Outcome>;
-    /// The time a source's answer carried during this pass, when one did.
-    fn server_time(&self) -> Option<i64>;
 }
 
-/// `Mon, 21 Dec 2026 20:59:00 GMT`, the form of a `Date` header.
-fn parse_http_date(text: &str) -> Option<i64> {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let parts: Vec<&str> = text.split_ascii_whitespace().collect();
-    let [_, day, month, year, time, "GMT"] = parts.as_slice() else { return None };
-    let month = MONTHS.iter().position(|m| m == month)? + 1;
-    parse_rfc3339(&format!("{year}-{month:02}-{day}T{time}Z"))
-}
-
-/// The connection GitHub is asked over, noting the time its answers carry.
-pub(crate) struct ServerClock<'a> {
-    pub(crate) inner: &'a dyn Transport,
-    pub(crate) seen: Mutex<Option<i64>>,
-}
-
-impl ServerClock<'_> {
-    fn note(&self, r: &net::Response) {
-        if let Some(t) = r.header("date").and_then(parse_http_date) {
-            *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
-        }
-    }
-
-    pub(crate) fn time(&self) -> Option<i64> {
-        *self.seen.lock().unwrap_or_else(|e| e.into_inner())
-    }
-}
-
-impl Transport for ServerClock<'_> {
-    fn exchange(&self, req: WireRequest) -> Result<net::Response> {
-        let r = self.inner.exchange(req)?;
-        self.note(&r);
-        Ok(r)
-    }
-
-    fn download(&self, req: WireRequest, sink: &mut dyn std::io::Write) -> Result<net::Response> {
-        let r = self.inner.download(req, sink)?;
-        self.note(&r);
-        Ok(r)
-    }
-}
-
-struct Live<'a> {
-    ctx: &'a apply::Ctx<'a>,
-    clock: ServerClock<'a>,
-}
-
-impl Live<'_> {
-    fn ctx(&self) -> apply::Ctx<'_> {
-        apply::Ctx { github: &self.clock, ..*self.ctx }
-    }
-}
+struct Live<'a>(&'a apply::Ctx<'a>);
 
 impl Updates for Live<'_> {
     fn plan(&self, profile: &str, wanted: &[Wanted], progress: &mut dyn Progress) -> Result<Plan> {
-        apply::plan(&self.ctx(), profile, wanted, progress)
+        apply::plan(self.0, profile, wanted, progress)
     }
     fn fetch(&self, plan: &Plan, groups: &[String], progress: &mut dyn Progress) -> Result<Fetched> {
-        apply::fetch(&self.ctx(), plan, Some(groups), progress)
+        apply::fetch(self.0, plan, Some(groups), progress)
     }
     fn switch(&self, ready: &Ready) -> Result<Outcome> {
-        apply::switch_or_leave(&self.ctx(), ready)
-    }
-    fn server_time(&self) -> Option<i64> {
-        self.clock.time()
+        apply::switch_or_leave(self.0, ready)
     }
 }
 
@@ -512,8 +392,7 @@ pub struct Report {
 /// One pass: updates what the player set to Automatic and every rule allows. `statuses`: the check's answers
 /// (`CheckReport::mods`). Run it as a task that can be canceled: Play must not wait for it.
 pub fn run(ctx: &apply::Ctx, statuses: &[ModUpdateStatus], pass: &Pass, progress: &mut dyn Progress) -> Report {
-    let live = Live { ctx, clock: ServerClock { inner: ctx.github, seen: Mutex::new(None) } };
-    run_with(&live, ctx.dirs, statuses, pass, progress)
+    run_with(&Live(ctx), ctx.dirs, statuses, pass, progress)
 }
 
 /// [`run`] over other hands.
@@ -532,8 +411,6 @@ struct Judge<'a> {
     plan: &'a Plan,
     choices: Choices,
     receipts: ReceiptFile,
-    known: BTreeMap<String, Known>,
-    server_time: Option<i64>,
 }
 
 impl Judge<'_> {
@@ -550,7 +427,6 @@ impl Judge<'_> {
         let status = self.statuses.iter().find(|s| s.library_ref.kind == m.kind && s.library_ref.id == m.id);
         let new = status.and_then(checked_source);
         let old = came_from(self.dirs, &self.receipts, &m.from);
-        let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
         #[allow(unused_mut)] // only the site's facts change them
         let mut facts = Facts {
             scope: Scope::Profile { server_bound: self.plan.server_bound
@@ -572,10 +448,7 @@ impl Judge<'_> {
             shared_too: self.choices.shared_too,
             data_too_big: m.data_too_big,
             keeps_none: self.plan.keeps_none,
-            published: m.published.as_deref().and_then(parse_rfc3339).or_else(|| known.and_then(|k| k.published)),
             now: self.pass.now,
-            server_time: self.server_time,
-            first_seen: known.map(|k| k.first_seen),
             group_waits: false,
             download: None,
         };
@@ -584,14 +457,9 @@ impl Judge<'_> {
         facts
     }
 
-    /// The facts once the download is there. A date remembered from an earlier pass counts only for the very copy
-    /// that pass downloaded.
+    /// The facts once the download is there.
     fn downloaded(&self, m: &PlanMod, to: &LibraryRef, brings_another: bool) -> Facts {
         let mut f = self.facts(m);
-        if m.published.is_none() {
-            let known = self.known.get(&version_key(m.kind, &m.id, &m.version));
-            f.published = known.filter(|k| k.hash.as_deref() == Some(to.hash.as_str())).and_then(|k| k.published);
-        }
         f.from_nexus |= came_from(self.dirs, &self.receipts, to).is_some_and(|s| s.provider == Provider::Nexus);
         f.shared_with_server |= apply::shared_with_server(self.dirs, to);
         f.download = Some(Download { brings_another, author: same(authors(self.dirs, &m.from), authors(self.dirs, to)) });
@@ -633,22 +501,24 @@ impl Judge<'_> {
     }
 }
 
-/// The source is asked about this very mod, by its name, when its update is planned. The pass does that only for the
-/// mods set to Automatic and what goes with them.
-pub(crate) fn by_name(s: &ModUpdateStatus) -> bool {
-    #[cfg(feature = "catalog")]
-    {
-        s.source.as_ref().is_some_and(|x| x.provider == Provider::Catalog)
-    }
-    #[cfg(not(feature = "catalog"))]
-    {
-        let _ = s;
-        false
-    }
+/// The statuses a pass plans, `chosen` being the mods set to Automatic: each of those with a newer version or with one the
+/// Library already has (a pass that was interrupted after its download), and the newer versions that go with one of
+/// them, so the plan sees what belongs together. Planning asks a mod's source about it, so the others are left out, and
+/// so is Nexus Mods, from where nothing installs itself (the mod's row says that without a pass).
+pub(crate) fn asked(dirs: &DataDirs, statuses: &[ModUpdateStatus], chosen: impl Fn(&ModUpdateStatus) -> bool) -> Vec<Wanted> {
+    statuses.iter()
+        .filter(|s| s.source.as_ref().is_none_or(|x| x.provider != Provider::Nexus))
+        .filter(|s| match s.state {
+            UpdateState::Available | UpdateState::NewUpload => chosen(s) || goes_with(dirs, s, statuses.iter().filter(|c| chosen(c))),
+            UpdateState::Current => chosen(s),
+            _ => false,
+        })
+        .map(|s| Wanted { status: s.clone(), confirmed: false })
+        .collect()
 }
 
 /// `s` needs one of `chosen`, or one of them needs it.
-pub(crate) fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
+fn goes_with<'a>(dirs: &DataDirs, s: &ModUpdateStatus, mut chosen: impl Iterator<Item = &'a ModUpdateStatus>) -> bool {
     let needs = |a: &LibraryRef, b: &LibraryRef| a.kind == b.kind && apply::needs(dirs, a).iter().any(|(id, _)| *id == b.id);
     chosen.any(|c| needs(&c.library_ref, &s.library_ref) || needs(&s.library_ref, &c.library_ref))
 }
@@ -657,14 +527,11 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
             report: &mut Report) -> Result<()> {
     let choices = choice::load(dirs).choices;
     let chosen = |s: &ModUpdateStatus| choices.of(s.library_ref.kind, &s.library_ref.id) == Choice::Automatic;
-    // Every newer version, so the plan sees what goes together; and a chosen mod whose newer version the Library
-    // already has (a pass that was interrupted after its download).
-    let asked = |s: &ModUpdateStatus| chosen(s) || !by_name(s) || goes_with(dirs, s, statuses.iter().filter(|c| chosen(c)));
-    let wanted: Vec<Wanted> = statuses.iter()
-        .filter(|s| (matches!(s.state, UpdateState::Available | UpdateState::NewUpload) && asked(s)) || (s.state == UpdateState::Current && chosen(s)))
-        .map(|s| Wanted { status: s.clone(), confirmed: false })
-        .collect();
-    if !choices.automatic || !wanted.iter().any(|w| chosen(&w.status)) {
+    if !choices.automatic {
+        return keep_waiting(dirs, pass.profile, &[]);
+    }
+    let wanted = asked(dirs, statuses, chosen);
+    if !wanted.iter().any(|w| chosen(&w.status)) {
         return keep_waiting(dirs, pass.profile, &[]);
     }
     if (pass.busy)() {
@@ -677,8 +544,6 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
         pass,
         plan: &plan,
         receipts: receipt::load(dirs)?,
-        known: remember(dirs, &plan, pass.now)?,
-        server_time: updates.server_time(),
         choices: choices.clone(),
     };
 
@@ -724,7 +589,6 @@ fn one_pass(updates: &dyn Updates, dirs: &DataDirs, statuses: &[ModUpdateStatus]
             crate::logs::launcher_note("updates", &format!("automatic update of {}: {}", failed.names.join(", "), failed.error.message));
         }
     }
-    judge.known = keep_downloads(dirs, &plan, &fetched)?;
     judge.receipts = receipt::load(dirs)?;
     for ready in &fetched.ready {
         judge.look_again();
@@ -760,24 +624,6 @@ fn keep_waiting(dirs: &DataDirs, profile: &str, waiting: &[Waiting]) -> Result<(
     update_state(dirs, |s| {
         s.waiting.retain(|w| w.profile != profile);
         s.waiting.extend_from_slice(waiting);
-    })
-}
-
-/// Notes what was downloaded with the source's date, under the version as the Library spells it: a later pass finds it
-/// there, where it has no date.
-pub(crate) fn keep_downloads(dirs: &DataDirs, plan: &Plan, fetched: &Fetched) -> Result<BTreeMap<String, Known>> {
-    update_state(dirs, |s| {
-        for ready in &fetched.ready {
-            for r in &ready.mods {
-                // without a date from the source, what an earlier pass noted stays
-                let Some(m) = plan.groups.iter().flat_map(|g| &g.mods).find(|m| m.kind == r.kind && m.id == r.id && m.published.is_some()) else { continue };
-                if let Some(mut k) = s.known.get(&version_key(m.kind, &m.id, &m.version)).cloned() {
-                    k.hash = Some(r.to.hash.clone());
-                    s.known.insert(version_key(m.kind, &m.id, &r.to.version), k);
-                }
-            }
-        }
-        s.known.clone()
     })
 }
 

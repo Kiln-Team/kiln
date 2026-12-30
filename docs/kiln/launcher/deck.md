@@ -134,7 +134,7 @@ The desktop looks' windows, flows and words (`launcher/src/modInstall/`), driven
 - **The updates list** (from Home's health tile): X Update all, where every mod has a switch that A flips; X in that window updates the ones left on. A mod whose update source has moved is listed too: A opens its page. When a row goes, the focus takes the row in its place.
 - **What changed**: the last updates, each with Undo and what the player has to know about it (a setting not carried over, a game it could not be switched on in). The focus starts on Done, and goes there after an Undo.
 - **Messages**: after the player's own update, one with something to know opens as a window; after an automatic one nothing opens, and What changed has it.
-- **Settings**: the two automatic switches, off until turned on. The daily check runs on the Deck too.
+- **Settings**: the two automatic switches, off until turned on. The checks they need (about every hour) run on the Deck too.
 
 Right after a change the player did not make (a dialog opened, a row went, a button became another one) A, X and Y do nothing in these dialogs for about half a second, so a press too many never updates or undoes something else (`src/deck/settle.ts`).
 

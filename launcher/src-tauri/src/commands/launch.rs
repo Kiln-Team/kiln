@@ -432,7 +432,8 @@ pub(crate) async fn start_game(
         // (0.2.0-dev.31.13) no second start while one is pending (Steam asked, no game yet; or another launch_play in
         // here now): held until this start's own steps are done
         let _claim = claim(&id, now_ms())?;
-        // the pass that updates mods by itself never holds up Play
+        // neither the check nor the pass that updates mods by itself holds up Play
+        super::updates::stop_automatic();
         if let Some(u) = crate::program::get().mod_updates {
             u.stop_automatic();
         }

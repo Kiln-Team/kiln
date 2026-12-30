@@ -2,7 +2,6 @@
 //! (`updates::apply::server`) with the site's rules of trust, and the automatic updates of a server from the site.
 
 use super::updates_world::*;
-use super::*;
 use crate::crucible::catalog::install::{Found, Row};
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::crucible::catalog::server::{self, ServerPlan, ServerView};
@@ -432,16 +431,11 @@ fn automatic_server_update() {
     let host = Live::new(to.clone());
     let had = vec!["lamp 1.0.0".to_string(), "oil 1.0.0".to_string()];
 
-    // not a day old yet, and the server's switch is off
-    w.publish(New { age: 23 * HOUR, ..of_server("1.1.0") });
+    // out for a minute, and the server's switch is off
+    w.publish(New { age: 60, ..of_server("1.1.0") });
     assert!(pass(&w, &host).updated.is_empty());
-    choice::set_server(&w.b.dirs, &to.id, true).unwrap();
-    let report = pass(&w, &host);
-    assert!(waits(&report, Rule::TooNew), "{report:?}");
     assert_eq!(on(&folder), had);
-    // two hours later it is, and goes
-    w.b.advance(2 * HOUR);
-    w.serve();
+    choice::set_server(&w.b.dirs, &to.id, true).unwrap();
     let report = pass(&w, &host);
     assert_eq!(report.updated.len(), 1, "{report:?}");
     assert_eq!(on(&folder), ["lamp 1.1.0", "oil 1.0.0"]);

@@ -11793,10 +11793,6 @@
       "sharedWithServer": "Server und Spieler brauchen dieselbe Version davon.",
       "dataTooBig": "Ihre Daten sind zu groß für eine Kopie.",
       "noWayBack": "Laut Einstellungen wird keine frühere Version behalten.",
-      "noDate": "Die Quelle nennt kein Erscheinungsdatum.",
-      "futureDate": "Das Erscheinungsdatum liegt in der Zukunft.",
-      "wrongClock": "Die Uhr deines Computers geht offenbar falsch.",
-      "tooNew": "Installiert sich selbst einen Tag nach Erscheinen.",
       "groupWaits": "Wird zusammen mit {other} aktualisiert, und {other} wartet noch."
     },
     "choice": {
@@ -11850,13 +11846,13 @@
     },
     "settings": {
       "automatic": "Mods von selbst aktualisieren",
-      "automaticHint": "Kiln prüft einmal am Tag und aktualisiert die Mods, die du in ihren Details auf Automatisch stellst. Eine neue Version wartet erst einen Tag.",
+      "automaticHint": "Kiln prüft etwa jede Stunde und aktualisiert die Mods, die du in ihren Details auf Automatisch stellst.",
       "shared": "Auch Mods, die ein Server und seine Spieler in derselben Version brauchen",
       "sharedHint": "Lass das aus, außer du weißt, dass dein Server eine andere Version annimmt.",
       "newer": "Ein neuerer Kiln Launcher hat diese Auswahl gespeichert, deshalb sind automatische Updates aus.",
       "unreadable": "Kiln kann die gespeicherte Auswahl nicht lesen, deshalb sind automatische Updates aus. Wenn du etwas änderst, wird sie neu gespeichert.",
       "notSaved": "Die Auswahl wurde nicht gespeichert",
-      "checkMore": "Aus: Kiln sucht, wenn du über deinen Mods auf Nach Updates suchen drückst, und trotzdem einmal am Tag, solange automatische Updates an sind. Die Suche selbst schaut nur nach neueren Versionen."
+      "checkMore": "Aus: Kiln sucht, wenn du über deinen Mods auf Nach Updates suchen drückst, und trotzdem etwa jede Stunde, solange automatische Updates an sind. Die Suche selbst schaut nur nach neueren Versionen."
     },
     "server": {
       "live": "Bereit. Aktiv nach dem nächsten Neustart.",

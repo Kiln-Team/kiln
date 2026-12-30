@@ -755,6 +755,86 @@ fn a_repository_of_several_mods_is_listed_once_and_five_hundred_sources_are_the_
     done(&t);
 }
 
+// ------------------------------------------------------------------------------------------- mods that update by themselves
+
+fn automatic(now: i64) -> CheckOptions {
+    CheckOptions { automatic: true, ..opts(now) }
+}
+
+/// A mod with a repository of its own.
+fn of_repo(name: &str) -> CheckItem {
+    item(name, "1.0.0", github(&format!("example-org/{name}"), "v{version}", None, UpdateChannel::Stable), None)
+}
+
+/// The next answers of these repositories: nothing changed, and what is left of the 60 requests after each.
+fn answers(t: &FakeTransport, names: &[String], left: impl Fn(usize) -> usize, reset: i64) {
+    for (i, name) in names.iter().enumerate() {
+        t.reply(Method::Get, &list_url(&format!("example-org/{name}"), 1), Reply::json(200, "[]").with_header("x-ratelimit-limit", "60")
+            .with_header("x-ratelimit-remaining", &left(i).to_string()).with_header("x-ratelimit-reset", &reset.to_string()));
+    }
+}
+
+fn check_hourly(dirs: &DataDirs, t: &dyn Transport, items: &[CheckItem], mine: &[String], now: i64) {
+    let mine = mine.iter().map(|name| format!("kiln/{name}"));
+    let got = GithubProvider::new(dirs, t, &github::user_agent()).by_themselves(mine).check(items, &automatic(now), &mut NoProgress).unwrap();
+    // the order they are asked in is not the order they are answered in
+    assert_eq!(got.iter().map(|s| &s.library_ref.id).collect::<Vec<_>>(), items.iter().map(|i| &i.target.library_ref.id).collect::<Vec<_>>());
+}
+
+/// The repositories asked since `from`.
+fn asked_since(t: &FakeTransport, from: usize) -> Vec<String> {
+    urls(t)[from..].iter().map(|u| u.split('/').nth(5).unwrap().to_string()).collect()
+}
+
+#[test]
+fn an_hourly_check_asks_again_only_about_the_mods_that_update_by_themselves() {
+    let (_t, dirs) = tmp("hourly");
+    let t = FakeTransport::new();
+    let names = ["mine".to_string(), "other".to_string()];
+    let items = [of_repo("other"), of_repo("mine")];
+    let plenty = |_| 59;
+    answers(&t, &names, plenty, NOW + HOUR);
+    check_hourly(&dirs, &t, &items, &names[..1], NOW);
+    assert_eq!(asked_since(&t, 0), ["mine", "other"]);
+    // within half an hour nobody is asked; an hour later only the one
+    check_hourly(&dirs, &t, &items, &names[..1], NOW + github::MANUAL_TTL_SECS - 1);
+    assert_eq!(t.requests().len(), 2);
+    for hour in 1..=23 {
+        answers(&t, &names[..1], plenty, NOW + (hour + 1) * HOUR);
+        check_hourly(&dirs, &t, &items, &names[..1], NOW + hour * HOUR);
+    }
+    assert_eq!(asked_since(&t, 2), vec!["mine"; 23]);
+    answers(&t, &names, plenty, NOW + 26 * HOUR);
+    check_hourly(&dirs, &t, &items, &names[..1], NOW + 25 * HOUR);
+    assert_eq!(t.requests().len(), 27);
+    done(&t);
+}
+
+#[test]
+fn checks_nobody_started_leave_half_of_githubs_limit_and_take_turns_with_many_mods() {
+    let (_t, dirs) = tmp("half");
+    let t = FakeTransport::new();
+    let names: Vec<String> = (0..45).map(|i| format!("m{i:02}")).collect();
+    let items: Vec<CheckItem> = names.iter().map(|n| of_repo(n)).collect();
+    // GitHub counts down from 60: the 30th answer says that half is used
+    answers(&t, &names[..30], |i| 59 - i, NOW + 1800);
+    check_hourly(&dirs, &t, &items, &names, NOW);
+    assert_eq!(asked_since(&t, 0), names[..30]);
+    // before the limit resets nobody but the player asks
+    check_hourly(&dirs, &t, &items, &names, NOW + 1799);
+    assert_eq!(t.requests().len(), 30);
+    answers(&t, &names[40..41], |_| 29, NOW + 1800);
+    one(&dirs, &t, &items[40], &opts(NOW + 1799));
+    assert_eq!(asked_since(&t, 30), ["m40"]);
+    // the next hour: first those that had no turn, then the ones that waited longest
+    let turn: Vec<String> = names[30..40].iter().chain(&names[41..]).chain(&names[..16]).cloned().collect();
+    answers(&t, &turn, |i| 59 - i, NOW + HOUR + 1800);
+    check_hourly(&dirs, &t, &items, &names, NOW + HOUR);
+    assert_eq!(asked_since(&t, 31).len(), 30);
+    assert_eq!(asked_since(&t, 31)[..14], turn[..14]);
+    done(&t);
+}
+
 // ------------------------------------------------------------------------------------------- no download, no install
 
 /// Every file under a folder, relative, sorted.

@@ -16,11 +16,15 @@
 //! its version only.
 //!
 //! What it remembers is in [`super::cache`]: a source answered recently is not asked again (30 minutes for a check
-//! the player started, a day for the automatic one; `refresh` asks anyway; so does a check after another copy of the
+//! the player started and for a mod that updates by itself, a day for every other mod in a check nobody started;
+//! `refresh` asks anyway; so does a check after another copy of the
 //! mod was installed when the remembered answer offers that copy nothing), the list is asked for conditionally
 //! (ETag, Last-Modified: a 304 confirms the earlier answer), a request limit (403 or 429 with GitHub's limit
 //! headers) stops every further request to GitHub until its reset and is not lifted by `refresh`, and any other
-//! failure waits 5 minutes, doubling up to a day. A failure never replaces an earlier success: that one is shown,
+//! failure waits 5 minutes, doubling up to a day. Without a sign-in GitHub answers a connection 60 times an hour, and an
+//! unchanged list counts too. So where mods update by themselves ([`GithubProvider::by_themselves`]) a check nobody
+//! started stops once half of that is used, by whomever, until GitHub counts anew, and the next one goes on with what
+//! waited longest: with many such mods each is asked about less often. A failure never replaces an earlier success: that one is shown,
 //! marked stale, and never as "up to date".
 //!
 //! Written from GitHub's public REST documentation ("Releases", "Release assets", "Rate limits for the REST API",
@@ -37,7 +41,7 @@ use crate::net::{Client, Policy, Request, Response, Transport};
 use crate::paths::DataDirs;
 use crate::task::Progress;
 use crate::{Error, ErrorCode, Result};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Condvar, Mutex};
 
 /// The API host (the same name `kiln publish` talks to: `publish::github::API_HOST`).
@@ -55,6 +59,9 @@ pub const MAX_PAGE_BYTES: u64 = 1024 * 1024;
 pub const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 /// A check the player started does not ask again about a source answered within this time (as the Nexus catalog).
 pub const MANUAL_TTL_SECS: i64 = 1800;
+
+/// The note beside [`API_HOST`]'s own limit: half of it is used, so only the player's checks ask until it is over.
+const HALF_USED: &str = "api.github.com (automatic)";
 
 /// The hosts an update check may reach at GitHub, none of them with a credential.
 pub fn policy() -> Policy {
@@ -89,6 +96,8 @@ pub struct GithubProvider<'a> {
     /// Lists being read right now, by repository: a second check that wants the same list waits for the first one's
     /// answer instead of asking again.
     in_flight: Mutex<HashMap<String, Arc<Slot>>>,
+    /// The mods that update by themselves (`<kind>/<id>`), where any may.
+    by_themselves: Option<BTreeSet<String>>,
     /// Repositories that have moved (lower case): GitHub's own address of them, `repositories/<number>`.
     moved: Mutex<HashMap<String, String>>,
 }
@@ -126,6 +135,13 @@ fn budget_spent(r: &Response, now: i64) -> Option<i64> {
     Some(r.header("x-ratelimit-reset").and_then(|s| s.trim().parse::<i64>().ok()).unwrap_or(now + 3600).max(now + 60))
 }
 
+/// Half of what GitHub answers a connection in an hour is used up: until when.
+fn half_used(r: &Response, now: i64) -> Option<i64> {
+    let number = |name: &str| r.header(name).and_then(|s| s.trim().parse::<i64>().ok());
+    let left = number("x-ratelimit-remaining")?;
+    (left * 2 <= number("x-ratelimit-limit").unwrap_or(60)).then(|| number("x-ratelimit-reset").unwrap_or(now + 3600).max(now + 60))
+}
+
 /// One check's working state.
 struct Run<'r> {
     opts: &'r CheckOptions,
@@ -141,7 +157,48 @@ struct Run<'r> {
 impl<'a> GithubProvider<'a> {
     /// `transport`: the real one in the launcher and the CLI, the fake in tests. `user_agent`: [`user_agent`].
     pub fn new(dirs: &'a DataDirs, transport: &'a dyn Transport, user_agent: &str) -> GithubProvider<'a> {
-        GithubProvider { dirs, client: Client::new(policy(), transport, user_agent), in_flight: Mutex::default(), moved: Mutex::default() }
+        GithubProvider { dirs, client: Client::new(policy(), transport, user_agent), in_flight: Mutex::default(), by_themselves: None, moved: Mutex::default() }
+    }
+
+    /// `mods` (`<kind>/<id>`) update by themselves: an automatic check asks about them again after
+    /// [`MANUAL_TTL_SECS`], and leaves half of GitHub's limit to the player.
+    pub fn by_themselves(mut self, mods: impl IntoIterator<Item = String>) -> GithubProvider<'a> {
+        self.by_themselves = Some(mods.into_iter().collect());
+        self
+    }
+
+    fn updates_itself(&self, item: &CheckItem) -> bool {
+        let r = &item.target.library_ref;
+        self.by_themselves.as_ref().is_some_and(|l| l.contains(&format!("{}/{}", r.kind.as_str(), r.id)))
+    }
+
+    /// Notes what GitHub says is left of its limit. None: the answer may be read; else when to come back.
+    fn note_limit(&self, r: &Response, run: &mut Run) -> Option<i64> {
+        let now = run.opts.now;
+        let refused = limit_of(r, now);
+        if let Some(until) = refused.or_else(|| budget_spent(r, now)) {
+            run.cache.limit(API_HOST, now, until);
+            run.limits_changed = true;
+        }
+        if let Some(until) = half_used(r, now).filter(|_| self.by_themselves.is_some()) {
+            run.cache.limit(HALF_USED, now, until);
+            run.limits_changed = true;
+        }
+        refused
+    }
+
+    /// The order the sources are asked in. Where mods update by themselves: what waited longest for its turn first, those
+    /// mods before the others.
+    fn order(&self, items: &[CheckItem], cache: &CacheFile, opts: &CheckOptions) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        if opts.automatic && self.by_themselves.is_some() {
+            order.sort_by_key(|&i| {
+                let mine = self.updates_itself(&items[i]);
+                let waited = opts.now - key_of(&items[i]).and_then(|k| cache.entries.get(&k)?.last_success).unwrap_or(0).min(opts.now);
+                (std::cmp::Reverse(waited / if mine { MANUAL_TTL_SECS } else { STALE_AFTER_SECS }), !mine)
+            });
+        }
+        order
     }
 
     fn get(&self, url: String) -> Request {
@@ -191,14 +248,8 @@ impl<'a> GithubProvider<'a> {
             let Some(r) = r.ok().filter(|r| !r.is_redirect()) else {
                 return Ok(Listing::Failed { reason: UnknownReason::Network, until: None });
             };
-            if let Some(until) = limit_of(&r, now) {
-                run.cache.limit(API_HOST, now, until);
-                run.limits_changed = true;
+            if let Some(until) = self.note_limit(&r, run) {
                 return Ok(Listing::Failed { reason: UnknownReason::RateLimited, until: Some(until) });
-            }
-            if let Some(until) = budget_spent(&r, now) {
-                run.cache.limit(API_HOST, now, until);
-                run.limits_changed = true;
             }
             match r.status {
                 200 => {}
@@ -291,7 +342,6 @@ impl<'a> GithubProvider<'a> {
         if asset_id.is_empty() || !asset_id.bytes().all(|b| b.is_ascii_digit()) {
             return Fetched::Refused;
         }
-        let now = run.opts.now;
         let req = Request::get(format!("https://{API_HOST}/{}/releases/assets/{asset_id}", self.address(repository)))
             .header("Accept", "application/octet-stream")
             .header("X-GitHub-Api-Version", API_VERSION)
@@ -299,10 +349,7 @@ impl<'a> GithubProvider<'a> {
             .allow_redirect_to(&ASSET_HOSTS);
         match self.client.send(req) {
             Ok(r) => {
-                if let Some(until) = limit_of(&r, now).or_else(|| budget_spent(&r, now)) {
-                    run.cache.limit(API_HOST, now, until);
-                    run.limits_changed = true;
-                }
+                self.note_limit(&r, run);
                 if r.status == 200 { Fetched::Bytes(r.body) } else { Fetched::Unreadable }
             }
             // refused by the HTTP layer: a redirect to another host or a second one, an answer over 256 KiB, an
@@ -403,7 +450,7 @@ impl<'a> GithubProvider<'a> {
             });
 
         // Whether to ask, and if not, why not (None: because the remembered answer is recent enough).
-        let ttl = if opts.automatic { STALE_AFTER_SECS } else { MANUAL_TTL_SECS };
+        let ttl = if opts.automatic && !self.updates_itself(item) { STALE_AFTER_SECS } else { MANUAL_TTL_SECS };
         let held: Option<Option<UnknownReason>> = if opts.offline {
             Some(Some(UnknownReason::Network))
         } else if !run.asked.contains(&key) && run.asked.len() >= cache::MAX_SOURCES {
@@ -422,6 +469,11 @@ impl<'a> GithubProvider<'a> {
                 Some(entry.reason)
             } else if !opts.refresh && !receipt_changed && !installed_changed && entry.status != Some(Attempt::Failed) && entry.success_within(now, ttl) {
                 Some(None)
+            } else if opts.automatic && self.by_themselves.is_some() && !run.lists.contains_key(&repository.to_ascii_lowercase())
+                && run.cache.limit_left(HALF_USED, now) > 0
+            {
+                // the other half is the player's; this one is asked first when GitHub counts anew
+                Some(Some(UnknownReason::NotChecked))
             } else {
                 None
             }
@@ -491,6 +543,12 @@ impl<'a> GithubProvider<'a> {
     }
 }
 
+/// The key of the item's answer in the cache. None: its source is not GitHub.
+fn key_of(item: &CheckItem) -> Option<String> {
+    let UpdatesSpec::Github { repository, tag_pattern, asset, channel } = &item.spec else { return None };
+    Some(cache::github_key(repository, tag_pattern, asset.as_deref(), &item.target.mod_id, *channel))
+}
+
 fn sha2_of() -> sha2::Sha256 {
     use sha2::Digest;
     sha2::Sha256::new()
@@ -514,16 +572,17 @@ impl UpdateProvider for GithubProvider<'_> {
 
     fn check(&self, items: &[CheckItem], opts: &CheckOptions, progress: &mut dyn Progress) -> Result<Vec<ModUpdateStatus>> {
         let mut run = Run { opts, cache: cache::load(self.dirs), changed: BTreeMap::new(), limits_changed: false, lists: HashMap::new(), asked: Vec::new() };
-        let mut out = Vec::with_capacity(items.len());
+        let mut out: Vec<Option<ModUpdateStatus>> = vec![None; items.len()];
         let mut stopped = None;
-        for (i, item) in items.iter().enumerate() {
+        for (done, i) in self.order(items, &run.cache, opts).into_iter().enumerate() {
+            let item = &items[i];
             if progress.canceled() {
                 stopped = Some(Error::new(ErrorCode::Canceled, "canceled"));
                 break;
             }
-            progress.report(Some(i as f32 / items.len().max(1) as f32), &format!("Checking {}", item.target.name));
+            progress.report(Some(done as f32 / items.len().max(1) as f32), &format!("Checking {}", item.target.name));
             match self.check_one(item, &mut run, progress) {
-                Ok(s) => out.push(s),
+                Ok(s) => out[i] = Some(s),
                 Err(e) => {
                     stopped = Some(e);
                     break;
@@ -536,7 +595,7 @@ impl UpdateProvider for GithubProvider<'_> {
         }
         match stopped {
             Some(e) => Err(e),
-            None => Ok(out),
+            None => Ok(out.into_iter().flatten().collect()),
         }
     }
 }

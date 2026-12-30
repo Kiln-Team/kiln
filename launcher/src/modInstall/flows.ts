@@ -368,8 +368,9 @@ export async function acceptSource(qc: QueryClient, kind: api.Blocked["kind"], i
   } catch (e) { toast.error(e); }
 }
 
-/** After the daily check: the mods set to Automatic that may go in by themselves. Play cancels it. */
-export async function runAutomatic(qc: QueryClient, gameId: GameId) {
+/** After a check nobody started: the mods set to Automatic that may go in by themselves. Play cancels it; false: it did
+ *  not get to its end. */
+export async function runAutomatic(qc: QueryClient, gameId: GameId): Promise<boolean> {
   try {
     const profile = await commands.profileActive(gameId).then((a) => a?.profileId ?? null).catch(() => null);
     // (also without a profile: the servers on this PC that update by themselves)
@@ -389,5 +390,6 @@ export async function runAutomatic(qc: QueryClient, gameId: GameId) {
     for (const s of [...servers, ...recalled]) await refresh(qc, api.serverProfile(s.id));
     if (report.updated.length && profile) await refresh(qc, profile);
     else await qc.invalidateQueries({ queryKey: [ROWS_KEY] }); // why each one waits
-  } catch { /* canceled by Play, or said by the list: the rows show what waits and why */ }
+    return true;
+  } catch { return false; /* canceled by Play, or said by the list: the rows show what waits and why */ }
 }

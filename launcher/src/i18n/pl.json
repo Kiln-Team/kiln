@@ -12389,10 +12389,6 @@
       "sharedWithServer": "Serwer i gracze potrzebują tej samej wersji.",
       "dataTooBig": "Jego dane są za duże, by je skopiować.",
       "noWayBack": "Według ustawień Kiln nie przechowuje wersji, do której można wrócić.",
-      "noDate": "Źródło nie podaje daty wydania.",
-      "futureDate": "Data wydania jest w przyszłości.",
-      "wrongClock": "Zegar komputera chyba wskazuje zły czas.",
-      "tooNew": "Zainstaluje się sam dzień po wydaniu.",
       "groupWaits": "Aktualizuje się razem z {other}, który czeka."
     },
     "choice": {
@@ -12448,13 +12444,13 @@
     },
     "settings": {
       "automatic": "Aktualizuj mody automatycznie",
-      "automaticHint": "Kiln sprawdza raz dziennie i aktualizuje mody, które ustawisz na Automatyczne w ich szczegółach. Nowa wersja najpierw czeka jeden dzień.",
+      "automaticHint": "Kiln sprawdza mniej więcej co godzinę i aktualizuje mody, które ustawisz na Automatyczne w ich szczegółach.",
       "shared": "Także mody, które serwer i gracze muszą mieć w tej samej wersji",
       "sharedHint": "Zostaw wyłączone, chyba że wiesz, że twój serwer przyjmie inną wersję.",
       "newer": "Te wybory zapisał nowszy Kiln Launcher, więc automatyczne aktualizacje są wyłączone.",
       "unreadable": "Kiln nie może odczytać zapisanych wyborów, więc automatyczne aktualizacje są wyłączone. Zmiana któregoś zapisze je od nowa.",
       "notSaved": "Wybór nie został zapisany",
-      "checkMore": "Wyłączone: Kiln sprawdza, gdy naciśniesz Sprawdź aktualizacje nad listą modów, a przy włączonych automatycznych aktualizacjach i tak raz dziennie. Samo sprawdzanie tylko szuka nowszych wersji."
+      "checkMore": "Wyłączone: Kiln sprawdza, gdy naciśniesz Sprawdź aktualizacje nad listą modów, a przy włączonych automatycznych aktualizacjach i tak mniej więcej co godzinę. Samo sprawdzanie tylko szuka nowszych wersji."
     },
     "server": {
       "live": "Gotowe. Zacznie działać po następnym restarcie.",

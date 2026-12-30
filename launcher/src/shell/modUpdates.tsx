@@ -1,7 +1,7 @@
 // Update notices for installed mods, shared by the Catalog page and the main screen's mod list: one result set
 // (api/updates.ts, the updates_check command and its kiln://mod-updates event) in one query. A notice is words and an
 // "open page" link; nothing here downloads, installs or switches a mod. Also the dialog where a player sets, confirms
-// or removes a mod's update source, and the daily check (Settings, off by default).
+// or removes a mod's update source, and the checks nobody starts (daily: Settings, off by default; hourly while automatic updates are on).
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -15,8 +15,9 @@ import type { CheckReport, ModUpdateStatus, UpdatesRequest, UpdatesSpec } from "
 import { Badge, Banner, Button, Field, KeyValue, Modal, Select, Skeleton, TextInput, errorText, fmtAgo, toast, useTasks } from "../ui";
 import { t, useT } from "../i18n";
 import { openCrucibleUpdate } from "./CrucibleUpdate";
-import { afterDailyCheck, foundDetail, siteName, useAutomaticSettings, whereHint } from "../modInstall";
+import { afterCheck, foundDetail, siteName, useAutomaticSettings, whereHint } from "../modInstall";
 import { COOK_AHEAD } from "./cookAhead";
+import { keepRhythm } from "./updateRhythm";
 
 const inFlight = new Map<string, Promise<CheckReport>>();
 
@@ -321,15 +322,21 @@ export function UpdateSourceModal({ target, onClose }: { target: { kind: ModKind
   );
 }
 
-/** Mounted once in the shell: keeps the shared result in step with the backend's event, and runs the daily check
- *  when Settings asks for it (off by default): a while after the start, then about once a day, and only while the
- *  launcher is idle (no task running, the game not running). */
+/** Whether a check nobody started may run: no game, no task, no other such check. */
+let checking = false;
+const idle = (running: boolean) => !running && !checking
+  && !Object.values(useTasks.getState().tasks).some((task) => task.kind !== COOK_AHEAD && (task.state === "queued" || task.state === "running"));
+
+/** Mounted once in the shell: keeps the shared result in step with the backend's event, and runs the checks nobody
+ *  starts, only while the launcher is idle (no task running, the game not running):
+ *  the daily one of every source, when Settings asks for it (off by default) or automatic updates are on: a while after
+ *  the start, then about once a day; and while automatic updates are on the hourly one (./updateRhythm.ts) of the
+ *  sources they install from, the site and GitHub. Nexus Mods and Crucible are asked by the daily one only. */
 export function ModUpdatesWatcher() {
   const qc = useQueryClient();
   const settings = useSettings();
   const { game } = useGame();
   const running = useGameStatus(game?.id).data?.running === true;
-  // updating mods by themselves (../modInstall) needs the daily check too
   // (a server on this PC has a switch of its own)
   const choices = useAutomaticSettings().data?.choices;
   const automatic = choices?.automatic === true || !!choices?.servers?.length;
@@ -347,14 +354,29 @@ export function ModUpdatesWatcher() {
     if (!daily) return;
     const test = (window as unknown as { __kilnDailyMs?: number }).__kilnDailyMs;
     let timer: ReturnType<typeof setTimeout>;
-    const idle = () => !running && !Object.values(useTasks.getState().tasks).some((task) => task.kind !== COOK_AHEAD && (task.state === "queued" || task.state === "running"));
     const tick = () => {
-      if (!idle()) { timer = setTimeout(tick, test ?? up.dailyDelay("busy", 0)); return; }
-      void checkModUpdates(qc, { automatic: true }).then(() => (automatic && gameId ? afterDailyCheck(qc, gameId) : undefined)).catch(() => {});
+      if (!idle(running)) { timer = setTimeout(tick, test ?? up.dailyDelay("busy", 0)); return; }
+      checking = true;
+      void checkModUpdates(qc, { automatic: true }).then(() => (automatic && gameId ? afterCheck(qc, gameId) : undefined))
+        .catch(() => {}).finally(() => { checking = false; });
       timer = setTimeout(tick, up.dailyDelay("next", Math.random()));
     };
     timer = setTimeout(tick, test ?? up.dailyDelay("first", Math.random()));
     return () => clearTimeout(timer);
   }, [daily, automatic, gameId, running, qc]);
+  useEffect(() => {
+    if (!automatic || !gameId || running) return;
+    return keepRhythm({
+      idle: () => idle(false),
+      run: async () => {
+        checking = true;
+        try {
+          await checkModUpdates(qc, { automatic: true, providers: ["catalog", "github"] });
+          return await afterCheck(qc, gameId);
+        } finally { checking = false; }
+      },
+      test: (window as unknown as { __kilnDailyMs?: number }).__kilnDailyMs,
+    });
+  }, [automatic, gameId, running, qc]);
   return null;
 }

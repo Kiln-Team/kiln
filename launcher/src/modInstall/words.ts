@@ -63,8 +63,7 @@ const RULE_KEY: Record<Rule, string> = {
   "pack-copy": "packCopy", "from-nexus": "fromNexus", "game-open": "gameOpen", busy: "busy", "not-checked": "notChecked",
   "same-version": "sameVersion", "not-compatible": "notCompatible", "other-source": "otherSource", "other-owner": "otherOwner",
   "other-author": "otherAuthor", "brings-another": "bringsAnother", "shared-with-server": "sharedWithServer", "data-too-big": "dataTooBig",
-  "no-way-back": "noWayBack", "no-date": "noDate", "future-date": "futureDate", "wrong-clock": "wrongClock", "just-seen": "tooNew",
-  "too-new": "tooNew", "group-waits": "groupWaits", beta: "",
+  "no-way-back": "noWayBack", "group-waits": "groupWaits", beta: "",
 };
 
 /** Why an automatic update waits: its first rule (they come in the order a player should hear them), else why it has no

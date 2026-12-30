@@ -85,7 +85,7 @@ export interface Undone {
 
 export type Rule = "switched-off" | "not-chosen" | "server-bound" | "server-elsewhere" | "pack-brings" | "pack-copy" | "from-nexus" | "game-open"
   | "busy" | "not-checked" | "same-version" | "not-compatible" | "other-source" | "other-owner" | "other-author" | "brings-another"
-  | "shared-with-server" | "data-too-big" | "no-way-back" | "no-date" | "future-date" | "wrong-clock" | "just-seen" | "too-new" | "group-waits" | "beta";
+  | "shared-with-server" | "data-too-big" | "no-way-back" | "group-waits" | "beta";
 export interface Waiting { profile: ProfileId; kind: ModKind; id: string; name: string; version: string | null; rules: Rule[]; blocked: Why | null; with: string | null }
 
 export interface Choices { automatic: boolean; sharedToo: boolean; servers: string[]; mods: Record<string, ChoiceName> }

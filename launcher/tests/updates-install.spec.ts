@@ -306,7 +306,7 @@ test("Undo asks about data that changed, and names the other profiles that share
   expect((await calls(page, "mod_updates_undo"))[0].args.dataFromBefore).toEqual(["kiln/new-items"]);
 });
 
-test("automatic updates are off; turned on, a mod set to Automatic goes in after the daily check and is listed", async ({ page }) => {
+test("automatic updates are off; turned on, a mod set to Automatic goes in after the next check and is listed", async ({ page }) => {
   await page.addInitScript(() => { (window as unknown as { __kilnDailyMs: number }).__kilnDailyMs = 1500; });
   await open(page, { route: "/settings/mods" });
   const main = page.getByRole("switch", { name: "Update mods by themselves" });
@@ -326,6 +326,9 @@ test("automatic updates are off; turned on, a mod set to Automatic goes in after
 
   await expect(toast(page, "New Items")).toHaveCount(0);
   await expect(page.getByTestId("update-news")).toHaveText("1 mod was updated.", { timeout: 15_000 });
+  // the check of its own asks only where updates install themselves from: never Nexus Mods
+  await expect.poll(async () => ((await updatesMock(page, "calls")) as { automatic?: boolean; providers?: string[] }[])
+    .filter((c) => c.automatic && c.providers).map((c) => c.providers), { timeout: 10_000 }).toEqual([["catalog", "github"]]);
   expect(await versionOf(page, "new-items")).toBe("1.1.0");
   // Weather Plus is on Ask me: it kept its version and its button
   expect(await versionOf(page, "weather-plus")).toBe("1.4.2");

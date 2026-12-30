@@ -11793,10 +11793,6 @@
       "sharedWithServer": "Servidor e jogadores precisam da mesma versão.",
       "dataTooBig": "Os dados são grandes demais para copiar.",
       "noWayBack": "As configurações não guardam versão para voltar.",
-      "noDate": "A fonte não informa a data de lançamento.",
-      "futureDate": "A data de lançamento está no futuro.",
-      "wrongClock": "O relógio do seu computador parece errado.",
-      "tooNew": "Instala sozinho um dia depois de sair.",
       "groupWaits": "Atualiza junto com {other}, que está esperando."
     },
     "choice": {
@@ -11850,13 +11846,13 @@
     },
     "settings": {
       "automatic": "Atualizar os mods automaticamente",
-      "automaticHint": "O Kiln verifica uma vez por dia e atualiza os mods que você colocar em Automáticas nos detalhes deles. Uma versão nova espera um dia antes.",
+      "automaticHint": "O Kiln verifica mais ou menos a cada hora e atualiza os mods que você colocar em Automáticas nos detalhes deles.",
       "shared": "Também os mods que o servidor e os jogadores precisam ter na mesma versão",
       "sharedHint": "Deixe desligado, a não ser que você saiba que o seu servidor aceita outra versão.",
       "newer": "Um Kiln Launcher mais novo salvou estas escolhas, então as atualizações automáticas estão desligadas.",
       "unreadable": "O Kiln não consegue ler as escolhas salvas, então as atualizações automáticas estão desligadas. Mudar uma salva tudo de novo.",
       "notSaved": "A escolha não foi salva",
-      "checkMore": "Desativado: o Kiln verifica quando você aperta Procurar atualizações acima dos seus mods, e mesmo assim uma vez por dia enquanto as atualizações automáticas estiverem ligadas. A verificação em si só procura versões mais novas."
+      "checkMore": "Desativado: o Kiln verifica quando você aperta Procurar atualizações acima dos seus mods, e mesmo assim mais ou menos a cada hora enquanto as atualizações automáticas estiverem ligadas. A verificação em si só procura versões mais novas."
     },
     "server": {
       "live": "Pronto. Passa a valer na próxima reinicialização.",

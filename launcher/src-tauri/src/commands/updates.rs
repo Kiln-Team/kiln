@@ -28,11 +28,39 @@ use kiln_manage::updates::{CrucibleProvider, ModUpdateStatus, Provider};
 use kiln_manage::crucible::{mod_updates, Crucible};
 use kiln_manage::Error;
 use serde::Deserialize;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter};
 
 /// Emitted after every check with its `CheckReport`.
 pub const EVENT: &str = "kiln://mod-updates";
+
+/// How often a game was started from here: a check nobody started ends when that changes.
+static STARTS: AtomicU64 = AtomicU64::new(0);
+
+/// Play: a check nobody started asks nobody any more. What it learned so far is kept.
+pub(crate) fn stop_automatic() {
+    STARTS.fetch_add(1, Ordering::Relaxed);
+}
+
+/// The progress of a check: an automatic one is canceled by a start after it began.
+struct UntilPlay {
+    automatic: bool,
+    starts: u64,
+}
+
+impl UntilPlay {
+    fn new(automatic: bool) -> UntilPlay {
+        UntilPlay { automatic, starts: STARTS.load(Ordering::Relaxed) }
+    }
+}
+
+impl Progress for UntilPlay {
+    fn report(&mut self, _: Option<f32>, _: &str) {}
+    fn canceled(&self) -> bool {
+        self.automatic && STARTS.load(Ordering::Relaxed) != self.starts
+    }
+}
 
 /// One check at a time in this launcher.
 static CHECKING: Mutex<()> = Mutex::new(());
@@ -57,7 +85,8 @@ pub struct UpdatesRequest {
     pub offline: bool,
     /// Ask again although a recent answer is remembered (a provider's request limit still holds).
     pub refresh: bool,
-    /// The daily background check: a source answered within the last day is not asked again.
+    /// A check nobody started: a source answered within the last day is not asked again, except GitHub about the mods that
+    /// update by themselves. Play ends it ([`stop_automatic`]).
     pub automatic: bool,
     /// The providers this check asks; the others answer from what is remembered, as in an offline check. None: all.
     /// The Catalog page asks Nexus Mods only, so opening it sends nothing to GitHub.
@@ -169,7 +198,7 @@ pub fn run(dirs: &DataDirs, providers: &[&dyn UpdateProvider], request: &Updates
             (true, _) => *p,
         })
         .collect();
-    coordinator::check(dirs, &providers, &opts, &mut kiln_manage::task::NoProgress)
+    coordinator::check(dirs, &providers, &opts, &mut UntilPlay::new(request.automatic))
 }
 
 /// The transport of an offline check: it cannot send anything.
@@ -236,7 +265,10 @@ fn check_now(request: &UpdatesRequest) -> Result<CheckReport, Error> {
     let dirs = dirs()?;
     let real = net::UreqTransport::with_timeouts(github::REQUEST_TIMEOUT, github::REQUEST_TIMEOUT);
     let transport: &dyn Transport = if request.asks(Provider::Github) { &real } else { &NoNetwork };
-    let github = GithubProvider::new(&dirs, transport, &github::user_agent());
+    let mut github = GithubProvider::new(&dirs, transport, &github::user_agent());
+    if let Some(mods) = crate::program::get().mod_updates.and_then(|u| u.by_themselves(&dirs)) {
+        github = github.by_themselves(mods);
+    }
     // the launcher's own catalog (the player's sign-in, if any); none in a build with Nexus Mods off
     let catalog = super::nexus::the_catalog().ok();
     let nexus = NexusProvider::new(&dirs, catalog.as_deref());
@@ -487,6 +519,15 @@ mod tests {
         // a mod that is not there
         let ghost = request(serde_json::json!({"source": {"action": "confirm", "kind": "kiln", "id": "ghost"}}));
         assert_eq!(run(&dirs, &[&gh], &ghost, NOW).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn play_ends_a_check_nobody_started_and_not_the_players_own() {
+        assert!(!UntilPlay::new(true).canceled());
+        // a game started after the check did
+        let before = STARTS.load(Ordering::Relaxed).wrapping_sub(1);
+        assert!(UntilPlay { automatic: true, starts: before }.canceled());
+        assert!(!UntilPlay { automatic: false, starts: before }.canceled());
     }
 
     /// The launcher half of "no auto install" on the Rust side: a check that finds updates leaves the library and the

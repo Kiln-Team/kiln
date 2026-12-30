@@ -228,7 +228,7 @@ pub fn pass(w: &World) -> auto::Report {
 }
 
 #[test]
-fn a_release_a_day_old_installs_itself() {
+fn a_release_installs_itself_as_soon_as_a_check_finds_it() {
     crate::quick::deadline::run(automatic_site_update);
 }
 
@@ -236,12 +236,12 @@ fn automatic_site_update() {
     let (mut w, _) = lamp("site-auto");
     w.automatic("lamp");
 
-    w.publish(New { age: HOUR, ..new("lamp", "1.1.0", &["lamp"]) });
+    w.publish(New { age: 60, ..new("lamp", "1.1.0", &["lamp"]) });
     let report = pass(&w);
-    assert!(report.updated.is_empty(), "{report:?}");
-    assert_eq!(report.waiting[0].rules, [Rule::TooNew]);
-
-    w.publish(New { age: 25 * HOUR, ..new("lamp", "1.2.0", &["lamp"]) });
+    assert_eq!(report.updated.len(), 1, "{report:?}");
+    assert_eq!(w.mods(), ["lamp 1.1.0"]);
+    // this computer's clock is half a day behind the site's: the version came out tomorrow
+    w.publish(New { age: -12 * HOUR, ..new("lamp", "1.2.0", &["lamp"]) });
     let report = pass(&w);
     assert_eq!(report.updated.len(), 1, "{report:?}");
     assert_eq!(w.mods(), ["lamp 1.2.0"]);

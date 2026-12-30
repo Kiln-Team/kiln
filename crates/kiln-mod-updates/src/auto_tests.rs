@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
 
 const NOW: i64 = 1_800_000_000;
-const DAY: i64 = WAIT_SECS;
+const DAY: i64 = 24 * 60 * 60;
 
 // ------------------------------------------------------------------------------------------------ the rules
 
@@ -34,10 +34,7 @@ fn good() -> Facts {
         shared_too: false,
         data_too_big: false,
         keeps_none: false,
-        published: Some(NOW - 2 * DAY),
         now: NOW,
-        server_time: Some(NOW),
-        first_seen: Some(NOW),
         group_waits: false,
         download: Some(Download { brings_another: false, author: Match::Same }),
     }
@@ -74,19 +71,6 @@ const BREAKS: &[(Rule, Break)] = &[
     (Rule::SharedWithServer, |f| f.shared_with_server = true),
     (Rule::DataTooBig, |f| f.data_too_big = true),
     (Rule::NoWayBack, |f| f.keeps_none = true),
-    (Rule::NoDate, |f| f.published = None),
-    (Rule::FutureDate, |f| f.published = Some(NOW + 1)),
-    (Rule::WrongClock, |f| f.server_time = Some(NOW - CLOCK_SKEW_SECS - 1)),
-    (Rule::WrongClock, |f| f.server_time = Some(NOW + CLOCK_SKEW_SECS + 1)),
-    (Rule::JustSeen, |f| {
-        f.server_time = None;
-        f.first_seen = Some(NOW - DAY + 1);
-    }),
-    (Rule::JustSeen, |f| {
-        f.server_time = None;
-        f.first_seen = None;
-    }),
-    (Rule::TooNew, |f| f.published = Some(NOW - DAY + 1)),
     (Rule::GroupWaits, |f| f.group_waits = true),
 ];
 
@@ -109,29 +93,6 @@ fn each_rule_alone_stops_it() {
         assert!(BREAKS.iter().any(|(r, _)| *r == rule), "{rule:?} has no case");
     }
     assert_eq!(serde_json::to_value(Rule::SharedWithServer).unwrap(), "shared-with-server");
-}
-
-#[test]
-fn a_day_is_a_day_by_the_sources_date() {
-    let at = |published: i64| Facts { published: Some(published), ..good() };
-    assert_eq!(waits_for(&at(NOW - DAY)), []);
-    assert_eq!(waits_for(&at(NOW - DAY + 1)), [Rule::TooNew]);
-    assert_eq!(waits_for(&at(NOW)), [Rule::TooNew]);
-}
-
-/// A PC clock set ahead makes every version look old: the source's clock says otherwise, and without one the day is
-/// counted from when Kiln first saw the version.
-#[test]
-fn a_clock_that_is_ahead_does_not_shorten_the_wait() {
-    let year = 365 * DAY;
-    let just_out = Facts { now: NOW + year, checked_at: Some(NOW + year), published: Some(NOW - 60), ..good() };
-    assert_eq!(waits_for(&just_out), [Rule::WrongClock, Rule::TooNew]);
-    assert_eq!(waits_for(&Facts { server_time: None, first_seen: Some(NOW + year), ..just_out }), [Rule::JustSeen]);
-    // a day of Kiln knowing of it, with no source's clock: allowed
-    assert_eq!(waits_for(&Facts { server_time: None, first_seen: Some(NOW - DAY), ..good() }), []);
-    // a clock that is behind makes the date a future one
-    let behind = Facts { now: NOW - 30 * DAY, checked_at: Some(NOW - 30 * DAY), server_time: None, first_seen: Some(NOW - 32 * DAY), ..good() };
-    assert_eq!(waits_for(&behind), [Rule::FutureDate]);
 }
 
 #[test]
@@ -186,7 +147,7 @@ fn status(r: &LibraryRef, name: &str, repository: &str) -> ModUpdateStatus {
 fn planned(from: &LibraryRef, name: &str) -> Value {
     json!({"kind": "kiln", "id": from.id, "name": name, "from": from, "version": "1.5.0",
         "source": {"provider": "github", "repository": "ember/glow", "releaseId": "1", "tag": "v1.5.0", "assetId": "2", "asset": "a.zip", "size": 10, "sha256": "ab"},
-        "fit": "compatible", "side": null, "sharedWithServer": false, "published": rfc3339(NOW - 2 * DAY), "size": 10, "dataTooBig": false, "pageUrl": null})
+        "fit": "compatible", "side": null, "sharedWithServer": false, "published": rfc3339(NOW - 60), "size": 10, "dataTooBig": false, "pageUrl": null})
 }
 
 fn plan_of(mods: Vec<Value>) -> Plan {
@@ -206,7 +167,6 @@ struct Fake {
     fetched: Fetched,
     /// The game started between the pass's question and the switch.
     queued: bool,
-    server_time: Option<i64>,
     /// The number the switch gives its history entry; 0: the profile had it already.
     history: u64,
     /// What the player does while a group is switched.
@@ -216,7 +176,7 @@ struct Fake {
 
 impl Fake {
     fn new(plan: Plan, ready: Vec<Ready>) -> Fake {
-        Fake { plan: Ok(plan), fetched: Fetched { ready, failed: Vec::new() }, queued: false, server_time: Some(NOW), history: 7,
+        Fake { plan: Ok(plan), fetched: Fetched { ready, failed: Vec::new() }, queued: false, history: 7,
             at_switch: Box::new(|| ()), calls: RefCell::default() }
     }
     fn calls(&self) -> Vec<String> {
@@ -242,9 +202,6 @@ impl Updates for Fake {
         }
         Ok(Outcome::Updated(serde_json::from_value(json!({"profile": ready.profile, "group": ready.group, "mods": ready.mods,
             "notes": [], "activated": [], "notActivated": [], "history": self.history})).unwrap()))
-    }
-    fn server_time(&self) -> Option<i64> {
-        self.server_time
     }
 }
 
@@ -476,22 +433,25 @@ fn a_game_that_starts_in_between_leaves_nothing_in_the_queue() {
 }
 
 #[test]
-fn mods_that_go_together_all_need_the_choice() {
+fn mods_that_go_together_all_need_the_choice_and_the_others_are_not_asked_about() {
     let (t, dirs, old, _new) = glow("group");
-    let lib = import(&t, &dirs, "lantern", "1.4.0", by_ember("ember/glow"));
-    let statuses = [status(&old, "Glow", "ember/glow"), status(&lib, "Lantern", "ember/glow")];
+    let mut needs_glow = by_ember("ember/glow");
+    needs_glow["dependencies"] = json!([{"id": "glow", "range": ">=1.4.0"}]);
+    let lib = import(&t, &dirs, "lantern", "1.4.0", needs_glow);
+    let alone = import(&t, &dirs, "wick", "1.4.0", by_ember("ember/wick"));
+    let statuses = [status(&old, "Glow", "ember/glow"), status(&lib, "Lantern", "ember/glow"), status(&alone, "Wick", "ember/wick")];
     let fake = Fake::new(plan_of(vec![planned(&old, "Glow"), planned(&lib, "Lantern")]), vec![]);
     let r = pass(&fake, &dirs, &statuses);
     assert_eq!(rules_of(&r), [("glow", vec![Rule::GroupWaits])]);
     assert_eq!(r.waiting[0].with.as_deref(), Some("Lantern"));
-    // both are planned, so the plan sees what goes together
+    // both are planned, so the plan sees what goes together; Wick, which nobody set to Automatic, costs no request
     assert_eq!(fake.calls(), ["plan main 2"]);
 }
 
-/// Play pressed after the download: the next pass finds the version in the Library, which has no date of its own.
+/// Play pressed after the download: the next pass finds the version in the Library.
 #[test]
-fn an_interrupted_pass_finishes_later_with_the_date_it_saw() {
-    let (t, dirs, old, new) = glow("interrupted");
+fn an_interrupted_pass_finishes_later() {
+    let (_t, dirs, old, new) = glow("interrupted");
     let statuses = [status(&old, "Glow", "ember/glow")];
     let fake = Fake::new(plan_of(vec![planned(&old, "Glow")]), vec![ready(&[(Some(&old), &new)])]);
     let asked = Cell::new(0);
@@ -503,34 +463,13 @@ fn an_interrupted_pass_finishes_later_with_the_date_it_saw() {
     assert_eq!(rules_of(&r), [("glow", vec![Rule::Busy])]);
     assert_eq!(fake.calls(), ["plan main 1", "fetch kiln/glow"]);
 
+    // (what is in the Library has no date, and none is needed)
     let mut current = statuses[0].clone().with_state(UpdateState::Current);
     current.library_ref = new.clone();
     let mut from_library = planned(&old, "Glow");
     from_library["published"] = Value::Null;
-    let again = Fake::new(plan_of(vec![from_library.clone()]), vec![ready(&[(Some(&old), &new)])]);
+    let again = Fake::new(plan_of(vec![from_library]), vec![ready(&[(Some(&old), &new)])]);
     assert_eq!(pass(&again, &dirs, std::slice::from_ref(&current)).updated.len(), 1);
-
-    // another copy under that version is not the one that pass downloaded
-    let other = import(&t, &dirs, "glow", "1.5.0", json!({"authors": ["Ember"], "description": "other bytes"}));
-    assert_ne!(other.hash, new.hash);
-    let swapped = Fake::new(plan_of(vec![from_library]), vec![ready(&[(Some(&old), &other)])]);
-    let r = pass(&swapped, &dirs, &[current]);
-    assert_eq!(rules_of(&r), [("glow", vec![Rule::NoDate])]);
-    assert_eq!(swapped.calls(), ["plan main 1", "fetch kiln/glow"]);
-}
-
-#[test]
-fn a_clock_ahead_of_the_sources_waits() {
-    let (_t, dirs, old, _new) = glow("clock");
-    let mut fake = Fake::new(plan_of(vec![planned(&old, "Glow")]), vec![]);
-    fake.server_time = Some(NOW - 10 * DAY);
-    let r = pass(&fake, &dirs, &[status(&old, "Glow", "ember/glow")]);
-    assert_eq!(rules_of(&r), [("glow", vec![Rule::FutureDate, Rule::WrongClock])]);
-    // no source's clock and never seen before
-    fake.server_time = None;
-    std::fs::remove_file(state_path(&dirs)).unwrap();
-    let r = pass(&fake, &dirs, &[status(&old, "Glow", "ember/glow")]);
-    assert_eq!(rules_of(&r), [("glow", vec![Rule::JustSeen])]);
 }
 
 #[test]
@@ -577,31 +516,17 @@ fn the_memory_of_a_newer_kiln_is_left_alone() {
     assert_eq!(read_state(&dirs).unwrap().format, FORMAT);
 }
 
+/// Written by a Kiln that waited a day: its reasons that are gone are left out, and the rest is read as it was.
 #[test]
-fn the_sources_clock_is_read_from_the_date_header() {
-    assert_eq!(parse_http_date("Sun, 06 Nov 1994 08:49:37 GMT"), Some(784_111_777));
-    for odd in ["", "Sunday, 06-Nov-94 08:49:37 GMT", "Sun, 06 Nov 1994 08:49:37 CET", "Sun, 06 Foo 1994 08:49:37 GMT", "soon"] {
-        assert_eq!(parse_http_date(odd), None, "{odd:?}");
-    }
-    struct Says(&'static str);
-    impl Transport for Says {
-        fn exchange(&self, _: WireRequest) -> Result<net::Response> {
-            Ok(net::Response { status: 200, headers: vec![("Date".into(), self.0.into())], body: b"x".to_vec() })
-        }
-        fn download(&self, req: WireRequest, sink: &mut dyn std::io::Write) -> Result<net::Response> {
-            sink.write_all(b"streamed").unwrap();
-            self.exchange(req)
-        }
-    }
-    let request = || WireRequest { method: net::Method::Get, url: net::policy::parse_url("https://api.github.com/x").unwrap(), headers: Vec::new(),
-        body: net::Body::Empty, max_response: 100 };
-    let says = Says("Sun, 06 Nov 1994 08:49:37 GMT");
-    let clock = ServerClock { inner: &says, seen: Mutex::new(None) };
-    assert_eq!(clock.time(), None);
-    clock.exchange(request()).unwrap();
-    assert_eq!(clock.time(), Some(784_111_777));
-    let clock = ServerClock { inner: &says, seen: Mutex::new(None) };
-    let mut got = Vec::new();
-    clock.download(request(), &mut got).unwrap();
-    assert_eq!((got.as_slice(), clock.time()), (&b"streamed"[..], Some(784_111_777)));
+fn the_memory_of_a_kiln_that_waited_a_day_is_read() {
+    let (_t, dirs) = tmp("waited");
+    std::fs::create_dir_all(super::super::root_of(&dirs)).unwrap();
+    let waits = |id: &str, rules: Value| json!({"profile": "main", "kind": "kiln", "id": id, "name": id, "version": "1.5.0", "rules": rules, "blocked": null, "with": null});
+    let old = json!({"format": 1, "untold": [7], "known": {"kiln/glow@1.5.0": {"firstSeen": NOW, "published": NOW}},
+        "waiting": [waits("glow", json!(["too-new"])), waits("wick", json!(["just-seen", "shared-with-server"]))]});
+    std::fs::write(state_path(&dirs), old.to_string()).unwrap();
+    assert_eq!(read_state(&dirs).unwrap().untold, [7]);
+    // the one that only waited for the day has no reason left to show
+    let kept: Vec<_> = waiting(&dirs, "main").into_iter().map(|w| (w.id, w.rules)).collect();
+    assert_eq!(kept, [("wick".to_string(), vec![Rule::SharedWithServer])]);
 }

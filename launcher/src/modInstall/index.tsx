@@ -22,7 +22,7 @@ export { AddMenu, deckRoutes, moreDeckTabs, morePages, nexusName, pageRoutes, us
 export { ModName, RowHome } from "./site/browse/Mine";
 export { AutoUpdateRows, useAutomaticSettings } from "./Settings";
 export { rentedCheck, rentedTaken, rentedWrote, ServerRowUpdate, ServerUpdates, useRentedHandOver, useServerModInstall } from "./Server";
-/** The Deck's daily check: that UI had none before mods could be updated in it. */
+/** The Deck's checks nobody starts: that UI had none before mods could be updated in it. */
 export { ModUpdatesWatcher as DeckUpdatesWatcher } from "../shell/modUpdates";
 export { useModInstall, type ModInstall, type RowMod } from "./useModInstall";
 
@@ -33,8 +33,8 @@ export const beforePlay = (gameId: GameId, qc?: QueryClient) => applyWaitingBefo
  *  too. */
 export const statsHint = (site: boolean) => (site ? siteT("settings.statsHint") : t("crucible.settings.statsHint"));
 
-/** After the daily check (shell/modUpdates.tsx). */
-export const afterDailyCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
+/** After a check nobody started (shell/modUpdates.tsx). False: it did not get to its end. */
+export const afterCheck = (qc: QueryClient, gameId: GameId) => runAutomatic(qc, gameId);
 
 /** The name of a mod's source when it is the site's (shell/modUpdates.tsx: the source dialog). */
 export const siteName = (source: { provider: string }) => (source.provider === "catalog" ? "kiln.nexus" : null);

@@ -11791,10 +11791,6 @@
       "sharedWithServer": "Il server e i giocatori hanno bisogno della stessa versione.",
       "dataTooBig": "I suoi dati sono troppo grandi da copiare.",
       "noWayBack": "Le impostazioni non conservano versioni a cui tornare.",
-      "noDate": "La sua fonte non indica una data di uscita.",
-      "futureDate": "La sua data di uscita è nel futuro.",
-      "wrongClock": "L’orologio del computer sembra sbagliato.",
-      "tooNew": "Si installa da sola un giorno dopo l’uscita.",
       "groupWaits": "Si aggiorna insieme a {other}, che sta aspettando."
     },
     "choice": {
@@ -11848,13 +11844,13 @@
     },
     "settings": {
       "automatic": "Aggiorna le mod automaticamente",
-      "automaticHint": "Kiln controlla una volta al giorno e aggiorna le mod che imposti su Automatici nei loro dettagli. Una nuova versione aspetta prima un giorno.",
+      "automaticHint": "Kiln controlla circa ogni ora e aggiorna le mod che imposti su Automatici nei loro dettagli.",
       "shared": "Anche le mod che il server e i suoi giocatori devono avere nella stessa versione",
       "sharedHint": "Lascialo disattivato, a meno che tu non sappia che il tuo server accetta un’altra versione.",
       "newer": "Un Kiln Launcher più recente ha salvato queste scelte, quindi gli aggiornamenti automatici sono disattivati.",
       "unreadable": "Kiln non riesce a leggere le scelte salvate, quindi gli aggiornamenti automatici sono disattivati. Cambiandone una vengono salvate di nuovo.",
       "notSaved": "La scelta non è stata salvata",
-      "checkMore": "Spento: Kiln controlla quando premi Cerca aggiornamenti sopra le tue mod, e comunque una volta al giorno finché gli aggiornamenti automatici sono attivi. Il controllo in sé cerca soltanto versioni più nuove."
+      "checkMore": "Spento: Kiln controlla quando premi Cerca aggiornamenti sopra le tue mod, e comunque circa ogni ora finché gli aggiornamenti automatici sono attivi. Il controllo in sé cerca soltanto versioni più nuove."
     },
     "server": {
       "live": "Pronto. Attivo al prossimo riavvio.",

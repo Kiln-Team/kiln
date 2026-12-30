@@ -154,7 +154,7 @@ pub struct CacheFile {
     pub format: u32,
     #[serde(default)]
     pub entries: BTreeMap<String, CacheEntry>,
-    /// Request limits in force, by provider host.
+    /// Request limits in force, by provider host (and GitHub's half, [`super::github`]).
     #[serde(default)]
     pub limits: BTreeMap<String, Limit>,
 }

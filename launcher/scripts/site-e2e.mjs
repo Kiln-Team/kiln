@@ -199,19 +199,11 @@ async function freshSite(name) {
   await start();
 }
 
-// A service that was up some hours ago: its own clock is behind, not the one its storage requests are signed with (the
-// storage refuses a request dated that far back).
-const clockBehind = path.join(dir, 'clock-behind.mjs');
-writeFileSync(clockBehind, `const behind = Number(process.env.E2E_BEHIND_MS);
-const real = Date.now.bind(Date);
-Date.now = () => (/[\\/]s3\\.mjs:/.test(new Error().stack ?? '') ? real() : real() - behind);
-`);
-
 // The stand-ins rest while the service restarts: its close waits for every connection, and theirs would never idle.
 let resting = false;
 let round = null;
-/** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed', `behind` hours. */
-async function start({ settings = {}, gate = 'open', behind = 0 } = {}) {
+/** (Re)starts the service: `settings` over the usual ones, `gate` 'open' or 'closed'. */
+async function start({ settings = {}, gate = 'open' } = {}) {
   resting = true;
   await round;
   if (service && service.exitCode === null) {
@@ -226,8 +218,7 @@ async function start({ settings = {}, gate = 'open', behind = 0 } = {}) {
   const env = { ...BASE, ...here.settings, PORT: String(servicePort), CRUCIBLE_SITES: JSON.stringify([site]), ...settings };
   const envFile = path.join(dir, 'crucible.env');
   writeFileSync(envFile, Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n'), { mode: 0o600 });
-  const nodeArgs = [...(behind ? ['--import', pathToFileURL(clockBehind).href] : []), path.join(svc, 'src/main.mjs')];
-  service = spawn(process.execPath, nodeArgs, { env: { PATH: process.env.PATH, CRUCIBLE_ENV_FILE: envFile, ...(behind && { E2E_BEHIND_MS: String(behind * 3600e3) }) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  service = spawn(process.execPath, [path.join(svc, 'src/main.mjs')], { env: { PATH: process.env.PATH, CRUCIBLE_ENV_FILE: envFile }, stdio: ['ignore', 'pipe', 'pipe'] });
   const keep = (d) => { serviceLog.push(...String(d).split('\n').filter(Boolean)); serviceLog = serviceLog.slice(-60); };
   service.stdout.on('data', keep);
   service.stderr.on('data', keep);
@@ -470,15 +461,6 @@ async function publish(spec) {
 // ---- what the tests ask for -------------------------------------------------------------------------------------------
 const actions = {
   publish,
-  // a version the site published `hours` ago: the service's clock is behind while the author publishes it; then the
-  // list is signed anew at the present (the project's word about modpacks changes and changes back)
-  publishedAgo: async ({ hours, ...spec }) => {
-    await start({ behind: hours });
-    const out = await publish(spec);
-    await start();
-    for (const packs of ['none', 'reference']) await actions.bundling({ slug: spec.slug, packs });
-    return out;
-  },
   withdraw: async ({ slug, version }) => {
     ok(await api('POST', `/mod-versions/${version}/withdraw`, { token: projects.get(slug).token, body: {} }), 'withdraw');
     // a withdrawn version moves to the list's `revoked`

@@ -55,11 +55,6 @@ struct Published {
 fn publish_spec(spec: Value) -> Published {
     published(ctl("publish", spec))
 }
-/// A version that has been out for `hours`, by the site's own dates.
-fn publish_ago(hours: u32, mut spec: Value) -> Published {
-    spec["hours"] = hours.into();
-    published(ctl("publishedAgo", spec))
-}
 fn published(v: Value) -> Published {
     let text = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     Published { mv: text("version"), sha: text("sha256"), file: PathBuf::from(text("file")) }
@@ -377,11 +372,10 @@ fn s02_update_keeps_settings_and_undo_is_remembered() {
 
 #[test]
 #[ignore = "needs the local site: launcher/scripts/site-e2e.mjs"]
-fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
+fn s03_automatic_takes_what_just_came_out_and_skips_a_newer_kiln_and_a_new_owner() {
     let h = home();
     let newer = |version: &str, api: &str| json!({ "slug": "oil-lamps", "version": version, "api": api, "mods": [{ "id": "oil-lamps" }] });
-    // (the site's newest is the one published last, so what counts as a day old here came after a two-day-old one)
-    publish_ago(50, newer("1.0.0", "0.2"));
+    publish_spec(newer("1.0.0", "0.2"));
     publish("lantern", "1.0.0");
     h.install("oil-lamps");
     h.install("lantern");
@@ -392,22 +386,20 @@ fn s03_automatic_waits_a_day_skips_a_newer_kiln_and_a_new_owner() {
         wait(mod_updates::mod_updates_set(json!({ "what": "mod", "kind": "kiln", "id": id, "choice": "automatic" }))).unwrap();
     }
 
-    // one has been out for a day, one came out just now
-    publish_ago(25, newer("1.1.0", "0.2"));
+    publish_spec(newer("1.1.0", "0.2"));
     publish("lantern", "1.1.0");
     later(11 * MINUTE);
     let report = h.by_itself(now());
-    let had = ["lantern 1.0.0", "oil-lamps 1.1.0"];
-    assert_eq!(h.mods(), had, "what has been out for a day, and nothing younger: {report}");
-    assert!(offers(&h.rows(), "lantern", "1.1.0"), "the younger one is there, for the button: {}", h.rows());
-    publish_ago(25, newer("2.0.0", "99.0"));
+    let had = ["lantern 1.1.0", "oil-lamps 1.1.0"];
+    assert_eq!(h.mods(), had, "both came out just now: {report}");
+    publish_spec(newer("2.0.0", "99.0"));
     later(11 * MINUTE);
     let report = h.by_itself(now());
     assert_eq!(h.mods(), had, "it needs a newer Kiln: {report}");
     let blocked = h.rows()["blocked"].clone();
     assert!(blocked.as_array().is_some_and(|b| b.iter().any(|b| b["id"] == "oil-lamps" && b["version"] == "2.0.0" && b["why"] == "needs-newer-kiln")), "the row says why: {blocked}");
     ctl("transfer", json!({ "slug": "oil-lamps" }));
-    publish_ago(25, newer("1.2.0", "0.2"));
+    publish_spec(newer("1.2.0", "0.2"));
     later(11 * MINUTE);
     let report = h.by_itself(now());
     assert_eq!(h.mods(), had, "the project changed hands: {report}");

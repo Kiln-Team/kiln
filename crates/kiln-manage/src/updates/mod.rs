@@ -45,7 +45,7 @@ use std::path::PathBuf;
 pub const POLICY_VERSION: u32 = 3;
 
 /// An answer older than this is stale: shown, marked, and never as "up to date". Also how often an automatic check
-/// asks a provider about one source.
+/// asks a provider about one source, unless its mod updates by itself ([`github`]).
 pub const STALE_AFTER_SECS: i64 = 24 * 60 * 60;
 
 /// `<data>/updates`

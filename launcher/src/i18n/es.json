@@ -11793,10 +11793,6 @@
       "sharedWithServer": "El servidor y los jugadores necesitan la misma versión.",
       "dataTooBig": "Sus datos son demasiado grandes para copiarlos.",
       "noWayBack": "La configuración no guarda versiones anteriores a las que volver.",
-      "noDate": "Su origen no da fecha de publicación.",
-      "futureDate": "Su fecha de publicación está en el futuro.",
-      "wrongClock": "El reloj de tu PC parece estar mal.",
-      "tooNew": "Se instala solo un día después de salir.",
       "groupWaits": "Se actualiza junto con {other}, que está esperando."
     },
     "choice": {
@@ -11850,13 +11846,13 @@
     },
     "settings": {
       "automatic": "Actualizar los mods automáticamente",
-      "automaticHint": "Kiln comprueba una vez al día y actualiza los mods que pongas en Automáticas en sus detalles. Una versión nueva espera antes un día.",
+      "automaticHint": "Kiln comprueba más o menos cada hora y actualiza los mods que pongas en Automáticas en sus detalles.",
       "shared": "También los mods que el servidor y sus jugadores necesitan en la misma versión",
       "sharedHint": "Déjalo desactivado salvo que sepas que tu servidor acepta otra versión.",
       "newer": "Un Kiln Launcher más nuevo guardó estas opciones, así que las actualizaciones automáticas están desactivadas.",
       "unreadable": "Kiln no puede leer las opciones guardadas, así que las actualizaciones automáticas están desactivadas. Al cambiar una se guardan de nuevo.",
       "notSaved": "La opción no se guardó",
-      "checkMore": "Desactivado: Kiln comprueba cuando pulsas Buscar actualizaciones encima de tus mods, y aun así una vez al día mientras estén activadas las actualizaciones automáticas. La comprobación en sí solo busca versiones más nuevas."
+      "checkMore": "Desactivado: Kiln comprueba cuando pulsas Buscar actualizaciones encima de tus mods, y aun así más o menos cada hora mientras estén activadas las actualizaciones automáticas. La comprobación en sí solo busca versiones más nuevas."
     },
     "server": {
       "live": "Listo. Se activa en el próximo reinicio.",

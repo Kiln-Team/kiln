@@ -29,11 +29,8 @@ use std::sync::Mutex;
 
 // ------------------------------------------------------------------------------------------------ a fake GitHub
 
-/// Its answers carry the time, as GitHub's do.
 #[derive(Default)]
 struct Hub {
-    /// Its answers carry no time.
-    dateless: std::sync::atomic::AtomicBool,
     json: Mutex<HashMap<String, Value>>,
     files: Mutex<HashMap<String, Vec<u8>>>,
 }
@@ -52,13 +49,10 @@ fn dated(status: u16, body: Vec<u8>) -> Response {
 
 impl Transport for Hub {
     fn exchange(&self, req: WireRequest) -> Result<Response> {
-        let mut answer = match self.json.lock().unwrap().get(&req.url.wire()) {
+        let answer = match self.json.lock().unwrap().get(&req.url.wire()) {
             Some(v) => dated(200, serde_json::to_vec(v).unwrap()),
             None => dated(404, Vec::new()),
         };
-        if self.dateless.load(std::sync::atomic::Ordering::Relaxed) {
-            answer.headers.retain(|(name, _)| name != "Date");
-        }
         Ok(answer)
     }
 
@@ -1547,11 +1541,6 @@ const SPOILS: &[(&str, Rule, Spoil)] = &[
     }),
     // (the version of now, uploaded again with other contents)
     ("same-version", Rule::SameVersion, |_, s, _| s[0].state = UpdateState::NewUpload),
-    ("no-date", Rule::NoDate, |w, _, _| w.published(Value::Null)),
-    ("today", Rule::TooNew, |w, _, now| w.published(json!(kiln_manage::util::rfc3339(*now - 3600)))),
-    ("tomorrow", Rule::FutureDate, |w, _, now| w.published(json!(kiln_manage::util::rfc3339(*now + 86400)))),
-    ("clock", Rule::WrongClock, |_, _, now| *now += 2 * 3600),
-    ("just-seen", Rule::JustSeen, |w, _, _| w.hub.dateless.store(true, std::sync::atomic::Ordering::Relaxed)),
 ];
 
 impl World {
@@ -1563,11 +1552,6 @@ impl World {
                 None => change(v),
             }
         }
-    }
-
-    /// The date GitHub gives for them.
-    fn published(&self, at: Value) {
-        self.releases(|r| if r.get("published_at").is_some() { r["published_at"] = at.clone() });
     }
 }
 
@@ -1588,6 +1572,41 @@ fn each_rule_alone_keeps_a_server_as_it_is() {
         let says = |x: &Waiting| x.rules.contains(rule) || (*rule == Rule::NotChecked && x.blocked == Some(Why::NotChecked));
         assert!(report.waiting.iter().any(|x| x.id == "lamp" && says(x)), "{tag}: {report:?}");
     }
+}
+
+/// How long a version has been out is no rule, so a date that is missing, or odd because this computer's clock is wrong,
+/// keeps nothing back.
+#[test]
+fn auto_takes_a_version_whatever_its_date_says() {
+    let now = kiln_manage::util::now_unix();
+    let at = |secs: i64| json!(kiln_manage::util::rfc3339(now + secs));
+    for (tag, published) in [("minute", at(-60)), ("none", Value::Null), ("clock-behind", at(86400)), ("clock-ahead", at(-400 * 86400))] {
+        let w = world(&format!("date-{tag}"));
+        w.lamp();
+        w.switch_on();
+        choice::set_mod(&w.dirs, ModKind::Kiln, "lamp", Choice::Automatic).unwrap();
+        w.releases(|r| if r.get("published_at").is_some() { r["published_at"] = published.clone() });
+        let report = w.pass(&|| false);
+        assert_eq!((report.updated.len(), w.versions()), (1, vec!["lamp 1.1.0".to_string()]), "{tag}: {report:?}");
+    }
+}
+
+/// The server's list was written by a Kiln that waited a day: it is read, and nothing of it is lost.
+#[test]
+fn a_list_with_a_reason_that_is_gone_keeps_the_servers_updates() {
+    let w = world("auto-old-list");
+    w.lamp();
+    w.switch_on();
+    assert_eq!(w.automatic(&["lamp"]).updated.len(), 1);
+    let folder = w.dirs.root.join("updates/servers");
+    let path = folder.join("t.json");
+    let mut list = read_json(&path).unwrap();
+    let waits = |id: &str, rules: Value| json!({"profile": "@server.t", "kind": "kiln", "id": id, "name": id, "version": "1.2.0", "rules": rules, "blocked": null, "with": null});
+    list["waiting"] = json!([waits("lamp", json!(["too-new"])), waits("wick", json!(["just-seen", "no-way-back"]))]);
+    std::fs::write(&path, list.to_string()).unwrap();
+    assert_eq!(w.entries().len(), 1);
+    let waits = server::waiting_automatic(&w.dirs, &w.server.instance).unwrap();
+    assert_eq!(waits.iter().map(|x| (x.id.as_str(), x.rules.as_slice())).collect::<Vec<_>>(), [("wick", &[Rule::NoWayBack][..])]);
 }
 
 #[test]
