@@ -694,19 +694,22 @@ public sealed class ModDependentsTests : ModsFixture
             AppDomain.CurrentDomain.GetData(ExtensionBaseMod.LoadKey) as string[]);
     }
 
-    [Fact]
-    public void A_refused_pack_does_not_enter_the_native_file_index()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_refused_pack_does_not_enter_the_native_file_index(bool archive)
     {
         InstallBase(typeof(ExtensionBaseMod));
         var host = new FakeHost();
         using var mods = NewManager(host);
         RunBootPhase(host, mods);
         mods.LoadAll();
-        var path = WriteDataPackage("pack.kiln", PackManifest("pack", "Pack", "1.0.0"));
+        var manifest = PackManifest("pack", "Pack", "1.0.0");
+        var path = archive ? WriteDataPackage("pack.kiln", manifest) : WriteDataFolder("pack", manifest);
         Assert.False(mods.TryLoad(path, out var error));
         Assert.StartsWith("RestartRequiredBoot:", error);
         var file = ModFilesIndex.PathFor(Path.Combine(Root, "state"), Environment.ProcessId);
-        if (!File.Exists(file)) return;
+        Assert.True(File.Exists(file), host.Dump());
         using var index = JsonDocument.Parse(File.ReadAllText(file));
         Assert.DoesNotContain(index.RootElement.GetProperty("mods").EnumerateArray(), m => m.GetProperty("id").GetString() == "pack");
     }

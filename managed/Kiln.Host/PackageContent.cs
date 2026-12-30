@@ -222,7 +222,8 @@ internal sealed partial class ModManager
         }
         if (_packages.Sources.Count == 0 && !File.Exists(file) && !Discover().Any(p => ModPackage.IsPackage(p) && !Directory.Exists(p))
             && !candidates.Any(c => c.Manifest?.Libraries is not null || c.Error?.Contains("libraries:", StringComparison.Ordinal) == true)
-            && !candidates.GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())) return;
+            && !candidates.GroupBy(c => c.Id, StringComparer.Ordinal).Any(g => g.Skip(1).Any())
+            && !resolved.Order.Any(c => Find(c.Id) is null && BootPackRefusal(c.Id, c) is not null)) return;
         var rows = new List<NativeContentRow>();
         HashSet<string>? managed = null;
         bool RequiresPublication(ModCandidate c)
