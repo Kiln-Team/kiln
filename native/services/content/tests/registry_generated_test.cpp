@@ -126,7 +126,7 @@ int main() {
         // loot.slotsCap: the container's slot count); creatures 0.1.3 (the same read-only loot.slotsCap), 0.1.4 (visibilityRange)
         CHECK(r.version == (n == "items" ? "0.1.11" : n == "balance" ? "0.1.5" : n == "creatures" ? "0.1.4" : n == "buffs" || n == "skills" || n == "storage" ? "0.1.2"
                             : n == "knowledge" ? "0.1.1" : n == "abilities" ? "0.1.4" : n == "impacts" || n == "difficulty" || n == "perks" ? "0.1.1"
-                            : n == "difficultyUi" ? "0.2.0" : "0.1.0") &&
+                            : n == "difficultyUi" ? "0.2.1" : "0.1.0") &&
               r.raw == (n != "knowledge" && n != "skills" && n != "stations" && n != "buffs" && n != "abilities" && n != "limits" && n != "storage" && n != "materials" &&
                         n != "terrainMaterials" && n != "lore"));  // lore: no fields, texts alone
     }
