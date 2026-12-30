@@ -249,7 +249,10 @@ struct ForeignProbe {
     bool ws_foreign = false;
     bool ui_foreign = false;
     bool map_foreign = false;
-    const char* first_diff = nullptr;
+    bool stock(bool client) const {
+        return ws_resolved && map_resolved && !ws_foreign && !map_foreign &&
+               (!client || (ui_resolved && !ui_foreign));
+    }
 };
 
 ForeignProbe probe_live_code(Code& code, bool is_client);

@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <cstring>
 #include <map>
-#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -104,13 +103,13 @@ private:
     const KilnHooksInternalApi* own_;
 };
 
-// Runtime state (g_mu protects non-atomic fields; never held across cross-DLL calls).
-std::mutex g_mu;
+// Service boot runs once. All configuration is immutable before the bridge is published.
+std::atomic_flag g_boot_started{};
+std::atomic_flag g_subscribed{};
+thread_local bool subscribing = false;
 const KilnApi* g_rt_api = nullptr;
 KilnOwner g_rt_owner = 0;
-bool g_booted = false;
 bool g_is_client = false;
-bool g_ready_subscribed = false;
 
 bool g_map_qualified = false;
 bool g_ws_qualified = false;
@@ -121,14 +120,12 @@ uintptr_t g_uru_done_rva = 0;
 uintptr_t g_hand_rst_rva = 0;
 uintptr_t g_hand_lea_rva = 0;
 
-bool g_installed = false;
+// Readers only see the final process-wide layout after every limit commit succeeds.
+std::atomic<bool> g_installed{false};
 TransactionState g_tx_state{};
-ListLayout g_installed_layout{};
-uint32_t g_installed_map_req = kStockMapRequest;
 kiln::MidHook2 g_uru_done_hook;
 
 std::atomic<bool> g_constructed{false};
-std::atomic<uint32_t> g_admitted_ui_max{kStockUiMax};
 std::atomic<uint8_t*> g_hand_list_buf{nullptr};
 // Snapshot of layout for lock-free mid-hook callback on UI thread (written once BEFORE hook is armed).
 ListLayout g_hook_layout{};
@@ -227,50 +224,37 @@ bool read_archive_census(std::vector<RecipeEntry>* recipes, std::vector<Workshop
         return false;
     }
     // RecipeFinishLoading receives one resource. Never sum unrelated registries.
-    std::vector<KilnAssetKey> rr_keys(rr_count);
+    KilnAssetKey key{};
     size_t got = 0;
-    if (A->resource_list(rr_type, rr_keys.data(), rr_keys.size(), &got) != KILN_OK || got != 1) {
+    if (A->resource_list(rr_type, &key, 1, &got) != KILN_OK || got != 1) return false;
+    const void* ptr = nullptr;
+    size_t len = 0;
+    if (A->resource_data(&key, &ptr, &len) != KILN_OK || !ptr || len < static_cast<size_t>(rr_recipes) + 8)
         return false;
-    }
-    rr_keys.resize(got);
-
-    uint64_t total_archive_recipes = 0;
-    for (const KilnAssetKey& key : rr_keys) {
-        const void* ptr = nullptr;
-        size_t len = 0;
-        if (A->resource_data(&key, &ptr, &len) != KILN_OK || !ptr || len < static_cast<size_t>(rr_recipes) + 8) {
-            return false;
-        }
-        const auto* buf = static_cast<const uint8_t*>(ptr);
-        int32_t rel = 0;
-        uint32_t count = 0;
-        std::memcpy(&rel, buf + rr_recipes, 4);
-        std::memcpy(&count, buf + rr_recipes + 4, 4);
-        if (count == 0) continue;
-        if (rel == 0 || count > 500000u) return false;
-        const int64_t arr_off = rr_recipes + static_cast<int64_t>(rel);
-        const uint64_t need_bytes = static_cast<uint64_t>(count) * static_cast<uint64_t>(ri_size);
-        if (arr_off < 0 || static_cast<uint64_t>(arr_off) + need_bytes > len) return false;
-
-        recipes->reserve(recipes->size() + count);
-        for (uint32_t i = 0; i < count; ++i) {
-            const size_t elem = static_cast<size_t>(arr_off) + static_cast<size_t>(i) * ri_size;
-            RecipeEntry re{};
-            std::memcpy(&re.recipe_id, buf + elem + ri_id, 4);
-            std::memcpy(&re.workshop_id, buf + elem + ri_wid, 4);
-            re.from_game = true;
-            recipes->push_back(re);
-            (*id_to_ws)[re.recipe_id] = re.workshop_id;  // the last pointer wins in recipes_map
-            if (ri_dbg >= 0 && ri_dbg + 8 <= ri_size) {
-                std::string nm;
-                if (read_blob_str_from_buf(buf, len, elem + static_cast<size_t>(ri_dbg), &nm) && !nm.empty()) {
-                    name_to_ws->try_emplace(lower(nm), re.workshop_id);
-                }
-            }
-            ++total_archive_recipes;
+    const auto* buf = static_cast<const uint8_t*>(ptr);
+    int32_t rel = 0;
+    uint32_t count = 0;
+    std::memcpy(&rel, buf + rr_recipes, 4);
+    std::memcpy(&count, buf + rr_recipes + 4, 4);
+    if (!rel || !count || count > 500000u) return false;
+    const int64_t arr_off = rr_recipes + static_cast<int64_t>(rel);
+    if (arr_off < 0 || static_cast<uint64_t>(arr_off) + static_cast<uint64_t>(count) * ri_size > len) return false;
+    recipes->reserve(count);
+    for (uint32_t i = 0; i < count; ++i) {
+        const size_t elem = static_cast<size_t>(arr_off) + static_cast<size_t>(i) * ri_size;
+        RecipeEntry re{};
+        std::memcpy(&re.recipe_id, buf + elem + ri_id, 4);
+        std::memcpy(&re.workshop_id, buf + elem + ri_wid, 4);
+        re.from_game = true;
+        recipes->push_back(re);
+        (*id_to_ws)[re.recipe_id] = re.workshop_id;  // the last pointer wins in recipes_map
+        if (ri_dbg >= 0 && ri_dbg + 8 <= ri_size) {
+            std::string nm;
+            if (read_blob_str_from_buf(buf, len, elem + static_cast<size_t>(ri_dbg), &nm) && !nm.empty())
+                name_to_ws->try_emplace(lower(nm), re.workshop_id);
         }
     }
-    if (total_archive_recipes == 0) return false;
+    if (!g_is_client) return true;
 
     // Also read keen::WorkshopRegistryResource (for client ignoreInJournalUi Map 1 vs Map 2 routing).
     const int64_t wr_ws = field_offset("keen::WorkshopRegistryResource", "workshops");
@@ -320,290 +304,145 @@ bool read_archive_census(std::vector<RecipeEntry>* recipes, std::vector<Workshop
     return true;
 }
 
-void observe_limits_summary(const KilnLimitsInternalApi* lim, KilnOwner owner, bool is_client,
-                            const CensusSummary& census, const PlanResult& plan, bool archive_known, uint32_t refusal,
-                            const char* phase) {
-    if (!lim || !lim->observe) return;
-    const uint32_t readiness = archive_known ? KILN_CAPACITY_VALID : KILN_CAPACITY_UNKNOWN_EXTERNAL;
-    const uint32_t base_flags = (archive_known ? KILN_LIMIT_OBSERVE_NONE : KILN_LIMIT_OBSERVE_EXTERNAL_UNKNOWN) |
-                                (refusal != KILN_LIMIT_REFUSAL_NONE ? KILN_LIMIT_OBSERVE_REFUSAL : 0u);
+// Keep preparation, commitment and reporting on the same keys and the same bounded plan.
+struct LimitRow {
+    std::string key;
+    uint64_t stock, capacity, game, mods;
+    const std::map<std::string, uint64_t>& contributions;
+    uint64_t ticket = 0;
+    bool committed = false;
 
-    auto make_contribs = [](const std::map<std::string, uint64_t>& src, std::vector<KilnLimitContribution>* out) {
-        out->clear();
-        out->reserve(src.size());
-        for (const auto& [mod, qty] : src) {
-            KilnLimitContribution c{};
-            c.contributor = ks(mod);
-            c.quantity = qty;
-            c.flags = KILN_LIMIT_CONTRIB_MOD;
-            out->push_back(c);
-        }
-    };
-
-    // Row 11: recipes.workshops
-    {
-        std::vector<KilnLimitContribution> cs;
-        make_contribs(census.workshop_contributors, &cs);
-        KilnLimitObserve obs{};
-        obs.size = sizeof obs;
-        obs.flags = base_flags | (plan.patch_map_init ? KILN_LIMIT_OBSERVE_EXPANDED : 0u);
-        obs.owner = owner;
-        obs.key = ks(kKeyWorkshops);
-        obs.scope = process_scope();
-        obs.readiness = readiness;
-        obs.refusal_code = refusal;
-        obs.stock_capacity = kStockMapRequest;
-        obs.effective_capacity = plan.patch_map_init ? plan.map_admissible : kStockMapRequest;
-        obs.game_used = census.game_workshops;
-        obs.kiln_used = census.mod_workshops;
-        obs.contributions = cs.empty() ? nullptr : cs.data();
-        obs.contribution_count = cs.size();
-        obs.phase = ks(phase);
-        obs.reason = ks(plan.reason);
-        lim->observe(&obs, nullptr);
+    std::vector<KilnLimitContribution> sources(uint32_t flags) const {
+        std::vector<KilnLimitContribution> result;
+        result.reserve(contributions.size());
+        for (const auto& [name, qty] : contributions) result.push_back({ks(name), qty, flags, 0});
+        return result;
     }
-
-    // Row 9: peak recipes.workshop.<wid>
-    if (!census.workshops.empty()) {
-        const auto it = census.workshops.find(census.max_workshop_id);
-        const ListCount& lc = it != census.workshops.end() ? it->second : census.workshops.begin()->second;
-        const std::string key = workshop_limit_key(census.max_workshop_id);
-        std::vector<KilnLimitContribution> cs;
-        make_contribs(lc.contributors, &cs);
-        KilnLimitObserve obs{};
-        obs.size = sizeof obs;
-        obs.flags = base_flags | (plan.patch_lists ? KILN_LIMIT_OBSERVE_EXPANDED : 0u);
-        obs.owner = owner;
-        obs.key = ks(key);
-        obs.scope = process_scope();
-        obs.readiness = readiness;
-        obs.refusal_code = refusal;
-        obs.stock_capacity = kStockListMax;
-        obs.effective_capacity = plan.admitted_list_max;
-        obs.game_used = lc.game;
-        obs.kiln_used = lc.mod;
-        obs.contributions = cs.empty() ? nullptr : cs.data();
-        obs.contribution_count = cs.size();
-        obs.phase = ks(phase);
-        obs.reason = ks(plan.reason);
-        lim->observe(&obs, nullptr);
-    }
-
-    // Row 10 (client): peak recipes.unlocked.<family>.<wid>
-    if (is_client && !census.ui_lists.empty()) {
-        const auto it = census.ui_lists.find(census.max_ui_key);
-        const ListCount& uc = it != census.ui_lists.end() ? it->second : census.ui_lists.begin()->second;
-        const std::string key = ui_limit_key(census.max_ui_key.family, census.max_ui_key.workshop_id);
-        std::vector<KilnLimitContribution> cs;
-        make_contribs(uc.contributors, &cs);
-        KilnLimitObserve obs{};
-        obs.size = sizeof obs;
-        obs.flags = base_flags | (plan.patch_lists ? KILN_LIMIT_OBSERVE_EXPANDED : 0u);
-        obs.owner = owner;
-        obs.key = ks(key);
-        obs.scope = process_scope();
-        obs.readiness = readiness;
-        obs.refusal_code = refusal;
-        obs.stock_capacity = kStockUiMax;
-        obs.effective_capacity = plan.admitted_list_max;
-        obs.game_used = uc.game;
-        obs.kiln_used = uc.mod;
-        obs.contributions = cs.empty() ? nullptr : cs.data();
-        obs.contribution_count = cs.size();
-        obs.phase = ks(phase);
-        obs.reason = ks(plan.reason);
-        lim->observe(&obs, nullptr);
-    }
-}
+};
 
 void plan_and_apply_before_load() {
-    if (g_constructed.load(std::memory_order_acquire)) return;
+    const KilnApi* api = g_rt_api;
+    const KilnOwner owner = g_rt_owner;
+    const bool is_client = g_is_client;
+    if (g_constructed.load() || g_installed.load()) return;
 
-    const KilnApi* api = nullptr;
-    KilnOwner owner = 0;
-    bool is_client = false;
-    bool map_q = false, ws_q = false, ui_q = false;
-    uintptr_t uru_done_rva = 0, hand_rst_rva = 0, hand_lea_rva = 0;
-    {
-        std::lock_guard lock(g_mu);
-        if (!g_booted || g_installed) return;
-        api = g_rt_api;
-        owner = g_rt_owner;
-        is_client = g_is_client;
-        map_q = g_map_qualified;
-        ws_q = g_ws_qualified;
-        ui_q = g_ui_qualified;
-        uru_done_rva = g_uru_done_rva;
-        hand_rst_rva = g_hand_rst_rva;
-        hand_lea_rva = g_hand_lea_rva;
+    PlanInput input{};
+    input.is_client = is_client;
+    input.ws_qualified = g_ws_qualified;
+    input.ui_qualified = g_ui_qualified;
+    input.map_qualified = g_map_qualified;
+    try {
+        std::vector<RecipeEntry> recipes;
+        std::vector<WorkshopInfo> workshops;
+        std::unordered_map<std::string, uint32_t> names;
+        std::unordered_map<uint32_t, uint32_t> ids;
+        input.archive_known = read_archive_census(&recipes, &workshops, &names, &ids);
+        if (input.archive_known) {
+            nc_recipe_census(recipe_room_packs(), names, ids, recipes, workshops);
+            input.census = compute_census(recipes, workshops, is_client);
+        }
+    } catch (...) {
+        input.archive_known = false;
     }
-
-    // 1. Census served archive + staged mod definitions + data packs.
-    std::vector<RecipeEntry> recipes;
-    std::vector<WorkshopInfo> workshops;
-    std::unordered_map<std::string, uint32_t> name_to_ws;
-    std::unordered_map<uint32_t, uint32_t> id_to_ws;
-    const bool archive_known = read_archive_census(&recipes, &workshops, &name_to_ws, &id_to_ws);
-    if (archive_known) {
-        nc_recipe_census(recipe_room_packs(), name_to_ws, id_to_ws, recipes, workshops);
-    }
-    const CensusSummary census = compute_census(recipes, workshops, is_client);
-
-    // 2. Re-probe live code right before planning (detects any foreign loader that patched after boot).
+    const auto& census = input.census;
+    PlanResult plan = compute_plan(input);
     LiveCode code(api, owner);
-    const ForeignProbe fp = probe_live_code(code, is_client);
-    rl::Sizes live_ws{};
-    if (fp.ws_foreign) {
-        const rl::Sizes stock{kStockWsStride, kStockWsCount, kStockListMax, false};
-        live_ws = rl::live(rl::loader(api), stock, &kc::rd);
+    if (plan.status == PlanStatus::Expand) {
+        // A change to an adjacent dimension invalidates the whole layout, including map-only plans.
+        const auto fp = probe_live_code(code, is_client);
+        uint8_t start[16]{};
+        const auto loader = rl::loader(api);
+        if (!fp.stock(is_client) || !loader || !code.read_bytes(loader, start, sizeof start) ||
+            !rl::own_start(start, sizeof start)) {
+            plan = {};
+            plan.status = PlanStatus::Foreign;
+            plan.reason = "could not verify the complete original recipe layout";
+        }
     }
 
-    PlanInput pi{};
-    pi.is_client = is_client;
-    pi.archive_known = archive_known;
-    pi.ws_qualified = ws_q;
-    pi.ui_qualified = ui_q;
-    pi.map_qualified = map_q;
-    pi.foreign_ws = fp.ws_foreign;
-    pi.foreign_ui = fp.ui_foreign;
-    pi.foreign_ws_sizes = live_ws;
-    pi.foreign_ui_verified = false;
-    pi.census = census;
+    const auto* lim = limits_api(api);
+    std::vector<LimitRow> rows;
+    rows.push_back({kKeyWorkshops, kStockMapRequest, plan.map_admissible, census.game_workshops,
+                    census.mod_workshops, census.workshop_contributors});
+    const ListCount empty{};
+    auto add_peak = [&](const std::string& key, const auto& lists, const auto& peak) {
+        const auto it = lists.find(peak);
+        const ListCount& n = it == lists.end() ? empty : it->second;
+        rows.push_back({key, kStockListMax, plan.admitted_list_max, n.game, n.mod, n.contributors});
+    };
+    if (!census.workshops.empty())
+        add_peak(workshop_limit_key(census.max_workshop_id), census.workshops, census.max_workshop_id);
+    if (is_client && (!census.ui_lists.empty() || plan.patch_lists))
+        add_peak(ui_limit_key(census.max_ui_key.family, census.max_ui_key.workshop_id), census.ui_lists, census.max_ui_key);
 
-    PlanResult plan = compute_plan(pi);
-    const KilnLimitsInternalApi* lim = limits_api(api);
-
-    // Stock: zero patches, zero hooks, zero memory!
-    if (plan.status == PlanStatus::Stock) {
-        observe_limits_summary(lim, owner, is_client, census, plan, true, KILN_LIMIT_REFUSAL_NONE, "resources_ready");
-        return;
-    }
-
-    // Unknown archive: warn and keep stock (never refuse what ran before).
-    if (plan.status == PlanStatus::UnknownArchive) {
-        LOGW("recipe room: %s", plan.reason.c_str());
-        observe_limits_summary(lim, owner, is_client, census, plan, false, KILN_LIMIT_REFUSAL_NONE, "resources_ready");
-        return;
-    }
-
-    // Foreign loader / unqualified / exceeds max / overflow: never overwrite, report, keep stock (or verified foreign).
+    auto observe_stock = [&](uint32_t refusal, const std::string& reason, bool known) {
+        if (!lim || !lim->observe) return;
+        for (const auto& row : rows) {
+            if (!refusal && row.committed) continue;
+            const auto list = row.sources(KILN_LIMIT_CONTRIB_MOD);
+            KilnLimitObserve obs{};
+            obs.size = sizeof obs;
+            if (!known) obs.flags |= KILN_LIMIT_OBSERVE_EXTERNAL_UNKNOWN;
+            if (refusal) obs.flags |= KILN_LIMIT_OBSERVE_REFUSAL;
+            obs.owner = owner;
+            obs.key = ks(row.key);
+            obs.scope = process_scope();
+            obs.readiness = known ? KILN_CAPACITY_VALID : KILN_CAPACITY_UNKNOWN_EXTERNAL;
+            obs.refusal_code = refusal;
+            obs.stock_capacity = obs.effective_capacity = row.stock;
+            obs.game_used = row.game;
+            obs.kiln_used = row.mods;
+            obs.contributions = list.data();
+            obs.contribution_count = list.size();
+            obs.phase = ks("resources_ready");
+            obs.reason = ks(reason);
+            lim->observe(&obs, nullptr);
+        }
+    };
     if (plan.status != PlanStatus::Expand) {
-        g_admitted_ui_max.store(plan.admitted_list_max, std::memory_order_release);
-        uint32_t refusal = KILN_LIMIT_REFUSAL_UNQUALIFIED;
+        uint32_t refusal = KILN_LIMIT_REFUSAL_NONE;
         if (plan.status == PlanStatus::ExceedsMax) refusal = KILN_LIMIT_REFUSAL_EXCEEDS_MAX;
-        else if (plan.status == PlanStatus::Overflow) refusal = KILN_LIMIT_REFUSAL_OVERFLOW;
-        LOGW("recipe room: %s; keeping %s", plan.reason.c_str(),
-             plan.status == PlanStatus::Foreign ? "existing loader layout" : "stock recipe limits");
-        observe_limits_summary(lim, owner, is_client, census, plan, archive_known, refusal, "resources_ready");
+        if (plan.status == PlanStatus::Overflow) refusal = KILN_LIMIT_REFUSAL_OVERFLOW;
+        if (plan.status == PlanStatus::Unqualified || plan.status == PlanStatus::Foreign)
+            refusal = KILN_LIMIT_REFUSAL_UNQUALIFIED;
+        if (plan.status != PlanStatus::Stock) LOGW("recipe room: %s", plan.reason.c_str());
+        observe_stock(refusal, plan.reason, input.archive_known && plan.status != PlanStatus::Foreign);
         return;
     }
 
-    // 3. Coordinate with kiln.internal.limits v1 (prepare tickets BEFORE patching anything!).
     if (!lim || !lim->prepare || !lim->commit || !lim->cancel || !lim->observe) {
         LOGW("recipe room: kiln.internal.limits service unavailable; recipe limits stay at stock");
         return;
     }
-
-    std::vector<uint64_t> tickets;
-    auto cancel_all = [&](uint32_t code_refusal, const std::string& why) {
-        for (auto it = tickets.rbegin(); it != tickets.rend(); ++it) {
-            lim->cancel(owner, *it, code_refusal, ks(why));
-        }
-        tickets.clear();
+    auto cancel_all = [&](uint32_t refusal, const std::string& why) {
+        for (auto it = rows.rbegin(); it != rows.rend(); ++it)
+            if (it->ticket && !it->committed) lim->cancel(owner, it->ticket, refusal, ks(why));
     };
-
-    auto prepare_key = [&](const std::string& key, uint64_t stock_cap, uint64_t max_cap, uint64_t game_used,
-                           uint64_t mod_add, const std::map<std::string, uint64_t>& contribs,
-                           KilnLimitPrepareReply* reply) -> bool {
-        std::vector<KilnLimitContribution> list;
-        list.reserve(contribs.size());
-        for (const auto& [m, q] : contribs) {
-            KilnLimitContribution c{};
-            c.contributor = ks(m);
-            c.quantity = q;
-            c.flags = KILN_LIMIT_CONTRIB_CANDIDATE;
-            list.push_back(c);
-        }
+    for (auto& row : rows) {
+        if (row.capacity == row.stock) continue;
+        const auto list = row.sources(KILN_LIMIT_CONTRIB_CANDIDATE);
         KilnLimitPrepareRequest req{};
         req.size = sizeof req;
         req.owner = owner;
-        req.key = ks(key);
+        req.key = ks(row.key);
         req.scope = process_scope();
-        req.stock_capacity = stock_cap;
-        req.current_capacity = stock_cap;
-        req.floor_capacity = stock_cap;
-        req.max_capacity = max_cap;
-        req.game_used = game_used;
-        req.kiln_used = 0;
-        req.requested_add = mod_add;
-        req.contributions = list.empty() ? nullptr : list.data();
+        req.stock_capacity = req.current_capacity = req.floor_capacity = row.stock;
+        req.max_capacity = row.capacity;  // never re-add headroom removed by the memory budget
+        req.game_used = row.game;
+        req.requested_add = row.mods;
+        req.contributions = list.data();
         req.contribution_count = list.size();
         req.phase = ks("resources_ready");
-        *reply = KilnLimitPrepareReply{};
-        reply->size = sizeof *reply;
-        const KilnResult rc = lim->prepare(&req, reply);
-        if (rc != KILN_OK || !reply->admitted || !reply->ticket) return false;
-        tickets.push_back(reply->ticket);
-        return true;
-    };
-
-    uint64_t map_ticket = 0, ws_ticket = 0, ui_ticket = 0;
-    if (plan.patch_map_init) {
-        KilnLimitPrepareReply rep{};
-        if (!prepare_key(kKeyWorkshops, kStockMapRequest, kMaxMapBuckets / 2, census.game_workshops,
-                         census.mod_workshops, census.workshop_contributors, &rep)) {
-            const std::string why = rep.reason[0] ? std::string(rep.reason) : "kiln.internal.limits refused recipes.workshops";
+        KilnLimitPrepareReply reply{};
+        reply.size = sizeof reply;
+        const auto rc = lim->prepare(&req, &reply);
+        row.ticket = reply.ticket;
+        if (rc != KILN_OK || !reply.admitted || !reply.ticket || reply.proposed_capacity > row.capacity) {
+            const std::string why = reply.reason[0] ? reply.reason : "could not reserve " + row.key;
             cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
             LOGW("recipe room: %s; keeping stock recipe limits", why.c_str());
             return;
         }
-        map_ticket = rep.ticket;
-        if (rep.proposed_buckets > plan.map_buckets && rep.proposed_buckets <= kMaxMapBuckets) {
-            plan.map_buckets = rep.proposed_buckets;
-            plan.map_request = static_cast<uint32_t>(rep.proposed_buckets / 2);
-            plan.map_admissible = rep.proposed_capacity;
-        }
-    }
-
-    if (plan.patch_lists) {
-        const auto ws_it = census.workshops.find(census.max_workshop_id);
-        const ListCount& lc = ws_it != census.workshops.end() ? ws_it->second : ListCount{};
-        KilnLimitPrepareReply ws_rep{};
-        if (!prepare_key(workshop_limit_key(census.max_workshop_id), kStockListMax, kMaxListEntries, lc.game, lc.mod,
-                         lc.contributors, &ws_rep)) {
-            const std::string why = ws_rep.reason[0] ? std::string(ws_rep.reason) : "kiln.internal.limits refused recipes.workshop.*";
-            cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
-            LOGW("recipe room: %s; keeping stock recipe limits", why.c_str());
-            return;
-        }
-        ws_ticket = ws_rep.ticket;
-
-        uint64_t agreed_n = std::max<uint64_t>(plan.layout.max_entries, ws_rep.proposed_capacity);
-        if (is_client) {
-            const auto ui_it = census.ui_lists.find(census.max_ui_key);
-            const ListCount& uc = ui_it != census.ui_lists.end() ? ui_it->second : ListCount{};
-            KilnLimitPrepareReply ui_rep{};
-            if (!prepare_key(ui_limit_key(census.max_ui_key.family, census.max_ui_key.workshop_id), kStockUiMax,
-                             kMaxListEntries, uc.game, uc.mod, uc.contributors, &ui_rep)) {
-                const std::string why = ui_rep.reason[0] ? std::string(ui_rep.reason) : "kiln.internal.limits refused recipes.unlocked.*";
-                cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
-                LOGW("recipe room: %s; keeping stock recipe limits", why.c_str());
-                return;
-            }
-            ui_ticket = ui_rep.ticket;
-            agreed_n = std::max<uint64_t>(agreed_n, ui_rep.proposed_capacity);
-        }
-
-        if ((agreed_n & 1u) != 0) ++agreed_n;
-        ListLayout reconciled{};
-        if (agreed_n > kMaxListEntries || !derive_layout(static_cast<uint32_t>(agreed_n), &reconciled)) {
-            cancel_all(KILN_LIMIT_REFUSAL_EXCEEDS_MAX, "reconciled recipe list layout exceeds ceiling");
-            LOGW("recipe room: reconciled recipe list size %llu invalid; keeping stock",
-                 static_cast<unsigned long long>(agreed_n));
-            return;
-        }
-        plan.layout = reconciled;
-        plan.admitted_list_max = reconciled.max_entries;
     }
 
     // 4. Allocate enlarged hand-list buffer within +-2 GB of UnlockedRecipeUpdate & install post-recompute hook
@@ -611,14 +450,14 @@ void plan_and_apply_before_load() {
     uint8_t* hand_buf = nullptr;
     bool hook_armed = false;
     if (is_client && plan.patch_lists) {
-        if (!uru_done_rva || !hand_rst_rva || !hand_lea_rva) {
+        if (!g_uru_done_rva || !g_hand_rst_rva || !g_hand_lea_rva) {
             cancel_all(KILN_LIMIT_REFUSAL_UNQUALIFIED, "client hand-list anchor symbols missing");
             LOGW("recipe room: client hand-list symbols unavailable; keeping stock");
             return;
         }
-        const uintptr_t lo = std::min(hand_rst_rva, hand_lea_rva);
-        const uintptr_t hi = std::max(hand_rst_rva, hand_lea_rva) + 32u;
-        void* raw = near_alloc_between(hand_rst_rva, lo, hi, plan.layout.ui_stride);
+        const uintptr_t lo = std::min(g_hand_rst_rva, g_hand_lea_rva);
+        const uintptr_t hi = std::max(g_hand_rst_rva, g_hand_lea_rva) + 32u;
+        void* raw = near_alloc_between(g_hand_rst_rva, lo, hi, plan.layout.ui_stride);
         if (!raw || (reinterpret_cast<uintptr_t>(raw) & 7u) != 0) {
             cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, "near memory allocation for enlarged hand recipe list failed");
             LOGW("recipe room: could not allocate %u B near UnlockedRecipeUpdate for hand list; keeping stock",
@@ -630,7 +469,7 @@ void plan_and_apply_before_load() {
         g_hook_layout = plan.layout;
         g_hand_list_buf.store(hand_buf, std::memory_order_release);
 
-        if (!g_uru_done_hook.install<KilnRegisters>(api, owner, uru_done_rva, &on_uru_done,
+        if (!g_uru_done_hook.install<KilnRegisters>(api, owner, g_uru_done_rva, &on_uru_done,
                                                     "content/UnlockedRecipeUpdateDone")) {
             g_hand_list_buf.store(nullptr, std::memory_order_release);
             const std::string why = std::string("could not hook UnlockedRecipeUpdateDone: ") + g_uru_done_hook.error();
@@ -660,45 +499,35 @@ void plan_and_apply_before_load() {
         return;
     }
 
-    // 6. Publish installed state and commit all kiln.internal.limits tickets outside g_mu.
-    {
-        std::lock_guard lock(g_mu);
-        g_installed = true;
-        g_tx_state = std::move(tx);
-        g_installed_layout = plan.layout;
-        g_installed_map_req = plan.map_request;
-    }
-    g_admitted_ui_max.store(plan.admitted_list_max, std::memory_order_release);
-
-    auto commit_one = [&](uint64_t ticket, uint64_t actual_cap, uint64_t game_used, uint64_t kiln_used) {
-        if (!ticket) return;
+    for (auto& row : rows) {
+        if (!row.ticket) continue;
         KilnLimitCommit cm{};
         cm.size = sizeof cm;
         cm.flags = KILN_LIMIT_COMMIT_EXPANDED;
         cm.owner = owner;
-        cm.ticket = ticket;
-        cm.actual_capacity = actual_cap;
-        cm.actual_game_used = game_used;
-        cm.actual_kiln_used = kiln_used;
+        cm.ticket = row.ticket;
+        cm.actual_capacity = row.capacity;
+        cm.actual_game_used = row.game;
+        cm.actual_kiln_used = row.mods;
         cm.actual_reserved = KILN_LIMIT_KEEP_PREPARED;
         cm.phase = ks("resources_ready");
-        (void)lim->commit(&cm, nullptr);
-    };
-    if (map_ticket) commit_one(map_ticket, plan.map_admissible, census.game_workshops, census.mod_workshops);
-    if (ws_ticket) {
-        const auto it = census.workshops.find(census.max_workshop_id);
-        const ListCount lc = it != census.workshops.end() ? it->second : ListCount{};
-        commit_one(ws_ticket, plan.layout.max_entries, lc.game, lc.mod);
+        if (lim->commit(&cm, nullptr) != KILN_OK) {
+            const bool restored = restore_transaction(code, tx);
+            if (hook_armed && restored) {
+                g_uru_done_hook.revoke();
+                g_hand_list_buf.store(nullptr, std::memory_order_release);
+            }
+            const std::string why = "could not commit " + row.key;
+            cancel_all(KILN_LIMIT_REFUSAL_BACKING_FAILED, why);
+            observe_stock(KILN_LIMIT_REFUSAL_BACKING_FAILED, why, restored);
+            LOGE("recipe room: %s, layout restoration %s", why.c_str(), restored ? "succeeded" : "failed");
+            return;
+        }
+        row.committed = true;
     }
-    if (ui_ticket) {
-        const auto it = census.ui_lists.find(census.max_ui_key);
-        const ListCount uc = it != census.ui_lists.end() ? it->second : ListCount{};
-        commit_one(ui_ticket, plan.layout.max_entries, uc.game, uc.mod);
-    }
-    // Also publish stock/current observations for any sibling row not already covered by a commit ticket.
-    if (!map_ticket || !ws_ticket) {
-        observe_limits_summary(lim, owner, is_client, census, plan, true, KILN_LIMIT_REFUSAL_NONE, "resources_ready");
-    }
+    g_tx_state = std::move(tx);
+    g_installed.store(true, std::memory_order_release);
+    observe_stock(KILN_LIMIT_REFUSAL_NONE, plan.reason, true);
 
     LOGI("recipe room: expanded recipe tables in one transaction (%zu code site(s)): list N=%u (stock %u, ws stride %u B%s), "
          "workshop map %llu buckets (stock %llu), est +%llu B",
@@ -709,43 +538,39 @@ void plan_and_apply_before_load() {
 }
 
 void KILN_CALL on_resources_ready(void*) {
+    // Assets calls back inline when its ready phase has already passed. At that point
+    // even a world with no mod recipes may already have constructed the original maps.
+    if (subscribing) {
+        LOGW("recipe room: resources were already ready, keeping existing recipe tables");
+        return;
+    }
     plan_and_apply_before_load();
 }
 
 // ---- Runtime bridge callbacks exposed to newcontent.cpp via kc::g_recipe_room_ops ----
 
 bool rt_kiln_sizes(int64_t* stride, int64_t* count, int64_t* max) {
-    std::lock_guard lock(g_mu);
-    if (!g_installed || !g_tx_state.patch_lists) return false;
-    if (stride) *stride = g_installed_layout.ws_stride;
-    if (count) *count = g_installed_layout.ws_count;
-    if (max) *max = g_installed_layout.max_entries;
+    if (!g_installed.load(std::memory_order_acquire) || !g_tx_state.patch_lists) return false;
+    if (stride) *stride = g_tx_state.layout.ws_stride;
+    if (count) *count = g_tx_state.layout.ws_count;
+    if (max) *max = g_tx_state.layout.max_entries;
     return true;
 }
 
 uint32_t rt_admitted_ui_max() {
-    return g_admitted_ui_max.load(std::memory_order_acquire);
+    return g_installed.load(std::memory_order_acquire) ? g_tx_state.layout.max_entries : kStockUiMax;
 }
 
 bool rt_can_grow_workshop_map() {
-    std::lock_guard lock(g_mu);
-    return g_booted && g_map_qualified && g_rehash_rva != 0 && (!g_is_client || g_tx_state.enable_ui_map_growth);
+    return g_map_qualified && g_ws_qualified && g_rehash_rva &&
+           (!g_is_client || (g_installed.load(std::memory_order_acquire) && g_tx_state.enable_ui_map_growth));
 }
 
 bool rt_grow_workshop_map(uintptr_t map_addr, int64_t stride, int64_t count, int64_t max, uint64_t batch_add,
                           std::string* why) {
-    const KilnApi* api = nullptr;
-    KilnOwner owner = 0;
-    uintptr_t rehash_rva = 0;
-    bool map_q = false;
-    {
-        std::lock_guard lock(g_mu);
-        api = g_rt_api;
-        owner = g_rt_owner;
-        rehash_rva = g_rehash_rva;
-        map_q = g_map_qualified;
-    }
-    if (!api || !map_q || !rehash_rva) {
+    const auto* api = g_rt_api;
+    const auto owner = g_rt_owner;
+    if (!rt_can_grow_workshop_map()) {
         if (why) *why = "workshop map live growth is not qualified on this build";
         return false;
     }
@@ -753,7 +578,7 @@ bool rt_grow_workshop_map(uintptr_t map_addr, int64_t stride, int64_t count, int
     LiveCode code(api, owner);
     if (!verify_rehash_matches_sizes(code, sizes, why)) return false;
 
-    LiveMapIo io(rehash_rva);
+    LiveMapIo io(g_rehash_rva);
     const GrowResult gr = grow_workshop_map(io, map_addr, sizes, batch_add, kMaxMapBuckets, kDefaultMemoryBudgetBytes);
     if (gr.status == GrowStatus::AlreadyFits) return true;
     if (gr.status != GrowStatus::Rehashed) {
@@ -807,13 +632,10 @@ const RecipeRoomOps kRuntimeOps = {
 }  // namespace
 
 void boot(const KilnApi* api, KilnOwner owner) {
-    if (!api) return;
-    std::lock_guard lock(g_mu);
-    if (g_booted) return;
+    if (!api || g_boot_started.test_and_set()) return;
     g_rt_api = api;
     g_rt_owner = owner;
     g_is_client = api->side() == KILN_SIDE_CLIENT;
-    g_booted = true;
 
     const auto has_feat = [&](const char* name) { return api->feature && api->feature(ks(name)); };
     g_map_qualified = has_feat(kFeatMap) && has_feat(kQualMap);
@@ -832,22 +654,14 @@ void boot(const KilnApi* api, KilnOwner owner) {
 }
 
 void on_ready() {
-    const KilnApi* api = nullptr;
-    {
-        std::lock_guard lock(g_mu);
-        if (!g_booted || g_ready_subscribed) return;
-        api = g_rt_api;
-    }
+    if (!g_rt_api || g_subscribed.test_and_set()) return;
     const auto* assets = get_service<KilnAssetsApi>(
-        api, KILN_ASSETS_SERVICE, 1, offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*));
-    if (!assets || !assets->when_resources_ready) {
-        LOGW("recipe room: kiln.assets not available at on_ready; keeping stock recipe limits");
-        return;
-    }
-    if (assets->when_resources_ready(&on_resources_ready, nullptr) == KILN_OK) {
-        std::lock_guard lock(g_mu);
-        g_ready_subscribed = true;
-    }
+        g_rt_api, KILN_ASSETS_SERVICE, 1, offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*));
+    subscribing = true;
+    const bool ok = assets && assets->when_resources_ready &&
+                    assets->when_resources_ready(&on_resources_ready, nullptr) == KILN_OK;
+    subscribing = false;
+    if (!ok) LOGW("recipe room: assets readiness unavailable, keeping existing recipe limits");
 }
 
 }  // namespace kc::recipe_room

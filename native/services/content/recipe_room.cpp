@@ -23,10 +23,6 @@ bool matches_bytes(Code& code, uintptr_t at, std::initializer_list<uint8_t> expe
            std::equal(expected.begin(), expected.end(), buf);
 }
 
-bool read_u32(Code& code, uintptr_t at, uint32_t* out) {
-    return out && code.read_bytes(at, out, sizeof *out);
-}
-
 bool make_rip_rel32(uintptr_t next_rip, uintptr_t target, int32_t* out_disp) noexcept {
     if (!out_disp) return false;
     const int64_t diff = static_cast<int64_t>(target) - static_cast<int64_t>(next_rip);
@@ -783,51 +779,26 @@ PlanResult compute_plan(const PlanInput& in) {
         trimmed = trimmed || hsr.trimmed_headroom;
     }
 
-    // 3. Check total allocated bucket memory arithmetic (all buckets incl. empty, both workshop map + 2 client UI maps).
-    uint64_t ws_bytes = 0, ui_bytes = 0, total_bytes = 0;
-    if (!checked_mul(chosen_buckets, chosen_layout.ws_stride, &ws_bytes)) {
-        r.status = PlanStatus::Overflow;
-        r.reason = "workshop map byte size overflow";
-        return r;
-    }
-    if (in.is_client) {
-        uint64_t one_ui = 0;
-        if (!checked_mul(chosen_buckets, chosen_layout.ui_stride, &one_ui) ||
-            !checked_mul(one_ui, 2u, &ui_bytes) ||
-            !checked_add(ui_bytes, chosen_layout.ui_stride, &ui_bytes)) {  // + g_hand_list
-            r.status = PlanStatus::Overflow;
-            r.reason = "client UI recipe map byte size overflow";
-            return r;
+    // Each factor is bounded by kMaxMapBuckets and the u16 list ceiling. Include empty
+    // buckets and both UI maps. Only a list expansion allocates a separate hand buffer.
+    auto bytes = [&] {
+        return chosen_buckets * chosen_layout.ws_stride +
+               (in.is_client ? (2 * chosen_buckets + need_list_grow) * chosen_layout.ui_stride : 0);
+    };
+    const auto over_budget = [&] { return in.memory_budget_bytes && bytes() > in.memory_budget_bytes; };
+    if (over_budget() && need_map_grow) {
+        // Rounding the 1/8 margin can need a whole extra power of two (e.g. 120 workshops).
+        while (chosen_buckets / 4 >= map_demand && over_budget()) {
+            chosen_buckets /= 2;
+            chosen_admissible = chosen_req = static_cast<uint32_t>(chosen_buckets / 2);
+            trimmed = true;
         }
     }
-    if (!checked_add(ws_bytes, ui_bytes, &total_bytes)) {
-        r.status = PlanStatus::Overflow;
-        r.reason = "total recipe buffer byte size overflow";
-        return r;
+    if (over_budget() && need_list_grow) {
+        const auto minimum = static_cast<uint32_t>((list_demand + 1) & ~uint64_t{1});
+        if (minimum < chosen_layout.max_entries && derive_layout(minimum, &chosen_layout)) trimmed = true;
     }
-
-    // If headroom pushed total_bytes over memory_budget_bytes, trim list headroom only (never below demand!).
-    if (in.memory_budget_bytes > 0 && total_bytes > in.memory_budget_bytes && need_list_grow) {
-        uint64_t min_n = 0;
-        if (checked_align_up(list_demand, 2, &min_n) && min_n < chosen_layout.max_entries) {
-            ListLayout tight{};
-            if (derive_layout(static_cast<uint32_t>(min_n), &tight)) {
-                uint64_t tws = 0, tui = 0, ttot = 0;
-                const bool ok_ws = checked_mul(chosen_buckets, tight.ws_stride, &tws);
-                bool ok_ui = true;
-                if (in.is_client) {
-                    uint64_t one = 0;
-                    ok_ui = checked_mul(chosen_buckets, tight.ui_stride, &one) && checked_mul(one, 2u, &tui) &&
-                            checked_add(tui, tight.ui_stride, &tui);
-                }
-                if (ok_ws && ok_ui && checked_add(tws, tui, &ttot) && ttot <= in.memory_budget_bytes) {
-                    chosen_layout = tight;
-                    total_bytes = ttot;
-                    trimmed = true;
-                }
-            }
-        }
-    }
+    const uint64_t total_bytes = bytes();
     if (in.memory_budget_bytes > 0 && total_bytes > in.memory_budget_bytes) {
         r.status = PlanStatus::ExceedsMax;
         r.reason = "recipe tables would require " + std::to_string(total_bytes) + " B (exceeds budget " +
@@ -854,50 +825,27 @@ PlanResult compute_plan(const PlanInput& in) {
 ForeignProbe probe_live_code(Code& code, bool is_client) {
     ForeignProbe p{};
     const ListLayout stock{};
-    {
-        std::vector<PatchSite> sites;
-        PatchSite bound{};
-        const char* miss = nullptr;
-        if (check_ws_constants(code, &miss) && collect_ws_list_sites(code, stock, &sites, &bound, &miss)) {
-            sites.push_back(bound);
-            p.ws_resolved = true;
-            for (const PatchSite& s : sites) {
-                if (PatchGroup::any_foreign(code, &s, 1)) {
-                    p.ws_foreign = true;
-                    if (!p.first_diff) p.first_diff = s.name;
-                    break;
-                }
-            }
-        }
-    }
-    {
-        std::vector<PatchSite> sites;
-        const char* miss = nullptr;
-        if (collect_ws_map_init_site(code, kStockMapRequest, &sites, &miss)) {
-            p.map_resolved = true;
-            if (PatchGroup::any_foreign(code, sites.data(), sites.size())) {
-                p.map_foreign = true;
-                if (!p.first_diff) p.first_diff = sites[0].name;
-            }
-        }
-    }
+    std::vector<PatchSite> sites;
+    PatchSite bound{};
+    const char* miss = nullptr;
+    p.ws_resolved = check_ws_constants(code, &miss) && collect_ws_list_sites(code, stock, &sites, &bound, &miss);
+    sites.push_back(bound);
+    p.ws_foreign = p.ws_resolved && PatchGroup::any_foreign(code, sites.data(), sites.size());
+
+    sites.clear();
+    p.map_resolved = collect_ws_map_init_site(code, kStockMapRequest, &sites, &miss);
+    p.map_foreign = p.map_resolved && PatchGroup::any_foreign(code, sites.data(), sites.size());
     if (is_client) {
-        std::vector<PatchSite> sites;
-        PatchSite bound{};
-        const char* miss = nullptr;
-        if (check_ui_constants(code, &miss) &&
-            collect_ui_map_init_sites(code, kStockMapRequest, true, &sites, &miss) &&
-            collect_ui_list_sites(code, stock, 0, false, &sites, &bound, &miss)) {
-            sites.push_back(bound);
-            p.ui_resolved = true;
-            for (const PatchSite& s : sites) {
-                if (PatchGroup::any_foreign(code, &s, 1)) {
-                    p.ui_foreign = true;
-                    if (!p.first_diff) p.first_diff = s.name;
-                    break;
-                }
-            }
-        }
+        sites.clear();
+        uintptr_t done = 0;
+        p.ui_resolved = check_ui_constants(code, &miss) &&
+                        collect_ui_map_init_sites(code, kStockMapRequest, true, &sites, &miss) &&
+                        collect_ui_list_sites(code, stock, 0, false, &sites, &bound, &miss) &&
+                        code.symbol("content/UnlockedRecipeUpdateDone", &done) &&
+                        matches_bytes(code, done, {0x4c, 0x8b, 0xa4, 0x24, 0x98, 0x01, 0x00, 0x00,
+                                                   0x4c, 0x8b, 0xb4, 0x24, 0x90, 0x01, 0x00, 0x00});
+        sites.push_back(bound);
+        p.ui_foreign = p.ui_resolved && PatchGroup::any_foreign(code, sites.data(), sites.size());
     }
     return p;
 }
@@ -1009,37 +957,28 @@ bool verify_rehash_matches_sizes(Code& code, const rl::Sizes& sizes, std::string
         if (why) *why = "invalid workshop list sizes";
         return false;
     }
-    uintptr_t rehash_s = 0, ralloc_s = 0, mig_s = 0, mig_c0 = 0, mig_c2 = 0;
-    if (!code.symbol("content/WorkshopMapRehashStrideSite", &rehash_s) ||
-        !code.symbol("content/WorkshopMapRehashAllocStrideSite", &ralloc_s) ||
-        !code.symbol("content/WorkshopMapMigrateStrideSite", &mig_s) ||
-        !code.symbol("content/WorkshopMapMigrateCount0Site", &mig_c0) ||
-        !code.symbol("content/WorkshopMapMigrateCount2Site", &mig_c2)) {
-        if (why) *why = "workshop map rehash stride/count sites did not resolve";
+    // Check the same instructions as startup, including both sides of each migration.
+    ListLayout live{};
+    live.ws_stride = static_cast<uint32_t>(sizes.stride);
+    live.ws_count = static_cast<uint32_t>(sizes.count);
+    live.max_entries = static_cast<uint32_t>(sizes.max);
+    std::vector<PatchSite> sites;
+    PatchSite bound{};
+    const char* missing = nullptr;
+    if (!collect_ws_list_sites(code, live, &sites, &bound, &missing)) {
+        if (why) *why = missing ? missing : "workshop map instructions missing";
         return false;
     }
-    const uint32_t want_s = static_cast<uint32_t>(sizes.stride);
-    const uint32_t want_c = static_cast<uint32_t>(sizes.count);
-    auto chk = [&](uintptr_t at, uint32_t want, const char* label) {
-        uint32_t got = 0;
-        if (!read_u32(code, at, &got) || got != want) {
-            if (why) {
-                *why = std::string(label) + " live operand " + std::to_string(got) +
-                       " disagrees with live workshop list layout " + std::to_string(want);
-            }
+    sites.push_back(bound);
+    for (const PatchSite& site : sites) {
+        uint8_t bytes[4]{};
+        if (site.width != sizeof bytes || !code.read_bytes(site.address, bytes, sizeof bytes) ||
+            std::memcmp(bytes, site.replacement.data(), sizeof bytes) != 0) {
+            if (why) *why = std::string(site.name) + " disagrees with live workshop list layout";
             return false;
         }
-        return true;
-    };
-    return chk(rehash_s + 3, want_s, "WorkshopMapRehash stride") &&
-           chk(ralloc_s + 3, want_s, "WorkshopMapRehashAlloc stride") &&
-           chk(mig_s + 3, want_s, "WorkshopMapMigrate dst stride") &&
-           chk(mig_s + 10, want_s, "WorkshopMapMigrate src stride") &&
-           chk(mig_c0 + 3, want_c, "WorkshopMapMigrate init count") &&
-           chk(mig_c0 + 11, want_c, "WorkshopMapMigrate read count") &&
-           chk(mig_c2 + 3, want_c, "WorkshopMapMigrate copy read count") &&
-           chk(mig_c2 + 13, want_c, "WorkshopMapMigrate copy dst count") &&
-           chk(mig_c2 + 22, want_c, "WorkshopMapMigrate copy zero count");
+    }
+    return true;
 }
 
 bool sync_hand_list_to_inline(const uint8_t* enlarged_hand, const ListLayout& layout, uint8_t* inline_hand_0x818) noexcept {

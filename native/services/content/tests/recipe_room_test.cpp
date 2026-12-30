@@ -217,6 +217,8 @@ struct SyntheticImage final : public Code {
             b.insert(b.end(), {0xE8, 0x00, 0x00, 0x00, 0x00});
             emit("content/UiPlayDataInitMapsSite", b, &cur);
         }
+        emit("content/UnlockedRecipeUpdateDone",
+             {0x4c, 0x8b, 0xa4, 0x24, 0x98, 1, 0, 0, 0x4c, 0x8b, 0xb4, 0x24, 0x90, 1, 0, 0}, &cur);
         // UruHandResetSite & UruHandLeaSite
         {
             std::vector<uint8_t> b = {
@@ -738,6 +740,17 @@ void test_plan_boundaries_511_512_513_and_63_64_65() {
         check(refused.status == PlanStatus::ExceedsMax, "budget below demand refuses cleanly");
     }
 
+    {
+        PlanInput in{};
+        in.is_client = true;
+        in.census.game_workshops = 120;
+        in.memory_budget_bytes = 256ull * (kStockWsStride + 2 * kStockUiStride);
+        const auto plan = compute_plan(in);
+        check(plan.status == PlanStatus::Expand && plan.map_buckets == 256 && !plan.patch_lists &&
+                  plan.estimated_extra_bytes == in.memory_budget_bytes / 2,
+              "map-only growth drops bucket headroom and charges no hand list");
+    }
+
     // Peer common width cap
     {
         PlanInput in{};
@@ -885,6 +898,15 @@ void test_transaction_server_and_client_and_every_rollback_prefix() {
         }
     }
 
+    for (const char* anchor : {"content/WorkshopMapInitSite", "content/WorkshopMapMigrateStrideSite",
+                               "content/UnlockedRecipeUpdateDone", "content/UiExtKnowledgeCount0Site"}) {
+        SyntheticImage img(true);
+        img.mem.at(img.syms.at(anchor) - SyntheticImage::kBase) ^= 1;
+        check(!probe_live_code(img, true).stock(true) && !img.apply_calls,
+              "unrecognized instruction prevents installation across dimensions");
+        if (std::strstr(anchor, "Migrate"))
+            check(!verify_rehash_matches_sizes(img, ListLayout{}.ws_sizes()), "rehash checks opcode and operand");
+    }
     // Foreign operand detection in probe_live_code & apply_transaction
     {
         SyntheticImage img(true, false);
