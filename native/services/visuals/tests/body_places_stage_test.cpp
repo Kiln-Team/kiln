@@ -887,6 +887,11 @@ static void late_item() {
     CHECK(parts_up() == 0 && head_shown(1) && state_of(1, kPlaceA) == KILN_VISUALS_PLACED_UNAVAILABLE);
     g_item_here = true;
     CHECK(kpl::preview_model(&g_item_model, 102, 0, model) && Guid::of(model) == kPartA);
+    kpl::PreviewItems producer{}, copy{};
+    kpl::preview_items(&g_item_model, 1, 0, producer);
+    copy.copy_from(producer);
+    kpl::preview_items(&g_item_model, 0, 0, producer);
+    CHECK(!producer.count && copy.count == 1 && copy.entries[0].item == 102 && Guid::of(copy.entries[0].model) == kPartA);
     steps(2);
     CHECK(parts_up() == 1 && part_of(kPartA) && !head_shown(1));
     all_off();

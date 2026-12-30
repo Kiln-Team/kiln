@@ -46,10 +46,6 @@ namespace gf = kiln::gate::functions;
 
 namespace kpl {
 
-struct PreviewItems {
-    std::map<std::pair<uint32_t, uint32_t>, Guid> models;
-};
-
 namespace {
 
 constexpr char kCap[] = "visuals.body_places";
@@ -304,14 +300,21 @@ struct Live {
     // found by asking.
     bool item_model(uint32_t item, uint32_t blend, Guid* out) {
         if (faulted) return false;
+        if (!in_world) {
+            if (!resolved || resolved->blend != blend) return false;
+            for (uint32_t i = 0; i < resolved->count; ++i)
+                if (resolved->entries[i].item == item) {
+                    *out = Guid::of(resolved->entries[i].model);
+                    return !out->zero();
+                }
+            return false;
+        }
         const auto key = std::make_pair(item, blend);
-        if (!in_world && !resolved) return false;
-        const auto& cache = in_world ? g_item_models : resolved->models;
-        if (const auto known = cache.find(key); known != cache.end()) {
+        if (const auto known = g_item_models.find(key); known != g_item_models.end()) {
             *out = known->second;
             return !out->zero();
         }
-        if (!in_world || !select_model(item, blend, out)) return false;
+        if (!select_model(item, blend, out)) return false;
         g_item_models.emplace(key, *out);
         return !out->zero();
     }
@@ -1115,22 +1118,22 @@ bool preview_model(const void* items, uint32_t item, uint32_t blend, uint8_t mod
     return there;
 }
 
-std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t blend) {
+void preview_items(const void* registry, uint32_t list, uint32_t blend, PreviewItems& out) {
+    static_assert(sizeof(out.entries) / sizeof(out.entries[0]) == kMaxParts);
+    out.count = 0;
     const auto plan = list ? g_table.plan() : nullptr;
     const PlanEntity* row = plan ? plan->find(list) : nullptr;
-    if (!row) return {};
-    blend |= row->fits;
-    std::shared_ptr<PreviewItems> items;
+    if (!row || row->parts.size() > kMaxParts) return;
+    out.blend = blend | row->fits;
     for (const PlanPart& part : row->parts) {
         if (!part.def) continue;
-        const Variant* model = choose(part.def->models, blend);
+        const Variant* model = choose(part.def->models, out.blend);
         if (!model || !model->model.zero()) continue;
-        uint8_t bytes[16];
-        if (!preview_model(registry, part.def->item, blend, bytes)) continue;
-        if (!items) items = std::make_shared<PreviewItems>();
-        items->models.emplace(std::make_pair(part.def->item, blend), Guid::of(bytes));
+        auto& entry = out.entries[out.count];
+        if (!preview_model(registry, part.def->item, out.blend, entry.model)) continue;
+        entry.item = part.def->item;
+        ++out.count;
     }
-    return items;
 }
 
 bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) {
@@ -1146,7 +1149,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads& loads, PreviewMasks* out) 
         game.renderer = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(f.scene) + g_cst.renderer));
         if (!game.renderer) return false;
         game.models = reinterpret_cast<void*>(pointer(reinterpret_cast<uintptr_t>(game.renderer) + g_cst.models));
-        game.resolved = f.items.get();
+        game.resolved = f.items;
         if (!game.models) return false;
         auto it = preview_for(f.preview);
         if (it == g_previews.end()) {

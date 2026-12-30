@@ -89,7 +89,7 @@ std::map<std::pair<uint32_t, bool>, uint32_t> g_hair_grads;
 
 namespace kpl {
 bool places_drawn() { return true; }
-std::shared_ptr<const PreviewItems> preview_items(const void*, uint32_t, uint32_t) { return {}; }
+void preview_items(const void*, uint32_t, uint32_t, PreviewItems& out) { out.count = 0; }
 bool preview_worn(uint32_t list) { return g_lists.count(list) != 0; }
 uint64_t preview_sequence(uint32_t list) { return list; }
 bool preview_model(const void*, uint32_t item, uint32_t, uint8_t model[16]) {

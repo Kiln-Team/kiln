@@ -49,9 +49,9 @@
 namespace kpl {
 int draws = 0;
 bool places_drawn() { return true; }
-std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t) {
+void preview_items(const void* registry, uint32_t list, uint32_t, PreviewItems& out) {
     assert(registry && list == 12);
-    return {};
+    out.count = 0;
 }
 bool preview_worn(uint32_t list) { return list == 12; }
 uint64_t preview_sequence(uint32_t list) { return list; }

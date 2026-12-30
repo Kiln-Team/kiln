@@ -122,7 +122,7 @@ struct Filled {  // by the last call for one SubjectKey
     bool there = false;
     uint8_t models[kSlots][16]{};
     uint32_t worn_hide = 0;
-    std::shared_ptr<const kpl::PreviewItems> items;
+    kpl::PreviewItems items{};
 };
 // Allocate entries in the setters. The render and UI hooks only update existing storage.
 std::map<SubjectKey, Filled>& g_filled = *new std::map<SubjectKey, Filled>();
@@ -394,7 +394,8 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     }
     if (dirty && !kvis::seh::copy_out(out, records, bytes)) return;
 
-    auto items = kpl::preview_items(ev.itemRegistry, c.list, blend);
+    thread_local kpl::PreviewItems items{};
+    kpl::preview_items(ev.itemRegistry, c.list, blend, items);
     std::lock_guard lock(g_mu);
     if (!g_on.load() || !subject_matches_revision_locked(c.key, c.revision)) return;
     const auto filled = g_filled.find(c.key);
@@ -402,7 +403,7 @@ void on_prefix_done(gf::preview::appearancePrefix::AfterEvent& ev) {
     Filled& fl = filled->second;
     fl.there = true;
     fl.worn_hide = hide;
-    fl.items = std::move(items);
+    fl.items.copy_from(items);
     for (uint32_t s = 0; s < kSlots; ++s) guid_of(records, g_l, s).put(fl.models[s]);
 }
 
@@ -609,7 +610,11 @@ void on_updated(gf::preview::update::AfterEvent& ev) {
         const auto fit = g_filled.find(d.key);
         if (fit != g_filled.end()) {
             f.worn_hide = fit->second.worn_hide;
-            f.items = fit->second.items;
+            if (fit->second.items.count) {
+                thread_local kpl::PreviewItems items{};
+                items.copy_from(fit->second.items);
+                f.items = &items;
+            }
         }
     }
     const void* gradients = nullptr;
