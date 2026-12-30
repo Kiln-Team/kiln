@@ -16,6 +16,8 @@
 //! State in `<data>/crucible/`: `shared.json` (what each profile was shared as), `trust.json` (creators the player
 //! always trusts), `cache/` (archives by sha256, kept for dedupe and re-installs), `packs/` (assembled packs).
 
+#[cfg(feature = "blueprints")]
+pub mod blueprints;
 pub mod dev;
 pub mod links;
 /// Update checks for Library mods with no source of their own: newer versions in Crucible packs, and their install.

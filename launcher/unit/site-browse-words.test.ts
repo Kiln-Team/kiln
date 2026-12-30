@@ -8,7 +8,7 @@ import { worksUnknown } from "../src/modInstall/site/browse/siteNames";
 
 const site = join(import.meta.dir, "..", "src", "modInstall", "site");
 const words = [...new Set(Object.keys(flatten(JSON.parse(readFileSync(join(site, "words", "en.json"), "utf8")))).map((k) => k.replace(/\.(zero|one|two|few|many|other)$/, "")))];
-const asked = [...readdirSync(join(site, "browse")).filter((f) => /\.tsx?$/.test(f)).map((f) => join("browse", f)), "stay.ts", "InstallWindow.tsx"].flatMap((f) =>
+const asked = [...readdirSync(join(site, "browse"), { recursive: true }).filter((f) => /\.tsx?$/.test(f)).map((f) => join("browse", f)), "stay.ts", "InstallWindow.tsx"].flatMap((f) =>
   [...readFileSync(join(site, f), "utf8").matchAll(/["`]((?:browse|install)\.(?:\$\{[^}]*\}|[A-Za-z0-9.+-])+)["`]/g)].map((m) => ({ f, key: m[1] })));
 const fits = (key: string) => new RegExp(`^${key.split(/\$\{[^}]*\}/).map((x) => x.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join("[^.]+")}$`);
 

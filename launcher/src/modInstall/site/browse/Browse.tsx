@@ -6,9 +6,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { Button, fmtAgo, Page, Tabs, Toggle, useNarrow } from "../../../ui";
+import { useCrucibleOn } from "../../../crucible/state";
 import { useCoverPage } from "../../../ui/Modal";
 import { useSiteT } from "../words";
 import { bk, type FacetCount, type Mark, type ModCard, type PackCard, type PackSort, type SideId, type Sort } from "./api";
+import { BlueprintTile, BlueprintWindows, useGallery, type WindowOf } from "./blueprints/Gallery";
+import { problem } from "./blueprints/Shared";
+import { tags as blueprintTags, type Sort as BlueprintSort } from "./blueprints/api";
 import { categoryIcon, KindGlyph, SIDE_ICON } from "./glyphs";
 import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton, KindChip, PlacePicker, Upvotes, short } from "./parts";
 import { categoryName, kindName, worksUnknown } from "./siteNames";
@@ -28,7 +32,9 @@ const TYPED_MS = 220;
 
 export default function BrowsePage() {
   const st = useSiteT();
-  const tab = useBrowse((s) => s.tab);
+  const selected = useBrowse((s) => s.tab);
+  const blueprints = useCrucibleOn();
+  const tab = selected === "blueprints" && !blueprints ? "mods" : selected;
   const places = usePlaces();
   const open = useOpen();
   usePressFeed();
@@ -37,12 +43,13 @@ export default function BrowsePage() {
     <Page fill className="k-bw-page">
       <header className="k-bw-top">
         <h1 className="k-page-title">{st("browse.title")}</h1>
-        <Tabs aria-label={st("browse.tabs.aria")} value={tab} onChange={(id) => useBrowse.getState().set({ tab: id })}
-          items={[{ id: "mods", label: st("browse.tabs.mods") }, { id: "packs", label: st("browse.tabs.packs") }]} />
+        <Tabs aria-label={st(blueprints ? "browse.tabs.aria" : "browse.title")} value={tab} onChange={(id) => useBrowse.getState().set({ tab: id })}
+          items={[{ id: "mods", label: st("browse.tabs.mods") }, { id: "packs", label: st("browse.tabs.packs") },
+            ...(blueprints ? [{ id: "blueprints" as const, label: st("browse.tabs.blueprints") }] : [])]} />
         <span className="k-spacer" />
         {tab === "mods" && <PlacePicker places={places} />}
       </header>
-      {trouble ? <TroublePanel trouble={trouble} busy={open.isFetching} retry={() => void open.refetch()} />
+      {tab === "blueprints" ? <BlueprintsTab /> : trouble ? <TroublePanel trouble={trouble} busy={open.isFetching} retry={() => void open.refetch()} />
         : tab === "mods" ? <ModsTab places={places} there={open.isSuccess} /> : <PacksTab there={open.isSuccess} />}
     </Page>
   );
@@ -64,14 +71,14 @@ function useTyped(value: string, commit: (v: string) => void): [string, (v: stri
   return [text, setText];
 }
 
-function SearchBox({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) {
+function SearchBox({ value, onChange, label, limit = 100 }: { limit?: number; value: string; onChange: (v: string) => void; label: string }) {
   const st = useSiteT();
   const [text, setText] = useTyped(value, onChange);
   const box = useRef<HTMLInputElement>(null);
   return (
     <div className="k-bw-search">
       <Search aria-hidden />
-      <input ref={box} type="search" value={text} placeholder={label} aria-label={label} autoComplete="off" spellCheck={false} maxLength={100} data-testid="browse-search"
+      <input ref={box} type="search" value={text} placeholder={label} aria-label={label} autoComplete="off" spellCheck={false} maxLength={limit} data-testid="browse-search"
         onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); e.stopPropagation(); setText(""); } }} />
       {text && <button type="button" className="k-bw-search-x" aria-label={st("browse.search.clear")} title={st("browse.search.clear")} onClick={() => { setText(""); box.current?.focus(); }}><X aria-hidden /></button>}
     </div>
@@ -461,5 +468,47 @@ function PackTile({ pack, mine, shape }: { pack: PackCard; mine: string | null; 
           : <Link className="k-btn k-btn-s k-bw-do" to={`/browse/pack/${encodeURIComponent(pack.slug)}`} onClick={go(pack.slug)} tabIndex={-1} aria-hidden>{st("browse.packs.look")}</Link>}
       </div>
     </article>
+  );
+}
+
+// ---------------------------------------------------------------- Kiln Shaper blueprints
+
+function BlueprintsTab() {
+  const st = useSiteT();
+  const { blueprintQ, blueprintTag, blueprintSort, shape, set } = useBrowse();
+  const { id, list, more, rows } = useGallery();
+  const [show, setShow] = useState<WindowOf>(null);
+  const sorts: BlueprintSort[] = blueprintQ.trim() ? ["", "top", "downloads", "new"] : ["top", "downloads", "new"];
+  const clear = () => set({ blueprintQ: "", blueprintTag: "" });
+  return (
+    <>
+      <div className="k-bw-bar k-bp-bar">
+        <SearchBox value={blueprintQ} limit={200} onChange={(v) => set({ blueprintQ: v })} label={st("browse.blueprints.search")} />
+        <Picker label={st("browse.packs.tags")} value={blueprintTag} testId="bp-tag"
+          options={[{ value: "", label: st("browse.blueprints.all") }, ...blueprintTags.map((value) => ({ value, label: st(`browse.blueprints.tag.t-${value}`) }))]}
+          onChange={(v) => set({ blueprintTag: v })} />
+        <Picker label={st("browse.sort.label")} value={blueprintSort || sorts[0]} testId="browse-sort" align="right"
+          options={sorts.map((value) => ({ value, label: st(value === "top" ? "browse.packs.sort.top" : `browse.sort.${value || "relevance"}`) }))}
+          onChange={(v) => set({ blueprintSort: v })} />
+        <ShapeSwitch />
+      </div>
+      <div className="k-bp-bar">
+        <span className="k-hint">{st("browse.blueprints.intro")}</span>
+        <span className="k-spacer" />
+        <Button onClick={() => setShow("code")} data-testid="bp-code">{st("browse.blueprints.code")}</Button>
+        <Button variant="primary" onClick={() => setShow("share")} data-testid="bp-share">{st("browse.blueprints.share")}</Button>
+      </div>
+      {!list.data && list.error ? <Nothing title={problem(list.error)} hint={st("browse.blueprints.again")}
+        action={<Button loading={list.isFetching} onClick={() => void list.refetch()}>{st("browse.trouble.again")}</Button>} />
+        : !list.data ? <div className="k-bw-scroll"><Waiting shape={shape} /></div>
+          : !rows.length && !list.hasNextPage ? <Nothing title={st("browse.blueprints.empty")} hint={st("browse.nothing.hint")}
+            action={blueprintQ || blueprintTag ? <Button onClick={clear}>{st("browse.filter.clear")}</Button> : undefined} />
+            : <Scroller id={id} more={!!list.hasNextPage || list.isRefetchError} loading={list.isFetching} failed={more.failed} onMore={more.go}>
+              <div className={`k-bw-cards ${shape}`}>
+                {rows.map((row) => <BlueprintTile key={row.code} row={row} open={() => setShow({ code: row.code })} />)}
+              </div>
+            </Scroller>}
+      <BlueprintWindows show={show} setShow={setShow} />
+    </>
   );
 }

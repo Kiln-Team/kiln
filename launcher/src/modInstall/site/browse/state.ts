@@ -34,7 +34,7 @@ const read = { retry: false, refetchOnWindowFocus: false, refetchOnReconnect: fa
 
 // ---------------------------------------------------------------- filters
 
-export type Tab = "mods" | "packs";
+export type Tab = "mods" | "packs" | "blueprints";
 export type Shape = "grid" | "list";
 export interface Filters { kind: KindId[]; category: string[]; side: SideId | null; works: boolean; hideHave: boolean; hideAdult: boolean }
 export const NO_FILTERS: Filters = { kind: [], category: [], side: null, works: true, hideHave: false, hideAdult: false };
@@ -66,6 +66,9 @@ interface BrowseStore {
   q: string;
   sort: Sort | null;
   filters: Filters;
+  blueprintQ: string;
+  blueprintTag: string;
+  blueprintSort: import("./blueprints/api").Sort;
   packQ: string;
   packSort: PackSort;
   packFilters: PackFilters;
@@ -78,6 +81,7 @@ interface BrowseStore {
 const first = kept();
 export const useBrowse = create<BrowseStore>((set, get) => ({
   tab: "mods", q: "", sort: null, filters: { ...NO_FILTERS, hideAdult: first.hideAdult }, packQ: "", packSort: "top", packFilters: NO_PACK_FILTERS,
+  blueprintQ: "", blueprintTag: "", blueprintSort: "",
   shape: first.shape, picked: null,
   set: (patch) => {
     set(patch);

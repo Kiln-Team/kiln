@@ -27,7 +27,7 @@ embed-resource = "3"
 
 [dependencies]
 kiln-launcher-lib = { path = ".." }
-kiln-manage = { path = "../../../../crates/kiln-manage" }
+kiln-manage = { path = "../../../../crates/kiln-manage", features = ["blueprints"] }
 kiln-mod-updates = { path = "../../../../crates/kiln-mod-updates", features = ["catalog"] }
 tauri = "2.12"
 # signed (minisign) updates of the AppImage and the NSIS install

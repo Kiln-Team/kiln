@@ -59,6 +59,13 @@ fn enabled() -> Result<(Endpoints, Box<dyn Transport>), Error> {
     Ok((ep, t))
 }
 
+/// Run a native Crucible operation with this launcher's service and, for account operations, its Community session.
+pub fn with_service<T>(account: bool, work: impl FnOnce(&Crucible<'_>) -> Result<T, Error>) -> Result<T, Error> {
+    let (ep, transport) = enabled()?;
+    let session = if account { super::community::session_key() } else { None };
+    work(&Crucible::new(&ep, transport.as_ref(), &version()).with_session(session))
+}
+
 /// What the UI needs to know before it shows any Crucible surface.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

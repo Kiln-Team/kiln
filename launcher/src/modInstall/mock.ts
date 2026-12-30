@@ -8,6 +8,7 @@ import type { KilnError, LibraryEntry, LibraryRef, ModKind, Profile } from "../a
 import { mockReport } from "../api/mockUpdates";
 import { compareVersions } from "../api/updates";
 import type { Ask, Blocked, Change, Choices, DataState, Fit, HistoryEntry, Outcome, Plan, PlanMod, Ready, ReadyMod, Rows, Rule, Why } from "./api";
+import { blueprintMock } from "./site/browse/blueprints/mock";
 import { browseMock, overReal, packWindowMock } from "./site/browse/mock";
 import { linkMock, type LinkSeed } from "./site/installMock";
 import { siteMock, type SiteSeed } from "./site/mock";
@@ -351,6 +352,7 @@ export function installMockHandlers(handlers: Record<string, Handler>, emit: Emi
     mod_updates_news: () => { const news = { notes, applied }; notes = []; applied = []; return news; },
     ...link.handlers,
     ...browse,
+    ...blueprintMock(handlers),
   };
   return Object.fromEntries(Object.entries({ ...answers, ...server.answers(answers) }).map(([command, f]) => [command, (args: Record<string, unknown>) => {
     calls.push({ command, args: clone(args) });

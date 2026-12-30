@@ -1,0 +1,33 @@
+/* The list, controls and focus ring come from Browse. Keep Shaper previews uncropped in the details. */
+.k-bp-bar, .k-bp-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+.k-bp-bar > .k-hint { flex: 1 1 220px; }
+.k-bp-card .k-bw-card-body { padding-top: 13px; gap: 6px; }
+.k-bp-card .k-bw-name button { font: inherit; color: inherit; border: 0; background: none; padding: 0; text-align: start; overflow-wrap: anywhere; }
+.k-bp-card .k-bw-name button::after { content: ""; position: absolute; inset: 0; z-index: 1; cursor: pointer; }
+.k-bp-card:has(button:focus-visible) { box-shadow: var(--bw-focus); }
+.k-bp-card .k-bw-name button:focus-visible { outline: none; }
+.k-bp-cover img { position: absolute; inset: 0; }
+.k-bp-cover.full, .k-bp-preview { border-radius: 10px; background: var(--k-well); }
+.k-bp-cover.full { max-height: min(300px, 35vh); }
+.k-bp-cover.full img { object-fit: contain; }
+.k-bp-panel { --bw-f-xs: 14px; --bw-f-s: 15px; display: flex; flex-direction: column; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.k-modal:has(.k-bp-panel) .k-modal-title { overflow-wrap: anywhere; min-width: 0; }
+.k-bp-panel .k-bw-tagcloud { padding: 0; }
+.k-bp-panel .k-bw-chip:disabled { opacity: .5; cursor: default; }
+.k-bp-panel input[type="radio"] { accent-color: var(--k-ember-300); }
+.k-bp-panel label:has(input:disabled) { color: var(--k-text-2); }
+.k-bp-panel code { color: var(--k-gold-400); font-weight: 650; user-select: text; }
+.k-bp-description { white-space: pre-wrap; user-select: text; }
+.k-bp-fields { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 18px; }
+.k-bp-preview { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; }
+@media (max-width: 640px) {
+  .k-bp-fields { grid-template-columns: minmax(0, 1fr); }
+  .k-bp-preview { max-height: 160px; }
+  .k-bp-bar .k-bw-search { flex-basis: 100%; }
+  .k-bp-bar .k-bw-pick { flex: 1 1 100px; min-width: 0; }
+  .k-bw-cards.list .k-bp-card > .k-bw-cover { flex-basis: 92px; }
+  .k-bw-cards.list .k-bp-card .k-bw-card-foot { display: none; }
+}
+.deck-veil[data-deck-dialog="blueprints"] .k-bp-panel { font-size: 1.125rem; --bw-f-s: 1rem; --bw-f-xs: 1rem; }
+.deck-veil[data-deck-dialog="blueprints"] :is(.k-btn, .k-bw-chip[role="checkbox"]) { min-height: 2.6rem; font-size: 1rem; }
+.deck-veil[data-deck-dialog="blueprints"] .deck-dialog-title { overflow-wrap: anywhere; }

@@ -3,6 +3,10 @@
 import { Check, Download, EyeOff, Layers, Package, Search, SlidersHorizontal, ThumbsUp, Users, ArrowUpDown } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useCrucibleOn } from "../../../crucible/state";
+import { BlueprintWindows, useGallery, type WindowOf } from "./blueprints/Gallery";
+import { BlueprintPicture, problem } from "./blueprints/Shared";
+import { tags as blueprintTags, type Sort as BlueprintSort } from "./blueprints/api";
 import { taskCancel } from "../../../api/commands";
 import { focusEl } from "../../../deck/focus";
 import type { DeckAction } from "../../../deck/layers";
@@ -72,6 +76,12 @@ function State({ mod, mark, place }: { mod: Pick<ModCard, "id">; mark: Mark | un
 type Ask = "filters" | "sort" | "place" | "search" | null;
 
 export default function DeckBrowse() {
+  const blueprints = useCrucibleOn();
+  const selected = useBrowse((s) => s.tab);
+  return blueprints && selected === "blueprints" ? <DeckBlueprints /> : <DeckCatalog blueprints={blueprints} />;
+}
+
+function DeckCatalog({ blueprints }: { blueprints: boolean }) {
   const st = useSiteT();
   const nav = useNavigate();
   const places = usePlaces(true);
@@ -120,6 +130,7 @@ export default function DeckBrowse() {
       <div className="deck-places deck-bw-bar">
         <DeckButton id="bw-mods" pressed={!packs} onClick={() => set({ tab: "mods" })}>{st("browse.tabs.mods")}</DeckButton>
         <DeckButton id="bw-packs" pressed={packs} onClick={() => set({ tab: "packs" })}>{st("browse.tabs.packs")}</DeckButton>
+        {blueprints && <DeckButton id="bw-blueprints" pressed={false} onClick={() => set({ tab: "blueprints" })}>{st("browse.tabs.blueprints")}</DeckButton>}
         <span className="deck-bw-gap" />
         <DeckButton id="bw-search" onClick={() => setAsk("search")}><Search aria-hidden />{words.trim() || st("browse.deck.search")}</DeckButton>
         <DeckButton id="bw-filters" onClick={() => setAsk("filters")}><SlidersHorizontal aria-hidden />{st("browse.filter.title")}{on > 0 && <b className="deck-bw-n">{on}</b>}</DeckButton>
@@ -182,15 +193,68 @@ function PackCardButton({ pack, mine, open }: { pack: PackCard; mine: boolean; o
   );
 }
 
+function DeckBlueprints() {
+  const st = useSiteT();
+  const { set, blueprintQ, blueprintSort, blueprintTag } = useBrowse();
+  const { list, id, more, rows } = useGallery();
+  const [show, setShow] = useState<WindowOf>(null);
+  const [ask, setAsk] = useState<Ask>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const scrollId = "deck " + id;
+  useEffect(() => {
+    if (box.current && list.data) box.current.scrollTop = scrolls.get(scrollId) ?? 0;
+  }, [scrollId, !!list.data]);
+  const sorts: BlueprintSort[] = blueprintQ.trim() ? ["", "top", "downloads", "new"] : ["top", "downloads", "new"];
+  const actions: DeckAction[] = [
+    { button: "x", label: st("browse.deck.search"), run: () => setAsk("search") },
+    { button: "y", label: st("browse.filter.title"), run: () => setAsk("filters") },
+  ];
+  return <Screen name="browse-blueprints" title={st("browse.title")} say={blueprintQ || st("browse.blueprints.intro")} actions={actions}>
+    <div className="deck-places deck-bw-bar">
+      <DeckButton id="bw-mods" pressed={false} onClick={() => set({ tab: "mods" })}>{st("browse.tabs.mods")}</DeckButton>
+      <DeckButton id="bw-packs" pressed={false} onClick={() => set({ tab: "packs" })}>{st("browse.tabs.packs")}</DeckButton>
+      <DeckButton id="bw-blueprints" pressed autoFocus>{st("browse.tabs.blueprints")}</DeckButton>
+      <span className="deck-bw-gap" />
+      <DeckButton id="bw-search" onClick={() => setAsk("search")}>{st("browse.deck.search")}</DeckButton>
+      <DeckButton id="bw-filters" onClick={() => setAsk("filters")}>{blueprintTag ? st(`browse.blueprints.tag.t-${blueprintTag}`) : st("browse.packs.tags")}</DeckButton>
+      <DeckButton id="bw-sort" onClick={() => setAsk("sort")}>{st("browse.sort.label")}</DeckButton>
+      <DeckButton id="bp-code" onClick={() => setShow("code")}>{st("browse.blueprints.code")}</DeckButton>
+      <DeckButton id="bp-share" primary onClick={() => setShow("share")}>{st("browse.blueprints.share")}</DeckButton>
+    </div>
+    <div className="deck-scroll deck-bw-scroll" data-testid="browse-list" ref={box} onScroll={(e) => scrolls.set(scrollId, e.currentTarget.scrollTop)}>
+      {!list.data && list.error ? <div className="deck-bw-state"><p role="alert">{problem(list.error)}</p>
+        <DeckButton disabled={list.isFetching} onClick={() => void list.refetch()}>{st("browse.trouble.again")}</DeckButton></div>
+        : <div className="deck-bw-cards" aria-busy={list.isFetching}>
+          {!list.data && Array.from({ length: 6 }, (_, i) => <span key={i} className="deck-bw-card blank" aria-hidden><span className="k-bw-cover" /></span>)}
+          {rows.map((row) => <button type="button" className="deck-bw-card" key={row.code} data-deck-id={"bp-" + row.code} data-testid="bp-card" onClick={() => setShow({ code: row.code })}>
+            <BlueprintPicture row={row} />
+            <span className="deck-bw-card-row"><span className="deck-bw-card-text"><b dir="auto">{row.name}</b><small dir="auto">{row.author.name}</small></span></span>
+            <span className="deck-bw-card-foot"><span><Download aria-hidden />{short(row.downloads)}</span><span><ThumbsUp aria-hidden />{short(row.upvotes)}</span>{row.size.join(" × ")}</span>
+          </button>)}
+        </div>}
+      {list.data && !rows.length && !list.hasNextPage && <p className="deck-note">{st("browse.blueprints.empty")}</p>}
+      {(list.hasNextPage || list.isRefetchError) && <More manual={false} box={box} busy={list.isFetching} failed={more.failed} go={more.go} />}
+    </div>
+    {ask === "search" && <SearchDialog limit={200} value={blueprintQ} onClose={() => setAsk(null)} onGo={(v) => { set({ blueprintQ: v }); setAsk(null); }} />}
+    {ask === "filters" && <Choose title={st("browse.packs.tags")} value={blueprintTag} onClose={() => setAsk(null)}
+      options={["", ...blueprintTags].map((id) => ({ id, label: id ? st(`browse.blueprints.tag.t-${id}`) : st("browse.blueprints.all") }))}
+      onPick={(v) => { set({ blueprintTag: v }); setAsk(null); }} />}
+    {ask === "sort" && <Choose title={st("browse.sort.label")} value={blueprintSort || sorts[0]} onClose={() => setAsk(null)}
+      options={sorts.map((id) => ({ id, label: id === "top" ? st("browse.packs.sort.top") : st(`browse.sort.${id || "relevance"}`) }))}
+      onPick={(v) => { set({ blueprintSort: v as BlueprintSort }); setAsk(null); }} />}
+    <BlueprintWindows show={show} setShow={setShow} />
+  </Screen>;
+}
+
 // ---------------------------------------------------------------- its dialogs
 
-function SearchDialog({ value, onClose, onGo }: { value: string; onClose: () => void; onGo: (v: string) => void }) {
+function SearchDialog({ value, onClose, onGo, limit = 100 }: { value: string; limit?: number; onClose: () => void; onGo: (v: string) => void }) {
   const st = useSiteT();
   const [v, setV] = useState(value);
   return (
     <Dialog name="browse-search" title={st("browse.deck.search")} onClose={onClose}
       buttons={<><DeckButton id="bw-go" primary onClick={() => onGo(v)}>{st("browse.deck.search")}</DeckButton>{value && <DeckButton id="bw-clear" onClick={() => onGo("")}>{st("browse.search.clear")}</DeckButton>}</>}>
-      <input className="kdc-input" type="search" data-deck-autofocus="" data-testid="browse-search" aria-label={st("browse.deck.search")} maxLength={100} value={v} onChange={(e) => setV(e.target.value)}
+      <input className="kdc-input" type="search" data-deck-autofocus="" data-testid="browse-search" aria-label={st("browse.deck.search")} maxLength={limit} value={v} onChange={(e) => setV(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onGo(v); } }} />
       <p className="deck-note">{st("browse.deck.keyboard")}</p>
     </Dialog>

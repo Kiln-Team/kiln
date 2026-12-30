@@ -31,6 +31,7 @@ pub mod cleanup;
 pub mod feed;
 pub mod kind;
 pub mod mod_updates;
+mod blueprints;
 mod browse;
 mod mod_install;
 mod site;
@@ -169,11 +170,12 @@ impl ModUpdates for DirectUpdate {
     }
 
     fn commands(&self) -> &'static [&'static str] {
-        static ALL: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| [mod_updates::COMMANDS, browse::COMMANDS].concat());
+        static ALL: std::sync::LazyLock<Vec<&str>> = std::sync::LazyLock::new(|| [mod_updates::COMMANDS, browse::COMMANDS, blueprints::COMMANDS].concat());
         &ALL
     }
 
     fn invoke(&self, invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
+        if blueprints::COMMANDS.contains(&invoke.message.command()) { return blueprints::invoke(invoke); }
         if browse::COMMANDS.contains(&invoke.message.command()) { browse::invoke(invoke) } else { mod_updates::invoke(invoke) }
     }
 }

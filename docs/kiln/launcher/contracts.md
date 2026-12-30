@@ -2002,6 +2002,15 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | pack | `pack_local_write` | profileId, path (`content/<name>.json`), text \| null (removes) | null |
 | pack | `pack_local_save` | profileId | `Profile` (the player layer into the Library, last; out when empty) |
 | pack | `pack_check` | path | `CheckReport` (the pack analysis of a file; the preview shows it) |
+| blueprints (direct) | `blueprint_list` | words, tag, sort, page | `{blueprints, page, more}` for public results in [Browse](blueprints.md) |
+| blueprints (direct) | `blueprint_detail` | code | Visible Blueprint with public author and file facts, plus localOwner |
+| blueprints (direct) | `blueprint_image` | code | Checked PNG as base64 |
+| blueprints (direct) | `blueprint_save` | code, sha256, path | null after verifying the current file against its preview and saving it |
+| blueprints (direct) | `blueprint_account` | - | `{id, name, eligible, banned}` or null when signed out |
+| blueprints (direct) | `blueprint_inspect` | path | Shaper preview with metadata, dimensions, counts, bytes, SHA-256 and optional picture |
+| blueprints (direct) | `blueprint_thumbnail` | path | Checked local PNG as base64 |
+| blueprints (direct) | `blueprint_share` | request with path, sha256, thumbnail, name, description, tags, visibility and accountId | Shared Blueprint including KS code |
+| blueprints (direct) | `blueprint_unshare` | code | null after deleting an anonymous link owned by this device |
 | crucible | `crucible_status` | - | `{enabled, dev, api, signedIn, account: {id, name} \| null}` (enabled false: no Crucible surface) |
 | crucible | `crucible_open` | gameId?, target (code, share link, pack link, kiln:// link, version id) | `crucible::Preview` (`own`: the player made this pack in Pack Studio here, `studio::OwnPack` {studio, profile, profileName, differs}; `pack_inspect`'s `PackPreview` has it too, for a file only when the Library has all its client mods); a pack still uploading: `busy` with `{uploading: {version, progress}, pack}` |
 | crucible | `crucible_install` | gameId?, request: {target (version id), consent, trustAlways?, optional?, name?, play?} | TaskId -> `crucible::InstallResult` {profile, instance, imported, overrides, previous, downloaded} |
