@@ -117,10 +117,10 @@ def read_source(kfc, types, guid):
     return value, warnings
 
 
-def _depth(value):
-    """The poses a graph holds at once (posestack.py), or None where that cannot be counted."""
+def _need(value, joints):
+    """posestack.measure, or None where the poses cannot be counted."""
     try:
-        return posestack.most(value)
+        return posestack.measure(value, joints)
     except (posestack.Unknown, KeyError, TypeError, AttributeError, RecursionError):
         return None
 
@@ -598,13 +598,12 @@ def _nested_fades(plan, merged):
     return out
 
 
-def add_states(value, types, mod, added_states, facts, joints):
+def add_states(value, types, mod, added_states, facts, joints, graph_name=None):
     """`value`: a decoded graph, changed in place. `added_states`: states(), their .clip the clip's GUID. `facts`: playergraph's clip_facts.
     `joints`: the skeleton's. -> {"states", "nodes", "nodesAdded", "nested", "warnings"}. Raises FromError with every state that does not
     go in."""
     enc, dec = Encoder(types), Decoder(types, max_array=PG.MAX_ARRAY)
     pristine = copy.deepcopy(value)
-    before = _depth(value)
     try:
         PG.check_uses(types)
         g = PG.Graph(value)
@@ -648,10 +647,10 @@ def add_states(value, types, mod, added_states, facts, joints):
         raise FromError(f"the new graph does not check out: {e}") from e
     except (DecodeError, EncodeError) as e:
         raise FromError(f"{type(e).__name__}: {e}") from e
-    after = _depth(value)
-    if before is not None and after is not None and after > max(before, posestack.room(joints)):
-        raise FromError(f"with the new states up to {after} poses are stacked at once, and {joints} joints have room for {posestack.room(joints)}: "
-                        "add fewer states (past 34 they are put into machines of their own)")
+    after = _need(value, joints)  # up to there the runtime makes room (0.2.0-dev.33.45); recipe.py says so in a warning
+    if after is not None and after["need_bytes"] > posestack.MOST_BYTES:
+        raise FromError(posestack.format_refusal(mod, graph_name or "<graph>", after, posestack.MOST_BYTES) +
+                        ": add fewer states (past 34 they are put into machines of their own)")
     warnings = list(dict.fromkeys([nb.note for _, nb in added if nb.note] + left + [f"state {st.name}: {w}" for st, _ in added for w in st.warnings]))
     out = {}
     for st, nb in added:

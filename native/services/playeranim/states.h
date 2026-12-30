@@ -29,11 +29,10 @@ constexpr size_t kNameMax = 64;  // code points
 constexpr double kSyncFade = 0.1f;     // a longer blendIn on a pose with "sync" is said; without the key it has no fade
 constexpr double kBlendMax = 5.0;      // known to work; longer blends warn, never refuse
 constexpr double kSmoothing = 0.2;     // playerstates.SMOOTHING, BLEND_DEPTH, POSE_NUMBERS
-constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns, up to kBlendDepthMost
-// A blend N deep stacks N + 1 poses in the 131,072 bytes a creature gets for them, and the game writes on past the end without a check. The
-// player's graph is one for every mod and runs on the server too: of its 26 poses a blend 8 deep takes up to 19 in SM_Main and 23 in the
-// deepest machine, two nested machines above it counted (playerstates.BLEND_DEPTH_MOST has the sum).
-constexpr int kBlendDepthMost = 8;
+constexpr int kBlendDepth = 4;         // known to work (the game's own graphs go 3 deep); deeper warns
+// Structural recursion guard on blend JSON nesting only (the actual pose-stack scratch byte proof runs on the completed
+// merged graph in merge.cpp / pose_stack_cost.cpp against the skeleton's rounded joint count).
+constexpr int kBlendStructureLimit = 64;
 constexpr size_t kPoseNumbers = 2;
 // How deep the reader nests JSON (objects and arrays) before it refuses "too deeply nested": its parser recurses once per level,
 // as do copies, comparisons and dumps of nlohmann::json. CPython raises RecursionError somewhere deeper; a fault here would

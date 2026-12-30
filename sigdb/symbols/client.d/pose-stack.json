@@ -1,0 +1,268 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/pose-stack.json",
+  "comment": "Client overlay for anim.pose_stack: reads TaskSystem* from &g_engine + anim/engine.task_system (0xb08 on 26404966..26430625, 0xb18 on 27054636..27234833, 0xb20 on 27410447).",
+  "remove": {
+    "constants": [
+      "anim/server.task_system"
+    ]
+  },
+  "symbols": {
+    "@anim/PoseWorkerCount.site": {
+      "comment": "Client main loop passes &g_engine (anim/PoseWorkerCount) directly to the engine tick helper.",
+      "find": [
+        {
+          "pattern": "39 35 ?? ?? ?? ?? 74 ?? 66 90 48 8D 0D {anim/PoseWorkerCount:rel32} E8 ?? ?? ?? ?? 39 35 ?? ?? ?? ?? 75 ?? 8B 1D ?? ?? ?? ?? 48 8D 0D"
+        }
+      ]
+    },
+    "@anim/ClientTaskSystem": {
+      "comment": "Client engine initialization stores TaskSystem* at g_engine + anim/engine.task_system.",
+      "find": [
+        {
+          "pattern": "E8 ?? ?? ?? ?? 45 33 C9 48 89 87 {anim/engine.task_system:d32} 45 33 C0 48 8D 8D 98 08 00 00 48 8B D0"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "anim/engine.task_system": {
+      "min_votes": 1,
+      "comment": "Client Engine +0xb08/+0xb18/+0xb20: TaskSystem* pointer"
+    }
+  },
+  "features": {
+    "anim.pose_stack": {
+      "comment": "Per-lane enlarged animation pose-stack buffers for graphs exceeding 131,072 B (LIMITS.md row 2, animation.pose.bytes).",
+      "symbols": [
+        "speed/GraphEval",
+        "anim/GraphPoseReady",
+        "anim/ExportJoints",
+        "@anim/GraphEval.exportSlots",
+        "anim/PoseStackTop",
+        "@anim/PoseStackTop.depth",
+        "@anim/PoseStackTop.fields",
+        "anim/PoseStackInit",
+        "@anim/PoseStackInit.desc",
+        "@anim/PoseStackInit.free",
+        "@anim/PoseStackFreeHelper.vtable",
+        "@anim/PoseStackInit.alloc",
+        "@anim/PoseStackInit.capacity",
+        "@anim/PoseStackInit.fields",
+        "anim/PoseStackFreeHelper",
+        "anim/PoseWorkerEval",
+        "anim/PoseWorkerFree",
+        "anim/PoseSyncEval",
+        "anim/PoseSyncFree",
+        "anim/PoseInstanceDtorFree",
+        "@anim/TaskSystemPools",
+        "@anim/PoseWorkerCount.site",
+        "@anim/ClientTaskSystem",
+        "anim/PoseWorkerCount"
+      ],
+      "constants": [
+        "anim/pose.alloc",
+        "anim/pose.align",
+        "anim/pose.capacity",
+        "anim/stack.allocator",
+        "anim/stack.buffer",
+        "anim/stack.capacity",
+        "anim/stack.default_pose",
+        "anim/stack.depth",
+        "anim/stack.frame",
+        "anim/stack.joints",
+        "anim/stack.valid",
+        "anim/desc.default_pose",
+        "anim/desc.push_default",
+        "anim/dpose.joints",
+        "anim/alloc.free_vslot",
+        "anim/ts.pool0_count",
+        "anim/ts.pool1_count",
+        "anim/ts.pool2_count",
+        "anim/engine.task_system"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2824
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2824
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2840
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2840
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2840
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2840
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "anim/pose.alloc": 131072,
+              "anim/pose.align": 16,
+              "anim/pose.capacity": 131072,
+              "anim/stack.allocator": 16,
+              "anim/stack.buffer": 24,
+              "anim/stack.capacity": 32,
+              "anim/stack.default_pose": 8,
+              "anim/stack.depth": 48,
+              "anim/stack.frame": 40,
+              "anim/stack.joints": 56,
+              "anim/stack.valid": 64,
+              "anim/desc.default_pose": 8,
+              "anim/desc.push_default": 16,
+              "anim/dpose.joints": 8,
+              "anim/alloc.free_vslot": 16,
+              "anim/ts.pool0_count": 40,
+              "anim/ts.pool1_count": 96,
+              "anim/ts.pool2_count": 152,
+              "anim/engine.task_system": 2848
+            }
+          }
+        ]
+      }
+    }
+  }
+}

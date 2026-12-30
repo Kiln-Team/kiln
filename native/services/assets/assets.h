@@ -700,6 +700,11 @@ void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes);
 void store_vfx_data_notify(std::string_view mod, std::string_view id, uint32_t bytes);
 void store_vfx_set_data_sink(void(KILN_CALL* fn)(KilnStr mod, KilnStr id, uint32_t bytes, void* user), void* user);
 void KILN_CALL store_on_windy_model(void(KILN_CALL* fn)(void* user), void* user);  // kiln_assets_internal.h on_windy_model
+// Pre-reachability resource admission (kiln_assets_internal.h; 0.2.0-dev.33.45).
+using ResourceAdmitFn = int32_t(KILN_CALL*)(const KilnAssetKey* key, KilnStr mod, const void* data, size_t len, uint32_t flags, void* user);
+KilnResult store_game_resource_read(const KilnAssetKey* key, void* buf, size_t cap, size_t* out_len);
+KilnResult store_reject_resource_layer(KilnOwner caller, const KilnAssetKey* key, std::string_view reason);
+KilnResult store_set_resource_admit(KilnOwner owner, uint32_t type_hash, ResourceAdmitFn fn, void* user);
 // The participants of a boot generation whose content is required, and the owners their manifests loaded under: their
 // effects are listed first. Takes its own lock only.
 void vfx_required_mods(std::set<std::string> mods);

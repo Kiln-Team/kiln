@@ -1039,10 +1039,29 @@ class BlendedPoses(Base):
             for _ in range(n - 1):
                 b = {"input": "side", "clips": {"0": {"blend": b}, "1": "x"}}
             return dict(self.SWAY, blend=b)
-        v, rep = self.merged({"eight": nest(8), "nine": nest(9)})
-        self.assertEqual(self.status(rep, "eight")["status"], "live")
-        self.refused(rep, "nine", "blends go 8 deep at most")
-        self.assertIsNotNone(self.node(v, "m", "eight", "blend"))
+        # Completed graph proof replaces the old depth-8 cap: a safe 9-deep blend on 102 joints (stride 5008 B) fits 131,072 B,
+        # while a 25-deep blend exceeds 131,072 B and is refused with mod, graph and bytes named while safe siblings stay live.
+        v, rep = self.merged({"nine": nest(9), "too_deep": nest(25)})
+        self.assertEqual(self.status(rep, "nine")["status"], "live")
+        self.refused(rep, "too_deep", "graph player: pose stack needs")
+        self.assertIn("above limit 131072 bytes", self.status(rep, "too_deep")["reason"])
+        self.assertIsNotNone(self.node(v, "m", "nine", "blend"))
+        # On a 256-joint skeleton (stride 12,304 B, room 10 poses): 8-deep blend inside SM_Main peaks at 10 (123,040 B) and fits,
+        # while 9-deep peaks at 11 (135,344 B) and is refused; and on 320 joints (stride 15,376 B, room 8 poses) a 7-deep blend
+        # (shallower than the old depth-8 cap) peaks at 9 (138,384 B) and is refused.
+        big_facts = {k: (dict(val, jointCount=256) if isinstance(val, dict) else val) for k, val in self.facts.items()}
+        out2, rep2 = PG.merge(self.raw, TYPES, [mod({"eight": nest(8), "nine": nest(9), "plain": self.SWAY})], big_facts.get)
+        self.assertIsNotNone(out2)
+        self.assertEqual(self.status(rep2, "plain")["status"], "live")
+        self.assertEqual(self.status(rep2, "eight")["status"], "live")
+        self.refused(rep2, "nine", "graph player: pose stack needs")
+        self.assertIn("256 joint(s)", self.status(rep2, "nine")["reason"])
+        huge_facts = {k: (dict(val, jointCount=320) if isinstance(val, dict) else val) for k, val in self.facts.items()}
+        out3, rep3 = PG.merge(self.raw, TYPES, [mod({"shallow": nest(7), "plain": self.SWAY})], huge_facts.get)
+        self.assertIsNotNone(out3)
+        self.assertEqual(self.status(rep3, "plain")["status"], "live")
+        self.refused(rep3, "shallow", "graph player: pose stack needs")
+        self.assertIn("320 joint(s)", self.status(rep3, "shallow")["reason"])
 
     def test_a_field_the_game_renamed_refuses_the_blends_only(self):
         dump = json.loads(json.dumps(TYPES.dump))

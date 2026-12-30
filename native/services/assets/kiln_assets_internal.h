@@ -103,6 +103,9 @@ typedef struct KilnAssetsMeshLayer {
     uint32_t game_count;
 } KilnAssetsMeshLayer;
 
+typedef int32_t(KILN_CALL* KilnResourceAdmitFn)(const KilnAssetKey* key, KilnStr mod, const void* data, size_t len,
+                                                uint32_t flags, void* user);
+
 typedef struct KilnAssetsInternalApi {
     KilnServiceHeader header;                       /* { sizeof(KilnAssetsInternalApi), KILN_ASSETS_INTERNAL_VERSION } */
     uint64_t(KILN_CALL* registry_generation)(void); /* 0: no registry */
@@ -134,6 +137,16 @@ typedef struct KilnAssetsInternalApi {
     void(KILN_CALL* vfx_mesh_layers)(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user);
     void(KILN_CALL* vfx_set_mesh_limit)(KilnOwner owner, uint64_t live_bytes, uint64_t game_bytes, uint64_t reserve_bytes,
                                         uint32_t generation, uint32_t active);
+    /* Pre-reachability resource admission (0.2.0-dev.33.45, pose-stack limit 1c):
+     * - game_resource_read: reads the unmodified game resource copy for `key`, bypassing Kiln overrides.
+     * - reject_resource_layer: marks non-Kiln served layer(s) of `key` skipped with `reason` and rebuilds the view
+     *   (an override falls back to the game's unmodified copy; a new mod resource is omitted before worlds load).
+     * - set_resource_admit: registers a pre-admission validator for `type_hash` called on late puts (after resources
+     *   are ready, outside the store lock, before mutating the store); returning 0 rejects the put (KILN_ERR_UNAVAILABLE)
+     *   and retains any previously served resource. */
+    KilnResult(KILN_CALL* game_resource_read)(const KilnAssetKey* key, void* buf, size_t cap, size_t* out_len);
+    KilnResult(KILN_CALL* reject_resource_layer)(KilnOwner caller, const KilnAssetKey* key, KilnStr reason);
+    KilnResult(KILN_CALL* set_resource_admit)(KilnOwner owner, uint32_t type_hash, KilnResourceAdmitFn fn, void* user);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

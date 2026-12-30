@@ -123,6 +123,45 @@
       "confidence": "checked",
       "note": "stages after actor_animation, around locomotion_animation and around server_to_network_animation_graph_input in the server world, around the last two in the player's own prediction, after network_to_client_animation_graph_input in a client's world (for creatures only those after locomotion_animation and around the sending in the server world, and the client's), each held to the program's contract. An absent program or field in the server world makes the row unavailable with its name. Without the prediction's stages the numbers are still right there; without those around the sending a start's seconds are sent in every step; without the client's, what plays on the server's clock stands at its first picture on that client and the row says so."
     },
+    "anim.pose_stack": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client",
+        "server"
+      ],
+      "producer": "kiln.playeranim",
+      "class": 4,
+      "hooks": [
+        {
+          "symbol": "anim/PoseStackInit",
+          "mode": "steer",
+          "at": "native/services/playeranim/pose_room.cpp#install_hook_locked"
+        }
+      ],
+      "writes": [
+        {
+          "what": "replaces JointStack allocation with a Kiln-owned 64-byte aligned per-lane buffer and matching lane IAllocator vtable when an admitted graph needs more than 131,072 bytes",
+          "constants": [
+            "anim/stack.allocator",
+            "anim/stack.buffer",
+            "anim/stack.capacity",
+            "anim/stack.default_pose",
+            "anim/stack.depth",
+            "anim/stack.frame",
+            "anim/stack.joints",
+            "anim/stack.valid"
+          ],
+          "at": "native/services/playeranim/pose_room.cpp#init_stack_into_lane"
+        }
+      ],
+      "evidence": [
+        "native/services/playeranim/pose_room.cpp#resolve_sites",
+        "native/services/playeranim/pose_room.cpp#ensure_capacity",
+        "sigdb/symbols/server.d/pose-stack.json#anim/PoseStackInit"
+      ],
+      "confidence": "checked",
+      "note": "Enlarges animation pose-stack scratch memory on demand using per-lane non-moving buffers sized from TaskSystem worker counts and coordinated via kiln.internal.limits (animation.pose.bytes). Untouched clean games never install the hook or allocate extra memory; unqualified builds keep the 131,072 B limit and refuse unsafe graphs before reachability."
+    },
     "anim.villager_states": {
       "kind": "service-row",
       "sides": [
