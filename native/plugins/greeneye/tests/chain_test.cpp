@@ -13,6 +13,7 @@
 #include "../src/hot.cpp"
 
 #include <atomic>
+#include <cstdlib>
 #include <latch>
 #include <thread>
 
@@ -662,6 +663,48 @@ void scenario_hook_list() {
 }
 
 #include "named_calls.h"
+
+// 12. Keep shares the 1.0 store. A failed start must leave it usable from another thread.
+void scenario_keep_fault() {
+    std::puts("== 12 keep-fault");
+    gh::g_owners["keepfault"] = 27;
+    gh::Mod mod("keepfault");
+    static const char* bad_key = nullptr;
+    void* guard_page = VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    check(guard_page != nullptr, "allocated an inaccessible address for the bad key");
+    if (!guard_page) return;
+    bad_key = static_cast<const char*>(guard_page);
+    const size_t before = hot::g_keep.count();
+    const bool started = mod.start([](const GreeneyeHost* h) {
+        (void)h->keep(bad_key, 64);
+        return true;
+    });
+    VirtualFree(guard_page, 0, MEM_RELEASE);
+    check(!started, "a mod calling host->keep with an unreadable key fails to start");
+    size_t after_fault = 0;
+    void* other_mem = nullptr;
+    std::thread other([&] {
+        after_fault = hot::g_keep.count();
+        other_mem = hot::Keep("after-fault", 64);
+        if (other_mem) std::memset(other_mem, 0x5A, 64);
+    });
+    if (WaitForSingleObject(other.native_handle(), 5000) != WAIT_OBJECT_0) {
+        std::fputs("FAIL another thread could not use Keep after the fault\n", stderr);
+        std::fflush(stderr);
+        std::quick_exit(1);
+    }
+    other.join();
+    check(after_fault == before, "the faulting host->keep leaves no entry in the store");
+    check(other_mem != nullptr, "the next host->keep call allocates and returns memory on another thread");
+    if (other_mem) {
+        void* again = hot::Keep("after-fault", 1);
+        check(again == other_mem && static_cast<uint8_t*>(again)[0] == 0x5A,
+              "the first size still wins and data survives");
+    }
+    check(hot::Keep(nullptr, 64) == nullptr && hot::g_keep.count() == before + 1,
+          "host->keep(nullptr) returns null and leaves nothing behind");
+    check(hot::Keep("zero-size", 0) != nullptr, "a new zero-size request still allocates");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -694,7 +737,7 @@ int main(int argc, char** argv) {
                      {"declined", scenario_declined_start},   {"ordering", scenario_ordering},
                      {"fallbacks", scenario_fallbacks},       {"redirect", scenario_redirect_call},
                      {"threads", scenario_threads},           {"hook-list", scenario_hook_list},
-                     {"named", named::scenario}};
+                     {"named", named::scenario},              {"keep-fault", scenario_keep_fault}};
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {

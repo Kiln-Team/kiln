@@ -3034,26 +3034,32 @@ bool noAccessViolation(void (*fn)(uintptr_t), uintptr_t arg) {
 // freeze the next thread that waits for Lua. The Lua state is unusable afterwards, since Lua's error handling still
 // points into the skipped frames, so no Lua runs again.
 void guarded(void (*fn)(uintptr_t), uintptr_t arg, const char* what) {
+    bool av = false;
     try {
         if (noAccessViolation(fn, arg)) return;
-        gBroken = true;
-        gLoaded = gHasDraw = false;
-        setinspect::clear();
-        stopHooks(nullptr);
-        gCurrentMod.clear();
-        gCurrentIsMod = false;
-        if (!gClosing) wlog::leaveAll(gSink);  // C++ only: no Lua runs again
-        mset::dropAll(gSink);
-        gSink(LV_BAD "Lua: Access violation, mods off until the game restarts");
+        av = true;
     } catch (...) {
         // /EHa catches non-AV hardware faults here too. The Lua state must never be entered again.
-        const bool wasBroken = gBroken.exchange(true);
-        gLoaded = gHasDraw = false;
-        setinspect::clear();
-        if (wasBroken) return;  // do not retry cleanup that faulted in the AV path above
-        stopHooks(nullptr);
-        gSink((LV_BAD "Internal error in " + std::string(what) + "; mods off until the game restarts").c_str());
     }
+    const bool wasBroken = gBroken.exchange(true);
+    gLoaded = gHasDraw = false;
+    setinspect::clear();
+    gCurrentMod.clear();
+    gCurrentIsMod = false;
+    if (wasBroken) return;  // do not retry cleanup that already ran
+    auto safely = [](auto&& step) {
+        try {
+            step();
+        } catch (...) {
+        }
+    };
+    safely([] { stopHooks(nullptr); });
+    if (!gClosing) safely([] { wlog::leaveAll(gSink); });  // C++ only: no Lua runs again
+    safely([] { mset::dropAll(gSink); });
+    safely([&] {
+        if (av) gSink(LV_BAD "Lua: Access violation, mods off until the game restarts");
+        else gSink((LV_BAD "Internal error in " + std::string(what) + "; mods off until the game restarts").c_str());
+    });
 }
 
 }  // namespace

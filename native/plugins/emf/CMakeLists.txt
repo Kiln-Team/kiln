@@ -169,3 +169,12 @@ target_include_directories(emf-actions-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}
     "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/services/players"
     "${CMAKE_SOURCE_DIR}/core/src/services")
 set_target_properties(emf-actions-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")
+
+# Real Windows /EHa SEH fault recovery during image_load upload (api_windows.cpp + seh.cpp) under Wine.
+add_executable(emf-windows-fault-test tests/windows_fault_test.cpp src/api_windows.cpp src/seh.cpp
+    src/png_decode.cpp src/v26_model.cpp src/util_text.cpp)
+target_compile_definitions(emf-windows-fault-test PRIVATE KEMF_WINDOWS_TEST)
+target_include_directories(emf-windows-fault-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_SOURCE_DIR}/core/abi" "${CMAKE_SOURCE_DIR}/core/src"
+    "${CMAKE_SOURCE_DIR}/services/players" "${CMAKE_SOURCE_DIR}/third_party")
+set_target_properties(emf-windows-fault-test PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/emf-test")

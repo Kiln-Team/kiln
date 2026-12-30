@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -145,13 +146,18 @@ public:
     // 1 byte on first call).
     void* get_or_create_compat(const char* key, size_t size) {
         if (!key) return nullptr;
+        // Read the mod's key before taking the lock. A fault in that read must leave other mods free to call Keep.
+        std::string owned(key);
         std::lock_guard lock(mu_);
-        const auto it = blocks_.find(key);
-        if (it != blocks_.end()) return it->second.ptr;
+        auto [it, inserted] = blocks_.try_emplace(std::move(owned));
+        if (!inserted) return it->second.ptr;
         const size_t alloc_size = size ? size : 1;
         void* p = alloc_zeroed(alloc_size);
-        if (!p) return nullptr;
-        blocks_.emplace(std::string(key), Block{p, alloc_size});
+        if (!p) {
+            blocks_.erase(it);
+            return nullptr;
+        }
+        it->second = Block{p, alloc_size};
         return p;
     }
 

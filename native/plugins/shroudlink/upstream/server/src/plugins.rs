@@ -226,7 +226,7 @@ extern "C" {
     fn kiln_sl_load(path: *const u16) -> windows_sys::Win32::Foundation::HMODULE;
 }
 #[cfg(feature = "kiln")]
-fn guarded<T>(run: impl FnOnce() -> T) -> Result<T, String> {
+pub(crate) fn guarded<T>(run: impl FnOnce() -> T) -> Result<T, String> {
     struct Call<F, T> { run: Option<F>, result: Option<T> }
     unsafe extern "C" fn invoke<F: FnOnce() -> T, T>(arg: *mut c_void) {
         let call = &mut *arg.cast::<Call<F, T>>();
