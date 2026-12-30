@@ -39,6 +39,10 @@ public sealed class CloakSlotTests : IDisposable
         CloakPaint.ColorsOverride = null;
         try
         {
+            // These two mods were created outside the harness. Release their requests too,
+            // so the last requester removes the cloak's body place before the runtime resets.
+            CloakSlots.Forget(_a);
+            CloakSlots.Forget(_b);
             CloakSlots.Forget(_blocks);
             _kit.Dispose();
             BodyPartSync.Reset();
