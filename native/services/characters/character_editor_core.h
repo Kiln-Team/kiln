@@ -57,6 +57,7 @@ struct TabBarLayout {
 
     size_t vanilla = 0;
     size_t count = 0;
+    uint32_t hidden_mask = 0;  // bitmask of hidden built-in game tabs (bits 0..8; bit 9 Name is always 0)
     // button index (0..count-1) -> page record index (0..9 vanilla, 10..15 mod slot); kAbsent means identity.
     std::array<uint8_t, kMaxTabBarEntries> button_to_page = {
         kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent, kAbsent,
@@ -68,6 +69,17 @@ struct TabBarLayout {
 
     constexpr TabBarLayout() noexcept = default;
     constexpr TabBarLayout(size_t v, size_t c) noexcept : vanilla(v), count(c) {}
+
+    constexpr bool is_game_hidden(uint64_t page) const noexcept {
+        return page < kVanillaTabName && ((hidden_mask >> page) & 1u) != 0;
+    }
+
+    constexpr size_t visible_vanilla() const noexcept {
+        size_t vis = 0;
+        for (size_t i = 0; i < vanilla && i < kVanillaTabCount; ++i)
+            if (!is_game_hidden(i)) ++vis;
+        return vis;
+    }
 
     static constexpr TabBarLayout identity(size_t vanilla_count, size_t total_count) noexcept {
         TabBarLayout l(vanilla_count, total_count);
@@ -94,10 +106,12 @@ struct TabBarLayout {
             if (page < kMaxTabBarEntries && page_to_button[page] != kAbsent) return page_to_button[page];
             return count;
         }
+        if (is_game_hidden(page)) return count;
         return page < kVanillaTabCount ? page : vanilla + (page - kVanillaTabCount);
     }
 
     constexpr bool is_identity() const noexcept {
+        if (hidden_mask != 0 || count < vanilla) return false;
         for (size_t b = 0; b < count && b < kMaxTabBarEntries; ++b) {
             const uint64_t expected = b < vanilla ? b : kVanillaTabCount + (b - vanilla);
             if (page_index(b) != expected) return false;
@@ -109,10 +123,17 @@ struct TabBarLayout {
         return button < count && page_index(button) >= kVanillaTabCount;
     }
 
+    constexpr uint64_t fallback_page(uint32_t mode) const noexcept {
+        const uint64_t preferred = fallback_tab_index(mode);
+        if (count == 0) return preferred;
+        if (button_index(preferred) < count) return preferred;
+        return page_index(0);
+    }
+
     constexpr uint64_t next_page(uint64_t current_page, uint32_t mode) const noexcept {
         if (count == 0) return fallback_tab_index(mode);
         const uint64_t b = button_index(current_page);
-        if (b >= count || page_index(b) != current_page) return fallback_tab_index(mode);
+        if (b >= count || page_index(b) != current_page) return fallback_page(mode);
         if (b + 1 < count) return page_index(b + 1);
         if (mode == KILN_CHAR_EDITOR_MODE_CREATOR) return kVanillaTabName;
         return page_index(0);
@@ -121,7 +142,7 @@ struct TabBarLayout {
     // Clicks and shoulder steps have already run. Only the grid path can now
     // increment the page record for Next. Name has a separate finish action.
     constexpr uint64_t after_page(uint64_t after_bar, uint64_t current, uint32_t mode, bool lost) const noexcept {
-        if (lost) return fallback_tab_index(mode);
+        if (lost) return fallback_page(mode);
         if (count && after_bar != kVanillaTabName && current == after_bar + 1) return next_page(after_bar, mode);
         return current;
     }
@@ -367,6 +388,13 @@ struct TabOrderWish {
     std::vector<TabRefDef> tabs;
 };
 
+struct HiddenTabsRule {
+    KilnOwner owner = 0;
+    uint64_t hide_id = 0;
+    uint32_t modes = KILN_CHAR_EDITOR_SHOW_BOTH;
+    uint32_t tab_mask = 0;
+};
+
 struct TabDef {
     KilnOwner owner = 0;
     uint64_t tab_id = 0;
@@ -577,6 +605,9 @@ public:
     KilnResult set_tab_order(KilnOwner owner, const KilnCharEditorTabOrder* order);
     KilnResult remove_tab_order(KilnOwner owner, uint64_t order_id);
     KilnResult get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
+    KilnResult set_hidden_tabs(KilnOwner owner, const KilnCharEditorHiddenTabs* hide);
+    KilnResult remove_hidden_tabs(KilnOwner owner, uint64_t hide_id);
+    KilnResult get_hidden_tabs(uint32_t mode, uint32_t* out_mask);
     // Both drop the owner's images; their native image pool keys are appended to released_pool_keys (the bridge
     // releases them from the pool).
     KilnResult clear_owner(KilnOwner owner, std::vector<uint64_t>* released_pool_keys = nullptr);
@@ -679,9 +710,10 @@ public:
     // Legacy identity overload (appends slots after vanilla in default order).
     static bool build_tab_bar(const std::vector<SlotAssignment>& slots, const TabBarEntryRaw* vanilla, size_t vanilla_count,
                               std::vector<TabBarEntryRaw>* out_entries, std::vector<std::string>* out_label_storage);
-    // Keeps the selected mod tab selected across live reorders, or falls back to Name (creator) / Body (barber)
-    // when the tab loses its owner or goes out of bounds.
-    uint64_t reconcile_selected_tab(uint32_t mode, uint64_t current_tab, const std::vector<SlotAssignment>& slots);
+    // Keeps the selected tab selected across live reorders and hides, or moves to the first visible tab (when a
+    // currently open game tab is hidden) or fallback (when a mod tab loses its owner or goes out of bounds).
+    uint64_t reconcile_selected_tab(uint32_t mode, uint64_t current_tab, const std::vector<SlotAssignment>& slots,
+                                    const TabBarLayout* frame_layout = nullptr);
     // Draw exactly the slot the bar showed. A pill click updates its selected identity and camera.
     bool render_slot(uint32_t mode, uint32_t tab_index, UiOps& ops, SlotAssignment* frame = nullptr);
 
@@ -735,6 +767,7 @@ private:
     std::map<TabKey, TabDef> tabs_;
     std::array<ResolvedMode, 2> orders_{};  // holds keys only, invalidated on registration changes
     std::vector<TabOrderWish> tab_orders_;
+    std::vector<HiddenTabsRule> hidden_tabs_;
     std::vector<PreviewEntry> previews_;
     std::vector<ImageAsset> images_;
     uint64_t next_preview_seq_ = 1;

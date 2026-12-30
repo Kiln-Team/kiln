@@ -34,6 +34,12 @@
     "native/services/quests/flame.cpp#flame_ready": [
       "void flame_ready() {"
     ],
+    "native/services/quests/item_knowledge_room.cpp#item_row_max": [
+      "uint32_t item_row_max"
+    ],
+    "native/services/quests/item_knowledge_room.h#apply_item_knowledge_growth": [
+      "inline PatchOutcome apply_item_knowledge_growth"
+    ],
     "native/services/quests/kiln_knowledge.h#KILN_KNOWLEDGE_SERVICE": [
       "#define KILN_KNOWLEDGE_SERVICE"
     ],

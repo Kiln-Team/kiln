@@ -1001,7 +1001,7 @@ ModInput auto_layer_input(const std::vector<ModInput>& mods) {
         if (std::vector<uint32_t> items = tracked_items(m); !items.empty()) layer.auto_items.emplace_back(m.id, std::move(items));
     }
     // ... then the items kiln.content recorded, so a mod's many untracked items never take a tracked item's place under the
-    // client's 5,000-row cap (the game's 4,607 rows leave about 393). auto_item_rows skips a repeat.
+    // active item row cap. auto_item_rows skips a repeat.
     for (const ModInput& m : mods)
         if (!m.auto_layer && !m.items.empty()) layer.auto_items.emplace_back(m.id, m.items);
     return layer;
@@ -1036,34 +1036,63 @@ void auto_item_rows(const GameData& game, const uint8_t* knowledge, size_t klen,
         out->warnings.push_back("auto item knowledge: " + (why.empty() ? std::string("ItemKnowledgeResource does not read") : why) + keep);
         return;
     }
-    std::vector<uint32_t> ids;
+    struct Candidate {
+        uint32_t id = 0;
+        std::string mod;
+    };
+    std::vector<Candidate> candidates;
     std::set<uint32_t> seen;
-    std::map<std::string, size_t> per;
-    std::vector<std::pair<std::string, size_t>> left;  // mod, items the cap left out (load order)
-    size_t left_total = 0;
     for (const auto& [mod, list] : sets)
         for (const uint32_t id : list) {
             // no player object (its mod was refused, the cap left it out, or another mod's id): the state a selection writes is not
             // kept, so no row
             if (!id || !seen.insert(id).second || !knowledge || !knowledge_find(knowledge, klen, true, id)) continue;
             if (item_knowledge_find(p, n, id)) continue;  // a row already (the game's, or another writer's): as it is
-            if (uint64_t{rows} + ids.size() >= kItemRowCap) {
-                // a mod can come twice (its tracked items, then its recorded ones): one count each
-                auto at = std::find_if(left.begin(), left.end(), [&](const auto& l) { return l.first == mod; });
-                if (at == left.end()) at = left.emplace(left.end(), mod, 0);
-                ++at->second;
-                ++left_total;
-                continue;
-            }
-            ids.push_back(id);
-            ++per[mod];
+            candidates.push_back({id, mod});
         }
+    if (candidates.empty()) return;
+
+    uint32_t cap = kItemRowCap;
+    std::string expand_why;
+    if (uint64_t{rows} + candidates.size() > kItemRowCap && game.item_row_max && rows < kItemRowCapExpanded) {
+        const size_t ask_limit = static_cast<size_t>(kItemRowCapExpanded - rows);
+        const size_t ask_count = std::min(candidates.size(), ask_limit);
+        std::vector<std::pair<std::string, uint32_t>> mod_rows;
+        for (size_t i = 0; i < ask_count; ++i) {
+            const std::string& mod = candidates[i].mod;
+            auto at = std::find_if(mod_rows.begin(), mod_rows.end(), [&](const auto& e) { return e.first == mod; });
+            if (at == mod_rows.end()) mod_rows.emplace_back(mod, 1u);
+            else ++at->second;
+        }
+        const uint32_t grown = game.item_row_max(rows, mod_rows, &expand_why);
+        cap = std::clamp(grown, kItemRowCap, kItemRowCapExpanded);
+    }
+
+    std::vector<uint32_t> ids;
+    std::map<std::string, size_t> per;
+    std::vector<std::pair<std::string, size_t>> left;  // mod, items the cap left out (load order)
+    size_t left_total = 0;
+    for (const Candidate& c : candidates) {
+        if (uint64_t{rows} + ids.size() >= cap) {
+            // a mod can come twice (its tracked items, then its recorded ones): one count each
+            auto at = std::find_if(left.begin(), left.end(), [&](const auto& l) { return l.first == c.mod; });
+            if (at == left.end()) at = left.emplace(left.end(), c.mod, 0);
+            ++at->second;
+            ++left_total;
+            continue;
+        }
+        ids.push_back(c.id);
+        ++per[c.mod];
+    }
     if (left_total) {
         std::string who;
         for (const auto& [mod, count] : left) who += (who.empty() ? "" : ", ") + mod + " (" + std::to_string(count) + ")";
-        out->warnings.push_back("auto item knowledge: " + std::to_string(left_total) + " item(s) keep the backpack's \"new\" mark: the "
-                                "game's item knowledge holds " + std::to_string(kItemRowCap) + " items at most (the table's own " +
-                                std::to_string(rows) + " and " + std::to_string(ids.size()) + " of the mods'); left out: " + who);
+        std::string msg = "auto item knowledge: " + std::to_string(left_total) + " item(s) keep the backpack's \"new\" mark: the "
+                          "game's item knowledge holds " + std::to_string(cap) + " items at most (the table's own " +
+                          std::to_string(rows) + " and " + std::to_string(ids.size()) + " of the mods'); left out: " + who;
+        if (cap == kItemRowCap && !expand_why.empty())
+            msg += "; could not grow past " + std::to_string(kItemRowCap) + ": " + expand_why;
+        out->warnings.push_back(std::move(msg));
     }
     if (ids.empty()) return;
     size_t added = 0;
@@ -1333,11 +1362,6 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
     }
     // the tracked items' rows (never an error), against the table just built: only the mods built here have objects in it
     if (with_auto) auto_item_rows(game, out.res_knowledge.data(), out.res_knowledge.size(), auto_layer_input(mods).auto_items, &out);
-    uint32_t cw = 0, cp = 0;
-    // the recipes' and items' objects hold a state only for the ones a player looked at: not counted against the game's reservation
-    if (knowledge_counts(out.res_knowledge.data(), out.res_knowledge.size(), &cw, &cp) && (cw > kReservedWorld || cp - auto_objects > kReservedPlayer))
-        out.warnings.push_back("the game reserves its knowledge maps for " + std::to_string(kReservedWorld) + " world and " + std::to_string(kReservedPlayer) +
-                               " player entries; there are now " + std::to_string(cw) + " and " + std::to_string(cp) + " objects (untested beyond that)");
     if (!out.quests.empty()) {
         if (!read_required(game, kGuidJournal, kTypeJournal, &p, &n, &err)) return fail(err, true);
         if (!rebuild_journal(p, n, out.quests, &out.res_journal, &err)) return fail(err);

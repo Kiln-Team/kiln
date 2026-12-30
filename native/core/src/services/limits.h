@@ -265,7 +265,7 @@ inline constexpr LimitCensus kLimitCensus[] = {
 
 inline constexpr size_t kLimitCount = sizeof(kLimitDescriptors) / sizeof(kLimitDescriptors[0]);
 static_assert(kLimitCount == sizeof(kLimitCensus) / sizeof(kLimitCensus[0]), "census count matches descriptor count");
-inline constexpr uint16_t kRegisterRowCount = 248;
+inline constexpr uint16_t kRegisterRowCount = 250;
 
 // ---- Build-time (consteval / constexpr) catalogue validation ----
 
@@ -384,12 +384,18 @@ inline constexpr CatalogueValidation validate_catalogue(const LimitDescriptor* l
                 d.decision == Decision::Extend3 || d.decision == Decision::Extend4)
                 return {false, CatalogueError::GrowableClassE, i};
         }
-        // Only the finished extenders (batches 1 and 2, plus implemented batch 3 writers) may be active writers
-        // (no callable future placeholders).
-        const bool active_extend3 = d.decision == Decision::Extend3 &&
-                                    (detail::sv_eq(d.key, "ui.difficulty.steps") || detail::sv_eq(d.key, "ui.altar.rows"));
+        // Only the two implemented menu writers and the three local caches can
+        // opt in from batches 3 and 4. Other descriptors remain inactive.
+        const bool local_menu = d.decision == Decision::Extend3 &&
+            ((d.register_row == 39 && d.key == "ui.difficulty.steps") ||
+             (d.register_row == 96 && d.key == "ui.altar.rows"));
+        const bool local_knowledge = d.decision == Decision::Extend4 &&
+            ((d.register_row == 127 && d.key == "knowledge.items") ||
+             (d.register_row == 249 && d.key == "recipes.ui.state") ||
+             (d.register_row == 250 && d.key == "recipes.ui.seen"));
         if ((d.flags & DescActiveWriter) != 0 &&
-            ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2 && !active_extend3) ||
+            ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2 &&
+              !local_menu && !local_knowledge) ||
              d.binding == BindingMethod::None))
             return {false, CatalogueError::InactivePlaceholder, i};
         if ((d.load_num == 0) != (d.load_den == 0) || d.load_num > d.load_den)
