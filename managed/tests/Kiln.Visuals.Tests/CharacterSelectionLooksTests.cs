@@ -405,6 +405,121 @@ public sealed class CharacterSelectionLooksTests : IDisposable
         Assert.Equal(2, eventCount);
     }
 
+    public sealed class BodyChoice
+    {
+        public bool Off;
+    }
+
+    private ModContext Mod(string id) => new(new ModInfo(id, id, "1.0.0", _tempDir), new Logger(1), _tempDir);
+
+    [Fact]
+    public void Carried_choices_belong_to_the_calling_mod_and_the_original_picture()
+    {
+        var root = KilnPaths.Root;
+        var outer = ModContext.CurrentMod;
+        var bodies = Mod("bodies");
+        var other = Mod("other");
+        try
+        {
+            KilnPaths.Root = _tempDir;
+            DrawnLookCache.SidecarReaderOverride = null;
+            var id = Guid.NewGuid();
+            var path = CharacterSidecar.PathOf(id);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // No Kiln look layer. Both mods use the same key, and only one has a private key.
+            File.WriteAllText(path, """{"mods":{"bodies":{"choice":{"Off":true}},"other":{"choice":{"Off":false},"private":"other"}}}""");
+            CharacterLookDisplayingEvent? first = null, second = null;
+            BodyChoice? a = null, b = null;
+            bool? sawPrivate = null;
+            ModContext.CurrentMod = bodies;
+            using var one = Events.On<CharacterLookDisplayingEvent>(e =>
+            {
+                // A second read, even from the first handler, would now see different data.
+                CharacterSidecar.Forget();
+                File.WriteAllText(path, "{}");
+                if (e.TryGetCarried<BodyChoice>("choice", out a)) first = e;
+                sawPrivate = e.TryGetCarried<string>("private", out _);
+            });
+            ModContext.CurrentMod = other;
+            using var two = Events.On<CharacterLookDisplayingEvent>(e =>
+            {
+                if (e.TryGetCarried<BodyChoice>("choice", out b)) second = e;
+            });
+            ModContext.CurrentMod = null;
+            _host.SelectionSlots.Add(new(0, 3, id, EncodeSetup(BaseLook)));
+            _host.SelectionSlotsGen++;
+            Tick();
+            Assert.NotNull(first);
+            Assert.Same(first, second);
+            Assert.False(sawPrivate);
+            Assert.NotNull(a);
+            Assert.True(a.Off);
+            Assert.NotNull(b);
+            Assert.False(b.Off);
+
+            a.Off = false;
+            ModContext.CurrentMod = bodies;
+            Assert.True(first.TryGetCarried<BodyChoice>("choice", out var again));
+            Assert.True(again.Off);
+            Assert.False(first.TryGetCarried<string>("choice", out var wrong));
+            Assert.Null(wrong);
+            Assert.False(first.TryGetCarried<string>("missing", out _));
+            Assert.Throws<ArgumentException>(() => first.TryGetCarried<string>(new string('x', 201), out _));
+            Assert.Throws<ArgumentException>(() => first.TryGetCarried<string>("mod-values.world.v1", out _));
+            ModContext.CurrentMod = other;
+            Assert.True(first.TryGetCarried<string>("private", out var own));
+            Assert.Equal("other", own);
+            Assert.Equal("{}", File.ReadAllText(path));
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            bodies.Retire();
+            other.Retire();
+            CharacterSidecar.Forget();
+            KilnPaths.Root = root;
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("{broken")]
+    [InlineData("""{"mods":{"other":{"choice":"off"}}}""")]
+    public void No_carried_choice_still_allows_the_mod_to_dress_a_character(string? contents)
+    {
+        var root = KilnPaths.Root;
+        var outer = ModContext.CurrentMod;
+        var bodies = Mod("bodies");
+        try
+        {
+            KilnPaths.Root = _tempDir;
+            DrawnLookCache.SidecarReaderOverride = null;
+            var id = Guid.NewGuid();
+            var path = CharacterSidecar.PathOf(id);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            if (contents is not null) File.WriteAllText(path, contents);
+            ModContext.CurrentMod = bodies;
+            using var sub = Events.On<CharacterLookDisplayingEvent>(e =>
+            {
+                if (!e.TryGetCarried<string>("choice", out var choice) && choice is null)
+                    e.Look = e.Look with { Shape = BodyShape.Uniform(1.1f) };
+            });
+            ModContext.CurrentMod = null;
+            _host.SelectionSlots.Add(new(0, 3, id, EncodeSetup(BaseLook)));
+            _host.SelectionSlotsGen++;
+            Tick();
+            Assert.Equal(1.1f, _host.AppliedSelectionShapes[0].Height);
+            Assert.Equal(contents, File.Exists(path) ? File.ReadAllText(path) : null);
+        }
+        finally
+        {
+            ModContext.CurrentMod = outer;
+            bodies.Retire();
+            CharacterSidecar.Forget();
+            KilnPaths.Root = root;
+        }
+    }
+
     [Fact]
     public void Picture_only_shape_edits_keep_cached_tints_and_hidden_styles_and_a_reset_beats_an_old_save()
     {

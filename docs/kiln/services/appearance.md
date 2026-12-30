@@ -130,6 +130,20 @@ client cache (`kiln/data/looks/drawn.json`, keyed by character id without player
 unsaved sessions). Handlers may replace `e.Look` for display only — nothing is saved or sent. Raised when the list fills or
 a character's known look changes, never on every frame. Not yet seen in a live client.
 
+`e.TryGetCarried<T>` reads a copy of **your mod's** `CharacterData.Carried` value from the local character file
+as it was when the event was raised. The key rules and JSON format are the same as in a world. A missing file or key
+or a value that cannot be read as `T` gives `false`. For example, if your mod stores `"off"` when a player disables
+its body, face and figure changes, respect that choice and give characters new to the mod its usual preview.
+
+```csharp
+[Subscribe]
+void OnDisplaying(CharacterLookDisplayingEvent e)
+{
+    if (e.TryGetCarried<string>("body-choice", out var choice) && choice == "off") return;
+    e.Look = e.Look with { Shape = BodyShape.Uniform(1.1f) };
+}
+```
+
 ## Body shape
 
 Since 0.2.0-dev.33.18 (phase 1B; `KILNX037`) a character has a size. Like a mod hairstyle, it lives in Kiln's look

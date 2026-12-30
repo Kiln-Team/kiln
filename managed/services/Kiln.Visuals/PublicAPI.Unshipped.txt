@@ -7,3 +7,4 @@
 [KILNX037]Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
 [KILNX037]Kiln.CharacterLookDisplayingEvent.Look.set -> void
 [KILNX037]Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace
+[KILNX037]Kiln.CharacterLookDisplayingEvent.TryGetCarried<T>(string! key, out T? value) -> bool

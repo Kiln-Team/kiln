@@ -467,10 +467,11 @@
       "1": { "wrap": "method", "stubs": ["Player player"] },
       "2": { "wrap": "method", "stubs": ["Player player"] },
       "3": { "wrap": "members" },
-      "4": { "wrap": "method", "stubs": ["Player player"] },
+      "4": { "wrap": "members" },
       "5": { "wrap": "method", "stubs": ["Player player"] },
       "6": { "wrap": "method", "stubs": ["Player player"] },
-      "7": { "wrap": "method", "stubs": ["Player player"] }
+      "7": { "wrap": "method", "stubs": ["Player player"] },
+      "8": { "wrap": "method", "stubs": ["Player player"] }
     } },
     "docs/kiln/services/character-editor.md": { "cover": "all", "fences": {
       "1": { "wrap": "members" },
