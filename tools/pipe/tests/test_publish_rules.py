@@ -53,6 +53,20 @@ class Preflight(unittest.TestCase):
               unittest.mock.patch("report.state", side_effect=[{"answer": "ACCEPTED"}, {"answer": "PASS"}])):
             self.assertEqual((fresh, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
 
+    def test_new_door_acceptance_after_a_local_green(self):
+        fresh, old = unittest.mock.Mock(), unittest.mock.Mock()
+        commit = "a" * 40
+        old.plan.return_value = {"target": "release", "commit": commit, "began": "2026-12-29T16:00:00Z"}
+        fresh.plan.return_value = {**old.plan(), "began": "2026-12-30T05:00:00Z", "door": {"trust": "release", "exit": 2}}
+        with (unittest.mock.patch("builtins.open", unittest.mock.mock_open(read_data=f"from commit {commit}")),
+              unittest.mock.patch.object(subprocess, "run", return_value=types.SimpleNamespace(stdout=commit)),
+              unittest.mock.patch("publish.run_folders"),
+              unittest.mock.patch("known.runs_in", return_value=[(old, False), (fresh, True)]),
+              unittest.mock.patch("report.state", side_effect=lambda run: {"answer": "ACCEPTED" if run == fresh else "PASS"})):
+            self.assertEqual((fresh, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
+            fresh.plan.return_value["began"] = "2026-12-28T05:00:00Z"
+            self.assertEqual((None, commit), publish._accepted_unsure_run(None, unittest.mock.Mock(), "here"))
+
 
 class Rules(Prepared):
     def test_a_forgotten_step_is_open(self):

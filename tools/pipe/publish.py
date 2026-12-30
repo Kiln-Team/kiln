@@ -542,12 +542,14 @@ def _accepted_unsure_run(pipe, l, at):
     built = r.stdout.strip()
     if not built:
         return None, ""
+    # Each folder is newest first, but local and door runs can interleave.
+    matches = []
     for run, brought in known.runs_in(run_folders(pipe)):
         plan = run.plan()
-        if plan.get("target") != "release" or plan.get("dirty") or plan.get("commit") != built:
-            continue
+        if plan.get("target") == "release" and not plan.get("only") and not plan.get("dirty") and plan.get("commit") == built:
+            matches.append((run, brought, plan))
+    for run, brought, plan in sorted(matches, key=lambda row: row[2].get("began", ""), reverse=True):
         state = report.state(run)
-        # Runs in each folder are newest first. An older green run cannot finish a newer delivery.
         if state["answer"] == "ACCEPTED":
             door = plan.get("door") or {}
             if brought and door.get("trust") == "release" and door.get("exit") == 2:
