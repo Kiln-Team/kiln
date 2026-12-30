@@ -576,6 +576,57 @@ void scenario_threads() {
           "both generations' detours ran for some of the calls, never more than the calls",
           std::to_string(D<20>::calls.load()) + " + " + std::to_string(D<21>::calls.load()));
 }
+
+// 10. A mod that passes an unreadable key to host->keep faults inside SafeStart; g_keepLock stays unlocked and nothing is left behind
+void scenario_keep_fault() {
+    std::puts("== 10 keep-fault");
+    gh::g_owners["keepfault"] = 27;
+    gh::Mod mod("keepfault");
+    static const char* bad_key = nullptr;
+    void* guard_page = VirtualAlloc(nullptr, 4096, MEM_RESERVE, PAGE_NOACCESS);
+    check(guard_page != nullptr, "allocated an inaccessible address for the bad key");
+    bad_key = static_cast<const char*>(guard_page);
+    const size_t before = hot::g_keep.size();
+    const bool started = mod.start([](const GreeneyeHost* h) {
+        (void)h->keep(bad_key, 64);
+        return true;
+    });
+    check(!started, "a mod calling host->keep with an unreadable key fails to start");
+    check(hot::g_keep.size() == before, "the faulting host->keep leaves no entry in g_keep",
+          std::to_string(hot::g_keep.size()) + " vs " + std::to_string(before));
+    bool other_locked = false;
+    void* other_mem = nullptr;
+    std::thread other([&] {
+        if (TryEnterCriticalSection(&hot::g_keepLock)) {
+            other_locked = true;
+            LeaveCriticalSection(&hot::g_keepLock);
+            other_mem = hot::Keep("after-fault", 64);
+            if (other_mem) std::memset(other_mem, 0x5A, 64);
+        }
+    });
+    other.join();
+    check(other_locked, "another thread acquires g_keepLock after the fault");
+    check(other_mem != nullptr, "the next host->keep call allocates and returns memory");
+    if (other_mem) {
+        void* again = hot::Keep("after-fault", 64);
+        check(again == other_mem && static_cast<uint8_t*>(again)[0] == 0x5A,
+              "repeating host->keep for the same key returns the same memory");
+        const size_t after_valid = hot::g_keep.size();
+        void* null_mem = hot::Keep(nullptr, 64);
+        check(null_mem == nullptr && hot::g_keep.size() == after_valid,
+              "host->keep(nullptr) returns null and leaves nothing behind");
+        bool still_free = false;
+        std::thread probe([&] {
+            if (TryEnterCriticalSection(&hot::g_keepLock)) {
+                still_free = true;
+                LeaveCriticalSection(&hot::g_keepLock);
+            }
+        });
+        probe.join();
+        check(still_free, "g_keepLock stays unlocked after host->keep(nullptr)");
+    }
+    if (guard_page) VirtualFree(guard_page, 0, MEM_RELEASE);
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -607,7 +658,7 @@ int main(int argc, char** argv) {
                      {"reload-same", scenario_reload_same_place}, {"reload-new", scenario_reload_new_place},
                      {"declined", scenario_declined_start},   {"ordering", scenario_ordering},
                      {"fallbacks", scenario_fallbacks},       {"redirect", scenario_redirect_call},
-                     {"threads", scenario_threads}};
+                     {"threads", scenario_threads},           {"keep-fault", scenario_keep_fault}};
     for (const auto& s : scenarios)
         if (only.empty() || only == s.name) s.run();
     {
