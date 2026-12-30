@@ -850,9 +850,7 @@ void load_one(const std::filesystem::path& file, const char* kind) {
         char text[64];
         std::snprintf(text, sizeof text, "kiln_plugin_main faulted (0x%08lx)", code);
         record(kind, file, "failed", text);
-        trusted_plugin_owner_remove(owner);
-        reg::owner_revoke(owner);
-        caps::owner_gone(owner);
+        api_owner_revoke(owner);
         return;  // keep the module mapped: it may still be on a stack we cannot see
     }
     std::string id, version;
@@ -861,9 +859,7 @@ void load_one(const std::filesystem::path& file, const char* kind) {
     if (rc == KILN_OK && !identity) {  // as early_plugins.cpp: a plugin whose id or version cannot be read is revoked
         KLOG_E("%s %s: invalid identity (id or version unreadable); revoked", kind, name.c_str());
         record(kind, file, "failed", "invalid identity");
-        trusted_plugin_owner_remove(owner);
-        reg::owner_revoke(owner);
-        caps::owner_gone(owner);
+        api_owner_revoke(owner);
         return;  // keep the module mapped: it may still be on a stack we cannot see
     }
     if (!identity) {  // a plugin that failed anyway: recorded without the text it gave
@@ -884,9 +880,7 @@ void load_one(const std::filesystem::path& file, const char* kind) {
             record(kind, file, rc == KILN_ERR_UNAVAILABLE ? "skipped" : "failed",
                    "kiln_plugin_main returned " + std::to_string(rc) + (rc == KILN_ERR_UNAVAILABLE ? " (unavailable)" : ""), id,
                    version);
-        trusted_plugin_owner_remove(owner);
-        reg::owner_revoke(owner);
-        caps::owner_gone(owner);
+        api_owner_revoke(owner);
         return;
     }
     if (shortened)

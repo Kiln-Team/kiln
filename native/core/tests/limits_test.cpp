@@ -496,6 +496,69 @@ void test_tagged_array_and_live_blocks() {
     check(tracker.try_reserve() && tracker.commit_insert(&e), "slot reclaimed after erase");
 }
 
+void test_retirement() {
+    using namespace kiln::limits;
+    std::atomic<bool> alive{true}, pause{false}, checked{false};
+    LimitsEngine eng([&](KilnOwner) {
+        const bool was_alive = alive.load();
+        if (pause) {
+            checked = true;
+            while (pause) std::this_thread::yield();
+        }
+        return was_alive;
+    });
+    eng.set_boot("first", "1");
+    KilnLimitObserve obs{};
+    obs.size = sizeof obs;
+    obs.owner = 1;
+    obs.key = ks("animation.pose.bytes");
+    obs.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    obs.readiness = KILN_CAPACITY_VALID;
+    obs.effective_capacity = 131072;
+    KilnCapacityInfo out{};
+    out.size = sizeof out;
+    auto ready = [&] {
+        return eng.get_room(obs.key, KILN_CAPACITY_NO_WORLD_KIND, &out) == KILN_OK &&
+               out.readiness == KILN_CAPACITY_VALID;
+    };
+    check(eng.observe(&obs, nullptr) == KILN_OK && ready(), "first owner publishes room");
+    pause = true;
+    KilnResult result = KILN_OK;
+    std::thread writer([&] { result = eng.observe(&obs, nullptr); });
+    while (!checked) std::this_thread::yield();
+    alive = false;
+    eng.owner_gone(obs.owner);
+    pause = false;
+    writer.join();
+    check(result == KILN_ERR_REVOKED && !ready(), "revocation during registry callback cannot resurrect process room");
+    alive = true;
+    obs.owner = 2;
+    check(eng.observe(&obs, nullptr) == KILN_OK && ready(), "replacement owner can observe same process");
+    KilnLimitPrepareRequest req{};
+    req.size = sizeof req;
+    req.owner = obs.owner;
+    req.key = obs.key;
+    req.scope = obs.scope;
+    KilnLimitPrepareReply reply{};
+    reply.size = sizeof reply;
+    check(eng.prepare(&req, &reply) == KILN_OK && reply.admitted, "ticket before boot rollback");
+    eng.set_boot("second", "2");
+    check(!ready() && eng.cancel(2, reply.ticket, 0, {}) == KILN_ERR_NOT_FOUND, "fresh boot drops entries and tickets");
+    req.key = ks("world.programs");
+    req.scope = {KILN_LIMIT_SCOPE_WORLD, KILN_WORLD_SERVER, 1, 0};
+    check(eng.prepare(&req, &reply) == KILN_OK && reply.admitted, "first prepare in new world");
+    check(eng.end(2, req.key, &req.scope) == KILN_OK && eng.prepare(&req, &reply) == KILN_ERR_INVALID_ARGUMENT,
+          "an end during first prepare retires the generation");
+    ++req.scope.generation;
+    check(eng.prepare(&req, &reply) == KILN_OK && reply.admitted, "new world generation can prepare");
+    KilnLimitScope old = req.scope;
+    old.generation = 0;
+    check(eng.end(2, req.key, &old) == KILN_ERR_NOT_FOUND, "zero generation cannot retire a newer world");
+    eng.shutdown();
+    check(eng.observe(&obs, nullptr) == KILN_ERR_REVOKED && eng.prepare(&req, &reply) == KILN_ERR_REVOKED,
+          "shutdown rejects late observations and tickets");
+}
+
 void test_engine_transactions_and_concurrency() {
     using namespace kiln::limits;
     std::set<KilnOwner> alive_owners{1, 2, 3};
@@ -844,6 +907,7 @@ int main() {
     test_checked_arithmetic_and_sizing();
     test_patch_group_and_rollback_prefixes();
     test_tagged_array_and_live_blocks();
+    test_retirement();
     test_engine_transactions_and_concurrency();
     std::printf("limits_test: %d checks, %d failure(s)\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

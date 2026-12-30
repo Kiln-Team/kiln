@@ -609,6 +609,13 @@ public:
     }
     void set_boot(std::string boot_id, std::string boot_started) {
         std::lock_guard lock(mu_);
+        ++boot_epoch_;
+        meta_ = {};
+        reporting_enabled_ = dirty_ = false;
+        entries_.clear();
+        tickets_.clear();  // ticket numbers never repeat, including across a boot rollback
+        refusals_.clear();
+        snapshot_revision_ = 0;
         meta_.boot_id = std::move(boot_id);
         meta_.boot_started = std::move(boot_started);
     }
@@ -705,19 +712,18 @@ public:
         if (req->contribution_count > 0 && !req->contributions) return KILN_ERR_INVALID_ARGUMENT;
         if (req->dependency_count > kMaxDependencies || (req->dependency_count > 0 && !req->dependencies))
             return KILN_ERR_INVALID_ARGUMENT;
-        if (req->owner == 0 || !alive(req->owner)) {
-            set_refusal(out, KILN_LIMIT_REFUSAL_OWNER_REVOKED, "calling owner is revoked or zero");
-            return KILN_ERR_REVOKED;
-        }
-
         {
             std::unique_lock lock(mu_);
+            if (!lock_owner(lock, req->owner)) {
+                set_refusal(out, KILN_LIMIT_REFUSAL_OWNER_REVOKED, "calling owner is revoked or zero");
+                return KILN_ERR_REVOKED;
+            }
             const EntryKey ek = make_entry_key(key, req->scope);
             EntryState& entry = entries_[ek];
             if (entry.desc_index == kLimitCount) entry.desc_index = desc_idx;
 
             // Owner / generation / ended checks.
-            if (entry.owner != 0 && entry.owner != req->owner && !entry.ended && alive(entry.owner)) {
+            if (entry.owner != 0 && entry.owner != req->owner && !entry.ended) {
                 set_refusal(out, KILN_LIMIT_REFUSAL_WRONG_OWNER, "limit entry belongs to another live owner");
                 return KILN_ERR_INVALID_ARGUMENT;
             }
@@ -733,6 +739,10 @@ public:
             std::vector<uint64_t> stale_tickets;
             for (const auto& [tid, t] : tickets_) {
                 if (t.entry_key != ek) continue;
+                if (t.owner != req->owner) {
+                    set_refusal(out, KILN_LIMIT_REFUSAL_WRONG_OWNER, "another owner is preparing this limit");
+                    return KILN_ERR_INVALID_ARGUMENT;
+                }
                 if (t.generation < req->scope.generation) {
                     stale_tickets.push_back(tid);
                 } else {
@@ -982,11 +992,11 @@ public:
     // ---- commit ----
     KilnResult commit(const KilnLimitCommit* req, uint64_t* out_revision) {
         if (!req || req->size < sizeof(KilnLimitCommit) || req->ticket == 0) return KILN_ERR_INVALID_ARGUMENT;
-        if (req->owner == 0 || !alive(req->owner)) return KILN_ERR_REVOKED;
 
         uint64_t rev = 0;
         {
-            std::lock_guard lock(mu_);
+            std::unique_lock lock(mu_);
+            if (!lock_owner(lock, req->owner)) return KILN_ERR_REVOKED;
             auto tit = tickets_.find(req->ticket);
             if (tit == tickets_.end()) return KILN_ERR_NOT_FOUND;
             Ticket& t = tit->second;
@@ -1010,7 +1020,7 @@ public:
                 cancel_ticket_locked(req->ticket);
                 return KILN_ERR_INVALID_ARGUMENT;
             }
-            if (entry.owner != 0 && entry.owner != req->owner && !entry.ended && alive(entry.owner)) {
+            if (entry.owner != 0 && entry.owner != req->owner && !entry.ended) {
                 cancel_ticket_locked(req->ticket);
                 return KILN_ERR_INVALID_ARGUMENT;
             }
@@ -1119,7 +1129,6 @@ public:
         if (!req || req->size < sizeof(KilnLimitObserve) || !req->key.ptr || req->key.len == 0)
             return KILN_ERR_INVALID_ARGUMENT;
         if (req->contribution_count > 0 && !req->contributions) return KILN_ERR_INVALID_ARGUMENT;
-        if (req->owner == 0 || !alive(req->owner)) return KILN_ERR_REVOKED;
 
         const std::string_view key(req->key.ptr, req->key.len);
         const size_t desc_idx = lookup_descriptor(key);
@@ -1130,18 +1139,27 @@ public:
         uint64_t rev = 0;
         bool flush_now = false;
         {
-            std::lock_guard lock(mu_);
+            std::unique_lock lock(mu_);
+            if (!lock_owner(lock, req->owner)) return KILN_ERR_REVOKED;
             const EntryKey ek = make_entry_key(key, req->scope);
             EntryState& entry = entries_[ek];
             if (entry.desc_index == kLimitCount) entry.desc_index = desc_idx;
 
-            if (entry.owner != 0 && entry.owner != req->owner && !entry.ended && alive(entry.owner))
+            if (entry.owner != 0 && entry.owner != req->owner && !entry.ended)
                 return KILN_ERR_INVALID_ARGUMENT;
             if (entry.has_generation && req->scope.generation < entry.generation) return KILN_ERR_INVALID_ARGUMENT;
             if (entry.ended && entry.has_generation && req->scope.generation == entry.generation)
                 return KILN_ERR_INVALID_ARGUMENT;
 
             const bool keep_counts = (req->flags & KILN_LIMIT_OBSERVE_KEEP_COUNTS) != 0;
+            for (auto it = tickets_.begin(); it != tickets_.end(); ++it) {
+                const auto& t = it->second;
+                if (t.entry_key != ek) continue;
+                if (t.owner != req->owner || t.generation > req->scope.generation)
+                    return KILN_ERR_INVALID_ARGUMENT;
+                if (!keep_counts) cancel_ticket_locked(t.id);
+                break;
+            }
             if (!keep_counts) {
                 if (entry.has_generation && req->scope.generation > entry.generation) {
                     release_committed_prereqs_locked(entry);
@@ -1203,7 +1221,7 @@ public:
                                        candidate_contributors(req->contributions, req->contribution_count)))
                     flush_now = true;
             }
-            rev = ++entry.revision;
+            rev = keep_counts ? entry.revision : ++entry.revision;
             ++snapshot_revision_;
         }
         if (out_revision) *out_revision = rev;
@@ -1220,6 +1238,7 @@ public:
         bool matched = false;
         {
             std::lock_guard lock(mu_);
+            if (meta_.closed) return KILN_ERR_REVOKED;
             // Cancel matching in-flight tickets first.
             std::vector<uint64_t> cancel_ids;
             for (const auto& [id, t] : tickets_) {
@@ -1228,10 +1247,16 @@ public:
                 if (t.entry_key.scope_kind != scope->scope_kind || t.entry_key.world_kind != scope->world_kind ||
                     t.entry_key.instance_id != scope->instance_id)
                     continue;
-                if (scope->generation != 0 && t.generation != scope->generation) continue;
+                if (t.generation != scope->generation) continue;
                 cancel_ids.push_back(id);
             }
             for (uint64_t id : cancel_ids) {
+                const auto& t = tickets_.at(id);
+                // An end during the very first prepare must retire that generation too.
+                auto& e = entries_.at(t.entry_key);
+                e.owner = owner;
+                e.generation = t.generation;
+                e.has_generation = true;
                 cancel_ticket_locked(id);
                 matched = true;
             }
@@ -1243,7 +1268,7 @@ public:
                 if (ek.scope_kind != scope->scope_kind || ek.world_kind != scope->world_kind ||
                     ek.instance_id != scope->instance_id)
                     continue;
-                if (scope->generation != 0 && e.has_generation && e.generation != scope->generation) continue;
+                if (e.generation != scope->generation) continue;
                 release_committed_prereqs_locked(e);
                 e.ended = true;
                 e.readiness = ek.scope_kind == KILN_LIMIT_SCOPE_WORLD ? KILN_CAPACITY_WORLD_ENDED : KILN_CAPACITY_NOT_READY;
@@ -1262,22 +1287,21 @@ public:
         bool changed = false;
         {
             std::lock_guard lock(mu_);
-            std::vector<uint64_t> ids;
-            for (const auto& [id, t] : tickets_)
-                if (t.owner == owner) ids.push_back(id);
-            for (uint64_t id : ids) {
-                cancel_ticket_locked(id);
-                changed = true;
+            ++owner_epoch_;
+            if (meta_.closed) return;
+            for (auto it = tickets_.begin(); it != tickets_.end();) {
+                const auto& t = (it++)->second;
+                if (t.owner == owner) {
+                    cancel_ticket_locked(t.id);
+                    changed = true;
+                }
             }
             for (auto& [ek, e] : entries_) {
                 if (e.owner != owner) continue;
                 release_committed_prereqs_locked(e);
-                e.owner = 0;
-                if (ek.scope_kind == KILN_LIMIT_SCOPE_INSTANCE) {
-                    e.ended = true;
-                    e.readiness = KILN_CAPACITY_NOT_READY;
-                }
-                ++e.revision;
+                const auto revision = e.revision + 1;
+                e = EntryState{};
+                e.revision = revision;
                 changed = true;
             }
             if (changed) ++snapshot_revision_;
@@ -1311,7 +1335,7 @@ public:
         const EntryState* best = nullptr;
         const EntryKey* best_key = nullptr;
         for (const auto& [ek, e] : entries_) {
-            if (ek.key != name) continue;
+            if (ek.key != name || !e.has_generation || meta_.closed) continue;
             if (world_scoped) {
                 if (ek.scope_kind != KILN_LIMIT_SCOPE_WORLD || ek.world_kind != world_kind) continue;
             } else {
@@ -1461,7 +1485,20 @@ private:
         return s.empty() ? KilnStr{nullptr, 0} : KilnStr{s.data(), s.size()};
     }
 
-    bool alive(KilnOwner o) const { return owner_alive_ ? owner_alive_(o) : true; }
+    // Registry calls take their own lock. A revocation may finish before we reacquire
+    // ours, so validate again if a retirement overlapped the callback.
+    bool lock_owner(std::unique_lock<std::mutex>& lock, KilnOwner owner) const {
+        if (!owner || meta_.closed) return false;
+        const auto boot = boot_epoch_;
+        for (;;) {
+            const auto epoch = owner_epoch_;
+            lock.unlock();
+            const bool alive = !owner_alive_ || owner_alive_(owner);
+            lock.lock();
+            if (!alive || boot != boot_epoch_ || meta_.closed) return false;
+            if (epoch == owner_epoch_) return true;
+        }
+    }
 
     struct Snapshot {
         EngineMeta meta;
@@ -1775,6 +1812,8 @@ private:
     bool reporting_enabled_ = false;
     bool dirty_ = false;
     bool publishing_ = false;
+    uint64_t boot_epoch_ = 0;
+    uint64_t owner_epoch_ = 0;
     uint64_t snapshot_revision_ = 0;
     uint64_t next_ticket_ = 0;
     std::map<EntryKey, EntryState> entries_;
