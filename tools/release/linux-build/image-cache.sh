@@ -164,7 +164,8 @@ kiln_image_store() {
   archive=$(kiln_image_archive_name "$tag")
   subpath="images/$archive"
   tmpf=$(mktemp "${TMPDIR:-/tmp}/kiln-img-save.XXXXXX.tar.zst")
-  if ! docker save "$tag" | zstd -f -T0 -3 -q -o "$tmpf"; then
+  if ! docker save "$tag" | zstd -f -T0 -3 -q -o "$tmpf" \
+     || [[ $( (set +o pipefail; zstd -dc "$tmpf" 2>/dev/null | head -c 1 | wc -c) ) -eq 0 ]]; then
     echo "image-cache: warning: could not save $tag to shared storage" >&2
     rm -f "$tmpf"
     return 0

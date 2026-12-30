@@ -258,7 +258,8 @@ esac
         (self.d / "docker").chmod(0o755)
 
     def start(self, *args, **env):
-        return subprocess.Popen([HERE / "linux-build/image.sh", *args], env={**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), **env},
+        base = {k: v for k, v in os.environ.items() if not k.startswith(("KILN_IMAGE_", "PIPE_TRUST"))}
+        return subprocess.Popen([HERE / "linux-build/image.sh", *args], env={**base, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), **env},
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def test_two_that_miss_it_build_it_once(self):
