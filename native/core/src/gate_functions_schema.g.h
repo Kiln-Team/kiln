@@ -5940,6 +5940,51 @@ inline constexpr KilnSigArg kParams_Ui_FrameAction[] = {
     {{"repeat", 6}, KILN_SIG_U8, 1u},
 };
 
+inline constexpr KilnSigArg kParams_Characters_GradientRefill[] = {
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientDestroy[] = {
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientGetRows[] = {
+    {{"outSpan", 7}, KILN_SIG_PTR, 8u},
+    {{"outVersion", 10}, KILN_SIG_PTR, 8u},
+    {{"source", 6}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientMapCreateFallible[] = {
+    {{"map", 3}, KILN_SIG_PTR, 8u},
+    {{"allocator", 9}, KILN_SIG_PTR, 8u},
+    {{"request", 7}, KILN_SIG_U64, 8u},
+    {{"allowGrow", 9}, KILN_SIG_U8, 1u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientMapDtor[] = {
+    {{"map", 3}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientClear[] = {
+    {{"registry", 8}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientTexAcquire[] = {
+    {{"renderSystem", 12}, KILN_SIG_PTR, 8u},
+    {{"resourceKey", 11}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Characters_GradientTexRelease[] = {
+    {{"renderSystem", 12}, KILN_SIG_PTR, 8u},
+    {{"handlePtr", 9}, KILN_SIG_PTR, 8u},
+};
+
+inline constexpr KilnSigArg kParams_Ui_OptionArrayResize[] = {
+    {{"list", 4}, KILN_SIG_PTR, 8u},
+    {{"newCapacity", 11}, KILN_SIG_U64, 8u},
+    {{"canFail", 7}, KILN_SIG_U8, 1u},
+};
+
 inline constexpr FuncDesc kFunctions[] = {
     {"ui.gameUiFrame", "Game UI Frame", "ui/GameUiFrame", "", 0x00360001u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_SERVICE, KILN_GF_MODE_OBSERVE | KILN_GF_MODE_BEFORE | KILN_GF_MODE_AFTER, 2u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_GameUiFrame, 3u},
     {"ui.recordFrame", "Render Frame Recording", "preview/RecordFrame", "", 0x00360002u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_RENDER, KILN_GF_STABILITY_INTERNAL, 0u, 1u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Ui_RecordFrame, 2u},
@@ -6930,6 +6975,15 @@ inline constexpr FuncDesc kFunctions[] = {
     {"ui.registerNavigationNode", "Register navigation node", "ui/RegisterNavigationNode", "ui.character_editor.controller", 0x00360541u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
     {"ui.frameFocused", "UI frame focus", "ui/FrameFocused", "ui.character_editor.controller", 0x00360542u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
     {"ui.frameAction", "UI frame action", "ui/FrameAction", "ui.character_editor.controller", 0x00360543u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"characters.gradientRefill", "Color Gradient Registry Refill", "body/GradientRefill", "body.gradient_room", 0x00360544u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_OVERRIDE, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"characters.gradientDestroy", "Color Gradient Registry Destroy", "body/GradientDestroy", "body.gradient_room", 0x00360545u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_BEFORE, 1u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"characters.gradientGetRows", "Color Gradient Get Rows", "body/GradientGetRows", "body.gradient_room", 0x00360546u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"characters.gradientMapCreateFallible", "Color Gradient Map Create Fallible", "body/GradientMapCreateFallible", "body.gradient_room", 0x00360547u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 4u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
+    {"characters.gradientMapDtor", "Color Gradient Map Destroy", "body/GradientMapDtor", "body.gradient_room", 0x00360548u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"characters.gradientClear", "Color Gradient Registry Clear", "body/GradientClear", "body.gradient_room", 0x00360549u, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 1u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"characters.gradientTexAcquire", "Color Gradient Texture Acquire", "body/GradientTexAcquire", "body.gradient_room", 0x0036054au, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_U32, 4u, false, nullptr, 0u},
+    {"characters.gradientTexRelease", "Color Gradient Texture Release", "body/GradientTexRelease", "body.gradient_room", 0x0036054bu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL, 2u, 0u, KILN_SIG_VOID, 0u, false, nullptr, 0u},
+    {"ui.optionArrayResize", "Customization Option Array Resize", "ui/OptionArrayResize", "ui.creator_options", 0x0036054cu, KILN_GF_SIDE_CLIENT, KILN_GF_THREAD_CLIENT_MAIN, KILN_GF_STABILITY_INTERNAL, KILN_GF_MODE_CALL | KILN_GF_MODE_OVERRIDE, 3u, 0u, KILN_SIG_U8, 1u, false, nullptr, 0u},
 };
 
 inline constexpr uint32_t kFunctionCount = static_cast<uint32_t>(sizeof(kFunctions) / sizeof(kFunctions[0]));
@@ -7924,6 +7978,15 @@ inline constexpr KilnSig kSigs[] = {
     {sizeof(KilnSig), 2u, kParams_Ui_RegisterNavigationNode, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 2u, kParams_Ui_FrameFocused, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
     {sizeof(KilnSig), 4u, kParams_Ui_FrameAction, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Characters_GradientRefill, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Characters_GradientDestroy, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Characters_GradientGetRows, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 4u, kParams_Characters_GradientMapCreateFallible, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Characters_GradientMapDtor, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 1u, kParams_Characters_GradientClear, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Characters_GradientTexAcquire, KILN_SIG_U32, 4u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 2u, kParams_Characters_GradientTexRelease, KILN_SIG_VOID, 0u, 0u, {0, 0, 0, 0, 0, 0, 0}},
+    {sizeof(KilnSig), 3u, kParams_Ui_OptionArrayResize, KILN_SIG_U8, 1u, 0u, {0, 0, 0, 0, 0, 0, 0}},
 };
 
 static_assert(sizeof(kSigs) / sizeof(kSigs[0]) == kFunctionCount, "kSigs matches kFunctions");

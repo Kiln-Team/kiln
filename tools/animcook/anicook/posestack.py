@@ -658,7 +658,7 @@ def check(value, joints, raw=False, capacity=None, mod=None, graph=None):
         return info, format_refusal(mod, graph or "<graph>", m, cap), True
     if need > ROOM_BYTES:
         return info, (f"{label}poses: up to {deep} stacked at once ({need} bytes); the game has room for {info['room']} with {joints} joints "
-                      f"({ROOM_BYTES} bytes) and does not check. Kiln makes room for them from 0.2.0-dev.33.45 on: put \"kiln\": \">=0.2.0-dev.33.45\" under "
+                      f"({ROOM_BYTES} bytes) and does not check. Kiln makes room for them from 1.0.2-beta.1 on: put \"kiln\": \">=1.0.2-beta.1\" under "
                       "dependencies in kiln.mod.json, on an older one a creature that needs more writes past its memory"), False
     if info["room"] - deep >= CLOSE:
         return info, None, False

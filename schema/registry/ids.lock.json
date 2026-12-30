@@ -47179,7 +47179,11 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientDestroy": {
           "id": 1349,
@@ -47199,7 +47203,11 @@
           "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientGetRows": {
           "id": 1350,
@@ -47221,7 +47229,11 @@
           "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientMapCreateFallible": {
           "id": 1351,
@@ -47244,7 +47256,11 @@
           "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientMapDtor": {
           "id": 1352,
@@ -47264,7 +47280,11 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientClear": {
           "id": 1353,
@@ -47284,7 +47304,11 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientTexAcquire": {
           "id": 1354,
@@ -47305,7 +47329,11 @@
           "returns": "u32",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "characters.gradientTexRelease": {
           "id": 1355,
@@ -47326,7 +47354,11 @@
           "returns": "void",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "body.gradient_room",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         },
         "ui.optionArrayResize": {
           "id": 1356,
@@ -47349,7 +47381,11 @@
           "returns": "u8",
           "returnSize": 0,
           "stackArgs": 0,
-          "tapMasks": []
+          "tapMasks": [],
+          "capability": "ui.creator_options",
+          "tapCapabilities": [],
+          "callingConvention": "win64",
+          "sret": false
         }
       },
       "retired": {},

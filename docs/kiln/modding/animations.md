@@ -531,7 +531,7 @@ change has `"blendIn": 0`. A layer and a leg solver cost one more too.
 
 Since 0.2.0-dev.33.45 Kiln makes more room when a graph needs it, in the player's graph too, where the states of all mods
 come together. The cook counts what a graph needs and puts it in its report (`poses`: `most`, `room`, `needBytes`). When that is
-more than the game's own room it cooks with a warning: put `"kiln": ">=0.2.0-dev.33.45"` under
+more than the game's own room it cooks with a warning: put `"kiln": ">=1.0.2-beta.1"` under
 [`dependencies`](manifest.md#requiring-a-particular-kiln-dev-release), because on an older Kiln such a creature writes past its
 memory. The game counts and makes room again when it starts, for every graph a mod brings. If there is no more room to be had
 (on a game version Kiln does not know yet, or when memory runs out), a graph that needs more is left out, and `kiln.log` names
