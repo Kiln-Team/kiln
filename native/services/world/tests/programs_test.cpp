@@ -1310,7 +1310,8 @@ int main() {
               "world 2 at 895/896 (game + another loader): exactly 1 registers as #896, remaining 65 refused before engine call");
         engine_on=false;
 
-        // 4. Real kiln::limits::LimitsEngine agreement: both default (DescActiveWriter off) and simulated ON (prepare/commit/cancel)!
+        // 4. Real kiln::limits::LimitsEngine agreement: the engine's own prepare/commit/cancel (world.callbacks is an active writer
+        // since 0.2.0-dev.33.46), then a stand-in that counts the calls.
         reset_program_bank_for_test();
         g_registered_once=false;
         g_client_on=false;
@@ -1336,7 +1337,7 @@ int main() {
         };
         lim_api.prepare=[](const KilnLimitPrepareRequest* req,KilnLimitPrepareReply* out) -> KilnResult {
             if (simulate_active_writer && req && sv(req->key)=="world.callbacks") {
-                // Simulate Batch 2 core enabling active writer on world.callbacks: exact compute_size + ticket tracking.
+                // the engine's sizing (compute_size) with a ticket the test knows
                 out->size=sizeof(*out);
                 kiln::limits_util::SizePolicy pol{};
                 pol.stock=req->stock_capacity;pol.current=req->current_capacity;pol.floor=req->floor_capacity;
@@ -1397,7 +1398,13 @@ int main() {
                   room.game_used==0 && room.kiln_used==led.active && room.reserved==exp_res &&
                   ((room.flags&KILN_CAPACITY_EXPANDED)!=0)==exp_expanded,label);
         };
-        // Mode A: DescActiveWriter off (real 33.45 core LimitsEngine)
+        // Mode A: the real engine
+        {
+            KilnLimitDescriptor desc{};
+            desc.size=sizeof desc;
+            check(eng.lookup(kstr("world.callbacks"),&desc)==KILN_OK && (desc.flags&KILN_LIMIT_DESC_ACTIVE_WRITER)!=0,
+                  "world.callbacks is an active writer in the real engine");
+        }
         simulate_active_writer=false;
         observe_callbacks_limits("init");
         check_cb_agrees("LimitsEngine world.callbacks agrees at clean 0/64 (Expanded=false, kept=1)");
@@ -1416,7 +1423,7 @@ int main() {
             check(unregister_program(hb)==KILN_OK,"unbind under LimitsEngine");
             check_cb_agrees("LimitsEngine world.callbacks agrees after unbind");
         }
-        // Mode B: simulated DescActiveWriter ON -> verify prepare/commit and prepare/OOM/cancel paths!
+        // Mode B: the counting stand-in -> prepare/commit and prepare/OOM/cancel are each called once
         simulate_active_writer=true;
         sim_commits=0;sim_cancels=0;
         {

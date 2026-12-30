@@ -154,12 +154,13 @@ void test_catalogue_validation() {
     check(lookup_descriptor("recipes.workshop.*") == kLimitCount, "literal wildcard rejected at runtime");
     check(lookup_descriptor("unknown.key") == kLimitCount, "unknown key rejected");
 
-    // Verify ONLY the four Batch 1 extenders are marked active writers (no callable future placeholders).
+    // Verify ONLY the finished extenders of batches 1 and 2 are marked active writers (no callable future placeholders).
     std::set<std::string> active;
     for (size_t i = 0; i < kLimitCount; ++i)
         if ((kLimitDescriptors[i].flags & DescActiveWriter) != 0) active.emplace(kLimitDescriptors[i].key);
-    check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options"},
-          "only the four Batch 1 writers have DescActiveWriter");
+    check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options",
+                                          "world.callbacks"},
+          "only the finished writers of batches 1 and 2 have DescActiveWriter");
 
     // Negative compile/runtime catalogue validation tests.
     LimitDescriptor base_d = kLimitDescriptors[0];
@@ -190,7 +191,7 @@ void test_catalogue_validation() {
     {
         LimitDescriptor placeholder = base_d;
         placeholder.key = "future.placeholder";
-        placeholder.decision = Decision::Extend2;
+        placeholder.decision = Decision::Extend3;
         placeholder.flags |= DescActiveWriter;
         check(validate_catalogue(&placeholder, 1, false).error == CatalogueError::InactivePlaceholder,
               "rejects active future placeholder");

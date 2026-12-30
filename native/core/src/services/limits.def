@@ -100,7 +100,7 @@ KILN_LIMIT(12, "world.programs", "World program records and dependency bits",
 KILN_LIMIT(13, "world.callbacks", "Kiln world program callbacks",
     Both, Process, Process, Callbacks, 8, ClassB, Extend2, GrowOwnedStorage,
     "world", "kiln_program_callback_slot", Live, "world_callback_bank", "policy:kiln.world.callbacks", "",
-    64ULL, 8ULL, 1ULL, 1792ULL, 0, 0, DescNone,
+    64ULL, 8ULL, 1ULL, 1792ULL, 0, 0, DescActiveWriter | DescDoubleOnGrow,
     "world.programs", "", "program", -1LL, "dev.28 used 13 under old 32 cap")
 
 // ---- Other startup and content limits (rows 14..74) ----
