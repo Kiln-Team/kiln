@@ -189,9 +189,11 @@ void test_watch_and_limits_engine() {
 
     // World 1 first pass: altars 85% (871), towers full (1024), water 50, npcs unknown, seen 871 (85%).
     auto b1 = watch.update(1,
-                           {SubmenuSample{true, 871, 1024}, SubmenuSample{true, 1024, 1024},
-                            SubmenuSample{true, 50, 1024}, SubmenuSample{false, 0, 0},
-                            SubmenuSample{true, 871, 1024}},
+                           std::array<SubmenuSample, kSubmenuCount>{{SubmenuSample{true, 871, 1024},
+                                                                     SubmenuSample{true, 1024, 1024},
+                                                                     SubmenuSample{true, 50, 1024},
+                                                                     SubmenuSample{false, 0, 0},
+                                                                     SubmenuSample{true, 871, 1024}}},
                            1000);
     CHECK(b1.items[0].should_observe && b1.items[0].warn_high && !b1.items[0].warn_full && b1.items[0].generation == 1);
     CHECK(b1.items[1].should_observe && b1.items[1].warn_full && !b1.items[1].warn_high && b1.items[1].generation == 1);
@@ -205,7 +207,7 @@ void test_watch_and_limits_engine() {
     CHECK(last_json.find("\"key\":\"map.menu.npcs\"") == std::string::npos);
     CHECK(last_json.find("\"key\":\"map.menu.seen\"") != std::string::npos);
     // No skip refusal inferred when full.
-    CHECK(last_json.find("\"refusals\":[]") != std::string::npos);
+    CHECK(last_json.find("\"refusals\": []") != std::string::npos);
 
     // 1 Hz throttle inside same world.
     CHECK(!watch.due_to_read(1, 1500));
@@ -213,9 +215,11 @@ void test_watch_and_limits_engine() {
 
     // Next sample: no duplicate warnings; npcs observed; seen hits 1024 -> warn_full once.
     auto b2 = watch.update(1,
-                           {SubmenuSample{true, 900, 1024}, SubmenuSample{true, 1024, 1024},
-                            SubmenuSample{true, 50, 1024}, SubmenuSample{true, 40, 1024},
-                            SubmenuSample{true, 1024, 1024}},
+                           std::array<SubmenuSample, kSubmenuCount>{{SubmenuSample{true, 900, 1024},
+                                                                     SubmenuSample{true, 1024, 1024},
+                                                                     SubmenuSample{true, 50, 1024},
+                                                                     SubmenuSample{true, 40, 1024},
+                                                                     SubmenuSample{true, 1024, 1024}}},
                            2000);
     CHECK(b2.items[0].should_observe && !b2.items[0].warn_high && !b2.items[0].warn_full && b2.items[0].peak == 900);
     CHECK(!b2.items[1].should_observe && !b2.items[1].warn_full);
@@ -235,9 +239,11 @@ void test_watch_and_limits_engine() {
     // World 2 starts -> gen 2, warnings fire cleanly again.
     CHECK(watch.due_to_read(2, 2100));
     auto b3 = watch.update(2,
-                           {SubmenuSample{true, 871, 1024}, SubmenuSample{true, 10, 1024},
-                            SubmenuSample{true, 10, 1024}, SubmenuSample{true, 10, 1024},
-                            SubmenuSample{true, 871, 1024}},
+                           std::array<SubmenuSample, kSubmenuCount>{{SubmenuSample{true, 871, 1024},
+                                                                     SubmenuSample{true, 10, 1024},
+                                                                     SubmenuSample{true, 10, 1024},
+                                                                     SubmenuSample{true, 10, 1024},
+                                                                     SubmenuSample{true, 871, 1024}}},
                            2100);
     CHECK(!b3.items[0].need_end_prev && b3.items[0].warn_high && b3.items[0].generation == 2);
     CHECK(!b3.items[4].need_end_prev && b3.items[4].warn_high && b3.items[4].generation == 2);

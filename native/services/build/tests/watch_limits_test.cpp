@@ -162,7 +162,7 @@ void test_water_display_queue_watch() {
     const KilnLimitObserve o1 = WaterDisplayWatch::build_observe(kOwner, a1);
     CHECK(eng.observe(&o1, nullptr) == KILN_OK);
     CHECK(last_json.find("\"key\":\"water.display.messages\"") != std::string::npos);
-    CHECK(last_json.find("\"peak_used\":120") != std::string::npos);
+    CHECK(last_json.find("\"peakUsed\":120") != std::string::npos);
 
     // Unchanged peak at next second emits no redundant observe.
     auto a2 = w.update(1, kStock, {40, kStock}, 2000);

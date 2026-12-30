@@ -59,18 +59,18 @@ void test_lifecycle_and_limits_engine() {
     eng.enable_reporting();
 
     constexpr KilnOwner kOwner = 21;
-    const std::array<uint32_t, kWidgetMapCount> stocks{256, 256, 128, 1024, 1025};
+    const std::array<uint32_t, kWidgetMapCount> stocks{{256, 256, 128, 1024, 1025}};
     UiWatchState watch;
 
     // 1. Main menu (in_world=false, session=0): widgets observe at gen 1.
     CHECK(watch.due_to_read(false, 0, 1000));
-    const std::array<CountSample, kWidgetMapCount> menu_samples{
+    const std::array<CountSample, kWidgetMapCount> menu_samples{{
         CountSample{true, 40, 256},
         CountSample{true, 35, 256},
         CountSample{true, 10, 128},
         CountSample{true, 90, 1024},
         CountSample{true, 50, 1025},
-    };
+    }};
     auto b1 = watch.update(false, 0, stocks, menu_samples, 1000);
     for (size_t i = 0; i < kWidgetMapCount; ++i) {
         CHECK(b1.widgets[i].should_observe && !b1.widgets[i].need_end_prev && b1.widgets[i].generation == 1);
@@ -84,13 +84,13 @@ void test_lifecycle_and_limits_engine() {
 
     // 2. Enter world 1 -> ends menu widget gen 1, bumps to gen 2.
     CHECK(watch.due_to_read(true, 1, 2100));
-    const std::array<CountSample, kWidgetMapCount> w1_samples{
+    const std::array<CountSample, kWidgetMapCount> w1_samples{{
         CountSample{true, 218, 256},   // exact 85% of 256
         CountSample{true, 256, 256},   // full
         CountSample{true, 108, 128},   // below 85% (109)
         CountSample{false, 0, 0},      // unreadable -> stays unknown
         CountSample{true, 872, 1025},  // exact 85% of 1,025
-    };
+    }};
     auto b2 = watch.update(true, 1, stocks, w1_samples, 2100);
     CHECK(b2.widgets[0].need_end_prev && b2.widgets[0].prev_generation == 1 && b2.widgets[0].generation == 2);
     CHECK(b2.widgets[0].warn_high && !b2.widgets[0].warn_full);
@@ -101,13 +101,13 @@ void test_lifecycle_and_limits_engine() {
     for (size_t i = 0; i < kWidgetMapCount; ++i) deliver(eng, kOwner, b2.widgets[i]);
 
     // Repeating same/higher values in world 1 must not re-fire warnings.
-    const std::array<CountSample, kWidgetMapCount> w1_next{
+    const std::array<CountSample, kWidgetMapCount> w1_next{{
         CountSample{true, 230, 256},
         CountSample{true, 256, 256},
         CountSample{true, 109, 128},  // crosses 85% now
         CountSample{false, 0, 0},
         CountSample{true, 900, 1025},
-    };
+    }};
     auto b3 = watch.update(true, 1, stocks, w1_next, 3200);
     CHECK(!b3.widgets[0].warn_high && !b3.widgets[0].warn_full && b3.widgets[0].should_observe);
     CHECK(!b3.widgets[1].warn_high && !b3.widgets[1].warn_full && !b3.widgets[1].should_observe);
