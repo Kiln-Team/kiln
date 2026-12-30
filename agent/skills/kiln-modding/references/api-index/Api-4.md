@@ -1,11 +1,5 @@
 # Api (Kiln.Api): part 4 of 4
 
-## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
-enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale
-
-## LibraryVote `0.2.64` — Response of one decision listener.
-enum: Pass, Allow, Deny
-
 ## LibraryWorld `0.2.64` — A world token belongs to one owner and one live role.
 - `Equals(LibraryWorld other) -> bool` — Compares the issuing owner, epoch, role and status.
 - `static operator !=(LibraryWorld left, LibraryWorld right) -> bool` — Whether the tokens differ in issuer, epoch, role or capture status.
@@ -18,6 +12,9 @@ enum: Pass, Allow, Deny
 - `static ModsLoaded { get; } -> bool` — True once `ModsLoadedEvent` fired (all mods found at start-up are loaded).
 - `static Phase { get; } -> ServerPhase` — Where the server is in its life now.
 - `static StartedAtStep { get; } -> ulong` — Server-world step at which `ServerStartedEvent` fired (0 before).
+
+## Limits `upcoming` — Observational queries for the room left in Kiln's tracked game and framework limits.
+- `static GetRoom(string name, CapacityWorldKind? world = null) -> CapacityQueryResult` — Reads a consistent snapshot of the room left in the limit named by `name`.
 
 ## Logger — Writes to `kiln/logs/kiln.log`, tagged with the mod's id.
 - `Debug(string message) -> void` — Writes a `LogLevel.Debug` line.
@@ -186,7 +183,7 @@ enum: Handles, Messages
 
 ## Mods — The mod list, per-mod state and inter-mod messages.
 - `static All { get; } -> IReadOnlyList<ModEntry>` — Every mod Kiln found, in load order (loaded first), then the ones that did not load.
-- `const ApiVersion = "0.2.84" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
+- `const ApiVersion = "0.2.85" -> string` — The Kiln mod API version this Kiln implements; a manifest's `apiVersion` is checked against it.
 - `static BootState(string modId) -> BootModReport` `0.2.3` — A mod's part in this process's boot generation (Mod.OnBoot, chapter 08): its state, its committed definitions...
 - `static Current { get; } -> ModEntry?` — The mod whose code is running on this thread (null outside mod code).
 - `static Get(string id) -> ModEntry?` — The mod with `id`, loaded or not; null when Kiln never saw it.
