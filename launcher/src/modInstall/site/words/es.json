@@ -266,6 +266,7 @@
       "works": "Funciona con mi Kiln",
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln no puede saber qué Kiln tiene {place}, así que se muestran mods para todas las versiones.",
+      "worksUnknownNoGame": "No se puede determinar qué versión de Kiln usa tu juego, así que se muestran mods para todas las versiones.",
       "hideHave": "Ocultar lo que tengo",
       "hideAdult": "Sin mods para adultos",
       "side": "Se ejecuta en",

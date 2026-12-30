@@ -262,6 +262,7 @@
       "works": "适用于我的 Kiln",
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "Kiln 无法判断 {place} 装的是哪个版本的 Kiln，因此显示适用于所有版本的模组。",
+      "worksUnknownNoGame": "无法确定你的游戏使用的是哪个版本的 Kiln，因此显示适用于所有版本的模组。",
       "hideHave": "隐藏已有的",
       "hideAdult": "隐藏成人模组",
       "side": "运行于",

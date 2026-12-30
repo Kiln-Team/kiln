@@ -262,6 +262,7 @@
       "works": "自分の Kiln に対応",
       "worksKiln": "Kiln {kiln}",
       "worksUnknown": "{place} の Kiln のバージョンがわからないため、すべてのバージョン向けのモッドを表示しています。",
+      "worksUnknownNoGame": "ゲームで使用する Kiln のバージョンがわからないため、すべてのバージョン向けのモッドを表示しています。",
       "hideHave": "入手済みを隠す",
       "hideAdult": "成人向けモッドを隠す",
       "side": "動作する場所",
