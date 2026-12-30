@@ -2,12 +2,12 @@ schema   = 1
 version  = "0.2.0-dev.33.45"
 api      = "0.2.85"
 channels = ["dev"]
-headline = "Kiln should now make room when many mods fill the game's tables, your own body should show everywhere the game draws you, and riders' feet should stay where they belong."
-summary  = "Kiln, the framework for Enshrouded mods, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and keep a rider's feet where they belong."
+headline = "Kiln should now make room when many mods fill the game's tables, your own body should show everywhere the game draws you, and new versions of ShroudForge should run beside Kiln."
+summary  = "Kiln, the framework for Enshrouded mods, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
 hold     = ""
 
 [nexus]
-banner = "Kiln 0.2.0-dev.33.45, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and keep a rider's feet where they belong."
+banner = "Kiln 0.2.0-dev.33.45, a patch: it should make room when many mods fill the game's tables, show your own body everywhere the game draws you, and run beside new versions of ShroudForge."
 files  = ["launcher-windows", "launcher-linux", "launcher-deb", "runtime", "server", "sdk"]
 
 [build]
