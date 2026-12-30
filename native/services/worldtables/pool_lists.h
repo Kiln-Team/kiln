@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: exempt kiln record (counts the rows of the merged pool blob, which are Kiln's own bytes; no game memory access)
 #pragma once
 #include "merge.h"
 #include "pool_pager.h"

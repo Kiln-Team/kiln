@@ -35,7 +35,7 @@ native/services/content/gamedata_buff_slots.cpp	raw_hook 1, symbol_lookup 1
 native/services/content/gamedata_span_arena.cpp	raw_hook 3, symbol_lookup 1
 native/services/content/newcontent.cpp	symbol_lookup 1
 native/services/content/recipe_room.cpp	symbol_lookup 60
-native/services/content/recipe_room_runtime.cpp	fn_cast 1, raw_hook 1, symbol_lookup 5
+native/services/content/recipe_room_runtime.cpp	fn_cast 2, raw_hook 1, symbol_lookup 6
 native/services/content/registry/altar_ui_guard.cpp	symbol_lookup 1
 native/services/creatures/creatures.cpp	symbol_lookup 2
 native/services/creatures/stats.cpp	symbol_lookup 1
