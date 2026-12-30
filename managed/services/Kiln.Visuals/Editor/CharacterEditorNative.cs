@@ -317,7 +317,8 @@ internal static unsafe class CharacterEditorNative
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
     internal static readonly int V2Size = (int)Marshal.OffsetOf<Table>(nameof(Table.SetTabOrder));
     internal static readonly int TabOrderSize = (int)Marshal.OffsetOf<Table>(nameof(Table.GetSlots));
-    internal static readonly int SlotsSize = (int)Marshal.OffsetOf<Table>(nameof(Table.SetHiddenTabs));
+    // The slots extension is one pointer. Keep startup independent of the optional hiding fields.
+    internal static int SlotsSize => TabOrderSize + sizeof(nint);
 
     /// <summary>The table with its v2 members, or null with an older kiln-core.</summary>
     internal static Table* OpenTable
