@@ -396,20 +396,25 @@ internal static unsafe partial class UiEngine
     internal static void AddToast(string text, ToastKind kind, double seconds, HudAnchor at, bool dismiss) =>
         AddToastAt(text, kind, seconds, at, DateTime.UtcNow, dismiss);
 
-    internal static void AddToastAt(string text, ToastKind kind, double seconds, HudAnchor at, DateTime now, bool dismiss = false)
+    internal static ToastItem? AddToastAt(string text, ToastKind kind, double seconds, HudAnchor at, DateTime now,
+        bool dismiss = false, ToastItem? replace = null)
     {
         if (at is not (HudAnchor.TopLeft or HudAnchor.TopCenter or HudAnchor.TopRight or HudAnchor.BottomLeft)) at = HudAnchor.BottomRight;
+        ToastItem item;
         lock (Toasts)
         {
+            if (replace != null) Toasts.Remove(replace);
             if (Toasts.Count >= 8)
             {
                 var oldest = Toasts.FindIndex(static t => !t.Dismiss || t.DismissedAt != null);
-                if (oldest < 0 && !dismiss) return;
+                if (oldest < 0 && !dismiss) return null;
                 Toasts.RemoveAt(Math.Max(0, oldest));
             }
-            Toasts.Add(new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, now, dismiss));
+            item = new ToastItem(text, kind, Math.Clamp(seconds, 0.5, 60), at, now, dismiss);
+            Toasts.Add(item);
         }
         Recount();
+        return item;
     }
 
     /// <summary>The toasts now (tests).</summary>

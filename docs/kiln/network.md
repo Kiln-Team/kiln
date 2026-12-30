@@ -112,8 +112,9 @@ public static Move Decode(ref NetReader r)
    - `refuse`: if anything is missing, send **REJECT** (reason and list), then about 1.5 s later the game's own login
      failure (`kickReason`, default 1 = "Version"; the game shows that as "An update of the game is available…").
      Kiln on the client (Kiln.Ui) shows the server's name and the mods the REJECT names as a toast as soon as it
-     arrives, over that dialog, and again when the game is back at its main menu: that is what tells the player which
-     mods are missing. The same goes for every refusal, whatever the policy. A mod that is installed here in the server's
+     arrives and again when the game is back at its main menu. Since 0.2.0-dev.33.44 the toast also refreshes when
+     Kiln sees the game's error popup close, and a list of missing mods includes a warning if the server needs to
+     restart to load new materials. The same goes for every refusal, whatever the policy. A mod that is installed here in the server's
      version, but off [after errors](modding/faults.md#fault-policy), is named apart since 0.2.0-dev.33.41: it was switched
      off after errors, restart the game and join again. The server can't tell the two apart, so its own words
      (`Network.Rejected`) still say "missing".
