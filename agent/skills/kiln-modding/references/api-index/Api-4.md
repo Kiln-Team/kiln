@@ -1,11 +1,5 @@
 # Api (Kiln.Api): part 4 of 4
 
-## LibrarySubscriptionState `0.2.64` — Lifecycle of a listener registration, including pending installation and retirement.
-enum: Unavailable, AcceptedPending, Ready, Closing, Disabled, Stale
-
-## LibraryVote `0.2.64` — Response of one decision listener.
-enum: Pass, Allow, Deny
-
 ## LibraryWorld `0.2.64` — A world token belongs to one owner and one live role.
 - `Equals(LibraryWorld other) -> bool` — Compares the issuing owner, epoch, role and status.
 - `static operator !=(LibraryWorld left, LibraryWorld right) -> bool` — Whether the tokens differ in issuer, epoch, role or capture status.
@@ -18,6 +12,9 @@ enum: Pass, Allow, Deny
 - `static ModsLoaded { get; } -> bool` — True once `ModsLoadedEvent` fired (all mods found at start-up are loaded).
 - `static Phase { get; } -> ServerPhase` — Where the server is in its life now.
 - `static StartedAtStep { get; } -> ulong` — Server-world step at which `ServerStartedEvent` fired (0 before).
+
+## Limits `upcoming` — Observational queries for the room left in Kiln's tracked game and framework limits.
+- `static GetRoom(string name, CapacityWorldKind? world = null) -> CapacityQueryResult` — Reads a consistent snapshot of the room left in the limit named by `name`.
 
 ## Logger — Writes to `kiln/logs/kiln.log`, tagged with the mod's id.
 - `Debug(string message) -> void` — Writes a `LogLevel.Debug` line.

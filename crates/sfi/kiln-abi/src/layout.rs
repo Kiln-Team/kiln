@@ -5738,6 +5738,10 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_launch::KilnLaunchApi, header) == 0);
     assert!(core::mem::offset_of!(crate::services::kiln_launch::KilnLaunchApi, status) == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_launch::KilnLaunchApi, notice_copy) == 16);
+    assert!(core::mem::size_of::<crate::services::kiln_limits::KilnLimitsApi>() == 16);
+    assert!(core::mem::align_of::<crate::services::kiln_limits::KilnLimitsApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_limits::KilnLimitsApi, header) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_limits::KilnLimitsApi, get_room) == 8);
     assert!(core::mem::size_of::<crate::services::kiln_log::KilnLogApi>() == 16);
     assert!(core::mem::align_of::<crate::services::kiln_log::KilnLogApi>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_log::KilnLogApi, header) == 0);
