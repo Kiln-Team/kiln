@@ -236,6 +236,22 @@ void test_width_64_vs_105_admission() {
     auto no_custom=L;
     no_custom.pool_id=no_custom.pool_slot=UINT32_MAX;
     check("optional fields missing on unpaged game", extract_paged_pools(game_pools,no_custom,64).empty());
+    {
+        auto m = wall_mat("small", 1);
+        PoolResolution r;
+        r.grouped.insert(m.guid);
+        r.pools = {{derive_guid("small","pool","one"), "small:one", false, {0x10001, 1, 2, 3}},
+                   {derive_guid("small","pool","two"), "small:two", false, {m.item_id}},
+                   {derive_guid("small","pool","roof"), "small:roof", true, {7}}};
+        auto counts = unpaged_counts(game_pools,L,64,game_counts,{m},r);
+        check("refused hook keeps fitting pools and unrelated roof", r.pools.size() == 2 &&
+              r.pools.front().name == "small:one" && r.pools.back().name == "small:roof");
+        check("native selector fallback counts a shared game item once", counts[kWallPool] == 64 &&
+              counts[kRoofPool] == 15 && counts[kTerrainPool] == 56);
+        check("fallback explains the one refused pool and releases its material", r.grouped.empty() &&
+              r.errors.size() == 1 && r.errors.front().find("two (mod small)") != std::string::npos &&
+              r.errors.front().find("64 different materials") != std::string::npos);
+    }
     for (uint32_t width : {64u,105u}) {
         auto shared=pool_registry({{kWallPool,1,width-1},{"other:bricks",2,2},{kRoofPool,3,width}});
         wr<uint32_t>(shared,8+24,1); // Two separate wall pools, same equipment slot.

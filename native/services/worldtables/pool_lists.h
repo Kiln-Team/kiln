@@ -75,4 +75,41 @@ inline std::vector<pool_pager::PagedPoolConfig> extract_paged_pools(
     }
     return out;
 }
+
+// A refused hook must not turn off unrelated world tables. Charge each
+// distinct custom item against the same native selector as the game's rows.
+// A rejected pool releases its materials for ordinary per-block admission.
+inline std::map<std::string, uint32_t> unpaged_counts(
+    const Bytes& game, const Layouts& l, uint32_t width, const std::map<std::string, uint32_t>& game_counts,
+    const std::vector<Material>& materials, PoolResolution& resolution) {
+    auto counts = game_counts;
+    std::array<std::set<uint32_t>, 2> used;
+    for (const auto& p : extract_paged_pools(game, l, 0)) {
+        if (p.group_index == 3 || p.group_index == 4)
+            used[p.group_index - 3].insert(p.items.begin(), p.items.end());
+    }
+    std::set<uint32_t> accepted;
+    std::erase_if(resolution.pools, [&](const MaterialPool& p) {
+        if (p.tool) return false;
+        auto& items = used[p.roof];
+        const auto extra = std::count_if(p.items.begin(), p.items.end(), [&](uint32_t i) { return !items.count(i); });
+        if (extra && items.size() + extra > width) {
+            const auto colon = p.name.find(':');
+            resolution.errors.push_back("block buildingMaterialPool " + p.name.substr(colon + 1) +
+                " (mod " + p.name.substr(0, colon) + "): refused: the " + (p.roof ? "roof" : "wall") +
+                " menu has room for " + std::to_string(width) + " different materials and extra pages are unavailable");
+            return true;
+        }
+        items.insert(p.items.begin(), p.items.end());
+        accepted.insert(p.items.begin(), p.items.end());
+        return false;
+    });
+    for (const auto& m : materials)
+        if (!accepted.count(m.item_id)) resolution.grouped.erase(m.guid);
+    for (size_t i = 0; i < used.size(); ++i) {
+        auto& n = counts[i ? kRoofPool : kWallPool];
+        n = std::max<uint32_t>(n, static_cast<uint32_t>(used[i].size()));
+    }
+    return counts;
+}
 }  // namespace kwt
