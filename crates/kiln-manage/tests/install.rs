@@ -3036,3 +3036,256 @@ fn detects_dinput8_moved_to_shroudforge_recycle_bin_and_ignores_unrelated_entrie
     write_manifest("system-update-2", install::SF_SYSTEM_UPDATE_REASON, installed_ts + 180, "dinput8.dll", &dinput8_sha);
     assert!(install::status(&dirs, &inst).unwrap().dinput8_recycled_by_shroudforge);
 }
+
+#[test]
+fn shared_chain_shroudforge_install_update_and_restore() {
+    let t = tmp("sf-shared-chain");
+    let dirs = DataDirs::at(t.0.join("data"));
+    let game = t.0.join("Enshrouded");
+    put(&game, "enshrouded.exe", b"MZ");
+    let exports = ["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"];
+    let original = build_test_dll(&exports, b"1.8.6");
+    put(&game, "dinput8.dll", &original);
+    put(&game, "dinput8-chain.ini", b"[Other]\r\nsetting = keep\r\n");
+    let b = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let inst = client(&game);
+    let receipt = install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(receipt.replaced.iter().any(|r| r.action == install::ReplacedAction::Chained
+        && r.chain_path.as_deref() == Some("shroudforge-loader.dll")));
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), original);
+    assert!(std::fs::read_to_string(game.join("dinput8-chain.ini")).unwrap()
+        .ends_with("[Kiln]\r\nshroudforge-loader.dll\r\n"));
+    assert!(chain::read(&game).unwrap().chain.is_empty());
+    // SF's own updater replaces its alias. Kiln's upgrade keeps it, and uninstall restores that version.
+    let updated = build_test_dll(&exports, b"1.9.0");
+    put(&game, "shroudforge-loader.dll", &updated);
+    put(&game, "shroudforge/version.json", &serde_json::to_vec(&serde_json::json!({
+        "version":"1.9.0", "files":{"dinput8.dll":hash::sha256_hex(&updated)}
+    })).unwrap());
+    install::install(&dirs, &inst, &b, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), updated);
+    install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), updated);
+    assert!(!game.join("shroudforge-loader.dll").exists());
+    assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"[Other]\r\nsetting = keep\r\n");
+}
+
+/// ShroudForge 1.8.6 and 1.9.0 (kiln#517): one `dinput8.dll` that starts beside Kiln.
+fn sf_loader(version: &str) -> Vec<u8> {
+    build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "ShroudforgeChainInfo"], version.as_bytes())
+}
+
+/// ShroudForge up to 1.8.5, and the first development builds of 1.8.6 and 1.9.0: no word that it can start beside Kiln.
+fn old_sf_loader(version: &str) -> Vec<u8> {
+    build_test_dll(&["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi"], version.as_bytes())
+}
+
+fn sf_manifest(game: &Path, version: &str, loader: &[u8]) {
+    put(game, "shroudforge/version.json", serde_json::json!({ "version": version, "files": { "dinput8.dll": hash::sha256_hex(loader) } }).to_string().as_bytes());
+}
+
+/// Files of this name below kiln/backups.
+fn in_backups(game: &Path, name: &str) -> Vec<Vec<u8>> {
+    std::fs::read_dir(game.join("kiln/backups")).into_iter().flatten().flatten()
+        .filter_map(|e| std::fs::read(e.path().join(name)).ok()).collect()
+}
+
+fn sf_game(t: &Tmp) -> (DataDirs, PathBuf, GameInstall, PathBuf) {
+    let game = t.0.join("Enshrouded");
+    put(&game, "enshrouded.exe", b"MZ");
+    let bundle = bundle::create(&stage(&t.0, "a", false), &t.0.join("out"), &opts(1_793_793_600, "aaaaaaa")).unwrap();
+    let inst = client(&game);
+    (DataDirs::at(t.0.join("data")), game, inst, bundle)
+}
+
+fn go(dirs: &DataDirs, inst: &GameInstall, bundle: &Path) -> install::InstallReceipt {
+    install::install(dirs, inst, bundle, &InstallOptions::default(), &mut NoProgress).unwrap()
+}
+
+/// A ShroudForge ZIP unpacked over Kiln, while ShroudForge's updater already keeps a loader beside Kiln: one of the two
+/// runs beside Kiln after a Repair, the one ShroudForge's own files belong to, and the other one is kept.
+#[test]
+fn shroudforge_unpacked_over_kiln_comes_back_beside_it() {
+    for zip_newer in [false, true] {
+        let t = tmp(&format!("sf-over-kiln-{zip_newer}"));
+        let (dirs, game, inst, bundle) = sf_game(&t);
+        let (beside, zip) = (sf_loader("1.9.0-dev.2"), sf_loader("1.9.0-dev.1"));
+        go(&dirs, &inst, &bundle);
+        put(&game, "shroudforge-loader.dll", &beside);
+        put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+        put(&game, "dinput8.dll", &zip);
+        sf_manifest(&game, "1.9.0", if zip_newer { &zip } else { &beside });
+        let st = install::status(&dirs, &inst).unwrap();
+        assert!(st.proxy.as_ref().unwrap().chainable && !st.shroudforge_starts_kiln);
+        assert_eq!((st.modified.as_slice(), st.repair_blocked.as_deref()), (["dinput8.dll".to_string()].as_slice(), None));
+
+        go(&dirs, &inst, &bundle);
+        assert_eq!(kiln_manage::pe::classify_proxy(&game.join("dinput8.dll")).unwrap().kind, kiln_manage::pe::ProxyKind::Kiln);
+        let (runs, kept) = if zip_newer { (&zip, &beside) } else { (&beside, &zip) };
+        assert_eq!(&std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), runs, "zip_newer {zip_newer}");
+        let backups: Vec<Vec<u8>> = in_backups(&game, "dinput8.dll").into_iter().chain(in_backups(&game, "shroudforge-loader.dll")).collect();
+        assert!(backups.contains(kept), "the other copy is kept");
+        assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"[Chain]\r\nshroudforge-loader.dll\r\n", "named once");
+        assert!(install::status(&dirs, &inst).unwrap().modified.is_empty());
+
+        install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
+        assert_eq!(&std::fs::read(game.join("dinput8.dll")).unwrap(), runs);
+        assert!(!game.join("shroudforge-loader.dll").exists() && !game.join("dinput8-chain.ini").exists());
+    }
+}
+
+/// ShroudForge installed after Kiln: its installer finds Kiln's proxy and puts its loader beside it. Kiln's receipt knows
+/// nothing of it, and it still starts without Kiln once Kiln is uninstalled.
+#[test]
+fn shroudforge_installed_after_kiln_still_starts_when_kiln_goes() {
+    let t = tmp("sf-after-kiln");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    go(&dirs, &inst, &bundle);
+    let loader = sf_loader("1.9.0");
+    put(&game, "shroudforge-loader.dll", &loader);
+    put(&game, "dinput8-chain.ini", b"; mine\n[Chain]\nemf\\other.dll\n[ShroudForge]\nshroudforge-loader.dll\n[Kiln]\nshroudforge-loader.dll\n");
+    sf_manifest(&game, "1.9.0", &loader);
+    install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader);
+    assert!(!game.join("shroudforge-loader.dll").exists());
+    let ini = std::fs::read_to_string(game.join("dinput8-chain.ini")).unwrap();
+    assert!(ini.starts_with("; mine\n[Chain]\nemf\\other.dll\n[ShroudForge]\n") && !ini.contains("[Kiln]"), "{ini:?}");
+}
+
+/// The loader beside Kiln is ShroudForge's to replace: an uninstall brings back the one that is there, also when no
+/// release manifest names it; without one, the install's copy, unless ShroudForge itself was uninstalled.
+#[test]
+fn uninstall_brings_back_the_shroudforge_that_is_there() {
+    for case in ["changed", "gone", "uninstalled"] {
+        let t = tmp(&format!("sf-uninstall-{case}"));
+        let (dirs, game, inst, bundle) = sf_game(&t);
+        let first = sf_loader("1.8.6");
+        put(&game, "dinput8.dll", &first);
+        sf_manifest(&game, "1.8.6", &first);
+        go(&dirs, &inst, &bundle);
+        let newer = sf_loader("1.8.6 built here");
+        match case {
+            "changed" => put(&game, "shroudforge-loader.dll", &newer),
+            _ => std::fs::remove_file(game.join("shroudforge-loader.dll")).unwrap(),
+        }
+        if case == "uninstalled" { std::fs::remove_dir_all(game.join("shroudforge")).unwrap(); }
+        let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+        let root = std::fs::read(game.join("dinput8.dll")).ok();
+        assert_eq!(root, match case { "changed" => Some(newer), "gone" => Some(first), _ => None }, "{case}: {report:?}");
+        assert_eq!(report.warnings.iter().any(|w| w.contains("shroudforge-loader.dll was gone")), case == "gone", "{case}: {report:?}");
+        assert!(!game.join("shroudforge-loader.dll").exists() && !game.join("dinput8-chain.ini").exists(), "{case}");
+    }
+}
+
+/// The other layout ShroudForge describes: its loader is `dinput8.dll` and starts Kiln's proxy as `kiln-loader.dll`. Kiln
+/// starts, so nothing is broken; an update puts Kiln's proxy first and leaves one of each.
+#[test]
+fn shroudforge_first_with_kiln_behind_it_is_no_fault() {
+    let t = tmp("sf-first");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    go(&dirs, &inst, &bundle);
+    let loader = sf_loader("1.9.0");
+    std::fs::rename(game.join("dinput8.dll"), game.join("kiln-loader.dll")).unwrap();
+    put(&game, "dinput8.dll", &loader);
+    sf_manifest(&game, "1.9.0", &loader);
+    assert!(!install::status(&dirs, &inst).unwrap().shroudforge_starts_kiln, "no list names Kiln's proxy: it doesn't start");
+    // ShroudForge does not read [Kiln]
+    put(&game, "dinput8-chain.ini", b"[Kiln]\r\nkiln-loader.dll\r\n");
+    assert!(!install::status(&dirs, &inst).unwrap().shroudforge_starts_kiln);
+    put(&game, "dinput8-chain.ini", b"[Chain]\r\nkiln-loader.dll\r\n");
+    let st = install::status(&dirs, &inst).unwrap();
+    assert!(st.shroudforge_starts_kiln && st.modified.is_empty() && st.missing_files.is_empty() && st.repair_blocked.is_none(), "{st:?}");
+    let layout = outside_kiln(&game);
+
+    // Kiln uninstalled: ShroudForge stays as it is, Kiln's proxy goes and nothing names it
+    let copy = t.0.join("copy");
+    for (name, _) in &layout { put(&copy, name, &std::fs::read(game.join(name)).unwrap()); }
+    install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader);
+    assert!(!game.join("kiln-loader.dll").exists() && !game.join("dinput8-chain.ini").exists());
+
+    // Kiln installed again into that layout: Kiln's proxy is dinput8.dll, ShroudForge's loader beside it, once each
+    for (name, _) in &layout { put(&game, name, &std::fs::read(copy.join(name)).unwrap()); }
+    go(&dirs, &inst, &bundle);
+    assert_eq!(kiln_manage::pe::classify_proxy(&game.join("dinput8.dll")).unwrap().kind, kiln_manage::pe::ProxyKind::Kiln);
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), loader);
+    assert!(!game.join("kiln-loader.dll").exists() && in_backups(&game, "kiln-loader.dll").len() >= 1);
+    let ini = std::fs::read_to_string(game.join("dinput8-chain.ini")).unwrap();
+    assert!(!ini.contains("kiln-loader.dll") && ini.matches("shroudforge-loader.dll").count() == 1, "{ini:?}");
+}
+
+/// A ShroudForge that can't run beside Kiln, unpacked over Kiln's proxy: a plain install still asks, the launcher's Repair
+/// (`switch_from_shroudforge`) puts Kiln back, and an uninstall brings back the last one, not the first.
+#[test]
+fn an_older_shroudforge_over_kiln_is_one_repair() {
+    let t = tmp("sf-old-over-kiln");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    let switch = InstallOptions { switch_from_shroudforge: true, ..Default::default() };
+    put(&game, "dinput8.dll", &old_sf_loader("1.8.4"));
+    install::install(&dirs, &inst, &bundle, &switch, &mut NoProgress).unwrap();
+    let newer = old_sf_loader("1.8.6 first development build");
+    put(&game, "dinput8.dll", &newer);
+    let st = install::status(&dirs, &inst).unwrap();
+    assert!(!st.proxy.as_ref().unwrap().chainable && !st.shroudforge_starts_kiln && st.modified == ["dinput8.dll"]);
+    assert_eq!(install::install(&dirs, &inst, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap_err().code, ErrorCode::Refused);
+    install::install(&dirs, &inst, &bundle, &switch, &mut NoProgress).unwrap();
+    assert_eq!(kiln_manage::pe::classify_proxy(&game.join("dinput8.dll")).unwrap().kind, kiln_manage::pe::ProxyKind::Kiln);
+    assert!(!game.join("shroudforge-loader.dll").exists() && !game.join("dinput8-chain.ini").exists(), "never chained");
+    install::uninstall(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), newer);
+}
+
+/// "Switch from ShroudForge" put a 1.8.5 with its helper files away. ShroudForge was updated since and runs beside Kiln as
+/// one file: neither an update nor an uninstall of Kiln brings the old loader or its helpers back next to it.
+#[test]
+fn an_updated_shroudforge_does_not_get_its_old_files_back() {
+    use install::{ReplacedAction, ReplacedClass, ReplacedFile};
+    let t = tmp("sf-switched-then-updated");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    put(&game, "dinput8.dll", &old_sf_loader("1.8.5"));
+    let switch = InstallOptions { switch_from_shroudforge: true, ..Default::default() };
+    let mut receipt = install::install(&dirs, &inst, &bundle, &switch, &mut NoProgress).unwrap();
+    // the receipt of an early switch, which put the helpers away too
+    for rel in ["dbghelp.dll", "winmm.dll"] {
+        let old = old_sf_loader(rel);
+        let backup = format!("kiln/backups/legacy/{rel}");
+        put(&game, &backup, &old);
+        receipt.replaced.push(ReplacedFile { path: rel.into(), sha256: hash::sha256_hex(&old), size: Some(old.len() as u64),
+            class: Some(ReplacedClass::ShroudForge), action: ReplacedAction::BackedUp, chain_path: None, backup: Some(backup), engine: None });
+    }
+    std::fs::write(game.join("kiln/.install.json"), serde_json::to_vec(&receipt).unwrap()).unwrap();
+    let loader = sf_loader("1.9.0");
+    put(&game, "shroudforge-loader.dll", &loader);
+    put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+    sf_manifest(&game, "1.9.0", &loader);
+
+    let (_, report) = install::install_report(&dirs, &inst, &bundle, &InstallOptions::default(), &mut NoProgress).unwrap();
+    assert!(report.restored_shroudforge.is_empty() && report.warnings.is_empty(), "{report:?}");
+    assert!(!game.join("dbghelp.dll").exists() && !game.join("winmm.dll").exists());
+
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), loader, "{report:?}");
+    assert!(report.warnings.is_empty(), "{report:?}");
+    for rel in ["shroudforge-loader.dll", "dinput8-chain.ini", "dbghelp.dll", "winmm.dll"] { assert!(!game.join(rel).exists(), "{rel}"); }
+    assert!(game.join("kiln/backups/legacy/dbghelp.dll").is_file(), "the old files stay in the backups");
+}
+
+/// Another loader was dinput8.dll before Kiln, and ShroudForge came after Kiln: the uninstall puts the other loader back
+/// and says that nothing may start ShroudForge now. ShroudForge's file and its line in the shared list stay.
+#[test]
+fn uninstall_says_when_shroudforge_may_not_start_any_more() {
+    let t = tmp("sf-beside-another-loader");
+    let (dirs, game, inst, bundle) = sf_game(&t);
+    let other = build_test_dll(&["DirectInput8Create"], b"some DLL mod");
+    put(&game, "dinput8.dll", &other);
+    go(&dirs, &inst, &bundle);
+    let loader = sf_loader("1.9.0");
+    put(&game, "shroudforge-loader.dll", &loader);
+    put(&game, "dinput8-chain.ini", b"[Chain]\r\nshroudforge-loader.dll\r\n");
+    sf_manifest(&game, "1.9.0", &loader);
+    let report = install::uninstall_report(&dirs, &inst, &mut NoProgress).unwrap();
+    assert_eq!(std::fs::read(game.join("dinput8.dll")).unwrap(), other);
+    assert_eq!(std::fs::read(game.join("shroudforge-loader.dll")).unwrap(), loader);
+    assert_eq!(std::fs::read(game.join("dinput8-chain.ini")).unwrap(), b"[Chain]\r\nshroudforge-loader.dll\r\n");
+    assert!(report.warnings.iter().any(|w| w.contains("ShroudForge may not start")), "{report:?}");
+}

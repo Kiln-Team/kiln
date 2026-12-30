@@ -13,7 +13,7 @@ describe("Kiln Doctor", () => {
   test("every check has its own words in English", () => {
     const f = (en as unknown as { doctor: { finding: Record<string, Record<string, unknown>> } }).doctor.finding;
     for (const c of CHECKS) {
-      const w = c === "kiln-files" ? ["foreign", "missing", "changed", "both"].map((k) => f[c][k] as Record<string, unknown>) : [f[c]];
+      const w = c === "kiln-files" ? ["foreign", "sfBeside", "sfOld", "missing", "changed", "both"].map((k) => f[c][k] as Record<string, unknown>) : [f[c]];
       for (const x of w) {
         expect(x?.title, c).toBeTruthy();
         const isTextOrPlural = (v: unknown) =>
@@ -127,6 +127,15 @@ describe("Kiln Doctor", () => {
       });
       expect(kfMixed.text, name + " kiln-files mixedPaired").toContain("xinput1_4.dll");
       expect(kfMixed.text, name + " kiln-files mixedPaired").not.toContain("{");
+
+      // kiln#517: ShroudForge at Kiln's place: the words say whether it can stay beside Kiln
+      const sf = (shroudforge: string) => doctorWords((key, ...values) => fill(table[key], values, tag), {
+        id: "kiln-files", check: "kiln-files", level: "problem", title: "Backend title", text: "Backend English",
+        args: { proxy: "ShroudForge", shroudforge, version: "0.2.0-dev.33.45", missing: "0", changed: "1", files: "dinput8.dll" },
+      });
+      expect(sf("beside"), name).toEqual({ title: table["runtime.sfReplacedTitle"], text: table["doctor.finding.kiln-files.sfBeside.text"] });
+      expect(sf("old"), name).toEqual({ title: table["runtime.sfReplacedTitle"], text: table["doctor.finding.kiln-files.sfOld.text"] });
+      expect(sf("old").text, name).toContain("kiln/backups/");
 
       for (const reason of ["mixedReplacement", "unverifiedChaining", "caseCollision", "incomplete", "unresolvedBinary"]) {
         const finding = {

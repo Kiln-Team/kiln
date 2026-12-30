@@ -2326,6 +2326,7 @@
       "readingFolder": "Lecture du dossier du jeu.",
       "inGame": "Kiln {version} est dans le jeu.",
       "shroudforge": "ShroudForge est dans ce jeu. Basculez dans l'interface bureau pour installer Kiln.",
+      "sfReplaced": "ShroudForge a remplacé le dinput8.dll de Kiln, donc Kiln ne démarre pas. « Réparer » le remet en place.",
       "whatDone": "{what} : terminé",
       "factsAria": "Kiln dans le jeu",
       "version": "Version",
@@ -4296,6 +4297,7 @@
       "checking": "Vérification du jeu.",
       "installing": "Installation de Kiln.",
       "shroudforge": "ShroudForge est dans ce jeu. Utilisez « Remplacer » sur la page Runtime pour laisser Kiln reprendre son dinput8.dll.",
+      "sfReplaced": "ShroudForge a remplacé le dinput8.dll de Kiln, donc Kiln ne démarre pas. « Réparer » sur la page Runtime le remet en place.",
       "notInstalled": "Kiln n'est pas encore dans ce jeu.",
       "gettingReady": "Préparation de votre liste de mods.",
       "noProfile": "Aucun profil n'est chargé : les mods du dossier du jeu se chargent tels quels.",
@@ -4581,6 +4583,10 @@
     "updateQueuedText": "Steam a une mise à jour en attente pour Enshrouded. Steam l'installe la prochaine fois qu'il lance le jeu.",
     "switchSf": "Remplacer ShroudForge",
     "sfText": "Kiln reprend son dinput8.dll (gardé dans les copies de secours, remis en place à la désinstallation). Les dbghelp.dll, winmm.dll et le dossier de ShroudForge restent où ils sont.",
+    "sfReplacedTitle": "ShroudForge a remplacé le dinput8.dll de Kiln",
+    "sfReplacedBeside": "Kiln et ses mods ne démarrent plus. « Réparer » remet Kiln en place, et ce ShroudForge continue d'exécuter ses mods à côté de Kiln.",
+    "sfReplacedOld": "Kiln et ses mods ne démarrent plus. Cette version de ShroudForge ne peut pas fonctionner à côté de Kiln : « Réparer » déplace son dinput8.dll vers {folder} et remet Kiln en place, et Kiln exécute les mods ShroudForge.",
+    "sfBeside": "Ce ShroudForge peut fonctionner à côté de Kiln. Une fois Kiln installé, il continue d'exécuter ses propres mods.",
     "changed": "Modifié",
     "changedText": {
       "one": "{count} fichier modifié depuis l'installation : {files}",
@@ -9478,6 +9484,14 @@
           "title": "L'installateur d'un autre mod a remplacé le dinput8.dll de Kiln",
           "text": "Le dinput8.dll du dossier du jeu n'est plus celui de Kiln ({proxy}), donc Kiln ne démarre pas. Ouvrez Runtime pour voir les options de réparation de Kiln {version}.",
           "mixedNote": "Des DLL proxy associées ({mixedPaired}) restent dans le dossier du jeu. La réparation restaure le chargeur de Kiln, mais ne prouve pas à elle seule qu'un éditeur fonctionne par chaînage."
+        },
+        "sfBeside": {
+          "title": "ShroudForge a remplacé le dinput8.dll de Kiln",
+          "text": "Kiln et ses mods ne démarrent plus. « Réparer » sur la page Runtime remet Kiln en place, et ce ShroudForge continue d'exécuter ses mods à côté de Kiln."
+        },
+        "sfOld": {
+          "title": "ShroudForge a remplacé le dinput8.dll de Kiln",
+          "text": "Kiln et ses mods ne démarrent plus. Cette version de ShroudForge ne peut pas fonctionner à côté de Kiln : « Réparer » sur la page Runtime déplace son dinput8.dll vers kiln/backups/ et remet Kiln en place, et Kiln exécute les mods ShroudForge."
         },
         "missing": {
           "title": "Certains fichiers de Kiln sont absents",

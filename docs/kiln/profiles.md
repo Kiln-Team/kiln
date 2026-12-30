@@ -147,7 +147,7 @@ Z:\home\me\.local\share\kiln\library\native\fps-unlock\2.0.0+00000000\fpsunlock.
 ```
 Each DLL is loaded once (same canonical path = `duplicate`). Never loaded, only inspected through a read-only file
 mapping: this proxy itself, the system dinput8 / Wine builtins, other Kiln proxies (and kiln-core.dll),
-ShroudForge's dinput8 (ShroudForge runs through its dbghelp.dll), files that are not 64-bit PE DLLs, EMF entries
+the files of a ShroudForge older than 1.8.6 (Kiln runs its mods itself), files that are not 64-bit PE DLLs, EMF entries
 outside the game folder, more than 256 per list. Kiln never unloads a chained DLL. A corrupt profile.json also
 skips its `[profile]` DLLs.
 

@@ -402,7 +402,19 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
     }
     // of two files in one Windows slot, the one that is not Kiln's
     let proxy = classes.iter().find(|c| c.kind != crate::pe::ProxyKind::Kiln).or(classes.first()).cloned();
-    let foreign = proxy.as_ref().is_some_and(|p| !matches!(p.kind, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
+    // ShroudForge's loader that starts Kiln's own proxy is no fault
+    let mut shroudforge_starts_kiln = false;
+    if !proxy_collision && proxy.as_ref().is_some_and(|p| p.chainable) {
+        let (starts, unread) = loader_read::within(deadline, || crate::shroudforge::starts_kiln(game));
+        if let Some(why) = unread {
+            // whether Kiln starts is not known then: say nothing about its files
+            seen.unread(crate::shroudforge::CHAINED_KILN, why);
+            return seen;
+        }
+        shroudforge_starts_kiln = starts;
+    }
+    let foreign = !shroudforge_starts_kiln
+        && proxy.as_ref().is_some_and(|p| !matches!(p.kind, crate::pe::ProxyKind::Kiln | crate::pe::ProxyKind::None));
     let mut inv = None;
     if foreign || proxy_collision {
         if start.elapsed() < budget {
@@ -436,6 +448,7 @@ fn kiln_files_present(game: &Path, start: Instant, budget: Duration) -> Seen {
         modified: missing.clone(),
         missing_files: missing,
         dinput8_recycled_by_shroudforge,
+        shroudforge_starts_kiln,
         repair_blocked,
         upgrade_available: None,
         missing_parts: Vec::new(),

@@ -174,7 +174,8 @@ Each is one plain sentence. `problem` explains why mods don't load, `warning` ma
 | id | When |
 |---|---|
 | `not-installed` | no install receipt and no `dinput8.dll` (problem); Kiln's `dinput8.dll` without a receipt (note) |
-| `proxy-not-kiln` | `dinput8.dll` is another engine's or an unknown DLL, with or without Kiln's receipt |
+| `proxy-not-kiln` | `dinput8.dll` is another engine's or an unknown DLL, with or without Kiln's receipt; for ShroudForge's it says whether that version can run beside Kiln |
+| `shroudforge-starts-kiln` | a note (0.2.0-dev.33.45): `dinput8.dll` is ShroudForge's own loader and starts Kiln from `kiln-loader.dll` |
 | `files-missing` | files of the receipt are gone (names them; the usual cause is an antivirus quarantine) |
 | `files-changed` | files of the receipt have another sha256 (`install::modified_files`) |
 | `install-blocked` | (dev.29.18, inbox 92) a problem: an install, update, Repair or rollback of Kiln in this game folder failed because Windows refused one of Kiln's DLLs or exes (access denied, os error 5, or a sharing violation, os error 32: an antivirus or another program; Windows Security's virus errors 225 and 226; `blocked::last_in_log`), as launcher.log says, and no install worked since: no later install, rollback or uninstall is done in the log, and the receipt is older than that failure or missing. A later refusal (the game was running) leaves it standing. Names the task, the time and the file. A launcher since 0.2.0-dev.29.18 writes the error's `{"blocked": ...}` detail into that line; an older launcher's line is read by its words (the path in the game folder and the os error) |

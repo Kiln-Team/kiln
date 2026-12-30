@@ -7,7 +7,8 @@
 //!   `ShroudforgeSetDinput8Provider` (EMF's loader can host ShroudForge's chain).
 //! - ShroudForge: `shroudforge/shroudforge-runtime.dll` or `shroudforge/config/modloader-config.json` (ASCII or
 //!   UTF-16LE, case ignored), or the exports `ShroudforgeSetDinput8Provider`, `ShroudforgeStop`, `shroudforge_create`,
-//!   `KfcRuntimeInitialize`. The word alone is no marker. Refused by the installer unless the user switches; never chained.
+//!   `KfcRuntimeInitialize`. The word alone is no marker. Legacy helpers require an explicit switch. A merged bootstrap with
+//!   ShroudforgeChainInfo, ShroudforgeStop, KfcRuntimeAbi and DirectInput8Create can be chained.
 //! - Every other engine Kiln knows (EML, SET, Enshwick, Greeneye, Shroudtopia, Flame, shroudlink, Ember, ModLoader
 //!   Proxy, Ultimate ASI Loader, Embervale Toolkit, ...): its own kind, from `engines::classify_markers`. Chained when it
 //!   holds `dinput8.dll`; left in place under any other name.
@@ -106,6 +107,20 @@ pub struct ProxyClass {
     /// EML: a modified EML loader, with what its own code does (`engines::EmlExtras::what`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modified: Option<String>,
+    /// ShroudForge: its one-file loader that runs beside Kiln (1.8.6 and 1.9.0): Kiln's proxy loads it as a chained DLL
+    /// ([`SHROUDFORGE_CHAIN_EXPORTS`]). An older ShroudForge file is never chained. (Since 0.2.0-dev.33.45.)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub chainable: bool,
+}
+
+/// The exports that together make a ShroudForge loader one Kiln's proxy chains (native/proxy/dinput8.cpp classify):
+/// ShroudForge's own word that it can start behind another loader, its stop function, its native runtime inside the
+/// same file, and the game's import.
+pub const SHROUDFORGE_CHAIN_EXPORTS: [&str; 4] = ["ShroudforgeChainInfo", "ShroudforgeStop", "KfcRuntimeAbi", DINPUT8_EXPORT];
+
+/// Whether the file at `path` is a ShroudForge loader Kiln's proxy chains ([`ProxyClass::chainable`]).
+pub fn is_chainable_shroudforge(path: &Path) -> bool {
+    classify_proxy(path).is_ok_and(|class| class.chainable)
 }
 
 /// Facts from a PE header.
@@ -601,6 +616,7 @@ pub(crate) fn inspect_bytes(b: &[u8]) -> ProxyClass {
         size: Some(b.len() as u64),
         detail: None,
         modified: None,
+        chainable: false,
     };
     let info = match parse(b) {
         Ok(i) => i,
@@ -651,6 +667,7 @@ pub(crate) fn inspect_bytes(b: &[u8]) -> ProxyClass {
         if engine == crate::engines::Engine::Eml {
             c.modified = crate::engines::eml_loader_extras(b).map(|x| x.what());
         }
+        c.chainable = engine == crate::engines::Engine::ShroudForge && SHROUDFORGE_CHAIN_EXPORTS.iter().all(|e| has(e));
         return c;
     }
     c.kind = ProxyKind::Unknown;
@@ -708,7 +725,7 @@ pub fn classify_proxy(path: &Path) -> Result<ProxyClass> {
 }
 
 fn no_file() -> ProxyClass {
-    ProxyClass { kind: ProxyKind::None, version: None, abi: None, sha256: None, size: None, detail: None, modified: None }
+    ProxyClass { kind: ProxyKind::None, version: None, abi: None, sha256: None, size: None, detail: None, modified: None, chainable: false }
 }
 
 /// What [`classify_proxy`] already found for the file at `path`, while it is unchanged. Reads nothing.

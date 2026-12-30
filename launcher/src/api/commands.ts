@@ -537,6 +537,8 @@ export interface ProxyClass {
   detail: string | null;
   /** EML: a modified EML loader, with what its own code does (kiln_manage::engines::EmlExtras::what). */
   modified?: string | null;
+  /** (0.2.0-dev.33.45) ShroudForge: its loader can run beside Kiln (1.8.6 and newer). Absent when it can't. */
+  chainable?: boolean;
 }
 export interface ReceiptFile {
   path: string;
@@ -610,6 +612,9 @@ export interface InstallState {
   /** (0.2.0-dev.33.17) True when `dinput8.dll` is in `missingFiles` and ShroudForge's recycle bin shows ShroudForge's
    *  Updater moved it ("Removed legacy ShroudForge DLLs"). Absent/false otherwise. */
   dinput8RecycledByShroudforge?: boolean;
+  /** (0.2.0-dev.33.45) True when dinput8.dll is ShroudForge's and starts Kiln's proxy, which lies beside it as
+   *  kiln-loader.dll: Kiln starts, and `modified` leaves dinput8.dll out. Absent otherwise. */
+  shroudforgeStartsKiln?: boolean;
   /** A file the installer cannot safely replace yet, with the reason. */
   repairBlocked?: string;
   upgradeAvailable: string | null;
