@@ -318,6 +318,25 @@ void real_limits_accept_every_planned_size(const std::vector<uint8_t>& original)
                       state_room == (recipe_maps_fit ? 2700u : 0u) && seen_room == (recipe_maps_fit ? 2700u : 0u),
                   "after rollback the real service offers no room that is not there");
         }
+        if (c.spread) {
+            // Also commit the last row at each boundary. A rejection before it cannot test that capacity.
+            use_real_limits();
+            reject = 0;
+            on_resources_ready(nullptr);
+            const uint64_t expected = total_recipes <= 2700 ? 2700 : (total_recipes <= 4096 ? 4096 : 16384);
+            check(g_installed.load() && prepared == c.rows && committed == c.rows && !cancelled &&
+                      g_tx_state.enable_ui_recipe_maps_growth == (total_recipes > 2700) &&
+                      room("recipes.ui.state") == expected && room("recipes.ui.seen") == expected,
+                  "both rows report the native threshold after the final commit at every boundary");
+            if (hooks_live) {
+                g_uru_done_hook.revoke();
+                g_hand_list_buf.store(nullptr);
+            }
+            LiveCode code(&api, 1);
+            check(restore_transaction(code, g_tx_state) && image.mem == original && !hooks_live,
+                  "restore the successful transaction before the next size");
+            g_installed.store(false);
+        }
     }
 
     // Full successful standalone commit (2,701 recipes, workshops & lists fit): ONLY 2 patches, 0 hooks, 0 hand allocs!
@@ -407,6 +426,11 @@ void served_and_late(const std::vector<uint8_t>& original) {
     const auto stock = ui;
     const auto w = reinterpret_cast<uintptr_t>(&ui);
     check(rt_enable_recipe_maps(w, 2701, 51, false) == RecipeMapStatus::Pending && !prepared, "non-Pre defers without writes");
+    const auto singleton = api.singleton;
+    api.singleton = [](uintptr_t, KilnStr) -> uintptr_t { return 0; };
+    check(rt_enable_recipe_maps(w, 2701, 51, true) == RecipeMapStatus::Pending && !prepared,
+          "a client Pre before UI construction defers without touching either header");
+    api.singleton = singleton;
     g_ui_recipe_maps_qualified = false;
     check(rt_enable_recipe_maps(w, 2701, 51, true) == RecipeMapStatus::Stock && !prepared, "unqualified client cannot modify live data");
     g_ui_recipe_maps_qualified = true;
@@ -423,11 +447,17 @@ void served_and_late(const std::vector<uint8_t>& original) {
     use_real_limits();
     for (unsigned world = 0; world < 2; ++world) {
         ui = stock;
+        const unsigned before = prepared;
+        bool ready = false;
         for (unsigned added = 1; added <= 100; ++added) {
-            if (2650 + added == 2701) check(rt_enable_recipe_maps(w, 2701, added, true) == RecipeMapStatus::Ready, "late crossing grows both");
-            if (added <= 50) check(!std::memcmp(&ui, &stock, sizeof ui), "through 2700 the live pair stays stock");
+            if (!ready) ready = rt_enable_recipe_maps(w, 2650 + added, added, true) == RecipeMapStatus::Ready;
+            if (added <= 50)
+                check(!ready && prepared == before && !std::memcmp(&ui, &stock, sizeof ui),
+                      "through 2700 the live pair stays stock");
+            else
+                check(ready && prepared == before + 2, "the first new ID above 2700 grows both once");
         }
-        rt_note_recipe_count(2750, 100, true);
+        rt_note_recipe_count(2750, 100, ready);
         check(ui.state.allocator == 4 && ui.seen.allocator == 4 && ui.state.threshold == 4096 &&
                   ui.seen.threshold == 4096 && ui.state.count == 2650 && ui.seen.count == 2650 &&
                   room("recipes.ui.state") == 4096 && room("recipes.ui.seen") == 4096 &&
