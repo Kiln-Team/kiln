@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Segnala un bug",
+    "privacy": "Solo i proprietari e i responsabili della mod vedono la segnalazione. Nessun registro allegato. Ometti i dati personali.",
+    "title": "Titolo breve",
+    "version": "Versione della mod (facoltativa)",
+    "description": "Cosa è successo? Descrivi i passaggi e cosa ti aspettavi.",
+    "send": "Invia segnalazione",
+    "sent": "Segnalazione inviata al team della mod.",
+    "done": "Fatto",
+    "failed": "Invio non confermato. Controlla se hai effettuato l’accesso e se la mod accetta segnalazioni."
+  },
   "from": "Da kiln.nexus",
   "row": {
     "harmful": "Potrebbe essere dannosa",

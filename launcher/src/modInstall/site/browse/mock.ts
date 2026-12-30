@@ -39,6 +39,7 @@ export interface BrowseSeed {
   /** The whole list instead of the mock's own. */
   empty?: boolean;
   noPacks?: boolean;
+  bugReports?: "on" | "off" | "fail" | "signed-out";
   /** The site forgets every place in a list it gave before. */
   era?: number | "never" | "repeat" | "cycle";
 }
@@ -226,6 +227,12 @@ export function browseMock(emit: (name: string, payload: unknown) => void, deps:
     return { items: all.slice(at, at + size), next: at + size < all.length ? `${at + size}@${seed.era ?? 0}` : null };
   };
   const handlers: Record<string, (a: Record<string, unknown>) => unknown> = {
+    mod_browse_feedback: ({ report }) => {
+      const enabled = !!seed.bugReports && seed.bugReports !== "off";
+      if (!report) return { enabled, signedIn: seed.bugReports !== "signed-out" };
+      if (seed.bugReports !== "on") throw new Error("Report refused");
+      return { sent: true };
+    },
     mod_browse_open: read("open", () => ({ packs: !seed.noPacks })),
     mod_browse_lists: read("lists", () => ({ kinds: KINDS, categories: CATEGORIES, builds: BUILDS })),
     mod_browse_search: read("search", (a) => {

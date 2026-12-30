@@ -299,6 +299,17 @@ is in the mod's menu and details, and in its row when it failed at the last star
 A version you went back from isn't offered again; you can still pick it in the mod's menu. Settings > Mods & profiles >
 **Earlier versions to keep** says how many Kiln keeps; with 0 there is no way back.
 
+### Report a bug to a mod author
+
+Open **Browse** and choose the mod. Look for **Report a bug** under **Links** on desktop or above the description
+on Steam Deck. The button appears when the owner accepts reports. If you have signed out, enable Community to
+sign back in. Give the problem a short title and describe what happened, how to reproduce it
+and what you expected. Check the version Kiln filled in from your installed copy. You can change it or leave it blank.
+
+**Send report** shares those fields privately with the mod's owners and maintainers. Kiln attaches no logs, files
+or system details. Leave personal details out. If Kiln can't confirm delivery, the form keeps your text while you
+stay on that page. For a site rules violation, use the separate flag link to contact moderation.
+
 ### Updates that install themselves
 Off until you switch on Settings > Mods & profiles > **Update mods by themselves**. Then set a mod to **Automatic** in
 its details (the others stay on **Ask me**; **Stay on** a version stops the offer). Kiln checks once a day, never holds

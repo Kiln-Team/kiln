@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Zgłoś błąd",
+    "privacy": "Zgłoszenie widzą tylko właściciele i opiekunowie moda. Dzienniki nie są dołączane. Pomiń dane osobowe.",
+    "title": "Krótki tytuł",
+    "version": "Wersja moda (opcjonalna)",
+    "description": "Co się stało? Opisz kroki odtworzenia i oczekiwany wynik.",
+    "send": "Wyślij zgłoszenie",
+    "sent": "Wysłano zgłoszenie do zespołu moda.",
+    "done": "Gotowe",
+    "failed": "Nie potwierdzono wysłania. Sprawdź logowanie i czy mod nadal przyjmuje zgłoszenia."
+  },
   "from": "Z kiln.nexus",
   "row": {
     "harmful": "Może być szkodliwy",

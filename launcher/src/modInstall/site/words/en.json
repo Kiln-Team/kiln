@@ -1,4 +1,15 @@
 {
+  "bug": {
+    "action": "Report a bug",
+    "privacy": "Only the mod’s owners and maintainers see this report. No logs are attached. Leave out personal details.",
+    "title": "Short title",
+    "version": "Mod version (optional)",
+    "description": "What happened? Include the steps to reproduce it and what you expected.",
+    "send": "Send report",
+    "sent": "Report sent to the mod team.",
+    "done": "Done",
+    "failed": "Could not confirm delivery. Check your sign-in and whether the mod still accepts reports."
+  },
   "from": "From kiln.nexus",
   "row": {
     "harmful": "May be harmful",

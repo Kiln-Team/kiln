@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { Button, fmtAgo, fmtBytes, fmtDay, Modal, Page, Skeleton, Tabs, Toggle } from "../../../ui";
 import { useSiteT } from "../words";
 import { bk, type Dependency, type Mark, type ModVersion, type Project, type VersionLine } from "./api";
+import { ReportBug } from "./ReportBug";
 import { Checks } from "./Checks";
 import { AdultChip, byName, CategoryChip, ChannelChip, Downloads, InstallButton, KindChip, PlacePicker, Stat, Upvotes } from "./parts";
 import { Cover, ModIcon } from "./Picture";
@@ -123,7 +124,7 @@ function Loaded({ mod, mark, known, places }: { mod: Project; mark: Mark | undef
             {tab === "changes" && <Changes mod={mod} />}
           </div>
         </main>
-        <Side mod={mod} version={version.data?.data} trouble={version.isError} />
+        <Side mod={mod} installed={mark?.have === "installed" ? mark.version : null} version={version.data?.data} trouble={version.isError} />
       </div>
       {viewing !== null && <Viewer pictures={mod.images} at={viewing} onMove={setViewing} onClose={() => setViewing(null)} />}
     </>
@@ -242,7 +243,7 @@ const LINK: Record<string, LucideIcon> = { homepage: Globe, source: Code2, issue
 
 const Fact = ({ name, children }: { name: string; children: ReactNode }) => <div><dt>{name}</dt><dd>{children}</dd></div>;
 
-function Side({ mod, version, trouble }: { mod: Project; version: ModVersion | undefined; trouble: boolean }) {
+function Side({ mod, installed, version, trouble }: { mod: Project; installed: string | null; version: ModVersion | undefined; trouble: boolean }) {
   const st = useSiteT();
   const latest = mod.latestRelease ?? mod.latestBeta;
   const builds = useLists().data?.data.builds ?? [];
@@ -280,6 +281,7 @@ function Side({ mod, version, trouble }: { mod: Project; version: ModVersion | u
       )}
       <section><h2>{st("browse.mod.links")}</h2>
         <ul className="k-bw-links">
+          <ReportBug key={mod.id} mod={mod} installed={installed} />
           {links.map(([id, url]) => { const Icon = LINK[id] ?? ExternalLink; return <li key={id}><button type="button" className="k-link" title={url} onClick={() => openLink(url)}><Icon aria-hidden />{Object.hasOwn(LINK, id) ? st(`browse.link.${id}`) : id}</button></li>; })}
           <li><button type="button" className="k-link" onClick={() => openLink(mod.page)} data-testid="browse-site"><ExternalLink aria-hidden />{st("browse.mod.open")}</button></li>
           <li><button type="button" className="k-link" title={st("browse.mod.reportHint")} onClick={() => openLink(mod.page)} data-testid="browse-report"><Flag aria-hidden />{st("browse.mod.report")}</button></li>

@@ -38,6 +38,7 @@ use tauri::AppHandle;
 /// The commands of this file (their names on the page's side: src/modInstall/site/browse/api.ts).
 pub(crate) const COMMANDS: &[&str] = &[
     "mod_browse_open",
+    "mod_browse_feedback",
     "mod_browse_lists",
     "mod_browse_search",
     "mod_browse_facets",
@@ -63,6 +64,7 @@ pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
     }
     call(tauri::generate_handler![
         mod_browse_open,
+        mod_browse_feedback,
         mod_browse_lists,
         mod_browse_search,
         mod_browse_facets,
@@ -80,6 +82,12 @@ pub(crate) fn invoke(invoke: tauri::ipc::Invoke<tauri::Wry>) -> bool {
         mod_browse_install,
         mod_browse_going,
     ], invoke)
+}
+
+/// GET when reading permission, POST only when the player explicitly submits the form.
+#[tauri::command]
+pub async fn mod_browse_feedback(project: String, report: Option<kiln_launcher_lib::commands::crucible::ModBug>) -> Result<Value, Error> {
+    blocking(move || kiln_launcher_lib::commands::crucible::mod_feedback(&project, report)).await
 }
 
 /// The kind of the task of an install from a card.

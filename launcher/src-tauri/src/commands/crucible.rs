@@ -59,6 +59,118 @@ fn enabled() -> Result<(Endpoints, Box<dyn Transport>), Error> {
     Ok((ep, t))
 }
 
+/// Private player feedback uses the current launcher sign-in. Only the three fields the player
+/// reviews may leave the launcher. Reject paths, unrecognized fields and empty reports locally.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModBug {
+    title: String,
+    description: String,
+    version: Option<String>,
+}
+
+impl ModBug {
+    fn valid(&self) -> bool {
+        let line = |s: &str, n| !s.trim().is_empty() && s.chars().count() <= n && !s.chars().any(char::is_control);
+        line(&self.title, 120)
+            && !self.description.trim().is_empty()
+            && self.description.chars().count() <= 4000
+            && self.version.as_deref().is_none_or(|s| line(s, 80))
+    }
+}
+
+/// Called only by the direct build's mod page. Never accept a URL, arbitrary API path or session from IPC.
+pub fn mod_feedback(project: &str, report: Option<ModBug>) -> Result<serde_json::Value, Error> {
+    if !project.strip_prefix("prj_").is_some_and(|id| id.len() == 26 && id.bytes().all(|b| matches!(b, b'a'..=b'z' | b'2'..=b'7'))) {
+        return Err(Error::new(ErrorCode::InvalidArgument, "Invalid project."));
+    }
+    let (ep, transport) = enabled()?;
+    feedback_request(ep, transport.as_ref(), project, report, super::community::session_key())
+}
+
+fn feedback_request(
+    mut ep: Endpoints,
+    transport: &dyn Transport,
+    project: &str,
+    report: Option<ModBug>,
+    session: Option<String>,
+) -> Result<serde_json::Value, Error> {
+    use kiln_manage::net::Method;
+    use serde_json::json;
+
+    if !ep.dev {
+        ep.api = "https://kiln.nexus/api/v1".into();
+    }
+    let c = Crucible::new(&ep, transport, &version());
+    if let Some(report) = report {
+        if !report.valid() {
+            return Err(Error::new(ErrorCode::InvalidArgument, "Check the report fields."));
+        }
+        let session = session.ok_or_else(|| Error::new(ErrorCode::AuthFailed, "Sign in to send a bug report."))?;
+        let reply = c.with_session(Some(session)).call(Method::Post, &format!("/projects/{project}/bugs"), Some(&json!(report)), true)?;
+        if reply["state"] != "open" || !reply["id"].as_str().is_some_and(|s| s.starts_with("bug_")) {
+            return Err(Error::new(ErrorCode::Network, "The site did not confirm the report."));
+        }
+        return Ok(json!({"sent":true}));
+    }
+    let reply = c.call(Method::Get, &format!("/projects/{project}/feedback"), None, false)?;
+    Ok(json!({"enabled": reply["enabled"] == true, "signedIn": session.is_some()}))
+}
+
+#[cfg(test)]
+mod bug_tests {
+    use super::*;
+    use kiln_manage::net::{Body, Method, Response, WireRequest};
+    use serde_json::json;
+
+    #[test]
+    fn only_an_explicit_report_uses_sign_in() {
+        const PROJECT: &str = "prj_abcdefghijklmnopqrstuvwxyz";
+        struct Site;
+        impl Transport for Site {
+            fn exchange(&self, req: WireRequest) -> kiln_manage::Result<Response> {
+                assert_eq!(req.url.host, "kiln.nexus");
+                let auth = req.headers.iter().any(|(k,_)| k.eq_ignore_ascii_case("authorization"));
+                let mut response = Response::default();
+                if req.method == Method::Get {
+                    assert_eq!(req.url.path_and_query, format!("/api/v1/projects/{PROJECT}/feedback"));
+                    assert!(!auth && matches!(req.body, Body::Empty));
+                    response.status = 200;
+                    response.body = json!({"enabled": true}).to_string().into_bytes();
+                } else {
+                    assert_eq!(req.method, Method::Post);
+                    assert_eq!(req.url.path_and_query, format!("/api/v1/projects/{PROJECT}/bugs"));
+                    assert!(auth);
+                    let Body::Bytes(bytes) = req.body else { panic!("expected JSON") };
+                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&bytes).unwrap(),
+                        json!({"title":"Title", "description":"Steps", "version":"1.0"}));
+                    response.status = 201;
+                    response.body = json!({"state":"open","id":"bug_abcdefghijklmnopqrstuvwxyz"}).to_string().into_bytes();
+                }
+                Ok(response)
+            }
+        }
+        let submit = || Some(ModBug { title: "Title".into(), description: "Steps".into(), version: Some("1.0".into()) });
+        let call = |body, account| feedback_request(Endpoints::production(), &Site, PROJECT, body, account);
+        assert_eq!(call(None, Some("fixture".into())).unwrap(), json!({"enabled":true,"signedIn":true}));
+        assert_eq!(call(submit(), None).unwrap_err().code, ErrorCode::AuthFailed);
+        assert_eq!(call(submit(), Some("fixture".into())).unwrap(), json!({"sent":true}));
+    }
+
+    #[test]
+    fn feedback_is_only_text_the_player_submitted() {
+        let mut b = ModBug { title: "Something broke".into(), description: "One\nTwo".into(), version: None };
+        assert!(b.valid());
+        b.version = Some("1\n2".into());
+        assert!(!b.valid());
+        b.version = None;
+        b.description = "a".repeat(4001);
+        assert!(!b.valid());
+        assert!(serde_json::from_str::<ModBug>(r#"{"title":"a","description":"b","logs":"private"}"#).is_err());
+        assert!(mod_feedback("../me", None).is_err());
+    }
+}
+
 /// What the UI needs to know before it shows any Crucible surface.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
