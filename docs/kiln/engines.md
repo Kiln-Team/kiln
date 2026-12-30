@@ -174,7 +174,9 @@ chain\xhl-core-dinput8.dll
 ```
 
 The entry stays in its own list (`[chain]`, `[profile]` or `dinput8-chain.ini`) and `[late]` repeats its path. The
-proxy checks it as always (Kiln's and ShroudForge's proxies stay refused) and leaves loading to the core. Details:
+proxy checks it as always (Kiln's own files and an old ShroudForge's stay refused) and leaves loading to the core.
+ShroudForge's own loader from 1.8.6 on (`shroudforge-loader.dll`) always loads this way and needs no line in `[late]`
+([shroudforge.md](shroudforge.md#standalone-shroudforge-186-and-190)). Details:
 [launcher/contracts.md](launcher/contracts.md#53-chainini-chainonceini-dinput8-chainini). The launcher's profile page has the
 same switch ("Load after Kiln and ShroudForge"). What clashes and what Kiln does about it:
 [engines/README.md](engines/README.md#closed-source-dll-mods).
