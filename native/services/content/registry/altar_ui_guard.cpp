@@ -18,7 +18,7 @@ namespace gf = kiln::gate::functions;
 constexpr char kSite[] = "limits/AltarUiFill";
 constexpr char kGuard[] = "limits.altar_ui_guard";
 constexpr char kLayout[] = "limits.altar_ui_layout";
-constexpr char kPagingFeature[] = "ui.altar_paging";
+constexpr char kPagingFeature[] = "qualified/ui.altar_paging";
 struct AltarUiSubs {
     gf::Subscription fill;
 };
@@ -27,12 +27,15 @@ AltarUiSubs& altar_subs() {
     return *s;
 }
 AltarRowsController& rows_controller() {
-    static auto* c = new AltarRowsController;
-    return *c;
+    static AltarRowsController c;
+    return c;
 }
 Layout layout{};
 std::atomic<bool> active{false};
 std::atomic<bool> paging_active{false};
+std::atomic_flag paging_checked{};
+uintptr_t guard_site = 0;
+unsigned long main_thread = 0;
 const KilnApi* notice_api = nullptr;
 KilnOwner notice_owner = 0;
 std::atomic_flag notice_posted{};
@@ -77,18 +80,27 @@ bool seh_checked_base(const Layout& l, uintptr_t ui, uintptr_t index, uintptr_t*
     }
 }
 
+bool try_arm_paging(const KilnApi*, KilnOwner, const Layout&, std::string*);
+
 void fill(gf::limits::altarUiFill::tap_fillGuard::ModifyEvent& ev) {
     // The game loaded an 8-bit base index and copied it to EAX. The comparison
     // uses R15 and the following array lookup uses RAX.
     if (!active.load(std::memory_order_acquire) || ev.index > UINT8_MAX || ev.index != ev.count) return;
+    const auto ui = reinterpret_cast<uintptr_t>(ev.altarList);
     uintptr_t base = static_cast<uintptr_t>(ev.index);
+    // Until the first actual overflow, take exactly the existing guard path.
+    // on_ready and the game's synchronous menu builders share the client main thread.
+    if (!paging_active.load(std::memory_order_acquire)) {
+        if (!seh_checked_base(layout, ui, base, &base) || base == ev.index) return;
+        if (GetCurrentThreadId() == main_thread && rows_controller().world_gen() &&
+            !paging_checked.test_and_set(std::memory_order_acq_rel)) {
+            if (try_arm_paging(notice_api, notice_owner, layout, nullptr))
+                paging_active.store(true, std::memory_order_release);
+        }
+    }
     if (paging_active.load(std::memory_order_acquire)) {
         const MemoryOps mem{&seh_read, &seh_write, nullptr};
-        const FillResult res =
-            rows_controller().handle_fill(reinterpret_cast<uintptr_t>(ev.altarList), base, mem);
-        base = res.index;
-    } else {
-        if (!seh_checked_base(layout, reinterpret_cast<uintptr_t>(ev.altarList), base, &base)) return;
+        base = rows_controller().handle_fill(ui, ev.index, mem, GetCurrentThreadId() == main_thread).index;
     }
     if (base == ev.index) return;
     ev.index = static_cast<uint64_t>(base);
@@ -154,8 +166,9 @@ bool try_arm_paging(const KilnApi* api, KilnOwner owner, const Layout& l, std::s
         return false;
     }
 
-    uintptr_t grow = 0, guard_grow = 0, resize = 0, guard_resize = 0;
-    if (!sym("ui/AltarRowsGrow", grow) || !sym("limits/AltarUiGrow", guard_grow) || grow != guard_grow ||
+    uintptr_t fill_site = 0, grow = 0, guard_grow = 0, resize = 0, guard_resize = 0;
+    if (!sym("ui/AltarRowsWrite", fill_site) || fill_site != guard_site ||
+        !sym("ui/AltarRowsGrow", grow) || !sym("limits/AltarUiGrow", guard_grow) || grow != guard_grow ||
         !sym("ui/AltarRowsResize", resize) || !sym("limits/AltarUiGrowTail", guard_resize) || resize != guard_resize) {
         if (why) *why = "altar grow/resize symbols did not match limits.altar_ui_layout";
         return false;
@@ -174,7 +187,7 @@ bool try_arm_paging(const KilnApi* api, KilnOwner owner, const Layout& l, std::s
     q.row_layout = rl;
     q.expected_grow = grow;
     q.expected_resize = resize;
-    q.serialized_ui_owner = true;
+    q.serialized_ui_owner = main_thread != 0 && GetCurrentThreadId() == main_thread;
     return rows_controller().qualify(q, limits, owner, {}, why);
 }
 
@@ -222,6 +235,8 @@ Status install(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps) {
     notice_api = api;
     notice_owner = owner;
     layout = l;
+    main_thread = GetCurrentThreadId();
+    guard_site = site;
     paging_active.store(false, std::memory_order_release);
     altar_subs().fill = gf::limits::altarUiFill::tap_fillGuard::modify(gf_api, owner, &fill, 0, 0, kSite);
     if (!altar_subs().fill.ok())
@@ -234,14 +249,6 @@ Status install(const KilnApi* api, KilnOwner owner, const KilnCapsApi* caps) {
         !code_state_is(hooks, site + 20, span - 20, KILN_CODE_ORIGINAL)) {
         altar_subs().fill.reset();
         return {KILN_CAP_REASON_FAULTED, "the base-menu fill changed during guard installation"};
-    }
-    // Independently qualify row 96a inner-list expansion (zero allocation until a group actually hits 33).
-    std::string paging_why;
-    if (try_arm_paging(api, owner, l, &paging_why)) {
-        paging_active.store(true, std::memory_order_release);
-        active.store(true, std::memory_order_release);
-        return {KILN_CAP_REASON_NONE,
-                "merged-base altar lists can grow to 255 entries on first pressure; surplus entries skip safely"};
     }
     active.store(true, std::memory_order_release);
     return {KILN_CAP_REASON_NONE, "a full base-menu altar list skips surplus entries"};
@@ -266,7 +273,12 @@ void arm(const KilnApi* api, KilnOwner owner) {
 }
 
 void on_world_event(uint32_t event, uint32_t session) {
-    if (!paging_active.load(std::memory_order_acquire)) return;
+    if (!active.load(std::memory_order_acquire)) return;
+    if (event == KILN_WORLD_STARTED && GetCurrentThreadId() != main_thread) return;
     rows_controller().on_world_event(event, session);
+}
+
+void flush_peak() {
+    if (paging_active.load(std::memory_order_acquire)) rows_controller().flush_peak();
 }
 } // namespace kc::registry::altar_ui

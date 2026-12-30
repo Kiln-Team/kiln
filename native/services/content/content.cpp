@@ -676,6 +676,9 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) { pre(tick, KILN_WORLD_SERVER, g_api->server_world()); }
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
+#if KC_GAMEDATA
+    registry::altar_ui::flush_peak();
+#endif
     fog_client_pre();  // hosting clients settle their tickets here, while the server still drives the registry
     if (!g_api->world(KILN_WORLD_SERVER)) pre(tick, KILN_WORLD_CLIENT, g_api->world(KILN_WORLD_CLIENT));
 }

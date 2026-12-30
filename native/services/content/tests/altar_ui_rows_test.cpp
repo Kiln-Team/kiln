@@ -27,6 +27,64 @@
 #include <string_view>
 #include <vector>
 
+namespace kc::registry::altar_ui {
+// ---- Row 96b (ui.altar.borders): read-only diagnostic calculation over fixed 32-slot CPU upload ----
+namespace borders {
+
+inline constexpr uint64_t kBorderUploadCap = 32;
+inline constexpr size_t kBorderUploadBytes = 0x400;     // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: 32 x 2 float4 fixed border upload)
+inline constexpr size_t kBorderExtentsOffset = 0x200;   // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: second 32-float4 slice offset)
+inline constexpr size_t kBorderPreviewBytes = 0x90;     // kiln-game-value: not a game value: host diagnostic fixture constant for separate 144 B placement preview
+
+struct BorderViewInput {
+    bool readable = false;
+    bool config_enabled = false;
+    uint64_t active_count = 0;
+    uint64_t viz_count = 0;
+};
+
+struct BorderBudget {
+    bool known = false;
+    bool enabled = false;
+    bool overflow = false;
+    uint64_t demand = 0;
+    uint64_t active_accepted = 0;
+    uint64_t viz_accepted = 0;
+    uint64_t accepted = 0;
+    uint64_t skipped = 0;
+};
+
+// Computes border demand at the input spans without inferring from the capped 32-slot upload output.
+// Disabled views consume 0; unreadable or overflowing inputs remain unknown.
+inline BorderBudget compute_border_budget(const BorderViewInput& in) noexcept {
+    BorderBudget out{};
+    if (!in.readable) return out;
+    if (!in.config_enabled) {
+        out.known = true;
+        out.enabled = false;
+        return out;
+    }
+    uint64_t total = 0;
+    if (!kiln::limits_util::checked_add(in.active_count, in.viz_count, &total)) {
+        out.known = false;
+        out.enabled = true;
+        out.overflow = true;
+        return out;
+    }
+    out.known = true;
+    out.enabled = true;
+    out.demand = total;
+    out.active_accepted = std::min(in.active_count, kBorderUploadCap);
+    out.viz_accepted = std::min(in.viz_count, kBorderUploadCap - out.active_accepted);
+    out.accepted = out.active_accepted + out.viz_accepted;
+    out.skipped = out.demand - out.accepted;
+    return out;
+}
+
+}  // namespace borders
+
+}  // namespace kc::registry::altar_ui
+
 namespace {
 
 using namespace kc::registry::altar_ui;
@@ -408,6 +466,8 @@ struct RealLimitsFixture {
     KilnLimitsInternalApi api{};
     bool force_prepare_deny = false;
     bool force_stale_commit = false;
+    AltarRowsController* stop_on_commit = nullptr;
+    UiCollection* rebuild_on_commit = nullptr;
     uint32_t prepares = 0, commits = 0, cancels = 0, observes = 0, ends = 0;
 
     static RealLimitsFixture*& active() {
@@ -445,7 +505,10 @@ struct RealLimitsFixture {
             auto* f = active();
             ++f->commits;
             if (f->force_stale_commit) return KILN_ERR_INVALID_ARGUMENT;
-            return f->engine->commit(cm, rev);
+            const auto result = f->engine->commit(cm, rev);
+            if (f->stop_on_commit) f->stop_on_commit->on_world_event(KILN_WORLD_STOPPING, 1);
+            if (f->rebuild_on_commit) native_rebuild_bases(*f->rebuild_on_commit, 1);
+            return result;
         };
         api.cancel = [](KilnOwner o, uint64_t ticket, uint32_t code, KilnStr why) -> KilnResult {
             ++active()->cancels;
@@ -516,6 +579,7 @@ std::array<uint8_t, 16> make_guid(uint8_t first, uint32_t id) {
 void test_counts_and_real_limits() {
     RealLimitsFixture lim;
     AltarRowsController ctrl;
+    ctrl.on_world_event(KILN_WORLD_STARTED, 1);
     AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
     std::string why;
     check(ctrl.qualify(q, &lim.api, 7, {}, &why), "controller qualifies cleanly");
@@ -582,6 +646,10 @@ void test_counts_and_real_limits() {
         check(ui->bases[0].altars.count == n && ui->bases[0].altars.capacity == 255 &&
                   ui->bases[0].altars.data != ui->bases[0].altars.inline_buf,
               "expanded row holds " + std::to_string(n) + " altars with cap 255");
+        const auto before = lim.observes;
+        ctrl.flush_peak();
+        ctrl.flush_peak();
+        check(lim.observes == before + (n > 33), "only one report per new high, outside the fill loop");
         check(ctrl.reported_peak() == n, "real LimitsEngine peak tracks " + std::to_string(n));
         check(ui->bases[0].altars.data[0].entity_id == 1000 &&
                   ui->bases[0].altars.data[n - 1].entity_id == 1000 + n - 1,
@@ -632,6 +700,7 @@ void test_counts_and_real_limits() {
 void test_topologies_sort_snapshots_and_consumers() {
     RealLimitsFixture lim;
     AltarRowsController ctrl;
+    ctrl.on_world_event(KILN_WORLD_STARTED, 1);
     AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
     check(ctrl.qualify(q, &lim.api, 8), "qualify topology controller");
 
@@ -870,11 +939,16 @@ void test_topologies_sort_snapshots_and_consumers() {
         }
         check(ui->bases[0].altars.alloc != w1_tag && ui->bases[0].altars.count == 36 && ctrl.reported_peak() == 36,
               "world 2 at identical UI address leaves live world 1 snapshot untouched and resets peak to 36");
+        ctrl.on_world_event(KILN_WORLD_STOPPING, 1);
+        check(ctrl.world_gen() == 2 && ctrl.reported_peak() == 36, "late stop cannot close the new world");
         check(w1_snap->bases[0].altars.count == 50 && w1_snap->bases[0].altars.data[49].entity_id == 9049,
               "world 1 snapshot survives world 2 reuse with intact data");
     }
-    native_teardown_bases(*ui);
+    check(ctrl.total_live_blocks_reserved() == 5,
+          "the last old journal free releases all buffers before world 2 stops");
     ctrl.on_world_event(KILN_WORLD_STOPPING, 2);
+    check(ctrl.total_live_blocks_reserved() == 5, "the source is still owned during world teardown");
+    native_teardown_bases(*ui);
     check(ctrl.total_active_leases() == 0 && ctrl.total_allocs() == ctrl.total_frees() &&
               ctrl.total_os_allocs() == ctrl.total_os_frees() && ctrl.total_os_allocs() > 0,
           "zero leases and zero OS buffer leaks across two worlds");
@@ -889,6 +963,7 @@ void test_failure_injections() {
     for (int fail_w = 1; fail_w <= 4; ++fail_w) {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
+        ctrl.on_world_event(KILN_WORLD_STARTED, 1);
         AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
         check(ctrl.qualify(q, &lim.api, 11), "qualify write-fail " + std::to_string(fail_w));
         native_rebuild_bases(*ui, 2);
@@ -920,6 +995,7 @@ void test_failure_injections() {
     for (int fail_w : {1, 2}) {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
+        ctrl.on_world_event(KILN_WORLD_STARTED, 1);
         AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
         check(ctrl.qualify(q, &lim.api, 12), "qualify sibling write-fail");
         native_rebuild_bases(*ui, 2);
@@ -958,6 +1034,7 @@ void test_failure_injections() {
         lim.force_prepare_deny = !stale_commit;
         lim.force_stale_commit = stale_commit;
         AltarRowsController ctrl;
+        ctrl.on_world_event(KILN_WORLD_STARTED, 1);
         AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
         check(ctrl.qualify(q, &lim.api, 13), "qualify limits failure");
         native_rebuild_bases(*ui, 1);
@@ -982,10 +1059,33 @@ void test_failure_injections() {
         ctrl.drain_all_idle_for_test();
     }
 
+    for (const bool stop : {false, true}) {
+        RealLimitsFixture lim;
+        AltarRowsController ctrl;
+        ctrl.on_world_event(KILN_WORLD_STARTED, 1);
+        AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
+        check(ctrl.qualify(q, &lim.api, 13), "qualify stop/rebuild during commit");
+        native_rebuild_bases(*ui, 1);
+        ui->bases[0].altars.count = 32;
+        if (stop) lim.stop_on_commit = &ctrl;
+        else lim.rebuild_on_commit = ui.get();
+        FaultMem mem;
+        auto r = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
+        check(r.index == 1 && !mem.writes && ctrl.total_active_leases() == 0 &&
+              !ctrl.total_live_blocks_reserved() && !ui->bases[0].altars.alloc,
+              "stop or same-address rebuild during admission leaves no stale writes, leases or buffers");
+        if (stop) {
+            r = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
+            check(r.index == 1 && lim.prepares == 1 && lim.ends == 1, "no admission after stop");
+        }
+        ctrl.drain_all_idle_for_test();
+    }
+
     // 3d. Bad Grow pointer, foreign sibling allocator, foreign target allocator, B = 17, and OOM at every block!
     {
         RealLimitsFixture lim;
         AltarRowsController ctrl;
+        ctrl.on_world_event(KILN_WORLD_STARTED, 1);
         AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
         check(ctrl.qualify(q, &lim.api, 14), "qualify invariant refusal checks");
         FaultMem mem;
@@ -1022,8 +1122,8 @@ void test_failure_injections() {
         native_teardown_bases(*ui);
     }
 
-    // 3e. OOM injection on batch block allocation (at block 0, block 2, and last block 4 of B=1 -> 5 blocks).
-    for (int fail_at : {1, 3, 5}) {
+    // 3e. Fail each of the 35 reservations for the largest collection.
+    for (int fail_at = 1; fail_at <= 35; ++fail_at) {
         struct OomState {
             int fail_at = 0;
             int calls = 0;
@@ -1044,13 +1144,14 @@ void test_failure_injections() {
         };
         RealLimitsFixture lim;
         AltarRowsController ctrl;
+        ctrl.on_world_event(KILN_WORLD_STARTED, 1);
         AltarRowsController::Qualification q{kTestGuardLayout, kTestRowLayout, kGrowAddr, kResizeAddr, true};
         check(ctrl.qualify(q, &lim.api, 15, bk), "qualify OOM test");
-        native_rebuild_bases(*ui, 1);
+        native_rebuild_bases(*ui, 16);
         ui->bases[0].altars.count = 32;
         FaultMem mem;
         const auto r = ctrl.handle_fill(reinterpret_cast<uintptr_t>(ui.get()), 0, mem.ops());
-        check(r.index == 1 && r.action == FillAction::SkippedRefusedBacking &&
+        check(r.index == 16 && r.action == FillAction::SkippedRefusedBacking &&
                   ui->bases[0].altars.alloc == 0 && lim.cancels == 1 && oom.live == 0,
               "OOM at block #" + std::to_string(fail_at) + " rolls back all blocks, cancels ticket, and skips at 32");
     }
@@ -1094,7 +1195,7 @@ void test_guard_arm_and_tap_integration() {
     static KilnGateFunctionsApi gf_api{};
     static KilnGameTapFn tap_cb = nullptr;
     static void* tap_user = nullptr;
-    static bool borders_queried = false;
+    static bool borders_queried = false, measured = false;
     static uint32_t notices = 0;
     static uint32_t cap_reason = UINT32_MAX;
     constexpr uintptr_t kSite = 0x2000, kNext = kSite + 0x200;
@@ -1129,14 +1230,17 @@ void test_guard_arm_and_tap_integration() {
             borders_queried = true;
             return false;
         }
-        return v == "limits.altar_ui_layout" || v == "ui.altar_paging";
+        return v == "limits.altar_ui_layout" || v == "ui.altar_paging" || (v == "qualified/ui.altar_paging" && measured);
     };
     api.symbol = [](KilnStr n, uintptr_t* out) -> KilnResult {
         const std::string_view v{n.ptr, n.len};
         if (v == "limits/AltarUiNext") { *out = kNext; return KILN_OK; }
         if (v == "ui/AltarRowsGrow" || v == "limits/AltarUiGrow") { *out = kGrowAddr; return KILN_OK; }
         if (v == "ui/AltarRowsResize" || v == "limits/AltarUiGrowTail") { *out = kResizeAddr; return KILN_OK; }
-        if (v.starts_with("ui/AltarRows")) { *out = 0x140800000ULL; return KILN_OK; }
+        if (v == "ui/AltarRowsWrite") { *out = kSite; return KILN_OK; }
+        for (const char* name : {"ui/AltarRowsInit", "ui/AltarRowsCopy", "ui/AltarRowsAssign", "ui/AltarRowsSort",
+                                 "ui/AltarRowsSwap", "ui/AltarRowsLookup", "ui/AltarRowsJournal"})
+            if (v == name) { *out = 0x140800000ULL; return KILN_OK; }
         return KILN_ERR_NOT_FOUND;
     };
     api.constant = [](KilnStr n, int64_t* out) -> KilnResult {
@@ -1194,8 +1298,27 @@ void test_guard_arm_and_tap_integration() {
 
     (void)view;
     arm(&api, 42);
-    check(cap_reason == KILN_CAP_REASON_NONE && tap_cb != nullptr && paging_active.load(),
-          "altar_ui::arm installs guard tap and activates ui.altar_paging");
+    check(cap_reason == KILN_CAP_REASON_NONE && tap_cb != nullptr && !paging_active.load(),
+          "arming preserves the original guard until a full row");
+    on_world_event(KILN_WORLD_STARTED, 1);
+    auto unknown = std::make_unique<UiCollection>();
+    native_rebuild_bases(*unknown, 1);
+    unknown->bases[0].altars.count = 32;
+    KilnRegisters full{};
+    full.r13 = reinterpret_cast<uintptr_t>(unknown.get());
+    tap_cb(&full, 0, tap_user);
+    check(full.r15 == 1 && !lim.prepares && !paging_active, "matching signatures on an unmeasured build keep the guard");
+    measured = true;
+    paging_checked.clear();
+    notices = 0;
+    notice_posted.clear();
+    full.r15 = 0;
+    ++host_thread_id;
+    tap_cb(&full, 0, tap_user);
+    --host_thread_id;
+    check(full.r15 == 1 && !lim.prepares && !paging_active, "unknown UI thread cannot admit a row");
+    notices = 0;
+    notice_posted.clear();
     check(!borders_queried, "ui.altar_paging qualification never queries or depends on ui.altar_borders");
 
     // Drive 260 fills through the ACTUAL tap callback: 1..255 accepted, 256..260 redirected (notice once!).
@@ -1209,6 +1332,7 @@ void test_guard_arm_and_tap_integration() {
         regs.rax = 0;
         KilnRegisters expect_regs = regs;
         tap_cb(&regs, 0, tap_user);
+        if (i == 31) check(!paging_active && !lim.prepares, "32nd fill has no new owner or reservation");
         if (i < 255) {
             check(std::memcmp(&regs, &expect_regs, sizeof regs) == 0, "tap preserves all registers on admitted fill");
             ui->bases[0].altars.data[ui->bases[0].altars.count++].entity_id = i + 1;
@@ -1218,6 +1342,9 @@ void test_guard_arm_and_tap_integration() {
                   "tap redirects 256+ to count while preserving every other register");
         }
     }
+    check(!borders_queried && lim.observes == 1, "only the first refusal reported inside the tap");
+    flush_peak();
+    check(lim.observes == 2, "the client tick reports the peak just once");
     check(ui->bases[0].altars.count == 255 && notices == 1 && rows_controller().reported_peak() == 255,
           "live tap fills 255 altars, skips 256..260, and logs once-only notice");
     native_teardown_bases(*ui);

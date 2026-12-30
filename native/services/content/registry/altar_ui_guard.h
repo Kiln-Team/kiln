@@ -12,6 +12,7 @@ void arm(const KilnApi* api, KilnOwner owner);
 
 // Client world start/stop notification so per-world altar row peaks and idle batch slabs retire cleanly.
 void on_world_event(uint32_t event, uint32_t session);
+void flush_peak();
 
 // The fill's operands describe the two neighboring UI array fields and the
 // fixed vector inside each base info. Check their relationships before using them.

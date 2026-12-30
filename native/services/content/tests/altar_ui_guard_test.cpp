@@ -77,7 +77,7 @@ void api_setup() {
     };
     api.feature = [](KilnStr n) {
         if (view(n) == "limits.altar_ui_layout") return have_layout;
-        if (view(n) == "ui.altar_paging") return false;
+        if (view(n) == "qualified/ui.altar_paging") return false;
         assert(false);
         return false;
     };

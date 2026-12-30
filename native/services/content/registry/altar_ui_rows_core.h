@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// gate: binder definitions (portable core for LIMITS.md row 96: ui.altar.rows inner list and ui.altar.borders diagnostic)
+// gate: binder definitions (portable core for LIMITS.md row 96: ui.altar.rows inner list)
 // Standard C++20 only: no Windows headers, no direct game addresses, runnable on Linux host under ASan/UBSan.
 //
 // Row 96a (ui.altar.rows):
@@ -26,10 +26,6 @@
 //     (32.14 skip), never falling through to Grow. Foreign allocators retain their original path.
 //   - Lifetime: BatchSlab metadata/vtable outlives every release; live snapshots keep old batches alive across
 //     rebuilds and world changes; idle batches are reused across frames and their buffers retired on world end.
-//
-// Row 96b (ui.altar.borders):
-//   Pure read-only diagnostic helper over the fixed 32-entry (0x400 B) CPU border upload contract. No render hook,
-//   no reordering, no wider upload, and no coupling to ui.altar.rows qualification.
 #pragma once
 
 #include <algorithm>
@@ -41,6 +37,7 @@
 #include <new>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "../../../core/src/limits_internal.h"
 #include "altar_ui_guard.h"
@@ -74,10 +71,7 @@ struct RowLayout {
         if (cap != 0x10 || alloc != cap + 0x10 || buf != alloc + 8) return false;  // kiln-game-value: sigdb ui/altararr.{cap,alloc,buf} cross-check
         if (alloc != guard_layout.allocator) return false;
         if (room != static_cast<int64_t>(kStockRows) || room8 != room) return false;
-        const auto word = static_cast<int64_t>(sizeof(void*));
-        const auto end = static_cast<int64_t>(kVtableSlots) * word;
-        const auto ok_slot = [&](int64_t s) { return s >= word && s < end && (s % word) == 0; };
-        if (!ok_slot(alloc_slot) || !ok_slot(free_slot) || alloc_slot == free_slot) return false;
+        if (alloc_slot != 8 || free_slot != 16) return false;
         uint64_t inline_end = 0;
         if (!kiln::limits_util::checked_add(static_cast<uint64_t>(guard_layout.list + buf),
                                             static_cast<uint64_t>(kCopyBytes), &inline_end))
@@ -106,11 +100,11 @@ struct alignas(16) BatchSlab {
     Backing backing;
     std::atomic_flag lock;
     uint64_t occupied_mask;
-    uint32_t slot_count;
+    std::atomic<uint32_t> slot_count;
     uint32_t block_bytes;
     uintptr_t owner_ui;
     uint32_t world_gen;
-    bool retired_pending;
+    bool retired_pending;  // protected by lock, including the final release
     void* blocks[kMaxBatchSlots];
     std::atomic<uint64_t> active_leases;
     std::atomic<uint64_t> total_allocs;
@@ -195,6 +189,16 @@ inline void* allocate_slot(BatchSlab* self, size_t size, size_t align, uint8_t, 
     return nullptr;
 }
 
+// Detach under the lease lock. A stopped world may still have a live source
+// or a journal that needs to allocate a pivot. The final free drains it.
+inline uint32_t detach_locked(BatchSlab& b, void** out) noexcept {
+    const uint32_t count = b.slot_count;
+    for (uint32_t i = 0; i < count; ++i) out[i] = std::exchange(b.blocks[i], nullptr);
+    b.slot_count = 0;
+    b.retired_pending = false;
+    return count;
+}
+
 // Engine allocator vtable +0x10: (self, ptr, flags=0).
 // Returns only exact live pointers belonging to this batch; ignores inline, foreign, and duplicate frees safely.
 inline void release_slot(BatchSlab* self, void* ptr, uint8_t) noexcept {
@@ -207,6 +211,13 @@ inline void release_slot(BatchSlab* self, void* ptr, uint8_t) noexcept {
                 self->occupied_mask &= ~bit;
                 self->active_leases.fetch_sub(1, std::memory_order_acq_rel);
                 self->total_frees.fetch_add(1, std::memory_order_relaxed);
+                if (self->retired_pending && !self->occupied_mask) {
+                    void* freed[kMaxBatchSlots];
+                    const auto n = detach_locked(*self, freed);
+                    unlock_batch(self);
+                    for (uint32_t j = n; j > 0; --j) raw_put(self, freed[j - 1]);
+                    return;
+                }
                 unlock_batch(self);
                 return;
             }
@@ -288,25 +299,12 @@ inline bool reserve_idle_batch_slots(BatchSlab& b, uint32_t needed) noexcept {
 
 // Releases OS buffers of a fully idle batch on world end/teardown while leaving BatchSlab metadata & vtable intact.
 inline uint32_t release_idle_batch_buffers(BatchSlab& b) noexcept {
-    void* to_free[kMaxBatchSlots]{};
-    uint32_t n = 0;
+    void* freed[kMaxBatchSlots];
     detail::lock_batch(&b);
-    if (b.occupied_mask != 0 || b.active_leases.load(std::memory_order_acquire) != 0) {
-        detail::unlock_batch(&b);
-        return 0;
-    }
-    for (uint32_t i = 0; i < b.slot_count; ++i) {
-        if (b.blocks[i]) {
-            to_free[n++] = b.blocks[i];
-            b.blocks[i] = nullptr;
-        }
-    }
-    b.slot_count = 0;
-    b.owner_ui = 0;
-    b.world_gen = 0;
-    b.retired_pending = false;
+    b.retired_pending = true;
+    const auto n = b.occupied_mask ? 0u : detail::detach_locked(b, freed);
     detail::unlock_batch(&b);
-    for (uint32_t i = 0; i < n; ++i) detail::raw_put(&b, to_free[i]);
+    for (uint32_t i = n; i > 0; --i) detail::raw_put(&b, freed[i - 1]);
     return n;
 }
 
@@ -361,17 +359,22 @@ public:
             return false;
         }
         if (!limits || limits->header.size < sizeof(KilnLimitsInternalApi) ||
-            limits->header.version != KILN_LIMITS_INTERNAL_VERSION || !limits->prepare || !limits->commit ||
+            limits->header.version != KILN_LIMITS_INTERNAL_VERSION || !limits->lookup || !limits->prepare || !limits->commit ||
             !limits->cancel || !limits->observe || !limits->end || !owner) {
             if (why) *why = "kiln.internal.limits v1 is unavailable";
             return false;
         }
+        KilnLimitDescriptor desc{};
+        desc.size = sizeof desc;
+        if (limits->lookup(detail::kstr(kLimitKey), &desc) != KILN_OK ||
+            !(desc.flags & KILN_LIMIT_DESC_ACTIVE_WRITER) || desc.element_size != kRowStride ||
+            desc.max_representable < kLogicalMaxRows || desc.stock_default != kStockRows) return false;
         std::lock_guard lk(mu_);
+        if (qualified_) return false;
         qual_ = q;
         limits_ = limits;
         owner_ = owner;
         backing_ = backing;
-        if (world_gen_ == 0) world_gen_ = 1;
         admitted_world_gen_ = 0;
         reported_peak_.store(0, std::memory_order_relaxed);
         reported_refusal_ = false;
@@ -383,11 +386,11 @@ public:
 
     // Called from the existing limits/AltarUiFill tap only.
     // Returns the index to store in ev.index (either original `base` or outer `count` to skip).
-    FillResult handle_fill(uintptr_t ui, uintptr_t base, const MemoryOps& mem) noexcept {
+    FillResult handle_fill(uintptr_t ui, uintptr_t base, const MemoryOps& mem, bool ui_thread = true) noexcept {
         if (!ui || ui < kMinUserAddr || (ui & 7u) != 0 || !mem.read_mem || !mem.write_mem)
             return {base, FillAction::PassthroughOutOfBounds};
 
-        const Layout gl = guard_layout_snapshot();
+        const Layout gl = qual_.guard_layout;  // immutable after qualification
         uint64_t count = 0;
         if (!mem.read_mem(ui + static_cast<uintptr_t>(gl.count), &count, sizeof count, mem.user) || base >= count)
             return {base, FillAction::PassthroughOutOfBounds};
@@ -418,7 +421,12 @@ public:
                     if (mem.read_mem(list_addr + static_cast<uintptr_t>(gl.allocator), &alloc_word, sizeof alloc_word,
                                      mem.user)) {
                         const uintptr_t untagged = kiln::limits_util::TaggedArray::untag_allocator(alloc_word);
-                        if (untagged && find_owned_batch(untagged)) observe_new_peak(next_used);
+                        if (untagged) {
+                            std::lock_guard lk(mu_);
+                            const auto* b = find_owned_locked(untagged);
+                            if (b && b->owner_ui == ui && b->world_gen == world_gen_ &&
+                                next_used > reported_peak_) reported_peak_ = next_used;
+                        }
                     }
                 }
             }
@@ -434,7 +442,7 @@ public:
         const uintptr_t reject_index = static_cast<uintptr_t>(count);
 
         // Fail fast on unexpected concurrent re-entry: never corrupt live batches or fall through to Grow.
-        if (in_fill_.exchange(true, std::memory_order_acq_rel)) {
+        if (!ui_thread || in_fill_.exchange(true, std::memory_order_acq_rel)) {
             if (untagged == 0 || find_owned_batch(untagged) != nullptr) {
                 skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
                 return {reject_index, FillAction::SkippedOwnedFull};
@@ -457,48 +465,40 @@ public:
         return handle_stock_full_row(ui, count, bases, base, list_addr, used, capacity, mem);
     }
 
-    // World lifecycle hook: retires idle buffers on world stop/change while retaining any live snapshot batches.
-    // Advances world_gen so the next world resets per-world peak and limits admission cleanly.
+    // A stop is on the destroying thread. Serialize it with header publication,
+    // never with an external service call. A late stop cannot close a newer session.
     void on_world_event(uint32_t event, uint32_t session) noexcept {
-        if (event != KILN_WORLD_STOPPING && event != KILN_WORLD_STARTED) return;
+        if (!session || (event != KILN_WORLD_STOPPING && event != KILN_WORLD_STARTED)) return;
         const KilnLimitsInternalApi* limits = nullptr;
         KilnOwner owner = 0;
         uint32_t end_gen = 0;
-        BatchSlab* to_drain[kMaxRetainedBatches]{};
-        size_t drain_n = 0;
         {
             std::lock_guard lk(mu_);
-            if (event == KILN_WORLD_STARTED && session > 0 && session <= world_gen_) return;
-            if (admitted_world_gen_ != 0) {
+            if (event == KILN_WORLD_STARTED) {
+                if (session <= last_session_) return;
+                last_session_ = session;
+            } else if (session != world_gen_) return;
+            end_gen = world_gen_;
+            if (admitted_world_gen_ || in_fill_ || reported_refusal_) {
                 limits = limits_;
                 owner = owner_;
-                end_gen = admitted_world_gen_;
-                admitted_world_gen_ = 0;
             }
-            reported_peak_.store(0, std::memory_order_relaxed);
+            world_gen_ = event == KILN_WORLD_STARTED ? session : 0;
+            admitted_world_gen_ = 0;
+            reported_peak_ = flushed_peak_ = 0;
             reported_refusal_ = false;
-            if (event == KILN_WORLD_STARTED && session > world_gen_) {
-                world_gen_ = session;
-            } else {
-                ++world_gen_;
-                if (world_gen_ == 0) world_gen_ = 1;
-            }
-            for (size_t i = 0; i < batch_count_; ++i) {
-                BatchSlab* b = batches_[i];
-                if (!b) continue;
-                if (b->active_leases.load(std::memory_order_acquire) == 0) {
-                    to_drain[drain_n++] = b;
-                } else {
-                    b->retired_pending = true;
-                }
-            }
+            for (size_t i = 0; i < batch_count_; ++i)
+                if (batches_[i]->world_gen == end_gen) release_idle_batch_buffers(*batches_[i]);
         }
-        // Perform OS frees and kiln.internal.limits IPC strictly outside mu_.
-        for (size_t i = 0; i < drain_n; ++i) (void)release_idle_batch_buffers(*to_drain[i]);
-        if (limits && limits->end && owner && end_gen != 0) {
+        if (limits && end_gen) {
             const KilnLimitScope sc{KILN_LIMIT_SCOPE_INSTANCE, KILN_WORLD_CLIENT, end_gen, kInstanceId};
             limits->end(owner, detail::kstr(kLimitKey), &sc);
         }
+    }
+
+    // The existing client Pre coalesces all new highs from a rebuild into one report.
+    void flush_peak() noexcept {
+        if (reported_peak_ > flushed_peak_) observe_new_peak();
     }
 
     // Diagnostic/test queries (read-only).
@@ -610,13 +610,12 @@ private:
         uint64_t old_val = 0;
     };
 
-    Layout guard_layout_snapshot() const noexcept {
-        std::lock_guard lk(mu_);
-        return qual_.guard_layout;
-    }
-
     BatchSlab* find_owned_batch(uintptr_t untagged) const noexcept {
         std::lock_guard lk(mu_);
+        return find_owned_locked(untagged);
+    }
+
+    BatchSlab* find_owned_locked(uintptr_t untagged) const noexcept {
         for (size_t i = 0; i < batch_count_; ++i)
             if (reinterpret_cast<uintptr_t>(batches_[i]) == untagged) return batches_[i];
         return nullptr;
@@ -627,29 +626,23 @@ private:
         BatchSlab* candidate = nullptr;
         {
             std::lock_guard lk(mu_);
+            if (world_gen_ != wgen) return nullptr;
             for (size_t i = 0; i < batch_count_; ++i) {
-                BatchSlab* b = batches_[i];
-                if (b && b->active_leases.load(std::memory_order_acquire) == 0 && b->slot_count >= needed) {
-                    b->owner_ui = ui;
-                    b->world_gen = wgen;
-                    b->retired_pending = false;
-                    return b;
-                }
-            }
-            for (size_t i = 0; i < batch_count_; ++i) {
-                BatchSlab* b = batches_[i];
-                if (b && b->active_leases.load(std::memory_order_acquire) == 0) {
-                    candidate = b;
-                    break;
-                }
+                auto* b = batches_[i];
+                if (b->active_leases.load(std::memory_order_acquire)) continue;
+                candidate = b;
+                if (b->slot_count >= needed) break;
             }
         }
         if (candidate) {
             if (!reserve_idle_batch_slots(*candidate, needed)) return nullptr;
             std::lock_guard lk(mu_);
+            if (world_gen_ != wgen || candidate->slot_count < needed) {
+                release_idle_batch_buffers(*candidate);
+                return nullptr;
+            }
             candidate->owner_ui = ui;
             candidate->world_gen = wgen;
-            candidate->retired_pending = false;
             return candidate;
         }
 
@@ -674,7 +667,7 @@ private:
         }
         {
             std::lock_guard lk(mu_);
-            if (batch_count_ >= kMaxRetainedBatches) {
+            if (world_gen_ != wgen || batch_count_ >= kMaxRetainedBatches) {
                 (void)release_idle_batch_buffers(*fresh);
                 delete fresh;
                 return nullptr;
@@ -687,16 +680,17 @@ private:
         return fresh;
     }
 
-    void observe_new_peak(uint64_t peak) noexcept {
+    void observe_new_peak() noexcept {
+        uint64_t peak = 0;
         const KilnLimitsInternalApi* limits = nullptr;
         KilnOwner owner = 0;
         uint32_t wgen = 0;
         {
             std::lock_guard lk(mu_);
             if (!limits_ || !limits_->observe || !owner_ || admitted_world_gen_ != world_gen_) return;
-            const uint64_t cur = reported_peak_.load(std::memory_order_relaxed);
-            if (peak <= cur) return;
-            reported_peak_.store(peak, std::memory_order_relaxed);
+            peak = reported_peak_;
+            if (!world_gen_ || peak <= flushed_peak_) return;
+            flushed_peak_ = peak;
             limits = limits_;
             owner = owner_;
             wgen = world_gen_;
@@ -728,6 +722,7 @@ private:
             limits = limits_;
             owner = owner_;
             wgen = world_gen_;
+            if (!wgen) return;
             if (reset_to_stock || !reported_refusal_) {
                 reported_refusal_ = true;
                 should_send = true;
@@ -778,16 +773,15 @@ private:
         // Pre-tagged inline sibling hitting 33 for the first time: verify ownership, batch & header, then lease.
         Qualification q{};
         uint32_t wgen = 0;
-        uint32_t admitted = 0;
+        bool owned = false;
         {
             std::lock_guard lk(mu_);
             q = qual_;
             wgen = world_gen_;
-            admitted = admitted_world_gen_;
+            owned = wgen && admitted_world_gen_ == wgen && batch->world_gen == wgen &&
+                    batch->owner_ui == ui && batch->slot_count >= required_batch_slots(count);
         }
-        if (!qualified_.load(std::memory_order_acquire) || !q.serialized_ui_owner || admitted != wgen ||
-            count == 0 || count > kMaxGroups || batch->retired_pending || batch->owner_ui != ui ||
-            batch->world_gen != wgen) {
+        if (!owned || count == 0 || count > kMaxGroups) {
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
                                   "tagged sibling altar row failed ownership check", false);
@@ -824,8 +818,16 @@ private:
         const uint64_t new_cap = kLogicalMaxRows;
         const uint64_t new_data = reinterpret_cast<uint64_t>(blk);
         const uint64_t old_cap = capacity;
+        std::unique_lock publish(mu_);
+        if (wgen != world_gen_ || batch->owner_ui != ui || batch->world_gen != wgen) {
+            publish.unlock();
+            detail::release_slot(batch, blk, 0);
+            ++skipped_attempts_;
+            return {reject_index, FillAction::SkippedOwnedFull};
+        }
         if (!mem.write_mem(list_addr + 16, &new_cap, sizeof new_cap, mem.user)) {  // kiln-game-value: sigdb ui/altararr.cap (BaseDynamicArray::capacity)
             detail::release_slot(batch, blk, 0);
+            publish.unlock();
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
                                   "could not publish sibling altar capacity", false);
@@ -834,12 +836,12 @@ private:
         if (!mem.write_mem(list_addr, &new_data, sizeof new_data, mem.user)) {
             (void)mem.write_mem(list_addr + 16, &old_cap, sizeof old_cap, mem.user);  // kiln-game-value: sigdb ui/altararr.cap (BaseDynamicArray::capacity)
             detail::release_slot(batch, blk, 0);
+            publish.unlock();
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
                                   "could not publish sibling altar buffer pointer", false);
             return {reject_index, FillAction::SkippedOwnedFull};
         }
-        if (33 > reported_peak_.load(std::memory_order_relaxed)) observe_new_peak(33);
         return {base, FillAction::ExpandedSibling};
     }
 
@@ -862,7 +864,7 @@ private:
             admitted_gen = admitted_world_gen_;
         }
 
-        if (!qualified_.load(std::memory_order_acquire) || !q.serialized_ui_owner || !limits || !owner) {
+        if (!qualified_.load(std::memory_order_acquire) || !q.serialized_ui_owner || !limits || !owner || !wgen) {
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             return {reject_index, FillAction::SkippedStockUnqualified};
         }
@@ -985,13 +987,14 @@ private:
         // Privately stage the 32 existing 72-byte altar records in order before touching any live header.
         if (!mem.read_mem(rows[base].data, blk, kCopyBytes, mem.user)) {
             detail::release_slot(batch, blk, 0);
+            if (need_admit) release_idle_batch_buffers(*batch);
             cancel_open_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "could not read 32 inline altar records");
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             return {reject_index, FillAction::SkippedRefusedBacking};
         }
 
         // Verify reserve & ticket maximum before committing actual backed 255.
-        if (batch->slot_count < needed_slots || kLogicalMaxRows > 255) {
+        if (batch->slot_count < needed_slots) {
             detail::release_slot(batch, blk, 0);
             cancel_open_ticket(KILN_LIMIT_REFUSAL_BACKING_FAILED, "altar batch reserve verification failed");
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
@@ -1012,14 +1015,36 @@ private:
             cm.phase = detail::kstr("first_pressure");
             const KilnResult crc = limits->commit(&cm, nullptr);
             if (crc != KILN_OK) {
-                cancel_open_ticket(KILN_LIMIT_REFUSAL_STALE_GENERATION, "altar rows commit failed");
                 detail::release_slot(batch, blk, 0);
+                release_idle_batch_buffers(*batch);
+                cancel_open_ticket(KILN_LIMIT_REFUSAL_STALE_GENERATION, "altar rows commit failed");
                 skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
                 return {reject_index, FillAction::SkippedRefusedLimits};
             }
             ticket = 0;
         }
 
+        // Both services may run other code. Verify that this is still the same
+        // collection, session and batch before touching a single header.
+        std::unique_lock publish(mu_);
+        if (world_gen_ != wgen) {
+            publish.unlock();
+            detail::release_slot(batch, blk, 0);
+            ++skipped_attempts_;
+            return {reject_index, FillAction::SkippedRefusedLimits};
+        }
+        const auto unchanged = [&](uintptr_t at, uint64_t expected) {
+            uint64_t now = 0;
+            return mem.read_mem(at, &now, sizeof now, mem.user) && now == expected;
+        };
+        bool ok = batch->owner_ui == ui && batch->world_gen == wgen &&
+                  unchanged(ui + q.guard_layout.count, count) && unchanged(ui + q.guard_layout.array, bases);
+        for (size_t i = 0; ok && i < count; ++i) {
+            const auto& r = rows[i];
+            ok = unchanged(r.list_addr, r.data) && unchanged(r.list_addr + 8, r.used) &&
+                 unchanged(r.list_addr + 16, r.cap) && unchanged(r.list_addr + 24, r.grow) &&
+                 unchanged(r.list_addr + q.guard_layout.allocator, r.alloc);
+        }
         // Publish all B headers together with exact reverse rollback if any write fails:
         //  - Every other sibling row i != base receives alloc = batch | 1 ONLY (inline data/count/cap=32 unchanged).
         //  - Target row base receives alloc = batch | 1, cap = 255, data = blk (count=32 and grow unchanged).
@@ -1032,7 +1057,6 @@ private:
             return true;
         };
 
-        bool ok = true;
         for (uint64_t i = 0; i < count && ok; ++i) {
             if (i == base) continue;
             ok = write_word(rows[i].list_addr + static_cast<uintptr_t>(q.guard_layout.allocator), tagged,
@@ -1047,6 +1071,8 @@ private:
             for (size_t k = undo_n; k > 0; --k)
                 (void)mem.write_mem(undo[k - 1].addr, &undo[k - 1].old_val, sizeof(uint64_t), mem.user);
             detail::release_slot(batch, blk, 0);
+            if (need_admit) release_idle_batch_buffers(*batch);
+            publish.unlock();
             skipped_attempts_.fetch_add(1, std::memory_order_relaxed);
             if (need_admit)
                 observe_first_refusal(KILN_LIMIT_REFUSAL_BACKING_FAILED,
@@ -1057,12 +1083,8 @@ private:
             return {reject_index, FillAction::SkippedWriteFailed};
         }
 
-        {
-            std::lock_guard lk(mu_);
-            admitted_world_gen_ = wgen;
-            if (reported_peak_.load(std::memory_order_relaxed) < kStockRows + 1)
-                reported_peak_.store(kStockRows + 1, std::memory_order_relaxed);
-        }
+        admitted_world_gen_ = wgen;
+        if (need_admit) reported_peak_ = flushed_peak_ = kStockRows + 1;
         return {base, FillAction::ExpandedFirstPressure};
     }
 
@@ -1073,68 +1095,14 @@ private:
     Backing backing_{};
     BatchSlab* batches_[kMaxRetainedBatches]{};
     size_t batch_count_ = 0;
-    uint32_t world_gen_ = 1;
+    uint32_t last_session_ = 0;
+    uint32_t world_gen_ = 0;
     uint32_t admitted_world_gen_ = 0;
     bool reported_refusal_ = false;
     std::atomic<bool> qualified_{false};
     std::atomic<bool> in_fill_{false};
-    std::atomic<uint64_t> reported_peak_{0};
+    std::atomic<uint64_t> reported_peak_{0}, flushed_peak_{0};
     std::atomic<uint64_t> skipped_attempts_{0};
 };
-
-// ---- Row 96b (ui.altar.borders): read-only diagnostic calculation over fixed 32-slot CPU upload ----
-namespace borders {
-
-inline constexpr uint64_t kBorderUploadCap = 32;
-inline constexpr size_t kBorderUploadBytes = 0x400;     // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: 32 x 2 float4 fixed border upload)
-inline constexpr size_t kBorderExtentsOffset = 0x200;   // kiln-game-value: sigdb ui.altar_borders (read-only diagnostic constant: second 32-float4 slice offset)
-inline constexpr size_t kBorderPreviewBytes = 0x90;     // kiln-game-value: not a game value: host diagnostic fixture constant for separate 144 B placement preview
-
-struct BorderViewInput {
-    bool readable = false;
-    bool config_enabled = false;
-    uint64_t active_count = 0;
-    uint64_t viz_count = 0;
-};
-
-struct BorderBudget {
-    bool known = false;
-    bool enabled = false;
-    bool overflow = false;
-    uint64_t demand = 0;
-    uint64_t active_accepted = 0;
-    uint64_t viz_accepted = 0;
-    uint64_t accepted = 0;
-    uint64_t skipped = 0;
-};
-
-// Computes border demand at the input spans without inferring from the capped 32-slot upload output.
-// Disabled views consume 0; unreadable or overflowing inputs remain unknown.
-inline BorderBudget compute_border_budget(const BorderViewInput& in) noexcept {
-    BorderBudget out{};
-    if (!in.readable) return out;
-    if (!in.config_enabled) {
-        out.known = true;
-        out.enabled = false;
-        return out;
-    }
-    uint64_t total = 0;
-    if (!kiln::limits_util::checked_add(in.active_count, in.viz_count, &total)) {
-        out.known = false;
-        out.enabled = true;
-        out.overflow = true;
-        return out;
-    }
-    out.known = true;
-    out.enabled = true;
-    out.demand = total;
-    out.active_accepted = std::min(in.active_count, kBorderUploadCap);
-    out.viz_accepted = std::min(in.viz_count, kBorderUploadCap - out.active_accepted);
-    out.accepted = out.active_accepted + out.viz_accepted;
-    out.skipped = out.demand - out.accepted;
-    return out;
-}
-
-}  // namespace borders
 
 }  // namespace kc::registry::altar_ui
