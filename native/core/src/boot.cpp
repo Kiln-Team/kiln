@@ -172,6 +172,9 @@ void log_proxy() {
                         e.path.ptr ? e.path.ptr : "", chain_status_name(e.status), detail ? " (" : "", detail ? detail : "",
                         detail ? ")" : "");
         if (e.status == KILN_CHAIN_FAILED) KLOG_W("proxy: chain %u: error %d", i + 1, e.error);
+        if (e.status == KILN_CHAIN_FAILED && e.detail == kShroudforgeChained)
+            KLOG_W("proxy: Windows can't load ShroudForge's own loader, so the ShroudForge mods are left to Kiln in this start. "
+                   "If a security program blocks the file, allow it there; else repair ShroudForge with its own installer");
     }
     const bool skipped_emf = skipped_emf_chain(b);
     SetEnvironmentVariableW(kEmfChainNotice, skipped_emf ? L"1" : nullptr);
