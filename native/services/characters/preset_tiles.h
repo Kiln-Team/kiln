@@ -46,8 +46,11 @@ struct PresetLayout {
 };
 
 inline constexpr size_t kMaxOptions = 64;       // kiln-game-value: sigdb ui/BuildCustomizationTabs (a tab's inline capacity)
-inline constexpr uint32_t kMaxModTiles = 39;   // kiln-game-value: sigdb ui/BuildCustomizationTabs (64 less 25 game faces)
+inline constexpr uint64_t kMaxExpandedOptions = 65536;  // kiln-game-value: not a game value: matches creator.options max_representable
+inline constexpr uint32_t kMaxModTiles = 1024;  // kiln-game-value: not a game value: what one list may name (EditorPresetTiles.Most)
 inline constexpr size_t kOptionBytes = 0x38;    // kiln-game-value: sigdb @ui/CommitSelections.preset (the record's size)
+
+using GrowOptionsFn = bool (*)(uintptr_t options_arr_addr, uint64_t min_cap, void* user);
 
 struct PresetTile {
     uint64_t key = 0;
@@ -146,17 +149,38 @@ public:
     }
 
     // Finds the preset tab (type 0, group 0) and puts the tiles after the game's. A tile that has no record to copy stays
-    // out. Returns how many stand in the list.
-    size_t append(uintptr_t tabs, uint64_t tab_count, const std::vector<PresetTile>& tiles) {
+    // out. Returns how many stand in the list. Supports both inline (<= 64) and heap-backed expanded Tab 0 lists; when
+    // `grow` is provided and Tab 0 needs more room to fit the mod tiles, grows Tab 0 before appending.
+    size_t append(uintptr_t tabs, uint64_t tab_count, const std::vector<PresetTile>& tiles, GrowOptionsFn grow = nullptr,
+                  void* grow_user = nullptr) {
         if (!tabs || !l_.tab_stride) return 0;
         for (uint64_t i = 0; i < std::min<uint64_t>(tab_count, 10); ++i) {  // kiln-game-value: sigdb ui/BuildCustomizationTabs (the game's ten tabs)
             const uintptr_t tab = tabs + static_cast<uintptr_t>(i) * l_.tab_stride;
             uint8_t kind[2]{};
             if (!mem_.read(kind, tab, 2) || kind[0] != 0 || kind[1] != 0) continue;
+            const uintptr_t opt_arr = tab + l_.tab_options;
+            // kiln-game-value: sigdb ui/optarr.buf (inline options follow SmallDynamicArray header by 0x28 bytes)
+            const uintptr_t inline_base = opt_arr + 0x28;
             struct { uintptr_t data; uint64_t count, cap; } options{};
-            if (!mem_.get(tab + l_.tab_options, options) || !options.data || !options.count) return 0;
-            const uint64_t room = std::min<uint64_t>(options.cap, kMaxOptions);
+            if (!mem_.get(opt_arr, options) || !options.data || !options.count) return 0;
+            const auto compute_room = [&](const decltype(options)& o) -> uint64_t {
+                if (o.data == inline_base) return std::min<uint64_t>(o.cap, kMaxOptions);
+                return o.cap <= kMaxExpandedOptions ? o.cap : 0;
+            };
+            uint64_t room = compute_room(options);
             if (options.count > room) return 0;
+            const uint64_t want_add = std::min<uint64_t>(tiles.size(), kMaxModTiles);
+            if (grow && want_add > 0 && options.count + want_add > room &&
+                options.count + want_add <= kMaxExpandedOptions && grow(opt_arr, options.count + want_add, grow_user)) {
+                decltype(options) grown{};
+                if (mem_.get(opt_arr, grown) && grown.data && grown.count == options.count) {
+                    const uint64_t grown_room = compute_room(grown);
+                    if (grown.count <= grown_room) {
+                        options = grown;
+                        room = grown_room;
+                    }
+                }
+            }
             tab_ = i;
             options_ = options.data;
             own_ = count_ = options.count;

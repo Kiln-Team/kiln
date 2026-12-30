@@ -1,0 +1,373 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Hair and beard colour gradient room (body.gradients, LIMITS.md row 3, DESIGN.md 'The 32 colour gradients'). ColorGradientRegistry initializes its embedded HashMap<u32, u32> (colorId -> texture handle) at request=32 (64 buckets) with allowGrow=0 (grow_allocator=NULL). On version change, GradientRefill clears the map and inserts every CustomizationColorResource row with a non-zero colorGradient GUID. On the 33rd distinct colour, GradientInsert sees count == threshold (32), calls GradientGrow which immediately returns false because grow_allocator == NULL, and returns capacity (64); GradientRefill sets the destination pointer to NULL (mov rdi, r12), calls TextureAcquire, and crashes writing the handle through NULL (mov [rdi], eax). Kiln intercepts GradientRefill (override) and GradientDestroy (before) to build a complete replacement map through the game's own GradientMapCreateFallible, allocator and linear-probe rule after verifying kiln.internal.limits admission and RenderTextureLoader / TexHandlePool room. Static only; identical layout across all seven measured client builds (26404966..27410447). Own feature: a miss leaves body.gradient_room off and the stock 32-colour map untouched.",
+  "symbols": {
+    "body/GradientMapInit": {
+      "comment": "ColorGradientRegistry_init(allocator rcx, renderSystem rdx, colorSource r8) -> ColorGradientRegistry* (27410447 0x253330): allocates 0x78 bytes and creates the embedded HashMap<u32, u32> at +0x18 with request=32 (0x20) and allowGrow=0 (xor r9d, r9d).",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 57 48 83 EC 50 48 8B 01 49 8B F0 48 8B EA C6 44 24 20 00 41 B1 08 BA {body/gradient_reg.size:d32} 41 B8 08 00 00 00 48 8B F9 FF 50 08 48 8B D8 48 85 C0 74 ?? 48 8D 48 {body/gradient_reg.map:d8} 45 33 C9 33 C0 41 B8 {body/gradient_init.request:d32}"
+        }
+      ]
+    },
+    "@body/GradientMapInit.call": {
+      "comment": "Stores allocator (+0), renderSystem (+8), colorSource (+0x10) and calls body/GradientMapCreate.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientMapInit",
+            "size": 160
+          },
+          "pattern": "48 89 3B 48 89 6B {body/gradient_reg.render_system:d8} 48 89 73 {body/gradient_reg.source:d8} E8 {body/GradientMapCreate:rel32} 48 8B C3"
+        }
+      ]
+    },
+    "body/GradientRefill": {
+      "comment": "ColorGradientRegistry_refill(ColorGradientRegistry* rcx) (27410447 0x253f00): reads CustomizationColorResource rows + version through body/GradientGetRows, compares against [rcx + version], clears via body/GradientClear, inserts each non-zero GUID row and publishes the new version last.",
+      "find": [
+        {
+          "pattern": "48 8B C4 55 41 54 48 81 EC 88 00 00 00 4C 8B 41 {body/gradient_reg.source:d8} 48 8D 50 08 45 33 E4 48 8B E9 48 8D 48 88 4C 89 60 88 4C 89 60 90 44 89 60 08 E8 {body/GradientGetRows:rel32} 84 C0 0F 84 ?? ?? ?? ?? 8B 45 {body/gradient_reg.version:d8} 39 84 24 A0 00 00 00 0F 84 ?? ?? ?? ?? 48 8B CD 48 89 B4 24 B0 00 00 00 E8 {body/GradientClear:rel32}"
+        }
+      ]
+    },
+    "@body/GradientRefill.loop": {
+      "comment": "Pins the CustomizationColorResource row fields (type hash 0x3002d39d, 16-byte GUID at +0x14, stride 0x24), map offsets, GradientInsert, GradientTexAcquire, and the exact overflow-to-NULL-write sequence (cmp rax, cap; jb +5; mov rdi, r12; jmp; call TexAcquire; mov [rdi], eax).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientRefill",
+            "size": 400
+          },
+          "pattern": "48 C7 44 24 40 {body/gradient_row.type_hash:d32} 4C 89 64 24 48 0F 10 44 24 40 41 0F 10 57 {body/gradient_row.guid:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "body/GradientRefill",
+            "size": 400
+          },
+          "pattern": "49 8B D7 48 8D 4D {body/gradient_reg.map:d8} E8 {body/GradientInsert:rel32} 48 8B C8 48 3B 45 {body/gradient_map.capacity:d8} 72 05 49 8B FC EB 48 48 8B 7D {body/gradient_map.values:d8} 4C 8D 0C 85 00 00 00 00 48 8B 45 {body/gradient_map.bits:d8}"
+        },
+        {
+          "scope": {
+            "symbol": "body/GradientRefill",
+            "size": 400
+          },
+          "pattern": "FF 45 {body/gradient_map.count:d8} 48 8B 4D {body/gradient_map.keys:d8} 41 8B 07 41 89 04 09 48 8B 4D {body/gradient_reg.render_system:d8} 48 8D 54 24 50 E8 {body/GradientTexAcquire:rel32} 89 07 48 8B 54 24 28 48 FF C6 49 83 C6 {body/gradient_row.stride:d8}"
+        }
+      ]
+    },
+    "body/GradientDestroy": {
+      "comment": "ColorGradientRegistry_destroy(ColorGradientRegistry* rcx) -> bool (27410447 0x2534a0): calls GradientClear, GradientMapDtor([rcx+0x18]), frees the registry through [rcx+0] allocator slot +0x10 and returns true.",
+      "find": [
+        {
+          "pattern": "40 57 48 83 EC 20 48 8B F9 48 85 C9 74 2A 48 89 5C 24 30 E8 {body/GradientClear:rel32} 48 8B 1F 48 8D 4F {body/gradient_reg.map:d8} E8 {body/GradientMapDtor:rel32} 48 8B 03 45 33 C0 48 8B D7 48 8B CB FF 50 10 48 8B 5C 24 30 B0 01 48 83 C4 20 5F C3"
+        }
+      ]
+    },
+    "@body/GradientClear.release": {
+      "comment": "GradientClear releases every live texture handle in the map via body/GradientTexRelease(renderSystem, &values[slot]).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientClear",
+            "size": 160
+          },
+          "pattern": "48 8B 47 {body/gradient_map.values:d8} 48 8B 4F {body/gradient_reg.render_system:d8} 48 8D 14 98 E8 {body/GradientTexRelease:rel32}"
+        }
+      ]
+    },
+    "@body/GradientInsert.grow": {
+      "comment": "GradientInsert checks count >= threshold (+0x54 vs +0x50), calls GradientGrow, and on false returns capacity (+0x10).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientInsert",
+            "size": 256
+          },
+          "pattern": "8B 4F {body/gradient_map.threshold_rel:d8} 39 4F {body/gradient_map.count_rel:d8} 73 ??"
+        },
+        {
+          "scope": {
+            "symbol": "body/GradientInsert",
+            "size": 256
+          },
+          "pattern": "49 81 FA 00 00 02 00 4B 8D 04 12 4A 8D 14 95 00 00 00 00 48 8B CF 48 0F 43 D0 E8 {body/GradientGrow:rel32} 4C 8B 4F {body/gradient_map.cap_rel:d8} 84 C0 74 ??"
+        }
+      ]
+    },
+    "@body/GradientGrow.fallible": {
+      "comment": "GradientGrow allocates the replacement map via body/GradientMapCreateFallible(tmpMap, allocator, newRequest, allowGrow).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientGrow",
+            "size": 700
+          },
+          "pattern": "41 B1 01 66 0F 7F 45 07 48 8D 4D E7 66 0F 7F 4D 17 66 0F 7F 45 27 48 89 5D 37 E8 {body/GradientMapCreateFallible:rel32} 84 C0"
+        }
+      ]
+    },
+    "@body/GradientMapCreateFallible.threshold": {
+      "comment": "GradientMapCreateFallible writes threshold at +0x50 (equal to request when allowGrow=0) and returns true on success.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientMapCreateFallible",
+            "size": 520
+          },
+          "pattern": "45 84 E4 74 0C D1 EE B0 01 48 89 3B 89 73 {body/gradient_map.threshold_rel:d8} EB ?? 41 8B F7 44 89 7B {body/gradient_map.threshold_rel:d8} B0 01"
+        }
+      ]
+    },
+    "@body/GradientTexAcquire.pools": {
+      "comment": "RenderSystem::acquireTexture uses embedded TexHandlePool at +render.tex_handles and RenderTextureLoader* at +render.tex_loader.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientTexAcquire",
+            "size": 110
+          },
+          "pattern": "48 81 C1 {body/render.tex_handles:d32} 48 8D 54 24 20 E8 {body/GradientTexHandleAlloc:rel32} 48 8B 8F {body/render.tex_loader:d32} 48 8B D3 E8 {body/GradientTexLoaderLoad:rel32}"
+        }
+      ]
+    },
+    "@body/GradientTexHandleAlloc.pool": {
+      "comment": "TexHandleAlloc calls TexPoolGetChunk and increments pool.live_count at +0x58.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientTexHandleAlloc",
+            "size": 320
+          },
+          "pattern": "B2 01 E8 {body/GradientTexPoolGetChunk:rel32} 4C 8B C8 48 85 C0"
+        },
+        {
+          "scope": {
+            "symbol": "body/GradientTexHandleAlloc",
+            "size": 320
+          },
+          "pattern": "48 FF 43 {body/tex_pool.live_count:d8} 48 8B 4B {body/tex_pool.live_count:d8}"
+        }
+      ]
+    },
+    "@body/GradientTexPoolGetChunk.bounds": {
+      "comment": "TexPoolGetChunk bounds chunks against +tex_pool.max_chunks (0x18) and allocates +tex_pool.slots_per_chunk (0x40) slots per chunk.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientTexPoolGetChunk",
+            "size": 128
+          },
+          "pattern": "48 3B 4F {body/tex_pool.max_chunks:d8} 0F 83 ?? ?? ?? ?? 48 8B 5F 10 4C 8B 7F {body/tex_pool.slots_per_chunk:d8}"
+        }
+      ]
+    },
+    "@body/GradientTexLoaderLoad.room": {
+      "comment": "RenderTextureLoader::load looks up ResourceKey (32 B, shift 5) in the embedded map at +0x5d8 and allocates from free_count at +0x5a0.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "body/GradientTexLoaderLoad",
+            "size": 320
+          },
+          "pattern": "48 8D B1 {body/tex_loader.map:d32} 48 8B CE E8"
+        },
+        {
+          "scope": {
+            "symbol": "body/GradientTexLoaderLoad",
+            "size": 320
+          },
+          "pattern": "49 C1 E0 {body/tex_loader.key_shift:d8} 4C 0F AB D2"
+        },
+        {
+          "scope": {
+            "symbol": "body/GradientTexLoaderLoad",
+            "size": 320
+          },
+          "pattern": "4C 8B BB {body/tex_loader.free_count:d32} 4D 85 FF 0F 84"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "body/gradient_reg.size": {
+      "value": 120,
+      "comment": "ColorGradientRegistry object size (0x78 bytes)"
+    },
+    "body/gradient_reg.render_system": {
+      "value": 8,
+      "comment": "ColorGradientRegistry.renderSystem (+0x08)"
+    },
+    "body/gradient_reg.source": {
+      "value": 16,
+      "comment": "ColorGradientRegistry.colorSource (+0x10)"
+    },
+    "body/gradient_reg.map": {
+      "value": 24,
+      "comment": "ColorGradientRegistry embedded HashMap<u32, u32> (+0x18)"
+    },
+    "body/gradient_reg.version": {
+      "value": 112,
+      "comment": "ColorGradientRegistry.version (+0x70, u32)"
+    },
+    "body/gradient_init.request": {
+      "value": 32,
+      "comment": "Stock initial gradient map request passed by GradientMapInit (32 colours -> 64 buckets, allowGrow=0)"
+    },
+    "body/gradient_map.values": {
+      "value": 88,
+      "comment": "ColorGradientRegistry map values pointer (+0x58 = reg_map + 0x40, u32 texture handles)"
+    },
+    "body/gradient_map.cap_rel": {
+      "value": 16,
+      "comment": "HashMap<u32, u32> bucket capacity offset relative to map base (+0x10)"
+    },
+    "body/gradient_map.threshold_rel": {
+      "value": 80,
+      "comment": "HashMap<u32, u32> entry threshold offset relative to map base (+0x50)"
+    },
+    "body/gradient_map.count_rel": {
+      "value": 84,
+      "comment": "HashMap<u32, u32> entry count offset relative to map base (+0x54)"
+    },
+    "body/gradient_row.stride": {
+      "value": 36,
+      "comment": "CustomizationColorResource row stride (0x24 bytes: u32 colorId +0x00, 16-byte colorGradient GUID +0x14)"
+    },
+    "body/gradient_row.guid": {
+      "value": 20,
+      "comment": "CustomizationColorResource.colorGradient GUID offset (+0x14)"
+    },
+    "body/gradient_row.type_hash": {
+      "value": 805491613,
+      "comment": "Image resource type hash passed to TextureAcquire (0x3002d39d)"
+    },
+    "body/render.tex_loader": {
+      "value": 91184,
+      "comment": "RenderSystem.textureLoader pointer (+0x16430)"
+    },
+    "body/render.tex_handles": {
+      "value": 91344,
+      "comment": "RenderSystem embedded TexHandlePool (+0x164d0)"
+    },
+    "body/tex_loader.free_count": {
+      "value": 1440,
+      "comment": "RenderTextureLoader free slot count (+0x5a0, u64)"
+    },
+    "body/tex_loader.map": {
+      "value": 1496,
+      "comment": "RenderTextureLoader embedded HashMap<ResourceKey, u32> (+0x5d8)"
+    },
+    "body/tex_loader.key_shift": {
+      "value": 5,
+      "comment": "RenderTextureLoader ResourceKey stride shift (1 << 5 = 32 bytes)"
+    },
+    "body/tex_pool.max_chunks": {
+      "value": 24,
+      "comment": "TexHandlePool.maxChunks (+0x18, u64)"
+    },
+    "body/tex_pool.slots_per_chunk": {
+      "value": 64,
+      "comment": "TexHandlePool.slotsPerChunk (+0x40, u64)"
+    },
+    "body/tex_pool.live_count": {
+      "value": 88,
+      "comment": "TexHandlePool.liveCount (+0x58, u64)"
+    }
+  },
+  "features": {
+    "body.gradient_room": {
+      "comment": "Dynamic hair and beard colour gradient map room (body.gradients, LIMITS.md row 3): replaces the fixed 32-colour HashMap<u32, u32> on demand through the game's fallible map constructor after verifying texture pool room.",
+      "symbols": [
+        "body/GradientMapInit",
+        "@body/GradientMapInit.call",
+        "body/GradientMapCreate",
+        "body/GradientRefill",
+        "@body/GradientRefill.loop",
+        "body/GradientGetRows",
+        "body/GradientClear",
+        "@body/GradientClear.release",
+        "body/GradientDestroy",
+        "body/GradientMapDtor",
+        "body/GradientInsert",
+        "@body/GradientInsert.grow",
+        "body/GradientGrow",
+        "@body/GradientGrow.fallible",
+        "body/GradientMapCreateFallible",
+        "@body/GradientMapCreateFallible.threshold",
+        "body/GradientTexAcquire",
+        "@body/GradientTexAcquire.pools",
+        "body/GradientTexRelease",
+        "body/GradientTexHandleAlloc",
+        "@body/GradientTexHandleAlloc.pool",
+        "body/GradientTexPoolGetChunk",
+        "@body/GradientTexPoolGetChunk.bounds",
+        "body/GradientTexLoaderLoad",
+        "@body/GradientTexLoaderLoad.room"
+      ],
+      "constants": [
+        "body/gradient_reg.size",
+        "body/gradient_reg.render_system",
+        "body/gradient_reg.source",
+        "body/gradient_reg.map",
+        "body/gradient_reg.version",
+        "body/gradient_init.request",
+        "body/gradient_map.bits",
+        "body/gradient_map.capacity",
+        "body/gradient_map.keys",
+        "body/gradient_map.values",
+        "body/gradient_map.count",
+        "body/gradient_map.cap_rel",
+        "body/gradient_map.threshold_rel",
+        "body/gradient_map.count_rel",
+        "body/gradient_row.stride",
+        "body/gradient_row.guid",
+        "body/gradient_row.type_hash",
+        "body/render.tex_loader",
+        "body/render.tex_handles",
+        "body/tex_loader.free_count",
+        "body/tex_loader.map",
+        "body/tex_loader.key_shift",
+        "body/tex_pool.max_chunks",
+        "body/tex_pool.slots_per_chunk",
+        "body/tex_pool.live_count"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "static only: ColorGradientRegistry layout, refill/destroy/map-create/texture-acquire/release anchors and texture pool bounds across all seven measured client builds."
+      }
+    }
+  }
+}

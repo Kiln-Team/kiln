@@ -58,6 +58,8 @@ internal interface ICharacterEditorHost
     }
     /// <summary>Mods' presets can be tiles of the game's own list here.</summary>
     bool PresetTilesAvailable { get; }
+    /// <summary>The game's list makes room for more tiles than it was built for.</summary>
+    bool PresetTilesGrow { get; }
     /// <summary>The tiles after the game's; the list replaces the last one.</summary>
     int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles);
     /// <summary>The tile of the draft's preset (0: none), as the answer to a pick.</summary>
@@ -207,6 +209,7 @@ internal static unsafe class CharacterEditorRuntime
         public bool ClearSelectionFigures(out bool left) => CharacterEditorPartsNative.ClearSelectionSlots(out left);
 
         public bool PresetTilesAvailable => CharacterEditorNative.OpenTable != null && ReadAvailBit(CharacterEditorNative.AvailPresets);
+        public bool PresetTilesGrow => ReadAvailBit(CharacterEditorNative.AvailPresetsGrow);
         public uint HeldPreset(EntityId player) => AppearanceRuntime.HeldPreset(player);
 
         public int SetPresets(ulong owner, ReadOnlySpan<PresetTile> tiles)

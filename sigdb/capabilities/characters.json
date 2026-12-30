@@ -211,6 +211,145 @@
       ],
       "confidence": "checked",
       "note": "Copies each player record's CharacterId each Pre (SEH-guarded reads); simulate() only edits Kiln's own snapshot (env KILN_CHARACTERS_SIMULATE)."
+    },
+    "body.gradient_room": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "body.gradient_room"
+        ],
+        "constants": [
+          "body/gradient_reg.size",
+          "body/gradient_reg.render_system",
+          "body/gradient_reg.source",
+          "body/gradient_reg.map",
+          "body/gradient_reg.version",
+          "body/gradient_init.request",
+          "body/gradient_map.bits",
+          "body/gradient_map.capacity",
+          "body/gradient_map.keys",
+          "body/gradient_map.values",
+          "body/gradient_map.cap_rel",
+          "body/gradient_map.threshold_rel",
+          "body/gradient_map.count_rel",
+          "body/gradient_row.stride",
+          "body/gradient_row.guid",
+          "body/gradient_row.type_hash",
+          "body/render.tex_loader",
+          "body/render.tex_handles",
+          "body/tex_loader.free_count",
+          "body/tex_loader.map",
+          "body/tex_loader.key_shift",
+          "body/tex_pool.max_chunks",
+          "body/tex_pool.slots_per_chunk",
+          "body/tex_pool.live_count"
+        ],
+        "capabilities": [
+          "kiln.gate.functions"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "body/GradientRefill",
+          "mode": "steer",
+          "at": "native/services/characters/gradient_room.cpp#initialize"
+        },
+        {
+          "symbol": "body/GradientDestroy",
+          "mode": "observe",
+          "at": "native/services/characters/gradient_room.cpp#initialize"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Build a complete replacement HashMap<u32, u32> using the registry's own engine allocator and GradientMapCreateFallible when distinct hair/beard gradient colours exceed the stock 32-entry capacity, check RenderTextureLoader and TexHandlePool room first, swap once, and update version last.",
+          "via": [
+            "body/GradientGetRows",
+            "body/GradientMapCreateFallible",
+            "body/GradientMapDtor",
+            "body/GradientClear",
+            "body/GradientTexAcquire",
+            "body/GradientTexRelease"
+          ],
+          "constants": [
+            "body/gradient_reg.map",
+            "body/gradient_reg.version",
+            "body/gradient_map.bits",
+            "body/gradient_map.keys",
+            "body/gradient_map.values",
+            "body/gradient_map.count_rel"
+          ],
+          "at": "native/services/characters/gradient_room.cpp#hk_gradient_refill"
+        }
+      ],
+      "evidence": [
+        "native/services/characters/gradient_room.cpp#initialize",
+        "native/services/characters/gradient_room_core.h#RefillEngine"
+      ],
+      "confidence": "checked",
+      "note": "Client-only local render table sizing (LIMITS.md row 3). Queries kiln.internal.limits when available and keeps the stock 32-colour map if absent or refusing. Never alters CharacterSetup, saves, or network traffic."
+    },
+    "ui.creator_options": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.characters",
+      "class": 3,
+      "inputs": {
+        "features": [
+          "ui.creator_options"
+        ],
+        "constants": [
+          "ui/optarr.cap",
+          "ui/optarr.alloc",
+          "ui/optarr.room",
+          "ui/optarr.room8",
+          "ui/optarr.buf",
+          "ui/optarr.stride",
+          "ui/optarr.alloc_slot",
+          "ui/optarr.free_slot"
+        ],
+        "capabilities": [
+          "kiln.gate.functions"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "ui/OptionArrayResize",
+          "mode": "steer",
+          "at": "native/services/characters/creator_options.cpp#initialize"
+        }
+      ],
+      "writes": [
+        {
+          "what": "Install Kiln's pooled tagged allocator on creator and barber BaseDynamicArray<Option56, 64> lists growing past 64 options after pre-warming paired temp+copy buffers and kiln.internal.limits admission, returning false cleanly before mutation on refusal or OOM.",
+          "via": [
+            "ui/OptionArrayResize"
+          ],
+          "constants": [
+            "ui/optarr.cap",
+            "ui/optarr.alloc",
+            "ui/optarr.room",
+            "ui/optarr.buf",
+            "ui/optarr.stride",
+            "ui/optarr.alloc_slot",
+            "ui/optarr.free_slot"
+          ],
+          "at": "native/services/characters/creator_options.cpp#hk_option_array_resize"
+        }
+      ],
+      "evidence": [
+        "native/services/characters/creator_options.cpp#initialize",
+        "native/services/characters/creator_options_core.h#OptionsController"
+      ],
+      "confidence": "checked",
+      "note": "Client-only local UI list growth (LIMITS.md row 4). Queries kiln.internal.limits when available and keeps the stock 64-option tabs if absent or refusing. Never changes CharacterSetup, saves, or barber commands."
     }
   }
 }

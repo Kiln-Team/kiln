@@ -92,6 +92,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         }
         // Mods' presets as tiles, as native's PresetTiles: the last list stands, answers to an older pick are refused.
         public bool PresetTilesAvailable { get; set; } = true;
+        public bool PresetTilesGrow { get; set; }
         public readonly List<PresetTile[]> PresetLists = [];
         public readonly List<(ulong Key, uint Flags)> Marks = [];
         public ulong Pick;

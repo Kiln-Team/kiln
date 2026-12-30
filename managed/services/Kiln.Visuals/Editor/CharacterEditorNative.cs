@@ -48,6 +48,7 @@ internal static unsafe class CharacterEditorNative
     public const uint AvailPreview = 1u << 2;
     public const uint AvailImages = 1u << 3;
     public const uint AvailPresets = 1u << 5;  // v2: mods' presets as tiles
+    public const uint AvailPresetsGrow = 1u << 6;  // the first tab makes room for more than its 64 tiles
 
     public const uint EvNone = 0;
     public const uint EvOpened = 1;
