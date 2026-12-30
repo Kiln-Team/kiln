@@ -42,7 +42,7 @@ Layout make_layout() {
 struct LimitsBridge {
     kiln::limits::LimitsEngine engine{
         [](KilnOwner o) { return o != 0; },
-        [](KilnOwner) { return std::string("characters"); },
+        nullptr,
     };
     bool force_refuse = false;
     static inline LimitsBridge* active = nullptr;

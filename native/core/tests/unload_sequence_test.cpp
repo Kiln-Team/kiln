@@ -143,6 +143,15 @@ namespace tick {
 int shutdowns = 0;
 void shutdown() { ++shutdowns; }
 }
+// kiln.limits (services/limits.cpp): it stops counting after the plugins' handlers, which may still give their rows back
+namespace limits {
+int shutdowns = 0;
+size_t order_at_shutdown = 99;  // order.size() at the last call: every plugin handler done
+void shutdown() {
+    ++shutdowns;
+    order_at_shutdown = order.size();
+}
+}
 // kiln.caps (services/caps.cpp, since 0.2.0-dev.32.18): a normal exit keeps the rows capabilities.json shows, before
 // anything is told to stop (kiln.tasks' cancel, the handlers' teardown)
 namespace caps {
@@ -191,6 +200,8 @@ void prepare(void (KILN_CALL* handler)(void*)) {
     tasks_svc::park_wait = 0;
     tasks_svc::park_takes_ms = 0;
     tick::shutdowns = 0;
+    limits::shutdowns = 0;
+    limits::order_at_shutdown = 99;
     next_event = 0;
     for (auto& e : events) e.set = false;
     clock_now = 1000;
@@ -321,7 +332,8 @@ int main() {
     // ---- Kiln's own exit steps first, then the plugins (every platform) ----
     prepare_two(true);
     kiln::exit_call(0);
-    check(joined() == "service park plugin" && kiln::tasks_svc::park_wait == 500 && kiln::tick::shutdowns == 1 &&
+    check(joined() == "service park plugin" && kiln::tasks_svc::park_wait == 500 && kiln::tick::shutdowns == 1 && kiln::limits::shutdowns == 1 &&
+              kiln::limits::order_at_shutdown == 3 &&
               real_exits == 1,
           "Kiln's own steps first: its service's handler, then the task pool parks (500 ms) + tick::shutdown, then the plugin's handler");
     check(exits_at_service == 1 && refusals_at_service == 1 && kiln::tasks_svc::exits == 1,
