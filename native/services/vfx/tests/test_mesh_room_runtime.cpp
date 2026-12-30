@@ -511,13 +511,51 @@ void test_missing_or_refusing_limits_service_and_edge_cases() {
     check(!a_miss.ok && a_miss.capacity == kStockMeshBytes && w.patches == 0 && w.hooks_installed == 0,
           "missing kiln.internal.limits keeps stock with zero patches and zero hooks");
 
-    // 2. Refusing prerequisite (vfx.mesh.records full at 1024) -> stock stays, zero patches!
+    // 2. Record boundary 1,022 / 1,023 / 1,024 (slot 0 reserved; real LimitsEngine counts against 1,023 usable).
     fresh();
     start_runtime();
-    RoomRequest rec_full{kGameMeshBytes, 65536, 1024, 1, true, {{"bigpack", 65536}}};
+    // 1,021 + 1 = 1,022 fits and stages expansion cleanly.
+    RoomRequest rec_1022{kGameMeshBytes, 65536, 1021, 1, true, {{"pack1022", 65536}}};
+    auto a_1022 = request_room(rec_1022);
+    check(a_1022.ok && a_1022.expanded && a_1022.capacity == 17891328u,
+          "1,021 + 1 = 1,022 meshes fits and expands mesh bytes");
+    // 1,022 + 1 = 1,023 fits (reuses staged capacity).
+    RoomRequest rec_1023{kGameMeshBytes, 65536, 1022, 1, true, {{"pack1023", 65536}}};
+    auto a_1023 = request_room(rec_1023);
+    check(a_1023.ok && a_1023.expanded && a_1023.capacity == 17891328u,
+          "1,022 + 1 = 1,023 meshes fits usable record limit");
+    // 1,023 + 1 = 1,024 refused even when g_written is already staged (does not reuse or clobber staged state).
+    RoomRequest rec_1024_reuse{kGameMeshBytes, 65536, 1023, 1, true, {{"pack1024", 65536}}};
+    auto a_1024_reuse = request_room(rec_1024_reuse);
+    check(!a_1024_reuse.ok && a_1024_reuse.why.find("1023 usable") != std::string::npos &&
+              a_1024_reuse.why.find("missing 0") == std::string::npos,
+          "1,023 + 1 = 1,024 refused even on staged reuse, naming records rather than zero bytes");
+
+    fresh();
+    start_runtime();
+    RoomRequest rec_full{kGameMeshBytes, 65536, 1023, 1, true, {{"bigpack", 65536}}};
     auto a_rec = request_room(rec_full);
-    check(!a_rec.ok && a_rec.capacity == kStockMeshBytes && w.patches == 0 && w.hooks_installed == 0,
-          "full vfx.mesh.records prerequisite refuses extension cleanly");
+    check(!a_rec.ok && a_rec.capacity == kStockMeshBytes && w.patches == 0 && w.hooks_installed == 0 &&
+              a_rec.why.find("meshes: needs 1, 0 left of 1023 usable") != std::string::npos,
+          "1,023 + 1 = 1,024 refuses extension cleanly with zero patches and names records");
+    {
+        KilnCapacityInfo rcap{};
+        rcap.size = sizeof rcap;
+        check(w.engine->get_room(KilnStr{"vfx.mesh.records", 16}, KILN_CAPACITY_NO_WORLD_KIND, &rcap) == KILN_OK &&
+                  rcap.capacity == 1023u && rcap.room == 0u,
+              "real LimitsEngine reports vfx.mesh.records capacity 1,023 usable and 0 room at 1,023");
+    }
+    // Clean stock path at 1,022 + 1 = 1,023 fits; 1,023 + 1 = 1,024 refused.
+    fresh();
+    start_runtime();
+    RoomRequest rec_stock_ok{kGameMeshBytes, 140, 1022, 1, true, {{"ok1023", 140}}};
+    auto a_sok = request_room(rec_stock_ok);
+    check(a_sok.ok && !a_sok.expanded && a_sok.capacity == kStockMeshBytes && w.patches == 0,
+          "stock path fits 1,022 + 1 = 1,023 meshes with zero patches");
+    RoomRequest rec_stock_over{kGameMeshBytes, 140, 1023, 1, true, {{"over1024", 140}}};
+    auto a_sover = request_room(rec_stock_over);
+    check(!a_sover.ok && a_sover.why.find("1023 usable") != std::string::npos && w.patches == 0,
+          "stock path refuses 1,023 + 1 = 1,024 meshes with records reason");
 
     // 3. Foreign live bytes -> zero patches, zero hooks!
     fresh();

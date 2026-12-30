@@ -262,7 +262,7 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 | | Limit | The game uses | Left for all mods |
 |---|---|---|---|
 | VFX | 4,096 | 1,611 | 2,485 |
-| Meshes | 1,024 | 655 | 369 |
+| Meshes | 1,023 usable (1,024 slots, slot 0 reserved) | 655 | 368 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 | Entries in one VFX | 64: an effect with more ends the game, so Kiln refuses it. Warns above 55. The parameter data must fit in 64 KiB | 55 in its largest | 2 per particle block, 1 for a light: 32 blocks, or 31 with a light |

@@ -623,7 +623,7 @@ Emitting from a whole body uses `VfxJointCollectionResource` (`g_vfxJoints`).
 | Thing | Capacity | Vanilla use | On overflow |
 |---|---|---|---|
 | VFX resources | 0x800 = 2,048 (Kiln makes it 4,096 when mods need more, §4.3.3) | 1,575 (room 473); client 27410447: 1,611 (room 437) | **fatal** "too many vfx resources" |
-| Meshes | 0x400 = 1,024 | 638; client 27410447: 655 (room 369) | **fatal** "too many vfx meshes" |
+| Meshes | 0x400 = 1,024 (1,023 usable; slot 0 reserved) | 638; client 27410447: 655 (room 368) | **fatal** "too many vfx meshes" |
 | Mesh memory | 0x1100000 = 17,825,792 B | 17,567,564 B, all loaded at init; client 27410447: 17,789,548 B (36,244 free, 19,860 after Kiln's 16 KB margin) | **fatal** "out of vfx mesh memory". The allocator (`0x1ae2f0`) takes `meshData.hash.size` at alignment 1 |
 | Curves | 0x10 = 16, 0x2000 data | 8 | **fatal** |
 | Sounds | 0x10 = 16 | 6 unique | **fatal** "too many vfx sounds" |

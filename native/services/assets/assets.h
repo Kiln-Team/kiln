@@ -706,6 +706,10 @@ struct MeshTrim {
     uint64_t needed_bytes = 0;
     uint64_t room_bytes = 0;
     uint64_t missing_bytes = 0;
+    bool records_over = false;
+    bool bytes_over = false;
+    uint32_t needed_records = 0;
+    uint32_t room_records = 0;
     std::vector<ResourceRegistration> omitted;
 };
 void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes);

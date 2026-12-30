@@ -77,7 +77,7 @@ struct GameCounts {
     uint32_t streamed_textures = 13930;   // svn 1287369: distinct textures of the 8 resource types the renderer lists at boot (docs/re/vfx.md 5)
 };
 struct Capacity {
-    uint32_t vfx = 2048, meshes = 1024, curves = 16, sounds = 16;
+    uint32_t vfx = 2048, meshes = 1023, curves = 16, sounds = 16;  // meshes: 1,024 slots less reserved slot 0
     uint64_t mesh_bytes = 0x1100000;
     uint64_t mesh_margin = 16384;  // kept free: the allocator's own needs were not read
     uint64_t curve_bytes = 0x2000; // stock VfxSystem curve GPU buffer & OffsetAllocator size (8,192 B)

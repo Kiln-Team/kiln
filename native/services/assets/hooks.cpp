@@ -474,13 +474,18 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                         }
                         std::vector<Key> merged = original;
                         uint64_t used_bytes = s->base->mesh_base_bytes.value_or(ml.game_bytes);
-                        constexpr uint32_t kMeshRecordCap = 1024;
+                        // Slot 0 of VfxMeshLoader's 1,024-entry record table is reserved as the null record (1,023 usable).
+                        constexpr uint32_t kMeshRecordCap = 1023;
                         for (const Group& grp : groups) {
                             const uint64_t room_bytes =
                                 (used_bytes < ml.live_bytes && ml.reserve_bytes < ml.live_bytes - used_bytes)
                                     ? ml.live_bytes - used_bytes - ml.reserve_bytes : 0;
-                            const bool rec_ok = merged.size() + grp.keys.size() <= kMeshRecordCap;
-                            if (rec_ok && used_bytes != UINT64_MAX && grp.bytes <= room_bytes) {
+                            const uint32_t used_records = static_cast<uint32_t>(merged.size());
+                            const uint32_t room_records = used_records < kMeshRecordCap ? kMeshRecordCap - used_records : 0;
+                            const uint32_t needed_records = static_cast<uint32_t>(grp.keys.size());
+                            const bool rec_ok = needed_records <= room_records;
+                            const bool bytes_ok = used_bytes != UINT64_MAX && grp.bytes <= room_bytes;
+                            if (rec_ok && bytes_ok) {
                                 used_bytes += grp.bytes;
                                 merged.insert(merged.end(), grp.keys.begin(), grp.keys.end());
                             } else {
@@ -489,6 +494,10 @@ void merge_by_type_out(TypeList* out, uint32_t type) {
                                 mt.needed_bytes = grp.bytes;
                                 mt.room_bytes = room_bytes;
                                 mt.missing_bytes = grp.bytes > room_bytes ? grp.bytes - room_bytes : 0;
+                                mt.records_over = !rec_ok;
+                                mt.bytes_over = !bytes_ok;
+                                mt.needed_records = needed_records;
+                                mt.room_records = room_records;
                                 for (const Key& k : grp.keys) {
                                     if (const Served* sv = s->key(k); sv && sv->is_new) {
                                         mt.omitted.push_back({k, sv->registration});

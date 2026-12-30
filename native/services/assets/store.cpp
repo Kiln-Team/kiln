@@ -1707,13 +1707,17 @@ void report_vfx_trim(const std::vector<std::vector<ResourceRegistration>>& mods,
 
 void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes) {
     for (const MeshTrim& m : mods) {
+        const char* omission_why =
+            m.records_over && m.bytes_over ? "the game's VFX mesh record table and mesh memory are full"
+            : m.records_over               ? "the game's VFX mesh record table is full"
+                                           : "the game's VFX mesh memory is full";
         std::string who = m.mod;
         if (who.empty() && !m.omitted.empty()) {
             std::vector<ResourceOmission> reports;
             {
                 StoreLock lock;
                 drain_retired_locked();
-                queue_current_locked(m.omitted, "the game's VFX mesh memory is full", &reports);
+                queue_current_locked(m.omitted, omission_why, &reports);
             }
             if (!reports.empty()) {
                 std::string label;
@@ -1723,10 +1727,21 @@ void report_mesh_trim(const std::vector<MeshTrim>& mods, uint64_t live_bytes) {
             }
         }
         if (who.empty()) who = "unknown mod";
-        LOGW("assets: %s: %zu VFX mesh(es) not loaded (mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
-             who.c_str(), m.omitted.size(), static_cast<unsigned long long>(m.needed_bytes),
-             static_cast<unsigned long long>(m.room_bytes), static_cast<unsigned long long>(m.missing_bytes),
-             static_cast<unsigned long long>(live_bytes));
+        if (m.records_over && !m.bytes_over) {
+            LOGW("assets: %s: %zu VFX mesh(es) not loaded (meshes: needs %u, %u left of 1023 usable)",
+                 who.c_str(), m.omitted.size(), m.needed_records, m.room_records);
+        } else if (m.records_over && m.bytes_over) {
+            LOGW("assets: %s: %zu VFX mesh(es) not loaded (meshes: needs %u, %u left of 1023 usable; "
+                 "mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
+                 who.c_str(), m.omitted.size(), m.needed_records, m.room_records,
+                 static_cast<unsigned long long>(m.needed_bytes), static_cast<unsigned long long>(m.room_bytes),
+                 static_cast<unsigned long long>(m.missing_bytes), static_cast<unsigned long long>(live_bytes));
+        } else {
+            LOGW("assets: %s: %zu VFX mesh(es) not loaded (mesh memory (bytes): needs %llu, %llu left, missing %llu B in %llu B store)",
+                 who.c_str(), m.omitted.size(), static_cast<unsigned long long>(m.needed_bytes),
+                 static_cast<unsigned long long>(m.room_bytes), static_cast<unsigned long long>(m.missing_bytes),
+                 static_cast<unsigned long long>(live_bytes));
+        }
     }
 }
 

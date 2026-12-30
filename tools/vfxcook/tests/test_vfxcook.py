@@ -822,7 +822,7 @@ class BudgetLimits(Base):
 
     def test_room_is_what_the_game_leaves(self):
         b = json.loads(run("budget").stdout)
-        self.assertEqual((b["vfx"]["room"], b["meshes"]["room"], b["sounds"]["room"], b["curves"]["room"]), (437, 369, 10, 8))
+        self.assertEqual((b["vfx"]["room"], b["meshes"]["room"], b["sounds"]["room"], b["curves"]["room"]), (437, 368, 10, 8))
         self.assertEqual(b["meshBytes"]["capacity"], 0x1100000)
         self.assertEqual(b["meshBytes"]["room"], 19860, "0x1100000 less the game's 17,789,548 and the 16 KiB margin")
         self.assertEqual((b["vfx"]["game"], b["meshes"]["game"], b["meshBytes"]["game"]), (1611, 655, 17789548), "client 27410447")
@@ -935,7 +935,12 @@ class BudgetLimits(Base):
 
     def test_meshes_and_their_memory(self):
         m = Mod(self.tmp / "q", "m", {"a": {"particles": [{"burst": 1}]}})
-        c = cook(m, extra=["--counts", "meshes=1024"], tmp=self.tmp / "q1", ok=(1,))
+        # Slot 0 is reserved (1,023 usable): 1,021 + 1 = 1,022 fits, 1,022 + 1 = 1,023 fits, 1,023 + 1 = 1,024 refuses.
+        c = cook(m, extra=["--counts", "meshes=1021"], tmp=self.tmp / "q0")
+        self.assertEqual(c.report["budget"]["meshes"]["mods"], 1)
+        c = cook(m, extra=["--counts", "meshes=1022"], tmp=self.tmp / "q3")
+        self.assertEqual(c.report["budget"]["meshes"]["mods"], 1)
+        c = cook(m, extra=["--counts", "meshes=1023"], tmp=self.tmp / "q1", ok=(1,))
         self.assertIn("meshes: needs 1, 0 left", c.report["refusedMods"][0])
         # Constrained to stock 17 MiB cap: refuses with mod name and missing bytes.
         c = cook(m, extra=["--counts", "meshBytes=17809400", "--mesh-bytes-cap", str(0x1100000)], tmp=self.tmp / "q2", ok=(1,))
@@ -945,8 +950,6 @@ class BudgetLimits(Base):
         self.assertEqual(c.report["refusedMods"], [])
         self.assertEqual(c.report["budget"]["meshBytes"]["capacity"], 17891328)
         self.assertEqual(c.report["budget"]["meshBytes"]["mods"], 140)
-        c = cook(m, extra=["--counts", "meshes=1023"], tmp=self.tmp / "q3")
-        self.assertEqual(c.report["budget"]["meshes"]["mods"], 1)
 
     def test_mesh_memory_boundaries_and_unchanged_output(self):
         m = Mod(self.tmp / "mb", "m", {"a": {"particles": [{"burst": 1}]}})

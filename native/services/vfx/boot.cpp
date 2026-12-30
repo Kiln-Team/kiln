@@ -2316,12 +2316,29 @@ void build_retract_mesh_mods(uint64_t live_capacity, uint64_t target_bytes, cons
         g_any_foreign.store(true, std::memory_order_release);
     }
     for (const mesh_room::ModRefusal& rf : refusals) {
-        KV_E("vfx: %s: over the game's limits after mesh backing stayed at %llu B (wanted %llu B; %s): refused "
-             "(mesh memory (bytes): needs %llu, %llu left, missing %llu B)",
-             rf.mod.c_str(), static_cast<unsigned long long>(live_capacity),
-             static_cast<unsigned long long>(target_bytes), why ? why : "backing unavailable",
-             static_cast<unsigned long long>(rf.needed_bytes), static_cast<unsigned long long>(rf.room_bytes),
-             static_cast<unsigned long long>(rf.missing_bytes));
+        const bool bytes_over = rf.missing_bytes != 0 || rf.needed_bytes != 0;
+        if (rf.records_over && !bytes_over) {
+            KV_E("vfx: %s: over the game's limits after mesh backing stayed at %llu B (wanted %llu B; %s): refused "
+                 "(meshes: needs %u, %u left of %u usable)",
+                 rf.mod.c_str(), static_cast<unsigned long long>(live_capacity),
+                 static_cast<unsigned long long>(target_bytes), why ? why : "backing unavailable",
+                 rf.needed_records, rf.room_records, kvb::Capacity{}.meshes);
+        } else if (rf.records_over && bytes_over) {
+            KV_E("vfx: %s: over the game's limits after mesh backing stayed at %llu B (wanted %llu B; %s): refused "
+                 "(meshes: needs %u, %u left of %u usable; mesh memory (bytes): needs %llu, %llu left, missing %llu B)",
+                 rf.mod.c_str(), static_cast<unsigned long long>(live_capacity),
+                 static_cast<unsigned long long>(target_bytes), why ? why : "backing unavailable",
+                 rf.needed_records, rf.room_records, kvb::Capacity{}.meshes,
+                 static_cast<unsigned long long>(rf.needed_bytes), static_cast<unsigned long long>(rf.room_bytes),
+                 static_cast<unsigned long long>(rf.missing_bytes));
+        } else {
+            KV_E("vfx: %s: over the game's limits after mesh backing stayed at %llu B (wanted %llu B; %s): refused "
+                 "(mesh memory (bytes): needs %llu, %llu left, missing %llu B)",
+                 rf.mod.c_str(), static_cast<unsigned long long>(live_capacity),
+                 static_cast<unsigned long long>(target_bytes), why ? why : "backing unavailable",
+                 static_cast<unsigned long long>(rf.needed_bytes), static_cast<unsigned long long>(rf.room_bytes),
+                 static_cast<unsigned long long>(rf.missing_bytes));
+        }
     }
 }
 

@@ -71,7 +71,7 @@ suite("vfx", () => {
     const lines = budgetLines(need).join("\n");
     assert.match(lines, /VFX: 3 of the 2,485 left/);
     assert.doesNotMatch(lines, /needs Kiln/);
-    assert.match(lines, /Meshes: 2 of 369/);
+    assert.match(lines, /Meshes: 2 of 368/);
     assert.match(lines, /Mesh memory: 280 of 19,860 bytes/);
     assert.match(lines, /Sounds in VFX: 1 of 10/);
     assert.match(budgetLines(need, 1600).join("\n"), /of the 2,496 left/, "the catalog's count");
