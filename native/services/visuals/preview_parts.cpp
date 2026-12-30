@@ -139,7 +139,7 @@ struct Shown {
     kpl::PreviewMasks masks{};
 };
 std::mutex g_shown_mu;
-uint64_t g_updates = 0;  // of the game's previews, while the link is in
+uint64_t g_updates = 0;  // of game and local UI previews, while the link is in
 using ShownList = std::vector<std::pair<const uint8_t*, Shown>>;
 ShownList& g_shown = *new ShownList();
 auto shown_for(const uint8_t* preview) {
@@ -472,7 +472,7 @@ void on_update(Update& ev) {
         it = g_shown.end();
         mine = false;
     }
-    if (in_game) ++g_updates;
+    ++g_updates;
     const bool on = g_on.load(std::memory_order_acquire);
     if (!valid || !on) {  // the game empties the preview, or nothing is worn any more
         if (mine) take_off_locked(preview, scene);
@@ -565,6 +565,14 @@ void on_update(Update& ev) {
         return;
     }
     if (!mine) {
+        // A page can disappear without one last Update. At the scene limit retire the least recently seen
+        // entry using only the current scene, as on disarm. Never dereference an old preview pointer.
+        if (g_shown.size() >= KILN_CHAR_EDITOR_MAX_SLOTS) {
+            const auto oldest = std::min_element(g_shown.begin(), g_shown.end(), [](const auto& a, const auto& b) {
+                return a.second.seen < b.second.seen;
+            });
+            if (!take_off_locked(oldest->first, scene)) return;
+        }
         g_shown.emplace_back(preview, Shown{key, rev, 0, g_updates, false, {}});
         it = std::prev(g_shown.end());
     }

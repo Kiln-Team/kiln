@@ -808,6 +808,19 @@ void selection_slots() {
     CHECK(g_subs.empty() && g_tap_subs.empty() && g_models.held == 0);
 }
 
+void reopening_previews_without_a_final_update() {
+    g_worn[12][0] = {true, kModHead, false};
+    CHECK(put_on(KILN_VISUALS_FIGURE_OWN, 12, {}, false) == KILN_OK);
+    std::vector<Preview> pages(KILN_CHAR_EDITOR_MAX_SLOTS + 2);
+    const Setup setup(50, kGameItem + 1, 0);
+    for (auto& p : pages) p.frame(kOwn, setup);
+    CHECK(!g_stage.scenes.count(pages.front().object.data()));
+    CHECK(g_stage.scenes.count(pages.back().object.data()));
+    CHECK(g_stage.scenes.size() <= KILN_CHAR_EDITOR_MAX_SLOTS);
+    for (auto& p : pages) p.update(kGame, false);
+    all_off(pages.back());
+}
+
 void item_tinting_and_hair_gradient() {
     Preview p;
     g_open.mode = KILN_CHAR_EDITOR_MODE_NONE;
@@ -897,6 +910,7 @@ int main(int argc, char** argv) {
     scenario("owners", owners);
     scenario("selection slots", selection_slots);
     scenario("item tinting and hair gradient", item_tinting_and_hair_gradient);
+    scenario("reopening previews", reopening_previews_without_a_final_update);
     scenario("a link refused", a_link_refused);
     scenario("models not asked for go", models_not_asked_for_go);
     kpp::parts_unload();
