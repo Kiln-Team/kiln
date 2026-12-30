@@ -124,6 +124,8 @@ What phase B's swap relies on (sigdb `client.d/upscale.json`, proven on 26430625
 - A texture object (`[[handle.owner + 0x178] + index * 8]`): VkImage `+0x30`, VkImageView `+0x38`, width/height
   `+0x10`/`+0x14`, format byte `+0x21` (the VkFormat number). Formats on 26430625: colour R16G16B16A16_SFLOAT, depth
   R32_SFLOAT (D32_SFLOAT on the first frame), motion vectors R16G16_SNORM, masks R8_UNORM, output R16G16B16A16_SFLOAT.
+  Since 27054636 the motion vectors are R16G16_SFLOAT (83; made at 27410447 `0x14bb89`, the view's `+0x5b0`, usage bits
+  2, 4, 8 and `0x40`). The FSR branch still scales them by the render size (`0x11c641`), so they stay in UV units.
 - `0x805d0` (Fsr3Create, from `0x105d3d`) runs at each FSR set-up; its params hold the max render size at `+4` and the
   output size at `+0xC`. It often gives back the same pointer.
 - The game's DLSS execute (command `0x2c`) already has NVIDIA's library record its compute work into the same command

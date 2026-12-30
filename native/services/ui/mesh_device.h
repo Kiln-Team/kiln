@@ -172,11 +172,11 @@ struct Graphics {
         uint32_t w{},h{};
         Word backing{};
         if (!e.motion || !fetch(input,e.motion,ref) || ref==target.depth || ref==target.colour || ref==borrowed ||
-            !texture(ref,78,8,backing,w,h) || backing==depth_image || backing==target_image || backing==picture_image ||
+            !texture(ref,kMotionFormat,8,backing,w,h) || backing==depth_image || backing==target_image || backing==picture_image ||
             w!=target.width || h!=target.height) return false;
         target.colour=ref;
         target.pass=Pass::motion;
-        target.format=78;
+        target.format=kMotionFormat;
         return true;
     }
     bool current(const Target& t) const {

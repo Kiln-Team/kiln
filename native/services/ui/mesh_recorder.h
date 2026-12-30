@@ -343,6 +343,9 @@ struct Block {
     }
 };
 enum class Pass { colour, test, write, motion };
+// The game's motion picture: VK_FORMAT_R16G16_SFLOAT, previous minus current in UV units, y down, without jitter. It was
+// R16G16_SNORM (78) up to client 26430625, which has no mesh stages (tests/mesh_recording_sigdb_test.py; kiln#528).
+constexpr uint8_t kMotionFormat = 83;
 struct Target {
     Word graphics{}, backend{}, graph{};
     uint64_t number{}, completed{};
@@ -511,7 +514,7 @@ public:
         if (!t.graphics || !t.backend || !t.graph || !t.number || t.completed >= t.number || !g.current(t))
             return Reason::device;
         const bool format = t.pass == Pass::write ? t.format == 126 || t.format == 124 :
-                            t.pass == Pass::motion ? t.format == 78 : t.format == 97;
+                            t.pass == Pass::motion ? t.format == kMotionFormat : t.format == 97;
         if (t.graph != t.colour.graph || !t.colour || !t.writable || !t.width || !t.height ||
             t.samples != 1 || !format) return Reason::target;
         if (t.samples_depth() && (!t.depth || t.depth.graph != t.graph || t.depth == t.colour)) return Reason::depth;

@@ -47,7 +47,7 @@ struct Fake {
     }
     size_t stride(Word v) { assert(v == 13); return fail == stride_ ? 255 : sizeof(Vertex); }
     Word pipeline(const Pipeline& p) {
-        assert(p.data[120] == (motion ? 78 : 97) && p.data[96] == 13 && p.data[88] == 12 && p.data[124] == (motion ? 0 : 5));
+        assert(p.data[120] == (motion ? 83 : 97) && p.data[96] == 13 && p.data[88] == 12 && p.data[124] == (motion ? 0 : 5));
         assert(!p.data[106]); // no culling: turning clip space over also turns the triangles
         if (fail == pipeline_) return 0;
         ++pipelines; return 14;
@@ -177,7 +177,7 @@ void faults() {
     for (int i=0;i<4;++i) {
         auto t=target;
         if (!i) t.samples = 4;
-        if (i==1) t.format = 78;
+        if (i==1) t.format = kMotionFormat;
         if (i==2) t.writable = false;
         if (i==3) t.colour.graph++;
         assert(r.record(g,d,t,stock) == Reason::target);
@@ -247,7 +247,7 @@ void upright() {
     assert(row(drawn(up)[1]) > middle + 50);
     // Nothing moved: mesh.frag's velocity (previous minus current, both from the top left) is 0. The previous position stays y up.
     auto still = t;
-    still.pass = Pass::motion; still.format = 78; still.depth = {3,5}; still.previous = still.camera;
+    still.pass = Pass::motion; still.format = 83; still.depth = {3,5}; still.previous = still.camera;
     for (const auto& m : drawn(still)) {
         const float x = m.tint[0] / m.tint[2] * .5f + .5f, y = m.tint[1] / m.tint[2] * -.5f + .5f;
         assert(std::abs(x - (m.clip[0] / m.clip[3] * .5f + .5f)) < 1e-5f && std::abs(y - row(m) / float(t.height)) < 1e-5f);

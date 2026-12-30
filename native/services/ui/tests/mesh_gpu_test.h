@@ -2,6 +2,7 @@
 // Called by render_texture_gpu_test on its real Vulkan 1.1 device with validation enabled.
 // No game graph here. Check the actual shader pair, vertex format, descriptor type and blend.
 #pragma once
+#include <cmath>
 #include "../mesh_recorder.h"
 #include "../shaders/mesh_spv.h"
 
@@ -21,7 +22,7 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
     else if (!ground) { source.vertex={4,6}; source.fragment={21,16}; }
     auto program=variant ? cook::make(source,1) : nullptr;
     REQUIRE(!variant || program);
-    const VkFormat linear=motion ? VK_FORMAT_R16G16_SNORM : depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
+    const VkFormat linear=motion ? VkFormat(kMotionFormat) : depth ? VK_FORMAT_D32_SFLOAT : VK_FORMAT_R16G16B16A16_SFLOAT;
     VkMemoryRequirements req{};
     const VkImageSubresourceRange one{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1};
     struct Picture { VkImage image; VkImageView view; VkDeviceMemory ram; };
@@ -203,8 +204,13 @@ void draw(VkDevice d, VkQueue queue, VkCommandBuffer cb, VkDescriptorPool pool, 
             if (depth) {
                 REQUIRE(static_cast<const float*>(data)[64+n]==(frame ? .75f : .5f));
             } else if (motion) {
-                auto* delta=static_cast<const int16_t*>(data)+128+n*2;
-                REQUIRE(delta[0]==(frame ? 0 : 4096) && delta[1]==0);
+                const auto half=[](uint16_t h) {
+                    const int e=h>>10&31;
+                    const float m=float(h&1023)/1024, v=e ? std::ldexp(1+m,e-15) : std::ldexp(m,-14);
+                    return h&0x8000 ? -v : v;
+                };
+                auto* delta=static_cast<const uint16_t*>(data)+128+n*2;
+                REQUIRE(std::abs(half(delta[0])-(frame ? 0 : .125f))<1e-4f && std::abs(half(delta[1]))<1e-4f);
             } else if (sampled && frame) {
                 REQUIRE(!rgba[0] && !rgba[1] && rgba[2]==0x3c00 && rgba[3]==0x3c00);
             } else if (ground) {

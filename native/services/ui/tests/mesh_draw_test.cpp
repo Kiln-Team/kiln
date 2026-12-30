@@ -382,7 +382,8 @@ void run() {
         t->put(13,uint8_t{126}); t->put(18,uint8_t{20}); t->put(24,t->ptr());
     }
     small.put(4,640); small.put(8,360);
-    vectors.put(13,uint8_t{78}); vectors.put(18,uint8_t{8});
+    // As the game describes it since client 27054636: two half floats, usage copy to, sampled, attachment and storage.
+    vectors.put(13,uint8_t{83}); vectors.put(18,uint8_t{0x4c});
     Matrix proj{};
     proj.v[0]=proj.v[5]=proj.v[11]=1; proj.v[14]=.01f; proj.v[8]=.0002f;
     camera.put(80,proj); camera.put(168,1280); camera.put(172,720);
@@ -417,7 +418,7 @@ void run() {
     step(); aa(); assert(passes=="CZ" && !status.motion);
     d.move=d.cut=0;
     step(); vectors.put(13,uint8_t{97}); aa(); assert(passes=="CZ" && !status.motion && *status.detail);
-    vectors.put(13,uint8_t{78});
+    vectors.put(13,uint8_t{83});
     step(); z[depth_slot].put(4,640); aa(); assert(!status.drawn && passes.empty()); z[depth_slot].put(4,1280);
     step(); z[depth_slot].put(24,texture.ptr()); aa(); assert(!status.drawn && passes.empty());
     z[depth_slot].put(24,z[depth_slot].ptr());
