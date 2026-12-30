@@ -1,1 +1,8 @@
 #nullable enable
+Kiln.DependentMod
+Kiln.DependentMod.Files.get -> Kiln.ModFiles!
+Kiln.DependentMod.Id.get -> string!
+Kiln.DependentMod.Name.get -> string!
+Kiln.DependentMod.Version.get -> string!
+Kiln.ModContext.Dependents.get -> System.Collections.Generic.IReadOnlyList<Kiln.DependentMod!>!
+override Kiln.DependentMod.ToString() -> string!
