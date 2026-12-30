@@ -197,19 +197,30 @@ def verify_client(steam, spec, doc, compare_records):
     str_rva = abort_rva + 7 + struct.unpack_from("<i", img.img, abort_rva + 3)[0]
     check(img.img[str_rva:str_rva + len(NEEDLE_MSG)] == NEEDLE_MSG, f"client {steam}: abort string is 'out of vfx mesh memory'")
 
-    # Independent sweep: within +-0x50000 of VfxCreateSystem, ONLY these two 0x1100000 operands exist.
+    # Follow MeshStoreInit's own call. Its allocator stores the size and blocks + 2
+    # where the state-zero hook checks them. This is independent of the effect data store.
+    allocator = called_target(img, store_init + 63)
+    check(allocator is not None and img.img[allocator + 35:allocator + 44] ==
+          bytes.fromhex("8d 47 02 89 5e 08 89 46 0c"), f"client {steam}: mesh allocator header")
+    check(img.img[store_site + 15:store_site + 22] == bytes.fromhex("c7 45 80 00 04 00 00"),
+          f"client {steam}: block descriptor write")
+    check(match_probe(img, doc, syms, "@vfx/MeshLoad.transfer") is not None,
+          f"client {steam}: unique mesh transfer destination")
+
+    # Search all of .text. The other raw matches straddle a disp32 and the following
+    # imm16 (0x110) or imm32 (0x110). Fail on any new unaccounted-for occurrence.
+    overlaps = [bytes.fromhex(x) for x in (
+        "66 c7 85 d4 00 00 00 10 01", "48 81 ad 68 02 00 00 10 01 00 00",
+        "48 81 ad 58 02 00 00 10 01 00 00", "48 c7 81 70 07 00 00 10 01 00 00",
+        "48 c7 83 70 07 00 00 10 01 00 00")]
     needle = struct.pack("<I", 0x1100000)
-    lo = max(0, (vcs - 0x50000) - img.text_va)
-    hi = min(len(img.text), (vcs + 0x50000) - img.text_va)
     hits = []
-    pos = lo
-    while True:
-        i = img.text.find(needle, pos, hi)
-        if i < 0 or i >= hi:
-            break
-        hits.append(img.text_va + i)
+    pos = 0
+    while (i := img.text.find(needle, pos)) >= 0:
+        if not any(img.text.startswith(pattern, i - 5) for pattern in overlaps):
+            hits.append(img.text_va + i)
         pos = i + 1
-    check(hits == [gpu_site + 5, store_site + 4], f"client {steam}: exact two 0x1100000 hits, got {[hex(x) for x in hits]}")
+    check(hits == [gpu_site + 5, store_site + 4], f"client {steam}: full .text byte operands {hits}")
 
     # Check qualification entry in sigdb matches measured constants.
     qbuilds = {b["exe_sha256"]: b for b in doc["features"][FEATURE]["qualification"]["builds"]}

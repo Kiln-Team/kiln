@@ -299,6 +299,13 @@ void test_budget_duplicate_blobs_and_guid_replacement() {
 
 void test_paired_patch_and_rollback() {
     constexpr uint32_t kTarget = 17891328u;  // 0x1110000
+    for (uintptr_t site : {kGpuSite, kStoreSite, kStoreSite + 18}) {
+        FakeCode f;
+        PairHandles handles{};
+        f.poke(site, 0x90909090u);
+        check(pair_foreign(f) && apply_pair(f, kTarget, false, handles).status == PatchStatus::Differs &&
+                  f.patches == 0, "changed mesh instruction or block count prevents both writes");
+    }
     {
         FakeCode f;
         const auto orig = f.bytes;

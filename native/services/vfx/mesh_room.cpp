@@ -23,6 +23,20 @@ bool resolve_sites(Code& code, uint32_t target_bytes, std::array<PatchSite, 2>* 
         if (missing) *missing = "vfx/MeshStoreBytesSite";
         return false;
     }
+    // The live operands alone do not identify a constructor. Check the two
+    // instruction prefixes and the independent block count before either write.
+    const auto matches = [&](uintptr_t at, std::initializer_list<uint8_t> expected) {
+        uint8_t bytes[8]{};
+        return expected.size() <= sizeof bytes && code.read_bytes(at, bytes, expected.size()) &&
+               std::equal(expected.begin(), expected.end(), bytes);
+    };
+    // kiln-game-value: kept: constructor encodings checked on every client in mesh_room_sigdb_test.py
+    if (!matches(gpu_site, {0x48, 0xc7, 0x44, 0x24, 0x78}) ||
+        !matches(store_site, {0xc7, 0x44, 0x24, 0x7c}) ||
+        !matches(store_site + 15, {0xc7, 0x45, 0x80, 0x00, 0x04, 0x00, 0x00})) {
+        if (missing) *missing = "mesh constructor instructions";
+        return false;
+    }
     (*out)[0] = PatchSite::u32("mesh gpu bytes", gpu_site + kGpuBytesImmOffset, kStockMeshBytes, target_bytes);
     (*out)[1] = PatchSite::u32("mesh store bytes", store_site + kStoreBytesImmOffset, kStockMeshBytes, target_bytes);
     return true;
@@ -184,7 +198,7 @@ bool restore_pair(Code& code, uint32_t target_bytes, PairHandles& handles) {
 
 bool pair_foreign(Code& code) {
     std::array<PatchSite, 2> sites{};
-    if (!resolve_sites(code, kStockMeshBytes, &sites, nullptr)) return false;
+    if (!resolve_sites(code, kStockMeshBytes, &sites, nullptr)) return true;
     return PatchGroup::any_foreign(code, sites.data(), sites.size());
 }
 
