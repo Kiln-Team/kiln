@@ -2393,7 +2393,7 @@ void test_selection_slots_tracking() {
     tab1[0].character_guid[0] = 0xaa;
     core.update_selection_slots(1, tab1, 1, UINT16_MAX);
     assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
-    assert(gen == 2 && selected == 0 && count == 3 && out[2].slot == 10 && out[2].character_guid[0] == 0xaa);
+    assert(gen == 2 && selected == UINT16_MAX && count == 3 && out[2].slot == 10 && out[2].character_guid[0] == 0xaa);
 
     // New character GUID in same slot bumps generation cleanly.
     tab0[0].character_guid[0] = 0x33;

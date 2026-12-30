@@ -2009,7 +2009,7 @@ void Core::update_selection_slots(uint8_t tab, const KilnCharEditorSlot* slots, 
     if (tab > 1u) return;
     if (count > 16u) count = 16u;
     std::lock_guard lk(mu_);
-    const uint16_t next_selected = selected_slot == UINT16_MAX ? selected_slot_ : selected_slot;
+    const uint16_t next_selected = selected_slot;
     bool changed = !tab_seen_[tab] || selected_slot_ != next_selected || tab_counts_[tab] != count;
     if (!changed && count > 0) {
         for (uint32_t i = 0; i < count; ++i) {

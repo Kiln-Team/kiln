@@ -232,6 +232,31 @@ public sealed class CharacterSelectionLooksTests : IDisposable
         Assert.Equal(1.35f, _host.AppliedSelectionShapes[0].Height);
     }
 
+    [Theory]
+    [InlineData(2)]
+    [InlineData(ushort.MaxValue)]
+    [InlineData(3)]
+    public void World_entry_uses_the_final_selection_or_skips_the_cache(int finalSelection)
+    {
+        var oldId = Guid.NewGuid();
+        var picked = Guid.NewGuid();
+        _host.SelectionSlots.Add(new(1, 4, oldId, EncodeSetup(BaseLook)));
+        _host.SelectionSlots.Add(new(2, 4, picked, EncodeSetup(BaseLook)));
+        _host.SelectedMenuSlot = 1;
+        _host.SelectionSlotsGen = 1;
+        Tick();
+
+        // No menu service tick between the last UI update and first world tick.
+        _host.SelectedMenuSlot = (ushort)finalSelection;
+        _host.SelectionSlotsGen++;
+        _host.ClientWorldSession = 1;
+        _host.LocalPlayer = new EntityId(12);
+        _host.OwnShape = BodyShape.Uniform(1.27f);
+        Tick();
+        Assert.Null(DrawnLookCache.TryGet(oldId));
+        Assert.Equal(finalSelection == 2, DrawnLookCache.TryGet(picked) is not null);
+    }
+
     [Fact]
     public void Deleted_and_newly_created_character_in_same_slot_never_inherits_old_look()
     {

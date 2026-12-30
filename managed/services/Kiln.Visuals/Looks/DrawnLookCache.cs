@@ -230,15 +230,14 @@ internal static class DrawnLookCache
 
     private static Guid ResolveLocalCharacterGuid(ICharacterEditorHost host, EntityId player, Guid selectedMenuGuid)
     {
-        if (selectedMenuGuid != Guid.Empty) return selectedMenuGuid;
-        var syncGuid = CharacterSync.ClientCharacter;
-        if (syncGuid != Guid.Empty) return syncGuid;
+        // ClientCharacter is the last server hello, which can be from another session.
+        // The host can also identify the player directly. A joined client needs a confirmed local slot.
         if (host.IsHosting)
         {
             var id = host.IdentityOf(player).Key.Id;
             if (id != Guid.Empty) return id;
         }
-        return Guid.Empty;
+        return selectedMenuGuid;
     }
 
     /// <summary>Updates the in-memory entry for <paramref name="characterId"/> and schedules one background write only if the

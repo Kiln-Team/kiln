@@ -34,7 +34,7 @@ internal static class CharacterSelectionLooks
     private static int _lastSidecarVersion = -1;
     private static ushort _lastCreatorSlot = ushort.MaxValue;
     private static bool _lastHadEventSubs;
-    private static bool _inWorld;
+    private static uint _session;
     private static bool _leaving;
     private static Guid _lastSelectedGuid;
 
@@ -48,9 +48,22 @@ internal static class CharacterSelectionLooks
     internal static void OnServiceTick(ICharacterEditorHost host, CharacterEditorMode mode)
     {
         if (host.IsDedicatedServer) return;
-        if (host.ClientWorldSession != 0)
+        var session = host.ClientWorldSession;
+        if (session != 0)
         {
-            ClearForWorld(host);
+            if (_session != session)
+            {
+                // The player can pick a different character and enter a world between service ticks.
+                var selected = ushort.MaxValue;
+                var finalSlots = host.SelectionSlotsAvailable ? host.GetSelectionSlots(out _, out selected) : null;
+                lock (Gate)
+                {
+                    _lastSelectedGuid = _session == 0 ? SelectedGuid(finalSlots, selected) : Guid.Empty;
+                    _session = session;
+                }
+                ClearForWorld(host);
+            }
+            else if (_leaving) host.ClearSelectionFigures(out _leaving);
             DrawnLookCache.OnWorldTick(host, LastSelectedGuid);
             return;
         }
@@ -58,32 +71,19 @@ internal static class CharacterSelectionLooks
         var returnedFromWorld = false;
         lock (Gate)
         {
-            if (_inWorld)
+            if (_session != 0)
             {
-                _inWorld = false;
+                _session = 0;
                 returnedFromWorld = true;
                 _lastGen = 0;
                 _lastCatalogVersion = -1;
             }
         }
-        DrawnLookCache.OnLeftWorld();
+        if (returnedFromWorld) DrawnLookCache.OnLeftWorld();
 
         if (!host.SelectionSlotsAvailable) return;
         var slots = host.GetSelectionSlots(out var gen, out var selectedSlot);
         if (slots is null) return;
-
-        // Track the currently selected main-menu character GUID so DrawnLookCache knows which character entered a world.
-        if (selectedSlot != ushort.MaxValue)
-        {
-            foreach (var s in slots)
-            {
-                if (s.Slot == selectedSlot && s.CharacterId != Guid.Empty)
-                {
-                    lock (Gate) _lastSelectedGuid = s.CharacterId;
-                    break;
-                }
-            }
-        }
 
         var creatorSlot = ushort.MaxValue;
         if (mode == CharacterEditorMode.Creation && host.ReadState(out var st) == 0 && st.Mode == CharacterEditorNative.ModeCreator)
@@ -102,6 +102,7 @@ internal static class CharacterSelectionLooks
                 creatorSlot == _lastCreatorSlot &&
                 hasEventSubs == _lastHadEventSubs)
                 return;
+            _lastSelectedGuid = SelectedGuid(slots, selectedSlot);
             _lastGen = gen;
             _lastCatalogVersion = catalogVersion;
             _lastSidecarVersion = sidecarVersion;
@@ -112,12 +113,19 @@ internal static class CharacterSelectionLooks
         Reconcile(host, slots, creatorSlot, catalogVersion, hasEventSubs);
     }
 
+    private static Guid SelectedGuid(IReadOnlyList<SelectionSlotInfo>? slots, ushort selected)
+    {
+        if (slots is not null && selected != ushort.MaxValue)
+            foreach (var slot in slots)
+                if (slot.Slot == selected && slot.State is >= 2 and <= 4) return slot.CharacterId;
+        return Guid.Empty;
+    }
+
     private static void ClearForWorld(ICharacterEditorHost host)
     {
         bool hadAny;
         lock (Gate)
         {
-            _inWorld = true;
             hadAny = Applied.Count > 0 || _leaving;
             Applied.Clear();
             _lastGen = 0;
@@ -387,7 +395,7 @@ internal static class CharacterSelectionLooks
             _lastSidecarVersion = -1;
             _lastCreatorSlot = ushort.MaxValue;
             _lastHadEventSubs = false;
-            _inWorld = false;
+            _session = 0;
             _leaving = false;
             _lastSelectedGuid = Guid.Empty;
         }
