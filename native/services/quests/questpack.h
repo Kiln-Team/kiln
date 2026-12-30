@@ -67,6 +67,13 @@ struct GameData {
     // entries together are more than kMaxNpcs, with that total. Returns kMaxNpcs or kMaxNpcsPaged; `why` says why it is
     // kMaxNpcs (the build's refusal carries it). Not set: kMaxNpcs.
     std::function<uint32_t(uint32_t needed, std::string* why)> roster_max;
+    // ItemKnowledgeDatabase+0x40's row maximum on this side (LIMITS.md row 127 knowledge.items): asked only when the
+    // base table's rows plus eligible mod item rows exceed kItemRowCap (5,000), with the base row count and per-mod
+    // requested row counts. Returns kItemRowCap when growth could not be installed (setting `why`) or the committed
+    // capacity up to kItemRowCapExpanded (16,384) once allowGrow=1 is active. Not set: kItemRowCap.
+    std::function<uint32_t(uint32_t game_rows, const std::vector<std::pair<std::string, uint32_t>>& mod_rows,
+                           std::string* why)>
+        item_row_max;
     // 16f: the running game's type registry still has the verified body layout (bodypack.h check_body_layout). Not set:
     // an NPC with an admitted "body" refuses its mod. Asked only when such an NPC is built.
     std::function<bool(std::string* why)> body_layout;
@@ -167,12 +174,13 @@ ModInput auto_layer_input(const std::vector<ModInput>& mods);
 // or not: the row reads the player's knowledge of the item, which the game keeps only for ids with a player object, so the
 // boot build also gives an item that nothing tracks the player object the game's items have (auto_item_knowledge) from
 // kiln.content's record of the mod's items (ModInput::items).
-// The client's ItemKnowledgeDatabase keeps at most 5,000 items and never grows (client 27234833: the map made at 0xe9f362):
-// it takes the rows in the resource's order, and a row past the last free entry gets none (no crash; the item reads as not
-// inspected and, with a Recipes lock, not known). A mod's row could then push one of the game's out, so the rows stay at
-// or under this (the game has 4,607): the tracked items over it keep the mark, with one warning. Too low only means fewer
-// rows, never a wrong one.
+// The game's stock ItemKnowledgeDatabase keeps at most 5,000 items and never grows (client 27234833: the map made at
+// 0xe9f362): it takes the rows in the resource's bucket order, and a row past the last free entry gets none (no crash; the
+// item reads as not inspected and, with a Recipes lock, not known). A mod's row could then push one of the game's out, so
+// rows stay at or under kItemRowCap unless GameData::item_row_max activates growth on ItemKnowledgeDatabase+0x40 first
+// (LIMITS.md row 127, knowledge.items), lifting the cap up to kItemRowCapExpanded (16,384, matching kAutoPlayerCap).
 constexpr uint32_t kItemRowCap = 5000;  // docs/re/content.md 8.4b
+constexpr uint32_t kItemRowCapExpanded = kAutoPlayerCap;
 // The items `mod`'s documents track with a player object ("track": "pickup", scope player or both), in their order.
 std::vector<uint32_t> tracked_items(const ModInput& mod);
 // The player objects for the items in `sets` (mod id, item ids kiln.content recorded; load order) that `res` has in neither

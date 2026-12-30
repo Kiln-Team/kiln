@@ -595,6 +595,122 @@ void recorded_items_cap() {
     for (const auto& w : rows_cap.warnings) told += w.find("2 item(s) keep the backpack's") != std::string::npos && w.find("left out: a-many (2)") != std::string::npos;
     CHECK(told == 1);
 }
+
+void item_rows_expanded() {
+    // A guide available from the start publishes a journal without rebuilding GameKnowledgeResource.
+    // An item with an existing player object must still get its discovery row, exactly once.
+    {
+        Store s;
+        Guid journal{};
+        CHECK(parse_guid(kGuidJournal, &journal));
+        s.layers.push_back({50, journal, kTypeJournal, Bytes(layout().journal_size)});
+        s.items_original = items_of(kItemRowCap);
+        auto backend = s.backend();
+        int calls = 0;
+        backend.game.item_row_max = [&](uint32_t rows, const auto& mods, std::string*) {
+            ++calls;
+            CHECK(rows == kItemRowCap && mods.size() == 1 && mods[0].first == "book" && mods[0].second == 1);
+            return kItemRowCapExpanded;
+        };
+        auto mod = items_mod("book", {kVanillaPlayer, kVanillaPlayer});
+        mod.documents = {ojson::parse(R"({"guides":{"first":{"title":"Book","kind":"tutorial","unlock":"start",
+            "pages":[{"id":"intro","text":"Welcome"}]}}})")};
+        const auto pack = compile_pack({mod}, backend.game);
+        CHECK(pack.ok && pack.errors.empty() && !pack.res_journal.empty() && pack.res_knowledge.empty());
+        CHECK(calls == 1 && common_row(pack.res_items, kVanillaPlayer));
+    }
+
+    // 1. <= 5,000 total rows: item_row_max is NEVER called (zero patches, zero limits prepares, zero extra bytes).
+    {
+        Store s;
+        s.items_original = items_of(4607);
+        auto backend = s.backend();
+        int calls = 0;
+        backend.game.item_row_max = [&](uint32_t, const std::vector<std::pair<std::string, uint32_t>>&, std::string*) {
+            ++calls;
+            return kItemRowCapExpanded;
+        };
+        std::vector<uint32_t> fit_ids;
+        for (uint32_t i = 0; i < 393; ++i) fit_ids.push_back(0x00be6000u + i);
+        const auto pack = compile_pack({items_mod("m-fit", fit_ids)}, backend.game);
+        uint32_t rows = 0;
+        CHECK(pack.ok && pack.errors.empty() && pack.warnings.empty() && calls == 0);
+        CHECK(item_knowledge_count(pack.res_items.data(), pack.res_items.size(), &rows) && rows == kItemRowCap);
+    }
+
+    // 2. 4,607 game + 1,489 mod items = 6,096 total (observed 8-pack start): item_row_max activates growth -> all 6,096 rows emitted.
+    {
+        Store s;
+        s.items_original = items_of(4607);
+        auto backend = s.backend();
+        int calls = 0;
+        uint32_t seen_game = 0, seen_sum = 0;
+        backend.game.item_row_max = [&](uint32_t game_rows, const std::vector<std::pair<std::string, uint32_t>>& mods,
+                                        std::string*) {
+            ++calls;
+            seen_game = game_rows;
+            for (const auto& [m, c] : mods) {
+                (void)m;
+                seen_sum += c;
+            }
+            return 8192u;
+        };
+        std::vector<uint32_t> m1, m2;
+        for (uint32_t i = 0; i < 500; ++i) m1.push_back(0x00be7000u + i);
+        for (uint32_t i = 0; i < 989; ++i) m2.push_back(0x00be8000u + i);
+        const auto pack = compile_pack({items_mod("pack-a", m1), items_mod("pack-b", m2)}, backend.game);
+        uint32_t rows = 0;
+        CHECK(pack.ok && pack.errors.empty() && pack.warnings.empty());
+        CHECK(calls == 1 && seen_game == 4607u && seen_sum == 1489u);
+        CHECK(item_knowledge_count(pack.res_items.data(), pack.res_items.size(), &rows) && rows == 6096u);
+        CHECK(common_row(pack.res_items, m1.front()) && common_row(pack.res_items, m2.back()));
+        CHECK(pack.manifest["autoItemKnowledge"] ==
+              (ojson{{"rows", 1489}, {"mods", {{"pack-a", 500}, {"pack-b", 989}}}}));
+    }
+
+    // 3. Refusal (item_row_max keeps stock 5,000 with reason): stays safely capped at 5,000 so stock rows are never displaced.
+    {
+        Store s;
+        s.items_original = items_of(kItemRowCap - 1);
+        auto backend = s.backend();
+        backend.game.item_row_max = [&](uint32_t, const std::vector<std::pair<std::string, uint32_t>>&, std::string* why) {
+            if (why) *why = "build not qualified";
+            return kItemRowCap;
+        };
+        const auto pack = compile_pack({items_mod("pack-ref", {0x00be9000u, 0x00be9001u, 0x00be9002u})}, backend.game);
+        uint32_t rows = 0;
+        CHECK(pack.ok && pack.errors.empty());
+        CHECK(item_knowledge_count(pack.res_items.data(), pack.res_items.size(), &rows) && rows == kItemRowCap);
+        CHECK(common_row(pack.res_items, 0x00be9000u) && !item_knowledge_find(pack.res_items.data(), pack.res_items.size(), 0x00be9001u));
+        size_t warned = 0;
+        for (const auto& w : pack.warnings)
+            warned += w.find("could not grow past 5000: build not qualified") != std::string::npos &&
+                      w.find("pack-ref (2)") != std::string::npos;
+        CHECK(warned == 1);
+    }
+
+    // 4. Expanded cap still respected when total exceeds returned cap (e.g. 5,002 returned cap with 5,004 total).
+    {
+        Store s;
+        s.items_original = items_of(kItemRowCap - 1);
+        auto backend = s.backend();
+        backend.game.item_row_max = [&](uint32_t, const std::vector<std::pair<std::string, uint32_t>>&, std::string*) {
+            return kItemRowCap + 2u;
+        };
+        const auto pack =
+            compile_pack({items_mod("pack-big", {0x00bea000u, 0x00bea001u, 0x00bea002u, 0x00bea003u, 0x00bea004u})},
+                         backend.game);
+        uint32_t rows = 0;
+        CHECK(pack.ok && pack.errors.empty());
+        CHECK(item_knowledge_count(pack.res_items.data(), pack.res_items.size(), &rows) && rows == kItemRowCap + 2u);
+        CHECK(common_row(pack.res_items, 0x00bea002u) &&
+              !item_knowledge_find(pack.res_items.data(), pack.res_items.size(), 0x00bea003u));
+        size_t warned = 0;
+        for (const auto& w : pack.warnings)
+            warned += w.find("holds 5002 items at most") != std::string::npos && w.find("pack-big (2)") != std::string::npos;
+        CHECK(warned == 1);
+    }
+}
 }  // namespace
 
 int main() {
@@ -609,6 +725,7 @@ int main() {
     recorded_items_one_pass();
     recorded_items_last_layer();
     recorded_items_cap();
+    item_rows_expanded();
     std::printf("auto knowledge: %d checks, %d failed\n", checks, failures);
     return failures ? 1 : 0;
 }

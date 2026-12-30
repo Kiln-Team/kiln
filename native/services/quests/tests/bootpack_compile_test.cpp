@@ -374,6 +374,12 @@ void guides_compile_on_client_and_server_and_roll_back() {
         const auto res = bootpack::build({m1, m2}, backend);
         CHECK(!res.stopped && res.guides == 3 && res.applied.size() == 1 && res.applied[0].mod == "almanac");
         CHECK(res.errors.size() == 1 && res.errors[0].find("broken-guide") != std::string::npos);
+        // Only the two code unlocks consume player keys. Both belong to the guide's mod.
+        CHECK(res.knowledge_owners.world.empty() && res.knowledge_owners.player.size() == 2);
+        for (const char* name : {"g.field_notes.unlock", "g.field_notes.ruins.unlock"}) {
+            const auto it = res.knowledge_owners.player.find(derive_id("almanac", "know", name));
+            CHECK(it != res.knowledge_owners.player.end() && it->second == "almanac");
+        }
 
         // Verify manifest guides section
         const auto& mmods = res.manifest["mods"];

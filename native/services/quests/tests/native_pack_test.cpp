@@ -48,6 +48,7 @@ void logf(int, const char* fmt, ...) {
 }
 uint32_t roster_max(uint32_t, std::string*) { return 64; }
 void roster_built(std::vector<uint32_t>, std::vector<uint32_t>) {}
+uint32_t item_row_max(uint32_t, const std::vector<std::pair<std::string, uint32_t>>&, std::string*) { return 5000; }
 struct StopCall {
     StartStop kind;
     std::string why;

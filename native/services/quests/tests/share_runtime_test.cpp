@@ -66,6 +66,7 @@ void native_pack_ready() {}
 bool native_pack_boot() { return false; }
 std::string native_pack_manifest() { return {}; }
 bool native_pack_resolve(const std::string&, uint32_t*) { return false; }
+std::shared_ptr<const knowledge_pressure::Owners> native_pack_knowledge_owners() { return {}; }
 KilnResult flame_status(KilnFlameStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult flame_set(KilnOwner, uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult flame_result(uint64_t, KilnFlameResult*) { return KILN_ERR_UNAVAILABLE; }
@@ -88,6 +89,8 @@ bool npc_unlock_pages_server(uint64_t[2], uint32_t*, uint16_t*, uint32_t*) { ret
 void roster_main() {}
 void roster_ready() {}
 void roster_world_event(const KilnWorldEvent*) {}
+void item_knowledge_room_main() {}
+void item_knowledge_note_world_started() {}
 KilnResult roster_world(uint32_t, uint32_t*, uint32_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult roster_budget(uint32_t, uint32_t, KilnCapacityInfo*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult npc_unlock_at(uint32_t, uint32_t, uint32_t, KilnNpcUnlockReply*) { return KILN_ERR_UNAVAILABLE; }
@@ -1187,6 +1190,16 @@ void post_idle_active_transitions() {
     L.block_bits = offsetof(RichMap, bits);
     L.block_keys = offsetof(RichMap, keys);
     L.block_values = offsetof(RichMap, values);
+    {
+        const auto base = reinterpret_cast<uintptr_t>(&rr.world_map);
+        const std::unordered_map<uint32_t, std::string> owners{{0x101u, "example"}};
+        w_vals[0] = 0;  // still occupies a key
+        const auto known = pressure_owners(base, 1, owners);
+        CHECK(known.mod_total == 1 && known.other_total == 0);
+        const auto inconsistent = pressure_owners(base, 2, owners);
+        CHECK(inconsistent.mod_total == 0 && inconsistent.other_total == 2);
+        w_vals[0] = 1;
+    }
     L.block_changes = offsetof(RichBlock, changes);
     L.block_version = offsetof(RichBlock, version);
     L.block_valid = offsetof(RichBlock, valid);

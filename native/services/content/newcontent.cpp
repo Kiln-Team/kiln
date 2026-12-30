@@ -1325,6 +1325,8 @@ struct WorldState {
     std::map<GameTextKey, GameTextApplied> game_text_applied;
     std::set<std::string> game_text_refused;  // item IDs refused only for this client and plan
     uint64_t done = 0;  // the definition version fully handled in this world
+    bool recipe_count_pending = true;
+    RecipeMapStatus recipe_maps = RecipeMapStatus::Pending;  // this world's UI pair
     uintptr_t ireg = 0, rreg = 0;
     std::unordered_map<uint32_t, DefPtr> stand_ins;  // the stand-in actually in this registry, even if its owner goes away
     std::unordered_map<std::string, std::pair<uint64_t, std::string>> item_errors;  // GUID -> version and reason in this world
@@ -2817,6 +2819,29 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         }
     }
     const uint64_t version = g_version.load();
+    // Reconcile a served registry (including EML) even when no Kiln definitions are pending.
+    // One check per loaded world and after each registration batch, outside the store lock.
+    // Registry membership is an upper bound on unlocks. A failed check cannot prove that a
+    // recipe won't fit, so never turn a refused expansion into a required boot mod's failure.
+    auto ensure_maps = [&](uint32_t count, uint32_t mods) {
+        if (count <= recipe_room::kStockUiRecipeMapMax) return true;
+        if (ws.recipe_maps == RecipeMapStatus::Pending)
+            ws.recipe_maps = g_recipe_room_ops->enable_recipe_maps(world, count, mods, pre);
+        return ws.recipe_maps != RecipeMapStatus::Pending;
+    };
+    auto reconcile = [&] {
+        if (!pre || kind != KILN_WORLD_CLIENT || !ws.recipe_count_pending || !E.recipes ||
+            !g_recipe_room_ops || !g_recipe_room_ops->enable_recipe_maps) return;
+        const auto reg = g_api->singleton(world, KilnStr{"g38_items::RecipeRegistry", 25});
+        if (!reg || !recipes_loaded(reg)) return;
+        const auto count = map_count(reg + E.recipes_map);
+        const auto mods = static_cast<uint32_t>(ws.recipes.size());
+        if (!ensure_maps(count, mods)) return;
+        if (ws.recipe_maps != RecipeMapStatus::Stock && g_recipe_room_ops->note_recipe_count)
+            g_recipe_room_ops->note_recipe_count(count, mods, ws.recipe_maps == RecipeMapStatus::Ready);
+        ws.recipe_count_pending = false;
+    };
+    reconcile();
     if (ws.done == version) return true;
     if (!layouts()) {
         static bool said = false;
@@ -3124,6 +3149,18 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                     }
                     batch = pending.size();
                 }
+                if (ar.admit && want && kind == KILN_WORLD_CLIENT && ws.recipe_maps == RecipeMapStatus::Pending &&
+                    g_recipe_room_ops && g_recipe_room_ops->enable_recipe_maps) {
+                    // The registry counts distinct IDs, including EML and previously unlisted recipes.
+                    // Like the two UI maps it retains those IDs. Replacing a pointer adds no key.
+                    const uint32_t count = need_id_put ? admit.recipes_map_count : map_count(ws.rreg + E.recipes_map);
+                    const uint32_t need = count + (admit.recipe_id_exists_ours ? 0u : 1u);
+                    const auto mods = static_cast<uint32_t>(ws.recipes.size()) + (had == ws.recipes.end());
+                    if (!ensure_maps(need, mods)) {
+                        settled = false;
+                        continue;
+                    }
+                }
                 if (!ar.admit) {
                     if (g_recipe_room_ops && g_recipe_room_ops->note_runtime_overflow &&
                         (admit.workshop_list_count >= admit.workshop_list_max ||
@@ -3208,6 +3245,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
                 std::lock_guard store_lock(store_mutex());
                 std::lock_guard lock(g_ui_mu);
                 ws.recipes[d.id] = info;
+                ws.recipe_count_pending = true;
                 d.published_recipe = info;
                 ++g_export_changes;
                 d.error.clear();
@@ -3282,6 +3320,7 @@ bool sync_world_pass(uint32_t kind, uintptr_t world, bool* did_work, bool try_on
         // the crafting UI rebuilds its recipe lists only when the player's knowledge changes: make it rebuild now
         if (const uintptr_t ui = g_api->singleton(world, KilnStr{"G38UiPlayData", 13})) set_u32(ui + N.ui_version, 0xFFFFFFFFu);
     }
+    reconcile();
     if (added_items || added_recipes || listed || unlisted)
         LOGI("new content: %s world: %u item(s), %u recipe(s) added, %u recipe(s) listed at their station, %u taken off "
              "(definition version %llu)",

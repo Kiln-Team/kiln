@@ -116,16 +116,17 @@ struct MockPatchTarget final : kiln::limits_util::PatchTarget {
 
 void test_catalogue_validation() {
     using namespace kiln::limits;
-    check(kLimitCount >= 248, "catalogue has at least 248 descriptors");
+    check(kLimitCount >= kRegisterRowCount, "catalogue covers the register");
     check(kCatalogueCheck.ok, "compiled limits.def passes consteval validation");
 
-    // Verify all 52 spelled keys from DESIGN.md and PLAN-1..4.md resolve cleanly.
+    // Verify the spelled keys from DESIGN.md and PLAN-1..4.md resolve cleanly.
     const char* const spelled[] = {
         "animation.bodies", "animation.graph.bytes", "animation.pose.bytes", "body.gradients",
         "building.materials.0", "building.materials.walls", "building.preview", "building.selector.0",
         "content.items", "content.recipes", "creator.options", "impact.heap.bytes", "knowledge.items",
         "knowledge.triggers", "knowledge.world", "map.display.markers", "map.menu.altars", "map.tombstones",
-        "recipes.unlocked.0.42", "recipes.workshop.42", "recipes.workshops", "render.clusters", "render.decals",
+        "recipes.ui.seen", "recipes.ui.state", "recipes.unlocked.0.42", "recipes.workshop.42", "recipes.workshops",
+        "render.clusters", "render.decals",
         "render.feedback", "render.fog.tiles", "render.material.pbr", "render.material.grid", "render.models",
         "render.stream.hashes", "render.stream.shapes", "render.texture.records", "render.view.queues",
         "save.knowledge", "ui.altar.borders", "ui.altar.rows", "ui.crafting.tabs", "ui.dialog.texts",
@@ -154,14 +155,15 @@ void test_catalogue_validation() {
     check(lookup_descriptor("recipes.workshop.*") == kLimitCount, "literal wildcard rejected at runtime");
     check(lookup_descriptor("unknown.key") == kLimitCount, "unknown key rejected");
 
-    // Verify ONLY the finished extenders of batches 1 and 2 are marked active writers (no callable future placeholders).
+    // Verify ONLY the finished extenders of batches 1, 2 and 4 are marked active writers (no callable future placeholders).
     std::set<std::string> active;
     for (size_t i = 0; i < kLimitCount; ++i)
         if ((kLimitDescriptors[i].flags & DescActiveWriter) != 0) active.emplace(kLimitDescriptors[i].key);
     check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options",
                                           "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds",
-                                          "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops"},
-          "only the finished writers of batches 1 and 2 have DescActiveWriter");
+                                          "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops",
+                                          "recipes.ui.state", "recipes.ui.seen", "knowledge.items"},
+          "only the finished writers of batches 1, 2 and 4 have DescActiveWriter");
 
     // Negative compile/runtime catalogue validation tests.
     LimitDescriptor base_d = kLimitDescriptors[0];
@@ -196,6 +198,10 @@ void test_catalogue_validation() {
         placeholder.flags |= DescActiveWriter;
         check(validate_catalogue(&placeholder, 1, false).error == CatalogueError::InactivePlaceholder,
               "rejects active future placeholder");
+        placeholder = kLimitDescriptors[lookup_descriptor("knowledge.world")];
+        placeholder.flags |= DescActiveWriter;
+        check(validate_catalogue(&placeholder, 1, false).error == CatalogueError::InactivePlaceholder,
+              "local cache writers cannot activate world knowledge");
     }
     {
         LimitDescriptor cyc[2] = {base_d, base_d};

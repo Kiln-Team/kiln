@@ -7,9 +7,13 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <memory>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "kiln_api.h"
+#include "knowledge_pressure.h"
 #include "kiln_knowledge.h"
 
 namespace kiln::knowledge {
@@ -101,6 +105,7 @@ void native_pack_ready();     // on_ready: the resource service may be up alread
 bool native_pack_boot();      // on_ready, first: a boot profile (chapter 08) registers the prepare with kiln.boot
 std::string native_pack_manifest();
 bool native_pack_resolve(const std::string& lower_name, uint32_t* id);  // "<mod>:<name>" (lower case)
+std::shared_ptr<const knowledge_pressure::Owners> native_pack_knowledge_owners();
 
 // The Mother Flame's level (flame.cpp): the service functions and the program's registration (on_ready).
 KilnResult KILN_CALL flame_status(KilnFlameStatus* out);
@@ -132,6 +137,11 @@ void summon_room_wanted();  // the boot build added roster NPCs: the hook goes i
 // and the document browser's hold 64 and have no allocator; the same way, for them.
 void directory_room_main();    // kiln_plugin_main: whether this client's build has the function and the layout
 void directory_room_wanted();  // the boot build added roster NPCs: the hook goes in now (a client only)
+// ItemKnowledgeDatabase+0x40 (item_knowledge_room.cpp; LIMITS.md row 127 knowledge.items): grows past 5,000 rows only when
+// mods need it, coordinated with kiln.internal.limits before auto_item_rows lifts kItemRowCap.
+void item_knowledge_room_main();          // kiln_plugin_main: whether this build has qualified quests.item_knowledge
+void item_knowledge_note_world_started(); // on_world KILN_WORLD_STARTED: marks ItemKnowledgeDatabase constructed (late guard)
+uint32_t item_row_max(uint32_t game_rows, const std::vector<std::pair<std::string, uint32_t>>& mod_rows, std::string* why);
 void roster_world_event(const KilnWorldEvent* e);
 // The start stops here, before any world loads (start_stop.cpp; the texts in start_stop.h), for `kind`:
 //  - StartStop::Roster: the boot build could not hold the mods' roster (more than 128 entries, or more than 64 where

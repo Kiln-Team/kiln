@@ -322,6 +322,8 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                         fingerprint(pack.res_knowledge.data(), pack.res_knowledge.size())};
                 }
                 out.applied.push_back(std::move(applied));
+                for (const KnowledgeDef& d : pack.knowledge)
+                    out.knowledge_owners.add(d.id, d.name, d.world, d.player);
                 if (mod.authored_body) admitted_inputs[mod.id] = *input;
                 if (mod.auto_layer) {
                     out.manifest["autoKnowledge"] = pack.manifest.value("autoKnowledge", ojson::object());

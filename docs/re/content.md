@@ -620,6 +620,9 @@ client exe, kfc over the game's archive, the reflection by name (`tools/kfc/test
   lock zero; 770 are `0x18` with `recipeLock.unlockTrigger` Pickup (the recipes listed once the item is found); the rest lock
   texts too. Every row's item is also a world object (Flags, `expectedFlags` 1) and a player object (Flags,
   `isAdditionalPlayerKnowledgePerFlag` 1) in `GameKnowledgeResource` (quests.md 2.4).
+- **Kiln growth** (static review). The stock limits below describe the unmodified client. On a qualified build,
+  above 5,000 served or planned rows Kiln should enable growth in the constructor before world setup. Its added
+  rows lock Inspected alone. A previously dropped game or other loader's row should follow its own locks again.
 - **The database** (`ItemKnowledgeDatabase`, 0xa0 B): made once by the client world setup `0x3aac10` (`0xe9f280` at
   `0x3aaf08`, a singleton at `0x3ac836`, freed by `0x3aeca0`): +0x20 the resource, +0x38 the knowledge version it last saw (u16),
   +0x40 a `HashMap<ItemId, u8>` (an `ItemKnowledgeFlag` mask per item), +0x98 the ItemRegistry. The map is made at `0xe9f362`
