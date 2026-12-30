@@ -2261,7 +2261,14 @@ void run_ready_callbacks() {
         std::swap(finish, g_vfx_after_ready);
     }
     for (const ReadyCallback& c : run) c.fn(c.user);
-    if (finish.fn) finish.fn(finish.user);
+    if (finish.fn) {
+        finish.fn(finish.user);
+        // Only a live limit needs the original references for later rebuilds.
+        // A fitting pack must not retain a second copy of the game census.
+        StoreLock lock;
+        if (!sound_listing().active) g_sound_census = {};
+        if (!curve_listing().active) g_curve_census = {};
+    }
 }
 }  // namespace
 

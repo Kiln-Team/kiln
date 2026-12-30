@@ -1007,7 +1007,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
             {
                 std::lock_guard lock(g_mu);
                 g_committed_mod_sounds = req.mod_added_sounds;
-                g_staged_sound_contribs = req.sound_contributors;
             }
             if (lim) {
                 observe_limit(lim, owner, kSoundsKey, gen, kStockSounds, kStockSounds, req.game_sounds,
@@ -1135,8 +1134,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                 g_committed_mod_curves = req.mod_added_curves;
                 g_committed_mod_curve_bytes = req.mod_added_curve_bytes;
                 g_committed_max_curve_slack = req.max_curve_slack;
-                g_staged_curve_contribs = req.curve_contributors;
-                g_staged_curve_byte_contribs = req.curve_byte_contributors;
             }
             if (lim) {
                 observe_limit(lim, owner, kCurvesKey, gen, kStockCurves, kStockCurves, req.game_curves,

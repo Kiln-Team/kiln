@@ -189,17 +189,29 @@ void curve_listing_test() {
     auto final = [](void* data) {
         auto& stage = *static_cast<unsigned*>(data);
         check(stage == 1, "effect sizing follows later resource-ready registrations");
+        bool measured = false;
+        store_vfx_curve_layers([](const KilnAssetsCurveLayer* l, void* user) {
+            *static_cast<bool*>(user) = l->game_known && l->game_bytes == 256 && l->curve_bytes == 512;
+        }, &measured);
+        check(measured, "the final callback can measure the bound mod against the game");
         ++stage;
     };
     check(store_vfx_after_ready(final, &order) == KILN_OK, "register final effect sizing");
     check(op_when_resources_ready([](void* data) { ++*static_cast<unsigned*>(data); }, &order) == KILN_OK,
           "register a later resource-ready callback");
+    check(put(100, curve(2), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "curve staged (512 B)");
     g_game[curve(1)] = {4001, cpayload(64)};  // 256 B stock curve
     g_S = 1;
     on_resource_system_ready(1);
     check(order == 2 && store_vfx_after_ready(final, &order) == KILN_ERR_UNAVAILABLE && order == 2,
           "the constructor window cannot be replayed");
-    check(put(100, curve(2), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "curve staged (512 B)");
+    g_fake_type_list_readable = false;
+    unsigned unmeasured = 0;
+    store_vfx_curve_layers([](const KilnAssetsCurveLayer* l, void* user) {
+        if (!l->game_known) ++*static_cast<unsigned*>(user);
+    }, &unmeasured);
+    check(unmeasured == 1, "a fitting mod releases the temporary census after sizing");
+    g_fake_type_list_readable = true;
     check(put(101, curve(2), cpayload(256), KILN_ASSET_PUT_NEW) == KILN_OK, "curve winner staged (1024 B)");
     check(put(102, curve(3), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "second curve staged (512 B)");
     auto count = [&](uint32_t max_curves, uint64_t cap_bytes, uint32_t generation) {
