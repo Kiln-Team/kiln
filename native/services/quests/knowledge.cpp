@@ -44,8 +44,10 @@
 #include <vector>
 
 #include "knowledge_internal.h"
+#include "knowledge_triggers_watch.h"
 #include "questbuild.h"
 #include "share_core.h"
+#include "../../core/src/limits_internal.h"
 #include "../../core/src/owners_internal.h"
 #include "../../core/src/tick_post_internal.h"
 #include "../players/kiln_players_gate_internal.h"  // the Gate's playerState is told a player's grants and revokes (G8)
@@ -147,6 +149,8 @@ struct Layout {
 std::atomic<bool> g_know_ok{false}, g_changes_ok{false}, g_journal_ok{false}, g_npc_ok{false}, g_dialogue_ok{false},
     g_input_ok{false}, g_program_ok{false}, g_world_ok{false}, g_xp_ok{false}, g_objects_ok{false};
 std::atomic<bool> g_changes_loaded{false};  // quests.changes resolved and its detour went in (a later false = a fault)
+std::atomic<bool> g_watch_triggers_ok{false};
+watch::TriggersWatch g_watch_triggers;
 const char* g_objects_off = "feature quests.objects is off on this build: no object lists";  // why, set in main
 std::mutex g_mu;          // reason, results, pending, events, held
 std::string g_reason;
@@ -171,6 +175,9 @@ uint64_t g_index(const void* map, uint32_t id) {
 }
 bool g_push(void* queue, const void* op16) {
     const auto r = gf::players::knowledgeQueuePush::call(g_owner, queue, const_cast<void*>(op16));
+    if (queue && r.ok() && !r.value && g_watch_triggers_ok.load(std::memory_order_relaxed)) {
+        g_watch_triggers.record_dropped();
+    }
     return r.ok() && r.value;
 }
 uint32_t g_context(uint32_t entity) {
@@ -1176,6 +1183,9 @@ void on_apply_queue_before(gf::quests::knowledgeApplyQueue::BeforeEvent& ev) {
         uint32_t m = g_queue_max.load();
         while (n > m && !g_queue_max.compare_exchange_weak(m, n)) {
         }
+        if (g_watch_triggers_ok.load(std::memory_order_relaxed)) {
+            g_watch_triggers.record_sample(n);
+        }
     }
     const bool ours = g_changes_ok.load(std::memory_order_relaxed) &&
                       reinterpret_cast<uintptr_t>(ev.registry) == g_reg_any.load();
@@ -1727,7 +1737,54 @@ void setup_world() {
     if (!g_w.npcreg) KW("singleton NpcRegistry not found: no NPC roster");
 }
 
+const KilnLimitsInternalApi* watch_limits_api() noexcept {
+    if (!g_api || !g_api->service || !g_owner) return nullptr;
+    const auto* lim = static_cast<const KilnLimitsInternalApi*>(
+        g_api->service(kstr(KILN_LIMITS_INTERNAL_SERVICE), KILN_LIMITS_INTERNAL_VERSION));
+    return (lim && lim->header.size >= sizeof(KilnLimitsInternalApi)) ? lim : nullptr;
+}
+
+void watch_triggers_end() noexcept {
+    const uint32_t prev = g_watch_triggers.on_world_stop();
+    if (prev == 0) return;
+    if (const KilnLimitsInternalApi* lim = watch_limits_api(); lim && lim->end) {
+        const KilnLimitScope sc = watch::TriggersWatch::world_scope(prev);
+        (void)lim->end(g_owner, kstr("knowledge.triggers"), &sc);
+    }
+}
+
+void watch_triggers_pre() noexcept {
+    if (!g_watch_triggers_ok.load(std::memory_order_acquire) || L.queue_cap <= 0) return;
+    KilnSessionInfo sess{};
+    sess.size = sizeof sess;
+    const uint32_t gen = (g_api && g_api->session && g_api->session(&sess) == KILN_OK && sess.worlds[KILN_WORLD_SERVER])
+                             ? sess.sessions[KILN_WORLD_SERVER]
+                             : 0u;
+    const watch::TriggersAction act =
+        g_watch_triggers.poll(gen, static_cast<uint32_t>(L.queue_cap), GetTickCount64());
+    const KilnLimitsInternalApi* lim = watch_limits_api();
+    if (act.need_end_prev && lim && lim->end) {
+        const KilnLimitScope prev = watch::TriggersWatch::world_scope(act.prev_generation);
+        (void)lim->end(g_owner, kstr("knowledge.triggers"), &prev);
+    }
+    if (act.warn_high) {
+        KW("knowledge triggers: burst reached %u of %u queued triggers (85%%); if the queue fills, quest or unlock "
+           "updates in a heavy burst may be skipped",
+           act.peak, act.capacity);
+    }
+    if (act.warn_full) {
+        KW("knowledge triggers: queue %s (%u of %u); some quest progress, discoveries, or unlocks in this burst may be "
+           "missed",
+           act.dropped ? "dropped triggers" : "filled", act.peak, act.capacity);
+    }
+    if (act.should_observe && lim && lim->observe) {
+        const KilnLimitObserve obs = watch::TriggersWatch::build_observe(g_owner, act);
+        (void)lim->observe(&obs, nullptr);
+    }
+}
+
 void world_reset() {
+    watch_triggers_end();
     g_world_ok = false;
     g_applying = false;
     g_reg_any = 0;
@@ -1948,6 +2005,7 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step = tick->step;
     if (!g_know_ok) return;
     setup_world();
+    watch_triggers_pre();
     if (g_world_ok && tick->step % 300 == 0) read_settings_file(false);  // only re-reads when the file changed
 }
 
@@ -3073,6 +3131,10 @@ void install_hooks() {
         }
         g_changes_loaded = g_changes_ok.load();
     }
+    g_watch_triggers_ok.store(g_changes_ok.load() && g_api && g_api->feature &&
+                                  g_api->feature(kstr("qualified/quests.watch_triggers")) && L.queue_count >= 0 &&
+                                  L.queue_cap > 0,
+                              std::memory_order_release);
     if (g_input_ok) {
         auto sub = gf::quests::knowledgeInputPush::tap_inputPush::observe(g_owner, &on_input_push, 0, 0,
                                                                           "quests/KnowledgeInputPush");

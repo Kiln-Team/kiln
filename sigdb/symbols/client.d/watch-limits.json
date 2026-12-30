@@ -1,0 +1,222 @@
+{
+  "format": 1,
+  "side": "client",
+  "extends": "server.d/watch-limits.json",
+  "comment": "Client overlay for read-only watch counters (LIMITS.md rows 125 and 75; since 0.2.0-dev.33.46). Adds AnimationGraph_Client (25 MiB) and adjacent AnimationGraph_Prediction (16 MiB, stride pred_off - client_off = 0x110 on all 7 pinned clients).",
+  "symbols": {
+    "@build/AnimGraphClient.pair": {
+      "comment": "Client initialization creates AnimationGraph_Client (name len 0x15, 25 MiB = 0x1900000) immediately followed by AnimationGraph_Prediction (name len 0x19, 16 MiB = 0x1000000) at pred_off - client_off = 0x110.",
+      "find": [
+        {
+          "pattern": "48 8B 17 48 8D 05 ?? ?? ?? ?? 48 89 45 C7 48 8D 8F {build/anim_graph.client_off:d32} 48 8D 45 C7 48 C7 45 CF 15 00 00 00 44 0F B6 CB 48 89 44 24 20 41 B8 {build/anim_graph.client_size:d32} E8 ?? ?? ?? ?? 48 8B 17 48 8D 05 ?? ?? ?? ?? 48 89 45 C7 48 8D 8F {build/anim_graph.pred_off:d32} 48 8D 45 C7 48 C7 45 CF 19 00 00 00 44 0F B6 CB 48 89 44 24 20 41 B8 {build/anim_graph.pred_size:d32} E8"
+        }
+      ]
+    }
+  },
+  "constants": {
+    "build/anim_graph.client_off": {
+      "min_votes": 1,
+      "comment": "Offset of embedded AnimationGraph_Client TlsfAllocator inside the client session object"
+    },
+    "build/anim_graph.client_size": {
+      "min_votes": 1,
+      "comment": "Stock AnimationGraph_Client TLSF capacity in bytes (25 MiB = 0x1900000)"
+    },
+    "build/anim_graph.pred_off": {
+      "min_votes": 1,
+      "comment": "Offset of embedded AnimationGraph_Prediction TlsfAllocator inside the client session object (client_off + 0x110)"
+    },
+    "build/anim_graph.pred_size": {
+      "min_votes": 1,
+      "comment": "Stock AnimationGraph_Prediction TLSF capacity in bytes (16 MiB = 0x1000000)"
+    }
+  },
+  "features": {
+    "quests.watch_triggers": {
+      "comment": "Read-only watch on KnowledgeTriggerQueue peak burst and drops (LIMITS.md row 125, knowledge.triggers).",
+      "symbols": [
+        "quests/KnowledgeApplyQueue"
+      ],
+      "constants": [
+        "quests/queue.count",
+        "quests/queue.capacity"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "quests/queue.count": 8,
+              "quests/queue.capacity": 2048
+            }
+          }
+        ]
+      }
+    },
+    "build.watch_anim_graph": {
+      "comment": "Read-only watch on AnimationGraph TLSF heaps (LIMITS.md row 75, animation.graph.bytes).",
+      "symbols": [
+        "@build/AnimSystem.alloc",
+        "@build/AnimGraphServer.size",
+        "@build/AnimGraphClient.pair"
+      ],
+      "constants": [
+        "build/anim_sys.alloc",
+        "build/anim_graph.server_size",
+        "build/anim_graph.client_off",
+        "build/anim_graph.client_size",
+        "build/anim_graph.pred_off",
+        "build/anim_graph.pred_size",
+        "build/tlsf.heap",
+        "build/tlsf.stats_live_count",
+        "build/tlsf.stats_used",
+        "build/heap.name_ptr",
+        "build/heap.name_len",
+        "build/heap.pool_count",
+        "build/heap.committed",
+        "build/heap.capacity"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4616008,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4616280,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4616008,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4616280,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447,
+            "constants": {
+              "build/anim_sys.alloc": 0,
+              "build/anim_graph.server_size": 46137344,
+              "build/anim_graph.client_off": 4629848,
+              "build/anim_graph.client_size": 26214400,
+              "build/anim_graph.pred_off": 4630120,
+              "build/anim_graph.pred_size": 16777216
+            }
+          }
+        ]
+      }
+    }
+  }
+}

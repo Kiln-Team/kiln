@@ -231,6 +231,9 @@ void transient_before_save();       // the game builds its save-region list: com
 // Commits one 8x8x8 block (cells x fastest) through the engine's store commit; false when the writer faulted.
 bool vox_commit_block(const VoxelWorld& v, const int32_t borg[3], KilnVoxel* cells);
 
+// ---- read-only watch limits (watch_limits.cpp: row 75 animation.graph.bytes) ----
+void watch_limits_install() noexcept;
+void watch_limits_server_pre() noexcept;
 // ---- self-test (selftest.cpp; labs: <kiln>/data/kiln.build/selftest) ----
 void selftest_init();
 void selftest_pre(uint64_t step);
