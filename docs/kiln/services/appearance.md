@@ -125,6 +125,27 @@ change being decided (no second event; `Set` returns true unless the change is c
 player's bytes on the server tick to see joins and barber changes; a write of Kiln's own is not taken for the barber's.
 Both events run on the server tick thread. An `Appearance.Of` call or edit can process a pending join, carried layer import or barber change before the regular player check. A slot edit then builds on the accepted look.
 
+Since 0.2.0-dev.33.45, `CharacterLookDisplayingEvent` runs on the **client** tick thread
+before Kiln draws a character outside a world (currently `CharacterDisplayPlace.CharacterList` in the main menu). Kiln starts
+from the save slot's look overlaid with the character's carried layer (`kiln/data/characters/<id>.json`) or Kiln's last-drawn
+client cache (`kiln/data/looks/drawn.json`, keyed by character id without player names, covering server characters and
+unsaved sessions). Handlers may replace `e.Look` for display only — nothing is saved or sent. Raised when the list fills or
+a character's known look changes, never on every frame. Not yet seen in a live client.
+
+`e.TryGetCarried<T>` reads a copy of **your mod's** `CharacterData.Carried` value from the local character file
+as it was when the event was raised. The key rules and JSON format are the same as in a world. A missing file or key
+or a value that cannot be read as `T` gives `false`. For example, if your mod stores `"off"` when a player disables
+its body, face and figure changes, respect that choice and give characters new to the mod its usual preview.
+
+```csharp
+[Subscribe]
+void OnDisplaying(CharacterLookDisplayingEvent e)
+{
+    if (e.TryGetCarried<string>("body-choice", out var choice) && choice == "off") return;
+    e.Look = e.Look with { Shape = BodyShape.Uniform(1.1f) };
+}
+```
+
 ## Body shape
 
 Since 0.2.0-dev.33.18 (phase 1B) a character has a size. Like a mod hairstyle, it lives in Kiln's look
@@ -178,9 +199,11 @@ What stays vanilla, by design:
   `client_entity_attachment` takes the parent's `RenderTransform` directly and is not multiplied in-place (when the parent
   is missing the game leaves `RenderTransform` untouched, and when present a scaled mount's transform already carries its
   scale).
-- The figure at the barber, in the character creator and on the inventory, character and tinting pages has the shape since 0.2.0-dev.33.42
-  ([the preview](character-editor.md#body-shape-in-the-preview-since-020-dev3342)); other previews draw at the game's size. The equipment screen's paper doll and `Ui.CreateCharacterPreview` do show body tints
-  and mod styles ([Not yet](#not-yet)); the creator's and the character select screen's previews show the saved look.
+- The figure at the barber, in the character creator, on the inventory, character and tinting pages, in the main menu's
+  character list, and in `Ui.CreateCharacterPreview` shows the character's shape, body parts, tints and hair/beard gradients
+  (tinting, character list, `Ui.CreateCharacterPreview`, and preview hair gradients since 0.2.0-dev.33.45;
+  [the preview](character-editor.md#body-shape-in-the-preview-since-020-dev3342)); the journal's NPC directory and
+  `Ui.CreateEntityPreview` draw at the game's size. Not yet seen in a real client.
 - Animation: the same clips play on the scaled body; feet may slide a little at large factors.
 
 `CharacterBody.DrawnCapability` (`visuals.body_scale`), `CharacterBody.LabelsCapability` (`visuals.body_labels`),
@@ -563,13 +586,12 @@ save editor that shows a character's look puts the layer's set fields over the b
 
 ## Not yet
 
-- Previews: the equipment screen's paper doll and `Ui.CreateCharacterPreview` show the local player's skin, eyebrow and
-  eye tints (body slot colours, when `visuals.colors_preview` and `visuals.body_colors` are both on), each preview with
-  its own copy; a mod hairstyle or beard should show there too, as the preview takes the same resolved slots the world
-  draws. The paper doll shows the body shape since 0.2.0-dev.33.42
-  ([the preview](character-editor.md#body-shape-in-the-preview-since-020-dev3342)). They do not show a free hair colour's
-  gradient (the preview binds its gradient in `preview/Update`, not hooked). Not seen in a real client. The character creator's and barber's 3D preview draws a draft's mod hairstyles,
-  beards and body tints through [CharacterEditor](character-editor.md).
+- Previews: the equipment screen's paper doll, item tinting, the main menu's character list, and `Ui.CreateCharacterPreview`
+  show the character's shape, custom body parts, placed parts, hidden regions, skin/eyebrow/eye tints, strand-solved hair,
+  and hair/beard colour gradients (nearest game gradient via `preview/Update`, since 0.2.0-dev.33.45; tinting, character list,
+  and `Ui.CreateCharacterPreview` since 0.2.0-dev.33.45). Not seen in a real client. The character creator's and barber's 3D
+  preview draws a draft's mod hairstyles, beards, parts, shapes, body tints and hair/beard gradients through
+  [CharacterEditor](character-editor.md).
 - A preset's tile in the game's own list shows its `Preview` or its base's picture; tiles drawn from a look, body shape in presets and body shape sliders in the creator are later phases;
   creator and barber tabs are mods' own ([CharacterEditor](character-editor.md), `EditorTab`).
 - A free hair colour (a tint, or a mod's hair colour) is drawn with a game hair colour's gradient (its `Base`, else the
@@ -584,8 +606,9 @@ save editor that shows a character's look puts the layer's set fields over the b
   ([CharacterEditor](character-editor.md#body-parts-in-the-preview-since-020-dev3342)); the launcher's race pick clears them (its
   `editor-assets/modded/looks.json` names them; it doesn't apply them). Eyebrows are no preset part (`parts.eyeBrow` is
   refused): a preset gives its eyebrow colour only.
-- Parts in mods' places and hidden regions are drawn in the world and, since 0.2.0-dev.33.42, on the figure at the barber, in the creator
-  and on the player's own pages. `Ui.CreateCharacterPreview` and the journal show the character without them.
+- Parts in mods' places and hidden regions are drawn in the world, at the barber, in the creator, on the player's own pages,
+  in the main menu's character list, and in `Ui.CreateCharacterPreview` (tinting, character list and
+  `Ui.CreateCharacterPreview` since 0.2.0-dev.33.45). The journal's NPC directory and `Ui.CreateEntityPreview` are left alone.
 - The barber is watched on the server tick, not stopped before it applies: a canceled change may show for a moment.
 - A barber pick put back after two failed writes. If a hosted barber draft is decided while a mod's look write is still
   on its way, a refused hairstyle or beard is put back to the style that write sets (what `Appearance.Of` reads then).

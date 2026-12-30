@@ -28,7 +28,7 @@
   },
   "features": {
     "visuals.strands_figure": {
-      "comment": "Strand-solved companion models on the character preview figures (inventory, tinting, barber, character creator). Stays off on client 26430625 because its barber and creator producers differ (missing ui/BarberAppearancePrefixRet and ui/CharSelAppearancePrefixRet). Static disassembly on clients 27054636..27410447 confirms @preview/Update.finished (locals +0xe8, count +0xf0, pose +0xf8), body/instance.pose (+0x130), body/instance.views (+0x114), body/render.instances (+0xa0), and all preview subject/options/slots/pose/model-loading dependencies.",
+      "comment": "Strand-solved companion models on the character preview figures (inventory, tinting, barber, character creator). Client 26430625 remains outside the qualification list. Each producer anchor is optional. Static disassembly on clients 27054636..27410447 confirms @preview/Update.finished (locals +0xe8, count +0xf0, pose +0xf8), body/instance.pose (+0x130), body/instance.views (+0x114), body/render.instances (+0xa0), and all preview subject/options/slots/pose/model-loading dependencies.",
       "symbols": [
         "preview/Update",
         "@preview/Update.pin",
@@ -40,9 +40,6 @@
         "preview/AppearancePrefix",
         "@preview/AppearancePrefix.pin",
         "@preview/Description.inputs",
-        "preview/LocalAppearancePrefixRet",
-        "ui/BarberAppearancePrefixRet",
-        "ui/CharSelAppearancePrefixRet",
         "body/InstanceBindPose",
         "@body/InstanceBindPose.pose",
         "body/InstanceSetVisibility",
@@ -96,8 +93,6 @@
         "preview/prefix.flag_disp",
         "preview/play.prefix_bytes",
         "preview/selection.count",
-        "ui/selection_preview.slot",
-        "ui/selection_preview.records",
         "body/slot.hair",
         "body/slot.beard",
         "body/instance.pose",

@@ -35,6 +35,8 @@
     <InternalsVisibleTo Include="Kiln.Map.Tests" />
     <!-- the player's "Controller rumble" (LookSettings.Rumble, PlayerLook.RumbleChanged) drives Kiln.Audio's GameRumble -->
     <InternalsVisibleTo Include="Kiln.Audio" />
+    <!-- Kiln.Visuals watches whether a local UiCharacterPreview is open so preview shapes/parts arm when HUD is closed -->
+    <InternalsVisibleTo Include="Kiln.Visuals" />
   </ItemGroup>
   <ItemGroup>
     <!-- the vendor upscaler files the Graphics page looks for in kiln/vendor/ (names, sizes, versions): the launcher's

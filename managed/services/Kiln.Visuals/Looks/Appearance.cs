@@ -2,6 +2,9 @@
 // The public face of a character's look: Appearance.Of / GameLook / Set and the CharacterLookChanging /
 // CharacterLookChanged events. The runtime is AppearanceRuntime.cs.
 
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+
 namespace Kiln;
 
 /// <summary>What changed a character's look (<see cref="CharacterLookChangingEvent.Source"/>). Since 0.2.0-dev.33.17.</summary>
@@ -181,4 +184,79 @@ public sealed class CharacterLookChangedEvent : KilnEvent
 
     /// <summary>A short description, never empty: the source and the look.</summary>
     public string DisplayName => $"{Source}: {Look.DisplayName}";
+}
+
+/// <summary>Where the game is about to draw a character outside a world (<see cref="CharacterLookDisplayingEvent.Place"/>).
+/// Since 0.2.0-dev.33.45.</summary>
+public enum CharacterDisplayPlace
+{
+    /// <summary>The main menu's character list (selection, management and landing cards). Since 0.2.0-dev.33.45.</summary>
+    CharacterList = 0,
+}
+
+/// <summary>A character is about to be drawn outside a world (for example in the main menu's character list). Client
+/// tick thread. Edit <see cref="Look"/> to change how the character is drawn there; edits are for display only and are
+/// never saved to the character's file or sent to any server. Raised when the list fills or a character's known look
+/// changes, never on every frame. Since 0.2.0-dev.33.45.</summary>
+public sealed class CharacterLookDisplayingEvent : KilnEvent
+{
+    private CharacterLook _look;
+    private readonly CharacterSidecar.Contents? _carried;
+
+    internal CharacterLookDisplayingEvent(Guid characterId, CharacterDisplayPlace place, CharacterLook look, CharacterSidecar.Contents? carried)
+    {
+        _carried = carried;
+        CharacterId = characterId;
+        Place = place;
+        _look = look;
+    }
+
+    /// <summary>The character's unique identifier from its save slot. Since 0.2.0-dev.33.45.</summary>
+    public Guid CharacterId { get; }
+
+    /// <summary>Where the character is being drawn. Since 0.2.0-dev.33.45.</summary>
+    public CharacterDisplayPlace Place { get; }
+
+    /// <summary>Reads a copy of the calling mod's <see cref="CharacterData.Carried"/> value from this character's
+    /// local file as it was when the event was raised. Returns false if the value is missing or cannot be read as
+    /// <typeparamref name="T"/>. Changes to the copy are never saved. Since 0.2.0-dev.33.45.</summary>
+    /// <exception cref="ArgumentException">The key is empty, longer than 200 characters or reserved by Kiln.</exception>
+    [TickThreadOnly]
+    public bool TryGetCarried<T>(string key, [NotNullWhen(true)] out T? value) where T : class
+    {
+        const string api = "CharacterLookDisplayingEvent.TryGetCarried";
+        value = null;
+        if (WorldStore.IsLate(api, out var caller)) return false;
+        var mod = WorldStore.CallerMod(api, caller);
+        CharacterStore.CheckModKey(key);
+        if (_carried is null || !_carried.Mods.TryGetValue(mod.Info.Id, out var keys) ||
+            !keys.TryGetValue(key, out var json)) return false;
+        try
+        {
+            value = JsonSerializer.Deserialize<T>(json, SavesRuntime.Store.JsonFor(mod));
+            return value is not null;
+        }
+        catch (Exception e) when (e is JsonException or NotSupportedException or InvalidOperationException
+            or FormatException or ArgumentException or OverflowException)
+        {
+            return false;
+        }
+        finally
+        {
+            // As in Kiln.Saves, a read during unload must not keep the retired mod's types alive.
+            if (!mod.Alive) JsonCaches.Clear();
+        }
+    }
+
+    /// <summary>The look Kiln is about to draw (the save slot's look with any saved or cached look layer applied).
+    /// Assign a new value to dress the character for display only. Since 0.2.0-dev.33.45.</summary>
+    /// <exception cref="ArgumentNullException">Set to null.</exception>
+    public CharacterLook Look
+    {
+        get => _look;
+        set => _look = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>A short description, never empty: the place and the look. Since 0.2.0-dev.33.45.</summary>
+    public string DisplayName => $"{Place}: {Look.DisplayName}";
 }

@@ -465,7 +465,9 @@ KilnResult Core::set_preview(KilnOwner owner, uint32_t layer, const KilnCharEdit
         e.layer = layer;
         e.seq = next_preview_seq_++;
         e.data = *preview;
-        previews_.push_back(e);
+        // Insert after all earlier edits in this layer, so preview hooks can read in order without sorting.
+        previews_.insert(std::upper_bound(previews_.begin(), previews_.end(), layer,
+            [](uint32_t l, const PreviewEntry& row) { return l < row.layer; }), e);
     }
     return KILN_OK;
 }
@@ -755,17 +757,8 @@ EffectivePreview Core::effective_preview() {
     EffectivePreview eff{};
     if (previews_.empty()) return eff;
 
-    // Sort by (layer ascending, seq ascending) so higher layer / later call overrides lower.
-    std::vector<const PreviewEntry*> ordered;
-    ordered.reserve(previews_.size());
-    for (const auto& p : previews_) ordered.push_back(&p);
-    std::sort(ordered.begin(), ordered.end(), [](const PreviewEntry* a, const PreviewEntry* b) {
-        if (a->layer != b->layer) return a->layer < b->layer;
-        return a->seq < b->seq;
-    });
-
-    for (const PreviewEntry* p : ordered) {
-        const KilnCharEditorPreview& d = p->data;
+    for (const PreviewEntry& p : previews_) {
+        const KilnCharEditorPreview& d = p.data;
         if (d.flags & KILN_CHAR_EDITOR_PREVIEW_LOOK) {
             eff.flags |= KILN_CHAR_EDITOR_PREVIEW_LOOK;
             std::memcpy(eff.setup.data(), d.setup, KILN_CHAR_EDITOR_SETUP_BYTES);
@@ -2125,6 +2118,54 @@ uint32_t Core::resolve_preview_gradient_color(uint8_t slot, uint8_t hair_slot, u
     if (slot == hair_slot && (eff.flags & KILN_CHAR_EDITOR_PREVIEW_HAIR_COLOR_ID)) return eff.hair_color_id;
     if (slot == beard_slot && (eff.flags & KILN_CHAR_EDITOR_PREVIEW_BEARD_COLOR_ID)) return eff.beard_color_id;
     return 0u;
+}
+
+void Core::update_selection_slots(const KilnCharEditorSlot* slots, uint32_t count, uint16_t selected_slot) {
+    if (count > KILN_CHAR_EDITOR_MAX_SLOTS || (count && !slots)) return;
+    std::lock_guard lk(mu_);
+    if (slot_count_ == count && selected_slot_ == selected_slot && slots_generation_) {
+        uint32_t i = 0;
+        while (i < count && !std::memcmp(&slots_[i], &slots[i], offsetof(KilnCharEditorSlot, display_id))) ++i;
+        if (i == count) return;
+    }
+    // An old record can still be on its way to Update and an old managed decision can still be on its way here.
+    // Give the new occupant a different key even if the menu reused the slot between consecutive ticks.
+    KilnCharEditorSlot next[KILN_CHAR_EDITOR_MAX_SLOTS]{};
+    for (uint32_t i = 0; i < count; ++i) {
+        auto& row = next[i];
+        row = slots[i];
+        row.size = sizeof(row);
+        row.display_id = 0;
+        for (uint32_t j = 0; j < slot_count_; ++j) {
+            const auto& old = slots_[j];
+            if (old.slot == row.slot && !std::memcmp(old.character_guid, row.character_guid, sizeof row.character_guid)) {
+                row.display_id = old.display_id;
+                break;
+            }
+        }
+        if (!row.display_id) {
+            if (!++next_display_id_) ++next_display_id_;
+            row.display_id = next_display_id_;
+        }
+    }
+    std::copy_n(next, count, slots_);
+    slot_count_ = count;
+    selected_slot_ = selected_slot;
+    ++slots_generation_;
+}
+
+KilnResult Core::get_slots(uint64_t* out_generation, uint16_t* out_selected_slot,
+                           KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count) const {
+    if (cap > 0 && !out) return KILN_ERR_INVALID_ARGUMENT;
+    std::lock_guard lk(const_cast<std::mutex&>(mu_));
+    if (out_generation) *out_generation = slots_generation_;
+    if (out_selected_slot) *out_selected_slot = selected_slot_;
+    if (out_count) *out_count = slot_count_;
+    if (out && cap > 0) {
+        std::copy_n(slots_, std::min(cap, slot_count_), out);
+        if (cap < slot_count_) return KILN_ERR_BUFFER_TOO_SMALL;
+    }
+    return KILN_OK;
 }
 
 }  // namespace kiln::chareditor

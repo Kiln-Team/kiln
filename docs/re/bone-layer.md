@@ -150,17 +150,23 @@ measured client.
   pass, so a size lands on the same bone in both. The barber's figure uses the world's two-pass graph, the inventory's a
   one-pass one.
 - Thickness goes on the matrices `anim/PoseMatrices` makes, for the one pose of that figure.
-- One preview serves the barber, the inventory and item tinting in the world. The creator has its own. The call to
-  `preview/Update` cannot distinguish identical outfits on different characters. On client 27410447 the local equipment,
-  barber and selection list call `preview/AppearancePrefix` at `0x38dbce`, `0xbfc05f` and `0x84ef75`. Only the creator's
-  active slot in that list counts. The character editor service supplies that slot and the current mode under its lock.
-  `Ui.CreateCharacterPreview` also calls Update, from outside the game's image, so that call is excluded.
+- One preview serves the barber, the inventory and item tinting in the world; PreGame has its own (`[pregame+0x250]`). The
+  call to `preview/Update` cannot distinguish identical outfits on different characters. On client 27410447 the local
+  equipment, item tinting, barber and selection list call `preview/AppearancePrefix` at `0x38dbce`, `0xc199b5`, `0xbfc05f`
+  and `0x84ef75` (the fifth caller, `0x463860`, fills the Journal's NPC-only directory and stays unmarked). Every slot in
+  the selection list carries a `u16` key. The creator uses the save slot. Selection uses the slot occupant's display ID, which changes with its GUID.
+  The character editor service supplies the active mode/slot and the PreGame slot table (`[pregame+0x140]` → `SaveSystem*`).
+  Local `Ui.CreateCharacterPreview` copies the marked `0x840`-byte local records verbatim and passes them to `preview/Update`,
+  so `preview_shape` accepts valid current-round `Own` marks from outside the game image while `Ui.CreateEntityPreview`
+  (which calls `AppearancePrefix` from `kiln.ui`, unmarked) stays untouched.
 - A source marker travels with the transient 0x840-byte copy of the records. The producer walks 24 records at stride
   0x58 with RSI at +0x50. Its last field is the single byte at +0x54 (`0x1250da2`). Update walks the copy with R15 at
   this flag (`0x24709f`, `0x2473a5`, `0x2474be`, `0x247518`). Kiln uses padding at +0x56 and +0x57 of the first six
-  records for the mode, slot, link generation and signature. It erases an old marker on reuse by another producer.
-  The marker never enters CharacterSetup or a save. A missing marker, another subject or an empty preview drops
-  that preview's thickness before the game can reuse the pose. A new generation ignores an update still in progress.
-- The links are in only while there is a shape. The one that marks the records stays while a mod's body parts use it too
-  ([building.md](building.md) 3.2.5).
-- Not done: the previews of the main menu's character list, and the camera, which keeps its distance.
+  records for the subject kind (`Own`, `Barber`, `Creator`, `Selection`), slot, link generation and signature. It erases an
+  old marker on reuse by another producer. The marker never enters CharacterSetup or a save. Per-preview mesh tracking lets
+  inventory and `Ui.CreateCharacterPreview` hold independent poses at once; a missing marker, an unsized slot, another
+  subject or an empty preview drops that preview's thickness before the game can reuse the pose. A new generation ignores an
+  update still in progress.
+- The links are in only while there is a shape (active or selection slot). The one that marks the records stays while a
+  mod's body parts or strands use it too ([building.md](building.md) 3.2.5).
+- Not done: camera auto-framing (main menu and inventory camera presets stay fixed).

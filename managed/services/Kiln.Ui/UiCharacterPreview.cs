@@ -24,6 +24,9 @@ public enum UiCharacterPreviewState
 /// and <see cref="Detail"/> says why. Mod unload disposes it. Since 0.2.0-dev.32.2.</summary>
 public sealed unsafe class UiCharacterPreview : IDisposable
 {
+    private static int _liveLocalCount;
+    internal static bool HasLiveLocal => Volatile.Read(ref _liveLocalCount) > 0;
+
     private readonly object _lock = new();
     private readonly PreviewNative.Table* _table;
     private ulong _handle;
@@ -32,6 +35,7 @@ public sealed unsafe class UiCharacterPreview : IDisposable
     private float _rotation;
     private bool _disposed;
     private bool _late;  // a late call's (OfUnloadedMod): Ended for good, its members take their values and never throw for it
+    private bool _countedLocal;
     internal ModContext? Owner { get; }
     internal bool Disposed => Volatile.Read(ref _disposed);
 
@@ -42,6 +46,11 @@ public sealed unsafe class UiCharacterPreview : IDisposable
         _table = table; _handle = handle; Owner = owner; _detail = detail;
         _info = new() { Size = (uint)sizeof(PreviewNative.Info), State = (uint)UiCharacterPreviewState.Unavailable,
             Reason = 1, Width = (uint)width, Height = (uint)height };
+        if (subject is null && handle != 0)
+        {
+            _countedLocal = true;
+            Interlocked.Increment(ref _liveLocalCount);
+        }
     }
 
     /// <summary>A late call's preview (since 1.0): Ended with reason 4 (owner revoked), as the unload ends a preview it made;
@@ -75,6 +84,11 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             _info.State = (uint)UiCharacterPreviewState.Ended;
             _info.Reason = 4;
             _detail = "the preview's native record is no longer available";
+        }
+        if (_countedLocal && _info.State is (uint)UiCharacterPreviewState.Ended or (uint)UiCharacterPreviewState.Failed)
+        {
+            _countedLocal = false;
+            Interlocked.Decrement(ref _liveLocalCount);
         }
     }
     /// <summary>The requested client entity, or null for a local preview. Kept even after disposal.
@@ -173,6 +187,11 @@ public sealed unsafe class UiCharacterPreview : IDisposable
             if (_disposed) return;
             Refresh();
             _disposed = true;
+            if (_countedLocal)
+            {
+                _countedLocal = false;
+                Interlocked.Decrement(ref _liveLocalCount);
+            }
             if (_handle != 0 && _table != null) _table->Release(_handle);
             _handle = 0;
             if (_late) return;  // a late call's: Ended, reason 4, "the mod has unloaded" stay

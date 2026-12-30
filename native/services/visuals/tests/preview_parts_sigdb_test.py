@@ -7,7 +7,7 @@ python3 -I native/services/visuals/tests/preview_parts_sigdb_test.py [--bin-dir 
 Verifies sigdb/symbols/client.d/preview-parts.json:
   - the feature is on, with the offsets the reverse engineering read (docs/re/building.md 3.2.5)
   - PresetFind, which the call for the figure's records looks the preset up with, is the one captured there
-  - a flipped byte at any of the places turns the feature off
+  - a changed shared layout disables the feature, a missing producer affects only its screen
 Static in-memory PE inspection only (nothing launched or written).
 """
 import copy
@@ -26,7 +26,7 @@ from sigdb_check import Resolver, parse  # noqa: E402
 
 FEATURE = "visuals.preview_parts"
 OWN = ("@preview/AppearancePrefix.preset", "@preview/AppearancePrefix.preset_items", "@preview/PresetFind.records",
-       "preview/LocalAppearancePrefixRet", "@preview/Update.options_local", "@preview/Update.slots")
+       "@preview/Update.options_local", "@preview/Update.slots")
 CLIENTS = {
     "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77": 26430625,
     "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c": 27054636,
@@ -43,7 +43,7 @@ WANT = {
     "preview/update.hair_color": 0xA10, "preview/update.beard_color": 0xA14, "preview/update.turn": 0xA1C,
     "preview/figure.slots": 0x102, "preview/figure.slot_guid": 0xFA, "preview/figure.slot_handle": 0xA, "preview/figure.slot_stride": 0x28,
 }
-NO_CREATOR = 26430625  # its creator and barber are others: the feature is off there, as character_editor.ui's is
+NO_CREATOR = 26430625  # only its creator and barber have different producers
 
 
 def bin_dir():
@@ -68,7 +68,8 @@ def subdoc(doc):
                 if any("{%s:" % n in f.get("pattern", "") for f in symbol["find"] for n in names)]
 
     symbols, seen = {}, set()
-    pending = [*feature["symbols"], "preview/PresetFind", *captured_by(*feature["constants"])]
+    pending = [*feature["symbols"], "preview/PresetFind", *captured_by(*feature["constants"]),
+               "preview/LocalAppearancePrefixRet", "ui/BarberAppearancePrefixRet", "ui/CharSelAppearancePrefixRet"]
     while pending:
         name = pending.pop()
         if name in seen:
@@ -114,18 +115,18 @@ def client_case(steam, path):
             return [(n, r.get("error")) for part in (self.symbols, self.constants) for n, r in part.items() if not r.get("ok")]
 
         def test_the_feature_and_its_offsets(self):
-            if steam == NO_CREATOR:
-                self.assertFalse(self.features.get(FEATURE))
-                self.assertEqual({n for n, _ in self.missing() if n in self.doc["features"][FEATURE]["symbols"]},
-                                 {"ui/CharSelAppearancePrefixRet", "ui/BarberAppearancePrefixRet"})
-                return
+            for anchor in ("ui/BarberAppearancePrefixRet", "ui/CharSelAppearancePrefixRet"):
+                self.assertEqual(bool(self.symbols[anchor].get("ok")), steam != NO_CREATOR)
+            self.assertTrue(self.symbols["preview/LocalAppearancePrefixRet"].get("ok"))
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             got = {name: self.constants[name].get("value") for name in WANT}
             self.assertEqual(got, WANT, f"client-{steam}")
 
         def test_a_changed_byte_turns_it_off(self):
-            if steam == NO_CREATOR:
-                self.skipTest("off there anyway")
+            local = "preview/LocalAppearancePrefixRet"
+            syms, _, features = Resolver(flip_byte(self.image, self.site(local)), self.doc).run()
+            self.assertFalse(syms[local].get("ok"))
+            self.assertTrue(features.get(FEATURE))
             self.assertTrue(self.features.get(FEATURE), f"client-{steam}: {FEATURE} off: {self.missing()}")
             for name in OWN:
                 for which in range(len(self.doc["symbols"][name]["find"])):

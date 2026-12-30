@@ -20,7 +20,8 @@ _Static_assert(offsetof(KilnCharacterEditorApi, open) == 88 && offsetof(KilnChar
 _Static_assert(KILN_CHAR_EDITOR_EV_RESET == 8 && KILN_CHAR_EDITOR_OPEN_FRAMES == 30, "barber reset and open timeout");
 _Static_assert(offsetof(KilnCharacterEditorApi, set_tab_order) == 136 &&
                    offsetof(KilnCharacterEditorApi, remove_tab_order) == 144 &&
-                   offsetof(KilnCharacterEditorApi, get_tab_order) == 152 && sizeof(KilnCharacterEditorApi) == 160,
+                   offsetof(KilnCharacterEditorApi, get_tab_order) == 152 &&
+                   offsetof(KilnCharacterEditorApi, get_slots) == 160 && sizeof(KilnCharacterEditorApi) == 168,
                "additive KilnCharacterEditorApi");
 
 int main(void) {
@@ -46,7 +47,8 @@ int main(void) {
     ev.size = sizeof(ev);
     return (st.size == 184u && state.size == 232u && item.size == 32u && row.size == 88u && ref.size == 64u &&
             ord.size == 48u && ent.size == 168u && tab.size == 176u && prev.size == 80u && ev.size == 256u &&
-            sizeof(KilnCharEditorPresetTile) == 48u && sizeof(KilnCharacterEditorApi) == 160u)
+            sizeof(KilnCharEditorPresetTile) == 48u && sizeof(KilnCharEditorSlot) == 72u &&
+            sizeof(KilnCharacterEditorApi) == 168u)
                ? 0
                : 1;
 }

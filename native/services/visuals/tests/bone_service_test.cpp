@@ -28,6 +28,7 @@
 #include "bone_test_skeleton.h"
 #include "body_places.h"
 #include "preview_parts.h"
+#include "preview_shape.h"
 #include "game_functions/combat.g.h"
 #include "game_functions/preview.g.h"
 #include "own_pose.h"
@@ -37,6 +38,7 @@
 #include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_character_editor.h"
+#include "preview_slots.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_own_bones.h"
@@ -47,9 +49,9 @@
 namespace kpl {
 int draws = 0;
 bool places_drawn() { return true; }
-std::shared_ptr<const PreviewItems> preview_items(const void* registry, uint32_t list, uint32_t) {
+void preview_items(const void* registry, uint32_t list, uint32_t, PreviewItems& out) {
     assert(registry && list == 12);
-    return {};
+    out.count = 0;
 }
 bool preview_worn(uint32_t list) { return list == 12; }
 uint64_t preview_sequence(uint32_t list) { return list; }
@@ -61,7 +63,7 @@ bool preview_step(const PreviewFigure& f, kpp::Loads&, PreviewMasks* out) {
     *out = {};
     return true;
 }
-bool preview_drop(const void*, kpp::Loads&, bool) { return true; }
+bool preview_drop(const void*, const void*, kpp::Loads&, bool) { return true; }
 uint32_t preview_gradient(const void*, uint32_t) { return 0; }
 }  // namespace kpl
 
@@ -343,7 +345,7 @@ struct Sub {
 std::vector<Sub> g_subs;
 KilnCharacterEditorApi g_editor{};
 KilnCharEditorState g_editor_state{};
-constexpr uintptr_t kLocal = 0x1100, kBarber = 0x1200, kSelection = 0x1300, kJournal = 0x1400;
+constexpr uintptr_t kLocal = 0x1100, kTinting = 0x1150, kBarber = 0x1200, kSelection = 0x1300, kJournal = 0x1400;
 // The links after anim/PoseMatrices, each in a place of its own that calls on to the ones below it.
 using MatricesFn = void (*)(void*, void*, const void*);
 std::atomic<MatricesFn> g_chain[2];
@@ -548,6 +550,7 @@ void fake_core() {
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         static const std::map<std::string, uintptr_t> all = {
             {"preview/LocalAppearancePrefixRet", kLocal},
+            {"ui/TintingAppearancePrefixRet", kTinting},
             {"ui/BarberAppearancePrefixRet", kBarber},
             {"ui/CharSelAppearancePrefixRet", kSelection},
             {"anim/GraphInstance", reinterpret_cast<uintptr_t>(&graph_instance)},
@@ -562,6 +565,7 @@ void fake_core() {
         return s == all.end() ? KILN_ERR_NOT_FOUND : (*out = s->second, KILN_OK);
     };
     g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_editor.get_slots = &preview_slots::get;
     g_editor.state = [](KilnCharEditorState* s) -> KilnResult { *s = g_editor_state; return KILN_OK; };
     g_api.service = [](KilnStr name, uint32_t) -> const void* {
         const std::string n = text(name);
@@ -1448,8 +1452,11 @@ void figure() {
     steps(5);
     assert(as_the_game_has_it(world) && g_subs.size() == 3 && g_link);  // the layer in the world goes, this one stays
 
-    // not the game's own preview (UiCharacterPreview shows others), and one the game empties
+    // Local Ui.CreateCharacterPreview (caller outside the game image, but carrying a valid Own mark) gets the shape;
+    // Ui.CreateEntityPreview (unmarked, prefix filled outside the game) and emptied previews stay untouched.
     update(barber, kFromKiln);
+    assert(std::fabs(axis_length(barber.matrices() + 40 * 16, 1) - 2.f) < 1e-3f);
+    update(barber, kFromKiln, nullptr, kFromKiln);
     assert(as_the_game_has_it(barber.figure));
     bag.options[at_of("preview/options.valid")] = 0;
     update(bag);
@@ -1506,6 +1513,9 @@ void figure_identity() {
     assert(show(kMod, 1.5f, {{40, 0, 1, 2}}) == KILN_OK);
     update(p);
     assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    // Item tinting (dye window) produces an Own mark and keeps the shape.
+    update(p, kFromTheGame, nullptr, kTinting);
+    assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
     // The same preview, pose handle, caller and even an identical outfit, but a different subject.
     update(p, kFromTheGame, nullptr, kJournal);
     assert(as_the_game_has_it(p.figure) && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 1) < 1e-3f);
@@ -1513,7 +1523,10 @@ void figure_identity() {
     g_editor_state.slot = 4;
     update(p, kFromTheGame, nullptr, kSelection, 4);
     assert(std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 3) < 1e-3f);
+    float factors[102]{};
+    assert(kps::preview_thickness(p.object.data(), factors));
     update(p, kFromTheGame, nullptr, kSelection, 5);
+    assert(!kps::preview_thickness(p.object.data(), factors));  // a different slot cannot borrow the creator's hair thickness
     assert(as_the_game_has_it(p.figure) && std::fabs(axis_length(p.matrices() + 40 * 16, 1) - 1) < 1e-3f);
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_BARBER;
     update(p, kFromTheGame, nullptr, kBarber);
@@ -1539,6 +1552,31 @@ void figure_clear() {
     update(p);
     assert(!as_the_game_has_it(p.figure));
     assert(show(kOther, 1, {}) == KILN_OK && nothing_in_the_game());
+    stop();
+}
+
+void figure_selection_slots() {
+    start(1);
+    Preview card0(true), card1(true);
+    const std::vector<KilnBoneSizeRow> thick0 = {{40, 0, 1, 2.0f}};
+    const std::vector<KilnBoneSizeRow> thick1 = {{40, 0, 1, 1.4f}};
+    assert(g_layer->header.size >= offsetof(KilnBoneLayerApi, preview_slot) + sizeof(void*));
+    assert(g_layer->preview_slot(kMod, 0, 1.2f, thick0.data(), 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
+    assert(g_layer->preview_slot(kMod, 1, 0.9f, thick1.data(), 1, sizeof(KilnBoneSizeRow)) == KILN_OK);
+    // Two distinct selection slots rendered concurrently never collide or leak.
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    update(card0, kFromTheGame, nullptr, kSelection, 0);
+    update(card1, kFromTheGame, nullptr, kSelection, 1);
+    assert(std::fabs(axis_length(card0.matrices() + 40 * 16, 1) - 2.4f) < 1e-3f);
+    assert(std::fabs(axis_length(card1.matrices() + 40 * 16, 1) - 1.26f) < 1e-3f);
+    // Unsized slot 2 on the same preview clears prior thickness cleanly.
+    update(card0, kFromTheGame, nullptr, kSelection, 2);
+    assert(as_the_game_has_it(card0.figure) && std::fabs(axis_length(card0.matrices() + 40 * 16, 1) - 1.0f) < 1e-3f);
+    // Card 1 still holds slot 1's shape.
+    update(card1, kFromTheGame, nullptr, kSelection, 1);
+    assert(std::fabs(axis_length(card1.matrices() + 40 * 16, 1) - 1.26f) < 1e-3f);
+    // Clearing all selection slots for kMod disarms cleanly.
+    assert(g_layer->preview_slot(kMod, UINT32_MAX, 1.0f, nullptr, 0, 0) == KILN_OK && nothing_in_the_game());
     stop();
 }
 
@@ -1697,6 +1735,7 @@ int main(int argc, char** argv) {
                                                             {"figure", &figure},
                                                             {"figure_identity", &figure_identity},
                                                             {"figure_clear", &figure_clear},
+                                                            {"figure_selection_slots", &figure_selection_slots},
                                                             {"figure_threads", &figure_threads},
                                                             {"parts_threads", &parts_threads},
                                                             {"bench", &bench}};
