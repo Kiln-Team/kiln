@@ -245,9 +245,11 @@ def build_cases():
     cases.append(("high_export_104_fits", make_high_export_graph(22), 104, True, True))
     cases.append(("high_export_256_overflow", make_high_export_graph(8), 256, True, False))
 
-    # 6. Nested instantaneous transitions (InnerSM timed+instant inside OuterSM timed) vs pure-instant sync SM
+    # 6. Nested instantaneous transitions (InnerSM timed+instant inside OuterSM timed) vs pure-instant sync SM. The inner machine leaves one
+    # pose more, once: inner 1 + 1 + 1 = 3 (exit 2), outer 1 + 3 = 4 (exit 2). 4 poses of 512 joints fit, export (2 + 1) * 24592 + 32768 too.
     cases.append(("nested_instant_104_fits", make_nested_instant_sm_graph(True), 104, True, True))
-    cases.append(("nested_instant_128_overflow", make_nested_instant_sm_graph(True), 128, True, False))
+    cases.append(("nested_instant_512_fits", make_nested_instant_sm_graph(True), 512, True, True))
+    cases.append(("nested_instant_684_overflow", make_nested_instant_sm_graph(True), 684, True, False))
     cases.append(("nested_pure_instant_sync_256_fits", make_nested_instant_sm_graph(False), 256, True, True))
 
     # 7. Cyclic / wrapped BlendSpace_1D (both directions & reverse asymmetry)
@@ -267,7 +269,7 @@ def build_cases():
     cases.append(("select_bool_blend_104", make_select_graph(0.2), 104, True, True))
     cases.append(("select_bool_instant_104", make_select_graph(0.0), 104, True, True))
 
-    # 11. Fail-closed error cases (missing ref, cycle, invalid node type, malformed joints)
+    # 11. Graphs that cannot be counted (missing ref, cycle, invalid node type, malformed joints)
     missing_ref = copy.deepcopy(leaf)
     missing_ref["rootNode"] = {"value": 0xDEADBEEF}
     cases.append(("err_missing_root", missing_ref, 104, False, False))

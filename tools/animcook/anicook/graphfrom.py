@@ -108,12 +108,12 @@ def read_source(kfc, types, guid):
     return value, warnings
 
 
-def _measure(value, joints):
-    """Exact worst-case pose-stack scratch need (posestack.measure), or (None, error) when unprovable."""
+def _need(value, joints):
+    """posestack.measure, or None where the poses cannot be counted."""
     try:
-        return posestack.measure(value, joints), None
-    except (posestack.Unknown, KeyError, TypeError, AttributeError, RecursionError) as e:
-        return None, str(e)
+        return posestack.measure(value, joints)
+    except (posestack.Unknown, KeyError, TypeError, AttributeError, RecursionError):
+        return None
 
 
 # ---- conditions ----
@@ -589,14 +589,12 @@ def _nested_fades(plan, merged):
     return out
 
 
-def add_states(value, types, mod, added_states, facts, joints, capacity=None, graph_name=None):
+def add_states(value, types, mod, added_states, facts, joints, graph_name=None):
     """`value`: a decoded graph, changed in place. `added_states`: states(), their .clip the clip's GUID. `facts`: playergraph's clip_facts.
     `joints`: the skeleton's. -> {"states", "nodes", "nodesAdded", "nested", "warnings"}. Raises FromError with every state that does not
     go in."""
     enc, dec = Encoder(types), Decoder(types, max_array=PG.MAX_ARRAY)
     pristine = copy.deepcopy(value)
-    cap = posestack.ROOM_BYTES if capacity is None else capacity
-    before_need, _ = _measure(value, joints)
     try:
         PG.check_uses(types)
         g = PG.Graph(value)
@@ -640,14 +638,9 @@ def add_states(value, types, mod, added_states, facts, joints, capacity=None, gr
         raise FromError(f"the new graph does not check out: {e}") from e
     except (DecodeError, EncodeError) as e:
         raise FromError(f"{type(e).__name__}: {e}") from e
-    after, after_err = _measure(value, joints)
-    label = graph_name or "<graph>"
-    limit = max(cap, before_need["need_bytes"] if before_need is not None else 0)
-    if after is None:
-        if before_need is not None:
-            raise FromError(f"mod {mod}, graph {label}: pose stack could not be proved after adding states ({after_err})")
-    elif after["need_bytes"] > limit:
-        raise FromError(posestack.format_refusal(mod, label, after, limit) +
+    after = _need(value, joints)  # up to there the runtime makes room (0.2.0-dev.33.45); recipe.py says so in a warning
+    if after is not None and after["need_bytes"] > posestack.MOST_BYTES:
+        raise FromError(posestack.format_refusal(mod, graph_name or "<graph>", after, posestack.MOST_BYTES) +
                         ": add fewer states (past 34 they are put into machines of their own)")
     warnings = list(dict.fromkeys([nb.note for _, nb in added if nb.note] + left + [f"state {st.name}: {w}" for st, _ in added for w in st.warnings]))
     out = {}
@@ -655,5 +648,4 @@ def add_states(value, types, mod, added_states, facts, joints, capacity=None, gr
         out[st.name] = {"id": f"0x{st.id:08x}", "guid": st.guid, "engine": None, "kind": nb.kind,
                         "like": f"{nb.machine['debugName']}/{nb.state['debugName']}"}
     return {"states": {st.name: out[st.name] for st in added_states}, "nodes": len(value["nodeDefinitions"]), "nodesAdded": len(new_ids),
-            "nested": any(groups for _, _, groups, _ in plan.values()), "warnings": warnings,
-            "_pose_limit": limit}
+            "nested": any(groups for _, _, groups, _ in plan.values()), "warnings": warnings}

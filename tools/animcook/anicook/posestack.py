@@ -24,16 +24,20 @@ Proved on client (svn 27410447) and server (svn 27410843), matching native/servi
       * BlendSpace_1D: evaluates adjacent pairs (and wrapped pair when circularInputValue) in both directions, plus +1 depth
         when allowDirectBlending (with positive/absent directBlendingDuration) and max(peak, exit + 1) when additive.
       * SelectPoseByBool / SelectPoseByUint / SelectPoseByParameterId: ordered pairs when blendTime is non-zero (> 1e-6).
-      * StateMachine (C 0x9350b9..0x935172, 0x9360c9, 0x92ce70): when no timed (duration > 0) transition exists, instant
-        transitions skip fromState and leave no extra pose; when timed transitions exist, up to 8 active transitions can chain
-        and any instant (duration <= 0) transition skips the blend pop, leaving an extra pose on the stack.
-      * Any unknown node kind, missing non-zero reference, cycle, malformed size, or overflow fails closed (raises Unknown).
+      * StateMachine (C 0x9350b9..0x935172, 0x9360c9, 0x9371e0, 0x927720): one pose lies there while the next state is worked out,
+        however many of its changes run (they are worked off one after the other); one more, left over, when a change takes no time.
+        A machine without a timed change adds nothing.
+      * Any unknown node kind, missing non-zero reference, cycle, malformed size, or overflow raises Unknown.
+
+This is what a creature stacks, not a bound over every coincidence. Eight changes at once whose states all end an instant change in that same
+frame would stack more; taken into the count that made 1,310 poses of the player's own graph, which has always run in the room of 26. All 281
+graphs of the game (27410843) fit by this count (game_posestack_check.py). The runtime keeps poses to spare where it makes room.
 """
 import math
 
-ROOM_BYTES = 131072
+ROOM_BYTES = 131072  # the game's own room
+MOST_BYTES = 0x10000000  # the most Kiln makes room for (native/services/playeranim/pose_room.h kMaxPoseStackBytes)
 MAX_JOINTS = 65535
-MAX_ACTIVE_TRANSITIONS = 8
 BLEND_ZERO_EPS = 1e-6
 CLOSE = 3  # fewer poses than this to spare is close (warning only when still fitting)
 UINT64_MAX = (1 << 64) - 1
@@ -477,80 +481,29 @@ def _compute_node(v, nodes, memo, cached_set, top_memo, must_cache, uses_cache):
                     rp, re_ = max(rp, p), max(re_, e)
         return rp, re_
     if kind == "StateMachine":
-        all_states = []
+        states, timed, instant = [], False, False
         for s in v["states"]:
-            sid = _ref_item(s, "state reference in StateMachine")
-            if sid:
-                all_states.append(sid)
-        entry = _read_ref(v, "entryState", required=False)
-        if entry:
-            all_states.append(entry)
-        has_global_timed = has_timed = has_inst = False
-        timed_to, inst_to, local_from = [], [], []
-        ngt = v.get("numGlobalTransitions", 0) or 0
-        for gt in (v.get("globalTransitions") or [])[:ngt]:
-            to = _read_ref(gt, "toState", required=False)
-            if to:
-                all_states.append(to)
-            has_d, d = _read_float(gt, "duration")
+            states.append(_ref_item(s, "state reference in StateMachine"))
+        states.append(_read_ref(v, "entryState", required=False))
+        changes = [(gt, False) for gt in (v.get("globalTransitions") or [])[:v.get("numGlobalTransitions", 0) or 0]]
+        changes += [(nodes[tid], True) for tid in (_ref_item(t, "transition reference in StateMachine") for t in v.get("transitions") or []) if tid]
+        for change, local in changes:
+            if local:
+                states.append(_read_ref(change, "fromState", required=False))
+            states.append(_read_ref(change, "toState", required=False))
+            has_d, d = _read_float(change, "duration")
             if has_d and d > 0.0:
-                has_timed = has_global_timed = True
-                if to:
-                    timed_to.append(to)
+                timed = True
             else:
-                has_inst = True
-                if to:
-                    inst_to.append(to)
-        for t in v.get("transitions") or []:
-            tid = _ref_item(t, "transition reference in StateMachine")
-            if not tid:
-                continue
-            tn = nodes[tid]
-            fs = _read_ref(tn, "fromState", required=False)
-            ts = _read_ref(tn, "toState", required=False)
-            if fs:
-                all_states.append(fs)
-            if ts:
-                all_states.append(ts)
-            has_d, d = _read_float(tn, "duration")
-            if has_d and d > 0.0:
-                has_timed = True
-                if fs:
-                    local_from.append(fs)
-                if ts:
-                    timed_to.append(ts)
-            else:
-                has_inst = True
-                if ts:
-                    inst_to.append(ts)
-        max_p_s = max((cost_of(s)[0] for s in all_states), default=0)
-        max_e_s = max((cost_of(s)[1] for s in all_states), default=0)
-        if not has_timed:
-            return max_p_s, max_e_s
-        from_src = all_states if (has_global_timed or not local_from) else local_from
-        d0 = max((cost_of(s)[1] for s in from_src), default=1)
-        if d0 < 1:
-            d0 = 1
-        max_p_timed = max((cost_of(u)[0] for u in timed_to), default=0)
-        leak_timed = max((cost_of(u)[1] - 1 for u in timed_to if cost_of(u)[1] > 1), default=0)
-        max_p_inst = max((cost_of(u)[0] for u in inst_to), default=0)
-        max_e_inst = max((cost_of(u)[1] for u in inst_to), default=0)
-        cache_leak = _check_u64((d0 - 1) + _check_u64(MAX_ACTIVE_TRANSITIONS * leak_timed)) if (d0 > 1 or leak_timed > 0) else 0
-        seven_leaks = _check_u64((MAX_ACTIVE_TRANSITIONS - 1) * leak_timed)
-        eight_leaks = _check_u64(MAX_ACTIVE_TRANSITIONS * leak_timed)
-        base7 = _check_u64(cache_leak + d0)
-        pre_timed = _check_u64(base7 + seven_leaks)
-        t_peak = _check_u64(pre_timed + max_p_timed)
-        t_exit = _check_u64(base7 + eight_leaks)
-        best_peak = max(max_p_s, t_peak)
-        best_exit = max(max_e_s, t_exit)
-        if has_inst:
-            pre_inst = _check_u64(pre_timed + 1)
-            i_peak = _check_u64(pre_inst + max(max_p_timed, max_p_inst))
-            i_exit = _check_u64(pre_timed + max(1, max_e_inst))
-            best_peak = max(best_peak, i_peak)
-            best_exit = max(best_exit, i_exit)
-        return best_peak, best_exit
+                instant = True
+        peak = max((cost_of(s)[0] for s in states if s), default=0)
+        exit_d = max((cost_of(s)[1] for s in states if s), default=0)
+        if not timed:  # an instant change alone skips fromState (C 0x9350c2): one state is worked out
+            return peak, exit_d
+        # The running changes are worked off oldest first (0x9371e0): the pose so far lies there while the next state is worked out and
+        # is blended into it (0x920ee0). A machine starts one change a frame, and one that takes no time ends in its first frame and
+        # takes every older one with it (0x927720): it leaves one pose more (0x9360c9), once.
+        return _check_u64(peak + 1 + instant), _check_u64(max(1, exit_d) + instant)
     raise Unknown(f"a node of the kind {kind}")
 
 
@@ -683,46 +636,31 @@ def format_refusal(mod, graph_label, m, capacity=ROOM_BYTES):
 
 def check(value, joints, raw=False, capacity=None, mod=None, graph=None):
     """-> (info dict with most/room/needBytes/exportBytes/capacityBytes, message or None, whether refused).
-    Refuses any graph whose proven scratch need exceeds `capacity` (default ROOM_BYTES), or that holds an unknown node,
-    missing reference, cycle, or malformed structure. Close-to-the-end graphs that still fit warn without refusing."""
-    cap = ROOM_BYTES if capacity is None else capacity
+    Kiln makes room for a graph that needs more than the game's ROOM_BYTES (0.2.0-dev.33.45), up to `capacity` (default MOST_BYTES): the
+    cook says so, and refuses only what is above that. A graph that cannot be counted is told, never refused. raw: a graph the mod wrote
+    node by node, which may leave out fields (they are 0 in the game's bytes)."""
+    cap = MOST_BYTES if capacity is None else capacity
+    label = (f"mod {mod}, " if mod else "") + (f"graph {graph}: " if graph else "")
+    info = {"capacityBytes": ROOM_BYTES}
     try:
-        r_count = room(joints, cap)
-    except Unknown as e:
-        label = (f"mod {mod}, " if mod else "") + (f"graph {graph}: " if graph else "")
-        return {"room": 0, "capacityBytes": cap}, f"{label}poses: refused, {e}", True
-    try:
+        info["room"] = room(joints)
         m = measure(value, joints)
     except Unknown as e:
-        label = (f"mod {mod}, " if mod else "") + (f"graph {graph}: " if graph else "")
-        return {"room": r_count, "capacityBytes": cap}, f"{label}poses: refused, {e}", True
+        return info, f"{label}poses: not counted, the graph holds {e}", False
     except (KeyError, TypeError, AttributeError, RecursionError) as e:
         if not raw:
             raise
-        label = (f"mod {mod}, " if mod else "") + (f"graph {graph}: " if graph else "")
         said = f"a node or the graph has no {e}" if isinstance(e, KeyError) else "its nodes are not written as tools/kfc decodes them"
-        return {"room": r_count, "capacityBytes": cap}, f"{label}poses: refused, {said}", True
-    deep = m["peak_depth"]
-    need = m["need_bytes"]
-    info = {
-        "most": deep,
-        "room": r_count,
-        "needBytes": need,
-        "exportBytes": m["export_bytes"],
-        "capacityBytes": cap,
-    }
-    over = need > cap
-    if not over and r_count - deep >= CLOSE:
+        return info, f"{label}poses: not counted, {said}", False
+    deep, need = m["peak_depth"], m["need_bytes"]
+    info.update(most=deep, needBytes=need, exportBytes=m["export_bytes"])
+    if need > cap:
+        return info, format_refusal(mod, graph or "<graph>", m, cap), True
+    if need > ROOM_BYTES:
+        return info, (f"{label}poses: up to {deep} stacked at once ({need} bytes); the game has room for {info['room']} with {joints} joints "
+                      f"({ROOM_BYTES} bytes) and does not check. Kiln makes room for them from 0.2.0-dev.33.45 on: put \"kiln\": \">=0.2.0-dev.33.45\" under "
+                      "dependencies in kiln.mod.json, on an older one a creature that needs more writes past its memory"), False
+    if info["room"] - deep >= CLOSE:
         return info, None, False
-    if over:
-        if mod or graph:
-            message = format_refusal(mod, graph or "<graph>", m, cap) + ". The game does not check: a creature that needs more writes past its memory"
-        else:
-            message = (f"poses: up to {deep} stacked at once (needs {need} bytes, export {m['export_bytes']} bytes); "
-                       f"{joints} joints have room for {r_count} ({cap} bytes). "
-                       "The game does not check: a creature that needs more writes past its memory. "
-                       "Fewer blends inside blends, layers or joints make room")
-        return info, message, True
-    message = (f"poses: up to {deep} stacked at once; {joints} joints have room for {r_count}. "
-               "Close to the end. Fewer blends inside blends, layers or joints make room")
-    return info, message, False
+    return info, (f"{label}poses: up to {deep} stacked at once; {joints} joints have room for {info['room']}. "
+                  "Close to the end. Fewer blends inside blends, layers or joints make room"), False

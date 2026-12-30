@@ -396,23 +396,21 @@ class Graphs(Base):
         self.assertEqual((info["most"], info["room"]), (3, 5))
         self.assertIn("Close to the end", said)
         self.assertFalse(refused)
-        info, said, refused = PS.check(flat, 1360)  # room for 2: writes past 131,072 B -> refused
-        self.assertIn("writes past its memory", said)
-        self.assertTrue(refused)
-        self.assertTrue(PS.check(nested, 1360)[2])
+        for g, raw, most in ((flat, False, 3), (nested, False, 4), (nested, True, 4)):  # room for 2: Kiln makes more, up to MOST_BYTES
+            info, said, refused = PS.check(g, 1360, raw=raw)
+            self.assertEqual((info["most"], info["room"], refused), (most, 2, False))
+            self.assertIn("Kiln makes room for them", said)
+            self.assertTrue(PS.check(g, 1360, raw=raw, capacity=PS.ROOM_BYTES)[2])
         self.assertIsNone(PS.check(nested, 164)[1])
-        # a raw graph that exceeds the pose stack or is malformed is also refused (1c: cover raw replacements)
-        info, said, refused = PS.check(nested, 1360, raw=True)
-        self.assertEqual((info["most"], refused), (4, True))
-        self.assertIn("writes past its memory", said)
+        # a graph that cannot be counted is told, never refused
         for broken, words in [({}, "no 'nodeDefinitions'"), ({"nodeDefinitions": [{"value": 4}], "rootNode": {"value": 1}}, "malformed entry")]:
             info, said, refused = PS.check(broken, 164, raw=True)
-            self.assertEqual((info["room"], refused), (16, True))
+            self.assertEqual((info["room"], refused), (16, False))
             self.assertIn(words, said)
-        # RotateBone is a proven pass-through node (C 0x92d910); an unknown node kind is named and refused
+        # RotateBone hands its pose on (C 0x92d910); a node whose cost has not been read is named, not guessed
         self.node(flat, "SampleAnimationClip")[0]["type"] = "UnknownFuturePoseNode"
         info, said, refused = PS.check(flat, 164)
-        self.assertEqual((info["room"], refused), (16, True))
+        self.assertEqual((info["room"], refused), (16, False))
         self.assertIn("a node of the kind UnknownFuturePoseNode", said)
 
     def test_a_state_that_begins_in_step(self):

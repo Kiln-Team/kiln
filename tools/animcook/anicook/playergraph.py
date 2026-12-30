@@ -868,8 +868,8 @@ def merge(raw, types, mods, clip_facts, villagers=False, pose_capacity_bytes=Non
                 limit = max(cap, base_m["need_bytes"] if base_m is not None else 0)
                 try:
                     after = posestack.measure(value, joints)
-                except posestack.Unknown as e:
-                    raise MergeOff(f"graph {graph_label}: pose stack could not be proved ({e})") from e
+                except posestack.Unknown:
+                    break  # not counted: merged all the same, as the runtime does (it says so in the log)
                 if after["need_bytes"] > limit:
                     if not _pose_refuse_offenders(g, accepted, after, graph_label, limit):
                         raise MergeOff(posestack.format_refusal("", graph_label, after, limit))

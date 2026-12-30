@@ -1369,14 +1369,14 @@ public:
                     const uint64_t base_need = bit->second ? bit->second->need_bytes : 0;
                     const uint64_t limit = std::max(pose_capacity_bytes_, base_need);
                     const PoseStackNeed after = measure_pose_stack(value, joints);
-                    if (!after.ok) off(std::string("graph ") + graph_label + ": pose stack could not be proved (" + after.error + ")");
-                    if (after.need_bytes > limit) {
+                    if (after.ok && after.need_bytes > limit) {
                         if (!refuse_pose_offenders(plan, after, graph_label, limit))
                             off(format_pose_refusal("", graph_label, after, limit));
                         continue;
                     }
-                    pose_need_bytes_ = after.need_bytes;
+                    pose_need_bytes_ = after.need_bytes;  // 0 when it could not be counted: the graph is merged all the same
                     pose_joints_ = joints;
+                    pose_uncounted_ = after.ok ? std::string() : after.error;
                 }
                 break;
             }
@@ -1438,7 +1438,7 @@ private:
         }
         report_["states"] = std::move(states);
         report_["bytes"] = {{"before", before ? ojson(*before) : ojson(nullptr)}, {"after", merged && out ? ojson(out->size()) : ojson(nullptr)}};
-        if (merged) r.graph = std::move(out), r.spare_floats = spare_, r.pose_need_bytes = pose_need_bytes_, r.pose_joints = pose_joints_;
+        if (merged) r.graph = std::move(out), r.spare_floats = spare_, r.pose_need_bytes = pose_need_bytes_, r.pose_joints = pose_joints_, r.pose_uncounted = pose_uncounted_;
         r.report = std::move(report_);
         return r;
     }
@@ -2102,6 +2102,7 @@ private:
     const uint64_t skeleton_joints_;
     uint64_t pose_need_bytes_ = 0;
     uint64_t pose_joints_ = 0;
+    std::string pose_uncounted_;
     ojson report_;
     std::vector<std::unique_ptr<Work>> work_;
     std::unordered_map<Id, std::unique_ptr<Neighbour>> neighbours_;

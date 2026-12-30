@@ -58,9 +58,10 @@ bool pose_stride_bytes(uint64_t joints, uint64_t* out_aligned, uint64_t* out_str
 // How many full pose frames fit in `capacity_bytes` (0 on invalid joints).
 uint64_t pose_stack_room(uint64_t joints, uint64_t capacity_bytes = kStockPoseStackBytes) noexcept;
 
-// Iterative, cycle-detecting, memoized worst-case scratch measurement of a decoded AnimationGraphResource2_0
-// paired with a skeleton of `joints` joints. Fails closed (ok = false) on unknown node kinds, missing referenced
-// nodes, cycles, malformed counts/sizes, or arithmetic overflow.
+// Iterative, cycle-detecting, memoized scratch measurement of a decoded AnimationGraphResource2_0 paired with a
+// skeleton of `joints` joints: what a creature stacks, as posestack.py counts it. ok = false on unknown node kinds,
+// missing referenced nodes, cycles, malformed counts/sizes, or arithmetic overflow: such a graph is not counted, which
+// says nothing against it. Callers let it through with a warning.
 PoseStackNeed measure_pose_stack(const Value& graph, uint64_t joints);
 
 // Read joint count from a raw keen::ModelHierarchyResource blob (takes max(jointCount, defaultPose.alignedJointCount)
@@ -73,7 +74,12 @@ std::optional<std::string> graph_hierarchy_guid(const Value& graph);
 // Collect all non-zero JointAnimation GUIDs referenced by SampleAnimationClip and BlendSpace_1D nodes.
 std::vector<std::string> graph_clip_guids(const Value& graph);
 
-// Clear, deterministic refusal message naming the mod, graph, byte demand vs capacity, joints, and depths.
+// Poses to spare: a graph closer than kPosesClose to the end gets more room where it can be had, and new room is made
+// for kPosesSpare more than the count, for changes that coincide.
+constexpr uint64_t kPosesClose = 3;
+constexpr uint64_t kPosesSpare = 8;
+
+// Clear, deterministic message naming the mod, graph, byte demand vs capacity, joints, and depths.
 std::string format_pose_refusal(std::string_view mod, std::string_view graph_label, const PoseStackNeed& need,
                                 uint64_t capacity_bytes);
 

@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
         const Value v = dec.decode(gt, raw);
         const PoseStackNeed got = measure_pose_stack(v, joints);
         if (!want_ok) {
-            check(name + " fail-closed", !got.ok && !got.error.empty(), got.ok ? "unexpected ok" : "");
+            check(name + " is not counted", !got.ok && !got.error.empty(), got.ok ? "unexpected ok" : "");
             continue;
         }
         if (!got.ok) {

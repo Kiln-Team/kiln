@@ -2056,7 +2056,8 @@ bool pose_admission_tests(const std::string& posestack_dir, const std::string& t
     };
     const Bytes safe_graph = load_case("align_104_26poses_fits");
     const Bytes bad_graph = load_case("j104_27poses_overflow");
-    if (safe_graph.empty() || bad_graph.empty()) {
+    const Bytes odd_graph = load_case("err_invalid_node_type");
+    if (safe_graph.empty() || bad_graph.empty() || odd_graph.empty()) {
         std::cout << "FAIL pose_admission_tests missing posestack case files" << std::endl;
         return false;
     }
@@ -2073,7 +2074,8 @@ bool pose_admission_tests(const std::string& posestack_dir, const std::string& t
         return b;
     };
     const Bytes hier104 = make_hierarchy(104);
-    Guid safe_g, bad_g, vanilla_g, creature_g;
+    Guid safe_g, bad_g, vanilla_g, creature_g, odd_g;
+    Guid::parse("eeeeeeee-5555-4555-8555-555555555555", &odd_g);
     Guid::parse("aaaaaaaa-1111-4111-8111-111111111111", &safe_g);
     Guid::parse("bbbbbbbb-2222-4222-8222-222222222222", &bad_g);
     Guid::parse("cccccccc-3333-4333-8333-333333333333", &vanilla_g);
@@ -2099,6 +2101,8 @@ bool pose_admission_tests(const std::string& posestack_dir, const std::string& t
     env.graphs[bad_g.text()] = bad_graph;
     env.graphs[vanilla_g.text()] = bad_graph;   // untouched vanilla, even if huge
     env.graphs[creature_g.text()] = bad_graph;  // new creature graph from a mod
+    env.graphs[odd_g.text()] = odd_graph;       // a mod's graph with a node the count does not know
+    env.mods[odd_g.text()] = "odd-mod";
     env.mods[safe_g.text()] = "safe-mod";
     env.mods[bad_g.text()] = "deep-mod";
     env.mods[vanilla_g.text()] = "";            // game
@@ -2185,6 +2189,8 @@ bool pose_admission_tests(const std::string& posestack_dir, const std::string& t
     say(!env.rejected.contains(safe_g.text()) && !env.rejected.contains(vanilla_g.text()) &&
             env.rejected.contains(bad_g.text()) && env.rejected.contains(creature_g.text()),
         "pose admission: safe mod graph and untouched vanilla pass; overflowing raw override and new creature graph are refused");
+    say(!env.rejected.contains(odd_g.text()) && logged.find("odd-mod") != std::string::npos && logged.find("could not be counted") != std::string::npos,
+        "pose admission: a mod's graph that cannot be counted is served, and the log says so");
     const std::string bad_reason = env.rejected[bad_g.text()];
     const std::string creature_reason = env.rejected[creature_g.text()];
     say(bad_reason.find("deep-mod") != std::string::npos && bad_reason.find(bad_g.text()) != std::string::npos &&
@@ -2202,6 +2208,8 @@ bool pose_admission_tests(const std::string& posestack_dir, const std::string& t
     const int32_t late_bad = env.admit_fn(&late_key, KilnStr{"late-mod", 8}, bad_graph.data(), bad_graph.size(), KILN_ASSET_PUT_OVERRIDE, env.admit_user);
     say(late_ok == 1 && late_bad == 0 && logged.find("late-mod") != std::string::npos && logged.find(creature_g.text()) != std::string::npos,
         "pose admission: late put admits safe graph and refuses overflowing graph naming mod and graph");
+    say(env.admit_fn(&late_key, KilnStr{"late-mod", 8}, odd_graph.data(), odd_graph.size(), KILN_ASSET_PUT_OVERRIDE, env.admit_user) == 1,
+        "pose admission: a late graph that cannot be counted is served");
 
     g_assets = &assets;
     g_api = &api;

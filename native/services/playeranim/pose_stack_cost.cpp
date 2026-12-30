@@ -20,7 +20,6 @@ using kiln::limits_util::checked_add;
 using kiln::limits_util::checked_align_up;
 using kiln::limits_util::checked_mul;
 
-constexpr uint64_t kMaxActiveTransitions = 8;
 constexpr double kBlendZeroEps = 1e-6;
 
 struct Cost {
@@ -805,135 +804,51 @@ struct GraphIndex {
             return true;
         }
         if (kind == "StateMachine") {
-            std::vector<uint64_t> all_states;
-            const Value& states = *node.get("states");
-            for (const Value& s : states.items) {
-                const uint64_t sid = s.k == VK::Struct ? s.get("value")->u : s.u;
-                if (sid != 0) all_states.push_back(sid);
-            }
-            uint64_t entry = 0;
-            if (!read_ref_opt(node, "entryState", &entry, /*required=*/false, err)) return false;
-            if (entry != 0) all_states.push_back(entry);
-
-            bool has_global_timed = false;
-            bool has_timed = false;
-            bool has_inst = false;
-            std::vector<uint64_t> timed_to, inst_to, local_from;
-
-            const Value* gts = node.get("globalTransitions");
-            const Value* ngt_v = node.get("numGlobalTransitions");
-            const uint64_t ngt = (ngt_v && ngt_v->k == VK::Int) ? ngt_v->u : 0;
-            for (uint64_t i = 0; i < ngt; ++i) {
-                const Value& gt = gts->items[static_cast<size_t>(i)];
-                uint64_t to = 0;
-                if (!read_ref_opt(gt, "toState", &to, /*required=*/false, err)) return false;
-                if (to != 0) all_states.push_back(to);
+            uint64_t peak = 0, exit_d = 0;
+            bool timed = false, instant = false;
+            auto state = [&](uint64_t id) {
+                if (id == 0) return;
+                const Cost c = cost_of(id);
+                peak = std::max(peak, c.peak);
+                exit_d = std::max(exit_d, c.exit);
+            };
+            auto change = [&](const Value& t, bool local) {
+                uint64_t id = 0;
+                if (local) {
+                    if (!read_ref_opt(t, "fromState", &id, /*required=*/false, err)) return false;
+                    state(id);
+                }
+                if (!read_ref_opt(t, "toState", &id, /*required=*/false, err)) return false;
+                state(id);
                 bool has_d = false;
                 double d = 0.0;
-                if (!read_float_opt(gt, "duration", &has_d, &d, err)) return false;
-                const bool is_timed = has_d && (d > 0.0);  // NaN and <= 0 take the instant (jbe) branch
-                if (is_timed) {
-                    has_timed = true;
-                    has_global_timed = true;
-                    if (to != 0) timed_to.push_back(to);
-                } else {
-                    has_inst = true;
-                    if (to != 0) inst_to.push_back(to);
-                }
-            }
-            if (const Value* trans = node.get("transitions"); trans && trans->k == VK::List) {
+                if (!read_float_opt(t, "duration", &has_d, &d, err)) return false;
+                (has_d && d > 0.0 ? timed : instant) = true;  // NaN and <= 0 take the instant (jbe) branch
+                return true;
+            };
+            for (const Value& s : node.get("states")->items) state(s.k == VK::Struct ? s.get("value")->u : s.u);
+            uint64_t entry = 0;
+            if (!read_ref_opt(node, "entryState", &entry, /*required=*/false, err)) return false;
+            state(entry);
+            const Value* ngt_v = node.get("numGlobalTransitions");
+            const uint64_t ngt = (ngt_v && ngt_v->k == VK::Int) ? ngt_v->u : 0;
+            for (uint64_t i = 0; i < ngt; ++i)
+                if (!change(node.get("globalTransitions")->items[static_cast<size_t>(i)], false)) return false;
+            if (const Value* trans = node.get("transitions"); trans && trans->k == VK::List)
                 for (const Value& t : trans->items) {
                     const uint64_t tid = t.k == VK::Struct ? t.get("value")->u : t.u;
-                    if (tid == 0) continue;
-                    const Value& tn = *by_id.at(tid);
-                    uint64_t fs = 0, ts = 0;
-                    if (!read_ref_opt(tn, "fromState", &fs, /*required=*/false, err)) return false;
-                    if (!read_ref_opt(tn, "toState", &ts, /*required=*/false, err)) return false;
-                    if (fs != 0) all_states.push_back(fs);
-                    if (ts != 0) all_states.push_back(ts);
-                    bool has_d = false;
-                    double d = 0.0;
-                    if (!read_float_opt(tn, "duration", &has_d, &d, err)) return false;
-                    const bool is_timed = has_d && (d > 0.0);
-                    if (is_timed) {
-                        has_timed = true;
-                        if (fs != 0) local_from.push_back(fs);
-                        if (ts != 0) timed_to.push_back(ts);
-                    } else {
-                        has_inst = true;
-                        if (ts != 0) inst_to.push_back(ts);
-                    }
+                    if (tid != 0 && !change(*by_id.at(tid), true)) return false;
                 }
-            }
-
-            uint64_t max_p_s = 0, max_e_s = 0;
-            for (uint64_t sid : all_states) {
-                const Cost c = cost_of(sid);
-                max_p_s = std::max(max_p_s, c.peak);
-                max_e_s = std::max(max_e_s, c.exit);
-            }
-            // Proved from StateMachine eval (C 0x9350b9..0x935172, 0x9360c9):
-            //   - When no timed (duration > 0) transition exists, at most one instant transition runs in a frame:
-            //     0x9350c2 skips 0x92d320 (fromState not evaluated), 0x936085 evaluates toState at entry depth,
-            //     and 0x9360c9 skips 0x920ee0 (no pop). So peak = max_p_s, exit = max_e_s.
-            //   - When timed transitions exist: up to 8 active transitions can chain (0x9349db).
-            //     fromState pushes d_0; each timed transition to u pops 1 (leaking max(0, E(u)-1));
-            //     an instant transition in the chain skips 0x920ee0 (leaving its pose unpopped, +1 pose on stack
-            //     for any subsequent transition or cached pass 0x92ce70).
-            if (!has_timed) {
-                *out = {max_p_s, max_e_s};
+            if (!timed) {  // an instant change alone skips fromState (C 0x9350c2): one state is worked out
+                *out = {peak, exit_d};
                 return true;
             }
-            uint64_t d0 = 1;
-            const auto& from_src = (has_global_timed || local_from.empty()) ? all_states : local_from;
-            for (uint64_t sid : from_src) d0 = std::max(d0, cost_of(sid).exit);
-
-            uint64_t max_p_timed = 0, leak_timed = 0;
-            for (uint64_t u : timed_to) {
-                const Cost c = cost_of(u);
-                max_p_timed = std::max(max_p_timed, c.peak);
-                if (c.exit > 1) leak_timed = std::max(leak_timed, c.exit - 1);
-            }
-            uint64_t max_p_inst = 0, max_e_inst = 0;
-            for (uint64_t v : inst_to) {
-                const Cost c = cost_of(v);
-                max_p_inst = std::max(max_p_inst, c.peak);
-                max_e_inst = std::max(max_e_inst, c.exit);
-            }
-
-            // 0x92ce70 cache pass before the main transition loop: leaks only when child states leak (d0 > 1 or leak_timed > 0).
-            uint64_t cache_leak = 0;
-            if (d0 > 1 || leak_timed > 0) {
-                uint64_t eight_leaks = 0;
-                if (!mul_checked(kMaxActiveTransitions, leak_timed, &eight_leaks, err)) return false;
-                if (!add_checked(d0 - 1, eight_leaks, &cache_leak, err)) return false;
-            }
-
-            uint64_t seven_leaks = 0, eight_leaks = 0;
-            if (!mul_checked(kMaxActiveTransitions - 1, leak_timed, &seven_leaks, err)) return false;
-            if (!mul_checked(kMaxActiveTransitions, leak_timed, &eight_leaks, err)) return false;
-
-            uint64_t base7 = 0, t_peak = 0, t_exit = 0;
-            if (!add_checked(cache_leak, d0, &base7, err)) return false;
-            uint64_t pre_timed = 0;
-            if (!add_checked(base7, seven_leaks, &pre_timed, err)) return false;
-            if (!add_checked(pre_timed, max_p_timed, &t_peak, err)) return false;
-            if (!add_checked(base7, eight_leaks, &t_exit, err)) return false;
-
-            uint64_t best_peak = std::max(max_p_s, t_peak);
-            uint64_t best_exit = std::max(max_e_s, t_exit);
-
-            if (has_inst) {
-                uint64_t pre_inst = 0, i_peak = 0, i_exit = 0;
-                if (!add_checked(pre_timed, 1, &pre_inst, err)) return false;
-                const uint64_t max_p_any = std::max(max_p_timed, max_p_inst);
-                if (!add_checked(pre_inst, max_p_any, &i_peak, err)) return false;
-                if (!add_checked(pre_timed, std::max<uint64_t>(1, max_e_inst), &i_exit, err)) return false;
-                best_peak = std::max(best_peak, i_peak);
-                best_exit = std::max(best_exit, i_exit);
-            }
-            *out = {best_peak, best_exit};
-            return true;
+            // The running changes are worked off oldest first (C 0x9371e0): the pose so far lies there while the next state is worked
+            // out and is blended into it (0x920ee0). A machine starts one change a frame, and one that takes no time ends in its first
+            // frame and takes every older one with it (0x927720): it leaves one pose more (0x9360c9), once. posestack.py says why this
+            // is no bound over every coincidence.
+            const uint64_t left = instant ? 1 : 0;
+            return add_checked(peak, 1 + left, &out->peak, err) && add_checked(std::max<uint64_t>(1, exit_d), left, &out->exit, err);
         }
         *err = "a node of the kind " + kind;
         return false;
@@ -1182,7 +1097,7 @@ std::string format_pose_refusal(std::string_view mod, std::string_view graph_lab
     std::string prefix;
     if (!mod.empty()) prefix += "mod " + std::string(mod) + ", ";
     prefix += "graph " + std::string(graph_label) + ": ";
-    if (!need.ok) return prefix + "pose stack could not be proved (" + need.error + ")";
+    if (!need.ok) return prefix + "its stacked poses could not be counted (" + need.error + ")";
     char buf[512];
     std::snprintf(buf, sizeof buf,
                   "pose stack needs %llu bytes (peak %llu pose(s), export depth %llu -> %llu B, stride %llu B for %llu joint(s)), "

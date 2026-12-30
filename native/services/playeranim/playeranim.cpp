@@ -777,7 +777,7 @@ void villager_off(const std::string& why, uint32_t code = KILN_CAP_REASON_FAULTE
                                                                       : std::pair<uint32_t, std::string>{KILN_PA_UNAVAILABLE, why};
 }
 
-bool try_expand_pose_room_locked(uint64_t need_bytes, std::string_view mod, std::string_view graph_label,
+bool try_expand_pose_room_locked(uint64_t need_bytes, uint64_t joints, std::string_view mod, std::string_view graph_label,
                                  const char* phase, std::string* why);
 
 // The mods' states that ask for the villagers' graph, merged into `graph`, which holds Kiln's combat merge; -> how many are in it.
@@ -789,9 +789,9 @@ size_t merge_villager_states(const std::vector<ModStates>& asked, Bytes* graph, 
     const uint64_t live_cap = g_pose_capacity.load(std::memory_order_acquire);
     const uint64_t eval_cap = pose_room::can_expand(g_api) ? pose_room::kMaxPoseStackBytes : live_cap;
     MergeResult res = merge(src, *g_db, asked, facts, nullptr, MergeGraph::Villagers, eval_cap);
-    if (res.graph && res.pose_need_bytes > live_cap) {
+    if (res.graph && res.pose_need_bytes) {
         std::string expand_why;
-        if (!try_expand_pose_room_locked(res.pose_need_bytes, g_vover, kVillagerGraph, "villager_merge", &expand_why)) {
+        if (!try_expand_pose_room_locked(res.pose_need_bytes, res.pose_joints, g_vover, kVillagerGraph, "villager_merge", &expand_why)) {
             PA_W("playeranim: villager graph: pose room expansion for %llu B unavailable (%s); retrying at %llu B",
                  static_cast<unsigned long long>(res.pose_need_bytes), expand_why.c_str(),
                  static_cast<unsigned long long>(g_pose_capacity.load(std::memory_order_acquire)));
@@ -907,12 +907,17 @@ void observe_pose_limit_locked(const char* phase, bool is_refusal = false, uint6
     (void)limits->observe(&obs, &rev);
 }
 
-bool try_expand_pose_room_locked(uint64_t need_bytes, std::string_view mod, std::string_view graph_label,
+// Makes room for a graph that stacks `need_bytes` on `joints` joints. true: it fits (also when it is only close to the end and no
+// more room could be had).
+bool try_expand_pose_room_locked(uint64_t need_bytes, uint64_t joints, std::string_view mod, std::string_view graph_label,
                                  const char* phase, std::string* why) {
     const uint64_t cur = g_pose_capacity.load(std::memory_order_acquire);
-    if (need_bytes <= cur) return true;
+    uint64_t stride = 0;
+    (void)pose_stride_bytes(joints, nullptr, &stride);
+    if (need_bytes + kPosesClose * stride <= cur) return true;
     uint64_t next_cap = cur;
-    if (!pose_room::ensure_capacity(g_api, g_self, need_bytes, mod, graph_label, phase, &next_cap, why)) return false;
+    if (!pose_room::ensure_capacity(g_api, g_self, need_bytes + kPosesSpare * stride, mod, graph_label, phase, &next_cap, why))
+        return need_bytes <= cur;
     g_pose_capacity.store(next_cap, std::memory_order_release);
     const pose_room::PoolStats st = pose_room::runtime_status();
     PA_I("playeranim: expanded animation pose-stack room to %llu bytes (%u lane(s), %u worker(s), %llu bytes reserved, gen %u) for %s%s%s (%llu bytes needed)",
@@ -924,8 +929,50 @@ bool try_expand_pose_room_locked(uint64_t need_bytes, std::string_view mod, std:
     return true;
 }
 
-// Verify raw graph overrides and new creature graphs in the effective archive before any world loads.
-// Untouched vanilla graphs are never refused; unsafe mod graphs are rejected via kiln.internal.assets.
+// What an encoded graph stacks on the skeleton it names. ok = false with the reason when that cannot be counted.
+PoseStackNeed graph_pose_need_locked(const void* data, size_t len) {
+    PoseStackNeed need{};
+    if (!build_types(&need.error)) return need;
+    need.error.clear();
+    try {
+        const Type* gt = g_db->get(kGraphType);
+        if (!gt) {
+            need.error = std::string("the reflection has no ") + kGraphType;
+            return need;
+        }
+        const Value decoded = Decoder(*g_db, kMaxArray).decode(gt, static_cast<const uint8_t*>(data), len);
+        const uint64_t joints = compatible_joints_for_graph(decoded);
+        if (joints == 0) need.error = "the joints of its skeleton could not be read";
+        else need = measure_pose_stack(decoded, joints);
+    } catch (const std::exception& e) {
+        need.error = e.what();
+    } catch (...) {
+        need.error = "it could not be decoded";
+    }
+    return need;
+}
+
+// Whether a graph goes to the game. Only one that is counted to write past the end of its memory, with no more room to be had, is
+// refused (`line` says why). One that cannot be counted goes through, as every graph did before 0.2.0-dev.33.45.
+bool admit_pose_need_locked(const PoseStackNeed& need, const std::string& mod, const std::string& label, const char* phase, std::string* line) {
+    if (!need.ok) {
+        PA_W("playeranim: %s: it is served as it is", format_pose_refusal(mod, label, need, 0).c_str());
+        return true;
+    }
+    std::string why;
+    if (try_expand_pose_room_locked(need.need_bytes, need.joints, mod, label, phase, &why)) {
+        note_pose_peak_locked(need.need_bytes, need.joints, mod, label);
+        return true;
+    }
+    *line = format_pose_refusal(mod, label, need, g_pose_capacity.load(std::memory_order_acquire));
+    if (!why.empty()) *line += " (" + why + ")";
+    g_pose_refusals.push_back(*line);
+    observe_pose_limit_locked(phase, true, need.need_bytes, mod, *line);
+    return false;
+}
+
+// Counts raw graph overrides and new creature graphs in the effective archive before any world loads, and makes room for them.
+// Graphs of the game are not looked at.
 void verify_effective_graphs_locked() {
     if (!g_assets || !g_assets->resource_list || !g_api || !g_api->service) return;
     const uint32_t gtype = fnv1a(kGraphType);
@@ -948,51 +995,14 @@ void verify_effective_graphs_locked() {
         std::memcpy(g.b.data(), k.guid, 16);
         std::string mod;
         const uint32_t src = served_layer(g, &mod);
-        if (src != KILN_PA_SOURCE_MOD) continue;  // untouched vanilla graphs stay flowing
-        std::string why;
-        if (!build_types(&why)) {
-            const std::string line = "mod " + (mod.empty() ? std::string("unknown") : mod) + ", graph " + g.text() +
-                                     ": pose stack could not be checked (" + why + ")";
-            PA_E("playeranim: %s: refused before reaching the game", line.c_str());
-            g_pose_refusals.push_back(line);
-            if (can_reject) assets_int->reject_resource_layer(g_self, &k, KilnStr{line.data(), line.size()});
-            observe_pose_limit_locked("resources_ready", true, 0, mod, line);
-            continue;
-        }
+        if (src != KILN_PA_SOURCE_MOD) continue;
         Bytes raw;
         if (!read_resource(g, gtype, &raw)) continue;
-        PoseStackNeed need{};
-        try {
-            const Type* gt = g_db->get(kGraphType);
-            if (!gt) {
-                need.error = std::string("the reflection has no ") + kGraphType;
-            } else {
-                const Value decoded = Decoder(*g_db, kMaxArray).decode(gt, raw);
-                const uint64_t joints = compatible_joints_for_graph(decoded);
-                if (joints == 0) need.error = "compatible skeleton joint count could not be read";
-                else need = measure_pose_stack(decoded, joints);
-            }
-        } catch (const std::exception& e) {
-            need.error = e.what();
-        } catch (...) {
-            need.error = "graph decode failed";
-        }
-        uint64_t eff_cap = g_pose_capacity.load(std::memory_order_acquire);
-        std::string expand_why;
-        if (need.ok && need.need_bytes > eff_cap) {
-            if (try_expand_pose_room_locked(need.need_bytes, mod, g.text(), "resources_ready", &expand_why))
-                eff_cap = g_pose_capacity.load(std::memory_order_acquire);
-        }
-        if (!need.ok || need.need_bytes > eff_cap) {
-            std::string line = format_pose_refusal(mod.empty() ? std::string_view("unknown") : std::string_view(mod), g.text(), need, eff_cap);
-            if (!expand_why.empty()) line += " (" + expand_why + ")";
-            PA_E("playeranim: %s: refused before reaching the game", line.c_str());
-            g_pose_refusals.push_back(line);
-            if (can_reject) assets_int->reject_resource_layer(g_self, &k, KilnStr{line.data(), line.size()});
-            observe_pose_limit_locked("resources_ready", true, need.ok ? need.need_bytes : 0, mod, line);
-            continue;
-        }
-        note_pose_peak_locked(need.need_bytes, need.joints, mod, g.text());
+        if (mod.empty()) mod = "unknown";
+        std::string line;
+        if (admit_pose_need_locked(graph_pose_need_locked(raw.data(), raw.size()), mod, g.text(), "resources_ready", &line)) continue;
+        PA_E("playeranim: %s: refused before reaching the game", line.c_str());
+        if (can_reject) assets_int->reject_resource_layer(g_self, &k, KilnStr{line.data(), line.size()});
     }
 }
 
@@ -1005,45 +1015,11 @@ int32_t KILN_CALL on_late_graph_admit(const KilnAssetKey* key, KilnStr mod_in, c
         Guid g;
         std::memcpy(g.b.data(), key->guid, 16);
         const std::string mod = (mod_in.ptr && mod_in.len) ? std::string(mod_in.ptr, mod_in.len) : std::string("unknown");
-        std::string why;
-        if (!build_types(&why)) {
-            const std::string line = "mod " + mod + ", graph " + g.text() + ": late graph refused (" + why + ")";
-            PA_E("playeranim: %s", line.c_str());
-            g_pose_refusals.push_back(line);
-            observe_pose_limit_locked("late_put", true, 0, mod, line);
-            return 0;
-        }
-        PoseStackNeed need{};
-        try {
-            const Type* gt = g_db->get(kGraphType);
-            if (!gt) {
-                need.error = std::string("the reflection has no ") + kGraphType;
-            } else {
-                const Value decoded = Decoder(*g_db, kMaxArray).decode(gt, static_cast<const uint8_t*>(data), len);
-                const uint64_t joints = compatible_joints_for_graph(decoded);
-                if (joints == 0) need.error = "compatible skeleton joint count could not be read";
-                else need = measure_pose_stack(decoded, joints);
-            }
-        } catch (const std::exception& e) {
-            need.error = e.what();
-        } catch (...) {
-            need.error = "graph decode failed";
-        }
-        uint64_t late_cap = g_pose_capacity.load(std::memory_order_acquire);
-        std::string expand_why;
-        if (need.ok && need.need_bytes > late_cap) {
-            if (try_expand_pose_room_locked(need.need_bytes, mod, g.text(), "late_put", &expand_why))
-                late_cap = g_pose_capacity.load(std::memory_order_acquire);
-        }
-        if (!need.ok || need.need_bytes > late_cap) {
-            std::string line = format_pose_refusal(mod, g.text(), need, late_cap);
-            if (!expand_why.empty()) line += " (" + expand_why + ")";
+        std::string line;
+        if (!admit_pose_need_locked(graph_pose_need_locked(data, len), mod, g.text(), "late_put", &line)) {
             PA_E("playeranim: %s: late graph refused (retaining previous graph)", line.c_str());
-            g_pose_refusals.push_back(line);
-            observe_pose_limit_locked("late_put", true, need.ok ? need.need_bytes : 0, mod, line);
             return 0;
         }
-        note_pose_peak_locked(need.need_bytes, need.joints, mod, g.text());
         observe_pose_limit_locked("late_put");
         return 1;
     } catch (...) {
@@ -1130,32 +1106,11 @@ void villager_locked() {
         g_vrow_text = "no villager combat bodies in this start and none of the mods' villager states could be merged: the game's villager graph is served";
         return;
     }
-    // Verify completed merged villager graph's pose-stack scratch need before publishing.
-    {
-        const Type* gt = g_db->get(kGraphType);
-        uint64_t vcap = g_pose_capacity.load(std::memory_order_acquire);
-        if (gt) {
-            const Value vdec = Decoder(*g_db, kMaxArray).decode(gt, *r.graph);
-            const uint64_t vjoints = compatible_joints_for_graph(vdec);
-            if (vjoints > 0) {
-                const PoseStackNeed vneed = measure_pose_stack(vdec, vjoints);
-                std::string expand_why;
-                if (vneed.ok && vneed.need_bytes > vcap) {
-                    if (try_expand_pose_room_locked(vneed.need_bytes, over, kVillagerGraph, "villager_merge", &expand_why))
-                        vcap = g_pose_capacity.load(std::memory_order_acquire);
-                }
-                if (!vneed.ok || vneed.need_bytes > vcap) {
-                    std::string line = format_pose_refusal(over, kVillagerGraph, vneed, vcap);
-                    if (!expand_why.empty()) line += " (" + expand_why + ")";
-                    g_pose_refusals.push_back(line);
-                    observe_pose_limit_locked("villager_merge", true, vneed.ok ? vneed.need_bytes : 0, over, line);
-                    g_vreport["graph"] = "off";
-                    g_vover = over;
-                    return villager_off(line);
-                }
-                note_pose_peak_locked(vneed.need_bytes, vneed.joints, over, kVillagerGraph);
-            }
-        }
+    // The finished graph's poses, before it is served.
+    if (std::string line; !admit_pose_need_locked(graph_pose_need_locked(r.graph->data(), r.graph->size()), over, kVillagerGraph, "villager_merge", &line)) {
+        g_vreport["graph"] = "off";
+        g_vover = over;
+        return villager_off(line);
     }
     g_vserved = graph_hash(*r.graph);
     g_vreport["bytes"]["after"] = r.graph->size();
@@ -1278,9 +1233,11 @@ void merge_locked() {
         active_defs = &filtered_defs;
         res = merge(src, *g_db, *active_defs, facts, &hooks, MergeGraph::Player, eval_cap);
     }
-    if (res.graph && res.pose_need_bytes > g_pose_capacity.load(std::memory_order_acquire)) {
+    if (res.graph && !res.pose_uncounted.empty())
+        PA_W("playeranim: player graph: its stacked poses could not be counted (%s): it is served as it is", res.pose_uncounted.c_str());
+    if (res.graph && res.pose_need_bytes) {
         std::string expand_why;
-        if (!try_expand_pose_room_locked(res.pose_need_bytes, "", kPlayerGraph, "player_merge", &expand_why)) {
+        if (!try_expand_pose_room_locked(res.pose_need_bytes, res.pose_joints, "", kPlayerGraph, "player_merge", &expand_why)) {
             PA_W("playeranim: player graph: pose room expansion for %llu B unavailable (%s); retrying at %llu B",
                  static_cast<unsigned long long>(res.pose_need_bytes), expand_why.c_str(),
                  static_cast<unsigned long long>(g_pose_capacity.load(std::memory_order_acquire)));

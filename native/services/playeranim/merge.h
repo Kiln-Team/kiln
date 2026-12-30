@@ -121,8 +121,9 @@ struct MergeResult {
     nlohmann::ordered_json report;  // playergraph's report, field for field
     std::vector<State> states;      // every state with its status and reason, by mod id then name (the report's order)
     std::vector<uint32_t> spare_floats;  // playergraph.spare_floats of the merged graph; empty unless it is "merged"
-    uint64_t pose_need_bytes = 0;        // proven pose-stack scratch bytes of the merged graph (0 if not merged / unknown)
+    uint64_t pose_need_bytes = 0;        // pose-stack scratch bytes of the merged graph (0 if not merged / not counted)
     uint64_t pose_joints = 0;            // skeleton joint count used for pose_need_bytes
+    std::string pose_uncounted;          // why the merged graph's poses could not be counted; it is served all the same
 };
 
 // playergraph.SPARE_FLOATS (targetLookYaw, ledgeHeight, hitDirection): numbers the game gives every player's graph although nothing in the

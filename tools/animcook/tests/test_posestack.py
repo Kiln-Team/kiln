@@ -26,13 +26,17 @@ class PoseStackCorpusTest(unittest.TestCase):
                     with self.assertRaises(PS.Unknown):
                         PS.measure(val, joints)
                     _, msg, refused = PS.check(val, joints, mod="test-mod", graph=name)
-                    self.assertTrue(refused, msg)
+                    self.assertFalse(refused, msg)  # told, never refused: nothing speaks against a graph that is not counted
+                    self.assertIn("poses: not counted", msg)
                     self.assertIn("test-mod", msg)
                     self.assertIn(name, msg)
                 else:
                     m = PS.measure(val, joints)
                     self.assertEqual(m["need_bytes"] <= PS.ROOM_BYTES, expect_fits, (name, m))
                     info, msg, refused = PS.check(val, joints, mod="test-mod", graph=name)
+                    self.assertFalse(refused, (name, info, msg))  # the runtime makes room
+                    self.assertEqual("Kiln makes room for them" in (msg or ""), not expect_fits, (name, info, msg))
+                    _, msg, refused = PS.check(val, joints, mod="test-mod", graph=name, capacity=PS.ROOM_BYTES)
                     self.assertEqual(refused, not expect_fits, (name, info, msg))
                     if refused:
                         self.assertIn("test-mod", msg)
@@ -65,8 +69,23 @@ class PoseStackCorpusTest(unittest.TestCase):
         m_cm = PS.measure(GPC.make_cache_miss_graph(5), 104)
         self.assertEqual((m_cm["peak_depth"], m_cm["export_depth"]), (7, 1))
 
+    def test_changes_without_time_do_not_multiply(self):
+        """Machines in machines, each with timed changes and one without time: each leaves one pose more, once. Counted as eight at a time
+        in every machine, the player's own graph came to 1,310 poses, which has always run in the room of 26."""
+        import copy
+        g = GPC.make_nested_instant_sm_graph(True)
+        m = PS.measure(g, 104)
+        self.assertEqual((m["peak_depth"], m["export_depth"]), (4, 2))
+        by = {n["value"]["debugName"]: n["value"] for n in g["nodeDefinitions"] if n["value"]["type"] == "StateMachine"}
+        both = copy.deepcopy(g)
+        outer = next(n["value"] for n in both["nodeDefinitions"] if n["value"].get("debugName") == "Outer")
+        outer["globalTransitions"][1]["duration"] = 0.0
+        m = PS.measure(both, 104)
+        self.assertEqual((m["peak_depth"], m["export_depth"]), (5, 3))
+        self.assertEqual(set(by), {"Inner", "Outer"})
+
     def test_own_mod_fixtures_stay_accepted(self):
-        """Every player-states.json and cooked graph in our own sample/test mods stays accepted under the completed graph proof."""
+        """Every player-states.json and cooked graph in our own sample/test mods stays accepted."""
         synth = TP.Synth()
         raw = synth.raw()
         facts = dict(synth.facts)

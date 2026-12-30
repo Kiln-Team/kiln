@@ -668,18 +668,11 @@ class Run:
             masks = comp.masks
             if st.get("flightRoles") is not None:
                 info["flightRoles"] = self.flight_roles(st, info["states"], comp.clips)
-        pose_limit = info.pop("_pose_limit", None)
-        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st or "from" in st,
-                                                capacity=pose_limit, mod=self.mod, graph=name)
-        if refused and "from" not in st:
+        info["poses"], said, refused = PS.check(value, len(sk.names), raw="raw" in st or "from" in st, mod=self.mod, graph=name)
+        if refused:
             raise RecipeError(said)
-        if refused and "from" in st:
-            # add_states already refused any overflow or newly unprovable change; an untouched vanilla unknown node stays warning-only
-            if "needBytes" in info["poses"] and info["poses"]["needBytes"] > (pose_limit or PS.ROOM_BYTES):
-                raise RecipeError(said)
-            refused = False
         if said:
-            info["warnings"].append(said if said.startswith(f"mod {self.mod}") else f"graph {name}: {said}")
+            info["warnings"].append(said)
         raw = self.encode(GRAPH, value)
         self.emit(f"graph_{name}", GRAPH, guid, raw, st.get("mode", "new"))
         for mname, mg, mv in masks:
