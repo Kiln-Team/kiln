@@ -242,6 +242,7 @@ enum: CharacterList
 - `static CanOpen { get; } -> bool` — True on a game client when `CharacterEditor.Open` can ask the game for its barber screen...
 - `static CanOpenFor(EntityId player) -> bool` — On the server tick thread, checks whether the player's game can be asked to open the barber screen.
 - `const Capability = "ui.character_editor" -> string` — Capability name for character editor lifecycle hooks and draft editing.
+- `static ClearHiddenTabs() -> void` — Releases all the calling mod's `CharacterEditor.HideTabs` requests.
 - `static ClearPreview() -> void` — Clears every 3D draft preview override owned by the calling mod, its `CharacterEditor.SetPreviewShape` too.
 - `static ClearTabOrder() -> void` — Removes every tab order set by the calling mod with `CharacterEditor.SetTabOrder`.
 - `static ClearTabs() -> void` — Removes every native tab owned by the calling mod.
@@ -250,6 +251,8 @@ enum: CharacterList
 - `static CurrentMode { get; } -> CharacterEditorMode` — Which customization screen is open on this client (`CharacterEditorMode.None` when closed).
 - `static CurrentName { get; } -> string` — The current draft name while the main-menu character creator is open, or empty otherwise.
 - `static CurrentOpener { get; } -> string?` — The id of the mod that opened the barber screen that is open on this client, or null: the player opened it at the...
+- `static HiddenTabs { get; } -> IReadOnlyList<EditorTabRef>` — The game's built-in tabs currently hidden in the open editor, or empty when neither editor is open.
+- `static HideTabs(IReadOnlyList<EditorTabRef> tabs, CharacterEditorShow modes = CharacterEditorShow.Both) -> EditorTabHideResult` — Requests that the creator or barber hide built-in tabs.
 - `static IsOpen { get; } -> bool` — True while either the main-menu character creator or the in-game barber is open on this client.
 - `static KeepsWholeDraft { get; } -> bool` — True when a finished draft keeps everything `CharacterEditor.SetDraft` gave it, also what the game has no place for...
 - `static NativeTabsAvailable { get; } -> bool` — True on a game client when mods can add native tabs inside the creator and barber.
@@ -543,6 +546,14 @@ enum: Own, Loading, Chosen, Refused
 - `Place { get; init; } -> EditorTabPlace?` — Where this tab asks to stand in the tab bar (first, last, before or after another tab).
 - `Rows { get; init; } -> IReadOnlyList<EditorRow>` — The rows drawn in the tab, top to bottom.
 - `Title { get; init; } -> string` — The tab's title.
+
+## EditorTabHideResult `1.0.0` — The result of `CharacterEditor.HideTabs`.
+- `DisplayName { get; } -> string` — Short description, never empty.
+- `Dispose() -> void` — Releases just this request.
+- `Modes { get; } -> CharacterEditorShow` — Which editor screens this hide applies to.
+- `Ok { get; } -> bool` — True if Kiln accepted the request.
+- `Reason { get; } -> string?` — Why the request was refused, or null when `EditorTabHideResult.Ok`.
+- `Tabs { get; } -> IReadOnlyList<EditorTabRef>` — The accepted tabs in game order, or empty on refusal.
 
 ## EditorTabPlace `1.0.0` — A requested position for a custom `EditorTab` in the creator or barber tab bar (`EditorTab.Place`).
 - `static After(EditorTabRef target) -> EditorTabPlace` — Place the tab immediately after `target`.
