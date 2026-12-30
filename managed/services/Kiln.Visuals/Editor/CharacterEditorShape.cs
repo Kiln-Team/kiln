@@ -55,6 +55,7 @@ internal static class CharacterEditorShape
         CharacterEditorRuntime.EnsureStarted();
         long screen;
         lock (Gate) screen = _screen;
+        if (CharacterEditorRuntime.EventPageGone) return;
         if (shape is not null && CharacterEditorRuntime.CurrentMode() == CharacterEditorMode.None && !ShowsOwnFigure(_hud)) return;
         var owner = CharacterEditorRuntime.RequireOwner(api, callerAssembly, out var mod);
         if (shape is not null && !CharacterEditorRuntime.Host.PreviewShapeAvailable)

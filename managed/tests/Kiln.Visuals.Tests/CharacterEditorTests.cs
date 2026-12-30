@@ -403,6 +403,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         }
     }
 
+    private readonly IKilnBackend _previousBackend = Backend.Current;
     private readonly FakeEditorHost _host = new();
     private readonly VisualsRuntimeTests.MockVisualsHost _visuals = new();
     private readonly List<IDisposable> _subs = [];
@@ -426,6 +427,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         foreach (var s in _subs) s.Dispose();
         CharacterEditorRuntime.ResetForTests(null);
         VisualsRuntime.Reset(null);
+        Backend.Current = _previousBackend;
     }
 
     private static CharacterLook BaseLook()
@@ -1196,432 +1198,377 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(new CharacterEditorTabChangedEvent(CharacterEditorMode.Creation, 2, null).DisplayName));
     }
 
-    [Fact]
-    public void Barber_OffThreadPump_DeliversOpenedAndTabChangedOnTickThread_AndRunsRowActionImmediately()
+    private RecordingBackend HostedBarber()
     {
-        var previous = Backend.Current;
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.ClientWorldSession = 1;
         var backend = new RecordingBackend { TickThread = false };
         Backend.Current = backend;
-        try
-        {
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
-
-            var delivered = new List<(string Event, bool OnTickThread)>();
-            var sliderCalls = new List<(float Value, bool OnTickThread)>();
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(e => delivered.Add(($"opened:{e.Mode}", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add(($"tab:{e.TabId}:{e.TabIndex}", Game.IsTickThread))));
-
-            var baseLook = BaseLook();
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("looks-tab", "Mod Looks",
-            [
-                new EditorSliderRow("strength", "Strength", 0f, 100f, 50f, OnChange: v =>
-                {
-                    sliderCalls.Add((v, Game.IsTickThread));
-                    CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
-                }),
-            ], CharacterEditorShow.Barber)));
-
-            // Same buffer: Opened, TabChanged, and a row action (slider move) pumped on the UI thread while hosting.
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("looks-tab"));
-            _host.EnqueueRowAction(CharacterEditorNative.ModeBarber, _owner, "looks-tab", "strength", slider: 42f);
-
-            Assert.False(Game.IsTickThread);
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-
-            // Row action and preview update happen immediately on the UI frame with no added frame delay.
-            var slider = Assert.Single(sliderCalls);
-            Assert.Equal(42f, slider.Value);
-            Assert.False(slider.OnTickThread);
-            Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerEditor)));
-            Assert.Equal(CharacterEditorMode.Barber, CharacterEditor.CurrentMode);
-            Assert.Empty(delivered);
-
-            // Next service tick runs on the tick thread and delivers the public events in order, exactly once.
-            backend.TickThread = true;
-            Assert.True(Game.IsTickThread);
-            CharacterEditorRuntime.OnServiceTick(default);
-
-            Assert.Equal([("opened:Barber", true), ("tab:looks-tab:10", true)], delivered);
-
-            // A subsequent service tick must not deliver them again.
-            CharacterEditorRuntime.OnServiceTick(default);
-            Assert.Equal(2, delivered.Count);
-            Assert.Empty(_host.Logs);
-        }
-        finally
-        {
-            Backend.Current = previous;
-        }
+        return backend;
     }
 
     [Fact]
-    public void Barber_OffThreadDirectPump_DefersPublicEventsToServiceTick_AndRunsRowActionImmediately()
+    public void Queued_open_updates_the_tab_and_live_draft_before_the_tick_pumps_a_slider()
     {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = false };
-        Backend.Current = backend;
-        try
+        const uint mode = CharacterEditorNative.ModeBarber;
+        var backend = HostedBarber();
+        var game = BaseLook();
+        var calls = new List<string>();
+        EditorTab Tab(Action<float> change) => new("t", "T", [new EditorSliderRow("s", "Size", 0, 100, 50, OnChange: change)]);
+        _subs.Add(CharacterEditor.SetTab(Tab(_ => calls.Add("old row"))));
+        CharacterLook? atOpen = null;
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(e =>
         {
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
-
-            var delivered = new List<(string Event, bool OnTickThread)>();
-            var clicks = 0;
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(e => delivered.Add(($"opened:{e.Mode}", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add(($"tab:{e.TabId}:{e.TabIndex}", Game.IsTickThread))));
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("looks-tab", "Mod Looks",
-            [
-                new EditorButtonRow("act", "Act", OnClick: () => clicks++),
-            ], CharacterEditorShow.Barber)));
-
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("looks-tab"));
-            _host.EnqueueRowAction(CharacterEditorNative.ModeBarber, _owner, "looks-tab", "act");
-
-            CharacterEditorRuntime.Pump();
-            Assert.Equal(1, clicks);
-            Assert.Empty(delivered);
-
-            backend.TickThread = true;
-            CharacterEditorRuntime.OnServiceTick(default);
-            Assert.Equal([("opened:Barber", true), ("tab:looks-tab:10", true)], delivered);
-        }
-        finally
-        {
-            Backend.Current = previous;
-        }
-    }
-
-    [Fact]
-    public void Barber_QuickOpenResetAndCloseOffThread_DeliversAllPublicEventsInOrderAfterLeavingWorld()
-    {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = false };
-        Backend.Current = backend;
-        try
-        {
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
-
-            var delivered = new List<(string Event, bool OnTickThread)>();
-            var baseLook = BaseLook();
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T", [], CharacterEditorShow.Barber)));
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(e =>
+            atOpen = CharacterEditor.CurrentLook;
+            CharacterEditor.SetDraft(atOpen! with { Hair = new(ModHairItem) });
+            _subs.Add(CharacterEditor.SetTab(Tab(value =>
             {
-                delivered.Add(($"opened:{e.Mode}", Game.IsTickThread));
-                // Subscribing to Finished inside Opened must still catch a quick close from the same buffer.
-                _subs.Add(Events.On<CharacterEditorFinishedEvent>(f => delivered.Add(($"dynamic-finished:{f.Applied}", Game.IsTickThread))));
-            }));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add(($"tab:{e.TabId}", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorDraftResetEvent>(e => delivered.Add(($"reset:{e.Mode}", Game.IsTickThread))));
+                calls.Add($"new row {value}");
+                CharacterEditor.SetDraft(CharacterEditor.CurrentLook! with { Shape = BodyShape.Uniform(1.1f) });
+            })));
+        }));
+        _host.EnqueueOpened(mode, Guid.Empty, "", game);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        _host.EnqueueRowAction(mode, _owner, "t", "s", slider: 60);
+        backend.TickThread = true;
+        CharacterEditorRuntime.OnServiceTick(default);
 
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("t"));
-            _host.ResetTo(baseLook);
-            _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: false, Guid.Empty, "");
-
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-            Assert.False(CharacterEditor.IsOpen);
-            Assert.Empty(delivered);
-
-            // World is left before the server tick runs; the main menu's service tick still drains the queued events.
-            _host.IsHosting = false;
-            _host.LocalPlayer = EntityId.None;
-            _host.ClientWorldSession = 0;
-            backend.TickThread = true;
-            CharacterEditorRuntime.OnServiceTick(default);
-
-            Assert.Equal(
-            [
-                ("opened:Barber", true),
-                ("tab:t", true),
-                ("reset:Barber", true),
-                ("dynamic-finished:False", true),
-            ], delivered);
-
-            CharacterEditorRuntime.OnServiceTick(default);
-            Assert.Equal(4, delivered.Count);
-        }
-        finally
-        {
-            Backend.Current = previous;
-        }
+        Assert.Equal(game, atOpen);
+        Assert.Equal(["new row 60"], calls);
+        Assert.Equal(ModHairItem, CharacterEditor.CurrentLook!.Hair.Value);
+        Assert.Equal(1.1f, CharacterEditor.CurrentLook.Shape.Height);
+        Assert.Equal(2, _host.DraftWrites.Count);
+        _host.EnqueueClosed(mode, true, Guid.Empty, "");
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.Equal(ModHairItem, Assert.Single(_host.AppliedBarberOverlays).Overlay.Hair);
     }
 
     [Fact]
-    public void InterleavedOffThreadAndTickThreadPumps_PreserveStrictEventOrder_AndFinishBeforeBarberApply()
+    public void Late_creator_handlers_cannot_change_the_next_barber_draft_or_preview()
     {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = false };
-        Backend.Current = backend;
-        try
+        var game = BaseLook();
+        var events = new List<string>();
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(e =>
         {
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
+            events.Add($"open {e.Mode} live {CharacterEditor.CurrentMode}");
+            if (e.Mode != CharacterEditorMode.Creation) return;
+            CharacterEditor.SetDraft(e.Look with { Hair = new(ModHairItem) });
+            CharacterEditor.SetPreview(e.Look);
+            CharacterEditor.SetPreviewShape(BodyShape.Uniform(1.2f));
+        }));
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => events.Add($"finish {e.Name}")));
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", game);
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, false, NewCharGuid, "Aldric");
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
 
-            var delivered = new List<(string Event, bool OnTickThread)>();
-            var appliedCountAtFinished = -1;
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T", [], CharacterEditorShow.Barber)));
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => delivered.Add(("opened", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add(($"tab:{e.TabId}", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorFinishedEvent>(e =>
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        _host.ClientWorldSession = 1;
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", game);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        CharacterEditorRuntime.OnServiceTick(default);
+
+        Assert.Equal(["open Creation live None", "finish Aldric", "open Barber live Barber"], events);
+        Assert.Null(CharacterEditor.PreviewShape);
+        Assert.Empty(_host.DraftWrites);
+        Assert.Empty(_host.Previews);
+        Assert.Equal(game, CharacterEditor.CurrentLook);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Ui_can_close_while_open_handler_is_running_and_its_new_subscription_gets_the_finish(bool queuedOpen)
+    {
+        const uint mode = CharacterEditorNative.ModeBarber;
+        _host.IsHosting = true;
+        _host.LocalPlayer = new EntityId(1);
+        var finished = new List<bool>();
+        var clicked = false;
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T", [new EditorButtonRow("b", "B", () => clicked = true)])));
+        var uiRanDuringHandler = false;
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ =>
+        {
+            var frame = new Thread(() =>
             {
-                appliedCountAtFinished = _host.AppliedBarberOverlays.Count;
-                delivered.Add(($"finished:{e.Applied}", Game.IsTickThread));
-            }));
+                if (queuedOpen) _host.EnqueueRowAction(mode, _owner, "t", "b");
+                _host.EnqueueClosed(mode, false, Guid.Empty, "");
+                CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+            });
+            frame.Start();
+            uiRanDuringHandler = frame.Join(TimeSpan.FromSeconds(5)) && clicked;
+            _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => finished.Add(e.Applied)));
+        }));
 
-            var baseLook = BaseLook();
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-            Assert.Empty(delivered);
+        _host.EnqueueOpened(mode, Guid.Empty, "", BaseLook());
+        if (queuedOpen) CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        else _host.EnqueueRowAction(mode, _owner, "t", "b");  // the tick polls both, the UI resumes the buffer
+        CharacterEditorRuntime.OnServiceTick(default);
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.True(uiRanDuringHandler);
+        Assert.False(Assert.Single(finished));
+    }
 
-            CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Off_thread_pump_defers_open_and_tab_but_runs_the_slider_immediately(bool uiFrame)
+    {
+        var backend = HostedBarber();
+        var delivered = new List<(string Event, bool OnTickThread)>();
+        var sliderCalls = new List<(float Value, bool OnTickThread)>();
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(e => delivered.Add(($"opened:{e.Mode}", Game.IsTickThread))));
+        _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add(($"tab:{e.TabId}:{e.TabIndex}", Game.IsTickThread))));
 
-            // TabChanged and Finished arrive right before OnServiceTick pumps on the tick thread.
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("t"));
-            _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-            backend.TickThread = true;
-            CharacterEditorRuntime.OnServiceTick(default);
+        var baseLook = BaseLook();
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("looks-tab", "Mod Looks",
+        [
+            new EditorSliderRow("strength", "Strength", 0f, 100f, 50f, OnChange: v =>
+            {
+                sliderCalls.Add((v, Game.IsTickThread));
+                CharacterEditor.SetPreview(VisualOverride.Recolor(VisualSlot.Skin, VisualColors.All(Color.Cyan)));
+            }),
+        ], CharacterEditorShow.Barber)));
 
-            Assert.Equal([("opened", true), ("tab:t", true), ("finished:True", true)], delivered);
-            Assert.Equal(0, appliedCountAtFinished);
-            Assert.Equal(ModHairItem, Assert.Single(_host.AppliedBarberOverlays).Overlay.Hair);
-        }
-        finally
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+        _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("looks-tab"));
+        _host.EnqueueRowAction(CharacterEditorNative.ModeBarber, _owner, "looks-tab", "strength", slider: 42f);
+
+        Assert.False(Game.IsTickThread);
+        if (uiFrame) CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        else CharacterEditorRuntime.Pump();
+
+        var slider = Assert.Single(sliderCalls);
+        Assert.Equal(42f, slider.Value);
+        Assert.False(slider.OnTickThread);
+        Assert.True(_host.Previews.ContainsKey((_owner, CharacterEditorNative.PreviewLayerEditor)));
+        Assert.Equal(CharacterEditorMode.Barber, CharacterEditor.CurrentMode);
+        Assert.Empty(delivered);
+
+        backend.TickThread = true;
+        Assert.True(Game.IsTickThread);
+        CharacterEditorRuntime.OnServiceTick(default);
+
+        Assert.Equal([("opened:Barber", true), ("tab:looks-tab:10", true)], delivered);
+
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.Equal(2, delivered.Count);
+        Assert.Empty(_host.Logs);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Menu_tick_delivers_the_barber_events_even_if_the_world_ends_before_the_page_closes(bool closeFirst)
+    {
+        const uint mode = CharacterEditorNative.ModeBarber;
+        var backend = HostedBarber();
+        var delivered = new List<string>();
+        var game = BaseLook();
+        var shape = _host.OwnShape = BodyShape.Uniform(1.1f);
+        CharacterLook? reset = null;
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T", [], CharacterEditorShow.Barber)));
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(e =>
         {
-            Backend.Current = previous;
-        }
+            delivered.Add($"opened {e.Mode}");
+            _subs.Add(Events.On<CharacterEditorFinishedEvent>(f => delivered.Add($"finished {f.Applied}")));
+        }));
+        _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add($"tab {e.TabId}")));
+        _subs.Add(Events.On<CharacterEditorDraftResetEvent>(e =>
+        {
+            reset = e.Look;
+            CharacterEditor.SetDraft(e.Look);
+            delivered.Add($"reset {CharacterEditor.IsOpen}");
+        }));
+
+        _host.EnqueueOpened(mode, Guid.Empty, "", game);
+        _host.EnqueueTabChanged(mode, 10, _owner, CharacterEditorRuntime.HashId("t"));
+        _host.ResetTo(game);
+        if (closeFirst) _host.EnqueueClosed(mode, false, Guid.Empty, "");
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Empty(delivered);
+
+        _host.IsHosting = false;
+        _host.LocalPlayer = EntityId.None;
+        _host.ClientWorldSession = 0;
+        _host.OwnShape = BodyShape.Normal;
+        backend.TickThread = true;
+        CharacterEditorRuntime.OnServiceTick(default);
+        if (!closeFirst) _host.EnqueueClosed(mode, false, Guid.Empty, "");
+        CharacterEditorRuntime.OnServiceTick(default);
+        CharacterEditorRuntime.OnServiceTick(default);
+
+        Assert.Equal(["opened Barber", "tab t", "reset False", "finished False"], delivered);
+        Assert.Equal(shape, reset!.Shape);
+        Assert.Empty(_host.DraftWrites);
+        Assert.Empty(backend.Lines);
     }
 
     [Fact]
     public void MainMenu_OnUiFrame_DefersPublicEventsToServiceTick_AndRunsRowActionsImmediately()
     {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = true };
-        Backend.Current = backend;
-        try
-        {
-            var delivered = new List<string>();
-            var clicks = 0;
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T",
-            [
-                new EditorButtonRow("b", "B", OnClick: () => clicks++),
-            ], CharacterEditorShow.Creation)));
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => delivered.Add("opened")));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(_ => delivered.Add("tab")));
+        var delivered = new List<string>();
+        var clicks = 0;
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T",
+        [
+            new EditorButtonRow("b", "B", OnClick: () => clicks++),
+        ], CharacterEditorShow.Creation)));
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => delivered.Add("opened")));
+        _subs.Add(Events.On<CharacterEditorTabChangedEvent>(_ => delivered.Add("tab")));
 
-            _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", BaseLook());
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeCreator, 10, _owner, CharacterEditorRuntime.HashId("t"));
-            _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "t", "b");
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", BaseLook());
+        _host.EnqueueTabChanged(CharacterEditorNative.ModeCreator, 10, _owner, CharacterEditorRuntime.HashId("t"));
+        _host.EnqueueRowAction(CharacterEditorNative.ModeCreator, _owner, "t", "b");
 
-            // Even when IsTickThread is true in the main menu, OnUiFrame runs row actions immediately and queues public events for ServiceTick.
-            CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
-            Assert.Equal(1, clicks);
-            Assert.Empty(delivered);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
+        Assert.Equal(1, clicks);
+        Assert.Empty(delivered);
 
-            CharacterEditorRuntime.OnServiceTick(default);
-            Assert.Equal(["opened", "tab"], delivered);
-        }
-        finally
-        {
-            Backend.Current = previous;
-        }
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.Equal(["opened", "tab"], delivered);
     }
 
     [Fact]
     public void FailingEventInBuffer_DoesNotDropFollowingEvents_AndLogsOnce()
     {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = false };
-        Backend.Current = backend;
-        try
+        var backend = HostedBarber();
+        var delivered = new List<string>();
+        var clicks = 0;
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T",
+        [
+            new EditorButtonRow("b", "B", OnClick: () => clicks++),
+        ], CharacterEditorShow.Barber)));
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => throw new InvalidOperationException("broken handler")));
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => delivered.Add("opened-second")));
+        _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add($"tab:{e.TabId}")));
+
+        // Fail in the first native event, before Opened can be posted.
+        var threwOnce = false;
+        _host.BeforeClearPreview = () =>
         {
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
+            if (threwOnce) return;
+            threwOnce = true;
+            throw new InvalidOperationException("simulated preview failure");
+        };
 
-            var delivered = new List<string>();
-            var clicks = 0;
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T",
-            [
-                new EditorButtonRow("b", "B", OnClick: () => clicks++),
-            ], CharacterEditorShow.Barber)));
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => throw new InvalidOperationException("broken handler")));
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => delivered.Add("opened-second")));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add($"tab:{e.TabId}")));
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
+        _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("t"));
+        _host.EnqueueRowAction(CharacterEditorNative.ModeBarber, _owner, "t", "b");
 
-            // 1. A failure inside DispatchEvent on the first buffered event is logged once and never drops later events in the same buffer.
-            var threwOnce = false;
-            _host.BeforeClearPreview = () =>
-            {
-                if (threwOnce) return;
-                threwOnce = true;
-                throw new InvalidOperationException("simulated preview failure");
-            };
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        Assert.Equal(1, clicks);
+        var pumpLog = Assert.Single(_host.Logs, l => l.Contains("simulated preview failure", StringComparison.Ordinal));
+        Assert.StartsWith("Error:", pumpLog);
 
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("t"));
-            _host.EnqueueRowAction(CharacterEditorNative.ModeBarber, _owner, "t", "b");
+        // This time the first subscriber throws.
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
 
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-            Assert.Equal(1, clicks);
-            var pumpLog = Assert.Single(_host.Logs, l => l.Contains("simulated preview failure", StringComparison.Ordinal));
-            Assert.StartsWith("Error:", pumpLog);
+        backend.TickThread = true;
+        CharacterEditorRuntime.OnServiceTick(default);
 
-            // 2. A throwing subscriber on Opened is logged once by Events and never drops the second subscriber or later events.
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", BaseLook());
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-
-            backend.TickThread = true;
-            CharacterEditorRuntime.OnServiceTick(default);
-
-            Assert.Equal(["tab:t", "opened-second"], delivered);
-            Assert.Single(backend.Lines, l => l.Contains("broken handler", StringComparison.Ordinal));
-            Assert.Single(_host.Logs, l => l.Contains("simulated preview failure", StringComparison.Ordinal));
-        }
-        finally
-        {
-            Backend.Current = previous;
-        }
+        Assert.Equal(["tab:t", "opened-second"], delivered);
+        Assert.Single(backend.Lines, l => l.Contains("broken handler", StringComparison.Ordinal));
+        Assert.Single(_host.Logs, l => l.Contains("simulated preview failure", StringComparison.Ordinal));
     }
 
-    [Fact]
-    public void Barber_SingleOffThreadBuffer_OpenedTabChangedRowActionFinished_LosesNothing()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Barber_finish_follows_open_and_tab_once_whether_the_ui_or_tick_polls_it(bool singleUiBuffer)
     {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = false };
-        Backend.Current = backend;
-        try
+        const uint mode = CharacterEditorNative.ModeBarber;
+        var backend = HostedBarber();
+        var delivered = new List<string>();
+        var slider = new List<float>();
+        _subs.Add(Events.On<CharacterEditorOpenedEvent>(_ => delivered.Add("opened")));
+        _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add($"tab {e.TabId}")));
+        (bool Applied, uint Hair, bool Tick, int PriorApplies) finish = default;
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(e =>
         {
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
+            finish = (e.Applied, e.Look.Hair.Value, Game.IsTickThread, _host.AppliedBarberOverlays.Count);
+            delivered.Add("finished");
+        }));
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("t", "T",
+            [new EditorSliderRow("s", "Strength", 0, 100, 50, OnChange: slider.Add)], CharacterEditorShow.Barber)));
 
-            var delivered = new List<(string Event, bool OnTickThread)>();
-            var sliderCalls = new List<(float Value, bool OnTickThread)>();
-            CharacterLook? finishedLook = null;
-            _subs.Add(Events.On<CharacterEditorOpenedEvent>(e => delivered.Add(($"opened:{e.Mode}", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorTabChangedEvent>(e => delivered.Add(($"tab:{e.TabId}:{e.TabIndex}", Game.IsTickThread))));
-            _subs.Add(Events.On<CharacterEditorFinishedEvent>(e =>
-            {
-                finishedLook = e.Look;
-                delivered.Add(($"finished:{e.Mode}:{e.Applied}", Game.IsTickThread));
-            }));
-
-            var baseLook = BaseLook();
-            _subs.Add(CharacterEditor.SetTab(new EditorTab("looks-tab", "Mod Looks",
-            [
-                new EditorSliderRow("strength", "Strength", 0f, 100f, 50f, OnChange: v => sliderCalls.Add((v, Game.IsTickThread))),
-            ], CharacterEditorShow.Barber)));
-
-            // Opened + draft + TabChanged + RowAction + Finished all in one off-thread buffer: neither the mod nor Kiln loses anything.
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
-            CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
-            _host.EnqueueTabChanged(CharacterEditorNative.ModeBarber, 10, _owner, CharacterEditorRuntime.HashId("looks-tab"));
-            _host.EnqueueRowAction(CharacterEditorNative.ModeBarber, _owner, "looks-tab", "strength", slider: 73f);
-            _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-
+        var game = BaseLook();
+        _host.EnqueueOpened(mode, Guid.Empty, "", game);
+        if (!singleUiBuffer) CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        CharacterEditor.SetDraft(game with { Hair = new(ModHairItem) });
+        _host.EnqueueTabChanged(mode, 10, _owner, CharacterEditorRuntime.HashId("t"));
+        _host.EnqueueRowAction(mode, _owner, "t", "s", slider: 73);
+        _host.EnqueueClosed(mode, true, Guid.Empty, "");
+        if (singleUiBuffer)
+        {
             CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-
-            var slider = Assert.Single(sliderCalls);
-            Assert.Equal(73f, slider.Value);
-            Assert.False(slider.OnTickThread);
-            Assert.False(CharacterEditor.IsOpen);
-            Assert.Empty(delivered);
-            Assert.Empty(_host.AppliedBarberOverlays);
-
-            backend.TickThread = true;
-            CharacterEditorRuntime.OnServiceTick(default);
-
-            Assert.Equal(
-            [
-                ("opened:Barber", true),
-                ("tab:looks-tab:10", true),
-                ("finished:Barber:True", true),
-            ], delivered);
-            Assert.Equal(new LookItemRef(ModHairItem), finishedLook!.Hair);
-            Assert.Equal(ModHairItem, Assert.Single(_host.AppliedBarberOverlays).Overlay.Hair);
-
-            // Second tick repeats nothing.
-            CharacterEditorRuntime.OnServiceTick(default);
-            Assert.Equal(3, delivered.Count);
-            Assert.Single(_host.AppliedBarberOverlays);
-            Assert.Empty(_host.Logs);
+            Assert.Equal(73f, Assert.Single(slider));
         }
-        finally
-        {
-            Backend.Current = previous;
-        }
+        Assert.False(CharacterEditor.IsOpen);
+        Assert.Empty(delivered);
+        Assert.Empty(_host.AppliedBarberOverlays);
+
+        backend.TickThread = true;
+        CharacterEditorRuntime.OnServiceTick(default);
+        CharacterEditorRuntime.OnServiceTick(default);
+        Assert.Equal(["opened", "tab t", "finished"], delivered);
+        Assert.Equal((true, ModHairItem, true, 0), finish);
+        Assert.Equal(73f, Assert.Single(slider));
+        Assert.Equal(ModHairItem, Assert.Single(_host.AppliedBarberOverlays).Overlay.Hair);
+        Assert.Empty(_host.Logs);
     }
 
     [Fact]
     public void Finished_ThrowingSubscriber_StillRunsKilnWorkOnce_AndDeliversToOtherSubscribers()
     {
-        var previous = Backend.Current;
-        var backend = new RecordingBackend { TickThread = false };
-        Backend.Current = backend;
-        try
-        {
-            var received = new List<(CharacterEditorMode Mode, bool Applied, LookItemRef Hair, bool OnTickThread)>();
-            _subs.Add(Events.On<CharacterEditorFinishedEvent>(_ => throw new InvalidOperationException("finished subscriber boom")));
-            _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => received.Add((e.Mode, e.Applied, e.Look.Hair, Game.IsTickThread))));
+        var backend = HostedBarber();
+        var received = new List<(CharacterEditorMode Mode, bool Applied, LookItemRef Hair, bool OnTickThread)>();
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(_ => throw new InvalidOperationException("finished subscriber boom")));
+        _subs.Add(Events.On<CharacterEditorFinishedEvent>(e => received.Add((e.Mode, e.Applied, e.Look.Hair, Game.IsTickThread))));
 
-            var baseLook = BaseLook();
+        var baseLook = BaseLook();
 
-            // 1. Hosted barber: Finished pumped off-thread, throwing subscriber runs on tick thread, Kiln still applies barber overlay once.
-            _host.IsHosting = true;
-            _host.LocalPlayer = new EntityId(1);
-            _host.ClientWorldSession = 1;
-            _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
-            CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
-            _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
-            CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        // Host applies once even if the first handler fails.
+        _host.EnqueueOpened(CharacterEditorNative.ModeBarber, Guid.Empty, "", baseLook);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
+        CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+        _host.EnqueueClosed(CharacterEditorNative.ModeBarber, applied: true, Guid.Empty, "");
+        CharacterEditorRuntime.OnUiFrame(HudScreen.InGame);
 
-            Assert.Empty(received);
-            Assert.Empty(_host.AppliedBarberOverlays);
+        Assert.Empty(received);
+        Assert.Empty(_host.AppliedBarberOverlays);
 
-            backend.TickThread = true;
-            CharacterEditorRuntime.OnServiceTick(default);
-            CharacterEditorRuntime.OnServiceTick(default);
+        backend.TickThread = true;
+        CharacterEditorRuntime.OnServiceTick(default);
+        CharacterEditorRuntime.OnServiceTick(default);
 
-            Assert.Single(_host.AppliedBarberOverlays);
-            Assert.Equal(ModHairItem, _host.AppliedBarberOverlays[0].Overlay.Hair);
-            Assert.Equal([(CharacterEditorMode.Barber, true, new LookItemRef(ModHairItem), true)], received);
-            Assert.Single(backend.Lines, l => l.Contains("finished subscriber boom", StringComparison.Ordinal));
+        Assert.Single(_host.AppliedBarberOverlays);
+        Assert.Equal(ModHairItem, _host.AppliedBarberOverlays[0].Overlay.Hair);
+        Assert.Equal([(CharacterEditorMode.Barber, true, new LookItemRef(ModHairItem), true)], received);
+        Assert.Single(backend.Lines, l => l.Contains("finished subscriber boom", StringComparison.Ordinal));
 
-            // 2. Main-menu creator: throwing Finished subscriber does not stop sidecar persistence or second subscriber, and runs once.
-            _host.IsHosting = false;
-            _host.LocalPlayer = EntityId.None;
-            _host.ClientWorldSession = 0;
-            _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", baseLook);
-            CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
-            CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
-            _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: true, NewCharGuid, "Aldric");
-            CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
+        // The creator saves before either handler runs.
+        _host.IsHosting = false;
+        _host.LocalPlayer = EntityId.None;
+        _host.ClientWorldSession = 0;
+        _host.EnqueueOpened(CharacterEditorNative.ModeCreator, NewCharGuid, "Aldric", baseLook);
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
+        CharacterEditor.SetDraft(baseLook with { Hair = new LookItemRef(ModHairItem) });
+        _host.EnqueueClosed(CharacterEditorNative.ModeCreator, applied: true, NewCharGuid, "Aldric");
+        CharacterEditorRuntime.OnUiFrame(HudScreen.Invalid);
 
-            Assert.Single(_host.SavedOverlays);
-            Assert.Equal(NewCharGuid, _host.SavedOverlays[0].Id);
-            Assert.Equal(ModHairItem, _host.SavedOverlays[0].Overlay.Hair);
-            Assert.Single(received);
+        Assert.Single(_host.SavedOverlays);
+        Assert.Equal(NewCharGuid, _host.SavedOverlays[0].Id);
+        Assert.Equal(ModHairItem, _host.SavedOverlays[0].Overlay.Hair);
+        Assert.Single(received);
 
-            CharacterEditorRuntime.OnServiceTick(default);
-            CharacterEditorRuntime.OnServiceTick(default);
+        CharacterEditorRuntime.OnServiceTick(default);
+        CharacterEditorRuntime.OnServiceTick(default);
 
-            Assert.Single(_host.SavedOverlays);
-            Assert.Equal(2, received.Count);
-            Assert.Equal((CharacterEditorMode.Creation, true, new LookItemRef(ModHairItem), true), received[1]);
-            Assert.Equal(2, backend.Lines.Count(l => l.Contains("finished subscriber boom", StringComparison.Ordinal)));
-        }
-        finally
-        {
-            Backend.Current = previous;
-        }
+        Assert.Single(_host.SavedOverlays);
+        Assert.Equal(2, received.Count);
+        Assert.Equal((CharacterEditorMode.Creation, true, new LookItemRef(ModHairItem), true), received[1]);
+        Assert.Equal(2, backend.Lines.Count(l => l.Contains("finished subscriber boom", StringComparison.Ordinal)));
     }
 }
