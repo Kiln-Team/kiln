@@ -8,13 +8,13 @@ barber near.
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener`. Since 1.0.2 `HideTabs` / `ClearHiddenTabs` / `HiddenTabs` |
 | Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs` | `KeepsWholeDraft`; the same channel ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
-| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorTabRef`, `EditorTabPlace`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
+| Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorTabRef`, `EditorTabPlace`, `EditorTabHideResult`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorDraftResetEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png`; 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order` |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png`; 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order`. The 1.0.2 table includes `get_slots`, `set_hidden_tabs`, `remove_hidden_tabs` and `get_hidden_tabs` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -26,7 +26,7 @@ barber near.
 | Capability | Property | What it gates |
 |---|---|---|
 | `ui.character_editor` | `CharacterEditor.Available` | Creator and barber lifecycle events, including the barber's Reset, and `SetDraft` |
-| `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Native custom tabs and control rows inside the creator and barber |
+| `ui.character_editor.native` | `CharacterEditor.NativeTabsAvailable` | Adding, ordering and hiding tabs and drawing controls in the creator and barber |
 | `ui.character_editor.preview` | `CharacterEditor.PreviewAvailable` | 3D draft preview overrides on the creator and barber model |
 | `ui.character_editor.open` (1.0) | `CharacterEditor.CanOpen` | Opening the barber screen from a mod |
 | `ui.character_editor.presets` (since 0.2.0-dev.33.42) | `CharacterEditor.PresetTilesAvailable` | Mods' presets as tiles on the Body tab in the creator and barber |
@@ -269,7 +269,8 @@ if (CharacterEditor.NativeTabsAvailable)
 - Use `EditorTabPlace.First`, `Last`, `Before(EditorTabRef.Name)` or
   `After(EditorTabRef.Mod("my-race-mod", "race"))`. Mod ids ignore ASCII case. Tab ids are case-sensitive.
 - `SetTabOrder` accepts a full or partial list. For example, `[EditorTabRef.Hair, EditorTabRef.Skin]`
-  puts Hair before Skin and keeps other tabs near their neighbours. A list cannot hide a tab.
+  puts Hair before Skin and keeps other tabs near their neighbours. To hide a tab, call
+  [`HideTabs`](#hiding-the-games-tabs-since-102).
   Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. The barber ignores Name.
 - Kiln starts with the game's tabs, then mod tabs by `Order`, mod id and numeric tab key. It applies
   `Place` first, then the lists. **Later calls win conflicts.** The same calls in the same order give the
@@ -288,6 +289,48 @@ if (CharacterEditor.NativeTabsAvailable)
 - Kiln accepts up to 256 registered mod tabs and 256 active lists across both editors. A list can name up to
   266 tabs. Native `mod_id` and `tab_name` accept up to 64 UTF-8 bytes each. Kiln rejects longer native inputs.
   Managed tab ids can be longer. Kiln matches the whole id and reads it back from the registration.
+
+### Hiding the game's tabs (since 1.0.2)
+
+[Tested outside the game only]
+
+To replace one of the game's built-in tabs (such as **Body** or **Hair**) with your own tab, hide the built-in tab
+with `CharacterEditor.HideTabs`. It uses `ui.character_editor.native` (`NativeTabsAvailable`). Require Kiln 1.0.2
+or later in your manifest. The mod API version stays at 1.0.0.
+
+```csharp
+if (CharacterEditor.NativeTabsAvailable)
+{
+    var face = CharacterEditor.SetTab(new EditorTab("face", "Face",
+        [new EditorTilesRow("pick", "", [new EditorTile("Human"), new EditorTile("Elf")], 0)],
+        CharacterEditorShow.Both)
+    {
+        Place = EditorTabPlace.Before(EditorTabRef.Body),
+    });
+
+    var hide = CharacterEditor.HideTabs([EditorTabRef.Body], CharacterEditorShow.Both);
+    if (!hide.Ok) Log.Warn(hide.Reason ?? hide.DisplayName);
+}
+```
+
+- **Name can never be hidden.** Players need it to finish creating a character. Including `EditorTabRef.Name` or
+  a mod tab in any list refuses the whole request without throwing. No tabs change.
+- Check `EditorTabHideResult.Ok` even when `NativeTabsAvailable` is true. An older native DLL, missing tab ordering
+  support or the limit of 256 active requests across both editors can prevent hiding. Read `Reason` for the cause.
+- Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. Dispose the result to undo one request.
+  `CharacterEditor.ClearHiddenTabs()` or unloading your mod releases all your requests. Tabs should return on the
+  next frame unless another mod still hides them.
+- `hide.Tabs` lists the tabs Kiln agreed to hide. `CharacterEditor.HiddenTabs` lists those actually hidden in the
+  open editor and is empty when closed. If the barber would have no tabs left, **Body** should stay visible.
+- Kiln applies `Place` and `SetTabOrder` before hiding tabs. You can still use `Before` or `After` with a hidden
+  tab as the reference. The editor should open on the first visible tab and return there if the open tab is hidden.
+- Hidden tabs should disappear from the bar and `CharacterEditor.TabOrder`. Mouse clicks, Q/E, controller shoulders
+  and **Next** should skip them. Choices the player already made on those tabs should stay in the draft.
+- Hiding tabs affects this client only. Barber rules should also apply when a mod opens the screen with
+  [`CharacterEditor.Open`](#opening-the-barber-screen), including when the request comes from the server.
+- Native callers use `set_hidden_tabs`, `remove_hidden_tabs` and `get_hidden_tabs`. Check for a 192-byte or larger
+  service table. If the bar only supports the default order, a hide request returns `KILN_ERR_UNAVAILABLE`.
+- When no mod hides anything, the tab bar should work as before.
 
 ## 3D draft preview and live draft edits
 
@@ -540,8 +583,9 @@ tests; it has not yet run in a live client. Until it has:
   between the creator's characters.
 - A whole draft on a joined server, with a real connection between the two.
 - Mods' presets as tiles: their pictures and names on screen, scrolling to the chosen one, and picking with a controller.
-- Reordered creator and barber tabs, opening on a custom first tab, `Next` across reordered tabs, and controller focus
-  after a reorder.
+- Reordered creator and barber tabs, hiding built-in game tabs (including hiding the open tab live, skipping hidden
+  tabs with Q/E, controller shoulders and `Next`, and keeping choices on hidden tabs), opening on a custom first tab,
+  `Next` across reordered tabs, and controller focus after a reorder.
 - Item tinting, the main menu's character list (across local and cloud tabs, including PreGame item registration, last-drawn
   cache `kiln/data/looks/drawn.json`, `CharacterLookDisplayingEvent`, strand-solved hair and subsurface skin glow),
   `Ui.CreateCharacterPreview`, and preview hair/beard colour gradients have not yet run in a live client.

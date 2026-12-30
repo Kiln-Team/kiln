@@ -1489,6 +1489,13 @@ Kiln.EditorTab.Rows.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorR
 Kiln.EditorTab.Rows.init -> void
 Kiln.EditorTab.Title.get -> string!
 Kiln.EditorTab.Title.init -> void
+Kiln.EditorTabHideResult
+Kiln.EditorTabHideResult.DisplayName.get -> string!
+Kiln.EditorTabHideResult.Dispose() -> void
+Kiln.EditorTabHideResult.Modes.get -> Kiln.CharacterEditorShow
+Kiln.EditorTabHideResult.Ok.get -> bool
+Kiln.EditorTabHideResult.Reason.get -> string?
+Kiln.EditorTabHideResult.Tabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
 Kiln.EditorTabPlace
 Kiln.EditorTabPlace.DisplayName.get -> string!
 Kiln.EditorTabPlace.Equals(Kiln.EditorTabPlace? other) -> bool
@@ -1926,6 +1933,7 @@ override Kiln.EditorSwatchesRow.ToString() -> string!
 override Kiln.EditorTab.Equals(object? obj) -> bool
 override Kiln.EditorTab.GetHashCode() -> int
 override Kiln.EditorTab.ToString() -> string!
+override Kiln.EditorTabHideResult.ToString() -> string!
 override Kiln.EditorTabPlace.Equals(object? obj) -> bool
 override Kiln.EditorTabPlace.GetHashCode() -> int
 override Kiln.EditorTabPlace.ToString() -> string!
@@ -2077,6 +2085,7 @@ static Kiln.CharacterColorRef.operator ==(Kiln.CharacterColorRef left, Kiln.Char
 static Kiln.CharacterEditor.Available.get -> bool
 static Kiln.CharacterEditor.CanOpen.get -> bool
 static Kiln.CharacterEditor.CanOpenFor(Kiln.EntityId player) -> bool
+static Kiln.CharacterEditor.ClearHiddenTabs() -> void
 static Kiln.CharacterEditor.ClearPreview() -> void
 static Kiln.CharacterEditor.ClearTabOrder() -> void
 static Kiln.CharacterEditor.ClearTabs() -> void
@@ -2085,6 +2094,8 @@ static Kiln.CharacterEditor.CurrentLook.get -> Kiln.CharacterLook?
 static Kiln.CharacterEditor.CurrentMode.get -> Kiln.CharacterEditorMode
 static Kiln.CharacterEditor.CurrentName.get -> string!
 static Kiln.CharacterEditor.CurrentOpener.get -> string?
+static Kiln.CharacterEditor.HiddenTabs.get -> System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>!
+static Kiln.CharacterEditor.HideTabs(System.Collections.Generic.IReadOnlyList<Kiln.EditorTabRef!>! tabs, Kiln.CharacterEditorShow modes = Kiln.CharacterEditorShow.Both) -> Kiln.EditorTabHideResult!
 static Kiln.CharacterEditor.IsOpen.get -> bool
 static Kiln.CharacterEditor.KeepsWholeDraft.get -> bool
 static Kiln.CharacterEditor.NativeTabsAvailable.get -> bool

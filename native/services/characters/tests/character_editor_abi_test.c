@@ -14,6 +14,9 @@ _Static_assert(KILN_CHAR_EDITOR_PLACE_NONE == 0 && KILN_CHAR_EDITOR_PLACE_FIRST 
                "tab place kinds");
 _Static_assert(KILN_CHAR_EDITOR_TAB_REF_NONE == 0 && KILN_CHAR_EDITOR_TAB_REF_GAME == 1 && KILN_CHAR_EDITOR_TAB_REF_MOD == 2,
                "tab ref kinds");
+_Static_assert(KILN_CHAR_EDITOR_MAX_HIDES == 256u && KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS == 0x1ffu, "hidden tabs constants");
+_Static_assert(sizeof(KilnCharEditorHiddenTabs) == 24 && offsetof(KilnCharEditorHiddenTabs, tab_mask) == 16,
+               "KilnCharEditorHiddenTabs layout");
 _Static_assert(offsetof(KilnCharEditorTab, mod_id) == 72 && sizeof(KilnCharEditorTab) == 176, "additive KilnCharEditorTab");
 _Static_assert(offsetof(KilnCharacterEditorApi, open) == 88 && offsetof(KilnCharacterEditorApi, cancel_open) == 96,
                "open requests retain their v2 slots");
@@ -21,7 +24,10 @@ _Static_assert(KILN_CHAR_EDITOR_EV_RESET == 8 && KILN_CHAR_EDITOR_OPEN_FRAMES ==
 _Static_assert(offsetof(KilnCharacterEditorApi, set_tab_order) == 136 &&
                    offsetof(KilnCharacterEditorApi, remove_tab_order) == 144 &&
                    offsetof(KilnCharacterEditorApi, get_tab_order) == 152 &&
-                   offsetof(KilnCharacterEditorApi, get_slots) == 160 && sizeof(KilnCharacterEditorApi) == 168,
+                   offsetof(KilnCharacterEditorApi, get_slots) == 160 &&
+                   offsetof(KilnCharacterEditorApi, set_hidden_tabs) == 168 &&
+                   offsetof(KilnCharacterEditorApi, remove_hidden_tabs) == 176 &&
+                   offsetof(KilnCharacterEditorApi, get_hidden_tabs) == 184 && sizeof(KilnCharacterEditorApi) == 192,
                "additive KilnCharacterEditorApi");
 
 int main(void) {
@@ -39,6 +45,8 @@ int main(void) {
     ord.size = sizeof(ord);
     KilnCharEditorTabOrderEntry ent = {0};
     ent.size = sizeof(ent);
+    KilnCharEditorHiddenTabs hide = {0};
+    hide.size = sizeof(hide);
     KilnCharEditorTab tab = {0};
     tab.size = sizeof(tab);
     KilnCharEditorPreview prev = {0};
@@ -46,9 +54,9 @@ int main(void) {
     KilnCharEditorEvent ev = {0};
     ev.size = sizeof(ev);
     return (st.size == 184u && state.size == 232u && item.size == 32u && row.size == 88u && ref.size == 64u &&
-            ord.size == 48u && ent.size == 168u && tab.size == 176u && prev.size == 80u && ev.size == 256u &&
-            sizeof(KilnCharEditorPresetTile) == 48u && sizeof(KilnCharEditorSlot) == 72u &&
-            sizeof(KilnCharacterEditorApi) == 168u)
+            ord.size == 48u && ent.size == 168u && hide.size == 24u && tab.size == 176u && prev.size == 80u &&
+            ev.size == 256u && sizeof(KilnCharEditorPresetTile) == 48u && sizeof(KilnCharEditorSlot) == 72u &&
+            sizeof(KilnCharacterEditorApi) == 192u)
                ? 0
                : 1;
 }

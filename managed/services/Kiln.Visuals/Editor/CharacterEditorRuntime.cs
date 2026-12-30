@@ -86,6 +86,9 @@ internal interface ICharacterEditorHost
     int SetTabOrder(ulong owner, string modId, ulong orderId, CharacterEditorShow modes, IReadOnlyList<EditorTabRef> order);
     int RemoveTabOrder(ulong owner, ulong orderId);
     IReadOnlyList<EditorTabRef> GetTabOrder();
+    int SetHiddenTabs(ulong owner, ulong hideId, CharacterEditorShow modes, uint tabMask);
+    int RemoveHiddenTabs(ulong owner, ulong hideId);
+    IReadOnlyList<EditorTabRef> GetHiddenTabs();
     int ClearOwner(ulong owner);
     int SetPreview(ulong owner, uint layer, in CharacterEditorNative.PreviewStruct preview);
     int ClearPreview(ulong owner, uint layer);
@@ -109,6 +112,7 @@ internal static unsafe class CharacterEditorRuntime
     private const int Ok = 0;
     internal const int ErrInvalidArgument = 1;
     private const int ErrUnavailable = 3;
+    private const int ErrBufferTooSmall = 5;
     private const int ErrRevoked = 6;
     private const int MaxEventsPerPump = 64;
     // Only the active pump touches the buffer, its cursor and the queue. Keep the cursor across
@@ -591,6 +595,38 @@ internal static unsafe class CharacterEditorRuntime
                 }
             }
             return list;
+        }
+
+        public int SetHiddenTabs(ulong owner, ulong hideId, CharacterEditorShow modes, uint tabMask)
+        {
+            var t = CharacterEditorNative.HiddenTabsTable;
+            if (t == null) return ErrUnavailable;
+            var native = new CharacterEditorNative.HiddenTabsStruct
+            {
+                Size = (uint)sizeof(CharacterEditorNative.HiddenTabsStruct),
+                Modes = (uint)modes,
+                HideId = hideId,
+                TabMask = tabMask,
+            };
+            return t->SetHiddenTabs(owner, &native);
+        }
+
+        public int RemoveHiddenTabs(ulong owner, ulong hideId)
+        {
+            var t = CharacterEditorNative.HiddenTabsTable;
+            if (t == null) return ErrUnavailable;
+            return t->RemoveHiddenTabs(owner, hideId);
+        }
+
+        public IReadOnlyList<EditorTabRef> GetHiddenTabs()
+        {
+            var t = CharacterEditorNative.HiddenTabsTable;
+            if (t == null) return [];
+            uint mask = 0;
+            if (t->GetHiddenTabs(CharacterEditorNative.ModeNone, &mask) != Ok) return [];
+            mask &= CharacterEditorNative.HideableGameTabsMask;
+            if (mask == 0) return [];
+            return MaskToGameTabs(mask);
         }
 
         public int ClearOwner(ulong owner)
@@ -1489,6 +1525,95 @@ internal static unsafe class CharacterEditorRuntime
         EnsureStarted();
         if (_host.IsDedicatedServer || !_host.NativeAvailable || !_host.NativeTabsAvailable || EventPageGone) return [];
         return _host.GetTabOrder();
+    }
+
+    internal static EditorTabHideResult HideTabs(IReadOnlyList<EditorTabRef> tabs, CharacterEditorShow modes, Assembly callerAssembly)
+    {
+        const string api = "CharacterEditor.HideTabs";
+        if (!ModContext.TryCaller(api, out _))
+            return new EditorTabHideResult(false, "The mod is unloading.", [], modes, null);
+        ArgumentNullException.ThrowIfNull(tabs);
+        if (modes == 0 || (modes & ~CharacterEditorShow.Both) != 0)
+            throw new ArgumentException($"{api}: modes must be Creation, Barber or Both", nameof(modes));
+
+        // Refuse the whole list before touching the service, even on builds without native tabs.
+        uint mask = 0;
+        for (var i = 0; i < tabs.Count; ++i)
+        {
+            var entry = tabs[i] ?? throw new ArgumentException($"{api}: tabs must not contain null entries", nameof(tabs));
+            if (entry.GameTab is not { } gameTab)
+                return new EditorTabHideResult(false, $"Only the game's own tabs can be hidden ('{entry.DisplayName}' is a mod tab).", [], modes, null);
+            if (gameTab == CharacterEditorTabIcon.Name)
+                return new EditorTabHideResult(false, "The Name tab cannot be hidden because a character cannot be finished without it.", [], modes, null);
+            var bitIndex = (int)gameTab;
+            if (bitIndex < 0 || bitIndex >= (int)CharacterEditorTabIcon.Name)
+                return new EditorTabHideResult(false, $"Unknown built-in editor tab '{entry.DisplayName}'.", [], modes, null);
+            mask |= 1u << bitIndex;
+        }
+
+        RequireClientSide(api);
+        if (mask == 0)
+            return new EditorTabHideResult(true, null, [], modes, null);
+
+        EnsureStarted();
+        var owner = RequireOwner(api, callerAssembly, out var mod);
+        if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
+            throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
+
+        if (Unloaded(api, mod) || !WatchMod(mod))
+            return new EditorTabHideResult(false, "The mod is unloading.", [], modes, null);
+        var hideId = (ulong)Interlocked.Increment(ref _nextToken);
+        var rc = _host.SetHiddenTabs(owner, hideId, modes, mask);
+        // The native tabs capability predates hiding. An older DLL or a bar limited to the default
+        // order can still add tabs, so the capability check above can pass without hiding support.
+        if (rc != Ok)
+        {
+            var reason = rc switch
+            {
+                ErrUnavailable => "This version of Kiln or the game does not support hiding built-in tabs.",
+                ErrBufferTooSmall => "The character editor already has 256 active requests to hide tabs.",
+                ErrRevoked => "The mod is unloading.",
+                _ => "The character editor refused the request to hide tabs.",
+            };
+            return new EditorTabHideResult(false, reason, [], modes, null);
+        }
+
+        var hidden = MaskToGameTabs(mask);
+        return new EditorTabHideResult(true, null, hidden, modes, () =>
+        {
+            if (_host.NativeAvailable) _host.RemoveHiddenTabs(owner, hideId);
+        });
+    }
+
+    internal static void ClearHiddenTabs(Assembly callerAssembly)
+    {
+        const string api = "CharacterEditor.ClearHiddenTabs";
+        if (!ModContext.TryCaller(api, out _)) return;
+        RequireClientSide(api);
+        EnsureStarted();
+        var owner = RequireOwner(api, callerAssembly, out var mod);
+        if (Unloaded(api, mod)) return;
+        if (_host.NativeAvailable) _host.RemoveHiddenTabs(owner, 0);
+    }
+
+    internal static IReadOnlyList<EditorTabRef> GetHiddenTabs()
+    {
+        EnsureStarted();
+        if (_host.IsDedicatedServer || !_host.NativeAvailable || !_host.NativeTabsAvailable || EventPageGone) return [];
+        return _host.GetHiddenTabs();
+    }
+
+    internal static IReadOnlyList<EditorTabRef> MaskToGameTabs(uint mask)
+    {
+        mask &= CharacterEditorNative.HideableGameTabsMask;
+        if (mask == 0) return [];
+        var list = new List<EditorTabRef>(9);
+        for (var i = 0; i < (int)CharacterEditorTabIcon.Name; ++i)
+        {
+            if ((mask & (1u << i)) != 0)
+                list.Add(EditorTabRef.Game((CharacterEditorTabIcon)i));
+        }
+        return list;
     }
 
     // ---- 3D Draft Preview ----

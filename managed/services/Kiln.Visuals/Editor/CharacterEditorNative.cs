@@ -77,6 +77,7 @@ internal static unsafe class CharacterEditorNative
 
     public const int MaxOrderEntries = 266;
     public const int MaxSlots = 32;
+    public const uint HideableGameTabsMask = 0x1ffu;
     public const uint TabRefGame = 1;
     public const uint TabRefMod = 2;
 
@@ -195,6 +196,16 @@ internal static unsafe class CharacterEditorNative
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct HiddenTabsStruct
+    {
+        public uint Size;
+        public uint Modes;
+        public ulong HideId;
+        public uint TabMask;
+        public uint Reserved;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct TabStruct
     {
         public uint Size;
@@ -306,12 +317,18 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<uint, TabOrderEntryStruct*, uint, uint*, int> GetTabOrder;
         // 0.2.0-dev.33.45: read only through SlotsTable, which checks Header.Size covers it.
         public delegate* unmanaged[Cdecl]<ulong*, ushort*, SlotStruct*, uint, uint*, int> GetSlots;
+        // 1.0.2: hide built-in game tabs; read only through HiddenTabsTable.
+        public delegate* unmanaged[Cdecl]<ulong, HiddenTabsStruct*, int> SetHiddenTabs;
+        public delegate* unmanaged[Cdecl]<ulong, ulong, int> RemoveHiddenTabs;
+        public delegate* unmanaged[Cdecl]<uint, uint*, int> GetHiddenTabs;
     }
 
     internal static readonly int BaseTabSize = (int)Marshal.OffsetOf<TabStruct>(nameof(TabStruct.ModId));
     internal static readonly int V1Size = (int)Marshal.OffsetOf<Table>(nameof(Table.Open));
     internal static readonly int V2Size = (int)Marshal.OffsetOf<Table>(nameof(Table.SetTabOrder));
     internal static readonly int TabOrderSize = (int)Marshal.OffsetOf<Table>(nameof(Table.GetSlots));
+    // The slots extension is one pointer. Keep startup independent of the optional hiding fields.
+    internal static int SlotsSize => TabOrderSize + sizeof(nint);
 
     /// <summary>The table with its v2 members, or null with an older kiln-core.</summary>
     internal static Table* OpenTable
@@ -340,7 +357,18 @@ internal static unsafe class CharacterEditorNative
         get
         {
             var t = T;
-            return t != null && t->Header.Size >= (uint)sizeof(Table) && t->GetSlots != null ? t : null;
+            return t != null && t->Header.Size >= (uint)SlotsSize && t->GetSlots != null ? t : null;
+        }
+    }
+
+    /// <summary>The table with built-in game tab hiding (1.0.2), or null with an older kiln-core.</summary>
+    internal static Table* HiddenTabsTable
+    {
+        get
+        {
+            var t = T;
+            return t != null && t->Header.Size >= (uint)sizeof(Table) &&
+                   t->SetHiddenTabs != null && t->RemoveHiddenTabs != null && t->GetHiddenTabs != null ? t : null;
         }
     }
 

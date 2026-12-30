@@ -163,6 +163,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public readonly Dictionary<(ulong Owner, ulong TabKey), EditorTab> Tabs = new();
         public readonly Dictionary<(ulong Owner, ulong TabKey), string> TabModIds = new();
         public readonly Dictionary<(ulong Owner, ulong OrderId), (string ModId, CharacterEditorShow Modes, IReadOnlyList<EditorTabRef> Order)> TabOrders = new();
+        public readonly Dictionary<(ulong Owner, ulong HideId), (CharacterEditorShow Modes, uint Mask)> HiddenTabHolds = new();
         public IReadOnlyList<EditorTabRef> ResolvedOrder = [];
         public readonly Dictionary<(ulong Owner, uint Layer), CharacterEditorNative.PreviewStruct> Previews = new();
         public readonly Dictionary<(ulong Owner, ulong ImageKey), (int W, int H, byte[] Rgba)> Images = new();
@@ -231,6 +232,37 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         public IReadOnlyList<EditorTabRef> GetTabOrder() =>
             Mode == CharacterEditorNative.ModeNone ? [] : ResolvedOrder;
 
+        public int SetHiddenTabs(ulong owner, ulong hideId, CharacterEditorShow modes, uint tabMask)
+        {
+            if (tabMask == 0)
+            {
+                HiddenTabHolds.Remove((owner, hideId));
+                return 0;
+            }
+            HiddenTabHolds[(owner, hideId)] = (modes, tabMask);
+            return 0;
+        }
+
+        public int RemoveHiddenTabs(ulong owner, ulong hideId)
+        {
+            if (hideId == 0)
+            {
+                foreach (var k in HiddenTabHolds.Keys.Where(k => k.Owner == owner).ToArray()) HiddenTabHolds.Remove(k);
+                return 0;
+            }
+            return HiddenTabHolds.Remove((owner, hideId)) ? 0 : 2;
+        }
+
+        public IReadOnlyList<EditorTabRef> GetHiddenTabs()
+        {
+            if (Mode == CharacterEditorNative.ModeNone) return [];
+            var bit = Mode == CharacterEditorNative.ModeCreator ? CharacterEditorShow.Creation : CharacterEditorShow.Barber;
+            uint mask = 0;
+            foreach (var h in HiddenTabHolds.Values)
+                if ((h.Modes & bit) != 0) mask |= h.Mask;
+            return CharacterEditorRuntime.MaskToGameTabs(mask);
+        }
+
         public int ClearOwner(ulong owner)
         {
             ClearOwnerCount++;
@@ -240,6 +272,7 @@ public sealed unsafe class CharacterEditorTests : IDisposable
                 TabModIds.Remove(k);
             }
             foreach (var k in TabOrders.Keys.Where(k => k.Owner == owner).ToArray()) TabOrders.Remove(k);
+            foreach (var k in HiddenTabHolds.Keys.Where(k => k.Owner == owner).ToArray()) HiddenTabHolds.Remove(k);
             foreach (var k in Previews.Keys.Where(k => k.Owner == owner).ToArray()) Previews.Remove(k);
             foreach (var k in Images.Keys.Where(k => k.Owner == owner).ToArray()) Images.Remove(k);
             return 0;
@@ -1202,6 +1235,119 @@ public sealed unsafe class CharacterEditorTests : IDisposable
     }
 
     [Fact]
+    public void HiddenTabs_Hide_RefuseName_TwoMods_Dispose_Clear_Unload_AndReload()
+    {
+        // Clean state: empty when closed and when open.
+        Assert.Empty(CharacterEditor.HiddenTabs);
+        _host.Mode = CharacterEditorNative.ModeCreator;
+        Assert.Empty(CharacterEditor.HiddenTabs);
+        _host.Mode = CharacterEditorNative.ModeNone;
+
+        // Refusing Name gives a clear result (not an exception) and leaves every tab intact.
+        using (var nameOnly = CharacterEditor.HideTabs([EditorTabRef.Name]))
+        {
+            Assert.False(nameOnly.Ok);
+            Assert.False(string.IsNullOrWhiteSpace(nameOnly.Reason));
+            Assert.Contains("Name", nameOnly.Reason, StringComparison.OrdinalIgnoreCase);
+            Assert.Empty(nameOnly.Tabs);
+            Assert.False(string.IsNullOrWhiteSpace(nameOnly.DisplayName));
+            Assert.Empty(_host.HiddenTabHolds);
+        }
+        using (var mixedWithName = CharacterEditor.HideTabs([EditorTabRef.Body, EditorTabRef.Name], CharacterEditorShow.Barber))
+        {
+            Assert.False(mixedWithName.Ok);
+            Assert.False(string.IsNullOrWhiteSpace(mixedWithName.Reason));
+            Assert.Empty(mixedWithName.Tabs);
+            Assert.Empty(_host.HiddenTabHolds);
+        }
+        // Mod tabs also return a clear refused result and hide nothing.
+        using (var modTab = CharacterEditor.HideTabs([EditorTabRef.Mod("other", "race")]))
+        {
+            Assert.False(modTab.Ok);
+            Assert.False(string.IsNullOrWhiteSpace(modTab.Reason));
+            Assert.Empty(modTab.Tabs);
+            Assert.Empty(_host.HiddenTabHolds);
+        }
+        // Hiding nothing makes zero native calls.
+        using (var none = CharacterEditor.HideTabs([], CharacterEditorShow.Creation))
+        {
+            Assert.True(none.Ok);
+            Assert.Null(none.Reason);
+            Assert.Empty(none.Tabs);
+            Assert.Equal(CharacterEditorShow.Creation, none.Modes);
+            Assert.False(string.IsNullOrWhiteSpace(none.DisplayName));
+            Assert.Empty(_host.HiddenTabHolds);
+        }
+
+        // Hide Body and Hair (with duplicate) in Creation only.
+        var h1 = CharacterEditor.HideTabs([EditorTabRef.Hair, EditorTabRef.Body, EditorTabRef.Body], CharacterEditorShow.Creation);
+        Assert.True(h1.Ok);
+        Assert.Null(h1.Reason);
+        Assert.Equal([EditorTabRef.Body, EditorTabRef.Hair], h1.Tabs);
+        Assert.Equal(CharacterEditorShow.Creation, h1.Modes);
+        Assert.False(string.IsNullOrWhiteSpace(h1.DisplayName));
+        Assert.Equal(h1.DisplayName, h1.ToString());
+
+        Assert.Empty(CharacterEditor.HiddenTabs);  // closed -> empty
+        _host.Mode = CharacterEditorNative.ModeCreator;
+        Assert.Equal([EditorTabRef.Body, EditorTabRef.Hair], CharacterEditor.HiddenTabs);
+        _host.Mode = CharacterEditorNative.ModeBarber;
+        Assert.Empty(CharacterEditor.HiddenTabs);  // Creation only
+        _host.Mode = CharacterEditorNative.ModeCreator;
+        _host.NativeTabsAvailable = false;
+        Assert.Empty(CharacterEditor.HiddenTabs);
+        using (var protectedTab = CharacterEditor.HideTabs([EditorTabRef.Skin, EditorTabRef.Name]))
+        {
+            Assert.False(protectedTab.Ok);
+            Assert.Contains("Name", protectedTab.Reason);
+        }
+        using (var empty = CharacterEditor.HideTabs([]))
+            Assert.True(empty.Ok);
+        Assert.Throws<KilnUnavailableException>(() => CharacterEditor.HideTabs([EditorTabRef.Skin]));
+        _host.NativeTabsAvailable = true;
+        Assert.Equal([EditorTabRef.Body, EditorTabRef.Hair], CharacterEditor.HiddenTabs);
+
+        // Second mod hides Hair + Skin in Both -> union in Creator is Body, Skin, Hair; in Barber is Skin, Hair.
+        _owner = 202;
+        var h2 = CharacterEditor.HideTabs([EditorTabRef.Skin, EditorTabRef.Hair], CharacterEditorShow.Both);
+        Assert.True(h2.Ok);
+        Assert.Equal([EditorTabRef.Body, EditorTabRef.Skin, EditorTabRef.Hair], CharacterEditor.HiddenTabs);
+        _host.Mode = CharacterEditorNative.ModeBarber;
+        Assert.Equal([EditorTabRef.Skin, EditorTabRef.Hair], CharacterEditor.HiddenTabs);
+
+        // Disposing mod 101's handle brings Body back at once while Skin & Hair stay hidden (mod 202 holds them).
+        _host.Mode = CharacterEditorNative.ModeCreator;
+        h1.Dispose();
+        h1.Dispose();  // idempotent
+        Assert.Equal([EditorTabRef.Skin, EditorTabRef.Hair], CharacterEditor.HiddenTabs);
+
+        // Unloading mod 202 brings Skin & Hair back immediately.
+        CharacterEditorRuntime.OnOwnerUnloaded(202);
+        Assert.Empty(CharacterEditor.HiddenTabs);
+
+        // Reload: fresh owner 303 hides Voice; old handle h2.Dispose() does not disturb 303.
+        _owner = 303;
+        using var reloaded = CharacterEditor.HideTabs([EditorTabRef.Voice]);
+        Assert.True(reloaded.Ok);
+        h2.Dispose();
+        Assert.Equal([EditorTabRef.Voice], CharacterEditor.HiddenTabs);
+
+        // ClearHiddenTabs clears only hidden tabs, leaving tabs and tab orders intact.
+        _subs.Add(CharacterEditor.SetTab(new EditorTab("keep", "Keep", [])));
+        _subs.Add(CharacterEditor.SetTabOrder([EditorTabRef.Voice, EditorTabRef.Body]));
+        CharacterEditor.ClearHiddenTabs();
+        Assert.Empty(CharacterEditor.HiddenTabs);
+        Assert.Single(_host.Tabs);
+        Assert.Single(_host.TabOrders);
+
+        // Argument validation.
+        Assert.Throws<ArgumentNullException>(() => CharacterEditor.HideTabs(null!));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.HideTabs([null!]));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.HideTabs([EditorTabRef.Body], 0));
+        Assert.Throws<ArgumentException>(() => CharacterEditor.HideTabs([EditorTabRef.Body], (CharacterEditorShow)5));
+    }
+
+    [Fact]
     public void DedicatedServer_ReportsUnavailable_AndRefusesMutations()
     {
         _host.IsDedicatedServer = true;
@@ -1212,11 +1358,14 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         Assert.Equal(CharacterEditorMode.None, CharacterEditor.CurrentMode);
         Assert.Null(CharacterEditor.CurrentLook);
         Assert.Empty(CharacterEditor.TabOrder);
+        Assert.Empty(CharacterEditor.HiddenTabs);
 
         Assert.Throws<InvalidOperationException>(() =>
             CharacterEditor.SetTab(new EditorTab("id", "Title", [new EditorLabelRow("r", "Hi")])));
         Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetTabOrder([EditorTabRef.Body]));
         Assert.Throws<InvalidOperationException>(() => CharacterEditor.ClearTabOrder());
+        Assert.Throws<InvalidOperationException>(() => CharacterEditor.HideTabs([EditorTabRef.Body]));
+        Assert.Throws<InvalidOperationException>(() => CharacterEditor.ClearHiddenTabs());
         Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetPreview(BaseLook()));
         Assert.Throws<InvalidOperationException>(() => CharacterEditor.SetDraft(BaseLook()));
     }
@@ -1232,6 +1381,12 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.Last.DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.Before(EditorTabRef.Name).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(EditorTabPlace.After(EditorTabRef.Mod("mod.a", "race")).DisplayName));
+        using (var hideOk = CharacterEditor.HideTabs([EditorTabRef.Body]))
+            Assert.False(string.IsNullOrWhiteSpace(hideOk.DisplayName));
+        using (var hideNone = CharacterEditor.HideTabs([]))
+            Assert.False(string.IsNullOrWhiteSpace(hideNone.DisplayName));
+        using (var hideRefused = CharacterEditor.HideTabs([EditorTabRef.Name]))
+            Assert.False(string.IsNullOrWhiteSpace(hideRefused.DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorSwatch(Color.Red).DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorSwatch(Color.Red, "Red").DisplayName));
         Assert.False(string.IsNullOrWhiteSpace(new EditorTile("").DisplayName));

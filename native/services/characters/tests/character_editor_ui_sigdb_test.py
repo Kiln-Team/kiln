@@ -402,7 +402,16 @@ def exe_cases(build, path):
             self.assertEqual(target(grid + 0xb1b), rva("ui/UiApp"))
             self.assertEqual(target(grid + 0xb20), add)
             self.assertEqual(target(grid + 0xb2a), rva("ui/UiNodeRect"))
-            self.assertEqual(target(rva("ui/CustomizationTabBar") + 0x43a), add)
+            bar = rva("ui/CustomizationTabBar")
+            # The navigator and click path share the current button, not the underlying page record.
+            # Every visible icon registers one node before the navigator finishes and the heading reads it.
+            code(bar + 0x3f, "4c 8d b1 c0 00 00 00 4d 8b 26")
+            code(bar + 0x127, "4c 89 75 30")
+            self.assertEqual(target(bar + 0x43a), add)
+            code(bar + 0x45e, "0f b6 44 24 60 49 89 06")
+            self.assertEqual(target(bar + 0x47c), bar + 0x371)
+            code(bar + 0x7b9, "4d 39 a7 c0 00 00 00")
+            code(bar + 0x7f2, "74 08 41 c6 87 b9 00 00 00 01")
             code(target(add + 9) + 0x5e, "48 8b 4b 08 48 8b 03 48 89 3c c8 48 ff 43 08")
             self.assertEqual(target(grid + 0xfc1), rva("ui/FrameFocused"))
             self.assertEqual(target(grid + 0xfd9), rva("@ui/CustomizationOptionGrid.clock"))
@@ -411,6 +420,9 @@ def exe_cases(build, path):
             # A single scope over mixed-width rows. Type 6 shares the grid's direction handlers
             # for buttons and stick, then searches by rectangle. Scroll end receives that rectangle.
             finish = target(rva("@ui/ScrollNavigation.end") + 28)
+            self.assertEqual(target(target(bar + 0x60b) + 0xc), finish)
+            # The selected index is bounded by the number of registered nodes, even when just one remains.
+            code(finish + 0x108, "4c 8b 8b 90 00 00 00 4c 8b 83 88 00 00 00 49 8d 49 ff 48 3b f9 48 0f 42 cf")
             code(finish + 0x350, "48 8b 8b 88 00 00 00 48 8b 0c f9 e8")
             self.assertEqual(target(finish + 0x35c), rva("ui/UiNodeRect"))
             move = target(finish + 0x2ae)
@@ -499,6 +511,14 @@ def exe_cases(build, path):
             bar_list = target(call + 23)
             self.assertEqual(raw[bar_list+0x2d:bar_list+0x37], bytes.fromhex("0f b6 f2 48 8b d9 48 83 c6 09"))
             self.assertEqual(raw[bar_list+0x331:bar_list+0x339], bytes.fromhex("48 ff c7 48 3b fe 0f 82"))
+
+            # The icon loop iterates over entries->count ([rsi+8]) dynamically (never a hardcoded 9 or 10),
+            # and the heading reads entries->data[state->current_tab] without a bounds check (so count >= 1 is required).
+            bar = self.symbols["ui/CustomizationTabBar"]["rva"]
+            self.assertEqual(raw[bar+0x340:bar+0x346], bytes.fromhex("4c 39 6e 08 0f 86"))
+            self.assertEqual(raw[bar+0x476:bar+0x47c], bytes.fromhex("48 3b 7e 08 0f 82"))
+            self.assertEqual(raw[bar+0x672:bar+0x679], bytes.fromhex("49 8b 87 c0 00 00 00"))
+            self.assertEqual(raw[bar+0x685:bar+0x688], bytes.fromhex("48 8b 06"))
 
             # The inner horizontal stack gets 10 from xmm9. The icon loop reuses xmm6 for both dimensions.
             gap = size - 0x191
