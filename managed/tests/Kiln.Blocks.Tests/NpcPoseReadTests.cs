@@ -122,6 +122,10 @@ public sealed unsafe class NpcPoseReadTests : IDisposable
         Assert.Equal("slam", slam.Name);  // the mod's own state, by the name it was posed with
         Assert.Equal(new AnimState("slam"), slam);
 
+        npc.Pose("base-mod:wave");
+        Assert.Equal(new AnimState("wave").Hash("base-mod"), Held);
+        Assert.Equal("base-mod:wave", Read(npc)!.Name);
+
         npc.Pose(AnimState.Walk);
         Assert.Equal(0x1A8DBBBBu, Held);
         Assert.Equal(AnimState.Walk, Read(npc));
