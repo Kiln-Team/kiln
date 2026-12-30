@@ -776,7 +776,7 @@ internal sealed partial class ModManager
             context.BuiltForApi = ModApiBuiltFor.Of(manifest);  // the mod API it was made for (ModContext.BuiltForApi)
             // Lazy: a base that never reads Context.Dependents in OnBoot pays nothing and records no dependent boot inputs.
             var depGate = new object();
-            DependentMod[]? cachedDependents = null;
+            IReadOnlyList<DependentMod>? cachedDependents = null;
             BootDependentInputs? depTracker = null;
             context.SetDependentsProvider(() =>
             {
@@ -794,7 +794,7 @@ internal sealed partial class ModManager
                             .ToArray();
                     depTracker = new BootDependentInputs(raw.Select(r => (r.Manifest.Id, r.Manifest.Version)));
                     cachedDependents = raw.Select(r => new DependentMod(
-                        r.Manifest.Id, r.Manifest.Name, r.Manifest.Version, r.Files.Observe(depTracker.ObserverFor(r.Manifest.Id)))).ToArray();
+                        r.Manifest.Id, r.Manifest.Name, r.Manifest.Version, r.Files.Observe(depTracker.ObserverFor(r.Manifest.Id)))).ToList().AsReadOnly();
                     return cachedDependents;
                 }
             });
@@ -814,7 +814,7 @@ internal sealed partial class ModManager
                 ModContext.CurrentMod = previous;
                 ModAttribution.Restore(previousFlow);
                 BootDependentInputs? recorded;
-                DependentMod[]? snapshot;
+                IReadOnlyList<DependentMod>? snapshot;
                 lock (depGate)
                 {
                     depTracker?.Freeze();

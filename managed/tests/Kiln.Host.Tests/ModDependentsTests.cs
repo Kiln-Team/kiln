@@ -599,6 +599,19 @@ public sealed class ModDependentsTests : ModsFixture
     }
 
     [Fact]
+    public void The_public_dependent_snapshot_cannot_be_rewritten_by_its_reader()
+    {
+        InstallBase(typeof(RuntimeBaseMod), boot: false);
+        WriteDataFolder("pack", PackManifest("pack", "Pack", "1.0.0"));
+        using var mods = NewManager(new FakeHost());
+        mods.LoadAll();
+        var context = mods.Find("example-base")!.ModContext;
+        if (context.Dependents is IList<DependentMod> list)
+            Assert.Throws<NotSupportedException>(() => list[0] = null!);
+        Assert.Equal("pack", Assert.Single(context.Dependents).Id);
+    }
+
+    [Fact]
     public void Runtime_load_reload_and_unload_update_Dependents_and_retire_old_package_views()
     {
         InstallBase(typeof(RuntimeBaseMod), boot: false);
