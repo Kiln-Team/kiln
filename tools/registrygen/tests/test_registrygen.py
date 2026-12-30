@@ -1781,8 +1781,10 @@ class Repository(unittest.TestCase):
         untraced = {"durability", "worldRefreshTime"}
         expected_max = {n: (32 if n in untraced else 4096) for n in options}
         self.assertEqual({n: r.spec.get("maxItems") for n, r in rows.items()}, expected_max)
+        # 0.2.1 is the same step in 0.2.0-dev.33.45: the release check holds this history to that release's, which only grows
         self.assertEqual(rg.read_lock(REPO)["registries"]["difficultyUi"]["history"],
-                         [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}, {"version": "1.0.0", "freeze": True}, {"version": "1.0.1"}])
+                         [{"version": "0.1.0"}, {"version": "0.2.0", "breaking": True}, {"version": "0.2.1"},
+                          {"version": "1.0.0", "freeze": True}, {"version": "1.0.1"}])
         mig = json.loads((REPO / "schema" / "registry" / "migrations" / "difficultyUi-0.1.0-0.2.0.json").read_text(encoding="utf-8"))
         self.assertEqual((mig["ids"], mig["fields"]), ({}, {}))
         self.assertIn("1 to 4,096 steps", reg.doc["doc"])
