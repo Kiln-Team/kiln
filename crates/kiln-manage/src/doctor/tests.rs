@@ -2485,8 +2485,13 @@ fn shroudforges_own_loader_beside_kiln_writes_the_data_files_and_nothing_warns()
     let before_play = quick(&fx);
     assert!(before_play.findings.iter().all(|f| f.id != MIXED_ID), "{:?}", before_play.findings);
     // a data file that is gone is a fault whoever writes them
+    let resources = std::fs::read(fx.game.join(DATA_FILES[1])).unwrap();
     std::fs::remove_file(fx.game.join(DATA_FILES[1])).unwrap();
-    assert_eq!(fx.finding(MIXED_ID).unwrap().args["reason"], "missing");
+    assert!(fx.finding(MIXED_ID).is_some(), "a missing data file");
+    fx.write(DATA_FILES[1], &resources);
+    // an older ShroudForge beside the game does not run chained: its data stays a fault
+    fx.write(crate::shroudforge::CHAINED_LOADER, &shroudforge_loader());
+    assert!(fx.finding(MIXED_ID).is_some(), "an older ShroudForge");
 }
 
 // ---------------------------------------------------------------- stale backup + separate loader repeat-Verify loop

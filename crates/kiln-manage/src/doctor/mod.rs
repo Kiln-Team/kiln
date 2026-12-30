@@ -725,11 +725,11 @@ fn compare_game_data(
     if hash && let Ok(plan) = mixed::Plan::read(input, usize::from(header == wanted.0)) {
         return Ok((Some(plan.finding()), false));
     }
-    // ShroudForge's own loader starts with the game (kiln#517): it writes both data files at its first start, with no mod
-    // too, and keeps a copy of the header only. That is its normal state, and Steam's check would only make it write them
-    // again. What Kiln's EML plugin wrote stays Kiln's to explain.
+    // ShroudForge's own loader (1.8.6 or newer) starts with the game (kiln#517): it writes both data files at its first
+    // start, with no mod too, and keeps a copy of the header only. That is its normal state, and Steam's check would only
+    // make it write them again. What Kiln's EML plugin wrote stays Kiln's to explain.
     if let (Some((header_size, _)), Some(_)) = (header, resources)
-        && crate::shroudforge::own_loader_starts(game)
+        && crate::shroudforge::one_file_loader_starts(game)
         && !mixed::has_kiln_eml_live_header(game, header_size, hash)
     {
         return Err(SHROUDFORGE_WRITES_DATA.into());
