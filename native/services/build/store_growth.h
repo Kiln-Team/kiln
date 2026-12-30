@@ -36,9 +36,12 @@ StoreAttach store_growth_attach(void* alloc, void* owner, vstore_dyn::StoreKind 
 
 // The pinned slot of a grown heap (nullptr: not one, or it is closing). The pin keeps it alive until it goes.
 vstore_dyn::InstanceSlot* store_growth_pin(void* alloc, vstore_dyn::SlotPin& pin) noexcept;
-// Every slot, for a walk (pin each with SlotPin::acquire on its alloc_ptr before reading it), and a slot's index.
-vstore_dyn::InstanceSlot& store_growth_slot(size_t index) noexcept;
+// Current live capacity and slot lookup for a walk (pin each with SlotPin::acquire on its alloc_ptr before reading it).
+size_t store_growth_capacity() noexcept;
+vstore_dyn::InstanceSlot* store_growth_slot(size_t index) noexcept;
 size_t store_growth_index(const vstore_dyn::InstanceSlot& st) noexcept;
+// Report the current tracked-store registry state to kiln.internal.limits ("world.store.instances").
+void store_growth_observe_now() noexcept;
 
 // The OS headroom guard's figures, at most max_age_ms old.
 vstore_dyn::OsMemBudget store_growth_os_budget(uint64_t max_age_ms) noexcept;
@@ -60,7 +63,7 @@ void* water_store_alloc(vstore_dyn::InstanceSlot& st, void* self, size_t size, s
                         uint8_t tag) noexcept;
 void water_store_free(vstore_dyn::InstanceSlot& st, void* self, void* ptr, uint8_t tag) noexcept;
 // Under the registry lock, as the slot is released: takes the slot's notes (calls the game answered itself).
-uint32_t water_store_closing(size_t index) noexcept;
+uint32_t water_store_closing(vstore_dyn::InstanceSlot& st) noexcept;
 // After it, outside the lock: the kiln.log line.
 void water_store_closed(const vstore_dyn::DestroyOutcome& out, uint32_t game_answers) noexcept;
 

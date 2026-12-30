@@ -10,6 +10,7 @@
 
 #include "internal.h"
 #include "prop_bounds.h"
+#include "store_growth.h"
 #include "game_functions/build.g.h"
 #include "game_functions/content.g.h"
 #include "services/kiln_caps.h"
@@ -783,6 +784,7 @@ void KILN_CALL on_ready(void*) {
     tasks_ready();
     block_ready();
     attach_world_state();
+    store_growth_observe_now();
     if (!g_spawn) KB_W("kiln.spawn is unavailable: voxel writes require core lifecycle and kiln.saves confirmed load state");
     if (!g_world) KB_W("kiln.world is unavailable: base protection and prop details are off");
     if (!g_zone_box) KB_W("kiln.gameplay's zone check is unavailable: KILN_BUILD_F_RESPECT_ZONES edits are refused");
