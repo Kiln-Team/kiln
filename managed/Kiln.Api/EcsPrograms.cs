@@ -520,7 +520,7 @@ public static unsafe class EcsPrograms
                     slot = unchecked((int)((delegate* unmanaged[Cdecl]<NativeStr, uint>)Native->Prefix.ComponentHash)(str));
                 else
                     slot = ((delegate* unmanaged[Cdecl]<ulong, int, NativeStr, int>)Native->Prefix.ProgramSlot)(
-                        World == WorldKind.Server ? Handle : Handle & 0xFFUL, kind, str);
+                        World == WorldKind.Server ? Handle : (Handle & (1UL << 63)) != 0 ? Handle & 0xFFFFUL : Handle & 0xFFUL, kind, str);
             }
             if (_worldSession != null && kind != HashKind)
             {

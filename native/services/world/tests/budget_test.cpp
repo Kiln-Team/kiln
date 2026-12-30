@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <vector>
 
+#include "services/limits.h"
 #include "../program_budget.cpp"
 
 namespace kw {
@@ -44,8 +45,9 @@ bool game_program_at(uint32_t kind, int32_t index, ProgramRef* out) {
     out->desc = t[static_cast<size_t>(index)];
     return true;
 }
+uint32_t g_quota = 64;
 ProgramLedger program_ledger() { return g_ledger; }
-uint32_t program_quota() { return 64; }
+uint32_t program_quota() { return g_quota; }
 KilnResult KILN_CALL program_reservation(KilnStr, KilnStr, char*, uint32_t, uint32_t*) { return KILN_ERR_NOT_FOUND; }
 KilnResult KILN_CALL program_refusal(KilnStr, KilnStr, uint32_t, char*, uint32_t, uint32_t*) { return KILN_ERR_NOT_FOUND; }
 }  // namespace kw
@@ -125,8 +127,8 @@ int main() {
               e.world_kind == 0 && e.generation == 3,
           "the engine: 896, the game's 817, Kiln's 13, another loader's 2 (world scope)");
     check(k.capacity == 64 && k.game_used == 0 && k.kiln_used == 13 && k.reserved == 2 && (k.flags & KILN_CAPACITY_PROCESS) &&
-              (k.flags & KILN_CAPACITY_EXPANDED) && k.world_kind == KILN_CAPACITY_NO_WORLD_KIND,
-          "Kiln's slots: 64, 13 in use, 2 held by programs that cannot run (process scope, expanded)");
+              !(k.flags & KILN_CAPACITY_EXPANDED) && k.world_kind == KILN_CAPACITY_NO_WORLD_KIND,
+          "Kiln's slots at baseline 64: 13 in use, 2 held by programs that cannot run (process scope, not expanded yet)");
     check(e.revision == k.revision, "one revision for the pair");
     const uint64_t rev = e.revision;
     check(ask(KILN_WORLD_SERVER).second.engine_slots.revision == rev, "the same answer again: the same revision");
@@ -172,6 +174,122 @@ int main() {
     check(ask(KILN_WORLD_CLIENT).second.readiness == KILN_CAPACITY_NO_WORLD, "the client world stopped (the menu): NoWorld");
     F.programs = false;
     check(ask(KILN_WORLD_SERVER).second.readiness == KILN_CAPACITY_NOT_READY, "programs off on this build: NotReady");
+
+    // ---- Batch 2 (plan 2d): grown callback quotas (128, 896, 1792) + exact agreement with real LimitsEngine ----
+    F.programs = true;
+    g_ledger.quota = 128;
+    const auto r_before_grow = ask(KILN_WORLD_SERVER).second;
+    check(r_before_grow.readiness == KILN_CAPACITY_VALID && r_before_grow.kiln_slots.capacity == 128 &&
+              (r_before_grow.kiln_slots.flags & KILN_CAPACITY_EXPANDED) && r_before_grow.kiln_slots.kiln_used == 13 &&
+              r_before_grow.kiln_slots.reserved == 2,
+          "grown callback quota 128 reports capacity 128 and Expanded=true");
+    g_ledger.quota = 896;
+    const auto r_896 = ask(KILN_WORLD_SERVER).second;
+    check(r_896.readiness == KILN_CAPACITY_VALID && r_896.kiln_slots.capacity == 896 &&
+              (r_896.kiln_slots.flags & KILN_CAPACITY_EXPANDED) && r_896.kiln_slots.revision > r_before_grow.kiln_slots.revision,
+          "growing quota 128 -> 896 bumps the revision even when occupancy is unchanged");
+    g_ledger.quota = 1792;
+    const auto r_1792 = ask(KILN_WORLD_SERVER).second;
+    check(r_1792.readiness == KILN_CAPACITY_VALID && r_1792.kiln_slots.capacity == 1792 &&
+              (r_1792.kiln_slots.flags & KILN_CAPACITY_EXPANDED),
+          "hosting client callback quota 1792 reports cleanly");
+
+    // Real kiln::limits::LimitsEngine agreement on world.programs (server + client, NotReady -> Valid -> WorldEnded -> gen+1)
+    static kiln::limits::LimitsEngine* g_lim_eng = nullptr;
+    kiln::limits::LimitsEngine lim_eng(
+        [](KilnOwner o) { return o != 0; }, [](std::string) {}, []() { return std::string("2026-12-30T00:00:00Z"); });
+    kiln::limits::EngineMeta meta{};
+    meta.side = KILN_SIDE_CLIENT;
+    meta.kiln_version = "test";
+    lim_eng.set_meta(meta);
+    g_lim_eng = &lim_eng;
+    static KilnLimitsInternalApi lim_api{};
+    lim_api.header = {sizeof lim_api, KILN_LIMITS_INTERNAL_VERSION};
+    lim_api.lookup = [](KilnStr k, KilnLimitDescriptor* o) { return g_lim_eng->lookup(k, o); };
+    lim_api.prepare = [](const KilnLimitPrepareRequest* q, KilnLimitPrepareReply* o) { return g_lim_eng->prepare(q, o); };
+    lim_api.commit = [](const KilnLimitCommit* q, uint64_t* rev) { return g_lim_eng->commit(q, rev); };
+    lim_api.cancel = [](KilnOwner o, uint64_t t, uint32_t c, KilnStr r) { return g_lim_eng->cancel(o, t, c, r); };
+    lim_api.observe = [](const KilnLimitObserve* q, uint64_t* rev) { return g_lim_eng->observe(q, rev); };
+    lim_api.end = [](KilnOwner o, KilnStr k, const KilnLimitScope* sc) { return g_lim_eng->end(o, k, sc); };
+    api.service = [](KilnStr n, uint32_t v) -> const void* {
+        return sv(n) == KILN_LIMITS_INTERNAL_SERVICE && v == KILN_LIMITS_INTERNAL_VERSION ? &lim_api : nullptr;
+    };
+
+    // Before world starts: LimitsEngine reports NoWorld for server and client world.programs
+    auto get_wp = [&](uint32_t kind) {
+        KilnCapacityInfo ci{};
+        ci.size = sizeof ci;
+        check(lim_eng.get_room(kstr("world.programs"), kind, &ci) == KILN_OK, "get_room(world.programs) returns KILN_OK");
+        return ci;
+    };
+    check(get_wp(KILN_WORLD_SERVER).readiness == KILN_CAPACITY_NO_WORLD &&
+              get_wp(KILN_WORLD_CLIENT).readiness == KILN_CAPACITY_NO_WORLD,
+          "world.programs starts NoWorld on both server and client");
+
+    // World started -> NotReady with matching generation
+    g_session.worlds[KILN_WORLD_SERVER] = 0x9000;
+    g_session.sessions[KILN_WORLD_SERVER] = 3;
+    g_directory = false;
+    KilnWorldEvent ev{};
+    ev.size = sizeof ev;
+    ev.event = KILN_WORLD_STARTED;
+    ev.kind = KILN_WORLD_SERVER;
+    ev.world = 0x9000;
+    ev.session = 3;
+    program_budget_world_event(&ev);
+    const auto wp_not_ready = get_wp(KILN_WORLD_SERVER);
+    const auto pb_not_ready = ask(KILN_WORLD_SERVER).second;
+    check(wp_not_ready.readiness == KILN_CAPACITY_NOT_READY && wp_not_ready.generation == 3 &&
+              pb_not_ready.readiness == KILN_CAPACITY_NOT_READY && pb_not_ready.generation == 3,
+          "started world before directory read: both typed and generic report NotReady gen 3");
+
+    // Directory published -> program_budget_observe_world publishes exact counts matching program_budget()!
+    g_directory = true;
+    program_budget_observe_world(KILN_WORLD_SERVER);
+    const auto wp_srv = get_wp(KILN_WORLD_SERVER);
+    const auto pb_srv = ask(KILN_WORLD_SERVER).second.engine_slots;
+    check(wp_srv.readiness == pb_srv.readiness && wp_srv.capacity == pb_srv.capacity &&
+              wp_srv.game_used == pb_srv.game_used && wp_srv.kiln_used == pb_srv.kiln_used &&
+              wp_srv.reserved == pb_srv.reserved && wp_srv.world_kind == pb_srv.world_kind &&
+              wp_srv.generation == pb_srv.generation &&
+              ((wp_srv.flags & KILN_CAPACITY_EXPANDED) != 0) == ((pb_srv.flags & KILN_CAPACITY_EXPANDED) != 0),
+          "typed World.GetProgramBudget().EngineSlots and generic world.programs agree on every server field");
+
+    // Client world too!
+    g_session.worlds[KILN_WORLD_CLIENT] = 0xA000;
+    g_session.sessions[KILN_WORLD_CLIENT] = 2;
+    ev.kind = KILN_WORLD_CLIENT;
+    ev.world = 0xA000;
+    ev.session = 2;
+    program_budget_world_event(&ev);
+    g_client_directory = true;
+    program_budget_observe_world(KILN_WORLD_CLIENT);
+    const auto wp_cli = get_wp(KILN_WORLD_CLIENT);
+    const auto pb_cli = ask(KILN_WORLD_CLIENT).second.engine_slots;
+    check(wp_cli.readiness == pb_cli.readiness && wp_cli.capacity == pb_cli.capacity &&
+              wp_cli.game_used == pb_cli.game_used && wp_cli.kiln_used == pb_cli.kiln_used &&
+              wp_cli.reserved == pb_cli.reserved && wp_cli.world_kind == pb_cli.world_kind &&
+              wp_cli.generation == pb_cli.generation && wp_cli.reserved == 1,
+          "typed and generic world.programs agree on every client field (including another loader's 1 entry)");
+
+    // World stops -> WorldEnded; next world gen 4 opens cleanly!
+    ev.event = KILN_WORLD_STOPPING;
+    ev.kind = KILN_WORLD_SERVER;
+    ev.world = 0x9000;
+    ev.session = 3;
+    program_budget_world_event(&ev);
+    check(get_wp(KILN_WORLD_SERVER).readiness == KILN_CAPACITY_WORLD_ENDED && get_wp(KILN_WORLD_SERVER).generation == 3,
+          "server world stop marks world.programs WorldEnded for gen 3");
+    g_session.sessions[KILN_WORLD_SERVER] = 4;
+    ev.event = KILN_WORLD_STARTED;
+    ev.session = 4;
+    program_budget_world_event(&ev);
+    program_budget_observe_world(KILN_WORLD_SERVER);
+    check(get_wp(KILN_WORLD_SERVER).readiness == KILN_CAPACITY_VALID && get_wp(KILN_WORLD_SERVER).generation == 4,
+          "second server world gen 4 becomes Valid cleanly");
+    api.service = nullptr;
+    g_lim_eng = nullptr;
+
     std::printf("world program budget: %s %d checks, %d failures\n", failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
 }

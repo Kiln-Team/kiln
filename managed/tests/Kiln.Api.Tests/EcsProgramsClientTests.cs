@@ -212,6 +212,8 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
     [InlineData(WorldKind.Client, "pin")]
     [InlineData(WorldKind.Prediction, "predicted")]
     [InlineData(WorldKind.Server, "server_only")]
+    [InlineData(WorldKind.Client, "high_256")]
+    [InlineData(WorldKind.Prediction, "high_1792")]
     public void Declared_access_uses_the_program_slot_while_state_and_unbind_keep_the_binding_handle(WorldKind world, string key)
     {
         var mod = NewMod("pinner");
@@ -601,11 +603,11 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
         private ulong _next;
         internal readonly List<ulong> SlotHandles = [];
         internal static readonly Dictionary<string, ulong> ProgramSlots =
-            new() { ["pin"] = 1, ["lacking"] = 2, ["predicted"] = 3, ["server_only"] = 4 };
+            new() { ["pin"] = 1, ["lacking"] = 2, ["predicted"] = 3, ["server_only"] = 4, ["high_256"] = 256, ["high_1792"] = 1792 };
 
         // (key, world) pairs kiln.world reserved at boot
         private static readonly HashSet<(string, uint)> Reserved =
-            [("pin", 2), ("lacking", 2), ("predicted", 1), ("server_only", 0)];
+            [("pin", 2), ("lacking", 2), ("predicted", 1), ("server_only", 0), ("high_256", 2), ("high_1792", 1)];
 
         internal FakeClientWorld(FakeBackend backend)
         {
@@ -659,8 +661,8 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
         private static int Slot(ulong handle, int kind, NativeStr name)
         {
             Current!.SlotHandles.Add(handle);
-            // Production by_handle accepts only a registered program's slot+1, never a world binding handle.
-            if (handle == 0 || handle > (ulong)ProgramSlots.Count) return -1;
+            // Production program_slot accepts a registered program's slot+1 (1..1792), never a truncated or raw handle.
+            if (!ProgramSlots.ContainsValue(handle)) return -1;
             return (kind, name.ToString()) switch { (6, "Health") => 1, _ => -1 };
         }
 
@@ -708,7 +710,10 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
             if (each == null || update != null) return 1;
             self.Bound[k] = ((nint)each, (nint)user);
             self.BoundWorld[k] = kind;
-            *handle = (++self._next << 12) | ((ulong)kind << 8) | ProgramSlots[k];
+            var slot = ProgramSlots[k];
+            *handle = slot > 255
+                ? (1UL << 63) | (++self._next << 20) | ((ulong)kind << 16) | slot
+                : (++self._next << 12) | ((ulong)kind << 8) | slot;
             self._handles[*handle] = k;
             return 0;
         }
@@ -744,5 +749,25 @@ public sealed unsafe class EcsProgramsClientTests : KilnTest
             *reason = new NativeStr { Ptr = (byte*)p, Len = (nuint)why.Length };
             return 0;
         }
+    }
+
+    [Fact]
+    public void Wide_client_and_prediction_binding_handles_preserve_16bit_slots_above_255()
+    {
+        var mod = NewMod("pinner-wide");
+        var r256 = As(mod, () => EcsPrograms.TryBind("high_256", c => _ = c.TryWriteOther(new EntityId(7), "Health", 23), WorldKind.Client));
+        var r1792 = As(mod, () => EcsPrograms.TryBind("high_1792", c => _ = c.TryWriteOther(new EntityId(7), "Health", 23), WorldKind.Prediction));
+        Assert.True(r256.Ok, r256.Reason);
+        Assert.True(r1792.Ok, r1792.Reason);
+        using var b256 = (EcsPrograms.Binding)r256.Handle!;
+        using var b1792 = (EcsPrograms.Binding)r1792.Handle!;
+        Assert.NotEqual(0UL, b256.Handle & (1UL << 63));
+        Assert.NotEqual(0UL, b1792.Handle & (1UL << 63));
+        _native.SlotHandles.Clear();
+        _native.Run("high_256");
+        _native.Run("high_1792");
+        Assert.Contains(256UL, _native.SlotHandles);
+        Assert.Contains(1792UL, _native.SlotHandles);
+        Assert.DoesNotContain(0UL, _native.SlotHandles);
     }
 }
