@@ -51,6 +51,13 @@ pub fn own_loader_starts(game_dir: &Path) -> bool {
         || crate::own_loaders::chain_dlls(game_dir).iter().any(|dll| crate::pe::is_chainable_shroudforge(dll))
 }
 
+/// ShroudForge's one-file loader (1.8.6 and 1.9.0) starts with the game, as `dinput8.dll` or chained beside Kiln's proxy.
+/// It prepares the game's data files itself and replaces a backup header that does not fit them.
+pub fn one_file_loader_starts(game_dir: &Path) -> bool {
+    crate::pe::is_chainable_shroudforge(&game_dir.join(crate::install::PROXY))
+        || crate::own_loaders::chain_dlls(game_dir).iter().any(|dll| crate::pe::is_chainable_shroudforge(dll))
+}
+
 /// ShroudForge in a game folder.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
