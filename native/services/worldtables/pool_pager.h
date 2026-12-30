@@ -10,6 +10,7 @@
 //     Arrows (0), spells (1), and bait (6) are never touched.
 //  3. Backing lists preserve deterministic original item IDs and per-item totals; no fake item IDs are ever inserted.
 //  4. Every slice written to MaterialPoolLookup, SelectorGroup, or MaterialPreview is bounded by min(native_width, preview_cap).
+//  5. A page never fills the game's list: the game adds a row of its own to it (kiln::tools::kRowsLeftForGame).
 #pragma once
 
 #include <algorithm>
@@ -101,20 +102,25 @@ public:
     void clear() {
         native_width_ = pool_room::kFallbackCapacity;
         preview_cap_ = pool_room::kFallbackCapacity;
+        free_rows_ = 0;
         pools_.clear();
         for (auto& g : groups_) g = GroupState{};
     }
 
     // A shared selector can need paging even when its individual pools fit.
     // Returns true only when at least one building-material pool requires paging.
-    bool configure(uint32_t native_width, uint32_t preview_cap, std::vector<PagedPoolConfig> pools) {
+    // A page leaves free_rows of the game's list empty: the game adds a row to it by itself (Sample Material) and stops
+    // when a full list has to grow.
+    bool configure(uint32_t native_width, uint32_t preview_cap, std::vector<PagedPoolConfig> pools,
+                   uint32_t free_rows = 0) {
         clear();
         native_width_ = std::clamp<uint32_t>(native_width, 1, kMaxActiveSlice);
         preview_cap_ = std::clamp<uint32_t>(preview_cap ? preview_cap : native_width_, 1, 4096);
-        const uint32_t psize = page_size();
+        free_rows_ = std::min(free_rows, native_width_ - 1);
+        const uint32_t fits = std::min(native_width_, preview_cap_);
         for (auto& p : pools) {
             if (p.group_index < kFirstMaterialGroup || p.group_index > kLastMaterialGroup) continue;
-            if (p.items.size() <= psize && !p.shared_group_full) continue;
+            if (p.items.size() <= fits && !p.shared_group_full) continue;
             auto& st = groups_[p.group_index];
             st.paged = true;
             st.room = std::min<size_t>(kMaxBackingRows, st.room + p.items.size());
@@ -125,7 +131,7 @@ public:
 
     bool has_paged_pools() const noexcept { return !pools_.empty(); }
     uint32_t native_width() const noexcept { return native_width_; }
-    uint32_t page_size() const noexcept { return std::min(native_width_, preview_cap_); }
+    uint32_t page_size() const noexcept { return std::min(native_width_ - free_rows_, preview_cap_); }
 
     bool is_group_paged(uint32_t g) const noexcept {
         return g >= kFirstMaterialGroup && g <= kLastMaterialGroup && groups_[g].paged;
@@ -356,7 +362,7 @@ public:
     }
 
     uint64_t bound_preview_count(uint64_t count) const noexcept {
-        return std::min<uint64_t>(count, page_size());
+        return std::min<uint64_t>(count, std::min(native_width_, preview_cap_));
     }
 
 private:
@@ -392,6 +398,7 @@ private:
 
     uint32_t native_width_ = pool_room::kFallbackCapacity;
     uint32_t preview_cap_ = pool_room::kFallbackCapacity;
+    uint32_t free_rows_ = 0;
     std::vector<PagedPoolConfig> pools_;
     std::array<GroupState, kSelectorGroups> groups_{};
 };

@@ -230,10 +230,6 @@ void on_lookup_after(gf::build::materialPoolLookup::AfterEvent& ev) {
     if (!safe_write(span, bounded)) log_fault_once("MaterialPoolLookup_write");
 }
 
-bool has_material_ext(const kiln::tools::MaterialPaging* t) noexcept {
-    return t && t->header.size >= offsetof(kiln::tools::MaterialPaging, extra_count) + sizeof(t->extra_count);
-}
-
 void on_selector_body(const gf::tools::materialSelector::tap_body::Event& ev) {
     if (!g_armed.load(std::memory_order_acquire) || !ev.groups) return;
     const auto base = reinterpret_cast<uintptr_t>(ev.groups);
@@ -268,8 +264,8 @@ void on_selector_body(const gf::tools::materialSelector::tap_body::Event& ev) {
             bool resume = !f.current_only && (mode == 3 || (mode == 0 && active == g)) &&
                           mode == st.last_mode && h.count && start + h.count <= st.backing.size() &&
                           h.count == std::min<size_t>(pager.page_size(), st.backing.size() - start);
-            const uint32_t extra = has_material_ext(g_tools) && g_tools->extra_count ? g_tools->extra_count(g) : 0;
-            const size_t room = std::min<size_t>(kMaxBackingRows, st.room + extra + std::max<size_t>(h.count, pager.page_size()));
+            const uint32_t extra = g_tools ? g_tools->extra_count(g) : 0;
+            const size_t room = std::min<size_t>(kMaxBackingRows, st.room + extra + std::max<size_t>(h.count, pager.native_width()));
             rows.resize(std::max(room, st.backing.size()));
             if (h.count && !safe_copy(rows.data(), h.data, size_t(h.count) * sizeof(SelectorRow))) {
                 failed = true; continue;
@@ -338,10 +334,8 @@ void on_selector_done(const gf::tools::materialSelector::tap_done::Event& ev) {
     const bool match = f.groups_ptr == reinterpret_cast<uintptr_t>(ev.selectorState);
     bool failed = !match;
     if (match && g_armed.load(std::memory_order_acquire)) {
-        if (has_material_ext(g_tools) && g_tools->apply_materials)
-            g_tools->apply_materials(frame, ev.selectorState);
+        if (g_tools) g_tools->apply_materials(frame, ev.selectorState);
         const bool filtered = f.rebuilding[2] && g_tools && g_tools->filter_terrain(frame, ev.selectorState);
-        bool (*const keep_zero)(uint32_t, uint32_t) = has_material_ext(g_tools) ? g_tools->keep_zero_stock : nullptr;
         std::lock_guard lock(g_mu);
         auto& pager = f.current_only ? g_current : g_pager;
         std::array<SelectorRow, kMaxActiveSlice> slice;
@@ -363,7 +357,7 @@ void on_selector_done(const gf::tools::materialSelector::tap_done::Event& ev) {
             uint64_t sel{};
             uint8_t valid{};
             pager.finish(g, f.mode[g], rows, selected, g == 2 && filtered, slice.data(), pager.page_size(),
-                         &count, &sel, &valid, keep_zero);
+                         &count, &sel, &valid, g_tools ? g_tools->keep_zero_stock : nullptr);
             if (!write_slice(grp, original, slice.data(), count, sel, valid)) failed = true;
         }
     }
@@ -523,7 +517,8 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
     }
 
     Pager input;
-    if (!input.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools))) return true;
+    if (!input.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools),
+                         kiln::tools::kRowsLeftForGame)) return true;
     if (!gf_api->unsubscribe) {
         if (why) *why = "the game hook service cannot release subscriptions";
         return false;
@@ -559,8 +554,8 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
     g_client = static_cast<const KilnClientApi*>(api->service(ks(KILN_CLIENT_SERVICE), KILN_CLIENT_VERSION));
     if (g_client && (g_client->header.size < sizeof(KilnClientApi) || !g_client->state)) g_client = nullptr;
     g_tools = static_cast<const kiln::tools::MaterialPaging*>(api->service(ks(kiln::tools::material_paging_service), 1));
-    if (g_tools && (g_tools->header.size < offsetof(kiln::tools::MaterialPaging, filter_terrain) + sizeof(g_tools->filter_terrain) ||
-                    !g_tools->enable || !g_tools->filter_terrain)) g_tools = nullptr;
+    if (g_tools && (g_tools->header.size < sizeof(*g_tools) || !g_tools->enable || !g_tools->filter_terrain ||
+                    !g_tools->apply_materials || !g_tools->keep_zero_stock || !g_tools->extra_count)) g_tools = nullptr;
     g_api = api;
     g_owner = owner;
     g_layout = room.layout;

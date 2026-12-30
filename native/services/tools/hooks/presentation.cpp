@@ -134,7 +134,8 @@ void retire(KilnOwner owner);
 bool failed() noexcept;
 bool take_fault_report() noexcept;
 bool available() noexcept;
-bool start();
+void report_left_out();
+void start();
 void stop();
 }  // namespace build_materials
 
@@ -277,7 +278,7 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
     if(!call)return;
     if(call->groups==groups) {
         ammo::after(call->ammo_frame,call->groups,call->access);
-        if(!call->materials_frame.applied)build_materials::apply(call->materials_frame,call->groups);
+        build_materials::apply(call->materials_frame,call->groups);
         // Blueprint category10 + BuildTool3 + vanilla TerrainMaterials selects group2 before Overgrowth flags.
         // The other six groups (arrows, spells, wall, roof, vanilla Overgrowth, bait) remain untouched.
         if(call->family&&!call->terrain_filtered)filter_terrain(frame,groups);
@@ -781,10 +782,8 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
         kiln_tools_report_hook(KILN_TOOL_HOOK_IDENTITY,identity_ok);
 
         const bool held_ready=held_observer.start(api,child);
-        const bool selector_ok=ammo_client&&install_selector();
-        kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,held_ready&&selector_ok);
-        if(selector_ok)build_materials::start();
-        if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER))ammo::start();
+        kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,held_ready&&ammo_client&&install_selector());
+        if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)){build_materials::start();ammo::start();}
         brush_trace.reset();trace_published={}; // before the frame tap can count
         kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,held_ready&&install_brush_frame());
         if(kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER)) {

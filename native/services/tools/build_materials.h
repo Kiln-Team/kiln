@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 #pragma once
-// Portable per-owner build-menu material registry and SelectorGroup list operations.
-// No engine pointers or hooks: driven by build_materials_runtime.inl in production and directly by host tests.
+// client.build_materials without the game: which materials each mod lists, and how their rows go into and out of a copy
+// of one of the game's lists. build_materials_runtime.inl does the same on the game's own lists; host tests call both.
+#include "material_paging.h"
 #include "presentation.h"
 #include "services/kiln_build_materials.h"
 
@@ -10,20 +11,18 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <memory>
 #include <mutex>
-#include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace kiln::tools {
 
 inline constexpr uint32_t kBuildShapeGroup[KILN_BUILD_SHAPE_COUNT] = {2u, 3u, 4u};  // Terrain, Wall, Roof
-inline constexpr uint32_t kBuildMaterialsMaxMerged = 4096u;
 
 struct BuildMaterialsFrame {
     std::array<bool, KILN_BUILD_SHAPE_COUNT> rebuild{};
-    std::array<uint32_t, KILN_BUILD_SHAPE_COUNT> entry_selected{};
+    std::array<uint32_t, KILN_BUILD_SHAPE_COUNT> selected{};  // the item of an added row the player had selected
     bool applied{};
 };
 
@@ -38,30 +37,28 @@ class BuildMaterialRegistry {
         KilnOwner owner = 0;
         uint32_t item = 0;
     };
+    using Items = std::vector<uint32_t>;
 
     mutable std::mutex mu_;
     std::array<std::vector<Entry>, KILN_BUILD_SHAPE_COUNT> entries_{};
-    std::array<std::shared_ptr<const std::vector<uint32_t>>, KILN_BUILD_SHAPE_COUNT> merged_{};
+    std::array<std::shared_ptr<const Items>, KILN_BUILD_SHAPE_COUNT> merged_{};  // each item once, in the order added
     std::atomic<bool> any_{false};
 
-    void rebuild_locked(uint32_t shape) {
-        auto next = std::make_shared<std::vector<uint32_t>>();
-        std::unordered_set<uint32_t> seen;
-        const auto& list = entries_[shape];
-        next->reserve(std::min<size_t>(list.size(), kBuildMaterialsMaxMerged));
-        for (const auto& e : list) {
-            if (next->size() >= kBuildMaterialsMaxMerged) break;
-            if (seen.insert(e.item).second) next->push_back(e.item);
-        }
-        merged_[shape] = next->empty() ? nullptr : std::move(next);
-        bool has = false;
-        for (const auto& s : entries_) {
-            if (!s.empty()) {
-                has = true;
-                break;
-            }
-        }
-        any_.store(has, std::memory_order_release);
+    void publish_locked(uint32_t shape, std::shared_ptr<const Items> next) {
+        merged_[shape] = std::move(next);
+        any_.store(std::any_of(merged_.begin(), merged_.end(), [](const auto& m) { return m != nullptr; }),
+                   std::memory_order_release);
+    }
+
+    bool erase_locked(uint32_t shape, KilnOwner owner, uint32_t item) {
+        auto& list = entries_[shape];
+        if (!std::erase_if(list, [&](const Entry& e) { return e.owner == owner && (!item || e.item == item); }))
+            return false;
+        auto next = std::make_shared<Items>();
+        for (uint32_t kept : *merged_[shape])  // what stays keeps its place
+            if (std::any_of(list.begin(), list.end(), [&](const Entry& e) { return e.item == kept; })) next->push_back(kept);
+        publish_locked(shape, next->empty() ? nullptr : std::move(next));
+        return true;
     }
 
 public:
@@ -71,163 +68,142 @@ public:
         if (!owner || !item || shape >= KILN_BUILD_SHAPE_COUNT) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lock(mu_);
         auto& list = entries_[shape];
-        uint32_t owned = 0;
+        bool listed = false;
         for (const auto& e : list) {
-            if (e.owner != owner) continue;
-            if (e.item == item) return KILN_OK;  // idempotent
-            ++owned;
+            if (e.item != item) continue;
+            if (e.owner == owner) return KILN_OK;  // this mod lists it already
+            listed = true;
         }
-        if (owned >= KILN_BUILD_MATERIALS_MAX_PER_OWNER) return KILN_ERR_BUFFER_TOO_SMALL;
+        std::shared_ptr<Items> next;
+        if (!listed) {
+            next = merged_[shape] ? std::make_shared<Items>(*merged_[shape]) : std::make_shared<Items>();
+            next->push_back(item);
+        }
         list.push_back({owner, item});
-        rebuild_locked(shape);
+        if (next) publish_locked(shape, std::move(next));
         return KILN_OK;
     }
 
+    // item 0: every material of this mod in that list.
     KilnResult remove(KilnOwner owner, uint32_t shape, uint32_t item) {
         if (!owner || shape >= KILN_BUILD_SHAPE_COUNT) return KILN_ERR_INVALID_ARGUMENT;
         std::lock_guard lock(mu_);
-        auto& list = entries_[shape];
-        const size_t before = list.size();
-        list.erase(std::remove_if(list.begin(), list.end(), [&](const Entry& e) {
-            return e.owner == owner && (item == 0 || e.item == item);
-        }), list.end());
-        if (list.size() == before) return KILN_ERR_NOT_FOUND;
-        rebuild_locked(shape);
-        return KILN_OK;
+        return erase_locked(shape, owner, item) ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
 
     void retire(KilnOwner owner) {
-        if (!owner) return;
         std::lock_guard lock(mu_);
-        for (uint32_t shape = 0; shape < KILN_BUILD_SHAPE_COUNT; ++shape) {
-            auto& list = entries_[shape];
-            const size_t before = list.size();
-            list.erase(std::remove_if(list.begin(), list.end(), [&](const Entry& e) {
-                return e.owner == owner;
-            }), list.end());
-            if (list.size() != before) rebuild_locked(shape);
-        }
+        for (uint32_t shape = 0; owner && shape < KILN_BUILD_SHAPE_COUNT; ++shape) erase_locked(shape, owner, 0);
     }
 
     void clear() {
         std::lock_guard lock(mu_);
         for (uint32_t shape = 0; shape < KILN_BUILD_SHAPE_COUNT; ++shape) {
             entries_[shape].clear();
-            merged_[shape].reset();
+            publish_locked(shape, nullptr);
         }
-        any_.store(false, std::memory_order_release);
     }
 
+    // owner 0: every mod's, each item once.
     KilnResult get(KilnOwner owner, uint32_t shape, uint32_t* out_items, uint32_t capacity,
                    uint32_t* out_count) const {
         if (out_count) *out_count = 0;
         if (!out_count || shape >= KILN_BUILD_SHAPE_COUNT || (capacity > 0 && !out_items))
             return KILN_ERR_INVALID_ARGUMENT;
-        std::vector<uint32_t> copy;
-        {
-            std::lock_guard lock(mu_);
-            if (owner != 0) {
-                for (const auto& e : entries_[shape]) {
-                    if (e.owner == owner) copy.push_back(e.item);
-                }
-            } else if (merged_[shape]) {
-                copy = *merged_[shape];
-            }
+        std::lock_guard lock(mu_);
+        uint32_t total = 0;
+        const auto put = [&](uint32_t item) {
+            if (total < capacity) out_items[total] = item;
+            ++total;
+        };
+        if (!owner) {
+            if (merged_[shape]) for (uint32_t item : *merged_[shape]) put(item);
+        } else {
+            for (const auto& e : entries_[shape]) if (e.owner == owner) put(e.item);
         }
-        const uint32_t total = static_cast<uint32_t>(std::min<size_t>(copy.size(), UINT32_MAX));
         *out_count = total;
-        const uint32_t n = std::min(total, capacity);
-        if (n) std::memcpy(out_items, copy.data(), static_cast<size_t>(n) * sizeof(uint32_t));
         return total > capacity ? KILN_ERR_BUFFER_TOO_SMALL : KILN_OK;
     }
 
-    std::shared_ptr<const std::vector<uint32_t>> snapshot(uint32_t shape) const {
+    std::shared_ptr<const Items> snapshot(uint32_t shape) const {
         if (shape >= KILN_BUILD_SHAPE_COUNT) return nullptr;
         std::lock_guard lock(mu_);
         return merged_[shape];
     }
 
     uint32_t merged_count(uint32_t shape) const {
-        if (shape >= KILN_BUILD_SHAPE_COUNT) return 0;
-        std::lock_guard lock(mu_);
-        return merged_[shape] ? static_cast<uint32_t>(merged_[shape]->size()) : 0;
+        const auto items = snapshot(shape);
+        return items ? static_cast<uint32_t>(items->size()) : 0;
     }
 
     bool contains(uint32_t shape, uint32_t item) const {
-        if (!item || shape >= KILN_BUILD_SHAPE_COUNT || !has_any()) return false;
-        std::lock_guard lock(mu_);
-        const auto& snap = merged_[shape];
-        if (!snap) return false;
-        return std::find(snap->begin(), snap->end(), item) != snap->end();
+        if (!item || !has_any()) return false;
+        const auto items = snapshot(shape);
+        return items && std::find(items->begin(), items->end(), item) != items->end();
     }
 };
 
-inline bool selector_row_source_zero(const SelectorRow& r) noexcept {
-    for (uint8_t b : r.source) {
-        if (b != 0) return false;
-    }
-    return true;
+// What follows the item in a row Kiln added: no container, slot 0, then seven bytes the game leaves unused (row + 9 to
+// + 0xf; build_materials_sigdb_test.py checks that on every client). Stock and container alone cannot tell an added row
+// from the game's: Sample Material puts a row with neither into the list itself.
+inline constexpr decltype(SelectorRow::source) kAddedRowSource{0, 0, 0, 0, 0, 'K', 'i', 'l', 'n', 'B', 'M', '1'};
+
+inline bool added_row(const SelectorRow& row) noexcept {
+    return row.count == 0 && row.source == kAddedRowSource;
 }
 
-// Strips zero-stock, zero-source rows previously appended by Kiln from `rows` before vanilla MaterialSelector runs, so
-// modes that keep prior rows (mode 0 active group, mode 3) drop removed or retired mod materials cleanly without
-// affecting any vanilla row (including recently spent mode 0 rows, which keep their container source). Preserves
-// selection by item identity when it remains in `rows`.
-inline void strip_injected_build_rows(std::vector<SelectorRow>& rows, const std::vector<uint32_t>& previously_added,
-                                      uint64_t& selected, uint8_t& has_selected, uint32_t& out_entry_selected) {
-    out_entry_selected = (has_selected && selected < rows.size()) ? rows[static_cast<size_t>(selected)].item : 0;
-    if (previously_added.empty() || rows.empty()) return;
-    size_t keep = 0;
-    uint64_t next_sel = 0;
-    uint8_t next_valid = 0;
+// Takes Kiln's rows out and closes the gaps; what is left of the old length becomes empty rows, so no mark stays behind
+// where the game writes its next row. The selection stays on the same row. If that row was an added one, nothing is
+// selected and selected_item says which it was. Returns the first index that changed, or rows.size().
+inline size_t take_added_rows(std::vector<SelectorRow>& rows, size_t& count, uint64_t& selected, uint8_t& valid,
+                              uint32_t& selected_item) noexcept {
+    selected_item = 0;
+    const uint64_t was = valid ? selected : UINT64_MAX;
+    size_t first = rows.size(), keep = 0;
     for (size_t i = 0; i < rows.size(); ++i) {
-        const auto& r = rows[i];
-        const bool was_ours = r.count == 0 && selector_row_source_zero(r) &&
-            std::find(previously_added.begin(), previously_added.end(), r.item) != previously_added.end();
-        if (was_ours) continue;
-        if (keep != i) rows[keep] = r;
-        if (out_entry_selected && r.item == out_entry_selected && !next_valid) {
-            next_sel = keep;
-            next_valid = 1;
+        if (!added_row(rows[i])) {
+            if (i == was) selected = keep;
+            if (keep != i) rows[keep] = rows[i];
+            ++keep;
+            continue;
         }
-        ++keep;
+        if (first == rows.size()) first = i;
+        if (i == was) {
+            selected_item = rows[i].item;
+            selected = 0;
+            valid = 0;
+        }
     }
-    rows.resize(keep);
-    selected = next_sel;
-    has_selected = next_valid;
+    std::fill(rows.begin() + static_cast<std::ptrdiff_t>(keep), rows.end(), SelectorRow{});
+    count = keep;
+    return first;
 }
 
-// Appends missing mod materials (stock 0, empty source) into `rows` up to `capacity`. Existing vanilla rows keep their
-// real stock, source, and position. Records only the newly appended items in `out_appended`. If no row is selected yet
-// and `entry_selected` is now present, restores selection by identity (covers currentOnly/groups2 builds where the
-// parent does not run AmmoFinalizer a second time).
-inline void append_build_material_rows(std::vector<SelectorRow>& rows, uint64_t capacity,
-                                       const std::vector<uint32_t>& items, uint64_t& selected, uint8_t& has_selected,
-                                       uint32_t entry_selected, std::vector<uint32_t>& out_appended) {
-    out_appended.clear();
-    if (items.empty()) return;
-    const uint64_t limit = std::min<uint64_t>(capacity, 65535u);
+// Puts a row with stock 0 behind the game's for each listed material the game does not show, as far as there is room.
+// The game's rows stay as they are. Selects selected_item again if nothing is selected. Returns how many did not fit.
+inline size_t add_material_rows(std::vector<SelectorRow>& rows, uint64_t capacity, const std::vector<uint32_t>& items,
+                                std::vector<uint32_t>& shown, uint64_t& selected, uint8_t& valid,
+                                uint32_t selected_item) {
+    shown.clear();
+    for (const auto& r : rows) shown.push_back(r.item);
+    std::sort(shown.begin(), shown.end());
+    size_t left_out = 0;
     for (uint32_t item : items) {
-        if (!item) continue;
-        const bool present = std::any_of(rows.begin(), rows.end(),
-                                         [item](const SelectorRow& r) { return r.item == item; });
-        if (present) continue;
-        if (rows.size() >= limit) break;
-        SelectorRow row{};
-        row.item = item;
-        row.count = 0;
-        rows.push_back(row);
-        out_appended.push_back(item);
+        if (std::binary_search(shown.begin(), shown.end(), item)) continue;
+        if (rows.size() + kRowsLeftForGame >= capacity) {
+            ++left_out;
+            continue;
+        }
+        rows.push_back({item, kAddedRowSource, 0});
     }
-    if (!has_selected && entry_selected != 0) {
-        for (size_t i = 0; i < rows.size(); ++i) {
-            if (rows[i].item == entry_selected) {
-                selected = static_cast<uint64_t>(i);
-                has_selected = 1;
-                break;
-            }
+    if (!valid && selected_item) {
+        const auto it = std::find_if(rows.begin(), rows.end(), [&](const SelectorRow& r) { return r.item == selected_item; });
+        if (it != rows.end()) {
+            selected = static_cast<uint64_t>(it - rows.begin());
+            valid = 1;
         }
     }
+    return left_out;
 }
 
 }  // namespace kiln::tools

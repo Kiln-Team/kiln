@@ -1,19 +1,16 @@
 /* SPDX-License-Identifier: MIT
  * kiln.build.materials v1 (since 0.2.0-dev.33.45, mod API 0.2.85; registered by kiln-tools on the client):
- * lets a mod add and remove item ids in the build menu's material list for a shape kind (terrain, wall or roof), per
- * mod, with a read beside it.
+ * a mod adds materials to the build menu's list for terrain, wall or roof shapes and takes them out again.
  *
- *  - Client only: adds rows (at stock 0 when the player does not already own them) into the game client's material
- *    selector (tools/MaterialSelector, groups 2..4) through kiln-tools' existing checked mid-function taps. Owned rows
- *    from backpack, base stock and linked storage keep their real stock and position.
- *  - Mechanism only: Kiln does not filter which non-zero item ids a mod adds. Cost, owned stock, entitlement and the
- *    server's own placement checks stay the game's (ResolveSelectedMaterial still requires a wall or roof shape's
- *    VoxelBlueprintMaterialPool to contain the selected item on both client preview and server placement).
- *  - Per owner: each mod owns its own additions. Removing an item (or retiring the owner) removes only that owner's
- *    entry; an item another live owner still lists stays. Deduplicated in registration order when merged.
- *  - Bounded: at most KILN_BUILD_MATERIALS_MAX_PER_OWNER items per owner per shape kind. When the game's selector is
- *    not paged past native width (64 on older clients, 105 on newer clients), appended rows stop at the group's inline
- *    capacity and never overflow it.
+ *  - Client only. A listed material the player does not have gets a row with stock 0 behind the game's own rows
+ *    (tools/MaterialSelector, groups 2..4); one the player has keeps the game's row, with its stock and place.
+ *  - Any item id but 0 is taken. What the game asks of a material before it builds with it stays as it is: a wall or
+ *    roof material has to be in the shape's own pool, for the preview and for the server (ResolveSelectedMaterial).
+ *  - Each mod has its own list. Taking an item out, or the mod's unload, ends that mod's entry only; the row stays while
+ *    another mod lists the item.
+ *  - No limit on how many a mod lists. The game's list shows 105 rows (64 on the two oldest clients), a few of them kept
+ *    free for the game; what does not fit is not shown and kiln.log says so once. Where Kiln shows a list in pages
+ *    (worldtables' pool pager), all of them are shown.
  *  - Capability row: client.build_materials. Any thread for every member.
  */
 #ifndef KILN_BUILD_MATERIALS_H
@@ -25,7 +22,6 @@ extern "C" {
 
 #define KILN_BUILD_MATERIALS_SERVICE "kiln.build.materials"
 #define KILN_BUILD_MATERIALS_VERSION 1u
-#define KILN_BUILD_MATERIALS_MAX_PER_OWNER 512u
 
 /* Shape kind whose build-menu material list is extended (matches selector groups 2..4). */
 enum {
@@ -41,8 +37,7 @@ typedef struct KilnBuildMaterialsApi {
      * for `shape`. Any thread.
      * KILN_ERR_INVALID_ARGUMENT: owner 0, item 0, or shape >= KILN_BUILD_SHAPE_COUNT;
      * KILN_ERR_REVOKED: owner retired;
-     * KILN_ERR_UNAVAILABLE: client.build_materials is off (server, unqualified build, hooks off, or faulted);
-     * KILN_ERR_BUFFER_TOO_SMALL: owner already lists KILN_BUILD_MATERIALS_MAX_PER_OWNER items for `shape`. */
+     * KILN_ERR_UNAVAILABLE: client.build_materials is off (server, unqualified build, hooks off, or faulted). */
     KilnResult(KILN_CALL* add)(KilnOwner owner, uint32_t shape, uint32_t item);
     /* Removes `item` from `shape` for `owner` (`item == 0`: removes every material `owner` added for `shape`).
      * Any thread.

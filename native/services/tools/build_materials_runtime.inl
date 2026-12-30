@@ -1,166 +1,119 @@
 // SPDX-License-Identifier: MIT
 // Included in presentation.cpp right after ammo_runtime.inl: shares its one checked selector tap pair
-// (tools/MaterialSelectorBody / Done), SelectorGroup layout, SEH-guarded copy_game_value, and owner retirement.
+// (tools/MaterialSelectorBody / Done), its layout of the game's lists, its guarded reads and its owner retirement.
+// Each pass of the game's list builder starts without Kiln's rows (before) and gets them at its end (apply), so the game
+// itself only ever works on its own rows. With no mod listing a material, a pass costs two atomic loads.
 namespace build_materials {
 using namespace kiln::tools;
-
-constexpr size_t kMaxTrackedGroups = 16;
+using Frame = kiln::tools::BuildMaterialsFrame;
 
 BuildMaterialRegistry registry;
 std::atomic<bool> ready{}, faulted{}, fault_reported{};
-std::mutex injected_mu;
-struct TrackedGroup {
-    std::vector<uint32_t> appended;
-    uint64_t seen_removal_epoch = 0;
-};
-// Address tokens of SelectorGroup instances into which Kiln appended zero-stock rows on the previous build.
-// Never dereferenced outside the live hook invocation. Cleared on client world stop and stop().
-std::map<uintptr_t, TrackedGroup> injected;
-std::array<std::vector<uint32_t>, KILN_BUILD_SHAPE_COUNT> ever_appended;
-std::atomic<uint64_t> removal_epoch{};
-std::atomic<bool> has_injected{};
-KilnHandle lifecycle_handle{};
-
-using Frame = kiln::tools::BuildMaterialsFrame;
+std::atomic<bool> rows_out{};  // one of the game's lists may hold rows of ours
+std::array<std::atomic<uint32_t>, KILN_BUILD_SHAPE_COUNT> left_out{};
+std::array<bool, KILN_BUILD_SHAPE_COUNT> left_out_said{};  // the post tick's
+std::atomic<bool> left_out_pending{};
 
 bool failed() noexcept { return faulted.load(std::memory_order_acquire); }
 bool take_fault_report() noexcept { return failed() && !fault_reported.exchange(true, std::memory_order_acq_rel); }
-bool available() noexcept { return ready.load(std::memory_order_acquire) && !faulted.load(std::memory_order_acquire); }
+bool available() noexcept { return ready.load(std::memory_order_acquire) && !failed(); }
 
-void clear_injected() {
-    std::lock_guard lock(injected_mu);
-    injected.clear();
-    for (auto& v : ever_appended) v.clear();
-    has_injected.store(false, std::memory_order_release);
-}
+struct List {
+    SelectorRow* data{};
+    uint64_t capacity{}, selected{};
+    uint8_t valid{};
+    std::vector<SelectorRow> rows;
+    std::vector<uint32_t> items;
+};
+thread_local List scratch;
 
-void note_removed() {
-    if (has_injected.load(std::memory_order_acquire))
-        removal_epoch.fetch_add(1, std::memory_order_acq_rel);
-}
-
-void KILN_CALL lifecycle(const KilnWorldEvent* e, void*) {
-    if (e && e->kind == KILN_WORLD_CLIENT) clear_injected();
-}
-
-bool read_group(const SelectorGroup* group, SelectorRow*& data, uint64_t& count, uint64_t& capacity,
-                uint64_t& selected, uint8_t& valid, std::vector<SelectorRow>& out) {
-    data = nullptr;
-    count = capacity = selected = 0;
-    valid = 0;
-    if (!group || !ammo::read(data, &group->data) || !ammo::read(count, &group->count) ||
-        !ammo::read(capacity, &group->capacity) || count > capacity || capacity > 65535u || (!data && count) ||
-        !ammo::read(selected, ammo::selected_cell(group)) || !ammo::read(valid, ammo::valid_cell(group)))
+bool read_list(const SelectorGroup* group, List& out) {
+    uint64_t count = 0;
+    if (!ammo::read(out.data, &group->data) || !ammo::read(count, &group->count) ||
+        !ammo::read(out.capacity, &group->capacity) || count > out.capacity || out.capacity > 65535u ||
+        (!out.data && count) || !ammo::read(out.selected, ammo::selected_cell(group)) ||
+        !ammo::read(out.valid, ammo::valid_cell(group)))
         return false;
-    out.resize(static_cast<size_t>(count));
-    if (count && !copy_game_value(out.data(), data, static_cast<size_t>(count) * sizeof(SelectorRow))) return false;
-    return true;
+    out.rows.resize(static_cast<size_t>(count));
+    return !count || copy_game_value(out.rows.data(), out.data, out.rows.size() * sizeof(SelectorRow));
 }
 
-bool write_group(SelectorGroup* group, SelectorRow* data, uint64_t capacity, const std::vector<SelectorRow>& rows,
-                 uint64_t selected, uint8_t valid) {
-    if (!group || rows.size() > capacity || (rows.size() && !data)) return false;
-    if (!rows.empty() && !copy_game_value(data, rows.data(), rows.size() * sizeof(SelectorRow))) return false;
-    const uint64_t n = static_cast<uint64_t>(rows.size());
-    return copy_game_value(&group->count, &n, sizeof n) &&
-           copy_game_value(ammo::selected_cell(group), &selected, sizeof selected) &&
-           copy_game_value(ammo::valid_cell(group), &valid, sizeof valid);
+// Rows from first on, then how many of them count.
+bool write_list(SelectorGroup* group, const List& list, size_t first, size_t count) {
+    const uint64_t n = count;
+    return (first >= list.rows.size() || copy_game_value(list.data + first, list.rows.data() + first,
+                                                         (list.rows.size() - first) * sizeof(SelectorRow))) &&
+           copy_game_value(&group->count, &n, sizeof n) &&
+           copy_game_value(ammo::selected_cell(group), &list.selected, sizeof list.selected) &&
+           copy_game_value(ammo::valid_cell(group), &list.valid, sizeof list.valid);
 }
 
 void before(Frame& frame, SelectorGroup* groups, uint8_t current_only) noexcept try {
-    frame = {};
+    if (!rows_out.load(std::memory_order_acquire) && !registry.has_any()) return;
     if (!available() || !groups) return;
-    const bool active_work = registry.has_any() || has_injected.load(std::memory_order_acquire);
-    if (!active_work) return;
     uint8_t active = 7;
     if (current_only && !ammo::read(active, reinterpret_cast<const uint8_t*>(groups) + ammo::layout.active)) return;
-    const uint64_t epoch = removal_epoch.load(std::memory_order_acquire);
-    std::vector<SelectorRow> rows;
+    bool clean = !current_only;
     for (uint32_t shape = 0; shape < KILN_BUILD_SHAPE_COUNT; ++shape) {
-        const uint32_t g = kBuildShapeGroup[shape];
-        if (current_only && active != g) continue;
+        if (current_only && active != kBuildShapeGroup[shape]) continue;
+        auto* group = ammo::group_at(groups, kBuildShapeGroup[shape]);
+        if (!read_list(group, scratch)) {
+            clean = false;
+            continue;
+        }
+        size_t count = 0;
+        const size_t first = take_added_rows(scratch.rows, count, scratch.selected, scratch.valid, frame.selected[shape]);
+        if (first < scratch.rows.size() && !write_list(group, scratch, first, count)) {
+            faulted.store(true, std::memory_order_release);
+            return;
+        }
         frame.rebuild[shape] = true;
-        SelectorGroup* grp = ammo::group_at(groups, g);
-        const uintptr_t token = reinterpret_cast<uintptr_t>(grp);
-        std::vector<uint32_t> prior;
-        if (has_injected.load(std::memory_order_acquire)) {
-            std::lock_guard lock(injected_mu);
-            const auto it = injected.find(token);
-            if (it != injected.end()) {
-                prior = std::move(it->second.appended);
-                if (it->second.seen_removal_epoch < epoch) {
-                    prior.insert(prior.end(), ever_appended[shape].begin(), ever_appended[shape].end());
-                    it->second.seen_removal_epoch = epoch;
-                }
-            } else if (epoch > 0 && !ever_appended[shape].empty()) {
-                prior = ever_appended[shape];
-                if (injected.size() >= kMaxTrackedGroups) injected.erase(injected.begin());
-                injected[token] = {{}, epoch};
-            }
-        }
-        SelectorRow* data = nullptr;
-        uint64_t count = 0, capacity = 0, selected = 0;
-        uint8_t valid = 0;
-        if (!read_group(grp, data, count, capacity, selected, valid, rows)) continue;
-        const size_t before_n = rows.size();
-        strip_injected_build_rows(rows, prior, selected, valid, frame.entry_selected[shape]);
-        if (rows.size() != before_n) {
-            if (!write_group(grp, data, capacity, rows, selected, valid)) {
-                faulted.store(true, std::memory_order_release);
-                return;
-            }
-        }
     }
+    if (clean) rows_out.store(false, std::memory_order_release);
 } catch (...) {
     faulted.store(true, std::memory_order_release);
 }
 
 bool apply(Frame& frame, SelectorGroup* groups) noexcept try {
-    if (frame.applied || !available() || !groups) return false;
+    if (frame.applied) return true;
     frame.applied = true;
-    if (!registry.has_any()) return true;
-    const uint64_t epoch = removal_epoch.load(std::memory_order_acquire);
-    std::vector<SelectorRow> rows;
-    std::vector<uint32_t> appended;
+    if (!groups || !registry.has_any() || !available()) return true;
     for (uint32_t shape = 0; shape < KILN_BUILD_SHAPE_COUNT; ++shape) {
         if (!frame.rebuild[shape]) continue;
-        const auto snap = registry.snapshot(shape);
-        if (!snap || snap->empty()) continue;
-        SelectorGroup* grp = ammo::group_at(groups, kBuildShapeGroup[shape]);
-        SelectorRow* data = nullptr;
-        uint64_t count = 0, capacity = 0, selected = 0;
-        uint8_t valid = 0;
-        if (!read_group(grp, data, count, capacity, selected, valid, rows)) continue;
-        const size_t before_n = rows.size();
-        const uint64_t before_sel = selected;
-        const uint8_t before_valid = valid;
-        append_build_material_rows(rows, capacity, *snap, selected, valid, frame.entry_selected[shape], appended);
-        if (rows.size() != before_n || selected != before_sel || valid != before_valid) {
-            if (!write_group(grp, data, capacity, rows, selected, valid)) {
-                faulted.store(true, std::memory_order_release);
-                return false;
-            }
-        }
-        if (!appended.empty()) {
-            const uintptr_t token = reinterpret_cast<uintptr_t>(grp);
-            std::lock_guard lock(injected_mu);
-            auto& ever = ever_appended[shape];
-            for (uint32_t id : appended) {
-                if (ever.size() < kBuildMaterialsMaxMerged &&
-                    std::find(ever.begin(), ever.end(), id) == ever.end())
-                    ever.push_back(id);
-            }
-            if (injected.size() >= kMaxTrackedGroups && !injected.contains(token)) injected.erase(injected.begin());
-            auto& entry = injected[token];
-            entry.appended = std::move(appended);
-            if (entry.seen_removal_epoch < epoch) entry.seen_removal_epoch = epoch;
-            has_injected.store(true, std::memory_order_release);
+        const auto items = registry.snapshot(shape);
+        auto* group = ammo::group_at(groups, kBuildShapeGroup[shape]);
+        if (!items || !read_list(group, scratch)) continue;
+        const size_t first = scratch.rows.size();
+        const size_t missing = add_material_rows(scratch.rows, scratch.capacity, *items, scratch.items, scratch.selected,
+                                                 scratch.valid, frame.selected[shape]);
+        if (missing && left_out[shape].exchange(static_cast<uint32_t>(missing), std::memory_order_acq_rel) != missing)
+            left_out_pending.store(true, std::memory_order_release);
+        if (first == scratch.rows.size() && !frame.selected[shape]) continue;
+        if (first < scratch.rows.size()) rows_out.store(true, std::memory_order_release);
+        if (!write_list(group, scratch, first, scratch.rows.size())) {
+            faulted.store(true, std::memory_order_release);
+            return false;
         }
     }
     return true;
 } catch (...) {
     faulted.store(true, std::memory_order_release);
     return false;
+}
+
+// From the client's post tick, never from the list builder: once per list, that not everything fits.
+void report_left_out() {
+    if (!left_out_pending.load(std::memory_order_acquire) || !left_out_pending.exchange(false) || !api || !api->log) return;
+    constexpr const char* names[KILN_BUILD_SHAPE_COUNT] = {"terrain", "wall", "roof"};
+    for (uint32_t shape = 0; shape < KILN_BUILD_SHAPE_COUNT; ++shape) {
+        const uint32_t n = left_out[shape].load(std::memory_order_acquire);
+        if (!n || std::exchange(left_out_said[shape], true)) continue;
+        char line[256];
+        const int len = std::snprintf(line, sizeof line,
+            "tools: the build menu's %s list is full: %u of the materials mods added to it are not shown. The player's own "
+            "materials come first, then the added ones in the order they were added.", names[shape], n);
+        if (len > 0) api->log(parent_owner, KILN_LOG_WARN, {line, std::min<size_t>(static_cast<size_t>(len), sizeof line - 1)});
+    }
 }
 
 bool keep_zero_stock(uint32_t group_index, uint32_t item) noexcept {
@@ -170,64 +123,51 @@ bool keep_zero_stock(uint32_t group_index, uint32_t item) noexcept {
 
 uint32_t extra_count(uint32_t group_index) noexcept {
     uint32_t shape = 0;
-    return available() && build_shape_from_group(group_index, shape) ? registry.merged_count(shape) : 0;
+    return available() && registry.has_any() && build_shape_from_group(group_index, shape) ? registry.merged_count(shape) : 0;
 }
 
 void retire(KilnOwner owner) {
-    registry.retire(owner);
-    note_removed();
+    if (registry.has_any()) registry.retire(owner);
 }
 
 KilnResult KILN_CALL api_add(KilnOwner owner, uint32_t shape, uint32_t item) {
     if (!owner || !item || shape >= KILN_BUILD_SHAPE_COUNT) return KILN_ERR_INVALID_ARGUMENT;
     if (!ammo::live_owner(owner)) return KILN_ERR_REVOKED;
     if (!available()) return KILN_ERR_UNAVAILABLE;
-    KilnResult rc = KILN_ERR_UNAVAILABLE;
     try {
-        rc = registry.add(owner, shape, item);
+        const KilnResult rc = registry.add(owner, shape, item);
+        if (rc != KILN_OK || ammo::live_owner(owner)) return rc;
+        registry.retire(owner);  // the mod unloaded meanwhile
+        return KILN_ERR_REVOKED;
     } catch (...) {
         return KILN_ERR_UNAVAILABLE;
     }
-    if (rc == KILN_OK && !ammo::live_owner(owner)) {
-        registry.retire(owner);
-        note_removed();
-        return KILN_ERR_REVOKED;
-    }
-    return rc;
 }
 
 KilnResult KILN_CALL api_remove(KilnOwner owner, uint32_t shape, uint32_t item) {
-    if (!owner || shape >= KILN_BUILD_SHAPE_COUNT) return KILN_ERR_INVALID_ARGUMENT;
-    const KilnResult rc = registry.remove(owner, shape, item);
-    if (rc == KILN_OK) note_removed();
-    return rc;
+    try {
+        return registry.remove(owner, shape, item);
+    } catch (...) {
+        return KILN_ERR_UNAVAILABLE;
+    }
 }
 
 KilnResult KILN_CALL api_get(KilnOwner owner, uint32_t shape, uint32_t* out_items, uint32_t capacity,
                              uint32_t* out_count) {
-    try {
-        return registry.get(owner, shape, out_items, capacity, out_count);
-    } catch (...) {
-        if (out_count) *out_count = 0;
-        return KILN_ERR_UNAVAILABLE;
-    }
+    return registry.get(owner, shape, out_items, capacity, out_count);
 }
 
-bool start() {
-    if (api && api->subscribe_world && child) {
-        if (api->subscribe_world(child, &lifecycle, nullptr, &lifecycle_handle) != KILN_OK) lifecycle_handle = 0;
-    }
+void start() {
     faulted.store(false, std::memory_order_release);
     fault_reported.store(false, std::memory_order_release);
+    left_out_said = {};
+    for (auto& n : left_out) n.store(0, std::memory_order_relaxed);
     ready.store(true, std::memory_order_release);
-    return true;
 }
 
 void stop() {
     ready.store(false, std::memory_order_release);
-    if (lifecycle_handle && api && api->unsubscribe) api->unsubscribe(lifecycle_handle);
-    lifecycle_handle = 0;
-    clear_injected();
+    rows_out.store(false, std::memory_order_release);
     registry.clear();
 }
 

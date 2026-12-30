@@ -15,14 +15,20 @@ Proves from the executables' own bytes:
      intact (both Kiln taps lie outside them), and every exit passes tools/MaterialSelectorDone with rsi == groups.
   3. On every client, ui/AmmoSelectAction returns status 4 and sets selected/has_selected=1 whenever the selected item
      is found in SelectorGroup, with no stock > 0 check (so zero-stock mod rows stay selected).
-  4. All 6 server builds (26404334..27410843) declare ZERO client selector/ammo symbols or constants and have an
+  4. On every client the game writes a list row as item (+0), eight bytes of source (+4) and stock (+0x10), and never
+     touches +0xc..+0xf: the bytes Kiln marks its own rows in, and which each new game row therefore clears in part.
+     Two places add rows: build/MaterialSelectorAppend, and from 27054636 on Sample Material in the input writer, whose
+     row has no stock and a source of eight zero bytes. Both stop the game when the list is full (no allocator).
+  5. The selector's caller runs ui/AmmoFinalizer again after the full pass, so it finds a chosen row Kiln added.
+  6. All 6 server builds (26404334..27410843) declare ZERO client selector/ammo symbols or constants and have an
      inactive player_ui descriptor.
-  5. sigdb/capabilities/tools.json declares client.build_materials cleanly.
+  7. sigdb/capabilities/tools.json declares client.build_materials cleanly.
 """
 import argparse
 import hashlib
 import json
 import os
+import re
 import struct
 import sys
 from pathlib import Path
@@ -125,6 +131,41 @@ def check_server_player_ui_inactive(image: Image) -> None:
     assert found == 1, f"expected 1 player_ui descriptor on server, found {found}"
 
 
+def direct_calls(image: Image, target: int) -> list[int]:
+    out = []
+    at = image.text.find(b"\xe8")
+    while at >= 0:
+        rva = image.text_va + at
+        if at + 5 <= len(image.text) and rva + 5 + struct.unpack_from("<i", image.text, at + 1)[0] == target:
+            out.append(rva)
+        at = image.text.find(b"\xe8", at + 1)
+    return out
+
+
+# mov eax,[item]; mov [row],eax; mov [row+4],rbx; mov [row+10h],rbp, on both paths of build/MaterialSelectorAppend.
+APPEND_ROW = bytes.fromhex("89 01 48 89 59 04 48 89 69 10")
+# inc count; cmp with capacity; jbe; the grow callback, or the fatal error without one; then the row of Sample Material:
+# mov eax,[item]; mov [row],eax; mov rax,[rip+empty source]; mov [row+4],rax; xor eax,eax; mov [row+10h],rax.
+SAMPLE_ROW = re.compile(
+    rb"\x48\xff\xc2.{8}\x49\x3b\x10\x76.\x49\x8b\x47\x18\x48\x85\xc0\x0f\x84.{4}.{0,60}?"
+    rb"\x8b\x03\x89\x01\x48\x8b\x05(.{4})\x48\x89\x41\x04\x33\xc0\x48\x89\x41\x10", re.S)
+
+
+def check_rows(image: Image, build: int, symbols: dict) -> None:
+    append = symbols["build/MaterialSelectorAppend"]["rva"]
+    code = image.img[append:append + 320]
+    assert code.count(APPEND_ROW) == 2, f"client {build}: MaterialSelectorAppend writes rows differently"
+    samples = list(SAMPLE_ROW.finditer(image.text))
+    assert len(samples) == (0 if build in (26404966, 26430625) else 1), f"client {build}: {len(samples)} Sample Material appends"
+    for m in samples:
+        source = image.text_va + m.start(1) + 4 + struct.unpack("<i", m.group(1))[0]
+        assert image.img[source:source + 8] == bytes(8), f"client {build}: a sampled row's source is not empty"
+    selector, finalizer = symbols["tools/MaterialSelector"]["rva"], symbols["ui/AmmoFinalizer"]["rva"]
+    full, active = direct_calls(image, selector)
+    again = [c for c in direct_calls(image, finalizer) if full < c < active]
+    assert active - full < 0x400 and len(again) == 1, f"client {build}: the selector's caller does not finalize again"
+
+
 def check_client(path: Path, build: int, cap: int, stride: int, client_doc: dict) -> None:
     image = Image(str(path))
     symbols, constants, features = Resolver(image, client_doc).run()
@@ -168,6 +209,8 @@ def check_client(path: Path, build: int, cap: int, stride: int, client_doc: dict
     rets = [i.address for i in insns if i.mnemonic == "ret"]
     assert rets == [done + 0x1a], rets
 
+    check_rows(image, build, symbols)
+
     # In ui/AmmoSelectAction, once item lookup succeeds ([rsp+0x40] == 0), it sets valid=1, stores selected index,
     # and returns status 4 directly without inspecting row stock (offset +0x10).
     sa_insns = list(md.disasm(image.img[select_action:select_action + 0x90], select_action))
@@ -175,7 +218,7 @@ def check_client(path: Path, build: int, cap: int, stride: int, client_doc: dict
     assert f"byte ptr [rdi + {stride - 0x18:#x}], 1" in sa_text, f"client {build}: missing valid=1 in AmmoSelectAction"
     assert f"qword ptr [rdi + {stride - 0x20:#x}], rax" in sa_text, f"client {build}: missing selected write in AmmoSelectAction"
     assert "mov byte ptr [rbx], 4" in sa_text, f"client {build}: missing status 4 return in AmmoSelectAction"
-    print(f"client {build}: PASS (cap={cap}, stride={stride:#x}, body=+0x23, done=+0xa8a, AmmoSelectAction keeps stock=0)")
+    print(f"client {build}: PASS (cap={cap}, stride={stride:#x}, body=+0x23, done=+0xa8a, AmmoSelectAction keeps stock=0, row + 0xc unused)")
 
 
 def check_server(path: Path, build: int, server_doc: dict) -> None:

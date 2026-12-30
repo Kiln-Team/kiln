@@ -1,17 +1,32 @@
 // SPDX-License-Identifier: MIT
-// Real production path tests for kiln.build.materials (build_materials.h + build_materials_runtime.inl in presentation.cpp).
-// Exercises per-mod add/remove/clear/get/getAll, owner retirement, selector_enter/leave across groups1 (full) and
-// groups2 (currentOnly), owned-row preservation, Mode 0/3 stale-row stripping, capacity caps, expanded 105-row layout,
-// ammo::observe listing, custom terrain tool filtering, MaterialPaging coordination, and client world lifecycle.
+// kiln.build.materials on the production callbacks of presentation.cpp and, for lists with pages, of worldtables'
+// pool_pager.cpp. The game's side (tools/MaterialSelector and Sample Material) is played by Game below, after the
+// disassembly of client 27410447: which lists a pass empties, what a row's bytes hold, and what a full list does.
 #define main presentation_fixture
 #include "presentation_api.cpp"
 #undef main
+#define KWT_PAGER_HOST_TEST
+#include "../../worldtables/pool_pager.cpp"
 #include "../ammo_runtime.h"
 #include "../build_materials.h"
 
+#include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <new>
+#include <numeric>
 #include <vector>
+
+namespace {
+size_t allocations{};
+}
+void* operator new(size_t n) {
+    ++allocations;
+    if (void* p = std::malloc(n ? n : 1)) return p;
+    throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 namespace {
 KilnClientState g_client_state{};
@@ -21,113 +36,110 @@ KilnResult KILN_CALL fake_client_state(KilnClientState* out) {
 }
 bool KILN_CALL fake_client_thread() { return true; }
 
-KilnWorldEventFn g_world_cb{};
-void* g_world_user{};
-KilnResult KILN_CALL fake_subscribe_world(KilnOwner, KilnWorldEventFn fn, void* user, KilnHandle* out) {
-    g_world_cb = fn;
-    g_world_user = user;
-    *out = 77;
-    return KILN_OK;
-}
-
 std::unordered_set<KilnOwner> g_live_owners{10, 20, 30, 88};
 KilnResult KILN_CALL live_tick(KilnOwner owner, int32_t, KilnTickFn, void*, KilnHandle* out) {
     if (!g_live_owners.contains(owner)) return KILN_ERR_REVOKED;
     *out = 1;
     return KILN_OK;
 }
+std::vector<std::string> g_log;
+void KILN_CALL fake_log(KilnOwner, int32_t, KilnStr line) { g_log.emplace_back(line.ptr, line.len); }
 
 uint32_t g_held_item = 0;
 uint32_t KILN_CALL fake_held() { return g_held_item; }
 
-// Simulates vanilla MaterialSelector Mode 0 (active group keeps rows and zeroes stock, then adds owned stock).
-struct OwnedStock { uint32_t group, item; uint64_t stock; };
-std::vector<OwnedStock> g_owned;
-bool g_clear_groups = false;
+constexpr uint32_t kWall = 3, kRoof = 4, kTerrain = 2;
+namespace pager = kwt::pool_pager;
 
-void simulate_vanilla_body(uint8_t* base, size_t stride, size_t sel_off, size_t val_off, size_t active_off,
-                           uint8_t current_only, uint32_t finalizer_selected[7]) {
-    uint8_t active = base[active_off];
-    for (uint32_t g = 0; g < 7; ++g) {
-        if (current_only && active != g) continue;
-        auto* grp = reinterpret_cast<SelectorGroup*>(base + g * stride);
-        if (g_clear_groups) {
-            grp->count = 0;
-        } else {
-            // Mode 0 active / Mode 3 behavior: keep existing rows and zero their stock.
-            for (uint64_t i = 0; i < grp->count; ++i) grp->data[i].count = 0;
+// One play data's seven lists and what the game does with them.
+struct Game {
+    size_t cap, stride, selected, valid, mode, active;
+    std::vector<uint8_t> bytes;
+    struct Stock { uint32_t group, item; uint64_t stock; };
+    std::vector<Stock> bag;
+    uint32_t chosen[7]{};   // the item the server says is in use, per list
+    bool paged{};           // the pager's taps run too: its first and last call around tools', as their order asks
+    uint8_t garbage{0xa5};  // the game leaves three bytes behind the slot unwritten
+
+    explicit Game(bool legacy, uint8_t active_group = kWall)
+        : cap(legacy ? 64 : 105), stride(legacy ? 0x648 : 0xa20), selected(stride - 0x20), valid(stride - 0x18),
+          mode(stride - 0x10), active(stride * 7), bytes(stride * 7 + 16) {
+        for (uint32_t g = 0; g < 7; ++g) {
+            auto& l = list(g);
+            l.data = own(g);
+            l.capacity = cap;
         }
-        for (const auto& o : g_owned) {
-            if (o.group != g) continue;
-            bool merged = false;
-            for (uint64_t i = 0; i < grp->count; ++i) {
-                if (grp->data[i].item == o.item) {
-                    grp->data[i].count += o.stock;
-                    merged = true;
-                    break;
-                }
-            }
-            if (!merged && grp->count < grp->capacity) {
-                SelectorRow r{};
-                r.item = o.item;
-                r.source[0] = 0x55;
-                r.count = o.stock;
-                grp->data[grp->count++] = r;
-            }
+        bytes[active] = active_group;
+        ammo::layout = {stride, selected, valid, active, 0x78};
+    }
+    SelectorGroup& list(uint32_t g) { return *reinterpret_cast<SelectorGroup*>(bytes.data() + g * stride); }
+    SelectorRow* own(uint32_t g) { return reinterpret_cast<SelectorRow*>(bytes.data() + g * stride + 0x28); }
+    uint64_t& sel(uint32_t g) { return *reinterpret_cast<uint64_t*>(bytes.data() + g * stride + selected); }
+    uint8_t& has_sel(uint32_t g) { return bytes[g * stride + valid]; }
+    uint8_t& sort(uint32_t g) { return bytes[g * stride + mode]; }
+    int64_t find(uint32_t g, uint32_t item) {
+        for (uint64_t i = 0; i < list(g).count; ++i) if (list(g).data[i].item == item) return static_cast<int64_t>(i);
+        return -1;
+    }
+    std::vector<uint32_t> items(uint32_t g) {
+        std::vector<uint32_t> out;
+        for (uint64_t i = 0; i < list(g).count; ++i) out.push_back(list(g).data[i].item);
+        return out;
+    }
+    uint32_t selected_item(uint32_t g) { return has_sel(g) && sel(g) < list(g).count ? list(g).data[sel(g)].item : 0; }
+    // A new row: item, then eight bytes of source (three of them garbage from the stack), stock. Bytes +0xc..+0xf stay.
+    void append(uint32_t g, uint32_t item, uint32_t key, uint64_t stock, uint8_t left) {
+        auto& l = list(g);
+        CHECK(l.count < l.capacity);  // else the game calls its grow callback without an allocator, and stops
+        auto& r = l.data[l.count++];
+        r.item = item;
+        std::memcpy(r.source.data(), &key, 4);
+        r.source[4] = 0;
+        std::memset(r.source.data() + 5, left, 3);
+        r.count = stock;
+    }
+    void finalize(uint32_t g) {  // ui/AmmoFinalizer: finds the chosen item; never clears a selection
+        if (const auto i = find(g, chosen[g]); chosen[g] && i >= 0) {
+            sel(g) = static_cast<uint64_t>(i);
+            has_sel(g) = 1;
         }
-        // Simulate ui/AmmoFinalizer running inside MaterialSelector BEFORE tap_done.
-        uint64_t sel = 0;
-        uint8_t valid = 0;
-        if (finalizer_selected && finalizer_selected[g]) {
-            for (uint64_t i = 0; i < grp->count; ++i) {
-                if (grp->data[i].item == finalizer_selected[g]) {
-                    sel = i;
-                    valid = 1;
-                    break;
-                }
+    }
+    void body(uint8_t current_only) {  // tools/MaterialSelector between Kiln's two taps
+        for (uint32_t g = 0; g < 7; ++g) {
+            if (current_only && bytes[active] != g) continue;
+            auto& l = list(g);
+            const uint8_t m = sort(g);
+            if (current_only || m == 1 || m == 2 || m == 4 || (m == 0 && bytes[active] != g)) l.count = 0;
+            for (uint64_t i = 0; i < l.count; ++i) l.data[i].count = 0;
+            for (const auto& b : bag) {
+                if (b.group != g) continue;
+                if (const auto i = find(g, b.item); i >= 0) l.data[i].count += b.stock;
+                else append(g, b.item, 0x55, b.stock, garbage);
             }
+            finalize(g);
         }
-        std::memcpy(base + g * stride + sel_off, &sel, sizeof sel);
-        std::memcpy(base + g * stride + val_off, &valid, sizeof valid);
     }
-}
-
-void init_legacy_hud(std::vector<uint8_t>& buf, uint8_t active) {
-    constexpr size_t stride = sizeof(SelectorGroup);
-    buf.assign(stride * 7 + 16, 0);
-    for (uint32_t g = 0; g < 7; ++g) {
-        auto* grp = reinterpret_cast<SelectorGroup*>(buf.data() + g * stride);
-        grp->data = grp->inline_rows;
-        grp->count = 0;
-        grp->capacity = 64;
+    void pass(uint8_t current_only = 0) {  // and the caller's second finalizer
+        uint32_t held = g_held_item ? g_held_item : 100;
+        const uint32_t* access[16]{};
+        access[15] = &held;
+        auto* rsp = reinterpret_cast<void*>(uintptr_t(0x7000));
+        auto* groups = reinterpret_cast<SelectorGroup*>(bytes.data());
+        if (paged) pager::on_selector_body({groups, access, current_only, rsp, 0});
+        selector_enter(groups, access, current_only, reinterpret_cast<uintptr_t>(rsp));
+        body(current_only);
+        if (paged) pager::on_selector_done({rsp, groups, 0});
+        selector_leave(reinterpret_cast<uintptr_t>(rsp), groups);
+        for (uint32_t g = 0; g < 7; ++g) if (!current_only || bytes[active] == g) finalize(g);
     }
-    buf[stride * 7] = active;
-}
-
-void init_expanded_hud(std::vector<uint8_t>& buf, uint8_t active) {
-    constexpr size_t stride = 0xa20;
-    buf.assign(stride * 7 + 16, 0);
-    for (uint32_t g = 0; g < 7; ++g) {
-        auto* grp = reinterpret_cast<SelectorGroup*>(buf.data() + g * stride);
-        grp->data = reinterpret_cast<SelectorRow*>(buf.data() + g * stride + 0x28);
-        grp->count = 0;
-        grp->capacity = 105;
+    void sample(uint32_t item) {  // Sample Material (0x3b4791): a list without the item gets a row, stock and source 0
+        const uint32_t g = bytes[active];
+        if (find(g, item) < 0) append(g, item, 0, 0, 0);
+        sel(g) = static_cast<uint64_t>(find(g, item));
+        has_sel(g) = 1;
+        chosen[g] = item;
     }
-    buf[stride * 7] = active;
-}
-
-void run_selector_pass(std::vector<uint8_t>& buf, void* access, uint8_t current_only,
-                       uint32_t finalizer_selected[7], bool use_paging_callback = false) {
-    auto* groups = reinterpret_cast<SelectorGroup*>(buf.data());
-    const auto frame = reinterpret_cast<uintptr_t>(buf.data()) ^ 0x1234u;
-    selector_enter(groups, access, current_only, frame);
-    simulate_vanilla_body(buf.data(), ammo::layout.stride, ammo::layout.selected, ammo::layout.valid,
-                          ammo::layout.active, current_only, finalizer_selected);
-    if (use_paging_callback) {
-        CHECK(material_paging.apply_materials(frame, groups));
-    }
-    selector_leave(frame, groups);
-}
+};
 
 void test_portable_registry() {
     BuildMaterialRegistry reg;
@@ -176,16 +188,285 @@ void test_portable_registry() {
     CHECK(reg.remove(10, KILN_BUILD_SHAPE_WALL, 0) == KILN_ERR_NOT_FOUND);
     CHECK(!reg.has_any());
 
-    // Per-owner cap (512).
-    for (uint32_t i = 1; i <= KILN_BUILD_MATERIALS_MAX_PER_OWNER; ++i)
-        CHECK(reg.add(10, KILN_BUILD_SHAPE_ROOF, 5000 + i) == KILN_OK);
-    CHECK(reg.add(10, KILN_BUILD_SHAPE_ROOF, 9999) == KILN_ERR_BUFFER_TOO_SMALL);
-    // Idempotent add of existing item still succeeds at the cap.
-    CHECK(reg.add(10, KILN_BUILD_SHAPE_ROOF, 5001) == KILN_OK);
-    // Another owner has its own 512 budget.
-    CHECK(reg.add(20, KILN_BUILD_SHAPE_ROOF, 9999) == KILN_OK);
+    // No limit: a mod lists as many as it likes, and the list keeps the order.
+    for (uint32_t i = 1; i <= 5000; ++i) CHECK(reg.add(10, KILN_BUILD_SHAPE_ROOF, 5000 + i) == KILN_OK);
+    CHECK(reg.merged_count(KILN_BUILD_SHAPE_ROOF) == 5000 && reg.snapshot(KILN_BUILD_SHAPE_ROOF)->back() == 10000);
     reg.clear();
     CHECK(!reg.has_any());
+}
+
+const KilnBuildMaterialsApi* bm;
+void add(KilnOwner owner, uint32_t shape, uint32_t item) { CHECK(bm->add(owner, shape, item) == KILN_OK); }
+void remove(KilnOwner owner, uint32_t shape, uint32_t item) { CHECK(bm->remove(owner, shape, item) == KILN_OK); }
+void clear_all() { build_materials::registry.clear(); }
+using Items = std::vector<uint32_t>;
+
+// No mod lists anything: a pass changes no byte the game did not change, and takes no memory.
+void test_clean_game() {
+    Game plain(false), hooked(false);
+    for (auto* g : {&plain, &hooked}) {
+        g->bag = {{kWall, 1, 5}, {kWall, 2, 0}, {kTerrain, 3, 9}, {0, 4, 1}};
+        g->sort(kWall) = 3;
+        g->chosen[kWall] = 2;
+        g->sample(77);
+    }
+    build_materials::Frame frame;
+    for (int i = 0; i < 3; ++i) {
+        const size_t was = allocations;
+        build_materials::before(frame, reinterpret_cast<SelectorGroup*>(hooked.bytes.data()), 0);
+        CHECK(allocations == was);
+        hooked.body(0);
+        const size_t body = allocations;
+        CHECK(build_materials::apply(frame, reinterpret_cast<SelectorGroup*>(hooked.bytes.data())));
+        CHECK(allocations == body);
+        plain.body(0);
+        // The two differ only in where each list's own rows are.
+        for (uint32_t g = 0; g < 7; ++g) plain.list(g).data = hooked.list(g).data;
+        CHECK(plain.bytes == hooked.bytes);
+        for (uint32_t g = 0; g < 7; ++g) plain.list(g).data = plain.own(g);
+        frame = {};
+    }
+    CHECK(!build_materials::rows_out.load());
+}
+
+void test_rows(bool legacy) {
+    Game game(legacy);
+    game.bag = {{0, 500, 10}, {kTerrain, 4000, 25}, {kWall, 2001, 42}, {kRoof, 3000, 7}};
+    game.chosen[kWall] = 2001;
+    add(10, KILN_BUILD_SHAPE_WALL, 2001);     // the player has it
+    add(10, KILN_BUILD_SHAPE_WALL, 2002);
+    add(20, KILN_BUILD_SHAPE_WALL, 2003);
+    add(20, KILN_BUILD_SHAPE_WALL, 2002);     // both mods list it
+    add(10, KILN_BUILD_SHAPE_ROOF, 3001);
+    add(10, KILN_BUILD_SHAPE_TERRAIN, 4001);
+    for (uint8_t mode = 0; mode <= 4; ++mode) {  // every tab of the list, over and over
+        game.sort(kWall) = game.sort(kRoof) = game.sort(kTerrain) = mode;
+        for (int i = 0; i < 3; ++i) game.pass();
+        CHECK(game.items(0) == Items{500});
+        CHECK((game.items(kWall) == Items{2001, 2002, 2003}));
+        CHECK((game.items(kRoof) == Items{3000, 3001}) && (game.items(kTerrain) == Items{4000, 4001}));
+        const auto* wall = game.list(kWall).data;
+        CHECK(wall[0].count == 42 && wall[0].source[0] == 0x55 && !added_row(wall[0]));
+        CHECK(wall[1].count == 0 && added_row(wall[1]) && added_row(wall[2]));
+        uint32_t key = 1;
+        std::memcpy(&key, wall[1].source.data(), 4);
+        CHECK(key == 0 && wall[1].source[4] == 0);  // no container, slot 0: as the game's own row without stock
+        CHECK(game.selected_item(kWall) == 2001);
+    }
+    // What the player's list shows is what kiln.ui.ammo's list reads.
+    KilnUiAmmoList listed{};
+    listed.size = sizeof listed;
+    CHECK(kiln_tools_ammo_api()->list(KUA_STOCK_BLUEPRINT, &listed) == KILN_OK);
+    CHECK(listed.count == 3 && listed.rows[1].item == 2002 && listed.rows[1].count == 0 && listed.rows[2].item == 2003);
+
+    // The player picks an added one: it stays selected, also while rows before it come and go.
+    game.sort(kWall) = 3;
+    game.pass();
+    game.chosen[kWall] = 2003;
+    game.finalize(kWall);
+    for (int i = 0; i < 2; ++i) {
+        game.pass();
+        CHECK(game.selected_item(kWall) == 2003 && game.sel(kWall) == 2);
+    }
+    remove(10, KILN_BUILD_SHAPE_WALL, 2002);
+    game.pass();
+    CHECK((game.items(kWall) == Items{2001, 2002, 2003}));  // mod 20 still lists it
+    remove(20, KILN_BUILD_SHAPE_WALL, 2002);
+    game.pass();
+    CHECK((game.items(kWall) == Items{2001, 2003}) && game.selected_item(kWall) == 2003);
+    // Its own mod unloads: the row goes, and nothing is selected until the game selects something.
+    g_live_owners.erase(20);
+    owner_retiring(20, nullptr);
+    game.pass();
+    CHECK(game.items(kWall) == Items{2001} && !game.has_sel(kWall));
+    CHECK(bm->add(20, KILN_BUILD_SHAPE_WALL, 2003) == KILN_ERR_REVOKED);
+    g_live_owners.insert(20);
+    add(20, KILN_BUILD_SHAPE_WALL, 2003);  // the mod is loaded again
+    game.pass();
+    CHECK((game.items(kWall) == Items{2001, 2003}) && game.selected_item(kWall) == 2003);
+
+    // The player gets the added one: the game's row takes its place, with its stock.
+    game.bag.push_back({kWall, 2003, 9});
+    game.pass();
+    CHECK((game.items(kWall) == Items{2001, 2003}) && game.list(kWall).data[1].count == 9 && game.selected_item(kWall) == 2003);
+    clear_all();
+    game.pass();
+    CHECK((game.items(kWall) == Items{2001, 2003}));
+    CHECK(!build_materials::rows_out.load());
+}
+
+// The rows the game makes itself with neither stock nor container: Kiln once took them for its own.
+void test_sampled_row(bool legacy) {
+    Game game(legacy);
+    game.bag = {{kWall, 1, 5}};
+    game.sort(kWall) = 3;
+    add(10, KILN_BUILD_SHAPE_WALL, 50);
+    game.pass();
+    remove(10, KILN_BUILD_SHAPE_WALL, 50);
+    game.pass();
+    CHECK(game.items(kWall) == Items{1});
+    game.sample(50);  // the same material, sampled later: this row is the game's
+    game.pass();
+    add(10, KILN_BUILD_SHAPE_WALL, 60);
+    game.pass();
+    CHECK((game.items(kWall) == Items{1, 50, 60}));
+    remove(10, KILN_BUILD_SHAPE_WALL, 60);
+    game.pass();
+    CHECK((game.items(kWall) == Items{1, 50}) && game.selected_item(kWall) == 50);
+    // A sampled row behind added ones: they are taken out before it, the selection stays on it.
+    add(10, KILN_BUILD_SHAPE_WALL, 61);
+    add(10, KILN_BUILD_SHAPE_WALL, 62);
+    game.pass();
+    game.sample(70);
+    CHECK((game.items(kWall) == Items{1, 50, 61, 62, 70}) && game.sel(kWall) == 4);
+    game.chosen[kWall] = 0;  // the server has not answered yet
+    game.pass();
+    CHECK((game.items(kWall) == Items{1, 50, 70, 61, 62}) && game.selected_item(kWall) == 70);
+    clear_all();
+    game.pass();
+    CHECK((game.items(kWall) == Items{1, 50, 70}) && game.selected_item(kWall) == 70);
+}
+
+// The game puts a row of its own into the list. A list Kiln filled to the brim stopped the game there.
+void test_room_for_the_game(bool legacy) {
+    Game game(legacy);
+    for (uint32_t i = 0; i < 40; ++i) game.bag.push_back({kWall, 6000 + i, 1});
+    for (uint32_t i = 0; i < 600; ++i) add(10, KILN_BUILD_SHAPE_WALL, 7000 + i);
+    game.sort(kWall) = 3;
+    for (int i = 0; i < 2; ++i) game.pass();
+    const uint32_t full = static_cast<uint32_t>(game.cap) - kRowsLeftForGame;
+    CHECK(game.list(kWall).count == full && game.items(kWall).back() == 7000 + full - 40 - 1);
+    for (uint32_t i = 0; i < 100; ++i) {  // a player who samples one new material after the other
+        game.sample(9000 + i % 30);
+        game.pass();
+        CHECK(game.selected_item(kWall) == 9000 + i % 30 && game.find(kWall, 6039) == 39);
+        CHECK(game.list(kWall).count <= std::max<uint64_t>(full, 40 + 30));
+        if (legacy && i == 15) break;  // 40 + 20 rows of the game's own fill the older clients' 64
+    }
+    clear_all();
+    game.pass();
+    CHECK(game.items(kWall).size() == 40u + (legacy ? 16u : 30u));
+    // Said once, from the tick, in plain words.
+    g_log.clear();
+    build_materials::report_left_out();
+    CHECK(g_log.size() == 1 && g_log[0].find("the build menu's wall list is full: ") != std::string::npos);
+    build_materials::report_left_out();
+    CHECK(g_log.size() == 1);
+    build_materials::start();  // for the other layout
+}
+
+// The second list set: the caller copies the first one's list, or has it built alone, emptied first.
+void test_current_only(bool legacy) {
+    Game first(legacy);
+    first.bag = {{kWall, 1, 5}};
+    add(10, KILN_BUILD_SHAPE_WALL, 50);
+    add(10, KILN_BUILD_SHAPE_ROOF, 51);
+    first.pass();
+    Game second(legacy);
+    second.bag = first.bag;
+    second.list(kWall).count = 2;
+    std::memcpy(second.list(kWall).data, first.list(kWall).data, 2 * sizeof(SelectorRow));
+    remove(10, KILN_BUILD_SHAPE_WALL, 50);
+    add(10, KILN_BUILD_SHAPE_WALL, 52);
+    second.pass(1);
+    CHECK((second.items(kWall) == Items{1, 52}) && second.items(kRoof).empty());
+    clear_all();
+    second.pass(1);
+    CHECK(second.items(kWall) == Items{1});
+}
+
+// Lists with pages (worldtables): the pager holds the whole list, tools puts its rows into that and takes them out.
+void test_pages(bool legacy) {
+    Game game(legacy);
+    game.paged = true;
+    const uint32_t n = static_cast<uint32_t>(game.cap), page = n - kRowsLeftForGame;
+    Items pool(n + 20);
+    std::iota(pool.begin(), pool.end(), 1000u);
+    pager::g_layout.selector_stride = static_cast<int64_t>(game.stride);
+    pager::g_layout.selector_mode = static_cast<int64_t>(game.mode);
+    pager::g_layout.selector_selected = static_cast<int64_t>(game.selected);
+    pager::g_layout.selector_valid = static_cast<int64_t>(game.valid);
+    pager::g_group_active_off = static_cast<int64_t>(game.active);
+    pager::g_native_width = n;
+    pager::g_bases = {};
+    CHECK(pager::g_pager.configure(n, n, {{1, 3, "walls", pool}}, kRowsLeftForGame));
+    pager::g_current = pager::g_pager;
+    pager::g_tools = material_paging_api();
+    pager::g_armed = true;
+    auto pick = [&](uint32_t item) {
+        KilnCallFrame frame{};
+        KilnGameFuncCall call{};
+        frame.gpr[0] = reinterpret_cast<uintptr_t>(game.bytes.data());
+        frame.gpr[2] = kWall;
+        frame.gpr[3] = item;
+        call.frame = &frame;
+        pager::on_pick_observe(pager::gf::ui::ammoPick::Event(&call));
+    };
+    game.sort(kWall) = 3;
+    for (uint32_t item : pool) game.bag.push_back({kWall, item, 1});
+    game.pass();
+    CHECK(pager::g_pager.page_size() == page && game.list(kWall).count == page && game.list(kWall).data == game.own(kWall));
+    // Sample Material on something from another page: the row fits, and the menu goes to that page.
+    game.sample(pool.back());
+    pick(pool.back());
+    CHECK(game.selected_item(kWall) == pool.back() && game.list(kWall).count == pool.size() - page);
+    game.pass();
+    CHECK(game.selected_item(kWall) == pool.back());
+
+    // Added ones come last, on the last page, in every tab.
+    const Items extra{50, 51, 52};
+    for (uint32_t item : extra) add(10, KILN_BUILD_SHAPE_WALL, item);
+    for (uint8_t mode : {uint8_t(3), uint8_t(0), uint8_t(2), uint8_t(3)}) {
+        game.sort(kWall) = mode;
+        for (int i = 0; i < 3; ++i) game.pass();
+        const auto& all = pager::g_pager.group(kWall).backing;
+        CHECK(all.size() == pool.size() + 3 && all.back().item == 52 && all.back().stock == 0);
+        CHECK(std::count_if(all.begin(), all.end(), [](const auto& r) { return r.item == 51; }) == 1);
+        CHECK(game.selected_item(kWall) == pool.back());
+    }
+    pick(52);
+    game.chosen[kWall] = 52;
+    for (int i = 0; i < 2; ++i) game.pass();
+    CHECK(game.selected_item(kWall) == 52 && game.items(kWall).back() == 52);
+    // The player had some of it and used it up: it stays, without stock, in the tab that shows the bag.
+    auto stock = [&](uint32_t item) -> int64_t {
+        for (const auto& r : pager::g_pager.group(kWall).backing) if (r.item == item) return static_cast<int64_t>(r.stock);
+        return -1;
+    };
+    game.sort(kWall) = 0;
+    game.bag.push_back({kWall, 52, 4});
+    game.pass();
+    CHECK(game.selected_item(kWall) == 52 && stock(52) == 4 && stock(51) == 0);
+    game.bag.pop_back();
+    for (int i = 0; i < 2; ++i) game.pass();
+    CHECK(game.selected_item(kWall) == 52 && stock(52) == 0 && stock(51) == 0);
+    game.chosen[kWall] = 0;
+    clear_all();
+    game.pass();
+    CHECK(pager::g_pager.group(kWall).backing.size() == pool.size() && game.find(kWall, 52) < 0);
+    CHECK(game.list(kWall).data == game.own(kWall) && game.list(kWall).capacity == n);
+    pager::g_armed = false;
+    pager::g_tools = nullptr;
+    pager::g_pager.clear();
+    pager::g_current.clear();
+}
+
+// A mod's digging tool brings its own materials: its list is not extended.
+void test_mod_tool() {
+    Game game(true, kTerrain);
+    for (uint32_t i = 0; i < KILN_TOOL_HOOK_COUNT; ++i) kiln_tools_report_hook(i, 1);
+    auto tool = definition();
+    KilnHandle handle = 0;
+    CHECK(kiln_tools_define_family(10, &tool, &handle) == KILN_OK);
+    g_held_item = tool.tool;
+    kiln_tools_presentation_set_held_provider(&fake_held);
+    add(10, KILN_BUILD_SHAPE_TERRAIN, 4001);
+    game.bag = {{kTerrain, 1257792166u, 5}, {kTerrain, 4000, 3}};
+    game.pass();
+    CHECK(game.items(kTerrain) == Items{1257792166u});
+    CHECK(kiln_tools_remove_family(10, handle) == KILN_OK);
+    g_held_item = 0;
+    clear_all();
 }
 }  // namespace
 
@@ -193,7 +474,6 @@ int main() {
     presentation_fixture();
     test_portable_registry();
 
-    // Wire up production runtime globals in presentation.cpp.
     KilnClientApi client_table{};
     client_table.state = &fake_client_state;
     client_table.on_client_thread = &fake_client_thread;
@@ -202,10 +482,10 @@ int main() {
     fake.abi_version = KILN_ABI_VERSION;
     fake.subscribe_tick = &live_tick;
     fake.unsubscribe = &unsubscribe;
-    fake.subscribe_world = &fake_subscribe_world;
     fake.service = &service;
     fake.constant = &catalog_fixture_constant;
     fake.feature = &catalog_fixture_feature;
+    fake.log = &fake_log;
     api = &fake;
     hooks = &fake_hooks;
     child = 88;
@@ -221,164 +501,28 @@ int main() {
     g_client_state.local_player = 50;
     g_client_state.client_steps = 100;
 
-    const KilnBuildMaterialsApi* bm = kiln_tools_build_materials_api();
+    bm = kiln_tools_build_materials_api();
     CHECK(bm && bm->header.size == sizeof(KilnBuildMaterialsApi) && bm->header.version == KILN_BUILD_MATERIALS_VERSION);
-
-    // Before start(), add answers UNAVAILABLE.
     build_materials::stop();
     CHECK(!build_materials::available());
     CHECK(bm->add(10, KILN_BUILD_SHAPE_WALL, 2001) == KILN_ERR_UNAVAILABLE);
-
-    CHECK(build_materials::start());
+    build_materials::start();
     CHECK(build_materials::available());
     CHECK(bm->add(999, KILN_BUILD_SHAPE_WALL, 2001) == KILN_ERR_REVOKED);
 
-    // Add materials for Wall (3), Roof (4), Terrain (2) across two mods.
-    CHECK(bm->add(10, KILN_BUILD_SHAPE_WALL, 2001) == KILN_OK);   // owned by player (stock 42)
-    CHECK(bm->add(10, KILN_BUILD_SHAPE_WALL, 2002) == KILN_OK);   // unowned
-    CHECK(bm->add(20, KILN_BUILD_SHAPE_WALL, 2003) == KILN_OK);   // unowned (mod 20)
-    CHECK(bm->add(10, KILN_BUILD_SHAPE_ROOF, 3001) == KILN_OK);   // unowned roof
-    CHECK(bm->add(10, KILN_BUILD_SHAPE_TERRAIN, 4001) == KILN_OK); // unowned terrain
+    test_clean_game();
+    for (bool legacy : {false, true}) {
+        test_rows(legacy);
+        test_sampled_row(legacy);
+        test_room_for_the_game(legacy);
+        test_current_only(legacy);
+        test_pages(legacy);
+    }
+    test_mod_tool();
 
-    CHECK(material_paging.keep_zero_stock(3, 2002));
-    CHECK(material_paging.keep_zero_stock(3, 2003));
-    CHECK(!material_paging.keep_zero_stock(3, 9999));
-    CHECK(!material_paging.keep_zero_stock(0, 2002));  // arrows untouched
-    CHECK(material_paging.extra_count(3) == 3);
-    CHECK(material_paging.extra_count(4) == 1);
-    CHECK(material_paging.extra_count(2) == 1);
-    CHECK(material_paging.extra_count(5) == 0);
-
-    // Build groups1 (legacy 64-slot layout, currentOnly = 0): owned stock keeps its count & source; unowned appended at 0.
-    uint32_t held = 100;
-    const uint32_t* access[16]{};
-    access[15] = &held;
-    g_owned = {
-        {0, 500, 10},    // arrow
-        {2, 4000, 25},   // owned terrain
-        {3, 2001, 42},   // owned wall (also added by mod 10)
-        {3, 2099, 0},    // vanilla zero-stock wall row (kept in Mode 0 active)
-        {4, 3000, 7},    // owned roof
-    };
-    g_clear_groups = false;
-    std::vector<uint8_t> hud1;
-    init_legacy_hud(hud1, 3);
-    uint32_t fin_sel[7]{};
-    fin_sel[3] = 2001;
-    run_selector_pass(hud1, access, 0, fin_sel);
-
-    auto group_of = [](std::vector<uint8_t>& buf, uint32_t g) -> SelectorGroup* {
-        return reinterpret_cast<SelectorGroup*>(buf.data() + g * ammo::layout.stride);
-    };
-    // Arrows untouched.
-    CHECK(group_of(hud1, 0)->count == 1 && group_of(hud1, 0)->data[0].item == 500);
-    // Wall: 2001 (stock 42, source 0x55), 2099 (vanilla stock 0), 2002 (stock 0), 2003 (stock 0) — no duplicate of 2001!
-    auto* wall = group_of(hud1, 3);
-    CHECK(wall->count == 4);
-    CHECK(wall->data[0].item == 2001 && wall->data[0].count == 42 && wall->data[0].source[0] == 0x55);
-    CHECK(wall->data[1].item == 2099 && wall->data[1].count == 0);
-    CHECK(wall->data[2].item == 2002 && wall->data[2].count == 0 && wall->data[2].source[0] == 0);
-    CHECK(wall->data[3].item == 2003 && wall->data[3].count == 0 && wall->data[3].source[0] == 0);
-    // Roof: 3000 (stock 7), 3001 (stock 0).
-    CHECK(group_of(hud1, 4)->count == 2 && group_of(hud1, 4)->data[1].item == 3001 && group_of(hud1, 4)->data[1].count == 0);
-    // Terrain: 4000 (stock 25), 4001 (stock 0).
-    CHECK(group_of(hud1, 2)->count == 2 && group_of(hud1, 2)->data[1].item == 4001 && group_of(hud1, 2)->data[1].count == 0);
-
-    // kiln.ui.ammo v2 list() observes the mod-added materials!
-    KilnUiAmmoList listed{};
-    listed.size = sizeof listed;
-    CHECK(kiln_tools_ammo_api()->list(KUA_STOCK_BLUEPRINT, &listed) == KILN_OK);
-    CHECK(listed.count == 4 && listed.rows[2].item == 2002 && listed.rows[2].count == 0 && listed.rows[3].item == 2003);
-
-    // Mode 0/3 stale-row removal: mod 10 removes 2002, mod 20 retires -> BOTH disappear on next pass without clearing,
-    // while vanilla's own zero-stock row 2099 and owned row 2001 remain untouched!
-    CHECK(bm->remove(10, KILN_BUILD_SHAPE_WALL, 2002) == KILN_OK);
-    g_live_owners.erase(20);
-    owner_retiring(20, nullptr);
-    run_selector_pass(hud1, access, 0, fin_sel);
-    CHECK(wall->count == 2 && wall->data[0].item == 2001 && wall->data[0].count == 42 && wall->data[1].item == 2099);
-
-    // groups2 (currentOnly = 1) + selection preservation across rebuild for a mod-added item.
-    CHECK(bm->add(10, KILN_BUILD_SHAPE_WALL, 2050) == KILN_OK);
-    std::vector<uint8_t> hud2;
-    init_legacy_hud(hud2, 3);
-    uint32_t no_sel[7]{};
-    run_selector_pass(hud2, access, 1, no_sel);
-    auto* wall2 = group_of(hud2, 3);
-    CHECK(wall2->count == 3 && wall2->data[2].item == 2050);
-    // Roof (inactive group) was NOT modified in currentOnly = 1 pass.
-    CHECK(group_of(hud2, 4)->count == 0);
-    // Select mod-added 2050 in groups2, then rebuild with currentOnly = 1 (finalizer doesn't know 2050 before tap_done):
-    // entry_selected restores selection to 2050 cleanly!
-    wall2->selected = 2;
-    wall2->has_selected = 1;
-    run_selector_pass(hud2, access, 1, no_sel);
-    CHECK(wall2->count == 3 && wall2->has_selected == 1 && wall2->selected == 2 && wall2->data[2].item == 2050);
-
-    // MaterialPaging apply_materials callback does not double-append when selector_leave follows.
-    run_selector_pass(hud2, access, 1, no_sel, /*use_paging_callback=*/true);
-    CHECK(wall2->count == 3 && wall2->data[2].item == 2050);
-
-    // Copied groups2 (matching sort modes skipped MaterialSelector) strips a removed mod row when groups2 later
-    // switches to currentOnly = 1, while keeping a vanilla recently-spent row (count == 0, non-zero source).
-    std::vector<uint8_t> hud_copied;
-    init_legacy_hud(hud_copied, 3);
-    auto* wall_cp = group_of(hud_copied, 3);
-    wall_cp->data[0] = wall2->data[0];  // 2001, source 0x55 (owned)
-    wall_cp->data[1] = wall2->data[1];  // 2099, source 0x55, count 0 (vanilla recently spent)
-    wall_cp->data[2] = wall2->data[2];  // 2050, source 0, count 0 (copied from groups1)
-    wall_cp->count = 3;
-    CHECK(bm->remove(10, KILN_BUILD_SHAPE_WALL, 2050) == KILN_OK);
-    run_selector_pass(hud_copied, access, 1, no_sel);
-    CHECK(wall_cp->count == 2 && wall_cp->data[0].item == 2001 && wall_cp->data[1].item == 2099);
-
-    // Capacity guard (legacy 64): fill 63 owned walls + add 10 mod walls -> caps cleanly at 64, never overflows!
-    g_owned.clear();
-    for (uint32_t i = 0; i < 63; ++i) g_owned.push_back({3, 6000 + i, 1});
-    for (uint32_t i = 0; i < 10; ++i) CHECK(bm->add(10, KILN_BUILD_SHAPE_WALL, 7000 + i) == KILN_OK);
-    g_clear_groups = true;
-    run_selector_pass(hud1, access, 0, no_sel);
-    CHECK(wall->count == 64 && wall->data[63].item == 2001);
-
-    // Expanded 105-row layout (clients 27054636..27410447): fills cleanly up to 105!
-    ammo::layout = {0xa20, 0xa00, 0xa08, 0x46e0, 0x78};
-    std::vector<uint8_t> hud_exp;
-    init_expanded_hud(hud_exp, 3);
-    g_owned.clear();
-    for (uint32_t i = 0; i < 100; ++i) g_owned.push_back({3, 6000 + i, 1});
-    run_selector_pass(hud_exp, access, 0, no_sel);
-    auto* wall_exp = group_of(hud_exp, 3);
-    CHECK(wall_exp->count == 105 && wall_exp->data[100].item == 2001 && wall_exp->data[104].item == 7003);
-
-    // Custom terrain tool filter_terrain still restricts group 2 when a custom tool is held!
-    ammo::layout = {sizeof(SelectorGroup), offsetof(SelectorGroup, selected), offsetof(SelectorGroup, has_selected),
-                    sizeof(SelectorGroup) * 7, 0x78};
-    for (uint32_t i = 0; i < KILN_TOOL_HOOK_COUNT; ++i) kiln_tools_report_hook(i, 1);
-    auto tool = definition();
-    KilnHandle tool_handle = 0;
-    CHECK(kiln_tools_define_family(10, &tool, &tool_handle) == KILN_OK);
-    g_held_item = tool.tool;
-    kiln_tools_presentation_set_held_provider(&fake_held);
-    held = tool.tool;
-    g_owned = {{2, 1257792166u, 5}, {2, 4000, 3}};
-    init_legacy_hud(hud1, 2);
-    run_selector_pass(hud1, access, 0, no_sel);
-    // Mod added 4001 to Terrain, but custom tool's pool only allows 1257792166u -> filter_terrain wins for custom tools!
-    CHECK(group_of(hud1, 2)->count == 1 && group_of(hud1, 2)->data[0].item == 1257792166u);
-    CHECK(kiln_tools_remove_family(10, tool_handle) == KILN_OK);
-    g_held_item = 0;
-
-    // Client world stop clears tracked group tokens while keeping mod registrations intact.
-    CHECK(g_world_cb != nullptr);
-    KilnWorldEvent ev{sizeof ev, KILN_WORLD_CLIENT, KILN_WORLD_STOPPING, 4};
-    g_world_cb(&ev, g_world_user);
-    CHECK(!build_materials::has_injected.load());
-    CHECK(build_materials::registry.has_any());
-
+    add(10, KILN_BUILD_SHAPE_WALL, 2001);
     build_materials::stop();
-    CHECK(!build_materials::available());
-    CHECK(!build_materials::registry.has_any());
-
+    CHECK(!build_materials::available() && !build_materials::registry.has_any());
     std::cout << "build_materials_test: " << checks << " checks passed\n";
     return 0;
 }
