@@ -1066,7 +1066,12 @@ pub fn export_transfer_in(
             writer
                 .start_file(c.archive_path.as_str(), zip_options_for_size(c.size))
                 .map_err(zerr)?;
-            let mut src = std::fs::File::open(&c.abs_path).map_err(crate::util::io_at(&c.abs_path, "reading"))?;
+            let world_file = installed_world_file(&c.category, &c.rel);
+            let log = c.is_live_world_file && world_file.as_ref().is_some_and(|(label, name)| {
+                *label == WORLD_FILE_TRANSIENT && name.to_ascii_lowercase().ends_with(".log")
+            });
+            let file = std::fs::File::open(&c.abs_path).map_err(crate::util::io_at(&c.abs_path, "reading"))?;
+            let mut src = file.take(if log { c.size } else { u64::MAX });
             let mut hasher = sha2::Sha256::new();
             let mut actual_size: u64 = 0;
             loop {
@@ -1097,7 +1102,7 @@ pub fn export_transfer_in(
                 .filter(|&sum| sum <= limits.max_total_bytes)
                 .ok_or_else(|| Error::new(ErrorCode::Refused, "save transfer exceeds total byte limit"))?;
             let sha256 = hash::hex(hasher.finalize().as_slice());
-            if let Some((wf_label, wf_name)) = installed_world_file(&c.category, &c.rel) {
+            if let Some((wf_label, wf_name)) = world_file {
                 world_file_paths.push(c.archive_path.clone());
                 if c.is_live_world_file && wf_label == WORLD_FILE_TRANSIENT {
                     copied_wf.push((wf_label.to_string(), wf_name, c.abs_path.clone(), actual_size, sha256.clone()));

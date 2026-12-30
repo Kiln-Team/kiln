@@ -3,7 +3,7 @@
 //! (`kiln.build/transient/<world>.bin/.log` and `spawn/<world>.json`): save backups, restores, save archives,
 //! save transfers, and isolated profile save swaps.
 
-use super::tests::{RestoreFaultKind, RestoreStep, clear_restore_fault, set_restore_fault};
+use super::tests::{RestoreFaultKind, RestoreStep, clear_restore_fault, set_restore_fault, set_restore_hook};
 use super::*;
 use crate::game::{GameInstall, GameKind, PathMode, Platform};
 use crate::paths::DataDirs;
@@ -544,6 +544,98 @@ fn make_tj_log_bytes(generation: u64) -> Vec<u8> {
     let sum = tj_fnv64(&v);
     v.extend_from_slice(&sum.to_le_bytes());
     v
+}
+
+#[test]
+fn live_journal_append_keeps_the_original_prefix_without_retry() {
+    let fx = Fx::new("append");
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"world"));
+    let name = format!("{WORLD_A}.LOG");
+    let log = fx.transient(&name);
+    let original = [make_tj_log_bytes(1), b"first".to_vec()].concat();
+    fx.put(&log, &original);
+    fx.put(&fx.transient(&format!("{WORLD_B}.bin")), &make_tj_snap_bytes(1));
+    // While copying B, A has been copied but the pair check is still to come.
+    set_restore_hook(RestoreStep::BackupWrite(2), move || {
+        let mut file = std::fs::OpenOptions::new().append(true).open(log)?;
+        std::io::Write::write_all(&mut file, b"second")?;
+        Ok(())
+    });
+    let b = backup_from(&fx.dirs, &fx.install, &fx.save_dirs(), BackupReason::Manual, None, None).unwrap();
+    assert_eq!(b.note, None);
+    let dir = backup_root(&fx.dirs, &fx.install, None).join(b.id);
+    assert_eq!(std::fs::read(dir.join(WORLD_FILE_TRANSIENT).join(name)).unwrap(), original);
+}
+
+#[test]
+fn live_journal_rewritten_every_try_keeps_a_complete_backup_with_a_warning() {
+    fn rewrite(log: PathBuf, attempt: usize) {
+        set_restore_hook(RestoreStep::BackupWrite(2 * attempt), move || {
+            std::fs::write(&log, make_tj_log_bytes(attempt as u64 + 1))?;
+            if attempt < 3 {
+                rewrite(log, attempt + 1);
+            }
+            Ok(())
+        });
+    }
+    let fx = Fx::new("rewrite");
+    fx.put(&fx.remote.join("world0.ksd"), &sv2c_world(WORLD_A_BYTES, b"world"));
+    let name = format!("{WORLD_A}.log");
+    let log = fx.transient(&name);
+    fx.put(&log, &make_tj_log_bytes(1));
+    fx.put(&fx.transient(&format!("{WORLD_B}.bin")), &make_tj_snap_bytes(1));
+    rewrite(log.clone(), 1);
+    let b = backup_from(&fx.dirs, &fx.install, &fx.save_dirs(), BackupReason::Manual, Some("my note"), None).unwrap();
+    assert_eq!(b.note, Some(format!("my note\n{TRANSIENT_KEPT_CHANGING}")));
+    assert_eq!(std::fs::read(log).unwrap(), make_tj_log_bytes(4));
+    let dir = backup_root(&fx.dirs, &fx.install, None).join(&b.id);
+    assert_eq!(std::fs::read(dir.join(WORLD_FILE_TRANSIENT).join(name)).unwrap(), make_tj_log_bytes(3));
+    restore_to_outcome(&fx.dirs, &fx.install, &fx.save_dirs(), &b.id).unwrap();
+}
+
+#[test]
+fn live_journal_checks_the_header_and_the_rest_of_the_copied_prefix() {
+    let fx = Fx::new("prefix");
+    let name = format!("{WORLD_A}.log");
+    let log = fx.transient(&name);
+    let original = [make_tj_log_bytes(1), b"record".to_vec()].concat();
+    let copied = [(WORLD_FILE_TRANSIENT.into(), name, log.clone(), original.len() as u64, hash::sha256_hex(&original))];
+    for offset in [16, 24] {
+        let mut changed = original.clone();
+        changed[offset] ^= 1;
+        changed.push(0);
+        fx.put(&log, &changed);
+        assert_eq!(verify_transient_pairs(&copied).unwrap_err().code, ErrorCode::HashMismatch);
+    }
+    fx.put(&log, &original[..24]);
+    assert_eq!(verify_transient_pairs(&copied).unwrap_err().code, ErrorCode::HashMismatch);
+}
+
+#[cfg(feature = "zip")]
+#[test]
+fn live_journal_transfer_limits_only_the_log_to_its_initial_size() {
+    for kind in ["log", "bin", "ordinary"] {
+        let fx = Fx::new(kind);
+        let path = match kind {
+            "ordinary" => fx.install.path.join("kiln/data/worlds/other.log"),
+            ext => fx.transient(&format!("{WORLD_A}.{ext}")),
+        };
+        let original = if kind == "bin" { make_tj_snap_bytes(1) } else { make_tj_log_bytes(1) };
+        fx.put(&path, &original);
+        set_restore_hook(RestoreStep::BackupWrite(0), move || {
+            let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+            std::io::Write::write_all(&mut file, b"extra")?;
+            Ok(())
+        });
+        let out = fx.root.join("transfer.zip");
+        let exported = transfer::export_transfer_in(&fx.dirs, &fx.install, &[], &out, transfer::TransferScope::KilnOnly, &|| Ok(false));
+        if kind == "log" {
+            assert_eq!(exported.unwrap().bytes, original.len() as u64);
+        } else {
+            assert_eq!(exported.unwrap_err().code, ErrorCode::Conflict);
+            assert!(!out.exists());
+        }
+    }
 }
 
 #[test]
