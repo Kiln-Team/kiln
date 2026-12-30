@@ -29,6 +29,7 @@
 #include <string_view>
 #include <utility>
 
+#include "../../core/src/limits_watch.h"
 #include "game_functions/build.g.h"
 #include "internal.h"
 #include "nlohmann/json.hpp"
@@ -51,7 +52,8 @@ std::atomic<int> g_shared{0};       // store_growth_install: 0 not yet, 1 on, -1
 const char* g_shared_why = nullptr; // why it is off (plugin main only)
 
 std::mutex g_reg_mu;
-std::array<InstanceSlot, kMaxTrackedInstances> g_slots{};
+SlotTable g_slots;
+size_t g_most_open = 0;  // g_reg_mu: the most stores open at once
 std::atomic<void*> g_orig_vtable_ptr{nullptr};
 TlsfVtable g_dyn_vtable{};
 
@@ -292,10 +294,39 @@ void KILN_VSTORE_VCALL kiln_dyn_tlsf_free(void* self, void* ptr, uint8_t tag) {
     dynamic_free_impl(*st, self, ptr, tag, g_off, ops);
 }
 
+// How many heaps Kiln grows now, in the limits report (LIMITS.md row 243). Not under the registry lock.
+void report_open_stores(bool refused = false) noexcept {
+    const KilnLimitsInternalApi* limits = kiln::limits::watch_api(g_api);
+    if (!limits) return;
+    KilnLimitObserve o{};
+    {
+        std::lock_guard<std::mutex> reg_lock(g_reg_mu);
+        size_t open = 0;
+        for (auto& slot : g_slots) open += slot.alloc_ptr.load(std::memory_order_relaxed) != nullptr;
+        g_most_open = std::max(g_most_open, open);
+        o.effective_capacity = g_slots.size();
+        o.kiln_used = open;
+        o.peak_used = g_most_open;
+    }
+    o.size = sizeof o;
+    o.owner = g_owner;
+    o.key = kstr("world.store.instances");
+    o.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+    o.readiness = KILN_CAPACITY_VALID;
+    o.stock_capacity = kTrackedInstancesStep;
+    if (refused) {
+        o.flags = KILN_LIMIT_OBSERVE_REFUSAL;
+        o.refusal_code = KILN_LIMIT_REFUSAL_EXCEEDS_MAX;
+        o.requested_add = 1;
+        o.reason = kstr("no place for another store");
+    }
+    (void)limits->observe(&o, nullptr);
+}
+
 // The registry half of every grown heap's attach (store_growth_attach): verify the TlsfAllocator, take a slot, give it
 // the dispatch vtable. Needs the destroy hooks in place (store_growth_install) before the first.
-StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
-                         uint64_t* primary_out) noexcept {
+StoreAttach attach_slot(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                        uint64_t* primary_out) noexcept {
     const auto* abytes = static_cast<const uint8_t*>(alloc);
     void* primary_ptr = nullptr;
     uint64_t primary_size = 0;
@@ -330,7 +361,11 @@ StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide sid
             break;
         }
     }
-    if (!free_slot) return StoreAttach::Full;
+    if (!free_slot) {
+        const size_t next = g_slots.size();
+        if (!g_slots.grow()) return StoreAttach::Full;
+        free_slot = &g_slots[next];
+    }
 
     if (original == nullptr) {
         g_dyn_vtable = vt;
@@ -366,6 +401,13 @@ StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide sid
         return StoreAttach::WriteFailed;
     }
     return StoreAttach::Attached;
+}
+
+StoreAttach attach_store(void* alloc, void* owner, StoreKind kind, StoreSide side, uint64_t expected_primary,
+                         uint64_t* primary_out) noexcept {
+    const StoreAttach result = attach_slot(alloc, owner, kind, side, expected_primary, primary_out);
+    if (result == StoreAttach::Attached || result == StoreAttach::Full) report_open_stores(result == StoreAttach::Full);
+    return result;
 }
 
 // ---- Hook 1: VoxelStore::create (After) ----
@@ -424,10 +466,8 @@ void on_voxel_store_create_after(gf::build::voxelStoreCreate::AfterEvent& ev) {
 // ---- Hook 2: TlsfAllocator::destroy (Before) ----
 void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEvent& ev) {
     if (!ev.self) return;
-    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only kMaxTrackedInstances pointer compares.
-    if (std::none_of(g_slots.begin(), g_slots.end(), [&](const auto& slot) {
-            return slot.alloc_ptr.load(std::memory_order_acquire) == ev.self;
-        })) return;
+    // Fast lock-free filter so ~70 other TlsfAllocator instances pay only one pointer compare per slot.
+    if (!g_slots.find(ev.self)) return;
 
     DestroyOutcome outcome{};
     bool had_slot = false;
@@ -438,7 +478,7 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
             if (slot.alloc_ptr.load(std::memory_order_acquire) == ev.self) {
                 WinOps ops{};
                 outcome = dynamic_destroy_impl(slot, ev.self, g_off, ops);
-                if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(store_growth_index(slot));
+                if (outcome.kind == StoreKind::Water) water_game_answers = water_store_closing(slot);
                 slot.alloc_ptr.store(nullptr, std::memory_order_release);
                 slot.store_ptr.store(nullptr, std::memory_order_release);
                 had_slot = true;
@@ -447,6 +487,7 @@ void on_tlsf_allocator_destroy_before(gf::build::tlsfAllocatorDestroy::BeforeEve
         }
     }
 
+    if (had_slot) report_open_stores();
     if (had_slot && outcome.kind == StoreKind::Water) {
         water_store_closed(outcome, water_game_answers);
     } else if (had_slot && outcome.kind == StoreKind::Fog) {
@@ -613,8 +654,8 @@ StoreAttach store_growth_attach(void* alloc, void* owner, StoreKind kind, StoreS
 }
 
 InstanceSlot* store_growth_pin(void* alloc, SlotPin& pin) noexcept { return pin_slot(alloc, pin); }
+size_t store_growth_slots() noexcept { return g_slots.size(); }
 InstanceSlot& store_growth_slot(size_t index) noexcept { return g_slots[index]; }
-size_t store_growth_index(const InstanceSlot& st) noexcept { return static_cast<size_t>(&st - g_slots.data()); }
 OsMemBudget store_growth_os_budget(uint64_t max_age_ms) noexcept { return query_os_budget_cached(max_age_ms); }
 void store_growth_yield() noexcept { yield_win_thread(); }
 

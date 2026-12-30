@@ -137,8 +137,8 @@ KILN_LIMIT(18, "vfx.definitions", "Effect definitions",
 KILN_LIMIT(19, "vfx.mesh.records", "VFX mesh records",
     Client, Instance, Renderer, Meshes, 0, ClassA, Extend3, SizeAtCreation,
     "vfx", "distinct_mesh_guid", Live, "vfx_mesh_loader_resources", "sigdb:vfx/MeshRecordInit", "vfx.mesh_records",
-    1024ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescNone,
-    "", "vfx.mesh.bytes", "mesh", 655LL, "655 mesh resources census")
+    1023ULL, 0ULL, 1ULL, 65535ULL, 0, 0, DescExcludesNullSlot,
+    "", "vfx.mesh.bytes", "mesh", 655LL, "655 mesh resources census; 1,024 slots less reserved slot 0")
 
 KILN_LIMIT(20, "vfx.effect.emitters", "Emitters per effect",
     Client, Process, Process, Entries, 0, ClassC, NameOnly, None,

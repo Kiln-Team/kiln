@@ -262,7 +262,7 @@ All mods share what the game has left. Past a limit the game would abort, so Kil
 | | Limit | The game uses | Left for all mods |
 |---|---|---|---|
 | VFX | 4,096 | 1,611 | 2,485 |
-| Meshes | 1,024 | 655 | 369 |
+| Meshes | 1,023 usable (1,024 slots, slot 0 reserved) | 655 | 368 |
 | Mesh memory | 17,825,792 B | 17,789,548 B, and Kiln keeps 16 KB free | about 20 KB |
 | Sounds in VFX | 16 | 6 | 10 |
 | Entries in one VFX | 64: an effect with more ends the game, so Kiln refuses it. Warns above 55. The parameter data must fit in 64 KiB | 55 in its largest | 2 per particle block, 1 for a light: 32 blocks, or 31 with a light |
@@ -341,7 +341,7 @@ Where `fog` doesn't apply, two workarounds still help. Both are **untested**: no
 
 In `kiln.log`, at the game's start:
 ```text
-vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1024 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
+vfx: built N Kiln VFX in T ms: VFX 1611+N of 2048 (4096 when the mods need more), meshes 655+1 of 1023 (B of 17825792 bytes free), sounds 6+K of 16, curves 8+0 of 16; fingerprint ok
 vfx: the game's effect table holds 4096 (2048 without Kiln): 1611 the game's, 2485 for mods
 ```
 The second line comes a little later, when the game builds its table, and says what it really holds. A mistake names the block and the field: `my-fx: blocks/x.json: vfx.spark.particles[0].maxCount: 0 is outside 1..798914`. A wrong block registers nothing, and the file's other blocks still load.

@@ -19,6 +19,7 @@
 #include <intrin.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -39,6 +40,7 @@
 #include "seq_snap.h"
 #include "ui.h"
 #include "ui_text.h"
+#include "ui_watch_limits.h"
 #include "theme.h"
 
 namespace kui {
@@ -282,6 +284,16 @@ bool rd(uintptr_t a, T& out) {
     if (a < 0x10000) return false;
     __try {
         out = *reinterpret_cast<const T*>(a);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool rd_bytes(void* out, uintptr_t a, size_t n) {
+    if (a < 0x10000) return false;
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(a), n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -565,6 +577,34 @@ void on_craft_after(const kiln::gate::functions::ui::craftingMenu::AfterEvent& e
     g_craft.recipe = read_craft_recipe(station);
 }
 
+// ---- how full the game's fixed UI tables get (ui_watch_limits.h; UI thread) ----
+constexpr const char* kLostClicks =
+    "Some buttons or item slots may not react to clicks. Smaller backpacks and chests help.";
+kiln::limits::Watch g_ui_table_watch[watch::kUiTables] = {
+    {watch::kUiTableNames[0].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND},
+    {watch::kUiTableNames[1].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, 0,
+     {"ui: the game's list of buttons", "", 1, nullptr, kLostClicks}},
+    {watch::kUiTableNames[2].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND, 0,
+     {"ui: the game's list of pressed buttons", "", 1, nullptr, kLostClicks}},
+    {watch::kUiTableNames[3].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND},
+    {watch::kUiTableNames[4].key, KILN_LIMIT_SCOPE_INSTANCE, KILN_CAPACITY_NO_WORLD_KIND},
+};
+watch::UiTablesLayout g_ui_tables;
+bool g_ui_tables_on = false;  // game_install only
+kiln::limits::EverySecond g_ui_table_second;
+
+void count_ui_tables(uintptr_t sys10) {
+    if (!g_ui_tables_on || !sys10) return;
+    const uint64_t now = GetTickCount64();
+    if (!g_ui_table_second.due(now)) return;
+    const auto samples = watch::read_ui_tables(&rd_bytes, sys10, g_ui_tables);
+    const kiln::limits::WatchHost host{kiln::limits::watch_api(g_api), g_owner,
+                                       [](const char* line) { logf(KILN_LOG_WARN, "%s", line); }};
+    bool reported = false;
+    // The tables live as long as the game's UI: one run, not one world.
+    for (size_t i = 0; i < watch::kUiTables; ++i) reported |= g_ui_table_watch[i].note(host, 1, samples[i], now, !reported);
+}
+
 void after_frame(uintptr_t sys10) {
     t_in_builder = false;  // safety net: never leave CraftingMenu's TLS flag wedged across frames on an unwind
     // Issue #44: end of the game's UI frame decides whether chat really has edit focus.
@@ -581,6 +621,7 @@ void after_frame(uintptr_t sys10) {
     scroll_after_frame(g_frame_no);  // the scrolling pause menu's crash guard (menu_scroll.cpp)
     backpack_scroll_after_frame();   // native backpack scrolling's crash guard (backpack_scroll.cpp)
     chat_rich_after_frame();  // rich chat lines: pins, their crash guard (chat_rich.cpp)
+    count_ui_tables(sys10);
     g_ui_thread = GetCurrentThreadId();
     Raw raw{};
     const bool ok = read_state(sys10, &raw);
@@ -808,6 +849,7 @@ bool game_install() {
                             "Kiln.Ui reports factory screens without their station");
     }
     resolve_hide_hud_layout();
+    g_ui_tables_on = feat("qualified/ui.watch_widgets") && watch::ui_tables_layout(&cst, &g_ui_tables);
     L.language = feat("ui.language") && cst("ui/data.loca_pool", &L.data_loca) && cst("content/loca.language", &L.loca_language);
     L.main_menu = feat("ui.main_menu") && gf::ui::mainMenuEntry::is_resolved(gf_api) &&
                   sym("ui/MainMenuSettingsA", &L.main_ret_a) && sym("ui/MainMenuSettingsB", &L.main_ret_b);

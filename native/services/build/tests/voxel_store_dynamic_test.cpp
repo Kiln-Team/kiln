@@ -94,7 +94,7 @@ void test_store_kinds() {
     }
     // a hosted game's six stores (Solid and Fog both sides, the server's water heap, the host's water display heap),
     // twice over a world switch, fit with room to spare
-    static_assert(kMaxTrackedInstances >= 2 * 6 + 4);
+    static_assert(kTrackedInstancesStep >= 2 * 6 + 4);
 }
 
 void test_os_budget_profiles() {
@@ -841,6 +841,83 @@ void test_concurrent_many_pool_growth_and_free_stress() {
     CHECK(h.ops.live_mappings.empty());
 }
 
+// The registry past its first 20 places: the 21st store gets one, and no slot or pin from before moves.
+void test_slot_table_grows() {
+    SlotTable table;
+    std::array<char, kMaxTrackedInstances> heaps{};
+    size_t seen = 0;
+    for (InstanceSlot& slot : table) CHECK(slot.index == seen++);
+    CHECK(seen == 20 && table.size() == 20);
+    for (size_t i = 0; i < 20; ++i) table[i].publish(&heaps[i]);
+    InstanceSlot* const first = &table[0];
+    SlotPin held;
+    CHECK(held.acquire(*first, &heaps[0]));
+
+    CHECK(table.grow() && table.size() == 40);
+    CHECK(&table[0] == first && first->alloc_ptr.load() == &heaps[0] && (first->lifetime.load() & 1));
+    table[20].publish(&heaps[20]);
+    CHECK(table.find(&heaps[20]) == &table[20] && table.find(&heaps[19]) == &table[19] && !table.find(&heaps[21]));
+
+    while (table.grow()) {
+    }
+    CHECK(table.size() == kMaxTrackedInstances && !table.grow());
+    seen = 0;
+    for (InstanceSlot& slot : table) CHECK(&slot == &table[seen] && slot.index == seen++);
+    CHECK(seen == kMaxTrackedInstances);
+}
+
+// Game threads look their heap up without a lock while worlds come and go and the table grows under them. A pinned slot
+// keeps its owner until the pin goes, in an old place and in a new one.
+void test_slot_table_readers_while_it_grows() {
+    SlotTable table;
+    constexpr size_t kHeaps = 70;
+    std::array<char, kHeaps> heaps{};
+    std::atomic<bool> done{false};
+    std::atomic<uint64_t> pinned{0};
+    std::vector<std::thread> readers;
+    for (size_t t = 0; t < 4; ++t) {
+        readers.emplace_back([&, t] {
+            for (size_t i = t; !done.load(std::memory_order_acquire); ++i) {
+                void* heap = &heaps[i % kHeaps];
+                SlotPin pin;
+                for (InstanceSlot& slot : table) {
+                    if (!pin.acquire(slot, heap)) continue;
+                    CHECK(slot.primary_base == reinterpret_cast<uintptr_t>(heap));
+                    CHECK(slot.kind == ((i % kHeaps) % 2 ? StoreKind::Water : StoreKind::Solid));
+                    pinned.fetch_add(1, std::memory_order_relaxed);
+                    break;
+                }
+            }
+        });
+    }
+    auto open = [&](size_t i) {
+        InstanceSlot* slot = table.find(nullptr);
+        if (!slot) {
+            const size_t next = table.size();
+            CHECK(table.grow());
+            slot = &table[next];
+        }
+        slot->primary_base = reinterpret_cast<uintptr_t>(&heaps[i]);
+        slot->kind = i % 2 ? StoreKind::Water : StoreKind::Solid;
+        slot->publish(&heaps[i]);
+    };
+    auto close = [&](size_t i) {
+        InstanceSlot* slot = table.find(&heaps[i]);
+        CHECK(slot);
+        slot->close_and_drain(&mock_yield);
+        slot->alloc_ptr.store(nullptr, std::memory_order_release);
+    };
+    for (size_t i = 0; i < kHeaps; ++i) open(i);
+    CHECK(table.size() == 80);
+    for (int world = 0; world < 200 || !pinned.load(); ++world) {
+        for (size_t i = 0; i < kHeaps; i += 3) close(i);
+        for (size_t i = 0; i < kHeaps; i += 3) open(i);
+    }
+    done.store(true, std::memory_order_release);
+    for (auto& r : readers) r.join();
+    CHECK(table.size() == 80);  // free places are taken again before the table grows
+}
+
 }  // namespace
 
 int main() {
@@ -859,6 +936,8 @@ int main() {
     test_close_with_growth_in_flight();
     test_dispatch_stays_closed_during_slab_release();
     test_concurrent_many_pool_growth_and_free_stress();
+    test_slot_table_grows();
+    test_slot_table_readers_while_it_grows();
     std::printf("voxel_store_dynamic_test: PASS (%d checks)\n", g_checks.load(std::memory_order_relaxed));
     return 0;
 }

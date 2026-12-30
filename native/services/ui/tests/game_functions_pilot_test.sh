@@ -14,7 +14,7 @@ cxx=${CXX:-$(command -v g++ || command -v clang++)}
     -I"$here/stubs" \
     -I"$here/../../../core/abi" \
     -I"$here/../../../core/src" \
-    -I"$here/../../../core/src/services" \
+    -idirafter "$here/../../../core/src/services" \
     -I"$here/../../../third_party" \
     "$here/game_functions_pilot_test.cpp" \
     "$here/../../../core/src/services/game_functions_core.cpp" \

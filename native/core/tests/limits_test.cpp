@@ -145,6 +145,11 @@ void test_catalogue_validation() {
           "render.material.pbr resolves to exact PBR descriptor (4096)");
     check(kLimitDescriptors[lookup_descriptor("render.material.grid")].stock_default == 128,
           "render.material.grid resolves to effect family descriptor (128)");
+    {
+        const auto& rec = kLimitDescriptors[lookup_descriptor("vfx.mesh.records")];
+        check(rec.stock_default == 1023 && (rec.flags & DescExcludesNullSlot) != 0 && (rec.flags & DescActiveWriter) == 0,
+              "vfx.mesh.records excludes reserved slot 0 (1,023 usable)");
+    }
     check(kLimitDescriptors[lookup_descriptor("ui.texture.keys")].stock_default == 0,
           "directory count plus 128 has no fixed stock capacity");
     check(kLimitDescriptors[lookup_descriptor("world.programs")].element_size == 0,

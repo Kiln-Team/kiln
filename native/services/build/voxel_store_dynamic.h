@@ -56,9 +56,11 @@ inline constexpr uint64_t kVanillaEnvelopePhysicalBytes = 32ULL * kMiB;
 
 // A hosted game holds six tracked stores at once (server and client, Solid and Fog, plus since 0.2.0-dev.33.17 the
 // server's water heap and the host's own water display heap), and a world switch can hold the next world's six before
-// the last world's close frees theirs. A store past this many is left at its stock size, so keep room to spare: a lookup
-// stops at its own slot (taken lowest first), so unused slots cost the hot path nothing.
-inline constexpr size_t kMaxTrackedInstances = 20;
+// the last world's close frees theirs. The first 20 places are always there and a 21st store adds 20 more (SlotTable). A
+// store past the last place is left at its stock size. A lookup stops at its own slot (taken lowest first), so unused
+// slots cost the hot path nothing.
+inline constexpr size_t kTrackedInstancesStep = 20;
+inline constexpr size_t kMaxTrackedInstances = 1000;
 
 // Which grown heap an allocator is. Solid and Fog are the world state's two VoxelStores, told apart by their stock
 // terraformingSize (store_kind_for, stock_size). Water is the water simulation's own TLSF heap "WaterData_Server"
@@ -433,9 +435,21 @@ struct ExtraPoolNode {
     ExtraPoolNode* next = nullptr;
 };
 
+// What water_store_dynamic.cpp's logs and debug channel need of a water heap, beside the engine's state. Reset when the
+// slot closes (water_store_closing), so a new world's start at zero.
+struct WaterSlotNotes {
+    std::atomic<void*> sim{nullptr};          // the last simulation the meter hook saw on this heap
+    std::atomic<bool> load_logged{false};     // the used/capacity line at load
+    std::atomic<bool> fallback_warned{false}; // the game served a call from its Fallback heap
+    std::atomic<uint32_t> game_answers{0};    // calls Kiln handed back to the game (could not grow)
+    std::atomic<float> last_game_ratio{0.f};  // what the game computed at the last meter call
+    std::atomic<float> last_kiln_ratio{0.f};  // what Kiln answered
+};
+
 // Portable per-instance state + lock-ordered multi-pool TLSF operations.
 // Strict total lock order across the entire module: registry_mu -> slot.grow_mu -> [self + tlsf_spinlock].
 struct InstanceSlot {
+    size_t index = 0;  // its place in the SlotTable, set before the table shows it
     // High 32 bits identify a publication, low 31 count callers. Closing prevents new pins
     // before teardown waits for existing alloc/free/HUD/stats callbacks, including their fast paths.
     static constexpr uint64_t closed = 1ULL << 31;
@@ -479,6 +493,7 @@ struct InstanceSlot {
     std::atomic<uint64_t> extra_pool_bytes{0};
     std::atomic<bool> logged_vanilla_exceeded{false};
     uint64_t last_exhausted_log_ms = 0;
+    WaterSlotNotes water;
 
     ~InstanceSlot() noexcept {
         ExtraPoolNode* cur = extra_pools_head;
@@ -514,6 +529,71 @@ public:
                                                        std::memory_order_relaxed));
         slot_ = &slot;
         return true;
+    }
+};
+
+// The registry's slots. Only grow() changes it, under the registry lock. A slot never moves and goes only with the
+// process, so readers need no lock and a pointer or pin taken before the table grew stays good. With 20 stores or fewer
+// nothing is allocated.
+class SlotTable {
+    using Chunk = std::array<InstanceSlot, kTrackedInstancesStep>;
+    static_assert(kMaxTrackedInstances % kTrackedInstancesStep == 0);
+    Chunk first_{};
+    std::array<Chunk*, kMaxTrackedInstances / kTrackedInstancesStep> chunks_{&first_};  // the ones below size_
+    std::atomic<size_t> size_{0};
+
+    void show(Chunk* chunk, size_t at) noexcept {
+        for (size_t i = 0; i < chunk->size(); ++i) (*chunk)[i].index = at + i;
+        chunks_[at / kTrackedInstancesStep] = chunk;
+        size_.store(at + kTrackedInstancesStep, std::memory_order_release);
+    }
+
+public:
+    SlotTable() noexcept { show(&first_, 0); }
+    ~SlotTable() noexcept {
+        const size_t chunks = size_.exchange(kTrackedInstancesStep) / kTrackedInstancesStep;
+        for (size_t c = 1; c < chunks; ++c) delete chunks_[c];
+    }
+    SlotTable(const SlotTable&) = delete;
+    SlotTable& operator=(const SlotTable&) = delete;
+
+    size_t size() const noexcept { return size_.load(std::memory_order_acquire); }
+    InstanceSlot& operator[](size_t index) noexcept {  // index < size()
+        return (*chunks_[index / kTrackedInstancesStep])[index % kTrackedInstancesStep];
+    }
+
+    // Twenty more places; false at the last one or without memory for them.
+    bool grow() noexcept {
+        const size_t size = size_.load(std::memory_order_relaxed);
+        if (size == kMaxTrackedInstances) return false;
+        auto* chunk = new (std::nothrow) Chunk;
+        if (chunk) show(chunk, size);
+        return chunk != nullptr;
+    }
+
+    struct End {};
+    class Iterator {
+        Chunk* const* chunk_;
+        Chunk* const* end_;
+        InstanceSlot* slot_;
+
+    public:
+        Iterator(Chunk* const* chunks, size_t count) noexcept : chunk_(chunks), end_(chunks + count), slot_((*chunks)->data()) {}
+        InstanceSlot& operator*() const noexcept { return *slot_; }
+        Iterator& operator++() noexcept {
+            if (++slot_ == (*chunk_)->data() + kTrackedInstancesStep && ++chunk_ != end_) slot_ = (*chunk_)->data();
+            return *this;
+        }
+        bool operator!=(End) const noexcept { return chunk_ != end_; }
+    };
+    Iterator begin() noexcept { return {chunks_.data(), size() / kTrackedInstancesStep}; }
+    End end() const noexcept { return {}; }
+
+    // The open slot of this allocator, by address alone.
+    InstanceSlot* find(const void* alloc) noexcept {
+        for (InstanceSlot& slot : *this)
+            if (slot.alloc_ptr.load(std::memory_order_acquire) == alloc) return &slot;
+        return nullptr;
     }
 };
 

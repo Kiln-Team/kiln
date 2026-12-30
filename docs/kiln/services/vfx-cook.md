@@ -186,7 +186,7 @@ The report is JSON. The result is `KILN_OK`, `KILN_ERR_INVALID_ARGUMENT` when so
                 "status": "registered" } ],
   "errors": [], "warnings": [], "notes": [], "refusedMods": [],
   "budget": { "vfx": { "game": 1611, "mods": 1, "capacity": 2048 },
-              "meshes": { "game": 655, "mods": 1, "capacity": 1024 },
+              "meshes": { "game": 655, "mods": 1, "capacity": 1023 },
               "meshBytes": { "game": 17789548, "mods": 140, "capacity": 17825792, "margin": 16384 },
               "sounds": { "game": 6, "mods": 0, "capacity": 16 },
               "curves": { "game": 8, "mods": 0, "capacity": 16 },
@@ -213,11 +213,11 @@ the installed game. Blocks add 280 B of meshes at most, so a stale number refuse
 | In the game | Limit | Check |
 |---|---|---|
 | "too many vfx resources" | 2,048, or 4,096 when the mods of a start need more than 2,048 ([vfx.md](vfx.md#the-larger-table-since-020-dev3329)); the game uses 1,611, so 2,485 or 437 for all mods | Budget: the whole mod is refused, and the log says which limit. `kiln-vfxcook` offline counts against 2,048 |
-| "too many vfx meshes" | 1,024; the game uses 655, so 369 | Budget |
+| "too many vfx meshes" | 1,024 slots, slot 0 reserved (1,023 usable); the game uses 655, so 368 | Budget |
 | "out of vfx mesh memory" | 17,825,792 B; the game uses 17,789,548. About 20 KB is left for all mods together after a 16 KB margin | Budget. Kiln's quad takes 140 B |
 | "too many vfx sounds" | 16; the game uses 6, so 10 | Budget |
 | "too many vfx curves" | 16; the game uses 8, so 8 | Budget. Blocks use none: curves live in the parameter data |
-| "too many streamed textures" | 16,384 slots, one reserved; the game uses 13,930, so 2,453 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
+| "too many streamed textures" | 16,384 slots, one reserved (16,383 usable); the game uses 14,169 on client 27410447, so 2,214 | Budget: the whole mod is refused, by name. A texture two materials share counts once |
 | A Pbr material with no slot: its model silently doesn't draw | 4,096 alive at once; the game has 3,403, so 693 are always safe | Budget: warns, because overflow is non-fatal (models without a slot simply don't draw) |
 | "corrupted streamed texture parameters" | a material from after boot, with a texture the renderer didn't list | A definition from code waits for the next start |
 | "error loading streamed texture mip tail" | a tail blob not served | Blobs are served before what names them. If serving fails, nothing is registered |
