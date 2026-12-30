@@ -538,6 +538,18 @@ int main() {
               b.ready && b.capacity == pool_room::kMaxLogicalCapacity && b.game == 61 && b.kiln == 60);
     }
 
+    // 10. A page that leaves rows free: the pools that need pages stay the same, a page is shorter, and the preview still
+    // takes a list the game has added one row to.
+    {
+        SimulatedPager p;
+        check("free rows: a pool of 105 needs no pages", !p.configure(105, 105, {{1, 3, "walls", make_items(1000, 105)}}, 4));
+        check("free rows: a pool of 106 gets pages of 101",
+              p.configure(105, 105, {{1, 3, "walls", make_items(1000, 106)}}, 4) && p.page_size() == 101);
+        check("free rows: the preview's own bound stays", p.bound_preview_count(105) == 105 && p.bound_preview_count(106) == 105);
+        check("free rows: a narrower preview already leaves them",
+              p.configure(105, 64, {{1, 3, "walls", make_items(1000, 106)}}, 4) && p.page_size() == 64);
+    }
+
     std::printf("pool pager: %d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -264,7 +264,7 @@ void on_selector_body(const gf::tools::materialSelector::tap_body::Event& ev) {
             bool resume = !f.current_only && (mode == 3 || (mode == 0 && active == g)) &&
                           mode == st.last_mode && h.count && start + h.count <= st.backing.size() &&
                           h.count == std::min<size_t>(pager.page_size(), st.backing.size() - start);
-            const size_t room = std::min<size_t>(kMaxBackingRows, st.room + std::max<size_t>(h.count, pager.page_size()));
+            const size_t room = std::min<size_t>(kMaxBackingRows, st.room + std::max<size_t>(h.count, pager.native_width()));
             rows.resize(std::max(room, st.backing.size()));
             if (h.count && !safe_copy(rows.data(), h.data, size_t(h.count) * sizeof(SelectorRow))) {
                 failed = true; continue;
@@ -515,7 +515,8 @@ bool arm(const KilnApi* api, KilnOwner owner, const pool_room::Probe& room, cons
     }
 
     Pager input;
-    if (!input.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools))) return true;
+    if (!input.configure(room.resolved.native_width, room.resolved.preview_width, std::move(paged_pools),
+                         kiln::tools::kRowsLeftForGame)) return true;
     if (!gf_api->unsubscribe) {
         if (why) *why = "the game hook service cannot release subscriptions";
         return false;

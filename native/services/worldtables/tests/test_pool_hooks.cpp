@@ -58,6 +58,8 @@ void subscriptions() {
             assert(!armed() && !why.empty() && installed.empty());
         }
         assert(arm(&api, 1, room, probe, {list}, &why) && armed() && installed.size() == 8);
+        // The game adds a row of its own to a page (Sample Material) and stops when the list is full.
+        assert(g_pager.page_size() == width - kiln::tools::kRowsLeftForGame && g_current.page_size() == g_pager.page_size());
         disarm();
         assert(!armed() && installed.empty());
     }
