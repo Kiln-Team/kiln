@@ -728,9 +728,15 @@ void models_not_asked_for_go() {
     CHECK(loads.any());
     for (int i = 0; i < 3; ++i) step();
     CHECK(!loads.any() && game.held == 0 && !failed);
-    loads.bind(&game);
+    struct RetiredManager {
+        uint32_t model = 900;
+        const void* acquire(const Guid&) { return &model; }
+        bool ready(const void*, bool*) { return true; }
+        void release(const void*) { CHECK(false); }
+    } previous;
+    loads.bind(&previous);
     CHECK(!loads.want(guid(900)));
-    step();
+    loads.step(previous, [&](const Guid&) { ++failed; });
     CHECK(loads.want(guid(900)));
     Models next;
     loads.bind(&next);
