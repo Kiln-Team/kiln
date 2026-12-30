@@ -1022,7 +1022,7 @@ impl Drop for InstallLock {
 
 impl InstallLock {
     fn take(game_dir: &Path) -> Result<Self> {
-        use std::io::{Read, Seek, Write};
+        use std::io::Read;
         // Stop any background cook / pre-start pass in this game folder.
         let asked = crate::give_way::ask(game_dir);
         let kiln = game_dir.join(crate::paths::game::KILN);
@@ -1058,13 +1058,22 @@ impl InstallLock {
             // Do not let it remove that file as stale while we are here.
             options.share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE);
         }
-        let mut f = options.open(&p).map_err(io_at(&p, "opening"))?;
+        let f = options.open(&p).map_err(io_at(&p, "opening"))?;
         match crate::give_way::try_game_lock(&f) {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => return Err(busy()),
             Err(std::fs::TryLockError::Error(e)) if crate::give_way::locking_unsupported(&e) => {}
             Err(std::fs::TryLockError::Error(e)) => return Err(io_at(&p, "locking")(e)),
         }
+        let marker = Self::claim_marker(f, &p, conflict)?;
+        Ok(Self { marker: Some(marker), path: p, _local: local, _asked: asked })
+    }
+
+    fn claim_marker(file: std::fs::File, p: &Path, conflict: impl Fn(Option<u32>) -> Error) -> Result<crate::util::LockedFile> {
+        use std::io::{Read, Seek, Write};
+        // Unlock on refusal too. On Unix a concurrent fork can hold the descriptor past our close (util::LockedFile).
+        let mut marker_file = crate::util::LockedFile(file);
+        let f = &mut marker_file.0;
         // Older Kiln keeps no open handle. Honor its live two-field marker
         // within an hour either way. Allow a clock correction, but don't
         // let a future stamp and a reused pid block installs indefinitely.
@@ -1084,7 +1093,7 @@ impl InstallLock {
         let marker = format!("{} {} os\n", std::process::id(), now_unix());
         f.set_len(0).and_then(|_| f.rewind()).and_then(|_| f.write_all(marker.as_bytes()))
             .map_err(io_at(&p, "writing"))?;
-        Ok(Self { marker: Some(crate::util::LockedFile(f)), path: p, _local: local, _asked: asked })
+        Ok(marker_file)
     }
 
     fn clear_marker(&mut self) {
@@ -2960,6 +2969,24 @@ mod changing_tests {
             drop(InstallLock::take(&g).unwrap());
             assert!(std::fs::read(&path).unwrap().is_empty());
         }
+        std::fs::remove_dir_all(g).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_declined_install_unlocks_even_with_a_copy_of_the_descriptor() {
+        let g = game("legacy-copy");
+        let path = g.join("kiln/.install.lock");
+        let text = format!("{} {}\n", std::process::id(), now_unix());
+        std::fs::write(&path, &text).unwrap();
+        let file = std::fs::File::options().read(true).write(true).open(&path).unwrap();
+        file.try_lock().unwrap();
+        let inherited = file.try_clone().unwrap(); // same open file description as a child between fork and exec
+        let err = InstallLock::claim_marker(file, &path, |_| Error::new(ErrorCode::Conflict, "busy")).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+        std::fs::File::open(&path).unwrap().try_lock().expect("the declined request released the lock");
+        drop(inherited);
         std::fs::remove_dir_all(g).unwrap();
     }
 
