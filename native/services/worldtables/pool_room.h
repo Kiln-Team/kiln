@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <string>
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(KWT_PAGER_HOST_TEST)
 #include "kiln_api.h"
 #endif
 
@@ -66,8 +66,8 @@ inline std::string check_cache(const Layout& l, uint32_t expected_item_pool_ref 
     if (l.stack_max < 1 || l.stack_max > static_cast<int64_t>(kMaxStackCounter))
         return "pool cache stack maximum is outside 1..255";
     const int64_t rb = l.row_bytes();
-    if (rb < 16 || rb > 64 || (rb % 8) != 0)
-        return "pool cache count offset does not divide evenly into whole rows";
+    if (rb != 24)
+        return "building material rows must be 24 bytes";
     if (l.cache_cells != l.cache_count + 8 || l.cache_stride != l.cache_cells + 8)
         return "pool cache count, cell-count and stride offsets do not form one cache entry";
     if (l.item_pool_ref <= 0 || l.item_pool_ref >= 0x10000 || (l.item_pool_ref % 4) != 0)
@@ -162,7 +162,7 @@ inline std::string limit_key_for_pool(const std::string& pool) {
     return out;
 }
 
-#ifdef _WIN32
+#if defined(_WIN32) || defined(KWT_PAGER_HOST_TEST)
 struct Probe {
     Resolution resolved;
     Layout layout;

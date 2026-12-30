@@ -167,6 +167,15 @@ void test_layout_resolution() {
         };
         mutate_check("bad stack_max 0", [](auto& l) { l.stack_max = 0; });
         mutate_check("bad stack_max 256", [](auto& l) { l.stack_max = 256; });
+        mutate_check("consistent but wrong row size", [](auto& l) {
+            l.cache_count=l.stack_max*32;
+            l.cache_cells=l.cache_count+8;
+            l.cache_stride=l.cache_cells+8;
+            l.selector_selected=l.selector_inline+l.selector_cap*32;
+            l.selector_valid=l.selector_selected+8;
+            l.selector_mode=l.selector_valid+8;
+            l.ammo_group_stride=l.selector_stride=l.selector_mode+16;
+        });
         mutate_check("bad cache_count indivisible", [](auto& l) { l.cache_count += 3; });
         mutate_check("bad cache_cells", [](auto& l) { l.cache_cells += 8; });
         mutate_check("bad cache_stride", [](auto& l) { l.cache_stride += 8; });
