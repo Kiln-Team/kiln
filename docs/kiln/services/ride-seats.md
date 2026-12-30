@@ -57,6 +57,17 @@ the game's water effects from the rider only: the creature splashes as before, a
 takes a player's game with Kiln 0.2.0-dev.33.31 and a server with it, which says who is seated; with an older one on either
 side the splashes stay. There is no call to turn splashes on or off for an entity.
 
+## Feet in a seat
+
+While a player rides, each screen lets the riding animation place the feet. Otherwise the game can move the hips
+down to reach a slope or a ledge below the seat. Aiming, holding a weapon and striking still use the same animations.
+Once the ride ends, the game places the feet on the ground again. A mod can use the same pose on foot.
+
+This uses the same seat message as the splash effect above. The server renews it every two seconds and sends the end
+of the ride. A screen that misses the end forgets the rider after five seconds. A client without the message, the
+animation stage or room for the switch in the player's animation inputs keeps the game's foot placement. The server
+and prediction keep their usual movement and collision checks.
+
 ## Blows
 
 A seated player counts as falling, and the game allows little in the air: one blow or skill with a blade, then none until they
