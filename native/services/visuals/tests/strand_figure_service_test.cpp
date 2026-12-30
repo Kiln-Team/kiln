@@ -45,6 +45,7 @@
 #include "services/kiln_bone_layer.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_character_editor.h"
+#include "preview_slots.h"
 #include "services/kiln_gate_functions.h"
 #include "services/kiln_hooks.h"
 #include "services/kiln_own_bones.h"
@@ -116,7 +117,7 @@ constexpr KilnOwner kOwner = 7, kModOwner = 50;
 constexpr uint32_t kAllViews = 0xffffffffu;
 constexpr uint32_t kHairSlot = 1, kEyebrowSlot = 2, kBeardSlot = 3;
 constexpr uintptr_t kGameCaller = 0x1500, kExternalCaller = 0x9000;
-constexpr uintptr_t kLocalRet = 0x1100, kBarberRet = 0x1200, kCreatorRet = 0x1300, kJournalRet = 0x1400;
+constexpr uintptr_t kLocalRet = 0x1100, kTintingRet = 0x1150, kBarberRet = 0x1200, kCreatorRet = 0x1300, kJournalRet = 0x1400;
 
 // Exact client 27410447 layout offsets.
 constexpr uint32_t kOffRenderer = 0xa0;
@@ -603,6 +604,7 @@ void setup_core() {
     g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
     g_editor_state.slot = 0;
     g_editor.header = {sizeof g_editor, KILN_CHARACTER_EDITOR_VERSION};
+    g_editor.get_slots = &preview_slots::get;
     g_editor.state = [](KilnCharEditorState* out) -> KilnResult {
         *out = g_editor_state;
         return KILN_OK;
@@ -838,6 +840,7 @@ void setup_core() {
     g_api.symbol = [](KilnStr name, uintptr_t* out) -> KilnResult {
         const std::string n = sv(name);
         if (n == "preview/LocalAppearancePrefixRet") return *out = kLocalRet, KILN_OK;
+        if (n == "ui/TintingAppearancePrefixRet") return *out = kTintingRet, KILN_OK;
         if (n == "ui/BarberAppearancePrefixRet") return *out = kBarberRet, KILN_OK;
         if (n == "ui/CharSelAppearancePrefixRet") return *out = kCreatorRet, KILN_OK;
         if (n == "ownpose/Create") return *out = reinterpret_cast<uintptr_t>(&game_pose_create), KILN_OK;
@@ -1232,7 +1235,7 @@ int main(int argc, char** argv) {
         const auto* rest = g_scene1.lookup(g_scene1.find_inst_with_model(src_bytes));
         CHECK(rest && rest->pose() == pv.base_pose && rest->views() == kAllViews);
         CHECK(!g_scene1.find_inst_with_model(comp_bytes));
-        CHECK(kpl::preview_drop(figure.scene, loads));
+        CHECK(kpl::preview_drop(figure.preview, figure.scene, loads));
         CHECK(g_models_mgr.total_refs() == 0);
         kpp::parts_unload();
         ksf::figure_unload();
@@ -1419,6 +1422,40 @@ int main(int argc, char** argv) {
     CHECK(g_scene1.poses.release_with_links == 0 && g_models_mgr.total_refs() == 0);
     CHECK(g_func_subs.empty() && g_tap_subs.empty());
     CHECK(g_own_api->set_sets(kModOwner, &bf, 1, sizeof bf) == KILN_OK);
+    // 8b. Item tinting (mode == NONE, kTintingRet), main-menu Selection slots (mode == NONE, kCreatorRet), and local
+    //     Ui.CreateCharacterPreview (kLocalRet + kExternalCaller) all receive strand-solved companions; unmarked
+    //     Ui.CreateEntityPreview (kExternalCaller prefix + kExternalCaller update) keeps rest model!
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_NONE;
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
+    pv.produce_prefix(kTintingRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    pv.produce_prefix(kCreatorRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    const int rel_before_sel_switch = g_scene1.poses.releases;
+    pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.poses.releases > rel_before_sel_switch);
+    pv.run_update(t += dt, dt);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    // Local Ui.CreateCharacterPreview (Own mark + external caller) gets companions; unmarked external stays on rest.
+    pv.produce_prefix(kLocalRet, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt, kExternalCaller);
+    pv.run_update(t += dt, dt, kExternalCaller);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) != 0);
+    pv.produce_prefix(kExternalCaller, 0, src_bytes, 5, 0.0f, 0);
+    pv.run_update(t += dt, dt, kExternalCaller);
+    CHECK(g_scene1.find_inst_with_model(comp_bytes) == 0);
+    pv.produce_prefix(kLocalRet, 0, src_bytes, 5, 0.0f, 0, /*valid=*/false);
+    pv.run_update(0, 0, kExternalCaller);
+    CHECK(g_scene1.live_inst_count() == 0 && g_models_mgr.total_refs() == 0);
+    g_editor_state.mode = KILN_CHAR_EDITOR_MODE_CREATOR;
+
+    // Destroy the scene only after the live preview cases. A lost store deliberately leaves its old
+    // instances untouched, so a lookup in that scene would also find a previous subject's companion.
     // Losing the pose store between BEFORE and AFTER must never look like a missing graph
     // on the old scene. Only the still-live model manager can be called.
     pv.produce_prefix(kCreatorRet, 1, src_bytes, 5, 0.0f, 0);

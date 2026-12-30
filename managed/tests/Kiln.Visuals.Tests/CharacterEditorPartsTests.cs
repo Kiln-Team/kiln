@@ -88,8 +88,10 @@ public sealed class CharacterEditorPartsTests : IDisposable
     {
         Assert.Equal(184, sizeof(VisualsNative.TablePlaced));
         Assert.Equal(192, (int)Marshal.OffsetOf<CharacterEditorPartsNative.Table>(nameof(CharacterEditorPartsNative.Table.Figure)));
-        Assert.Equal(200, sizeof(CharacterEditorPartsNative.Table));
+        Assert.Equal(200, (int)Marshal.OffsetOf<CharacterEditorPartsNative.Table>(nameof(CharacterEditorPartsNative.Table.SelectionFigure)));
+        Assert.Equal(208, sizeof(CharacterEditorPartsNative.Table));
         Assert.Equal(40, sizeof(CharacterEditorPartsNative.Figure));
+        Assert.Equal(56, sizeof(CharacterEditorPartsNative.SelectionFigure));
         Assert.Equal(8, sizeof(CharacterEditorPartsNative.Part));
     }
 
@@ -474,5 +476,19 @@ public sealed class CharacterEditorPartsTests : IDisposable
         Assert.False(CharacterEditor.PreviewPartsAvailable);
         Assert.Empty(_host.PreviewParts);
         Assert.Equal(new LookItemRef(Head), Assert.Single(Now.Parts).Value);
+    }
+
+    [Fact]
+    public void Color_only_body_override_arms_Own_on_item_tinting()
+    {
+        var entry = new VisualsNative.OverrideEntry
+        {
+            Slot = (uint)VisualSlot.Skin,
+            Mode = VisualsNative.ModeKeep,
+            Flags = VisualsNative.FlagColors,
+        };
+        CharacterEditorParts.Overrides([entry]);
+        Frame(HudScreen.ItemTinting);
+        Assert.Equal(_host.LocalPlayer, Assert.Single(_host.PreviewParts).Own);
     }
 }

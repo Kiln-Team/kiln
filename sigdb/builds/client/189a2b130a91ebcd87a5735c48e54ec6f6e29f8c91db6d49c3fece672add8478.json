@@ -2313,6 +2313,7 @@
     "ui/SystemMenuColumnOpened": "0xcef1d1",
     "ui/SystemMenuEntry": "0xccd5e0",
     "ui/SystemMenuSettings": "0xcef4a8",
+    "ui/TintingAppearancePrefixRet": "0xc199ba",
     "ui/TooltipColorRecipe": "0xc1d89b",
     "ui/TooltipDescRecipe": "0xc1dc57",
     "ui/UiApp": "0x287c4d8",
@@ -5275,6 +5276,7 @@
     "ui/scroll.layout_tail": "0x468",
     "ui/selection_preview.records": "0x2c",
     "ui/selection_preview.slot": "0x18",
+    "ui/selection_previews.save_system": "0x140",
     "ui/slot.appearanceEnd": "0x94",
     "ui/slot.hoverCandidate": "0x10",
     "ui/slot.resultBytes": "0x20",
@@ -6229,7 +6231,8 @@
       "symbols": {
         "@preview/Update.figure_graph": "static",
         "@preview/Update.figure_submit": "static",
-        "preview/LocalAppearancePrefixRet": "static"
+        "preview/LocalAppearancePrefixRet": "static",
+        "ui/TintingAppearancePrefixRet": "static"
       },
       "constants": {
         "preview/figure.graph": "static",
@@ -6863,6 +6866,7 @@
       "symbols": {
         "@save/BeginNewCharacter.resolve": "static",
         "@save/CharacterRecord.fields": "static",
+        "@ui/CharSelPreviews.save_system": "static",
         "@ui/CharSelPreviews.slot": "static",
         "@ui/CommitSelections.preset": "static",
         "@ui/CustomizationOptionGrid.clock": "static",
@@ -6922,7 +6926,8 @@
         "ui/customization_page.tab_stride": "static",
         "ui/customization_page.time": "static",
         "ui/selection_preview.records": "static",
-        "ui/selection_preview.slot": "static"
+        "ui/selection_preview.slot": "static",
+        "ui/selection_previews.save_system": "static"
       },
       "features": {
         "ui.character_editor.controller": "static",

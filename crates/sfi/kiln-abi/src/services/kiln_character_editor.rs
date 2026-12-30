@@ -39,6 +39,7 @@ pub const KILN_CHAR_EDITOR_MAX_MOD_TABS: u32 = 6;
 pub const KILN_CHAR_EDITOR_MAX_ORDERS: u32 = 256;
 pub const KILN_CHAR_EDITOR_MAX_ORDER_ENTRIES: u32 = 266;
 pub const KILN_CHAR_EDITOR_MAX_REGISTERED_TABS: u32 = 256;
+pub const KILN_CHAR_EDITOR_MAX_SLOTS: u32 = 32;
 pub const KILN_CHAR_EDITOR_MODE_BARBER: i32 = 1;
 pub const KILN_CHAR_EDITOR_MODE_CREATOR: i32 = 2;
 pub const KILN_CHAR_EDITOR_MODE_NONE: i32 = 0;
@@ -253,6 +254,18 @@ pub struct KilnCharEditorPresetTile {
 
 #[repr(C)]
 #[derive(Clone, Copy)]
+pub struct KilnCharEditorSlot {
+    pub size: u32,
+    pub slot: u16,
+    pub state: u8,
+    pub has_guid: u8,
+    pub character_guid: [u8; 16],
+    pub setup: [u8; 44],
+    pub display_id: u32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
 pub struct KilnCharacterEditorApi {
     pub header: KilnServiceHeader,
     pub status: Option<unsafe extern "C" fn(*mut KilnCharEditorStatus) -> KilnResult>,
@@ -274,4 +287,5 @@ pub struct KilnCharacterEditorApi {
     pub set_tab_order: Option<unsafe extern "C" fn(KilnOwner, *const KilnCharEditorTabOrder) -> KilnResult>,
     pub remove_tab_order: Option<unsafe extern "C" fn(KilnOwner, u64) -> KilnResult>,
     pub get_tab_order: Option<unsafe extern "C" fn(u32, *mut KilnCharEditorTabOrderEntry, u32, *mut u32) -> KilnResult>,
+    pub get_slots: Option<unsafe extern "C" fn(*mut u64, *mut u16, *mut KilnCharEditorSlot, u32, *mut u32) -> KilnResult>,
 }

@@ -75,7 +75,7 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         public Vector3 LocalScale;
     }
 
-    /// <summary>KilnBoneLayerApi v1 (72 B; <see cref="OldBytes"/> before 1.0's silhouette and the preview).</summary>
+    /// <summary>KilnBoneLayerApi v1 (80 B; <see cref="OldBytes"/> before preview, <see cref="PreviewBytes"/> before preview_slot).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct Table
     {
@@ -88,9 +88,11 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
         public delegate* unmanaged[Cdecl]<void*, int> Status;
         public void* Silhouette;  // 1.0's row: empty here
         public delegate* unmanaged[Cdecl]<ulong, float, SizeRow*, uint, uint, int> Preview;
+        public delegate* unmanaged[Cdecl]<ulong, uint, float, SizeRow*, uint, uint, int> PreviewSlot;
     }
 
     internal const uint OldBytes = 56;
+    internal const uint PreviewBytes = 72;
 
     private static readonly PlayerBonesNative Instance = new(null);
     private readonly Table* _given;  // tests give their own
@@ -221,14 +223,26 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
     /// size (1 and none: the game's body). False: this Kiln or this game build doesn't draw it.</summary>
     internal static bool ShowInPreview(float height, IReadOnlyList<BoneSizeRow> rows) => Instance.Preview(height, rows);
 
+    /// <summary>Per-slot shape for a main-menu character-selection slot (1 and empty: clear that slot).</summary>
+    internal static bool ShowInPreviewSlot(ushort saveSlot, float height, IReadOnlyList<BoneSizeRow> rows) =>
+        Instance.PreviewSlot(saveSlot, height, rows);
+
+    /// <summary>Clears all main-menu character-selection slot shapes owned by Kiln.</summary>
+    internal static bool ClearPreviewSlots() => Instance.PreviewSlotClearAll();
+
     /// <summary>True when <see cref="ShowInPreview"/> is drawn here.</summary>
     internal static bool PreviewDrawn => Instance.PreviewTable != null &&
+        Capabilities.Get(CharacterEditor.PreviewShapeCapability).State == CapabilityState.Available;
+
+    /// <summary>True when per-slot main-menu character-selection shapes are drawn here.</summary>
+    internal static bool PreviewSlotDrawn => Instance.PreviewSlotTable != null &&
         Capabilities.Get(CharacterEditor.PreviewShapeCapability).State == CapabilityState.Available;
 
     /// <summary>Whether the bone layer's table is here, and whether it has the preview's shape.</summary>
     internal static (bool Here, bool Preview) Served => (Instance.T != null, Instance.PreviewTable != null);
 
-    private Table* PreviewTable => T is var t && t != null && t->Header.Size >= (uint)sizeof(Table) && t->Preview != null ? t : null;
+    private Table* PreviewTable => T is var t && t != null && t->Header.Size >= PreviewBytes && t->Preview != null ? t : null;
+    private Table* PreviewSlotTable => T is var t && t != null && t->Header.Size >= (uint)sizeof(Table) && t->PreviewSlot != null ? t : null;
 
     internal bool Preview(float height, IReadOnlyList<BoneSizeRow> rows)
     {
@@ -241,6 +255,22 @@ internal sealed unsafe class PlayerBonesNative : IBoneSink, IProportionSink
                 string.Join(", ", rows.Where(r => !Usable(r)).Take(8).Select(r => $"bone {r.Joint} ({r.Length} long, {r.Thickness} thick)")));
         fixed (SizeRow* p = native)
             return t->Preview(Owner, height > MaxFactor ? 1 : height, p, (uint)native.Length, (uint)sizeof(SizeRow)) == Ok;
+    }
+
+    internal bool PreviewSlot(ushort saveSlot, float height, IReadOnlyList<BoneSizeRow> rows)
+    {
+        var t = PreviewSlotTable;
+        if (t == null) return false;
+        var native = rows.Where(Usable).Select(r => new SizeRow { Joint = r.Joint, Length = r.Length, Thickness = r.Thickness }).ToArray();
+        fixed (SizeRow* p = native)
+            return t->PreviewSlot(Owner, saveSlot, height > MaxFactor ? 1 : height, p, (uint)native.Length, (uint)sizeof(SizeRow)) == Ok;
+    }
+
+    internal bool PreviewSlotClearAll()
+    {
+        var t = PreviewSlotTable;
+        if (t == null) return true;
+        return t->PreviewSlot(Owner, uint.MaxValue, 1f, null, 0, 0) == Ok;
     }
 
     private static bool Usable(BoneSizeRow r) => r.Joint is > 0 and < Joints && r.Length is > 0 and <= MaxFactor && r.Thickness is > 0 and <= MaxFactor;

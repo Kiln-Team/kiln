@@ -1089,7 +1089,7 @@ internal static class CharacterSync
 /// </remarks>
 internal static class CharacterSidecar
 {
-    internal sealed record Contents(long Revision, Dictionary<string, Dictionary<string, string>> Mods);
+    internal sealed record Contents(long Revision, Dictionary<string, Dictionary<string, string>> Mods, long UpdatedUnixMs = 0);
 
     /// <summary>What a file holds, or will hold once its queued write is done.</summary>
     private sealed class Latest
@@ -1110,7 +1110,7 @@ internal static class CharacterSidecar
     internal static string PathOf(Guid id) => Path.Combine(Dir, $"{id:N}.json");
 
     private static Contents Copy(Contents c) =>
-        new(c.Revision, c.Mods.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value, StringComparer.Ordinal), StringComparer.Ordinal));
+        new(c.Revision, c.Mods.ToDictionary(kv => kv.Key, kv => new Dictionary<string, string>(kv.Value, StringComparer.Ordinal), StringComparer.Ordinal), c.UpdatedUnixMs);
 
     /// <summary>The character's carried data: what Kiln last wrote or read of the file (no file read), else the file, else
     /// its <c>.prev</c>.</summary>
@@ -1192,7 +1192,7 @@ internal static class CharacterSidecar
                         foreach (var (k, v) in km)
                             if (v is not null) d[k] = v.ToJsonString();
                     }
-                return new Contents(doc["revision"]?.GetValue<long>() ?? 0, mods);
+                return new Contents(doc["revision"]?.GetValue<long>() ?? 0, mods, doc["updatedUnixMs"]?.GetValue<long>() ?? 0);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -1299,13 +1299,14 @@ internal static class CharacterSidecar
             }
             if (d.Count == 0) now.Mods.Remove(mod);
         }
-        now = now with { Revision = revision };
+        var updated = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        now = now with { Revision = revision, UpdatedUnixMs = updated };
         var doc = new JsonObject
         {
             ["format"] = 1,
             ["character"] = id.ToString(),
             ["revision"] = revision,
-            ["updatedUnixMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            ["updatedUnixMs"] = updated,
         };
         if (world is not null) doc["world"] = world;
         var mods = new JsonObject();

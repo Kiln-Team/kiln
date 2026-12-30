@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // gate: binder localUi (creator and barber lifecycle, native mod tabs and 3D draft preview on this client; schema/registry/localUi.json; nothing of it reaches another player)
-// gate: raw-function resolves non-function data and return-address anchors ui/UiApp, ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet via api->symbol; all game function hooks and calls use kiln::gate::functions
+// gate: raw-function resolves non-function data and return-address anchors ui/UiApp, ui/BarberAppearancePrefixRet, ui/CharSelAppearancePrefixRet via api->symbol, and hooks ui/CharacterSelectionPreviews via kiln.hooks raw_detour (no gameFunctions id) to read main-menu save slot GUIDs; all other game function hooks and calls use kiln::gate::functions
 // kiln.character_editor v1 (native/core/abi/services/kiln_character_editor.h, client only, 0.2.0-dev.33.18, KILNX037).
 #include <windows.h>
 
@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../owner_retire.h"
+#include "../visuals/preview_subject.h"
 #include "character_editor.h"
 #include "character_editor_core.h"
 #include "tile_picture.h"
@@ -29,6 +30,7 @@
 #include "game_functions/visuals.g.h"
 #include "services/kiln_caps.h"
 #include "services/kiln_content.h"
+#include "services/kiln_hooks.h"
 #include "services/kiln_native_image.h"
 #include "services/kiln_types.h"
 
@@ -152,7 +154,8 @@ struct Layout {
     // Preview
     uintptr_t barber_ap_ret = 0;
     uintptr_t charsel_ap_ret = 0;
-    int64_t sel_slot = 0, sel_records = 0;
+    int64_t sel_slot = 0, sel_records = 0, sel_save_system = 0;
+    int64_t save_records = 0, storage_stride = 0, record_size = 0, list_job = 0;
     int64_t update_gradients = 0;
     PreviewRecordLayout preview{};
 };
@@ -177,6 +180,7 @@ struct HookSubs {
     gf::Subscription cancel_char_after;
     gf::Subscription ap_before;
     gf::Subscription ap_after;
+    gf::Subscription preview_update_before;
     gf::Subscription preview_gradient_tap;
     // Taken with the first tile a mod asks for, or the first draft with more than the game's fields.
     gf::Subscription tile_picture_tap, tile_end_tap, barber_changed_tap;
@@ -185,9 +189,12 @@ struct HookSubs {
 const KilnApi* g_api = nullptr;
 KilnOwner g_owner = 0;
 const KilnCapsApi* g_caps = nullptr;
+const KilnHooksApi* g_hooks = nullptr;
 Layout g_l;
 Core& g_core = *new Core();
 HookSubs& g_subs = *new HookSubs();
+KilnHandle g_sel_previews_hook = 0;
+void* g_sel_previews_orig = nullptr;
 
 std::atomic<uint32_t> g_avail{0};
 std::atomic<uint64_t> g_ui_frame{0};
@@ -272,12 +279,13 @@ thread_local SaveOpTls t_finish;
 thread_local SaveOpTls t_cancel;
 
 struct ApTls {
-    bool active = false;
+    kpw::Subject subject{};
     void* records_out = nullptr;
     alignas(16) uint8_t synth_setup[KILN_CHAR_EDITOR_SETUP_BYTES]{};
     alignas(16) uint8_t synth_selections[kMaxSelectionSlots * kSelectionRecordBytes]{};
 };
 thread_local ApTls t_ap;
+thread_local bool t_editor_gradient = false;
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -1739,26 +1747,20 @@ void hk_cancel_char_after(gf::save::cancelNewCharacter::AfterEvent& ev) {
 
 // ---- 3D draft preview hooks (AppearancePrefix + PreviewUpdate hair/beard gradient) ----
 
-bool is_editor_preview_caller(uintptr_t caller, void* out_records) {
-    if (caller == g_l.barber_ap_ret) return g_core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER;
-    if (caller == g_l.charsel_ap_ret) {
-        const uint16_t creating_slot = g_core.active_creator_slot();
-        if (creating_slot == 0xffffu || !out_records) return false;
-        const uintptr_t entry = reinterpret_cast<uintptr_t>(out_records) - static_cast<uintptr_t>(g_l.sel_records);
-        uint16_t entry_slot = 0xffffu;
-        return rd(entry + static_cast<uintptr_t>(g_l.sel_slot), entry_slot) && entry_slot == creating_slot;
-    }
-    return false;
-}
-
 void hk_ap_before(gf::preview::appearancePrefix::BeforeEvent& ev) {
-    t_ap.active = false;
     t_ap.records_out = nullptr;
-    if (g_preview_faulted.load(std::memory_order_relaxed) || !g_core.has_active_preview()) return;
-    if (!is_editor_preview_caller(ev.caller(), ev.out)) return;
-
-    t_ap.active = true;
+    if (!ev.out || g_preview_faulted.load(std::memory_order_relaxed) || !g_core.has_active_preview()) return;
     t_ap.records_out = ev.out;
+    t_ap.subject = {};
+    if (ev.caller() == g_l.barber_ap_ret && g_core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER) {
+        t_ap.subject = {kpw::Kind::Barber};
+    } else if (ev.caller() == g_l.charsel_ap_ret) {
+        const uint16_t creating = g_core.active_creator_slot();
+        const uintptr_t entry = reinterpret_cast<uintptr_t>(ev.out) - static_cast<uintptr_t>(g_l.sel_records);
+        uint16_t slot = UINT16_MAX;
+        if (creating == UINT16_MAX || !rd(entry + static_cast<uintptr_t>(g_l.sel_slot), slot) || slot != creating) return;
+        t_ap.subject = {kpw::Kind::Creator, slot};
+    } else return;
 
     if (!ev.characterSetup) return;
     uint8_t setup_in[KILN_CHAR_EDITOR_SETUP_BYTES]{};
@@ -1798,23 +1800,42 @@ void hk_ap_before(gf::preview::appearancePrefix::BeforeEvent& ev) {
 }
 
 void hk_ap_after(gf::preview::appearancePrefix::AfterEvent& ev) {
-    const bool active = t_ap.active;
-    void* out = t_ap.records_out;
-    t_ap.active = false;
+    auto* out = static_cast<uint8_t*>(t_ap.records_out);
     t_ap.records_out = nullptr;
-    if (!active || ev.unwinding() || !out || g_preview_faulted.load(std::memory_order_relaxed)) return;
-
+    if (ev.cancelled() || ev.unwinding() || !out || g_preview_faulted.load(std::memory_order_relaxed)) return;
     __try {
-        g_core.apply_preview_after(static_cast<uint8_t*>(out), g_l.preview);
+        const auto stride = g_l.preview.stride;
+        if (t_ap.subject.kind == kpw::Kind::None) {
+            // Other producers can reuse the padding. Leave any current selection or local mark intact.
+            if (kpw::marked(out, stride)) {
+                const auto kind = static_cast<kpw::Kind>((kpw::marker(out, stride) >> 16) & 0xffu);
+                if (kind == kpw::Kind::Creator || kind == kpw::Kind::Barber) kpw::mark(out, stride, {}, 0);
+            }
+            return;
+        }
+        g_core.apply_preview_after(out, g_l.preview);
+        // Keep the visuals link's round when it has already marked this draft.
+        const auto mode = t_ap.subject.kind == kpw::Kind::Creator ? KILN_CHAR_EDITOR_MODE_CREATOR : KILN_CHAR_EDITOR_MODE_BARBER;
+        if (!kpw::editor_mark(out, stride, mode, t_ap.subject.slot)) kpw::mark(out, stride, t_ap.subject, UINT32_MAX);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         disable_preview("faulted applying body colour overrides to preview records");
     }
 }
 
-void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
-    if (g_preview_faulted.load(std::memory_order_relaxed) || !ev.context) return;
-    if (g_core.current_mode() == KILN_CHAR_EDITOR_MODE_NONE || !g_core.has_active_preview()) return;
+void hk_preview_update_before(gf::preview::update::BeforeEvent& ev) {
+    t_editor_gradient = false;
+    if (g_preview_faulted.load(std::memory_order_relaxed) || !ev.options || !g_core.has_active_preview()) return;
+    const auto mode = g_core.current_mode();
+    const auto slot = g_core.active_creator_slot();
+    __try {
+        t_editor_gradient = kpw::editor_mark(static_cast<const uint8_t*>(ev.options), g_l.preview.stride, mode, slot);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        disable_preview("faulted reading the draft preview mark");
+    }
+}
 
+void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
+    if (!t_editor_gradient || g_preview_faulted.load(std::memory_order_relaxed) || !ev.context) return;
     const uint32_t color_id = g_core.resolve_preview_gradient_color(
         ev.slot, static_cast<uint8_t>(g_l.preview.hair_slot), static_cast<uint8_t>(g_l.preview.beard_slot));
     if (color_id == 0) return;
@@ -1823,6 +1844,46 @@ void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent&
     if (!rd(reinterpret_cast<uintptr_t>(ev.context) + static_cast<uintptr_t>(g_l.update_gradients), reg) || !reg) return;
     const auto r = gf::visuals::gradientLookup::call(gf_api(), g_owner, reinterpret_cast<const void*>(reg), color_id);
     if (r.ok() && r.value != 0) ev.texture = r.value;
+}
+
+// ---- Main-menu save slot snapshot hook (ui/CharacterSelectionPreviews) ----
+// As in menu_start.cpp, walk the two fixed arrays at their measured strides. No per-slot calls into the game.
+bool capture_slots(void* pregame, KilnCharEditorSlot* slots, uint32_t& count, uint16_t& selected) {
+    uintptr_t save = 0;
+    if (!pregame || !rd(reinterpret_cast<uintptr_t>(pregame) + g_l.sel_save_system, save) || !save) return false;
+    uint8_t busy = 0, valid = 0;
+    if (!rd(save + g_l.list_job, busy) || busy == 1) return false;
+    if (rd(save + g_l.sys_fallback_flag, valid) && valid && !rd(save + g_l.sys_fallback_slot, selected))
+        selected = UINT16_MAX;
+    constexpr uint32_t per_tab = KILN_CHAR_EDITOR_MAX_SLOTS / 2;
+    for (uint32_t i = 0; i < KILN_CHAR_EDITOR_MAX_SLOTS; ++i) {
+        const auto storage = i / per_tab, index = i % per_tab;
+        const uintptr_t rec = save + g_l.save_records + storage * g_l.storage_stride + index * g_l.record_size;
+        uint8_t state = 0;
+        if (!rd(rec, state) || state < 2u || state > 4u) continue;
+        KilnCharEditorSlot entry{};
+        entry.size = sizeof(entry);
+        entry.slot = static_cast<uint16_t>((storage << 8) | (index + 1));
+        entry.state = state;
+        if (!seh_read(entry.character_guid, rec + g_l.rec_guid, sizeof entry.character_guid) ||
+            !seh_read(entry.setup, rec + g_l.rec_setup, sizeof entry.setup)) continue;
+        for (const auto b : entry.character_guid)
+            if (b) entry.has_guid = 1;
+        if (entry.has_guid) slots[count++] = entry;
+    }
+    return true;
+}
+
+void* hk_char_sel_previews(void* pregame, void* result, void* out_list, void* item_reg, void* preset_reg, uint8_t tab_flag) {
+    using Fn = void* (*)(void*, void*, void*, void*, void*, uint8_t);
+    Fn orig = nullptr;
+    std::memcpy(&orig, &g_sel_previews_orig, sizeof orig);
+    KilnCharEditorSlot slots[KILN_CHAR_EDITOR_MAX_SLOTS]{};
+    uint32_t count = 0;
+    uint16_t selected = UINT16_MAX;
+    if (capture_slots(pregame, slots, count, selected)) g_core.update_selection_slots(slots, count, selected);
+    else g_core.update_selection_slots(nullptr, 0, UINT16_MAX);
+    return orig(pregame, result, out_list, item_reg, preset_reg, tab_flag);
 }
 
 // ---- Owner retirement ----
@@ -1923,6 +1984,10 @@ KilnResult KILN_CALL api_get_tab_order(uint32_t mode, KilnCharEditorTabOrderEntr
     if (!(g_avail.load(std::memory_order_relaxed) & KILN_CHAR_EDITOR_AVAIL_NATIVE_TABS)) return KILN_ERR_UNAVAILABLE;
     return g_core.get_tab_order(mode, out, cap, out_count);
 }
+KilnResult KILN_CALL api_get_slots(uint64_t* out_generation, uint16_t* out_selected_slot,
+                                   KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count) {
+    return g_core.get_slots(out_generation, out_selected_slot, out, cap, out_count);
+}
 
 const KilnCharacterEditorApi kTable = {
     {sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION},
@@ -1945,6 +2010,7 @@ const KilnCharacterEditorApi kTable = {
     &api_set_tab_order,
     &api_remove_tab_order,
     &api_get_tab_order,
+    &api_get_slots,
 };
 
 // ---- Sigdb resolution & hook installation ----
@@ -2105,7 +2171,8 @@ bool load_preview_layout(std::string* why) {
         *why = "required preview sigdb constants did not resolve on this client build";
         return false;
     }
-    if (sel_stride != static_cast<int64_t>(kSelectionRecordBytes) || count <= 0 || count > static_cast<int64_t>(kMaxSelectionSlots)) {
+    if (sel_stride != static_cast<int64_t>(kSelectionRecordBytes) || count < 6 || count > static_cast<int64_t>(kMaxSelectionSlots) ||
+        stride <= 0 || base + static_cast<int8_t>(flag) + 4 != stride) {
         *why = "preview selection array geometry does not match Kiln's expected record size";
         return false;
     }
@@ -2127,6 +2194,8 @@ bool load_preview_layout(std::string* why) {
 void shutdown() {
     g_avail.fetch_and(~KILN_CHAR_EDITOR_AVAIL_PRESETS, std::memory_order_relaxed);
     g_presets_ready.store(false, std::memory_order_relaxed);
+    if (g_sel_previews_hook && g_hooks && g_hooks->revoke) (void)g_hooks->revoke(g_sel_previews_hook);
+    g_sel_previews_hook = 0;
     g_core.presets().clear();
 }
 
@@ -2312,15 +2381,17 @@ void initialize(const KilnApi* api, KilnOwner owner) {
     } else if (load_preview_layout(&preview_why)) {
         g_subs.ap_before = gf::preview::appearancePrefix::before(gf, owner, &hk_ap_before, 50, 0, "chareditor.preview.before");
         g_subs.ap_after = gf::preview::appearancePrefix::after(gf, owner, &hk_ap_after, -50, 0, "chareditor.preview.after");
+        g_subs.preview_update_before = gf::preview::update::before(gf, owner, &hk_preview_update_before, 0, 0, "chareditor.preview.update");
         g_subs.preview_gradient_tap =
             gf::preview::update::tap_hairGradient::modify(gf, owner, &hk_preview_gradient_tap, 0, 0, "chareditor.preview.grad");
-        if (g_subs.ap_before.ok() && g_subs.ap_after.ok() && g_subs.preview_gradient_tap.ok()) {
+        if (g_subs.ap_before.ok() && g_subs.ap_after.ok() && g_subs.preview_update_before.ok() && g_subs.preview_gradient_tap.ok()) {
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PREVIEW, std::memory_order_relaxed);
             report_cap(kCapPreview, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
             logf(KILN_LOG_INFO, "character_editor: creator/barber 3D draft preview ready");
         } else {
             g_subs.ap_before.reset();
             g_subs.ap_after.reset();
+            g_subs.preview_update_before.reset();
             g_subs.preview_gradient_tap.reset();
             preview_why = "kiln.gate.functions refused one or more preview hooks";
             report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, preview_why.c_str());
@@ -2330,6 +2401,38 @@ void initialize(const KilnApi* api, KilnOwner owner) {
         report_cap(kCapPreview, KILN_CAP_UNAVAILABLE,
                    preview_held ? KILN_CAP_REASON_POLICY : KILN_CAP_REASON_SYMBOL_MISSING, preview_why.c_str());
         logf(KILN_LOG_INFO, "character_editor: draft preview unavailable (%s)", preview_why.c_str());
+    }
+
+    // ---- 3. Optional main-menu character-selection slot observer (ui/CharacterSelectionPreviews) ----
+    // Independent of creator/barber tabs: if missing on an older build, main menu keeps the game's figure.
+    g_hooks = static_cast<const KilnHooksApi*>(
+        api->service(KilnStr{KILN_HOOKS_SERVICE, sizeof(KILN_HOOKS_SERVICE) - 1}, KILN_HOOKS_VERSION));
+    uintptr_t sel_previews_fn = 0;
+    int64_t sel_save_sys = 0, rec_guid = 0, rec_setup = 0, fb_flag = 0, fb_slot = 0;
+    if (!preview_held && g_hooks &&
+        g_hooks->header.size >= offsetof(KilnHooksApi, raw_detour) + sizeof(g_hooks->raw_detour) && g_hooks->raw_detour &&
+        sym("ui/CharacterSelectionPreviews", &sel_previews_fn) && cst("ui/selection_previews.save_system", &sel_save_sys) &&
+        sel_save_sys > 0 && cst("save/char_record.guid", &rec_guid) && cst("save/char_record.setup", &rec_setup) &&
+        cst("save/system.fallback_flag", &fb_flag) && cst("save/system.fallback_slot", &fb_slot) &&
+        cst("menu/character.list_job", &g_l.list_job) && cst("menu/character.records", &g_l.save_records) &&
+        cst("menu/character.storage_stride", &g_l.storage_stride) && cst("menu/character.record_size", &g_l.record_size) &&
+        g_l.list_job > 0 && g_l.save_records > g_l.list_job && fb_flag > 0 && fb_slot > 0 &&
+        rec_guid > 0 && rec_setup >= rec_guid + static_cast<int64_t>(sizeof(KilnCharEditorSlot::character_guid)) && rec_setup + KILN_CHAR_EDITOR_SETUP_BYTES <= g_l.record_size &&
+        g_l.record_size * (KILN_CHAR_EDITOR_MAX_SLOTS / 2) == g_l.storage_stride) {
+        g_l.sel_save_system = sel_save_sys;
+        g_l.rec_guid = rec_guid;
+        g_l.rec_setup = rec_setup;
+        g_l.sys_fallback_flag = fb_flag;
+        g_l.sys_fallback_slot = fb_slot;
+        KilnHookOrder order{};
+        order.size = sizeof(order);
+        order.label = ks("chareditor.sel_slots");
+        if (g_hooks->raw_detour(owner, sel_previews_fn, &order, reinterpret_cast<void*>(&hk_char_sel_previews),
+                                &g_sel_previews_orig, &g_sel_previews_hook) == KILN_OK) {
+            logf(KILN_LOG_INFO, "character_editor: main-menu character-slot observer ready");
+        } else {
+            g_sel_previews_hook = 0;
+        }
     }
 }
 

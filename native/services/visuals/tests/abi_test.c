@@ -103,6 +103,12 @@ _Static_assert(offsetof(KilnVisualsApi, status) == 56, "status slot");
 _Static_assert(offsetof(KilnVisualsApi, set_ex) == 64, "set_ex slot (v2 tail)");
 _Static_assert(offsetof(KilnVisualsApi, set_batch_ex) == 72, "set_batch_ex slot (v2 tail)");
 _Static_assert(offsetof(KilnVisualsApi, get_effective_ex) == 80, "get_effective_ex slot (v2 tail)");
+_Static_assert(sizeof(KilnVisualsSelectionFigure) == 56 && offsetof(KilnVisualsSelectionFigure, parts) == 48,
+               "KilnVisualsSelectionFigure layout");
+_Static_assert(offsetof(KilnVisualsFigureApi, figure) == 192 &&
+               offsetof(KilnVisualsFigureApi, selection_figure) == 200 &&
+               sizeof(KilnVisualsFigureApi) == 208,
+               "KilnVisualsFigureApi append-only tail");
 
 int main(void) {
     if (strcmp(KILN_VISUALS_SERVICE, "kiln.visuals") != 0) return 1;

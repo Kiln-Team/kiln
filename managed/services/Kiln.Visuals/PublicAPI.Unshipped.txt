@@ -1,1 +1,9 @@
 #nullable enable
+[KILNX037]Kiln.CharacterDisplayPlace
+[KILNX037]Kiln.CharacterDisplayPlace.CharacterList = 0 -> Kiln.CharacterDisplayPlace
+[KILNX037]Kiln.CharacterLookDisplayingEvent
+[KILNX037]Kiln.CharacterLookDisplayingEvent.CharacterId.get -> System.Guid
+[KILNX037]Kiln.CharacterLookDisplayingEvent.DisplayName.get -> string!
+[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.get -> Kiln.CharacterLook!
+[KILNX037]Kiln.CharacterLookDisplayingEvent.Look.set -> void
+[KILNX037]Kiln.CharacterLookDisplayingEvent.Place.get -> Kiln.CharacterDisplayPlace

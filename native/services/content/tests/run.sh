@@ -164,6 +164,7 @@ bash "$here/fog_render_test.sh"  # live fog: the render adapter over a simulated
 bash "$here/fog_live_wiring_test.sh"  # live fog: the live back-end's hand-over to the render route (a fake route)
 echo "== pre-parts-test (host)"
 bash "$here/pre_parts_test.sh"  # kiln.content's Pre timed part by part (dev.32.25)
+bash "$here/pregame_registry_test.sh"  # PreGame standalone ItemRegistry sync gate (dev.33.45)
 echo "== recipe-water-test (host)"
 bash "$here/recipe_water_test.sh"
 bash "$here/recipe_list_test.sh"  # a workshop's recipe list as the running code has it (../../recipe_list.h)

@@ -764,12 +764,28 @@ the sites below are 27234833's, the instructions and displacements are byte-iden
    become shader parameters 0, 1 and 2 of the slot's model instance and of its second instance. Nothing in `Update`
    looks an item or a dye up: **what the record holds is drawn**, every call.
 
-The other four `AppearancePrefix` callers (`0x463860`, `0x84ef05`, `0xbfbf8f`, `0xc198e5`) fill their own buffers for
-other previews (their destination is not `G38UiPlayData`). None of them calls `ResolveEquipmentVisuals` first: each
-zeroes its own 24-entry array on its stack and fills it from item ids, so no array of theirs can hold a Kiln dye copy and
-the AFTER's pointer test (below) leaves them alone. `ResolveEquipmentVisuals` has three callers (`0x38d383`, `0x38db99`
-= the producer above, `0x38e619`), all with the array on their own stack; only the producer passes it to
-`AppearancePrefix`, with no call in between.
+The other four `AppearancePrefix` callers (RVAs on client `27410447`; `27234833` in parentheses) fill their own buffers
+for other previews (their destination is not `G38UiPlayData`). None calls `ResolveEquipmentVisuals` first: each zeroes
+its own 24-entry array on its stack and fills it from item ids, so no array of theirs holds a Kiln dye copy and the
+`visuals.colors_preview` AFTER's pointer test leaves them alone:
+- `0x463860` (`0x463860`): `fill_ui_npc_directory` — builds NPC/survivor/creature entries in `G38UiPlayData + 0x467460`,
+  submitted by the Journal's NPC Directory (`0xc54070` → `0xc555f5`) and Document Browser / Questlog (`0xc82350` →
+  `0xc830f0`). Never draws a player character.
+- `0x84ef75` (`0x84ef05`): `ui/CharacterSelectionPreviews` (`0x84e6e0`, called twice per PreGame frame at `0x858a75` for
+  local and cloud/storage tabs) — builds one `0x8c0`-byte entry per save slot (`slot` u16 = `(tab << 8) | (index + 1)` at
+  `+0x18`, records at `+0x2c`, `SaveSystem*` at `[pregame + 0x140]`), submitted by `0xc7e990` → `0xc7ef54` for main menu
+  character selection, management, landing (`HiddenCharacterViewWindow`), and character creation.
+- `0xbfc05f` (`0xbfbf8f`): `ui/BarberPage` — live barber draft preview, submitted at `0xbfc599`.
+- `0xc199b5` (`0xc198e5`): Item Tinting (dye station) preview producer (`0xc192b0`, `ui/TintingAppearancePrefixRet` at
+  `0xc199ba` on `27410447`, `0xc198ea` on `27234833`, `0xc0db8a` on `26430625`) — draws the local player with equipped/vanity
+  gear and the dye being tested, submitted at `0xc19eec`.
+
+Every 3D UI preview submits its `0x8d0`-byte description through one helper (`0xd18870` on `27410447`, `memcpy` `0x8d0` B),
+which has exactly six callers (Inventory `0xbb93e3`, Barber `0xbfc599`, Item Tinting `0xc19eec`, PreGame `0xc7ef54`,
+Journal NPC Directory `0xc555f5`, Journal Questlog `0xc830f0`). `preview/Render` (`0x2456d0`) calls `SceneRender`
+(`0xf7df0` on `27410447`), the same deferred lighting path as the world, so `vfx.subsurface` runs in previews too.
+`ResolveEquipmentVisuals` has three callers (`0x38d383`, `0x38db99` = `LocalProducer`, `0x38e619`), all with the array on
+their own stack; only `LocalProducer` passes it to `AppearancePrefix`, with no call in between.
 
 Two more facts the AFTER relies on (27234833 sites):
 - `AppearancePrefix` first resets all 24 records to one empty record (its call at +0x7c copies a stack template with a
@@ -871,7 +887,7 @@ Both world rendering (`body/EquipmentWorker`) and the in-game character preview 
 ### 3.2.5 The body of the game's own character preview (since 0.2.0-dev.33.42, `visuals.preview_parts`) **[dis]**
 
 Client 27410447; offsets are captured in `sigdb/symbols/client.d/preview-parts.json` and checked on every measured client by
-`preview_parts_sigdb_test.py` (off on 26430625, whose creator and barber are others).
+`preview_parts_sigdb_test.py` (26430625 lacks the creator and barber anchors, so those two screens keep the game's figure).
 
 - `preview/AppearancePrefix` (`0x1250770`) takes the 15 body slots from the character's preset record, not from what the
   world resolved: `PresetFind` (`0xeaf3c0`) looks the setup's preset id (setup + 8) up in the registry's list (+ 0x20; records
@@ -882,14 +898,25 @@ Client 27410447; offsets are captured in `sigdb/symbols/client.d/preview-parts.j
   a model handle and a model GUID per slot, 0x28 bytes apart, its pose at + 0xf8 and its scene at + 0x20.
 - The figure stands in the middle of its scene and is turned about its own axis by minus that angle.
 
-**What kiln.visuals does** (`native/services/visuals/preview_parts.cpp`): the call that fills the figure's records gets a
-registry with a copy of the preset record in it, the mod's items in place of the game's, and a copy of the setup. The game's
-own objects are never written. The game picks models, fits and hidden slots as it always does. Where a model isn't loaded
-the call is made again without that item, and the model is asked for in the preview's update. The eyebrows' record, which
-the game leaves empty, is written after the call. Parts in mods' places and hidden regions are drawn after the update by the
-code of the world (`body_places.cpp`, `preview_step`) on the preview's scene and pose. Whose figure it is, is told by the mark in
-the records ([bone-layer.md](bone-layer.md#the-character-preview); `preview_subject.cpp`, shared with the body shape). The
-links are in only while the figure wears something of a mod's, and until it is off again.
+- In the main menu, PreGame owns a standalone `ItemRegistry` at `[pregame+0x238]` (created on PreGame init at `0x85ce07`,
+  destroyed on world entry at `0x85f09d`, updated every PreGame frame via `content/ItemRegistryUpdate` at `0x858666`, never
+  registered via `RegisterSingleton`). `kiln.content` (`native/services/content/pregame_registry.h`, `newcontent.cpp`) syncs
+  read-only mod item clones into it while no world is running (isolated from `Def::clones`, `gamedata`, worlds, saves, and
+  unknown-item handling, aborting immediately if a world starts mid-pass).
+
+**What kiln.visuals does** (`native/services/visuals/preview_parts.cpp`, extended in 0.2.0-dev.33.45): the call that fills
+the figure's records gets a registry with a copy of the preset record in it, the mod's items in place of the game's, and a
+copy of the setup. The game's own objects are never written. The game picks models, fits and hidden slots as it always does.
+Where a model isn't loaded the call is made again without that item, and the model is asked for in the preview's update.
+The eyebrows' record, which the game leaves empty, is written after the call. Parts in mods' places and hidden regions are
+drawn after the update by the code of the world (`body_places.cpp`, `preview_step`) on each preview's own scene and pose
+(keyed per preview instance so inventory and `Ui.CreateCharacterPreview` coexist). Whose figure it is, is told by the mark
+in the records ([bone-layer.md](bone-layer.md#the-character-preview); `preview_subject.cpp`, shared with the body shape
+and strand figure): `Own` (inventory, item tinting, and local `Ui.CreateCharacterPreview`), `Barber`, `Creator(slot)`, and
+`Selection(slot)` (main menu character list). Filled records are keyed by subject so `ui/CharacterSelectionPreviews`'s per-slot loop never overwrites another slot. For `Selection` slots and Item Tinting
+(which does not call `ResolveEquipmentVisuals`), body tints (skin, eyebrow, eye) are written after `AppearancePrefix`
+without touching armour dyes, and `preview/HairGradientTap` applies `Visuals` / selection hair and beard gradient preset
+overrides. The links are in only while a figure wears something of a mod's, and until it is off again.
 
 ### 3.3 Bodies **[data]**
 - One skeleton, `87b29df6…`, 102 joints, for both genders.

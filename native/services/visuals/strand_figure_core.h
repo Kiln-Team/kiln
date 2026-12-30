@@ -29,11 +29,12 @@ namespace ksf {
 // Synthetic entity id used inside each per-preview kss::Runtime (matches kpl::kPreviewCharacter).
 inline constexpr uint32_t kFigureEntity = 1;
 
-// Which figure the preview shows (matches KilnCharEditorState.mode and active creator slot).
+// Which figure the preview shows (matches preview_subject Kind and save slot).
 enum class SubjectMode : uint8_t {
-    None = 0,     // KILN_CHAR_EDITOR_MODE_NONE (inventory / tinting: local player's own equipment)
-    Barber = 1,   // KILN_CHAR_EDITOR_MODE_BARBER
-    Creator = 2,  // KILN_CHAR_EDITOR_MODE_CREATOR (uses creator_slot)
+    None = 0,       // local player (inventory, tinting, local Ui.CreateCharacterPreview)
+    Barber = 1,     // in-game barber draft
+    Creator = 2,    // active character creator save slot (uses creator_slot)
+    Selection = 3,  // main-menu character-selection save slot (uses creator_slot)
 };
 
 // Identity of the figure whose solver state is held on one live preview scene (C-figures.md #4).
@@ -41,14 +42,14 @@ enum class SubjectMode : uint8_t {
 // starts a fresh solver state from rest.
 struct Subject {
     SubjectMode mode = SubjectMode::None;
-    uint16_t creator_slot = 0;       // active creator slot when mode == Creator; 0 otherwise
+    uint16_t creator_slot = 0;       // active creator or selection save slot; 0 otherwise
     uint32_t link_generation = 0;    // preview_subject.cpp marker round
     uint64_t figure_generation = 0;  // preview_parts.cpp figure revision (0 when no preview_parts figure)
     uint64_t list_sequence = 0;      // placed-parts editor list sequence where applicable (0 otherwise)
 
     Subject normalized() const noexcept {
         Subject out = *this;
-        if (out.mode != SubjectMode::Creator) out.creator_slot = 0;
+        if (out.mode != SubjectMode::Creator && out.mode != SubjectMode::Selection) out.creator_slot = 0;
         return out;
     }
     bool operator==(const Subject&) const = default;

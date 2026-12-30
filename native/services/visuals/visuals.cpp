@@ -1101,9 +1101,31 @@ uint32_t figure_hides(uint32_t item, const void* items) {
     return hides;
 }
 
+kpp::BodyColors figure_body_colors(uint32_t entity) {
+    kpp::BodyColors out{};
+    if (!entity || !g_layout.body_colors_valid || g_store.body_color_entities() == 0) return out;
+    kvis::EntityEffective worn;
+    if (!g_store.copy_entity_effective(entity, &worn)) return out;
+    static constexpr uint32_t kSlots[3] = {KILN_VISUAL_SKIN, KILN_VISUAL_EYEBROWS, KILN_VISUAL_EYES};
+    for (uint32_t i = 0; i < 3; ++i) {
+        const uint32_t s = kSlots[i];
+        if (worn.has_slot[s] && (worn.slots[s].flags & KILN_VISUAL_FLAG_COLORS)) {
+            out.mask |= 1u << i;
+            out.color[i] = worn.colors[s].color0;
+        }
+    }
+    return out;
+}
+
 KilnResult KILN_CALL api_figure(KilnOwner owner, const KilnVisualsFigure* figure, uint32_t* left) {
     const KilnResult rc = kpp::figure(owner, figure, left);
     if (rc == KILN_OK) sync_equipment_hooks(false);  // the fits of the head's shape on the parts it wears
+    return rc;
+}
+
+KilnResult KILN_CALL api_selection_figure(KilnOwner owner, const KilnVisualsSelectionFigure* figure, uint32_t* left) {
+    const KilnResult rc = kpp::selection_figure(owner, figure, left);
+    if (rc == KILN_OK) sync_equipment_hooks(false);
     return rc;
 }
 
@@ -1134,7 +1156,7 @@ const KilnVisualsFigureApi kVisualsTable = {{{
     &api_placed_part_defs,  // parts in mods' places: body_places.cpp
     &api_placed_parts,
     &kpl::placed_part_state,
-}, &wings_later}, &api_figure};
+}, &wings_later}, &api_figure, &api_selection_figure};
 
 uint32_t hair_gradient_color_override(uint32_t entity, bool beard) {
     if (!entity || !g_layout.hair_colors_valid || g_store.hair_color_entities() == 0) return 0;
@@ -1662,10 +1684,12 @@ void KILN_CALL on_ready(void*) {
         g_subs.can_hair_colors = hair_colors_ok;
         g_subs.ready = true;
     }
-    kpp::parts_ready(g_api, g_owner, g_caps, {&figure_slot, &figure_worn, &figure_hides, &figure_item},
-                     g_layout.body_items_valid && g_layout.body_parts_valid && eq_item_offsets_ok
-                         ? nullptr
-                         : "the character's body slots or an item's masks are not in the game's reflection as Kiln knows them");
+    kpp::parts_ready(
+        g_api, g_owner, g_caps,
+        {&figure_slot, &figure_worn, &figure_hides, &figure_item, &figure_body_colors, &hair_gradient_color_override},
+        g_layout.body_items_valid && g_layout.body_parts_valid && eq_item_offsets_ok
+            ? nullptr
+            : "the character's body slots or an item's masks are not in the game's reflection as Kiln knows them");
     sync_visual_hooks();
 }
 

@@ -311,6 +311,19 @@ typedef struct KilnCharEditorPresetTile {
     KilnStr name;           /* UTF-8 */
 } KilnCharEditorPresetTile; /* 48 bytes */
 
+/* 0.2.0-dev.33.45: one occupied save slot in the main menu character list (16 local + 16 cloud/storage max). */
+#define KILN_CHAR_EDITOR_MAX_SLOTS 32u
+
+typedef struct KilnCharEditorSlot {
+    uint32_t size;                                 /* sizeof(KilnCharEditorSlot) = 72 */
+    uint16_t slot;                                 /* game u16 slot: (tab << 8) | (index + 1) */
+    uint8_t state;                                 /* CharacterRecord state byte (+0): 3 creating, 4 ready, ... */
+    uint8_t has_guid;                              /* 1 when character_guid is non-zero */
+    uint8_t character_guid[16];                    /* save/char_record.guid */
+    uint8_t setup[KILN_CHAR_EDITOR_SETUP_BYTES];   /* save/char_record.setup (44 bytes) */
+    uint32_t display_id;                           /* u16 preview key, changes when this slot changes occupant */
+} KilnCharEditorSlot;                              /* 72 bytes */
+
 typedef struct KilnCharacterEditorApi {
     KilnServiceHeader header; /* 0: sizeof(KilnCharacterEditorApi), KILN_CHARACTER_EDITOR_VERSION */
     KilnResult(KILN_CALL* status)(KilnCharEditorStatus* out);
@@ -347,7 +360,12 @@ typedef struct KilnCharacterEditorApi {
     KilnResult(KILN_CALL* set_tab_order)(KilnOwner owner, const KilnCharEditorTabOrder* order);
     KilnResult(KILN_CALL* remove_tab_order)(KilnOwner owner, uint64_t order_id);
     KilnResult(KILN_CALL* get_tab_order)(uint32_t mode, KilnCharEditorTabOrderEntry* out, uint32_t cap, uint32_t* out_count);
-} KilnCharacterEditorApi; /* 160 bytes (v1: 88, v2 base: 136) */
+    /* 0.2.0-dev.33.45: snapshot of main-menu save slots observed in ui/CharacterSelectionPreviews (check header.size >=
+     * sizeof(KilnCharacterEditorApi)). *out_generation is 0 before any list was seen and bumps only when slots or selection
+     * change; *out_selected_slot is 0xFFFF when none. Passing out == NULL and cap == 0 polls generation cheaply. Any thread. */
+    KilnResult(KILN_CALL* get_slots)(uint64_t* out_generation, uint16_t* out_selected_slot,
+                                     KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count);
+} KilnCharacterEditorApi; /* 168 bytes (v1: 88, v2 base: 136, 33.43: 160) */
 
 #ifdef __cplusplus
 }
@@ -363,7 +381,8 @@ static_assert(offsetof(KilnCharEditorTab, mod_id) == 72, "KilnCharEditorTab v1/v
 static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
-static_assert(sizeof(KilnCharacterEditorApi) == 160, "KilnCharacterEditorApi v2 layout");
+static_assert(sizeof(KilnCharEditorSlot) == 72, "KilnCharEditorSlot layout");
+static_assert(sizeof(KilnCharacterEditorApi) == 168, "KilnCharacterEditorApi v2 layout");
 #else
 _Static_assert(sizeof(KilnCharEditorStatus) == 184, "KilnCharEditorStatus layout");
 _Static_assert(sizeof(KilnCharEditorState) == 232, "KilnCharEditorState layout");
@@ -377,7 +396,8 @@ _Static_assert(offsetof(KilnCharEditorTab, mod_id) == 72, "KilnCharEditorTab v1/
 _Static_assert(sizeof(KilnCharEditorPreview) == 80, "KilnCharEditorPreview layout");
 _Static_assert(sizeof(KilnCharEditorEvent) == 256, "KilnCharEditorEvent layout");
 _Static_assert(sizeof(KilnCharEditorPresetTile) == 48, "KilnCharEditorPresetTile layout");
-_Static_assert(sizeof(KilnCharacterEditorApi) == 160, "KilnCharacterEditorApi v2 layout");
+_Static_assert(sizeof(KilnCharEditorSlot) == 72, "KilnCharEditorSlot layout");
+_Static_assert(sizeof(KilnCharacterEditorApi) == 168, "KilnCharacterEditorApi v2 layout");
 #endif
 
 #endif /* KILN_CHARACTER_EDITOR_H */

@@ -46,7 +46,7 @@ internal static class CharacterEditorParts
     private static bool _leaving;  // native still has something of Kiln's on a figure
     private static bool _watchParts; // a missing definition can return while this draft is still open
     private static HudScreen _hud;
-    private static (CharacterEditorMode Mode, HudScreen Hud, uint Session, EntityId Player, int Loaded, (uint, uint, uint, ushort) Picked) _seen;
+    private static (CharacterEditorMode Mode, HudScreen Hud, bool LocalPreview, uint Session, EntityId Player, int Loaded, (uint, uint, uint, ushort) Picked) _seen;
     private static int _any, _changed, _wanted;
 
     /// <summary>Any thread, any lock held: what a character on this client wears changed. The first part there is
@@ -55,16 +55,20 @@ internal static class CharacterEditorParts
     {
         if (any && Interlocked.Exchange(ref _any, 1) == 0) Volatile.Write(ref _wanted, 1);
         if (Volatile.Read(ref _any) != 0) Volatile.Write(ref _changed, 1);
+        DrawnLookCache.NotifyChanged();
     }
 
-    /// <summary>The body's slots among a client's overrides (Hair to BodyFeet).</summary>
+    /// <summary>The body's slots among a client's overrides (Skin..BodyFeet: parts, hiding, body tints and hair/beard gradients).</summary>
     internal static void Overrides(ReadOnlySpan<VisualsNative.OverrideEntry> entries)
     {
         foreach (ref readonly var e in entries)
         {
-            if (e.Slot is < (uint)VisualSlot.Hair or > (uint)VisualSlot.BodyFeet || e.Mode is not (VisualsNative.ModeItem or VisualsNative.ModeHide)) continue;
-            WornMayHaveChanged(any: true);
-            return;
+            if ((e.Slot is >= (uint)VisualSlot.Skin and <= (uint)VisualSlot.Beard && (e.Flags & VisualsNative.FlagColors) != 0) ||
+                (e.Slot is >= (uint)VisualSlot.Hair and <= (uint)VisualSlot.BodyFeet && e.Mode is VisualsNative.ModeItem or VisualsNative.ModeHide))
+            {
+                WornMayHaveChanged(any: true);
+                return;
+            }
         }
     }
 
@@ -83,7 +87,7 @@ internal static class CharacterEditorParts
             _hud = hud;
             if (Volatile.Read(ref _any) == 0 && !_leaving && _sent.IsGame && !_watchParts) return;
             var host = CharacterEditorRuntime.Host;
-            var now = (mode, hud, host.ClientWorldSession, host.LocalPlayer, BodyPlaceCatalog.Version + StandInItems.Version,
+            var now = (mode, hud, host.HasLocalPreview, host.ClientWorldSession, host.LocalPlayer, BodyPlaceCatalog.Version + StandInItems.Version,
                 mode == CharacterEditorMode.None ? default : CharacterEditorRuntime.PickedNow());
             if (Interlocked.Exchange(ref _changed, 0) == 0 && now == _seen && !_leaving &&
                 (_sent.IsGame || host.PreviewPartsAvailable)) return;
@@ -118,7 +122,7 @@ internal static class CharacterEditorParts
         var mode = CharacterEditorRuntime.CurrentMode();
         var any = Volatile.Read(ref _any) != 0;
         if (mode == CharacterEditorMode.None)
-            return any && CharacterEditorShape.ShowsOwnFigure(_hud) && !host.LocalPlayer.IsNone
+            return any && (CharacterEditorShape.ShowsOwnFigure(_hud) || host.HasLocalPreview) && !host.LocalPlayer.IsNone
                 ? new(host.LocalPlayer, null, [], null) : FigureParts.Game;
         if (CharacterEditorRuntime.Edited() is not { } edited) return FigureParts.Game;
         _watchParts = edited.Layer is { Places.Count: > 0 } or { Parts.Count: > 0 } or { Hair: not 0 } or { Beard: not 0 };

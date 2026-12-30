@@ -34,10 +34,11 @@ clients (`26430625`, `27054636`, `27063612`, `27093864`, `27234833`, `27410447`)
   histories). World and figure never share solver state, and preview figures never query the world's entity clip/turn
   table (`kop::build_for_entity`).
 - Subject identity uses `preview_subject.cpp` (`kpw::User::kStrands` on `preview/AppearancePrefix`):
-  - Only marked figures of the player's own equipment (inventory/tinting), the barber, or the active character creator
-    slot are animated; unmarked figures (journal, other previews) and non-game callers (`UiCharacterPreview`) keep
+  - Marked figures of the player's own equipment (`Own`: inventory, item tinting, and local `Ui.CreateCharacterPreview`),
+    the barber (`Barber`), the active character creator slot (`Creator(slot)`), and main menu character selection slots
+    (`Selection(slot)`) are animated; unmarked figures (Journal NPC directory & questlog, `Ui.CreateEntityPreview`) keep
     their resting models.
-  - Solver state resets cleanly from rest whenever any of `(preview, scene, renderer, models_mgr, subject mode/slot,
+  - Solver state resets cleanly from rest whenever any of `(preview, scene, renderer, models_mgr, subject kind/slot,
     link round, preview_parts figure revision, placed-parts list sequence, base pose, set revision, body bit 0)`
     changes.
 - Pure GUID-routed styles work even when `preview_parts.cpp` has no active figure or placed list.
@@ -81,7 +82,7 @@ One scoped probe inside `preview/Update` (`size: 4815`), zero new function addre
 |---|---|---|---|
 | `@preview/Update.finished` | `preview/Update` (`0x2464a0`, size `4815`) | `preview/figure.locals = +0xe8` (232), `preview/figure.count = +0xf0` (240), cross-checks `preview/figure.pose = +0xf8` (248) | The paired `r14` loads (`mov rcx, [r14+0xe8]; mov rax, [r14+0xf0]`), stack span stores, null test, and `mov edx, [r14+0xf8]` immediately preceding `@preview/Update.figure_submit`. |
 
-- Client `26430625` stays OFF for `visuals.strands_figure` because its barber and character creator producers differ
-  (missing `ui/BarberAppearancePrefixRet` and `ui/CharSelAppearancePrefixRet`), matching `visuals.preview_parts`.
+- Client `26430625` is outside the qualification list for `visuals.strands_figure`. The shared probes resolve there.
+  Each screen also needs its own producer anchor. This build lacks the barber and character creator anchors.
 - Clients `27054636`, `27063612`, `27093864`, `27234833`, and `27410447` are statically qualified in
   `sigdb/symbols/client.d/strands-figure.json`.

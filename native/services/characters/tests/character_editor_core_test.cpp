@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../character_editor_core.h"
+#include "../../visuals/preview_subject.h"
 
 using namespace kiln::chareditor;
 
@@ -1103,6 +1104,17 @@ void test_lifecycle_and_preview_auto_clear() {
     recs[15 * 0x58] = 1;  // slot 15 (armour, > body_last=14) must NOT be overwritten
     PreviewRecordLayout pl{};
     core.apply_preview_after(recs.data(), pl);
+    kpw::mark(recs.data(), pl.stride, {kpw::Kind::Creator, 2}, 7);
+    auto copied = recs;
+    const auto editor = [&](uint32_t mode, uint16_t slot) { return kpw::editor_mark(copied.data(), pl.stride, mode, slot); };
+    assert(editor(KILN_CHAR_EDITOR_MODE_CREATOR, 2));
+    assert(!editor(KILN_CHAR_EDITOR_MODE_CREATOR, 3));
+    kpw::mark(copied.data(), pl.stride, {kpw::Kind::Selection, 2}, 7);
+    assert(!editor(KILN_CHAR_EDITOR_MODE_CREATOR, 2));
+    kpw::mark(copied.data(), pl.stride, {kpw::Kind::Barber}, 7);
+    assert(editor(KILN_CHAR_EDITOR_MODE_BARBER, 0));
+    kpw::mark(copied.data(), pl.stride, {}, 0);
+    assert(!editor(KILN_CHAR_EDITOR_MODE_BARBER, 0));
     uint32_t got_skin = 0;
     std::memcpy(&got_skin, recs.data() + 0x48, 4);
     assert(got_skin == rgba_to_abgr(0xaa00bbffu));
@@ -2351,6 +2363,49 @@ void test_concurrent_stress() {
     reader.join();
 }
 
+void test_selection_slots_tracking() {
+    Core core;
+    uint64_t gen = 99;
+    uint32_t count = 99;
+    uint16_t selected = 0;
+    KilnCharEditorSlot out[8]{};
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 0 && selected == UINT16_MAX && count == 0);
+
+    KilnCharEditorSlot rows[3]{};
+    for (int i = 0; i < 3; ++i) {
+        rows[i].size = sizeof(KilnCharEditorSlot);
+        rows[i].slot = i == 2 ? 0x101 : i + 1;
+        rows[i].state = 4;
+        rows[i].has_guid = 1;
+        rows[i].character_guid[0] = static_cast<uint8_t>(i + 1);
+    }
+    core.update_selection_slots(rows, 3, 1);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 1 && selected == 1 && count == 3 && out[2].slot == 0x101);
+    const auto first = out[0].display_id, cloud = out[2].display_id;
+    assert(first && cloud && first != cloud);
+    core.update_selection_slots(rows, 3, 1);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK && gen == 1);
+
+    rows[0].setup[8] = 50;
+    core.update_selection_slots(rows, 3, UINT16_MAX);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 2 && selected == UINT16_MAX && out[0].display_id == first && out[0].setup[8] == 50);
+
+    // Same slot, same setup, new GUID. A pending managed decision must no longer match.
+    rows[0].character_guid[0] = 42;
+    core.update_selection_slots(rows, 3, 2);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 3 && out[0].display_id != first && out[2].display_id == cloud);
+    core.update_selection_slots(rows + 1, 2, 2);
+    assert(core.get_slots(&gen, &selected, out, 8, &count) == KILN_OK);
+    assert(gen == 4 && count == 2 && out[0].slot == 2 && out[1].display_id == cloud);
+
+    // Capacity smaller than total returns KILN_ERR_BUFFER_TOO_SMALL and writes total count.
+    assert(core.get_slots(&gen, &selected, out, 1, &count) == KILN_ERR_BUFFER_TOO_SMALL && count == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -2381,6 +2436,7 @@ int main() {
     test_frame_identity();
     test_pill_identity();
     test_order_limits_and_ownership();
+    test_selection_slots_tracking();
     test_concurrent_stress();
     std::printf("character_editor_core_test: ALL PASSED\n");
     return 0;

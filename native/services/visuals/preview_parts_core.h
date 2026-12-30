@@ -139,6 +139,12 @@ inline void hide_slots(uint8_t* records, const Layout& l, uint32_t slots) {
 // want() from the call that fills the records, the rest from the preview's update.
 class Loads {
 public:
+    void reserve(size_t count) { models_.reserve(count); }
+    // Loads are shared by all live previews, including the first preview after a device change.
+    void bind(const void* manager) {
+        if (manager_ && manager_ != manager) forget();
+        manager_ = manager;
+    }
     // Whether this model can be drawn; asks for it.
     bool want(const Guid& model) {
         for (Model& m : models_)
@@ -174,7 +180,7 @@ public:
         });
     }
     // Without a call: the models' manager is not known any more.
-    void forget() { models_.clear(); }
+    void forget() { models_.clear(); manager_ = nullptr; }
     bool any() const { return !models_.empty(); }
 
 private:
@@ -200,6 +206,7 @@ private:
         if (!m.said) failed(m.guid);
         m.said = true;
     }
+    const void* manager_ = nullptr;
     std::vector<Model> models_;
     uint64_t round_ = 0;
 };

@@ -1924,11 +1924,11 @@ void strands_figure() {
     stop();
     g_strands_figure_feat = true;
 
-    // 4. Missing barber subject anchor (client 26430625 kpw::ready false) -> ONLY visuals.strands_figure off!
+    // 4. On a qualified build a missing barber anchor affects only the barber.
     g_strands_figure_barber_ret = false;
     g_rows.clear();
     start();
-    assert(is(kStrandsFigureRow, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_SYMBOL_MISSING));
+    assert(on(kStrandsFigureRow));
     assert(on(kStrandsRow) && on("visuals.own_bones") && on("visuals.body_places"));
     stop();
     g_strands_figure_barber_ret = true;
