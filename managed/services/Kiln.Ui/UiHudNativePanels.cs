@@ -58,7 +58,17 @@ internal static unsafe class UiHudNativePanels
         public delegate* unmanaged[Cdecl]<byte, void> HiddenFrame;
     }
 
+    // Private tail after FrameHost: tells kiln.render's scene surfaces whether a game menu covers the world this frame,
+    // reusing WorldDraw.HiddenOn (GameScreen.CoversWorld) from UiEngine.Frame.
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct SurfaceHost
+    {
+        public FrameHost Base;
+        public delegate* unmanaged[Cdecl]<byte, void> SurfaceOverMenu;
+    }
+
     internal static delegate* unmanaged[Cdecl]<byte, void> HiddenFrame;
+    internal static delegate* unmanaged[Cdecl]<byte, void> SurfaceOverMenu;
 
     [StructLayout(LayoutKind.Sequential)]
     internal struct Owners
@@ -85,6 +95,7 @@ internal static unsafe class UiHudNativePanels
             var host = (Host*)Backend.Current.Service("kiln.internal.ui.hudpanels", 1);
             if (host == null || host->Header.Version < 1 || host->Header.Size < sizeof(Host)) return;
             if (host->Header.Size >= sizeof(FrameHost)) HiddenFrame = ((FrameHost*)host)->HiddenFrame;
+            if (host->Header.Size >= sizeof(SurfaceHost)) SurfaceOverMenu = ((SurfaceHost*)host)->SurfaceOverMenu;
             if (typeof(UiHudNativePanels).Assembly.IsCollectible || host->Attach == null || LookupOwners() == null) return;
             var provider = new Provider
             {

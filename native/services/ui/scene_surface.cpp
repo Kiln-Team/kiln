@@ -46,6 +46,7 @@ const KilnCapsApi* g_caps = nullptr;
 std::mutex g_cap_mu;
 std::atomic<bool> g_cap_dirty{true};
 std::atomic<uint32_t> g_shown{0};  // live surfaces without HIDDEN: the overlay plans a frame for them
+std::atomic<bool> g_over_menu{false};  // set during build_frame from Kiln.Ui (WorldDraw's game-menu rule)
 std::atomic<uint32_t> g_last_drawn{0};
 std::atomic<bool> g_last_depth{false};
 std::atomic<uint64_t> g_drew_frames{0};
@@ -644,6 +645,8 @@ void ready(const KilnApi* api, KilnOwner owner) {
 
 // ---- the overlay's frame (present thread, vk.cpp's g_mu held) ----
 
+void set_over_menu(bool covered) { g_over_menu.store(covered, std::memory_order_relaxed); }
+
 bool due() { return g_shown.load(std::memory_order_relaxed) > 0; }
 
 bool plan(const kui::faces::Frame& f) {
@@ -657,13 +660,14 @@ bool plan(const kui::faces::Frame& f) {
         cam = g_last_cam;
         camera = true;
     }
+    const bool over_menu = g_over_menu.load(std::memory_order_relaxed);
     std::lock_guard gl(g_gpu_mu);
     g_frame = FrameState{};
     g_frame.presents = f.presents;
     bool wants_depth;
     {
         std::lock_guard lk(g_mu);
-        wants_depth = g_core.depth_wanted();
+        wants_depth = g_core.depth_wanted(over_menu);
     }
     kui::faces::SurfaceDepth sd;
     const bool depth = wants_depth && camera && kui::faces::surface_depth(f, &sd);
@@ -673,6 +677,7 @@ bool plan(const kui::faces::Frame& f) {
     in.width = static_cast<float>(f.extent.width);
     in.height = static_cast<float>(f.extent.height);
     in.depth = depth;
+    in.over_menu = over_menu;
     {
         std::lock_guard lk(g_mu);
         g_frame.plan = g_core.plan(in);

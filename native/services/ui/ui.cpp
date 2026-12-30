@@ -396,6 +396,7 @@ bool build_frame(float width, float height, float dpi) {
         subs = g_frame_subs;
     }
     t_in_frame = &f;
+    scene::set_over_menu(false);
     for (const auto& s : subs) {
         std::lock_guard call(s->gate);
         if (!s->active.load(std::memory_order_acquire)) continue;
@@ -768,10 +769,11 @@ KilnResult KILN_CALL t_claim_back() {
     g_back.claim(now_ms());
     return KILN_OK;
 }
-// Private Kiln.Ui handshake. Keep the v1 prefix for older managed hosts.
+// Private Kiln.Ui handshake. Keep the v1 and FrameHost prefixes for older managed hosts.
 struct HudHost {
     panels::Host base;
     void(KILN_CALL* hidden_frame)(bool);
+    void(KILN_CALL* surface_over_menu)(bool);
 };
 void KILN_CALL t_hidden_frame(bool begin) {
     if (!in_frame()) return;
@@ -783,7 +785,11 @@ void KILN_CALL t_hidden_frame(bool begin) {
         hidden_frame::end();
     }
 }
-constexpr HudHost kHudHost{{{sizeof(HudHost), 1}, &panels::attach}, &t_hidden_frame};
+void KILN_CALL t_surface_over_menu(bool covered) {
+    if (!in_frame()) return;
+    scene::set_over_menu(covered);
+}
+constexpr HudHost kHudHost{{{sizeof(HudHost), 1}, &panels::attach}, &t_hidden_frame, &t_surface_over_menu};
 bool KILN_CALL t_hud_hidden() { return game_hud_hidden(); }
 KilnHandle KILN_CALL t_font_load(KilnOwner o, const void* data, size_t len) {
     if (!overlay_drawing_on()) return 0;

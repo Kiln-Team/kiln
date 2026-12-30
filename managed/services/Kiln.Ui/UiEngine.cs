@@ -659,6 +659,8 @@ internal static unsafe partial class UiEngine
         UiLanguage.Frame();     // Kiln's own texts follow the game's language (setting auto)
         while (ModStartNotice.NextPackageNotice() is { } packageNotice) AddToast(packageNotice, ToastKind.Warning, 12, HudAnchor.BottomRight, dismiss: true);
         var screen = HudPanels.PlanFrame(f, out var gameHudHidden);
+        var surfaceMenu = UiHudNativePanels.SurfaceOverMenu;
+        if (surfaceMenu != null) surfaceMenu(screen.CoversWorld ? (byte)1 : (byte)0);
         // the Kiln menu: inside the game's main menu (the game page), or the full-display mod manager over the game; an
         // older kiln.ui without the layout calls keeps the small window
         var page = _pageHost ? GamePageHost.Read() ?? default : default;

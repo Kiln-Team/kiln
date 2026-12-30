@@ -20,7 +20,7 @@ namespace ksurf {
 inline constexpr float kMaxSize = 65536.0f;  // a side's length, metres (float precision of the corners, as faces)
 inline constexpr double kMaxCenter = 1e9;
 inline constexpr size_t kEndedKept = 256;  // ended records an owner keeps answering surface_info (oldest go; surface_clear forgets)
-inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN;
+inline constexpr uint32_t kKnownFlags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_OVER_MENUS;
 
 using kfaces::copy_text;
 
@@ -106,7 +106,8 @@ struct FrameIn {
     bool camera = false;
     krender::Camera cam{};
     float width = 0, height = 0;
-    bool depth = false;  // this frame's scene depth is there
+    bool depth = false;      // this frame's scene depth is there
+    bool over_menu = false;  // a known game menu covers the world this frame
 };
 struct Draw {
     KilnHandle handle = 0, texture = 0;
@@ -222,6 +223,10 @@ public:
                 p.skipped.push_back({s->handle, KILN_RENDER_SURFACE_SHOWN_HIDDEN});
                 continue;
             }
+            if (in.over_menu && !(d.flags & KILN_RENDER_SURFACE_OVER_MENUS)) {
+                p.skipped.push_back({s->handle, KILN_RENDER_SURFACE_SHOWN_GAME_MENU});
+                continue;
+            }
             if (d.depth_mode != KILN_RENDER_DEPTH_PLAIN) p.depth_wanted = true;
             if (!in.camera) {
                 p.skipped.push_back({s->handle, KILN_RENDER_SURFACE_SHOWN_NO_CAMERA});
@@ -266,10 +271,13 @@ public:
         for (const auto& [h, s] : s_) n += s.live();
         return n;
     }
-    // Whether a live surface would test against the depth (the tap runs for it).
-    bool depth_wanted() const {
+    // Whether a live surface would test against the depth (the tap runs for it; when over_menu is true, only surfaces
+    // with OVER_MENUS need this frame's depth copy).
+    bool depth_wanted(bool over_menu = false) const {
         for (const auto& [h, s] : s_)
-            if (s.live() && !(s.d.flags & KILN_RENDER_SURFACE_HIDDEN) && s.d.depth_mode != KILN_RENDER_DEPTH_PLAIN) return true;
+            if (s.live() && !(s.d.flags & KILN_RENDER_SURFACE_HIDDEN) &&
+                (!over_menu || (s.d.flags & KILN_RENDER_SURFACE_OVER_MENUS)) && s.d.depth_mode != KILN_RENDER_DEPTH_PLAIN)
+                return true;
         return false;
     }
     const Surface* find(KilnHandle h) const {
@@ -315,6 +323,7 @@ private:
             case KILN_RENDER_SURFACE_SHOWN_NO_DEPTH: copy_text(s.detail, sizeof s.detail, "tested, and this frame had no scene depth: not drawn"); break;
             case KILN_RENDER_SURFACE_SHOWN_NO_CAMERA: copy_text(s.detail, sizeof s.detail, "no camera this frame (render.camera, a menu)"); break;
             case KILN_RENDER_SURFACE_SHOWN_GPU: copy_text(s.detail, sizeof s.detail, "the surfaces' pipeline could not be made on this GPU"); break;
+            case KILN_RENDER_SURFACE_SHOWN_GAME_MENU: copy_text(s.detail, sizeof s.detail, "a game menu covers the world: not drawn"); break;
             default: break;
         }
     }

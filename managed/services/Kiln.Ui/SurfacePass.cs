@@ -39,6 +39,11 @@ public sealed record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTra
     /// <summary>Kept but not drawn (no overlay frame is drawn for it). Since 0.2.0-dev.33.3.</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>Also draw while one of the game's menus covers the world (map, inventory, crafting, pause, settings, ...),
+    /// matching <see cref="RenderFrameEvent.WorldOverMenus"/>. Default false: surfaces hide over the game's menus and stay
+    /// visible when the game's "Hide HUD" toggle is on. Since 0.2.0-dev.33.44.</summary>
+    public bool OverMenus { get; init; }
+
     private static string NameOf(string? name) => string.IsNullOrWhiteSpace(name) ? "Surface pass" : name;
 
     internal void Validate(string param)

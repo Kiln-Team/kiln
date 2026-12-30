@@ -68,7 +68,7 @@ void request_checks() {
         return ksurf::read_surface(&b, &d) == KILN_ERR_INVALID_ARGUMENT;
     };
     CHECK(bad([](KilnRenderSurface& b) { b.size = sizeof b - 8; }));
-    CHECK(bad([](KilnRenderSurface& b) { b.flags = 2; }));
+    CHECK(bad([](KilnRenderSurface& b) { b.flags = 4; }));
     CHECK(bad([](KilnRenderSurface& b) { b.depth_mode = 3; }));
     CHECK(bad([](KilnRenderSurface& b) { b.center[1] = std::numeric_limits<double>::infinity(); }));
     CHECK(bad([](KilnRenderSurface& b) { b.center[0] = 2e9; }));
@@ -90,12 +90,13 @@ void request_checks() {
     s.up[1] = 0.5f;
     s.up[2] = 0.5f;
     s.priority = -3;
-    s.flags = KILN_RENDER_SURFACE_HIDDEN;
+    s.flags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_OVER_MENUS;
     s.depth_mode = KILN_RENDER_DEPTH_PLAIN;
     CHECK(ksurf::read_surface(&s, &d) == KILN_OK);
     CHECK(near(d.right[0], 1) && d.right[1] == 0 && d.right[2] == 0);
     CHECK(near(d.up[1], 0.70710677f) && near(d.up[2], 0.70710677f));
-    CHECK(d.priority == -3 && d.flags == KILN_RENDER_SURFACE_HIDDEN && d.depth_mode == KILN_RENDER_DEPTH_PLAIN);
+    CHECK(d.priority == -3 && d.flags == (KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_OVER_MENUS) &&
+          d.depth_mode == KILN_RENDER_DEPTH_PLAIN);
     // the corners: top left, top right, bottom left, bottom right (the shader's order)
     s = surface();
     s.width = 4;
@@ -254,6 +255,54 @@ void plan_checks() {
     CHECK(h.shown_count() == 0 && h.live_count() == 1 && !h.depth_wanted());
     h.drawn(p, 3, {});
     CHECK(info(h, hidden).why_not == KILN_RENDER_SURFACE_SHOWN_HIDDEN);
+
+    // game menu open: surfaces without OVER_MENUS are skipped with GAME_MENU; OVER_MENUS draws; HIDDEN still reports HIDDEN
+    ksurf::Core gm;
+    const KilnHandle normal = make(gm, 1, surface());
+    KilnRenderSurface om = surface();
+    om.flags = KILN_RENDER_SURFACE_OVER_MENUS;
+    const KilnHandle over_menus = make(gm, 1, om);
+    KilnRenderSurface hm = surface();
+    hm.flags = KILN_RENDER_SURFACE_HIDDEN;
+    const KilnHandle hidden_normal = make(gm, 1, hm);
+    hm.flags = KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_OVER_MENUS;
+    const KilnHandle hidden_over = make(gm, 1, hm);
+    // first draw on the open HUD: both non-hidden surfaces draw
+    p = gm.plan(frame_in());
+    CHECK(p.draws.size() == 2 && p.draws[0].handle == normal && p.draws[1].handle == over_menus);
+    gm.drawn(p, 12, {});
+    CHECK(info(gm, normal).why_not == KILN_RENDER_SURFACE_SHOWN && info(gm, normal).frame == 12);
+    // now a game menu covers the world: normal is skipped with GAME_MENU (frame kept at 12), over_menus still draws
+    ksurf::FrameIn menu_in = frame_in();
+    menu_in.over_menu = true;
+    CHECK(gm.depth_wanted(false) && gm.depth_wanted(true));
+    p = gm.plan(menu_in);
+    CHECK(p.draws.size() == 1 && p.draws[0].handle == over_menus && p.depth_wanted);
+    CHECK(p.skipped.size() == 3);
+    gm.drawn(p, 13, {});
+    CHECK(info(gm, normal).why_not == KILN_RENDER_SURFACE_SHOWN_GAME_MENU && info(gm, normal).frame == 12 &&
+          info(gm, normal).tested == 0 && std::strstr(info(gm, normal).detail, "game menu"));
+    CHECK(info(gm, over_menus).why_not == KILN_RENDER_SURFACE_SHOWN && info(gm, over_menus).frame == 13);
+    CHECK(info(gm, hidden_normal).why_not == KILN_RENDER_SURFACE_SHOWN_HIDDEN);
+    CHECK(info(gm, hidden_over).why_not == KILN_RENDER_SURFACE_SHOWN_HIDDEN);
+    // game menu open without a camera: normal reports GAME_MENU, over_menus reports NO_CAMERA
+    ksurf::FrameIn menu_nocam = menu_in;
+    menu_nocam.camera = false;
+    p = gm.plan(menu_nocam);
+    CHECK(p.draws.empty());
+    gm.drawn(p, 14, {});
+    CHECK(info(gm, normal).why_not == KILN_RENDER_SURFACE_SHOWN_GAME_MENU);
+    CHECK(info(gm, over_menus).why_not == KILN_RENDER_SURFACE_SHOWN_NO_CAMERA);
+    // menu closes: normal draws again right away
+    p = gm.plan(frame_in());
+    CHECK(p.draws.size() == 2 && p.draws[0].handle == normal && p.draws[1].handle == over_menus);
+    gm.drawn(p, 15, {});
+    CHECK(info(gm, normal).why_not == KILN_RENDER_SURFACE_SHOWN && info(gm, normal).frame == 15 && info(gm, normal).detail[0] == 0);
+    // when only non-OVER_MENUS surfaces are live, depth_wanted(false) stays true for the tap while depth_wanted(true) is false
+    ksurf::Core only_normal;
+    make(only_normal, 1, surface());
+    CHECK(only_normal.depth_wanted(false) && !only_normal.depth_wanted(true));
+    CHECK(!only_normal.plan(menu_in).depth_wanted);
 
     // out of view: behind the camera, beside it; partly in view is drawn (the near plane clips the rest)
     ksurf::Core v;

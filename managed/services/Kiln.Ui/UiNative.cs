@@ -1569,6 +1569,7 @@ internal static unsafe class UiNative
         WindowHoveredOverride = null;
         HudHiddenOverride = null;
         UiHudNativePanels.HiddenFrame = null;
+        UiHudNativePanels.SurfaceOverMenu = null;
         UiNativeDrawScope.ResetForTests();
         ModIcons.ResetForTests();
 

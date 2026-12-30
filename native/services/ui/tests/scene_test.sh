@@ -11,16 +11,17 @@ out=$KILN_OUT/scene-test
 mkdir -p "$out"
 ui=$here/..
 python3 -I - "$ui/vk.cpp" "$ui/faces.cpp" "$ui/render.cpp" "$ui/render_texture.cpp" "$ui/shaders/scene_surface.frag" \
-    "$ui/shaders/scene_surface.vert" "$ui/shaders/faces.frag" "$ui/scene_surface.cpp" \
+    "$ui/shaders/scene_surface.vert" "$ui/shaders/faces.frag" "$ui/scene_surface.cpp" "$ui/ui.cpp" \
     "$here/../../../third_party/imgui/backends/imgui_impl_vulkan.cpp" <<'PY'
 import pathlib, re, sys
-vk, faces, render, rtex, frag, vert, faces_frag, glue, imgui = (pathlib.Path(p).read_text() for p in sys.argv[1:])
+vk, faces, render, rtex, frag, vert, faces_frag, glue, ui_cpp, imgui = (pathlib.Path(p).read_text() for p in sys.argv[1:])
 n = 0
 def check(ok, what):
     global n
     assert ok, what
     n += 1
 # the surfaces' textures are picked (their use marked) before the overlay reads whether an external image is sampled
+check(vk.index('build_frame(') < vk.index('scene::plan(ff)'), 'build_frame must report game-menu state before scene::plan')
 check(vk.index('scene::plan(ff)') < vk.index('const bool external = g_ext.sampled();'), 'surfaces planned after the sampled check')
 check(vk.index('scene::prepare(ff)') > vk.index('ff.commands = cb;'), 'surfaces prepared before the command buffer began')
 check(vk.index('scene::record(cb') < vk.index('faces::record(cb') < vk.index('ImGui_ImplVulkan_RenderDrawData(dd, cb)'),
@@ -73,6 +74,14 @@ check('VK_SAMPLER_MIPMAP_MODE_LINEAR' in glue and 'mip_sampler_set(' in glue,
       'the mip chain samplers are not linear with a real maxLod (1.0)')
 src = rtex[rtex.index('bool surface_source('):]
 check('g_core.find(texture)' in src and 'external_sample(ext, &tex_id)' in src, 'surface_source does not take the texture handle')
+# game-menu suppression bridge: ui.cpp resets before frame callbacks and reports from in_frame(); scene_surface.cpp reads it
+check('scene::set_over_menu(false);' in ui_cpp and
+      ui_cpp.index('scene::set_over_menu(false);') < ui_cpp.index('for (const auto& s : subs)'),
+      'ui.cpp must reset surface over-menu state before frame callbacks')
+check('&t_surface_over_menu' in ui_cpp and 'void KILN_CALL t_surface_over_menu(bool covered)' in ui_cpp and
+      'scene::set_over_menu(covered);' in ui_cpp, 'ui.cpp misses the surface_over_menu HudHost slot')
+check('g_over_menu.load(' in glue and 'g_core.depth_wanted(over_menu)' in glue and 'in.over_menu = over_menu;' in glue,
+      'scene_surface.cpp must pass g_over_menu into depth_wanted and FrameIn')
 print(f'scene surface wiring: {n} checks passed')
 PY
 g++ -std=c++20 -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined -I"$here/../../../core/abi" \

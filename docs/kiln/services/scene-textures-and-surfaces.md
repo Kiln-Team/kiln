@@ -17,7 +17,7 @@ rendered into a texture (`render.scene_view`) and a texture bound to one game mo
 |---|---|
 | C# | `managed/services/Kiln.Ui/RenderTexture.cs` (`CaptureWorld`, `CaptureWorldEvery`, `WorldCapture`, `RenderTextureReason.NoWorldSource`, `Render.WorldCaptureAvailable`), `SceneSurface.cs` (`SceneSurface`, `SurfaceDraw`, `SurfaceDrawState`/`Reason`/`Outcome`, `SceneSurfaceStats`, `Render.DrawSurface`, `Render.OverrideSurface`, `Render.SurfaceStats`), `SurfacePass.cs` (`SurfacePass`), `RenderNative.cs` (table mirror) |
 | C table | `native/core/abi/services/kiln_render.h`: `KILN_RENDER_CAPTURE_WORLD` (texture_capture flag), reason `KILN_RENDER_TEXTURE_NO_WORLD_SOURCE` (15), info flag `KILN_RENDER_TEXTURE_WORLD_CAPTURE`; `surface_create`, `surface_info`, `surface_release`, `surface_clear`, `surface_status` appended at offset 312 (table 352 bytes, version stays 9) |
-| Native | `native/services/ui/render_texture.cpp` (world capture slots and copy), `faces_depth.cpp` (the upscaler-pass tap, shared with world faces), `scene_surface_core.h` (validation, records, ownership, per-frame plan; no Vulkan), `scene_surface.cpp` (pipeline, depth and texture sets, draw), `vk.cpp` (frame order), `render.cpp` (table, overlay demand) |
+| Native | `native/services/ui/render_texture.cpp` (world capture slots and copy), `faces_depth.cpp` (the upscaler-pass tap, shared with world faces), `scene_surface_core.h` (validation, records, ownership, per-frame plan; no Vulkan), `scene_surface.cpp` (pipeline, depth and texture sets, draw), `ui.cpp` (game-menu frame bridge via `kiln.internal.ui.hudpanels`), `vk.cpp` (frame order), `render.cpp` (table, overlay demand) |
 | Shaders | `native/services/ui/shaders/scene_surface.vert`, `scene_surface.frag` (an SDR fragment variant and an HDR one built with `KILN_HDR_OUTPUT`, its output mode a specialization constant), and the world capture's `scene_capture.comp`, compiled by `gen_scene.sh` into `scene_spv.h` |
 | Capabilities | `render.capture_world`, `render.surface_pass`, `render.surface_depth` (`sigdb/capabilities/ui.json`); symbols `sigdb/symbols/client.d/scene-capture.json` |
 | Tests | `native/services/ui/tests/scene_test.sh` (wiring scan + `scene_surface_test.cpp`), `render_texture_test.sh`, `faces_depth_gate_test.sh`; `managed/tests/Kiln.Ui.Tests/SceneSurfaceTests.cs`, `RenderTextureTests.cs`; `managed/tests/Kiln.TestKit.Tests/SceneSurfaceKitTests.cs` |
@@ -69,6 +69,7 @@ record SurfacePass(Color Tint, WorldFaceDepth Depth, Vector4 UvTransform, string
     float DepthBiasPerMetre = 0.001f        // plus this share of its distance, 0..1
     int Priority                            // order among surfaces: higher later (on top), then creation
     bool Hidden                             // kept, not drawn
+    bool OverMenus                          // also draw while a game menu covers the world (default false)
 SurfacePass.Default                         // White, Tested, (1, 1, 0, 0), "Surface pass"
 Render.DrawSurface(SceneSurface, SurfacePass) -> SurfaceDraw      // never null
 Render.OverrideSurface(Func<SceneSurface, SurfacePass, SurfacePass>) -> IDisposable
@@ -115,10 +116,16 @@ reads the displaced visual surface over an area.
 **When it draws.** Surfaces draw in Kiln's overlay pass after the game's frame, before world faces and before Kiln's
 windows, every overlay frame while live, in `Priority` then creation order. Projection uses the rendered-frame camera
 from `camera/VisualFrameReady` (stamped to match the same present as the scene and depth copy; falling back to
-`ClientPlayerInput.camera` when unavailable — not yet seen in a real game). A surface whose texture is not Ready
-(`NoTexture`), which is behind the camera or wholly off one side of the screen (`OutOfView`), which has no camera this
-frame (`NoCamera`, a menu) or is `Hidden` is skipped for that frame and says so in `LastFrame`. `Frame` is the present
-count of the last frame that drew it.
+`ClientPlayerInput.camera` when unavailable — not yet seen in a real game). By default a surface is skipped while one
+of the game's menus covers the world (`LastFrame` is `SurfaceDrawOutcome.GameMenu`), reusing `GameScreen.CoversWorld`
+(the same test `RenderFrameEvent.World` uses, reported per frame from `Kiln.Ui` through `kiln.internal.ui.hudpanels`);
+setting `SurfacePass.OverMenus` (`KILN_RENDER_SURFACE_OVER_MENUS`) opts in to draw over menus. This default changed in
+0.2.0-dev.33.44: earlier builds drew surfaces over menus too, so an older mod that relied on that sets
+`SurfacePass.OverMenus` to `true`. Surfaces stay visible
+while the game's "Hide HUD" toggle is on in play, in the text chat, on unknown screens (`ScreenKind.Other`) and when the
+screen is not known (`ScreenKind.None`). A surface whose texture is not Ready (`NoTexture`), which is behind the camera
+or wholly off one side of the screen (`OutOfView`), which has no camera this frame (`NoCamera`) or is `Hidden` is
+skipped for that frame and says so in `LastFrame`. `Frame` is the present count of the last frame that drew it.
 
 **Upscaling and frame generation.** Upscalers (DLSS, FSR) add no camera delay. The game has no built-in frame
 generation. Next to external frame-generation injectors (Streamline, OptiScaler), Kiln's overlay defaults to off; if
@@ -165,7 +172,9 @@ KilnResult surface_status(KilnRenderSurfaceStatus* out);                        
 ```
 
 `in->replaces` names a live surface of the same owner that ends `REPLACED` when the new one is made (else
-`NOT_FOUND`, and nothing is made). `texture` is a kiln.render texture handle of any owner. A refused create on an
+`NOT_FOUND`, and nothing is made). `in->flags` takes `KILN_RENDER_SURFACE_HIDDEN` (`1u`) and
+`KILN_RENDER_SURFACE_OVER_MENUS` (`2u`); without `OVER_MENUS`, frames where a game menu covers the world skip the
+surface with `KILN_RENDER_SURFACE_SHOWN_GAME_MENU` (`9`). `texture` is a kiln.render texture handle of any owner. A refused create on an
 unavailable backend still returns `OK` with an `UNAVAILABLE` record so `surface_info` can say why. Results: `OK`,
 `INVALID_ARGUMENT`, `NOT_FOUND`, `REVOKED` (the owner is retiring). Callers probe the members by the header's size and
 non-null pointers; the version stays 9.

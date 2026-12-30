@@ -18,10 +18,15 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     private static RenderNative.TableSurfaces* _table;
     private static int _created, _released, _textureFails;
     private static ulong _owner, _nextHandle;
-    private static bool _notFoundOnReplace;
+    private static bool _notFoundOnReplace, _rejectOverMenus;
     private static RenderNative.Surface _last;
     private static RenderNative.SurfaceInfo _info;
     private static readonly List<ulong> Replaced = new();
+    private static readonly List<byte> ReportedOverMenus = new();
+    private static GameUiState _uiState;
+    private static HudScreen _hudScreen;
+    private static bool _screenAvailable;
+    private static ulong _frameNo = 11_000_000;
 
     public SceneSurfaceTests()
     {
@@ -47,9 +52,11 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         _table->SurfaceClear = &Clear;
         _table->GetSurfaceStatus = &SurfaceStatus;
         FakeUi.FakeUiTable.Other[RenderNative.Service] = (nint)_table;
-        (_created, _released, _textureFails, _owner, _nextHandle, _notFoundOnReplace) = (0, 0, 0, 0, 100, false);
+        (_created, _released, _textureFails, _owner, _nextHandle, _notFoundOnReplace, _rejectOverMenus) = (0, 0, 0, 0, 100, false, false);
         _last = default;
         Replaced.Clear();
+        ReportedOverMenus.Clear();
+        (_uiState, _hudScreen, _screenAvailable) = (GameUiState.Play, HudScreen.InGame, true);
         _info = new() { Size = (uint)sizeof(RenderNative.SurfaceInfo), State = (uint)SurfaceDrawState.Live, WhyNot = (uint)SurfaceDrawOutcome.Waiting };
         UiNative.ResetForTests(); RenderNative.ResetForTests();
     }
@@ -99,6 +106,8 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static int Create(ulong owner, RenderNative.Surface* s, ulong* handle)
     {
+        if (_rejectOverMenus && (s->Flags & RenderNative.SurfaceOverMenus) != 0)
+            return 1;
         if (s->Replaces != 0 && _notFoundOnReplace)
         {
             _notFoundOnReplace = false;
@@ -434,5 +443,169 @@ public sealed unsafe class SceneSurfaceTests : IDisposable
         foreach (var v in Enum.GetValues<SurfaceDrawReason>().Append((SurfaceDrawReason)99)) Assert.False(string.IsNullOrEmpty(v.DisplayName()));
         foreach (var v in Enum.GetValues<SurfaceDrawOutcome>().Append((SurfaceDrawOutcome)99)) Assert.False(string.IsNullOrEmpty(v.DisplayName()));
         Assert.Equal("Out of view", SurfaceDrawOutcome.OutOfView.DisplayName());
+        Assert.Equal("Game menu open", SurfaceDrawOutcome.GameMenu.DisplayName());
     }
+
+    [Fact]
+    public void OverMenusFlagAndGameMenuOutcomeRoundTripAndDegradeOnOlderNative()
+    {
+        Assert.False(SurfacePass.Default.OverMenus);
+        using var texture = Render.CreateTexture(16, 16);
+        using var d = Render.DrawSurface(Wall(texture), SurfacePass.Default);
+        Assert.Equal(0u, _last.Flags);
+        Assert.False(d.Pass.OverMenus);
+        Assert.False(d.EffectivePass.OverMenus);
+
+        // native reports skipped for a game menu
+        _info.WhyNot = (uint)SurfaceDrawOutcome.GameMenu;
+        Assert.Equal(SurfaceDrawOutcome.GameMenu, d.LastFrame);
+        Assert.Equal(9, (int)SurfaceDrawOutcome.GameMenu);
+
+        // opt in via SurfacePass.OverMenus and combine with Hidden
+        Assert.Equal(SurfaceDrawReason.None, d.Update(Wall(texture), SurfacePass.Default with { OverMenus = true }));
+        Assert.Equal(RenderNative.SurfaceOverMenus, _last.Flags);
+        Assert.True(d.Pass.OverMenus);
+        Assert.True(d.EffectivePass.OverMenus);
+
+        Assert.Equal(SurfaceDrawReason.None, d.Update(Wall(texture), SurfacePass.Default with { Hidden = true, OverMenus = true }));
+        Assert.Equal(RenderNative.SurfaceHidden | RenderNative.SurfaceOverMenus, _last.Flags);
+
+        // OverrideSurface can toggle OverMenus into EffectivePass and native flags
+        Assert.Equal(SurfaceDrawReason.None, d.Update(Wall(texture), SurfacePass.Default));
+        Assert.Equal(0u, _last.Flags);
+        using (Render.OverrideSurface((_, p) => p with { OverMenus = true }))
+        {
+            Assert.False(d.Pass.OverMenus);
+            Assert.True(d.EffectivePass.OverMenus);
+            Assert.Equal(RenderNative.SurfaceOverMenus, _last.Flags);
+        }
+        Assert.False(d.EffectivePass.OverMenus);
+        Assert.Equal(0u, _last.Flags);
+
+        // an older kiln.render refuses unknown flag bits (rc 1) and already draws over menus: retry without the flag
+        _rejectOverMenus = true;
+        Assert.Equal(SurfaceDrawReason.None, d.Update(Wall(texture), SurfacePass.Default with { OverMenus = true }));
+        Assert.Equal(0u, _last.Flags);
+        Assert.True(d.EffectivePass.OverMenus);
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void RecordOverMenu(byte covered) => ReportedOverMenus.Add(covered);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void DummyHiddenFrame(byte begin) { }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int FakeGetScreen(UiNative.Screen* s)
+    {
+        if (!_screenAvailable) return 3;
+        *s = default;
+        s->Size = (uint)sizeof(UiNative.Screen);
+        s->Available = 1;
+        s->UiState = (byte)_uiState;
+        s->HudScreen = (byte)_hudScreen;
+        s->Frame = _frameNo;
+        return 0;
+    }
+
+    private static byte StepOverMenuFrame(GameUiState state, HudScreen hud, bool available = true, bool hudHidden = false)
+    {
+        var prevHudReady = UiEngine.HudReady;
+        var prevRenderStarted = RenderDispatch.SetStartedForTests(0);
+        var prevFrame = UiEngine.DrawContext.Frame;
+        var prevGetScreen = FakeUi.FakeUiTable.Table->Base.Base.Base.GetScreen;
+        var hadTypes = FakeUi.FakeUiTable.Other.TryGetValue("kiln.types", out var prevTypes);
+        var prevHudHidden = UiNative.HudHiddenOverride;
+        var prevSurfaceOverMenu = UiHudNativePanels.SurfaceOverMenu;
+        try
+        {
+            UiEngine.HudReady = true;
+            UiHudNativePanels.SurfaceOverMenu = &RecordOverMenu;
+            FakeUi.FakeUiTable.Table->Base.Base.Base.GetScreen = &FakeGetScreen;
+            FakeUi.FakeUiTable.Other["kiln.types"] = FakeUi.FakeHudTypes.DefaultTable;
+            UiNative.HudHiddenOverride = () => hudHidden;
+            (_uiState, _hudScreen, _screenAvailable) = (state, hud, available);
+            ReportedOverMenus.Clear();
+            UiEngine.Frame(new UiNative.Frame
+            {
+                Size = (uint)sizeof(UiNative.Frame), Number = ++_frameNo, DeltaSeconds = 1f / 60f,
+                Width = 1920, Height = 1080, DpiScale = 1,
+            });
+            return Assert.Single(ReportedOverMenus);
+        }
+        finally
+        {
+            UiHudNativePanels.SurfaceOverMenu = prevSurfaceOverMenu;
+            UiNative.HudHiddenOverride = prevHudHidden;
+            UiEngine.HudReady = prevHudReady;
+            RenderDispatch.SetStartedForTests(prevRenderStarted);
+            UiEngine.DrawContext.Frame = prevFrame;
+            FakeUi.FakeUiTable.Table->Base.Base.Base.GetScreen = prevGetScreen;
+            if (hadTypes) FakeUi.FakeUiTable.Other["kiln.types"] = prevTypes;
+            else FakeUi.FakeUiTable.Other.Remove("kiln.types");
+        }
+    }
+
+    [Fact]
+    public void SurfaceHostHandshakeAndHideHudKeepSurfacesVisible()
+    {
+        var prevHudReady = UiEngine.HudReady;
+        var hadHost = FakeUi.FakeUiTable.Other.TryGetValue("kiln.internal.ui.hudpanels", out var prevHost);
+        try
+        {
+            UiEngine.HudReady = true;
+            // size-guarded probe: Host and FrameHost leave SurfaceOverMenu null; SurfaceHost populates it
+            var host = new UiHudNativePanels.SurfaceHost
+            {
+                Base = new UiHudNativePanels.FrameHost
+                {
+                    Base = new UiHudNativePanels.Host { Header = new() { Version = 1, Size = (uint)sizeof(UiHudNativePanels.Host) } },
+                    HiddenFrame = &DummyHiddenFrame,
+                },
+                SurfaceOverMenu = &RecordOverMenu,
+            };
+            FakeUi.FakeUiTable.Other["kiln.internal.ui.hudpanels"] = (nint)(&host);
+            UiHudNativePanels.HiddenFrame = null;
+            UiHudNativePanels.SurfaceOverMenu = null;
+
+            UiHudNativePanels.Start();
+            Assert.True(UiHudNativePanels.HiddenFrame == null);
+            Assert.True(UiHudNativePanels.SurfaceOverMenu == null);
+
+            host.Base.Base.Header.Size = (uint)sizeof(UiHudNativePanels.FrameHost);
+            UiHudNativePanels.Start();
+            Assert.True(UiHudNativePanels.HiddenFrame != null);
+            Assert.True(UiHudNativePanels.SurfaceOverMenu == null);
+
+            host.Base.Base.Header.Size = (uint)sizeof(UiHudNativePanels.SurfaceHost);
+            UiHudNativePanels.Start();
+            Assert.True(UiHudNativePanels.SurfaceOverMenu != null);
+            Assert.Equal(32, sizeof(UiHudNativePanels.SurfaceHost));
+
+            // Hide HUD on in play: pictures on a wall stay visible (overMenu stays 0)
+            Assert.Equal((byte)0, StepOverMenuFrame(GameUiState.Play, HudScreen.InGame, hudHidden: true));
+            Assert.Equal((byte)0, StepOverMenuFrame(GameUiState.Play, HudScreen.NoUi, hudHidden: true));
+
+            // Unknown / unreadable game screen: draws as before (overMenu is 0)
+            Assert.Equal((byte)0, StepOverMenuFrame(GameUiState.Play, HudScreen.SystemMenu, available: false));
+        }
+        finally
+        {
+            UiHudNativePanels.HiddenFrame = null;
+            UiHudNativePanels.SurfaceOverMenu = null;
+            UiEngine.HudReady = prevHudReady;
+            if (hadHost) FakeUi.FakeUiTable.Other["kiln.internal.ui.hudpanels"] = prevHost;
+            else FakeUi.FakeUiTable.Other.Remove("kiln.internal.ui.hudpanels");
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(WorldOverMenusTestSuite.WorldOverMenusTests.Menus), MemberType = typeof(WorldOverMenusTestSuite.WorldOverMenusTests))]
+    public void SurfaceOverMenuSignalMatchesWorldOverMenusHiddenScreens(GameUiState state, HudScreen hud) =>
+        Assert.Equal((byte)1, StepOverMenuFrame(state, hud));
+
+    [Theory]
+    [MemberData(nameof(WorldOverMenusTestSuite.WorldOverMenusTests.Drawn), MemberType = typeof(WorldOverMenusTestSuite.WorldOverMenusTests))]
+    public void SurfaceOverMenuSignalMatchesWorldOverMenusDrawnScreens(GameUiState state, HudScreen hud) =>
+        Assert.Equal((byte)0, StepOverMenuFrame(state, hud));
 }

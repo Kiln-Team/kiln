@@ -50,7 +50,7 @@ public sealed record SceneSurface(WorldPosition Center, Vector3 Right, Vector3 U
     {
         RenderNative.Surface s = default;
         s.Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<RenderNative.Surface>();
-        s.Flags = pass.Hidden ? RenderNative.SurfaceHidden : 0;
+        s.Flags = (pass.Hidden ? RenderNative.SurfaceHidden : 0) | (pass.OverMenus ? RenderNative.SurfaceOverMenus : 0);
         (s.X, s.Y, s.Z) = (Center.X, Center.Y, Center.Z);
         (s.RightX, s.RightY, s.RightZ) = (Right.X, Right.Y, Right.Z);
         (s.UpX, s.UpY, s.UpZ) = (Up.X, Up.Y, Up.Z);
@@ -151,6 +151,8 @@ public enum SurfaceDrawOutcome
     Ended = 7,
     /// <summary>The surfaces' pipeline could not be made on the game's device. Since 0.2.0-dev.33.3.</summary>
     Gpu = 8,
+    /// <summary>A game menu covers the world (set <see cref="SurfacePass.OverMenus"/> to draw over menus). Since 0.2.0-dev.33.44.</summary>
+    GameMenu = 9,
 }
 
 /// <summary>Display names of <see cref="SurfaceDrawOutcome"/>. Since 0.2.0-dev.33.3.</summary>
@@ -168,6 +170,7 @@ public static class SurfaceDrawOutcomes
         SurfaceDrawOutcome.NoCamera => "No camera",
         SurfaceDrawOutcome.Ended => "Ended",
         SurfaceDrawOutcome.Gpu => "GPU objects missing",
+        SurfaceDrawOutcome.GameMenu => "Game menu open",
         _ => $"Outcome {(int)outcome}",
     };
 }
@@ -325,6 +328,12 @@ public sealed unsafe class SurfaceDraw : IDisposable
             var s = surface.ToNative(effective, texture, live ? _handle : 0);
             ulong handle = 0;
             var rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);
+            if (rc == 1 && (s.Flags & RenderNative.SurfaceOverMenus) != 0)
+            {
+                // An older kiln.render before SurfaceOverMenus refuses unknown flag bits, and already draws over menus.
+                s.Flags &= ~RenderNative.SurfaceOverMenus;
+                rc = _table->SurfaceCreate(UiModCalls.OwnerId(Owner), &s, &handle);
+            }
             if (rc == 2 && !force)  // it ended meanwhile (the world, surface_clear): it stays ended
             {
                 Refresh();

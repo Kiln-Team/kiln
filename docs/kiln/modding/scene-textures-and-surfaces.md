@@ -119,9 +119,16 @@ the texture and the surface have ended: call `Hang` again.
 
 - **Never null.** `DrawSurface` always returns a `SurfaceDraw`. Where surfaces cannot work (a dedicated server, Kiln's
   overlay off, an older Kiln) it is `Unavailable` and `Detail` says why. Bad values throw before anything is drawn.
-- **What the last frame did.** `LastFrame` says `Drawn`, or why not: `Waiting` (no frame yet), `Hidden`, `NoTexture`
-  (the texture has no picture yet), `OutOfView`, `NoDepth` (a Tested surface in a frame without the scene depth),
-  `NoCamera` (a menu), `Gpu`. `DepthTested` says the last draw was tested against the scene.
+- **What the last frame did.** `LastFrame` says `Drawn`, or why not: `Waiting` (no frame yet), `Hidden`, `GameMenu`
+  (a game menu covers the world), `NoTexture` (the texture has no picture yet), `OutOfView`, `NoDepth` (a Tested
+  surface in a frame without the scene depth), `NoCamera`, `Gpu`. `DepthTested` says the last draw was tested against
+  the scene.
+- **Over the game's menus and Hide HUD.** By default a surface is not drawn while one of the game's menus covers the
+  world (pause, settings, map, inventory, crafting, chests, character, journal, skill tree, NPC dialog, and the title,
+  main menu, loading, cinematic and credits screens — the same rule as `RenderFrameEvent.World`; `LastFrame` is
+  `GameMenu`). This default changed in 0.2.0-dev.33.44: earlier builds drew surfaces over menus too, so an older mod
+  that relied on drawing over menus sets `SurfacePass.OverMenus` to `true`. Pictures on a wall stay visible while
+  the game's own "Hide HUD" toggle is on, in the text chat, on unknown screens and when the screen is not known.
 - **Depth.** `SurfacePass.Default` is `WorldFaceDepth.Tested`: if the game's frame has no scene depth (no upscaler pass:
   menus, loading, an anti-aliasing mode that does not upscale), the surface is not drawn. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a

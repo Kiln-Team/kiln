@@ -1,1 +1,4 @@
 #nullable enable
+Kiln.SurfaceDrawOutcome.GameMenu = 9 -> Kiln.SurfaceDrawOutcome
+Kiln.SurfacePass.OverMenus.get -> bool
+Kiln.SurfacePass.OverMenus.init -> void

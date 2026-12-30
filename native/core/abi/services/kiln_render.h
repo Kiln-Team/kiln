@@ -593,7 +593,8 @@ typedef struct KilnRenderGpuFrames {
  * drawing, so a surface showing a capture cannot feed back into it. Threads: any. */
 /* KilnRenderSurface.flags */
 enum {
-    KILN_RENDER_SURFACE_HIDDEN = 1u, /* kept but not drawn */
+    KILN_RENDER_SURFACE_HIDDEN = 1u,     /* kept but not drawn */
+    KILN_RENDER_SURFACE_OVER_MENUS = 2u, /* also draw while a game menu covers the world */
 };
 /* KilnRenderSurfaceInfo.state */
 enum {
@@ -622,11 +623,12 @@ enum {
     KILN_RENDER_SURFACE_SHOWN_NO_CAMERA = 6,  /* no camera this frame (feature render.camera, a menu) */
     KILN_RENDER_SURFACE_SHOWN_ENDED = 7,      /* not live */
     KILN_RENDER_SURFACE_SHOWN_GPU = 8,        /* the surfaces' pipeline could not be made on this device */
+    KILN_RENDER_SURFACE_SHOWN_GAME_MENU = 9,  /* a game menu covers the world (without OVER_MENUS) */
 };
 
 typedef struct KilnRenderSurface {
     uint32_t size;          /* sizeof(KilnRenderSurface) */
-    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN */
+    uint32_t flags;         /* KILN_RENDER_SURFACE_HIDDEN | KILN_RENDER_SURFACE_OVER_MENUS */
     double center[3];       /* world metres (finite, within 1e9 m) */
     float right[3];         /* the texture's +x direction in the world (normalized by Kiln; not 0, not parallel to up) */
     float up[3];            /* the texture's -y direction (its top) in the world (normalized by Kiln) */

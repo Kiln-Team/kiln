@@ -29,6 +29,9 @@ KilnResult KILN_CALL status(KilnRenderSurfaceStatus* out);
 void ready(const KilnApi* api, KilnOwner owner);  // on_ready: owner retirement, the client world, the rows
 
 // ---- vk.cpp: the overlay's frame (present thread, its lock held) ----
+// build_frame (ui.cpp): whether a known game menu covers the world this frame (reset at frame start, reported by Kiln.Ui
+// using WorldDraw's rule through kiln.internal.ui.hudpanels).
+void set_over_menu(bool covered);
 bool due();  // a live, shown surface exists: the overlay plans one each frame
 // Before vk.cpp reads whether an external image is sampled: the camera, the scene depth (faces.cpp surface_depth) and each
 // surface's texture (render_texture.cpp surface_source marks its use in this frame). f.commands is not used. True: draws.
