@@ -14,6 +14,7 @@
 
 #include "../gamedata.h"
 #include "../../../core/src/services/boot_gamedata.h"
+#include "difficulty_steps.h"
 #include "model.h"
 
 namespace kc::registry::boothook {
@@ -1029,6 +1030,108 @@ size_t write_fields(const KilnAssetKey& key, const std::string& type_name, std::
     return written;
 }
 
+// difficultyUi's step lists: the world settings menu copies each list into 32 places, which can grow only once room is
+// reserved for it (difficulty_steps.h). So the fields are written on a copy of their own first. A longest list of 32 or fewer
+// is taken as it is, with nothing reserved; a longer one is taken once the room is there. Without the room the rows are
+// taken one by one against 32: the ones that fit stay, the others are refused by name, and no list is cut or left empty.
+size_t write_slider_steps(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
+                          std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
+    using namespace difficulty_steps;
+    std::vector<uint8_t> candidate = *copy;
+    std::vector<stage::BootOutcome> made;
+    std::vector<std::string> said;
+    const size_t written = write_fields(key, type_name, &candidate, rb, &made, &said);
+
+    // The menu holds every slider's list, so the room follows the longest one the resource serves, a resource patch's too.
+    PlanRequest need;
+    std::string longest;
+    const auto slider = std::find_if(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return f.field.registry == "difficultyUi"; });
+    for (const std::string_view name : kVerifiedFields) {
+        if (slider == rb.fields.end() || !slider->reg) {
+            need.external_unknown = true;
+            break;
+        }
+        const auto row = slider->reg->rows.find(std::string(name));
+        json steps;
+        std::string why;
+        if (row == slider->reg->rows.end() || row->second.paths.empty() ||
+            !model::bytes_member(candidate.data(), candidate.size(), type_name, row->second.paths[0], &steps, &why) || !steps.is_array())
+            need.external_unknown = true;
+        else if (steps.size() > need.max_steps) need.max_steps = steps.size(), longest = name;
+    }
+    bool fits = need.max_steps <= kStockMaxSteps;
+    if (!fits && expander()) {
+        std::map<std::string, uint64_t> by;  // whose steps the longest list holds
+        for (const auto& f : rb.fields)
+            if (f.field.registry == "difficultyUi" && f.field.field == longest)
+                for (const ChainRow& r : f.rows) {
+                    if (r.list == ListOp::Clear || r.list == ListOp::Replace) by.clear();
+                    if (r.list == ListOp::Append || r.list == ListOp::Replace) by[r.mod] += r.list_values.size();
+                }
+        need.contributors.assign(by.begin(), by.end());
+        fits = expander()(need).ok;
+    }
+    if (fits) {
+        *copy = std::move(candidate);
+        outcomes->insert(outcomes->end(), std::make_move_iterator(made.begin()), std::make_move_iterator(made.end()));
+        notes->insert(notes->end(), said.begin(), said.end());
+        return written;
+    }
+
+    std::map<FieldRef, std::vector<Value>> accepted;
+    const auto keep_fitting = [&](stage::BootField& f) {  // false: no row of it is left
+        f.spec.max_items = kStockMaxSteps;
+        model::MemberFn get = [&](const std::string& path, json* out, std::string* why) {
+            return model::bytes_member(copy->data(), copy->size(), type_name, path, out, why);
+        };
+        std::string why;
+        const auto below = model::decode(*f.reg, *f.row, f.spec, get, nullptr, {}, &why, rb.side);
+        if (!below) return true;  // write_fields says so
+        const auto refuse = [&](const ChainRow& r, std::string reason) {
+            stage::BootOutcome o{f.field, false, {}, std::move(reason)};
+            o.rejected_writer = r;
+            outcomes->push_back(std::move(o));
+        };
+        std::vector<ChainRow> kept;
+        std::vector<Value> after;
+        for (const ChainRow& r : f.rows) {
+            Value next;
+            if (!evaluate({r}, after.empty() ? *below : after.back(), f.spec, &next, &why)) refuse(r, why);
+            else if (next.list.size() > kStockMaxSteps)
+                refuse(r, f.spec.name + ": at most " + std::to_string(kStockMaxSteps) + " values, not " + std::to_string(next.list.size()));
+            else kept.push_back(r), after.push_back(std::move(next));
+        }
+        while (!after.empty() && after.back().list.size() < f.spec.min_items) {  // a clear whose append did not fit
+            refuse(kept.back(), f.spec.name + ": at least " + std::to_string(f.spec.min_items) + (f.spec.min_items == 1 ? " value" : " values") +
+                                    ", not " + std::to_string(after.back().list.size()));
+            kept.pop_back(), after.pop_back();
+        }
+        for (size_t i = 0; i < kept.size(); ++i)  // one value per registry row (stage.cpp finish)
+            if (kept[i].kind == WriterKind::Registry) accepted[f.field].push_back(after[i]);
+        f.rows = std::move(kept);
+        return !f.rows.empty();
+    };
+    stage::BootResource stock = rb;
+    stock.fields.clear();
+    for (stage::BootField f : rb.fields)
+        if (f.field.registry != "difficultyUi" || keep_fitting(f)) stock.fields.push_back(std::move(f));
+    made.clear();
+    const size_t n = write_fields(key, type_name, copy, stock, &made, notes);
+    for (stage::BootOutcome& o : made) {
+        if (const auto it = accepted.find(o.field); o.ok && it != accepted.end()) o.writer_values = std::move(it->second);
+        outcomes->push_back(std::move(o));
+    }
+    return n;
+}
+
+size_t write_plain(const KilnAssetKey& key, const std::string& type_name, std::vector<uint8_t>* copy, const stage::BootResource& rb,
+                   std::vector<stage::BootOutcome>* outcomes, std::vector<std::string>* notes) {
+    if (std::any_of(rb.fields.begin(), rb.fields.end(),
+                    [&](const auto& f) { return f.field.registry == "difficultyUi" && side_available(f.spec.side, rb.side); }))
+        return write_slider_steps(key, type_name, copy, rb, outcomes, notes);
+    return write_fields(key, type_name, copy, rb, outcomes, notes);
+}
+
 }  // namespace
 
 // The registry's boot writes on one copy, after the old documents: each field's registry rows evaluated over the value the
@@ -1161,7 +1264,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
     if (std::any_of(rb.fields.begin(), rb.fields.end(), [](const auto& f) { return is_raw_field(f.field.field); })) {
         stage::BootResource plain = rb;
         std::erase_if(plain.fields, [](const auto& f) { return is_raw_field(f.field.field); });
-        size_t written = plain.fields.empty() ? 0 : write_fields(key, type_name, copy, plain, outcomes, notes);
+        size_t written = plain.fields.empty() ? 0 : write_plain(key, type_name, copy, plain, outcomes, notes);
         stage::BootResource raw = rb;
         std::erase_if(raw.fields, [](const auto& f) { return !is_raw_field(f.field.field); });
         auto same_edit = [](const ChainRow& a, const ChainRow& b) {
@@ -1223,7 +1326,7 @@ size_t write(const KilnAssetKey& key, const std::string& type_name, std::vector<
         }
         return written;
     }
-    return write_fields(key, type_name, copy, rb, outcomes, notes);
+    return write_plain(key, type_name, copy, rb, outcomes, notes);
 }
 
 std::string docs_key(const std::vector<OldDoc>& docs, const std::set<std::string>& fronts) {

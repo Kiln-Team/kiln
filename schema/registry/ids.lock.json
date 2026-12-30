@@ -13799,7 +13799,7 @@
     },
     "difficultyUi": {
       "id": 47,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "since": "0.1.0",
       "history": [
         {
@@ -13812,6 +13812,9 @@
         {
           "version": "1.0.0",
           "freeze": true
+        },
+        {
+          "version": "1.0.1"
         }
       ],
       "fields": {
@@ -13827,7 +13830,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "enemyHealth": {
@@ -13842,7 +13845,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "enemyStamina": {
@@ -13857,7 +13860,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "enemyPerceptionRange": {
@@ -13872,7 +13875,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "enemyAttackFrequency": {
@@ -13887,7 +13890,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "bossHealth": {
@@ -13902,7 +13905,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "bossDamage": {
@@ -13917,7 +13920,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "miningXp": {
@@ -13932,7 +13935,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "questXp": {
@@ -13947,7 +13950,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "combatXp": {
@@ -13962,7 +13965,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "playerHealth": {
@@ -13977,7 +13980,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "playerStamina": {
@@ -13992,7 +13995,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "playerMana": {
@@ -14007,7 +14010,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "playerDivingTime": {
@@ -14022,7 +14025,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "shroudTime": {
@@ -14037,7 +14040,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "durability": {
@@ -14067,7 +14070,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1,
           "unit": "min"
         },
@@ -14083,7 +14086,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1,
           "unit": "min"
         },
@@ -14099,7 +14102,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "productionTime": {
@@ -14114,7 +14117,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "plantGrowTime": {
@@ -14129,7 +14132,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "weaponUpgradeCost": {
@@ -14144,7 +14147,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "perkUpgradeRecyclingFactor": {
@@ -14159,7 +14162,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "worldRefreshTime": {
@@ -14189,7 +14192,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "dropAmount": {
@@ -14204,7 +14207,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "starvingTime": {
@@ -14219,7 +14222,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1,
           "unit": "min"
         },
@@ -14235,7 +14238,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         },
         "flameLevelFogRemoval": {
@@ -14250,7 +14253,7 @@
           "element": "float",
           "min": -3.4028234663852886e+38,
           "max": 3.4028234663852886e+38,
-          "maxItems": 32,
+          "maxItems": 4096,
           "minItems": 1
         }
       },

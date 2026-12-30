@@ -5572,7 +5572,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5590,7 +5590,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5619,7 +5619,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5637,7 +5637,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5666,7 +5666,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5684,7 +5684,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5713,7 +5713,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5731,7 +5731,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5760,7 +5760,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5778,7 +5778,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5807,7 +5807,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5825,7 +5825,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5854,7 +5854,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5872,7 +5872,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5901,7 +5901,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5919,7 +5919,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5948,7 +5948,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -5966,7 +5966,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -5995,7 +5995,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6013,7 +6013,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6042,7 +6042,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6060,7 +6060,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6089,7 +6089,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6107,7 +6107,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6136,7 +6136,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6154,7 +6154,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6183,7 +6183,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6201,7 +6201,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6230,7 +6230,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6248,7 +6248,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6324,7 +6324,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6342,7 +6342,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6371,7 +6371,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6389,7 +6389,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6418,7 +6418,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6436,7 +6436,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6465,7 +6465,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6483,7 +6483,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6512,7 +6512,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6530,7 +6530,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6559,7 +6559,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6577,7 +6577,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6606,7 +6606,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6624,7 +6624,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6700,7 +6700,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6718,7 +6718,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6747,7 +6747,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6765,7 +6765,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6794,7 +6794,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6812,7 +6812,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6841,7 +6841,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6859,7 +6859,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6888,7 +6888,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32
+                  "maxItems": 4096
                 },
                 "remove": {
                   "type": "array",
@@ -6906,7 +6906,7 @@
                     "minimum": -3.4028234663852886e+38,
                     "maximum": 3.4028234663852886e+38
                   },
-                  "maxItems": 32,
+                  "maxItems": 4096,
                   "minItems": 1
                 }
               }
@@ -6972,11 +6972,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyDamage"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7001,11 +7001,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyHealth"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7030,11 +7030,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyStamina"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7059,11 +7059,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyPerceptionRange"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7088,11 +7088,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.enemyAttackFrequency"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7117,11 +7117,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.bossHealth"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7146,11 +7146,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.bossDamage"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7175,11 +7175,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.miningXp"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7204,11 +7204,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.questXp"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7233,11 +7233,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.combatXp"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7262,11 +7262,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerHealth"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7291,11 +7291,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerStamina"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7320,11 +7320,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerMana"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7349,11 +7349,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.playerDivingTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7378,11 +7378,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.shroudTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7436,11 +7436,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.dayTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7465,11 +7465,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.nightTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7494,11 +7494,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.foodDuration"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7523,11 +7523,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.productionTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7552,11 +7552,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.plantGrowTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7581,11 +7581,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.weaponUpgradeCost"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7610,11 +7610,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.perkUpgradeRecyclingFactor"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7668,11 +7668,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.miningDamage"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7697,11 +7697,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.dropAmount"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7726,11 +7726,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.starvingTime"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7755,11 +7755,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.bodyHeat"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }
@@ -7784,11 +7784,11 @@
                     "$ref": "#/$defs/difficultyUi/$defs/list.flameLevelFogRemoval"
                   },
                   "op": {
-                    "maxItems": 32,
+                    "maxItems": 4096,
                     "minItems": 1,
                     "properties": {
                       "set": {
-                        "maxItems": 32,
+                        "maxItems": 4096,
                         "minItems": 1
                       }
                     }

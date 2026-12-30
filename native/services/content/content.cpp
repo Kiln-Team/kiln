@@ -33,6 +33,7 @@
 #include "pre_parts.h"
 #include "recipe_room_runtime.h"
 #include "registry/altar_ui_guard.h"
+#include "registry/difficulty_steps.h"
 #include "registry/report_writer.h"
 #include "registry/stage.h"
 #include "registry_live.h"
@@ -489,7 +490,12 @@ void world_reset(bool revert, const char* why) {
 }
 
 void KILN_CALL on_world_event(const KilnWorldEvent* ev, void*) {
-    if (ev && ev->kind == KILN_WORLD_CLIENT) fog_client_event(ev->event, ev->session);
+    if (ev && ev->kind == KILN_WORLD_CLIENT) {
+        fog_client_event(ev->event, ev->session);
+#if KC_GAMEDATA
+        registry::altar_ui::on_world_event(ev->event, ev->session);
+#endif
+    }
     if (!ev || ev->event != KILN_WORLD_STOPPING || ev->kind != g_kind.load()) return;
     const uintptr_t w = g_world.load();
     if (w && ev->world == w) world_reset(true, "is stopping");
@@ -683,6 +689,9 @@ void pre(const KilnTickInfo* tick, uint32_t kind, uintptr_t world) {
 
 void KILN_CALL on_pre(const KilnTickInfo* tick, void*) { pre(tick, KILN_WORLD_SERVER, g_api->server_world()); }
 void KILN_CALL on_client_pre(const KilnTickInfo* tick, void*) {
+#if KC_GAMEDATA
+    registry::altar_ui::flush_peak();
+#endif
     fog_client_pre();  // hosting clients settle their tickets here, while the server still drives the registry
     if (!g_api->world(KILN_WORLD_SERVER)) pre(tick, KILN_WORLD_CLIENT, g_api->world(KILN_WORLD_CLIENT));
 }
@@ -1736,6 +1745,7 @@ void KILN_CALL registry_exit_step(void*) {
 void KILN_CALL registry_ready(void*) {
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     registry::altar_ui::arm(g_api, g_owner);
+    registry::difficulty_steps::arm(g_api, g_owner);
     gd::span_arena::arm(g_api, g_owner);
     gd::template_room::arm(g_api, g_owner);  // over the span arena's two hooks
     gd::template_flags::arm(g_api, g_owner);

@@ -1,0 +1,1862 @@
+{
+  "format": 1,
+  "side": "client",
+  "comment": "Client menu proofs for difficulty lists and merged-base altar rows. Border limits have a separate, read-only qualification. No changes to the ten crafting tabs.",
+  "symbols": {
+    "ui/DifficultyStepsCopyCtorTail": {
+      "comment": "Captures ui/DifficultyStepsResize, ui/DifficultyStepsAssign, and SliderConfig.steps offset (+0x78 on 27054636+, +0x88 on 26404966..26430625) from ui/DifficultyStepsCopyCtor's tail.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopyCtor",
+            "size": 400
+          },
+          "pattern": "45 33 C0 48 8D 4E {ui/diffarr.cfg_steps:d8} E8 {ui/DifficultyStepsResize:rel32} 48 8B 86 98 00 00 00 48 85 C0 74 0F 40 84 ED 75 0A 48 FF C8 48 89 86 98 00 00 00 4C 89 B6 90 00 00 00 48 8D 4E {ui/diffarr.cfg_steps:d8} 4C 8B 87 80 00 00 00 48 8B 57 {ui/diffarr.cfg_steps:d8} E8 {ui/DifficultyStepsAssign:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopyCtor",
+            "size": 400
+          },
+          "pattern": "45 33 C0 48 8B CB E8 {ui/DifficultyStepsResize:rel32} 48 8B 43 {ui/diffarr.alloc:d8} 48 85 C0 74 0C 40 84 ED 75 07 48 FF C8 48 89 43 {ui/diffarr.alloc:d8} 4C 89 73 18 48 8B CB 4C 8B 87 90 00 00 00 48 8B 97 {ui/diffarr.cfg_steps:d32} E8 {ui/DifficultyStepsAssign:rel32}"
+        }
+      ]
+    },
+    "@ui/DifficultyStepsAssign.body": {
+      "comment": "Assigns a float slice into BaseDynamicArray<float, 32> (27410447 0xb42770, 26404966 0xb3b3e0): zeroes count, doubles capacity while < count, calls ui/DifficultyStepsResize(dst, new_cap, allowFail=0), and memcpys count * 4 bytes.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsAssign",
+            "size": 120
+          },
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 C7 41 08 00 00 00 00 49 8B D8 48 8B F2 48 8B F9 4D 85 C0 74 33 48 8B 41 {ui/diffarr.cap:d8} B9 01 00 00 00 48 3B C1 48 8B D0 48 0F 42 D1 48 3B D3 73 0B 0F 1F 00 48 03 D2 48 3B D3 72 F8 48 3B D0 76 0B 45 33 C0 48 8B CF E8 {ui/DifficultyStepsResize:rel32} 48 8B 0F 4C 8D 04 9D 00 00 00 00"
+        }
+      ]
+    },
+    "@ui/DifficultyStepsGrow.tail": {
+      "comment": "Leaf grow callback for BaseDynamicArray<float, 32> (27410447 0x391110, 26404966 0x38c5d0): doubles capacity until the requested count fits and tail-jumps to ui/DifficultyStepsResize.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsGrow",
+            "size": 80
+          },
+          "pattern": "45 0F B6 C8 48 8B C2 48 85 D2 79 32 4C 8B 41 {ui/diffarr.cap:d8} 48 F7 D8 41 BA 01 00 00 00 49 8B D0 4D 3B C2 49 0F 42 D2 48 3B D0 73 08 48 03 D2 48 3B D0 72 F8 49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {ui/DifficultyStepsResize:rel32}"
+        }
+      ]
+    },
+    "@ui/DifficultyStepsResize.body": {
+      "comment": "Pins BaseDynamicArray<float, 32> layout (+0x10 cap, +0x20 tagged alloc, +0x28 inline buf, 32 inline floats, 4-byte stride via lea rdx,[rsi*4]), null-allocator failfast path, and fallible/fatal allocator + free helpers.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsResize",
+            "size": 460
+          },
+          "pattern": "40 56 57 41 56 48 83 EC 30 4C 8B 71 {ui/diffarr.cap:d8} 48 8B F2 48 8B F9 49 3B D6 75 0B B0 01 48 83 C4 30 41 5E 5F 5E C3 48 89 6C 24 28 4C 89 7C 24 20 4D 85 F6 74 09 F6 41 {ui/diffarr.alloc:d8} 01 49 8B D6 74 05 BA {ui/diffarr.room:d32} 48 39 71 08 4C 8B FE 48 8B 29 4C 0F 42 79 08 48 89 5C 24 60 49 83 FE {ui/diffarr.room8:d8} 77 22 48 3B F2 77 1D 33 DB 4C 89 79 08 48 85 F6 48 89 71 {ui/diffarr.cap:d8} 48 8D 41 {ui/diffarr.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB ?? 48 3B F2 77 06 48 8D 59 {ui/diffarr.buf:d8} EB ?? 48 8B 41 {ui/diffarr.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? 45 84 C0 48 8D 14 B5 00 00 00 00 41 B8 10 00 00 00 74 1E 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {ui/DifficultyStepsAllocFallible:rel32} 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {ui/DifficultyStepsAllocFatal:rel32} 48 8B D8"
+        },
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsResize",
+            "size": 460
+          },
+          "pattern": "48 85 ED 74 ?? 49 83 FE {ui/diffarr.room8:d8} 76 ?? 48 8B 4F {ui/diffarr.alloc:d8} 48 8B D5 48 83 E1 FE E8 {ui/DifficultyStepsFree:rel32} 48 89 1F"
+        }
+      ]
+    },
+    "@ui/DifficultyStepsAllocFatal.slot": {
+      "comment": "Captures the engine allocator interface allocate vtable slot (+0x08) called by ui/DifficultyStepsResize.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsAllocFatal",
+            "size": 48
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {ui/diffarr.alloc_slot:d8} 48 85 C0"
+        }
+      ]
+    },
+    "@ui/DifficultyStepsFree.slot": {
+      "comment": "Captures the engine allocator interface free vtable slot (+0x10) called by ui/DifficultyStepsResize and inline stack destructors.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsFree",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {ui/diffarr.free_slot:d8}"
+        }
+      ]
+    },
+    "ui/AltarRowsInit": {
+      "comment": "Row 96a (ui.altar.rows): UiBaseEntry initializer loop inside UiCollectionUpdateBases (27410447 0x320f40, 26404966 0x31cf50). Initializes UiBaseEntry.altars (BaseDynamicArray<UiAltarInfo, 32>, stride 0x48, cap 32, alloc 0, grow = ui/AltarRowsGrow == limits/AltarUiGrow).",
+      "find": [
+        {
+          "pattern": "4C 8D 0D {ui/AltarRowsGrow:rel32} 49 8B D7 4C 8D 05 ?? ?? ?? ?? 48 89 69 F8 33 C0 48 89 29 48 89 41 08 48 8D 41 38 48 89 41 10 48 8D 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 8D 81 ?? ?? ?? ?? 48 89 81 ?? ?? ?? ?? 48 89 69 30 48 89 69 18 48 C7 41 20 {ui/altararr.room:d32} 4C 89 49 28"
+        }
+      ]
+    },
+    "@ui/AltarRowsGrow.tail": {
+      "comment": "Leaf grow callback for UiBaseEntry.altars (27410447 0x2fc090, 26404966 0x2f8ac0): doubles capacity until requested count fits and tail-jumps to ui/AltarRowsResize (== limits/AltarUiGrowTail).",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsGrow",
+            "size": 80
+          },
+          "pattern": "45 0F B6 C8 48 8B C2 48 85 D2 79 32 4C 8B 41 {ui/altararr.cap:d8} 48 F7 D8 41 BA 01 00 00 00 49 8B D0 4D 3B C2 49 0F 42 D2 48 3B D0 73 08 48 03 D2 48 3B D0 72 F8 49 3B D0 77 05 41 0F B6 C2 C3 45 0F B6 C1 E9 {ui/AltarRowsResize:rel32}"
+        }
+      ]
+    },
+    "@ui/AltarRowsResize.body": {
+      "comment": "Pins BaseDynamicArray<UiAltarInfo, 32> layout (+0x10 cap, +0x20 tagged alloc, +0x28 inline buf, 32 inline altars, 0x48-byte stride via lea rdx,[rsi+rsi*8]; shl rdx,3), null-allocator failfast path, and fallible/fatal allocator + free helpers.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsResize",
+            "size": 460
+          },
+          "pattern": "40 56 57 41 57 48 83 EC 30 4C 8B 79 {ui/altararr.cap:d8} 48 8B F2 48 8B F9 49 3B D7 75 0B B0 01 48 83 C4 30 41 5F 5F 5E C3 48 89 6C 24 28 4C 89 74 24 20 4D 85 FF 74 09 F6 41 {ui/altararr.alloc:d8} 01 49 8B D7 74 05 BA {ui/altararr.room:d32} 48 39 71 08 4C 8B F6 48 8B 29 4C 0F 42 71 08 48 89 5C 24 60 49 83 FF {ui/altararr.room8:d8} 77 22 48 3B F2 77 1D 33 DB 4C 89 71 08 48 85 F6 48 89 71 {ui/altararr.cap:d8} 48 8D 41 {ui/altararr.buf:d8} 48 0F 45 D8 48 89 19 E9 ?? ?? ?? ?? 48 85 F6 75 04 33 DB EB ?? 48 3B F2 77 06 48 8D 59 {ui/altararr.buf:d8} EB ?? 48 8B 41 {ui/altararr.alloc:d8} 48 8B C8 48 83 E1 FE 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? A8 01 75 0B 45 84 C0 0F 84 ?? ?? ?? ?? EB ?? 48 8D 14 F6 48 C1 E2 03 45 84 C0 41 B8 10 00 00 00 74 1E 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {ui/AltarRowsAllocFallible:rel32} 48 8B D8 48 85 C0 75 ?? 32 C0 E9 ?? ?? ?? ?? 4C 8D 4C 24 ?? C6 44 24 ?? 00 E8 {ui/AltarRowsAllocFatal:rel32} 48 8B D8"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsResize",
+            "size": 460
+          },
+          "pattern": "48 85 ED 74 ?? 49 83 FF {ui/altararr.room8:d8} 76 ?? 48 8B 4F {ui/altararr.alloc:d8} 48 8B D5 48 83 E1 FE E8 {ui/AltarRowsFree:rel32} 48 89 1F"
+        }
+      ]
+    },
+    "@ui/AltarRowsAllocFatal.slot": {
+      "comment": "Captures engine allocator allocate vtable slot (+0x08) for ui/AltarRowsResize.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsAllocFatal",
+            "size": 48
+          },
+          "pattern": "40 53 48 83 EC 30 41 0F B6 01 49 8B D9 4C 8B 11 45 33 C9 88 44 24 20 41 FF 52 {ui/altararr.alloc_slot:d8} 48 85 C0"
+        }
+      ]
+    },
+    "@ui/AltarRowsFree.slot": {
+      "comment": "Captures engine allocator free vtable slot (+0x10) for ui/AltarRowsResize and inline FindBase destructors.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsFree",
+            "size": 16
+          },
+          "pattern": "48 8B 01 45 33 C0 48 FF 60 {ui/altararr.free_slot:d8}"
+        }
+      ]
+    },
+    "ui/AltarBorderUpload": {
+      "comment": "Row 96b (ui.altar.borders): builds and uploads the 1024-byte (0x400 B) build-zone border GPU buffer (float4 centerAndRadiusSq[32] + float4 halfExtentAndKind[32]) and 0x90-byte border shader parameters (27410447 0x218670, 26404966 0x215fa0).",
+      "find": [
+        {
+          "pattern": "48 8B C4 48 89 58 08 48 89 70 10 48 89 78 18 55 41 56 41 57 48 8D A8 ?? ?? ?? ?? 48 81 EC ?? ?? ?? ?? 48 8B B5 ?? ?? ?? ?? 49 8B D9 0F 29 70 D8 4C 8B FA 48 8B F9 0F 29 78 C8 4C 8B CE 44 0F 29 40 B8 48 8D 55 40 4D 8B F0 48 8D 4D 30 E8 {ui/AltarBorderFill:rel32}"
+        }
+      ]
+    },
+    "@ui/AltarBorderUpload.gpu": {
+      "comment": "Pins the 0x400-byte (1024 B) GPU buffer size and element stride bound to the build-zone border shader.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderUpload",
+            "size": 1350
+          },
+          "pattern": "41 B9 {ui/border.gpu_bytes:d32} C6 44 24 30 07 0F 28 45 30 41 B0 04"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderUpload",
+            "size": 1350
+          },
+          "pattern": "C7 44 24 50 {ui/border.gpu_bytes:d32}"
+        }
+      ]
+    },
+    "@ui/AltarBorderFill.body": {
+      "comment": "Pins ui/AltarBorderFill (27410447 0x218d20, 26404966 0x216650): splits the 0x400-byte payload at +0x200 into two 32-slot fixed slices (grow=NULL), appends active zones via ui/AltarBorderAppend, then visualization zones via ui/AltarBorderPack, silently stopping at 32.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          },
+          "pattern": "48 8D 87 {ui/border.extents_off:d32} 4C 89 B4 24 90 04 00 00 4C 89 BC 24 98 04 00 00 45 33 FF 41 8B DF 48 89 7C 24 20 41 8B FF 4C 89 7C 24 38 4C 89 7C 24 58 48 89 5C 24 28 48 C7 44 24 30 {ui/border.cap:d32} 48 89 44 24 40 4C 89 7C 24 48 48 C7 44 24 50 {ui/border.cap:d32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          },
+          "pattern": "48 8B 56 10 48 8D 4C 24 20 48 03 D3 45 33 C0 E8 {ui/AltarBorderAppend:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          },
+          "pattern": "41 B9 01 00 00 00 4D 8B C7 48 8B CB E8 {ui/AltarBorderPack:rel32}"
+        }
+      ]
+    },
+    "@ui/AltarBorderAppend.body": {
+      "comment": "Pins ui/AltarBorderAppend (27410447 0x218500, 26404966 0x215e30): checks both 32-slot slices with allowFail=1 and packs one zone via ui/AltarBorderPack.",
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarBorderAppend",
+            "size": 220
+          },
+          "pattern": "44 8B CD 4D 8B C6 48 8B D7 48 8B CB E8 {ui/AltarBorderPack:rel32}"
+        }
+      ]
+    },
+    "ui/DifficultyStepsDispatch": {
+      "find": [
+        {
+          "pattern": "4C 8B C6 48 8D 8D 70 09 00 00 49 8B D6 E8 {ui/DifficultyStepsProduction:rel32} EB 3A 4C 8B C6 48 8D 8D 70 09 00 00 49 8B D6 E8 {ui/DifficultyStepsWorld:rel32} EB 26 4C 8B C6 48 8D 8D 70 09 00 00 49 8B D6 E8 {ui/DifficultyStepsPlayer:rel32} EB 12 4C 8B C6 48 8D 8D 70 09 00 00 49 8B D6 E8 {ui/DifficultyStepsEnemy:rel32}",
+          "scope": {
+            "symbol": "ui/DifficultyStepsPanel",
+            "size": 5000
+          }
+        },
+        {
+          "pattern": "4C 8B C6 48 8D 8D 50 09 00 00 49 8B D6 E8 {ui/DifficultyStepsProduction:rel32} EB 3A 4C 8B C6 48 8D 8D 50 09 00 00 49 8B D6 E8 {ui/DifficultyStepsWorld:rel32} EB 26 4C 8B C6 48 8D 8D 50 09 00 00 49 8B D6 E8 {ui/DifficultyStepsPlayer:rel32} EB 12 4C 8B C6 48 8D 8D 50 09 00 00 49 8B D6 E8 {ui/DifficultyStepsEnemy:rel32}",
+          "scope": {
+            "symbol": "ui/DifficultyStepsPanel",
+            "size": 5000
+          }
+        }
+      ],
+      "comment": "One of four section builders receives the same stack SettingItem. Each DifficultyRead symbol below points at the E8 instruction calling DifficultyStepsCopy."
+    },
+    "ui/DifficultyStepsEdit": {
+      "find": [
+        {
+          "pattern": "0F 10 8F 08 05 00 00 0F 29 45 E0 0F 10 87 18 05 00 00 0F 29 4D F0 0F 29 45 00 E8 {ui/DifficultyStepsPanel:rel32}",
+          "offset": 26
+        },
+        {
+          "pattern": "0F 10 8F 10 05 00 00 0F 29 45 E0 0F 10 87 20 05 00 00 0F 29 4D F0 0F 29 45 00 E8 {ui/DifficultyStepsPanel:rel32}",
+          "offset": 26
+        }
+      ]
+    },
+    "ui/DifficultyStepsSystem": {
+      "find": [
+        {
+          "pattern": "4C 8D 85 50 01 00 00 48 8D 55 80 88 45 10 48 8D 8D 50 0B 00 00 E8 {ui/DifficultyStepsPanel:rel32}",
+          "offset": 21
+        },
+        {
+          "pattern": "4C 8D 85 00 01 00 00 48 8D 95 90 01 00 00 88 85 20 02 00 00 48 8D 8D C0 0A 00 00 E8 {ui/DifficultyStepsPanel:rel32}",
+          "offset": 27
+        }
+      ]
+    },
+    "ui/DifficultyStepsView": {
+      "find": [
+        {
+          "pattern": "48 83 3A 00 48 8D 54 24 20 0F 29 45 40 48 0F 45 C8 0F B6 01 48 8D 4D 60 88 45 B0 E8 {ui/DifficultyStepsPanel:rel32}",
+          "offset": 27
+        }
+      ]
+    },
+    "ui/DifficultyStepsPanelEnd": {
+      "find": [
+        {
+          "pattern": "80 BD 70 17 00 00 00 74 1F 45 33 C0 48 8D 8D C8 16 00 00 33 D2 E8 {ui/DifficultyStepsResize:rel32} 4C 89 AD E8 16 00 00 4C 89 AD E0 16 00 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsPanel",
+            "size": 9000
+          }
+        },
+        {
+          "pattern": "80 BD 60 17 00 00 00 74 1F 45 33 C0 48 8D 8D B8 16 00 00 33 D2 E8 {ui/DifficultyStepsResize:rel32} 4C 89 AD D8 16 00 00 4C 89 AD D0 16 00 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsPanel",
+            "size": 9000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsDefault": {
+      "find": [
+        {
+          "pattern": "48 83 EC 28 0F 10 0D ?? ?? ?? ?? 45 33 C0 C7 41 34 00 00 80 3F 44 89 41 30"
+        }
+      ]
+    },
+    "ui/DifficultyStepsDefaultTail": {
+      "find": [
+        {
+          "pattern": "48 8D 81 A0 00 00 00 F2 0F 10 44 24 10 F2 0F 11 41 68 0F 10 02 48 89 41 78 48 8D 05 {ui/DifficultyStepsGrow:rel32} 48 89 81 90 00 00 00 48 8B C1 4C 89 81 98 00 00 00 4C 89 81 80 00 00 00 48 C7 81 88 00 00 00 20 00 00 00 0F 11 01 44 89 41 70 F2 0F 11 49 10 48 83 C4 28 C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsDefault",
+            "size": 220
+          }
+        },
+        {
+          "pattern": "48 8D 81 B0 00 00 00 F2 0F 10 44 24 10 F2 0F 11 41 68 0F 10 02 0F 11 49 70 48 89 81 88 00 00 00 48 8D 05 {ui/DifficultyStepsGrow:rel32} F2 0F 10 4A 10 48 89 81 A0 00 00 00 48 8B C1 4C 89 81 A8 00 00 00 4C 89 81 90 00 00 00 48 C7 81 98 00 00 00 20 00 00 00 0F 11 01 44 89 81 80 00 00 00 F2 0F 11 49 10 48 83 C4 28 C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsDefault",
+            "size": 220
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsItemInit": {
+      "find": [
+        {
+          "pattern": "C6 81 D8 0C 00 00 00 C6 81 00 0E 00 00 00 48 83 C4 28 C3",
+          "offset": -146
+        },
+        {
+          "pattern": "C6 81 D8 0C 00 00 00 C6 81 10 0E 00 00 00 48 83 C4 28 C3",
+          "offset": -146
+        }
+      ]
+    },
+    "ui/DifficultyStepsOptTail": {
+      "find": [
+        {
+          "pattern": "48 83 C1 78 4C 8B 82 80 00 00 00 48 8B 52 78 E8 {ui/DifficultyStepsAssign:rel32} 48 8B C3 48 83 C4 20 5B C3 E8 {ui/DifficultyStepsCopyCtor:rel32} 48 8B C3 C6 83 20 01 00 00 01 48 83 C4 20 5B C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsOptAssign",
+            "size": 250
+          }
+        },
+        {
+          "pattern": "48 81 C1 88 00 00 00 4C 8B 82 90 00 00 00 48 8B 92 88 00 00 00 E8 {ui/DifficultyStepsAssign:rel32} 48 8B C3 48 83 C4 20 5B C3 E8 {ui/DifficultyStepsCopyCtor:rel32} 48 8B C3 C6 83 30 01 00 00 01 48 83 C4 20 5B C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsOptAssign",
+            "size": 250
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsFloat": {
+      "find": [
+        {
+          "pattern": "44 38 AF 00 0E 00 00 48 8D 8F E0 0C 00 00 74 2C F3 0F 10 06 48 8D 95 00 03 00 00 45 33 C0 F3 0F 11 85 00 03 00 00 E8 {ui/DifficultyStepsWidget:rel32} F3 0F 10 85 00 03 00 00 F3 0F 11 06",
+          "offset": -134
+        },
+        {
+          "pattern": "44 38 AF 10 0E 00 00 48 8D 8F E0 0C 00 00 74 2C F3 0F 10 06 48 8D 95 00 03 00 00 45 33 C0 F3 0F 11 85 00 03 00 00 E8 {ui/DifficultyStepsWidget:rel32} F3 0F 10 85 00 03 00 00 F3 0F 11 06",
+          "offset": -134
+        }
+      ]
+    },
+    "ui/DifficultyStepsScan": {
+      "find": [
+        {
+          "pattern": "49 8B 8E 80 00 00 00 33 D2 44 8B FA 8B F2 48 85 C9 0F 84 19 01 00 00 49 8B 46 78",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        },
+        {
+          "pattern": "49 8B 8E 90 00 00 00 33 C0 44 8B F8 8B F0 48 85 C9 0F 84 DC 00 00 00 49 8B 86 88 00 00 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsKey": {
+      "find": [
+        {
+          "pattern": "49 8B 46 78 8B 4C B0 FC 41 89 4D 00 33 D2 49 8B 86 80 00 00 00 48 FF C8 4C 3B F8 0F 83 AC 00 00 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        },
+        {
+          "pattern": "49 8B 86 88 00 00 00 8B 4C B0 FC 41 89 4D 00 49 8B 86 90 00 00 00 48 FF C8 4C 3B F8 73 6B",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsRight": {
+      "find": [
+        {
+          "pattern": "49 8B 46 78 42 8B 4C B8 04 41 89 4D 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        },
+        {
+          "pattern": "49 8B 86 88 00 00 00 42 8B 4C B8 04 41 89 4D 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsTicks": {
+      "find": [
+        {
+          "pattern": "45 0F 2F F2 49 8B 46 78 F3 46 0F 10 0C B8 76 33",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        },
+        {
+          "pattern": "45 0F 2F F1 49 8B 86 88 00 00 00 F3 46 0F 10 14 B8 76 33",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 4000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsTag": {
+      "find": [
+        {
+          "pattern": "0F B6 AA 98 00 00 00 48 8B 87 98 00 00 00 40 80 E5 01 48 8B 92 88 00 00 00 48 83 E0 FE 48 89 86 98 00 00 00 48 89 4E 78 48 89 8E 88 00 00 00 48 89 8E 90 00 00 00 74 0A 48 FF C0 48 89 86 98 00 00 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopyCtor",
+            "size": 340
+          }
+        },
+        {
+          "pattern": "0F B6 AA A8 00 00 00 48 8B 87 A8 00 00 00 40 80 E5 01 48 8B 92 98 00 00 00 48 83 E0 FE 48 89 43 20 48 89 0B 48 89 4B 10 48 89 4B 18 74 07 48 FF C0 48 89 43 20",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopyCtor",
+            "size": 340
+          }
+        }
+      ],
+      "comment": "The copy constructor masks and re-tags src.alloc, clears the destination header and resizes before assigning the elements."
+    },
+    "ui/DifficultyRead.enemyDamage": {
+      "find": [
+        {
+          "pattern": "48 81 C1 7C 3A 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4C 24 60 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 24 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4C 24 60 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.bossDamage": {
+      "find": [
+        {
+          "pattern": "48 81 C1 C4 3A 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 80 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 6C 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 90 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.enemyHealth": {
+      "find": [
+        {
+          "pattern": "48 81 C1 88 3A 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D A0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 30 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.bossHealth": {
+      "find": [
+        {
+          "pattern": "48 81 C1 B8 3A 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 60 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D F0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.enemyStamina": {
+      "find": [
+        {
+          "pattern": "48 81 C1 94 3A 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 03 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 3C 34 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 20 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.enemyPerceptionRange": {
+      "find": [
+        {
+          "pattern": "48 81 C1 A0 3A 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 00 05 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 48 34 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 50 05 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.enemyAttackFrequency": {
+      "find": [
+        {
+          "pattern": "48 81 C1 AC 3A 01 00 48 63 01 85 C0 75 05 48 8B C3 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 50 4C 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        },
+        {
+          "pattern": "48 81 C1 54 34 01 00 48 63 01 85 C0 75 05 48 8B C3 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 00 4D 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsEnemy",
+            "size": 10000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.playerHealth": {
+      "find": [
+        {
+          "pattern": "48 81 C1 F4 3A 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4C 24 60 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 9C 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4C 24 60 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.playerMana": {
+      "find": [
+        {
+          "pattern": "48 81 C1 0C 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 80 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 B4 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 90 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.playerStamina": {
+      "find": [
+        {
+          "pattern": "48 81 C1 00 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D A0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 A8 34 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.bodyHeat": {
+      "find": [
+        {
+          "pattern": "48 81 C1 C0 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 68 35 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D F0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.playerDivingTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 18 3B 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 00 05 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 C0 34 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 50 05 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.miningXp": {
+      "find": [
+        {
+          "pattern": "48 81 C1 D0 3A 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 20 06 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 78 34 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 80 06 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.questXp": {
+      "find": [
+        {
+          "pattern": "48 81 C1 DC 3A 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 03 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 84 34 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 20 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.combatXp": {
+      "find": [
+        {
+          "pattern": "48 81 C1 E8 3A 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 03 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        },
+        {
+          "pattern": "48 81 C1 90 34 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 20 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsPlayer",
+            "size": 8100
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.productionTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 60 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4C 24 60 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        },
+        {
+          "pattern": "48 81 C1 08 35 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4C 24 60 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.plantGrowTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 6C 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 80 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        },
+        {
+          "pattern": "48 81 C1 14 35 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 90 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.weaponUpgradeCost": {
+      "find": [
+        {
+          "pattern": "48 81 C1 78 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D A0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        },
+        {
+          "pattern": "48 81 C1 20 35 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.perkUpgradeRecyclingFactor": {
+      "find": [
+        {
+          "pattern": "48 81 C1 84 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        },
+        {
+          "pattern": "48 81 C1 2C 35 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D F0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.miningDamage": {
+      "find": [
+        {
+          "pattern": "48 81 C1 9C 3B 01 00 48 63 01 85 C0 75 04 8B C2 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 03 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        },
+        {
+          "pattern": "48 81 C1 44 35 01 00 48 63 01 85 C0 75 06 33 DB 8B C3 EB 05 48 03 C1 33 DB 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 20 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 50,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.dropAmount": {
+      "find": [
+        {
+          "pattern": "48 81 C1 A8 3B 01 00 48 63 01 85 C0 75 04 33 C0 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 03 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        },
+        {
+          "pattern": "48 81 C1 50 35 01 00 48 63 01 85 C0 75 04 33 C0 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 20 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 46,
+          "scope": {
+            "symbol": "ui/DifficultyStepsProduction",
+            "size": 7000
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.starvingTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 B4 3B 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4D 80 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        },
+        {
+          "pattern": "48 81 C1 5C 35 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 4D 80 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 44,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.shroudTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 24 3B 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D A0 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        },
+        {
+          "pattern": "48 81 C1 CC 34 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D B0 00 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.flameLevelFogRemoval": {
+      "find": [
+        {
+          "pattern": "48 81 C1 CC 3B 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D C0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        },
+        {
+          "pattern": "48 81 C1 74 35 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 01 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.dayTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 3C 3B 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D E0 02 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        },
+        {
+          "pattern": "48 81 C1 E4 34 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 10 03 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.nightTime": {
+      "find": [
+        {
+          "pattern": "48 81 C1 48 3B 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 00 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        },
+        {
+          "pattern": "48 81 C1 F0 34 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 40 04 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        }
+      ]
+    },
+    "ui/DifficultyRead.foodDuration": {
+      "find": [
+        {
+          "pattern": "48 81 C1 54 3B 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D 40 3D 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        },
+        {
+          "pattern": "48 81 C1 FC 34 01 00 48 63 01 85 C0 75 05 48 8B C7 EB 03 48 03 C1 48 89 44 24 40 48 8D 54 24 40 8B 41 04 48 8D 8D D0 3D 00 00 48 89 44 24 48 E8 {ui/DifficultyStepsCopy:rel32}",
+          "offset": 47,
+          "scope": {
+            "symbol": "ui/DifficultyStepsWorld",
+            "size": 13400
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsCopyBody": {
+      "comment": "Copies a Span<float> of difficulty steps into SliderConfig.steps (27410447 0xda5510, 26404966 0xd8b600): zeroes count, invokes [steps+0x18] (ui/DifficultyStepsGrow) with -count and allowFail=0 when count > capacity, checks al != 0, and memcpys count * 4 bytes.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B 5A 08 48 8B E9 48 8B 32 48 C1 E3 02 48 C1 FB 02 48 C7 81 80 00 00 00 00 00 00 00 48 85 DB 0F 84 ?? ?? ?? ?? 4C 8D 81 88 00 00 00 48 89 5C 24 30 49 3B 18 76 ?? 48 8B 81 90 00 00 00 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B D3 45 33 C0 48 F7 DA 48 83 C1 {ui/diffarr.cfg_steps:d8} FF D0 84 C0",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopy",
+            "size": 108
+          }
+        },
+        {
+          "pattern": "48 89 5C 24 10 48 89 6C 24 18 48 89 74 24 20 57 48 83 EC 20 48 8B 5A 08 48 8D B9 {ui/diffarr.cfg_steps:d32} 48 8B 32 48 8B E9 48 C1 E3 02 48 C1 FB 02 48 C7 47 08 00 00 00 00 48 85 DB 0F 84 ?? ?? ?? ?? 4C 8D 47 {ui/diffarr.cap:d8} 48 89 5C 24 30 49 3B 18 76 ?? 48 8B 47 18 48 85 C0 0F 84 ?? ?? ?? ?? 48 8B D3 45 33 C0 48 F7 DA 48 8B CF FF D0 84 C0",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopy",
+            "size": 105
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsCopyCtorBody": {
+      "comment": "Copy-constructs SliderConfig including its embedded BaseDynamicArray<float, 32> (27410447 0xb2a950, 26404966 0xb239b0). LEAs ui/DifficultyStepsGrow into r14, propagates src.alloc and grow bit 0, calls ui/DifficultyStepsResize(dst, src.cap, allowFail=0), and copies via ui/DifficultyStepsAssign.",
+      "find": [
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 0F 10 02 48 8B F1 4C 8D 35 {ui/DifficultyStepsGrow:rel32} 48 8B FA 0F 11 01 F2 0F 10 4A 10 F2 0F 11 49 10",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopyCtor",
+            "size": 55
+          }
+        },
+        {
+          "pattern": "48 89 5C 24 08 48 89 6C 24 10 48 89 74 24 18 48 89 7C 24 20 41 56 48 83 EC 20 0F 10 02 48 8D 99 {ui/diffarr.cfg_steps:d32} 48 8B FA 48 8B F1 4C 8D 35 {ui/DifficultyStepsGrow:rel32} 0F 11 01 F2 0F 10 4A 10 F2 0F 11 49 10",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopyCtor",
+            "size": 62
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsOptAssignBody": {
+      "find": [
+        {
+          "pattern": "40 53 48 83 EC 20 80 B9 20 01 00 00 00 48 8B D9 0F 84 B3 00 00 00 0F 10 02 0F 11 01",
+          "scope": {
+            "symbol": "ui/DifficultyStepsOptAssign",
+            "size": 28
+          }
+        },
+        {
+          "pattern": "40 53 48 83 EC 20 80 B9 30 01 00 00 00 48 8B D9 0F 84 C7 00 00 00 0F 10 02 0F 11 01",
+          "scope": {
+            "symbol": "ui/DifficultyStepsOptAssign",
+            "size": 28
+          }
+        }
+      ]
+    },
+    "@ui/DifficultyStepsAllocFallible.slot": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsAllocFallible",
+            "size": 30
+          },
+          "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 {ui/diffarr.alloc_slot:d8} 41 B1 04 41 FF D2 48 83 C4 38 C3"
+        }
+      ]
+    },
+    "ui/DifficultyStepsFlame": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyRead.flameLevelFogRemoval",
+            "size": 960
+          },
+          "pattern": "44 0F B6 CB 48 8D 8D 38 2F 00 00 45 0F B6 C5 0F 11 8D B0 2F 00 00 E8 {ui/DifficultyStepsInt:rel32} 84 C0 74 0F 48 8D 95 38 2F 00 00 49 8B CC E8 {ui/DifficultyStepsItemAssign:rel32}"
+        },
+        {
+          "scope": {
+            "symbol": "ui/DifficultyRead.flameLevelFogRemoval",
+            "size": 960
+          },
+          "pattern": "44 0F B6 CB 48 8D 8D B8 2F 00 00 45 0F B6 C5 0F 11 8D 30 30 00 00 E8 {ui/DifficultyStepsInt:rel32} 84 C0 74 0F 48 8D 95 B8 2F 00 00 49 8B CC E8 {ui/DifficultyStepsItemAssign:rel32}"
+        }
+      ]
+    },
+    "ui/DifficultyStepsIntBody": {
+      "find": [
+        {
+          "pattern": "44 38 AF 00 0E 00 00 48 8D 8F E0 0C 00 00 74 30 0F B6 06 48 8D 95 00 03 00 00 45 33 C0 66 0F 6E C0 0F 5B C0 F3 0F 11 85 00 03 00 00 E8 {ui/DifficultyStepsWidget:rel32} F3 0F 2C 85 00 03 00 00 88 06",
+          "offset": -134,
+          "scope": {
+            "symbol": "ui/DifficultyStepsInt",
+            "size": 200
+          }
+        },
+        {
+          "pattern": "44 38 AF 10 0E 00 00 48 8D 8F E0 0C 00 00 74 30 0F B6 06 48 8D 95 00 03 00 00 45 33 C0 66 0F 6E C0 0F 5B C0 F3 0F 11 85 00 03 00 00 E8 {ui/DifficultyStepsWidget:rel32} F3 0F 2C 85 00 03 00 00 88 06",
+          "offset": -134,
+          "scope": {
+            "symbol": "ui/DifficultyStepsInt",
+            "size": 200
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsItemAssignBody": {
+      "find": [
+        {
+          "pattern": "80 BB 00 0E 00 00 00 48 8D 93 E0 0C 00 00 48 8D B7 E0 0C 00 00 74 1B 48 8B CE E8 {ui/DifficultyStepsOptAssign:rel32} 48 8B C7 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F C3 80 BE 20 01 00 00 00 74 24 45 33 C0 48 8D 4E 78 33 D2 E8 {ui/DifficultyStepsResize:rel32} 33 C0 48 89 86 98 00 00 00 48 89 86 90 00 00 00 88 86 20 01 00 00 48 8B 5C 24 30 48 8B C7 48 8B 74 24 38 48 83 C4 20 5F C3",
+          "offset": -179,
+          "scope": {
+            "symbol": "ui/DifficultyStepsItemAssign",
+            "size": 300
+          }
+        },
+        {
+          "pattern": "80 BB 10 0E 00 00 00 48 8D 93 E0 0C 00 00 48 8D B7 E0 0C 00 00 74 1B 48 8B CE E8 {ui/DifficultyStepsOptAssign:rel32} 48 8B C7 48 8B 5C 24 30 48 8B 74 24 38 48 83 C4 20 5F C3 80 BE 30 01 00 00 00 74 27 45 33 C0 48 8D 8E 88 00 00 00 33 D2 E8 {ui/DifficultyStepsResize:rel32} 33 C0 48 89 86 A8 00 00 00 48 89 86 A0 00 00 00 88 86 30 01 00 00 48 8B 5C 24 30 48 8B C7 48 8B 74 24 38 48 83 C4 20 5F C3",
+          "offset": -179,
+          "scope": {
+            "symbol": "ui/DifficultyStepsItemAssign",
+            "size": 300
+          }
+        }
+      ],
+      "comment": "A slider goes through optional assignment. A transition to a non-slider destroys the previous list."
+    },
+    "@ui/DifficultyStepsPanel.entry": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/DifficultyStepsPanel",
+            "size": 77
+          },
+          "pattern": "4C 89 44 24 18 48 89 4C 24 08 55 56 41 54 41 56 48 8D AC 24 ?? ?? ?? ?? B8 ?? ?? ?? ?? E8 ?? ?? ?? ?? 48 2B E0 0F B6 82 91 00 00 00 4D 8B F0 88 41 01 48 8B F2 0F B6 82 90 00 00 00 4C 8B E1 88 41 02 C6 01 01 4D 85 C0"
+        }
+      ]
+    },
+    "ui/AltarRowsWrite": {
+      "find": [
+        {
+          "pattern": "48 F7 DA 48 8D 4F 28 45 33 C0 FF D0 84 C0 75 04 33 DB EB 30 48 8B 47 30 48 8D 0C C0 48 8B 47 28 48 8D 1C C8 33 C9 48 89 4B 08 33 C0 48 89 4B 10 48 89 43 18 48 89 4B 28 48 89 4B 30 48 89 4B 38 48 FF 47 30 48 8D 55 6F 49 8B CC E8 ?? ?? ?? ?? 8B 08 89 0B 48 8B 45 97 0F B7 08 89 4B 20",
+          "offset": -65
+        }
+      ]
+    },
+    "ui/AltarRowsGuid": {
+      "find": [
+        {
+          "pattern": "0F 10 47 08 4C 8D 47 08 41 0F B6 D7 41 0F 11 04 36 48 8B 4D B7 E8 {ui/AltarRowsSetGuid:rel32} 48 8B 7C 24 38 0F B7 47 28 41 89 84 36 B0 0B 00 00",
+          "scope": {
+            "symbol": "ui/AltarRowsWrite",
+            "size": 620
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsGuidStore": {
+      "find": [
+        {
+          "pattern": "0F B6 C2 4C 69 C8 30 01 00 00 49 8B 00 49 8B 94 09 18 01 00 00 49 33 50 08 49 33 84 09 10 01 00 00 48 0B D0 74 13 FF 81 DC 16 00 00 41 0F 10 00 41 0F 11 84 09 10 01 00 00 C3",
+          "scope": {
+            "symbol": "ui/AltarRowsSetGuid",
+            "size": 64
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsAssignBody": {
+      "find": [
+        {
+          "pattern": "48 89 5C 24 10 48 89 74 24 18 57 48 83 EC 20 48 C7 41 08 00 00 00 00 49 8B D8 48 8B F2 48 8B F9 4D 85 C0 74 33 48 8B 41 10 B9 01 00 00 00 48 3B C1 48 8B D0 48 0F 42 D1 48 3B D3 73 0B 0F 1F 00 48 03 D2 48 3B D3 72 F8 48 3B D0 76 0B 45 33 C0 48 8B CF E8 {ui/AltarRowsResize:rel32} 48 8B 0F 4C 8D 04 DB 49 C1 E0 03",
+          "scope": {
+            "symbol": "ui/AltarRowsAssign",
+            "size": 110
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsCopyBody": {
+      "find": [
+        {
+          "pattern": "44 0F B6 3B 48 8B 03 41 80 E7 01 48 8B 53 F0 48 83 E0 FE 48 89 04 1F 4D 89 6E E0 4C 89 6C 1F F0 4C 89 6C 1F F8 74 07 48 FF C0 48 89 04 1F 45 33 C0 49 8D 4E E0 E8 {ui/AltarRowsResize:rel32} 48 8B 04 1F 48 85 C0 74 0C 45 84 FF 75 07 48 FF C8 48 89 04 1F 48 89 74 1F F8 49 8D 4E E0 4C 8B 43 E8 48 8B 53 E0 E8 {ui/AltarRowsAssign:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsCopy",
+            "size": 360
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsInsertion": {
+      "find": [
+        {
+          "pattern": "49 83 FF 10 0F 87 6F 03 00 00 41 BE 01 00 00 00 4D 3B F7 0F 83 F1 07 00 00 48 8D B9 10 0C 00 00 45 33 E4 48 8D 35 {ui/AltarRowsGrow:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 170
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsPivot": {
+      "find": [
+        {
+          "pattern": "0F 10 47 B8 0F B6 1F 0F 10 4F C8 48 8B 07 80 E3 01 0F 11 44 24 78 48 83 E0 FE F2 0F 10 47 D8 F2 0F 11 45 98 0F 57 C0 0F 11 4D 88 48 89 45 C0 0F 57 C9 F3 0F 7F 45 A0 F3 0F 7F 4D B0 74 07 48 FF C0 48 89 45 C0 48 8B 57 F0 48 8D 4D A0 45 33 C0 E8 {ui/AltarRowsResize:rel32} 48 8B 45 C0 48 85 C0 74 0B 84 DB 75 07 48 FF C8 48 89 45 C0 4C 8B 47 E8 48 8D 4D A0 48 8B 57 E0 48 89 75 B8 E8 {ui/AltarRowsAssign:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 280
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsPivotDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F8 21 72 1C 48 8B 55 A0 48 85 D2 74 13 48 83 F8 20 76 0D 48 8B 4D C0 48 83 E1 FE E8 {ui/AltarRowsFree:rel32} 49 FF C6",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 1000
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsPartitionDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F8 21 72 1C 48 8B 55 A0 48 85 D2 74 13 48 83 F8 20 76 0D 48 8B 4D C0 48 83 E1 FE E8 {ui/AltarRowsFree:rel32} 4C 8B A5 78 17 00 00 4D 3B EC",
+          "scope": {
+            "symbol": "ui/AltarRowsSort",
+            "size": 2048
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsMove": {
+      "find": [
+        {
+          "pattern": "48 8D 56 28 F2 0F 11 4D 20 4C 89 79 20 48 89 01 4C 89 79 08 48 C7 41 10 20 00 00 00 4C 89 41 18 E8 {ui/AltarRowsSwap:rel32}"
+        }
+      ]
+    },
+    "ui/AltarRowsSwapBody": {
+      "find": [
+        {
+          "pattern": "48 3B CA 0F 84 02 02 00 00 48 89 5C 24 18 41 56 48 83 EC 30 48 8B 42 10 48 8B D9 48 8B 49 10 48 FF C8 48 FF C9 48 89 74 24 40 48 89 7C 24 48 4C 8B F2 48 83 F9 1F 76 4B 48 83 F8 1F 0F 86 26 01 00 00",
+          "scope": {
+            "symbol": "ui/AltarRowsSwap",
+            "size": 76
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsSwapTag": {
+      "find": [
+        {
+          "pattern": "49 89 06 49 89 4E 08 49 89 56 10 48 89 3B 48 89 73 08 48 C7 43 10 20 00 00 00 48 8B 4B 20 49 8B 46 20 48 8B 7C 24 48 48 8B 74 24 40 48 89 43 20 48 8B 5C 24 50 49 89 4E 20 48 83 C4 30 41 5E C3",
+          "scope": {
+            "symbol": "ui/AltarRowsSwap",
+            "size": 540
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsLookup": {
+      "find": [
+        {
+          "pattern": "48 85 D2 74 22 4C 8B 44 24 48 49 8B C0 66 0F 1F 44 00 00 39 18 0F 84 B2 00 00 00 48 FF C1 48 83 C0 48 48 3B CA 72 EC",
+          "offset": -244
+        }
+      ]
+    },
+    "ui/AltarRowsId": {
+      "find": [
+        {
+          "pattern": "39 18 0F 84 B2 00 00 00 48 FF C1 48 83 C0 48 48 3B CA 72 EC",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 380
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsFlag": {
+      "find": [
+        {
+          "pattern": "48 8D 04 C9 33 D2 41 0F B6 5C C0 40",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 530
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsMissDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F8 21 72 1E 48 8B 54 24 48 48 85 D2 74 14 48 83 F8 20 76 0E 48 8B 4C 24 68 48 83 E1 FE E8 {ui/AltarRowsFree:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 580
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsHitDrop": {
+      "find": [
+        {
+          "pattern": "48 83 F9 21 72 1E 48 8B 54 24 48 48 85 D2 74 14 48 83 F9 20 76 0E 48 8B 4C 24 68 48 83 E1 FE E8 {ui/AltarRowsFree:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 580
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsJournal": {
+      "find": [
+        {
+          "pattern": "48 8D 8D 10 07 00 00 4C 8B 43 08 48 8B 13 44 0F 29 8C 24 50 81 01 00 E8 {ui/AltarRowsCopy:rel32} 48 8B 85 18 07 00 00 48 85 C0 75 09 45 88 65 08 E9 D2 0A 00 00 48 8B 8D 10 07 00 00 44 0F B6 85 E8 80 01 00 48 69 D0 C8 0B 00 00 0F 29 B4 24 80 81 01 00 0F 29 BC 24 70 81 01 00 48 03 D1 E8 {ui/AltarRowsSort:rel32}"
+        },
+        {
+          "pattern": "48 8D 8D 30 07 00 00 4C 8B 43 08 48 8B 13 44 0F 29 8C 24 70 81 01 00 E8 {ui/AltarRowsCopy:rel32} 48 8B 85 38 07 00 00 48 85 C0 75 09 41 88 7D 08 E9 BE 0A 00 00 48 8B 8D 30 07 00 00 44 0F B6 85 08 81 01 00 48 69 D0 C8 0B 00 00 0F 29 B4 24 A0 81 01 00 0F 29 BC 24 90 81 01 00 48 03 D1 E8 {ui/AltarRowsSort:rel32}"
+        },
+        {
+          "pattern": "48 8D 8D 10 07 00 00 4C 8B 43 08 48 8B 13 44 0F 29 8C 24 50 81 01 00 E8 {ui/AltarRowsCopy:rel32} 48 8B 85 18 07 00 00 48 85 C0 75 09 45 88 65 08 E9 C2 0A 00 00 48 8B 8D 10 07 00 00 44 0F B6 85 E8 80 01 00 48 69 D0 C8 0B 00 00 0F 29 B4 24 80 81 01 00 0F 29 BC 24 70 81 01 00 48 03 D1 E8 {ui/AltarRowsSort:rel32}"
+        }
+      ]
+    },
+    "ui/AltarRowsTitle": {
+      "find": [
+        {
+          "pattern": "48 39 44 3E 30 76 45 48 8B 54 3E 28 90 48 83 7A 10 00 74 2A 80 7A 40 00 0F 85 94 01 00 00 8B 42 20 49 3B C0 76 18 0F 10 4A 08 0F 11 4C 24 38 F2 0F 10 42 18 F2 0F 11 44 24 48 44 8B 42 20 48 FF C1 48 83 C2 48 48 3B 4C 3E 30 72 C1",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2100
+          }
+        },
+        {
+          "pattern": "49 39 7C 36 30 76 43 49 8B 54 36 28 48 39 7A 10 74 2A 40 38 7A 40 0F 85 8A 01 00 00 8B 42 20 49 3B C0 76 18 0F 10 4A 08 0F 11 4C 24 30 F2 0F 10 42 18 F2 0F 11 44 24 40 44 8B 42 20 48 FF C1 48 83 C2 48 49 3B 4C 36 30 72 C2",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2100
+          }
+        },
+        {
+          "pattern": "48 39 44 3E 30 76 45 48 8B 54 3E 28 90 48 83 7A 10 00 74 2A 80 7A 40 00 0F 85 91 01 00 00 8B 42 20 49 3B C0 76 18 0F 10 4A 08 0F 11 4C 24 38 F2 0F 10 42 18 F2 0F 11 44 24 48 44 8B 42 20 48 FF C1 48 83 C2 48 48 3B 4C 3E 30 72 C1",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2100
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsMap": {
+      "find": [
+        {
+          "pattern": "48 8B 53 28 48 8D 86 28 46 01 00 48 85 FF B9 18 46 01 00 48 0F 45 C8 48 8D 86 F0 23 03 00 0F 10 42 28 0F 11 01 F2 0F 10 4A 38 B2 05 F2 0F 11 49 10",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2850
+          }
+        },
+        {
+          "pattern": "48 8B 53 28 49 8D 86 D0 40 01 00 48 85 F6 B9 C0 40 01 00 48 0F 45 C8 49 8D 86 88 1E 03 00 0F 10 42 28 0F 11 01 F2 0F 10 4A 38 B2 05 F2 0F 11 49 10",
+          "scope": {
+            "symbol": "ui/AltarRowsJournal",
+            "size": 2850
+          }
+        }
+      ]
+    },
+    "ui/AltarRowsCount": {
+      "find": [
+        {
+          "pattern": "48 8B 57 30 45 33 C0 48 8B 88 C8 00 00 00 0F 10 81 E0 C5 00 00 48 8D 4C 24 30 0F 29 44 24 30 E8 ?? ?? ?? ??"
+        },
+        {
+          "pattern": "48 8B 57 30 45 33 C0 48 8B 88 C8 00 00 00 0F 10 81 50 C1 00 00 48 8D 4C 24 30 0F 29 44 24 30 E8 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "ui/AltarRowsLookupBody": {
+      "find": [
+        {
+          "pattern": "44 0F B6 77 48 48 8B 47 48 41 80 E6 01 48 8B 57 38 48 83 E0 FE 48 89 44 24 68 4C 89 64 24 48 F3 0F 7F 44 24 58 74 08 48 FF C0 48 89 44 24 68 45 33 C0 48 8D 4C 24 48 E8 {ui/AltarRowsResize:rel32} 48 8B 44 24 68 48 85 C0 74 0D 45 84 F6 75 08 48 FF C8 48 89 44 24 68 48 8D 05 {ui/AltarRowsGrow:rel32} 48 89 44 24 60 48 8D 4C 24 48 4C 8B 47 30 48 8B 57 28 E8 {ui/AltarRowsAssign:rel32}",
+          "scope": {
+            "symbol": "ui/AltarRowsLookup",
+            "size": 125
+          }
+        }
+      ]
+    },
+    "@ui/AltarRowsAllocFallible.slot": {
+      "find": [
+        {
+          "scope": {
+            "symbol": "ui/AltarRowsAllocFallible",
+            "size": 48
+          },
+          "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 {ui/altararr.alloc_slot:d8} 41 B1 04 41 FF D2 48 83 C4 38 C3"
+        }
+      ]
+    },
+    "ui/AltarBorderGate": {
+      "find": [
+        {
+          "pattern": "4C 8B 63 38 4D 85 E4 0F 84 81 01 00 00",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderInputs": {
+      "find": [
+        {
+          "pattern": "48 39 5E 18 76 2C 66 90 48 8B 56 10 48 8D 4C 24 20 48 03 D3 45 33 C0 E8 {ui/AltarBorderAppend:rel32} 84 C0 74 0D 48 FF C7 48 83 C3 20 48 3B 7E 18 72 DB 48 8B 5C 24 28 4D 8B F7 4C 39 7E 28 0F 86 D2 00 00 00",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderViz": {
+      "find": [
+        {
+          "pattern": "4C 8B 7E 20 48 8D 43 01 4C 03 FF 48 3B 44 24 30 76 27 48 8B 44 24 38 48 85 C0 74 65",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderVizSecond": {
+      "find": [
+        {
+          "pattern": "48 8B 4C 24 48 48 8D 41 01 48 3B 44 24 50 76 2A 48 8B 44 24 58 48 85 C0 74 18",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderCount": {
+      "find": [
+        {
+          "pattern": "8B 44 24 48 4C 8B BC 24 98 04 00 00 4C 8B B4 24 90 04 00 00 41 89 45 00 41 8B 04 24 41 89 45 04",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderFirst": {
+      "find": [
+        {
+          "pattern": "48 3B 51 10 76 1A 48 8B 41 18 48 85 C0 74 0C 48 F7 DA 41 B0 01 FF D0 84 C0 75 05 48 8B DF EB 13",
+          "scope": {
+            "symbol": "ui/AltarBorderAppend",
+            "size": 220
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderSecond": {
+      "find": [
+        {
+          "pattern": "48 8B 56 28 48 FF C2 48 3B 56 30 76 19 48 8B 46 38 48 85 C0 74 24 48 F7 DA 48 8D 4E 20 41 B0 01 FF D0 84 C0 74 14",
+          "scope": {
+            "symbol": "ui/AltarBorderAppend",
+            "size": 220
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsCopyEnd": {
+      "find": [
+        {
+          "pattern": "48 89 9D 80 00 00 00 48 8B 5C 24 38 48 8B C5 48 8B 74 24 48 C7 45 70 01 00 00 00 48 8B 6C 24 40 48 83 C4 20 5F C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopy",
+            "size": 246
+          }
+        },
+        {
+          "pattern": "48 89 5F 08 48 8B 5C 24 38 48 8B C5 48 8B 74 24 48 C7 85 80 00 00 00 01 00 00 00 48 8B 6C 24 40 48 83 C4 20 5F C3",
+          "scope": {
+            "symbol": "ui/DifficultyStepsCopy",
+            "size": 246
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsPointer": {
+      "find": [
+        {
+          "pattern": "F3 45 0F 11 0C 24 EB 06 F3 45 0F 11 4D 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 3970
+          }
+        },
+        {
+          "pattern": "F3 45 0F 11 14 24 EB 06 F3 45 0F 11 55 00",
+          "scope": {
+            "symbol": "ui/DifficultyStepsWidget",
+            "size": 3970
+          }
+        }
+      ]
+    },
+    "ui/DifficultyStepsSession": {
+      "find": [
+        {
+          "pattern": "48 8B 80 28 9E 46 00 48 85 C0 0F 84 D8 00 00 00 0F 10 00 0F 10 48 10 0F 29 85 50 01 00 00 0F 10 40 20 0F 29 8D 60 01 00 00 0F 10 48 30 0F 29 85 70 01 00 00 0F 10 40 40 0F 29 8D 80 01 00 00 0F 10 48 50 0F 29 85 90 01 00 00 0F 10 40 60 0F 29 8D A0 01 00 00 0F 10 48 70 0F 29 85 B0 01 00 00 0F 10 80 80 00 00 00 B8 ?? ?? ?? ?? 66 C7 45 11 00 01 0F 29 8D C0 01 00 00 0F 57 C9 0F 11 4D 80 44 88 7D 13 0F 11 4D 90 0F 11 4D A0 0F 11 4D B0 0F 11 4D C0 0F 11 4D D0 0F 11 4D E0 0F 11 4D F0 0F 11 4D 00 0F 29 85 D0 01 00 00"
+        },
+        {
+          "pattern": "48 8B 80 18 68 46 00 48 85 C0 0F 84 FB 00 00 00 0F 10 00 0F 10 48 10 0F 29 85 00 01 00 00 0F 10 40 20 0F 29 8D 10 01 00 00 0F 10 48 30 0F 29 85 20 01 00 00 0F 10 40 40 0F 29 8D 30 01 00 00 0F 10 48 50 0F 29 85 40 01 00 00 0F 10 40 60 0F 29 8D 50 01 00 00 0F 10 48 70 0F 29 85 60 01 00 00 0F 10 80 80 00 00 00 B8 ?? ?? ?? ?? 66 C7 85 21 02 00 00 00 01 0F 29 8D 70 01 00 00 0F 57 C9 0F 11 8D 90 01 00 00 44 88 B5 23 02 00 00 0F 11 8D A0 01 00 00 0F 11 8D B0 01 00 00 0F 11 8D C0 01 00 00 0F 11 8D D0 01 00 00 0F 11 8D E0 01 00 00 0F 11 8D F0 01 00 00 0F 11 8D 00 02 00 00 0F 11 8D 10 02 00 00 0F 29 85 80 01 00 00"
+        }
+      ],
+      "comment": "System menu copies the current 144 bytes into its own stack block and sets comparison flags before calling the same panel."
+    }
+  },
+  "constants": {
+    "ui/diffarr.cfg_steps": {
+      "min_votes": 2,
+      "comment": "Offset of BaseDynamicArray<float, 32> steps inside SliderConfig (+0x78 on 27054636+, +0x88 on 26404966..26430625)"
+    },
+    "ui/diffarr.cap": {
+      "value": 16,
+      "comment": "BaseDynamicArray<float, 32> capacity offset (+0x10, u64)"
+    },
+    "ui/diffarr.alloc": {
+      "value": 32,
+      "comment": "BaseDynamicArray<float, 32> tagged allocator word offset (+0x20, bit 0 = grow enabled)"
+    },
+    "ui/diffarr.room": {
+      "value": 32,
+      "comment": "BaseDynamicArray<float, 32> stock inline step count (32, imm32)"
+    },
+    "ui/diffarr.room8": {
+      "value": 32,
+      "comment": "BaseDynamicArray<float, 32> stock inline step count (32, imm8 compare)"
+    },
+    "ui/diffarr.buf": {
+      "value": 40,
+      "comment": "BaseDynamicArray<float, 32> inline storage offset (+0x28)"
+    },
+    "ui/diffarr.alloc_slot": {
+      "value": 8,
+      "comment": "Engine allocator interface allocate vtable byte offset (+0x08)"
+    },
+    "ui/diffarr.free_slot": {
+      "value": 16,
+      "comment": "Engine allocator interface free vtable byte offset (+0x10)"
+    },
+    "ui/altararr.cap": {
+      "value": 16,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> capacity offset (+0x10, u64)"
+    },
+    "ui/altararr.alloc": {
+      "value": 32,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> tagged allocator word offset (+0x20, bit 0 = grow enabled)"
+    },
+    "ui/altararr.room": {
+      "value": 32,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> stock inline altar count (32, imm32)"
+    },
+    "ui/altararr.room8": {
+      "value": 32,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> stock inline altar count (32, imm8 compare)"
+    },
+    "ui/altararr.buf": {
+      "value": 40,
+      "comment": "BaseDynamicArray<UiAltarInfo, 32> inline storage offset (+0x28)"
+    },
+    "ui/altararr.alloc_slot": {
+      "value": 8,
+      "comment": "Engine allocator interface allocate vtable byte offset (+0x08)"
+    },
+    "ui/altararr.free_slot": {
+      "value": 16,
+      "comment": "Engine allocator interface free vtable byte offset (+0x10)"
+    },
+    "ui/border.gpu_bytes": {
+      "value": 1024,
+      "comment": "Compiled build-zone border GPU buffer byte size (0x400 = float4[32] centers + float4[32] extents)"
+    },
+    "ui/border.extents_off": {
+      "value": 512,
+      "comment": "Byte offset of halfExtentAndKind[32] inside the 0x400-byte build-zone border GPU buffer (+0x200)"
+    },
+    "ui/border.cap": {
+      "value": 32,
+      "comment": "Compiled shader zone border count ceiling (32 entries per half of the 0x400-byte GPU buffer)"
+    }
+  },
+  "features": {
+    "ui.difficulty_steps": {
+      "comment": "Local slider lists for the 27 named readers. Qualify the three panel entries, stack defaults, copied allocator tag, optional assignment, input and disposal before admitting long lists.",
+      "symbols": [
+        "ui/DifficultyStepsCopyCtor",
+        "ui/DifficultyStepsCopyCtorTail",
+        "ui/DifficultyStepsAssign",
+        "@ui/DifficultyStepsAssign.body",
+        "ui/DifficultyStepsCopy",
+        "ui/DifficultyStepsGrow",
+        "@ui/DifficultyStepsGrow.tail",
+        "ui/DifficultyStepsResize",
+        "@ui/DifficultyStepsResize.body",
+        "ui/DifficultyStepsAllocFallible",
+        "ui/DifficultyStepsAllocFatal",
+        "@ui/DifficultyStepsAllocFatal.slot",
+        "ui/DifficultyStepsFree",
+        "@ui/DifficultyStepsFree.slot",
+        "ui/DifficultyStepsDispatch",
+        "ui/DifficultyStepsEdit",
+        "ui/DifficultyStepsSystem",
+        "ui/DifficultyStepsView",
+        "ui/DifficultyStepsPanelEnd",
+        "ui/DifficultyStepsDefault",
+        "ui/DifficultyStepsDefaultTail",
+        "ui/DifficultyStepsItemInit",
+        "ui/DifficultyStepsOptAssign",
+        "ui/DifficultyStepsOptTail",
+        "ui/DifficultyStepsItemAssign",
+        "ui/DifficultyStepsFloat",
+        "ui/DifficultyStepsInt",
+        "ui/DifficultyStepsScan",
+        "ui/DifficultyStepsKey",
+        "ui/DifficultyStepsRight",
+        "ui/DifficultyStepsTicks",
+        "ui/DifficultyStepsTag",
+        "ui/DifficultyRead.enemyDamage",
+        "ui/DifficultyRead.bossDamage",
+        "ui/DifficultyRead.enemyHealth",
+        "ui/DifficultyRead.bossHealth",
+        "ui/DifficultyRead.enemyStamina",
+        "ui/DifficultyRead.enemyPerceptionRange",
+        "ui/DifficultyRead.enemyAttackFrequency",
+        "ui/DifficultyRead.playerHealth",
+        "ui/DifficultyRead.playerMana",
+        "ui/DifficultyRead.playerStamina",
+        "ui/DifficultyRead.bodyHeat",
+        "ui/DifficultyRead.playerDivingTime",
+        "ui/DifficultyRead.miningXp",
+        "ui/DifficultyRead.questXp",
+        "ui/DifficultyRead.combatXp",
+        "ui/DifficultyRead.productionTime",
+        "ui/DifficultyRead.plantGrowTime",
+        "ui/DifficultyRead.weaponUpgradeCost",
+        "ui/DifficultyRead.perkUpgradeRecyclingFactor",
+        "ui/DifficultyRead.miningDamage",
+        "ui/DifficultyRead.dropAmount",
+        "ui/DifficultyRead.starvingTime",
+        "ui/DifficultyRead.shroudTime",
+        "ui/DifficultyRead.flameLevelFogRemoval",
+        "ui/DifficultyRead.dayTime",
+        "ui/DifficultyRead.nightTime",
+        "ui/DifficultyRead.foodDuration",
+        "ui/DifficultyStepsPanel",
+        "ui/DifficultyStepsProduction",
+        "ui/DifficultyStepsWorld",
+        "ui/DifficultyStepsPlayer",
+        "ui/DifficultyStepsEnemy",
+        "ui/DifficultyStepsWidget",
+        "ui/DifficultyStepsCopyBody",
+        "ui/DifficultyStepsCopyCtorBody",
+        "ui/DifficultyStepsOptAssignBody",
+        "@ui/DifficultyStepsAllocFallible.slot",
+        "ui/DifficultyStepsIntBody",
+        "ui/DifficultyStepsItemAssignBody",
+        "ui/DifficultyStepsFlame",
+        "@ui/DifficultyStepsPanel.entry",
+        "ui/DifficultyStepsCopyEnd",
+        "ui/DifficultyStepsPointer",
+        "ui/DifficultyStepsSession"
+      ],
+      "constants": [
+        "ui/diffarr.cfg_steps",
+        "ui/diffarr.cap",
+        "ui/diffarr.alloc",
+        "ui/diffarr.room",
+        "ui/diffarr.room8",
+        "ui/diffarr.buf",
+        "ui/diffarr.alloc_slot",
+        "ui/diffarr.free_slot"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "Require the reviewed image, the exact reader set and preallocated storage before publishing any list above 32. Keep durability and worldRefreshTime at 32."
+      }
+    },
+    "ui.altar_paging": {
+      "comment": "Inner altar arrays in existing groups. Qualify the writer, copy and assignment, both sort paths, moves, lookup, count and journal consumers independently of border rendering.",
+      "symbols": [
+        "ui/AltarRowsInit",
+        "ui/AltarRowsGrow",
+        "@ui/AltarRowsGrow.tail",
+        "ui/AltarRowsResize",
+        "@ui/AltarRowsResize.body",
+        "ui/AltarRowsAllocFallible",
+        "ui/AltarRowsAllocFatal",
+        "@ui/AltarRowsAllocFatal.slot",
+        "ui/AltarRowsFree",
+        "@ui/AltarRowsFree.slot",
+        "ui/AltarRowsWrite",
+        "ui/AltarRowsGuid",
+        "ui/AltarRowsGuidStore",
+        "ui/AltarRowsAssignBody",
+        "ui/AltarRowsCopyBody",
+        "ui/AltarRowsInsertion",
+        "ui/AltarRowsPivot",
+        "ui/AltarRowsPivotDrop",
+        "ui/AltarRowsPartitionDrop",
+        "ui/AltarRowsMove",
+        "ui/AltarRowsSwapBody",
+        "ui/AltarRowsSwapTag",
+        "ui/AltarRowsLookup",
+        "ui/AltarRowsId",
+        "ui/AltarRowsFlag",
+        "ui/AltarRowsMissDrop",
+        "ui/AltarRowsHitDrop",
+        "ui/AltarRowsJournal",
+        "ui/AltarRowsTitle",
+        "ui/AltarRowsMap",
+        "ui/AltarRowsCount",
+        "ui/AltarRowsLookupBody",
+        "ui/AltarRowsSetGuid",
+        "ui/AltarRowsCopy",
+        "ui/AltarRowsAssign",
+        "ui/AltarRowsSort",
+        "ui/AltarRowsSwap",
+        "@ui/AltarRowsAllocFallible.slot"
+      ],
+      "constants": [
+        "ui/altararr.cap",
+        "ui/altararr.alloc",
+        "ui/altararr.room",
+        "ui/altararr.room8",
+        "ui/altararr.buf",
+        "ui/altararr.alloc_slot",
+        "ui/altararr.free_slot"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "Requires the active limits.altar_ui_guard, matching limits.altar_ui_layout, owned reserve and proven group bound before changing any list. Preserve the skip path."
+      }
+    },
+    "ui.altar_borders": {
+      "comment": "Read-only CPU upload evidence. Count active then visualization boxes only when enabled. Preserve the 32 slots, order and separate preview.",
+      "symbols": [
+        "ui/AltarBorderUpload",
+        "@ui/AltarBorderUpload.gpu",
+        "ui/AltarBorderFill",
+        "@ui/AltarBorderFill.body",
+        "ui/AltarBorderAppend",
+        "@ui/AltarBorderAppend.body",
+        "ui/AltarBorderPack",
+        "ui/AltarBorderGate",
+        "ui/AltarBorderInputs",
+        "ui/AltarBorderViz",
+        "ui/AltarBorderVizSecond",
+        "ui/AltarBorderCount",
+        "ui/AltarBorderFirst",
+        "ui/AltarBorderSecond"
+      ],
+      "constants": [
+        "ui/border.gpu_bytes",
+        "ui/border.extents_off",
+        "ui/border.cap"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "No render hook or writer. This diagnostic does not gate merged altar lists."
+      }
+    }
+  }
+}
