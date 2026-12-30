@@ -2784,6 +2784,70 @@ void test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept() {
     }
 }
 
+void test_hidden_tabs_navigation_in_an_existing_order() {
+    constexpr auto creator = KILN_CHAR_EDITOR_MODE_CREATOR;
+    constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
+    TabBarEntryRaw vanilla[10]{};
+    for (uint8_t i = 0; i < 10; ++i) vanilla[i].tab_index = i;
+    for (bool with_mod : {false, true}) {
+        Core core;
+        if (with_mod) {
+            KilnCharEditorTab tab{};
+            tab.size = sizeof(tab);
+            tab.tab_id = 1;
+            tab.title = ks("Style");
+            tab.place_kind = KILN_CHAR_EDITOR_PLACE_AFTER;
+            tab.place_target = game_ref(kVanillaTabHair);
+            assert(core.set_tab(1, &tab) == KILN_OK);
+        }
+        KilnCharEditorTabRef refs[] = {game_ref(8), game_ref(2), game_ref(9), game_ref(1), game_ref(0)};
+        KilnCharEditorTabOrder order{sizeof(order), KILN_CHAR_EDITOR_SHOW_BOTH, 1, ks("pack"), refs, 5, 0};
+        assert(core.set_tab_order(2, &order) == KILN_OK);
+        for (auto mode : {creator, barber}) {
+            TabBarLayout original;
+            core.compute_bar_layout(mode, nullptr, &original);
+            for (uint32_t mask = 0; mask <= KILN_CHAR_EDITOR_HIDEABLE_GAME_TABS; ++mask) {
+                KilnCharEditorHiddenTabs hide{sizeof(hide), KILN_CHAR_EDITOR_SHOW_BOTH, 1, mask, 0};
+                assert(core.set_hidden_tabs(3, &hide) == KILN_OK);
+                std::vector<uint64_t> expected;
+                for (size_t i = 0; i < original.count; ++i) {
+                    const auto page = original.page_index(i);
+                    if (!(mask & (1u << page))) expected.push_back(page);
+                }
+                if (expected.empty()) expected.push_back(kVanillaTabBody);
+
+                std::vector<SlotAssignment> slots;
+                TabBarLayout bar;
+                core.compute_bar_layout(mode, &slots, &bar);
+                std::vector<TabBarEntryRaw> buttons;
+                std::vector<std::string> labels;
+                assert(Core::build_tab_bar(bar, slots, vanilla, original.vanilla, &buttons, &labels));
+                assert(buttons.size() == expected.size() && bar.count == expected.size());
+                for (size_t i = 0; i < expected.size(); ++i) {
+                    const auto page = expected[i];
+                    // The original bar handles a click and directional steps in button space.
+                    assert(buttons[i].tab_index == i && bar.button_index(page) == i);
+                    assert(bar.page_index(buttons[i].tab_index) == page);
+                    assert(bar.after_page(page, page, mode, false) == page);
+                    if (page == kVanillaTabName) continue;
+                    // Only Next increments the record after the bar returns.
+                    const auto next = i + 1 < expected.size() ? expected[i + 1]
+                                    : mode == creator ? kVanillaTabName : expected.front();
+                    assert(bar.after_page(page, page + 1, mode, false) == next);
+                }
+                for (size_t p = 0; p < original.vanilla; ++p) {
+                    const bool visible = std::find(expected.begin(), expected.end(), p) != expected.end();
+                    assert(core.reconcile_selected_tab(mode, p, slots, &bar) == (visible ? p : expected.front()));
+                }
+            }
+            assert(core.remove_hidden_tabs(3, 0) == KILN_OK);
+            TabBarLayout restored;
+            core.compute_bar_layout(mode, nullptr, &restored);
+            assert(restored.button_to_page == original.button_to_page);
+        }
+    }
+}
+
 void test_hidden_barber_loses_replacement_during_draw() {
     constexpr auto barber = KILN_CHAR_EDITOR_MODE_BARBER;
     Core core;
@@ -2850,6 +2914,7 @@ int main() {
     test_hidden_tabs_basic_name_refused_and_clean_game();
     test_hidden_tabs_two_mods_unload_reload_and_limits();
     test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept();
+    test_hidden_tabs_navigation_in_an_existing_order();
     test_hidden_barber_loses_replacement_during_draw();
     test_stale_tab_index();
     test_all_row_widgets_and_actions();

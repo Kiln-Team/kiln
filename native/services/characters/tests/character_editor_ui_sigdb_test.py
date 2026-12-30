@@ -392,7 +392,16 @@ def exe_cases(build, path):
             self.assertEqual(target(grid + 0xb1b), rva("ui/UiApp"))
             self.assertEqual(target(grid + 0xb20), add)
             self.assertEqual(target(grid + 0xb2a), rva("ui/UiNodeRect"))
-            self.assertEqual(target(rva("ui/CustomizationTabBar") + 0x43a), add)
+            bar = rva("ui/CustomizationTabBar")
+            # The navigator and click path share the current button, not the underlying page record.
+            # Every visible icon registers one node before the navigator finishes and the heading reads it.
+            code(bar + 0x3f, "4c 8d b1 c0 00 00 00 4d 8b 26")
+            code(bar + 0x127, "4c 89 75 30")
+            self.assertEqual(target(bar + 0x43a), add)
+            code(bar + 0x45e, "0f b6 44 24 60 49 89 06")
+            self.assertEqual(target(bar + 0x47c), bar + 0x371)
+            code(bar + 0x7b9, "4d 39 a7 c0 00 00 00")
+            code(bar + 0x7f2, "74 08 41 c6 87 b9 00 00 00 01")
             code(target(add + 9) + 0x5e, "48 8b 4b 08 48 8b 03 48 89 3c c8 48 ff 43 08")
             self.assertEqual(target(grid + 0xfc1), rva("ui/FrameFocused"))
             self.assertEqual(target(grid + 0xfd9), rva("@ui/CustomizationOptionGrid.clock"))
@@ -401,6 +410,9 @@ def exe_cases(build, path):
             # A single scope over mixed-width rows. Type 6 shares the grid's direction handlers
             # for buttons and stick, then searches by rectangle. Scroll end receives that rectangle.
             finish = target(rva("@ui/ScrollNavigation.end") + 28)
+            self.assertEqual(target(target(bar + 0x60b) + 0xc), finish)
+            # The selected index is bounded by the number of registered nodes, even when just one remains.
+            code(finish + 0x108, "4c 8b 8b 90 00 00 00 4c 8b 83 88 00 00 00 49 8d 49 ff 48 3b f9 48 0f 42 cf")
             code(finish + 0x350, "48 8b 8b 88 00 00 00 48 8b 0c f9 e8")
             self.assertEqual(target(finish + 0x35c), rva("ui/UiNodeRect"))
             move = target(finish + 0x2ae)
