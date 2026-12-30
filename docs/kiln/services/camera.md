@@ -23,6 +23,8 @@ other stock modes may be subject to the game's normal state restrictions.
 the first successful replacement write. A same-owner Apply refuses `AlreadyOwned`; another owner's equal or lower
 priority refuses `Busy`. A higher-priority request keeps the previous lease until it can commit, then emits the
 old `Ended(Superseded)` before the new `Applied`.
+Since 0.2.0-dev.33.45, a `Preserve` update that arrives while a fixed-world view is still blending goes on evenly from the
+last frame. So a view your mod turns once per client step with a short `BlendIn` turns by the same amount in every frame.
 
 `Camera.End` invalidates the lease before cancelling its pending write. The next stock writer determines the
 hand-back; Kiln never restores a saved boot-time camera. Ending a known terminal lease succeeds with `AlreadyEnded`
