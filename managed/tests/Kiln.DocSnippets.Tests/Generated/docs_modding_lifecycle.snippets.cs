@@ -13,7 +13,7 @@ namespace DocSnippets.docs_modding_lifecycle_6
     {
         public async Task Run()
         {
-#line 276 "docs/kiln/modding/lifecycle.md"
+#line 277 "docs/kiln/modding/lifecycle.md"
 var reply = TextIn(Players.LanguageOf(player) ?? "en-us", "shop.buy", 12);
 #line default
         }
