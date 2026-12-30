@@ -1421,9 +1421,12 @@ void apply_staged() {
     wchar_t root_proxy[kPath];
     lstrcpynW(root_proxy, g_game, kPath - 32);
     lstrcatW(root_proxy, L"\\dinput8.dll");
-    const wchar_t* root_canon = canonical(root_proxy);
-    if (g_self_canon && root_canon && !wieq(g_self_canon, root_canon)) {
-        plog(L"staged: this Kiln proxy is chained; keeping runtime updates staged to protect the root loader. Use the Kiln installer with the game closed");
+    // This runs BEFORE load_chain fills g_self_canon, and gate_entry has already closed the log.
+    wchar_t self[kPath], root_path[kPath], self_path[kPath];
+    const DWORD n = GetModuleFileNameW(g_self, self, kPath);
+    if (!n || n >= kPath || (!wieq(self, root_proxy) &&
+            (!canonical(self, self_path) || !canonical(root_proxy, root_path) || !wieq(self_path, root_path)))) {
+        log_after_boot(L"staged: this Kiln proxy is chained; keeping runtime updates staged to protect the root loader. Use the Kiln installer with the game closed");
         return;
     }
     using kiln::staged::Level;
