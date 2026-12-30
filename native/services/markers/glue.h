@@ -75,6 +75,7 @@ void anchors_drop(uint64_t serial);
 
 // ---- S5, S6: surfaces (surfaces.cpp) ------------------------------------------------------------------------------------
 void surfaces_ready();                        // on_ready: kiln.render / kiln.ui, report markers.map, .compass, .world, .nameplates
+void surfaces_unload();                       // on_unload: release watch scopes and state without touching game memory
 void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes);  // client STOPPING: terminal visibility notes, an empty frame snapshot
 void surfaces_client_post(std::vector<Note>* notes);
 // The player's deletes of Kiln map rows with the game's own map Remove since the last client Post (GitHub issue 163):

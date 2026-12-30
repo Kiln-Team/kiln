@@ -214,8 +214,10 @@ struct GameSnapshotUpdater {
 #include "services/kiln_render.h"
 #include "services/kiln_ui.h"
 
+#include "../../core/src/limits_internal.h"
 #include "compass.h"
 #include "glue.h"
+#include "map_display_watch.h"
 #include "map_hits.h"
 #include "map_list.h"
 #include "select.h"
@@ -574,7 +576,16 @@ void post_hits(const std::vector<uint32_t>& order) {
     map_hits().publish(std::move(hits), g_hits_step);
 }
 
-void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
+struct PostMapOutcome {
+    bool attempted_append = false;
+    bool append_ok = false;
+    uintptr_t ui = 0;
+    uint32_t written = 0;
+    uint64_t appended_base = 0;
+};
+
+void post_map(uint64_t epoch, const std::vector<uint32_t>& order, PostMapOutcome* out = nullptr) {
+    if (out) *out = PostMapOutcome{};
     if (!g.sw->map.load() || (order.empty() && !g_appended.n)) return;
     uint8_t* ui = ui_data(epoch);
     if (!ui) return;
@@ -586,8 +597,17 @@ void post_map(uint64_t epoch, const std::vector<uint32_t>& order) {
         g_maprows.push_back(map_row(g_cand[i].x, g_cand[i].y, g_cand[i].z, rec.icon, rec.label_mode, rec.text, text_on, rec.rgba, g_color_on));
     }
     AppendCall c{ui, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()), 0, ListState::Ok};
+    if (out) {
+        out->attempted_append = true;
+        out->ui = reinterpret_cast<uintptr_t>(ui);
+    }
     if (!guarded_append(&c)) return latch_map("writing the native map list faulted");
     if (c.state != ListState::Ok) return latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
+    if (out) {
+        out->append_ok = true;
+        out->written = c.written;
+        out->appended_base = g_appended.base;
+    }
     g_keep.set(epoch, g_maprows.data(), static_cast<uint32_t>(g_maprows.size()));
     // issue 163: which record each row is, for the game's Remove on one of them
     g_keep_refs = nullptr;
@@ -1334,6 +1354,142 @@ KilnEntity local_player() {
     return g_client->state(&st) == KILN_OK && (st.flags & KILN_CLIENT_LOCAL_PLAYER) ? st.local_player : 0;
 }
 
+// ---- read-only row 128 watch (map.display.{normal,custom,labels,special}; never writes game memory or latches markers.map) ----
+
+displaywatch::Layout g_disp_layout{};
+std::atomic<bool> g_disp_unloaded{false};
+std::mutex g_disp_mu;
+displaywatch::MapDisplayWatch g_disp_watch{};
+
+const KilnLimitsInternalApi* limits_internal_markers() noexcept {
+    if (!g.api || g.api->size < offsetof(KilnApi, service) + sizeof(g.api->service) || !g.api->service || !g.owner) {
+        return nullptr;
+    }
+    const auto* lim = static_cast<const KilnLimitsInternalApi*>(
+        g.api->service(KilnStr{KILN_LIMITS_INTERNAL_SERVICE, sizeof(KILN_LIMITS_INTERNAL_SERVICE) - 1},
+                       KILN_LIMITS_INTERNAL_VERSION));
+    return (lim && lim->header.size >= sizeof(KilnLimitsInternalApi)) ? lim : nullptr;
+}
+
+// Passive lookup of the current client world's G38UiPlayData without mutating ui_data()'s cache or storing pointers.
+uintptr_t lookup_client_ui_ro() noexcept {
+    if (!g.api || g.api->size < offsetof(KilnApi, world) + sizeof(g.api->world) || !g.api->world || !g.api->singleton) {
+        return 0;
+    }
+    const uintptr_t w = g.api->world(KILN_WORLD_CLIENT);
+    return w ? g.api->singleton(w, str("G38UiPlayData")) : 0;
+}
+
+// Fault-guarded 24-byte header read (no C++ objects with destructors in this SEH frame).
+bool guarded_read_display_header(uintptr_t hdr_addr, displaywatch::HeaderWords* out) noexcept {
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(hdr_addr), sizeof(*out));
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+displaywatch::DisplaySample sample_display_header_ro(uintptr_t ui, size_t kind) noexcept {
+    if (!g_disp_layout.valid || kind >= displaywatch::kListCount) return {};
+    uintptr_t hdr_addr = 0, inline_addr = 0;
+    if (!displaywatch::checked_header_addr(ui, g_disp_layout.hdrs[kind], g_disp_layout.hdr_buf, &hdr_addr,
+                                           &inline_addr)) {
+        return {};
+    }
+    displaywatch::HeaderWords words{};
+    if (!guarded_read_display_header(hdr_addr, &words)) return {};
+    return displaywatch::validate_header_read(inline_addr, words, g_disp_layout.stock_cap);
+}
+
+void display_watch_setup() {
+    g_disp_layout = displaywatch::Layout{};
+    if (!g.api || !g.api->feature || !g.api->constant || !g.api->feature(str("singletons")) || !g.api->singleton) {
+        return;
+    }
+    if (g.api->size < offsetof(KilnApi, world) + sizeof(g.api->world) || !g.api->world) return;
+    g_disp_layout = displaywatch::resolve_layout([](const char* f) { return g.api->feature(str(f)); }, &constant);
+}
+
+void deliver_display_end(const displaywatch::EndBatch& eb) {
+    if (eb.generation == 0 || eb.count == 0) return;
+    const KilnLimitsInternalApi* lim = limits_internal_markers();
+    if (!lim || !lim->end) return;
+    const KilnLimitScope sc = displaywatch::MapDisplayWatch::scope(eb.generation);
+    for (size_t i = 0; i < eb.count; ++i) {
+        if (eb.keys[i]) (void)lim->end(g.owner, str(eb.keys[i]), &sc);
+    }
+}
+
+void deliver_display_batch(const displaywatch::Batch& b) {
+    deliver_display_end(b.end_prev);
+    const KilnLimitsInternalApi* lim = limits_internal_markers();
+    for (size_t i = 0; i < displaywatch::kListCount; ++i) {
+        const displaywatch::EntryAction& act = b.items[i];
+        if (!act.key) continue;
+        if (act.warn_full) {
+            if (act.attributed && act.denied > 0) {
+                logf(KILN_LOG_WARN,
+                     "markers: The map has filled all 1,024 normal marker slots (%llu extra icon(s) could not fit on "
+                     "this pass). Extra icons may be missing until space opens.",
+                     static_cast<unsigned long long>(act.denied));
+            } else {
+                logf(KILN_LOG_WARN,
+                     "markers: The map has filled all 1,024 normal marker slots. Extra icons may be missing until "
+                     "space opens.");
+            }
+        }
+        if (act.should_observe && lim && lim->observe) {
+            const KilnLimitObserve obs = displaywatch::MapDisplayWatch::build_observe(g.owner, act);
+            (void)lim->observe(&obs, nullptr);
+        }
+    }
+}
+
+void display_watch_end_world() {
+    displaywatch::EndBatch eb{};
+    {
+        std::lock_guard<std::mutex> lk(g_disp_mu);
+        eb = g_disp_watch.end_world();
+    }
+    deliver_display_end(eb);
+}
+
+void display_watch_observe_post(uint64_t epoch, bool have_normal, const displaywatch::DisplaySample& normal_sample,
+                                uintptr_t known_ui) {
+    if (g_disp_unloaded.load(std::memory_order_acquire) || !g_disp_layout.valid ||
+        !displaywatch::MapDisplayWatch::valid_epoch(epoch, nullptr)) {
+        return;
+    }
+    const uint64_t now = steady_ms();
+    bool do_extra = false;
+    {
+        std::lock_guard<std::mutex> lk(g_disp_mu);
+        do_extra = g_disp_watch.due_for_extra_read(epoch, now);
+    }
+    if (!have_normal && !do_extra) return;
+
+    std::array<displaywatch::DisplaySample, displaywatch::kListCount> samples{};
+    if (have_normal) samples[displaywatch::kNormal] = normal_sample;
+    if (do_extra) {
+        const uintptr_t ui = known_ui ? known_ui : lookup_client_ui_ro();
+        if (ui) {
+            if (!have_normal) samples[displaywatch::kNormal] = sample_display_header_ro(ui, displaywatch::kNormal);
+            samples[displaywatch::kCustom] = sample_display_header_ro(ui, displaywatch::kCustom);
+            samples[displaywatch::kLabels] = sample_display_header_ro(ui, displaywatch::kLabels);
+            samples[displaywatch::kSpecial] = sample_display_header_ro(ui, displaywatch::kSpecial);
+        }
+    }
+
+    displaywatch::Batch batch{};
+    {
+        std::lock_guard<std::mutex> lk(g_disp_mu);
+        if (do_extra) g_disp_watch.mark_extra_read(now);
+        batch = g_disp_watch.record(epoch, g_disp_layout.stock_cap, samples, now);
+    }
+    deliver_display_batch(batch);
+}
+
 }  // namespace
 
 void surfaces_ready() {
@@ -1349,6 +1505,7 @@ void surfaces_ready() {
     g_uiapi = static_cast<const KilnUiApi*>(g.api->service(str(KILN_UI_SERVICE), KILN_UI_VERSION));
     g_ui_status = g_uiapi && g_uiapi->header.size >= offsetof(KilnUiApi, status) + sizeof(g_uiapi->status) && g_uiapi->status;
     map_setup();
+    display_watch_setup();
     text_setup();
     color_setup();
     delete_setup();
@@ -1371,9 +1528,16 @@ void surfaces_ready() {
     update_nameplates_row();
 }
 
+void surfaces_unload() {
+    if (g.side != KILN_SIDE_CLIENT) return;
+    g_disp_unloaded.store(true, std::memory_order_release);
+    display_watch_end_world();
+}
+
 void surfaces_world(const KilnWorldEvent& e, std::vector<Note>* notes) {
     if (g.side != KILN_SIDE_CLIENT || e.kind != KILN_WORLD_CLIENT) return;
     if (e.event == KILN_WORLD_STOPPING) {
+        display_watch_end_world();
         uint64_t epoch = 0;
         g.store->world_epoch(KILN_WORLD_CLIENT, &epoch);
         g_vis.clear(epoch, notes);
@@ -1413,6 +1577,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
             g_drawn_at.clear();
             set_lease(false);
         }
+        display_watch_observe_post(epoch, false, {}, 0);
         return;
     }
     View v;
@@ -1421,6 +1586,7 @@ void surfaces_client_post(std::vector<Note>* notes) {
     v.cap[kSurfCompass] = g.sw->compass.load();
     v.cap[kSurfWorld] = g.sw->world.load();
     read_view(&v);
+    displaywatch::NormalAdmissionInput adm_in{};
     if (v.cap[kSurfMap] && epoch) {
         if (uint8_t* ui = ui_data(epoch)) {
             uint64_t count = 0, room = 0;
@@ -1431,15 +1597,36 @@ void surfaces_client_post(std::vector<Note>* notes) {
                 latch_map("the native map list's header failed its guards (data pointer, capacity or count)");
             } else {
                 v.map_room = static_cast<uint32_t>(room);
+                if (g_disp_layout.valid && g_layout.header == g_disp_layout.hdrs[displaywatch::kNormal] &&
+                    g_layout.capacity == g_disp_layout.stock_cap) {
+                    adm_in.have_read = true;
+                    adm_in.read_ui = reinterpret_cast<uintptr_t>(ui);
+                    adm_in.read_count = count;
+                    adm_in.read_room = room;
+                }
             }
             v.cap[kSurfMap] = g.sw->map.load();
         }
     }
     candidates(g_rows, &g_cand);
     std::vector<uint32_t> order[3];
-    admit(v, g_cand, &g_adm, order);
+    uint32_t map_eligible = 0;
+    admit(v, g_cand, &g_adm, order, &map_eligible);
+    adm_in.eligible = map_eligible;
+    adm_in.order_count = static_cast<uint32_t>(order[kSurfMap].size());
+    adm_in.had_prior_tail = (g_appended.n != 0);
     g_vis.step(epoch, g_rows, g_adm, notes);
-    post_map(epoch, order[kSurfMap]);
+    PostMapOutcome post_out{};
+    post_map(epoch, order[kSurfMap], &post_out);
+    adm_in.attempted_append = post_out.attempted_append;
+    adm_in.append_ok = post_out.append_ok;
+    adm_in.append_ui = post_out.ui;
+    adm_in.append_written = post_out.written;
+    adm_in.append_base = post_out.appended_base;
+    const displaywatch::DisplaySample normal_sample =
+        g_disp_layout.valid ? displaywatch::resolve_normal_admission(adm_in, g_disp_layout.stock_cap)
+                            : displaywatch::DisplaySample{};
+    display_watch_observe_post(epoch, normal_sample.valid, normal_sample, normal_sample.valid ? adm_in.read_ui : 0);
     post_hits(order[kSurfMap]);
     post_frame(order[kSurfWorld], order[kSurfCompass]);
 }

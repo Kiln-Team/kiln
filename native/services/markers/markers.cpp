@@ -531,6 +531,8 @@ const KilnMarkersApi kTable = {{sizeof(KilnMarkersApi), KILN_MARKERS_VERSION},
                                &t_unsubscribe, &t_set_local_ex, &t_send_ex};
 
 
+void KILN_CALL on_unload(void*) { kmk::surfaces_unload(); }
+
 void KILN_CALL on_ready(void*) {
     if (!kiln::gate::functions::bound()) kiln::gate::functions::bind_from(g.api);
     g_caps = static_cast<const KilnCapsApi*>(g.api->service(KM_STR(KILN_CAPS_SERVICE), KILN_CAPS_VERSION));
@@ -629,6 +631,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g.sw = &g_switches;
     info->id = KM_STR(KILN_MARKERS_SERVICE);
     info->version = KilnStr{"1", 1};
+    info->on_unload = &on_unload;
     info->on_ready = &on_ready;
     g.side = api->side();
     KilnBuildInfo build{};

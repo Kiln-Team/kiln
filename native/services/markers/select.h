@@ -72,8 +72,10 @@ struct Admitted {
 bool position_valid(double x, double y, double z);
 
 // Fills out (one per candidate, same order). order[s] receives the indexes admitted on surface s: best first for the drawn
-// surfaces, in slot order for the map (the order its rows go into the game's list).
-void admit(const View& view, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3]);
+// surfaces, in slot order for the map (the order its rows go into the game's list). When map_eligible_out is non-null,
+// it receives eligible[kSurfMap].size() before capacity truncation without an extra pass.
+void admit(const View& view, const std::vector<Candidate>& rows, std::vector<Admitted>* out, std::vector<uint32_t> order[3],
+           uint32_t* map_eligible_out = nullptr);
 
 // The camera's heading in radians from its view direction: atan2(forward.x, forward.z), north (+Z) = 0, east (+X) =
 // pi/2. When the horizontal part is shorter than 1e-8 the previous heading is kept (initially 0).
