@@ -22,7 +22,7 @@ public static partial class WorldTables
         if(category is not WorldMaterialCategory.Building and not WorldMaterialCategory.Terrain)throw new ArgumentOutOfRangeException(nameof(category));
         var result=WorldTablesNative.MaterialBudget(category);WorldTablesEvents.Enable();return result;
     }
-    /// <summary>Reads one 64-entry pool's process snapshot. Use a built-in debug name or mod:key. Unknown names return NotFound.</summary>
+    /// <summary>Reads one material pool's process snapshot. Use a built-in debug name or mod:key. Unknown names return NotFound.</summary>
     [AnyThread,RequiresCapability("worldtables.budgets")]
     public static CapacityQueryResult GetPoolBudget(string pool)
     {

@@ -20,7 +20,10 @@ public sealed class MaterialPoolTests
         Assert.Throws<ArgumentException>(()=>MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=[]}));
         Assert.Throws<ArgumentException>(()=>MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=[new()]}));
         Assert.Throws<ArgumentException>(()=>MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=[new(Material:"ice",GameMaterial:"WoodRough")]}));
-        Assert.Throws<ArgumentException>(()=>MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=Enumerable.Repeat(new BuildingMaterialPoolEntry(GameMaterial:"WoodRough"),65).ToArray()}));
+        // Staging no longer rejects 65..105 entries before native admission knows the running build's pool width.
+        MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=Enumerable.Repeat(new BuildingMaterialPoolEntry(GameMaterial:"WoodRough"),65).ToArray()});
+        MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=Enumerable.Repeat(new BuildingMaterialPoolEntry(GameMaterial:"WoodRough"),105).ToArray()});
+        Assert.Throws<ArgumentException>(()=>MaterialPoolValidation.Check(new BuildingMaterialPoolBlock {Name="x",Materials=Enumerable.Repeat(new BuildingMaterialPoolEntry(GameMaterial:"WoodRough"),65536).ToArray()}));
     }
 
     [Fact]

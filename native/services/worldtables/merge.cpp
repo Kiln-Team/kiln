@@ -478,7 +478,7 @@ void read_blocks(const ojson& doc, ModFile* out) {
                     else if(f.key()!="materials") bad("unknown field "+f.key());
                 }
                 if(!j.contains("name")) bad("name is required");
-                if(!j.contains("materials") || !j["materials"].is_array()) bad("materials takes 1..64 entries");
+                if(!j.contains("materials") || !j["materials"].is_array()) bad("materials takes a list of entries");
                 else {
                     // the count is resolve_pools' to name (an argument error with the count), not a parse error
                     for(const auto& e:j["materials"]) {
@@ -523,8 +523,8 @@ void read_blocks(const ojson& doc, ModFile* out) {
                     else if (f.key() != "entries") bad("unknown field " + f.key());
                 }
                 if (!j.contains("name")) bad("name is required");
-                if (!j.contains("entries") || !j["entries"].is_array() || j["entries"].empty() || j["entries"].size() > kPoolCapacity)
-                    bad("entries takes 1..64 terrain items");
+                if (!j.contains("entries") || !j["entries"].is_array() || j["entries"].empty())
+                    bad("entries takes at least 1 terrain item");
                 else for (const auto& e : j["entries"]) {
                     PoolEntry entry;
                     if (!e.is_object() || e.size() != 3 || !e.contains("item") || !e["item"].is_string() || e["item"].get<std::string>().empty() ||
@@ -1207,16 +1207,16 @@ bool pool_counts(const Bytes& game, const Layouts& L, std::map<std::string, uint
     return true;
 }
 
-std::string pool_room_text(const std::string& pool, uint32_t game_count) {
-    const uint32_t room = game_count < kPoolCapacity ? kPoolCapacity - game_count : 0;
-    const std::string cap = std::to_string(kPoolCapacity), have = std::to_string(game_count), fit = std::to_string(room);
+std::string pool_room_text(const std::string& pool, uint32_t game_count, uint32_t pool_capacity) {
+    const uint32_t room = game_count < pool_capacity ? pool_capacity - game_count : 0;
+    const std::string cap = std::to_string(pool_capacity), have = std::to_string(game_count), fit = std::to_string(room);
     if (pool == kTerrainPool)
         return "the game's terrain shapes list at most " + cap + " placeable terrain materials and have " + have + " of their own: " + fit + " new ones fit across all mods";
     return "the game's build menu lists at most " + cap + (pool == kRoofPool ? " roof" : " wall") + " materials and has " + have + " of its own: " + fit + " new ones fit across all mods";
 }
 
 void fit_pools(std::vector<Material>* live, const std::map<std::string, uint32_t>& game_counts, const std::set<Guid>& remembered, std::vector<Material>* held,
-               std::vector<std::string>* refused) {
+               std::vector<std::string>* refused, uint32_t pool_capacity) {
     std::vector<size_t> order(live->size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::sort(order.begin(), order.end(), [&](size_t x, size_t y) { return (*live)[x].guid.text() < (*live)[y].guid.text(); });
@@ -1228,12 +1228,12 @@ void fit_pools(std::vector<Material>* live, const std::map<std::string, uint32_t
         if (pool.empty()) continue;
         const auto it = game_counts.find(pool);
         const uint32_t have = it == game_counts.end() ? 0 : it->second;
-        if (have < kPoolCapacity && used[pool] < kPoolCapacity - have) {
+        if (have < pool_capacity && used[pool] < pool_capacity - have) {
             ++used[pool];
             continue;
         }
         out[i] = true;
-        std::string text = std::string("block ") + (m.terrain ? "terrainMaterial " : "buildingMaterial ") + m.block + " (mod " + m.mod + "): refused: " + pool_room_text(pool, have);
+        std::string text = std::string("block ") + (m.terrain ? "terrainMaterial " : "buildingMaterial ") + m.block + " (mod " + m.mod + "): refused: " + pool_room_text(pool, have, pool_capacity);
         if (remembered.count(m.guid)) {
             text += ". A world has cells of it: it's kept as an absent mod's material is, so they stay";
             Material h = m;
@@ -1256,7 +1256,7 @@ bool pool_ref(const std::string& text, const std::string& owner, const std::stri
     return text==(mod==owner?key:mod+":"+key) || text==mod+":"+key;
 }
 }
-bool terrain_pool_items(const Bytes& pools, const Layouts& L, std::set<uint32_t>* items, std::string* why) {
+bool terrain_pool_items(const Bytes& pools, const Layouts& L, std::set<uint32_t>* items, std::string* why, uint32_t pool_capacity) {
     items->clear();
     const auto fail=[&](const char* reason){*why=reason;return false;};
     if(L.pool_stride!=24 || L.pool_id!=4 || L.pool_materials!=8 || L.pool_name!=16)
@@ -1273,7 +1273,7 @@ bool terrain_pool_items(const Bytes& pools, const Layouts& L, std::set<uint32_t>
         // FNV of 256c43ba-dd20-4369-b3bf-f49c671a59ec, qualified against three shipped terrain blueprints.
         if(found || rd<uint32_t>(pools.data()+rec+L.pool_id)!=851579436u)return fail("vanilla terrain pool: duplicate row or changed pool identity");
         found=true;ArrayView list;
-        if(!array_at(pools,uint32_t(rec+L.pool_materials),4,&list) || !list.count || list.count>kPoolCapacity)
+        if(!array_at(pools,uint32_t(rec+L.pool_materials),4,&list) || !list.count || list.count>pool_capacity)
             return fail("vanilla terrain pool: unreadable or oversized material list");
         for(uint32_t n=0;n<list.count;++n) {
             const auto item=rd<uint32_t>(list.base+size_t(n)*4);
@@ -1308,8 +1308,9 @@ std::map<std::string, PoolGameMaterial> pool_game_materials(const std::vector<Ga
     return out;
 }
 PoolResolution resolve_pools(const std::vector<PoolDefinition>& definitions, const std::vector<Material>& materials,
-                             const std::map<std::string, PoolGameMaterial>& game) {
+                             const std::map<std::string, PoolGameMaterial>& game, uint32_t pool_capacity) {
     PoolResolution r;
+    const std::string cap_text = std::to_string(pool_capacity);
     std::set<uint32_t> ids;
     std::map<uint32_t,size_t> counts;for(const auto& d:definitions)++counts[item_id_of(d.guid)];
     for(const auto& d:definitions) {
@@ -1330,10 +1331,10 @@ PoolResolution resolve_pools(const std::vector<PoolDefinition>& definitions, con
         };
         if(!d.valid) fail("its definition has errors (each named on its own line)");
         if(d.guid.zero()) fail("it has no GUID");
-        if(d.entries.empty()) argument("it has no entries; a pool lists 1 to 64 materials");
-        else if(d.entries.size()>kPoolCapacity) argument("it has "+std::to_string(d.entries.size())+" entries; a pool lists 1 to 64 materials");
+        if(d.entries.empty()) argument("it has no entries; a pool lists 1 to " + cap_text + " materials");
+        else if(d.entries.size()>pool_capacity) argument("it has "+std::to_string(d.entries.size())+" entries; a pool lists 1 to " + cap_text + " materials");
         if(counts[item_id_of(d.guid)]>1) fail("its pool id is another pool's too (two keys or was values that derive one GUID)");
-        if(d.entries.size()<=kPoolCapacity) for(size_t i=0;i<d.entries.size();++i) {
+        if(d.entries.size()<=pool_capacity) for(size_t i=0;i<d.entries.size();++i) {
             const auto& e=d.entries[i];
             uint32_t item=0; bool roof=false;
             if (d.tool) {
@@ -1413,17 +1414,17 @@ void bind_shape_pools(std::vector<Shape>* shapes, const std::vector<PoolDefiniti
 
 void fit_pools(std::vector<Material>* live, const std::map<std::string, uint32_t>& game_counts,
                const std::set<Guid>& remembered, std::vector<Material>* held,
-               std::vector<std::string>* refused, const std::set<Guid>& grouped) {
-    if (grouped.empty()) return fit_pools(live, game_counts, remembered, held, refused);
+               std::vector<std::string>* refused, const std::set<Guid>& grouped, uint32_t pool_capacity) {
+    if (grouped.empty()) return fit_pools(live, game_counts, remembered, held, refused, pool_capacity);
     std::vector<Material> defaults, custom;
     for (const auto& m : *live)
         (m.terrain || !grouped.count(m.guid) ? defaults : custom).push_back(m);
-    fit_pools(&defaults, game_counts, remembered, held, refused);
+    fit_pools(&defaults, game_counts, remembered, held, refused, pool_capacity);
     defaults.insert(defaults.end(), custom.begin(), custom.end());
     *live = std::move(defaults);
 }
 
-bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why) {
+bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed, Bytes* out, std::string* why, uint32_t pool_capacity) {
     ArrayView pools;
     if (!array_at(game, L.pools, L.pool_stride, &pools)) {
         *why = "the material pools don't read as their layout says";
@@ -1457,9 +1458,9 @@ bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>&
             return false;
         }
         const uint32_t count = cur.count;
-        if (size_t{count} + ids.size() > kPoolCapacity) {
+        if (size_t{count} + ids.size() > pool_capacity) {
             *why = std::string("the material pool ") + (roof ? kRoofPool : kWallPool) + " would list " + std::to_string(size_t{count} + ids.size()) + " items, past the " +
-                   std::to_string(kPoolCapacity) + " a player's game holds";
+                   std::to_string(pool_capacity) + " a player's game holds";
             return false;
         }
         const size_t cur_at = cur.base ? static_cast<size_t>(cur.base - out->data()) : 0;
@@ -1477,7 +1478,7 @@ bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>&
 namespace {
 struct PoolRows { ArrayView rows; std::optional<uint32_t> wall, roof, terrain; };
 // The writer's checks of the game's pool table and of the accepted pools, before anything is written.
-std::string pool_rows(const Bytes& game, const Layouts& L, const std::vector<MaterialPool>& groups, PoolRows* out) {
+std::string pool_rows(const Bytes& game, const Layouts& L, const std::vector<MaterialPool>& groups, PoolRows* out, uint32_t pool_capacity) {
     // This is the measured row contract. Do not guess new fields on another executable.
     if (L.pool_stride != 24 || L.pool_slot != 0 || L.pool_id != 4 || L.pool_materials != 8 || L.pool_name != 16)
         return "custom material pools: reflected row layout is unavailable or unsupported";
@@ -1490,8 +1491,8 @@ std::string pool_rows(const Bytes& game, const Layouts& L, const std::vector<Mat
         const size_t rec = size_t(rows.base - game.data()) + size_t(i) * L.pool_stride;
         if (!ids.insert(rd<uint32_t>(game.data() + rec + L.pool_id)).second) return "custom material pools: duplicate existing pool id";
         ArrayView items;
-        if (!array_at(game, uint32_t(rec + L.pool_materials), 4, &items) || items.count > kPoolCapacity)
-            return "custom material pools: existing pool is unreadable or exceeds 64 entries";
+        if (!array_at(game, uint32_t(rec + L.pool_materials), 4, &items) || items.count > pool_capacity)
+            return "custom material pools: existing pool is unreadable or exceeds " + std::to_string(pool_capacity) + " entries";
         const int32_t rel = rd<int32_t>(game.data() + rec + L.pool_name);
         const uint32_t len = rd<uint32_t>(game.data() + rec + L.pool_name + 4);
         const int64_t at = int64_t(rec + L.pool_name) + rel;
@@ -1501,14 +1502,16 @@ std::string pool_rows(const Bytes& game, const Layouts& L, const std::vector<Mat
         if (name == kWallPool) out->wall = rd<uint32_t>(game.data() + rec + L.pool_slot);
         if (name == kRoofPool) out->roof = rd<uint32_t>(game.data() + rec + L.pool_slot);
         if (name == "TerrainMaterials") out->terrain = rd<uint32_t>(game.data() + rec + L.pool_slot);
-        projected += 24 + 4 * uint64_t(kPoolCapacity) + 3;  // its row again, and room for every appended item
+        const uint64_t per_row = 24 + 4 * uint64_t(std::max<uint32_t>(items.count, pool_capacity)) + 3;
+        if (projected > uint64_t(INT32_MAX) - per_row) return "custom material pools: resource exceeds relative-offset range";
+        projected += per_row;  // its row again, and room for every appended item
     }
     for (const auto& g : groups) {
         if (g.guid.zero() || !ids.insert(item_id_of(g.guid)).second) return "custom material pools: null GUID or pool id collision";
         const auto colon = g.name.find(':');
         if (colon == std::string::npos || !valid_name(g.name.substr(0, colon)) || !valid_name(g.name.substr(colon + 1)) || !names.insert(g.name).second)
             return "custom material pools: malformed or duplicate canonical name";
-        if (g.items.empty() || g.items.size() > kPoolCapacity) return "custom material pools: expected 1..64 entries";
+        if (g.items.empty() || g.items.size() > pool_capacity) return "custom material pools: expected 1.." + std::to_string(pool_capacity) + " entries";
         std::set<uint32_t> unique(g.items.begin(), g.items.end());
         if (unique.count(0) || unique.size() != g.items.size()) return "custom material pools: null or duplicate item id";
         if (!(g.tool ? out->terrain : g.roof ? out->roof : out->wall)) return "custom material pools: equipment slot unavailable";
@@ -1516,26 +1519,28 @@ std::string pool_rows(const Bytes& game, const Layouts& L, const std::vector<Mat
             if(g.terrain_materials.size()!=g.items.size() || g.voxels_per_item.size()!=g.items.size())
                 return "tool material policy: entry metadata mismatch";
             std::set<uint32_t> vanilla;std::string why;
-            if(!terrain_pool_items(game,L,&vanilla,&why))return why;
+            if(!terrain_pool_items(game,L,&vanilla,&why,pool_capacity))return why;
             for(size_t i=0;i<g.items.size();++i)
                 if(!vanilla.count(g.items[i]) || !g.terrain_materials[i] || g.terrain_materials[i]>=128 || !g.voxels_per_item[i] || g.voxels_per_item[i]>1000000)
                     return "tool material policy: entry is not a valid vanilla TerrainMaterials member";
             continue; // Policy metadata only. Never append a row or repeat the game's magic-stock enumeration.
         }
-        projected += 24 + 3 + 4 * uint64_t(g.items.size()) + 3 + g.name.size() + 1;
+        const uint64_t add = 24 + 3 + 4 * uint64_t(g.items.size()) + 3 + g.name.size() + 1;
+        if (projected > uint64_t(INT32_MAX) - add) return "custom material pools: resource exceeds relative-offset range";
+        projected += add;
     }
     if (projected > INT32_MAX) return "custom material pools: resource exceeds relative-offset range";
     return "";
 }
 }  // namespace
 
-std::string check_custom_pools(const Bytes& game, const Layouts& L, const std::vector<MaterialPool>& groups) {
+std::string check_custom_pools(const Bytes& game, const Layouts& L, const std::vector<MaterialPool>& groups, uint32_t pool_capacity) {
     PoolRows rows;
-    return groups.empty() ? std::string() : pool_rows(game, L, groups, &rows);
+    return groups.empty() ? std::string() : pool_rows(game, L, groups, &rows, pool_capacity);
 }
-void admit_custom_pools(const Bytes& game, const Layouts& L, PoolResolution* r) {
+void admit_custom_pools(const Bytes& game, const Layouts& L, PoolResolution* r, uint32_t pool_capacity) {
     if (r->pools.empty()) return;
-    const std::string why = check_custom_pools(game, L, r->pools);
+    const std::string why = check_custom_pools(game, L, r->pools, pool_capacity);
     if (why.empty()) return;
     refuse_custom_pools(r, "this game build's material pool table fails a check of the pool writer (" + why + ")");
 }
@@ -1580,10 +1585,10 @@ BudgetCounts material_budget_counts(uint32_t category, uint32_t game_used, uint6
     if (b.ready) b.game = game_used, b.kiln = uint32_t(live), b.reserved = uint32_t(retained);
     return b;
 }
-BudgetCounts pool_budget_counts(const std::string&, uint32_t original, uint32_t served) {
+BudgetCounts pool_budget_counts(const std::string&, uint32_t original, uint32_t served, uint32_t pool_capacity) {
     BudgetCounts b;
-    b.capacity = kPoolCapacity;
-    b.ready = served >= original && served <= kPoolCapacity;
+    b.capacity = pool_capacity;
+    b.ready = served >= original && served <= pool_capacity;
     if (b.ready) b.game = original, b.kiln = served - original;
     return b;
 }
@@ -1596,27 +1601,27 @@ std::string kept_file_text(const std::string& path) {
 
 bool merge_pools(const Bytes& game, const Layouts& L, const std::vector<Placed>& placed,
                  const std::vector<MaterialPool>& groups, Bytes* out, std::string* why,
-                 const std::set<Guid>& grouped) {
+                 const std::set<Guid>& grouped, uint32_t pool_capacity) {
     std::vector<Placed> vanilla;
     for (const auto& p : placed)
         if (p.m.terrain || !grouped.count(p.m.guid)) vanilla.push_back(p);
     Bytes next;
-    if (const auto bad=check_custom_pools(game,L,groups);!bad.empty()) {*why=bad;return false;}
+    if (const auto bad=check_custom_pools(game,L,groups,pool_capacity);!bad.empty()) {*why=bad;return false;}
     if (std::none_of(groups.begin(),groups.end(),[](const auto& g){return !g.tool;})) {
-        if (!merge_pools(game, L, vanilla, &next, why)) return false;
+        if (!merge_pools(game, L, vanilla, &next, why, pool_capacity)) return false;
         *out = std::move(next);
         return true;
     }
     const auto fail = [&](const std::string& text) { *why = text; return false; };
     PoolRows table;
-    if (const std::string bad = pool_rows(game, L, groups, &table); !bad.empty()) return fail(bad);
+    if (const std::string bad = pool_rows(game, L, groups, &table, pool_capacity); !bad.empty()) return fail(bad);
     const ArrayView& rows = table.rows;
     const std::optional<uint32_t>& wall_slot = table.wall;
     const std::optional<uint32_t>& roof_slot = table.roof;
     std::vector<MaterialPool> sorted;
     for(const auto& group:groups)if(!group.tool)sorted.push_back(group);
     std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) { return a.guid.text() < b.guid.text(); });
-    if (!merge_pools(game, L, vanilla, &next, why)) return false;
+    if (!merge_pools(game, L, vanilla, &next, why, pool_capacity)) return false;
     // Keep the original payload in place; clone the row array and rebase both inner pointers.
     // Bound all resource offsets, including backward references, before converting to int32.
     const uint64_t total = uint64_t(rows.count) + sorted.size();

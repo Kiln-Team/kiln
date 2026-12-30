@@ -8,14 +8,15 @@ namespace Kiln;
 /// <param name="GameMaterial">A building material of the game, by its catalog name. Set this or <paramref name="Material"/>, not both.</param>
 public sealed record BuildingMaterialPoolEntry(PartRef<BuildingMaterialBlock>? Material = null, string? GameMaterial = null);
 
-/// <summary>A boot-time pool of 1..64 building-material items for opt-in new blueprint shapes. It consumes no material IDs.
+/// <summary>A boot-time pool of building-material items for opt-in new blueprint shapes. It consumes no material IDs.
+/// Native admission checks the running game build's pool room (64 on older builds, 105 on newer builds, or paged beyond).
 /// Registry ingestion and build-menu behavior require the 17-material-pools game check; host tests do not prove rendering.</summary>
 [BlockClients(ClientsLevel.Mod)]
 public sealed record BuildingMaterialPoolBlock : IBlock
 {
     /// <summary>The declaration's readable name. The registry debug name remains mod:key.</summary>
     public required string Name { get; init; }
-    /// <summary>One to 64 distinct live building-material block items, in selector order.</summary>
+    /// <summary>Distinct live building-material block items, in selector order. Native admission enforces the build's pool room.</summary>
     public required IReadOnlyList<BuildingMaterialPoolEntry> Materials { get; init; }
     /// <summary>Uses the roof equipment slot; every member and bound shape must agree.</summary>
     public bool Roof { get; init; }
@@ -29,7 +30,7 @@ internal static class MaterialPoolValidation
     {
         ArgumentNullException.ThrowIfNull(block);
         if(string.IsNullOrWhiteSpace(block.Name)) throw new ArgumentException("A pool needs a name.",nameof(block));
-        if(block.Materials is not {Count:>=1 and <=64}) throw new ArgumentException("A pool takes 1..64 materials.",nameof(block));
+        if(block.Materials is not {Count:>=1 and <=65535}) throw new ArgumentException("A pool takes at least one material (up to 65535).",nameof(block));
         foreach(var entry in block.Materials)
             if(entry is null || (entry.Material is null)==(entry.GameMaterial is null) || entry.GameMaterial is {Length:0}
                 || entry.Material is {Name:null}) throw new ArgumentException("Each entry takes exactly one named material reference or gameMaterial.",nameof(block));

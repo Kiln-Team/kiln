@@ -23,3 +23,7 @@ g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I
 "$out/test_tool_pools"
 # Durable next-start pools use the reviewed shared pending-store boundary.
 KILN_OUT="$KILN_OUT" bash "$here/pool_store_test.sh"
+# Actual pool width qualification and 64 vs 105 admission (LIMITS.md rows 5-6).
+g++ -std=c++20 -O1 -g -Wall -Wextra -fsanitize=address,undefined -I"$here/.." -I"$here/../../surfaces/cook" -I"$here/../../../third_party" \
+    "$here/test_pool_room.cpp" "$here/../merge.cpp" "$here/../terrain.cpp" "$here/../../surfaces/cook/surfacecheck.cpp" -o "$out/test_pool_room"
+"$out/test_pool_room"

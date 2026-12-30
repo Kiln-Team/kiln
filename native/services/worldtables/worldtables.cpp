@@ -26,12 +26,14 @@
 #include "kiln_api.h"
 #include "kiln_boot_collector.hpp"
 #include "merge.h"
+#include "pool_room.h"
 #include "pool_store.h"
 #include "preview.h"
 #include "reflect.h"
 #include "shape_stock.h"
 #include "surfacecheck.h"
 #include "terrain.h"
+#include "../../core/src/limits_internal.h"
 #include "../game_build_name.h"
 #include "services/kiln_assets.h"
 #include "services/kiln_caps.h"
@@ -141,6 +143,10 @@ Bytes g_world_game;       // a world resource as the game has it: what a name or
 size_t g_pending_new = 0; // new materials code defined this session, kept for the next start
 std::map<std::string, uint32_t> g_pool_game, g_pool_served;  // the build menu's pools: items the game lists, and what's served
 std::map<std::string, size_t> g_pending_pool;                 // pool -> new items code defined this session
+pool_room::Probe g_pool_room;
+bool g_pool_room_probed = false;
+uint32_t g_pool_stock_capacity = kPoolCapacity;               // running build's proved native pool width (64 or 105)
+uint32_t g_pool_capacity = kPoolCapacity;                     // effective pool admission width (native width; raised when paged)
 
 // Strings a caller keeps: never freed.
 const char* keep(const std::string& s) {
@@ -198,6 +204,69 @@ void report_shape_caps() {
 void shape_rows_off(uint32_t reason, const std::string& why) {
     g_shape_rows = ShapeRows{KILN_CAP_UNAVAILABLE, KILN_CAP_UNAVAILABLE, reason, reason, why, why};
     report_shape_caps();
+}
+
+void probe_pool_room_locked() {
+    if (g_pool_room_probed) return;
+    g_pool_room = pool_room::probe(g_api, g_item_pool);
+    g_pool_room_probed = true;
+    g_pool_stock_capacity = g_pool_room.resolved.qualified ? g_pool_room.resolved.native_width : kPoolCapacity;
+    g_pool_capacity = g_pool_stock_capacity;
+    if (g_pool_room.resolved.qualified) {
+        if (g_pool_stock_capacity > kPoolCapacity) {
+            if (g_client) {
+                WT_I("worldtables: building material pools: qualified width %u on this build (cache %u, selector %u, preview %u)",
+                     g_pool_stock_capacity, g_pool_room.resolved.cache_width, g_pool_room.resolved.selector_width,
+                     g_pool_room.resolved.preview_width);
+            } else {
+                WT_I("worldtables: building material pools: qualified width %u on this dedicated server (cache %u, player_ui inactive)",
+                     g_pool_stock_capacity, g_pool_room.resolved.cache_width);
+            }
+        }
+    } else {
+        WT_W("worldtables: building material pools: keeping %u-entry baseline (%s)",
+             kPoolCapacity, g_pool_room.resolved.reason.c_str());
+    }
+}
+
+void observe_pool_limits_locked() {
+    if (!g_api || !g_api->service || !g_self) return;
+    const auto* lim = static_cast<const KilnLimitsInternalApi*>(
+        g_api->service(KilnStr{KILN_LIMITS_INTERNAL_SERVICE, sizeof(KILN_LIMITS_INTERNAL_SERVICE) - 1},
+                       KILN_LIMITS_INTERNAL_VERSION));
+    if (!lim || lim->header.size < offsetof(KilnLimitsInternalApi, observe) + sizeof(lim->observe) || !lim->observe) return;
+    const auto emit = [&](const std::string& pool_name, uint64_t game_used, uint64_t kiln_used, uint64_t reserved,
+                          const char* phase) {
+        const std::string key = pool_room::limit_key_for_pool(pool_name);
+        KilnLimitObserve obs{};
+        obs.size = sizeof obs;
+        obs.flags = g_pool_capacity > g_pool_stock_capacity ? KILN_LIMIT_OBSERVE_EXPANDED : KILN_LIMIT_OBSERVE_NONE;
+        obs.owner = g_self;
+        obs.key = KilnStr{key.data(), key.size()};
+        obs.scope = {KILN_LIMIT_SCOPE_PROCESS, KILN_CAPACITY_NO_WORLD_KIND, 0, 0};
+        obs.readiness = KILN_CAPACITY_VALID;
+        obs.stock_capacity = g_pool_stock_capacity;
+        obs.effective_capacity = g_pool_capacity;
+        obs.game_used = game_used;
+        obs.kiln_used = kiln_used;
+        obs.reserved = reserved;
+        obs.peak_used = game_used + kiln_used + reserved;
+        obs.phase = KilnStr{phase, std::strlen(phase)};
+        lim->observe(&obs, nullptr);
+    };
+    for (const auto& [name, game] : g_pool_game) {
+        const uint32_t served = g_pool_served.count(name) ? g_pool_served.at(name) : game;
+        const uint64_t kiln = served > game ? static_cast<uint64_t>(served - game) : 0;
+        emit(name, game, kiln, 0, "boot");
+    }
+    for (const auto& p : g_custom_pools) {
+        const bool retained = std::any_of(g_pool_registrations.receipts.begin(), g_pool_registrations.receipts.end(),
+                                          [&](const auto& r) {
+                                              return r.second.definition.guid == p.guid &&
+                                                     r.second.reply.disposition == KILN_DEFINITION_RETAINED;
+                                          });
+        emit(p.name, 0, retained ? 0 : p.items.size(), retained ? p.items.size() : 0, "boot");
+    }
 }
 
 
@@ -818,9 +887,18 @@ std::string status_text() {
     ojson pools = ojson::array();
     for (const auto& [name, game] : g_pool_game) {
         const auto it = g_pool_served.find(name);
-        pools.push_back({{"name", name}, {"game", game}, {"served", it == g_pool_served.end() ? game : it->second}, {"capacity", kPoolCapacity}});
+        pools.push_back({{"name", name}, {"game", game}, {"served", it == g_pool_served.end() ? game : it->second},
+                         {"capacity", g_pool_capacity}, {"stockCapacity", g_pool_stock_capacity}});
     }
     o["pools"] = std::move(pools);
+    if (g_pool_room_probed) {
+        ojson pr = {{"qualified", g_pool_room.resolved.qualified},
+                    {"stockCapacity", g_pool_stock_capacity},
+                    {"capacity", g_pool_capacity}};
+        if (!g_pool_room.resolved.qualified && !g_pool_room.resolved.reason.empty())
+            pr["why"] = g_pool_room.resolved.reason;
+        o["poolRoom"] = std::move(pr);
+    }
     ojson mats = ojson::array();
     for (const Placed& p : g_placed) {
         ojson m = ojson::object();
@@ -938,7 +1016,7 @@ void go_off(const std::string& why) {
 void read_pool_catalog(const Bytes& registry,const RegistryInfo& info,const Bytes& pools) {
     read_names();
     std::set<uint32_t> vanilla;std::string why;
-    terrain_pool_items(pools,g_layouts,&vanilla,&why); // A missing/changed terrain pool marks no item eligible for tool policies.
+    terrain_pool_items(pools,g_layouts,&vanilla,&why,g_pool_capacity); // A missing/changed terrain pool marks no item eligible for tool policies.
     g_game_pool_materials=pool_game_materials(g_names.blocks,registry,info,g_layouts,true,vanilla);
     g_game_pool_materials_read=true;
 }
@@ -971,6 +1049,8 @@ void merge_locked() {
         }
         g_layouts_ok = true;
     }
+    if (g_item_pool == UINT32_MAX) g_item_pool = g_layouts.item_pool_ref;
+    probe_pool_room_locked();
     const Layouts& L = g_layouts;
 
     // The game's bytes.
@@ -1074,8 +1154,8 @@ void merge_locked() {
             }
     }
 
-    // The build menu's pools: 64 items each in a player's game, the game's own among them. A material whose item has no room left there is refused
-    // by name before it takes an id; one a world has cells of is kept as an absent mod's is.
+    // The build menu's pools: g_pool_capacity items each (64 on older builds, 105 on newer builds when qualified). A material whose item has no room left
+    // there is refused by name before it takes an id; one a world has cells of is kept as an absent mod's is.
     std::map<uint32_t, std::string> pool_names;
     if (!pool_counts(pools.game, L, &g_pool_game, &why, g_client ? &pool_names : nullptr)) {
         go_off(why);
@@ -1093,8 +1173,8 @@ void merge_locked() {
     PoolResolution resolution;
     if(!g_pool_defs.empty()) {
         read_pool_catalog(reg.game,info,pools.game);
-        resolution=resolve_pools(g_pool_defs,g_live,g_game_pool_materials);
-        if(g_pool_layout_ok)admit_custom_pools(pools.game,L,&resolution);
+        resolution=resolve_pools(g_pool_defs,g_live,g_game_pool_materials,g_pool_capacity);
+        if(g_pool_layout_ok)admit_custom_pools(pools.game,L,&resolution,g_pool_capacity);
         else refuse_custom_pools(&resolution,g_pool_reason);
     }
     const auto all_live=g_live;
@@ -1108,8 +1188,8 @@ void merge_locked() {
         {
             std::set<Guid> remembered;
             for (const Material& k : g_kept_read) remembered.insert(k.guid);
-            if(g_grouped.empty()) fit_pools(&g_live,g_pool_game,remembered,&held,&pool_refused);
-            else fit_pools(&g_live,g_pool_game,remembered,&held,&pool_refused,g_grouped);
+            if(g_grouped.empty()) fit_pools(&g_live,g_pool_game,remembered,&held,&pool_refused,g_pool_capacity);
+            else fit_pools(&g_live,g_pool_game,remembered,&held,&pool_refused,g_grouped,g_pool_capacity);
         }
         std::vector<Material> kept;
         {
@@ -1159,8 +1239,8 @@ void merge_locked() {
     }
     if(!g_pool_defs.empty() || g_has_pool_shapes)bind_shape_pools(&g_shapes,g_pool_defs,g_custom_pools,&g_refused);
     const bool pool_ok=(g_pool_defs.empty() && g_grouped.empty())
-        ? merge_pools(pools.game,L,g_placed,&pools.merged,&why)
-        : merge_pools(pools.game,L,g_placed,g_custom_pools,&pools.merged,&why,g_grouped);
+        ? merge_pools(pools.game,L,g_placed,&pools.merged,&why,g_pool_capacity)
+        : merge_pools(pools.game,L,g_placed,g_custom_pools,&pools.merged,&why,g_grouped,g_pool_capacity);
     if (!pool_ok) {
         go_off(why);
         return;
@@ -1172,7 +1252,7 @@ void merge_locked() {
             return;
         }
         reg.merged = std::move(next);
-        if (!merge_terrain_pool(pools.merged, L, ta.placed, &next, &why)) {
+        if (!merge_terrain_pool(pools.merged, L, ta.placed, &next, &why, g_pool_capacity)) {
             go_off(why);
             return;
         }
@@ -1340,6 +1420,7 @@ void merge_locked() {
     g_game_material_used[1]=uint32_t(127-g_terrain_room);
     g_budgets_ready=true;
     ++g_pool_registrations.revision;
+    observe_pool_limits_locked();
     for(const auto& def:g_pool_defs) {
         const bool served=std::any_of(g_custom_pools.begin(),g_custom_pools.end(),[&](const auto& p){return p.guid==def.guid;});
         auto receipt=g_pool_registrations.prepare(def,KILN_DEFINE_REQUIRE_REGISTERED,served,served?KILN_DEFINE_NONE:KILN_DEFINE_UNKNOWN_BASE,served?"":"pool refused during boot admission");
@@ -1364,7 +1445,7 @@ void merge_locked() {
         std::string menu;
         for (const char* p : {kWallPool, kRoofPool, kTerrainPool}) {
             const uint32_t game = g_pool_game.count(p) ? g_pool_game.at(p) : 0, served = g_pool_served.count(p) ? g_pool_served.at(p) : 0;
-            menu += (menu.empty() ? "" : ", ") + std::string(p) + " " + std::to_string(game) + " + " + std::to_string(served > game ? served - game : 0) + " of " + std::to_string(kPoolCapacity);
+            menu += (menu.empty() ? "" : ", ") + std::string(p) + " " + std::to_string(game) + " + " + std::to_string(served > game ? served - game : 0) + " of " + std::to_string(g_pool_capacity);
         }
         WT_I("worldtables: build menu pools: %s", menu.c_str());
     }
@@ -1675,7 +1756,7 @@ PoolAdmission pool_admission(const PoolDefinition& definition) {
     if(!g_budgets_ready)return {KILN_DEFINE_NOT_READY,false,"the boot tables are not ready"};
     if(!ensure_pool_catalog())return {KILN_DEFINE_NOT_READY,false,"the building material catalog could not be read"};
     std::vector<Material> materials;for(const auto& p:g_placed)if(p.m.live)materials.push_back(p.m);
-    auto resolved=resolve_pools({definition},materials,g_game_pool_materials);
+    auto resolved=resolve_pools({definition},materials,g_game_pool_materials,g_pool_capacity);
     if(resolved.arguments_invalid)return {KILN_DEFINE_UNKNOWN_BASE,true,resolved.argument_reason};
     if(!resolved.errors.empty())return {KILN_DEFINE_UNKNOWN_BASE,false,resolved.errors.front()};
     for(const auto& [name,id]:g_pool_original_ids)if(id==item_id_of(definition.guid))return {KILN_DEFINE_ID_COLLISION,false,"pool id belongs to an existing registry row"};
@@ -1791,12 +1872,12 @@ KilnResult KILN_CALL t_define(KilnStr json, char* report, size_t cap, size_t* ou
                     const std::string pool = pool_of(m,g_grouped);
                     if (!pool.empty() && !g_pool_game.empty()) {
                         const uint32_t have = g_pool_game.count(pool) ? g_pool_game.at(pool) : 0;
-                        const size_t pool_room = have < kPoolCapacity ? kPoolCapacity - have : 0;
+                        const size_t pool_room = have < g_pool_capacity ? g_pool_capacity - have : 0;
                         const size_t pool_taken = g_pending_pool[pool] + static_cast<size_t>(std::count_if(g_placed.begin(), g_placed.end(), [&](const Placed& p) {
                                                       return p.m.live && pool_of(p.m,g_grouped) == pool;
                                                   }));
                         if (pool_taken >= pool_room) {
-                            errors.push_back(std::string("code: block ") + kind + " " + m.block + ": refused: " + pool_room_text(pool, have) + ", and " + std::to_string(pool_taken) +
+                            errors.push_back(std::string("code: block ") + kind + " " + m.block + ": refused: " + pool_room_text(pool, have, g_pool_capacity) + ", and " + std::to_string(pool_taken) +
                                              " are taken");
                             continue;
                         }
@@ -2048,12 +2129,12 @@ KilnResult KILN_CALL t_pool_budget(KilnStr name,KilnCapacityInfo* out) {
     const auto custom=std::find_if(g_custom_pools.begin(),g_custom_pools.end(),[&](const auto& p){return p.name==pool;});
     if(custom!=g_custom_pools.end()) {
         const bool retained=std::any_of(g_pool_registrations.receipts.begin(),g_pool_registrations.receipts.end(),[&](const auto& r){return r.second.definition.guid==custom->guid && r.second.reply.disposition==KILN_DEFINITION_RETAINED;});
-        kiln::capacity::publish(out,64,0,retained?0:custom->items.size(),retained?custom->items.size():0,scope,revision,false);return KILN_OK;
+        kiln::capacity::publish(out,g_pool_capacity,0,retained?0:custom->items.size(),retained?custom->items.size():0,scope,revision,false);return KILN_OK;
     }
     const auto original=g_pool_game.find(pool),served=g_pool_served.find(pool);
     if(original==g_pool_game.end() || served==g_pool_served.end()){kiln::capacity::not_ready(out,KILN_CAPACITY_NOT_FOUND,scope,revision);return KILN_OK;}
     // The game's own entries are what the pool listed before Kiln's merge (its bytes at boot), not a constant of one build.
-    const auto b=pool_budget_counts(pool,original->second,served->second);
+    const auto b=pool_budget_counts(pool,original->second,served->second,g_pool_capacity);
     if(!b.ready){kiln::capacity::not_ready(out,KILN_CAPACITY_ACCOUNTING_MISMATCH,scope,revision);return KILN_OK;}
     kiln::capacity::publish(out,b.capacity,b.game,b.kiln,b.reserved,scope,revision,false);return KILN_OK;
 }
@@ -2322,6 +2403,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
     g_pool_layout_ok=g_layouts_ok && g_layouts.pool_id!=UINT32_MAX && g_layouts.item_pool_ref!=UINT32_MAX;
     g_item_pool=g_layouts.item_pool_ref;g_pool_reason=g_layouts_ok?g_layouts.pool_reason:layout_why;
     g_budget_cap=g_layouts_ok;g_pool_cap=g_pool_layout_ok;
+    if (g_layouts_ok) probe_pool_room_locked();
     report_pool_caps(KILN_CAP_REASON_SYMBOL_MISSING,g_pool_reason);
     if(!g_pool_layout_ok)WT_W("worldtables.material_pools unavailable on this executable: %s",g_pool_reason.c_str());
     info->on_ready = &on_ready;
