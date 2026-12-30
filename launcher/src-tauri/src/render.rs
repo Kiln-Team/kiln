@@ -1237,11 +1237,22 @@ static WIN_ENV_VERSIONS: OnceLock<(Option<String>, Option<String>)> = OnceLock::
 /// An explicit GPU choice vetoes recovery immediately, including a choice made during a check.
 #[cfg(windows)]
 static WIN_GPU_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-/// Windows: `true` when `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` itself supplied `--disable-gpu`.
+/// Preserve the reason for this start even if the player later changes Settings for the next one.
 #[cfg(windows)]
-static WIN_ENV_DISABLE_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WIN_START: OnceLock<WinStart> = OnceLock::new();
 
-/// This start's choice (Linux, after [`prepare`]).
+#[cfg(any(windows, test))]
+struct WinStart {
+    saved: WinSaved,
+    webview_env: bool,
+}
+
+#[cfg(windows)]
+fn win_webview_env() -> bool {
+    WIN_START.get().is_some_and(|start| start.webview_env)
+}
+
+/// This start's choice (Linux and Windows, after [`prepare`]).
 pub fn choice() -> Option<&'static Choice> {
     CHOICE.get()
 }
@@ -1770,7 +1781,7 @@ pub fn info() -> Option<RenderInfo> {
         #[cfg(windows)]
         automatic: saved == WinSaved::Automatic,
         #[cfg(windows)]
-        webview_env: WIN_ENV_DISABLE_GPU.load(std::sync::atomic::Ordering::SeqCst),
+        webview_env: win_webview_env(),
         dmabuf: dmabuf().map(|m| DmabufInfo {
             on: m.on,
             why: m.why,
@@ -1874,6 +1885,26 @@ fn log(msg: &str) {
 
 /// "drawing with the GPU: the default", for the logs and the support report.
 pub fn says(c: &Choice) -> String {
+    #[cfg(windows)]
+    if let Some(start) = WIN_START.get() {
+        return win_says(c, start);
+    }
+    says_common(c)
+}
+
+#[cfg(any(windows, test))]
+fn win_says(c: &Choice, start: &WinStart) -> String {
+    match (c.why, start.saved) {
+        (Why::Environment, _) if start.webview_env =>
+            format!("drawing without the GPU (software mode): {WEBVIEW2_ARGS_ENV} has --disable-gpu"),
+        (Why::Restart, _) => "drawing without the GPU after a frame stall".into(),
+        (Why::Default, WinSaved::Manual(Mode::Gpu)) => "drawing with the GPU by request in Settings".into(),
+        (Why::Marker, WinSaved::Manual(Mode::Software)) => "drawing without the GPU by request in Settings".into(),
+        _ => says_common(c),
+    }
+}
+
+fn says_common(c: &Choice) -> String {
     let how = match c.mode { Mode::Gpu => "with the GPU", Mode::Software => "without the GPU (software mode)" };
     let why = match c.why {
         Why::Default => "the default".to_string(),
@@ -2214,7 +2245,7 @@ pub fn prepare(args: &[String]) {
         restarted && !gpu_requested,
         matches!(saved, WinSaved::Manual(Mode::Software) | WinSaved::Automatic),
     );
-    WIN_ENV_DISABLE_GPU.store(env_disable_gpu, std::sync::atomic::Ordering::SeqCst);
+    let _ = WIN_START.set(WinStart { saved, webview_env: env_disable_gpu });
     if saved == WinSaved::Stale && c.why == Why::Default {
         log("WebView2 or the display driver changed. Trying GPU drawing again.");
     }
@@ -2222,15 +2253,7 @@ pub fn prepare(args: &[String]) {
     if c.ignored.is_some() {
         c.ignored = Some(format!("{ENV} is neither software nor gpu: ignored"));
     }
-    let mut line = if env_disable_gpu {
-        format!("drawing without the GPU (software mode): {WEBVIEW2_ARGS_ENV} has --disable-gpu")
-    } else if c.why == Why::Restart {
-        "drawing without the GPU after a frame stall".into()
-    } else if gpu_requested && c.why == Why::Default {
-        "drawing with the GPU by request in Settings".into()
-    } else {
-        says(&c)
-    };
+    let mut line = says(&c);
     if let Some(i) = &c.ignored {
         line += &format!("; {i}");
     }
@@ -2255,7 +2278,7 @@ pub fn win_browser_args(base_config: Option<&str>) -> Option<String> {
         return None;
     }
     // A user-supplied --disable-gpu already applies, including any overrides that accompany it.
-    if WIN_ENV_DISABLE_GPU.load(std::sync::atomic::Ordering::SeqCst) {
+    if win_webview_env() {
         return None;
     }
     Some(software_browser_args(base_config))
@@ -3677,9 +3700,9 @@ mod tests {
         assert_eq!(win_saved(&d, wv, Some("1002:7550=32.0.14000.1")), WinSaved::Stale);
         std::fs::write(marker(&d), b"{broken").unwrap();
         assert_eq!(win_saved(&d, wv, drv), WinSaved::None);
-        write_versioned_marker(&d, "auto", Some("Alice\file".into()), None).unwrap();
+        write_versioned_marker(&d, "auto", Some(r"Alice\file".into()), None).unwrap();
         assert_eq!(win_saved(&d, None, None), WinSaved::None);
-        write_versioned_marker(&d, "auto", None, Some("Alice\file".into())).unwrap();
+        write_versioned_marker(&d, "auto", None, Some(r"Alice\file".into())).unwrap();
         assert_eq!(win_saved(&d, None, None), WinSaved::None);
         save();
         for mode in [Mode::Gpu, Mode::Software] {
@@ -3690,6 +3713,19 @@ mod tests {
             assert_eq!(win_saved(&d, Some("132.0.0.1"), drv), WinSaved::Manual(mode));
         }
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn win_report_names_the_actual_startup_choice() {
+        let user = r#"--user-agent="Alice Smith" --disable-gpu"#;
+        let (choice, webview_env) = win_decide(&[], None, Some(user), false, false);
+        let start = WinStart { saved: WinSaved::None, webview_env };
+        let report = win_says(&choice, &start);
+        assert!(report.contains(WEBVIEW2_ARGS_ENV) && !report.contains(ENV) && !report.contains("Alice"));
+        let start = WinStart { saved: WinSaved::Manual(Mode::Gpu), webview_env: false };
+        assert!(win_says(&c(Mode::Gpu, Why::Default), &start).contains("Settings"));
+        assert!(win_says(&c(Mode::Software, Why::Restart), &start).contains("frame stall"));
+        assert!(win_says(&c(Mode::Gpu, Why::Argument), &start).contains(ARG_GPU));
     }
 
     #[test]
