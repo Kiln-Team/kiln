@@ -10,11 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <mutex>
-#include <set>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -24,7 +21,6 @@
 #include "../../core/src/limits_internal.h"
 #include "content.h"
 #include "kiln_hook.hpp"
-#include "nlohmann/json.hpp"
 #include "recipe_room.h"
 #include "services/kiln_assets.h"
 
@@ -227,12 +223,13 @@ bool read_archive_census(std::vector<RecipeEntry>* recipes, std::vector<Workshop
     const uint32_t rr_type = fnv1a(std::string("keen::RecipeRegistryResource"));
     size_t rr_count = 0;
     const KilnResult rc_cnt = A->resource_list(rr_type, nullptr, 0, &rr_count);
-    if ((rc_cnt != KILN_OK && rc_cnt != KILN_ERR_BUFFER_TOO_SMALL) || rr_count == 0 || rr_count > 1024) {
+    if ((rc_cnt != KILN_OK && rc_cnt != KILN_ERR_BUFFER_TOO_SMALL) || rr_count != 1) {
         return false;
     }
+    // RecipeFinishLoading receives one resource. Never sum unrelated registries.
     std::vector<KilnAssetKey> rr_keys(rr_count);
     size_t got = 0;
-    if (A->resource_list(rr_type, rr_keys.data(), rr_keys.size(), &got) != KILN_OK || got == 0) {
+    if (A->resource_list(rr_type, rr_keys.data(), rr_keys.size(), &got) != KILN_OK || got != 1) {
         return false;
     }
     rr_keys.resize(got);
@@ -263,7 +260,7 @@ bool read_archive_census(std::vector<RecipeEntry>* recipes, std::vector<Workshop
             std::memcpy(&re.workshop_id, buf + elem + ri_wid, 4);
             re.from_game = true;
             recipes->push_back(re);
-            id_to_ws->try_emplace(re.recipe_id, re.workshop_id);
+            (*id_to_ws)[re.recipe_id] = re.workshop_id;  // the last pointer wins in recipes_map
             if (ri_dbg >= 0 && ri_dbg + 8 <= ri_size) {
                 std::string nm;
                 if (read_blob_str_from_buf(buf, len, elem + static_cast<size_t>(ri_dbg), &nm) && !nm.empty()) {
@@ -321,115 +318,6 @@ bool read_archive_census(std::vector<RecipeEntry>* recipes, std::vector<Workshop
         }
     }
     return true;
-}
-
-bool resolve_staged_workshop(const std::string& station, const std::string& base,
-                             const std::unordered_map<std::string, uint32_t>& name_to_ws,
-                             const std::unordered_map<uint32_t, uint32_t>& id_to_ws, uint32_t* out_wid,
-                             bool* out_own_workshop) {
-    *out_wid = 0;
-    *out_own_workshop = false;
-    auto resolve_sel = [&](const std::string& sel, uint32_t* wid) -> bool {
-        if (sel.empty()) return false;
-        const std::string lo = lower(sel);
-        if (lo == "hand" || lo == "player") {
-            *wid = 0;
-            return true;
-        }
-        if (lo.rfind("workshop:", 0) == 0) {
-            uint8_t g[16]{};
-            if (!guid_parse(lo.substr(9), g)) return false;
-            *wid = fnv1a(g, 16);
-            *out_own_workshop = true;
-            return true;
-        }
-        if (lo.size() > 2 && lo[0] == '0' && lo[1] == 'x') {
-            *wid = static_cast<uint32_t>(std::strtoul(lo.c_str() + 2, nullptr, 16));
-            return true;
-        }
-        uint8_t g[16]{};
-        if (lo.size() == 36 && guid_parse(lo, g)) {
-            const uint32_t rid = fnv1a(g, 16);
-            if (const auto it = id_to_ws.find(rid); it != id_to_ws.end()) {
-                *wid = it->second;
-                return true;
-            }
-        }
-        if (const auto it = name_to_ws.find(lo); it != name_to_ws.end()) {
-            *wid = it->second;
-            return true;
-        }
-        return false;
-    };
-    if (!station.empty() && resolve_sel(station, out_wid)) return true;
-    if (!base.empty() && resolve_sel(base, out_wid)) return true;
-    return false;
-}
-
-void append_staged_mod_recipes(const std::unordered_map<std::string, uint32_t>& name_to_ws,
-                               const std::unordered_map<uint32_t, uint32_t>& id_to_ws,
-                               std::vector<RecipeEntry>* recipes, std::vector<WorkshopInfo>* workshops) {
-    std::unordered_map<std::string, uint32_t> local_name_to_ws = name_to_ws;
-    std::unordered_map<uint32_t, uint32_t> local_id_to_ws = id_to_ws;
-    std::set<std::string> seen_guids;
-
-    auto add_one = [&](uint32_t rid, const std::string& name, const std::string& guid_s, const std::string& station,
-                       const std::string& base, const std::string& mod) {
-        if (!guid_s.empty() && !seen_guids.insert(lower(guid_s)).second) return;
-        uint32_t wid = 0;
-        bool own_ws = false;
-        if (!resolve_staged_workshop(station, base, local_name_to_ws, local_id_to_ws, &wid, &own_ws)) return;
-        if (own_ws && wid != 0) {
-            WorkshopInfo wi{};
-            wi.workshop_id = wid;
-            wi.ignore_in_journal_ui = true;  // newcontent.cpp::wr_add sets ignoreInJournalUi = 1
-            wi.mod = mod;
-            wi.from_game = false;
-            workshops->push_back(wi);
-        }
-        RecipeEntry re{};
-        re.recipe_id = rid;
-        re.workshop_id = wid;
-        re.mod = mod;
-        re.from_game = false;
-        recipes->push_back(re);
-        if (!name.empty()) local_name_to_ws[lower(name)] = wid;
-        if (!guid_s.empty()) local_name_to_ws[lower(guid_s)] = wid;
-        if (rid != 0) local_id_to_ws[rid] = wid;
-    };
-
-    // 1. Staged definitions already in newcontent.cpp (boot profile, early native/code defines).
-    if (nc_staged_recipe_defs) {
-        std::vector<RecipeRoomStagedDef> staged;
-        nc_staged_recipe_defs(&staged);
-        for (const RecipeRoomStagedDef& d : staged) {
-            if (d.orphan) continue;
-            add_one(d.recipe_id, d.name, d.guid_s, d.station, d.base, d.mod);
-        }
-    }
-
-    // 2. Data packs on disk (mods/*/content/*.json "add.recipes"), which apply at world ready AFTER RecipeFinishLoading.
-    const std::vector<PackFile> packs = discover_packs(nullptr, false);
-    for (const PackFile& pf : packs) {
-        std::ifstream f(std::filesystem::path(std::u8string(pf.path.begin(), pf.path.end())), std::ios::binary);
-        if (!f) continue;
-        std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-        const nlohmann::json doc = nlohmann::json::parse(text, nullptr, false, true);
-        if (!doc.is_object() || !doc.contains("add") || !doc["add"].is_object()) continue;
-        const auto& add = doc["add"];
-        if (!add.contains("recipes") || !add["recipes"].is_array()) continue;
-        for (const auto& item : add["recipes"]) {
-            if (!item.is_object()) continue;
-            const std::string nm = item.value("name", std::string());
-            const std::string gs = item.value("guid", std::string());
-            uint8_t g[16]{};
-            uint32_t rid = 0;
-            if (gs.size() == 36 && guid_parse(lower(gs), g)) rid = fnv1a(g, 16);
-            const std::string station = item.value("station", std::string());
-            const std::string base = item.value("base", std::string());
-            add_one(rid, nm, gs, station, base, pf.mod);
-        }
-    }
 }
 
 void observe_limits_summary(const KilnLimitsInternalApi* lim, KilnOwner owner, bool is_client,
@@ -557,7 +445,7 @@ void plan_and_apply_before_load() {
     std::unordered_map<uint32_t, uint32_t> id_to_ws;
     const bool archive_known = read_archive_census(&recipes, &workshops, &name_to_ws, &id_to_ws);
     if (archive_known) {
-        append_staged_mod_recipes(name_to_ws, id_to_ws, &recipes, &workshops);
+        nc_recipe_census(recipe_room_packs(), name_to_ws, id_to_ws, recipes, workshops);
     }
     const CensusSummary census = compute_census(recipes, workshops, is_client);
 

@@ -13,6 +13,7 @@
 //  - a rollback, then more, then a rollback: the mark's state; the journal is empty after each (a third does nothing)
 //  - another owner's rollback, and definitions after nc_pack_unmark: nothing is journaled or touched
 // packundo_test.sh builds and runs it.
+#include <unistd.h>
 #include <windows.h>
 
 #include <cstdarg>
@@ -501,9 +502,37 @@ void export_fingerprint() {
     check(sink != 1 && ms < 5.0, "fingerprint: one look over every definition costs under 5 ms even sanitized");
 }
 
+void recipe_census() {
+    kc::PackFile pack{};
+    pack.mod = "test";
+    pack.path = (std::filesystem::temp_directory_path() / ("kiln-recipes-" + std::to_string(::getpid()) + ".json")).string();
+    std::ofstream(pack.path) << R"({"recipes":{"add":[
+        {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000002","name":"Two","base":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000003","name":"Three","base":"Two","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"0x42","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000004","name":"Taken","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000005","name":"Miss","base":"absent","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000006","name":17,"station":"hand"},
+        {"guid":"11111111-0000-4000-8000-000000000007","name":"Hand","station":"player","inputs":["a"],"outputs":["b"]}
+    ]}})";
+    uint8_t guid[16]{};
+    kc::guid_parse("11111111-0000-4000-8000-000000000004", guid);
+    std::unordered_map<uint32_t, uint32_t> ids{{0x42, 29}, {kc::fnv1a(guid, 16), 0x42}};
+    std::unordered_map<std::string, uint32_t> names;
+    std::vector<kc::recipe_room::RecipeEntry> recipes;
+    std::vector<kc::recipe_room::WorkshopInfo> workshops;
+    kc::nc_recipe_census({pack}, names, ids, recipes, workshops);
+    std::filesystem::remove(pack.path);
+    check(recipes.size() == 4 && names.at("one") == 0x42 && names.at("two") == 29 &&
+          names.at("three") == 29 && names.at("hand") == 0 && !names.contains("taken"),
+          "recipes.add counts a moved GUID once, follows recipe and workshop selectors, and skips invalid or occupied IDs");
+}
+
 }  // namespace
 
 int main() {
+    recipe_census();
     run();
     journal_cost();
     export_fingerprint();

@@ -8523,22 +8523,6 @@ void reapply_visibility_after_rehash() {
     }
 }
 
-void collect_staged_recipe_defs(std::vector<RecipeRoomStagedDef>* out) {
-    if (!out) return;
-    std::lock_guard lock(store_mutex());
-    for (const DefPtr& d : g_defs) {
-        if (d->kind != KILN_CONTENT_RECIPES) continue;
-        RecipeRoomStagedDef sd{};
-        sd.recipe_id = d->id;
-        sd.name = d->name;
-        sd.guid_s = d->guid_s;
-        sd.base = d->base;
-        sd.station = d->station;
-        sd.mod = def_mod(*d);
-        sd.orphan = d->orphan;
-        out->push_back(std::move(sd));
-    }
-}
 }  // namespace
 
 namespace {
@@ -8748,22 +8732,9 @@ bool refused_now(const Def& d) {
     return d.kind == KILN_CONTENT_ITEMS && ws.world && !world_error(ws, d).empty() && !has_own_item(ws, d.id);
 }
 
-KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bool pack, const std::string& source,
-                     std::string* report) {
-    PhaseTimer pt(PH_DEFINE);
-    json out = json::object();
-    auto fail = [&](const std::string& why) {
-        out["ok"] = false;
-        out["error"] = why;
-        *report = out.dump();
-        return KILN_ERR_INVALID_ARGUMENT;
-    };
-    if (!N.on) return fail("new content is not available on this game build"), KILN_ERR_UNAVAILABLE;
-    if (kind != KILN_CONTENT_ITEMS && kind != KILN_CONTENT_RECIPES) return fail("only items and recipes can be added");
-    json j = json::parse(text, nullptr, false, true);
-    if (j.is_discarded() || !j.is_object()) return fail("the definition is not a JSON object");
-    auto d = std::make_shared<Def>();
-    d->kind = kind;
+namespace {
+// Pure definition parsing shared with the boot census. It never registers content or resolves game objects.
+KilnResult definition_fields(uint32_t kind, const json& j, Def* d, bool pack, const auto& fail) {
     const std::string g = lower(str_of(j, "guid"));
     if (g.size() != 36 || !guid_parse(g, d->guid)) return fail("\"guid\" must be a fixed GUID (xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx)");
     d->guid_s = g;
@@ -8885,6 +8856,112 @@ KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bo
             }
         }
     }
+    return KILN_OK;
+}
+}  // namespace
+
+// Replay only the selectors and identity changes. The archive array has already charged every append,
+// even repeated IDs. Direct definitions instead follow nc_define and map_put (one slot per winning GUID).
+void nc_recipe_census(const std::vector<PackFile>& packs,
+                      std::unordered_map<std::string, uint32_t>& names, std::unordered_map<uint32_t, uint32_t>& ids,
+                      std::vector<recipe_room::RecipeEntry>& recipes, std::vector<recipe_room::WorkshopInfo>& workshops) {
+    struct Staged {
+        uint32_t id;
+        std::string guid, name, base, station, mod;
+        bool pack;
+    };
+    std::vector<Staged> staged;
+    {
+        std::lock_guard lock(store_mutex());
+        for (const auto& d : g_defs)
+            if (d->kind == KILN_CONTENT_RECIPES && !d->orphan)
+                staged.push_back({d->id, d->guid_s, d->name, d->base, d->station, def_mod(*d), d->pack});
+    }
+    for (const auto& file : packs) {
+        std::ifstream stream(std::filesystem::path(std::u8string(file.path.begin(), file.path.end())), std::ios::binary);
+        if (!stream) continue;
+        const json doc = json::parse(stream, nullptr, false, true);
+        if (!doc.is_object() || (doc.contains("format") && doc["format"] != 1) || !doc.contains("recipes")) continue;
+        const auto& section = doc["recipes"];
+        if (!section.contains("add") || !section["add"].is_array()) continue;
+        for (const auto& item : section["add"]) {
+            Def d;
+            if (!item.is_object() || definition_fields(KILN_CONTENT_RECIPES, item, &d, true,
+                    [](const std::string&) { return KILN_ERR_INVALID_ARGUMENT; }) != KILN_OK) continue;
+            staged.push_back({d.id, d.guid_s, d.name, d.base, d.station, file.mod, true});
+        }
+    }
+
+    auto hex_id = [](const std::string& s) { return s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'); };
+    auto resolve = [&](const std::string& sel, uint32_t& wid) {
+        uint8_t guid[16];
+        uint32_t id = 0;
+        if (sel.size() == 36 && guid_parse(sel, guid)) id = fnv1a(guid, 16);
+        else if (hex_id(sel)) id = static_cast<uint32_t>(std::strtoul(sel.c_str() + 2, nullptr, 16));
+        if (id) {
+            const auto it = ids.find(id);
+            if (it == ids.end()) return false;
+            wid = it->second;
+        } else {
+            const auto it = names.find(lower(sel));
+            if (it == names.end()) return false;
+            wid = it->second;
+        }
+        return true;
+    };
+    std::unordered_map<uint32_t, std::pair<const Staged*, size_t>> published;
+    for (const auto& d : staged) {
+        const auto prior = published.find(d.id);
+        if (prior == published.end()) {
+            if (ids.contains(d.id)) continue;  // map_put refuses an ID belonging to a game recipe
+        } else if (!d.pack || !prior->second.first->pack || prior->second.first->guid != d.guid) {
+            continue;
+        }
+        uint32_t wid = 0;
+        if (!d.base.empty() && !resolve(d.base, wid)) continue;
+        if (d.station.starts_with("workshop:")) {
+            uint8_t guid[16];
+            if (!guid_parse(lower(d.station.substr(9)), guid)) continue;
+            wid = fnv1a(guid, 16);
+            workshops.push_back({wid, true, d.mod, false});
+        } else if (hex_id(d.station)) {
+            wid = static_cast<uint32_t>(std::strtoul(d.station.c_str() + 2, nullptr, 16));
+        } else if (lower(d.station) == "hand" || lower(d.station) == "player") {
+            wid = 0;
+        } else if (!d.station.empty() && !resolve(d.station, wid)) {
+            continue;
+        }
+        size_t index = recipes.size();
+        if (prior != published.end()) {
+            index = prior->second.second;
+            names.erase(lower(prior->second.first->name));
+        } else {
+            recipes.emplace_back();
+        }
+        recipes[index] = {d.id, wid, d.mod, false};
+        published[d.id] = {&d, index};
+        ids[d.id] = wid;
+        names[lower(d.name)] = wid;
+    }
+}
+
+KilnResult nc_define(KilnOwner owner, uint32_t kind, const std::string& text, bool pack, const std::string& source,
+                     std::string* report) {
+    PhaseTimer pt(PH_DEFINE);
+    json out = json::object();
+    auto fail = [&](const std::string& why) {
+        out["ok"] = false;
+        out["error"] = why;
+        *report = out.dump();
+        return KILN_ERR_INVALID_ARGUMENT;
+    };
+    if (!N.on) return fail("new content is not available on this game build"), KILN_ERR_UNAVAILABLE;
+    if (kind != KILN_CONTENT_ITEMS && kind != KILN_CONTENT_RECIPES) return fail("only items and recipes can be added");
+    json j = json::parse(text, nullptr, false, true);
+    if (j.is_discarded() || !j.is_object()) return fail("the definition is not a JSON object");
+    auto d = std::make_shared<Def>();
+    d->kind = kind;
+    if (const auto rc = definition_fields(kind, j, d.get(), pack, fail); rc != KILN_OK) return rc;
     if (kind == KILN_CONTENT_ITEMS) {
         for (int i = 0; i < kTextSlots; ++i) derive_guid(d->guid, kTextPurpose[i], d->tag_guid[i]);
     } else {
@@ -9672,7 +9749,6 @@ static void install_workshop_list(NcSubs& s) {
 }
 
 void nc_boot() {
-    kc::nc_staged_recipe_defs = &collect_staged_recipe_defs;
     if (!gf::bound() && g_api) gf::bind_from(g_api);
     auto cst = [](const char* n, int64_t* out) { return g_api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; };
     auto feat = [](const char* n) { return g_api->feature(KilnStr{n, std::strlen(n)}); };
