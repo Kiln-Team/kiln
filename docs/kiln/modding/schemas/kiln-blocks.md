@@ -1508,7 +1508,7 @@ One glTF primitive simulated as cloth (Kiln.Blocks ModelClothBlock).
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: up to 32 spheres work, a capsule counting two; above that the game uses none of them (the cook warns). |
+| `colliders` | array of [clothCollider](#clothcollider) |  | What it does not pass through, in bind pose (metres, glTF axes). The game allows up to 32 spheres per cloth mesh including the character's own (a capsule counting two); above 32 the game uses none of them (the cook warns). A worn piece on the player needs no colliders for the body: the body's own 28 shapes are already there, leaving room for up to 4 spheres or 2 capsules more; with more, the cook warns and only the mod's own shapes should count. |
 | `damping` | number |  | Known to work in [0, 0.99]; values outside warn. Default `0.4`. |
 | `gravity` | number |  | m/s², downwards. Known to work in [0, 50]; values outside warn. Default `9.81`. |
 | `massKg` | number |  | The whole cloth's mass. Known to work in [0.001, 100] kg; values outside warn. Default `1`. |

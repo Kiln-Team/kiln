@@ -2445,7 +2445,7 @@
         "gravity": { "type": "number", "default": 9.81, "description": "m/s², downwards. Known to work in [0, 50]; values outside warn." },
         "damping": { "type": "number", "default": 0.4, "description": "Known to work in [0, 0.99]; values outside warn." },
         "stiffness": { "type": "number", "default": 0.8, "description": "Known to work in (0, 1]; values outside warn." },
-        "colliders": { "type": "array", "items": { "$ref": "#/$defs/clothCollider" }, "description": "What it does not pass through, in bind pose (metres, glTF axes). All cloth of a model: up to 32 spheres work, a capsule counting two; above that the game uses none of them (the cook warns)." }
+        "colliders": { "type": "array", "items": { "$ref": "#/$defs/clothCollider" }, "description": "What it does not pass through, in bind pose (metres, glTF axes). The game allows up to 32 spheres per cloth mesh including the character's own (a capsule counting two); above 32 the game uses none of them (the cook warns). A worn piece on the player needs no colliders for the body: the body's own 28 shapes are already there, leaving room for up to 4 spheres or 2 capsules more; with more, the cook warns and only the mod's own shapes should count." }
       }
     },
     "clothSphere": {

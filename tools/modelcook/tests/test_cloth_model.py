@@ -446,6 +446,118 @@ class Skinned(Game, unittest.TestCase):
             self.cook_skinned(path, phys)
 
 
+class PlayerClothColliders(Game, unittest.TestCase):
+    """Worn cloth on the player's skeleton shares the 32-sphere budget with the player body's 28 (SVN 1326332)."""
+
+    PIN = [1, 1, 1, 0, 0, 0, 0, 0, 0]
+
+    @staticmethod
+    def _sphere(i):
+        return {"type": "sphere", "x": i * 0.05, "y": 1.2, "z": -0.1, "radius": 0.1, "joint": "upper"}
+
+    @staticmethod
+    def _capsule(i):
+        return {"type": "capsule",
+                "a": {"x": i * 0.05, "y": 1.5, "z": -0.1, "radius": 0.1, "joint": "upper"},
+                "b": {"x": i * 0.05, "y": 0.9, "z": -0.1, "radius": 0.1, "joint": "upper"}}
+
+    def _cook_on(self, name, guid, entries, copies=1, target_hook=None):
+        path = self.dir / f"{name}.gltf"
+        skinned_cape(path, copies=copies)
+        target = S.Target.from_skeleton(K.from_gltf(Doc(path)), guid)
+        if target_hook is not None:
+            target_hook(target)
+        phys = physics(path.name, entries)
+        return self.cook(path, phys, target=target)
+
+    def test_player_skeleton_counts(self):
+        # 8 capsules + 4 spheres = 20 (as in the bug report), 2 capsules + 1 sphere = 5, 2 capsules = 4, 4 spheres = 4, 0
+        cases = [
+            ("twenty", [self._capsule(i) for i in range(8)] + [self._sphere(i) for i in range(4)], 20, True),
+            ("five", [self._capsule(0), self._capsule(1), self._sphere(0)], 5, True),
+            ("four_capsules", [self._capsule(0), self._capsule(1)], 4, False),
+            ("four_spheres", [self._sphere(i) for i in range(4)], 4, False),
+            ("zero", [], 0, False),
+        ]
+        for label, cols, counted, want_ignore in cases:
+            with self.subTest(label=label, counted=counted):
+                d, _, _, r = self._cook_on(f"worn_{label}", steps.PLAYER_SKELETON,
+                                           [{"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": cols}])
+                self.assertTrue(r["ok"], json.dumps({k: v for k, v in r["checks"].items() if not v}))
+                self.assertIs(d["collider"]["ignoreClothCollider"], want_ignore)
+                worn_warns = [w for w in r["warnings"] if "fit beside the body's own 28" in w]
+                if want_ignore:
+                    want = (f'assets/physics.json: models["worn_{label}.gltf"].cloth[0].colliders: {counted} spheres (a capsule is two) '
+                            "are more than the 4 that fit beside the body's own 28: the cloth collides with yours only. "
+                            "Leave `colliders` out to use the body's shapes.")
+                    self.assertEqual(worn_warns, [want])
+                else:
+                    self.assertEqual(worn_warns, [])
+
+    def test_player_skeleton_two_cloth_meshes(self):
+        # 3 + 3 distinct spheres: 6 on the model, 3 per cloth mesh -> both fit beside 28 -> flag off
+        d33, _, _, r33 = self._cook_on("worn_3_3", steps.PLAYER_SKELETON, [
+            {"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": [self._sphere(i) for i in range(3)]},
+            {"mesh": 0, "primitive": 1, "pin": self.PIN, "colliders": [self._sphere(i) for i in range(3, 6)]},
+        ], copies=2)
+        self.assertTrue(r33["ok"])
+        self.assertIs(d33["collider"]["ignoreClothCollider"], False)
+        self.assertEqual([w for w in r33["warnings"] if "fit beside the body's own 28" in w], [])
+
+        # 5 + 1: first mesh has 5 (over 4) -> flag on, warns on cloth[0] only
+        d51, _, _, r51 = self._cook_on("worn_5_1", steps.PLAYER_SKELETON, [
+            {"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": [self._capsule(0), self._capsule(1), self._sphere(0)]},
+            {"mesh": 0, "primitive": 1, "pin": self.PIN, "colliders": [self._sphere(1)]},
+        ], copies=2)
+        self.assertTrue(r51["ok"])
+        self.assertIs(d51["collider"]["ignoreClothCollider"], True)
+        self.assertEqual([w for w in r51["warnings"] if "fit beside the body's own 28" in w], [
+            'assets/physics.json: models["worn_5_1.gltf"].cloth[0].colliders: 5 spheres (a capsule is two) '
+            "are more than the 4 that fit beside the body's own 28: the cloth collides with yours only. "
+            "Leave `colliders` out to use the body's shapes."
+        ])
+
+        # 1 + 5: second mesh has 5 (over 4) -> flag on, warns on cloth[1] only
+        d15, _, _, r15 = self._cook_on("worn_1_5", steps.PLAYER_SKELETON, [
+            {"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": [self._sphere(0)]},
+            {"mesh": 0, "primitive": 1, "pin": self.PIN, "colliders": [self._sphere(i) for i in range(1, 6)]},
+        ], copies=2)
+        self.assertTrue(r15["ok"])
+        self.assertIs(d15["collider"]["ignoreClothCollider"], True)
+        self.assertEqual([w for w in r15["warnings"] if "fit beside the body's own 28" in w], [
+            'assets/physics.json: models["worn_1_5.gltf"].cloth[1].colliders: 5 spheres (a capsule is two) '
+            "are more than the 4 that fit beside the body's own 28: the cloth collides with yours only. "
+            "Leave `colliders` out to use the body's shapes."
+        ])
+
+    def test_other_skeleton_and_own_bone_set_keep_flag_off(self):
+        twenty = [self._capsule(i) for i in range(8)] + [self._sphere(i) for i in range(4)]
+        d_other, _, _, r_other = self._cook_on("other_20", SKELETON,
+                                               [{"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": twenty}])
+        self.assertTrue(r_other["ok"])
+        self.assertIs(d_other["collider"]["ignoreClothCollider"], False)
+        self.assertEqual(r_other["warnings"], [])
+
+        def as_own_bone_set(t):
+            t.game_guid = steps.PLAYER_SKELETON
+            t.bone_set = {"name": "mod:set", "swingsOnly": False}
+
+        d_set, _, _, r_set = self._cook_on("set_20", SKELETON,
+                                           [{"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": twenty}],
+                                           target_hook=as_own_bone_set)
+        self.assertTrue(r_set["ok"])
+        self.assertIs(d_set["collider"]["ignoreClothCollider"], False)
+        self.assertEqual(r_set["warnings"], [])
+
+    def test_player_skeleton_over_32_keeps_32_warning(self):
+        many = [self._sphere(i) for i in range(34)]
+        d, _, _, r = self._cook_on("worn_34", steps.PLAYER_SKELETON,
+                                   [{"mesh": 0, "primitive": 0, "pin": self.PIN, "colliders": many}])
+        self.assertTrue(r["ok"])
+        self.assertIs(d["collider"]["ignoreClothCollider"], True)
+        self.assertEqual(len([w for w in r["warnings"] if "come to 34 spheres" in w and "uses none of them" in w]), 1)
+
+
 class ShapesBesideCloth(Game, unittest.TestCase):
     """Cloth on one primitive, morph targets on another. For every raised shape the client reads three half floats at (shape index * particles +
     particle) of the cloth's simulationBlendshapeDeltas, and does not look whether they are there."""
