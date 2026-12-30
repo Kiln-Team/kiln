@@ -216,10 +216,6 @@ bool g_scroll_was_pad = false;
 std::atomic<bool> g_controller_ready{false};
 
 // Thread-local UI-thread context while inside CustomizationPage / BarberPage / Finish / Cancel / AppearancePrefix
-// Refuse a different reflected style size. Preserve the font and language of the current bundle.
-struct alignas(16) StyleCopy {
-    uint8_t bytes[88];  // kiln-game-value: kiln.types keen::UiCharacterStyle, its size is checked before each copy
-};
 struct PageTls {
     bool active = false;
     uint32_t mode = KILN_CHAR_EDITOR_MODE_NONE;
@@ -248,7 +244,7 @@ struct PageTls {
     // string stays valid however many a tab draws and until the frame that used it has been rendered.
     std::deque<std::string> text_cur;
     std::deque<std::string> text_prev;
-    std::deque<StyleCopy> styles_cur, styles_prev;
+    RowStyleCache row_styles;
 };
 thread_local PageTls t_page;
 
@@ -592,12 +588,17 @@ size_t bundle_offset(const KilnTypesApi& types, std::string_view path, std::stri
     return at;
 }
 
+size_t bundle_string_offset(const KilnTypesApi& types, std::string_view path) {
+    if (const size_t off = bundle_offset(types, path, "keen::string", StyleCopy::kBlobStringBytes)) return off;
+    return bundle_offset(types, path, "keen::BlobString", StyleCopy::kBlobStringBytes);
+}
+
 struct ArtOffsets {
     size_t corner, gold, tile, selected, shadow;
     size_t panel, outline, pattern, arrow, dark, lit, pattern_colour;
     size_t rail, knob;
     size_t on, off, sound;
-    size_t regular, use_variant, bold, use_upper, upper, use_size, size, small;
+    size_t regular, ident, use_variant, bold, use_upper, upper, use_size, size, small;
 
     explicit ArtOffsets(const KilnTypesApi& t)
         : corner(bundle_offset(t, "menu.fancyBox.cornerSize", "keen::float32", sizeof(float))),
@@ -617,7 +618,8 @@ struct ArtOffsets {
           on(bundle_offset(t, "locatags.menuStrings.settings.settingOn", "keen::UiLocaTagReference", 16)),
           off(bundle_offset(t, "locatags.menuStrings.settings.settingOff", "keen::UiLocaTagReference", 16)),
           sound(bundle_offset(t, "sounds.menu.settingWidgetToggle", "keen::SoundContainerReference", 16)),
-          regular(bundle_offset(t, "namedStyles.defaultStyle", "keen::UiCharacterStyle", sizeof(StyleCopy::bytes))),
+          regular(bundle_offset(t, "namedStyles.defaultStyle", "keen::UiCharacterStyle", StyleCopy::kStyleBytes)),
+          ident(bundle_string_offset(t, "namedStyles.defaultStyle.identifier")),
           use_variant(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.variant", "keen::bool", 1)),
           bold(bundle_offset(t, "namedStyles.defaultStyle.bold", "keen::bool", 1)),
           use_upper(bundle_offset(t, "namedStyles.defaultStyle.activeProperties.uppercase", "keen::bool", 1)),
@@ -1061,27 +1063,26 @@ private:
         if (cached) return cached;
         const auto* a = offsets();
         if (!a || !a->regular) return 0;
-        const auto fits = [&](size_t field, size_t bytes = 1) {
-            return field >= a->regular && field - a->regular <= sizeof(StyleCopy::bytes) - bytes;
+        const auto rel = [&](size_t field, size_t bytes, size_t& out) {
+            if (field < a->regular || field - a->regular > StyleCopy::kStyleBytes - bytes) return false;
+            out = field - a->regular;
+            return true;
         };
-        if (!fits(a->use_variant) || !fits(a->bold) || !fits(a->use_upper) || !fits(a->upper)) return 0;
-        StyleCopy copy{};
-        if (!rd(config_ + a->regular, copy.bytes)) return 0;
-        copy.bytes[a->use_variant - a->regular] = 1;
-        copy.bytes[a->bold - a->regular] = bold ? 1 : 0;
-        copy.bytes[a->use_upper - a->regular] = 1;
-        copy.bytes[a->upper - a->regular] = 0;
-        if (small) {
-            const float size = read_field<float>(config_, a->small);
-            if (size > 0 && size <= 128 && fits(a->use_size) && fits(a->size, sizeof(size))) {
-                copy.bytes[a->use_size - a->regular] = 1;
-                std::memcpy(copy.bytes + (a->size - a->regular), &size, sizeof(size));
-            } else {
-                plain("small font unavailable");
-            }
-        }
-        t_page.styles_cur.push_back(copy);
-        cached = reinterpret_cast<uintptr_t>(t_page.styles_cur.back().bytes);
+        RowStyleLayout layout{};
+        layout.has_ident = rel(a->ident, StyleCopy::kBlobStringBytes, layout.ident);
+        if (!layout.has_ident || !rel(a->use_variant, 1, layout.use_variant) || !rel(a->bold, 1, layout.bold) ||
+            !rel(a->use_upper, 1, layout.use_upper) || !rel(a->upper, 1, layout.upper))
+            return 0;
+        layout.has_size = rel(a->use_size, 1, layout.use_size) && rel(a->size, sizeof(float), layout.size);
+
+        uint8_t src[StyleCopy::kStyleBytes]{};
+        if (!rd(config_ + a->regular, src)) return 0;
+        const float small_size = small ? read_field<float>(config_, a->small) : 0.0f;
+        bool small_applied = false;
+        const uint8_t* ptr = t_page.row_styles.get(config_, src, layout, bold, small, small_size, &small_applied);
+        if (!ptr) return 0;
+        if (small && !small_applied) plain("small font unavailable");
+        cached = reinterpret_cast<uintptr_t>(ptr);
         return cached;
     }
 
@@ -1287,8 +1288,6 @@ void hk_custom_page_before(gf::ui::customizationPage::BeforeEvent& ev) {
     t_page.tab_bar_labels.clear();
     t_page.text_prev.swap(t_page.text_cur);  // last frame's text stays alive one more frame
     t_page.text_cur.clear();
-    t_page.styles_prev.swap(t_page.styles_cur);
-    t_page.styles_cur.clear();
 
     // The barber's Reset: the draft is the setup it opened with again. The first frame of an opening asks for it too, and a
     // page just opened has no tiles yet: the character's own has to be known first.

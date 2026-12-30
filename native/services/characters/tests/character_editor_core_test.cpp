@@ -879,6 +879,148 @@ void test_slider_track() {
     assert(!off.hover_tests && !off.click_calls && !off.track_tests);
 }
 
+void test_row_style_copy_and_cache() {
+    // Mirrors keen::UiCharacterStyle (88 B): identifier BlobString at +0, activeProperties at +8
+    // (size +9, variant +11, uppercase +12), font GUID at +0x10, fontSize at +0x20, bold +0x28, uppercase +0x2a.
+    RowStyleLayout layout{};
+    layout.ident = 0x00;
+    layout.use_size = 0x09;
+    layout.use_variant = 0x0b;
+    layout.use_upper = 0x0c;
+    layout.size = 0x20;
+    layout.bold = 0x28;
+    layout.upper = 0x2a;
+    layout.has_ident = true;
+    layout.has_size = true;
+
+    // Source bytes as copied from FbUiBundle.namedStyles.defaultStyle: its BlobString offset points
+    // tens of kilobytes past the 88-byte struct into the bundle's string pool.
+    uint8_t src[StyleCopy::kStyleBytes]{};
+    const int32_t bundle_rel = 0x10000;
+    const uint32_t bundle_len = 37;
+    std::memcpy(src + layout.ident, &bundle_rel, sizeof(bundle_rel));
+    std::memcpy(src + layout.ident + 4, &bundle_len, sizeof(bundle_len));
+    src[0x08] = 1;  // activeProperties.font
+    for (size_t i = 0; i < 16; ++i) src[0x10 + i] = static_cast<uint8_t>(0x30 + i);
+    const float base_size = 22.0f;
+    std::memcpy(src + layout.size, &base_size, sizeof(base_size));
+    src[layout.upper] = 1;
+
+    // Resolve BlobString identically to RegisterCharacterStyle (0x11c1738) / PushCharacterStyleByName (0x11ff15d).
+    const auto resolve_ident = [](const uint8_t* style_ptr, size_t ident_off) -> std::string_view {
+        int32_t rel = 0;
+        uint32_t len = 0;
+        std::memcpy(&rel, style_ptr + ident_off, sizeof(rel));
+        std::memcpy(&len, style_ptr + ident_off + 4, sizeof(len));
+        // Reject the old bundle displacement before forming an out-of-bounds pointer.
+        assert(rel > 0 && ident_off + static_cast<size_t>(rel) == offsetof(StyleCopy, ident_storage));
+        assert(len > 0 && len < StyleCopy::kIdentCap);
+        const auto addr = reinterpret_cast<uintptr_t>(style_ptr) + ident_off + rel;
+        const auto* str = reinterpret_cast<const char*>(addr);
+        assert(str[len] == '\0');
+        return std::string_view(str, len);
+    };
+    const auto style_hash = [](std::string_view name) {
+        uint32_t hash = 0x811c9dc5u;
+        for (unsigned char c : name) hash = (hash ^ c) * 0x1000193u;
+        return hash;
+    };
+
+    RowStyleCache cache;
+    const uintptr_t cfg_a = 0x100000u;
+    // RegisterCharacterStyle compares only the 32-bit hash, not the strings.
+    std::set<uint32_t> seen_hashes{style_hash("bold"), style_hash("italic"),
+                                   style_hash("namedStyles/defaultStyle/defaultStyle")};
+    const uint8_t* ptrs[4]{};
+
+    for (int v = 0; v < 4; ++v) {
+        const bool bold = (v & 1) != 0;
+        const bool small = (v & 2) != 0;
+        bool small_applied = false;
+        const uint8_t* p = cache.get(cfg_a, src, layout, bold, small, 16.0f, &small_applied);
+        assert(p != nullptr);
+        assert((reinterpret_cast<uintptr_t>(p) % alignof(StyleCopy)) == 0);
+        assert(small_applied == small);
+        ptrs[v] = p;
+
+        const std::string_view id = resolve_ident(p, layout.ident);
+        assert(id == kRowStyleIdents[v]);
+        assert(seen_hashes.insert(style_hash(id)).second);
+
+        // Font GUID and activeProperties.font preserved; variant/uppercase/size overrides applied.
+        assert(p[0x08] == 1);
+        assert(std::memcmp(p + 0x10, src + 0x10, 16) == 0);
+        assert(p[layout.use_variant] == 1 && p[layout.bold] == (bold ? 1 : 0));
+        assert(p[layout.use_upper] == 1 && p[layout.upper] == 0);
+        float got_size = 0.0f;
+        std::memcpy(&got_size, p + layout.size, sizeof(got_size));
+        if (small) {
+            assert(p[layout.use_size] == 1 && got_size == 16.0f);
+        } else {
+            assert(p[layout.use_size] == 0 && got_size == base_size);
+        }
+    }
+
+    // Repeated frames keep exact fixed addresses (no per-frame heap churn or TextCache pointer misses).
+    for (int frame = 0; frame < 60; ++frame) {
+        for (int v = 0; v < 4; ++v) {
+            bool small_applied = false;
+            const uint8_t* p = cache.get(cfg_a, src, layout, (v & 1) != 0, (v & 2) != 0, 16.0f, &small_applied);
+            assert(p == ptrs[v]);
+            assert(small_applied == ((v & 2) != 0));
+            assert(resolve_ident(p, layout.ident) == kRowStyleIdents[v]);
+        }
+    }
+
+    // A new size must miss the old shape cache without changing an outstanding style or its identifier.
+    bool small_applied = false;
+    const uint8_t* p_small = cache.get(cfg_a, src, layout, false, true, 14.0f, &small_applied);
+    assert(p_small && p_small != ptrs[2] && small_applied);
+    float updated_size = 0.0f;
+    std::memcpy(&updated_size, p_small + layout.size, sizeof(updated_size));
+    assert(updated_size == 14.0f);
+    std::memcpy(&updated_size, ptrs[2] + layout.size, sizeof(updated_size));
+    assert(updated_size == 16.0f);
+    assert(cache.get(cfg_a, src, layout, false, false, 0.0f) == ptrs[0]);
+    assert(cache.get(cfg_a, src, layout, false, true, 16.0f) == ptrs[2]);
+    assert(cache.get(cfg_a, src, layout, false, true, 14.0f) == p_small);
+    assert(resolve_ident(p_small, layout.ident) == kRowStyleIdents[2]);
+
+    // Invalid / NaN small font size reports !small_applied, preserves base fontSize, and keeps a valid identifier.
+    const uint8_t* p_nan = cache.get(cfg_a, src, layout, true, true, std::numeric_limits<float>::quiet_NaN(), &small_applied);
+    assert(p_nan && p_nan != ptrs[3] && !small_applied);
+    std::memcpy(&updated_size, p_nan + layout.size, sizeof(updated_size));
+    assert(updated_size == base_size);
+    assert(resolve_ident(p_nan, layout.ident) == kRowStyleIdents[3]);
+
+    // A replacement bundle and a font change within the same bundle each need their own shape key.
+    const uintptr_t cfg_b = cfg_a + 0x100;
+    const uint8_t* p_other = cache.get(cfg_b, src, layout, false, false, 0.0f);
+    assert(p_other && p_other != ptrs[0]);
+    src[0x10] = 0x99;
+    const uint8_t* p_new = cache.get(cfg_b, src, layout, false, false, 0.0f);
+    assert(p_new && p_new != p_other && p_new[0x10] == 0x99);
+    assert(p_other[0x10] == 0x30 && ptrs[0][0x10] == 0x30);
+    assert(cache.get(cfg_b, src, layout, false, false, 0.0f) == p_new);
+    assert(resolve_ident(p_new, layout.ident) == kRowStyleIdents[0]);
+
+    // Non-zero identifier offset still computes rel_offset from the field's own address.
+    RowStyleLayout shifted = layout;
+    shifted.ident = 0x10;
+    StyleCopy shifted_copy{};
+    assert(build_row_style(src, shifted, true, false, 0.0f, shifted_copy));
+    assert(resolve_ident(shifted_copy.bytes, shifted.ident) == kRowStyleIdents[1]);
+
+    // Missing or out-of-bounds identifier layout is refused instead of copying a broken BlobString.
+    RowStyleLayout no_ident = layout;
+    no_ident.has_ident = false;
+    StyleCopy refused{};
+    assert(!build_row_style(src, no_ident, false, true, 16.0f, refused));
+    RowStyleLayout oob_ident = layout;
+    oob_ident.ident = StyleCopy::kStyleBytes - 4;
+    assert(!build_row_style(src, oob_ident, false, true, 16.0f, refused));
+}
+
 void test_text_tabs() {
     Core core;
     KilnCharEditorItem items[2] = {{sizeof(KilnCharEditorItem), 0, 55, ks("Local")},
@@ -2227,6 +2369,7 @@ int main() {
     test_action_panel();
     test_choice_cycle();
     test_slider_track();
+    test_row_style_copy_and_cache();
     test_text_tabs();
     test_lifecycle_and_preview_auto_clear();
     test_owner_retirement_and_images();
