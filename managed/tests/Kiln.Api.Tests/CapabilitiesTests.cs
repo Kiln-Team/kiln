@@ -475,12 +475,15 @@ public sealed class CapabilitiesTests : KilnTest
     [InlineData(false)]
     public void The_identity_rows_follow_their_sources_as_session_rows(bool native)
     {
+        // Services that an earlier test's harness started leave their ordered sources behind: both kinds go for this test.
         var (players, entities) = (IdentitySources.Players, IdentitySources.Entities);
+        var places = Array.ConvertAll(Enum.GetValues<EntitySourceOrder>(), p => (Place: p, Source: IdentitySources.EntitySource(p)));
         using var caps = native ? Native() : null;
         try
         {
             IdentitySources.Players = null;
             IdentitySources.Entities = null;
+            foreach (var (place, _) in places) IdentitySources.SetEntitySource(place, null);
             Assert.Equal(CapabilityReason.Unknown, Capabilities.Get("identity.players").Reason);  // nothing before Start
             Capabilities.Start();
             var row = Capabilities.Get("identity.players");
@@ -510,6 +513,7 @@ public sealed class CapabilitiesTests : KilnTest
         {
             IdentitySources.Players = players;
             IdentitySources.Entities = entities;
+            foreach (var (place, source) in places) IdentitySources.SetEntitySource(place, source);
         }
     }
 
