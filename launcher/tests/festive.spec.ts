@@ -89,16 +89,21 @@ test("behind a sheet nothing festive moves (the mantel and the threshold's diyas
   test.skip(!(await hasGl(page)), "no WebGL in this browser: the fire never starts");
   await expect(page.locator(".k-app")).toHaveAttribute("data-gl", "1");
   await expect(page.locator(".k-fest-hearth")).toBeHidden();
-  await page.waitForTimeout(500);
-  const a = await sets();
-  await page.waitForTimeout(1500);
-  expect(await sets()).toBe(a);
+  // the mantel, the diyas and the sheet's garland load on their own, and each is drawn once when it comes: on a full
+  // machine seconds after the splash went. Then nothing moves (flames that burn here never stand still this long)
+  for (const part of [".k-fest-mantel:not(.k-fest-hearth) [data-fl]", ".k-fest-hearth [data-fl]", ".k-fest-rim [data-bulb]"]) {
+    await page.locator(part).first().waitFor({ state: "attached" });
+  }
+  await expect(async () => {
+    const a = await sets();
+    await page.waitForTimeout(1500);
+    expect(await sets()).toBe(a);
+  }).toPass({ timeout: 15_000 });
   await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Play" }).click();
   await expect(page.locator(".k-fest-hearth")).toBeVisible();
   await page.waitForTimeout(600);
   const b = await sets();
-  await page.waitForTimeout(800);
-  expect(await sets()).toBeGreaterThan(b);
+  await expect.poll(sets).toBeGreaterThan(b);
 });
 
 // The garland's thousands of needles cost the most to draw. In one SVG with the flames, every frame of the fire drew the
