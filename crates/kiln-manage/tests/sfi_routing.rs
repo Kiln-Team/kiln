@@ -29,6 +29,11 @@ fn route(game: &Path) -> Route {
 fn route_of_reads_the_selection_as_the_core_reads_it() {
     let t = tmp("table");
     let sf_dll = kiln_manage::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH shroudforge/config/modloader-config.json");
+    // ShroudForge 1.8.6 and newer: the one file of its that Kiln's proxy starts from a chain list (kiln#517)
+    let sf_chained = kiln_manage::pe::build_test_dll(
+        &["DirectInput8Create", "ShroudforgeStop", "KfcRuntimeAbi", "KfcRuntimeInitialize", "ShroudforgeChainInfo"],
+        b"",
+    );
     let eml_dll = kiln_manage::pe::build_test_dll(&[], b"EML_LOG_FILE_PATH");
     let ready = Route::Interpreter(Runner::Ready);
     // kiln with no "preview": held only while this build's gate list holds the interpreter, else a normal choice
@@ -137,23 +142,35 @@ fn route_of_reads_the_selection_as_the_core_reads_it() {
             Some(KILN.into()),
             true,
             vec![
-                ("kiln/chain/sf-winmm.dll", sf_dll.clone()),
-                ("kiln/chain.ini", b"[chain]\nchain\\sf-winmm.dll\n".to_vec()),
+                ("kiln/chain/sf-loader.dll", sf_chained.clone()),
+                ("kiln/chain.ini", b"[chain]\nchain\\sf-loader.dll\n".to_vec()),
             ],
-            Route::Legacy(Legacy::OwnLoader("kiln/chain/sf-winmm.dll".into())),
+            Route::Legacy(Legacy::OwnLoader("kiln/chain/sf-loader.dll".into())),
         ),
         (
             "kiln, ShroudForge chained by EMF's list",
             Some(KILN.into()),
             true,
             vec![
-                ("sf/sf-loader.dll", sf_dll.clone()),
+                ("shroudforge-loader.dll", sf_chained.clone()),
                 (
                     "dinput8-chain.ini",
-                    b"[Chain]\nsf\\sf-loader.dll\n".to_vec(),
+                    b"[Kiln]\nshroudforge-loader.dll\n".to_vec(),
                 ),
             ],
-            Route::Legacy(Legacy::OwnLoader("sf/sf-loader.dll".into())),
+            Route::Legacy(Legacy::OwnLoader("shroudforge-loader.dll".into())),
+        ),
+        (
+            "kiln, an older ShroudForge in both chain lists: Kiln's proxy refuses it, so it is no loader",
+            Some(KILN.into()),
+            true,
+            vec![
+                ("kiln/chain/sf-winmm.dll", sf_dll.clone()),
+                ("kiln/chain.ini", b"[chain]\nchain\\sf-winmm.dll\n".to_vec()),
+                ("sf/sf-loader.dll", sf_dll.clone()),
+                ("dinput8-chain.ini", b"[Chain]\nsf\\sf-loader.dll\n".to_vec()),
+            ],
+            ready.clone(),
         ),
         (
             "kiln, a switched-off chain line",
