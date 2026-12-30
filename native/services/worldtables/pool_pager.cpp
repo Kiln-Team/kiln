@@ -423,25 +423,46 @@ void on_pick_observe(const gf::ui::ammoPick::Event& ev) {
     write_slice(grp, h, slice.data(), count, sel, valid);
 }
 
-struct PreviewClamp { void* group; uint64_t count; };
+struct PreviewClamp {
+    uint8_t* group{};
+    GroupHeader original{};
+    uint64_t selected{};
+};
 thread_local std::array<PreviewClamp, 8> t_preview{};
 thread_local size_t t_depth{};
 void on_preview_before(gf::tools::materialPreview::BeforeEvent& ev) {
     if (!g_armed.load(std::memory_order_acquire)) return;
     auto* save = t_depth < t_preview.size() ? &t_preview[t_depth] : nullptr;
     ++t_depth;
-    if (save) *save = {ev.group, 0};
-    auto* h = static_cast<GroupHeader*>(ev.group);
-    uint64_t count{};
-    if (!h || !safe_read(count, &h->count)) return;
-    const uint64_t bound = g_pager.bound_preview_count(count);
-    if (bound < count && safe_write(&h->count, bound) && save) save->count = count;
+    if (save) *save = {};
+    auto* group = static_cast<uint8_t*>(ev.group);
+    GroupHeader h{};
+    if (!group || !safe_read(h, group)) return;
+    const uint64_t n = h.data ? std::min(h.count, h.capacity) : 0;
+    const uint64_t width = g_pager.bound_preview_count(n);
+    if (h.count <= width) return;
+
+    // Standalone previews may arrive with a full list. Use the window
+    // containing the chosen item, then put back the caller's original view.
+    uint64_t selected{}, start{};
+    uint8_t valid{};
+    if (save && width && n <= kMaxBackingRows && safe_read(valid, group + g_layout.selector_valid) && valid &&
+        safe_read(selected, group + g_layout.selector_selected) && selected < n) start = selected / width * width;
+    GroupHeader bounded{start ? h.data + start : h.data, std::min(width, n - start), width};
+    if (safe_write(group, bounded) && save) {
+        *save = {group, h, selected};
+        if (start) safe_write(group + g_layout.selector_selected, selected - start);
+    }
 }
 
 void on_preview_after(gf::tools::materialPreview::AfterEvent& ev) {
     if (!t_depth || --t_depth >= t_preview.size()) return;
     const auto& save = t_preview[t_depth];
-    if (save.group == ev.group && save.count) safe_write(&static_cast<GroupHeader*>(ev.group)->count, save.count);
+    if (!save.group || save.group != ev.group) return;
+    GroupHeader h{};
+    if (safe_read(h, save.group) && h.data != save.original.data)
+        safe_write(save.group + g_layout.selector_selected, save.selected);
+    safe_write(save.group, save.original);
 }
 
 void reset_all_subs() noexcept {

@@ -172,16 +172,21 @@ template<size_t N> void run() {
     gf::build::clientMaterialRowAdd::BeforeEvent before(&append.call);
     on_row_add_before(before);
     assert(before.cancelled() && add(3, 777));
-    GroupHeader preview{wall.storage, 2*N, 2*N};
+    G preview;
+    std::array<SelectorRow, 2*N> storage{};
+    storage[N+3].item = ids[N+3];
+    preview.h = {storage.data(), 2*N, 2*N};
+    preview.valid = 1;
+    preview.selected = N+3;
     Call pc(nullptr, nullptr, uintptr_t(&preview));
     gf::tools::materialPreview::BeforeEvent pb(&pc.call);
     gf::tools::materialPreview::AfterEvent pa(&pc.call);
     on_preview_before(pb);
     on_preview_before(pb);
     on_preview_after(pa);
-    assert(preview.count == N);
+    assert(preview.h.count == N && preview.selected == 3 && preview.h.data[3].item == ids[N+3]);
     on_preview_after(pa);
-    assert(preview.count == 2*N);
+    assert(preview.h.count == 2*N && preview.h.data == storage.data() && preview.selected == N+3);
 
     // The game reuses its HUD allocation in a second world.
     pick(ids.back());

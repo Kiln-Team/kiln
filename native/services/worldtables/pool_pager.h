@@ -370,7 +370,7 @@ public:
     }
 
     uint64_t bound_preview_count(uint64_t count) const noexcept {
-        return std::min<uint64_t>(count, static_cast<uint64_t>(preview_cap_));
+        return std::min<uint64_t>(count, page_size());
     }
 
 private:
