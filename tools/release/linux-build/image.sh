@@ -6,7 +6,8 @@
 # release.sh and run.sh call this first. Build output goes to stderr, the tag alone to stdout.
 # --rebuild: build it again from scratch under the same tag (no layer cache). For security updates, advance the
 # Dockerfile's APT_SNAPSHOT first. Older images are retained: another release may still be using their image IDs.
-# Two that miss it at once: the second waits for the first and takes its image.
+# Two that miss it at once: the second waits for the first and takes its image. They meet at one lock file per user and
+# machine; only the test names another one (KILN_LINUX_BUILD_LOCK), so that it never waits for a real build.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 rebuild=0
@@ -23,7 +24,7 @@ sum=$(sha256sum "$here/Dockerfile" | cut -c1-12)
 tag=kiln-linux-build:$sum
 have() { docker image inspect "$tag" >/dev/null 2>&1; }
 if ((rebuild)) || ! have; then
-  exec 9>"/tmp/kiln-linux-build-$(id -u).lock"
+  exec 9>"${KILN_LINUX_BUILD_LOCK:-/tmp/kiln-linux-build-$(id -u).lock}"
   flock 9
 fi
 if ((rebuild)) || ! have; then
