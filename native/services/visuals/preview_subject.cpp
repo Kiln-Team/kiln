@@ -43,29 +43,6 @@ void lost() {
 }
 void link_disabled(KilnHandle) { lost(); }
 
-// The game copies the appearance, sometimes through several buffers. Even identical outfits on the same preview
-// can belong to different characters. Carry the producer through those copies in two bytes of padding after the
-// last (one-byte) flag in each of six records. No setup, item, save or pointer is changed. See docs/re/bone-layer.md.
-constexpr char kMark[] = "Kiln";
-uint64_t encode_mark(const Subject& sub) {
-    const uint16_t slot = (sub.kind == Kind::Creator || sub.kind == Kind::Selection) ? sub.slot : 0u;
-    const uint64_t flags = sub.tinting ? 1u : 0u;
-    return (uint64_t{g_round.load(std::memory_order_acquire)} << 32) | (flags << 24) |
-           (uint64_t{static_cast<uint8_t>(sub.kind)} << 16) | uint64_t{slot};
-}
-uint16_t read16(const uint8_t* at) {
-    uint16_t v;
-    std::memcpy(&v, at, sizeof v);
-    return v;
-}
-bool marked(const uint8_t* records) {
-    return !std::memcmp(records + 5 * g_at.stride - 2, kMark, 2) && !std::memcmp(records + 6 * g_at.stride - 2, kMark + 2, 2);
-}
-uint64_t marker(const uint8_t* records) {
-    uint64_t value = 0;
-    for (unsigned i = 1; i <= 4; ++i) value = (value << 16) | read16(records + i * g_at.stride - sizeof(uint16_t));
-    return value;
-}
 bool current(KilnCharEditorState* state) {
     *state = {};
     state->size = sizeof *state;
@@ -91,22 +68,12 @@ const KilnCharEditorSlot* selection(uint16_t key, bool by_display_id) {
 }
 
 void on_prefix(gf::preview::appearancePrefix::AfterEvent& ev) {
-    if (g_dead.load() || !ev.out || ev.cancelled() || ev.unwinding() || ev.caller() < g_game_from || ev.caller() >= g_game_to) return;
+    if (g_dead.load() || !ev.out || ev.cancelled() || ev.unwinding()) return;
     KilnCharEditorState state;
     Subject sub{};
-    const bool own = produced(ev.caller(), ev.out, &sub, &state);
-    if (!guarded([&] {
-            auto* records = static_cast<uint8_t*>(ev.out);
-            // The producer can reuse a buffer without clearing its padding.
-            if (!own && !marked(records)) return;
-            uint64_t value = own ? encode_mark(sub) : 0;
-            std::memcpy(records + 5 * g_at.stride - 2, own ? kMark : "\0\0", 2);
-            std::memcpy(records + 6 * g_at.stride - 2, own ? kMark + 2 : "\0\0", 2);
-            for (unsigned i = 4; i; --i, value >>= 16) {
-                const auto part = static_cast<uint16_t>(value);
-                std::memcpy(records + i * g_at.stride - sizeof part, &part, sizeof part);
-            }
-        }))
+    if (ev.caller() >= g_game_from && ev.caller() < g_game_to)
+        (void)produced(ev.caller(), ev.out, &sub, &state);
+    if (!guarded([&] { mark(static_cast<uint8_t*>(ev.out), g_at.stride, sub, g_round.load(std::memory_order_acquire)); }))
         lost();
 }
 
@@ -213,8 +180,8 @@ bool shows(const void* records, Subject* out, KilnCharEditorState* state, bool* 
     uint64_t val = 0;
     *faulted = !guarded([&] {
         const auto* at = static_cast<const uint8_t*>(records);
-        has = marked(at);
-        if (has) val = marker(at);
+        has = marked(at, g_at.stride);
+        if (has) val = marker(at, g_at.stride);
     });
     if (*faulted || !has) return false;
     if (static_cast<uint32_t>(val >> 32) != g_round.load(std::memory_order_acquire)) return false;

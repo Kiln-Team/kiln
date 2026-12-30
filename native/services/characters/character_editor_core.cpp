@@ -463,7 +463,9 @@ KilnResult Core::set_preview(KilnOwner owner, uint32_t layer, const KilnCharEdit
         e.layer = layer;
         e.seq = next_preview_seq_++;
         e.data = *preview;
-        previews_.push_back(e);
+        // Insert after all earlier edits in this layer, so preview hooks can read in order without sorting.
+        previews_.insert(std::upper_bound(previews_.begin(), previews_.end(), layer,
+            [](uint32_t l, const PreviewEntry& row) { return l < row.layer; }), e);
     }
     return KILN_OK;
 }
@@ -740,17 +742,8 @@ EffectivePreview Core::effective_preview() {
     EffectivePreview eff{};
     if (previews_.empty()) return eff;
 
-    // Sort by (layer ascending, seq ascending) so higher layer / later call overrides lower.
-    std::vector<const PreviewEntry*> ordered;
-    ordered.reserve(previews_.size());
-    for (const auto& p : previews_) ordered.push_back(&p);
-    std::sort(ordered.begin(), ordered.end(), [](const PreviewEntry* a, const PreviewEntry* b) {
-        if (a->layer != b->layer) return a->layer < b->layer;
-        return a->seq < b->seq;
-    });
-
-    for (const PreviewEntry* p : ordered) {
-        const KilnCharEditorPreview& d = p->data;
+    for (const PreviewEntry& p : previews_) {
+        const KilnCharEditorPreview& d = p.data;
         if (d.flags & KILN_CHAR_EDITOR_PREVIEW_LOOK) {
             eff.flags |= KILN_CHAR_EDITOR_PREVIEW_LOOK;
             std::memcpy(eff.setup.data(), d.setup, KILN_CHAR_EDITOR_SETUP_BYTES);

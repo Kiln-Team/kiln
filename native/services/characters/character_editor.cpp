@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "../owner_retire.h"
+#include "../visuals/preview_subject.h"
 #include "character_editor.h"
 #include "character_editor_core.h"
 #include "tile_picture.h"
@@ -179,6 +180,7 @@ struct HookSubs {
     gf::Subscription cancel_char_after;
     gf::Subscription ap_before;
     gf::Subscription ap_after;
+    gf::Subscription preview_update_before;
     gf::Subscription preview_gradient_tap;
     // Taken with the first tile a mod asks for, or the first draft with more than the game's fields.
     gf::Subscription tile_picture_tap, tile_end_tap, barber_changed_tap;
@@ -277,12 +279,13 @@ thread_local SaveOpTls t_finish;
 thread_local SaveOpTls t_cancel;
 
 struct ApTls {
-    bool active = false;
+    kpw::Subject subject{};
     void* records_out = nullptr;
     alignas(16) uint8_t synth_setup[KILN_CHAR_EDITOR_SETUP_BYTES]{};
     alignas(16) uint8_t synth_selections[kMaxSelectionSlots * kSelectionRecordBytes]{};
 };
 thread_local ApTls t_ap;
+thread_local bool t_editor_gradient = false;
 
 KilnStr ks(const char* s) { return KilnStr{s, s ? std::strlen(s) : 0}; }
 
@@ -1744,26 +1747,20 @@ void hk_cancel_char_after(gf::save::cancelNewCharacter::AfterEvent& ev) {
 
 // ---- 3D draft preview hooks (AppearancePrefix + PreviewUpdate hair/beard gradient) ----
 
-bool is_editor_preview_caller(uintptr_t caller, void* out_records) {
-    if (caller == g_l.barber_ap_ret) return g_core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER;
-    if (caller == g_l.charsel_ap_ret) {
-        const uint16_t creating_slot = g_core.active_creator_slot();
-        if (creating_slot == 0xffffu || !out_records) return false;
-        const uintptr_t entry = reinterpret_cast<uintptr_t>(out_records) - static_cast<uintptr_t>(g_l.sel_records);
-        uint16_t entry_slot = 0xffffu;
-        return rd(entry + static_cast<uintptr_t>(g_l.sel_slot), entry_slot) && entry_slot == creating_slot;
-    }
-    return false;
-}
-
 void hk_ap_before(gf::preview::appearancePrefix::BeforeEvent& ev) {
-    t_ap.active = false;
     t_ap.records_out = nullptr;
-    if (g_preview_faulted.load(std::memory_order_relaxed) || !g_core.has_active_preview()) return;
-    if (!is_editor_preview_caller(ev.caller(), ev.out)) return;
-
-    t_ap.active = true;
+    if (!ev.out || g_preview_faulted.load(std::memory_order_relaxed) || !g_core.has_active_preview()) return;
     t_ap.records_out = ev.out;
+    t_ap.subject = {};
+    if (ev.caller() == g_l.barber_ap_ret && g_core.current_mode() == KILN_CHAR_EDITOR_MODE_BARBER) {
+        t_ap.subject = {kpw::Kind::Barber};
+    } else if (ev.caller() == g_l.charsel_ap_ret) {
+        const uint16_t creating = g_core.active_creator_slot();
+        const uintptr_t entry = reinterpret_cast<uintptr_t>(ev.out) - static_cast<uintptr_t>(g_l.sel_records);
+        uint16_t slot = UINT16_MAX;
+        if (creating == UINT16_MAX || !rd(entry + static_cast<uintptr_t>(g_l.sel_slot), slot) || slot != creating) return;
+        t_ap.subject = {kpw::Kind::Creator, slot};
+    } else return;
 
     if (!ev.characterSetup) return;
     uint8_t setup_in[KILN_CHAR_EDITOR_SETUP_BYTES]{};
@@ -1803,23 +1800,42 @@ void hk_ap_before(gf::preview::appearancePrefix::BeforeEvent& ev) {
 }
 
 void hk_ap_after(gf::preview::appearancePrefix::AfterEvent& ev) {
-    const bool active = t_ap.active;
-    void* out = t_ap.records_out;
-    t_ap.active = false;
+    auto* out = static_cast<uint8_t*>(t_ap.records_out);
     t_ap.records_out = nullptr;
-    if (!active || ev.unwinding() || !out || g_preview_faulted.load(std::memory_order_relaxed)) return;
-
+    if (ev.cancelled() || ev.unwinding() || !out || g_preview_faulted.load(std::memory_order_relaxed)) return;
     __try {
-        g_core.apply_preview_after(static_cast<uint8_t*>(out), g_l.preview);
+        const auto stride = g_l.preview.stride;
+        if (t_ap.subject.kind == kpw::Kind::None) {
+            // Other producers can reuse the padding. Leave any current selection or local mark intact.
+            if (kpw::marked(out, stride)) {
+                const auto kind = static_cast<kpw::Kind>((kpw::marker(out, stride) >> 16) & 0xffu);
+                if (kind == kpw::Kind::Creator || kind == kpw::Kind::Barber) kpw::mark(out, stride, {}, 0);
+            }
+            return;
+        }
+        g_core.apply_preview_after(out, g_l.preview);
+        // Keep the visuals link's round when it has already marked this draft.
+        const auto mode = t_ap.subject.kind == kpw::Kind::Creator ? KILN_CHAR_EDITOR_MODE_CREATOR : KILN_CHAR_EDITOR_MODE_BARBER;
+        if (!kpw::editor_mark(out, stride, mode, t_ap.subject.slot)) kpw::mark(out, stride, t_ap.subject, UINT32_MAX);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         disable_preview("faulted applying body colour overrides to preview records");
     }
 }
 
-void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
-    if (g_preview_faulted.load(std::memory_order_relaxed) || !ev.context) return;
-    if (g_core.current_mode() == KILN_CHAR_EDITOR_MODE_NONE || !g_core.has_active_preview()) return;
+void hk_preview_update_before(gf::preview::update::BeforeEvent& ev) {
+    t_editor_gradient = false;
+    if (g_preview_faulted.load(std::memory_order_relaxed) || !ev.options || !g_core.has_active_preview()) return;
+    const auto mode = g_core.current_mode();
+    const auto slot = g_core.active_creator_slot();
+    __try {
+        t_editor_gradient = kpw::editor_mark(static_cast<const uint8_t*>(ev.options), g_l.preview.stride, mode, slot);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        disable_preview("faulted reading the draft preview mark");
+    }
+}
 
+void hk_preview_gradient_tap(gf::preview::update::tap_hairGradient::ModifyEvent& ev) {
+    if (!t_editor_gradient || g_preview_faulted.load(std::memory_order_relaxed) || !ev.context) return;
     const uint32_t color_id = g_core.resolve_preview_gradient_color(
         ev.slot, static_cast<uint8_t>(g_l.preview.hair_slot), static_cast<uint8_t>(g_l.preview.beard_slot));
     if (color_id == 0) return;
@@ -2155,7 +2171,8 @@ bool load_preview_layout(std::string* why) {
         *why = "required preview sigdb constants did not resolve on this client build";
         return false;
     }
-    if (sel_stride != static_cast<int64_t>(kSelectionRecordBytes) || count <= 0 || count > static_cast<int64_t>(kMaxSelectionSlots)) {
+    if (sel_stride != static_cast<int64_t>(kSelectionRecordBytes) || count < 6 || count > static_cast<int64_t>(kMaxSelectionSlots) ||
+        stride <= 0 || base + static_cast<int8_t>(flag) + 4 != stride) {
         *why = "preview selection array geometry does not match Kiln's expected record size";
         return false;
     }
@@ -2364,15 +2381,17 @@ void initialize(const KilnApi* api, KilnOwner owner) {
     } else if (load_preview_layout(&preview_why)) {
         g_subs.ap_before = gf::preview::appearancePrefix::before(gf, owner, &hk_ap_before, 50, 0, "chareditor.preview.before");
         g_subs.ap_after = gf::preview::appearancePrefix::after(gf, owner, &hk_ap_after, -50, 0, "chareditor.preview.after");
+        g_subs.preview_update_before = gf::preview::update::before(gf, owner, &hk_preview_update_before, 0, 0, "chareditor.preview.update");
         g_subs.preview_gradient_tap =
             gf::preview::update::tap_hairGradient::modify(gf, owner, &hk_preview_gradient_tap, 0, 0, "chareditor.preview.grad");
-        if (g_subs.ap_before.ok() && g_subs.ap_after.ok() && g_subs.preview_gradient_tap.ok()) {
+        if (g_subs.ap_before.ok() && g_subs.ap_after.ok() && g_subs.preview_update_before.ok() && g_subs.preview_gradient_tap.ok()) {
             g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PREVIEW, std::memory_order_relaxed);
             report_cap(kCapPreview, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
             logf(KILN_LOG_INFO, "character_editor: creator/barber 3D draft preview ready");
         } else {
             g_subs.ap_before.reset();
             g_subs.ap_after.reset();
+            g_subs.preview_update_before.reset();
             g_subs.preview_gradient_tap.reset();
             preview_why = "kiln.gate.functions refused one or more preview hooks";
             report_cap(kCapPreview, KILN_CAP_UNAVAILABLE, KILN_CAP_REASON_FAULTED, preview_why.c_str());

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../character_editor_core.h"
+#include "../../visuals/preview_subject.h"
 
 using namespace kiln::chareditor;
 
@@ -1103,6 +1104,17 @@ void test_lifecycle_and_preview_auto_clear() {
     recs[15 * 0x58] = 1;  // slot 15 (armour, > body_last=14) must NOT be overwritten
     PreviewRecordLayout pl{};
     core.apply_preview_after(recs.data(), pl);
+    kpw::mark(recs.data(), pl.stride, {kpw::Kind::Creator, 2}, 7);
+    auto copied = recs;
+    const auto editor = [&](uint32_t mode, uint16_t slot) { return kpw::editor_mark(copied.data(), pl.stride, mode, slot); };
+    assert(editor(KILN_CHAR_EDITOR_MODE_CREATOR, 2));
+    assert(!editor(KILN_CHAR_EDITOR_MODE_CREATOR, 3));
+    kpw::mark(copied.data(), pl.stride, {kpw::Kind::Selection, 2}, 7);
+    assert(!editor(KILN_CHAR_EDITOR_MODE_CREATOR, 2));
+    kpw::mark(copied.data(), pl.stride, {kpw::Kind::Barber}, 7);
+    assert(editor(KILN_CHAR_EDITOR_MODE_BARBER, 0));
+    kpw::mark(copied.data(), pl.stride, {}, 0);
+    assert(!editor(KILN_CHAR_EDITOR_MODE_BARBER, 0));
     uint32_t got_skin = 0;
     std::memcpy(&got_skin, recs.data() + 0x48, 4);
     assert(got_skin == rgba_to_abgr(0xaa00bbffu));
