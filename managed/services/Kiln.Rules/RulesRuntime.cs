@@ -363,7 +363,7 @@ internal static unsafe class RulesRuntime
         }
         Log(LogLevel.Info, $"applied {set}: {set.Rules.ToJson().ReplaceLineEndings(" ")}");
         Dirty();
-        Resolve();  // at once: the caller can read Rules.Of right after
+        Resolve(set);  // at once: the caller can read Rules.Of right after
     }
 
     public static void Remove(RuleSet set)
@@ -375,7 +375,7 @@ internal static unsafe class RulesRuntime
         }
         Log(LogLevel.Info, $"ended {set}");
         Dirty();
-        if (Game.IsTickThread && _retiring == 0) Resolve();
+        if (Game.IsTickThread && _retiring == 0) Resolve(set);
     }
 
     public static void Dirty() => _dirty = true;
@@ -384,7 +384,7 @@ internal static unsafe class RulesRuntime
     public static void Changed(RuleSet set)
     {
         Dirty();
-        if (set.Active && _started && Game.IsTickThread) Resolve();
+        if (set.Active && _started && Game.IsTickThread) Resolve(set);
     }
 
     // A server world closes (shutdown, or a game's hosted session ends): its players and their own rule sets go with it.
@@ -818,13 +818,13 @@ internal static unsafe class RulesRuntime
 
     // Works out every player's rules and applies what changed. Kiln.Rules holds what it sets up in other services
     // (invulnerability, refill policies) as Kiln, whichever mod's call led here.
-    private static void Resolve()
+    private static void Resolve(RuleSet? changed = null)
     {
         var outer = ModContext.CurrentMod;
         ModContext.CurrentMod = null;
         try
         {
-            ResolveAll();
+            ResolveAll(changed);
         }
         finally
         {
@@ -832,7 +832,7 @@ internal static unsafe class RulesRuntime
         }
     }
 
-    private static void ResolveAll()
+    private static void ResolveAll(RuleSet? changed)
     {
         _dirty = false;
         if (ExternalBridge is { } extBridge) _seenExternalRevision = extBridge.ExternalRevision;
@@ -864,25 +864,28 @@ internal static unsafe class RulesRuntime
                 if (!PlayersByEntity.TryGetValue(p.Entity, out s!))
                 {
                     // Creative still owns a session lifetime; a paid skill record is told to the player's game
-                    if (eff.IsDefault && !Creative.IsOn(p.Entity) && !RulesSkillCost.HasRecord(p.Entity)) continue;
+                    // A false pin can make the effective rules look empty. The layer beneath it must be ready on release.
+                    if (eff.IsDefault && managedNative.IsDefault && !Creative.IsOn(p.Entity) && !RulesSkillCost.HasRecord(p.Entity)) continue;
                     PlayersByEntity[p.Entity] = s = new PlayerState(p.Entity) { Handle = p.Handle };
                 }
             }
-            if (s.Effective.SameAs(eff))
+            var before = s.Effective;
+            var owner = changed is not null && (eff.From.Contains(changed) || before.From.Contains(changed))
+                ? changed.NativeOwner : 0;
+            if (before.SameAs(eff))
             {
                 s.Effective = eff;
                 if (s.ManagedNative != managedNative || (ExternalBridge is not null && !s.ManagedSynced))
                 {
                     s.ManagedNative = managedNative;
-                    PushNative(s);
+                    PushNative(s, owner);
                 }
                 continue;
             }
-            var before = s.Effective;
             s.Effective = eff;
             s.ManagedNative = managedNative;
             if (eff.KeepBuildsOutsideBases) WantBuildEvents();
-            Apply(s, before);
+            Apply(s, before, owner);
             if (s.Clip is not null) ended.Add(s);
             if (Events.HasSubscribers<PlayerRulesChangedEvent>()) Events.Post(new PlayerRulesChangedEvent(before, eff));
             Log(LogLevel.Info, $"player {p.Name} ({p.Entity}): {eff}" + (eff.Denied.Count > 0 ? $" (rules.json denies {string.Join(", ", eff.Denied)})" : ""));
@@ -900,7 +903,7 @@ internal static unsafe class RulesRuntime
     /// take a player's rules away.</summary>
     internal static bool Replaced(uint was, uint now) => was != 0 && now != 0 && was != now;
 
-    private static void Apply(PlayerState s, EffectiveRules before)
+    private static void Apply(PlayerState s, EffectiveRules before, ulong owner)
     {
         var eff = s.Effective;
         // NoClip starting and ending: the tracker hears first, then the native hooks. Starting, collision is still on
@@ -908,7 +911,7 @@ internal static unsafe class RulesRuntime
         if (!before.NoClip && eff.NoClip) NoClipEntering(s);
         else if (before.NoClip && !eff.NoClip) NoClipLeaving(s);
         // the native hooks
-        PushNative(s);
+        PushNative(s, owner);
         // when the player may fast travel (kiln.world.travel, and their game's map)
         RulesTravel.Step(s.Entity, s.Effective, ref s.TravelSet, ref s.TravelTold);
         // invulnerability (Kiln.Combat holds it for Kiln; a landing grace keeps it on)
@@ -935,7 +938,7 @@ internal static unsafe class RulesRuntime
     // The server world's hooks get the player's rules, but the glider's only for a game that runs them too (the host's
     // own, or a Kiln client with the rules channel): the glide is predicted, and a server-only change would be corrected
     // on the player's screen every step.
-    private static void PushNative(PlayerState s)
+    private static void PushNative(PlayerState s, ulong owner = 0)
     {
         var part = Held(s);
         if (part.HasPredicted && !PredictsRules(ClientOf(s.Entity))) part = part.WithoutPredicted;
@@ -963,20 +966,18 @@ internal static unsafe class RulesRuntime
             if (!s.ManagedSynced || s.ManagedNative != s.ManagedPushed || mask != s.ClientMaskPushed)
             {
                 RulesNative.Player? mp = s.ManagedNative.IsDefault ? null : RulesNative.Of(s.ManagedNative);
-                bridge.SetManaged(s.Entity.Value, mp, mask);
+                bridge.SetManaged(s.Entity.Value, mp, mask, owner);
                 s.ManagedPushed = s.ManagedNative;
                 s.ClientMaskPushed = mask;
                 s.ManagedSynced = true;
             }
-            if (part.HasPredicted != s.Native.HasPredicted && s.Effective.Native.HasPredicted)
-                Log(LogLevel.Info, $"player {s.Entity}: gliding and flight rules {(part.HasPredicted ? "on (their game runs them too)" : "held back until their game has Kiln's rules channel")}");
-            s.Native = part;
-            return;
         }
-        var t = RulesNative.T;
-        if (part == s.Native || t == null) return;
-        var p = RulesNative.Of(part);
-        t->Set(s.Entity.Value, part.IsDefault ? null : &p);
+        else
+        {
+            if (part == s.Native) return;
+            var p = RulesNative.Of(part);
+            if (!RulesNative.SetFallback(s.Entity.Value, part.IsDefault ? null : &p)) return;
+        }
         if (part.HasPredicted != s.Native.HasPredicted && s.Effective.Native.HasPredicted)
             Log(LogLevel.Info, $"player {s.Entity}: gliding and flight rules {(part.HasPredicted ? "on (their game runs them too)" : "held back until their game has Kiln's rules channel")}");
         s.Native = part;
@@ -1089,7 +1090,7 @@ internal static unsafe class RulesRuntime
         UnlimitedFlight.Forget(s.Entity);
         s.Clip = null;
         if (ExternalBridge is { } bridge) bridge.ClearEntitySession(s.Entity.Value, keepGate: replaced, incomingHandle: incomingHandle);
-        else if (RulesNative.T is var t && t != null) t->Set(s.Entity.Value, null);
+        else if (!s.Native.IsDefault) RulesNative.SetFallback(s.Entity.Value, null);
         lock (Gate) Spent.Remove(s.Entity);
         RulesTravel.Forget(s.Entity, ref s.TravelSet, ref s.TravelTold);
         foreach (var k in s.Water) k.Dispose();

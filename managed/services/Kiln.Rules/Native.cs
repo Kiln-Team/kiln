@@ -213,13 +213,13 @@ internal static unsafe class RulesNative
         public float FallSpeed;
     }
 
-    /// <summary>The table with the functions added in 0.2.0-dev.32 (set_by, not used here) and 0.2.0-dev.32.17 (an older
+    /// <summary>The table with the functions added in 0.2.0-dev.32 (set_by) and 0.2.0-dev.32.17 (an older
     /// kiln.rules has no such table).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct LandingTable
     {
         public NoClipTable V3;
-        public nint SetBy;
+        public delegate* unmanaged[Cdecl]<ulong, uint, Player*, int> SetBy;
         public delegate* unmanaged[Cdecl]<uint, Landing*, int> GetLanding;
     }
 
@@ -273,6 +273,17 @@ internal static unsafe class RulesNative
 
     private static Table* _t;
     public static Table* T => _t != null ? _t : (_t = Services.Get<Table>(Service, Version));
+
+    // Without the internal bridge, the combined managed snapshot still needs a slot of its own. Never borrow a mod's
+    // independent set_by slot or the shared set slot. Older tables without an owner-aware setter cannot do this safely.
+    private static ulong _managedOwner;
+    internal static bool SetFallback(uint entity, Player* player)
+    {
+        var table = (LandingTable*)T;
+        if (table == null || table->V3.V2.V1.Header.Size < sizeof(LandingTable) || table->SetBy == null) return false;
+        if (_managedOwner == 0) _managedOwner = Backend.Current.OwnerCreate("kiln.rules.managed");
+        return _managedOwner != 0 && table->SetBy(_managedOwner, entity, player) == 0;
+    }
 
     public static Player Of(in RulesNativePart p) => new()
     {
@@ -383,6 +394,7 @@ internal static unsafe class RulesInternalNative
         public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> SetGateLayer;
         public delegate* unmanaged[Cdecl]<uint, GateLayer*, int> GetGateLayer;
         public delegate* unmanaged[Cdecl]<void*, void*, uint, uint, ulong, uint*, uint*, int> AirStep;
+        public delegate* unmanaged[Cdecl]<ulong, uint, RulesNative.Player*, uint, int> SetManagedBy;
     }
 
     private static Api* _t;
@@ -405,7 +417,7 @@ internal interface IRulesExternalBridge
 {
     ulong ExternalRevision { get; }
     void SetPolicy(in RulesInternalNative.Policy policy);
-    void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask);
+    void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask, ulong owner);
     void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0);
     bool TryGetExternal(uint entity, out RulesInternalNative.External external);
 }
@@ -424,12 +436,12 @@ internal sealed unsafe class NativeRulesExternalBridge : IRulesExternalBridge
         t->SetPolicy(&p);
     }
 
-    public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask)
+    public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask, ulong owner)
     {
         var t = RulesInternalNative.T;
         if (t == null) return;
-        if (managed is { } m) t->SetManaged(entity, &m, clientMask);
-        else t->SetManaged(entity, null, clientMask);
+        if (managed is { } m) t->SetManagedBy(owner, entity, &m, clientMask);
+        else t->SetManagedBy(owner, entity, null, clientMask);
     }
 
     public void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0)

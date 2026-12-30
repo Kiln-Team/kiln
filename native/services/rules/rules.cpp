@@ -1984,7 +1984,7 @@ void KILN_CALL on_world(const KilnWorldEvent* ev, void*) {
 
 // ============================================================================================= table ===========
 
-// the Gate's playerState (kiln-players.dll's binder) is told each rule a native set / set_by changed (lane G8)
+// The playerState binder journals effective changes from both native and managed writers.
 const KilnPlayersGateInternalApi* players_gate() {
     static std::atomic<const KilnPlayersGateInternalApi*> t{nullptr};  // kiln-players publishes it: looked up until found
     if (const auto* have = t.load(std::memory_order_acquire)) return have;
@@ -1994,6 +1994,12 @@ const KilnPlayersGateInternalApi* players_gate() {
     if (!c || c->header.version != KILN_PLAYERS_GATE_INTERNAL_VERSION || c->header.size < sizeof(KilnPlayersGateInternalApi)) return nullptr;
     t.store(c, std::memory_order_release);
     return c;
+}
+
+// Report only effective changes, after releasing both the store and publication locks. A mask refresh has no writer.
+void tell_rules_set(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer& before, const KilnRulesPlayer& after) {
+    if (!owner || std::memcmp(&before, &after, sizeof before) == 0) return;
+    if (const auto* pg = players_gate()) pg->rules_set(owner, entity, &before, &after);
 }
 
 KilnResult set_native_told(KilnOwner layer_owner, KilnOwner note_owner, KilnEntity entity, const KilnRulesPlayer* in) {
@@ -2014,8 +2020,7 @@ KilnResult set_native_told(KilnOwner layer_owner, KilnOwner note_owner, KilnEnti
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
     if (need_sync) sync_rule_hooks();
-    if (const auto* pg = players_gate(); pg && std::memcmp(&before, &after, sizeof before) != 0)
-        pg->rules_set(note_owner, entity, &before, &after);
+    tell_rules_set(note_owner, entity, before, after);
     return KILN_OK;
 }
 KilnResult KILN_CALL t_set(KilnEntity entity, const KilnRulesPlayer* in) { return set_native_told(0, g_owner, entity, in); }
@@ -2038,9 +2043,9 @@ KilnResult KILN_CALL t_get(KilnEntity entity, KilnRulesPlayer* out) {
 }
 
 // ---- kiln.internal.rules v1 (managed Kiln.Rules + kiln-players playerState binder) ----
-KilnResult KILN_CALL ti_set_managed(KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask) {
+KilnResult KILN_CALL ti_set_managed_by(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
-    KilnRulesPlayer v;
+    KilnRulesPlayer v, before{}, after{};
     if (managed && !read_in(managed, &v)) return KILN_ERR_INVALID_ARGUMENT;
     const bool clearing = !managed || is_default(v);
     bool need_sync = false;
@@ -2048,11 +2053,15 @@ KilnResult KILN_CALL ti_set_managed(KilnEntity entity, const KilnRulesPlayer* ma
         std::lock_guard pub(g_publish_mu);
         if (!clearing && entity > kMaxPlayer && !can_hold_extra(entity)) return KILN_ERR_UNAVAILABLE;
         const KilnRulesPlayer snap =
-            g_store.set_managed(entity, clearing ? nullptr : &v, client_mask, g_hooks.load(std::memory_order_relaxed));
+            g_store.set_managed(entity, clearing ? nullptr : &v, client_mask, g_hooks.load(std::memory_order_relaxed), &before, &after);
         need_sync = publish_hook_snapshot_nosync(entity, snap);
     }
     if (need_sync) sync_rule_hooks();
+    tell_rules_set(owner, entity, before, after);
     return KILN_OK;
+}
+KilnResult KILN_CALL ti_set_managed(KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask) {
+    return ti_set_managed_by(0, entity, managed, client_mask);
 }
 KilnResult KILN_CALL ti_clear_entity_session(KilnEntity entity, uint32_t flags, uint32_t incoming_handle) {
     if (entity == 0) return KILN_ERR_INVALID_ARGUMENT;
@@ -2185,6 +2194,7 @@ const KilnRulesInternalApi kInternalTable = {
     &ti_set_gate_layer,
     &ti_get_gate_layer,
     &ti_air_step,
+    &ti_set_managed_by,
 };
 
 KilnResult KILN_CALL t_set_local(const KilnRulesPlayer* in) {

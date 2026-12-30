@@ -196,20 +196,6 @@ struct Game {
                 }
             return true;
         };
-        b.rules_get = [](void* u, KilnEntity e, KilnRulesPlayer* out) -> KilnResult {
-            auto it = of(u)->players.find(e);
-            if (it == of(u)->players.end()) return KILN_ERR_NOT_FOUND;
-            *out = of(u)->rules_store.get_effective(e, of(u)->rules_hooks);
-            return KILN_OK;
-        };
-        b.rules_set = [](void* u, KilnEntity e, const KilnRulesPlayer& r) -> KilnResult {
-            auto it = of(u)->players.find(e);
-            if (it == of(u)->players.end()) return KILN_ERR_NOT_FOUND;
-            of(u)->rules_store.set_native(0, e, &r, of(u)->rules_hooks, nullptr, nullptr);
-            of(u)->sync_player_rules(e);
-            ++of(u)->rules_sets;
-            return KILN_OK;
-        };
         b.rules_effective = [](void* u, KilnEntity e, KilnRulesPlayer* out) -> KilnResult {
             if (!of(u)->players.count(e)) return KILN_ERR_NOT_FOUND;
             *out = of(u)->rules_store.get_effective(e, of(u)->rules_hooks);

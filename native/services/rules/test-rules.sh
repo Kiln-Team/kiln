@@ -9,7 +9,11 @@ mkdir -p "$out"
 cxx=${CXX:-$(command -v clang++ || command -v g++)}
 "$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/../../core/abi" -I"$here/../../core/src" \
     -I"$here/../../third_party" -c "$here/../../core/src/services/game_functions_core.cpp" -o "$out/game_functions_core.o"
-"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/../../core/abi" -o "$out/rules_test" "$here/rules_test.cpp"
+# Exercise the actual service entry point, including the Gate notification after hook publication.
+awk '/^kiln_rules_store::Store g_store;/ || /^const KilnPlayersGateInternalApi\* players_gate\(/ || /^KilnResult KILN_CALL ti_set_managed_by\(/{on=1}
+     /^void sync_hooks_on_tick\(/ || /^KilnResult set_native_told\(/ || /^KilnResult KILN_CALL ti_clear_entity_session\(/{on=0}
+     on' "$here/rules.cpp" > "$out/rules_managed.inc"
+"$cxx" -std=c++20 -O2 -Wall -Wextra -Wno-unused-function -pthread -I"$here/../../core/abi" -I"$out" -o "$out/rules_test" "$here/rules_test.cpp"
 "$out/rules_test"
 "$cxx" -std=c++20 -O2 -Wall -Wextra -I"$here/../../core/abi" -o "$out/tool_tuning_test" "$here/tool_tuning_test.cpp"
 "$out/tool_tuning_test"

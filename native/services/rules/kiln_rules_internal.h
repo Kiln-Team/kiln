@@ -164,7 +164,7 @@ typedef struct KilnRulesGateLayer {
 
 typedef struct KilnRulesInternalApi {
     KilnServiceHeader header; /* { sizeof(KilnRulesInternalApi), KILN_RULES_INTERNAL_VERSION } */
-    uint32_t layout_size;     /* sizeof(KilnRulesInternalApi) (112) */
+    uint32_t layout_size;     /* sizeof(KilnRulesInternalApi) (120) */
     uint32_t reserved;
     /* Managed Kiln.Rules pushes its combined RuleSets (before Gate/native overlay and before client prediction
      * stripping) and the entity's current client prediction / NoClip-restore mask. managed == NULL clears the managed
@@ -201,6 +201,9 @@ typedef struct KilnRulesInternalApi {
      * from a resolve_actor_collider stage. Zero connection on prediction. No pointers retained. */
     KilnResult(KILN_CALL* air_step)(void* ctx, void* actor, uint32_t entity, uint32_t connection, uint64_t step,
                                   uint32_t* clock, uint32_t* ticks);
+    /* Same managed layer as set_managed. The owner identifies the RuleSet that changed for the Gate journal only.
+     * Zero for a client-mask refresh or a change with no calling mod. */
+    KilnResult(KILN_CALL* set_managed_by)(KilnOwner owner, KilnEntity entity, const KilnRulesPlayer* managed, uint32_t client_mask);
 } KilnRulesInternalApi;
 
 #ifdef __cplusplus
@@ -215,7 +218,7 @@ static_assert(sizeof(KilnRulesGateLayer) == 48 && offsetof(KilnRulesGateLayer, f
                   offsetof(KilnRulesGateLayer, saved_float_below) == 32 &&
                   offsetof(KilnRulesGateLayer, owner_handle) == 44,
               "KilnRulesGateLayer v1 (Kiln-internal)");
-static_assert(sizeof(KilnRulesInternalApi) == 112 && offsetof(KilnRulesInternalApi, set_managed) == 16 &&
-                  offsetof(KilnRulesInternalApi, get_gate_layer) == 96,
+static_assert(sizeof(KilnRulesInternalApi) == 120 && offsetof(KilnRulesInternalApi, set_managed) == 16 &&
+                  offsetof(KilnRulesInternalApi, get_gate_layer) == 96 && offsetof(KilnRulesInternalApi, set_managed_by) == 112,
               "KilnRulesInternalApi v1 (Kiln-internal)");
 #endif

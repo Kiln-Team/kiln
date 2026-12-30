@@ -44,6 +44,22 @@ public sealed class GateRulesUnificationTests
         Isolated(nameof(GateRulesUnificationScenario.GateWritesFlowIntoRulesOfPolicyEventsAndClientMask));
 
     [Fact]
+    public void ApplyReportsItsOwnerAndReleasesOnlyItsLayer() =>
+        Isolated(nameof(GateRulesUnificationScenario.ApplyReportsItsOwnerAndReleasesOnlyItsLayer));
+
+    [Fact]
+    public void PinAtDefaultDoesNotHideManagedLayerFromStore() =>
+        Isolated(nameof(GateRulesUnificationScenario.PinAtDefaultDoesNotHideManagedLayerFromStore));
+
+    [Fact]
+    public void NoBridgeNeverWritesTheSharedNativeSlot() =>
+        Isolated(nameof(GateRulesUnificationScenario.NoBridgeNeverWritesTheSharedNativeSlot));
+
+    [Fact]
+    public void GateFlightAndNoClipReachTrackerAndHostAndRevert() =>
+        Isolated(nameof(GateRulesUnificationScenario.GateFlightAndNoClipReachTrackerAndHostAndRevert));
+
+    [Fact]
     public void RulesApplyAndGateCoexistAndCreativeReportsOtherOwners() =>
         Isolated(nameof(GateRulesUnificationScenario.RulesApplyAndGateCoexistAndCreativeReportsOtherOwners));
 
@@ -91,8 +107,9 @@ public sealed class GateRulesUnificationTests
             Assert.Equal(40, sizeof(RulesInternalNative.Policy));
             Assert.Equal(164, sizeof(RulesInternalNative.External));
             Assert.Equal(48, sizeof(RulesInternalNative.GateLayer));
-            Assert.Equal(112, sizeof(RulesInternalNative.Api));
+            Assert.Equal(120, sizeof(RulesInternalNative.Api));
             Assert.Equal(104, (int)Marshal.OffsetOf<RulesInternalNative.Api>(nameof(RulesInternalNative.Api.AirStep)));
+            Assert.Equal(112, (int)Marshal.OffsetOf<RulesInternalNative.Api>(nameof(RulesInternalNative.Api.SetManagedBy)));
         }
     }
 }
@@ -108,6 +125,7 @@ public static class GateRulesUnificationScenario
         public readonly Dictionary<uint, RulesInternalNative.External> External = new();
         public readonly Dictionary<uint, uint> GateOwnerHandle = new();
         public readonly List<uint> ClearedSessions = new();
+        public readonly List<ulong> Writers = new();
 
         public ulong ExternalRevision => Revision;
 
@@ -117,8 +135,11 @@ public static class GateRulesUnificationScenario
             PolicyCalls++;
         }
 
-        public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask) =>
+        public void SetManaged(uint entity, in RulesNative.Player? managed, uint clientMask, ulong owner)
+        {
+            Writers.Add(owner);
             Managed[entity] = (managed, clientMask);
+        }
 
         public void ClearEntitySession(uint entity, bool keepGate = false, uint incomingHandle = 0)
         {
@@ -182,20 +203,130 @@ public static class GateRulesUnificationScenario
         return 0;
     }
 
+    private static int _sharedSets;
+
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static unsafe int NoOpSet(uint _, RulesNative.Player* __) => 0;
+    private static unsafe int SharedSet(uint _, RulesNative.Player* __) { _sharedSets++; return 0; }
 
     private static unsafe void WithAllHooks(Action body)
     {
         var field = typeof(RulesNative).GetField("_t", BindingFlags.NonPublic | BindingFlags.Static)!;
         var prev = field.GetValue(null);
-        var table = new RulesNative.Table { GetStatus = &AllHooksStatus, Set = &NoOpSet };
+        var table = new RulesNative.Table { GetStatus = &AllHooksStatus, Set = &SharedSet };
         try
         {
             field.SetValue(null, Pointer.Box(&table, field.FieldType));
             body();
         }
         finally { field.SetValue(null, prev); }
+    }
+
+    public static void ApplyReportsItsOwnerAndReleasesOnlyItsLayer()
+    {
+        using var k = new KilnHarness();
+        var player = k.Players.Join("Ada").Entity;
+        k.Step();
+        var bridge = new FakeBridge();
+        RulesRuntime.ExternalBridgeOverride = bridge;
+        // Native grants flight and half cost. Gate ONCE grants IgnoreEnemies and a hold sets DigDamage.
+        bridge.External[player.Value] = new RulesInternalNative.External
+        {
+            PresentFlags = RulesNative.CharacterFlight, FlagValues = RulesNative.CharacterFlight,
+            FloatMask = 1, Values = RulesNative.Of(RulesNativePart.Default with { BuildCost = 0.5f }),
+        };
+        bridge.SetGateBool(player.Value, RulesNative.IgnoreEnemies, true);
+        bridge.SetGateFloat(player.Value, 4, _ => { }, p => p with { DigDamage = 4 });
+        var mod = HostAccess.CreateContext(new ModInfo("mason", "Mason", "1.0.0", k.ModsDirectory), 0x7210, k.DataDirectory);
+        WithAllHooks(() => k.Run(() =>
+        {
+            var outer = HostAccess.Current;
+            RuleSet set;
+            HostAccess.Current = mod;
+            try { set = rulesapi::Kiln.Rules.Apply(player, new PlayerRules { BuildInWater = true, BuildCost = 0.25 }); }
+            finally { HostAccess.Current = outer; }
+            var during = rulesapi::Kiln.Rules.Of(player);
+            Assert.True(during.BuildInWater && during.IgnoreEnemiesNearby);
+            Assert.Equal(0.5, during.BuildCost);
+            Assert.Equal(4, during.DigDamage);
+            Assert.Equal(CharacterFlightMode.Unlimited, during.CharacterFlight);
+            Assert.Equal(RulesNative.IgnoreWater, bridge.Managed[player.Value].Managed!.Value.Flags);
+            set.Update(new PlayerRules { BuildOutsideBases = true });
+            bridge.SetGateBool(player.Value, RulesNative.IgnoreShroud, true);
+            set.Dispose();
+            var after = rulesapi::Kiln.Rules.Of(player);
+            Assert.False(after.BuildOutsideBases);
+            Assert.True(after.IgnoreEnemiesNearby && after.BuildInShroud);
+            Assert.Equal(0.5, after.BuildCost);
+            Assert.Equal(4, after.DigDamage);
+            Assert.Equal(CharacterFlightMode.Unlimited, after.CharacterFlight);
+            Assert.Null(bridge.Managed[player.Value].Managed);
+            Assert.Equal(new ulong[] { 0x7210, 0x7210, 0x7210 }, bridge.Writers);
+        }));
+    }
+
+    public static void PinAtDefaultDoesNotHideManagedLayerFromStore()
+    {
+        using var k = new KilnHarness();
+        var player = k.Players.Join("Birch").Entity;
+        k.Step();
+        var bridge = new FakeBridge();
+        RulesRuntime.ExternalBridgeOverride = bridge;
+        bridge.SetGateBool(player.Value, RulesNative.IgnoreEnemies, false);
+        WithAllHooks(() => k.Run(() =>
+        {
+            using var set = rulesapi::Kiln.Rules.Apply(player, new PlayerRules { IgnoreEnemiesNearby = true });
+            Assert.False(rulesapi::Kiln.Rules.Of(player).IgnoreEnemiesNearby);
+            Assert.True(bridge.Managed.TryGetValue(player.Value, out var layer) &&
+                        layer.Managed?.Flags == RulesNative.IgnoreEnemies, "release must expose the managed rule immediately");
+            bridge.ClearGateBool(player.Value, RulesNative.IgnoreEnemies);
+            Assert.True(rulesapi::Kiln.Rules.Of(player).IgnoreEnemiesNearby);
+        }));
+    }
+
+    public static void NoBridgeNeverWritesTheSharedNativeSlot()
+    {
+        using var k = new KilnHarness();
+        var ada = k.Players.Join("Ada");
+        k.Step();
+        WithAllHooks(() =>
+        {
+            var set = k.Run(() => rulesapi::Kiln.Rules.Apply(ada.Entity, new PlayerRules { IgnoreEnemiesNearby = true }));
+            k.Run(set.Dispose);
+            ada.Leave();
+            k.Step();
+            Assert.Equal(0, _sharedSets);
+        });
+    }
+
+    public static void GateFlightAndNoClipReachTrackerAndHostAndRevert()
+    {
+        using var k = new KilnHarness();
+        File.WriteAllText(Path.Combine(k.ConfigDirectory, "rules.json"), """{ "allowNoClip": true }""");
+        var player = k.Players.Join("Ada").Entity;
+        k.Step();
+        using var env = new UnlimitedFlightScenario.Environment(player, uint.MaxValue);
+        var bridge = new FakeBridge();
+        RulesRuntime.ExternalBridgeOverride = bridge;
+        k.Run(RulesRuntime.StartExternalWatch);
+        bridge.SetGateBool(player.Value, RulesNative.FlyAnywhere, true);
+        bridge.SetGateBool(player.Value, RulesNative.CharacterFlight, true);
+        bridge.SetGateBool(player.Value, RulesNative.NoClip, true);
+        k.Step();
+        k.Step();
+        var states = (System.Collections.IDictionary)typeof(RulesRuntime)
+            .GetField("PlayersByEntity", BindingFlags.NonPublic | BindingFlags.Static)!.GetValue(null)!;
+        var state = states[player]!;
+        var clip = Assert.IsType<NoClipTrack>(state.GetType().GetField("Clip")!.GetValue(state));
+        Assert.True(clip.On);
+        Assert.True(k.Run(() => rulesapi::Kiln.Rules.Of(player).FlightCarriesBody));
+        const uint flags = RulesNative.FlyAnywhere | RulesNative.CharacterFlight | RulesNative.NoClip;
+        Assert.Equal(flags, env.LocalFlags & flags);
+        bridge.External.Clear();
+        bridge.Revision++;
+        k.Step();
+        Assert.False(clip.On);
+        Assert.True(k.Run(() => rulesapi::Kiln.Rules.Of(player).IsDefault));
+        Assert.Equal(0u, env.LocalFlags & flags);
     }
 
     public static void GateWritesFlowIntoRulesOfPolicyEventsAndClientMask()

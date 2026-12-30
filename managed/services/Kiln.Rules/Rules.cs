@@ -79,7 +79,10 @@ public static unsafe class Rules
         if (mod is { Alive: false } && ModContext.LateCall("Rules.Apply", mod)) return RuleSet.Late(scope, rules, mod, label);
         RulesRuntime.Start();
         foreach (var warning in rules.Warnings()) RulesRuntime.Log(LogLevel.Warn, warning);
-        var set = new RuleSet(scope, rules, mod?.Info.Id ?? "kiln", label, duration is { } d ? DateTime.UtcNow + d : null);
+        var set = new RuleSet(scope, rules, mod?.Info.Id ?? "kiln", label, duration is { } d ? DateTime.UtcNow + d : null)
+        {
+            NativeOwner = mod?.Owner ?? 0,
+        };
         made?.Invoke(set);
         RulesRuntime.Add(set, mod);
         return set;
@@ -204,6 +207,7 @@ public sealed class RuleSet : IDisposable
     /// <summary>Id of the mod that applied it ("kiln" outside mod code). "" for the ended set of a late Apply with no mod on
     /// its thread.</summary>
     public string Owner { get; }
+    internal ulong NativeOwner { get; init; }
 
     /// <summary>A name for the set, for logs and listings; empty when none was given.</summary>
     public string Label { get; }

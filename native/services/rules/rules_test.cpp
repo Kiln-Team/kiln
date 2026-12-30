@@ -8,15 +8,57 @@
 #include <thread>
 
 namespace {
+std::atomic<uint32_t> g_hooks{0xFFFFFFFFu};
+#include "rules_managed.inc"
+
 int failures = 0;
 void check(bool ok, const char* text) {
     std::printf("%s %s\n", ok ? "PASS" : "FAIL", text);
     if (!ok) ++failures;
 }
 bool same(const KilnRulesPlayer& a, const KilnRulesPlayer& b) { return std::memcmp(&a, &b, sizeof a) == 0; }
+
+void test_managed_writer() {
+    static int notes = 0;
+    static KilnOwner writer = 0;
+    static KilnRulesPlayer before{}, after{};
+    static KilnPlayersGateInternalApi gate{};
+    gate.header = {sizeof gate, KILN_PLAYERS_GATE_INTERNAL_VERSION};
+    gate.rules_set = [](KilnOwner owner, KilnEntity, const KilnRulesPlayer* a, const KilnRulesPlayer* b) {
+        ++notes;
+        writer = owner;
+        before = *a;
+        after = *b;
+    };
+    KilnApi api{};
+    api.service = [](KilnStr, uint32_t) -> const void* { return &gate; };
+    g_api = &api;
+    constexpr KilnOwner mod = 0x100007210ull;
+    constexpr KilnEntity e = 13;
+    KilnRulesPlayer native = kDefault, managed = kDefault;
+    native.flags = KILN_RULES_IGNORE_ENEMIES;
+    g_store.set_native(mod, e, &native, g_hooks, nullptr, nullptr);
+    g_store.set_gate_field(e, KILN_RULES_FIELD_BUILD_COST, true, false, 0.4, 1, g_hooks, nullptr, nullptr, nullptr, nullptr);
+    managed.flags = KILN_RULES_CHARACTER_FLIGHT;
+    managed.build_cost = 0.25f;
+    check(ti_set_managed_by(mod, e, &managed, 0) == KILN_OK && notes == 1 && writer == mod &&
+              before.flags == native.flags && after.flags == (native.flags | managed.flags) &&
+              before.build_cost == 0.4f && after.build_cost == 0.4f,
+          "Rules.Apply tells the Gate its caller and effective change before prediction filtering");
+    ti_set_managed_by(mod, e, &managed, KILN_RULES_CLIENT_ALL);
+    check(notes == 1, "a prediction refresh adds no Gate write");
+    ti_set_managed_by(mod, e, nullptr, KILN_RULES_CLIENT_ALL);
+    check(notes == 2 && writer == mod && before.flags == (native.flags | managed.flags) &&
+              after.flags == native.flags && after.build_cost == 0.4f,
+          "Dispose leaves the Gate and the same mod's separate native layer intact");
+    g_store.clear_entity_session(e);
+    store(g_players[e], nullptr);
+    g_api = nullptr;
+}
 }
 
 int main() {
+    test_managed_writer();
     check(offsetof(KilnRulesPlayer, fall_speed) == 68 && offsetof(KilnRulesPlayer, active_altar_placement) == 72,
           "ABI appends scoped placement after the earlier 72-byte layout");
     check(offsetof(KilnRulesPlayer, air_jumps) == 100 && offsetof(KilnRulesPlayer, air_jump_speed) == 104 &&
@@ -852,6 +894,10 @@ int main() {
                                 &snap, &changed) == KILN_OK &&
                   status == KILN_RULES_GATE_POLICY_DENIED && after == 0.0 && !changed,
               "store: default policy denies Gate ignoreBasePermissions=true");
+        check(st.set_gate_field(1, KILN_RULES_FIELD_NOCLIP, true, false, 1.0, 0.0, 0, &after, &status, &snap, &changed) ==
+                      KILN_OK &&
+                  status == KILN_RULES_GATE_POLICY_DENIED && !changed && st.external_revision() == rev0,
+              "store: the server's NoClip denial is reported even when the hook is also missing");
 
         // 2. Hook enforcement: turning on a bool whose native hook is absent refuses with HOOK_UNAVAILABLE.
         check(st.set_gate_field(1, KILN_RULES_FIELD_FLIGHT, true, false, 1.0, 0.0, kAllHooks & ~KILN_RULES_HOOK_FLIGHT, &after,
