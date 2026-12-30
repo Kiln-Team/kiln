@@ -5032,6 +5032,7 @@ std::atomic<uint64_t> g_pregame_wait_assets{0};  // retry unresolved models only
 uint64_t g_pregame_epoch = 0;            // store_mutex(), like the names and clones below
 WorldState g_pregame_ws;                  // item map & names built strictly for PreGame's ItemRegistry
 struct PregameClone {
+    std::weak_ptr<Def> source;
     uint64_t version = 0;
     uint64_t epoch = 0;
     uintptr_t base = 0;
@@ -5625,12 +5626,7 @@ bool has_any_world() {
 // Mutates no Def, no Def::clones, no gamedata originals/lists, no text/icon tables, no worlds, and no unknown-item state.
 uintptr_t build_pregame_clone(const Def& d, uintptr_t base, WorldState& ws, uintptr_t storage, bool& waiting, std::string* why) {
     const uint32_t size = L.item.size;
-    const size_t total = size + d.name.size() + 1;
-    auto* p = storage ? reinterpret_cast<uint8_t*>(storage) : static_cast<uint8_t*>(near_alloc_copy(base, L.item_relocs, total));
-    if (!p) {
-        *why = "no memory near the base item";
-        return 0;
-    }
+    auto* p = reinterpret_cast<uint8_t*>(storage);
     if (!rd(base, p, size)) {
         *why = "the base item is not readable";
         return 0;
@@ -5718,13 +5714,20 @@ void sync_pregame_items(uintptr_t ireg, uint64_t start_epoch) {
         auto& cached = g_pregame_clones[d.id];
         const bool ours = current && current == cached.at;
         if (current && !ours) continue;
-        const bool same = cached.version == d.version && cached.base == base.info;
+        const bool same = cached.source.lock() == dp && cached.version == d.version && cached.base == base.info;
         uintptr_t clone = cached.at;
         if (!same || !clone || cached.epoch != start_epoch) {
             // Only recycle our own permanent storage once the previous registry no longer refers to it.
             // Re-read the entire base and all references, even when its address was reused.
-            clone = build_pregame_clone(d, base.info, g_pregame_ws, same && !current ? cached.at : 0, waiting, &why);
-            if (!clone) continue;
+            if (!same || !clone || current) {
+                const size_t bytes = L.item.size + d.name.size() + 1;
+                clone = reinterpret_cast<uintptr_t>(near_alloc_copy(base.info, L.item_relocs, bytes));
+                if (!clone) continue;
+            }
+            // Near allocations are permanent. Keep an unpublished buffer across failed asset retries.
+            // Epoch zero forces the next attempt to start with a fresh copy, never the partial item.
+            if (!current) cached = PregameClone{dp, d.version, 0, base.info, clone};
+            if (!build_pregame_clone(d, base.info, g_pregame_ws, clone, waiting, &why)) continue;
         } else if (ours) continue;
         build_names(g_pregame_ws);
         const auto holder = g_pregame_ws.names.find(lower(d.name));
@@ -5737,7 +5740,7 @@ void sync_pregame_items(uintptr_t ireg, uint64_t start_epoch) {
         bool no_room = false;
         const int rc = map_put(ireg + E.items_map, d.id, clone, ours, &other, &why, &no_room);
         if (rc == 0 || rc == 3) continue;
-        cached = PregameClone{d.version, start_epoch, base.info, clone};
+        cached = PregameClone{dp, d.version, start_epoch, base.info, clone};
         g_pregame_ws.items[d.id] = clone;
         NameRec& named = g_pregame_ws.names[lower(d.name)];
         named = NameRec{d.id, {}, clone};

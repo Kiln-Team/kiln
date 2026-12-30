@@ -541,6 +541,7 @@ void stop(uint32_t kind, uintptr_t world, uint32_t session) {
 void case_pregame() {
     boot();
     check(define(), "a local mod supplies a menu item");
+    fake::looked.clear();
     auto& reg = fake::client_reg;
     const auto base = fake::make_item(fake::kBaseId, 0x5B, fake::kBase);
     reg.put(fake::kBaseId, base);
@@ -553,6 +554,8 @@ void case_pregame() {
     sync();
     const auto clone = reg.get(item_id());
     check(resolved(clone), "PreGame resolves the local model");
+    check(fake::looked.size() == 2 && fake::looked.front() == clone && fake::looked.back() == clone,
+          "a late asset reuses the unpublished menu allocation");
     // Simulate another registry at exactly the same address, with the same item and model addresses.
     const auto reopen = [&] {
         kc::g_pregame.clear_pregame();
