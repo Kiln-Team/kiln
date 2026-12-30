@@ -93,6 +93,7 @@ int main() {
         all.back().item=1257792166u;all.back().count=3;
         const auto frame=reinterpret_cast<uintptr_t>(&paged);
         selector_enter(paged,access,0,frame);
+        vanilla_selector(paged,access,0);
         auto& terrain=paged[2];terrain.data=all.data();terrain.count=terrain.capacity=all.size();
         terrain.selected=105;terrain.has_selected=1;
         CHECK(!material_paging.filter_terrain(frame,groups));
