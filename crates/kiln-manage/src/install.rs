@@ -2631,20 +2631,7 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
                 // Already the original (e.g. a recovered legacy SF helper): do not replace the same path again.
                 continue;
             }
-            if r.path == PROXY && crate::pe::classify_proxy(&target).is_ok_and(|c| c.kind == ProxyKind::Kiln) {
-                // Kiln's own proxy, changed since the install (a hand-deployed build): it goes to kiln/backups and the
-                // original comes back. Left in place, the game would load a Kiln proxy without its runtime while the
-                // original loader is no longer chained and the receipt is gone.
-                let aside = game_dir.join(crate::paths::game::BACKUPS).join(format!("uninstall-{}-{}", ts_compact(now_unix()), rand_suffix()?)).join(&r.path);
-                if let Some(p) = aside.parent() {
-                    std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?;
-                }
-                std::fs::rename(&target, &aside).map_err(io_at(&target, "moving aside"))?;
-                report.kept.retain(|k| k != &r.path);
-                let warning = format!("Moved the changed Kiln {} to {} and put the original back.", r.path, aside.display());
-                progress.report(None, &warning);
-                report.warnings.push(warning);
-            } else {
+            if r.path != PROXY || !kiln_proxy_aside(game_dir, &mut report, progress, "and put the original back")? {
                 // another loader's file the player put there since: theirs to keep
                 if !report.kept.contains(&r.path) { report.kept.push(r.path.clone()); }
                 let warning = format!("Kept current {} because it changed outside Kiln. The original is preserved at {}; with the game closed, compare the files and restore that backup manually if wanted.", r.path, src.display());
@@ -2671,6 +2658,9 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
             progress.report(None, &warning);
             report.warnings.push(warning);
         }
+    }
+    if report.kept.iter().any(|k| k == PROXY) {
+        kiln_proxy_aside(game_dir, &mut report, progress, "so the game doesn't start Kiln any more")?;
     }
     shroudforge_without_kiln(game_dir, &mut report, progress)?;
     if let Some(prior) = &receipt.emf_content {
@@ -2711,6 +2701,24 @@ pub fn uninstall_report(dirs: &DataDirs, install: &GameInstall, progress: &mut d
     ));
     lock.release_for_good();
     Ok(report)
+}
+
+/// A Kiln proxy at `dinput8.dll` that is not the receipt's (an update that stopped halfway, a hand-deployed build) goes to
+/// kiln/backups on uninstall. Left in place it would start what is left of Kiln, or a proxy without its runtime. False:
+/// the file there is not Kiln's. `then` ends the warning.
+fn kiln_proxy_aside(game_dir: &Path, report: &mut UninstallReport, progress: &mut dyn Progress, then: &str) -> Result<bool> {
+    let root = game_dir.join(PROXY);
+    if root.is_symlink() || !crate::pe::classify_proxy(&root).is_ok_and(|c| c.kind == ProxyKind::Kiln) { return Ok(false); }
+    let aside = game_dir.join(crate::paths::game::BACKUPS).join(format!("uninstall-{}-{}", ts_compact(now_unix()), rand_suffix()?)).join(PROXY);
+    if let Some(p) = aside.parent() {
+        std::fs::create_dir_all(p).map_err(io_at(p, "creating"))?;
+    }
+    std::fs::rename(&root, &aside).map_err(io_at(&root, "moving aside"))?;
+    report.kept.retain(|k| k != PROXY);
+    let warning = format!("Moved the changed Kiln {PROXY} to {} {then}.", aside.display());
+    progress.report(None, &warning);
+    report.warnings.push(warning);
+    Ok(true)
 }
 
 /// The end of an uninstall in a folder with ShroudForge's one-file loader (kiln#517): a second copy of Kiln's proxy that
