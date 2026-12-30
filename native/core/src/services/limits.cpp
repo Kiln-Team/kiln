@@ -18,7 +18,6 @@ namespace {
 LimitsEngine& engine() {
     static auto* instance = new LimitsEngine(
         [](KilnOwner owner) { return reg::owner_alive(owner); },
-        [](KilnOwner owner) { return reg::owner_name(owner); },
         [](std::string json_text) { queue_report(paths().state / L"limits.json", std::move(json_text)); },
         []() { return utc_now(); });
     return *instance;

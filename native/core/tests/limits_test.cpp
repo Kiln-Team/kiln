@@ -504,7 +504,6 @@ void test_engine_transactions_and_concurrency() {
 
     LimitsEngine eng(
         [&](KilnOwner o) { return alive_owners.count(o) != 0; },
-        [&](KilnOwner o) { return "svc:" + std::to_string(o); },
         [&](std::string text) {
             std::lock_guard lk(sink_mu);
             reports.push_back(std::move(text));
@@ -676,6 +675,9 @@ void test_engine_transactions_and_concurrency() {
     check(eng.prepare(&base_req, &prep) == KILN_OK && prep.admitted == 0 &&
               prep.refusal_code == KILN_LIMIT_REFUSAL_NOT_EXTENDABLE,
           "world.base.areas 17th area refused by Batch 1 gate");
+    check(reports.back().find("\"key\":\"world.base.areas\",\"owner\":\"build\"") != std::string::npos &&
+              reports.back().find("\"name\":\"Feast\"") != std::string::npos,
+          "prepare flushes first refusal without waiting for another commit");
     // Duplicate refusal deduplicates!
     prep.size = sizeof prep;
     check(eng.prepare(&base_req, &prep) == KILN_OK && prep.admitted == 0, "duplicate refusal recorded");
@@ -808,6 +810,17 @@ void test_engine_transactions_and_concurrency() {
     }
     stop.store(true, std::memory_order_relaxed);
     reader.join();
+
+    // Reenter the ledger from a report callback, then fail the sink after the next commit.
+    size_t calls = 0;
+    eng.set_sink([&](std::string) {
+        if (++calls == 1) {
+            check(eng.observe(&san, nullptr) == KILN_OK, "sink can publish another observation");
+        } else {
+            throw std::runtime_error("report unavailable");
+        }
+    });
+    check(eng.observe(&san, nullptr) == KILN_OK && calls == 2, "reentrant reports drain and sink failure stays diagnostic");
 
     // 11. Benchmark static table size + hot get_room latency (no allocations).
     const auto t0 = std::chrono::steady_clock::now();

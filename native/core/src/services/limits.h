@@ -590,7 +590,6 @@ struct EngineMeta {
 class LimitsEngine {
 public:
     using OwnerAliveFn = std::function<bool(KilnOwner)>;
-    using OwnerNameFn = std::function<std::string(KilnOwner)>;
     using ReportSinkFn = std::function<void(std::string)>;
     using UtcNowFn = std::function<std::string()>;
 
@@ -599,9 +598,8 @@ public:
     static constexpr size_t kMaxDependencies = 16;
     static constexpr size_t kMaxContributorName = 64;
 
-    LimitsEngine(OwnerAliveFn owner_alive, OwnerNameFn owner_name, ReportSinkFn sink = {}, UtcNowFn utc_now = {})
+    LimitsEngine(OwnerAliveFn owner_alive, ReportSinkFn sink = {}, UtcNowFn utc_now = {})
         : owner_alive_(std::move(owner_alive)),
-          owner_name_(std::move(owner_name)),
           sink_(std::move(sink)),
           utc_now_(std::move(utc_now)) {}
 
@@ -629,33 +627,19 @@ public:
         sink_ = std::move(sink);
     }
     void enable_reporting() {
-        std::string payload;
-        ReportSinkFn sink;
         {
             std::lock_guard lock(mu_);
             reporting_enabled_ = true;
-            dirty_ = false;
-            sink = sink_;
-            if (sink) payload = serialize_locked();
         }
-        if (sink && !payload.empty()) sink(std::move(payload));
+        flush_reports();
     }
     void shutdown() {
-        std::string payload;
-        ReportSinkFn sink;
         {
             std::lock_guard lock(mu_);
             meta_.closed = true;
-            // Cancel any in-flight tickets cleanly on shutdown.
-            std::vector<uint64_t> ids;
-            ids.reserve(tickets_.size());
-            for (const auto& [id, _] : tickets_) ids.push_back(id);
-            for (uint64_t id : ids) cancel_ticket_locked(id);
-            sink = sink_;
-            if (reporting_enabled_ && sink) payload = serialize_locked();
-            dirty_ = false;
+            while (!tickets_.empty()) cancel_ticket_locked(tickets_.begin()->first);
         }
-        if (sink && !payload.empty()) sink(std::move(payload));
+        flush_reports();
     }
 
     // ---- lookup ----
@@ -726,11 +710,8 @@ public:
             return KILN_ERR_REVOKED;
         }
 
-        std::string report_payload;
-        ReportSinkFn sink;
-        KilnResult rc = KILN_OK;
         {
-            std::lock_guard lock(mu_);
+            std::unique_lock lock(mu_);
             const EntryKey ek = make_entry_key(key, req->scope);
             EntryState& entry = entries_[ek];
             if (entry.desc_index == kLimitCount) entry.desc_index = desc_idx;
@@ -767,12 +748,9 @@ public:
                 const bool should_flush =
                     add_refusal_locked(req->owner, std::string(key), req->scope, code, msg, req->requested_add,
                                        candidate_contributors(req->contributions, req->contribution_count));
-                dirty_ = true;
-                if (should_flush && reporting_enabled_ && sink_) {
-                    sink = sink_;
-                    report_payload = serialize_locked();
-                    dirty_ = false;
-                }
+                ++snapshot_revision_;
+                lock.unlock();
+                if (should_flush) flush_reports();
             };
 
             // External unknown prevents positive admission.
@@ -998,8 +976,7 @@ public:
             out->total_demand = total_demand;
             out->headroom = proposed_cap >= total_demand ? (proposed_cap - total_demand) : 0;
         }
-        if (sink && !report_payload.empty()) sink(std::move(report_payload));
-        return rc;
+        return KILN_OK;
     }
 
     // ---- commit ----
@@ -1007,8 +984,6 @@ public:
         if (!req || req->size < sizeof(KilnLimitCommit) || req->ticket == 0) return KILN_ERR_INVALID_ARGUMENT;
         if (req->owner == 0 || !alive(req->owner)) return KILN_ERR_REVOKED;
 
-        std::string report_payload;
-        ReportSinkFn sink;
         uint64_t rev = 0;
         {
             std::lock_guard lock(mu_);
@@ -1103,31 +1078,22 @@ public:
             rev = ++entry.revision;
             ++snapshot_revision_;
             tickets_.erase(tit);
-
-            dirty_ = true;
-            if (reporting_enabled_ && sink_) {
-                sink = sink_;
-                report_payload = serialize_locked();
-                dirty_ = false;
-            }
         }
         if (out_revision) *out_revision = rev;
-        if (sink && !report_payload.empty()) sink(std::move(report_payload));
+        flush_reports();
         return KILN_OK;
     }
 
     // ---- cancel ----
     KilnResult cancel(KilnOwner owner, uint64_t ticket, uint32_t refusal_code, KilnStr reason) {
         if (owner == 0 || ticket == 0) return KILN_ERR_INVALID_ARGUMENT;
-        std::string report_payload;
-        ReportSinkFn sink;
+        bool should_flush = false;
         {
             std::lock_guard lock(mu_);
             auto tit = tickets_.find(ticket);
             if (tit == tickets_.end()) return KILN_ERR_NOT_FOUND;
             if (tit->second.owner != owner) return KILN_ERR_INVALID_ARGUMENT;
 
-            bool should_flush = false;
             const bool log_refusal = refusal_code != KILN_LIMIT_REFUSAL_NONE || (reason.ptr && reason.len > 0);
             if (log_refusal) {
                 const uint32_t code = refusal_code != uint32_t{KILN_LIMIT_REFUSAL_NONE}
@@ -1140,16 +1106,11 @@ public:
                                   tit->second.generation, tit->second.entry_key.instance_id};
                 should_flush = add_refusal_locked(owner, tit->second.entry_key.key, sc, code, msg,
                                                   tit->second.requested_add, {});
-                dirty_ = true;
+                ++snapshot_revision_;
             }
             cancel_ticket_locked(ticket);
-            if (should_flush && dirty_ && reporting_enabled_ && sink_) {
-                sink = sink_;
-                report_payload = serialize_locked();
-                dirty_ = false;
-            }
         }
-        if (sink && !report_payload.empty()) sink(std::move(report_payload));
+        if (should_flush) flush_reports();
         return KILN_OK;
     }
 
@@ -1166,9 +1127,8 @@ public:
         const LimitDescriptor& desc = kLimitDescriptors[desc_idx];
         if (!valid_scope_for(desc, req->scope)) return KILN_ERR_INVALID_ARGUMENT;
 
-        std::string report_payload;
-        ReportSinkFn sink;
         uint64_t rev = 0;
+        bool flush_now = false;
         {
             std::lock_guard lock(mu_);
             const EntryKey ek = make_entry_key(key, req->scope);
@@ -1231,7 +1191,7 @@ public:
                                                           &entry.total_contributors, &entry.omitted_contributors,
                                                           &entry.omitted_quantity);
             }
-            bool flush_now = !keep_counts;
+            flush_now = !keep_counts;
             if ((req->flags & KILN_LIMIT_OBSERVE_REFUSAL) != 0) {
                 const uint32_t code = req->refusal_code != uint32_t{KILN_LIMIT_REFUSAL_NONE}
                                           ? req->refusal_code
@@ -1245,15 +1205,9 @@ public:
             }
             rev = ++entry.revision;
             ++snapshot_revision_;
-            dirty_ = true;
-            if (flush_now && reporting_enabled_ && sink_) {
-                sink = sink_;
-                report_payload = serialize_locked();
-                dirty_ = false;
-            }
         }
         if (out_revision) *out_revision = rev;
-        if (sink && !report_payload.empty()) sink(std::move(report_payload));
+        if (flush_now) flush_reports();
         return KILN_OK;
     }
 
@@ -1263,8 +1217,6 @@ public:
         const std::string_view key = (key_s.ptr && key_s.len) ? std::string_view(key_s.ptr, key_s.len) : std::string_view();
         if (!key.empty() && lookup_descriptor(key) == kLimitCount) return KILN_ERR_NOT_FOUND;
 
-        std::string report_payload;
-        ReportSinkFn sink;
         bool matched = false;
         {
             std::lock_guard lock(mu_);
@@ -1298,28 +1250,18 @@ public:
                 ++e.revision;
                 matched = true;
             }
-            if (matched) {
-                ++snapshot_revision_;
-                dirty_ = true;
-                if (reporting_enabled_ && sink_) {
-                    sink = sink_;
-                    report_payload = serialize_locked();
-                    dirty_ = false;
-                }
-            }
+            if (matched) ++snapshot_revision_;
         }
-        if (sink && !report_payload.empty()) sink(std::move(report_payload));
+        if (matched) flush_reports();
         return matched ? KILN_OK : KILN_ERR_NOT_FOUND;
     }
 
     // ---- owner_gone ----
     void owner_gone(KilnOwner owner) {
         if (owner == 0) return;
-        std::string report_payload;
-        ReportSinkFn sink;
+        bool changed = false;
         {
             std::lock_guard lock(mu_);
-            bool changed = false;
             std::vector<uint64_t> ids;
             for (const auto& [id, t] : tickets_)
                 if (t.owner == owner) ids.push_back(id);
@@ -1338,17 +1280,9 @@ public:
                 ++e.revision;
                 changed = true;
             }
-            if (changed) {
-                ++snapshot_revision_;
-                dirty_ = true;
-                if (reporting_enabled_ && sink_) {
-                    sink = sink_;
-                    report_payload = serialize_locked();
-                    dirty_ = false;
-                }
-            }
+            if (changed) ++snapshot_revision_;
         }
-        if (sink && !report_payload.empty()) sink(std::move(report_payload));
+        if (changed) flush_reports();
     }
 
     // ---- get_room (public kiln.limits v1 query) ----
@@ -1426,8 +1360,12 @@ public:
 
     // ---- Snapshot JSON (kiln/state/limits.json, format 1) ----
     std::string snapshot_json() const {
-        std::lock_guard lock(mu_);
-        return serialize_locked();
+        Snapshot snapshot;
+        {
+            std::lock_guard lock(mu_);
+            snapshot = {meta_, snapshot_revision_, entries_, refusals_};
+        }
+        return serialize(snapshot);
     }
 
 private:
@@ -1525,9 +1463,33 @@ private:
 
     bool alive(KilnOwner o) const { return owner_alive_ ? owner_alive_(o) : true; }
 
-    std::string name_of(KilnOwner o) const {
-        if (!owner_name_) return "owner:" + std::to_string(o);
-        return sanitize_text(owner_name_(o), 64);
+    struct Snapshot {
+        EngineMeta meta;
+        uint64_t revision;
+        std::map<EntryKey, EntryState> entries;
+        std::vector<RefusalRecord> refusals;
+    };
+
+    // Exactly one publisher drains changes in revision order. A concurrent or reentrant
+    // change requests another pass. Neither formatting nor either callback holds mu_.
+    void flush_reports() noexcept {
+        std::unique_lock lock(mu_);
+        if (!reporting_enabled_ || !sink_) return;
+        dirty_ = true;
+        if (publishing_) return;
+        publishing_ = true;
+        while (dirty_ && reporting_enabled_) {
+            dirty_ = false;
+            try {
+                auto sink = sink_;
+                lock.unlock();
+                sink(snapshot_json());
+            } catch (...) {
+                // Diagnostics must never change a successful transaction's result.
+            }
+            if (!lock.owns_lock()) lock.lock();
+        }
+        publishing_ = false;
     }
 
     static bool valid_scope_for(const LimitDescriptor& d, const KilnLimitScope& s) noexcept {
@@ -1653,7 +1615,7 @@ private:
         if (refusals_.size() >= kMaxRefusals) return false;
         RefusalRecord rec{};
         rec.owner = owner;
-        rec.owner_name = name_of(owner);
+        rec.owner_name = kLimitDescriptors[lookup_descriptor(key)].owner;
         rec.key = std::move(key);
         rec.scope_kind = sc.scope_kind;
         rec.world_kind = sc.world_kind;
@@ -1668,31 +1630,32 @@ private:
         return true;
     }
 
-    std::string serialize_locked() const {
+    std::string serialize(const Snapshot& snapshot) const {
+        const auto& [meta, revision, entries, refusals] = snapshot;
         const std::string written = utc_now_ ? utc_now_() : std::string();
         std::string j;
         j.reserve(4096);
         j += "{\n  \"format\": 1,\n";
-        j += "  \"kiln\": \"" + json_escape(meta_.kiln_version) + "\",\n";
-        j += "  \"pid\": " + std::to_string(meta_.pid) + ",\n";
+        j += "  \"kiln\": \"" + json_escape(meta.kiln_version) + "\",\n";
+        j += "  \"pid\": " + std::to_string(meta.pid) + ",\n";
         j += "  \"written\": \"" + json_escape(written) + "\",\n";
-        if (!meta_.boot_id.empty()) j += "  \"bootId\": \"" + json_escape(meta_.boot_id) + "\",\n";
-        if (!meta_.boot_started.empty()) j += "  \"bootStarted\": \"" + json_escape(meta_.boot_started) + "\",\n";
-        j += "  \"side\": \"" + std::string(meta_.side == KILN_SIDE_SERVER ? "server" : "client") + "\",\n";
-        j += "  \"exe\": {\"sha256\": \"" + json_escape(meta_.exe_sha256) + "\", \"verified\": " +
-             (meta_.verified ? "true" : "false") + "},\n";
-        j += "  \"hooks\": " + std::string(meta_.hooks ? "true" : "false") + ",\n";
-        j += "  \"closed\": " + std::string(meta_.closed ? "true" : "false") + ",\n";
-        j += "  \"revision\": " + std::to_string(snapshot_revision_) + ",\n";
+        if (!meta.boot_id.empty()) j += "  \"bootId\": \"" + json_escape(meta.boot_id) + "\",\n";
+        if (!meta.boot_started.empty()) j += "  \"bootStarted\": \"" + json_escape(meta.boot_started) + "\",\n";
+        j += "  \"side\": \"" + std::string(meta.side == KILN_SIDE_SERVER ? "server" : "client") + "\",\n";
+        j += "  \"exe\": {\"sha256\": \"" + json_escape(meta.exe_sha256) + "\", \"verified\": " +
+             (meta.verified ? "true" : "false") + "},\n";
+        j += "  \"hooks\": " + std::string(meta.hooks ? "true" : "false") + ",\n";
+        j += "  \"closed\": " + std::string(meta.closed ? "true" : "false") + ",\n";
+        j += "  \"revision\": " + std::to_string(revision) + ",\n";
 
         // Emit observed/active entries in deterministic EntryKey order, followed by applicable unobserved tracked limits.
         const uint32_t side_bit =
-            meta_.side == KILN_SIDE_SERVER ? uint32_t{KILN_LIMIT_SIDE_SERVER} : uint32_t{KILN_LIMIT_SIDE_CLIENT};
+            meta.side == KILN_SIDE_SERVER ? uint32_t{KILN_LIMIT_SIDE_SERVER} : uint32_t{KILN_LIMIT_SIDE_CLIENT};
         std::array<bool, kLimitCount> observed_desc{};
         j += "  \"limits\": [";
         bool first = true;
-        for (const auto& [ek, e] : entries_) {
-            if (e.desc_index >= kLimitCount) continue;
+        for (const auto& [ek, e] : entries) {
+            if (!e.has_generation || e.desc_index >= kLimitCount) continue;
             observed_desc[e.desc_index] = true;
             const LimitDescriptor& d = kLimitDescriptors[e.desc_index];
             if (!first) j += ",";
@@ -1774,7 +1737,7 @@ private:
 
         j += "  \"refusals\": [";
         bool rfirst = true;
-        for (const auto& r : refusals_) {
+        for (const auto& r : refusals) {
             if (!rfirst) j += ",";
             rfirst = false;
             j += "\n    {";
@@ -1806,12 +1769,12 @@ private:
 
     mutable std::mutex mu_;
     OwnerAliveFn owner_alive_;
-    OwnerNameFn owner_name_;
     ReportSinkFn sink_;
     UtcNowFn utc_now_;
     EngineMeta meta_;
     bool reporting_enabled_ = false;
     bool dirty_ = false;
+    bool publishing_ = false;
     uint64_t snapshot_revision_ = 0;
     uint64_t next_ticket_ = 0;
     std::map<EntryKey, EntryState> entries_;
