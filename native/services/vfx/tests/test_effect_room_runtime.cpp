@@ -680,6 +680,11 @@ void test_sound_only_and_curve_only_and_unrolled_init() {
     check(ans.sounds_ok && ans.sounds_expanded && ans.sounds_capacity == 24 && !ans.curves_expanded &&
               w.patches == 3 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 1,
           "sound-only growth patches 3 sound sites and installs ONLY VfxInitResources hook");
+    KilnCapacityInfo staged{};
+    staged.size = sizeof staged;
+    check(w.engine->get_room(KilnStr{"vfx.sounds", 10}, KILN_CAPACITY_NO_WORLD_KIND, &staged) != KILN_OK ||
+              staged.readiness != KILN_CAPACITY_VALID || staged.capacity <= kStockSounds,
+          "staged room is not reported as usable before the renderer has made the table");
     run_renderer(kSysBase);
     check(w.sound_retracts.empty() && active_state().committed_sounds == 24,
           "sound-only renderer verifies at 24 sounds with zero retractions");
@@ -690,6 +695,14 @@ void test_sound_only_and_curve_only_and_unrolled_init() {
     check(w.engine->get_room(KilnStr{"vfx.sounds", 10}, KILN_CAPACITY_NO_WORLD_KIND, &cap) == KILN_OK &&
               cap.capacity == 24 && cap.readiness == KILN_CAPACITY_VALID,
           "core limits engine reports live vfx.sounds == 24");
+    run_renderer(kSysBase, /*force_stock_unpatched=*/true);
+    check(w.sound_retracts.size() == 1 && active_state().committed_sounds == kStockSounds &&
+              active_state().renderer_generation == 1,
+          "a smaller sound-only renderer is rechecked even at the same address");
+    run_renderer(kSysBase);
+    check(w.sound_retracts.size() == 1 && active_state().committed_sounds == 24 &&
+              active_state().renderer_generation == 2,
+          "a later sound-only renderer can restore the original demand");
 
     // 1b. Sound-only growth WITH a stock-fitting mod curve (1 curve, 64 B) must NOT falsely retract the curve!
     fresh();
@@ -841,6 +854,8 @@ void test_bound_winners() {
     for (auto& [cb, u] : w.ready_cbs) cb(u);
     check(w.patches == 3 && w.init_hooks == 1 && w.code_u32(kSoundMapSite + 2) == 20,
           "a pack first seen at bind grows from a measured zero without a boot request");
+    check(!active_state().curves_archive_known && !active_state().curve_bytes_archive_known,
+          "a sound-only census does not report zero game curves as measured");
     fresh();
     start_runtime();
     g_iassets.vfx_sound_layers = [](void (*fn)(const KilnAssetsSoundLayer*, void*), void* user) {

@@ -445,6 +445,9 @@ void verify_renderer(uintptr_t sys) {
         start_copy = g_start;
         check_sounds = g_sound_written;
         check_curves = g_curve_written;
+        // Only curve construction has a GPU hook to reset the address marker.
+        // With sounds alone, a new state-0 table can reuse the old address.
+        if (check_curves && g_seen_sys.exchange(sys) == sys) return;
     }
     // Offsets are fixed before installing the guards. Neither a service lookup
     // nor a memory read may re-enter the owner while its state lock is held.
@@ -497,7 +500,6 @@ void verify_renderer(uintptr_t sys) {
                                         " (below staged " + std::to_string(target_sounds) + ")";
                 }
             }
-            g_committed_sounds = live_sounds;
         }
 
         if (check_curves) {
@@ -533,12 +535,9 @@ void verify_renderer(uintptr_t sys) {
                                         std::to_string(target_curve_bytes) + " B)";
                 }
             }
-            g_committed_curves = live_curves;
-            g_committed_curve_bytes = live_curve_bytes;
         }
 
-        g_renderer_verified = (!check_sounds || live_sounds != 0) &&
-                              (!check_curves || (live_curves != 0 && live_curve_bytes != 0));
+        g_renderer_verified = false;
         // Reset per-construction handoff so any later renderer must prove its own allocations again.
         g_gpu_made_bytes = 0;
         g_gpu_buffer = 0;
@@ -588,8 +587,6 @@ void verify_renderer(uintptr_t sys) {
                                     ks(sound_retract_why));
                     need_sound_retract = true;
                     live_sounds = std::min(live_sounds, kStockSounds);
-                    std::lock_guard lock(g_mu);
-                    g_committed_sounds = live_sounds;
                 } else {
                     KV_I("vfx: sound table verified at %u (%u stock): %u game + %u mods", live_sounds, kStockSounds,
                          game_sounds, mod_sounds);
@@ -675,9 +672,6 @@ void verify_renderer(uintptr_t sys) {
                     need_curve_retract = true;
                     live_curves = std::min(live_curves, kStockCurves);
                     live_curve_bytes = std::min(live_curve_bytes, kStockCurveBytes);
-                    std::lock_guard lock(g_mu);
-                    g_committed_curves = live_curves;
-                    g_committed_curve_bytes = live_curve_bytes;
                 } else if (live_curves > kStockCurves || live_curve_bytes > kStockCurveBytes) {
                     KV_I("vfx: curve backing verified at %u curves / %u B (%u / %u B stock): %u+%u curves, %llu+%llu B",
                          live_curves, live_curve_bytes, kStockCurves, kStockCurveBytes, game_curves, mod_curves,
@@ -688,6 +682,17 @@ void verify_renderer(uintptr_t sys) {
         }
     }
 
+    // Publish the backed sizes only once the limits service has settled the tickets.
+    {
+        std::lock_guard lock(g_mu);
+        if (check_sounds) g_committed_sounds = live_sounds;
+        if (check_curves) {
+            g_committed_curves = live_curves;
+            g_committed_curve_bytes = live_curve_bytes;
+        }
+        g_renderer_verified = (!check_sounds || live_sounds != 0) &&
+                              (!check_curves || (live_curves != 0 && live_curve_bytes != 0));
+    }
     if (check_sounds) {
         push_assets_sound_limit(start_copy.api, start_copy.owner, live_sounds, game_sounds, gen,
                                 need_sound_retract || mod_sounds > 0 || live_sounds > kStockSounds);
@@ -727,7 +732,6 @@ void on_vfx_init(KilnRegisters& r) {
         if (g_seen_sys.load(std::memory_order_relaxed) == sys) g_seen_sys.compare_exchange_strong(was, 0);
         return;
     }
-    if (g_seen_sys.exchange(sys) == sys) return;
     verify_renderer(sys);
 }
 
@@ -791,6 +795,10 @@ RoomRequest final_effect_request(const KilnAssetsInternalApi& assets) {
         std::map<Guid, Curve> curves;
         std::map<std::string, uint64_t> sound_counts;
     } census;
+    // An absent layer callback reports no measurement for that table. A
+    // measured zero is conveyed explicitly by a layer with game_known set.
+    census.request.sounds_archive_known = false;
+    census.request.curves_archive_known = census.request.curve_bytes_archive_known = false;
     if (assets.vfx_sound_layers) {
         assets.vfx_sound_layers([](const KilnAssetsSoundLayer* layer, void* user) {
             if (!layer) return;
@@ -1080,11 +1088,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                         KV_W("vfx: %s; VFX sounds stay at stock %u", reason.c_str(), kStockSounds);
                         ans.sounds_why = reason;
                     } else {
-                        if (!active_writer) {
-                            observe_limit(lim, owner, kSoundsKey, gen, kStockSounds, target, req.game_sounds,
-                                          req.mod_added_sounds, 0, KILN_CAPACITY_VALID, KILN_LIMIT_OBSERVE_EXPANDED,
-                                          KILN_LIMIT_REFUSAL_NONE, "boot", std::string(), req.sound_contributors);
-                        }
                         KV_I("vfx: staged sound table %u (%u stock) for %u game + %u mods", target, kStockSounds,
                              req.game_sounds, req.mod_added_sounds);
                         ans.sounds_ok = true;
@@ -1336,20 +1339,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                              kStockCurveBytes);
                         ans.curves_why = reason;
                     } else {
-                        if (!c_active || !plan.curves_expanded) {
-                            observe_limit(lim, owner, kCurvesKey, gen, kStockCurves, target_c, req.game_curves,
-                                          req.mod_added_curves, 0, KILN_CAPACITY_VALID,
-                                          target_c > kStockCurves ? KILN_LIMIT_OBSERVE_EXPANDED : KILN_LIMIT_OBSERVE_NONE,
-                                          KILN_LIMIT_REFUSAL_NONE, "boot", std::string(), req.curve_contributors);
-                        }
-                        if (!b_active || !plan.bytes_expanded) {
-                            observe_limit(lim, owner, kCurveBytesKey, gen, kStockCurveBytes, target_b,
-                                          req.game_curve_bytes, req.mod_added_curve_bytes, req.max_curve_slack,
-                                          KILN_CAPACITY_VALID,
-                                          target_b > kStockCurveBytes ? KILN_LIMIT_OBSERVE_EXPANDED
-                                                                      : KILN_LIMIT_OBSERVE_NONE,
-                                          KILN_LIMIT_REFUSAL_NONE, "boot", std::string(), req.curve_byte_contributors);
-                        }
                         KV_I("vfx: staged curve backing %u curves / %u B (%u / %u B stock) for %u+%u curves, %llu+%llu B",
                              target_c, target_b, kStockCurves, kStockCurveBytes, req.game_curves, req.mod_added_curves,
                              static_cast<unsigned long long>(req.game_curve_bytes),
