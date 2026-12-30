@@ -239,7 +239,36 @@ def _say_left_out(mod_dir, new):
     CP.write(path, (json.dumps(said, indent=1) + "\n").encode())
 
 
-def read(mod_dir):
+def _check_actor_states(doc, check):
+    """These references are consumed by Kiln.Blocks, outside the animation graph itself."""
+    def objects(value):
+        entries = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+        return ((key, item) for key, item in entries if isinstance(item, dict))
+
+    def behaviour(block, path):
+        if isinstance(block, dict):
+            for i, attack in objects(block.get("attacks")):
+                check(attack.get("plays"), f"{path}.attacks[{i}].plays")
+
+    def motions(block, path):
+        if isinstance(block, dict):
+            check(block.get("optionalFallback"), f"{path}.optionalFallback")
+            for i, binding in objects(block.get("bindings")):
+                check(binding.get("state"), f"{path}.bindings[{i}].state")
+
+    for name, attack in objects(doc.get("attacks")):
+        check(attack.get("plays"), f"attacks.{name}.plays")
+    for name, block in objects(doc.get("behaviours")):
+        behaviour(block, f"behaviours.{name}")
+    for name, creature in objects(doc.get("creatures")):
+        behaviour(creature.get("behaviour"), f"creatures.{name}.behaviour")
+    for name, block in objects(doc.get("npcMotions")):
+        motions(block, f"npcMotions.{name}")
+    for name, npc in objects(doc.get("npcs")):
+        motions(npc.get("motions"), f"npcs.{name}.motions")
+
+
+def read(mod_dir, check_state_ref=None):
     """(file, name, kind, block) of every animation and body of the mod's blocks/*.json, inline ones of creatures and NPCs as "<name>.animation", "<name>.body"."""
     out = []
     for f in J.files(Path(mod_dir) / "blocks"):
@@ -249,6 +278,8 @@ def read(mod_dir):
             continue  # the block loader and kiln lint say what is wrong with it
         if not isinstance(doc, dict):
             continue
+        if check_state_ref is not None:
+            _check_actor_states(doc, check_state_ref)
         for kind, section in (("animation", "animations"), ("body", "bodies")):
             for name, b in (doc.get(section) or {}).items():
                 if isinstance(b, dict):
@@ -408,9 +439,6 @@ def plan(mod_dir, installed=False):
     def owns(key, block):
         owners.setdefault(key, []).extend([block] if block not in owners.get(key, []) else [])
 
-    npc_bodies(mod_dir)  # refuse malformed authored motion specs before either cook writes outputs
-    blocks = read(mod_dir)
-    _check_words(blocks, installed)
     skeletons, clips, graphs, models = {}, {}, [], []
     events_of = {}  # (skeleton, file, clip) -> the block and place that said its events
     physics, physics_of = [], {}
@@ -428,6 +456,10 @@ def plan(mod_dir, installed=False):
             resolve_state_name(sname, mod_name, required_mods)
         except ValueError as e:
             raise BlocksError(f"{at}: {e}") from e
+
+    blocks = read(mod_dir, check_state_ref)
+    npc_bodies(mod_dir)  # refuse malformed authored motion specs before either cook writes outputs
+    _check_words(blocks, installed)
 
     def skeleton_of(where, file, b):
         sk = b.get("skeleton") or stem(file)
