@@ -105,10 +105,6 @@ bool watch_resources();
 // Computes, coordinates with kiln.internal.limits, installs backing guards and checked patch groups when mods exceed stock.
 // Clean / fitting inputs stay stock with zero patches and zero hooks.
 RoomAnswer request_room(const RoomRequest& req);
-// Records committed mod counts/bytes after boot cook completes (for late definition checks and renderer verification).
-void note_committed_mods(uint32_t game_sounds, uint32_t mod_sounds, bool sounds_known, uint32_t game_curves,
-                         uint32_t mod_curves, uint64_t game_curve_bytes, uint64_t mod_curve_bytes,
-                         uint32_t max_curve_slack, bool curves_known, bool curve_bytes_known);
 // Current active/committed sound and curve room state for late definitions.
 ActiveState active_state();
 // Cancels any uncommitted tickets, restores uncommitted patches if resources have not started, and clears staged state.

@@ -319,7 +319,7 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* api,
         if (!cfg.sim && api->side() == KILN_SIDE_CLIENT) {
             expansion::start({api, owner, cfg.expanded_room, &guard_on, &table_read});
             mesh_room::start({api, owner, &build_retract_mesh_mods, nullptr, 0});
-            effect_room::start({api, owner, &build_retract_sound_mods, &build_retract_curve_mods, nullptr, 0, 0, 0});
+            effect_room::start({api, owner});  // kiln.assets filters actual winners per renderer
         }
         info->on_ready = &on_ready;
         // Keep client file builds at start until boot staging is implemented. Server/config-off

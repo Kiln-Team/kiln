@@ -2249,15 +2249,19 @@ struct ReadyCallback {
 std::mutex g_ready_mu;
 std::vector<ReadyCallback> g_ready;
 bool g_ready_ran = false;
+ReadyCallback g_vfx_after_ready{};
 
 void run_ready_callbacks() {
     std::vector<ReadyCallback> run;
+    ReadyCallback finish{};
     {
         std::lock_guard lock(g_ready_mu);
         g_ready_ran = true;
         run.swap(g_ready);
+        std::swap(finish, g_vfx_after_ready);
     }
     for (const ReadyCallback& c : run) c.fn(c.user);
+    if (finish.fn) finish.fn(finish.user);
 }
 }  // namespace
 
@@ -2295,6 +2299,15 @@ void on_resource_system_ready(uintptr_t S) {
     // Outside g_mu: both read vanilla resources (needs S) and take g_mu themselves.
     run_ready_callbacks();
     flush_pending_textures();
+}
+
+KilnResult KILN_CALL store_vfx_after_ready(void(KILN_CALL* fn)(void*), void* user) {
+    if (!fn) return KILN_ERR_INVALID_ARGUMENT;
+    if (!resources_on()) return KILN_ERR_UNAVAILABLE;
+    std::lock_guard lock(g_ready_mu);
+    if (g_ready_ran || g_vfx_after_ready.fn) return KILN_ERR_UNAVAILABLE;
+    g_vfx_after_ready = {fn, user};
+    return KILN_OK;
 }
 
 KilnResult op_when_resources_ready(void(KILN_CALL* fn)(void*), void* user) {

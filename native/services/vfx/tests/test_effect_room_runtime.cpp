@@ -398,6 +398,7 @@ void wire_tables() {
     };
 
     g_iassets.header = {sizeof g_iassets, KILN_ASSETS_INTERNAL_VERSION};
+    g_iassets.vfx_after_ready = g_assets.when_resources_ready;
     g_iassets.vfx_set_curve_limit = [](KilnOwner, uint32_t live_c, uint64_t live_b, uint32_t, uint64_t, uint32_t gen,
                                        uint32_t active) {
         w.curve_assets_limits.push_back({live_c, live_b, gen, active});
@@ -786,6 +787,60 @@ void test_independent_gpu_and_oa_failures_and_second_renderer() {
           "same-address renderer reuse re-verifies its own backing");
 }
 
+void test_bound_winners() {
+    fresh();
+    start_runtime();
+    g_iassets.vfx_sound_layers = [](void (*fn)(const KilnAssetsSoundLayer*, void*), void* user) {
+        KilnAssetsSoundLayer l{};
+        l.game_sound_count = 6;
+        l.game_known = 1;
+        for (int i = 1; i <= 12; ++i) {
+            l.sound_guid[0] = i;
+            l.in_game_baseline = i <= 2;
+            fn(&l, user);
+            fn(&l, user);
+        }
+    };
+    g_iassets.vfx_curve_layers = [](void (*fn)(const KilnAssetsCurveLayer*, void*), void* user) {
+        KilnAssetsCurveLayer l{};
+        l.game_count = 16;
+        l.game_known = 1;
+        l.game_bytes = 8192;
+        l.is_override = 1;
+        l.replaced_bytes = l.curve_bytes = 4096;
+        fn(&l, user);
+    };
+    for (auto& [cb, u] : w.ready_cbs) cb(u);
+    check(!w.patches && !w.init_hooks && w.sound_assets_limits.empty() && w.curve_assets_limits.empty() &&
+              active_state().committed_mod_sounds == 10 && active_state().game_curve_bytes == 4096,
+          "bound winners share sound keys and credit curve replacements before sizing");
+    fresh();
+    start_runtime();
+    g_iassets.vfx_sound_layers = [](void (*fn)(const KilnAssetsSoundLayer*, void*), void* user) {
+        KilnAssetsSoundLayer l{};
+        l.game_known = 1;
+        for (int i = 1; i <= 17; ++i) {
+            l.sound_guid[0] = i;
+            fn(&l, user);
+        }
+    };
+    g_iassets.vfx_curve_layers = nullptr;
+    for (auto& [cb, u] : w.ready_cbs) cb(u);
+    check(w.patches == 3 && w.init_hooks == 1 && w.code_u32(kSoundMapSite + 2) == 20,
+          "a pack first seen at bind grows from a measured zero without a boot request");
+    fresh();
+    start_runtime();
+    g_iassets.vfx_sound_layers = [](void (*fn)(const KilnAssetsSoundLayer*, void*), void* user) {
+        KilnAssetsSoundLayer l{};
+        l.sound_guid[0] = 1;
+        fn(&l, user);
+    };
+    for (auto& [cb, u] : w.ready_cbs) cb(u);
+    check(!w.patches && !w.init_hooks && w.sound_assets_limits.empty(),
+          "an unmeasured original does not activate trimming for a fitting pack");
+    g_iassets.vfx_sound_layers = nullptr;
+}
+
 void test_when_resources_ready_refinement_and_active_writer_transactions() {
     // 1. Curve bytes unknown/0 at boot (mod adds 5,000 B -> <= 8,192 B, zero patches at boot!),
     //    then when_resources_ready measures 4,000 B of vanilla curves -> 9,000 > 8,192 -> upgrades BEFORE VfxCreateSystem!
@@ -804,11 +859,13 @@ void test_when_resources_ready_refinement_and_active_writer_transactions() {
     // Simulate ResourceService::Init binding handles & firing when_resources_ready BEFORE VfxCreateSystem!
     g_iassets.vfx_curve_layers = [](void (*fn)(const KilnAssetsCurveLayer*, void*), void* user) {
         KilnAssetsCurveLayer l1{}, l2{};
+        l1.game_known = 1;
         l1.game_count = 8;
         l1.game_bytes = 4000;
         l1.game_max_slack = 0;
         l1.curve_bytes = 2500;
         l2 = l1;
+        l2.guid[0] = 1;
         fn(&l1, user);
         fn(&l2, user);
     };
@@ -1001,6 +1058,7 @@ int main() {
     test_clean_and_exact_fit_zero_touch();
     test_sound_only_and_curve_only_and_unrolled_init();
     test_independent_gpu_and_oa_failures_and_second_renderer();
+    test_bound_winners();
     test_when_resources_ready_refinement_and_active_writer_transactions();
     test_coexistence_with_mesh_room_and_data_store();
     test_missing_limits_foreign_forget_and_write_fail();

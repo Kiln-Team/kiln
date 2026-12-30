@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -773,161 +774,89 @@ bool install_curve_guards_locked(std::string* why) {
     return true;
 }
 
-// Forward declaration for when_resources_ready curve-bytes refinement before VfxCreateSystem runs.
-RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready);
+// The store has bound handles and run every ready callback, including resource
+// copies. This is the first complete census and the last safe construction window.
+RoomRequest final_effect_request(const KilnAssetsInternalApi& assets) {
+    using Guid = std::array<uint8_t, 16>;
+    struct Curve {
+        std::string mod;
+        uint32_t bytes, replaced;
+        bool replaces;
+    };
+    struct Census {
+        RoomRequest request;
+        std::set<Guid> sounds;
+        std::map<Guid, Curve> curves;
+        std::map<std::string, uint64_t> sound_counts;
+    } census;
+    if (assets.vfx_sound_layers) {
+        assets.vfx_sound_layers([](const KilnAssetsSoundLayer* layer, void* user) {
+            if (!layer) return;
+            auto& c = *static_cast<Census*>(user);
+            c.request.game_sounds = layer->game_sound_count;
+            c.request.sounds_archive_known = layer->game_known != 0;
+            Guid key{};
+            std::memcpy(key.data(), layer->sound_guid, key.size());
+            if (layer->in_game_baseline || !c.sounds.insert(key).second) return;
+            ++c.sound_counts[layer->mod.ptr && layer->mod.len ? std::string(layer->mod.ptr, layer->mod.len) : "external"];
+        }, &census);
+    }
+    if (assets.vfx_curve_layers) {
+        assets.vfx_curve_layers([](const KilnAssetsCurveLayer* layer, void* user) {
+            if (!layer) return;
+            auto& c = *static_cast<Census*>(user);
+            c.request.game_curves = layer->game_count;
+            c.request.game_curve_bytes = layer->game_bytes;
+            c.request.max_curve_slack = layer->game_max_slack;
+            c.request.curves_archive_known = c.request.curve_bytes_archive_known = layer->game_known != 0;
+            Guid key{};
+            std::memcpy(key.data(), layer->guid, key.size());
+            c.curves[key] = {layer->mod.ptr && layer->mod.len ? std::string(layer->mod.ptr, layer->mod.len) : "external",
+                             layer->curve_bytes, layer->replaced_bytes, layer->is_override != 0};
+        }, &census);
+    }
+    auto& req = census.request;
+    req.mod_added_sounds = static_cast<uint32_t>(census.sounds.size());
+    for (const auto& [mod, qty] : census.sound_counts) req.sound_contributors.push_back({mod, qty});
+    std::map<std::string, uint64_t> slots, bytes;
+    for (const auto& [guid, curve] : census.curves) {
+        if (curve.replaces) {
+            if (curve.replaced > req.game_curve_bytes) req.curve_bytes_archive_known = false;
+            else req.game_curve_bytes -= curve.replaced;
+        } else {
+            ++req.mod_added_curves;
+            ++slots[curve.mod];
+        }
+        req.mod_added_curve_bytes += curve.bytes;
+        req.max_curve_slack = std::max(req.max_curve_slack, oa_alloc_slack(curve.bytes));
+        bytes[curve.mod] += curve.bytes;
+    }
+    for (const auto& [mod, qty] : slots) req.curve_contributors.push_back({mod, qty});
+    for (const auto& [mod, qty] : bytes) req.curve_byte_contributors.push_back({mod, qty});
+    return std::move(req);
+}
 
 void KILN_CALL on_resources_ready(void*) {
-    RuntimeStart start_copy{};
-    bool check_curves = false, check_sounds = false;
+    const KilnApi* api = nullptr;
     {
         std::lock_guard lock(g_mu);
-        if (!g_started) {
-            g_resources.store(true, std::memory_order_release);
-            return;
-        }
-        start_copy = g_start;
-        check_curves = g_committed_mod_curves > 0 || g_committed_mod_curve_bytes > 0 || g_curve_written;
-        check_sounds = g_committed_mod_sounds > 0 || g_sound_written;
+        if (!g_started || g_resources.load(std::memory_order_acquire)) return;
+        api = g_start.api;
     }
-
-    // Refine exact vanilla curve bytes (which are not in the KFC directory header) and vanilla sound counts
-    // from kiln.assets right after ResourceService::Init and BEFORE VfxCreateSystem runs!
-    const auto* ia = get_service<KilnAssetsInternalApi>(
-        start_copy.api, KILN_ASSETS_INTERNAL_SERVICE, KILN_ASSETS_INTERNAL_VERSION,
-        offsetof(KilnAssetsInternalApi, vfx_sound_layers) + sizeof(void*));
-
-    if (check_curves && ia && ia->vfx_curve_layers) {
-        struct CurveUsage {
-            uint64_t game_bytes = 0, mod_bytes = 0, replaced_bytes = 0;
-            uint32_t game_count = 0, added_curves = 0, max_slack = 0;
-            bool any = false, valid = true;
-        } usage;
-        ia->vfx_curve_layers(
-            [](const KilnAssetsCurveLayer* layer, void* user) {
-                auto& u = *static_cast<CurveUsage*>(user);
-                if (!layer || !layer->game_count ||
-                    (layer->is_override && layer->replaced_bytes > layer->game_bytes) ||
-                    !kiln::limits_util::checked_add(u.mod_bytes, layer->curve_bytes, &u.mod_bytes) ||
-                    !kiln::limits_util::checked_add(u.replaced_bytes, layer->replaced_bytes, &u.replaced_bytes)) {
-                    u.valid = false;
-                    return;
-                }
-                u.any = true;
-                u.game_count = layer->game_count;
-                u.game_bytes = layer->game_bytes;
-                u.max_slack = std::max({u.max_slack, layer->game_max_slack, oa_alloc_slack(layer->curve_bytes)});
-                if (!layer->is_override) ++u.added_curves;
-            },
-            &usage);
-        if (usage.any && usage.valid && usage.replaced_bytes <= usage.game_bytes) {
-            const uint64_t eff_game_bytes = usage.game_bytes - usage.replaced_bytes;
-            bool need_upgrade = false;
-            RoomRequest upgrade_req{};
-            uint32_t gen = 0;
-            bool written_now = false;
-            {
-                std::lock_guard lock(g_mu);
-                if (g_started && g_renderer_count == 0) {
-                    g_game_curves = usage.game_count;
-                    g_committed_mod_curves = usage.added_curves;
-                    g_game_curve_bytes = eff_game_bytes;
-                    g_committed_mod_curve_bytes = usage.mod_bytes;
-                    g_committed_max_curve_slack = usage.max_slack;
-                    g_curves_archive_known = true;
-                    g_curve_bytes_archive_known = true;
-                    gen = g_generation;
-                    written_now = g_curve_written;
-
-                    uint64_t total_b = 0, need_b = 0;
-                    const bool ok_b = kiln::limits_util::checked_add(eff_game_bytes, usage.mod_bytes, &total_b) &&
-                                      oa_min_buffer_bytes(total_b, usage.max_slack, &need_b);
-                    if (!ok_b || (usage.game_count + usage.added_curves) > g_target_curves ||
-                        need_b > g_target_curve_bytes) {
-                        need_upgrade = true;
-                        upgrade_req.game_sounds = g_game_sounds;
-                        upgrade_req.mod_added_sounds = g_committed_mod_sounds;
-                        upgrade_req.sounds_archive_known = g_sounds_archive_known;
-                        upgrade_req.sound_contributors = g_staged_sound_contribs;
-                        upgrade_req.game_curves = usage.game_count;
-                        upgrade_req.mod_added_curves = usage.added_curves;
-                        upgrade_req.game_curve_bytes = eff_game_bytes;
-                        upgrade_req.mod_added_curve_bytes = usage.mod_bytes;
-                        upgrade_req.max_curve_slack = usage.max_slack;
-                        upgrade_req.curves_archive_known = true;
-                        upgrade_req.curve_bytes_archive_known = true;
-                        upgrade_req.curve_contributors = g_staged_curve_contribs;
-                        upgrade_req.curve_byte_contributors = g_staged_curve_byte_contribs;
-                    }
-                }
-            }
-            if (need_upgrade) {
-                (void)request_room_internal(upgrade_req, /*allow_during_ready=*/true);
-            } else if (!written_now) {
-                const auto* lim = limits_api(start_copy.api);
-                observe_limit(lim, start_copy.owner, kCurvesKey, gen, kStockCurves, kStockCurves, usage.game_count,
-                              usage.added_curves, 0, KILN_CAPACITY_VALID, KILN_LIMIT_OBSERVE_NONE,
-                              KILN_LIMIT_REFUSAL_NONE, "resources_ready", std::string(), {});
-                observe_limit(lim, start_copy.owner, kCurveBytesKey, gen, kStockCurveBytes, kStockCurveBytes,
-                              eff_game_bytes, usage.mod_bytes, usage.max_slack, KILN_CAPACITY_VALID,
-                              KILN_LIMIT_OBSERVE_NONE, KILN_LIMIT_REFUSAL_NONE, "resources_ready", std::string(), {});
+    try {
+        const auto* assets = get_service<KilnAssetsInternalApi>(
+            api, KILN_ASSETS_INTERNAL_SERVICE, KILN_ASSETS_INTERNAL_VERSION, sizeof(KilnAssetsInternalApi));
+        if (assets) {
+            const auto req = final_effect_request(*assets);
+            if (req.mod_added_sounds || req.mod_added_curves || !req.curve_byte_contributors.empty()) {
+                auto answer = request_room(req);
+                if (!answer.sounds_ok) KV_W("vfx: %s", answer.sounds_why.c_str());
+                if (!answer.curves_ok) KV_W("vfx: %s", answer.curves_why.c_str());
             }
         }
+    } catch (...) {
+        KV_W("vfx: could not finish counting VFX sounds and curves before renderer construction");
     }
-
-    if (check_sounds && ia && ia->vfx_sound_layers) {
-        struct SoundUsage {
-            uint32_t game_sounds = 0;
-            std::set<std::array<uint8_t, 16>> added;
-            bool any = false;
-        } usage;
-        ia->vfx_sound_layers(
-            [](const KilnAssetsSoundLayer* layer, void* user) {
-                auto& u = *static_cast<SoundUsage*>(user);
-                if (!layer || !layer->game_sound_count) return;
-                u.any = true;
-                u.game_sounds = layer->game_sound_count;
-                if (!layer->in_game_baseline) {
-                    std::array<uint8_t, 16> g{};
-                    std::memcpy(g.data(), layer->sound_guid, 16);
-                    u.added.insert(g);
-                }
-            },
-            &usage);
-        if (usage.any) {
-            bool need_upgrade = false;
-            RoomRequest upgrade_req{};
-            {
-                std::lock_guard lock(g_mu);
-                if (g_started && g_renderer_count == 0) {
-                    const uint32_t eff_added = std::max<uint32_t>(g_committed_mod_sounds,
-                                                                  static_cast<uint32_t>(usage.added.size()));
-                    g_game_sounds = usage.game_sounds;
-                    g_committed_mod_sounds = eff_added;
-                    g_sounds_archive_known = true;
-                    if (usage.game_sounds + eff_added > g_target_sounds) {
-                        need_upgrade = true;
-                        upgrade_req.game_sounds = usage.game_sounds;
-                        upgrade_req.mod_added_sounds = eff_added;
-                        upgrade_req.sounds_archive_known = true;
-                        upgrade_req.sound_contributors = g_staged_sound_contribs;
-                        upgrade_req.game_curves = g_game_curves;
-                        upgrade_req.mod_added_curves = g_committed_mod_curves;
-                        upgrade_req.game_curve_bytes = g_game_curve_bytes;
-                        upgrade_req.mod_added_curve_bytes = g_committed_mod_curve_bytes;
-                        upgrade_req.max_curve_slack = g_committed_max_curve_slack;
-                        upgrade_req.curves_archive_known = g_curves_archive_known;
-                        upgrade_req.curve_bytes_archive_known = g_curve_bytes_archive_known;
-                        upgrade_req.curve_contributors = g_staged_curve_contribs;
-                        upgrade_req.curve_byte_contributors = g_staged_curve_byte_contribs;
-                    }
-                }
-            }
-            if (need_upgrade) {
-                (void)request_room_internal(upgrade_req, /*allow_during_ready=*/true);
-            }
-        }
-    }
-
     g_resources.store(true, std::memory_order_release);
 }
 
@@ -940,8 +869,7 @@ uint32_t refusal_code_for(PlanStatus st) noexcept {
     }
 }
 
-RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready) {
-    if (!allow_during_ready) watch_resources();
+RoomAnswer request_room_internal(const RoomRequest& req) {
     RoomAnswer ans{};
     ans.sounds_capacity = kStockSounds;
     ans.curves_capacity = kStockCurves;
@@ -972,7 +900,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
         max_bytes_ov = g_start.max_curve_bytes_override;
         dev_vram = g_device_vram;
 
-        if (!allow_during_ready && g_resources.load(std::memory_order_acquire)) {
+        if (g_resources.load(std::memory_order_acquire)) {
             ans.sounds_capacity = g_committed_sounds;
             ans.curves_capacity = g_committed_curves;
             ans.curve_bytes_capacity = g_committed_curve_bytes;
@@ -1053,7 +981,7 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
         sp.foreign = sound_for;
         const SoundPlanResult plan = plan_sounds(sp);
 
-        if (plan.status != PlanStatus::Stock && req.mod_added_sounds > 0) {
+        if (plan.demand > kStockSounds || req.mod_added_sounds > kStockSounds) {
             push_assets_sound_limit(api, owner, kStockSounds, req.game_sounds, gen, true);
         }
 
@@ -1188,14 +1116,14 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                     PatchOutcome po{};
                     {
                         std::lock_guard lock(g_mu);
-                        if (!allow_during_ready && g_resources.load(std::memory_order_acquire)) {
+                        if (g_resources.load(std::memory_order_acquire)) {
                             po = {PatchStatus::Late, "resources already started", 0};
                         } else if (!install_init_hook_locked(&guard_why)) {
                             po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
                         } else {
                             HookCode code(g_start);
                             po = apply_sound_group(code, target,
-                                                   !allow_during_ready && g_resources.load(std::memory_order_acquire),
+                                                   g_resources.load(std::memory_order_acquire),
                                                    g_sound_handles);
                             if (po.status == PatchStatus::Installed) {
                                 g_sound_written = true;
@@ -1256,7 +1184,8 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
         cp.foreign = curve_for;
         const CurvePlanResult plan = plan_curves(cp);
 
-        if (plan.status != PlanStatus::Stock && (req.mod_added_curves > 0 || req.mod_added_curve_bytes > 0)) {
+        if (plan.curves_demand > kStockCurves || plan.bytes_demand > kStockCurveBytes ||
+            req.mod_added_curves > kStockCurves || req.mod_added_curve_bytes > kStockCurveBytes) {
             push_assets_curve_limit(api, owner, kStockCurves, kStockCurveBytes, req.game_curves, req.game_curve_bytes,
                                     gen, true);
         }
@@ -1463,14 +1392,14 @@ RoomAnswer request_room_internal(const RoomRequest& req, bool allow_during_ready
                     PatchOutcome po{};
                     {
                         std::lock_guard lock(g_mu);
-                        if (!allow_during_ready && g_resources.load(std::memory_order_acquire)) {
+                        if (g_resources.load(std::memory_order_acquire)) {
                             po = {PatchStatus::Late, "resources already started", 0};
                         } else if (!install_curve_guards_locked(&guard_why)) {
                             po = {PatchStatus::WriteFailed, guard_why.c_str(), 0};
                         } else {
                             HookCode code(g_start);
                             po = apply_curve_group(code, target_c, target_b,
-                                                   !allow_during_ready && g_resources.load(std::memory_order_acquire),
+                                                   g_resources.load(std::memory_order_acquire),
                                                    g_curve_handles);
                             if (po.status == PatchStatus::Installed) {
                                 g_curve_written = true;
@@ -1608,33 +1537,16 @@ bool watch_resources() {
         if (!g_started || g_told_ready) return g_told_ready;
         api = g_start.api;
     }
-    const auto* assets = get_service<KilnAssetsApi>(
-        api, KILN_ASSETS_SERVICE, 1, offsetof(KilnAssetsApi, when_resources_ready) + sizeof(void*));
-    if (!assets || !assets->when_resources_ready ||
-        assets->when_resources_ready(&on_resources_ready, nullptr) != KILN_OK) {
+    const auto* assets = get_service<KilnAssetsInternalApi>(
+        api, KILN_ASSETS_INTERNAL_SERVICE, KILN_ASSETS_INTERNAL_VERSION,
+        offsetof(KilnAssetsInternalApi, vfx_after_ready) + sizeof(void*));
+    if (!assets || !assets->vfx_after_ready || assets->vfx_after_ready(&on_resources_ready, nullptr) != KILN_OK)
         return false;
-    }
     std::lock_guard lock(g_mu);
     return g_told_ready = true;
 }
 
-RoomAnswer request_room(const RoomRequest& req) { return request_room_internal(req, /*allow_during_ready=*/false); }
-
-void note_committed_mods(uint32_t game_sounds, uint32_t mod_sounds, bool sounds_known, uint32_t game_curves,
-                         uint32_t mod_curves, uint64_t game_curve_bytes, uint64_t mod_curve_bytes,
-                         uint32_t max_curve_slack, bool curves_known, bool curve_bytes_known) {
-    std::lock_guard lock(g_mu);
-    g_game_sounds = game_sounds;
-    g_committed_mod_sounds = mod_sounds;
-    g_sounds_archive_known = sounds_known;
-    g_game_curves = game_curves;
-    g_committed_mod_curves = mod_curves;
-    g_game_curve_bytes = game_curve_bytes;
-    g_committed_mod_curve_bytes = mod_curve_bytes;
-    g_committed_max_curve_slack = max_curve_slack;
-    g_curves_archive_known = curves_known;
-    g_curve_bytes_archive_known = curve_bytes_known;
-}
+RoomAnswer request_room(const RoomRequest& req) { return request_room_internal(req); }
 
 ActiveState active_state() {
     std::lock_guard lock(g_mu);

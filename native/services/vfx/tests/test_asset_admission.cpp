@@ -3,6 +3,7 @@
 // that asks for the larger table.
 #include "cook/vfxcook.h"
 #include "effect_room_runtime.h"
+#include "../assets/kiln_assets_internal.h"
 #include "mesh_room_runtime.h"
 #include "ledger.h"
 #include "services/kiln_assets_vfx.h"
@@ -30,7 +31,10 @@ using namespace kvx;
 using kvb::ojson;
 #include "ask_room.inc"
 #include "mesh_request.inc"
+namespace effect_test {
+using namespace kvx::effect_room;
 #include "effect_request.inc"
+}
 
 int g_set = 0;
 uint32_t g_capacity = 2048;
@@ -181,28 +185,40 @@ int main() {
     }
     // Effect room request + sound/curve/curve-bytes admission boundaries.
     {
-        kvb::CookOptions opt{};
-        kvb::Guid c1{}, c2{};
-        c1.b[0] = 11;
-        c2.b[0] = 12;
-        opt.game.sounds = 6;
-        opt.game.curves = 8;
-        opt.game.curve_bytes = 2048;
-        opt.existing_sounds = {{"snd.raw", "rawmod"}, {"snd.dup", "rawmod"}};
-        opt.existing_curves = {{c1, 4000, false, 0, "oldmod"}, {c1, 1024, false, 0, "winmod"}, {c2, 2048, false, 0, "raw2"}};
-        kvb::CookResult final{};
-        final.used_sounds = 3;
-        final.used_curves = 2;
-        final.used_curve_bytes = 3072;
-        final.max_curve_slack = 128;
-        kvb::BuiltBlock b1{}, b2{};
-        b1.mod = "cookmod";
-        b1.sound = "snd.dup";  // already seen in existing_sounds -> not double-counted
-        b2.mod = "cookmod";
-        b2.sound = "snd.new";
-        final.blocks.push_back(b1);
-        final.blocks.push_back(b2);
-        const auto ereq = final_effect_request(opt, final, true, true);
+        KilnAssetsInternalApi assets{};
+        assets.vfx_sound_layers = [](void (*fn)(const KilnAssetsSoundLayer*, void*), void* user) {
+            KilnAssetsSoundLayer l{};
+            l.game_sound_count = 6;
+            l.game_known = 1;
+            l.mod = {"rawmod", 6};
+            l.sound_guid[0] = 1;
+            fn(&l, user);
+            l.sound_guid[0] = 2;
+            fn(&l, user);
+            l.mod = {"cookmod", 7};
+            fn(&l, user);  // shared key
+            l.sound_guid[0] = 3;
+            fn(&l, user);
+        };
+        assets.vfx_curve_layers = [](void (*fn)(const KilnAssetsCurveLayer*, void*), void* user) {
+            KilnAssetsCurveLayer l{};
+            l.game_count = 8;
+            l.game_bytes = 2048;
+            l.game_max_slack = 128;
+            l.game_known = 1;
+            l.guid[0] = 11;
+            l.mod = {"oldmod", 6};
+            l.curve_bytes = 4000;
+            fn(&l, user);
+            l.mod = {"winmod", 6};
+            l.curve_bytes = 1024;
+            fn(&l, user);
+            l.guid[0] = 12;
+            l.mod = {"raw2", 4};
+            l.curve_bytes = 2048;
+            fn(&l, user);
+        };
+        const auto ereq = effect_test::final_effect_request(assets);
         if (ereq.mod_added_sounds != 3 || ereq.mod_added_curves != 2 || ereq.mod_added_curve_bytes != 3072 ||
             ereq.max_curve_slack != 128 || ereq.sound_contributors.size() != 2 || ereq.curve_contributors.size() != 2 ||
             ereq.curve_byte_contributors.size() != 2)
@@ -215,6 +231,7 @@ int main() {
         }
         if (!saw_winmod || saw_oldmod) return std::fprintf(stderr, "FAIL: replaced curve layer was charged\n"), 1;
 
+        kvb::Guid c1{};
         kvb::Budget unrelated;
         if (!unrelated.seed_curve({c1, 9000, false, 0, "raw"}) || !unrelated.check_add({}).ok)
             return std::fprintf(stderr, "FAIL: raw curve pressure refused an unrelated block\n"), 1;

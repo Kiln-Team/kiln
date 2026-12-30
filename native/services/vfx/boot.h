@@ -33,11 +33,6 @@ void build_forget();
 // stayed below staged mesh demand: retracts offending mod meshes and dependent VFX cleanly and logs each refusal.
 void build_retract_mesh_mods(uint64_t live_capacity, uint64_t target_bytes, const char* why, void* user);
 
-// Called at VfxInitResources state 0 before resource enumeration if live sound or curve backing stayed below staged demand.
-void build_retract_sound_mods(uint32_t live_sounds, uint32_t target_sounds, const char* why, void* user);
-void build_retract_curve_mods(uint32_t live_curves, uint64_t live_bytes, uint32_t target_curves, uint64_t target_bytes,
-                              const char* why, void* user);
-
 // The checks that need the game's resident resources: the shader binding list and that what was served is what the game sees. Call it from
 // the FxController update, before the queue runs. Cheap after its one run.
 void build_on_update(void* fxc);

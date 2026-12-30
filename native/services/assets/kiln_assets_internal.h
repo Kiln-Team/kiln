@@ -183,6 +183,9 @@ typedef struct KilnAssetsInternalApi {
                                          uint64_t game_bytes, uint32_t generation, uint32_t active);
     void(KILN_CALL* vfx_set_sound_limit)(KilnOwner owner, uint32_t live_sounds, uint32_t game_sounds, uint32_t generation,
                                          uint32_t active);
+    /* Once after all resource-ready registrations, before the renderer constructs its tables.
+     * A late subscriber gets no replay because construction may already have started. */
+    KilnResult(KILN_CALL* vfx_after_ready)(void(KILN_CALL* fn)(void*), void* user);
 } KilnAssetsInternalApi;
 
 #ifdef __cplusplus

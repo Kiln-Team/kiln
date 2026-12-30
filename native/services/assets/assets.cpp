@@ -1422,7 +1422,7 @@ const KilnAssetsInternalApi kInternalTable = {{sizeof(KilnAssetsInternalApi), KI
                                               &t_vfx_mesh_layers, &t_vfx_set_mesh_limit,
                                               &t_game_resource_read, &t_reject_resource_layer, &t_set_resource_admit,
                                               &t_vfx_curve_layers, &t_vfx_sound_layers,
-                                              &t_vfx_set_curve_limit, &t_vfx_set_sound_limit};
+                                              &t_vfx_set_curve_limit, &t_vfx_set_sound_limit, &store_vfx_after_ready};
 
 // The process exits (after the game closed its worlds): carrying stops for good before any game memory goes.
 void KILN_CALL on_unload(void*) { carry_unload(); }

@@ -173,9 +173,20 @@ void curve_listing_test() {
         std::memcpy(bytes.data() + 12, &samples, 4);
         return bytes;
     };
+    unsigned order = 0;
+    auto final = [](void* data) {
+        auto& stage = *static_cast<unsigned*>(data);
+        check(stage == 1, "effect sizing follows later resource-ready registrations");
+        ++stage;
+    };
+    check(store_vfx_after_ready(final, &order) == KILN_OK, "register final effect sizing");
+    check(op_when_resources_ready([](void* data) { ++*static_cast<unsigned*>(data); }, &order) == KILN_OK,
+          "register a later resource-ready callback");
     g_game[curve(1)] = {4001, cpayload(64)};  // 256 B stock curve
     g_S = 1;
     on_resource_system_ready(1);
+    check(order == 2 && store_vfx_after_ready(final, &order) == KILN_ERR_UNAVAILABLE && order == 2,
+          "the constructor window cannot be replayed");
     check(put(100, curve(2), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "curve staged (512 B)");
     check(put(101, curve(2), cpayload(256), KILN_ASSET_PUT_NEW) == KILN_OK, "curve winner staged (1024 B)");
     check(put(102, curve(3), cpayload(128), KILN_ASSET_PUT_NEW) == KILN_OK, "second curve staged (512 B)");

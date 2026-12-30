@@ -11,7 +11,7 @@ sed -n '/^        kvb::CookOptions opt;$/,/^        opt.game_has_material =/p' \
 awk '/^uint32_t vfx_blocks\(/{on=1} on{print} /^void ask_room\(/{last=1} last && /^}/{exit}' "${VFX_BOOT_SOURCE:-$vfx/boot.cpp}" \
     > "$out/ask_room.inc"
 sed -n '/^mesh_room::RoomRequest final_mesh_request(/,/^}$/p' "$vfx/boot.cpp" > "$out/mesh_request.inc"
-sed -n '/^effect_room::RoomRequest final_effect_request(/,/^}$/p' "$vfx/boot.cpp" > "$out/effect_request.inc"
+sed -n '/^RoomRequest final_effect_request(/,/^}$/p' "$vfx/effect_room_runtime.cpp" > "$out/effect_request.inc"
 c++ -std=c++20 -O0 -g0 -Wall -Wextra -I"$vfx" -I"$vfx/../../third_party" -I"$vfx/../../core/abi" -I"$out" \
-    "$here/test_asset_admission.cpp" "$vfx/cook/budget.cpp" "$vfx/cook/ids.cpp" -o "$out/test_asset_admission"
+    "$here/test_asset_admission.cpp" "$vfx/cook/budget.cpp" "$vfx/cook/ids.cpp" "$vfx/effect_room.cpp" -o "$out/test_asset_admission"
 "$out/test_asset_admission"

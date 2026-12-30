@@ -577,6 +577,7 @@ KilnResult op_resource_put(KilnOwner owner, const KilnAssetKey* key, const void*
 KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key);
 KilnResult op_resource_read(const KilnAssetKey* key, void* buffer, size_t cap, size_t* out_len);
 KilnResult op_resource_data(const KilnAssetKey* key, const void** ptr, size_t* len);
+KilnResult KILN_CALL store_vfx_after_ready(void(KILN_CALL* fn)(void*), void* user);
 KilnResult op_when_resources_ready(void(KILN_CALL* fn)(void*), void* user);
 KilnResult resource_list_json(uint32_t type, std::string& json, size_t& count);
 KilnResult op_resource_list(uint32_t type, KilnAssetKey* out, size_t cap, size_t* out_count);
