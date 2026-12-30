@@ -58,6 +58,11 @@ struct BusSubscription {
 // A script's lock: recursive for re-entrant callbacks on the same thread, timed so client steps never wait forever.
 using ScriptMutex = std::recursive_timed_mutex;
 
+struct CallbackWorld {
+    EmfWorld* world = nullptr;
+    uint64_t generation = 0;
+};
+
 struct Script {
     LibraryInbox library;
     Host::Impl* host = nullptr;
@@ -115,7 +120,8 @@ struct Script {
     uint64_t ran_ms = 0;                               // what the call has counted so far
     std::string timeout;                               // the time limit's message with file:line, while it unwinds
     std::string not_run;                               // the core did not keep it as a script mod: never runs again
-    uint64_t generation = 1;                         // worlds and proxies made in an older generation are stale
+    uint64_t next_generation = 0;                    // never rolled back, even for nested callbacks
+    CallbackWorld callback;                          // shared by the script's coroutines under m
     // Steps in a row of each world kind that left this script out because it was busy in another world's step (only
     // that kind's step, under its world_step_m, uses its slot): tick_body waits boundedly after kMaxBusySkips.
     uint32_t busy_skips[3] = {0, 0, 0};
@@ -292,6 +298,7 @@ bool call_lua(Script& s, int nargs);
 void deliver_player_intro(Host::Impl& h, Script& s, EmfWorld* w);
 // The world userdata passed to callbacks (valid until the callback returns).
 void push_world(lua_State* L, Script& s, EmfWorld* w);
+CallbackWorld callback_world(lua_State* L, int nargs);
 // Adds the world/component/item/event/wheel functions to the emf table on top of the stack.
 void open_bindings(lua_State* L, Script& s);
 // After the first load of every script: subscribes the wanted events, registers the emit programs.

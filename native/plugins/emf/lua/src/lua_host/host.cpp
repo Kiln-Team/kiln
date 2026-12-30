@@ -566,7 +566,6 @@ void command_cb_body(EmfWorld* w, int argc, const char* const* argv, void* user)
         lua_rawseti(s->L, -2, i);
     }
     call_lua(*s, 2);
-    ++s->generation;
 }
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
@@ -853,7 +852,6 @@ void setting_cb_body(EmfWorld* w, const char*, const char* key, void* user) {
         push_world(s->L, *s, w);
         if (!call_lua(*s, 2)) break;
     }
-    ++s->generation;
 }
 
 // Called by EMF: nothing may escape into the game (a Lua error is a C++ exception).
@@ -891,10 +889,7 @@ uint32_t library_world_kind(lua_State* L) {
 void push_library_world(lua_State* L, EmfWorld* w) { push_world(L, *script_of(L), w); }
 
 bool library_callback(lua_State* L, int args) {
-    auto& s = *script_of(L);
-    const bool ok = call_lua(s, args);
-    ++s.generation;
-    return ok;
+    return call_lua(*script_of(L), args);
 }
 
 std::string to_text(lua_State* L, int index) {
@@ -929,7 +924,7 @@ void clear_state_refs(Script& s) {
     s.commands.clear();  // the command names stay registered; they answer "not loaded" until registered again
     s.events.clear();
     for (auto& n : s.event_kind_subs) n.store(0, std::memory_order_release);
-    ++s.generation;
+    s.callback = {};
 }
 
 std::string format_fault_where(uintptr_t address) {
@@ -955,6 +950,7 @@ std::string format_fault_where(uintptr_t address) {
 
 bool call_lua(Script& s, int nargs) {
     if (!s.L) return false;
+    const CallbackWorld world = callback_world(s.L, nargs);
     const bool nested = s.running;
     if (!nested) {  // one time limit for the outermost call and all the calls inside it
         s.running = true;
@@ -968,24 +964,26 @@ bool call_lua(Script& s, int nargs) {
         Script& s;
         bool nested;
         bool armed;
+        CallbackWorld outer;
+        uint64_t load;
         bool active = true;
         void restore() {
             if (!active) return;
             active = false;
+            if (!s.L || s.loads != load) return;
+            // Resume only a live caller. The nested world's generation is never issued again.
+            s.callback = s.paused ? CallbackWorld{} : outer;
             s.mem.armed = armed;
             if (!nested) {
                 s.running = false;
                 s.looked_at = 0;
                 s.ran_ms = 0;
                 s.timeout.clear();
-                if (s.L) {
-                    lua_pushnil(s.L);  // the callback's world is gone: emf.item outside a callback must not find it
-                    lua_setfield(s.L, LUA_REGISTRYINDEX, "emf.world_now");
-                }
             }
         }
         ~CallGuard() { restore(); }
-    } guard{s, nested, armed};
+    } guard{s, nested, armed, s.callback, s.loads};
+    s.callback = world;
 
     int r = LUA_OK;
     unsigned long fault_code = 0;
@@ -1006,7 +1004,7 @@ bool call_lua(Script& s, int nargs) {
         // which is unsafe after a hardware fault inside lua.dll (the heap or VM structures may be half-mutated,
         // and unwinding through /EHsc Lua frames skips luaD_rawrunprotected's epilogue, leaving L->errorJmp
         // pointing into an abandoned stack frame). Detaching s.L = nullptr guarantees no further call (including
-        // lua_close, luaL_unref, or clearing emf.world_now) ever touches this state again; reloading the script
+        // lua_close or luaL_unref) ever touches this state again; reloading the script
         // creates a fresh lua_State.
         s.L = nullptr;
         clear_state_refs(s);
@@ -1018,8 +1016,12 @@ bool call_lua(Script& s, int nargs) {
     }
 
     guard.restore();
-    if (r == LUA_OK) return true;
-    if (!s.L) return false;
+    if (!s.L || s.loads != guard.load) return false;
+    if (r == LUA_OK) return !s.paused;
+    if (s.paused) {  // a nested callback already reported the error that stopped this script
+        lua_pop(s.L, 1);
+        return false;
+    }
     std::string msg = lua_isstring(s.L, -1) ? lua_tostring(s.L, -1) : "an error without a message";
     lua_pop(s.L, 1);
     if (r == LUA_ERRMEM)
@@ -1068,6 +1070,8 @@ static void drop_prompts(Host::Impl& h, Script& s) {
 }
 
 void Host::Impl::pause(Script& s, const std::string& why) {
+    s.paused = true;
+    s.callback = {};
     if (!s.L) drop_prompts(*this, s);
     drop_libraries({s.L, s.library, libraries, s.id});
     drop_bus(s.id);
@@ -1085,7 +1089,6 @@ void Host::Impl::pause(Script& s, const std::string& why) {
     drop_markers(*this, s);    // its markers go too (here and in the players' games)
     drop_map(*this, s);        // and its map actions; its click functions stop
     drop_canvases(*this, s);   // and its canvases
-    s.paused = true;
     s.error = why;
     api->log(s.id.c_str(), "%s (the mod is paused until one of its files changes)", why.c_str());
     if (api->notify) api->notify("Lua mod %s: %s", s.id.c_str(), why.c_str());
@@ -1189,9 +1192,7 @@ bool Host::Impl::load(Script& s) {
         pause(s, msg);
         return false;
     }
-    if (!call_lua(s, 0)) return false;
-    ++s.generation;
-    return true;
+    return call_lua(s, 0);
 }
 
 void Host::Impl::unload(Script& s) {
@@ -1532,7 +1533,6 @@ void Host::tick_body(EmfWorld* world) {
             push_world(s->L, *s, world);
             if (!call_lua(*s, 1)) break;
         }
-        ++s->generation;
     }
     if (keep) {
         bus.erase(bus.begin(), bus.end() - keep);

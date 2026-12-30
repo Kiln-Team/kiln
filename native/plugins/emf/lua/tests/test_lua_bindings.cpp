@@ -70,6 +70,162 @@ TEST_CASE("lua bindings: world:get gives a proxy: nested reads, checked writes, 
     CHECK(r.fake.components[{ecs::Faction::kHash, 7}][0] == 11);  // the stale write did nothing
 }
 
+TEST_CASE("kiln#525: cancelling an enemy move inside a server tick keeps only the caller's handles alive") {
+    Rig r(L"nested_enemy");
+    r.fake.components[{ecs::RenderEquipment::kHash, 7}].resize(ecs::RenderEquipment::kSize);
+    r.api.enemy_move_cancel = [](uint32_t id) {
+        if (!f_enemy_move_cancel(id)) return false;
+        const auto& move = g->moves[id - 1];
+        move.cb(kServer, id, EMF_MOVE_CANCELLED, move.user);
+        return true;
+    };
+    add_script(r.dir, "mv", R"lua(
+local function handles(w)
+    local c = w:get('RenderEquipment', 7)
+    return {world = w, component = c, array = c.modelHandles}
+end
+local function stale(fn, what)
+    local ok, err = pcall(fn)
+    assert(not ok and err:find(what .. ' can only be used inside the callback that received it', 1, true))
+end
+local function expired(h)
+    stale(function() h.world:tick() end, 'a world')
+    stale(function() h.component.hideMask = 9 end, 'a component')
+    stale(function() return h.array[1] end, 'a component')
+end
+local outer, inner
+emf.on_tick(function(w)
+    outer = handles(w)
+    for n = 1, 2 do
+        local move = emf.enemy_move(w, 70, {1, 2, 3}, function(world, id, status)
+            assert(world:is_server() and status == 'cancelled')
+            if inner then expired(inner) end
+            inner = handles(world)
+            inner.array[1] = n
+        end)
+        assert(emf.enemy_move_cancel(move))
+        assert(w:is_server())
+        assert(outer.component.hideMask == 0 and outer.array[1] == n)
+        expired(inner)
+    end
+    outer.component.hideMask = 11
+    outer.array[1] = 42
+end)
+emf.on_tick(function(w)
+    expired(outer)
+    expired(inner)
+    assert(w:get('RenderEquipment', 7).hideMask == 11)
+    emf.log('both ticks ran')
+end)
+)lua");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    host.tick(kServer);
+    CHECK(host.status("mv") == "running");
+    CHECK(logged("both ticks ran"));
+    CHECK(r.fake.components[{ecs::RenderEquipment::kHash, 7}][0] == 42);
+}
+
+TEST_CASE("kiln#525: a villager move cancelled from a coroutine returns to the command's world") {
+    Rig r(L"nested_villager");
+    r.api.villager_move_cancel = [](uint32_t id) {
+        if (!f_villager_move_cancel(id)) return false;
+        const auto& move = g->vmoves[id - 1];
+        move.cb(kServer, id, EMF_MOVE_CANCELLED, move.user);
+        return true;
+    };
+    add_script(r.dir, "vm", R"lua(
+local resume
+emf.command('go', '', function(w)
+    local inner
+    local id = emf.villager_move(w, 80, {1, 2, 3}, function(world, _, status)
+        assert(status == 'cancelled')
+        inner = world
+    end)
+    resume = coroutine.wrap(function()
+        assert(emf.villager_move_cancel(id))
+        assert(w:is_server())
+        assert(inner and not pcall(inner.tick, inner))
+        coroutine.yield()
+        assert(not pcall(w.tick, w))
+        emf.log('old world expired')
+    end)
+    resume()
+end)
+emf.command('next', '', function(w) resume() end)
+)lua");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("vm.go");
+    REQUIRE(host.status("vm") == "running");
+    r.run_command("vm.next");
+    CHECK(logged("old world expired"));
+}
+
+TEST_CASE("kiln#525: a nested client callback has its own implicit world and read-only template") {
+    Rig r(L"nested_client");
+    r.fake.templates[{ecs::RenderEquipment::kHash, 7}].resize(ecs::RenderEquipment::kSize);
+    r.fake.components[{ecs::RenderEquipment::kHash, 7}].resize(ecs::RenderEquipment::kSize);
+    r.api.find_item = [](EmfWorld* w, const char*) { return w == kClient ? 1u : w == kServer ? 2u : 0u; };
+    // Force re-entry through a different callback, as in the host's nested fault tests.
+    r.api.setting_set = [](const char* mod, const char* key, const char* value) {
+        for (const auto& [name, watcher] : g->setting_watchers)
+            if (name == mod) watcher.first(kClient, mod, key, watcher.second);
+        return f_setting_set(mod, key, value);
+    };
+    add_script(r.dir, "mixed", R"lua(
+local inner, server, writable
+emf.on_setting_changed(function(key, w)
+    assert(w:is_client() and emf.item('Wood') == 1)
+    assert(not pcall(server.tick, server))
+    assert(not pcall(function() writable[1] = 3 end))
+    inner = w:template('RenderEquipment', 7).modelHandles
+    local ok, err = pcall(function() inner[1] = 3 end)
+    assert(not ok and err:find('read-only', 1, true))
+end)
+emf.command('go', '', function(w)
+    server, writable = w, w:get('RenderEquipment', 7).modelHandles
+    assert(emf.set_setting('k', '1'))
+    assert(w:is_server() and emf.item('Wood') == 2)
+    assert(writable[1] == 0)
+    assert(inner and not pcall(function() return #inner end))
+    emf.log('back on server')
+end)
+)lua", R"([{"key":"k","type":"text","default":"0"}])");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    r.run_command("mixed.go");
+    CHECK(host.status("mixed") == "running");
+    CHECK(logged("back on server"));
+}
+
+TEST_CASE("kiln#525: an error in a nested callback leaves the script paused with the original error") {
+    Rig r(L"nested_pause");
+    with_world_settings(r.api);
+    r.api.world_setting_set = [](const char* key, double value, uint32_t flags) {
+        for (const auto& [cb, user] : g->ws_cbs) cb(key, value, user);
+        return f_ws_set(key, value, flags);
+    };
+    add_script(r.dir, "pause", R"lua(
+emf.on_world_setting_changed(function()
+    assert(not pcall(emf.item, 'Wood'))  -- no world was passed to this callback
+    error('inner failure')
+end)
+emf.on_tick(function(w)
+    emf.world_settings.set('loot', 1.5)
+    if pcall(w.tick, w) or pcall(emf.item, 'Wood') then emf.log('revived world') end
+    w:tick()  -- a secondary error must not hide the one that paused the script
+end)
+emf.on_tick(function(w) emf.log('ran after pause') end)
+)lua");
+    Host host(&r.api, r.dir);
+    host.load_all();
+    host.tick(kServer);
+    CHECK(host.status("pause").find("inner failure") != std::string::npos);
+    CHECK_FALSE(logged("revived world"));
+    CHECK_FALSE(logged("ran after pause"));
+}
+
 TEST_CASE("lua bindings: reading a field the type does not have is an error naming both (components and events)") {
     Rig r(L"typo");
     r.fake.components[{ecs::Faction::kHash, 7}] = std::vector<uint8_t>(1, 4);

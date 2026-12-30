@@ -116,7 +116,6 @@ void buff_done_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
             push_world(s->L, *s, w);
             push_event(s->L, slot->host->api, *e);
             call_lua(*s, 2);
-            ++s->generation;
         }
         if (same_state && s->L) luaL_unref(s->L, LUA_REGISTRYINDEX, slot->ref);
     }
@@ -142,7 +141,6 @@ void buff_event_body(EmfWorld* w, const EmfBuffEvent* e, void* user) {
             push_event(s.L, h->api, *e);
             if (!call_lua(s, 2)) break;
         }
-        ++s.generation;
     }
 }
 
