@@ -23,6 +23,7 @@ internal enum ServerCookReason
     LastFailed,
     NewerKiln,
     FilesGone,
+    RecipeUnreadable,
 }
 
 internal sealed record ServerCookJob(
@@ -50,9 +51,18 @@ internal sealed record ServerCookInspection(
 /// never refuse a mod for client-only assets.</summary>
 internal static class ServerCookAnalyzer
 {
+    internal const long MaxRecipeBytes = 32L << 20;
+    private const int StreamBufferBytes = 64 * 1024;
+    private const int MaxJsonTokenBytes = 4 << 20;
     private const string KilnKeptFrom = "0.2.0-dev.33.28";
 
     private static readonly JsonDocumentOptions JsonOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    private static readonly JsonReaderOptions StreamJsonOptions = new()
     {
         CommentHandling = JsonCommentHandling.Skip,
         AllowTrailingCommas = true,
@@ -66,6 +76,7 @@ internal static class ServerCookAnalyzer
         ServerCookReason.LastFailed => "its last cook failed",
         ServerCookReason.NewerKiln => "it needs a newer Kiln than the one it was cooked with",
         ServerCookReason.FilesGone => "its cooked files are gone or were changed",
+        ServerCookReason.RecipeUnreadable => "its cook recipe could not be read",
         _ => "a cook is due",
     };
 
@@ -101,14 +112,22 @@ internal static class ServerCookAnalyzer
         var hasNonSoundServer = blocks.HasServerBlocks;
         var hasClientOnly = blocks.HasClientOnlyLooks;
         var hasTopModelcook = false;
+        var recipeHasBlockSounds = false;
+        var assetsRecipePath = Path.Combine(folder, "assets", "cook.json");
+        var inspectedRecipes = new List<InspectedRecipe>(recipes.Count);
 
         foreach (var r in recipes)
         {
-            var rClass = ClassifyRecipe(folder, r);
+            var info = InspectRecipe(folder, r);
+            inspectedRecipes.Add(info);
+            var rClass = info.Classification;
             if (rClass.TopTool == "modelcook") hasTopModelcook = true;
             if (rClass.ServerNeeded) hasServerNeeded = true;
             if (rClass.NonSoundServerNeeded) hasNonSoundServer = true;
             if (rClass.ClientOnly) hasClientOnly = true;
+            if (info.HasBlockSounds && string.Equals(r, assetsRecipePath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+                recipeHasBlockSounds = true;
         }
 
         if (!hasServerNeeded)
@@ -123,16 +142,45 @@ internal static class ServerCookAnalyzer
         var identity = ServerCookHash.ModIdentity(folder, inputs);
         cookedState.Mods.TryGetValue(modId, out var last);
         var intact = true;
+        var recipeUnreadable = false;
+        var anyRecipeUnreadable = inspectedRecipes.Any(r => r.Status != RecipeReadStatus.Ok);
         if (last is { Ok: true } && last.Identity == identity && last.GameBuild == gameBuild)
         {
             var receipts = ServerCookHash.ReceiptsOf(gameDir, folder);
-            intact = receipts.Any(r => r.Files.Count > 0)
-                ? receipts.All(r => ServerCookHash.AsMade(folder, r)) && RecipesCovered(folder, recipes, receipts, blocks)
-                : !hasNonSoundServer && !last.Files && !ServerCookHash.HasCookedFiles(folder);
+            if (receipts.Any(r => r.Files.Count > 0))
+            {
+                if (!receipts.All(r => ServerCookHash.AsMade(folder, r)))
+                {
+                    intact = false;
+                }
+                else
+                {
+                    var coverage = CheckRecipeCoverage(folder, inspectedRecipes, receipts, blocks);
+                    if (coverage == RecipeCoverage.Missing) intact = false;
+                    else if (coverage == RecipeCoverage.RecipeUnreadable) recipeUnreadable = true;
+                }
+            }
+            else
+            {
+                intact = !hasNonSoundServer && !last.Files && !ServerCookHash.HasCookedFiles(folder);
+            }
+        }
+        else if (anyRecipeUnreadable && (last is null || !last.Ok))
+        {
+            var receipts = ServerCookHash.ReceiptsOf(gameDir, folder);
+            if (receipts.Any(r => r.Files.Count > 0) &&
+                receipts.All(r => ServerCookHash.AsMade(folder, r)) &&
+                CheckRecipeCoverage(folder, inspectedRecipes, receipts, blocks) == RecipeCoverage.RecipeUnreadable)
+            {
+                recipeUnreadable = true;
+            }
         }
 
         var reason = NeedsCook(last, identity, gameBuild, kilnRange, runtimeKilnVersion, intact)
+            ?? (recipeUnreadable ? (ServerCookReason?)ServerCookReason.RecipeUnreadable : null)
             ?? LeftOutByAnotherKiln(last, folder, runtimeKilnVersion);
+        if (recipeUnreadable && reason is ServerCookReason.NotCooked or ServerCookReason.LastFailed)
+            reason = ServerCookReason.RecipeUnreadable;
 
         if (reason is null)
             return new ServerCookInspection(ServerCookKind.ServerNeeded, null, null);
@@ -147,7 +195,7 @@ internal static class ServerCookAnalyzer
             KilnRange: kilnRange,
             Reason: reason.Value,
             Last: last,
-            HasSoundBlocks: blocks.HasSoundBlocks || RecipeHasBlockSounds(folder),
+            HasSoundBlocks: blocks.HasSoundBlocks || recipeHasBlockSounds,
             HasServerLooks: hasServerLooks,
             SoundsOnly: !hasNonSoundServer && (blocks.HasSoundBlocks || recipes.Count > 0),
             Recipes: recipes,
@@ -156,46 +204,49 @@ internal static class ServerCookAnalyzer
         return new ServerCookInspection(ServerCookKind.ServerNeeded, job, null);
     }
 
-    internal static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts) =>
-        RecipesCovered(folder, recipes, receipts, ScanBlocks(folder));
+    internal static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts)
+    {
+        var inspected = new List<InspectedRecipe>();
+        foreach (var path in recipes) inspected.Add(InspectRecipe(folder, path));
+        return CheckRecipeCoverage(folder, inspected, receipts, ScanBlocks(folder)) == RecipeCoverage.Covered;
+    }
 
-    private static bool RecipesCovered(string folder, IEnumerable<string> recipes, List<ServerCookHash.CookReceipt> receipts, BlocksScan blocks)
+    private enum RecipeCoverage { Covered, Missing, RecipeUnreadable }
+
+    private static RecipeCoverage CheckRecipeCoverage(
+        string folder,
+        IReadOnlyList<InspectedRecipe> recipes,
+        List<ServerCookHash.CookReceipt> receipts,
+        BlocksScan blocks)
     {
         var left = blocks.HasServerBlocks ? LeftOut(folder) : [];
         bool Left(string kind) => left.Keys.Any(k => k.StartsWith(kind, StringComparison.Ordinal));
         if (blocks.HasServerAnimations && !Left("animation ") &&
-            !receipts.Any(r => r.Tool == "animcook" && r.Files.Count > 0)) return false;
+            !receipts.Any(r => r.Tool == "animcook" && r.Files.Count > 0)) return RecipeCoverage.Missing;
         if (blocks.HasServerBodies && !Left("body ") &&
-            !receipts.Any(r => r.Tool is "modelcook" or "modelcook.looks" && r.Files.Count > 0)) return false;
-        foreach (var path in recipes)
+            !receipts.Any(r => r.Tool is "modelcook" or "modelcook.looks" && r.Files.Count > 0)) return RecipeCoverage.Missing;
+        var anyUnreadable = false;
+        foreach (var info in recipes)
         {
-            var recipe = Path.GetRelativePath(folder, path).Replace('\\', '/');
-            var classification = ClassifyRecipe(folder, path);
-            if (!classification.ServerNeeded) continue;
-            bool Has(string tool) => receipts.Any(r => r.Recipe == recipe && r.Tool == tool && r.Files.Count > 0);
-            if (new FileInfo(path).Length > 4L << 20) return false;
-            try
+            if (!info.Classification.ServerNeeded) continue;
+            if (info.Status != RecipeReadStatus.Ok)
             {
-                using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
-                if (doc.RootElement.ValueKind != JsonValueKind.Object) return false;
-                // A top-level tool with only dispatched steps writes no report or receipt of its own.
-                if (classification.TopTool == "impact" || !doc.RootElement.TryGetProperty("steps", out var steps) ||
-                    steps.ValueKind != JsonValueKind.Array || steps.GetArrayLength() == 0)
-                {
-                    if (!Has(classification.TopTool)) return false;
-                    continue;
-                }
-                foreach (var step in steps.EnumerateArray())
-                {
-                    if (step.ValueKind != JsonValueKind.Object) return false;
-                    var tool = step.TryGetProperty("tool", out var name) && name.ValueKind == JsonValueKind.String
-                        ? name.GetString()! : classification.TopTool;
-                    if (!Has(tool)) return false;
-                }
+                anyUnreadable = true;
+                continue;
             }
-            catch (JsonException) { return false; }
+            var recipe = Path.GetRelativePath(folder, info.Path).Replace('\\', '/');
+            bool Has(string tool) => receipts.Any(r => r.Recipe == recipe && r.Tool == tool && r.Files.Count > 0);
+            // A top-level tool with only dispatched steps writes no report or receipt of its own.
+            if (info.Classification.TopTool == "impact" || !info.StepsIsArray || info.StepCount == 0)
+            {
+                if (!Has(info.Classification.TopTool)) return RecipeCoverage.Missing;
+                continue;
+            }
+            if (info.HasNonObjectStep) return RecipeCoverage.Missing;
+            foreach (var tool in info.RequiredTools)
+                if (!Has(tool)) return RecipeCoverage.Missing;
         }
-        return true;
+        return anyUnreadable ? RecipeCoverage.RecipeUnreadable : RecipeCoverage.Covered;
     }
 
     internal static ServerCookReason? NeedsCook(
@@ -223,8 +274,9 @@ internal static class ServerCookAnalyzer
         var path = Path.Combine(folder, "assets", "cooked", "left-out.json");
         try
         {
-            if (!File.Exists(path) || !ServerCookHash.PlainPathUnder(folder, path) || new FileInfo(path).Length > 4L << 20) return said;
-            using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
+            if (!File.Exists(path) || !ServerCookHash.PlainPathUnder(folder, path) || new FileInfo(path).Length > MaxRecipeBytes) return said;
+            using var stream = File.OpenRead(path);
+            using var doc = JsonDocument.Parse(stream, JsonOptions);
             if (doc.RootElement.ValueKind != JsonValueKind.Object) return said;
             foreach (var block in doc.RootElement.EnumerateObject())
                 if (block.Value.ValueKind == JsonValueKind.String) said[block.Name] = block.Value.GetString()!;
@@ -272,134 +324,431 @@ internal static class ServerCookAnalyzer
         return list;
     }
 
-    private static bool RecipeHasBlockSounds(string modDir)
+    internal static string ReadRecipeTool(string recipePath)
     {
-        var path = Path.Combine(modDir, "assets", "cook.json");
-        if (!File.Exists(path) || new FileInfo(path).Length > 4L << 20) return false;
+        if (new FileInfo(recipePath).Length > MaxRecipeBytes)
+            throw new InvalidDataException("the recipe is too large to inspect safely");
         try
         {
-            using var doc = JsonDocument.Parse(File.ReadAllText(path), JsonOptions);
-            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("blockSounds", out _);
+            var topTool = "modelcook";
+            using var input = File.OpenRead(recipePath);
+            var buffer = new byte[StreamBufferBytes];
+            var state = new JsonReaderState(StreamJsonOptions);
+            var kept = 0;
+            var totalRead = 0L;
+            var firstChunk = true;
+            var rootSeen = false;
+            string? topProp = null;
+
+            while (true)
+            {
+                var read = input.Read(buffer, kept, buffer.Length - kept);
+                totalRead += read;
+                if (totalRead > MaxRecipeBytes)
+                    throw new InvalidDataException("the recipe is too large to inspect safely");
+                var data = buffer.AsSpan(0, kept + read);
+                if (firstChunk)
+                {
+                    firstChunk = false;
+                    if (data.StartsWith("\uFEFF"u8)) data = data[3..];
+                }
+                var isFinal = read == 0;
+                var reader = new Utf8JsonReader(data, isFinal, state);
+                while (reader.Read())
+                {
+                    if (!rootSeen)
+                    {
+                        rootSeen = true;
+                        if (reader.TokenType != JsonTokenType.StartObject)
+                            throw new InvalidDataException("the recipe must be a JSON object");
+                        continue;
+                    }
+                    var depth = reader.CurrentDepth;
+                    if (depth == 1)
+                    {
+                        if (reader.TokenType == JsonTokenType.PropertyName)
+                        {
+                            topProp = reader.GetString();
+                        }
+                        else if (topProp is not null && reader.TokenType is not (JsonTokenType.EndObject or JsonTokenType.EndArray))
+                        {
+                            if (topProp == "tool")
+                                topTool = reader.TokenType == JsonTokenType.String ? reader.GetString()! : "modelcook";
+                            topProp = null;
+                        }
+                    }
+                }
+                if (isFinal) break;
+                state = reader.CurrentState;
+                var remainder = data[(int)reader.BytesConsumed..];
+                remainder.CopyTo(buffer);
+                kept = remainder.Length;
+                if (kept == buffer.Length)
+                {
+                    if (kept >= (int)MaxRecipeBytes) throw new InvalidDataException("the recipe is too large to inspect safely");
+                    Array.Resize(ref buffer, Math.Min(kept * 2, (int)MaxRecipeBytes));
+                }
+            }
+            if (!rootSeen) throw new InvalidDataException("the recipe is empty");
+            return topTool;
         }
-        catch { return false; }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            throw new InvalidDataException($"the recipe is not valid JSON: {e.Message}", e);
+        }
     }
+
+    private enum RecipeReadStatus { Ok, TooLarge, Unreadable }
 
     private readonly record struct RecipeClassification(string TopTool, bool ServerNeeded, bool NonSoundServerNeeded, bool ClientOnly);
 
-    private static RecipeClassification ClassifyRecipe(string modDir, string recipePath)
+    private sealed record InspectedRecipe(
+        string Path,
+        RecipeReadStatus Status,
+        RecipeClassification Classification,
+        bool HasBlockSounds,
+        bool StepsIsArray,
+        int StepCount,
+        bool HasNonObjectStep,
+        IReadOnlyCollection<string> RequiredTools);
+
+    private static InspectedRecipe InspectRecipe(string modDir, string recipePath)
     {
+        static InspectedRecipe Fallback(string path, RecipeReadStatus status) => new(
+            path, status, new RecipeClassification("modelcook", true, true, false),
+            HasBlockSounds: false, StepsIsArray: false, StepCount: 0, HasNonObjectStep: false, RequiredTools: []);
+
         try
         {
-            var info = new FileInfo(recipePath);
-            if (info.Length > 4L << 20) return new RecipeClassification("modelcook", true, true, false);
-            using var doc = JsonDocument.Parse(File.ReadAllText(recipePath), JsonOptions);
-            var root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) return new RecipeClassification("modelcook", true, true, false);
-            var topTool = root.TryGetProperty("tool", out var tv) && tv.ValueKind == JsonValueKind.String
-                ? tv.GetString()! : "modelcook";
-            if (topTool == "impact") return new RecipeClassification("impact", true, true, false);
-            if (topTool == "animcook" && (!root.TryGetProperty("steps", out var st0) || st0.ValueKind != JsonValueKind.Array || st0.GetArrayLength() == 0))
+            if (new FileInfo(recipePath).Length > MaxRecipeBytes)
+                return Fallback(recipePath, RecipeReadStatus.TooLarge);
+
+            using var input = File.OpenRead(recipePath);
+            var buffer = new byte[StreamBufferBytes];
+            var state = new JsonReaderState(StreamJsonOptions);
+            var kept = 0;
+            var totalRead = 0L;
+            var firstChunk = true;
+            var rootSeen = false;
+
+            var topTool = "modelcook";
+            var hasBlockSounds = false;
+            var stepsIsArray = false;
+            var stepCount = 0;
+            var hasNonObjectStep = false;
+            var explicitTools = new HashSet<string>(StringComparer.Ordinal);
+            var hasDefaultToolStep = false;
+
+            // Classification flags for steps with an explicit "tool" property
+            var explicitServer = false;
+            var explicitNonSound = false;
+            var explicitClient = false;
+
+            // Classification flags for steps inheriting topTool (order-independent if "tool" follows "steps")
+            var defaultModelServer = false;
+            var defaultModelClient = false;
+            var defaultSoundNonSound = false;
+            var defaultSoundClient = false;
+
+            string? topProp = null;
+            var inSteps = false;
+            var inStepObj = false;
+            string? stepProp = null;
+            string? stepTool = null;
+            var stepOp = "";
+            string? stepSkeleton = null;
+            var stepHasNonNullAttach = false;
+            string? stepMaterials = null;
+            string? stepStem = null;
+            string? stepName = null;
+            string? stepGltf = null;
+
+            void ResetStep()
             {
-                // An animcook recipe may carry player-states.json or blocks animations without explicit steps.
-                if (File.Exists(Path.Combine(Path.GetDirectoryName(recipePath)!, "player-states.json")))
-                    return new RecipeClassification("animcook", true, true, false);
+                stepProp = null;
+                stepTool = null;
+                stepOp = "";
+                stepSkeleton = null;
+                stepHasNonNullAttach = false;
+                stepMaterials = null;
+                stepStem = null;
+                stepName = null;
+                stepGltf = null;
             }
 
-            if (!root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Array)
-                return new RecipeClassification(topTool, topTool != "modelcook", topTool is not ("modelcook" or "soundcook"), topTool == "modelcook");
-
-            var serverNeeded = false;
-            var nonSoundServer = false;
-            var clientOnly = false;
-            foreach (var st in steps.EnumerateArray())
+            void FinalizeStep()
             {
-                if (st.ValueKind != JsonValueKind.Object) { serverNeeded = nonSoundServer = true; continue; }
-                var tool = st.TryGetProperty("tool", out var stv) && stv.ValueKind == JsonValueKind.String
-                    ? stv.GetString()! : topTool;
-                var op = st.TryGetProperty("op", out var opv) && opv.ValueKind == JsonValueKind.String
-                    ? opv.GetString()! : "";
-                if (tool is "animcook" or "impact")
+                if (stepTool is not null)
                 {
-                    serverNeeded = true;
-                    nonSoundServer = true;
-                }
-                else if (tool == "soundcook")
-                {
-                    serverNeeded = true;
-                    if (op == "voiceover") nonSoundServer = true;
-                    else clientOnly = true;
-                }
-                else if (tool == "modelcook")
-                {
-                    if (op == "visual")
+                    explicitTools.Add(stepTool);
+                    if (stepTool is "animcook" or "impact")
                     {
-                        serverNeeded = true;
-                        nonSoundServer = true;
+                        explicitServer = true;
+                        explicitNonSound = true;
                     }
-                    else if (op == "model")
+                    else if (stepTool == "soundcook")
                     {
-                        if (MayBeBodyStep(st))
+                        explicitServer = true;
+                        if (stepOp == "voiceover") explicitNonSound = true;
+                        else explicitClient = true;
+                    }
+                    else if (stepTool == "modelcook")
+                    {
+                        if (IsModelStepServerNeeded(modDir, stepOp, stepSkeleton, stepHasNonNullAttach, stepMaterials, stepStem, stepName, stepGltf))
                         {
-                            serverNeeded = true;
-                            nonSoundServer = true;
-                        }
-                        else if (NeedsGltfMaterialsBlock(modDir, st))
-                        {
-                            serverNeeded = true;
-                            nonSoundServer = true;
+                            explicitServer = true;
+                            explicitNonSound = true;
                         }
                         else
                         {
-                            clientOnly = true;
+                            explicitClient = true;
                         }
-                    }
-                    else if (op is "worn" or "region" or "boneSet" or "boneClip")
-                    {
-                        clientOnly = true;
                     }
                     else
                     {
-                        // Unknown op: let the cook tool validate and diagnose it.
-                        serverNeeded = true;
-                        nonSoundServer = true;
+                        explicitServer = true;
+                        explicitNonSound = true;
                     }
                 }
                 else
                 {
-                    serverNeeded = true;
-                    nonSoundServer = true;
+                    hasDefaultToolStep = true;
+                    if (stepOp == "voiceover") defaultSoundNonSound = true;
+                    else defaultSoundClient = true;
+
+                    if (IsModelStepServerNeeded(modDir, stepOp, stepSkeleton, stepHasNonNullAttach, stepMaterials, stepStem, stepName, stepGltf))
+                        defaultModelServer = true;
+                    else
+                        defaultModelClient = true;
                 }
             }
-            return new RecipeClassification(topTool, serverNeeded, nonSoundServer, clientOnly);
+
+            while (true)
+            {
+                var read = input.Read(buffer, kept, buffer.Length - kept);
+                totalRead += read;
+                if (totalRead > MaxRecipeBytes)
+                    return Fallback(recipePath, RecipeReadStatus.TooLarge);
+                var data = buffer.AsSpan(0, kept + read);
+                if (firstChunk)
+                {
+                    firstChunk = false;
+                    if (data.StartsWith("\uFEFF"u8)) data = data[3..];
+                }
+                var isFinal = read == 0;
+                var reader = new Utf8JsonReader(data, isFinal, state);
+                while (reader.Read())
+                {
+                    if (!rootSeen)
+                    {
+                        rootSeen = true;
+                        if (reader.TokenType != JsonTokenType.StartObject)
+                            return Fallback(recipePath, RecipeReadStatus.Unreadable);
+                        continue;
+                    }
+                    var depth = reader.CurrentDepth;
+                    if (depth == 1)
+                    {
+                        if (inSteps && reader.TokenType == JsonTokenType.EndArray)
+                        {
+                            inSteps = false;
+                            continue;
+                        }
+                        if (reader.TokenType == JsonTokenType.PropertyName)
+                        {
+                            topProp = reader.GetString();
+                            if (topProp == "blockSounds") hasBlockSounds = true;
+                        }
+                        else if (topProp is not null && reader.TokenType is not (JsonTokenType.EndObject or JsonTokenType.EndArray))
+                        {
+                            if (topProp == "tool")
+                            {
+                                topTool = reader.TokenType == JsonTokenType.String ? reader.GetString()! : "modelcook";
+                            }
+                            else if (topProp == "steps")
+                            {
+                                stepsIsArray = reader.TokenType == JsonTokenType.StartArray;
+                                inSteps = stepsIsArray;
+                                stepCount = 0;
+                                hasNonObjectStep = false;
+                                explicitTools.Clear();
+                                hasDefaultToolStep = false;
+                                explicitServer = explicitNonSound = explicitClient = false;
+                                defaultModelServer = defaultModelClient = false;
+                                defaultSoundNonSound = defaultSoundClient = false;
+                            }
+                            topProp = null;
+                        }
+                    }
+                    else if (inSteps && depth == 2)
+                    {
+                        if (reader.TokenType == JsonTokenType.StartObject)
+                        {
+                            stepCount++;
+                            inStepObj = true;
+                            ResetStep();
+                        }
+                        else if (reader.TokenType == JsonTokenType.EndObject && inStepObj)
+                        {
+                            FinalizeStep();
+                            inStepObj = false;
+                        }
+                        else if (reader.TokenType is not (JsonTokenType.EndObject or JsonTokenType.EndArray))
+                        {
+                            stepCount++;
+                            hasNonObjectStep = true;
+                        }
+                    }
+                    else if (inStepObj && depth == 3)
+                    {
+                        if (reader.TokenType == JsonTokenType.PropertyName)
+                        {
+                            stepProp = reader.GetString();
+                        }
+                        else if (stepProp is not null && reader.TokenType is not (JsonTokenType.EndObject or JsonTokenType.EndArray))
+                        {
+                            switch (stepProp)
+                            {
+                                case "tool":
+                                    stepTool = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                                    break;
+                                case "op":
+                                    stepOp = reader.TokenType == JsonTokenType.String ? reader.GetString()! : "";
+                                    break;
+                                case "skeleton":
+                                    stepSkeleton = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                                    break;
+                                case "attach":
+                                    stepHasNonNullAttach = reader.TokenType != JsonTokenType.Null;
+                                    break;
+                                case "materials":
+                                    stepMaterials = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                                    break;
+                                case "stem":
+                                    stepStem = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                                    break;
+                                case "name":
+                                    stepName = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                                    break;
+                                case "gltf":
+                                    stepGltf = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                                    break;
+                            }
+                            stepProp = null;
+                        }
+                    }
+                }
+                if (isFinal) break;
+                state = reader.CurrentState;
+                var remainder = data[(int)reader.BytesConsumed..];
+                remainder.CopyTo(buffer);
+                kept = remainder.Length;
+                if (kept == buffer.Length)
+                {
+                    if (kept >= (int)MaxRecipeBytes)
+                        return Fallback(recipePath, RecipeReadStatus.TooLarge);
+                    Array.Resize(ref buffer, Math.Min(kept * 2, (int)MaxRecipeBytes));
+                }
+            }
+
+            if (!rootSeen) return Fallback(recipePath, RecipeReadStatus.Unreadable);
+
+            RecipeClassification classification;
+            if (topTool == "impact")
+            {
+                classification = new RecipeClassification("impact", true, true, false);
+            }
+            else if (topTool == "animcook" && (!stepsIsArray || stepCount == 0) &&
+                File.Exists(Path.Combine(Path.GetDirectoryName(recipePath)!, "player-states.json")))
+            {
+                classification = new RecipeClassification("animcook", true, true, false);
+            }
+            else if (!stepsIsArray)
+            {
+                classification = new RecipeClassification(topTool, topTool != "modelcook", topTool is not ("modelcook" or "soundcook"), topTool == "modelcook");
+            }
+            else
+            {
+                var serverNeeded = explicitServer || hasNonObjectStep;
+                var nonSoundServer = explicitNonSound || hasNonObjectStep;
+                var clientOnly = explicitClient;
+                if (hasDefaultToolStep)
+                {
+                    if (topTool is "animcook" or "impact")
+                    {
+                        serverNeeded = true;
+                        nonSoundServer = true;
+                    }
+                    else if (topTool == "soundcook")
+                    {
+                        serverNeeded = true;
+                        if (defaultSoundNonSound) nonSoundServer = true;
+                        if (defaultSoundClient) clientOnly = true;
+                    }
+                    else if (topTool == "modelcook")
+                    {
+                        if (defaultModelServer)
+                        {
+                            serverNeeded = true;
+                            nonSoundServer = true;
+                        }
+                        if (defaultModelClient) clientOnly = true;
+                    }
+                    else
+                    {
+                        serverNeeded = true;
+                        nonSoundServer = true;
+                    }
+                }
+                classification = new RecipeClassification(topTool, serverNeeded, nonSoundServer, clientOnly);
+            }
+
+            if (hasDefaultToolStep) explicitTools.Add(topTool);
+            return new InspectedRecipe(recipePath, RecipeReadStatus.Ok, classification, hasBlockSounds,
+                stepsIsArray, stepCount, hasNonObjectStep, explicitTools);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
-            // Malformed cook.json: treat as server-needed so the cook fails cleanly and logs why.
-            return new RecipeClassification("modelcook", true, true, false);
+            // Malformed or unreadable cook.json: treat as server-needed so preflight logs why without claiming files were lost.
+            return Fallback(recipePath, RecipeReadStatus.Unreadable);
         }
+    }
+
+    private static bool IsModelStepServerNeeded(
+        string modDir,
+        string op,
+        string? skeleton,
+        bool hasNonNullAttach,
+        string? materials,
+        string? stem,
+        string? name,
+        string? gltf)
+    {
+        if (op == "visual") return true;
+        if (op == "model")
+            return MayBeBodyStep(skeleton, hasNonNullAttach) || NeedsGltfMaterialsBlock(modDir, materials, stem, name, gltf);
+        if (op is "worn" or "region" or "boneSet" or "boneClip") return false;
+        // Unknown op: let the cook tool validate and diagnose it.
+        return true;
     }
 
     /// <summary>Matches <c>tools/modelcook/cook/recipe.py::_may_be_a_body</c>: creature body models write
     /// <c>&lt;stem&gt;.model.json</c> metadata needed by Kiln.Blocks on both sides.</summary>
-    private static bool MayBeBodyStep(JsonElement st)
+    private static bool MayBeBodyStep(string? skeleton, bool hasNonNullAttach)
     {
-        if (!st.TryGetProperty("skeleton", out var sk) || sk.ValueKind != JsonValueKind.String) return false;
-        var skeleton = sk.GetString()!;
+        if (skeleton is null) return false;
         if (skeleton == "@player") return false;
-        if (skeleton.StartsWith('@') && st.TryGetProperty("attach", out var att) && att.ValueKind != JsonValueKind.Null) return false;
+        if (skeleton.StartsWith('@') && hasNonNullAttach) return false;
         return true;
     }
 
-    private static bool NeedsGltfMaterialsBlock(string modDir, JsonElement st)
+    private static bool NeedsGltfMaterialsBlock(string modDir, string? materials, string? stem, string? name, string? gltf)
     {
-        if (!st.TryGetProperty("materials", out var mv) || mv.ValueKind != JsonValueKind.String || mv.GetString() != "gltf")
-            return false;
-        var stem = (st.TryGetProperty("stem", out var sv) && sv.ValueKind == JsonValueKind.String ? sv.GetString() : null)
-            ?? (st.TryGetProperty("name", out var nv) && nv.ValueKind == JsonValueKind.String ? nv.GetString() : null)
-            ?? (st.TryGetProperty("gltf", out var gv) && gv.ValueKind == JsonValueKind.String ? Path.GetFileNameWithoutExtension(gv.GetString()) : null);
-        if (string.IsNullOrEmpty(stem)) return true;
-        if (stem.IndexOfAny(['/', '\\', ':', '\0']) >= 0) return true;
-        return !File.Exists(Path.Combine(modDir, "blocks", stem + ".materials.json"));
+        if (materials != "gltf") return false;
+        var resolved = stem ?? name ?? (gltf is not null ? Path.GetFileNameWithoutExtension(gltf) : null);
+        if (string.IsNullOrEmpty(resolved)) return true;
+        if (resolved.IndexOfAny(['/', '\\', ':', '\0']) >= 0) return true;
+        return !File.Exists(Path.Combine(modDir, "blocks", resolved + ".materials.json"));
     }
 
     private readonly record struct BlocksScan(bool HasServerAnimations, bool HasServerBodies, bool HasSoundBlocks, bool HasClientOnlyLooks)
@@ -466,7 +815,7 @@ internal static class ServerCookAnalyzer
                     kept = remainder.Length;
                     if (kept == buffer.Length)
                     {
-                        if (kept >= 4 << 20) throw new InvalidDataException("a block value is too large to inspect safely");
+                        if (kept >= MaxJsonTokenBytes) throw new InvalidDataException("a block value is too large to inspect safely");
                         Array.Resize(ref buffer, kept * 2);
                     }
                 }

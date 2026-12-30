@@ -309,18 +309,52 @@ internal static class ServerCookHash
         return OperatingSystem.IsWindows() ? full.ToLowerInvariant() : full;
     }
 
-    private static bool SameFolder(string a, string normalizedB)
+    private static bool SameFolder(string a, string normalizedB) =>
+        SameFolder(a, normalizedB, OperatingSystem.IsWindows());
+
+    internal static bool SameFolder(string a, string normalizedB, bool isWindows)
     {
         try
         {
-            // A native launcher on Linux writes /... . Wine presents the same path under Z:,
-            // even when the server's current directory is on a different drive.
-            if (OperatingSystem.IsWindows() && normalizedB.StartsWith("z:\\", StringComparison.Ordinal)
-                && a.StartsWith('/') && !a.StartsWith("//", StringComparison.Ordinal))
-                a = "Z:" + a;
-            return NormalizeFolderKey(a) == normalizedB;
+            bool Matches(string candidate) =>
+                isWindows && !OperatingSystem.IsWindows()
+                    ? NormalizeWindowsFolderKey(candidate) == normalizedB
+                    : NormalizeFolderKey(candidate) == normalizedB;
+
+            if (isWindows && a.StartsWith('/') && !a.StartsWith("//", StringComparison.Ordinal))
+            {
+                // A native launcher on Linux writes /... . Wine presents the same path under Z:,
+                // even when the server's current directory is on a different drive.
+                if (normalizedB.StartsWith("z:\\", StringComparison.Ordinal) && Matches("Z:" + a))
+                    return true;
+                // A CLI run inside WSL writes /mnt/<drive>/... for a Windows folder <drive>:\... .
+                if (TryWslToWindowsPath(a) is { } wsl)
+                    return Matches(wsl);
+            }
+            return Matches(a);
         }
         catch { return false; }
+    }
+
+    private static string? TryWslToWindowsPath(string path)
+    {
+        if (path.Length < 6 || !path.StartsWith("/mnt/", StringComparison.Ordinal) || path.Contains('\0')) return null;
+        var drive = path[5];
+        if (!char.IsAsciiLetter(drive)) return null;
+        if (path.Length == 6) return $"{char.ToUpperInvariant(drive)}:\\";
+        if (path[6] != '/') return null;
+        var rest = path[6..];
+        foreach (var part in rest.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            if (part is "." or "..") return null;
+        return $"{char.ToUpperInvariant(drive)}:{rest.Replace('/', '\\')}";
+    }
+
+    private static string NormalizeWindowsFolderKey(string path)
+    {
+        var normalized = path.Replace('/', '\\').TrimEnd('\\');
+        return normalized.Length == 2 && normalized[1] == ':'
+            ? (normalized + "\\").ToLowerInvariant()
+            : normalized.ToLowerInvariant();
     }
 
     internal sealed class CookedStateDoc
@@ -359,7 +393,7 @@ internal static class ServerCookHash
         return new CookedStateDoc();
     }
 
-    internal static void RecordCookedMod(string gameDir, string modId, CookedModRecord record)
+    internal static void RecordCookedMod(string gameDir, string modId, CookedModRecord record, bool preserveMatchingGood = false)
     {
         lock (StateLock)
         {
@@ -371,7 +405,11 @@ internal static class ServerCookHash
             // A different server can finish an unrelated mod in the same game folder.
             using var writer = ServerCookPool.PlacesLock.TryAcquireFolder(gameDir)
                 ?? throw new IOException("another server is writing the cook state");
-            var state = ReadCookedState(gameDir);
+            var state = ReadCookedStateForUpdate(file);
+            if (preserveMatchingGood && !record.Ok &&
+                state.Mods.TryGetValue(modId, out var existing) &&
+                existing.Ok && existing.Identity == record.Identity && existing.GameBuild == record.GameBuild)
+                return;
             state.Format = 1;
             state.Mods[modId] = record;
             var json = JsonSerializer.Serialize(state, StateJsonOptions) + "\n";
@@ -386,6 +424,28 @@ internal static class ServerCookHash
                 try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
                 throw;
             }
+        }
+    }
+
+    private static CookedStateDoc ReadCookedStateForUpdate(string file)
+    {
+        // Open directly so access/filesystem errors propagate instead of treating an existing cooked.json as empty.
+        FileStream input;
+        try { input = File.OpenRead(file); }
+        catch (FileNotFoundException) { return new CookedStateDoc(); }
+        using (input)
+        {
+            try
+            {
+                var doc = JsonSerializer.Deserialize<CookedStateDoc>(input, StateJsonOptions);
+                if (doc is { Format: 1 })
+                {
+                    doc.Mods ??= new(StringComparer.Ordinal);
+                    return doc;
+                }
+            }
+            catch (JsonException) { }
+            return new CookedStateDoc();
         }
     }
 }

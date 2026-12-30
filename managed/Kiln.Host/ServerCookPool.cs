@@ -22,7 +22,7 @@ internal sealed class ServerCookPool
     private static readonly TimeSpan FirstWaitMax = TimeSpan.FromMilliseconds(250);
 
 
-    internal sealed record ModOutcome(string ModId, bool Ok, bool FilesWritten, string? Error, bool SpawnForbidden, bool Interrupted = false);
+    internal sealed record ModOutcome(string ModId, bool Ok, bool FilesWritten, string? Error, bool SpawnForbidden, bool Interrupted = false, bool Started = true);
 
     internal sealed class Budget
     {
@@ -105,7 +105,7 @@ internal sealed class ServerCookPool
                         if (running.Count == 0 && budget.FreeMemory() is long available && available < ReserveBytes + peakMem)
                         {
                             pending.Remove(node);
-                            results[planIdx] = new(job.Id, false, false, "not enough free memory to cook safely", false);
+                            results[planIdx] = new(job.Id, false, false, "not enough free memory to cook safely", false, Started: false);
                             continue;
                         }
                         if (running.Count > 0)
@@ -143,7 +143,7 @@ internal sealed class ServerCookPool
                         if (place is null)
                         {
                             pending.Remove(node);
-                            results[planIdx] = new(job.Id, false, false, "no cook slot available", false);
+                            results[planIdx] = new(job.Id, false, false, "no cook slot available", false, Started: false);
                             continue;
                         }
                         var peer = PlacesLock.TryAcquirePeer(placesDir, Math.Max(MaxPeers, cap), heldPeers, out var peerIdx);
@@ -165,11 +165,11 @@ internal sealed class ServerCookPool
                             try { outcome = cookOne(job, placesDir, ct); }
                             catch (OperationCanceledException) when (ct.IsCancellationRequested)
                             {
-                                outcome = new(job.Id, false, false, "cook canceled", false, Interrupted: true);
+                                outcome = new(job.Id, false, false, "cook canceled", false, Interrupted: true, Started: false);
                             }
                             catch (Exception e)
                             {
-                                outcome = new ModOutcome(job.Id, false, false, $"internal cook error: {e.Message}", false);
+                                outcome = new ModOutcome(job.Id, false, false, $"internal cook error: {e.Message}", false, Started: false);
                             }
                             doneQueue.Enqueue((planIdx, outcome));
                             doneSignal.Release();
@@ -230,7 +230,7 @@ internal sealed class ServerCookPool
 
         var output = new List<ModOutcome>(due.Count);
         for (var i = 0; i < due.Count; i++)
-            output.Add(results[i] ?? new ModOutcome(due[i].Id, false, false, "cook did not run", false, ct.IsCancellationRequested));
+            output.Add(results[i] ?? new ModOutcome(due[i].Id, false, false, "cook did not run", false, ct.IsCancellationRequested, Started: false));
         return output;
     }
 
@@ -431,25 +431,27 @@ internal sealed class ServerCookPool
         if (extraEnv is not null)
             foreach (var (k, v) in extraEnv) env[k] = v;
 
-        using var stage = new ServerCookTransaction(gameDir, job.Folder);
-        try { stage.Begin(job, ct); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            return new(job.Id, false, false, e.Message, false);
-        }
-        env["KILN_SERVER_WORK"] = stage.Work;
-        env["KILN_SERVER_MOD"] = job.Folder;
-        env["KILN_SERVER_RECEIPTS"] = stage.Receipts;
-        env["KILN_COOK_REPLACED"] = stage.Replaced;
-        env.TryAdd("KILN_OUT", Path.Combine(stage.Replaced, "out"));
-
-        var allOk = true;
-        var timedOut = false;
-        var spawnForbidden = false;
-        string? firstFailure = null;
-
+        var anyProcessStarted = false;
         try
         {
+            using var stage = new ServerCookTransaction(gameDir, job.Folder);
+            stage.Begin(job, ct);
+            env["KILN_SERVER_WORK"] = stage.Work;
+            env["KILN_SERVER_MOD"] = job.Folder;
+            env["KILN_SERVER_RECEIPTS"] = stage.Receipts;
+            env["KILN_COOK_REPLACED"] = stage.Replaced;
+            env.TryAdd("KILN_OUT", Path.Combine(stage.Replaced, "out"));
+
+            var allOk = true;
+            var timedOut = false;
+            var spawnForbidden = false;
+            string? firstFailure = null;
+
+            // Validate existing recipes before starting any tool so an oversized or unreadable recipe
+            // fails before any process starts (and never overwrites a matching good cook record).
+            foreach (var existingRecipe in ServerCookAnalyzer.FindRecipes(stage.Work))
+                _ = ReadRecipeTool(existingRecipe);
+
             // 1. Sound blocks (blocks/*.json "sounds" -> assets/cook.json)
             if (job.HasSoundBlocks && !ct.IsCancellationRequested)
             {
@@ -457,6 +459,7 @@ internal sealed class ServerCookPool
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, ["-B", "-I", "-u", "-X", "utf8", sc, "blocks", stage.Work],
                     tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                anyProcessStarted |= res.Started;
                 timedOut |= res.TimedOut;
                 if (res.SpawnForbidden) { spawnForbidden = true; allOk = false; firstFailure = res.StoppedReason; }
                 else if (!res.Succeeded)
@@ -491,6 +494,7 @@ internal sealed class ServerCookPool
                 log(LogLevel.Info, $"cook: cooking {job.Id} ({toolName}: {Path.GetRelativePath(stage.Work, recipe).Replace('\\', '/')})");
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, args, tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                anyProcessStarted |= res.Started;
                 timedOut |= res.TimedOut;
                 if (res.SpawnForbidden)
                 {
@@ -514,6 +518,7 @@ internal sealed class ServerCookPool
                 var res = ServerCookJobRunner.RunProcess(
                     python.Program, ["-B", "-I", "-u", "-X", "utf8", mc, "--game", gameDir, "looks", stage.Work, "--update-manifest"],
                     tools.Root, env, runTimeout, quietTimeout, memBytes, null, ct);
+                anyProcessStarted |= res.Started;
                 timedOut |= res.TimedOut;
                 if (res.SpawnForbidden)
                 {
@@ -534,7 +539,7 @@ internal sealed class ServerCookPool
                 firstFailure = "stopped: the cook was canceled";
             }
 
-            if (!allOk) return new(job.Id, false, false, firstFailure ?? "cook failed", spawnForbidden, timedOut || ct.IsCancellationRequested);
+            if (!allOk) return new(job.Id, false, false, firstFailure ?? "cook failed", spawnForbidden, timedOut || ct.IsCancellationRequested, Started: anyProcessStarted);
             stage.Commit(job, () => ServerCookHash.RecordCookedMod(gameDir, job.Id, new()
             {
                 Identity = ServerCookHash.ModIdentity(job.Folder, job.Inputs),
@@ -542,31 +547,15 @@ internal sealed class ServerCookPool
                 At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 Ok = true, Files = true, Kiln = tools.Version,
             }));
-            return new(job.Id, true, true, null, false);
+            return new(job.Id, true, true, null, false, Started: anyProcessStarted);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            return new(job.Id, false, false, e.Message, false);
+            return new(job.Id, false, false, e.Message, false, Started: anyProcessStarted);
         }
     }
 
-    private static string ReadRecipeTool(string recipePath)
-    {
-        try
-        {
-            if (new FileInfo(recipePath).Length > 4L << 20) throw new InvalidDataException("the recipe is too large to inspect safely");
-            using var doc = JsonDocument.Parse(File.ReadAllText(recipePath), new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Skip,
-                AllowTrailingCommas = true,
-            });
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty("tool", out var tv) && tv.ValueKind == JsonValueKind.String)
-                return tv.GetString()!;
-        }
-        catch (JsonException) { }
-        return "modelcook";
-    }
+    private static string ReadRecipeTool(string recipePath) => ServerCookAnalyzer.ReadRecipeTool(recipePath);
 
     private static string SummarizeFailure(string step, ToolRunResult res)
     {
@@ -576,7 +565,7 @@ internal sealed class ServerCookPool
         return string.IsNullOrWhiteSpace(last) ? $"{step}: exited with code {res.ExitCode}" : $"{step}: {last}";
     }
 
-    internal static void RecordFailure(string gameDir, string gameBuild, ServerCookJob job, string? version, string error, string retryKey)
+    internal static void RecordFailure(string gameDir, string gameBuild, ServerCookJob job, string? version, string error, string retryKey, bool preserveMatchingGood = false)
     {
         try
         {
@@ -584,7 +573,7 @@ internal sealed class ServerCookPool
             {
                 Identity = job.Identity, GameBuild = gameBuild, At = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ"),
                 Ok = false, Files = false, Error = error, Kiln = version, RetryKey = retryKey,
-            });
+            }, preserveMatchingGood);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }

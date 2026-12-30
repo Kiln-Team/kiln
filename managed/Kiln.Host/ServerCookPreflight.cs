@@ -103,17 +103,24 @@ internal static unsafe class ServerCookPreflight
         var spawnForbidden = false;
         Summary Done(int cooked = 0, bool ran = false) => new(due.Count, cooked, clientOnly, warnings, ran, spawnForbidden);
 
-        void Report(string id, string reason)
+        void ReportLine(string id, string line)
         {
-            var line = $"cook: {id} stays enabled. Features that need missing cooked files may be unavailable. {reason}";
             line = line.Replace('\r', ' ').Replace('\n', ' ');
             if (warnings.TryAdd(id, line)) log(LogLevel.Error, line);
         }
+
+        void Report(string id, string reason) =>
+            ReportLine(id, $"cook: {id} stays enabled. Features that need missing cooked files may be unavailable. {reason}");
 
         void ReportDue(ServerCookJob job, string reason)
         {
             var source = job.Recipes.Count == 1 ? Path.GetRelativePath(job.Folder, job.Recipes[0]).Replace('\\', '/')
                 : job.Recipes.Count == 0 ? "block assets" : "mod recipes";
+            if (job.Reason == ServerCookReason.RecipeUnreadable)
+            {
+                ReportLine(job.Id, $"cook: {job.Id} stays enabled. Cannot inspect {source} ({ServerCookAnalyzer.ReasonText(job.Reason)}). {reason}");
+                return;
+            }
             Report(job.Id, $"Cannot cook {source} ({ServerCookAnalyzer.ReasonText(job.Reason)}). {reason}");
         }
 
@@ -152,14 +159,28 @@ internal static unsafe class ServerCookPreflight
                     c.Package is not null ? c.SourcePath : null, shipsCooked, kilnDep, runtimeKilnVersion, gameBuild, cookedState, c.Package);
                 if (inspection.Kind == ServerCookKind.ClientOnly) { clientOnly++; continue; }
                 if (inspection.DueJob is not { } job) continue;
-                locks.Acquire(folder);
-                transaction.CheckLocation();
+                if (job.Reason != ServerCookReason.RecipeUnreadable)
+                {
+                    locks.Acquire(folder);
+                    transaction.CheckLocation();
+                }
                 due.Add(job);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException or JsonException)
             {
-                var problem = recovering ? "Cook recovery failed. Kept the journal for the next start." : "Cannot prepare its cook.";
-                Report(m.Id, $"{problem} {e.Message} Check write access and free space, then restart.");
+                if (recovering)
+                {
+                    Report(m.Id, $"Cook recovery failed. Kept the journal for the next start. {e.Message} Check write access and free space, then restart.");
+                }
+                else if (cookedState.Mods.TryGetValue(m.Id, out var good) && good.Ok && good.GameBuild == gameBuild &&
+                    ServerCookHash.CheckReceipts(gameDir, folder) is { Listed: > 0, Intact: true })
+                {
+                    ReportLine(m.Id, $"cook: {m.Id} stays enabled. Cannot prepare its cook. {e.Message} Check read/write access and free space, then restart.");
+                }
+                else
+                {
+                    Report(m.Id, $"Cannot prepare its cook. {e.Message} Check write access and free space, then restart.");
+                }
             }
         }
         if (due.Count == 0) return Done();
@@ -180,6 +201,11 @@ internal static unsafe class ServerCookPreflight
         var jobs = new List<ServerCookJob>();
         foreach (var job in due)
         {
+            if (job.Reason == ServerCookReason.RecipeUnreadable)
+            {
+                ReportDue(job, "Existing cooked files were kept. Fix or shrink the recipe if you want the server to inspect it.");
+                continue;
+            }
             if (job.Reason == ServerCookReason.LastFailed && job.Last is { Ok: false, RetryKey: { } key } last)
             {
                 // The launcher already tried this exact mod and game. Remember both environments
@@ -219,7 +245,7 @@ internal static unsafe class ServerCookPreflight
             {
                 ReportDue(job, action);
                 if (resolution.Status == PythonResolutionStatus.DownloadFailed)
-                    ServerCookPool.RecordFailure(gameDir, gameBuild, job, runtimeKilnVersion, action, retry);
+                    ServerCookPool.RecordFailure(gameDir, gameBuild, job, runtimeKilnVersion, action, retry, preserveMatchingGood: true);
             }
             return Done();
         }
@@ -252,7 +278,7 @@ internal static unsafe class ServerCookPreflight
                 : "Fix the problem and save kiln/config/cook.json to retry.";
             ReportDue(jobs[i], $"{reason}. {action}");
             if (!transient && !outcome.SpawnForbidden)
-                ServerCookPool.RecordFailure(gameDir, gameBuild, jobs[i], tools.Version, reason, retry);
+                ServerCookPool.RecordFailure(gameDir, gameBuild, jobs[i], tools.Version, reason, retry, preserveMatchingGood: !outcome.Started);
         }
         return Done(cooked, true);
     }

@@ -349,6 +349,34 @@ fn kiln_release_wrapper_audits_the_mod_inside_without_hiding_forbidden_files() {
 }
 
 #[test]
+fn five_megabyte_cook_recipe_passes_publish_audit_and_still_blocks_its_out_dir() {
+    let d = Dir::new();
+    let mut recipe = String::with_capacity(5_300_000);
+    recipe.push_str(r#"{"format":1,"out":"../baked","steps":["#);
+    // Use varied hex tags per step so deflate stays well below the 100:1 zip-bomb ratio.
+    let mut h: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut i: u32 = 0;
+    while recipe.len() < 5_278_000 {
+        h = h.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let h2 = h.wrapping_mul(2862933555777941757).wrapping_add(3037000493);
+        if i > 0 { recipe.push(','); }
+        recipe.push_str(&format!(r#"{{"op":"worn","name":"m{i:05}_{h:016x}","gltf":"models/{h2:016x}.glb"}}"#));
+        i += 1;
+    }
+    recipe.push_str("]}");
+    assert!(recipe.len() > 5_000_000);
+    let bytes = recipe.as_bytes();
+    let pass_files = [("good-mod/kiln.mod.json", MANIFEST.as_bytes()), ("good-mod/assets/cook.json", bytes), ("good-mod/assets/models/a.glb", b"glTF made-up".as_slice())];
+    assert!(reason(&d, &pass_files).starts_with("PASSED"));
+    let bad_files = [("good-mod/kiln.mod.json", MANIFEST.as_bytes()), ("good-mod/assets/cook.json", bytes), ("good-mod/baked/model.bin", b"made-up".as_slice())];
+    assert_eq!(reason(&d, &bad_files), "cooked-output");
+    // A default config named cook.json still keeps the 1 MiB default-config cap.
+    let declared = [PackageFile { path: "config/defaults/cook.json".into(), sha256: crate::hash::sha256_hex(bytes), purpose: Purpose::DefaultConfig, license: None }];
+    let default_files = [("good-mod/kiln.mod.json", MANIFEST.as_bytes()), ("good-mod/config/defaults/cook.json", bytes)];
+    assert_eq!(reason_with(&d, &default_files, &AuditInput { package_files: &declared, ..Default::default() }), "member-too-large");
+}
+
+#[test]
 fn native_plugins_cannot_be_published_as_kiln_mod_packages() {
     let d = Dir::new();
     let package = d.zip("native.kiln", &[("native.json", NATIVE.as_bytes()), ("native-mod.dll", b"MZ own code")]);
@@ -362,7 +390,7 @@ fn pack_review_publish_ratio_checks_the_remainder() {
     let zip = d.zip("ratio.zip", &[("payload", &vec![0; 66_001])]);
     let mut a = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
     let e = Entry { index: 0, name: "payload".into(), is_dir: false, compressed: 660 };
-    let result = read_member(&mut a, &e, &mut 0, false);
+    let result = read_member(&mut a, &e, &mut 0, None);
     assert_eq!(result.err().as_ref().and_then(reason_of), Some("ratio"));
 }
 
@@ -377,7 +405,7 @@ fn pack_review_publish_stops_at_the_declared_length() {
     let mut a = zip::ZipArchive::new(std::fs::File::open(zip).unwrap()).unwrap();
     let e = list(&mut a).unwrap().pop().unwrap();
     let mut total = 0;
-    let result = read_member(&mut a, &e, &mut total, false);
+    let result = read_member(&mut a, &e, &mut total, None);
     // A ZIP decoder can also report a bad stream before it returns the extra byte.
     assert!(matches!(result.err().as_ref().and_then(reason_of), Some("size-mismatch" | "zip-unreadable")));
     assert!(total <= 1);
