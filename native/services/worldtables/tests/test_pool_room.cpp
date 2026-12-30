@@ -189,7 +189,7 @@ void test_layout_resolution() {
         mutate_check("bad preview_guard_lo", [](auto& l) { l.preview_guard_lo = 64; });
         mutate_check("bad preview_guard_hi", [](auto& l) { l.preview_guard_hi = 105; });
     }
-    // Limit key sanitization (matches limits.h::valid_runtime_key and Kiln.Limits.GetRoom: [a-z0-9_.] only, no '-', no 0x... pointer suffix)
+    // Limit key sanitization (matches limits_engine.h::valid_runtime_key and Kiln.Limits.GetRoom: [a-z0-9_.] only, no '-', no 0x... pointer suffix)
     const auto valid_limits_key = [](const std::string& k) {
         if (k.empty() || k.size() > 96 || k.front() == '.' || k.back() == '.') return false;
         bool prev_dot = false;

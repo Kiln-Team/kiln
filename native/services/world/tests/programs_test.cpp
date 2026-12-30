@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Compile the real helpers and owner lifecycle against a fake engine; no game or Windows runtime needed.
 #include "services/game_functions_core.h"
-#include "services/limits.h"
+#include "services/limits_engine.h"
 #include "../programs.cpp"
 #include "../kiln_world_slots_internal.h"
 #include "../writer_slots.h"

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Single source of truth for Kiln's limit catalogue (all 250 rows of LIMITS.md, expanded into independent descriptors
 // where a register row bundles independent storage). Compiled into kiln-core once and validated at build time via
-// consteval (limits.h): rejects cycles, duplicate keys/bindings, unsupported units, missing measurement/stock sources,
+// consteval (limits_engine.h): rejects cycles, duplicate keys/bindings, unsupported units, missing measurement/stock sources,
 // growable E rows, or missing register rows.
 //
 // Census columns are kept beside their source metadata and NEVER promoted to live occupancy.

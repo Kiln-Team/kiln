@@ -22,7 +22,7 @@
 #include <string>
 #include <vector>
 
-#include "../../../core/src/services/limits.h"
+#include "../../../core/src/services/limits_engine.h"
 #include "../gamedata.h"
 #include "../registry/boot_hooks.h"
 #include "../registry/difficulty_steps.h"

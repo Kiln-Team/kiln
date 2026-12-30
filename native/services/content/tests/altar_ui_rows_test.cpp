@@ -12,7 +12,7 @@
 #include "../registry/altar_ui_guard.cpp"
 #undef __except
 
-#include "../../../core/src/services/limits.h"
+#include "../../../core/src/services/limits_engine.h"
 
 #include <algorithm>
 #include <array>
