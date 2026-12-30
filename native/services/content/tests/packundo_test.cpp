@@ -512,7 +512,7 @@ void recipe_census() {
     pack.mod = "test";
     pack.path = (std::filesystem::temp_directory_path() / ("kiln-recipes-" + std::to_string(::getpid()) + ".json")).string();
     std::ofstream(pack.path) << R"({"recipes":{"add":[
-        {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"workshop:22222222-0000-4000-8000-000000000001","menu":"0x42","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000002","name":"Two","base":"0x42","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000003","name":"Three","base":"Two","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000001","name":"One","station":"0x42","inputs":["a"],"outputs":["b"]},
@@ -520,6 +520,7 @@ void recipe_census() {
         {"guid":"11111111-0000-4000-8000-000000000005","name":"Miss","base":"absent","station":"hand","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000006","name":17,"station":"hand"},
         {"guid":"11111111-0000-4000-8000-000000000008","name":"Two","station":"hand","inputs":["a"],"outputs":["b"]},
+        {"guid":"11111111-0000-4000-8000-000000000009","name":"Station","station":"workshop:22222222-0000-4000-8000-000000000002","menu":"0x42","inputs":["a"],"outputs":["b"]},
         {"guid":"11111111-0000-4000-8000-000000000007","name":"Hand","station":"player","inputs":["a"],"outputs":["b"]}
     ]}})";
     uint8_t guid[16]{};
@@ -530,7 +531,9 @@ void recipe_census() {
     std::vector<kc::recipe_room::WorkshopInfo> workshops;
     kc::nc_recipe_census({pack}, names, ids, recipes, workshops);
     std::filesystem::remove(pack.path);
-    check(recipes.size() == 4 && names.at("one") == 0x42 && names.at("two") == 29 &&
+    check(workshops.size() == 1 && workshops.front().workshop_id == names.at("station") && workshops.front().ignore_in_journal_ui,
+          "only the final custom workshop reserves room for a station menu");
+    check(recipes.size() == 5 && names.at("one") == 0x42 && names.at("two") == 29 &&
           names.at("three") == 29 && names.at("hand") == 0 && !names.contains("taken"),
           "recipes.add counts a moved GUID once, follows recipe and workshop selectors, and skips invalid or occupied IDs");
 }

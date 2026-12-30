@@ -8949,7 +8949,6 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
             uint8_t guid[16];
             if (!guid_parse(lower(d.station.substr(9)), guid)) continue;
             wid = fnv1a(guid, 16);
-            if (d.menu) workshops.push_back({wid, true, d.mod, false});  // wr_add requires a menu template
         } else if (hex_id(d.station)) {
             wid = static_cast<uint32_t>(std::strtoul(d.station.c_str() + 2, nullptr, 16));
         } else if (lower(d.station) == "hand" || lower(d.station) == "player") {
@@ -8970,6 +8969,12 @@ void nc_recipe_census(const std::vector<PackFile>& packs,
         ids[d.id] = wid;
         named[name] = d.id;
         names[name] = wid;
+    }
+    // wr_add follows the final listing. A moved GUID must not reserve its former workshop.
+    for (const auto& [id, placement] : published) {
+        const auto& [d, index] = placement;
+        if (d->menu && d->station.starts_with("workshop:"))
+            workshops.push_back({recipes[index].workshop_id, true, d->mod, false});
     }
 }
 
