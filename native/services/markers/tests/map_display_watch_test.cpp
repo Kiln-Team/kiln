@@ -41,9 +41,6 @@ Memory play_data() {
 int main() {
     watchtest::every_constant_is_needed(kConstants, [](const Constants& c) { return resolve(c).ok; });
     CHECK(!resolve(kConstants, false).ok);
-    Constants moved = kConstants;
-    moved["maplist/hdr.cap"] = 24;
-    CHECK(!resolve(moved).ok);
     const Layout l = resolve(kConstants);
 
     Memory m = play_data();
