@@ -11,4 +11,5 @@ struct MaterialPaging {
     void (KILN_CALL* enable)(bool);
     bool (KILN_CALL* filter_terrain)(uintptr_t frame, void* groups);
 };
+const MaterialPaging* material_paging_api() noexcept;
 }  // namespace kiln::tools

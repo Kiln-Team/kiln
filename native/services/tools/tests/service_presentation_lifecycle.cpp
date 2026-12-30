@@ -231,9 +231,14 @@ KilnResult KILN_CALL client_unsubscribe(KilnHandle handle) {CHECK(drained&&handl
 KilnResult KILN_CALL state(KilnClientState* out) {*out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->flags=KILN_CLIENT_LIFECYCLE;return KILN_OK;}
 bool KILN_CALL client_thread() {return true;}
 uintptr_t KILN_CALL client_world() {return 0;}
-KilnResult KILN_CALL register_service(KilnOwner owner,KilnStr name,const void*) {
+bool paging_published{};
+KilnResult KILN_CALL register_service(KilnOwner owner,KilnStr name,const void* table) {
     CHECK(owner==parent&&(text(name)==KILN_TOOLS_SERVICE||text(name)==KILN_UI_AMMO_SERVICE||
                           text(name)==kiln::tools::material_paging_service));
+    if(text(name)==kiln::tools::material_paging_service) {
+        CHECK(!paging_published && table==kiln::tools::material_paging_api());
+        paging_published=true;
+    }
     return KILN_OK;
 }
 // Building Tools 0.34.0 (src/main.cpp SIG_STOCKS, its "full material list" and "partial area actions") finds
@@ -347,9 +352,11 @@ int main(int argc,char** argv) {
     client.header={sizeof client,KILN_CLIENT_VERSION};client.state=&state;client.subscribe_tick=&client_tick;client.unsubscribe=&client_unsubscribe;
     client.on_client_thread=&client_thread;client.client_world=&client_world;
     KilnApi host{};host.size=sizeof host;host.abi_version=KILN_ABI_VERSION;host.register_service=&register_service;
+    host.side=+[]() -> uint32_t {return KILN_SIDE_CLIENT;};
     host.service=&service;host.build_info=&build;host.symbol=&symbol;host.owner_create=&owner_create;host.owner_revoke=&revoke_owner;
     host.constant=&constant;host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     KilnPluginInfo info{};CHECK(kiln_plugin_main(&host,fixture::parent,&info)==KILN_OK);CHECK(events.empty());CHECK(info.on_ready&&info.on_unload);
+    CHECK(fixture::paging_published);
     info.on_ready(nullptr);
     if(scenario=="safe-idle"||scenario=="offline") {
         const uint32_t expected_reason=scenario=="offline"?KILN_CAP_REASON_OFFLINE:KILN_CAP_REASON_POLICY;

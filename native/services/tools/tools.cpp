@@ -31,6 +31,7 @@ extern "C" void kiln_tools_payment_uninstall();
 
 #if __has_include("presentation_api.h")
 #include "presentation_api.h"
+#include "material_paging.h"
 #define KILN_TOOLS_PRESENTATION 1
 #else
 #define KILN_TOOLS_PRESENTATION 0
@@ -313,6 +314,8 @@ extern "C" KILN_EXPORT KilnResult KILN_CALL kiln_plugin_main(const KilnApi* host
     info->id=str(KILN_TOOLS_SERVICE);info->version=str("1");info->on_ready=&ready;info->on_unload=&shutdown;
     const auto result=api->register_service(owner,str(KILN_TOOLS_SERVICE),&table);
 #if KILN_TOOLS_PRESENTATION
+    if(result==KILN_OK && host->side && host->side()==KILN_SIDE_CLIENT)
+        api->register_service(owner,str(kiln::tools::material_paging_service),kiln::tools::material_paging_api());
     if(result==KILN_OK)return api->register_service(owner,str(KILN_UI_AMMO_SERVICE),kiln_tools_ammo_api());
 #endif
     return result;

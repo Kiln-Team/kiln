@@ -704,8 +704,6 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent) {
     const bool server=build.side==KILN_SIDE_SERVER&&qualified;
     const bool ammo_client=build.side==KILN_SIDE_CLIENT&&ammo::setup_layout();
     if(!client&&!server&&!ammo_client)return;
-    if(ammo_client&&api->register_service)
-        api->register_service(parent,{material_paging_service,sizeof material_paging_service-1},&material_paging);
     auto mark_all_refused=[&]() {
         if(client||server)mark_refused(KILN_TOOL_HOOK_MATERIAL_LOOKUP);
         if(client) {
@@ -799,3 +797,4 @@ void kiln_tools_presentation_uninstall() {
 }
 
 const KilnUiAmmoApi* kiln_tools_ammo_api() {return &ammo::table;}
+const kiln::tools::MaterialPaging* kiln::tools::material_paging_api() noexcept { return &material_paging; }
