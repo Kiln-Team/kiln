@@ -195,7 +195,7 @@ template<size_t N> void run() {
         on_row_add_before(event);
         return !event.cancelled();
     };
-    assert(add(3, 777) && !add(3, 777) && add(4, 777) && add(3, 778));
+    assert(add(3, 777) && !add(3, 777) && add(4, 777) && add(259, 777) && add(3, 778));
     // Reorder without a mode change, simulating a redirected finalizer.
     std::swap(wall.h.data[N+1], wall.h.data[0]);
     leave(full);
@@ -229,6 +229,13 @@ template<size_t N> void run() {
     gf::build::clientMaterialRowAdd::BeforeEvent before(&append.call);
     on_row_add_before(before);
     assert(before.cancelled() && add(3, 777));
+    for (int g : {0, 1, 4, 5, 6}) {
+        full.groups[g].h.count = N;
+        Call other(&full.groups[g], &missing);
+        gf::build::clientMaterialRowAdd::BeforeEvent event(&other.call);
+        on_row_add_before(event);
+        assert(!event.cancelled());
+    }
     G preview;
     std::array<SelectorRow, 2*N> storage{};
     storage[N+3].item = ids[N+3];

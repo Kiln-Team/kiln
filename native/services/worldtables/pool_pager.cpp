@@ -295,11 +295,20 @@ void on_row_add_before(gf::build::clientMaterialRowAdd::BeforeEvent& ev) {
     if (known && (g < kFirstMaterialGroup || g > kLastMaterialGroup)) return;
     const bool paged = known && slot->work.frame.rebuilding[g];
     if (!paged && h.count < h.capacity) return;
+    if (!paged) {
+        // Outside a gather the same function also serves equipment lists.
+        // Only protect a full group we can identify as one of our materials.
+        std::lock_guard lock(g_mu);
+        const auto addr = reinterpret_cast<uintptr_t>(ev.group);
+        if (!known && !group_index_from_ptr(addr, g_bases[0], &g) &&
+            !group_index_from_ptr(addr, g_bases[1], &g)) return;
+        if (!g_pager.is_group_paged(g)) return;
+    }
     if (!safe_read(item, ev.record)) { ev.cancel(); return; }
     if (paged && ev.caller() && !ev.poolRow) {
         // Two pools may name the same item. The native inventory and chest
         // loops revisit it with the same source. Distinct slots still add.
-        const Source source{ev.caller(), g, item, ev.containerKey, static_cast<uint8_t>(ev.slot)};
+        const Source source{ev.caller(), g, item, ev.containerKey, ev.slot};
         auto& seen = slot->work.sources;
         if (std::find(seen.begin(), seen.end(), source) != seen.end()) { ev.cancel(); return; }
         try { seen.push_back(source); } catch (...) { log_fault_once("MaterialRowAdd"); }
