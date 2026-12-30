@@ -1931,7 +1931,6 @@ class LimitScanner:
 
         return {
             "exe": os.path.basename(self.pe.path),
-            "path": self.pe.path,
             "sha256": self.pe.sha256,
             "image_base": f"0x{self.pe.image_base:x}",
             "backend": self.disasm.backend_name,
