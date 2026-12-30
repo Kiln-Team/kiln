@@ -931,6 +931,7 @@ time with them sees almost none pass between steps, and an `await Task.Delay(...
 | kiln.jump | unavailable | `kiln.jump` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.knowledge | unavailable | `kiln.knowledge` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.labbot | unavailable | `kiln.labbot` | no fake: the service finds no native table, so its own Available is false and its row says offline |
+| kiln.limits | unavailable | `kiln.limits` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.log | unavailable | `kiln.log` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.loot | unavailable | `kiln.loot` | no fake: the service finds no native table, so its own Available is false and its row says offline |
 | kiln.map | unavailable | `kiln.map` | no fake: the service finds no native table, so its own Available is false and its row says offline |
