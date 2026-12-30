@@ -148,7 +148,7 @@ public sealed partial class PlayerStorageStoreTests
         using var p = new Traveller();
         VisitA(p, arrives: false, closed: true, last: 3);
         p.Enter("A", server: true);
-        Assert.Contains("it did not get that one", Assert.Single(heard.Offers));
+        Assert.Contains("storage update did not reach this copy", Assert.Single(heard.Offers));
         Assert.Equal<Stack>([1, 3], All(p));
         Assert.Empty(p.Held);
         p.Save();
@@ -157,7 +157,7 @@ public sealed partial class PlayerStorageStoreTests
 
     // (no test acknowledges anything: this is also the copy whose acknowledgement got lost)
     [Fact]
-    public void A_leave_copy_that_arrived_counts_at_the_next_join_and_nothing_is_said_or_taken()
+    public void A_leave_copy_that_arrived_is_confirmed_at_the_next_join_without_an_import()
     {
         using var heard = new Heard();
         using var p = new Traveller();
@@ -165,18 +165,21 @@ public sealed partial class PlayerStorageStoreTests
         Assert.Equal<Stack>([1, 3], InFile(p));
         var sent = CharacterStore.SentOf(p.Key);
         p.Enter("A", server: true);
-        Assert.Empty(heard.Offers);
+        Assert.Contains("storage update arrived", Assert.Single(heard.Offers));
         Assert.Empty(heard.Log.With("took its carried data"));
         Assert.Equal(sent, CharacterStore.RevisionOf(p.Key));
         Assert.Equal<Stack>([1, 3], All(p));
     }
 
-    [Fact]
-    public void A_lost_leave_copy_with_the_same_storage_gets_no_line()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_missed_update_that_made_no_difference_to_storage_is_said_once(bool closed)
     {
         using var heard = new Heard();
         using var p = new Traveller();
-        VisitA(p, arrives: false, closed: true);  // nothing moved after the last save: the two hold the same
+        VisitA(p, arrives: false, closed);  // nothing moved after the last save: the two hold the same
+        var sent = CharacterStore.SentOf(p.Key);
         p.Enter("B", server: true);
         Learn(p, "2");
         p.Backpack = "b1";
@@ -184,9 +187,33 @@ public sealed partial class PlayerStorageStoreTests
         p.LeaveServer(arrives: false);
 
         p.Enter("A", server: true);
-        Assert.Empty(heard.Offers);
+        var line = Assert.Single(heard.Offers);
+        Assert.Contains($"this server last sent revision {sent}", line);
+        Assert.Contains("storage update did not reach this copy", line);
+        Assert.Contains("same items and quantities", line);
         Assert.Equal("2", Learned(p));
         Assert.Equal<Stack>([1], All(p));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void On_returning_straight_away_even_a_change_of_one_in_a_stack_matters(int amount)
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        p.Enter("A", server: true);
+        p.Put("mod:bag", new Stack(1, 5));
+        p.Save();
+        p.Backpack = "a2";
+        p.Put("mod:bag", new Stack(1, amount));
+        p.LeaveServer(arrives: false);
+
+        p.Enter("A", server: true);
+        var line = Assert.Single(heard.Offers);
+        Assert.Contains("storage update did not reach this copy", line);
+        Assert.Equal(amount == 5, line.Contains("same items and quantities"));
+        Assert.Equal<Stack>([new Stack(1, amount)], All(p));
     }
 
     [Theory]
@@ -201,8 +228,25 @@ public sealed partial class PlayerStorageStoreTests
         p.Play(saves);
         p.Leave();
         p.Enter("A", server: true);
-        Assert.Contains("its copy is newer", Assert.Single(heard.Offers));
+        var line = Assert.Single(heard.Offers);
+        Assert.Contains("its copy is newer", line);
+        Assert.Contains("storage update arrived", line);
         Assert.Equal<Stack>([999 + saves], All(p));
+    }
+
+    [Fact]
+    public void Without_the_pair_or_its_world_note_delivery_is_unknown()
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        VisitA(p, arrives: true, closed: true, last: 3);
+        p.Enter("home");
+        p.Play(12);
+        p.Leave();
+        p.File = Traveller.Older(p.File!);
+        p.Enter("A", server: true);
+        Assert.Contains("delivery is unknown", Assert.Single(heard.Offers));
+        Assert.Equal<Stack>([1011], StacksOf(p.Live));
     }
 
     [Fact]
@@ -222,7 +266,9 @@ public sealed partial class PlayerStorageStoreTests
             kv => (System.Text.Json.JsonElement?)System.Text.Json.JsonDocument.Parse(kv.Value).RootElement)), null);
         var sent = CharacterStore.SentOf(p.Key);
         p.Enter("A", server: true);
-        Assert.Contains("its copy is older", Assert.Single(heard.Offers));
+        var line = Assert.Single(heard.Offers);
+        Assert.Contains("its copy is older", line);
+        Assert.Contains("delivery is unknown", line);
         Assert.Equal("1", Learned(p));
         Assert.Equal(sent + 1, CharacterStore.RevisionOf(p.Key));  // what goes to it now has a number no copy had before
         Assert.Equal<Stack>([1, 3], All(p));
@@ -231,6 +277,7 @@ public sealed partial class PlayerStorageStoreTests
     [Fact]
     public void A_damaged_storage_in_their_copy_does_not_stop_the_rest_of_it()
     {
+        using var heard = new Heard();
         using var p = new Traveller();
         VisitA(p, arrives: true, closed: true, last: 3);
         p.Enter("B", server: true);
@@ -240,10 +287,38 @@ public sealed partial class PlayerStorageStoreTests
         p.LeaveServer(arrives: false);
         p.File = p.File!.Replace("\"worldRev\":", "\"worldRev\":\"x\",\"was\":");
         p.Enter("A", server: true);
+        Assert.Contains("delivery is unknown", Assert.Single(heard.Offers));
         Assert.Equal("2", Learned(p));
     }
 
     // ---- what was taken out just before leaving (not repaired) ----
+
+    // The solo world and the player's file agree exactly about the equipment. The arriving backpack holds either
+    // a second, identical bag or the very one taken out of the slot. Only A has the save that tells them apart.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Two_matching_stale_copies_cannot_pair_an_equipment_slot_in_solo(bool unequipped)
+    {
+        using var heard = new Heard();
+        using var p = new Traveller();
+        const string slot = "mod:_e1.bag";
+        p.Native.Definitions[slot] = 1;
+        p.Enter("home");
+        p.Put(slot, 3);
+        p.Save();
+        p.Leave();
+        p.Enter("A", server: true);
+        p.Save();
+        p.Backpack = "now carrying 3";
+        if (unequipped) p.Put(slot);
+        p.LeaveServer(arrives: false);
+
+        Assert.Equal<Stack>([3], InFile(p));
+        p.Enter("home");
+        Assert.Equal<Stack>([3], All(p));
+        Assert.Single(heard.Log.With("unpaired: newest revision"));
+    }
 
     /// <summary>A server A visit whose last act is to take item 3 out of the storage, and whose leave copy is lost.</summary>
     private static void VisitTakingOut(Traveller p)

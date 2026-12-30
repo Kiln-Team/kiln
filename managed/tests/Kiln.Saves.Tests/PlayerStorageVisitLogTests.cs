@@ -243,6 +243,17 @@ public sealed partial class PlayerStorageStoreTests
     }
 
     [Fact]
+    public void A_visit_says_when_its_last_update_was_already_confirmed()
+    {
+        using var v = new RemoteVisit();
+        typeof(NetPeer).GetProperty("Player")!.SetValue(v.Peer, new EntityId(1));
+        var revision = Assert.Single(v.Sent);
+        v.Ack(revision);
+        v.Leave();
+        Assert.Contains($"last revision sent to its copy: {revision} (arrived)", Assert.Single(v.Log.With(" left")).Text);
+    }
+
+    [Fact]
     public void A_closed_visit_says_what_was_sent_after_it_and_what_became_of_each_update()
     {
         using var v = new RemoteVisit();
@@ -252,7 +263,10 @@ public sealed partial class PlayerStorageStoreTests
         Assert.Equal(2, sent.Count);
         var visit = v.Visit;
         Assert.NotEqual("", visit);
-        Assert.Contains($"{visit}: its leave save's storage (revision {sent[1]}) sent after", Assert.Single(v.Log.With("sent after the session closed")).Text);
+        Assert.Contains("delivery is unknown", Assert.Single(v.Log.With(" left")).Text);
+        var queued = Assert.Single(v.Log.With("queued after the session closed")).Text;
+        Assert.Contains($"{visit}: its leave save's storage (revision {sent[1]})", queued);
+        Assert.Contains("delivery is unknown", queued);
         v.Ack(sent[1], from: (NetPeer)Activator.CreateInstance(typeof(NetPeer), Hidden, null, [8u], null)!);  // another connection
         v.Ack(sent[1] + 5);  // never sent
         Assert.Empty(v.Log.With("confirmed revision"));
@@ -283,6 +297,19 @@ public sealed partial class PlayerStorageStoreTests
         v.Ack(v.Sent[0]);
         Assert.Contains($"{visit}: the player's game confirmed revision {v.Sent[0]} after", Assert.Single(v.Log.With("confirmed revision")).Text);
         if (again) Assert.Equal(0, v.NextConfirmed);  // not the new visit's
+    }
+
+    [Fact]
+    public void A_leave_copy_that_could_not_be_queued_is_reported_without_guessing_why()
+    {
+        using var v = new RemoteVisit();
+        v.Leave();
+        CharacterSync.UpdateSender = (_, _) => false;
+        v.Save(2);
+        var line = Assert.Single(v.Log.With("leave save's storage"));
+        Assert.Equal(LogLevel.Warn, line.Level);
+        Assert.Contains("could not be sent", line.Text);
+        Assert.DoesNotContain("the player is gone", line.Text);
     }
 
     [Fact]

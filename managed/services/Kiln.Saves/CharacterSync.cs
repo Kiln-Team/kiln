@@ -399,9 +399,11 @@ internal static class CharacterSync
             }
         }
         // one line a visit: how far the player's copy got
-        var sent = s.LastSent > 0 ? $"; the last revision sent to its copy: {s.LastSent}{(s.Confirmed == s.LastSent ? "" : " (not confirmed yet)")}"
+        var sent = s.LastSent > 0 ? $"; the last revision sent to its copy: {s.LastSent}"
             : !s.ServerOwned && (s.HelloTried || s.Local) ? $"; its copy was never updated in this visit{(s.Offered || s.Local ? "" : " (its game offered nothing)")}"
             : "";
+        if (!s.Local && s.LastSent > 0)
+            sent += s.KeptRevision is null && s.Confirmed == s.LastSent ? " (arrived)" : " (delivery is unknown so far)";
         if (s.StorageKept) sent += "; its own extra storage was left as it came";
         SavesRuntime.Log(LogLevel.Info, $"characters: {s} (visit {s.Visit}) left{sent}");
     }
@@ -459,14 +461,15 @@ internal static class CharacterSync
             return;
         }
         if (s.Peer is null) return;
-        var delivered = UpdateSender(s.Peer, new CharUpdate(s.Key.Id, revision, changes, true));
+        var queued = UpdateSender(s.Peer, new CharUpdate(s.Key.Id, revision, changes, true));
         // Only an update that went out moves this server's counter. One the player never got must not make this server's
         // copy look as new as theirs: their next server's first update would tie it, and on the way back this server's
         // older progress would win over what they made there (Decide keeps the server's copy on a tie).
-        if (delivered && s.KeptRevision is null) CharacterStore.SetRevision(s.Key, revision);
-        if (delivered) Went(s, revision, changes);
-        SavesRuntime.Log(delivered ? LogLevel.Info : LogLevel.Warn,
-            $"characters: {s} (visit {s.Visit}): its leave save's storage (revision {revision}) {(delivered ? "sent after the session closed" : "could not be sent: the player is gone; the server keeps its copy")}");
+        if (queued && s.KeptRevision is null) CharacterStore.SetRevision(s.Key, revision);
+        if (queued) Went(s, revision, changes);
+        SavesRuntime.Log(queued ? LogLevel.Info : LogLevel.Warn,
+            $"characters: {s} (visit {s.Visit}): its leave save's storage (revision {revision}) " +
+            (queued ? "queued after the session closed (delivery is unknown so far)" : "could not be sent. The server keeps its copy"));
     }
 
     /// <summary>The character left and has not joined again.</summary>
@@ -620,6 +623,37 @@ internal static class CharacterSync
         }
     }
 
+    /// <summary>What reached this copy, once at the next join. A revision alone cannot confirm storage (kiln#456).</summary>
+    private static void CheckLastUpdate(Session s, long revision, string? storage)
+    {
+        var last = CharacterStore.SentOf(s.Key);
+        if (last <= 0) return;
+        var comparison = revision < last ? "its copy is older" : revision > last ? "its copy is newer" : null;
+        string? result = null;
+        if (CharacterStore.LeftOf(s.Key) == last)
+        {
+            var delivery = StorageDelivery.Unknown;
+            // An update not shown in the player's copy stops counting here. Otherwise one update in another world
+            // would tie it and lose that world's progress. A copy from before the previous update stays older.
+            if (CharacterStore.RevisionOf(s.Key) == last && revision >= last - 1)
+            {
+                delivery = SavesRuntime.Store.Storage.LastDelivery(s.Key, storage);
+                if (delivery != StorageDelivery.Arrived) CharacterStore.SetRevision(s.Key, last - 1);
+            }
+            result = delivery switch
+            {
+                StorageDelivery.Arrived => "the storage update arrived",
+                StorageDelivery.MissingSameItems => "the storage update did not reach this copy, but both copies hold the same items and quantities",
+                StorageDelivery.Missing when revision >= last => "its copy does not show that one: it changed elsewhere without it",
+                StorageDelivery.Missing => "the storage update did not reach this copy",
+                _ => "storage delivery is unknown",
+            };
+        }
+        if (comparison is null && result is null) return;
+        var detail = comparison is not null && result is not null ? $"{comparison}, {result}" : comparison ?? result;
+        SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offers revision {revision}, this server last sent revision {last} ({detail})");
+    }
+
     /// <summary>Handles what a client (or this machine's sidecar) offers.</summary>
     private static CharResult Decide(Session s, long revision, Dictionary<string, Dictionary<string, string>> offered)
     {
@@ -631,26 +665,7 @@ internal static class CharacterSync
         }
         var late = !s.ServerOwned && s.StorageWindow.Missed;
         var storage = offered.GetValueOrDefault(PlayerStorageStore.Mod)?.GetValueOrDefault(PlayerStorageStore.Key);
-        // once a join: whether the copy that came is the one this world last sent
-        if (!s.ServerOwned && CharacterStore.SentOf(s.Key) is var last && last > 0)
-        {
-            // Gone out is not arrived: the player's game may have been closing (kiln#456). An update that is not in their copy
-            // stops counting here. Else one update in another world would tie it, and this server's older progress would win
-            // over what they made there. (A copy from before the update before it is an old one, and stays older.)
-            var (unshown, same) = (false, false);
-            if (CharacterStore.LeftOf(s.Key) == last && CharacterStore.RevisionOf(s.Key) == last && revision >= last - 1
-                && !SavesRuntime.Store.Storage.Shows(s.Key, storage, out same))
-            {
-                unshown = true;
-                CharacterStore.SetRevision(s.Key, last - 1);
-            }
-            // (a copy that does not show it and holds the same storage lacks nothing: no line)
-            if ((last != revision || unshown) && !same)
-                SavesRuntime.Log(LogLevel.Info, $"characters: {s}: offers revision {revision}, this server last sent revision {last} " +
-                    (revision < last ? "(its copy is older: it did not get that one, or was restored)"
-                    : unshown ? "(its copy does not show that one: it changed elsewhere without it)"
-                    : "(its copy is newer: changed elsewhere since)"));
-        }
+        if (!s.ServerOwned) CheckLastUpdate(s, revision, storage);
         if (s.StorageTrusted && storage is null) CharacterStore.SetKept(s.Key, 0);  // the player has no copy of their own left
         // ItemCosts.Give's numbers say what is in the bag that came, so the character's own copy of them counts, older or
         // newer than ours (ItemGives.cs, 0.2.0-dev.33.28). A late one is added to ours: gives were made in between.
