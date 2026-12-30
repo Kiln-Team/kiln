@@ -109,6 +109,7 @@ internal static unsafe class CharacterEditorRuntime
     private const int Ok = 0;
     internal const int ErrInvalidArgument = 1;
     private const int ErrUnavailable = 3;
+    private const int ErrBufferTooSmall = 5;
     private const int ErrRevoked = 6;
     private const int MaxEventsPerPump = 64;
     // Only the active pump touches the buffer, its cursor and the queue. Keep the cursor across
@@ -1504,22 +1505,12 @@ internal static unsafe class CharacterEditorRuntime
         ArgumentNullException.ThrowIfNull(tabs);
         if (modes == 0 || (modes & ~CharacterEditorShow.Both) != 0)
             throw new ArgumentException($"{api}: modes must be Creation, Barber or Both", nameof(modes));
-        for (var i = 0; i < tabs.Count; ++i)
-        {
-            if (tabs[i] is null)
-                throw new ArgumentException($"{api}: tabs must not contain null entries", nameof(tabs));
-        }
 
-        RequireClientSide(api);
-        EnsureStarted();
-        var owner = RequireOwner(api, callerAssembly, out var mod);
-        if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
-            throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
-
+        // Refuse the whole list before touching the service, even on builds without native tabs.
         uint mask = 0;
         for (var i = 0; i < tabs.Count; ++i)
         {
-            var entry = tabs[i];
+            var entry = tabs[i] ?? throw new ArgumentException($"{api}: tabs must not contain null entries", nameof(tabs));
             if (entry.GameTab is not { } gameTab)
                 return new EditorTabHideResult(false, $"Only the game's own tabs can be hidden ('{entry.DisplayName}' is a mod tab).", [], modes, null);
             if (gameTab == CharacterEditorTabIcon.Name)
@@ -1530,13 +1521,31 @@ internal static unsafe class CharacterEditorRuntime
             mask |= 1u << bitIndex;
         }
 
+        RequireClientSide(api);
         if (mask == 0)
             return new EditorTabHideResult(true, null, [], modes, null);
+
+        EnsureStarted();
+        var owner = RequireOwner(api, callerAssembly, out var mod);
+        if (!_host.NativeAvailable || !_host.NativeTabsAvailable)
+            throw ServiceCaps.Unavailable(CharacterEditor.NativeTabsCapability, "kiln.character_editor native tabs are unavailable");
 
         WatchMod(mod);
         var hideId = (ulong)Interlocked.Increment(ref _nextToken);
         var rc = _host.SetHiddenTabs(owner, hideId, modes, mask);
-        CheckNativeResult(rc, CharacterEditor.NativeTabsCapability, api);
+        // The native tabs capability predates hiding. An older DLL or a bar limited to the default
+        // order can still add tabs, so the capability check above can pass without hiding support.
+        if (rc != Ok)
+        {
+            var reason = rc switch
+            {
+                ErrUnavailable => "This version of Kiln or the game does not support hiding built-in tabs.",
+                ErrBufferTooSmall => "The character editor already has 256 active requests to hide tabs.",
+                ErrRevoked => "The mod is unloading.",
+                _ => "The character editor refused the request to hide tabs.",
+            };
+            return new EditorTabHideResult(false, reason, [], modes, null);
+        }
 
         var hidden = MaskToGameTabs(mask);
         return new EditorTabHideResult(true, null, hidden, modes, () =>

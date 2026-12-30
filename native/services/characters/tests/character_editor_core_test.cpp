@@ -2773,6 +2773,10 @@ void test_hidden_tabs_opening_live_hide_next_barber_all_and_draft_kept() {
         assert(core.get_tab_order(creator, entries, 20, &total) == KILN_OK && total == 15);
 
         core.use_default_tab_order_only();
+        assert(core.set_hidden_tabs(5, &hide3) == KILN_ERR_UNAVAILABLE);
+        hide3.tab_mask = 0;
+        assert(core.set_hidden_tabs(4, &hide3) == KILN_OK);
+        assert(core.remove_hidden_tabs(4, hide3.hide_id) == KILN_ERR_NOT_FOUND);
         uint32_t mask = 99;
         assert(core.get_hidden_tabs(creator, &mask) == KILN_OK && mask == 0);
         core.compute_bar_layout(creator, &slots, &l);

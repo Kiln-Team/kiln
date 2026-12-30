@@ -193,8 +193,8 @@ if (CharacterEditor.NativeTabsAvailable)
 - Use `EditorTabPlace.First`, `Last`, `Before(EditorTabRef.Name)` or
   `After(EditorTabRef.Mod("my-race-mod", "race"))`. Mod ids ignore ASCII case. Tab ids are case-sensitive.
 - `SetTabOrder` accepts a full or partial list. For example, `[EditorTabRef.Hair, EditorTabRef.Skin]`
-  puts Hair before Skin and keeps other tabs near their neighbours. A list cannot hide a tab; use
-  [hiding the game's tabs](#hiding-the-games-tabs-since-020-dev3345) for that.
+  puts Hair before Skin and keeps other tabs near their neighbours. To hide a tab, call
+  [`HideTabs`](#hiding-the-games-tabs-since-020-dev3345).
   Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. The barber ignores Name.
 - Kiln starts with the game's tabs, then mod tabs by `Order`, mod id and numeric tab key. It applies
   `Place` first, then the lists. **Later calls win conflicts.** The same calls in the same order give the
@@ -216,7 +216,7 @@ if (CharacterEditor.NativeTabsAvailable)
 
 ### Hiding the game's tabs (since 0.2.0-dev.33.45)
 
-[Tests only; not yet seen in the game]
+[Tested outside the game only]
 
 To replace one of the game's built-in tabs (such as **Body** or **Hair**) with your own tab, hide the built-in tab
 with `CharacterEditor.HideTabs`. It uses the same `ui.character_editor.native` capability (`NativeTabsAvailable`),
@@ -237,23 +237,23 @@ if (CharacterEditor.NativeTabsAvailable)
 }
 ```
 
-- **Name can never be hidden** (without it nobody could finish creating a character). Asking for `EditorTabRef.Name`
-  (alone or alongside other tabs, in any mode) or for a mod tab returns an `EditorTabHideResult` with `Ok == false`
-  and a plain `Reason` without throwing, and leaves every tab as it is.
-- Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. Multiple mods' hides combine: a tab stays
-  hidden while any mod still hides it. Dispose the returned `EditorTabHideResult` or call
-  `CharacterEditor.ClearHiddenTabs()` to bring your hidden tabs back. Unloading a mod brings its hidden tabs back at
-  once.
-- Read `CharacterEditor.HiddenTabs` while the editor is open (empty when closed). Hidden game tabs should disappear
-  from the tab bar, `CharacterEditor.TabOrder`, mouse clicks, Q/E, controller shoulders and **Next**.
-- A mod tab with `Place = EditorTabPlace.Before(...)` or `After(...)` anchored to a hidden game tab should stand where
-  that game tab was. If the currently open tab is hidden while the editor is open, the editor should move to the first
-  visible tab. In the barber, if every built-in tab is hidden and no mod tab is registered, **Body** should stay visible
-  so the screen is never empty.
-- Choices the player already made on a hidden tab should stay intact in the draft.
-- When no mod hides anything, the game's tab bar is untouched. If the bar hooks needed for ordering are unavailable,
-  built-in tabs stay visible. Native callers use `set_hidden_tabs`, `remove_hidden_tabs` and `get_hidden_tabs` (up to
-  256 active hides across both editors).
+- **Name can never be hidden.** Players need it to finish creating a character. Including `EditorTabRef.Name` or
+  a mod tab in any list refuses the whole request without throwing. No tabs change.
+- Check `EditorTabHideResult.Ok` even when `NativeTabsAvailable` is true. An older native DLL, missing tab ordering
+  support or the limit of 256 active requests across both editors can prevent hiding. Read `Reason` for the cause.
+- Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. Dispose the result to undo one request.
+  `CharacterEditor.ClearHiddenTabs()` or unloading your mod releases all your requests. Tabs should return on the
+  next frame unless another mod still hides them.
+- `hide.Tabs` lists the tabs Kiln agreed to hide. `CharacterEditor.HiddenTabs` lists those actually hidden in the
+  open editor and is empty when closed. If the barber would have no tabs left, **Body** should stay visible.
+- Kiln applies `Place` and `SetTabOrder` before hiding tabs. You can still use `Before` or `After` with a hidden
+  tab as the reference. The editor should open on the first visible tab and return there if the open tab is hidden.
+- Hidden tabs should disappear from the bar and `CharacterEditor.TabOrder`. Mouse clicks, Q/E, controller shoulders
+  and **Next** should skip them. Choices the player already made on those tabs should stay in the draft.
+- Hiding tabs affects this client only. It should work the same way when joining a server without the mod.
+- Native callers use `set_hidden_tabs`, `remove_hidden_tabs` and `get_hidden_tabs`. Check for a 192-byte or larger
+  service table. If the bar only supports the default order, a hide request returns `KILN_ERR_UNAVAILABLE`.
+- When no mod hides anything, the tab bar should work as before.
 
 ## 3D draft preview and live draft edits
 

@@ -244,10 +244,8 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
     public static bool operator !=(EditorTabPlace? left, EditorTabPlace? right) => !Equals(left, right);
 }
 
-/// <summary>The result of <see cref="CharacterEditor.HideTabs"/>: <see cref="Ok"/> when the hide took effect, or
-/// <see cref="Reason"/> when a tab could not be hidden (such as <see cref="EditorTabRef.Name"/> or a mod tab).
-/// Dispose to bring back the tabs hidden by this call; unloading the mod also brings them back at once.
-/// Since 0.2.0-dev.33.45 (mod API 0.2.85, experimental).</summary>
+/// <summary>The result of <see cref="CharacterEditor.HideTabs"/>. Dispose to release this request.
+/// Unloading the mod releases all its requests. Mod API 0.2.85 (experimental). Since 0.2.0-dev.33.45.</summary>
 [Experimental(LookApi.Id, UrlFormat = LookApi.Url)]
 public sealed class EditorTabHideResult : IKilnResult, IDisposable
 {
@@ -263,14 +261,14 @@ public sealed class EditorTabHideResult : IKilnResult, IDisposable
         _release = release;
     }
 
-    /// <summary>True when the hide took effect; false when refused (nothing was hidden).</summary>
+    /// <summary>True if Kiln accepted the request. A refusal changes no tabs.</summary>
     public bool Ok { get; }
 
-    /// <summary>Why the hide was refused, in plain words; null when <see cref="Ok"/>.</summary>
+    /// <summary>Why the request was refused, or null when <see cref="Ok"/>.</summary>
     public string? Reason { get; }
 
-    /// <summary>The game's built-in tabs hidden by this handle, in built-in tab order (empty when <see cref="Ok"/> is
-    /// false or when no tabs were listed).</summary>
+    /// <summary>The accepted tabs in game order, or empty on refusal. Read <see cref="CharacterEditor.HiddenTabs"/>
+    /// for the actual list, which can differ when the barber has to keep Body visible.</summary>
     public IReadOnlyList<EditorTabRef> Tabs { get; }
 
     /// <summary>Which editor screens this hide applies to.</summary>
@@ -281,7 +279,7 @@ public sealed class EditorTabHideResult : IKilnResult, IDisposable
         ? (Tabs.Count > 0 ? $"Hide {string.Join(", ", Tabs.Select(static t => t.DisplayName))} ({Modes})" : $"Hide none ({Modes})")
         : $"Refused: {Reason}";
 
-    /// <summary>Brings back the tabs hidden by this call (safe no-op when refused or already disposed).</summary>
+    /// <summary>Releases just this request. Does nothing if refused or already disposed.</summary>
     public void Dispose() => Interlocked.Exchange(ref _release, null)?.Invoke();
 
     /// <summary>Returns <see cref="DisplayName"/>.</summary>

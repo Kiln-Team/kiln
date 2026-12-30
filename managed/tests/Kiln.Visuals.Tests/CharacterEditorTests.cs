@@ -1244,8 +1244,16 @@ public sealed unsafe class CharacterEditorTests : IDisposable
         _host.Mode = CharacterEditorNative.ModeCreator;
         _host.NativeTabsAvailable = false;
         Assert.Empty(CharacterEditor.HiddenTabs);
+        using (var protectedTab = CharacterEditor.HideTabs([EditorTabRef.Skin, EditorTabRef.Name]))
+        {
+            Assert.False(protectedTab.Ok);
+            Assert.Contains("Name", protectedTab.Reason);
+        }
+        using (var empty = CharacterEditor.HideTabs([]))
+            Assert.True(empty.Ok);
         Assert.Throws<KilnUnavailableException>(() => CharacterEditor.HideTabs([EditorTabRef.Skin]));
         _host.NativeTabsAvailable = true;
+        Assert.Equal([EditorTabRef.Body, EditorTabRef.Hair], CharacterEditor.HiddenTabs);
 
         // Second mod hides Hair + Skin in Both -> union in Creator is Body, Skin, Hair; in Barber is Skin, Hair.
         _owner = 202;

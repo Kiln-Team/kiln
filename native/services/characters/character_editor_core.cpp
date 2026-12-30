@@ -452,6 +452,8 @@ KilnResult Core::set_hidden_tabs(KilnOwner owner, const KilnCharEditorHiddenTabs
 
     std::lock_guard lk(mu_);
     if (std::find(revoked_.begin(), revoked_.end(), owner) != revoked_.end()) return KILN_ERR_REVOKED;
+    // The bar can still append mod tabs in this mode, but it cannot omit game tabs.
+    if (hide->tab_mask && default_order_only_) return KILN_ERR_UNAVAILABLE;
     const auto removed = std::erase_if(
         hidden_tabs_, [&](const HiddenTabsRule& h) { return h.owner == owner && h.hide_id == hide->hide_id; });
     if (hide->tab_mask == 0) {
