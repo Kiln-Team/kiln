@@ -21,6 +21,8 @@ internal static class CharacterSelectionLooks
         int SetupHash,
         int OverlayHash,
         DrawnBodyColors ExtraColors,
+        bool HideHair,
+        bool HideBeard,
         int CatalogVersion,
         bool HadEventSubs);
 
@@ -173,12 +175,12 @@ internal static class CharacterSelectionLooks
             var baseLook = info.Setup44.Length == CharacterLook.ComponentSize && info.Setup44.AsSpan().IndexOfAnyExcept((byte)0) >= 0
                 ? CharacterLook.DecodeComponent(info.Setup44)
                 : new CharacterLook();
-            var (overlay, extraColors) = DrawnLookCache.ResolveForDisplay(info.CharacterId);
+            var (overlay, extraColors, hideHair, hideBeard) = DrawnLookCache.ResolveForDisplay(info.CharacterId);
             var fp = new SlotFingerprint(
                 info.CharacterId,
                 baseLook.GetHashCode(),
                 HashOverlay(overlay),
-                extraColors,
+                extraColors, hideHair, hideBeard,
                 catalogVersion,
                 hasEventSubs);
 
@@ -188,20 +190,17 @@ internal static class CharacterSelectionLooks
             if (hadPrev && prev.Fingerprint == fp) continue;
 
             var knownLook = overlay is not null && !overlay.IsEmpty ? overlay.Over(baseLook) : baseLook;
+            if (hideHair) knownLook = knownLook with { Hair = default };
+            if (hideBeard) knownLook = knownLook with { Beard = default };
             var displayLook = knownLook;
-            var editedByEvent = false;
             if (hasEventSubs)
             {
                 var ev = new CharacterLookDisplayingEvent(info.CharacterId, CharacterDisplayPlace.CharacterList, knownLook);
                 Events.Post(ev);
-                if (ev.Look != knownLook)
-                {
-                    displayLook = ev.Look;
-                    editedByEvent = true;
-                }
+                displayLook = ev.Look;
             }
 
-            var (shape, figure) = BuildDisplay(baseLook, overlay, extraColors, displayLook, editedByEvent);
+            var (shape, figure) = BuildDisplay(baseLook, overlay, extraColors, knownLook, displayLook, hideHair, hideBeard);
 
             if (!hadPrev || !prev.Shape.Equals(shape))
                 host.ShowSelectionShape(info.Key, shape);
@@ -225,8 +224,10 @@ internal static class CharacterSelectionLooks
         CharacterLook baseLook,
         LookOverlayValue? savedOverlay,
         DrawnBodyColors extraColors,
+        CharacterLook knownLook,
         CharacterLook displayLook,
-        bool editedByEvent)
+        bool hideHair,
+        bool hideBeard)
     {
         var shape = DrawnShape.Of(displayLook.Shape);
 
@@ -235,7 +236,7 @@ internal static class CharacterSelectionLooks
         var (splitGame, splitLayer) = AppearanceRuntime.Split(displayLook, baseLook);
         // Preserve code-hidden regions (BodyRegions.Hide) from savedOverlay unless preset changed completely.
         if (savedOverlay?.Regions is { Count: > 0 } savedRegions &&
-            (!editedByEvent || displayLook.Preset == (savedOverlay.Preset != 0 ? new CharacterPresetRef(savedOverlay.Preset) : baseLook.Preset)))
+            displayLook.Preset == knownLook.Preset)
         {
             splitLayer.Regions = [.. savedRegions];
         }
@@ -251,12 +252,14 @@ internal static class CharacterSelectionLooks
         var parts = new SortedDictionary<uint, uint>();
 
         // Hair & Beard: overlay mod style wins, else explicit difference in displayLook (e.g. from event).
-        if (splitLayer.Hair != 0 && !StandInItems.Has(splitLayer.Hair))
+        if (hideHair && displayLook.Hair.IsNone) parts[(uint)VisualSlot.Hair] = 0;
+        else if (splitLayer.Hair != 0 && !StandInItems.Has(splitLayer.Hair))
             parts[(uint)VisualSlot.Hair] = splitLayer.Hair;
         else if (displayLook.Hair != baseLook.Hair && !StandInItems.Has(displayLook.Hair.Value))
             parts[(uint)VisualSlot.Hair] = displayLook.Hair.Value;
 
-        if (splitLayer.Beard != 0 && !StandInItems.Has(splitLayer.Beard))
+        if (hideBeard && displayLook.Beard.IsNone) parts[(uint)VisualSlot.Beard] = 0;
+        else if (splitLayer.Beard != 0 && !StandInItems.Has(splitLayer.Beard))
             parts[(uint)VisualSlot.Beard] = splitLayer.Beard;
         else if (displayLook.Beard != baseLook.Beard && !StandInItems.Has(displayLook.Beard.Value))
             parts[(uint)VisualSlot.Beard] = displayLook.Beard.Value;
@@ -272,18 +275,18 @@ internal static class CharacterSelectionLooks
 
         // Skin / EyeBrows / Eyes tint overrides (keen::Color 0xAABBGGRR).
         uint skinAbgr = 0, browAbgr = 0, eyeAbgr = 0;
-        if (ResolveBodyTint(displayLook.Skin, baseLook.Skin, extraColors.SkinAbgr, editedByEvent, out skinAbgr))
+        if (ResolveBodyTint(displayLook.Skin, baseLook.Skin, extraColors.SkinAbgr, displayLook.Skin != knownLook.Skin, out skinAbgr))
             flags |= CharacterEditorPartsNative.SlotSkinColor;
-        if (ResolveBodyTint(displayLook.EyeBrows, baseLook.EyeBrows, extraColors.EyeBrowAbgr, editedByEvent, out browAbgr))
+        if (ResolveBodyTint(displayLook.EyeBrows, baseLook.EyeBrows, extraColors.EyeBrowAbgr, displayLook.EyeBrows != knownLook.EyeBrows, out browAbgr))
             flags |= CharacterEditorPartsNative.SlotEyeBrowColor;
-        if (ResolveBodyTint(displayLook.Eyes, baseLook.Eyes, extraColors.EyeAbgr, editedByEvent, out eyeAbgr))
+        if (ResolveBodyTint(displayLook.Eyes, baseLook.Eyes, extraColors.EyeAbgr, displayLook.Eyes != knownLook.Eyes, out eyeAbgr))
             flags |= CharacterEditorPartsNative.SlotEyeColor;
 
         // Hair / Beard gradient overrides (ColorPresetId).
         uint hairColorId = 0, beardColorId = 0;
-        if (ResolveGradientPreset(displayLook.HairColor, baseLook.HairColor, extraColors.HairColorId, editedByEvent, out hairColorId))
+        if (ResolveGradientPreset(displayLook.HairColor, baseLook.HairColor, extraColors.HairColorId, displayLook.HairColor != knownLook.HairColor, out hairColorId))
             flags |= CharacterEditorPartsNative.SlotHairGradient;
-        if (ResolveGradientPreset(displayLook.BeardColor, baseLook.BeardColor, extraColors.BeardColorId, editedByEvent, out beardColorId))
+        if (ResolveGradientPreset(displayLook.BeardColor, baseLook.BeardColor, extraColors.BeardColorId, displayLook.BeardColor != knownLook.BeardColor, out beardColorId))
             flags |= CharacterEditorPartsNative.SlotBeardGradient;
 
         var draw = AppearanceRuntime.PlacedDrawOf(splitLayer);

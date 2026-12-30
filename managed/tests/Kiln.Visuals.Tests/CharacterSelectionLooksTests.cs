@@ -404,6 +404,29 @@ public sealed class CharacterSelectionLooksTests : IDisposable
     }
 
     [Fact]
+    public void Picture_only_shape_edits_keep_cached_tints_and_hidden_styles_and_a_reset_beats_an_old_save()
+    {
+        var id = Guid.NewGuid();
+        _sidecars[id] = (new LookOverlayValue { Hair = ModHair }, _nowMs - 1);
+        _host.LocalPlayer = new EntityId(42);
+        _host.Worn = new(new Dictionary<uint, uint> { [(uint)VisualSlot.Hair] = 0, [(uint)VisualSlot.Beard] = 0 }, null);
+        _host.BodyColors = new DrawnBodyColors(0xFF123456u, null, null, 0, 0);
+        DrawnLookCache.Record(id, DrawnLookCache.Capture(_host, _host.LocalPlayer));
+        using var sub = Events.On<CharacterLookDisplayingEvent>(e => e.Look = e.Look with { Shape = BodyShape.Uniform(1.2f) });
+        _host.SelectionSlots.Add(new(1, 4, id, EncodeSetup(BaseLook)));
+        _host.SelectionSlotsGen = 1;
+        Tick();
+        var shown = _host.AppliedSelectionFigures[1];
+        Assert.Equal(0xFF123456u, shown.SkinAbgr);
+        Assert.Contains(((uint)VisualSlot.Hair, 0u), shown.Items);
+        Assert.Contains(((uint)VisualSlot.Beard, 0u), shown.Items);
+        DrawnLookCache.Record(id, new());
+        DrawnLookCache.ResetForTests(_cachePath);
+        DrawnLookCache.SidecarReaderOverride = key => _sidecars[key];
+        Assert.Null(DrawnLookCache.ResolveForDisplay(id).Overlay);
+    }
+
+    [Fact]
     public void DrawnLookCache_captures_joined_client_writes_once_per_change_and_ignores_corrupt_file()
     {
         var charId = new Guid(10, 0, 0, new byte[8]);

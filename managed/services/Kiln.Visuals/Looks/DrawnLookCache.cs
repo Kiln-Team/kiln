@@ -42,16 +42,21 @@ internal static class DrawnLookCache
         [JsonPropertyName("eyeBrowAbgr")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public uint? EyeBrowAbgr { get; set; }
         [JsonPropertyName("eyeAbgr")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public uint? EyeAbgr { get; set; }
 
-        internal bool IsEmpty => (Look is null || Look.IsEmpty) && SkinAbgr is null && EyeBrowAbgr is null && EyeAbgr is null;
+        [JsonPropertyName("hideHair")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool HideHair { get; set; }
+        [JsonPropertyName("hideBeard")] [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool HideBeard { get; set; }
+
+        internal bool IsEmpty => !HideHair && !HideBeard && (Look is null || Look.IsEmpty) && SkinAbgr is null && EyeBrowAbgr is null && EyeAbgr is null;
 
         internal bool SameContent(CacheEntry? other) => other is not null &&
             SkinAbgr == other.SkinAbgr && EyeBrowAbgr == other.EyeBrowAbgr && EyeAbgr == other.EyeAbgr &&
-            SavedLooks.Same(Look, other.Look);
+            HideHair == other.HideHair && HideBeard == other.HideBeard && SavedLooks.Same(Look, other.Look);
 
         internal CacheEntry Copy() => new()
         {
             UpdatedUnixMs = UpdatedUnixMs,
             Look = Look?.Copy(),
+            HideHair = HideHair,
+            HideBeard = HideBeard,
             SkinAbgr = SkinAbgr,
             EyeBrowAbgr = EyeBrowAbgr,
             EyeAbgr = EyeAbgr,
@@ -70,7 +75,7 @@ internal static class DrawnLookCache
     private static Dictionary<string, CacheEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
     private static bool _loaded;
     private static int _dirty = 1;
-    private static byte[]? _pendingBytes;
+    private static CacheFile? _pending;
     private static string? _pendingPath;
     private static bool _writerRunning;
     private static Task? _writerTask;
@@ -203,6 +208,8 @@ internal static class DrawnLookCache
         return new CacheEntry
         {
             Look = overlay.IsEmpty ? null : overlay,
+            HideHair = parts.Items.TryGetValue((uint)VisualSlot.Hair, out var hair) && hair == 0,
+            HideBeard = parts.Items.TryGetValue((uint)VisualSlot.Beard, out var beard) && beard == 0,
             SkinAbgr = bodyColors.SkinAbgr,
             EyeBrowAbgr = bodyColors.EyeBrowAbgr,
             EyeAbgr = bodyColors.EyeAbgr,
@@ -246,26 +253,18 @@ internal static class DrawnLookCache
     {
         if (characterId == Guid.Empty) return;
         var key = characterId.ToString("N");
-        byte[]? bytesToWrite = null;
         lock (Gate)
         {
             EnsureLoadedLocked();
             _entries.TryGetValue(key, out var existing);
-            if (entry.IsEmpty)
-            {
-                if (existing is null) return;
-                _entries.Remove(key);
-            }
-            else
-            {
-                if (existing is not null && existing.SameContent(entry)) return;
-                var copy = entry.Copy();
-                copy.UpdatedUnixMs = NowUnixMs();
-                _entries[key] = copy;
-                TrimLocked();
-            }
-            bytesToWrite = SerializeLocked();
-            _pendingBytes = bytesToWrite;
+            if (existing is null ? entry.IsEmpty : existing.SameContent(entry)) return;
+            // An explicit reset supersedes an older sidecar just like a new outfit.
+            var copy = entry.Copy();
+            copy.UpdatedUnixMs = NowUnixMs();
+            _entries[key] = copy;
+            TrimLocked();
+            // Entries are replaced, never mutated. Only the dictionary needs a snapshot.
+            _pending = new CacheFile { Entries = new(_entries, StringComparer.OrdinalIgnoreCase) };
             _pendingPath = FilePath;
             if (!_writerRunning)
             {
@@ -289,26 +288,21 @@ internal static class DrawnLookCache
 
     /// <summary>Resolves the newest look layer for displaying <paramref name="characterId"/> outside a world by comparing the
     /// client sidecar (<c>kiln/data/characters/&lt;id&gt;.json</c>) and <c>drawn.json</c> by timestamp (sidecar wins ties).</summary>
-    internal static (LookOverlayValue? Overlay, DrawnBodyColors ExtraColors) ResolveForDisplay(Guid characterId)
+    internal static (LookOverlayValue? Overlay, DrawnBodyColors ExtraColors, bool HideHair, bool HideBeard) ResolveForDisplay(Guid characterId)
     {
-        if (characterId == Guid.Empty) return (null, DrawnBodyColors.None);
+        if (characterId == Guid.Empty) return default;
         var (sidecar, sidecarTs) = ReadSidecar(characterId);
-        var drawn = TryGet(characterId);
-        var hasSidecar = sidecar is not null && !sidecar.IsEmpty;
-        var hasDrawn = drawn is not null && !drawn.IsEmpty;
+        var d = TryGet(characterId);
+        if (d is null || (sidecar is not null && sidecarTs >= d.UpdatedUnixMs))
+            return (sidecar, DrawnBodyColors.None, false, false);
 
-        if (!hasSidecar && !hasDrawn) return (null, DrawnBodyColors.None);
-        if (hasSidecar && (!hasDrawn || sidecarTs >= drawn!.UpdatedUnixMs))
-            return (sidecar, DrawnBodyColors.None);
-
-        var d = drawn!;
         var extra = new DrawnBodyColors(
             d.SkinAbgr,
             d.EyeBrowAbgr,
             d.EyeAbgr,
             d.Look?.HairColor ?? 0u,
             d.Look?.BeardColor ?? 0u);
-        return (d.Look, extra);
+        return (d.Look, extra, d.HideHair, d.HideBeard);
     }
 
     private static (LookOverlayValue? Overlay, long UpdatedUnixMs) ReadSidecar(Guid characterId)
@@ -348,7 +342,7 @@ internal static class DrawnLookCache
             if (parsed is null || parsed.Format != FormatVersion || parsed.Entries is null) return;
             foreach (var (k, v) in parsed.Entries)
             {
-                if (string.IsNullOrWhiteSpace(k) || !Guid.TryParseExact(k, "N", out _) || v is null || v.IsEmpty) continue;
+                if (string.IsNullOrWhiteSpace(k) || !Guid.TryParseExact(k, "N", out _) || v is null || (v.IsEmpty && v.UpdatedUnixMs <= 0)) continue;
                 if (v.Look is { } l && (l.Places?.ContainsValue(null!) == true || l.Regions?.Contains(null!) == true)) continue;
                 _entries[k.ToLowerInvariant()] = v;
             }
@@ -380,23 +374,17 @@ internal static class DrawnLookCache
         }
     }
 
-    private static byte[] SerializeLocked()
-    {
-        var doc = new CacheFile { Format = FormatVersion, Entries = new Dictionary<string, CacheEntry>(_entries, StringComparer.OrdinalIgnoreCase) };
-        return JsonSerializer.SerializeToUtf8Bytes(doc, JsonOptions);
-    }
-
     private static void WriteLoop()
     {
         while (true)
         {
-            byte[]? payload;
+            CacheFile? payload;
             string? path;
             lock (Gate)
             {
-                payload = _pendingBytes;
+                payload = _pending;
                 path = _pendingPath;
-                _pendingBytes = null;
+                _pending = null;
                 _pendingPath = null;
                 if (payload is null || string.IsNullOrEmpty(path))
                 {
@@ -411,12 +399,12 @@ internal static class DrawnLookCache
                     var dir = Path.GetDirectoryName(path);
                     if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                     var tmp = path + ".tmp";
-                    File.WriteAllBytes(tmp, payload);
+                    File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(payload, JsonOptions));
                     File.Move(tmp, path, overwrite: true);
                     Interlocked.Increment(ref _writeCount);
                 }
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or ArgumentException)
             {
                 // Ignore disk errors quietly; cache stays in memory for the current session.
             }
@@ -433,7 +421,7 @@ internal static class DrawnLookCache
             pending.GetAwaiter().GetResult();
             lock (Gate)
             {
-                if (!_writerRunning && _pendingBytes is null) return;
+                if (!_writerRunning && _pending is null) return;
             }
         }
     }
@@ -446,7 +434,7 @@ internal static class DrawnLookCache
             _entries.Clear();
             _loaded = false;
             _dirty = 1;
-            _pendingBytes = null;
+            _pending = null;
             _pendingPath = null;
             _writerRunning = false;
             _writerTask = null;
