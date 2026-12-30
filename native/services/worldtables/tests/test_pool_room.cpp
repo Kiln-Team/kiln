@@ -311,6 +311,49 @@ void test_width_64_vs_105_admission() {
         check("terrain 56+50=106 refused at cap 105", !merge_terrain_pool(game_pools, L, t49, &out, &why, 105));
     }
 
+    // Frozen 94052da4b1 encoding: one live cell, one kept cell, a 64-item
+    // custom pool and a shape bound to it. Neither limit nor page is on wire.
+    {
+        Material m;
+        m.live = true;
+        m.guid.b.fill(0x22);
+        std::vector<Placed> placed{{m, 130, false}};
+        m.live = false;
+        m.guid.b.fill(0x44);
+        placed.push_back({m, 131, false});
+        PoolDefinition def;
+        def.valid = true;
+        def.mod = "legacy";
+        def.block = "walls";
+        def.guid.b.fill(0x11);
+        Shape shape;
+        shape.item.b.fill(0x33);
+        shape.pool = def.guid;
+        std::map<std::string, PoolGameMaterial> catalog;
+        for (uint32_t id = 1000; id < 1064; ++id) {
+            auto& e = def.entries.emplace_back();
+            e.game_material = std::to_string(id);
+            catalog[e.game_material].item = id;
+        }
+        check("legacy live-cell hash excludes kept rows", handshake_hash(placed) == "3df7f5cf332a4cc5");
+        Bytes baseline;
+        for (uint32_t width : {64u, 105u, pool_room::kMaxLogicalCapacity}) {
+            auto r = resolve_pools({def}, {}, catalog, width);
+            admit_custom_pools(game_pools, L, &r, width);
+            Bytes output;
+            check("legacy 64 admitted and written", r.errors.empty() && r.pools.size() == 1 &&
+                  merge_pools(game_pools, L, {}, r.pools, &output, &why, r.grouped, width), why);
+            if (width == 64) baseline = output;
+            check("legacy 64 unchanged pool bytes", !baseline.empty() && output == baseline);
+            const auto hash = handshake_hash(placed, {}, r.pools, {shape});
+            check("legacy 64 unchanged wire hash", hash == "b28c05ae66dfec69", hash);
+            if (!r.pools.empty()) {
+                std::swap(r.pools[0].items.front(), r.pools[0].items.back());
+                check("changed order differs on wire", hash != handshake_hash(placed, {}, r.pools, {shape}));
+            }
+        }
+    }
+
     // Custom building pool with 105 entries: refused at 64, admitted & written at 105, 106 refused at 105.
     {
         std::vector<Material> mats;
