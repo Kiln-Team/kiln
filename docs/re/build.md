@@ -575,9 +575,15 @@ build zones `ecs+0x15f8a68` from `0x941d30`, `0x69ce20` playable area `ecs+0x15f
   entities by kind and flags (`0x20be40`, [inferred] the journal's `basesInfo*` beds and animals) and C `0x3bf7f0`,
   which assigns each factory to the base area containing it ("[factory_info] couldn't find base for factory", "found
   outside base, but list is full"; lookup `0x46fd00`). The grouping has 16 area slots of 0x130 bytes
-  (`+0x30`..`+0x1330`, the zone span right after them), merges only zones with index < 16, seeds a new area with
-  `0x2072e0` without a bound check, and builds its mask as `(1 << (n & 31)) - 1`. The game never has more than 16
-  bases; with more zones the areas are wrong, and a 17th area would be written over the zone span.
+  (`+0x30`..`+0x1330`, the zone array right after them), merges only zones with index < 16, seeds a new area with
+  `0x2072e0` / C `0x46eb30` without a bound check, and builds its mask as `(1 << (n & 31)) - 1`. However, `+0x1330` is
+  a `SmallDynamicArray<AABB32, 16>` whose constructor (`0x205900` / C `0x46d190`) sets `capacity = 16` and
+  `allocator = 0` (never set afterwards): when more than 16 base zones exist, `0x60d8f0` / C `0x971a60` calls `grow`
+  (`0xad820` / C `0xff160` -> `resize` `0xba230` / C `0x111440`) with `allowFail = 1`, which returns `false` cleanly
+  without mutating the array, so collection stops at 16 zones and `0x2072e0` / C `0x46eb30` can seed at most 16 areas
+  (`+0x30`..`+0x132f`) and never writes into `+0x1330`. Extra zones beyond the first 16 are silently left out of base
+  grouping rather than overwriting `+0x1330` (guarded across all 13 builds by
+  `native/services/build/tests/base_areas_cap_sigdb_test.py`).
 
 **The serializer's rule** (S `0x83d200` via `0x83db00`, C `0x10b89b0` via `0x10b92b0`, the same code) **[dec, dis]**:
 for each level-6 key of the store map (x/y/z i16 cells, multiples of 32) the chunk box is `key * 0.5` m to `+ 16` m, and
