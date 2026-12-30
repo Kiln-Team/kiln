@@ -257,8 +257,8 @@ esac
         (self.d / "docker").chmod(0o755)
 
     def start(self, *args, **env):
-        return subprocess.Popen([HERE / "linux-build/image.sh", *args], env={**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), **env},
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        env = {**os.environ, "PATH": f"{self.d}:{os.environ['PATH']}", "S": str(self.d), "KILN_LINUX_BUILD_LOCK": str(self.d / "lock"), **env}
+        return subprocess.Popen([HERE / "linux-build/image.sh", *args], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 
     def test_two_that_miss_it_build_it_once(self):
         both = [self.start(TAKES="1") for _ in range(2)]
