@@ -459,12 +459,12 @@ static void world_repeat_and_no_source() {
     CHECK(core.world_due() == 1050);
     CHECK(core.plan_world(1020).empty());
     CHECK(core.plan_world(1050).size() == 1);
-    // the game's frame has no upscaler pass: the waiting world capture (repeat included) is dropped with the refusal;
+    // the frame lacks a readable colour input: the waiting world capture (repeat included) is dropped with the refusal;
     // the presented-picture capture of the other texture is untouched (never a fallback either way)
-    core.world_no_source("the game's anti-aliasing does not upscale (no upscaler pass)");
+    core.world_no_source("the upscaler's colour input could not be read");
     KilnRenderTextureInfo i = info_of(core, h);
     CHECK(i.refusal == KILN_RENDER_TEXTURE_NO_WORLD_SOURCE && !(i.flags & (KILN_RENDER_TEXTURE_PENDING | KILN_RENDER_TEXTURE_REPEATING)));
-    CHECK(std::strstr(i.detail, "does not upscale") != nullptr);
+    CHECK(std::strstr(i.detail, "could not be read") != nullptr);
     CHECK(i.state == KILN_RENDER_TEXTURE_READY);  // the picture already in it stays
     CHECK(info_of(core, plain).flags & KILN_RENDER_TEXTURE_REPEATING);
     CHECK(core.plan(1050).size() == 1);

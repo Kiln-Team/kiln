@@ -874,9 +874,8 @@ public:
         }
         return n;
     }
-    // The game's frame has no pre-HUD picture (no upscaler pass: anti-aliasing that does not upscale, or a colour the copy
-    // does not read): waiting world captures are dropped with NO_WORLD_SOURCE (a repeat too: never a fallback to the
-    // presented picture). The mod asks again once the setting changed.
+    // With a missing or unreadable pre-HUD picture, drop waiting world captures with NO_WORLD_SOURCE (a repeat
+    // too). The mod can ask again when the source is back.
     void world_no_source(const char* why) {
         for (auto& [h, t] : t_) {
             if (!t.live() || !t.pending || !t.world) continue;

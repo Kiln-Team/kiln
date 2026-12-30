@@ -81,8 +81,8 @@ public sealed record WorldRingOptions
 
 /// <summary>A set of rings on the scene for a mod (since 0.2.0-dev.33.27), drawn by Kiln's overlay at every frame while it
 /// lives, under Kiln's windows: brush outlines, reach and area marks that follow the ground. The overlay finds each pixel's
-/// place in the world from the game's scene depth, so a ring needs one of the game's upscalers (DLSS or DLAA, FSR, ...): in a
-/// frame without the depth nothing is drawn, <see cref="CanDraw"/> is false and <see cref="Detail"/> says why. Draw something
+/// place in the world from the game's scene depth. Without that depth the ring is hidden, <see cref="CanDraw"/> is false
+/// and <see cref="Detail"/> says why. Draw something
 /// else then, a circle with <see cref="WorldDraw"/> for example. It is a <see cref="WorldFaceBatch"/> with rings for faces:
 /// the same limits, states and ends (its mod's unload disposes it, and it ends with the client world it was made in), and it
 /// also draws while a game menu covers the world unless <see cref="WorldRingOptions.Hidden"/>. Every member works on any
@@ -171,7 +171,7 @@ public sealed class WorldRingBatch : IDisposable
 public static partial class Render
 {
     /// <summary>Rings on the scene (<see cref="CreateRings"/>) work on this client: <see cref="FacesAvailable"/> and
-    /// <see cref="FaceDepthAvailable"/>. A frame still has no scene depth while the game's anti-aliasing does not upscale:
+    /// <see cref="FaceDepthAvailable"/>. A batch needs a frame with scene depth.
     /// <see cref="WorldRingBatch.CanDraw"/> says whether a batch draws now. Since 0.2.0-dev.33.27.</summary>
     [AnyThread]
     public static bool RingsAvailable => FacesAvailable && FaceDepthAvailable;

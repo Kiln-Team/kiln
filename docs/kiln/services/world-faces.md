@@ -89,8 +89,8 @@ to two-render-texel transition along edges (not yet seen in a real game).
 The scene depth is there when:
 - the game build has the sigdb feature `ui.world_faces.depth` (all four supported client builds do) and Kiln's links on
   the upscaler pass went in (`Render.FaceDepthAvailable`);
-- the game's anti-aliasing upscales: FSR 3, DLSS/DLAA or the game's third upscaler. With an anti-aliasing setting that
-  does not upscale there is no upscaler pass and no depth; `Render.FaceStats`' `DepthDetail` says so.
+- the renderer supplies a readable depth image. Since 0.2.0-dev.33.44 this should work with TAA and with anti-aliasing
+  off too. See `Render.FaceStats`' `DepthDetail` when a frame has no depth.
 
 The links are installed only when the first batch that wants depth is made (`Tested` or `TestedOrPlain`): nothing is
 hooked for a player whose mods never ask. The links stay in for the session, but they leave the game's pass as it is
@@ -123,7 +123,7 @@ void ShowBrush(WorldPosition at, float radius)
 bool NeedsStandIn() => brush is not { CanDraw: true };
 ```
 
-- **It needs the scene depth** (above): DLSS or DLAA, FSR or another of the game's upscalers, and the sigdb feature.
+- **It needs the scene depth** (above) and the sigdb feature.
   `Render.RingsAvailable` says whether this client can have it at all. `WorldRingBatch.CanDraw` says whether the last
   frame could draw the batch, and `Detail` why not. It is false until the first frame or two after a batch appears.
 - **Everything inside the ball that the game drew is painted**, characters, furniture and grass too: the depth does not say
@@ -220,10 +220,10 @@ r->faces_clear(owner);
 ```
 
 ## How the depth is read
-The game's scene depth (R32 float, reverse Z with finite planes, at the render size) is read where the game's upscaler
-pass reads it. When a batch first asks for depth, kiln.render puts two links on the game's render code (sigdb feature
-`ui.world_faces.depth`, `client.d/world-faces.json` with the upscaler swap's names): after the game records its upscaler
-pass, Kiln declares the depth texture with the use the game's FSR 3 branch gives it (so the game's own barrier tracker
+Kiln reads the game's scene depth at render size with finite reverse Z. The input is R32 float or, when the game
+skips upscaling, it can also be the D32 float depth buffer itself. When a batch first asks for depth, kiln.render puts
+two links on the game's render code (sigdb feature `ui.world_faces.depth`, `client.d/world-faces.json` with the upscaler
+swap's names). After PassRecord returns, Kiln declares the depth with the use the game's FSR 3 branch gives it (so the game's own barrier tracker
 knows), flushes the barriers and writes a small command of its own into the pass's command stream; when the game's
 render-command executor reaches that command, Kiln records a compute copy of the depth into its own image in the frame's
 command buffer and passes every other command on to the game. Kiln's overlay then reads the copy in the faces' fragment
@@ -235,8 +235,6 @@ depth mode says without depth. The capture names are checked on every supported 
 ## Not here
 - **Faces under the game's HUD or lit by the game's lights**: faces are Kiln's overlay, over the game's picture (and
   under Kiln's windows), unlit, with the colour given.
-- **Depth without an upscaler**: with anti-aliasing that does not upscale the game has no upscaler pass, where Kiln reads
-  the depth; such a frame has none.
 - **Hiding over game menus by itself**: the mod decides (above).
 
 ## Not yet verified

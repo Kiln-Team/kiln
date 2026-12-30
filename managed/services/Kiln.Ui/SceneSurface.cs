@@ -593,8 +593,8 @@ public static partial class Render
     public const string SurfacePassCapability = "render.surface_pass";
 
     /// <summary>Scene surfaces tested against the game's scene depth (<see cref="WorldFaceDepth.Tested"/>): the depth world
-    /// faces read (<see cref="FaceDepthCapability"/>). A frame of anti-aliasing that does not upscale still has no depth:
-    /// <see cref="SurfaceDraw.LastFrame"/> says NoDepth then. Since 0.2.0-dev.33.3.</summary>
+    /// faces read (<see cref="FaceDepthCapability"/>). When the frame has no scene depth,
+    /// <see cref="SurfaceDraw.LastFrame"/> says NoDepth. Since 0.2.0-dev.33.3.</summary>
     public const string SurfaceDepthCapability = "render.surface_depth";
 
     /// <summary><see cref="SurfacePassCapability"/> is available now. Since 0.2.0-dev.33.3.</summary>
