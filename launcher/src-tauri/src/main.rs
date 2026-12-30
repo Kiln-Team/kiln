@@ -130,6 +130,9 @@ fn main() {
         attach_parent_console();
         std::process::exit(kiln_launcher_lib::selftest());
     }
+    // A WebView2 recovery waits for the previous launcher to finish before touching its locks or inboxes.
+    #[cfg(windows)]
+    kiln_launcher_lib::webproc::prepare();
     // One launcher per data folder: a launcher that runs comes forward, with this start's link or file, and this process
     // ends (instance.rs)
     let carries = nxm.is_some() || link.is_some() || file.is_some();
@@ -140,9 +143,6 @@ fn main() {
     // Windows: the AppUserModelID of the installer's shortcuts, so the pinned shortcut and the window are one button
     #[cfg(windows)]
     kiln_launcher_lib::desktop::set_app_user_model_id();
-    // Windows: read and clear the one-shot restart guard from a WebView2 browser-process crash before threads exist
-    #[cfg(windows)]
-    kiln_launcher_lib::webproc::prepare();
     // the window's Wayland app id and X11 WM_CLASS: `kiln-launcher`, whatever the executable is called, so taskbars and
     // docks find the entry and its icon (desktop.rs)
     #[cfg(target_os = "linux")]

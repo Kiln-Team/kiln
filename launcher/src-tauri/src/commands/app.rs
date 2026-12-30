@@ -465,6 +465,12 @@ fn new_task(sink: &Sink, kind: &str, title: String) -> Result<TaskProgress, (Tas
         // under the task table's lock, as the move's check of running tasks (begin_alone): a task never starts once a
         // move holds the data folder, and a move never starts while a task runs
         let mut map = TASKS.lock().unwrap();
+        #[cfg(windows)]
+        if crate::webproc::closing() {
+            let e = Error::new(ErrorCode::Busy, crate::folder::LEAVING);
+            return Err((Task { state: TaskState::Failed, finished: Some(kiln_manage::util::now_rfc3339()),
+                message: Some(e.message.clone()), error: Some(e), ..task }, cancel));
+        }
         if !ALONE_KINDS.contains(&kind)
             && let Some(e) = crate::folder::current().held_error()
         {

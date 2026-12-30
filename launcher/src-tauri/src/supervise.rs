@@ -42,10 +42,11 @@ pub fn supervisable(inst: &ServerInstance) -> bool {
 
 /// Local servers this launcher started (or adopted) that are still running, waiting to restart, or restarting
 /// (crate::webproc on Windows: never auto-restart the launcher while one is active).
-pub fn active_servers() -> Vec<String> {
+pub fn active_servers() -> (Vec<String>, bool) {
     use kiln_manage::server::supervise::Phase;
     let w = watched();
-    let mut out: Vec<String> = w
+    let restarting = w.values().any(|s| matches!(s.watch.phase, Phase::Waiting { .. } | Phase::Restarting));
+    let out: Vec<String> = w
         .values()
         .filter(|s| {
             matches!(s.watch.phase, Phase::Running | Phase::Waiting { .. } | Phase::Restarting)
@@ -53,8 +54,7 @@ pub fn active_servers() -> Vec<String> {
         })
         .map(|s| s.instance.id.clone())
         .collect();
-    out.sort();
-    out
+    (out, restarting)
 }
 
 /// A start through the launcher (Start, the start of Restart, the start after an update or a Kiln install): this run's
@@ -229,15 +229,16 @@ mod tests {
             assert_eq!(s.run_id.as_deref(), Some(run.as_str()));
             s.watch.running(now, 31337, true);
         }
-        assert!(active_servers().iter().any(|id| id == "kl-start"), "a running supervised server blocks auto-restart");
+        assert!(active_servers().0.iter().any(|id| id == "kl-start"), "a running supervised server blocks auto-restart");
         std::fs::write(kiln_manage::server::run::restart_marker(&dir), format!(r#"{{"format":1,"runId":"{run}","by":"Kilnwarden"}}"#)).unwrap();
         let a = watched().get_mut("kl-start").unwrap().poll(now + 1);
         assert_eq!(a, None, "the backoff first");
+        assert!(active_servers().1, "a pending restart cannot be handed off");
         let a = watched().get_mut("kl-start").unwrap().poll(now + 11);
         assert_eq!(a, Some(Action::Restart { update: true, reason: "restart asked for by Kilnwarden".into() }), "updateOnRestart from supervisor.json");
         assert_eq!(read_state(&dir).unwrap().phase, "restarting");
         forget("kl-start");
-        assert!(!active_servers().iter().any(|id| id == "kl-start"));
+        assert!(!active_servers().0.iter().any(|id| id == "kl-start"));
         assert!(supervise::launch_env(&dir).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }

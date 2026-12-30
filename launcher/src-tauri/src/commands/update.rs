@@ -54,7 +54,11 @@ pub async fn update_switch(app: AppHandle, channel: String, restore: Option<bool
 /// "Restart now" into the update that is ready. Returns only on failure.
 #[tauri::command]
 pub async fn update_restart(app: AppHandle) -> Result<(), Error> {
-    linked()?.restart(&app)
+    let update = linked()?;
+    #[cfg(windows)]
+    return crate::webproc::update_restart(|| update.restart(&app));
+    #[cfg(not(windows))]
+    update.restart(&app)
 }
 
 /// Skips `version` (null: un-skips).

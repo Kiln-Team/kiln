@@ -1217,11 +1217,12 @@ page never answers.
   - `BrowserProcessExited`: WebView2's controller and environment are gone and `Reload` cannot work (and Tauri 2 / wry
     cannot safely recreate a webview inside the existing `WebviewWindow`), so the launcher starts itself again once
     (guarded against a loop by `KILN_LAUNCHER_WEBVIEW_RESTARTED`, read and cleared before threads start, keeping mode
-    flags like `--deck` / `--desktop` and dropping one-shot link/file arguments). It NEVER auto-restarts while the
-    backend has a running install, download, cook (including background cooks), game start, data-folder move, or a
-    server it started: then it shows the native fallback instead. Clicking **Reload** on the fallback after a browser
-    process exit restarts the launcher once no in-process task, cook, game start, or data-folder move is running (any
-    supervised server keeps running and is adopted by the new launcher).
+    flags `--deck` / `--desktop` and dropping one-shot links and files). The replacement waits for its parent to exit
+    before it takes the locks. A renderer exit and a browser exit within 60 s share one recovery attempt.
+    While a task, file operation, cook, game start, data-folder move, launcher update or supervised server is active,
+    Kiln shows the native fallback instead. **Reload** waits for the player to try again after work finishes.
+    A running server can be handed to the replacement on an explicit **Reload**. A pending server restart must finish
+    first.
   - `GpuProcessExited`, `UtilityProcessExited`, `FrameRenderProcessExited`, sandbox helper, plugin, broker and unknown
     process exits: WebView2 recovers these by itself, so only a log line is written.
 - **Closing always works** (Linux and Windows; on macOS Tauri and the page's close guard close the window as before
@@ -1230,9 +1231,11 @@ page never answers.
   unsaved work (the player decides), else it closes the window. Without an answer within 5 s, a second close before the
   answer, or a page that said it closes and did not: the launcher quits without the page (`close:` line in
   `launcher.log`). A page that has said it has unsaved work (`app_close_unsaved`, sent at its start and whenever that
-  changes) is never quit that early: it gets 30 s to answer, and more clicks meanwhile neither force the close nor make
-  the wait longer; a page that ended lost its work, so it closes at once. Both commands answer behind every data folder
-  gate. The launcher quits once: a forced close, the fallback's Quit or any other exit after one has begun quits nothing
+  changes) gets 30 s to answer. More clicks during that wait have no effect. On Windows, if the page still has
+  unsaved changes at the deadline, a native question asks before discarding them. The default keeps the window open.
+  A timeout or double click cannot force a Windows exit during backend work or server supervision. Hiding in the tray,
+  loading a replacement page or starting the update installer cancels the old close request. Both commands answer
+  behind every data folder gate. The launcher quits once: a forced close, the fallback's Quit or any other exit after one has begun quits nothing
   more (on Windows, a 5 s failsafe ends the process if teardown stalls on a dead WebView2). By default closing the
   window quits the launcher; with **Keep running in the tray when closed** (Settings > General, off by default,
   [Tray and desktop notifications](#tray-and-desktop-notifications)) it hides to the tray instead (never while the page
@@ -1244,7 +1247,7 @@ page never answers.
     the largest this start, the launcher's and this page's uptime, `/proc/loadavg` with the CPU count, MemAvailable of
     MemTotal, the end's number and the next step. A core dump, if any, is WebKit's (`coredumpctl list WebKitWebProcess`).
   - On Windows, one `render:` line per `ProcessFailed` event: kind, reason, exit code (with hex for NTSTATUS / exception
-    codes), sanitized process description (no user paths), WebView2 runtime version, the renderer process's pid and
+    codes), a process label if recognized, WebView2 runtime version, the renderer process's pid and
     working set at the last sample (every 10 s via `K32GetProcessMemoryInfo` on renderer PIDs tracked through
     `ICoreWebView2Environment8::ProcessInfosChanged`), the launcher's and this page's uptime, available/total physical
     memory (`GlobalMemoryStatusEx`), the end's number (for render/browser exits) and what happens next.
@@ -1284,9 +1287,10 @@ page never answers.
   check, `game_running` first); `bun test unit/vanilla-guard-mock.test.ts` (the mock's restart waits for a Vanilla
   start); Playwright
   `tests/vanilla-guard.spec.ts` (a reload during a Vanilla start's wait for Steam shows the wait, not Play; a refused
-  Play ends nothing). Debug and QA (`dev-eval`) builds only: `KILN_LAUNCHER_TEST_KILL_PAGE=<seconds>` ends the web
-  process (Linux: SIGKILL -> WebKit `Crashed`; Windows: `TerminateProcess` on the renderer, or `<seconds>:browser` on
-  the browser process) that long after each page start: the first render end reloads, the second shows the fallback.
+  Play ends nothing). In a debug build, `KILN_LAUNCHER_TEST_KILL_PAGE=<seconds>` ends the web process that long
+  after each page start. The first renderer exit reloads the page and the second shows the fallback. On Windows,
+  `<seconds>:browser` ends the browser process instead. Windows release builds omit the hook even with `dev-eval`.
+  Linux also enables the hook for QA builds with `dev-eval`.
 
 ### A window that can't draw: a broken font cache (Linux) (0.2.0-dev.31.14)
 `src-tauri/src/fonthang.rs`, `src-tauri/src/dialog.rs` (`hint`), the watchdog in `src-tauri/src/render.rs`. A player

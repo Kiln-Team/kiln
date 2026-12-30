@@ -22,7 +22,8 @@
 //!   is dead quits at once; else the page has [`CLOSE_ANSWER_WITHIN`] to say it took the close (`app_close_seen`), a
 //!   second close before it answered quits at once, and a page that said it closes the window but did not quits too
 //!   ([`Life`]). A page asking about unsaved work keeps the window (the player's choice), and a slow page with unsaved
-//!   work (`app_close_unsaved`) gets [`CLOSE_UNSAVED_WITHIN`]. Closing the window quits the launcher, unless "Keep
+//!   work (`app_close_unsaved`) gets [`CLOSE_UNSAVED_WITHIN`]. Windows checks backend work before forcing a close
+//!   and asks before discarding unsaved changes. Closing the window quits the launcher, unless "Keep
 //!   running in the tray when closed" is on and a tray is there (crate::tray, 0.2.0-dev.32.9): then the window only
 //!   hides, before any of this, and the tray's Quit comes back through here;
 //! - **diagnostics**: one line in launcher.log per end ([`says_end`], [`says_win_end`]): the reason/kind/exit code,
@@ -45,7 +46,7 @@ pub const RETRY_WINDOW: Duration = Duration::from_secs(60);
 pub const CLOSE_ANSWER_WITHIN: Duration = Duration::from_secs(5);
 /// How long a page that said it has unsaved work (`app_close_unsaved`) has to answer a close: a live page on a box at
 /// load 54 may need more than [`CLOSE_ANSWER_WITHIN`], and quitting then would throw the work away. A hung page still
-/// lets the window go after this.
+/// lets the window go after this (on Windows only after explicit confirmation).
 pub const CLOSE_UNSAVED_WITHIN: Duration = Duration::from_secs(30);
 /// Whether a close is taken away from a dead or silent page: Linux and Windows, where the page's web process is
 /// watched (`linux::watch`, `windows::watch_window`). On macOS Tauri and the page's close guard close the window
@@ -154,6 +155,11 @@ pub enum AfterWait {
     Again(Duration),
 }
 
+/// A Windows timeout cannot authorize losing unsaved changes.
+#[cfg(any(windows, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ForceClose { Keep, Confirm, Quit }
+
 /// The page as the close path sees it.
 #[derive(Debug, Default, Clone)]
 pub struct Life {
@@ -167,13 +173,15 @@ pub struct Life {
     /// The last request the page answered, and whether it asks the player (unsaved work) or closes the window.
     answered: u64,
     asking: bool,
+    /// Windows' update installer owns the exit until it fails or replaces this process.
+    updating: bool,
     /// The launcher quits (a forced close, the fallback's Quit, or any exit): never a second quit.
     quitting: bool,
 }
 
 impl Life {
     pub const fn new() -> Life {
-        Life { dead: false, unsaved: false, asked: 0, asked_at: None, answered: 0, asking: false, quitting: false }
+        Life { dead: false, unsaved: false, asked: 0, asked_at: None, answered: 0, asking: false, updating: false, quitting: false }
     }
 
     /// The web process ended (its unsaved work went with it).
@@ -242,6 +250,34 @@ impl Life {
         if self.asking { AfterWait::Done } else { AfterWait::Quit("the page said it closes the window, and the window is still there") }
     }
 
+    /// A tray hide or a replacement page cancels any close belonging to the previous view.
+    #[cfg(any(windows, test))]
+    fn cancel_close(&mut self) {
+        self.answered = self.asked;
+        self.asking = true;
+        self.asked_at = None;
+    }
+
+    /// Recheck the exact request after the worker looked at the backend or asked for confirmation.
+    #[cfg(any(windows, test))]
+    fn force_close(&mut self, id: u64, second: bool, work: &RunningWork, confirmed: bool) -> ForceClose {
+        if self.quitting || self.updating || self.asked != id || self.asked_at.is_none()
+            || (self.answered == id && (second || self.asking))
+        {
+            return ForceClose::Keep;
+        }
+        if work.blocks_auto_restart() {
+            if !second { self.cancel_close(); }
+            return ForceClose::Keep;
+        }
+        if self.unsaved && !confirmed {
+            if second || self.answered == id { return ForceClose::Keep; }
+            return ForceClose::Confirm;
+        }
+        self.begin_quit();
+        ForceClose::Quit
+    }
+
     /// The launcher begins to quit: true the first time only.
     pub fn begin_quit(&mut self) -> bool {
         !std::mem::replace(&mut self.quitting, true)
@@ -297,16 +333,64 @@ fn log(msg: &str) {
 
 /// A page said it started (`app_started`, after each load).
 pub fn page_started() {
-    state().life.page_started();
+    {
+        let mut s = state();
+        #[cfg(windows)]
+        if s.life.dead {
+            s.life.cancel_close();
+        }
+        s.life.page_started();
+    }
     #[cfg(all(target_os = "linux", any(debug_assertions, feature = "dev-eval")))]
     linux::test_kill_after_start();
-    #[cfg(all(windows, any(debug_assertions, feature = "dev-eval")))]
+    #[cfg(all(windows, debug_assertions))]
     windows::test_kill_after_start();
 }
 
 /// `RunEvent::ExitRequested` and `RunEvent::Exit`: the launcher quits, the close path quits nothing more.
 pub fn leaving() {
     state().life.begin_quit();
+}
+
+#[cfg(windows)]
+pub(crate) fn hidden_in_tray() {
+    state().life.cancel_close();
+}
+
+/// The installer can replace this process without a Tauri exit event. Keep crash recovery and close timers out of
+/// that handoff, but let them work again if installation fails.
+#[cfg(windows)]
+pub(crate) fn update_restart(start: impl FnOnce() -> Result<(), kiln_manage::Error>) -> Result<(), kiln_manage::Error> {
+    {
+        let mut s = state();
+        if s.restarting || s.life.quitting || s.life.updating {
+            return Err(kiln_manage::Error::new(kiln_manage::ErrorCode::Busy, "The launcher is already closing."));
+        }
+        s.life.cancel_close();
+        s.life.updating = true;
+    }
+    let result = start();
+    state().life.updating = false;
+    result
+}
+
+/// Checked under the task table lock, paired with the final decision in force_close and restart_launcher.
+#[cfg(windows)]
+pub(crate) fn closing() -> bool {
+    state().life.quitting
+}
+
+#[cfg(windows)]
+pub(crate) fn tray_quit(app: &tauri::AppHandle) {
+    if page_gone() {
+        quit(app, "the player chose Quit in the tray");
+        return;
+    }
+    {
+        let mut s = state();
+        if s.life.updating || !s.life.begin_quit() { return; }
+    }
+    app.exit(0);
 }
 
 /// The page says whether closing now would lose work (`app_close_unsaved`).
@@ -334,14 +418,25 @@ pub fn page_gone() -> bool {
 /// The main window's `CloseRequested` (after Tauri's own handler, which holds the close for the page's listener).
 /// Nothing on macOS ([`FORCES_CLOSE`]).
 pub fn close_requested<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let step = {
+    let (step, _request) = {
         let mut s = state();
         let fallback = s.recovery.fallback;
-        s.life.close_requested(Instant::now(), fallback, FORCES_CLOSE)
+        let step = s.life.close_requested(Instant::now(), fallback, FORCES_CLOSE);
+        (step, s.life.asked)
     };
     match step {
         Close::Tauri | Close::Waiting => {}
-        Close::Now(why) => quit(app, why),
+        Close::Now(why) => {
+            #[cfg(windows)]
+            if !page_gone() {
+                // A double click on a slow page is still a forced close. Check for work off the UI thread.
+                let app = app.clone();
+                let _ = std::thread::Builder::new().name("kiln-close".into())
+                    .spawn(move || windows::force_close(&app, _request, true, why));
+                return;
+            }
+            quit(app, why);
+        }
         Close::Page(id) => {
             let app = app.clone();
             let _ = std::thread::Builder::new().name("kiln-close".into()).spawn(move || {
@@ -355,6 +450,9 @@ pub fn close_requested<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
                         AfterWait::Quit(why) => {
                             use tauri::Manager;
                             if app.get_webview_window("main").is_some() {
+                                #[cfg(windows)]
+                                windows::force_close(&app, id, false, why);
+                                #[cfg(not(windows))]
                                 quit(&app, why);
                             }
                             return;
@@ -369,13 +467,20 @@ pub fn close_requested<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
 /// Quits the launcher without the page, once (a second forced close, or one after another exit began, does nothing):
 /// as Deck's Quit, `RunEvent::Exit` runs as at every exit.
 fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>, why: &str) {
-    if !state().life.begin_quit() {
-        return;
+    {
+        let mut s = state();
+        if s.life.updating || !s.life.begin_quit() {
+            return;
+        }
     }
+    exit_without_page(app, why);
+}
+
+fn exit_without_page<R: tauri::Runtime>(app: &tauri::AppHandle<R>, why: &str) {
     crate::commands::app::launcher_log("close", &format!("the window closes without the page ({why}): the launcher quits"));
-    app.exit(0);
     #[cfg(windows)]
     windows::exit_failsafe();
+    app.exit(0);
 }
 
 /// What only the page used goes with it (it never says it is done with them); the backend's own work stays.
@@ -604,10 +709,16 @@ pub struct WinFailure {
 pub struct RunningWork {
     /// Kinds of queued or running launcher tasks (installs, downloads, cooks, moves, ...).
     pub tasks: Vec<String>,
+    /// Blocking work (including settings and save writes) is counted separately from tasks.
+    pub writing: bool,
+    /// The Windows installer can exit without a Tauri exit event.
+    pub updating: bool,
     /// Whether a background cook round is active.
     pub cooking: bool,
     /// Ids of local servers this launcher started (or adopted) that are running or waiting to restart.
     pub servers: Vec<String>,
+    /// A waiting server has no process for a new launcher to adopt.
+    pub server_restart: bool,
     /// A game start of this launcher is under way (Play pressed, game process not seen yet).
     pub game_starting: bool,
     /// The data folder is held (a move or unfinished-move recovery).
@@ -617,26 +728,33 @@ pub struct RunningWork {
 impl RunningWork {
     /// Any running install, download, cook, game start, move, or server this launcher started: never auto-restart.
     pub fn blocks_auto_restart(&self) -> bool {
-        !self.tasks.is_empty() || self.cooking || !self.servers.is_empty() || self.game_starting || self.folder_held
+        self.blocks_manual_restart() || !self.servers.is_empty()
     }
 
     /// Work inside this process that a player-clicked restart on the fallback would interrupt (a supervised server
     /// keeps running across a launcher restart via `supervise::leaving`, whereas tasks/cooks/starts/moves do not).
     pub fn blocks_manual_restart(&self) -> bool {
-        !self.tasks.is_empty() || self.cooking || self.game_starting || self.folder_held
+        !self.tasks.is_empty() || self.cooking || self.game_starting || self.folder_held || self.writing || self.updating || self.server_restart
     }
 
-    /// Short summary for launcher.log (task kinds and server ids only; no user paths).
+    /// Only counts and fixed words go into launcher.log. Server ids can be chosen by the player.
     pub fn describe(&self) -> String {
         let mut parts = Vec::new();
         if !self.tasks.is_empty() {
-            parts.push(format!("tasks: {}", self.tasks.join(", ")));
+            parts.push(format!("tasks: {}", self.tasks.len()));
+        } else if self.writing {
+            parts.push("file operations".into());
+        }
+        if self.updating {
+            parts.push("launcher update".into());
         }
         if self.cooking && !self.tasks.iter().any(|t| t == kiln_manage::cook_ahead::TASK_KIND) {
             parts.push("background cook".into());
         }
-        if !self.servers.is_empty() {
-            parts.push(format!("servers: {}", self.servers.join(", ")));
+        if self.server_restart {
+            parts.push("server restart".into());
+        } else if !self.servers.is_empty() {
+            parts.push(format!("servers: {}", self.servers.len()));
         }
         if self.game_starting {
             parts.push("game starting".into());
@@ -653,6 +771,8 @@ impl RunningWork {
 pub enum BrowserNoRestart {
     /// This start already came from a WebView2 browser-crash restart (loop guard).
     AlreadyRestarted,
+    /// Another page failure just used the single recovery attempt.
+    RecentlyReloaded,
     /// The fallback is already up for this start.
     AlreadyInFallback,
     /// Running backend work (install, download, cook, server, ...) must not be interrupted.
@@ -714,6 +834,10 @@ pub fn win_step(
                 recovery.fallback = true;
                 return WinAction::FallbackBrowser(BrowserNoRestart::AlreadyRestarted);
             }
+            if recovery.reloaded.is_some_and(|t| now.saturating_duration_since(t) < RETRY_WINDOW) {
+                recovery.fallback = true;
+                return WinAction::FallbackBrowser(BrowserNoRestart::RecentlyReloaded);
+            }
             if work.blocks_auto_restart() {
                 recovery.fallback = true;
                 return WinAction::FallbackBrowser(BrowserNoRestart::WorkRunning(work.describe()));
@@ -731,25 +855,25 @@ pub fn win_step(
     }
 }
 
-/// Keeps a WebView2 field (runtime version, process description) on one line and free of control characters.
-fn clean_log_field(s: &str, max: usize) -> Option<String> {
-    let cleaned: String = s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let trimmed = cleaned.trim();
-    if trimmed.is_empty() {
-        return None;
+/// Only fixed process labels are safe to include. A basename, command line or arbitrary description can itself
+/// contain a player's name or data.
+pub fn sanitize_description(s: &str) -> Option<String> {
+    let label = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match label.as_str() {
+        "Renderer Process" | "Browser Process" | "GPU Process" | "Network Service" | "Audio Service"
+        | "Storage Service" | "Video Capture" | "msedgewebview2.exe" => Some(label),
+        _ => None,
     }
-    Some(trimmed.chars().take(max).collect())
 }
 
-/// Sanitizes a WebView2 `ProcessDescription`: one line, no control characters, and strips any path prefix so no user
-/// path can leak into launcher.log.
-pub fn sanitize_description(s: &str) -> Option<String> {
-    let cleaned = clean_log_field(s, 120)?;
-    if cleaned.contains('\\') || cleaned.contains('/') {
-        let base = cleaned.rsplit(['\\', '/']).find(|p| !p.is_empty())?;
-        return Some(base.to_string());
-    }
-    Some(cleaned)
+/// BrowserVersionString is a dotted version and can have a preview channel suffix.
+fn runtime_version(s: &str) -> Option<String> {
+    let s = s.trim();
+    let (version, channel) = s.split_once(' ').unwrap_or((s, ""));
+    (s.len() <= 64 && matches!(channel, "" | "beta" | "dev" | "canary")
+        && version.split('.').count() == 4
+        && version.split('.').all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())))
+        .then(|| s.to_string())
 }
 
 /// Formats a Windows process exit code, adding hex for NTSTATUS / exception codes (`>= 0x8000_0000`).
@@ -764,10 +888,12 @@ pub fn format_exit_code(code: i32) -> String {
 
 /// One line in launcher.log at each Windows start with the WebView2 runtime version.
 pub fn says_win_start(version: Option<&str>, watch_err: Option<&str>) -> String {
-    let ver = version.and_then(|v| clean_log_field(v, 64)).unwrap_or_else(|| "not known".into());
-    match watch_err.and_then(|e| clean_log_field(e, 160)) {
+    let ver = version.and_then(runtime_version).unwrap_or_else(|| "not known".into());
+    match watch_err {
         None => format!("WebView2 {ver}"),
-        Some(err) => format!("WebView2 {ver} (could not watch ProcessFailed: {err})"),
+        Some(stage @ ("worker" | "CoreWebView2" | "with_webview" | "add_ProcessFailed")) =>
+            format!("WebView2 {ver} (could not watch ProcessFailed at {stage})"),
+        Some(_) => format!("WebView2 {ver} (could not watch ProcessFailed)"),
     }
 }
 
@@ -791,7 +917,7 @@ pub fn says_win_end(
     if let Some(desc) = failure.description.as_deref().and_then(sanitize_description) {
         details.push(format!("process \"{desc}\""));
     }
-    let ver = failure.runtime_version.as_deref().and_then(|v| clean_log_field(v, 64)).unwrap_or_else(|| "not known".into());
+    let ver = failure.runtime_version.as_deref().and_then(runtime_version).unwrap_or_else(|| "not known".into());
     details.push(format!("WebView2 {ver}"));
     let verb = match failure.kind {
         WinKind::RenderProcessUnresponsive => "the page's web process is unresponsive",
@@ -809,6 +935,9 @@ pub fn says_win_end(
         WinAction::FallbackBrowser(BrowserNoRestart::AlreadyRestarted) => {
             "WebView2's browser process ended again after a restart: showing the fallback (Reload, Quit)".to_string()
         }
+        WinAction::FallbackBrowser(BrowserNoRestart::RecentlyReloaded) => {
+            "WebView2's browser process ended soon after a reload: showing the fallback (Reload, Quit)".to_string()
+        }
         WinAction::FallbackBrowser(BrowserNoRestart::AlreadyInFallback) => {
             "WebView2's browser process ended while the fallback is already up".to_string()
         }
@@ -823,25 +952,10 @@ pub fn says_win_end(
 /// file invocations (`--nxm <url>`, `--link <url>`, bare URLs and mod files) while keeping mode flags (`--deck`,
 /// `--desktop`).
 pub fn restart_args(args: &[std::ffi::OsString]) -> Vec<std::ffi::OsString> {
-    let mut out = Vec::new();
-    let mut skip_next = false;
-    for a in args {
-        if skip_next {
-            skip_next = false;
-            continue;
-        }
-        let s = a.to_string_lossy();
-        if s == "--nxm" || s == "--link" {
-            skip_next = true;
-            continue;
-        }
-        if s.starts_with("--") {
-            out.push(a.clone());
-        }
-    }
-    out
+    args.iter().filter(|a| *a == "--deck" || *a == "--desktop").cloned().collect()
 }
 
+#[cfg(any(test, all(windows, debug_assertions)))]
 /// Parses `KILN_LAUNCHER_TEST_KILL_PAGE` on Windows: `<seconds>` (or `<seconds>:render`) kills the render process;
 /// `<seconds>:browser` kills the WebView2 browser process.
 pub fn parse_test_kill(raw: &str) -> Option<(u64, bool)> {
@@ -1160,14 +1274,14 @@ mod windows {
         COREWEBVIEW2_PROCESS_KIND_BROWSER, COREWEBVIEW2_PROCESS_KIND_RENDERER, ICoreWebView2Environment8,
         ICoreWebView2ProcessFailedEventArgs, ICoreWebView2ProcessFailedEventArgs2,
     };
-    use ::windows::Win32::Foundation::{CloseHandle, HWND};
+    use ::windows::Win32::Foundation::{CloseHandle, HWND, WAIT_OBJECT_0};
     use ::windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    use ::windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    use ::windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject};
     use ::windows::Win32::UI::Controls::{
         TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_WARNING_ICON, TDF_ALLOW_DIALOG_CANCELLATION,
         TaskDialogIndirect,
     };
-    use ::windows::Win32::UI::WindowsAndMessaging::{IDNO, IDYES, MB_ICONWARNING, MB_YESNO, MessageBoxW};
+    use ::windows::Win32::UI::WindowsAndMessaging::{IDNO, IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, MessageBoxW};
     use windows_core::{Interface, PCWSTR, PWSTR};
 
     /// Set at startup when this process was launched by a previous start's `BrowserProcessExited` recovery.
@@ -1178,19 +1292,33 @@ mod windows {
     /// Called from `main` before any thread exists: reads and clears [`WEBVIEW_RESTARTED`] so only this start sees
     /// the loop guard and child processes (games, servers, later update restarts) never inherit it.
     pub fn prepare() {
-        if std::env::var_os(WEBVIEW_RESTARTED).is_some_and(|v| !v.is_empty()) {
-            RESTARTED_FROM_CRASH.store(true, Ordering::SeqCst);
+        let Some(parent) = std::env::var_os(WEBVIEW_RESTARTED) else { return };
+        // SAFETY: main calls this before starting threads.
+        unsafe { std::env::remove_var(WEBVIEW_RESTARTED) };
+        if parent.is_empty() {
+            return;
         }
-        // SAFETY: called in main() before any thread exists (same contract as render::prepare and sandbox::prepare).
-        unsafe {
-            std::env::remove_var(WEBVIEW_RESTARTED);
+        RESTARTED_FROM_CRASH.store(true, Ordering::SeqCst);
+        // Keep the old instance and data-folder locks through RunEvent::Exit, including the final window save and
+        // supervisor handoff. Never enter the normal "show the running launcher" path while it is still closing.
+        if let Some(pid) = parent.to_str().and_then(|s| s.parse::<u32>().ok())
+            && pid != std::process::id()
+            && let Ok(handle) = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }
+        {
+            // SAFETY: our process handle stays open until the wait completes. A stuck parent still owns the folder.
+            let ended = unsafe { WaitForSingleObject(handle, 15_000) };
+            let _ = unsafe { CloseHandle(handle) };
+            if ended != WAIT_OBJECT_0 {
+                std::process::exit(1);
+            }
         }
+        state().recovery.reload_clicked(Instant::now());
     }
 
     /// If tao/WebView2 teardown stalls after `app.exit(0)` on a dead or hung WebView2, end the process after a few
     /// seconds (matching Unix's `leave_for_sure` in lib.rs).
     pub(super) fn exit_failsafe() {
-        std::thread::spawn(|| {
+        let _ = std::thread::Builder::new().name("kiln-exit".into()).spawn(|| {
             std::thread::sleep(Duration::from_secs(5));
             std::process::exit(0);
         });
@@ -1305,22 +1433,33 @@ mod windows {
             });
         });
         let Some(w) = app.get_webview_window("main") else { return };
+        // Serialize failures in the order WebView2 reported them. Only plain values leave the UI thread.
+        let (send, receive) = std::sync::mpsc::channel();
         let handle = app.clone();
-        if let Err(e) = w.with_webview(move |pw| {
+        if std::thread::Builder::new().name("kiln-recovery".into()).spawn(move || {
+            for (now, failure) in receive {
+                handle_failure(&handle, now, failure);
+            }
+        }).is_err() {
+            log(&says_win_start(None, Some("worker")));
+            return;
+        }
+        if w.with_webview(move |pw| {
             let env = pw.environment();
             let mut ver_pwstr = PWSTR::null();
             // SAFETY: COM call on the UI thread; `take_pwstr` frees the CoTaskMem buffer.
             let version = unsafe { env.BrowserVersionString(&mut ver_pwstr) }
                 .ok()
+                .filter(|_| !ver_pwstr.is_null())
                 .map(|()| webview2_com::take_pwstr(ver_pwstr))
-                .and_then(|v| clean_log_field(&v, 64));
+                .and_then(|v| runtime_version(&v));
             state().webview_version = version.clone();
             let controller = pw.controller();
             // SAFETY: COM calls on the UI thread inside Tauri's `with_webview`.
             let webview = match unsafe { controller.CoreWebView2() } {
                 Ok(wv) => wv,
-                Err(e) => {
-                    log(&says_win_start(version.as_deref(), Some(&e.to_string())));
+                Err(_) => {
+                    log(&says_win_start(version.as_deref(), Some("CoreWebView2")));
                     return;
                 }
             };
@@ -1342,34 +1481,78 @@ mod windows {
                 let _ = unsafe { env8.add_ProcessInfosChanged(&info_handler, &mut info_token) };
             }
             let mut token = 0i64;
-            let app_for_event = handle.clone();
             let handler = webview2_com::ProcessFailedEventHandler::create(Box::new(move |_wv, args| {
                 if let Some(args) = args {
-                    on_process_failed(&app_for_event, &args);
+                    let failure = read_failure(&args);
+                    if matches!(failure.kind, WinKind::RenderProcessExited | WinKind::BrowserProcessExited) {
+                        // X must work even before the worker has checked for running tasks.
+                        let mut s = state();
+                        s.life.page_ended();
+                        s.browser_exited |= failure.kind == WinKind::BrowserProcessExited;
+                    }
+                    let _ = send.send((Instant::now(), failure));
                 }
                 Ok(())
             }));
-            let watch_err = unsafe { webview.add_ProcessFailed(&handler, &mut token) }.err().map(|e| e.to_string());
-            log(&says_win_start(version.as_deref(), watch_err.as_deref()));
-        }) {
-            log(&says_win_start(None, Some(&e.to_string())));
+            let watch_err = unsafe { webview.add_ProcessFailed(&handler, &mut token) }.err().map(|_| "add_ProcessFailed");
+            log(&says_win_start(version.as_deref(), watch_err));
+        }).is_err() {
+            log(&says_win_start(None, Some("with_webview")));
         }
     }
 
     fn current_running_work() -> RunningWork {
+        let (servers, server_restart) = crate::supervise::active_servers();
+        let updating = state().life.updating;
         RunningWork {
             tasks: crate::commands::app::running_tasks(),
             cooking: crate::commands::cook_ahead::any_running(),
-            servers: crate::supervise::active_servers(),
+            servers,
+            server_restart,
+            writing: crate::state::in_flight() != 0 || crate::snapshot::startup::status().phase == "preparing",
+            updating,
             game_starting: crate::commands::launch::start_tracked(),
             folder_held: crate::folder::current().hold() != crate::folder::Hold::Free,
         }
     }
 
-    fn on_process_failed(app: &tauri::AppHandle, args: &ICoreWebView2ProcessFailedEventArgs) {
+    /// Only the silent-page timers and double click come here. Never turn a slow save or a tray hide into a quit.
+    pub(super) fn force_close<R: tauri::Runtime>(app: &tauri::AppHandle<R>, id: u64, second: bool, why: &str) {
+        let mut confirmed = false;
+        loop {
+            let mut work = current_running_work();
+            // A completed move or another launcher's lock must not trap this window.
+            work.folder_held = matches!(crate::folder::current().hold(), crate::folder::Hold::Moving
+                | crate::folder::Hold::Undoing | crate::folder::Hold::Leaving);
+            let decision = crate::commands::app::begin_alone(|tasks| {
+                let mut s = state();
+                work.writing |= !tasks.is_empty() || crate::state::in_flight() != 0;
+                s.life.force_close(id, second, &work, confirmed)
+            });
+            match decision {
+                ForceClose::Keep => return,
+                ForceClose::Quit => return exit_without_page(app, why),
+                ForceClose::Confirm => {}
+            }
+            let body = wide("The launcher's page is not responding and reported unsaved changes. Quit and lose those changes?");
+            let title = wide(APP_TITLE);
+            // SAFETY: both buffers live through the synchronous dialog. The window's UI thread stays free.
+            let answer = unsafe { MessageBoxW(None, PCWSTR(body.as_ptr()), PCWSTR(title.as_ptr()),
+                MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) };
+            if answer != IDYES {
+                let mut s = state();
+                if s.life.asked == id { s.life.cancel_close(); }
+                return;
+            }
+            confirmed = true;
+        }
+    }
+
+    fn read_failure(args: &ICoreWebView2ProcessFailedEventArgs) -> WinFailure {
         let mut raw_kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-        let _ = unsafe { args.ProcessFailedKind(&mut raw_kind) };
-        let kind = WinKind::from_raw(raw_kind.0);
+        // Zero is BrowserProcessExited. A failed property read must never cause a restart.
+        let kind = unsafe { args.ProcessFailedKind(&mut raw_kind) }
+            .map(|()| WinKind::from_raw(raw_kind.0)).unwrap_or(WinKind::Other(-1));
 
         let (reason, exit_code, description) = if let Ok(args2) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
             let mut raw_reason = COREWEBVIEW2_PROCESS_FAILED_REASON::default();
@@ -1381,6 +1564,7 @@ mod windows {
             let mut desc_pwstr = PWSTR::null();
             let desc = unsafe { args2.ProcessDescription(&mut desc_pwstr) }
                 .ok()
+                .filter(|_| !desc_pwstr.is_null())
                 .map(|()| webview2_com::take_pwstr(desc_pwstr))
                 .and_then(|d| sanitize_description(&d));
             (reason, exit_code, desc)
@@ -1388,7 +1572,11 @@ mod windows {
             (None, None, None)
         };
 
-        let now = Instant::now();
+        WinFailure { kind, reason, exit_code, description, runtime_version: state().webview_version.clone() }
+    }
+
+    fn handle_failure(app: &tauri::AppHandle, now: Instant, failure: WinFailure) {
+        let kind = failure.kind;
         let sys = system();
         let work = if kind == WinKind::BrowserProcessExited { current_running_work() } else { RunningWork::default() };
         let released = if matches!(kind, WinKind::RenderProcessExited | WinKind::BrowserProcessExited) {
@@ -1401,20 +1589,10 @@ mod windows {
         let (line, action) = {
             let mut guard = state();
             let s = &mut *guard;
-            let failure = WinFailure {
-                kind,
-                reason,
-                exit_code,
-                description,
-                runtime_version: s.webview_version.clone(),
-            };
-            let restarting = s.restarting;
+            let restarting = s.restarting || s.life.quitting;
             let action = win_step(kind, now, &mut s.recovery, &mut s.life, already_restarted, restarting, &work);
             if action == WinAction::Restart {
                 s.restarting = true;
-            }
-            if kind == WinKind::BrowserProcessExited {
-                s.browser_exited = true;
             }
             let since = |t: Option<Instant>| t.map(|t| now.saturating_duration_since(t));
             let ends = matches!(kind, WinKind::RenderProcessExited | WinKind::BrowserProcessExited).then_some(s.recovery.ends);
@@ -1431,83 +1609,86 @@ mod windows {
         }
         eprintln!("Kiln Launcher: {line}");
 
-        // Act asynchronously after WebView2's ProcessFailed COM callback returns.
+        // All WebView2 calls are dispatched back to the UI thread.
         match action {
             WinAction::LogOnly
             | WinAction::Unresponsive
             | WinAction::AlreadyRestarting
             | WinAction::FallbackBrowser(BrowserNoRestart::AlreadyInFallback) => {}
-            WinAction::Reload => {
-                let app2 = app.clone();
-                let _ = app.run_on_main_thread(move || {
-                    if let Some(w) = app2.get_webview_window("main")
-                        && let Err(e) = w.reload()
-                    {
-                        log(&format!("PROBLEM: reloading the page after WebView2 failed did not work: {e}; showing the fallback"));
-                        state().recovery.fallback = true;
-                        show_fallback(&app2, false, None);
-                    }
-                });
-            }
+            WinAction::Reload => reload_page(app),
             WinAction::FallbackRender => show_fallback(app, false, None),
             WinAction::FallbackBrowser(_) => show_fallback(app, true, None),
-            WinAction::Restart => {
-                let app2 = app.clone();
-                let _ = std::thread::Builder::new().name("kiln-webproc-restart".into()).spawn(move || {
-                    restart_launcher(&app2);
-                });
-            }
+            WinAction::Restart => restart_launcher(app, false),
         }
     }
 
-    /// Starts the launcher again once (with [`WEBVIEW_RESTARTED`]) after `BrowserProcessExited`, releasing peers and
-    /// single-instance locks cleanly so the new start takes over without a "already running" prompt. Falls back to the
-    /// native dialog if launching fails.
-    fn restart_launcher(app: &tauri::AppHandle) {
-        let exe = match std::env::current_exe() {
-            Ok(p) => p,
-            Err(e) => {
-                log(&format!("PROBLEM: could not find this executable to restart after WebView2 ended: {e}; showing the fallback"));
-                {
-                    let mut s = state();
-                    s.restarting = false;
-                    s.recovery.fallback = true;
-                }
-                show_fallback(app, true, None);
-                return;
+    /// Called from a worker, so with_webview posts to the UI thread outside ProcessFailed. Tauri's window.reload()
+    /// only returns the dispatch result. Check the actual COM result so a failed reload still offers a way out.
+    fn reload_page(app: &tauri::AppHandle) {
+        let Some(w) = app.get_webview_window("main") else { return };
+        let handle = app.clone();
+        if w.with_webview(move |pw| {
+            {
+                let s = state();
+                if s.life.quitting || s.browser_exited || s.recovery.fallback { return; }
             }
-        };
-        let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-        let args = restart_args(&raw_args);
-        // Record any supervised servers before spawning so the new launcher can adopt them at start, and remove our
-        // presence so the new launcher sees we are leaving and waits for the lock.
-        crate::supervise::leaving();
-        crate::peers::leaving();
-        let mut cmd = std::process::Command::new(&exe);
-        cmd.args(&args).env(WEBVIEW_RESTARTED, "1");
-        match cmd.spawn() {
+            // SAFETY: Tauri runs the closure on WebView2's UI thread. No COM object escapes it.
+            if unsafe { pw.controller().CoreWebView2().and_then(|wv| wv.Reload()) }.is_err() {
+                reload_failed(&handle);
+            }
+        }).is_err() {
+            reload_failed(app);
+        }
+    }
+
+    fn reload_failed(app: &tauri::AppHandle) {
+        state().recovery.fallback = true;
+        log("PROBLEM: WebView2 could not reload the page. Showing the fallback.");
+        show_fallback(app, false, None);
+    }
+
+    /// Only the replacement process waits. The current launcher keeps its locks through normal exit cleanup.
+    fn restart_launcher(app: &tauri::AppHandle, manual: bool) {
+        let args = restart_args(&std::env::args_os().skip(1).collect::<Vec<_>>());
+        let work = current_running_work();
+        // A task or an update may have begun since the event. Reserve the exit under the task table's lock.
+        let reserved = crate::commands::app::begin_alone(|tasks| {
+            let mut s = state();
+            if s.life.quitting { return false; }
+            let blocked = if manual { work.blocks_manual_restart() } else { work.blocks_auto_restart() };
+            if blocked || !tasks.is_empty() || crate::folder::current().hold() != crate::folder::Hold::Free
+                || crate::state::in_flight() != 0 || s.life.updating
+            {
+                s.restarting = false;
+                s.recovery.fallback = true;
+                return false;
+            }
+            s.life.begin_quit()
+        });
+        if !reserved {
+            if !state().life.quitting {
+                log("the launcher is still working. Waiting for the player to reload.");
+                show_fallback(app, true, Some("Kiln is still working. Wait for it to finish, then choose Reload again.".into()));
+            }
+            return;
+        }
+        let child = std::env::current_exe().and_then(|exe| {
+            std::process::Command::new(exe).args(args).env(WEBVIEW_RESTARTED, std::process::id().to_string()).spawn()
+        });
+        match child {
             Ok(_) => {
-                log("restarted the launcher after WebView2's browser process ended");
-                crate::watch::leaving();
-                crate::mcp::stop(None, false);
-                crate::notify::leaving();
-                crate::commands::admin::close_web_panel_tunnels();
-                crate::commands::cook_ahead::shutdown();
-                crate::instance::release_for_restart();
-                crate::folder::current().release_lock();
-                if state().life.begin_quit() {
-                    app.exit(0);
-                    exit_failsafe();
-                }
+                log("started the replacement launcher. It will wait for this launcher to exit.");
+                exit_failsafe();
+                app.exit(0);
             }
             Err(e) => {
-                crate::peers::announce(&app.package_info().version.to_string());
-                log(&format!("PROBLEM: could not start the launcher again after WebView2 ended: {e}; showing the fallback"));
                 {
                     let mut s = state();
+                    s.life.quitting = false;
                     s.restarting = false;
                     s.recovery.fallback = true;
                 }
+                log(&format!("PROBLEM: could not restart the launcher ({:?}). Showing the fallback.", e.kind()));
                 show_fallback(app, true, None);
             }
         }
@@ -1537,37 +1718,18 @@ mod windows {
             let choice = ask_native(TITLE, &body);
             FALLBACK_OPEN.store(false, Ordering::SeqCst);
             match choice {
-                FallbackChoice::Quit => {
-                    if state().life.begin_quit() {
-                        crate::commands::app::launcher_log("close", "the player chose \"Quit\" on the fallback message");
-                        app.exit(0);
-                        exit_failsafe();
-                    }
-                }
+                FallbackChoice::Quit => quit(&app, "the player chose Quit on the fallback message"),
                 FallbackChoice::Reload => {
                     if state().browser_exited {
                         log("the player chose \"Reload\" on the fallback message (restarting after WebView2's browser process ended)");
-                        let work = current_running_work();
-                        if work.blocks_manual_restart() {
-                            let why = work.describe();
-                            log(&format!("cannot restart yet while work is running ({why}): keeping the fallback up"));
-                            show_fallback(
-                                &app,
-                                true,
-                                Some(format!(
-                                    "Kiln is still working ({why}). Wait for it to finish, then choose Reload again, or choose Quit."
-                                )),
-                            );
-                            return;
-                        }
                         {
                             let mut s = state();
-                            if s.restarting {
+                            if s.restarting || s.life.quitting {
                                 return;
                             }
                             s.restarting = true;
                         }
-                        restart_launcher(&app);
+                        restart_launcher(&app, true);
                     } else {
                         log("the player chose \"Reload\" on the fallback message");
                         {
@@ -1576,16 +1738,7 @@ mod windows {
                             s.recovery.reload_clicked(now);
                             s.loaded = Some(now);
                         }
-                        let app2 = app.clone();
-                        let _ = app.run_on_main_thread(move || {
-                            if let Some(w) = app2.get_webview_window("main")
-                                && let Err(e) = w.reload()
-                            {
-                                log(&format!("PROBLEM: reloading the page failed: {e}; showing the fallback again"));
-                                state().recovery.fallback = true;
-                                show_fallback(&app2, false, None);
-                            }
-                        });
+                        reload_page(&app);
                     }
                 }
                 FallbackChoice::Closed => {
@@ -1643,10 +1796,10 @@ mod windows {
         }
     }
 
-    /// Debug and QA builds (`dev-eval`): `KILN_LAUNCHER_TEST_KILL_PAGE=<seconds>` (or `<seconds>:browser`) terminates
+    /// Debug builds only: `KILN_LAUNCHER_TEST_KILL_PAGE=<seconds>` (or `<seconds>:browser`) terminates
     /// WebView2's render (or browser) process that long after each page start: the first render end reloads, the second
     /// shows the fallback.
-    #[cfg(any(debug_assertions, feature = "dev-eval"))]
+    #[cfg(debug_assertions)]
     pub(super) fn test_kill_after_start() {
         use ::windows::Win32::System::Threading::{PROCESS_TERMINATE, TerminateProcess};
         let Some((secs, kill_browser)) = std::env::var("KILN_LAUNCHER_TEST_KILL_PAGE").ok().and_then(|v| parse_test_kill(&v)) else {
@@ -1893,6 +2046,85 @@ mod tests {
     }
 
     #[test]
+    fn win_timeouts_and_double_clicks_leave_backend_work_alone() {
+        let t = Instant::now();
+        for work in [
+            RunningWork { tasks: vec!["runtime_install".into()], ..Default::default() },
+            RunningWork { tasks: vec!["update_install".into()], ..Default::default() },
+            RunningWork { writing: true, ..Default::default() },
+            RunningWork { updating: true, ..Default::default() },
+            RunningWork { cooking: true, ..Default::default() },
+            RunningWork { servers: vec!["server".into()], ..Default::default() },
+            RunningWork { server_restart: true, ..Default::default() },
+            RunningWork { folder_held: true, ..Default::default() },
+            RunningWork { game_starting: true, ..Default::default() },
+        ] {
+            for dirty in [false, true] {
+                let mut l = Life::new();
+                l.page_unsaved(dirty);
+                let Close::Page(id) = l.close_requested(t, false, true) else { panic!() };
+                assert_eq!(l.force_close(id, true, &work, false), ForceClose::Keep);
+                let delay = if dirty { 30 } else { 5 };
+                assert!(matches!(l.after_wait(id, at(t, delay)), AfterWait::Quit(_)));
+                assert_eq!(l.force_close(id, false, &work, false), ForceClose::Keep, "{work:?}");
+                assert!(!l.quitting);
+                assert!(matches!(l.close_requested(at(t, 40), false, true), Close::Page(_)));
+            }
+        }
+    }
+
+    #[test]
+    fn win_unsaved_timeout_requires_consent_and_rechecks_the_original_request() {
+        let t = Instant::now();
+        let idle = RunningWork::default();
+        let mut l = Life::new();
+        l.page_unsaved(true);
+        let Close::Page(id) = l.close_requested(t, false, true) else { panic!() };
+        assert_eq!(l.force_close(id, false, &idle, false), ForceClose::Confirm);
+        assert!(!l.quitting);
+        let mut accepted = l.clone();
+        assert_eq!(accepted.force_close(id, false, &idle, true), ForceClose::Quit);
+        assert_eq!(accepted.force_close(id, false, &idle, true), ForceClose::Keep);
+        let mut saving = l.clone();
+        assert_eq!(saving.force_close(id, false, &RunningWork { writing: true, ..Default::default() }, true), ForceClose::Keep);
+        l.page_answered(true);
+        assert_eq!(l.force_close(id, false, &idle, true), ForceClose::Keep);
+        l.page_unsaved(false);
+        let Close::Page(fresh) = l.close_requested(at(t, 32), false, true) else { panic!() };
+        assert_eq!(l.force_close(id, false, &idle, true), ForceClose::Keep);
+        assert_eq!(l.force_close(fresh, false, &idle, false), ForceClose::Quit);
+    }
+
+    #[test]
+    fn win_tray_hide_page_replacement_and_update_retire_old_timers() {
+        let t = Instant::now();
+        let idle = RunningWork::default();
+        let mut l = Life::new();
+        let Close::Page(id) = l.close_requested(t, false, true) else { panic!() };
+        l.cancel_close();
+        l.page_answered(false); // a late reply cannot close a window hidden since then
+        assert_eq!(l.force_close(id, false, &idle, false), ForceClose::Keep);
+        let Close::Page(next) = l.close_requested(at(t, 2), false, true) else { panic!() };
+        l.updating = true;
+        assert_eq!(l.force_close(next, true, &idle, false), ForceClose::Keep);
+        assert_eq!(l.force_close(next, false, &idle, false), ForceClose::Keep);
+        assert!(!l.quitting);
+    }
+
+    #[test]
+    fn win_mixed_failures_share_one_attempt() {
+        let t = Instant::now();
+        let (mut r, mut l) = (Recovery::new(), Life::new());
+        let idle = RunningWork::default();
+        assert_eq!(win_step(WinKind::RenderProcessExited, t, &mut r, &mut l, false, false, &idle), WinAction::Reload);
+        assert_eq!(win_step(WinKind::BrowserProcessExited, at(t, 2), &mut r, &mut l, false, false, &idle),
+            WinAction::FallbackBrowser(BrowserNoRestart::RecentlyReloaded));
+        let mut child = Recovery::new();
+        child.reload_clicked(t);
+        assert_eq!(win_step(WinKind::RenderProcessExited, at(t, 2), &mut child, &mut l, true, false, &idle), WinAction::FallbackRender);
+    }
+
+    #[test]
     fn win_render_process_exited_reloads_once_then_falls_back_and_marks_page_dead() {
         let t = Instant::now();
         let mut r = Recovery::new();
@@ -1922,10 +2154,11 @@ mod tests {
         l.page_unsaved(true);
         assert_eq!(win_step(WinKind::RenderProcessUnresponsive, t, &mut r, &mut l, false, false, &RunningWork::default()), WinAction::Unresponsive);
         assert!(!l.dead && !r.fallback && r.ends == 0, "unresponsive page may only be busy: no reload, unsaved work kept");
-        // close rule covers a truly hung page (30 s with unsaved work, 5 s without)
+        // The 30 s deadline leads to confirmation on Windows, never automatic discard.
         let Close::Page(id) = l.close_requested(at(t, 1), false, true) else { panic!() };
         assert_eq!(l.after_wait(id, at(t, 6)), AfterWait::Again(CLOSE_UNSAVED_WITHIN - Duration::from_secs(5)));
         assert_eq!(l.after_wait(id, at(t, 31)), AfterWait::Quit("the page did not answer the close"));
+        assert_eq!(l.force_close(id, false, &RunningWork::default(), false), ForceClose::Confirm);
 
         for kind in [
             WinKind::GpuProcessExited,
@@ -1982,11 +2215,14 @@ mod tests {
 
         // Running install, download, cook, background cook, server, game start, or folder move: NEVER auto-restart
         let busy_cases: Vec<(&str, RunningWork, &str)> = vec![
-            ("install task", RunningWork { tasks: vec!["runtime_install".into()], ..Default::default() }, "tasks: runtime_install"),
-            ("download task", RunningWork { tasks: vec!["nexus_download".into()], ..Default::default() }, "tasks: nexus_download"),
-            ("cook task", RunningWork { tasks: vec!["cook_run".into()], ..Default::default() }, "tasks: cook_run"),
+            ("install task", RunningWork { tasks: vec!["runtime_install".into()], ..Default::default() }, "tasks: 1"),
+            ("download task", RunningWork { tasks: vec!["nexus_download".into()], ..Default::default() }, "tasks: 1"),
+            ("cook task", RunningWork { tasks: vec!["cook_run".into()], ..Default::default() }, "tasks: 1"),
             ("background cook", RunningWork { cooking: true, ..Default::default() }, "background cook"),
-            ("running server", RunningWork { servers: vec!["my-server".into()], ..Default::default() }, "servers: my-server"),
+            ("running server", RunningWork { servers: vec!["my-server".into()], ..Default::default() }, "servers: 1"),
+            ("save", RunningWork { writing: true, ..Default::default() }, "file operations"),
+            ("installer", RunningWork { updating: true, ..Default::default() }, "launcher update"),
+            ("restart due", RunningWork { server_restart: true, ..Default::default() }, "server restart"),
             ("game starting", RunningWork { game_starting: true, ..Default::default() }, "game starting"),
             ("data folder move", RunningWork { folder_held: true, ..Default::default() }, "data folder move"),
         ];
@@ -2006,6 +2242,9 @@ mod tests {
         assert!(!RunningWork { servers: vec!["s1".into()], ..Default::default() }.blocks_manual_restart());
         assert!(RunningWork { tasks: vec!["update_install".into()], ..Default::default() }.blocks_manual_restart());
         assert!(RunningWork { cooking: true, ..Default::default() }.blocks_manual_restart());
+        assert!(RunningWork { writing: true, ..Default::default() }.blocks_manual_restart());
+        assert!(RunningWork { updating: true, ..Default::default() }.blocks_manual_restart());
+        assert!(RunningWork { server_restart: true, ..Default::default() }.blocks_manual_restart());
     }
 
     #[test]
@@ -2033,7 +2272,7 @@ mod tests {
         }
         assert!(!line.contains("load not known"), "Windows has no /proc/loadavg: {line}");
 
-        // A path inside ProcessDescription is stripped to its filename so no user path leaks.
+        // Even a basename, a server id or a COM error can contain personal data.
         let path_desc = WinFailure {
             kind: WinKind::UtilityProcessExited,
             reason: Some(WinReason::Terminated),
@@ -2043,7 +2282,12 @@ mod tests {
         };
         let line = says_win_end(&path_desc, None, t, (Some(Duration::from_secs(10)), Some(Duration::from_secs(9))), &System::default(), None, &WinAction::LogOnly);
         assert!(!line.contains("Alice") && !line.contains("Users"), "user path leaked: {line}");
-        assert!(line.contains("process \"helper.exe\"") && line.contains("recovers this process by itself"), "{line}");
+        assert!(!line.contains("helper.exe") && line.contains("recovers this process by itself"), "{line}");
+        assert_eq!(sanitize_description("Alice and her file contents"), None);
+        assert_eq!(sanitize_description("Network Service").as_deref(), Some("Network Service"));
+        let work = RunningWork { servers: vec!["Alice".into()], tasks: vec!["Alice".into()], ..Default::default() };
+        assert_eq!(work.describe(), "tasks: 1; servers: 1");
+        assert!(!says_win_start(Some("131.0.2903.112 Alice"), Some("Alice")).contains("Alice"));
         assert!(!line.contains("end "), "self-recovering process has no end count: {line}");
 
         // Unresponsive line and start line
@@ -2058,7 +2302,7 @@ mod tests {
         assert!(uline.contains("is unresponsive (RenderProcessUnresponsive; reason Unresponsive; WebView2 131.0.2903.112)"), "{uline}");
         assert!(uline.contains("not reloading (the page may only be busy"), "{uline}");
         assert_eq!(says_win_start(Some("131.0.2903.112"), None), "WebView2 131.0.2903.112");
-        assert_eq!(says_win_start(None, Some("E_FAIL")), "WebView2 not known (could not watch ProcessFailed: E_FAIL)");
+        assert_eq!(says_win_start(None, Some("E_FAIL")), "WebView2 not known (could not watch ProcessFailed)");
 
         // Enum raw conversions
         assert_eq!(WinKind::from_raw(0), WinKind::BrowserProcessExited);
@@ -2081,6 +2325,8 @@ mod tests {
         assert_eq!(restart_args(&os(&["--link", "kiln://crucible/H7QK-3MZP"])), os(&[]));
         assert_eq!(restart_args(&os(&[r"C:\Users\Alice\Downloads\mod.kiln"])), os(&[]));
         assert_eq!(restart_args(&os(&["nxm://enshrouded/mods/1/files/2"])), os(&[]));
+        assert_eq!(restart_args(&os(&["--open-mod", r"C:\mods\file.kilnpack"])), os(&[]));
+        assert_eq!(restart_args(&os(&["--link=kiln://mod", "--unknown", "--deck", "--desktop"])), os(&["--deck", "--desktop"]));
         assert_eq!(parse_test_kill("3"), Some((3, false)));
         assert_eq!(parse_test_kill("3:render"), Some((3, false)));
         assert_eq!(parse_test_kill("5:browser"), Some((5, true)));
