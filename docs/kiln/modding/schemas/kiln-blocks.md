@@ -691,7 +691,7 @@ A new building material.
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `materials` | array of object or object | yes | min items 1 max items 64 |
+| `materials` | array of object or object | yes | min items 1 max items 65535 |
 | `name` | string | yes | min length 1 |
 | `roof` | boolean |  |  |
 | `was` | string |  | min length 1 |
@@ -2625,7 +2625,7 @@ What a tool does: what it is for, and how well. Each class takes the fields it h
 
 | Key | Type | Required | Notes |
 |---|---|---|---|
-| `entries` | array of object | yes | min items 1 max items 64 |
+| `entries` | array of object | yes | min items 1 max items 127 |
 | `name` | string | yes | min length 1 max length 1024 |
 | `was` | [name](#name) |  |  |
 
