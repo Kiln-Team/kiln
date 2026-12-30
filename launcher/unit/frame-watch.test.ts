@@ -14,7 +14,7 @@ import {
 
 /** Deterministic fake timer + rAF harness for watchFrames. */
 function harness(opts: {
-  inTray?: () => boolean;
+  paused?: () => boolean;
   visibilityState?: () => string;
   pageHidden?: () => boolean;
   answer: (r: FrameStallReport) => StallAction | Promise<StallAction>;
@@ -39,7 +39,7 @@ function harness(opts: {
       return id;
     },
     cancelFrame: (id) => { frames.delete(id); },
-    inTray: opts.inTray ?? (() => false),
+    paused: opts.paused ?? (() => false),
     visibilityState: opts.visibilityState ?? (() => "visible"),
     pageHidden: opts.pageHidden ?? (() => false),
     report: async (r) => {
@@ -81,7 +81,12 @@ function harness(opts: {
     await flushMicrotasks();
   };
 
-  return { deps, reports, timers, frames, paintFrame, advance, flushMicrotasks, now: () => now };
+  const blockFor = async (ms: number) => {
+    now += ms;
+    for (const timer of timers.values()) timer.at = Math.max(timer.at, now);
+    await advance(0);
+  };
+  return { deps, reports, timers, frames, paintFrame, advance, blockFor, flushMicrotasks, now: () => now };
 }
 
 describe("watchFrames", () => {
@@ -114,8 +119,10 @@ describe("watchFrames", () => {
       anyFrame: false,
       framesSeen: 0,
     });
-    // Backend answered "check": waits STALL_TIMEOUT_MS for 1 rAF, still none -> afterNudge(resumed: false) -> "stop"
-    await h.advance(STALL_TIMEOUT_MS);
+    // Slow startup gets a longer grace when there has never been a frame.
+    await h.advance(3 * STALL_TIMEOUT_MS - 1);
+    expect(h.reports).toHaveLength(1);
+    await h.advance(1);
     expect(h.reports).toHaveLength(2);
     expect(h.reports[1]).toEqual({
       stage: "afterNudge",
@@ -186,7 +193,7 @@ describe("watchFrames", () => {
 
   test("tray pause cancels probes and tray show restarts a fresh 60 s watch", async () => {
     let tray = false;
-    const h = harness({ inTray: () => tray, answer: () => "stop" });
+    const h = harness({ paused: () => tray, answer: () => "stop" });
     const ctl = watchFrames(h.deps);
     h.paintFrame();
     // Let the first 60 s window go completely dormant
@@ -204,22 +211,60 @@ describe("watchFrames", () => {
     expect(h.reports[0].stage).toBe("stalled");
   });
 
-  test("checkAfterNudge (from GpuProcessExited probe event) reports afterNudge", async () => {
-    const h = harness({ answer: () => "stop" });
+  test("a long task, timer throttling or sleep invalidates a measurement, including after a nudge", async () => {
+    for (const checking of [false, true]) {
+      const h = harness({ answer: () => "check" });
+      const ctl = watchFrames(h.deps);
+      h.paintFrame();
+      await h.advance(PROBE_EVERY_MS + (checking ? STALL_TIMEOUT_MS : 0));
+      await h.advance(2_000);
+      await h.blockFor(8_000);
+      await h.advance(PROBE_EVERY_MS, true);
+      expect(h.reports.length).toBe(checking ? 1 : 0);
+      ctl.stop();
+    }
+  });
+
+  test("blur, a full-screen game or a visibility transition retires an almost expired check", async () => {
+    let paused = false;
+    const h = harness({ paused: () => paused, answer: () => "check" });
     const ctl = watchFrames(h.deps);
     h.paintFrame();
-    await h.advance(WATCH_ACTIVE_MS + 5_000, true);
-    // Dormant after 60 s, then backend emits kiln://render-probe { afterNudge: true }
-    ctl.checkAfterNudge();
-    await h.advance(STALL_TIMEOUT_MS);
-    expect(h.reports).toHaveLength(1);
-    expect(h.reports[0]).toMatchObject({ stage: "afterNudge", resumed: false, anyFrame: true });
+    await h.advance(PROBE_EVERY_MS + STALL_TIMEOUT_MS * 2 - 1);
+    paused = true;
+    ctl.pause();
+    ctl.wake(true);
+    await h.advance(4 * 3600_000);
+    expect(h.timers.size).toBe(0);
+    expect(h.frames.size).toBe(0);
+    paused = false;
+    ctl.wake(true);
+    await h.advance(STALL_TIMEOUT_MS - 1);
+    h.paintFrame();
+    expect(h.reports.map((r) => r.stage)).toEqual(["stalled"]);
+    ctl.stop();
+  });
+
+  test("focus changes restart the clock but a visibility toggle from the nudge preserves its reply", async () => {
+    const h = harness({ answer: () => { ctl.fresh(); return "check"; } });
+    const ctl = watchFrames(h.deps);
+    h.paintFrame();
+    await h.advance(PROBE_EVERY_MS + STALL_TIMEOUT_MS - 1);
+    ctl.fresh();
+    await h.advance(1);
+    expect(h.reports).toHaveLength(0);
+    await h.advance(STALL_TIMEOUT_MS - 1);
+    h.paintFrame();
+    await h.flushMicrotasks();
+    expect(h.reports.map(r => r.stage)).toEqual(["stalled", "afterNudge"]);
+    expect(h.reports[1].resumed).toBe(true);
+    ctl.stop();
   });
 
   test("wake(true) during an active probe does not reset the 5 s stall timer", async () => {
     const h = harness({ answer: () => "stop" });
     const ctl = watchFrames(h.deps);
-    // 4 s into a stalled first probe, visibilitychange / render-probe calls wake(true)
+    // 4 s into a stalled first probe, a GPU exit calls wake(true)
     await h.advance(STALL_TIMEOUT_MS - 1_000);
     expect(h.reports).toHaveLength(0);
     ctl.wake(true);

@@ -14,7 +14,7 @@
 //!   Otherwise logs ONE sanitized `render:` line (zero paths, user names, or window titles).
 //! - **Recovery**: nudges the WebView2 controller once (`SetIsVisible(false)` then `SetIsVisible(true)`, re-syncs
 //!   bounds and `NotifyParentWindowPositionChanged`), waits for the page's confirmation. If frames do not come back
-//!   (or stall again later, or `GpuProcessExited` repeats after the nudge), writes `<data>/state/software-render.json`
+//!   in two uninterrupted foreground checks, writes `<data>/state/software-render.json`
 //!   tied to the current WebView2 runtime version and active GPU driver version and performs a single guarded restart
 //!   with `KILN_LAUNCHER_RENDER_RESTARTED=<pid>` (which adds `--disable-gpu` while keeping wry's default arguments and
 //!   any user `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`). Unsaved edits, running tasks, file writes, cooks, supervised
@@ -24,10 +24,8 @@
 use crate::render::{Choice, Mode, Why};
 use crate::webproc::RunningWork;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::time::{Duration, Instant};
-
-/// Window within which repeated `GpuProcessExited` events count as a GPU crash loop.
-pub const GPU_EXIT_WINDOW: Duration = Duration::from_secs(60);
 
 /// Integer screen or client rectangle (Win32 `RECT` equivalent, usable in cross-platform tests).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +216,8 @@ pub enum StallAction {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WinProbe {
     pub in_tray: bool,
+    /// Positive evidence of a local, unlocked foreground session with its display on.
+    pub interactive: bool,
     pub visible: bool,
     pub minimized: bool,
     pub maximized: bool,
@@ -235,10 +235,12 @@ impl WinProbe {
     /// desktop, or fully covered by opaque windows above it).
     pub fn is_hidden_or_covered(&self) -> bool {
         self.in_tray
+            || !self.interactive
             || !self.visible
             || self.minimized
-            || self.cloaked.is_some_and(|bits| bits != 0)
-            || self.occluded == Some(true)
+            || !matches!(self.inner_size, Some((1.., 1..)))
+            || self.cloaked != Some(0)
+            || self.occluded != Some(false)
     }
 }
 
@@ -248,8 +250,6 @@ pub enum StallStep {
     Ignore(StallAction),
     /// First real stall while visible and uncovered: log ONE `render:` line and nudge controller once.
     Nudge,
-    /// Frames stalled again after a nudge already ran this start: log and run guarded `--disable-gpu` fallback.
-    Fallback,
 }
 
 /// Outcome of handling a `StallStage::AfterNudge` report.
@@ -264,21 +264,6 @@ pub enum AfterNudgeStep {
     Fallback,
 }
 
-/// Outcome of a `GpuProcessExited` event as the second signal.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GpuExitStep {
-    /// Already done or page dead/quitting: nothing more.
-    None,
-    /// Wake the frontend watcher to probe a frame right away (even past the first 60 s).
-    Probe,
-    /// Repeated `GpuProcessExited` within [`GPU_EXIT_WINDOW`] while visible & uncovered, not yet nudged:
-    /// nudge once and ask the frontend to confirm a frame (`afterNudge: true`).
-    NudgeAndProbe,
-    /// Repeated `GpuProcessExited` within [`GPU_EXIT_WINDOW`] after a nudge already ran while visible & uncovered:
-    /// proceed to guarded `--disable-gpu` fallback.
-    Fallback,
-}
-
 /// Per-start state machine keeping nudge and fallback strictly bounded (never a loop).
 #[derive(Debug, Default)]
 pub struct FrameWatch {
@@ -286,7 +271,6 @@ pub struct FrameWatch {
     pub waiting_after_nudge: bool,
     pub fell_back: bool,
     pub gpu_exits_total: u32,
-    recent_gpu_exits: Vec<Instant>,
 }
 
 impl FrameWatch {
@@ -296,7 +280,6 @@ impl FrameWatch {
             waiting_after_nudge: false,
             fell_back: false,
             gpu_exits_total: 0,
-            recent_gpu_exits: Vec::new(),
         }
     }
 
@@ -304,68 +287,46 @@ impl FrameWatch {
         if page_dead_or_quitting || self.fell_back {
             return StallStep::Ignore(StallAction::Stop);
         }
-        if self.waiting_after_nudge {
-            return StallStep::Ignore(StallAction::Check);
-        }
         if probe.is_hidden_or_covered() {
+            self.waiting_after_nudge = false;
             return StallStep::Ignore(StallAction::Skip);
         }
-        if !self.nudged {
-            self.nudged = true;
-            self.waiting_after_nudge = true;
-            StallStep::Nudge
+        // An earlier nudge may have recovered hours ago. Each new incident needs a second
+        // uninterrupted measurement even when we have already used the single nudge.
+        self.waiting_after_nudge = true;
+        if std::mem::replace(&mut self.nudged, true) {
+            StallStep::Ignore(StallAction::Check)
         } else {
-            self.fell_back = true;
-            StallStep::Fallback
+            StallStep::Nudge
         }
     }
 
-    pub fn on_after_nudge(&mut self, resumed: bool, probe: &WinProbe, page_dead_or_quitting: bool) -> AfterNudgeStep {
+    pub fn on_after_nudge(&mut self, report: &FrameStallReport, probe: &WinProbe, page_dead_or_quitting: bool) -> AfterNudgeStep {
         if page_dead_or_quitting || self.fell_back {
             self.waiting_after_nudge = false;
             return AfterNudgeStep::Ignore(StallAction::Stop);
         }
-        if !self.waiting_after_nudge {
+        if !std::mem::take(&mut self.waiting_after_nudge) {
             return AfterNudgeStep::Ignore(StallAction::Watch);
         }
-        self.waiting_after_nudge = false;
-        if resumed {
+        if report.resumed == Some(true) {
             return AfterNudgeStep::Resumed;
         }
-        if probe.is_hidden_or_covered() {
+        if probe.is_hidden_or_covered() || report.resumed.is_none() || report.page_hidden || report.visibility_state != "visible" {
             return AfterNudgeStep::HiddenDuringCheck;
         }
         self.fell_back = true;
         AfterNudgeStep::Fallback
     }
 
-    pub fn on_gpu_exit(&mut self, now: Instant, probe: Option<&WinProbe>, page_dead_or_quitting: bool) -> GpuExitStep {
+    /// WebView2 can recover GPU subprocesses on its own. A crash, even a repeated one, is only a wakeup.
+    pub fn on_gpu_exit(&mut self, blocked: bool) -> bool {
         self.gpu_exits_total = self.gpu_exits_total.saturating_add(1);
-        self.recent_gpu_exits.retain(|&t| now.saturating_duration_since(t) < GPU_EXIT_WINDOW);
-        self.recent_gpu_exits.push(now);
-
-        if page_dead_or_quitting || self.fell_back {
-            return GpuExitStep::None;
-        }
-        if self.recent_gpu_exits.len() < 2 {
-            return GpuExitStep::Probe;
-        }
-        if probe.is_none_or(WinProbe::is_hidden_or_covered) {
-            return GpuExitStep::Probe;
-        }
-        if !self.nudged {
-            self.nudged = true;
-            self.waiting_after_nudge = true;
-            GpuExitStep::NudgeAndProbe
-        } else {
-            self.waiting_after_nudge = false;
-            self.fell_back = true;
-            GpuExitStep::Fallback
-        }
+        !blocked && !self.fell_back
     }
 }
 
-/// Decision once frames did not recover (or `GpuProcessExited` repeated after nudge).
+/// Decision once a second measurement confirms frames did not recover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpuFallback {
     /// Another exit, restart, update installer handoff, or fallback dialog already owns the window.
@@ -490,11 +451,6 @@ pub fn says_after_nudge(resumed: bool, report: &FrameStallReport, probe: &WinPro
     )
 }
 
-/// One `render:` log line when repeated `GpuProcessExited` events trigger recovery.
-pub fn says_gpu_exit_recovery(probe: &WinProbe, next: &str) -> String {
-    format!("PROBLEM: WebView2's GPU process exited repeatedly while the window is shown ({}): {next}", fmt_probe(probe))
-}
-
 /// One `render:` log line for the GPU-fallback outcome.
 pub fn says_gpu_fallback(fb: &GpuFallback, marker_written: bool) -> String {
     match fb {
@@ -531,16 +487,23 @@ mod win_impl {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Mutex;
     use tauri::{Emitter, Manager};
-    use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
+    use windows::Win32::Foundation::{COLORREF, HANDLE, HWND, POINT, RECT};
+    use windows::Win32::System::Power::{
+        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING, PowerSettingRegisterNotification,
+    };
+    use windows::Win32::System::RemoteDesktop::{ProcessIdToSessionId, WTSGetActiveConsoleSessionId};
+    use windows::Win32::System::SystemServices::GUID_SESSION_DISPLAY_STATUS;
+    use windows::Win32::UI::Shell::{SHQueryUserNotificationState, QUNS_ACCEPTS_NOTIFICATIONS, QUNS_QUIET_TIME};
     use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS};
     use windows::Win32::Graphics::Gdi::{
-        ClientToScreen, EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_MIRRORING_DRIVER,
+        ClientToScreen, MonitorFromWindow, MONITOR_DEFAULTTONULL, EnumDisplayDevicesW, DISPLAY_DEVICEW, DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICE_MIRRORING_DRIVER,
     };
     use windows::Win32::UI::Controls::{
         TaskDialogIndirect, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TASKDIALOG_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
         TD_WARNING_ICON,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
+        DEVICE_NOTIFY_CALLBACK, GetForegroundWindow, GetSystemMetrics, SM_REMOTESESSION,
         GetClientRect, GetLayeredWindowAttributes, GetWindow, GetWindowLongW, GetWindowRect, IsIconic, IsWindowVisible,
         IsZoomed, MessageBoxW, SetWindowPos, GWL_EXSTYLE, GW_HWNDPREV, IDYES, LAYERED_WINDOW_ATTRIBUTES_FLAGS,
         LWA_ALPHA, LWA_COLORKEY, MB_DEFBUTTON2, MB_ICONWARNING, MB_YESNO, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE,
@@ -704,7 +667,62 @@ mod win_impl {
         select_gpu_driver_signature(&active_pci, &entries)
     }
 
-    // ---- WebView2 controller sync & nudge (UI thread) ----
+    // GetForegroundWindow can still be Kiln when the display powers down. Registration supplies
+    // the initial value too. Unknown, off, dimmed and just-woken displays all suspend recovery.
+    static DISPLAY_ON: Mutex<Option<Instant>> = Mutex::new(None);
+
+    unsafe extern "system" fn display_changed(
+        _: *const core::ffi::c_void, _: u32, setting: *const core::ffi::c_void,
+    ) -> u32 {
+        if !setting.is_null() {
+            // SAFETY: this registration only receives GUID_SESSION_DISPLAY_STATUS. Its data is
+            // a little-endian DWORD (0 off, 1 on, 2 dim). The binding declares Data as [u8; 1].
+            let change = unsafe { setting.cast::<POWERBROADCAST_SETTING>().read_unaligned() };
+            let on = change.DataLength == 4 && change.Data[0] == 1;
+            *DISPLAY_ON.lock().unwrap_or_else(|e| e.into_inner()) = on.then(Instant::now);
+        }
+        0
+    }
+
+    pub fn watch_display() {
+        // One process-lifetime subscription, no window subclass or timer. The callback has no
+        // context pointer and touches only the static above, even during WebView2 teardown.
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let mut params = DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
+                Callback: Some(display_changed), ..Default::default()
+            };
+            let mut handle = core::ptr::null_mut();
+            // SAFETY: Windows copies the callback and context during registration.
+            unsafe {
+                let _ = PowerSettingRegisterNotification(
+                    &GUID_SESSION_DISPLAY_STATUS, DEVICE_NOTIFY_CALLBACK,
+                    HANDLE(core::ptr::from_mut(&mut params).cast()), &mut handle,
+                );
+            }
+        });
+    }
+
+    fn interactive(hwnd: HWND) -> bool {
+        if !DISPLAY_ON.lock().unwrap_or_else(|e| e.into_inner())
+            .is_some_and(|since| since.elapsed() >= Duration::from_secs(5))
+        {
+            return false;
+        }
+        let mut session = 0;
+        // SAFETY: read-only session and window queries. Checking the console session also
+        // excludes remote sessions on systems where SM_REMOTESESSION alone can miss them.
+        unsafe {
+            GetForegroundWindow() == hwnd
+                && GetSystemMetrics(SM_REMOTESESSION) == 0
+                && ProcessIdToSessionId(std::process::id(), &mut session).is_ok()
+                && session == WTSGetActiveConsoleSessionId()
+                && !MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL).0.is_null()
+                && matches!(SHQueryUserNotificationState(), Ok(QUNS_ACCEPTS_NOTIFICATIONS | QUNS_QUIET_TIME))
+        }
+    }
+
+    // ---- WebView2 controller nudge (UI thread) ----
 
     fn window_hwnd_raw<R: tauri::Runtime>(w: &tauri::WebviewWindow<R>) -> Option<usize> {
         w.hwnd().ok().map(|h| h.0 as usize)
@@ -719,11 +737,16 @@ mod win_impl {
             let parent_hwnd = HWND(parent_raw as *mut core::ffi::c_void);
             let controller = pw.controller();
             let mut client = RECT::default();
-            // SAFETY: Tauri runs this closure on WebView2's UI thread.
-            unsafe {
-                let _ = controller.SetIsVisible(false);
-                let _ = controller.SetIsVisible(true);
-                if GetClientRect(parent_hwnd, &mut client).is_ok() {
+            // SAFETY: Tauri runs this closure on WebView2's UI thread. Recheck here in case
+            // the user switched windows between the probe and this callback.
+            let nudged = unsafe {
+                if interactive(parent_hwnd) && IsWindowVisible(parent_hwnd).as_bool()
+                    && !IsIconic(parent_hwnd).as_bool() && dwm_cloaked(parent_hwnd) == Some(0)
+                    && compute_occluded(parent_hwnd) == Some(false)
+                    && GetClientRect(parent_hwnd, &mut client).is_ok() && client.right > 0 && client.bottom > 0
+                {
+                    let _ = controller.SetIsVisible(false);
+                    let _ = controller.SetIsVisible(true);
                     let width = (client.right - client.left).max(0);
                     let height = (client.bottom - client.top).max(0);
                     let target = RECT { left: 0, top: 0, right: width, bottom: height };
@@ -740,10 +763,13 @@ mod win_impl {
                             SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER,
                         );
                     }
+                    let _ = controller.NotifyParentWindowPositionChanged();
+                    true
+                } else {
+                    false
                 }
-                let _ = controller.NotifyParentWindowPositionChanged();
-            }
-            let _ = tx.send(true);
+            };
+            let _ = tx.send(nudged);
         })
         .is_err()
         {
@@ -890,6 +916,7 @@ mod win_impl {
                 };
             let _ = tx.send(WinProbe {
                 in_tray,
+                interactive: interactive(hwnd),
                 visible,
                 minimized,
                 maximized,
@@ -930,29 +957,18 @@ mod win_impl {
                         if nudge_webview(w) {
                             StallAction::Check
                         } else {
-                            // If we couldn't even dispatch the nudge, let the post-nudge check or next step handle it.
                             WATCH.lock().unwrap_or_else(|e| e.into_inner()).waiting_after_nudge = false;
                             StallAction::Skip
                         }
                     }
-                    StallStep::Fallback => {
-                        log(&says_stall(
-                            &report,
-                            &probe,
-                            "frames stopped again after earlier controller nudge; switching to software mode",
-                        ));
-                        run_gpu_fallback(app);
-                        StallAction::Stop
-                    }
                 }
             }
             StallStage::AfterNudge => {
-                let resumed = report.resumed.unwrap_or(false);
-                let step = WATCH.lock().unwrap_or_else(|e| e.into_inner()).on_after_nudge(resumed, &probe, blocked);
+                let step = WATCH.lock().unwrap_or_else(|e| e.into_inner()).on_after_nudge(&report, &probe, blocked);
                 match step {
                     AfterNudgeStep::Ignore(act) => act,
                     AfterNudgeStep::Resumed => {
-                        log(&says_after_nudge(true, &report, &probe, "continuing with GPU drawing"));
+                        log(&says_after_nudge(true, &report, &probe, "continuing to watch frames"));
                         StallAction::Watch
                     }
                     AfterNudgeStep::HiddenDuringCheck => StallAction::Skip,
@@ -966,37 +982,10 @@ mod win_impl {
         }
     }
 
-    /// Second signal from `webproc.rs` when `ProcessFailed` reports `GpuProcessExited`.
-    pub fn on_gpu_process_exited(app: &tauri::AppHandle, now: Instant) {
-        let probe = app.get_webview_window("main").and_then(|w| probe_window_and_webview(app, &w));
-        let (dead_or_quitting, updating, _) = crate::webproc::lifecycle_flags();
-        let step = WATCH
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .on_gpu_exit(now, probe.as_ref(), dead_or_quitting || updating);
-        match step {
-            GpuExitStep::None => {}
-            GpuExitStep::Probe => {
-                let _ = app.emit(crate::events::RENDER_PROBE, serde_json::json!({ "afterNudge": false }));
-            }
-            GpuExitStep::NudgeAndProbe => {
-                if let Some(p) = &probe {
-                    log(&says_gpu_exit_recovery(p, "nudging WebView2 controller once and checking frames"));
-                }
-                let nudged = app.get_webview_window("main").is_some_and(|w| nudge_webview(&w));
-                if nudged {
-                    let _ = app.emit(crate::events::RENDER_PROBE, serde_json::json!({ "afterNudge": true }));
-                } else {
-                    WATCH.lock().unwrap_or_else(|e| e.into_inner()).waiting_after_nudge = false;
-                    let _ = app.emit(crate::events::RENDER_PROBE, serde_json::json!({ "afterNudge": false }));
-                }
-            }
-            GpuExitStep::Fallback => {
-                if let Some(p) = &probe {
-                    log(&says_gpu_exit_recovery(p, "falling back without the GPU"));
-                }
-                run_gpu_fallback(app);
-            }
+    pub fn on_gpu_process_exited(app: &tauri::AppHandle) {
+        let (dead, updating, dialog) = crate::webproc::lifecycle_flags();
+        if WATCH.lock().unwrap_or_else(|e| e.into_inner()).on_gpu_exit(dead || updating || dialog) {
+            let _ = app.emit(crate::events::RENDER_PROBE, ());
         }
     }
 
@@ -1180,7 +1169,7 @@ mod win_impl {
 }
 
 #[cfg(windows)]
-pub use win_impl::{on_gpu_process_exited, read_gpu_driver, report_stall};
+pub use win_impl::{on_gpu_process_exited, read_gpu_driver, report_stall, watch_display};
 
 #[cfg(not(windows))]
 pub fn report_stall(_app: &tauri::AppHandle, _w: &tauri::WebviewWindow, _report: FrameStallReport) -> StallAction {
@@ -1261,6 +1250,7 @@ mod tests {
     fn shown_probe() -> WinProbe {
         WinProbe {
             in_tray: false,
+            interactive: true,
             visible: true,
             minimized: false,
             maximized: false,
@@ -1276,6 +1266,10 @@ mod tests {
     #[test]
     fn frame_watch_ignores_hidden_minimized_tray_cloaked_and_occluded_windows() {
         for (name, probe) in [
+            ("not interactive", WinProbe { interactive: false, ..shown_probe() }),
+            ("unknown cloak", WinProbe { cloaked: None, ..shown_probe() }),
+            ("unknown coverage", WinProbe { occluded: None, ..shown_probe() }),
+            ("empty client area", WinProbe { inner_size: Some((0, 800)), ..shown_probe() }),
             ("in tray", WinProbe { in_tray: true, ..shown_probe() }),
             ("not visible", WinProbe { visible: false, ..shown_probe() }),
             ("minimized", WinProbe { minimized: true, ..shown_probe() }),
@@ -1288,6 +1282,13 @@ mod tests {
         }
     }
 
+    fn checked(resumed: bool) -> FrameStallReport {
+        FrameStallReport {
+            stage: StallStage::AfterNudge, visibility_state: "visible".into(), page_hidden: false,
+            any_frame: true, frames_seen: 2, resumed: Some(resumed),
+        }
+    }
+
     #[test]
     fn frame_watch_nudges_once_then_falls_back_if_frames_do_not_return() {
         let mut w = FrameWatch::new();
@@ -1297,7 +1298,7 @@ mod tests {
         // Duplicate stall while checking stays in Check without re-nudging
         assert_eq!(w.on_stall(&p, false), StallStep::Ignore(StallAction::Check));
         // Frames did not return -> fallback
-        assert_eq!(w.on_after_nudge(false, &p, false), AfterNudgeStep::Fallback);
+        assert_eq!(w.on_after_nudge(&checked(false), &p, false), AfterNudgeStep::Fallback);
         assert!(w.fell_back && !w.waiting_after_nudge);
         // Further stalls never loop
         assert_eq!(w.on_stall(&p, false), StallStep::Ignore(StallAction::Stop));
@@ -1309,42 +1310,44 @@ mod tests {
         let mut w = FrameWatch::new();
         let p = shown_probe();
         assert_eq!(w.on_stall(&p, false), StallStep::Nudge);
-        assert_eq!(w.on_after_nudge(true, &p, false), AfterNudgeStep::Resumed);
+        assert_eq!(w.on_after_nudge(&checked(true), &p, false), AfterNudgeStep::Resumed);
         assert!(w.nudged && !w.fell_back);
-        assert_eq!(w.on_stall(&p, false), StallStep::Fallback);
-        assert!(w.fell_back);
+        assert_eq!(w.on_stall(&p, false), StallStep::Ignore(StallAction::Check));
+        assert!(!w.fell_back);
+        assert_eq!(w.on_after_nudge(&checked(false), &p, false), AfterNudgeStep::Fallback);
 
         // Case 2: User minimizes during the 5 s post-nudge check -> must NOT falsely fall back
         let mut w = FrameWatch::new();
         assert_eq!(w.on_stall(&p, false), StallStep::Nudge);
         let minimized = WinProbe { minimized: true, ..p };
-        assert_eq!(w.on_after_nudge(false, &minimized, false), AfterNudgeStep::HiddenDuringCheck);
+        assert_eq!(w.on_after_nudge(&checked(false), &minimized, false), AfterNudgeStep::HiddenDuringCheck);
         assert!(!w.fell_back && !w.waiting_after_nudge);
     }
 
     #[test]
-    fn gpu_process_exited_acts_as_second_signal_without_looping() {
-        let t = Instant::now();
-        let p = shown_probe();
+    fn gpu_process_exits_only_wake_the_timer_even_after_nudge() {
         let mut w = FrameWatch::new();
-        // First exit: immediately probes frontend (even past minute 1)
-        assert_eq!(w.on_gpu_exit(t, Some(&p), false), GpuExitStep::Probe);
-        assert_eq!(w.gpu_exits_total, 1);
-        // Second exit within 60 s while visible: nudges once and asks frontend for post-nudge check
-        assert_eq!(w.on_gpu_exit(t + Duration::from_secs(5), Some(&p), false), GpuExitStep::NudgeAndProbe);
-        assert!(w.nudged && w.waiting_after_nudge);
-        // Third exit within 60 s after nudge: falls back
-        assert_eq!(w.on_gpu_exit(t + Duration::from_secs(10), Some(&p), false), GpuExitStep::Fallback);
-        assert!(w.fell_back);
-        // Subsequent exits do nothing
-        assert_eq!(w.on_gpu_exit(t + Duration::from_secs(12), Some(&p), false), GpuExitStep::None);
+        for _ in 0..4 { assert!(w.on_gpu_exit(false)); }
+        assert!(!w.nudged && !w.fell_back);
+        assert_eq!(w.on_stall(&shown_probe(), false), StallStep::Nudge);
+        assert!(w.on_gpu_exit(false));
+        assert!(!w.fell_back && w.waiting_after_nudge);
+        assert!(!w.on_gpu_exit(true));
+    }
 
-        // Repeated exits while minimized never nudge or fall back
-        let mut w2 = FrameWatch::new();
-        let min = WinProbe { minimized: true, ..p };
-        assert_eq!(w2.on_gpu_exit(t, Some(&min), false), GpuExitStep::Probe);
-        assert_eq!(w2.on_gpu_exit(t + Duration::from_secs(3), Some(&min), false), GpuExitStep::Probe);
-        assert!(!w2.nudged && !w2.fell_back);
+    #[test]
+    fn hidden_or_incomplete_page_reports_cannot_trigger_a_restart() {
+        for report in [
+            FrameStallReport { page_hidden: true, ..checked(false) },
+            FrameStallReport { visibility_state: "hidden".into(), ..checked(false) },
+            FrameStallReport { resumed: None, ..checked(false) },
+        ] {
+            let mut w = FrameWatch::new();
+            let p = shown_probe();
+            assert_eq!(w.on_stall(&p, false), StallStep::Nudge);
+            assert_eq!(w.on_after_nudge(&report, &p, false), AfterNudgeStep::HiddenDuringCheck);
+            assert!(!w.fell_back);
+        }
     }
 
     #[test]

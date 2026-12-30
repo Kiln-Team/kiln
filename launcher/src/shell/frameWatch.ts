@@ -6,10 +6,9 @@
 // never skips solely because `document.visibilityState === "hidden"` (the backend checks real Win32 visibility,
 // minimized, cloaked, occluded, and tray state), and stops permanently when the backend says "stop".
 // Linux and macOS never start this watcher.
-import { useEffect } from "react";
 import * as api from "../api/commands";
 import type { FrameStallReport, StallAction } from "../api/commands";
-import { useAppInfo } from "../api/hooks";
+import { isGameActive } from "./gameActive";
 import { isInTray, pageHidden, subscribePageHidden } from "./pageHidden";
 
 /** How long the light watch stays active after startup or after the window is shown again (ms). */
@@ -27,7 +26,7 @@ export interface FrameWatchDeps {
   cancelWait: (id: number) => void;
   frame: (cb: () => void) => number;
   cancelFrame: (id: number) => void;
-  inTray: () => boolean;
+  paused: () => boolean;
   visibilityState: () => string;
   pageHidden: () => boolean;
   report: (r: FrameStallReport) => Promise<StallAction>;
@@ -36,9 +35,9 @@ export interface FrameWatchDeps {
 export interface FrameWatchHandle {
   /** Extends the active window by WATCH_ACTIVE_MS; `immediate` starts a probe right away if idle/dormant/backed off. */
   wake: (immediate?: boolean) => void;
-  /** Runs the single post-nudge frame check (used when backend already nudged on repeated `GpuProcessExited`). */
-  checkAfterNudge: () => void;
-  /** Pauses probing while the window is hidden in the tray. */
+  /** A focus or visibility transition invalidates the interval, not a nudge reply in flight. */
+  fresh: () => void;
+  /** Discards this measurement on any interruption, including blur or a visibility transition. */
   pause: () => void;
   /** Stops all timers and frames permanently. */
   stop: () => void;
@@ -46,7 +45,7 @@ export interface FrameWatchHandle {
 
 type Phase = "dormant" | "waiting_probe" | "probing" | "checking_nudge" | "reporting";
 
-/** Pure timer-driven frame watcher. Starts probing immediately unless `inTray()` is true. */
+/** Pure timer-driven frame watcher. Starts probing immediately unless paused. */
 export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
   let stopped = false;
   let activeUntil = deps.now() + WATCH_ACTIVE_MS;
@@ -70,7 +69,7 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
 
   const scheduleProbe = (delayMs: number) => {
     clearPending();
-    if (stopped || deps.inTray()) {
+    if (stopped || deps.paused()) {
       phase = "dormant";
       return;
     }
@@ -107,7 +106,7 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
           return;
         }
         if (action === "check") {
-          runAfterNudgeCheck();
+          runProbe(true);
           return;
         }
         if (action === "watch") {
@@ -124,80 +123,74 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
     );
   };
 
-  const runProbe = () => {
+  // A single overdue timeout can run before a pending rAF after a long task or sleep. Only count
+  // consecutive, timely timer ticks. Healthy probes cancel the very first tick when their frame arrives.
+  const runProbe = (checking = false) => {
     clearPending();
-    if (stopped || deps.inTray()) {
+    if (stopped || deps.paused()) {
       phase = "dormant";
       return;
     }
-    phase = "probing";
+    phase = checking ? "checking_nudge" : "probing";
     const myGen = ++gen;
+    const hidden = deps.pageHidden();
     raf = deps.frame(() => {
       raf = 0;
       if (stopped || myGen !== gen) return;
       clearPending();
       anyFrame = true;
       framesSeen += 1;
-      scheduleProbe(PROBE_EVERY_MS);
+      if (checking) sendReport("afterNudge", true, myGen);
+      else scheduleProbe(PROBE_EVERY_MS);
     });
-    timer = deps.wait(() => {
+    const tickMs = 1_000;
+    let last = deps.now();
+    let elapsed = 0;
+    // Give a cold WebView which has yet to draw anything longer before replacing the launcher.
+    const timeout = checking && !anyFrame ? 3 * STALL_TIMEOUT_MS : STALL_TIMEOUT_MS;
+    const tick = () => {
       timer = 0;
       if (stopped || myGen !== gen) return;
-      if (raf) {
-        deps.cancelFrame(raf);
-        raf = 0;
+      const now = deps.now();
+      const gap = now - last;
+      last = now;
+      if (deps.paused() || deps.pageHidden() !== hidden || gap < 0 || gap > tickMs + 500) {
+        clearPending();
+        scheduleProbe(PROBE_EVERY_MS);
+        return;
       }
-      sendReport("stalled", undefined, myGen);
-    }, STALL_TIMEOUT_MS);
-  };
-
-  const runAfterNudgeCheck = () => {
-    clearPending();
-    if (stopped || deps.inTray()) {
-      phase = "dormant";
-      return;
-    }
-    phase = "checking_nudge";
-    const myGen = ++gen;
-    raf = deps.frame(() => {
-      raf = 0;
-      if (stopped || myGen !== gen) return;
+      elapsed += gap;
+      if (elapsed < timeout) {
+        timer = deps.wait(tick, tickMs);
+        return;
+      }
       clearPending();
-      anyFrame = true;
-      framesSeen += 1;
-      sendReport("afterNudge", true, myGen);
-    });
-    timer = deps.wait(() => {
-      timer = 0;
-      if (stopped || myGen !== gen) return;
-      if (raf) {
-        deps.cancelFrame(raf);
-        raf = 0;
-      }
-      sendReport("afterNudge", false, myGen);
-    }, STALL_TIMEOUT_MS);
+      if (checking) sendReport("afterNudge", false, myGen);
+      else sendReport("stalled", undefined, myGen);
+    };
+    timer = deps.wait(tick, tickMs);
   };
 
   // Start the first probe immediately (catches both 0-frame starts within ~5 s and 3-6 s blackouts on later probes).
-  if (!deps.inTray()) {
+  if (!deps.paused()) {
     runProbe();
   }
 
   return {
     wake(immediate = false) {
-      if (stopped || deps.inTray()) return;
+      if (stopped || deps.paused()) return;
       activeUntil = Math.max(activeUntil, deps.now() + WATCH_ACTIVE_MS);
-      // Never restart an already-running probe/check/report: resetting a 5 s stall timer on focus or repeated GPU exits
+      // Never restart an already-running probe/check/report: resetting a 5 s stall timer on repeated GPU exits
       // could delay or suppress stall detection.
       if (phase === "probing" || phase === "checking_nudge" || phase === "reporting") return;
       if (immediate || phase === "dormant") {
         runProbe();
       }
     },
-    checkAfterNudge() {
-      if (stopped || deps.inTray()) return;
-      activeUntil = Math.max(activeUntil, deps.now() + WATCH_ACTIVE_MS);
-      runAfterNudgeCheck();
+    fresh() {
+      if (stopped || phase === "reporting") return;
+      this.pause();
+      this.wake(true);
     },
     pause() {
       gen += 1;
@@ -213,72 +206,40 @@ export function watchFrames(deps: FrameWatchDeps): FrameWatchHandle {
   };
 }
 
-/** Mounted once at the root: activates ONLY on Windows in the Tauri desktop app (zero work on Linux or macOS). */
-export function WinFrameWatch() {
-  const info = useAppInfo();
-  const enabled = api.isTauri() && info.data?.platform === "windows";
-  useEffect(() => {
-    if (!enabled) return;
-    let prevInTray = isInTray();
-    const watcher = watchFrames({
-      now: () => Date.now(),
-      wait: (cb, ms) => window.setTimeout(cb, ms),
-      cancelWait: (id) => clearTimeout(id),
-      frame: (cb) => requestAnimationFrame(() => cb()),
-      cancelFrame: (id) => cancelAnimationFrame(id),
-      inTray: isInTray,
-      visibilityState: () => (typeof document !== "undefined" ? document.visibilityState : "visible"),
-      pageHidden,
-      report: (r) => api.appRenderStall(r),
-    });
+/** Called only on Windows, after the startup gates and page facts. Both shells stop the watch
+ *  for the entire game, starting with Play and ending after the post-game settle period. */
+export function startWinFrameWatch(): () => void {
+  const watcher = watchFrames({
+    now: () => Date.now(),
+    wait: (cb, ms) => window.setTimeout(cb, ms),
+    cancelWait: (id) => clearTimeout(id),
+    frame: (cb) => requestAnimationFrame(() => cb()),
+    cancelFrame: (id) => cancelAnimationFrame(id),
+    paused: () => isInTray() || isGameActive(),
+    visibilityState: () => document.visibilityState,
+    pageHidden,
+    report: (r) => api.appRenderStall(r),
+  });
 
-    // Drive tray pause/resume from pageHidden's own state transition so listener ordering on `kiln://tray` can never
-    // run `watcher.wake(true)` while `isInTray()` is still stale `true`, and so starting hidden in the tray pauses as
-    // soon as `tray_hidden` resolves.
-    const offHidden = subscribePageHidden(() => {
-      const nowInTray = isInTray();
-      if (nowInTray === prevInTray) return;
-      prevInTray = nowInTray;
-      if (nowInTray) watcher.pause();
-      else watcher.wake(true);
-    });
+  // Never carry a timeout across a minimize, desktop switch, tray hide or task switch. A hidden
+  // document can still provide diagnostics if the native window really is in the foreground.
+  // A controller visibility toggle may itself cause blur without a matching focus. Win32 checks
+  // the actual foreground HWND before acting, so that blur must never permanently disarm us.
+  const fresh = () => isInTray() ? watcher.pause() : watcher.fresh();
+  const offHidden = subscribePageHidden(fresh);
+  window.addEventListener("blur", fresh);
+  window.addEventListener("focus", fresh);
+  let live = true;
+  let offProbe: (() => void) | undefined;
+  api.onKilnEvent("kiln://render-probe", () => watcher.wake(true))
+    .then((off) => (live ? (offProbe = off) : off())).catch(() => {});
 
-    let live = true;
-    let offTray: (() => void) | undefined;
-    let offProbe: (() => void) | undefined;
-    api.onKilnEvent("kiln://tray", (e) => {
-      if (e.kind === "shown" && !isInTray()) watcher.wake(true);
-    }).then((off) => (live ? (offTray = off) : off())).catch(() => {});
-    api.onKilnEvent("kiln://render-probe", (e) => {
-      if (e.afterNudge) watcher.checkAfterNudge();
-      else watcher.wake(true);
-    }).then((off) => (live ? (offProbe = off) : off())).catch(() => {});
-
-    let wasBlurred = false;
-    const onBlur = () => { wasBlurred = true; };
-    const onFocus = () => {
-      if (wasBlurred) {
-        wasBlurred = false;
-        watcher.wake(false);
-      }
-    };
-    const onVis = () => {
-      if (document.visibilityState === "visible") watcher.wake(true);
-    };
-    window.addEventListener("blur", onBlur);
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVis);
-
-    return () => {
-      live = false;
-      offHidden();
-      offTray?.();
-      offProbe?.();
-      window.removeEventListener("blur", onBlur);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVis);
-      watcher.stop();
-    };
-  }, [enabled]);
-  return null;
+  return () => {
+    live = false;
+    offHidden();
+    offProbe?.();
+    window.removeEventListener("blur", fresh);
+    window.removeEventListener("focus", fresh);
+    watcher.stop();
+  };
 }

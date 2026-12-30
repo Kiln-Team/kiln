@@ -45,6 +45,7 @@ const FestiveHearth = lazy(() => import("./Festive").then((m) => ({ default: m.F
 const FestiveMantel = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveMantel })));
 const FestiveRim = lazy(() => import("./Festive").then((m) => ({ default: m.FestiveRim })));
 import { reportFacts, reportFrames } from "./renderReport";
+import { startWinFrameWatch } from "./frameWatch";
 import { startWords } from "./startProgress";
 import { mouthKind } from "./playWord";
 import { useT } from "../i18n";
@@ -661,11 +662,14 @@ export function AppShell() {
   onPlay.current = isPlay && !gameActive;
   useEffect(() => {
     if (!ready || gameActive) return;
+    let stop: (() => void) | undefined;
     const timer = setTimeout(() => {
-      if (!isGameActive()) reportFacts(litNow.current);
+      if (isGameActive()) return;
+      reportFacts(litNow.current);
+      if (info.data?.platform === "windows" && isTauri()) stop = startWinFrameWatch();
     }, 1000);
-    return () => clearTimeout(timer);
-  }, [ready, gameActive]);
+    return () => { clearTimeout(timer); stop?.(); };
+  }, [ready, gameActive, info.data?.platform]);
   useEffect(() => {
     if (!ready || !isPlay || gameActive) return;
     const canSample = () => onPlay.current && !isGameActive();

@@ -4068,7 +4068,7 @@ export interface KilnEvents {
   /** (0.2.0-dev.32.35) A destructive MCP tool asks the player ("ask"), or its question is no longer open ("gone"). */
   "kiln://mcp-confirm": (McpAsk & { state: "ask" }) | { state: "gone"; id: string };
   /** Windows only: wakes the frame-stall watcher immediately after WebView2 `GpuProcessExited` (winframes.rs). */
-  "kiln://render-probe": { afterNudge?: boolean };
+  "kiln://render-probe": null;
 }
 export type KilnEventName = keyof KilnEvents;
 

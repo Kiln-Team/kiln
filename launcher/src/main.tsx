@@ -17,7 +17,6 @@ import { CrucibleUpdateHost } from "./shell/CrucibleUpdate";
 import { DatapackHost } from "./shell/DatapackHost";
 import { ModLinkHost } from "./shell/ModLinkHost";
 import { Started } from "./shell/started";
-import { WinFrameWatch } from "./shell/frameWatch";
 import { installCloseGuard } from "./shell/closeGuard";
 import { setLanguage, ensureLanguage } from "./i18n/index";
 import "./i18n/locales";
@@ -76,7 +75,6 @@ createRoot(document.getElementById("root")!).render(
     {/* tells the backend the first screen is up (shell/started.ts): the Linux launcher's render watchdog */}
     <Started />
     <QueryClientProvider client={queryClient}>
-      <WinFrameWatch />
       <ContextMenus />
       <RouterProvider router={router} />
     </QueryClientProvider>

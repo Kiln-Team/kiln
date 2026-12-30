@@ -1420,6 +1420,7 @@ mod windows {
     /// Hooks WebView2's `ProcessFailed` event on the main window, starts the memory sampler, and logs one start line
     /// with the WebView2 runtime version (called from `lib.rs` setup right after `create_main_window`).
     pub fn watch_window(app: &tauri::AppHandle) {
+        crate::winframes::watch_display();
         {
             let mut s = state();
             let now = Instant::now();
@@ -1656,7 +1657,7 @@ mod windows {
         match action {
             WinAction::LogOnly => {
                 if kind == WinKind::GpuProcessExited {
-                    crate::winframes::on_gpu_process_exited(app, now);
+                    crate::winframes::on_gpu_process_exited(app);
                 }
             }
             WinAction::Unresponsive
