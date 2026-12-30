@@ -672,11 +672,16 @@
       "guides": [
         "docs/kiln/modding/client-hooks.md",
         "docs/kiln/services/client-building-input.md",
+        "docs/kiln/services/build-materials.md",
         "docs/kiln/services/client-crosshair.md",
         "docs/kiln/services/client-game-input.md",
         "docs/kiln/modding/game-input.md"
       ],
       "capabilities": [
+        {
+          "name": "client.build_materials",
+          "members": 1
+        },
         {
           "name": "client.building_input",
           "members": 5
