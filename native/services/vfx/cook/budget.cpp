@@ -389,7 +389,7 @@ BudgetCheck Budget::check_add(const BudgetNeed& need) const {
         c.curve_bytes_over = true;
         over += (over.empty() ? "" : ", ") + std::string("curve memory (bytes): overflow");
     } else if (next_curve_demand > cap_.curve_bytes &&
-               (!need.curve_entries.empty() || need.curve_bytes > 0 || !need.curves.empty() || curve_bytes_ > 0)) {
+               (!need.curve_entries.empty() || need.curve_bytes > 0 || !need.curves.empty())) {
         const uint64_t room = room_curve_bytes();
         const uint64_t report_need =
             c.curve_bytes_needed > room ? c.curve_bytes_needed : (next_curve_demand - cap_.curve_bytes + room);

@@ -215,6 +215,9 @@ int main() {
         }
         if (!saw_winmod || saw_oldmod) return std::fprintf(stderr, "FAIL: replaced curve layer was charged\n"), 1;
 
+        kvb::Budget unrelated;
+        if (!unrelated.seed_curve({c1, 9000, false, 0, "raw"}) || !unrelated.check_add({}).ok)
+            return std::fprintf(stderr, "FAIL: raw curve pressure refused an unrelated block\n"), 1;
         kvb::Budget eb;
         kvb::BudgetNeed s10;
         for (int i = 0; i < 10; ++i) s10.sounds.insert("s" + std::to_string(i));
