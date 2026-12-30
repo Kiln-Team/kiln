@@ -1385,6 +1385,83 @@
           "pattern": "48 83 EC 38 41 0F B6 01 4C 8B 09 88 44 24 20 4D 8B 51 {ui/altararr.alloc_slot:d8} 41 B1 04 41 FF D2 48 83 C4 38 C3"
         }
       ]
+    },
+    "ui/AltarBorderGate": {
+      "find": [
+        {
+          "pattern": "4C 8B 63 38 4D 85 E4 0F 84 81 01 00 00",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderInputs": {
+      "find": [
+        {
+          "pattern": "48 39 5E 18 76 2C 66 90 48 8B 56 10 48 8D 4C 24 20 48 03 D3 45 33 C0 E8 {ui/AltarBorderAppend:rel32} 84 C0 74 0D 48 FF C7 48 83 C3 20 48 3B 7E 18 72 DB 48 8B 5C 24 28 4D 8B F7 4C 39 7E 28 0F 86 D2 00 00 00",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderViz": {
+      "find": [
+        {
+          "pattern": "4C 8B 7E 20 48 8D 43 01 4C 03 FF 48 3B 44 24 30 76 27 48 8B 44 24 38 48 85 C0 74 65",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderVizSecond": {
+      "find": [
+        {
+          "pattern": "48 8B 4C 24 48 48 8D 41 01 48 3B 44 24 50 76 2A 48 8B 44 24 58 48 85 C0 74 18",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderCount": {
+      "find": [
+        {
+          "pattern": "8B 44 24 48 4C 8B BC 24 98 04 00 00 4C 8B B4 24 90 04 00 00 41 89 45 00 41 8B 04 24 41 89 45 04",
+          "scope": {
+            "symbol": "ui/AltarBorderFill",
+            "size": 600
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderFirst": {
+      "find": [
+        {
+          "pattern": "48 3B 51 10 76 1A 48 8B 41 18 48 85 C0 74 0C 48 F7 DA 41 B0 01 FF D0 84 C0 75 05 48 8B DF EB 13",
+          "scope": {
+            "symbol": "ui/AltarBorderAppend",
+            "size": 220
+          }
+        }
+      ]
+    },
+    "ui/AltarBorderSecond": {
+      "find": [
+        {
+          "pattern": "48 8B 56 28 48 FF C2 48 3B 56 30 76 19 48 8B 46 38 48 85 C0 74 24 48 F7 DA 48 8D 4E 20 41 B0 01 FF D0 84 C0 74 14",
+          "scope": {
+            "symbol": "ui/AltarBorderAppend",
+            "size": 220
+          }
+        }
+      ]
     }
   },
   "constants": {
@@ -1598,13 +1675,6 @@
         "@ui/AltarRowsAllocFatal.slot",
         "ui/AltarRowsFree",
         "@ui/AltarRowsFree.slot",
-        "ui/AltarBorderUpload",
-        "@ui/AltarBorderUpload.gpu",
-        "ui/AltarBorderFill",
-        "@ui/AltarBorderFill.body",
-        "ui/AltarBorderAppend",
-        "@ui/AltarBorderAppend.body",
-        "ui/AltarBorderPack",
         "ui/AltarRowsWrite",
         "ui/AltarRowsGuid",
         "ui/AltarRowsGuidStore",
@@ -1641,7 +1711,63 @@
         "ui/altararr.room8",
         "ui/altararr.buf",
         "ui/altararr.alloc_slot",
-        "ui/altararr.free_slot",
+        "ui/altararr.free_slot"
+      ],
+      "qualification": {
+        "side": "client",
+        "level": "static",
+        "builds": [
+          {
+            "exe_sha256": "ce6fdba63e27744943b695921383a29133285d359e07671f6ca33a47e2147618",
+            "steam_build": 26404966
+          },
+          {
+            "exe_sha256": "5d9ef2f140b8ed49e30dbee655841b89d08baec20f799a1817e171a18a850c77",
+            "steam_build": 26430625
+          },
+          {
+            "exe_sha256": "9dc2f50dbc4e1734e75bdfc1f76cba141e5013529fa2b6b3f1af04398470253c",
+            "steam_build": 27054636
+          },
+          {
+            "exe_sha256": "20f1d447dffba3f027295ce8923296305b3ca7cd3db7e582c6030b958c306e9d",
+            "steam_build": 27063612
+          },
+          {
+            "exe_sha256": "12360f808cd3116e4169269e7f8ffd012cdb37ed38956c8dbfebf3bc0bb4bc33",
+            "steam_build": 27093864
+          },
+          {
+            "exe_sha256": "598f0973a2bc5752f0e9ce1f70a5fccbe1387f9b9a0a19100b8aa80dabdf21d6",
+            "steam_build": 27234833
+          },
+          {
+            "exe_sha256": "189a2b130a91ebcd87a5735c48e54ec6f6e29f8c91db6d49c3fece672add8478",
+            "steam_build": 27410447
+          }
+        ],
+        "runtime_requirement": "Requires the active limits.altar_ui_guard, matching limits.altar_ui_layout, owned reserve and proven group bound before changing any list. Preserve the skip path."
+      }
+    },
+    "ui.altar_borders": {
+      "comment": "Read-only CPU upload evidence. Count active then visualization boxes only when enabled. Preserve the 32 slots, order and separate preview.",
+      "symbols": [
+        "ui/AltarBorderUpload",
+        "@ui/AltarBorderUpload.gpu",
+        "ui/AltarBorderFill",
+        "@ui/AltarBorderFill.body",
+        "ui/AltarBorderAppend",
+        "@ui/AltarBorderAppend.body",
+        "ui/AltarBorderPack",
+        "ui/AltarBorderGate",
+        "ui/AltarBorderInputs",
+        "ui/AltarBorderViz",
+        "ui/AltarBorderVizSecond",
+        "ui/AltarBorderCount",
+        "ui/AltarBorderFirst",
+        "ui/AltarBorderSecond"
+      ],
+      "constants": [
         "ui/border.gpu_bytes",
         "ui/border.extents_off",
         "ui/border.cap"
@@ -1679,7 +1805,7 @@
             "steam_build": 27410447
           }
         ],
-        "runtime_requirement": "Requires the active limits.altar_ui_guard, matching limits.altar_ui_layout, owned reserve and proven group bound before changing any list. Preserve the skip path."
+        "runtime_requirement": "No render hook or writer. This diagnostic does not gate merged altar lists."
       }
     }
   }

@@ -3,21 +3,10 @@
 """Menus lane (LIMITS.md rows 39, 96, 40) static sigdb & binary proof test over all 13 builds.
 
 Reads archived client and server PE images strictly as data (no game process, no capstone dependency).
-Checks:
-  1. Side composition & isolation via tools/sigport/sides.py:
-     - sigdb/symbols/client.d/limits-menu.json composes into client with zero duplicate symbols/constants/features;
-     - none of its symbols, constants, or features appear on the server side.
-  2. All 7 client builds (26404966..27410447) and all 6 server builds (26404334..27410843):
-     - under --require-all, fails if any of the 13 executables is absent;
-     - Row 39 (ui.difficulty_steps): resolves uniquely on all 7 clients (0 matches on all 6 servers),
-       verifies keen::FbUiBundle reflection (29 options: 27 traced readers into DifficultyStepsCopy,
-       2 unread options durability and worldRefreshTime), verifies Resize's 'No allocator set in
-       BaseDynamicArray' fatal string target, and confirms every caller of Resize is either GrowLeaf,
-       CopyCtor, Assign, or a zero-capacity destructor.
-  3. Negative byte-mutation checks (in-memory only, zero disk edits):
-     - flipping a fixed byte or captured operand in each active strategy causes the feature to drop to False;
-     - flipping the inline room constant (0x20 -> 0x21) in Resize causes constant mismatch -> False;
-     - flipping the allocator vtable slot (+0x08 / +0x10) causes constant mismatch -> False.
+Verifies client-only composition, image identities, the 27 slider call paths and presets,
+the merged-base writer and owned copies, and the separate fixed border upload. Cross-checks
+session settings, BuildingZones and the existing 10-tab guard. Mutates in-memory copies of
+the oldest and newest client to check rejection of changed instructions and operands.
 """
 from __future__ import annotations
 
@@ -400,7 +389,9 @@ def audit_row96_client(im: Image, build: int, syms: dict, consts: dict, guard_do
     assert frees[:2] == [addr["PivotDrop"] + 29, addr["PartitionDrop"] + 29]
     assert frees[-2:] == [addr["MissDrop"] + 31, addr["HitDrop"] + 31]
 
-    # 5. Verify AltarBorderFill GPU buffer ABI constants: 1024 B = 512 B + 512 B = 2 * 32 * float4.
+
+def audit_borders(consts: dict) -> None:
+    # Verify AltarBorderFill CPU upload constants: 1024 B = 512 B + 512 B = 2 * 32 * float4.
     assert consts["ui/border.gpu_bytes"]["value"] == 0x400
     assert consts["ui/border.extents_off"]["value"] == 0x200
     assert consts["ui/border.cap"]["value"] == 32
@@ -410,9 +401,11 @@ def audit_row96_client(im: Image, build: int, syms: dict, consts: dict, guard_do
 
 def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     """In-memory byte mutations: every critical byte / constant must fail its owning feature."""
-    base_syms, base_consts, base_feats = Resolver(im, doc).run()
+    base_syms, _, base_feats = Resolver(im, doc).run()
     assert base_feats["ui.difficulty_steps"], f"baseline ui.difficulty_steps failed on client-{build}"
     assert base_feats["ui.altar_paging"], f"baseline ui.altar_paging failed on client-{build}"
+
+    assert base_feats["ui.altar_borders"]
 
     # One byte changes. Reuse baseline matches outside its possible overlap and rescan
     # the full overlap (including newly created matches). Ambiguous baseline scans
@@ -453,9 +446,14 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
         _, _, feats = resolver.run()
         assert not feats[feat], f"mutation '{label}' at {offset:#x} did NOT fail {feat}"
 
+        if feat == "ui.altar_borders":
+            assert feats["ui.altar_paging"], label
+        elif feat == "ui.altar_paging":
+            assert feats["ui.altar_borders"], label
+
     # --- Row 39 (ui.difficulty_steps) mutations ---
     for sym_name in (
-        "ui/DifficultyRead.enemyDamage",
+        *(k for k in base_syms if k.startswith("ui/DifficultyRead.")),
         "ui/DifficultyStepsDefaultTail",
         "ui/DifficultyStepsTag",
         "ui/DifficultyStepsOptTail",
@@ -526,7 +524,6 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
         "ui/AltarRowsResize",
         "ui/AltarRowsAllocFatal",
         "ui/AltarRowsFree",
-        "ui/AltarBorderUpload",
     ):
         rva = base_syms[sym_name]["rva"]
         mutate_and_check("ui.altar_paging", f"opcode:{sym_name}", rva, im.img[rva] ^ 0xFF)
@@ -543,24 +540,28 @@ def check_negative_mutations(im: Image, doc: dict, build: int) -> None:
     assert ar_room8 > 0
     mutate_and_check("ui.altar_paging", "const:altar_room8", ar_room8 + 3, 0x21)
 
+    for key in ("Upload", "Gate", "Inputs", "First", "Second", "Viz", "VizSecond", "Count"):
+        rva = base_syms["ui/AltarBorder" + key]["rva"]
+        mutate_and_check("ui.altar_borders", "opcode:" + key, rva, im.img[rva] ^ 0xFF)
+
     bu_rva = base_syms["ui/AltarBorderUpload"]["rva"]
     gpu400 = im.img.find(b"\x41\xb9\x00\x04\x00\x00", bu_rva, bu_rva + 1350)
     assert gpu400 > 0
-    mutate_and_check("ui.altar_paging", "const:border_gpu_bytes", gpu400 + 3, 0x08)
+    mutate_and_check("ui.altar_borders", "const:border_gpu_bytes", gpu400 + 3, 0x08)
 
     bf_rva = base_syms["ui/AltarBorderFill"]["rva"]
     ext200 = im.img.find(b"\x48\x8d\x87\x00\x02\x00\x00", bf_rva, bf_rva + 300)
     assert ext200 > 0
-    mutate_and_check("ui.altar_paging", "const:border_extents_off", ext200 + 4, 0x04)
+    mutate_and_check("ui.altar_borders", "const:border_extents_off", ext200 + 4, 0x04)
 
     bcap = im.img.find(b"\x48\xc7\x44\x24\x30\x20\x00\x00\x00", bf_rva, bf_rva + 400)
     assert bcap > 0
-    mutate_and_check("ui.altar_paging", "const:border_cap", bcap + 5, 0x21)
+    mutate_and_check("ui.altar_borders", "const:border_cap", bcap + 5, 0x21)
 
     ba_rva = base_syms["ui/AltarBorderAppend"]["rva"]
     bcall = im.img.find(b"\x44\x8b\xcd\x4d\x8b\xc6\x48\x8b\xd7\x48\x8b\xcb\xe8", ba_rva, ba_rva + 220)
     assert bcall > 0
-    mutate_and_check("ui.altar_paging", "rel32:AltarBorderPack", bcall + 13, im.img[bcall + 13] ^ 0x01)
+    mutate_and_check("ui.altar_borders", "rel32:AltarBorderPack", bcall + 13, im.img[bcall + 13] ^ 0x01)
 
     print(f"OK    negative byte-mutation checks on client-{build} ({checked} mutations dropped owning feature to False)")
 
@@ -574,6 +575,12 @@ def main() -> int:
     guard_doc = json.loads(ALTAR_GUARD_JSON.read_text(encoding="utf-8"))
     nav_doc = json.loads(ENTITY_NAV_JSON.read_text(encoding="utf-8"))
     check_side_isolation(doc)
+    for feature in doc["features"].values():
+        qual = feature["qualification"]
+        assert qual["side"] == "client" and qual["level"] == "static"
+        assert {b["steam_build"]: b["exe_sha256"] for b in qual["builds"]} == CLIENTS
+    slider_symbols = doc["features"]["ui.difficulty_steps"]["symbols"]
+    assert all(k in slider_symbols for k in doc["symbols"] if k.startswith("ui/DifficultyRead."))
 
     checked_clients = 0
     checked_servers = 0
@@ -600,7 +607,9 @@ def main() -> int:
         )
         audit_row39_client(im, build, syms, consts)
         audit_row96_client(im, build, syms, consts, guard_doc)
-        nsyms, nconsts, nfeats = Resolver(im, nav_doc).run()
+        assert feats["ui.altar_borders"], f"FAIL  client-{build}: ui.altar_borders=False"
+        audit_borders(consts)
+        nsyms, _, nfeats = Resolver(im, nav_doc).run()
         assert nfeats["ui.entity_screens.nav"], f"FAIL  client-{build}: ui.entity_screens.nav=False"
         # Confirm Row 40 header stack array inline capacity == 10 (`48 C7 85 D0 01 00 00 0A 00 00 00`).
         hdr_rva = nsyms["ui/EntityNavHeader"]["rva"]
@@ -613,7 +622,7 @@ def main() -> int:
         latest_client = (build, im)
         print(
             f"OK    client-{build}: diff={feats['ui.difficulty_steps']} altar={feats['ui.altar_paging']} "
-            f"nav10={nfeats['ui.entity_screens.nav']} "
+            f"borders={feats['ui.altar_borders']} nav10={nfeats['ui.entity_screens.nav']} "
             f"DiffResize={syms['ui/DifficultyStepsResize']['rva']:#x} "
             f"AltarResize={syms['ui/AltarRowsResize']['rva']:#x} "
             f"BorderFill={syms['ui/AltarBorderFill']['rva']:#x} "
@@ -634,13 +643,14 @@ def main() -> int:
         syms, consts, feats = Resolver(im, doc).run()
         assert not feats["ui.difficulty_steps"], f"FAIL  server-{build}: ui.difficulty_steps unexpectedly True"
         assert not feats["ui.altar_paging"], f"FAIL  server-{build}: ui.altar_paging unexpectedly True"
+        assert not feats["ui.altar_borders"]
         matched = [k for k, v in syms.items() if v.get("ok")]
         assert not matched, f"FAIL  server-{build}: unexpected matched symbols {matched}"
         _, _, nfeats = Resolver(im, nav_doc).run()
         assert not nfeats["ui.entity_screens.nav"], f"FAIL  server-{build}: ui.entity_screens.nav unexpectedly True"
         audit_row39_server(im, build)
         checked_servers += 1
-        print(f"OK    server-{build}: diff=False altar=False nav10=False (0 symbols matched, empty FbUiBundle)")
+        print(f"OK    server-{build}: diff=False altar=False borders=False nav10=False (0 symbols matched, empty FbUiBundle)")
 
     if earliest_client is not None:
         check_negative_mutations(earliest_client[1], doc, earliest_client[0])
