@@ -231,7 +231,7 @@ void publish_trace() {
     catch(...) {}
 }
 void KILN_CALL report_post(const KilnTickInfo*,void*) {
-    if(failed()&&!fault_reported.exchange(true))report_caps();
+    if((failed()&&!fault_reported.exchange(true))||build_materials::take_fault_report())report_caps();
     publish_handoffs();publish_keep_reports();publish_trace();
 }
 // The exact ItemRegistry lookup at Ce94470 uses map+0x38; Ce86770 gives these map field offsets. Copy only

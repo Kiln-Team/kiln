@@ -538,6 +538,47 @@ int main() {
               b.ready && b.capacity == pool_room::kMaxLogicalCapacity && b.game == 61 && b.kiln == 60);
     }
 
+    // 10. Mode 0 / Mode 2 zero-stock predicate preserves mod-added rows across pages while dropping others.
+    {
+        auto items80 = make_items(55000, 80);
+        SimulatedPager p;
+        check("keep_zero 80 paged", p.configure(64, 64, {{1, 3, "BuildingDefaultMaterials", items80}}));
+        std::vector<SelectorRow> rows;
+        for (uint32_t i = 0; i < 64; ++i) {
+            SelectorRow r{};
+            r.item = 55000 + i;
+            r.stock = i + 1;
+            rows.push_back(r);
+        }
+        // Vanilla zero-stock row (dropped in modes 0 and 2) + mod-added zero-stock row (kept via predicate).
+        SelectorRow drop_zero{};
+        drop_zero.item = 55070;
+        drop_zero.stock = 0;
+        rows.push_back(drop_zero);
+        SelectorRow keep_mod{};
+        keep_mod.item = 90001;
+        keep_mod.stock = 0;
+        rows.push_back(keep_mod);
+
+        auto keep_fn = +[](uint32_t g, uint32_t item) -> bool { return g == 3 && item == 90001; };
+        std::array<SelectorRow, 64> slice{};
+        uint32_t cnt = 0;
+        uint64_t sel = 0;
+        uint8_t valid = 0;
+
+        auto rows_m0 = rows;
+        p.finish(3, 0, rows_m0, 90001, false, slice.data(), 64, &cnt, &sel, &valid, keep_fn);
+        check("mode 0 keep_zero drops vanilla zero and keeps mod zero on page 1",
+              p.group(3).backing.size() == 65 && p.group(3).active_page == 1 && cnt == 1 && valid == 1 && sel == 0 &&
+                  slice[0].item == 90001 && slice[0].stock == 0);
+
+        auto rows_m2 = rows;
+        p.finish(3, 2, rows_m2, 90001, false, slice.data(), 64, &cnt, &sel, &valid, keep_fn);
+        check("mode 2 keep_zero preserves mod zero-stock row",
+              p.group(3).backing.size() == 65 && p.group(3).backing.back().item == 90001 && valid == 1 &&
+                  slice[0].item == 90001);
+    }
+
     std::printf("pool pager: %d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

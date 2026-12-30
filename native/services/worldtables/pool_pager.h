@@ -155,10 +155,10 @@ public:
     // Take ownership of its order and translate the selected ID to a page-local index.
     void finish(uint32_t g, uint8_t mode, std::vector<SelectorRow>& rows, uint32_t selected, bool filtered,
                 SelectorRow* out_rows, uint32_t out_cap, uint32_t* out_count, uint64_t* out_selected,
-                uint8_t* out_has_selected) noexcept {
+                uint8_t* out_has_selected, bool (*keep_zero)(uint32_t, uint32_t) = nullptr) noexcept {
         auto& st = groups_[g];
         if (mode == 0 || mode == 2)
-            std::erase_if(rows, [](const SelectorRow& r) { return !r.stock; });
+            std::erase_if(rows, [&](const SelectorRow& r) { return !r.stock && !(keep_zero && keep_zero(g, r.item)); });
         st.backing.swap(rows);
         st.last_mode = mode;
         st.filtered = filtered;

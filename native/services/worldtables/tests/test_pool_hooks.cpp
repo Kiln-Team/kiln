@@ -202,6 +202,7 @@ template<size_t N> void run() {
     assert(wall.valid && wall.selected == 0 && wall.storage[0].item == ids[N+2]);
     // A current tool permits only one item from beyond the first page.
     kiln::tools::MaterialPaging tools{};
+    tools.header = {offsetof(kiln::tools::MaterialPaging, filter_terrain) + sizeof(tools.filter_terrain), 1};
     tools.filter_terrain = +[](uintptr_t, void* groups) -> bool {
         auto& terrain = static_cast<G*>(groups)[2];
         assert(terrain.h.count == N+1);
@@ -217,8 +218,9 @@ template<size_t N> void run() {
     terrain.h.count = N+1;
     terrain.h.data[N].item = ids[N];
     leave(full);
-    g_tools = nullptr;
     assert(terrain.h.count == 1 && terrain.storage[0].item == ids[N] && terrain.valid);
+
+    g_tools = nullptr;
     // A fault must not switch off any of the fixed-array guards.
     log_fault_once("host");
     assert(armed());
@@ -272,6 +274,44 @@ template<size_t N> void run() {
     enter(full, 0);
     leave(full);
     assert(wall.h.data == wall.storage && wall.h.capacity == N);
+
+    // Extended MaterialPaging (client.build_materials): reserves extra room, appends zero-stock mod rows past
+    // native width before paging, and preserves them in Mode 0 while still dropping vanilla zero-stock rows.
+    kiln::tools::MaterialPaging ext{};
+    ext.header = {sizeof(ext), 1};
+    ext.filter_terrain = +[](uintptr_t, void*) -> bool { return false; };
+    ext.extra_count = +[](uint32_t g) -> uint32_t { return g == 3 ? 2u : 0u; };
+    ext.keep_zero_stock = +[](uint32_t g, uint32_t item) -> bool { return g == 3 && item == 99001u; };
+    ext.apply_materials = +[](uintptr_t, void* groups) -> bool {
+        auto& w = static_cast<G*>(groups)[3];
+        assert(w.h.capacity >= N + 2);
+        if (w.h.count < w.h.capacity) {
+            SelectorRow r{};
+            r.item = 99001u;
+            r.stock = 0;
+            w.h.data[w.h.count++] = r;
+        }
+        return true;
+    };
+    g_tools = &ext;
+    wall.mode = 0;
+    wall.h.count = 0;
+    enter(full, 0);
+    for (size_t i = 0; i < N; ++i) {
+        wall.h.data[i].item = ids[i];
+        wall.h.data[i].stock = i + 1;
+    }
+    wall.h.data[N].item = 99000u;  // vanilla zero-stock row -> dropped in mode 0
+    wall.h.data[N].stock = 0;
+    wall.h.count = N + 1;
+    wall.valid = 0;
+    leave(full);
+    assert(g_pager.group(3).backing.size() == N + 1);
+    assert(g_pager.group(3).backing.back().item == 99001u && g_pager.group(3).backing.back().stock == 0);
+    pick(99001u);
+    assert(wall.valid && wall.h.count == 1 && wall.storage[0].item == 99001u);
+    wall.mode = 3;
+    g_tools = nullptr;
     disarm();
     g_client = nullptr;
     std::printf("material hook callbacks: width %zu passed\n", N);

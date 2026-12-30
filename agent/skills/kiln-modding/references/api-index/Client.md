@@ -34,6 +34,19 @@ enum: None, Busy, Stale, NoLocalPlayer, ModUnloaded, Rejected
 ## BuildingInputState `0.2.13` — Where a building input request is (kiln_client.h's `KILN_BUILDING_INPUT_*`).
 enum: Unknown, Queued, Pressed, Dispatched, TimedOut, Cancelled
 
+## BuildMaterials `0.2.85` — Adds and removes building materials in the list the game client's build menu offers for a shape kind (wall, roof or terrain), per mod, with a read beside it.
+- `static Add(BuildShapeKind shape, ItemId material) -> bool` — Adds `material` to the build menu's list for `shape` on behalf of the calling mod.
+- `static Available { get; } -> bool` — True when build-menu material additions work here: the capability row is available and `kiln.build.materials` is...
+- `const Capability = "client.build_materials" -> string` — The capability row: available on a game client whose build has qualified material selector taps.
+- `static Clear(BuildShapeKind shape) -> bool` — Removes every material the calling mod added for `shape`.
+- `static Get(BuildShapeKind shape) -> IReadOnlyList<ItemId>` — Returns the materials the calling mod currently adds for `shape`, in add order.
+- `static GetAll(BuildShapeKind shape) -> IReadOnlyList<ItemId>` — Returns the deduplicated union of materials currently added by all mods for `shape`, in registration order.
+- `const MaxMaterialsPerMod = 512 -> int` — Maximum number of materials one mod may add for one `BuildShapeKind`.
+- `static Remove(BuildShapeKind shape, ItemId material) -> bool` — Removes `material` from the calling mod's additions for `shape`.
+
+## BuildShapeKind `0.2.85` — Which shape kind's build-menu material list to extend (`BuildMaterials`; `kiln_build_materials.h`'s `KILN_BUILD_SHAPE_*`).
+enum: Terrain, Wall, Roof
+
 ## Client — The game client: side, session state, the local player, and the client world's tick.
 - `static Available { get; } -> bool` — True when the kiln.client service is there (any Kiln with hooks enabled).
 - `static ClientWorldSession { get; } -> uint` — Client worlds since the game started (one per hosted or joined game).

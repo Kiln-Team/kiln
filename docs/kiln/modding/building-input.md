@@ -33,9 +33,48 @@ r = BuildingInput.Place(at, Quaternion.Identity);
 Since 0.2.0-dev.33.44, `Select` changes only the material for the shape you select (terrain, wall or roof). If Kiln
 can't identify the shape's pool, or you omit `material`, it still selects the item and leaves all materials alone.
 
-**The game may take a material back.** Reported from a game on 0.2.0-dev.33.44: a material that isn't in the list of the shape you
-select goes back to the player's own choice within about 50 ms, also when the player owns it. Only materials that the build
-menu lists for that shape stay selected. `Queued` says that the input was sent, not that the game kept it.
+**Materials not already in the build menu (`BuildMaterials`, since 0.2.0-dev.33.45, mod API 0.2.85).** The game's
+client selection sync (`client_cycle_inventory_stock`) keeps a selected material only when it is listed in the active
+build-menu selector group for that shape; otherwise the game writes its previous choice back within about 50 ms
+(whether or not the player owns the item). `Queued` says that the input was sent, not that the game kept it.
+
+To list extra or unowned materials for a shape kind (wall, roof or terrain) so that the build menu, HUD wheel and
+`BuildingInput.Select` should keep them, add them with `BuildMaterials.Add` (Kiln.Client, client only, capability
+`client.build_materials`; [../services/build-materials.md](../services/build-materials.md)):
+
+```csharp
+using Kiln;
+
+if (BuildMaterials.Available && BuildingInput.Available)
+{
+    BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
+    var listed = BuildMaterials.Get(BuildShapeKind.Wall);
+    var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
+    if (!r.Ok) Log.Info(r.Reason!);
+    // Later, when your mod no longer wants to offer it:
+    // BuildMaterials.Remove(BuildShapeKind.Wall, palmWoodBlock);
+}
+```
+
+- **Per mod, owned by the caller.** `Add`, `Remove`, `Clear` and `Get` scope to the calling mod (`GetAll` reads the
+  combined union across all mods). Entries are removed automatically when your mod unloads. Owned materials from
+  backpack, base stock and linked storage keep their real counts and positions; added unowned materials should appear
+  at count 0.
+- **Mechanism only; the game's cost, stock and server checks stay the game's.** Kiln does not filter which non-zero
+  `ItemId` a mod adds, and does not work around the server's checks:
+  - **In-pool material the player does not own (e.g. another wall block on a wall shape, or a terrain material on a
+    terrain shape):** the game's `ResolveSelectedMaterial` should accept it for preview and selection, while placement
+    still runs the game's normal cost, stock and entitlement checks. On the server, supply stock or relax build cost
+    (for example with `PlayerRules.BuildCost` or `Creative` in `Kiln.Rules`) if the player should place without stock.
+  - **Out-of-pool / cross-type material (e.g. a terrain or roof material selected while holding a wall shape):** the
+    menu and `BuildingInput.Select` should list and keep it selected, but the game's `ResolveSelectedMaterial` checks
+    that a wall or roof shape's `VoxelBlueprintMaterialPool` contains the selected item and refuses anything outside
+    that pool on both client preview and server placement. If your mod needs to place a material the held shape's pool
+    does not accept, handle it on the server: use `HammerMaterials.Set` (Kiln.Gameplay) while keeping a pool-accepted
+    material selected, define a `BuildingMaterialPoolBlock` at boot (both sides) for a custom shape, or place directly
+    with `Kiln.Build`.
+- **Not checked in a real game yet:** covered by static verification across all client and server builds, native host
+  tests and C# tests; live in-game verification is still pending.
 
 Each takes `expectedSession` last: 0 for the live client world, or `Client.ClientWorldSession` to refuse when the
 world changed. Positions are world metres, rotations quaternions (normalized for you), each scale component in

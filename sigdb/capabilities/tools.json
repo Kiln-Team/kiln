@@ -116,6 +116,60 @@
       ],
       "confidence": "checked"
     },
+    "client.build_materials": {
+      "kind": "service-row",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.tools",
+      "class": 4,
+      "inputs": {
+        "features": [
+          "ui.ammo.list"
+        ]
+      },
+      "hooks": [
+        {
+          "symbol": "tools/MaterialSelectorBody",
+          "mode": "observe",
+          "at": "native/services/tools/hooks/presentation.cpp#install_selector"
+        },
+        {
+          "symbol": "tools/MaterialSelectorDone",
+          "mode": "steer",
+          "at": "native/services/tools/hooks/presentation.cpp#install_selector"
+        }
+      ],
+      "writes": [
+        {
+          "what": "strips previously appended zero-stock mod rows at MaterialSelectorBody and appends per-mod build materials at stock 0 into selector groups 2..4 (terrain, wall, roof) at MaterialSelectorDone, bounded by capacity",
+          "via": [
+            "tools/MaterialSelector",
+            "tools/MaterialSelectorBody",
+            "tools/MaterialSelectorDone"
+          ],
+          "constants": [
+            "ui/ammo.group_stride",
+            "ui/ammo.group_selected",
+            "ui/ammo.group_valid",
+            "ui/ammo.group_active"
+          ],
+          "at": "native/services/tools/build_materials_runtime.inl#apply"
+        }
+      ],
+      "api": [
+        "BuildMaterials.Available",
+        "BuildMaterials.Add"
+      ],
+      "evidence": [
+        "native/services/tools/hooks/presentation.cpp#report_caps",
+        "native/services/tools/hooks/presentation.cpp#install_selector",
+        "native/services/tools/build_materials_runtime.inl#apply",
+        "managed/services/Kiln.Client/BuildMaterials.cs#BuildMaterials.Available"
+      ],
+      "confidence": "checked",
+      "note": "Since 0.2.0-dev.33.45 (mod API 0.2.85). Shares tools/MaterialSelectorBody and tools/MaterialSelectorDone with ui.ammo.list and tools.material_picker without entry-hooking MaterialSelector; coordinates with worldtables pool_pager via kiln.internal.tools.material_paging."
+    },
     "kiln.tools": {
       "kind": "service",
       "sides": [

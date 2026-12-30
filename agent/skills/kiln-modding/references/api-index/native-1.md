@@ -281,6 +281,12 @@ One line per row: header, `Table.row`, @offset, mod API, comment (native.md says
 - kiln_build.h `KilnBuildApi.prop_collider_bounds` @264 `0.2.63` — Appended at 264.
 - kiln_build.h `KilnBuildApi.voxel_store_stats` @272 `0.2.65` — Appended at 272 (since 0.2.0-dev.33.10; check header.size).
 
+## services/kiln_build_materials.h — service `kiln.build.materials`
+### KilnBuildMaterialsApi — 32 bytes
+- kiln_build_materials.h `KilnBuildMaterialsApi.add` @8 `0.2.85` — Adds 'item' (nonzero) to 'shape' (KILN_BUILD_SHAPE_*) for 'owner'.
+- kiln_build_materials.h `KilnBuildMaterialsApi.remove` @16 `0.2.85` — Removes 'item' from 'shape' for 'owner' ('item == 0': removes every material 'owner' added for 'shape').
+- kiln_build_materials.h `KilnBuildMaterialsApi.get` @24 `0.2.85` — Copies the items added for 'shape': 'owner != 0' reads only that owner's additions in its add order...
+
 ## services/kiln_camera.h — service `kiln.camera`
 ### KilnCameraApi — 112 bytes
 - kiln_camera.h `KilnCameraApi.capabilities` @8 `0.2.17` — Which KILN_CAMERA_CAP_* work for 'endpoint' (KILN_CAMERA_SERVER_MODE, ...).

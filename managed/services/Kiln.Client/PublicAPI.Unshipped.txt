@@ -1,1 +1,14 @@
 #nullable enable
+Kiln.BuildMaterials
+Kiln.BuildShapeKind
+Kiln.BuildShapeKind.Roof = 2 -> Kiln.BuildShapeKind
+Kiln.BuildShapeKind.Terrain = 0 -> Kiln.BuildShapeKind
+Kiln.BuildShapeKind.Wall = 1 -> Kiln.BuildShapeKind
+const Kiln.BuildMaterials.Capability = "client.build_materials" -> string!
+const Kiln.BuildMaterials.MaxMaterialsPerMod = 512 -> int
+static Kiln.BuildMaterials.Add(Kiln.BuildShapeKind shape, Kiln.ItemId material) -> bool
+static Kiln.BuildMaterials.Available.get -> bool
+static Kiln.BuildMaterials.Clear(Kiln.BuildShapeKind shape) -> bool
+static Kiln.BuildMaterials.Get(Kiln.BuildShapeKind shape) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+static Kiln.BuildMaterials.GetAll(Kiln.BuildShapeKind shape) -> System.Collections.Generic.IReadOnlyList<Kiln.ItemId>!
+static Kiln.BuildMaterials.Remove(Kiln.BuildShapeKind shape, Kiln.ItemId material) -> bool

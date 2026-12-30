@@ -231,13 +231,18 @@ KilnResult KILN_CALL client_unsubscribe(KilnHandle handle) {CHECK(drained&&handl
 KilnResult KILN_CALL state(KilnClientState* out) {*out={};out->size=sizeof *out;out->side=KILN_SIDE_CLIENT;out->flags=KILN_CLIENT_LIFECYCLE;return KILN_OK;}
 bool KILN_CALL client_thread() {return true;}
 uintptr_t KILN_CALL client_world() {return 0;}
-bool paging_published{};
+bool paging_published{}, build_materials_published{};
 KilnResult KILN_CALL register_service(KilnOwner owner,KilnStr name,const void* table) {
     CHECK(owner==parent&&(text(name)==KILN_TOOLS_SERVICE||text(name)==KILN_UI_AMMO_SERVICE||
+                          text(name)==KILN_BUILD_MATERIALS_SERVICE||
                           text(name)==kiln::tools::material_paging_service));
     if(text(name)==kiln::tools::material_paging_service) {
         CHECK(!paging_published && table==kiln::tools::material_paging_api());
         paging_published=true;
+    }
+    if(text(name)==KILN_BUILD_MATERIALS_SERVICE) {
+        CHECK(!build_materials_published && table==kiln_tools_build_materials_api());
+        build_materials_published=true;
     }
     return KILN_OK;
 }
@@ -356,12 +361,13 @@ int main(int argc,char** argv) {
     host.service=&service;host.build_info=&build;host.symbol=&symbol;host.owner_create=&owner_create;host.owner_revoke=&revoke_owner;
     host.constant=&constant;host.feature=&feature;host.subscribe_world=&fixture::world;host.subscribe_tick=&tick;host.unsubscribe=&unsubscribe;
     KilnPluginInfo info{};CHECK(kiln_plugin_main(&host,fixture::parent,&info)==KILN_OK);CHECK(events.empty());CHECK(info.on_ready&&info.on_unload);
-    CHECK(fixture::paging_published);
+    CHECK(fixture::paging_published&&fixture::build_materials_published);
     info.on_ready(nullptr);
     if(scenario=="safe-idle"||scenario=="offline") {
         const uint32_t expected_reason=scenario=="offline"?KILN_CAP_REASON_OFFLINE:KILN_CAP_REASON_POLICY;
         for(const char* name:{"tools.actions.remove","tools.actions.add","tools.actions","tools.build_area",
-                              "tools.material_lookup","tools.material_picker","tools.preview","tools.brush_families","tools.identity"}) {
+                              "tools.material_lookup","tools.material_picker","tools.preview","tools.brush_families","tools.identity",
+                              "client.build_materials"}) {
             CHECK(rows.at(name).state==KILN_CAP_UNAVAILABLE&&rows.at(name).reason==expected_reason);
             CHECK(rows.at(name).text.find("not qualified")==std::string::npos);
         }
@@ -398,6 +404,8 @@ int main(int argc,char** argv) {
     const bool preview_identity_on=entries_on&&scenario!="missing-bytes";
     const bool brush_on=scenario!="brush-site-foreign"&&scenario!="brush-query-foreign"&&scenario!="refuse-hooks"&&scenario!="missing-bytes";
     const bool selector_on=scenario!="selector-foreign";
+    CHECK(rows.at("client.build_materials").state==(selector_on?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE));
+    CHECK(rows.at("client.build_materials").reason==(selector_on?KILN_CAP_REASON_NONE:KILN_CAP_REASON_CONFLICT));
     CHECK(rows.at("tools.material_lookup").reason==(!pres_qualified?KILN_CAP_REASON_POLICY:lookup_on?KILN_CAP_REASON_NONE:scenario=="entry-foreign"?KILN_CAP_REASON_CONFLICT:KILN_CAP_REASON_FAULTED));
     for(const char* name:{"tools.preview","tools.identity"})
         CHECK(rows.at(name).reason==(!pres_qualified?KILN_CAP_REASON_POLICY:preview_identity_on?KILN_CAP_REASON_NONE:

@@ -21,6 +21,20 @@ public sealed class ClientInputSteamOfflineTests
     }
 
     [Fact]
+    public void Build_materials_are_offline_in_the_kit_and_Add_throws_naming_its_row()
+    {
+        using var kiln = new KilnHarness();
+        Assert.False(BuildMaterials.Available);
+        Assert.Equal(CapReason.Offline, KitBackend.Instance.Capabilities.Get(BuildMaterials.Capability).Reason);
+        Assert.Contains("unavailable (offline)", kiln.Capabilities.Why(BuildMaterials.Capability));
+        var e = Assert.Throws<KilnUnavailableException>(() => BuildMaterials.Add(BuildShapeKind.Wall, new ItemId(100)));
+        Assert.Equal(BuildMaterials.Capability, e.Capability);
+        Assert.Empty(BuildMaterials.GetAll(BuildShapeKind.Wall));
+        Assert.Throws<InvalidOperationException>(() => kiln.Capabilities.Override(BuildMaterials.Capability, true));
+        Assert.Equal(CoverageKind.Unavailable, Assert.Single(Coverage.All, r => r.Capabilities.Contains(BuildMaterials.Capability)).Kind);
+    }
+
+    [Fact]
     public void Steam_messages_are_offline_in_the_kit_and_Open_throws_naming_its_row()
     {
         using var kiln = new KilnHarness();
