@@ -2438,7 +2438,7 @@ void initialize(const KilnApi* api, KilnOwner owner) {
             g_l.presets.tab_stride = static_cast<size_t>(g_l.tab_stride);
             g_l.presets.page_tab = static_cast<size_t>(g_l.page_current_tab);
             g_l.presets.page_resync = static_cast<size_t>(resync);
-            g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PRESETS | (creatoropts::active() ? KILN_CHAR_EDITOR_AVAIL_PRESETS_GROW : 0u),
+            g_avail.fetch_or(KILN_CHAR_EDITOR_AVAIL_PRESETS | (creatoropts::active() ? uint32_t{KILN_CHAR_EDITOR_AVAIL_PRESETS_GROW} : 0u),
                              std::memory_order_relaxed);
             report_cap(kCapPresets, KILN_CAP_AVAILABLE, KILN_CAP_REASON_NONE, "");
         }
