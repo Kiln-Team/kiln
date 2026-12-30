@@ -589,6 +589,12 @@ public string? LookIntoPortal(WorldPosition eye, ViewOpening there)
   or anti-aliasing off. A frame without scene depth skips the surface. Use `TestedOrPlain` to draw it
   untested then, or `Plain` to draw it over everything. `DepthBias` (0.02 m) and `DepthBiasPerMetre` (0.001) keep a
   surface on a wall from flickering into it.
+- **Flames, effects and labels stay behind a surface.** A surface is drawn after the game's own picture is finished, and
+  the depth it is tested against holds only solid things. So walls and characters hide a `Tested` surface, but a flame,
+  particles or the game's floating labels in front of it are covered by it. No setting of a surface changes that. Draw
+  the picture as [a model of your own](#draw-your-model-before-the-hud-since-10) instead: `Render.DrawMesh` with
+  `MeshStage.BeforeEffects` and `MeshDepth.TestAndWrite`. Flames and labels should then show in front of it (not yet seen
+  in a real game).
 - **Placing on walls and pillars (`Crosshair.TryGet`).** `Crosshair.TryGet` gives the game's own ray hit on terrain,
   building blocks and props (not yet seen in a real game; unlike `Queries.RaycastVoxels`, which sees voxels only, or
   `Build.PropBounds`, which gives an entity's bounding box). Its `Position` lies on the flat voxel or physics collider surface, whereas
