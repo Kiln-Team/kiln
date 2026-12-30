@@ -12,6 +12,7 @@ reads = [
     "native/services/villager_templates.h",
     "runtime/locales/*.json",
     "schema/fixtures/block-*.json",
+    "schema/fixtures/material-readers.json",
     "schema/kiln-blocks.schema.json",
     "schema/kiln-vfx.schema.json",
     "sigdb/builds/client/*.json",

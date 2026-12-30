@@ -12,4 +12,5 @@ reads = [
 deps = [
     "managed-check:bin/BakeFixtures/**",
     "managed-check:bin/BakeTest/**",
+    "managed-check:bin/Kiln.LibraryCheck/**",
 ]

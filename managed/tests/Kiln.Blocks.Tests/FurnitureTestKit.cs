@@ -84,7 +84,7 @@ internal sealed class FurnitureWorld : IDisposable
         {
             var at = Path.Combine(to, Path.GetRelativePath(from, file));
             Directory.CreateDirectory(Path.GetDirectoryName(at)!);
-            File.Copy(file, at);
+            File.WriteAllBytes(at, File.ReadAllBytes(file)); // not File.Copy: a read-only source would give a copy no test can change
         }
     }
 

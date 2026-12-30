@@ -9,6 +9,7 @@ reads = [
     "mods/samples/Community/**/gameFunctions.json",
     "mods/samples/Community/**/registries/*.json",
     "native/core/abi/services/kiln_boot.h",
+    "native/core/src/native_mods.cpp",
     "native/services/content/tests/gate_generation_cases.json",
     "native/services/world/tests/parity.json",
     "pipeline/run/signed-names.txt",
