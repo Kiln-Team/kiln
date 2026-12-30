@@ -59,6 +59,7 @@ SERVERS = {
 ARCHIVE = Path("/mnt/Dongus/kiln-wave/sfi/out/binaries")
 LIMITS_MENU_JSON = ROOT / "sigdb/symbols/client.d/limits-menu.json"
 ALTAR_GUARD_JSON = ROOT / "sigdb/symbols/client.d/altar-ui-guard.json"
+ENTITY_NAV_JSON = ROOT / "sigdb/symbols/client.d/ui-entity-nav.json"
 UNREAD_DIFFICULTY = {"durability", "worldRefreshTime"}
 NO_ALLOCATOR = b"No allocator set in BaseDynamicArray"
 
@@ -425,6 +426,7 @@ def main() -> int:
 
     doc = json.loads(LIMITS_MENU_JSON.read_text(encoding="utf-8"))
     guard_doc = json.loads(ALTAR_GUARD_JSON.read_text(encoding="utf-8"))
+    nav_doc = json.loads(ENTITY_NAV_JSON.read_text(encoding="utf-8"))
     check_side_isolation(doc)
 
     checked_clients = 0
@@ -449,16 +451,24 @@ def main() -> int:
         )
         audit_row39_client(im, build, syms, consts)
         audit_row96_client(im, build, syms, consts, guard_doc)
+        nsyms, nconsts, nfeats = Resolver(im, nav_doc).run()
+        assert nfeats["ui.entity_screens.nav"], f"FAIL  client-{build}: ui.entity_screens.nav=False"
+        # Confirm Row 40 header stack array inline capacity == 10 (`48 C7 85 D0 01 00 00 0A 00 00 00`).
+        hdr_rva = nsyms["ui/EntityNavHeader"]["rva"]
+        assert b"\x48\xc7\x85\xd0\x01\x00\x00\x0a\x00\x00\x00" in im.img[hdr_rva - 24 : hdr_rva], (
+            f"FAIL  client-{build}: missing 10-tab inline capacity init before ui/EntityNavHeader"
+        )
         checked_clients += 1
         if earliest_client is None:
             earliest_client = (build, im)
         latest_client = (build, im)
         print(
             f"OK    client-{build}: diff={feats['ui.difficulty_steps']} altar={feats['ui.altar_paging']} "
+            f"nav10={nfeats['ui.entity_screens.nav']} "
             f"DiffResize={syms['ui/DifficultyStepsResize']['rva']:#x} "
             f"AltarResize={syms['ui/AltarRowsResize']['rva']:#x} "
             f"BorderFill={syms['ui/AltarBorderFill']['rva']:#x} "
-            f"BorderUpload={syms['ui/AltarBorderUpload']['rva']:#x}"
+            f"NavTabs={nsyms['ui/EntityNavTabs']['rva']:#x}"
         )
 
     for build, sha in sorted(SERVERS.items()):
@@ -474,9 +484,11 @@ def main() -> int:
         assert not feats["ui.altar_paging"], f"FAIL  server-{build}: ui.altar_paging unexpectedly True"
         matched = [k for k, v in syms.items() if v.get("ok")]
         assert not matched, f"FAIL  server-{build}: unexpected matched symbols {matched}"
+        _, _, nfeats = Resolver(im, nav_doc).run()
+        assert not nfeats["ui.entity_screens.nav"], f"FAIL  server-{build}: ui.entity_screens.nav unexpectedly True"
         audit_row39_server(im, build)
         checked_servers += 1
-        print(f"OK    server-{build}: diff=False altar=False (0 symbols matched, empty FbUiBundle)")
+        print(f"OK    server-{build}: diff=False altar=False nav10=False (0 symbols matched, empty FbUiBundle)")
 
     if earliest_client is not None:
         check_negative_mutations(earliest_client[1], doc, earliest_client[0])
