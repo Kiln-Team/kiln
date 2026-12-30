@@ -1,0 +1,21 @@
+schema   = 1
+version  = "1.0.0-beta.1"
+api      = "1.0.0"
+channels = ["beta"]
+sdk_site = true
+headline = "The first test build of Kiln 1.0. Back up your worlds first. You can go back to the released Kiln at any time."
+summary  = "Kiln 1.0, the framework for Enshrouded mods, as a first test build on the beta channel. The released Kiln stays as it is for everybody else."
+hold     = ""
+
+[nexus]
+banner = ""
+files  = []
+
+[build]
+nexus = "off"
+after = "0.2.0-dev.33.43"
+
+[[sign_off]]
+name     = "the server labs and the one full check ran on this commit"
+file     = "all-in.txt"
+must_say = ["OK by", "{commit}"]
