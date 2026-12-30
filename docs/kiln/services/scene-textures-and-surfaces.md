@@ -375,7 +375,10 @@ the current view, removes symmetric temporal jitter for completed colour and
 checks the mapped range before copying. The pass loads single-sample RGBA16F and
 blends premultiplied source over it. It never writes history. The recorder leaves
 the game at least 128 handles and 8 MiB beyond another 64 KiB upload. A pressure
-failure skips that frame. A graph close releases the last private references
+failure skips that frame. The game's camera has y up and each pass starts with a
+viewport of positive height, so the CPU turns clip y over last, as the game's own
+vertex programs do (before 1.0.2-beta.1 it did not, and models were drawn mirrored
+from top to bottom). A graph close releases the last private references
 through the game's deferred GPU queue. The overlay and the native UI registry
 have no part in this draw.
 

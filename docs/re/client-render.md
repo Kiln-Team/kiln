@@ -304,6 +304,12 @@ pose/lens; fallback is 65° in radians.
 - `float* perspective_raw(float out[16],float fovY,float aspect,float near,float far)` C `0xf6a050`: RCX/XMM1/
   XMM2/XMM3/stack argument 5, returns out. Computes `1/tan(fovY/2)`; out[5]=vertical scale, out[0]=scale/aspect.
   It and descriptor wrapper `0xf69ae0` are inspection anchors, not qualified arbitrary-thread calls.
+- **Which way is up [dis] [spv]** (client 27410447): that function (there C `0xf8e3d0`) writes out[5] = +cot(fovY/2), so clip
+  y is up. `render/PassBegin` ends in C `0x6a030`, which always records the viewport 0, 0, width, height, 0, 1 (`0x6a640`,
+  command 0) and a scissor of the same size; the executor turns the four unsigned numbers into floats (`0x1047308`), so
+  a height is never negative and clip y = -1 is the top row. The game's scene vertex programs negate y just before
+  `gl_Position`. A pipeline of Kiln's in the game's passes must do the same (kiln#528). In the pipeline description, byte 106
+  is the culling (0 none, 1 front, 2 back), 107 the fill (1 filled) and 108 the front face.
 
 [seen, session 4 joined client] The corrected selection MID gave visible narrow/wide views for 0.698132/1.309
 radians; releasing the request used fresh game output, without saved-lens restoration. **Final acquisition and
