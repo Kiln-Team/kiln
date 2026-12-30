@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (EMF's Lua host: the guarded copy that bindings.cpp reads component buffers with; it writes no game memory)
 // Structured-exception guards for the Lua host. The VM and the callback catch-all are compiled with /EHsc.
 // Every function here that holds a __try keeps no C++ object with a destructor in its frame.
 #include "lua_seh.h"

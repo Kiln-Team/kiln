@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// gate: binder hosted (EMF's Lua host: the guarded copy that bindings.cpp reads component buffers with; it writes no game memory)
 #pragma once
 
 #include <cstddef>

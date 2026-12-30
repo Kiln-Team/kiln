@@ -321,8 +321,7 @@
       "void apply(const Observation",
       "const auto write_cursor",
       "if (!write_cursor() ||",
-      "if (!put(l.create + 4",
-      "if (!put(l.stock + 4"
+      "if (!put(l.create + 4"
     ],
     "native/core/src/services/client_building_input.cpp#clear_verdict": [
       "bool clear_verdict(const",
