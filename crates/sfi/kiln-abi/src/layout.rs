@@ -1281,6 +1281,12 @@ const _: () = {
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, props_overlapping) == 256);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, prop_collider_bounds) == 264);
     assert!(core::mem::offset_of!(crate::services::kiln_build::KilnBuildApi, voxel_store_stats) == 272);
+    assert!(core::mem::size_of::<crate::services::kiln_build_materials::KilnBuildMaterialsApi>() == 32);
+    assert!(core::mem::align_of::<crate::services::kiln_build_materials::KilnBuildMaterialsApi>() == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_build_materials::KilnBuildMaterialsApi, header) == 0);
+    assert!(core::mem::offset_of!(crate::services::kiln_build_materials::KilnBuildMaterialsApi, add) == 8);
+    assert!(core::mem::offset_of!(crate::services::kiln_build_materials::KilnBuildMaterialsApi, remove) == 16);
+    assert!(core::mem::offset_of!(crate::services::kiln_build_materials::KilnBuildMaterialsApi, get) == 24);
     assert!(core::mem::size_of::<crate::services::kiln_camera::KilnCameraPose>() == 40);
     assert!(core::mem::align_of::<crate::services::kiln_camera::KilnCameraPose>() == 8);
     assert!(core::mem::offset_of!(crate::services::kiln_camera::KilnCameraPose, position) == 0);

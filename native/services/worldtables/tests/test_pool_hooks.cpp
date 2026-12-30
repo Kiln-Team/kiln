@@ -58,6 +58,8 @@ void subscriptions() {
             assert(!armed() && !why.empty() && installed.empty());
         }
         assert(arm(&api, 1, room, probe, {list}, &why) && armed() && installed.size() == 8);
+        // The game adds a row of its own to a page (Sample Material) and stops when the list is full.
+        assert(g_pager.page_size() == width - kiln::tools::kRowsLeftForGame && g_current.page_size() == g_pager.page_size());
         disarm();
         assert(!armed() && installed.empty());
     }
@@ -202,6 +204,8 @@ template<size_t N> void run() {
     assert(wall.valid && wall.selected == 0 && wall.storage[0].item == ids[N+2]);
     // A current tool permits only one item from beyond the first page.
     kiln::tools::MaterialPaging tools{};
+    tools.extra_count = +[](uint32_t) -> uint32_t { return 0; };
+    tools.apply_materials = +[](uintptr_t, void*) -> bool { return true; };
     tools.filter_terrain = +[](uintptr_t, void* groups) -> bool {
         auto& terrain = static_cast<G*>(groups)[2];
         assert(terrain.h.count == N+1);

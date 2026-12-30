@@ -120,6 +120,11 @@ public static partial class Coverage
             "kit's harness is a server with no client world, so every submit throws KilnUnavailableException (offline). " +
             "Kiln.Api.Tests drive the managed side on a fake kiln.client table",
             BuildingInput.Capability);
+        Row("Build-menu materials (Kiln.Client, since 0.2.0-dev.33.45)", CoverageKind.Unavailable,
+            "no fake: BuildMaterials extends the game client's build-menu material list through kiln.build.materials; the " +
+            "kit's harness is a server with no client build menu, so Add throws KilnUnavailableException (offline) and " +
+            "Remove/Clear/Get/GetAll return false or empty. Kiln.Api.Tests drive the managed side on a fake kiln.build.materials table",
+            "kiln.build.materials", BuildMaterials.Capability);
         Row("Game input (Kiln.Client, since 0.2.0-dev.31.30)", CoverageKind.Unavailable,
             "no fake: GameInput reads and writes the local player's resolved actions in a game client's input writer; the kit's " +
             "harness is a server with no client world, so GameInput.Available is false, IsHeld and WasPressed answer false, HeldItem " +
