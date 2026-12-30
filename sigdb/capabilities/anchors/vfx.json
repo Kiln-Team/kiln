@@ -82,11 +82,11 @@
     "native/services/vfx/effect_room.cpp#apply_sound_group": [
       "PatchOutcome apply_sound_group"
     ],
-    "native/services/vfx/effect_room_runtime.cpp#install_curve_guards_locked": [
-      "bool install_curve_guards_locked"
+    "native/services/vfx/effect_room_runtime.cpp#install_curve_guards": [
+      "bool install_curve_guards"
     ],
-    "native/services/vfx/effect_room_runtime.cpp#install_init_hook_locked": [
-      "bool install_init_hook_locked"
+    "native/services/vfx/effect_room_runtime.cpp#install_init_hook": [
+      "bool install_init_hook"
     ],
     "native/services/vfx/effect_room_runtime.cpp#on_curve_alloc_init": [
       "void on_curve_alloc_init"
