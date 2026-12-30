@@ -241,7 +241,9 @@ def main():
             screen("2-in-place")
             facts["file"] = sha256(app)
             facts["restarted"] = facts["in_place"] and until(rf"restarting into {n}\b", PATIENCE, alive)
-            facts["runs"] = facts["restarted"] and until(rf"Kiln Launcher {n} \(pid \d+", PATIENCE)
+            # a test build says its version, and its id (1.0.0+beta.1) at the end of the same line
+            base, beta = new.partition("+")[::2]
+            facts["runs"] = facts["restarted"] and until(rf"Kiln Launcher {re.escape(base)} \(pid \d+" + (rf"[^\n]*, {n}\)" if beta else ""), PATIENCE)
             facts["updated"] = facts["runs"] and until(rf"updated from \S+ to {n}\b", 30)
             end = time.monotonic() + PATIENCE
             while facts["updated"] and receipt() == facts["game_before"] and time.monotonic() < end:
