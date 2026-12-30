@@ -1,8 +1,8 @@
-// Pack Studio (DESIGN 3): the creator's tool for Crucible packs, desktop only (the Deck installs Studio-made packs like any
+// Pack Studio (DESIGN 3): standalone data packs and Crucible packs, desktop only (the Deck installs Studio-made packs like any
 // other). /studio lists the packs and starts a new one from a profile (or empty); /studio/:packId/:tab is one pack with
 // its tabs: Mods, Settings, Data, Load order, Test, Credits, Publish.
 import { lazy, Suspense, useState } from "react";
-import { Navigate, NavLink, useNavigate, useParams } from "react-router-dom";
+import { Navigate, NavLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/commands";
 import type { ProfileId, Studio } from "../api/commands";
@@ -23,12 +23,24 @@ import TestTab from "./TestTab";
 import CreditsTab from "./CreditsTab";
 import PublishTab from "./PublishTab";
 import "./studio.css";
+import { DatapackShelf } from "./datapack/Shelf";
+
+const DatapackPage = lazy(() => import("./datapack/DatapackPage"));
 
 const DataTab = lazy(() => import("./data/DataTab"));
 
 export default function StudioPage() {
   const status = useCrucibleStatus();
   const { packId, tab } = useParams();
+  const [params] = useSearchParams();
+  const draftKey = !packId && params.get("datapack");
+  // Standalone authoring also opens from the command palette when the build has no Crucible.
+  if (draftKey) return (
+    <Suspense fallback={<Page><Spinner /></Page>}>
+      <CatalogUpkeep />
+      <DatapackPage key={draftKey} draftKey={draftKey} back={status.data?.enabled ? "/studio" : "/studio?datapack=list"} />
+    </Suspense>
+  );
   // a deep link waits for Crucible's status: only a known "off" leaves the Studio
   if (status.isLoading) return <Page><Spinner /></Page>;
   if (status.data?.enabled !== true) return <Navigate to="/" replace />;
@@ -59,8 +71,15 @@ function StudioIndex() {
   const count = (mods: number, i: number) => mods - pairsListed(lib.data, profiles[i]?.data);
   return (
     <Page wide>
-      <PageHeader title={t("studio.title")} sub={t("studio.sub")} meta={<img src={MARK} alt="" width={22} height={22} className="kst-mark" />}
-        actions={<Button variant="primary" onClick={() => setCreating(true)} data-testid="studio-new">{t("studio.new")}</Button>} />
+      <PageHeader title={t("studio.title")} meta={<img src={MARK} alt="" width={22} height={22} className="kst-mark" />} />
+      <DatapackShelf />
+      <div className="kst-row kst-between kdp-packs">
+        <div>
+          <h2 className="kst-h3">{t("studio.match.crucible")}</h2>
+          <p className="kst-p kst-dim">{t("studio.sub")}</p>
+        </div>
+        <Button variant="primary" onClick={() => setCreating(true)} data-testid="studio-new">{t("studio.new")}</Button>
+      </div>
       {creating && <NewPack onClose={() => setCreating(false)} />}
       {list.isLoading ? <Spinner /> : packs.length === 0 && !creating ? (
         <div className="kst-empty" data-testid="studio-empty">
@@ -161,7 +180,7 @@ function StudioPack({ packId, tab }: { packId: string; tab: StudioTab }) {
       <div className="kst-body">
         {tab === "mods" && <ModsTab studio={st} gameId={game?.id ?? null} />}
         {tab === "settings" && <SettingsTab studio={st} gameId={game?.id ?? null} />}
-        {tab === "data" && <Suspense fallback={<Spinner />}><DataTab studio={st} gameId={game?.id ?? null} /></Suspense>}
+        {tab === "data" && <Suspense fallback={<Spinner />}><DataTab packId={packId} mods={st.mods} /></Suspense>}
         {tab === "order" && <OrderTab studio={st} />}
         {tab === "test" && <TestTab studio={st} gameId={game?.id ?? null} />}
         {tab === "credits" && <CreditsTab studio={st} />}

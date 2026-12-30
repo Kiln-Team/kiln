@@ -1594,28 +1594,37 @@ pub fn added_names(dirs: &DataDirs, dir: &Path) -> Result<Vec<PickHit>> {
             Box::new(files.into_iter().filter_map(|f| read_content(&f, 64 << 20).ok()))
         };
         for b in texts {
-            let Ok(tree) = crate::jsonc::parse_tree(&crate::manifest::decode_text(&b)) else { continue };
-            let v = tree.to_value();
-            let Some(obj) = v.as_object() else { continue };
-            for (section, body) in obj {
-                for a in body.get("add").and_then(Value::as_array).into_iter().flatten() {
-                    if let Some(name) = a.get("name").and_then(Value::as_str) {
-                        out.push(PickHit { section: section.clone(), name: name.to_string(), id: None, display_name: a.get("displayName").and_then(Value::as_str).map(str::to_string), from: Some(mod_id.clone()), hidden: false });
-                    }
-                }
-            }
+            add_picks(&mut out, &mod_id, &crate::manifest::decode_text(&b));
         }
     }
     Ok(out)
+}
+
+pub(crate) fn add_picks(out: &mut Vec<PickHit>, mod_id: &str, text: &str) {
+    let Ok(tree) = crate::jsonc::parse_tree(text) else { return };
+    let v = tree.to_value();
+    let Some(obj) = v.as_object() else { return };
+    for (section, body) in obj {
+        for a in body.get("add").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(name) = a.get("name").and_then(Value::as_str) {
+                out.push(PickHit { section: section.clone(), name: name.to_string(), id: None, display_name: a.get("displayName").and_then(Value::as_str).map(str::to_string), from: Some(mod_id.to_string()), hidden: false });
+            }
+        }
+    }
 }
 
 /// The data editors' picker: entries of a section whose name or display name holds the query, the pack's own first. The
 /// game's old, test and unused entries ([`crate::catalog::is_hidden_name`]) only with `hidden` ("Show hidden game entries");
 /// an exact name finds one either way (a creator typed or pasted it), marked `hidden`.
 pub fn pick(dirs: &DataDirs, dir: &Path, section: &str, query: &str, limit: usize, hidden: bool) -> Result<Vec<PickHit>> {
+    Ok(pick_from(added_names(dirs, dir)?, section, query, limit, hidden))
+}
+
+/// Search additions from a pack or a standalone draft alongside the same game catalog.
+pub(crate) fn pick_from(added: Vec<PickHit>, section: &str, query: &str, limit: usize, hidden: bool) -> Vec<PickHit> {
     let limit = if limit == 0 { 50 } else { limit.min(500) };
     let q = query.trim().to_lowercase();
-    let mut out: Vec<PickHit> = added_names(dirs, dir)?
+    let mut out: Vec<PickHit> = added
         .into_iter()
         .filter(|h| h.section == section && (q.is_empty() || h.name.to_lowercase().contains(&q) || h.display_name.as_deref().is_some_and(|d| d.to_lowercase().contains(&q))))
         .collect();
@@ -1636,7 +1645,7 @@ pub fn pick(dirs: &DataDirs, dir: &Path, section: &str, query: &str, limit: usiz
         }
     }
     out.truncate(limit);
-    Ok(out)
+    out
 }
 
 /// The game's recipe input categories (the recipe editor's "Any of" ingredient), empty without a catalog.

@@ -44,6 +44,7 @@ pub mod community;
 pub mod pack;
 pub mod crucible;
 pub mod datapack;
+pub mod datapack_studio;
 /// "Install with Kiln" links for one .kiln mod (kiln_manage::install_link).
 pub mod mod_link;
 pub mod studio;
@@ -475,6 +476,11 @@ pub const NAMES: &[&str] = &[
     "mod_link_fetch",
     "mod_link_ready",
     "mod_link_discard",
+    "datapack_drafts",
+    "datapack_open",
+    "datapack_save",
+    "datapack_pick",
+    "datapack_export",
     "studio_list",
     "studio_create",
     "studio_get",

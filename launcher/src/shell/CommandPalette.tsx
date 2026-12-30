@@ -372,6 +372,7 @@ function PaletteModal({ onClose, backdropRef }: { onClose: () => void; backdropR
     addPage("saves", t("nav.saves"), t("saves.title"), "/saves", <HardDrive />, "worlds characters backups archive");
     addPage("editor", t("nav.editor"), t("nav.editor"), "/editor", <Wrench />, "save editor inventory gear skills");
     addPage("servers", t("nav.servers"), t("nav.servers"), "/servers", <Server />, "dedicated admin console map");
+    addPage("datapacks", t("studio.datapack.title"), t("studio.datapack.lead"), "/studio?datapack=list", <Boxes />, "data pack datapack .kiln");
     if (crucible) addPage("studio", t("studio.nav"), t("studio.nav"), "/studio", <Boxes />, "pack studio crucible modpack");
     addPage("doctor", t("nav.doctor"), t("newLook.toolsDesc.health"), "/doctor", <Stethoscope />, "diagnostics repair fix health");
     addPage("logs", t("nav.logs"), t("newLook.toolsDesc.logs"), "/logs", <FileText />, "crash report kiln.log ticks");

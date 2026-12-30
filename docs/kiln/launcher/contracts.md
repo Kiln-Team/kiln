@@ -2032,6 +2032,11 @@ line, the last one wins, else `KILN_LAUNCHER_UI=deck|desktop`). The UI: `forced`
 | mod link | `mod_link_fetch` | link | `TaskId` → `ModLinkFetched` `{id, link, address, linkHost, fileHost, hops, linkSiteKnown, fileSiteKnown, unknownHosts, size, sha256, pinned, mod, library}`: downloads into `<data>/state/mod-links/<id>/` only after the player asked, then validates the package |
 | mod link | `mod_link_ready` | id, sha256 | the staged `.kiln` path for `library_add`, once its SHA-256 is still the reviewed one |
 | mod link | `mod_link_discard` | id | `null` (removes a staged download) |
+| datapack_studio | `datapack_drafts` | - | Local data pack drafts, each with a key and either details or a read error |
+| datapack_studio | `datapack_open` | key | `Project` with base (key and revision), draft (details and content file texts), lint and hasChanges |
+| datapack_studio | `datapack_save` | base (null for a new draft), draft | `Project`. A stale revision returns a conflict. Incomplete content is retained for repair. |
+| datapack_studio | `datapack_pick` | key, section, query, hidden | `PickHit[]` from the draft and local game catalog |
+| datapack_studio | `datapack_export` | base, outDir, replace (null or the confirmed fingerprint) | `{status: "saved", file}` or `{status: "exists", file, fingerprint}` before any replacement. See [Pack Studio](pack-studio.md). |
 | studio | `studio_list` | - | `StudioSummary[]` ([pack-studio.md](pack-studio.md)) |
 | studio | `studio_create` | request: {name, from?, id?} | `Studio` {dir, source, mods, credits, profileName, layerFiles} |
 | studio | `studio_get` / `studio_delete` | packId (, gameId? for delete: a loaded test instance goes back to the pack's profile) | `Studio` / null |

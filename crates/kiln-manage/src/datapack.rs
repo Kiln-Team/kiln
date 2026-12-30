@@ -1,5 +1,7 @@
 //! Data-only packs sent from the web generator. The link carries both JSON files and never fetches files.
 
+pub mod studio;
+
 use crate::library::TempDir;
 use crate::lint::{LintOptions, Severity, codes, lint_isolated, lint_paths};
 use crate::manifest::parse_kiln;

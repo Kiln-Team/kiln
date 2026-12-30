@@ -1,7 +1,7 @@
 // The data editors' shared state: the layer's files (texts), the live lint, writes, the editors' unsaved drafts and the
 // pickers' lookups (game entries and what the pack's mods add, studio_pick).
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { create } from "zustand";
 import * as api from "../../api/commands";
 import type { LintReport, StudioPickHit } from "../../api/commands";
@@ -14,10 +14,17 @@ export const dk = {
   fields: (section: string) => ["studio_fields", section] as const,
 };
 
+/** Standalone projects store all files in one revision. The pack layer keeps its existing file commands. */
+export const Standalone = createContext<{
+  project: api.DatapackProject;
+  saveFiles: (files: Record<string, string>) => Promise<LintReport>;
+} | null>(null);
+
 /** Every layer file with its text (layers are small: a few JSON files). */
 export function useLayerTexts(packId: string) {
-  return useQuery({
-    queryKey: dk.texts(packId),
+  const local = useContext(Standalone);
+  const layer = useQuery({
+    queryKey: dk.texts(packId), enabled: !local,
     queryFn: async () => {
       const files = await api.studioLayerFiles(packId);
       const texts = await Promise.all(files.map((f) => api.studioLayerRead(packId, f.path).catch(() => "")));
@@ -25,9 +32,14 @@ export function useLayerTexts(packId: string) {
     },
     retry: false,
   });
+  return local ? { data: local.project.draft.files, isLoading: false } : layer;
 }
 
-export const useLint = (packId: string) => useQuery({ queryKey: sk.lint(packId), queryFn: () => api.studioLayerLint(packId), retry: false });
+export function useLint(packId: string) {
+  const local = useContext(Standalone);
+  const layer = useQuery({ queryKey: sk.lint(packId), queryFn: () => api.studioLayerLint(packId), retry: false, enabled: !local });
+  return local ? { data: local.project.lint } : layer;
+}
 
 /** After a write or delete: the lint it answered, the files again, the pack (its file count). */
 export function afterWrite(qc: QueryClient, packId: string, report: LintReport) {
@@ -40,7 +52,19 @@ export function afterWrite(qc: QueryClient, packId: string, report: LintReport) 
 
 export function useWriteLayer(packId: string) {
   const qc = useQueryClient();
+  const local = useContext(Standalone);
+  if (local) {
+    const change = (path: string, text?: string, from?: string) => {
+      const files = { ...local.project.draft.files };
+      if (from) delete files[from];
+      if (text === undefined) delete files[path];
+      else files[path] = text;
+      return local.saveFiles(files);
+    };
+    return { write: change, remove: (path: string) => change(path), rename: change };
+  }
   return {
+    rename: undefined,
     write: async (path: string, text: string) => {
       const r = await api.studioLayerWrite(packId, path, text);
       qc.setQueryData<Record<string, string>>(dk.texts(packId), (old) => ({ ...(old ?? {}), [path]: text }));
@@ -65,19 +89,28 @@ export const useShowHidden = create<{ on: boolean; set: (on: boolean) => void }>
   set: (on) => { try { localStorage.setItem(HIDDEN_KEY, on ? "1" : "0"); } catch { /* private mode: this run only */ } set({ on }); },
 }));
 
+function useSearch(packId: string) {
+  const local = useContext(Standalone);
+  return (section: string, query: string, hidden: boolean) => local
+    ? api.datapackPick(local.project.base.key, section, query, hidden)
+    : api.studioPick(packId, section, query, 40, hidden);
+}
+
 /** The picker's hits for a query (debounced); hidden game entries only while "Show hidden game entries" is on. */
 export function usePick(packId: string, section: string, query: string, on = true) {
+  const search = useSearch(packId);
   const [q, setQ] = useState(query);
   const hidden = useShowHidden((s) => s.on);
   useEffect(() => { const h = setTimeout(() => setQ(query), 160); return () => clearTimeout(h); }, [query]);
-  return useQuery({ queryKey: dk.pick(packId, section, q.trim(), hidden), queryFn: () => api.studioPick(packId, section, q.trim(), 40, hidden), enabled: on, retry: false, staleTime: 30_000 });
+  return useQuery({ queryKey: dk.pick(packId, section, q.trim(), hidden), queryFn: () => search(section, q.trim(), hidden), enabled: on, retry: false, staleTime: 30_000 });
 }
 /** One entry by its exact name (the icon and display name of a chosen reference; a hidden game entry typed or pasted
  *  is found too). */
 export function useEntry(packId: string, section: string, name: string): StudioPickHit | undefined {
+  const search = useSearch(packId);
   const n = name.trim();
   const plain = !!n && !/[*?]/.test(n);
-  const q = useQuery({ queryKey: dk.pick(packId, section, n, true), queryFn: () => api.studioPick(packId, section, n, 40, true), enabled: plain, retry: false, staleTime: 30_000 });
+  const q = useQuery({ queryKey: dk.pick(packId, section, n, true), queryFn: () => search(section, n, true), enabled: plain, retry: false, staleTime: 30_000 });
   return q.data?.find((h) => h.name === n || h.id === n);
 }
 

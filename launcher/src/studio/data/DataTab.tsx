@@ -3,7 +3,7 @@
 // ordinary content/*.json section of the pack layer and keeps the rest of the file as the creator wrote it.
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { GameId, Studio, StudioCatalogStatus } from "../../api/commands";
+import type { Studio, StudioCatalogStatus } from "../../api/commands";
 import { useT } from "../../i18n";
 import { ensureCatalog, useStudioCatalog } from "../state";
 import { Button, Spinner, Tabs } from "../../ui";
@@ -32,9 +32,8 @@ function catalogWhy(t: ReturnType<typeof useT>, s: StudioCatalogStatus | undefin
 /** The sub-tab each pack was left on. */
 const lastSub = new Map<string, Sub>();
 
-export default function DataTab({ studio }: { studio: Studio; gameId: GameId | null }) {
+export default function DataTab({ packId, mods }: { packId: string; mods?: Studio["mods"] }) {
   const t = useT();
-  const packId = studio.source.id;
   const [sub, setSubState] = useState<Sub>(lastSub.get(packId) ?? "items");
   const setSub = (s: Sub) => { lastSub.set(packId, s); setSubState(s); };
   const texts = useLayerTexts(packId);
@@ -47,6 +46,8 @@ export default function DataTab({ studio }: { studio: Studio; gameId: GameId | n
   const [showLint, setShowLint] = useState(false);
   const drafts = useDrafts((s) => s.by);
   const dirty = (k: string) => Object.entries(drafts).some(([key, d]) => d.dirty && (key === packId + ":" + k || (k === "raw" && key.startsWith(packId + ":raw:"))));
+  // Raw JSON can edit or rename any file. Do not let two editors save competing copies of it.
+  const conflict = !mods && (sub === "raw" ? SUBS.some((id) => id !== "raw" && dirty(id)) : dirty("raw"));
   const label: Record<Sub, string> = {
     items: t("studio.data.tab.items"), recipes: t("studio.data.tab.recipes"), loot: t("studio.data.tab.loot"), drops: t("studio.data.tab.drops"),
     added: t("studio.data.tab.added"), raw: t("studio.data.tab.raw"),
@@ -61,9 +62,9 @@ export default function DataTab({ studio }: { studio: Studio; gameId: GameId | n
     return {
       packId,
       bases,
-      fromName: (from) => (!from ? null : from === "pack." + packId ? t("studio.data.thisPack") : studio.mods.find((m) => m.id === from)?.name ?? from),
+      fromName: (from) => (!from ? null : !mods || from === "pack." + packId ? t("studio.data.thisPack") : mods.find((m) => m.id === from)?.name ?? from),
     };
-  }, [packId, texts.data, studio.mods, t]);
+  }, [packId, texts.data, mods, t]);
   const sum = lint.data?.summary;
   const showHidden = useShowHidden();
   // notes (a hidden game entry, a language no game language uses...) are counted once there are any
@@ -88,20 +89,22 @@ export default function DataTab({ studio }: { studio: Studio; gameId: GameId | n
         {building && <p className="kst-dim kd-note kd-catalog" data-testid="data-catalog-building"><Spinner size={12} /> {t("studio.data.catalog.reading")}</p>}
         {lint.data && !lint.data.catalog && !building && (
           <div className="kd-catalog-missing" role="status" data-testid="data-nocatalog">
-            <p className="kst-dim kd-note">{t("studio.data.noCatalog")}</p>
+            <p className="kst-dim kd-note">{mods ? t("studio.data.noCatalog") : t("studio.datapack.noCatalog")}</p>
             {why && <p className="kd-note" data-testid="data-catalog-why">{why}</p>}
             <Button size="s" onClick={() => void ensureCatalog(qc)} data-testid="data-catalog-build">{t("studio.data.catalog.build")}</Button>
           </div>
         )}
         {showLint && <DiagList diags={diags} testId="data-lint-list" />}
-        {texts.isLoading ? <Spinner /> : (
+        {texts.isLoading ? <Spinner /> : conflict ? (
+          <p role="status" className="kst-warn-text" data-testid="datapack-other-tab">{t("studio.datapack.otherTab")}</p>
+        ) : (
           <div className="kd-body">
             {sub === "items" && <RulesEditor key="items" section="items" texts={texts.data} />}
             {sub === "recipes" && <RecipesEditor texts={texts.data} />}
             {sub === "loot" && <RulesEditor key="loot" section="loot" texts={texts.data} />}
             {sub === "drops" && <DropsEditor texts={texts.data} />}
             {sub === "added" && <NewItemsEditor texts={texts.data} />}
-            {sub === "raw" && <RawEditor texts={texts.data} />}
+            {sub === "raw" && <RawEditor texts={texts.data} standalone={!mods} />}
           </div>
         )}
       </div>

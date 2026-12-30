@@ -13,6 +13,7 @@ import type {
   PackEnv, PackSourceDoc, Profile, Studio, StudioCaptureChoice, StudioCaptureFile, StudioCaptureReport, StudioLayerFile, StudioMod, StudioNewPack, StudioOrder, StudioPickHit,
   StudioCatalogStatus, StudioLinks, StudioPublishRequest, StudioPublishResult, StudioSummary, StudioTestReport,
 } from "./commands";
+import { mockDatapackStudio } from "./mockDatapackStudio";
 import { MOD_KINDS, emptyMods } from "./kinds";
 import { isHiddenGameName } from "./hiddenNames";
 import { OLD_WATER_ITEM } from "./stationWater";
@@ -223,7 +224,7 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
 
   const diag = (code: string, rule: string, severity: "error" | "warning" | "info", message: string, file: string): LintDiagnostic =>
     ({ file, code, severity, rule, message, span: { start: 0, end: 0 }, line: 1, col: 1, endLine: 1, endCol: 1, fixes: [], related: [] }) as unknown as LintDiagnostic;
-  const lint = (s: MockStudio): LintReport => {
+  const lint = (s: Pick<MockStudio, "layer">): LintReport => {
     const diagnostics: LintDiagnostic[] = [];
     const known = new Set([...Object.values(GAME).flat().flatMap((g) => [g.name, ...(g.id ? [g.id] : [])]), ...Object.values(ADDED).flat().map((a) => a.name)]);
     // the layer's own new items and recipes ("add") are known too
@@ -320,7 +321,27 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
     return out;
   };
 
+  const pick = (a: Record<string, unknown>, s: Pick<MockStudio, "layer"> & { source?: PackSourceDoc }): StudioPickHit[] => {
+    const section = S(a.section), query = S(a.query).trim().toLowerCase(), limit = Number(a.limit ?? 50) || 50;
+    const p = s.source && d.profiles.get(s.source.profile);
+    const added = Object.entries(ADDED).filter(([mod]) => p?.mods.kiln.some((m) => m.id === mod)).flatMap(([mod, list]) => list.map((x) => ({ ...x, from: mod })));
+    for (const text of s.layer.values()) {
+      try {
+        const o = JSON.parse(text.replace(/\/\/[^\n]*/g, "")) as Record<string, { add?: { name?: string; displayName?: string }[] }>;
+        for (const [sec, body] of Object.entries(o)) for (const x of body?.add ?? []) if (x.name) added.push({ section: sec, name: x.name, displayName: x.displayName, from: s.source ? "pack." + s.source.id : "draft" });
+      } catch { /* lint says */ }
+    }
+    const match = (x: { name: string; displayName?: string; id?: string }) => !query || x.name.toLowerCase().includes(query) || !!x.displayName?.toLowerCase().includes(query) || x.id?.toLowerCase() === query;
+    const own = added.filter((x) => x.section === section && match(x)).map((x) => ({ section, name: x.name, displayName: x.displayName, from: x.from }));
+    // hidden game entries only when asked, or by their exact name (typed or pasted)
+    const shown = (x: { name: string }) => !hiddenEntry(x.name) || a.hidden === true || x.name.toLowerCase() === query;
+    const game = !catalogOk ? [] : (GAME[section] ?? []).filter((x) => match(x) && shown(x))
+      .map((x) => ({ section, name: x.name, id: x.id, displayName: x.displayName, ...(hiddenEntry(x.name) ? { hidden: true } : {}) }));
+    return [...own, ...game.filter((g) => !own.some((o) => o.name === g.name))].slice(0, limit);
+  };
+
   const h: Record<string, Handler> = {
+    ...mockDatapackStudio(lint, pick),
     studio_list: (): StudioSummary[] => [...studios.values()].map((s) => ({ id: s.source.id, name: s.source.name, version: s.source.version, profile: s.source.profile,
       mods: modsOf(s).length, updated: s.source.updated, published: s.source.published ?? undefined })).sort((a, b) => b.updated.localeCompare(a.updated)),
     studio_create: (a) => {
@@ -432,25 +453,7 @@ export function studioMockHandlers(d: StudioMockDeps): Record<string, Handler> {
       return lint(s);
     },
     studio_layer_lint: (a) => lint(of(a)),
-    studio_pick: (a): StudioPickHit[] => {
-      const s = of(a);
-      const section = S(a.section), query = S(a.query).trim().toLowerCase(), limit = Number(a.limit ?? 50) || 50;
-      const p = d.profiles.get(s.source.profile);
-      const added = Object.entries(ADDED).filter(([mod]) => p?.mods.kiln.some((m) => m.id === mod)).flatMap(([mod, list]) => list.map((x) => ({ ...x, from: mod })));
-      for (const text of s.layer.values()) {
-        try {
-          const o = JSON.parse(text.replace(/\/\/[^\n]*/g, "")) as Record<string, { add?: { name?: string; displayName?: string }[] }>;
-          for (const [sec, body] of Object.entries(o)) for (const x of body?.add ?? []) if (x.name) added.push({ section: sec, name: x.name, displayName: x.displayName, from: "pack." + s.source.id });
-        } catch { /* lint says */ }
-      }
-      const match = (x: { name: string; displayName?: string; id?: string }) => !query || x.name.toLowerCase().includes(query) || !!x.displayName?.toLowerCase().includes(query) || x.id?.toLowerCase() === query;
-      const own = added.filter((x) => x.section === section && match(x)).map((x) => ({ section, name: x.name, displayName: x.displayName, from: x.from }));
-      // hidden game entries only when asked, or by their exact name (typed or pasted)
-      const shown = (x: { name: string }) => !hiddenEntry(x.name) || a.hidden === true || x.name.toLowerCase() === query;
-      const game = !catalogOk ? [] : (GAME[section] ?? []).filter((x) => match(x) && shown(x))
-        .map((x) => ({ section, name: x.name, id: x.id, displayName: x.displayName, ...(hiddenEntry(x.name) ? { hidden: true } : {}) }));
-      return [...own, ...game.filter((g) => !own.some((o) => o.name === g.name))].slice(0, limit);
-    },
+    studio_pick: (a) => pick(a, of(a)),
     studio_categories: (): StudioItemCategory[] => (!catalogOk ? [] : clone(CATEGORIES)),
     studio_fields: (a) => (!catalogOk ? [] : FIELDS[S(a.section)] ?? []),
     studio_catalog_status: (): StudioCatalogStatus => clone(catalog),

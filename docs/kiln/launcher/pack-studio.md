@@ -1,6 +1,31 @@
-# Pack Studio (Crucible packs, the creator's side)
+# Pack Studio
 
-Pack Studio is the launcher's tool for making Crucible packs. It is desktop only; the Deck installs Studio-made packs like any other pack. It shows
+## Standalone data packs
+
+In the desktop launcher, open **Studio → New data pack**. You can also find **Standalone data packs** in the
+command palette (Ctrl+K), including when Crucible is off. Enter a name, mod ID, version and author. The suggested ID
+comes from the name and can be changed. **Create draft** saves a local project. No profile, game installation,
+sign-in or publishing step is required.
+
+Use Items, Recipes, Loot, Drops or New items to edit rules, or Raw JSON for other content sections such as
+`registry`. Use **Save** on each edited tab and **Save details** after changing metadata. A dot marks unsaved
+tabs. Reopen a saved draft from **Standalone data packs**. The draft includes incomplete JSON so you can
+repair a file later. **Show problems** gives the location and reason for each finding. Kiln checks the manifest,
+content and registry schemas together and checks game references when it has a local catalog.
+
+**Export .kiln** asks for a folder. Kiln checks the saved revision again, then creates `<id>-<version>.kiln`.
+An existing file requires confirmation. Cancelling either dialog leaves the file alone. **Show in folder**
+selects the exported file. The package contains only a generated `kiln.mod.json` and `content/*.json`.
+It uses Gate 1, mod API 0.2.33 and requires the mod on both players and servers. A file with `gearRules`
+also requests boot processing.
+
+The launcher stores standalone drafts in `<data>/studio/.datapacks/<key>.json`, separately from modpacks.
+Changing the mod ID keeps the draft key. The launcher limits a draft to 128 content files, 4 MiB per file and
+16 MiB for the serialized draft. Content .json files support comments. Remove trailing commas before export.
+
+## Crucible packs
+
+The Deck installs Studio-made packs like any other pack. The desktop launcher shows the modpack tools
 while Crucible is on (crucible_status.enabled, the same switch as every Crucible surface): header **Studio**, routes
 /studio (the packs, New pack) and /studio/<id>/<tab>. The format, instances and updates are in [crucible.md](crucible.md).
 
