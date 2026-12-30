@@ -246,8 +246,8 @@ limit_s = 0.8
         # When image.sh fails, the step ends INFRA (exit 3), never FAIL (exit 1)
         open(f"{self.home}/fail-prep", "w").close()
         r2 = self.pipe("run", "a", "--fresh", want=3, **env)
-        self.assertIn("INFRA", r2.stdout + r2.stderr)
-        self.assertIn("network broken", r2.stdout + r2.stderr)
+        self.assertIn("INFRA", r2.stdout)
+        self.assertIn("network broken", r2.stdout)
 
 
 if __name__ == "__main__":
