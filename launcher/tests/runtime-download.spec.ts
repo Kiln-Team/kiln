@@ -36,7 +36,7 @@ test("first install: the size before it, its progress, Cancel leaves the game as
     await expect(page.locator(".k-hero")).toContainText("78 MB of 78 MB"); // held at the end of the download
   };
   await install();
-  await page.locator(".k-hero").getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).click();
+  await page.locator(".k-hero").getByRole("button", { name: "Cancel Installing Kiln 0.2.0-dev" }).click();
   await expect(door).toHaveAccessibleName("Install Kiln");
   await expect(errors(page)).toHaveCount(0);
   expect(await hasKiln(page)).toBe(false);
@@ -109,10 +109,10 @@ test("Play after a switch back: the download shows, and Cancel starts the game w
   await open(page, "runtime=download");
   await switchedBack(page);
   await page.getByRole("button", { name: /^Play / }).first().click();
-  const tray = page.getByRole("button", { name: /^Tasks: Install Kiln 0\.2\.0-dev/ });
+  const tray = page.getByRole("button", { name: /^Tasks: Installing Kiln 0\.2\.0-dev/ });
   await tray.click();
   expect(await launches(page)).toBe(0);
-  await page.getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).click();
+  await page.getByRole("button", { name: "Cancel Installing Kiln 0.2.0-dev" }).click();
   await expect.poll(() => launches(page)).toBe(1);
   await expect(page.locator(".k-toast", { hasText: STARTS_WITH_BETA })).toBeVisible();
   await expect(errors(page)).toHaveCount(0); // the player's own Cancel
@@ -153,9 +153,9 @@ test("Play after a switch back that stopped halfway: the game does not start wit
   await mock(page, "setRuntimePending", BUNDLE);
   await mock(page, "holdTasks", "runtime_install", { ...DOWNLOAD, gate: "again" });
   await page.getByRole("button", { name: /^Play / }).first().click();
-  await page.getByRole("button", { name: /^Tasks: Install Kiln 0\.2\.0-dev/ }).click();
-  await page.getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).click();
-  await expect(page.getByRole("button", { name: /^Cancel Install Kiln/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Tasks: Installing Kiln 0\.2\.0-dev/ }).click();
+  await page.getByRole("button", { name: "Cancel Installing Kiln 0.2.0-dev" }).click();
+  await expect(page.getByRole("button", { name: /^Cancel Installing Kiln/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^Play / }).first()).toBeEnabled();
   expect(await launches(page)).toBe(0);
   // and one that goes through starts it
@@ -230,8 +230,8 @@ test("Runtime's Repair that stops halfway, then a canceled retry: Runtime keeps 
   // the next try, canceled: undone, the game is as the first one left it
   await mock(page, "holdTasks", "runtime_install", { gate: "again" });
   await repair();
-  await page.getByRole("button", { name: "Cancel Install Kiln 0.2.0-dev" }).first().click();
-  await expect(page.getByRole("button", { name: /^Cancel Install Kiln/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel Installing Kiln 0.2.0-dev" }).first().click();
+  await expect(page.getByRole("button", { name: /^Cancel Installing Kiln/ })).toHaveCount(0);
   await expect(page.getByTestId("runtime-half").first()).toHaveText(HALF_TEXT);
   await page.evaluate(() => { location.hash = "#/"; });
   await page.getByRole("button", { name: /^Play / }).first().click();
