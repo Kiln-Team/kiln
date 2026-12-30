@@ -14,7 +14,7 @@ namespace kc::pregame {
 // the main menu while a sync pass is in progress.
 struct Gate {
     static constexpr uint32_t kWorldKinds = 3;
-    static constexpr uint32_t kWorldSlots = kWorldKinds + 1;  // 0..2 = server/client/prediction; 3 = unexpected kind
+    static constexpr uint32_t kWorldSlots = kWorldKinds + 1;  // 0..2 = server/prediction/client; 3 = unexpected kind
 
     std::mutex world_mu;
     uintptr_t world_ptrs[kWorldSlots]{};
@@ -73,11 +73,11 @@ struct Gate {
     // Hot per-frame decision on ItemRegistryUpdate AFTER. Returns true only when a sync pass is needed and safe.
     // Requires reg_singleton_hooked so every world's ItemRegistry is recorded before its first update.
     bool needs_sync(uintptr_t reg, uint64_t def_version, uint32_t current_map_count, bool has_any_world,
-                    bool reg_singleton_hooked, uintptr_t early_ireg, uintptr_t unknown_reg) const noexcept {
+                    bool reg_singleton_hooked, uintptr_t early_ireg, uintptr_t unknown_reg, bool retry = false) const noexcept {
         if (faulted.load(std::memory_order_acquire) || !reg_singleton_hooked || !reg || has_any_world || def_version == 0)
             return false;
         if (is_excluded_registry(reg, early_ireg, unknown_reg)) return false;
-        if (ireg.load(std::memory_order_acquire) != reg) return true;
+        if (retry || ireg.load(std::memory_order_acquire) != reg) return true;
         if (done_version.load(std::memory_order_acquire) != def_version) return true;
         // Catch a freshly recreated PreGame ItemRegistry reused at the same heap address (smaller item count).
         const uint32_t prev_count = synced_map_count.load(std::memory_order_acquire);

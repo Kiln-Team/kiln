@@ -5028,10 +5028,12 @@ int64_t g_kind_off = -1;                  // world + world.storage + storage.kin
 std::atomic<uintptr_t> g_early_world{0};  // the world being set up or running, of kind g_early_kind
 std::atomic<uintptr_t> g_early_ireg{0};   // its item registry
 kc::pregame::Gate g_pregame;              // PreGame's standalone ItemRegistry (main menu, items only)
-std::mutex g_pregame_mu;                  // protects g_pregame_ws and g_pregame_clones (never held by on_world)
+std::atomic<uint64_t> g_pregame_wait_assets{0};  // retry unresolved models only when the asset registry changes
+uint64_t g_pregame_epoch = 0;            // store_mutex(), like the names and clones below
 WorldState g_pregame_ws;                  // item map & names built strictly for PreGame's ItemRegistry
 struct PregameClone {
     uint64_t version = 0;
+    uint64_t epoch = 0;
     uintptr_t base = 0;
     uintptr_t at = 0;
 };
@@ -5621,10 +5623,10 @@ bool has_any_world() {
 
 // Builds a read-only ItemInfo clone solely for PreGame's standalone ItemRegistry (main menu character list).
 // Mutates no Def, no Def::clones, no gamedata originals/lists, no text/icon tables, no worlds, and no unknown-item state.
-uintptr_t build_pregame_clone(const Def& d, uintptr_t base, WorldState& ws, std::string* why) {
+uintptr_t build_pregame_clone(const Def& d, uintptr_t base, WorldState& ws, uintptr_t storage, bool& waiting, std::string* why) {
     const uint32_t size = L.item.size;
     const size_t total = size + d.name.size() + 1;
-    auto* p = static_cast<uint8_t*>(near_alloc_copy(base, L.item_relocs, total));
+    auto* p = storage ? reinterpret_cast<uint8_t*>(storage) : static_cast<uint8_t*>(near_alloc_copy(base, L.item_relocs, total));
     if (!p) {
         *why = "no memory near the base item";
         return 0;
@@ -5649,7 +5651,7 @@ uintptr_t build_pregame_clone(const Def& d, uintptr_t base, WorldState& ws, std:
         }))
         return 0;
     if (!d.kitbash.empty()) {
-        const std::vector<uintptr_t> all = world_items(ws);
+        const auto& all = world_items(ws);
         const ItemFind find = [&](const std::string& sel) -> uintptr_t {
             NameRec r{};
             if (lower(sel) == lower(d.name) || lower(sel) == d.guid_s) return reinterpret_cast<uintptr_t>(p);
@@ -5662,62 +5664,68 @@ uintptr_t build_pregame_clone(const Def& d, uintptr_t base, WorldState& ws, std:
             for (const auto& [key, val] : d.kitbash.items())
                 kitbash(L.item, key, val, find, all, &ko, reinterpret_cast<uintptr_t>(p));
         }
+        // A failed visual reference would otherwise publish the template's model under the mod's id.
+        for (const auto& problem : ko.problems) {
+            if (problem.starts_with("model:") || problem.starts_with("visualModels") ||
+                problem.starts_with("equipment.visualModel") || problem.starts_with("equipment.equipmentEntityModelSetup.model")) {
+                waiting = true;
+                return 0;
+            }
+        }
         for (const RefWrite& w : ko.writes) std::memcpy(p + w.f->offset, w.bytes, w.f->bytes);
         for (const BlobWrite& b : ko.blobs)
             if (!b.data) set_blob(p, b.offset, nullptr, 0);
             else if (const int64_t rel = static_cast<int64_t>(b.data) - static_cast<int64_t>(reinterpret_cast<uintptr_t>(p) + b.offset);
                      rel >= INT32_MIN && rel <= INT32_MAX)
                 set_blob(p, b.offset, reinterpret_cast<const void*>(b.data), b.count);
+            else if (b.path == "equipment.visualModels") return 0;
     }
     return reinterpret_cast<uintptr_t>(p);
 }
 
-void sync_pregame_items(uintptr_t ireg) {
-    if (!N.on || !ireg || !nc_subs().reg_singleton.ok() || !items_loaded(ireg)) return;
-    if (!layouts()) return;
-    const uint64_t start_epoch = g_pregame.begin_sync();
-    const uintptr_t early = g_early_ireg.load(std::memory_order_acquire);
-    const uintptr_t unknown_reg = g_unknown_reg.load(std::memory_order_acquire);
-    if (!g_pregame.still_allowed(ireg, start_epoch, has_any_world(), early, unknown_reg)) return;
-
-    std::lock_guard pregame_lock(g_pregame_mu);
+void sync_pregame_items(uintptr_t ireg, uint64_t start_epoch) {
+    // Do not wait for a world or a mod registration on the UI thread. A skipped pass stays pending.
+    // A shared_ptr keeps a Def alive but does not protect its fields, owner or kitbash against edits.
+    std::unique_lock store(store_mutex(), std::try_to_lock);
+    if (!store || !N.on || !ireg || !g_pregame.still_allowed(ireg, start_epoch, has_any_world(),
+            g_early_ireg.load(), g_unknown_reg.load()) || !items_loaded(ireg) || !layouts()) return;
     const uint64_t version = g_version.load(std::memory_order_acquire);
     const uint32_t now_count = map_count(ireg + E.items_map);
-    if (g_pregame_ws.ireg != ireg || (g_pregame.synced_map_count.load(std::memory_order_acquire) != 0 &&
-                                      now_count < g_pregame.synced_map_count.load(std::memory_order_acquire))) {
+    const bool reset = g_pregame_epoch != start_epoch || g_pregame_ws.ireg != ireg ||
+                       now_count < g_pregame.synced_map_count.load(std::memory_order_acquire);
+    if (reset) {
+        // PreGame is destroyed on world entry. Neither its address nor its item count identifies the next instance.
         g_pregame_ws = WorldState{};
         g_pregame_ws.ireg = ireg;
-        g_pregame_clones.clear();
+        g_pregame_epoch = start_epoch;
+        for (auto& entry : g_pregame_clones) entry.second.epoch = 0;
     }
-    std::vector<DefPtr> defs;
-    {
-        std::lock_guard lock(store_mutex());
-        defs = g_defs;
-    }
-    const std::vector<DefPtr> items = items_bases_first(defs);
+    uint64_t assets = 0;
+    if (g_api->service) asset_generation(&assets);
+    bool waiting = false;
+    const auto items = items_bases_first(g_defs);
     uint32_t added = 0;
     for (const DefPtr& dp : items) {
         if (!g_pregame.still_allowed(ireg, start_epoch, has_any_world(), g_early_ireg.load(std::memory_order_acquire),
                                      g_unknown_reg.load(std::memory_order_acquire)))
             return;
         const Def& d = *dp;
-        if (d.kind != KILN_CONTENT_ITEMS || d.internal || d.placeholder || !d.lab_refuse.empty()) continue;
+        if (d.internal || d.placeholder || d.orphan || d.owner_label == "server sync" || !d.lab_refuse.empty()) continue;
         std::string why;
         NameRec base{};
         if (!resolve_item(g_pregame_ws, d.base, &base) || !base.info || base.id == d.id) continue;
-        uintptr_t clone = 0;
-        if (const auto cit = g_pregame_clones.find(d.id);
-            cit != g_pregame_clones.end() && cit->second.version == d.version && cit->second.base == base.info) {
-            clone = cit->second.at;
-        } else {
-            clone = build_pregame_clone(d, base.info, g_pregame_ws, &why);
+        const uintptr_t current = static_cast<uintptr_t>(map_get(ireg + E.items_map, d.id));
+        auto& cached = g_pregame_clones[d.id];
+        const bool ours = current && current == cached.at;
+        if (current && !ours) continue;
+        const bool same = cached.version == d.version && cached.base == base.info;
+        uintptr_t clone = cached.at;
+        if (!same || !clone || cached.epoch != start_epoch) {
+            // Only recycle our own permanent storage once the previous registry no longer refers to it.
+            // Re-read the entire base and all references, even when its address was reused.
+            clone = build_pregame_clone(d, base.info, g_pregame_ws, same && !current ? cached.at : 0, waiting, &why);
             if (!clone) continue;
-            g_pregame_clones[d.id] = PregameClone{d.version, base.info, clone};
-        }
-        auto had = g_pregame_ws.items.find(d.id);
-        if (had != g_pregame_ws.items.end() && had->second == clone &&
-            static_cast<uintptr_t>(map_get(ireg + E.items_map, d.id)) == clone)
-            continue;
+        } else if (ours) continue;
         build_names(g_pregame_ws);
         const auto holder = g_pregame_ws.names.find(lower(d.name));
         if (holder != g_pregame_ws.names.end() && holder->second.id != d.id) continue;
@@ -5727,9 +5735,9 @@ void sync_pregame_items(uintptr_t ireg) {
             return;
         uint64_t other = 0;
         bool no_room = false;
-        const bool ours = had != g_pregame_ws.items.end();
         const int rc = map_put(ireg + E.items_map, d.id, clone, ours, &other, &why, &no_room);
         if (rc == 0 || rc == 3) continue;
+        cached = PregameClone{d.version, start_epoch, base.info, clone};
         g_pregame_ws.items[d.id] = clone;
         NameRec& named = g_pregame_ws.names[lower(d.name)];
         named = NameRec{d.id, {}, clone};
@@ -5740,6 +5748,7 @@ void sync_pregame_items(uintptr_t ireg) {
         }
         ++added;
     }
+    g_pregame_wait_assets.store(waiting ? assets : 0);
     const uint32_t final_count = map_count(ireg + E.items_map);
     if (g_pregame.try_mark_synced(ireg, version, final_count, start_epoch, has_any_world(),
                                   g_early_ireg.load(std::memory_order_acquire), g_unknown_reg.load(std::memory_order_acquire)) &&
@@ -5749,18 +5758,18 @@ void sync_pregame_items(uintptr_t ireg) {
     }
 }
 
-void sync_pregame_items_cpp(uintptr_t ireg) {
+void sync_pregame_items_cpp(uintptr_t ireg, uint64_t epoch) {
     try {
-        sync_pregame_items(ireg);
+        sync_pregame_items(ireg, epoch);
     } catch (...) {
         g_pregame.mark_faulted();
         LOGW("new content: exception syncing pregame item registry; main menu keeps game items");
     }
 }
 
-void sync_pregame_items_guarded(uintptr_t ireg) {
+void sync_pregame_items_guarded(uintptr_t ireg, uint64_t epoch) {
     __try {
-        sync_pregame_items_cpp(ireg);
+        sync_pregame_items_cpp(ireg, epoch);
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         g_pregame.mark_faulted();
         LOGW("new content: pregame item registry sync faulted (0x%08lx); main menu keeps game items", GetExceptionCode());
@@ -5805,12 +5814,16 @@ void on_itemupdate_after(gf::content::itemRegistryUpdate::AfterEvent& ev) {
     }
     if (g_api && g_api->side() == KILN_SIDE_CLIENT && ireg && N.on && !g_pregame.faulted.load(std::memory_order_acquire) &&
         !has_any_world()) {
+        const uint64_t epoch = g_pregame.begin_sync();
         const uint64_t version = g_version.load(std::memory_order_acquire);
         const bool same_reg = g_pregame.ireg.load(std::memory_order_acquire) == ireg;
         const uint32_t cur_count = same_reg ? map_count(ireg + E.items_map) : 0;
+        const uint64_t waiting = g_pregame_wait_assets.load();
+        uint64_t assets = 0;
+        const bool retry = waiting && asset_generation(&assets) && assets != waiting;
         if (g_pregame.needs_sync(ireg, version, cur_count, false, nc_subs().reg_singleton.ok(), early,
-                                 g_unknown_reg.load(std::memory_order_acquire))) {
-            sync_pregame_items_guarded(ireg);
+                                 g_unknown_reg.load(std::memory_order_acquire), retry)) {
+            sync_pregame_items_guarded(ireg, epoch);
         }
     }
 }

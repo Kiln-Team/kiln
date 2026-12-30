@@ -538,6 +538,44 @@ void stop(uint32_t kind, uintptr_t world, uint32_t session) {
     kc::on_world(&ev, nullptr);
 }
 
+void case_pregame() {
+    boot();
+    check(define(), "a local mod supplies a menu item");
+    auto& reg = fake::client_reg;
+    const auto base = fake::make_item(fake::kBaseId, 0x5B, fake::kBase);
+    reg.put(fake::kBaseId, base);
+    const auto initial = reg;
+    const auto sync = [&] { kc::sync_pregame_items(reg.addr(), kc::g_pregame.begin_sync()); };
+    sync();
+    check(!reg.get(item_id()) && kc::g_pregame_wait_assets.load() == fake::asset_gen, "missing model keeps the game's part");
+    fake::model_served = true;
+    ++fake::asset_gen;
+    sync();
+    const auto clone = reg.get(item_id());
+    check(resolved(clone), "PreGame resolves the local model");
+    // Simulate another registry at exactly the same address, with the same item and model addresses.
+    const auto reopen = [&] {
+        kc::g_pregame.clear_pregame();
+        reg.make();
+        std::memcpy(initial.obj, reg.obj, 0x200);
+        reg.obj = initial.obj;
+        reg.put(fake::kBaseId, base);
+    };
+    reopen();
+    fake::model_list = static_cast<uint8_t*>(fake::alloc(64));
+    sync();
+    check(reg.get(item_id()) == clone && resolved(clone), "fresh references in the same permanent allocation");
+    reopen();
+    kc::g_defs.back()->orphan = true;
+    sync();
+    check(!reg.get(item_id()), "a removed mod no longer supplies a menu item");
+    reopen();
+    kc::g_defs.back()->orphan = false;
+    kc::g_defs.back()->owner_label = "server sync";
+    sync();
+    check(!reg.get(item_id()), "a previous server cannot supply a menu item");
+}
+
 // A hosted game whose two worlds load the same base: one clone, in both registries.
 void case_hosted_shared() {
     boot();
@@ -1492,6 +1530,7 @@ int main() {
     return run_tsan();
 #else
     const std::pair<const char*, void (*)()> cases[] = {
+        {"PreGame registry address reused after a world", &case_pregame},
         {"hosted, one clone in both worlds", &case_hosted_shared},
         {"hosted, a clone per world", &case_hosted_distinct},
         {"join", &case_join},

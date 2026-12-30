@@ -35,6 +35,9 @@ int main() {
     // Steady state on subsequent PreGame frames: zero work.
     assert(!g.needs_sync(kPreGame, 1, 512, false, true, 0, 0));
 
+    assert(g.needs_sync(kPreGame, 1, 512, false, true, 0, 0, true));  // a missing model just became available
+    assert(!g.needs_sync(kPreGame, 1, 512, true, true, 0, 0, true));  // the world still takes precedence
+
     // 3. New mod items defined (BlocksStartup tick 3 bumps version): re-syncs immediately.
     assert(g.needs_sync(kPreGame, 2, 512, false, true, 0, 0));
     ep = g.begin_sync();
@@ -43,8 +46,8 @@ int main() {
 
     // 4. World registries (server/client/prediction/unexpected kind), early registry, and unknown-item registry are never treated as PreGame.
     g.note_world_registry(0 /* SERVER */, kWorldS, kServer);
-    g.note_world_registry(1 /* CLIENT */, kWorldC, kClient);
-    g.note_world_registry(2 /* PREDICTION */, kWorldP, kPred);
+    g.note_world_registry(1 /* PREDICTION */, kWorldC, kClient);
+    g.note_world_registry(2 /* CLIENT */, kWorldP, kPred);
     g.note_world_registry(99 /* unexpected kind */, kWorldO, kOther);
     assert(!g.needs_sync(kServer, 2, 500, false, true, kEarly, kUnknown));
     assert(!g.needs_sync(kClient, 2, 500, false, true, kEarly, kUnknown));
