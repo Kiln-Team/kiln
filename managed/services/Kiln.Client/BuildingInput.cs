@@ -206,7 +206,8 @@ public static unsafe class BuildingInput
     /// <param name="item">The building item; required.</param>
     /// <param name="slot">The actionbar slot, 0 to 255.</param>
     /// <param name="material">Changes only the selected shape's terrain, wall or roof material. Omit it to keep the
-    /// game's choice. An unknown shape leaves all materials alone.</param>
+    /// game's choice. An unknown shape leaves all materials alone. The game keeps only a material that its build menu lists
+    /// for that shape, and puts its own back for any other.</param>
     /// <param name="expectedSession">0: the live client world session; else a <see cref="Client.ClientWorldSession"/>
     /// the request must still be in (<see cref="BuildingInputRefusal.Stale"/> otherwise).</param>
     /// <returns>Queued, or refused with the reason.</returns>

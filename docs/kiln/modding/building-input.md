@@ -32,7 +32,10 @@ r = BuildingInput.Place(at, Quaternion.Identity);
 
 Since 0.2.0-dev.33.44, `Select` changes only the material for the shape you select (terrain, wall or roof). If Kiln
 can't identify the shape's pool, or you omit `material`, it still selects the item and leaves all materials alone.
-The game can still put the old material back if the player doesn't have the one you picked.
+
+**The game may take a material back.** Reported from a game on 0.2.0-dev.33.44: a material that isn't in the list of the shape you
+select goes back to the player's own choice within about 50 ms, also when the player owns it. Only materials that the build
+menu lists for that shape stay selected. `Queued` says that the input was sent, not that the game kept it.
 
 Each takes `expectedSession` last: 0 for the live client world, or `Client.ClientWorldSession` to refuse when the
 world changed. Positions are world metres, rotations quaternions (normalized for you), each scale component in
