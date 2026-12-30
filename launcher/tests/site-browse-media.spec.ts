@@ -93,7 +93,7 @@ test("with reduced motion a clip waits for Play, and only the project's own medi
 });
 
 test("a webview without VP8 gets the poster and an explicit browser action", async ({ page }) => {
-  // WebKitGTK without its plugins freezes at the first <video> with a source: none may ever be made
+  // WebKitGTK without GStreamer's plugins crashes the page at the first <video> with a source: none may ever be made
   await page.addInitScript(() => {
     HTMLMediaElement.prototype.canPlayType = () => "";
     new MutationObserver((all) => {

@@ -11,7 +11,7 @@ import { Img } from "./Picture";
 import "./gallery-media.css";
 
 /** Asked of an element that never loads anything, before one with a source is made: on a Linux without GStreamer's
- *  plugins WebKitGTK stops answering at the first <video src>, also one that never plays. */
+ *  plugins WebKitGTK's page process aborts at the first <video src>, also one that never plays. */
 const canPlay = () => !!document.createElement("video").canPlayType('video/webm; codecs="vp8"');
 
 export function MediaMark({ item }: { item: Picture }) {

@@ -1,7 +1,7 @@
 # Sourced by build-linux.sh: the GStreamer plugins the AppImage carries, so WebKitGTK plays the clips of mod pages.
 # The AppImage's AppRun points GStreamer at $APPDIR/usr/lib/gstreamer-1.0 and nowhere else, and Tauri fills that folder only
 # with its whole media framework (every plugin of the build machine). Without autoaudiosink and appsrc there, WebKitGTK
-# 2.50 stops answering at the first <video> or <audio> of a page. So: what a silent VP8 WebM needs, and nothing more.
+# 2.50's web process aborts at the first <video> or <audio> with a source. So: what a silent VP8 WebM needs, and nothing more.
 # linuxdeploy adds the libraries these link (libvpx, libgstriff); notices.py names their packages.
 appimage_media_plugins=(coreelements playback typefindfunctions app audioconvert audioresample volume autodetect matroska vpx)
 

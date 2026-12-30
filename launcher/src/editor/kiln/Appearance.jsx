@@ -294,7 +294,7 @@ function useVoice(probe) {
     if (probe == null || typeof Audio === 'undefined') return undefined;
     let live = true;
     const a = new Audio();
-    // before it gets a source: on a Linux without GStreamer's plugins WebKitGTK stops answering at the first one
+    // before it gets a source: on a Linux without GStreamer's plugins WebKitGTK's page process aborts at the first one
     if (!a.canPlayType('audio/wav')) { setOk(false); return undefined; }
     load(probe).then((url) => {
       if (!live) return;
