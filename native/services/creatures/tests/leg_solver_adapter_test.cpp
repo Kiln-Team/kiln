@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <thread>
 #include "../leg_solver.cpp"
+#include "game_functions/queries.g.h"
+#include "game_functions/world.g.h"
 
 namespace kcr {
 const KilnApi* g_api = nullptr;
@@ -49,10 +51,12 @@ void initialize() {
     api.size = sizeof api;
     api.world = [](uint32_t) { return address(&world_map); };
     api.service = [](KilnStr, uint32_t) -> const void* { return nullptr; };
+    api.build_info = [](KilnBuildInfo* b) -> KilnResult { b->verified = true; return KILN_OK; };
     api.feature = [](KilnStr) { return true; };
     api.unsubscribe = [](KilnHandle) -> KilnResult { return KILN_OK; };
     api.constant = [](KilnStr name, int64_t* v) -> KilnResult {
         static const std::map<std::string_view, int64_t> fields{
+            {"queries/ray.physics", 8}, {"queries/ray.lock", 16}, {"queries/ray.scene", 8},
             {"world.storage", 0}, {"creatures/storage.entity_map", 0}, {"creatures/map.cap", 8},
             {"creatures/map.values", 24}, {"spawn/record.template", offsetof(Record, guid)}, {"anim/map.bits", 0},
             {"anim/map.cap", 8}, {"anim/map.keys", 16}, {"anim/map.values", 24}, {"anim/map.count", 32},
@@ -274,6 +278,8 @@ struct Creature {
         assert(finish_pose());
     }
 };
+
+#include "leg_ground_test.h"
 
 void adapter() {
     initialize();
@@ -904,6 +910,7 @@ void log_lines() {
 int main() {
     adapter();
     pictures();
+    rider_ground();
     assert(kcr::said_runs > 0);
     log_lines();
 }

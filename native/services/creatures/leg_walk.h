@@ -428,6 +428,11 @@ inline StepOutput step(
     };
     LegWork work[kMaxLegs] = {};
 
+    // Where a foot lands in a gait is learned from its last steps. A body that stands takes its steps on the spot: they land
+    // where the clip has the foot, not a stride ahead, and teach the gait nothing.
+    const float moving = std::max(smoothstep((std::hypot(state.vel_world.x, state.vel_world.z) - 0.1f) / 0.4f),
+                                  smoothstep((std::fabs(state.yaw_rate) - 0.1f) / 0.4f));
+
     int valid_legs = 0;
 
     for (int li = 0; li < nlegs; ++li) {
@@ -597,13 +602,13 @@ inline StepOutput step(
                 if (ls.cur_swing_peak_m > 0.04f) {
                     ls.clip_peak_lift_m += (ls.cur_swing_peak_m - ls.clip_peak_lift_m) * 0.35f;
                 }
-                if (!ls.has_land_body_xz) {
+                if (!ls.has_land_body_xz && moving > 0.0f) {
                     ls.est_land_body_x = lw.clip_foot_body.x;
                     ls.est_land_body_z = lw.clip_foot_body.z;
                     ls.has_land_body_xz = true;
                 } else {
-                    ls.est_land_body_x += (lw.clip_foot_body.x - ls.est_land_body_x) * 0.45f;
-                    ls.est_land_body_z += (lw.clip_foot_body.z - ls.est_land_body_z) * 0.45f;
+                    ls.est_land_body_x += (lw.clip_foot_body.x - ls.est_land_body_x) * 0.45f * moving;
+                    ls.est_land_body_z += (lw.clip_foot_body.z - ls.est_land_body_z) * 0.45f * moving;
                 }
                 ls.planted_world.x = lw.smooth_foot_x;
                 ls.planted_world.z = lw.smooth_foot_z;
@@ -626,8 +631,9 @@ inline StepOutput step(
         const float pred_yaw = cur_yaw + state.yaw_rate * t_rem;
         const float cy = std::cos(pred_yaw);
         const float sy = std::sin(pred_yaw);
-        const float lx = (ls.planted ? lw.clip_foot_body.x : ls.est_land_body_x) * f.body_scale.x;
-        const float lz = (ls.planted ? lw.clip_foot_body.z : ls.est_land_body_z) * f.body_scale.z;
+        const float ahead = ls.planted ? 0.0f : moving;
+        const float lx = std::lerp(lw.clip_foot_body.x, ls.est_land_body_x, ahead) * f.body_scale.x;
+        const float lz = std::lerp(lw.clip_foot_body.z, ls.est_land_body_z, ahead) * f.body_scale.z;
         const double pred_bx = state.smooth_body_pos.x + static_cast<double>(state.vel_world.x * t_rem);
         const double pred_bz = state.smooth_body_pos.z + static_cast<double>(state.vel_world.z * t_rem);
         lw.pred_land_world = {
@@ -645,7 +651,7 @@ inline StepOutput step(
     // Step 2. A landing ray covers both the body-level search and the
     // projected surface. Spend the budget on new steps before routine refreshes.
     struct Probe {
-        double x, z, low, high, bottom;
+        double x, z, low, high, top, bottom;
         Vec3 high_normal;
         GroundSample hit;
         bool locked, sampled;
@@ -705,8 +711,13 @@ inline StepOutput step(
         auto& p = probes[li];
         const float lock_limit_s = std::max(ls.est_swing_dur_s, lt.plan_ahead_s) + 0.5f;
         const double lock_dist = std::hypot(ls.land_world.x - f.body_pos.x, ls.land_world.z - f.body_pos.z);
+        // A creature that brakes late in a step does not get as far as the locked spot. On a slope the foot would hang over
+        // ground it never reaches, until after the stop. Behind the prediction the spot stays: the clip is only late.
+        const double stride_x = ls.land_world.x - ls.lift_world_x, stride_z = ls.land_world.z - ls.lift_world_z;
+        const double beyond = (ls.land_world.x - lw.pred_land_world.x) * stride_x + (ls.land_world.z - lw.pred_land_world.z) * stride_z;
         p.locked = !ls.planted && ls.land_valid && ls.has_smooth_ground &&
-                   lw.swing_u >= lt.lock_phase && ls.swing_time_s <= lock_limit_s && lock_dist <= 5.5;
+                   lw.swing_u >= lt.lock_phase && ls.swing_time_s <= lock_limit_s && lock_dist <= 5.5 &&
+                   beyond <= 0.2 * std::hypot(stride_x, stride_z);
         const Vec3d& point = ls.planted ? lw.clip_foot_world : (p.locked ? ls.land_world : lw.pred_land_world);
         p.x = std::clamp(point.x, f.body_pos.x - 90.0, f.body_pos.x + 90.0);
         p.z = std::clamp(point.z, f.body_pos.z - 90.0, f.body_pos.z + 90.0);
@@ -740,10 +751,18 @@ inline StepOutput step(
     //  3. Below in band: prefer the surface nearer expected ground (continuing slope
     //     at p.high when normal matches, or floor near body_y).
     //  4. Below Miss -> solid hill; below Unknown -> keep only near p.high.
+    // A solid over the body (a mount's rider) moves with it over the feet. A ray that starts in
+    // one hits it right at its start: that is no surface, whatever lies below. So the look below
+    // starts at the highest place this foot could stand on, under the rider and not 2 cm under
+    // the hit, still in the rider.
     // The main ray. Returns true when its hit still needs the look below before it counts.
+    auto at_start = [](const GroundSample& hit, double top) {
+        return hit.status == GroundStatus::Hit && hit.y > top - 0.005;
+    };
     auto look_down = [&](int li) {
         auto& p = probes[li];
-        p.hit = cast_ray(p.x, p.z, p.high + rig.for_leg(li).ray_start_above_m, p.bottom);
+        p.top = p.high + rig.for_leg(li).ray_start_above_m;
+        p.hit = cast_ray(p.x, p.z, p.top, p.bottom);
         p.sampled = true;
         return p.hit.status == GroundStatus::Hit && p.hit.y > body_y + roof_up(li) && !on_own_slope(li);
     };
@@ -755,8 +774,13 @@ inline StepOutput step(
             p.hit = {};
             return;
         }
-        const GroundSample below = cast_ray(p.x, p.z, p.hit.y - 0.02, p.bottom);
-        if (in_band(p, below, lt)) {
+        const double under = std::min(p.hit.y - 0.02, p.high + ru);
+        const GroundSample below = cast_ray(p.x, p.z, under, p.bottom);
+        if (at_start(below, under)) {
+            p.hit = {};
+        } else if (at_start(p.hit, p.top)) {
+            p.hit = in_band(p, below, lt) ? below : GroundSample{};
+        } else if (in_band(p, below, lt)) {
             const bool on_slope = p.high > body_y + ru &&
                                   (dot(p.hit.normal, p.high_normal) > 0.992f || below.y < body_y - ru);
             const double d_top = on_slope
@@ -837,9 +861,10 @@ inline StepOutput step(
             const double x = ls.lift_world_x + (p.x - ls.lift_world_x) * u;
             const double z = ls.lift_world_z + (p.z - ls.lift_world_z) * u;
             const double y = ls.lift_world_y + (p.hit.y - ls.lift_world_y) * u;
-            const double top = std::max(body_y, y) + lt.ray_start_above_m;
+            // What is higher than a step never counts here, so the ray starts there, under the rider too.
+            const double top = std::max(body_y, y) + std::min<double>(lt.ray_start_above_m, roof_up(li));
             const auto hit = cast_ray(x, z, top, std::min(body_y, y) + lt.ray_start_above_m - lt.ray_max_down_m);
-            if (hit.status == GroundStatus::Hit && hit.y <= std::max(body_y, y) + roof_up(li) &&
+            if (hit.status == GroundStatus::Hit && !at_start(hit, top) &&
                 std::fabs(hit.y - y) <= lt.max_ground_delta_m && (!ls.has_mid_ground || hit.y > ls.max_mid_ground_y)) {
                 ls.max_mid_ground_y = hit.y;
                 ls.has_mid_ground = true;
@@ -907,7 +932,11 @@ inline StepOutput step(
             const float fade = (lt.lock_phase > 1e-5f && lw.swing_u < lt.lock_phase)
                 ? std::max(0.0f, 1.0f - lw.swing_u / lt.lock_phase) : 1.0f;
             const float a = ls.land_valid && ls.has_smooth_ground ? exp_alpha(lt.target_smooth_rate * fade, dt) : 1.0f;
-            ls.land_world = {p.x, ls.land_world.y + (hit.y - ls.land_world.y) * a, p.z};
+            // When the spot moves on, its height moves along the ground. Only what the ground has more than that is eased.
+            double y = ls.land_world.y;
+            if (ls.land_normal.y > 0.5f)
+                y -= ((p.x - ls.land_world.x) * ls.land_normal.x + (p.z - ls.land_world.z) * ls.land_normal.z) / ls.land_normal.y;
+            ls.land_world = {p.x, y + (hit.y - y) * a, p.z};
             ls.land_normal = norm_or(add(ls.land_normal, mul(sub(hit.normal, ls.land_normal), a)), {0, 1, 0});
             ls.has_smooth_ground = true;
         }
