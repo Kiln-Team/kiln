@@ -317,7 +317,7 @@ internal static unsafe class CharacterEditorNative
         public delegate* unmanaged[Cdecl]<uint, TabOrderEntryStruct*, uint, uint*, int> GetTabOrder;
         // 0.2.0-dev.33.45: read only through SlotsTable, which checks Header.Size covers it.
         public delegate* unmanaged[Cdecl]<ulong*, ushort*, SlotStruct*, uint, uint*, int> GetSlots;
-        // 1.0.2: hide built-in game tabs; read only through HiddenTabsTable.
+        // 0.2.0-dev.33.45: hide built-in game tabs; read only through HiddenTabsTable.
         public delegate* unmanaged[Cdecl]<ulong, HiddenTabsStruct*, int> SetHiddenTabs;
         public delegate* unmanaged[Cdecl]<ulong, ulong, int> RemoveHiddenTabs;
         public delegate* unmanaged[Cdecl]<uint, uint*, int> GetHiddenTabs;
@@ -361,7 +361,7 @@ internal static unsafe class CharacterEditorNative
         }
     }
 
-    /// <summary>The table with built-in game tab hiding (1.0.2), or null with an older kiln-core.</summary>
+    /// <summary>The table with built-in game tab hiding (0.2.0-dev.33.45), or null with an older kiln-core.</summary>
     internal static Table* HiddenTabsTable
     {
         get

@@ -8,13 +8,13 @@ barber near.
 
 | Part | Where | What |
 |---|---|---|
-| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener`. Since 1.0.2 `HideTabs` / `ClearHiddenTabs` / `HiddenTabs` |
+| `CharacterEditor` | `managed/services/Kiln.Visuals/Editor/CharacterEditor.cs` | Capabilities (`Available`, `NativeTabsAvailable`, `PreviewAvailable`), live state (`IsOpen`, `CurrentMode`, `CurrentCharacter`, `CurrentName`, `CurrentLook`), `SetTab` / `RemoveTab` / `ClearTabs`, `SetPreview` / `ClearPreview`, `SetDraft`; since 0.2.0-dev.33.42 `SetPreviewShape`, `PreviewShape`, `PreviewShapeAvailable`, `KeepsWholeDraft`, `PresetTiles`, `PresetTilesAvailable`; since 0.2.0-dev.33.43 `SetTabOrder` / `ClearTabOrder` / `TabOrder`; since 1.0 `Open`, `CanOpen`, `OpenUnavailableReason`, `CanOpenFor`, `CurrentOpener`; since 0.2.0-dev.33.45 `HideTabs` / `ClearHiddenTabs` / `HiddenTabs` |
 | Opening the barber screen | `Editor/CharacterEditorOpen.cs`, `CharacterEditorOpenNet.cs` | `CharacterEditorOpenResult`, `CharacterEditorOpenRefusal`; the optional channel `kiln:character_editor` v1 |
 | Whole drafts on a joined server | `Editor/CharacterEditorDraftNet.cs` | `KeepsWholeDraft`; the same channel ([below](#a-draft-on-a-server-the-player-joined)) |
 | Mods' presets as tiles | `Editor/CharacterEditorPresets.cs`, `native/services/characters/preset_tiles.h` | `inCreator` of a `characterPresets` block ([below](#mods-presets-in-the-games-own-list-since-020-dev3342)); on a joined server the same channel says which it has |
 | Tabs & controls | `Editor/CharacterEditorTypes.cs` | `EditorTab`, `EditorTabRef`, `EditorTabPlace`, `EditorTabHideResult`, `EditorImage`, `EditorLabelRow`, `EditorSwatchesRow`, `EditorTilesRow`, `EditorSliderRow`, `EditorToggleRow`, `EditorChoiceRow`, `EditorButtonRow`, `EditorSwatch`, `EditorTile`, `CharacterEditorShow`, `CharacterEditorCamera`, `CharacterEditorTabIcon` |
 | Events | same file | `CharacterEditorOpenedEvent`, `CharacterEditorDraftResetEvent`, `CharacterEditorFinishedEvent`, `CharacterEditorTabChangedEvent`, `CharacterEditorMode` |
-| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png`; 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order`. The 1.0.2 table includes `get_slots`, `set_hidden_tabs`, `remove_hidden_tabs` and `get_hidden_tabs` |
+| Native service | `native/core/abi/services/kiln_character_editor.h` | `kiln.character_editor` v2 (hosted in `kiln-characters.dll`, client only); v2 (0.2.0-dev.33.42) reserves `open` and `cancel_open` (live in 1.0) and adds `set_presets`, `mark_preset`, `draft_preset` and `supply_png`; 0.2.0-dev.33.43 adds `set_tab_order`, `remove_tab_order` and `get_tab_order`; 0.2.0-dev.33.45 adds `get_slots`, `set_hidden_tabs`, `remove_hidden_tabs` and `get_hidden_tabs` |
 | Server looks | [appearance.md](appearance.md) | `Appearance`, `CharacterLook`, `CharacterCatalog`, `CharacterLookChangingEvent` / `CharacterLookChangedEvent` |
 | Sample | [mods/samples/CharacterLooks](../../../mods/samples/CharacterLooks/) | Adds a native "Looks" tab with colour swatches, preset tiles, tint strength slider, proportions toggle and preview reset |
 
@@ -270,7 +270,7 @@ if (CharacterEditor.NativeTabsAvailable)
   `After(EditorTabRef.Mod("my-race-mod", "race"))`. Mod ids ignore ASCII case. Tab ids are case-sensitive.
 - `SetTabOrder` accepts a full or partial list. For example, `[EditorTabRef.Hair, EditorTabRef.Skin]`
   puts Hair before Skin and keeps other tabs near their neighbours. To hide a tab, call
-  [`HideTabs`](#hiding-the-games-tabs-since-102).
+  [`HideTabs`](#hiding-the-games-tabs-since-020-dev3345).
   Choose `CharacterEditorShow.Creation`, `Barber` or the default, `Both`. The barber ignores Name.
 - Kiln starts with the game's tabs, then mod tabs by `Order`, mod id and numeric tab key. It applies
   `Place` first, then the lists. **Later calls win conflicts.** The same calls in the same order give the
@@ -290,13 +290,14 @@ if (CharacterEditor.NativeTabsAvailable)
   266 tabs. Native `mod_id` and `tab_name` accept up to 64 UTF-8 bytes each. Kiln rejects longer native inputs.
   Managed tab ids can be longer. Kiln matches the whole id and reads it back from the registration.
 
-### Hiding the game's tabs (since 1.0.2)
+### Hiding the game's tabs (since 0.2.0-dev.33.45)
 
 [Tested outside the game only]
 
 To replace one of the game's built-in tabs (such as **Body** or **Hair**) with your own tab, hide the built-in tab
-with `CharacterEditor.HideTabs`. It uses `ui.character_editor.native` (`NativeTabsAvailable`). Require Kiln 1.0.2
-or later in your manifest. The mod API version stays at 1.0.0.
+with `CharacterEditor.HideTabs`. It uses `ui.character_editor.native` (`NativeTabsAvailable`). Put
+`"kiln": ">=1.0.2-beta.1"` under [`dependencies`](../modding/manifest.md#requiring-a-particular-kiln-dev-release):
+the first 1.0 betas have the same mod API version (1.0.0) but cannot hide tabs.
 
 ```csharp
 if (CharacterEditor.NativeTabsAvailable)

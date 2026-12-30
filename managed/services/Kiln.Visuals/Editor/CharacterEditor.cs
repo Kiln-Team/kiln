@@ -215,7 +215,7 @@ public static class CharacterEditor
     /// <summary>Requests that the creator or barber hide built-in tabs. Asking for <see cref="EditorTabRef.Name"/>
     /// or a mod tab refuses the whole request without throwing. The barber should keep Body visible if it would
     /// otherwise have no tabs. The player's choices should stay intact. Dispose the result to release this request.
-    /// Unloading a mod releases all its requests. Since 1.0.2.</summary>
+    /// Unloading a mod releases all its requests. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
     /// <param name="tabs">The game tabs to hide (any built-in tab except <see cref="EditorTabRef.Name"/>).</param>
     /// <param name="modes">Which editor screens these tabs are hidden in.</param>
     /// <returns>Check <see cref="EditorTabHideResult.Ok"/> for acceptance and <see cref="EditorTabHideResult.Reason"/>
@@ -226,13 +226,13 @@ public static class CharacterEditor
         CharacterEditorRuntime.HideTabs(tabs, modes, Assembly.GetCallingAssembly());
 
     /// <summary>Releases all the calling mod's <see cref="HideTabs"/> requests. Tabs should return on the next frame
-    /// unless another mod still hides them. Since 1.0.2.</summary>
+    /// unless another mod still hides them. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
     [ClientOnly, AnyThread]
     [MethodImpl(MethodImplOptions.NoInlining), System.Security.DynamicSecurityMethod]
     public static void ClearHiddenTabs() => CharacterEditorRuntime.ClearHiddenTabs(Assembly.GetCallingAssembly());
 
     /// <summary>The game's built-in tabs currently hidden in the open editor, or empty when neither editor is open.
-    /// Since 1.0.2.</summary>
+    /// Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
     [AnyThread]
     public static IReadOnlyList<EditorTabRef> HiddenTabs => CharacterEditorRuntime.GetHiddenTabs();
 

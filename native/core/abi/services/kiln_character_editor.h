@@ -262,7 +262,7 @@ typedef struct KilnCharEditorTabOrderEntry {
     char tab_name[KILN_CHAR_EDITOR_ID_CAP];  /* counted UTF-8, may fill the array */
 } KilnCharEditorTabOrderEntry;               /* 168 bytes */
 
-/* Built-in game tabs hidden by set_hidden_tabs (1.0.2). */
+/* Built-in game tabs hidden by set_hidden_tabs (0.2.0-dev.33.45). */
 typedef struct KilnCharEditorHiddenTabs {
     uint32_t size;     /* sizeof(KilnCharEditorHiddenTabs) */
     uint32_t modes;    /* KILN_CHAR_EDITOR_SHOW_* */
@@ -399,7 +399,7 @@ typedef struct KilnCharacterEditorApi {
      * change; *out_selected_slot is 0xFFFF when none. Passing out == NULL and cap == 0 polls generation cheaply. Any thread. */
     KilnResult(KILN_CALL* get_slots)(uint64_t* out_generation, uint16_t* out_selected_slot,
                                      KilnCharEditorSlot* out, uint32_t cap, uint32_t* out_count);
-    /* 1.0.2: hide built-in game tabs (check header.size >= 192).
+    /* 0.2.0-dev.33.45: hide built-in game tabs (check header.size >= 192).
      * set_hidden_tabs: register or replace (owner, hide_id)'s hidden game-tab bitmask for modes (bits 0..8; bit 9 Name and
      *   bits >= 10 are refused with KILN_ERR_INVALID_ARGUMENT). Passing tab_mask == 0 removes (owner, hide_id) if present.
      *   A bar limited to the default order returns KILN_ERR_UNAVAILABLE for a nonempty request.

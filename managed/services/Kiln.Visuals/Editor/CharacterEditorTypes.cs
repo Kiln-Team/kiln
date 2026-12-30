@@ -236,7 +236,7 @@ public sealed class EditorTabPlace : IEquatable<EditorTabPlace>
 }
 
 /// <summary>The result of <see cref="CharacterEditor.HideTabs"/>. Dispose to release this request.
-/// Unloading the mod releases all its requests. Since 1.0.2.</summary>
+/// Unloading the mod releases all its requests. Since 0.2.0-dev.33.45 (mod API 0.2.85).</summary>
 public sealed class EditorTabHideResult : IKilnResult, IDisposable
 {
     private Action? _release;

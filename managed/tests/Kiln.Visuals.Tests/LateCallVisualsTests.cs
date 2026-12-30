@@ -44,8 +44,8 @@ public sealed class LateCallVisualsTests : IDisposable
     private static CharacterLook Look() => CharacterCatalog.Presets.First(p => p.Offered).Look;
 
     private string State() => string.Join(" ", _host.EntryCount, _host.BroadcastMessages.Count, _editor.Tabs.Count,
-        _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _editor.Opens.Count, _glow.NativeGlows.Count,
-        _glow.BroadcastMessages.Count, _colors.Drawn.Count, _colors.Broadcasts.Count, Visuals.ModelColorsOf(Player));
+        _editor.HiddenTabHolds.Count, _editor.Previews.Count, _editor.DraftWrites.Count, _editor.Images.Count, _editor.Opens.Count,
+        _glow.NativeGlows.Count, _glow.BroadcastMessages.Count, _colors.Drawn.Count, _colors.Broadcasts.Count, Visuals.ModelColorsOf(Player));
 
     /// <summary>Every member that changes something, as a mod's code calls it.</summary>
     private static void Call()
@@ -66,6 +66,8 @@ public sealed class LateCallVisualsTests : IDisposable
         CharacterEditor.SetTab(Tab()).Dispose();
         CharacterEditor.RemoveTab("late-tab");
         CharacterEditor.ClearTabs();
+        CharacterEditor.HideTabs([EditorTabRef.Body]).Dispose();
+        CharacterEditor.ClearHiddenTabs();
         CharacterEditor.SetPreview(Look());
         CharacterEditor.SetPreview((CharacterLook?)null);
         CharacterEditor.SetPreview(Hair());
@@ -98,6 +100,8 @@ public sealed class LateCallVisualsTests : IDisposable
             ("SetTab", () => CharacterEditor.SetTab(Tab()).Dispose()),
             ("RemoveTab", () => CharacterEditor.RemoveTab("late-tab")),
             ("ClearTabs", () => CharacterEditor.ClearTabs()),
+            ("HideTabs", () => Assert.False(CharacterEditor.HideTabs([EditorTabRef.Body]).Ok)),
+            ("ClearHiddenTabs", () => CharacterEditor.ClearHiddenTabs()),
             ("SetPreview look", () => CharacterEditor.SetPreview(Look())),
             ("SetPreview null", () => CharacterEditor.SetPreview((CharacterLook?)null)),
             ("SetPreview slot", () => CharacterEditor.SetPreview(Hair())),
