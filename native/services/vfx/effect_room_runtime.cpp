@@ -881,9 +881,6 @@ uint32_t refusal_code_for(PlanStatus st) noexcept {
 
 RoomAnswer request_room_internal(const RoomRequest& req) {
     RoomAnswer ans{};
-    ans.sounds_capacity = kStockSounds;
-    ans.curves_capacity = kStockCurves;
-    ans.curve_bytes_capacity = kStockCurveBytes;
 
     const KilnApi* api = nullptr;
     KilnOwner owner = 0;
@@ -934,6 +931,48 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
     // live sites before installing any guard and again at the write itself.
     HookCode code(g_start);
     const auto* lim = limits_api(api);
+    // Each table has the same reservation protocol. Only the byte heap has
+    // allocator slack and a capacity quantum. Demand includes that slack.
+    auto prepare = [&](const char* key, uint32_t stock, uint64_t maximum, uint64_t demand,
+                       uint64_t game, uint64_t added, uint32_t slack, const std::vector<Contributor>& mods,
+                       uint32_t& target, uint64_t& ticket, std::string& why) {
+        if (!lim->prepare || !lim->commit || !lim->cancel) {
+            why = "kiln.internal.limits transaction methods unavailable";
+            return false;
+        }
+        const bool heap = std::strcmp(key, kCurveBytesKey) == 0;
+        std::vector<KilnLimitContribution> contributions;
+        contributions.reserve(mods.size());
+        for (const auto& c : mods)
+            contributions.push_back({ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
+        KilnLimitPrepareRequest preq{};
+        preq.size = sizeof preq;
+        if (heap) preq.flags = KILN_LIMIT_PREPARE_BYTE_HEAP;
+        preq.owner = owner;
+        preq.key = ks(key);
+        preq.scope = scope_for(gen);
+        preq.stock_capacity = preq.current_capacity = preq.floor_capacity = stock;
+        preq.max_capacity = maximum;
+        preq.game_used = game;
+        preq.reserved = slack;
+        preq.requested_add = added;
+        preq.contributions = contributions.empty() ? nullptr : contributions.data();
+        preq.contribution_count = contributions.size();
+        preq.phase = ks("boot");
+        KilnLimitPrepareReply reply{};
+        reply.size = sizeof reply;
+        if (lim->prepare(&preq, &reply) != KILN_OK || !reply.admitted || !reply.ticket ||
+            reply.proposed_capacity < demand || reply.proposed_capacity > maximum ||
+            (heap && reply.proposed_capacity % kCurveBytesQuantum)) {
+            if (reply.ticket)
+                lim->cancel(owner, reply.ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks("invalid effect grant"));
+            why = reply.reason[0] ? std::string(reply.reason) : std::string("invalid or refused grant for ") + key;
+            return false;
+        }
+        target = static_cast<uint32_t>(reply.proposed_capacity);
+        ticket = reply.ticket;
+        return true;
+    };
     {
         SoundPlanInput sp{};
         sp.game_sounds = req.game_sounds;
@@ -997,65 +1036,17 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
             }
         } else if (!lim || !lim->observe || !lim->lookup) {
             ans.sounds_why = "kiln.internal.limits service unavailable; VFX sounds stay at stock";
-            KV_W("vfx: %s", ans.sounds_why.c_str());
         } else {
             bool key_ok = false;
             const bool active_writer = key_is_active_writer(lim, kSoundsKey, &key_ok);
             if (!key_ok) {
                 ans.sounds_why = "vfx.sounds is absent from kiln.internal.limits catalogue; staying at stock";
-                KV_W("vfx: %s", ans.sounds_why.c_str());
             } else {
                 uint32_t target = plan.capacity;
                 uint64_t ticket = 0;
-                bool prepared_ok = true;
-
-                if (prepared_ok && active_writer) {
-                    if (!lim->prepare || !lim->commit || !lim->cancel) {
-                        prepared_ok = false;
-                        ans.sounds_why = "kiln.internal.limits transaction methods unavailable";
-                    } else {
-                        std::vector<KilnLimitContribution> contribs;
-                        contribs.reserve(req.sound_contributors.size());
-                        for (const Contributor& c : req.sound_contributors) {
-                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
-                        }
-                        KilnLimitPrepareRequest preq{};
-                        preq.size = sizeof preq;
-                        preq.owner = owner;
-                        preq.key = ks(kSoundsKey);
-                        preq.scope = scope_for(gen);
-                        preq.stock_capacity = kStockSounds;
-                        preq.current_capacity = kStockSounds;
-                        preq.floor_capacity = kStockSounds;
-                        preq.max_capacity = plan.eff_max;
-                        preq.game_used = req.game_sounds;
-                        preq.kiln_used = 0;
-                        preq.reserved = 0;
-                        preq.requested_add = req.mod_added_sounds;
-                        preq.contributions = contribs.empty() ? nullptr : contribs.data();
-                        preq.contribution_count = contribs.size();
-                        preq.phase = ks("boot");
-
-                        KilnLimitPrepareReply prep{};
-                        prep.size = sizeof prep;
-                        const KilnResult prc = lim->prepare(&preq, &prep);
-                        if (prc != KILN_OK || !prep.admitted || !prep.ticket || prep.proposed_capacity < plan.demand ||
-                            prep.proposed_capacity > kMaxSounds) {
-                            if (prep.ticket)
-                                lim->cancel(owner, prep.ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED,
-                                            ks("invalid sound grant"));
-                            ans.sounds_why = prep.reason[0] ? std::string(prep.reason)
-                                                            : "kiln.internal.limits refused vfx.sounds extension";
-                            KV_W("vfx: sound table extension refused: %s", ans.sounds_why.c_str());
-                            prepared_ok = false;
-                        } else {
-                            target = static_cast<uint32_t>(prep.proposed_capacity);
-                            ticket = prep.ticket;
-                        }
-                    }
-                }
-
-                if (prepared_ok) {
+                if (!active_writer ||
+                    prepare(kSoundsKey, kStockSounds, plan.eff_max, plan.demand, req.game_sounds, req.mod_added_sounds,
+                            0, req.sound_contributors, target, ticket, ans.sounds_why)) {
                     std::string guard_why;
                     PatchOutcome po{};
                     {
@@ -1085,7 +1076,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                         if (ticket && lim->cancel) {
                             lim->cancel(owner, ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(reason));
                         }
-                        KV_W("vfx: %s; VFX sounds stay at stock %u", reason.c_str(), kStockSounds);
                         ans.sounds_why = reason;
                     } else {
                         KV_I("vfx: staged sound table %u (%u stock) for %u game + %u mods", target, kStockSounds,
@@ -1189,117 +1179,26 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
             }
         } else if (!lim || !lim->observe || !lim->lookup) {
             ans.curves_why = "kiln.internal.limits service unavailable; VFX curves stay at stock";
-            KV_W("vfx: %s", ans.curves_why.c_str());
         } else {
             bool c_key_ok = false, b_key_ok = false;
             const bool c_active = key_is_active_writer(lim, kCurvesKey, &c_key_ok);
             const bool b_active = key_is_active_writer(lim, kCurveBytesKey, &b_key_ok);
             if (!c_key_ok || !b_key_ok) {
                 ans.curves_why = "vfx.curves or vfx.curve.bytes absent from kiln.internal.limits catalogue; staying at stock";
-                KV_W("vfx: %s", ans.curves_why.c_str());
             } else {
                 uint32_t target_c = plan.curves_capacity;
                 uint32_t target_b = plan.bytes_capacity;
                 uint64_t c_ticket = 0, b_ticket = 0;
-                bool prepared_ok = true;
-
-                if (prepared_ok && plan.curves_expanded && c_active) {
-                    if (!lim->prepare || !lim->commit || !lim->cancel) {
-                        prepared_ok = false;
-                        ans.curves_why = "kiln.internal.limits transaction methods unavailable";
-                    } else {
-                        std::vector<KilnLimitContribution> contribs;
-                        contribs.reserve(req.curve_contributors.size());
-                        for (const Contributor& c : req.curve_contributors)
-                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
-                        KilnLimitPrepareRequest preq{};
-                        preq.size = sizeof preq;
-                        preq.owner = owner;
-                        preq.key = ks(kCurvesKey);
-                        preq.scope = scope_for(gen);
-                        preq.stock_capacity = kStockCurves;
-                        preq.current_capacity = kStockCurves;
-                        preq.floor_capacity = kStockCurves;
-                        preq.max_capacity = plan.eff_max_curves;
-                        preq.game_used = req.game_curves;
-                        preq.kiln_used = 0;
-                        preq.reserved = 0;
-                        preq.requested_add = req.mod_added_curves;
-                        preq.contributions = contribs.empty() ? nullptr : contribs.data();
-                        preq.contribution_count = contribs.size();
-                        preq.phase = ks("boot");
-
-                        KilnLimitPrepareReply prep{};
-                        prep.size = sizeof prep;
-                        const KilnResult prc = lim->prepare(&preq, &prep);
-                        if (prc != KILN_OK || !prep.admitted || !prep.ticket ||
-                            prep.proposed_capacity < plan.curves_demand || prep.proposed_capacity > kMaxCurves) {
-                            if (prep.ticket)
-                                lim->cancel(owner, prep.ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED,
-                                            ks("invalid curve count grant"));
-                            ans.curves_why = prep.reason[0] ? std::string(prep.reason)
-                                                            : "kiln.internal.limits refused vfx.curves extension";
-                            KV_W("vfx: curve table extension refused: %s", ans.curves_why.c_str());
-                            prepared_ok = false;
-                        } else {
-                            target_c = static_cast<uint32_t>(prep.proposed_capacity);
-                            c_ticket = prep.ticket;
-                        }
-                    }
-                }
-
-                if (prepared_ok && plan.bytes_expanded && b_active) {
-                    if (!lim->prepare || !lim->commit || !lim->cancel) {
-                        prepared_ok = false;
-                        ans.curves_why = "kiln.internal.limits transaction methods unavailable";
-                    } else {
-                        std::vector<KilnLimitContribution> contribs;
-                        contribs.reserve(req.curve_byte_contributors.size());
-                        for (const Contributor& c : req.curve_byte_contributors)
-                            contribs.push_back(KilnLimitContribution{ks(c.mod), c.quantity, KILN_LIMIT_CONTRIB_CANDIDATE, 0u});
-                        KilnLimitPrepareRequest preq{};
-                        preq.size = sizeof preq;
-                        preq.flags = KILN_LIMIT_PREPARE_BYTE_HEAP;
-                        preq.owner = owner;
-                        preq.key = ks(kCurveBytesKey);
-                        preq.scope = scope_for(gen);
-                        preq.stock_capacity = kStockCurveBytes;
-                        preq.current_capacity = kStockCurveBytes;
-                        preq.floor_capacity = kStockCurveBytes;
-                        preq.max_capacity = plan.eff_max_bytes;
-                        preq.game_used = req.game_curve_bytes;
-                        preq.kiln_used = 0;
-                        preq.reserved = req.max_curve_slack;
-                        preq.requested_add = req.mod_added_curve_bytes;
-                        preq.contributions = contribs.empty() ? nullptr : contribs.data();
-                        preq.contribution_count = contribs.size();
-                        preq.phase = ks("boot");
-
-                        KilnLimitPrepareReply prep{};
-                        prep.size = sizeof prep;
-                        const KilnResult prc = lim->prepare(&preq, &prep);
-                        if (prc != KILN_OK || !prep.admitted || !prep.ticket ||
-                            prep.proposed_capacity < plan.bytes_demand || prep.proposed_capacity > kMaxCurveBytes ||
-                            (prep.proposed_capacity % kCurveBytesQuantum) != 0) {
-                            if (prep.ticket)
-                                lim->cancel(owner, prep.ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED,
-                                            ks("invalid curve byte grant"));
-                            if (c_ticket)
-                                lim->cancel(owner, c_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED,
-                                            ks("sibling vfx.curve.bytes refused"));
-                            c_ticket = 0;
-                            ans.curves_why = prep.reason[0] ? std::string(prep.reason)
-                                                            : "kiln.internal.limits refused vfx.curve.bytes extension";
-                            KV_W("vfx: curve memory extension refused: %s", ans.curves_why.c_str());
-                            prepared_ok = false;
-                        } else {
-                            target_b = static_cast<uint32_t>(prep.proposed_capacity);
-                            b_ticket = prep.ticket;
-                        }
-                    }
-                }
-
-                if (prepared_ok) {
+                const bool slots_ok = !plan.curves_expanded || !c_active ||
+                    prepare(kCurvesKey, kStockCurves, plan.eff_max_curves, plan.curves_demand, req.game_curves,
+                            req.mod_added_curves, 0, req.curve_contributors, target_c, c_ticket, ans.curves_why);
+                const bool backing_ok = slots_ok && (!plan.bytes_expanded || !b_active ||
+                    prepare(kCurveBytesKey, kStockCurveBytes, plan.eff_max_bytes, plan.bytes_demand,
+                            req.game_curve_bytes, req.mod_added_curve_bytes, req.max_curve_slack,
+                            req.curve_byte_contributors, target_b, b_ticket, ans.curves_why));
+                if (!backing_ok && c_ticket)
+                    lim->cancel(owner, c_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks("sibling vfx.curve.bytes refused"));
+                if (backing_ok) {
                     std::string guard_why;
                     PatchOutcome po{};
                     {
@@ -1335,8 +1234,6 @@ RoomAnswer request_room_internal(const RoomRequest& req) {
                             lim->cancel(owner, c_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(reason));
                         if (b_ticket && lim->cancel)
                             lim->cancel(owner, b_ticket, KILN_LIMIT_REFUSAL_BACKING_FAILED, ks(reason));
-                        KV_W("vfx: %s; VFX curves stay at stock %u / %u B", reason.c_str(), kStockCurves,
-                             kStockCurveBytes);
                         ans.curves_why = reason;
                     } else {
                         KV_I("vfx: staged curve backing %u curves / %u B (%u / %u B stock) for %u+%u curves, %llu+%llu B",

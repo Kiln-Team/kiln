@@ -169,6 +169,7 @@ struct World {
     bool simulate_active_writer = false;
     bool fail_active_commit = false;
     std::set<std::string> refuse_prepare_keys;
+    bool excessive_grant = false;
     uint64_t next_shim_ticket = 100;
     std::set<uint64_t> active_shim_tickets;
     std::set<uint64_t> committed_shim_tickets;
@@ -447,7 +448,7 @@ void wire_tables() {
             pol.byte_heap_margin = (r->flags & KILN_LIMIT_PREPARE_BYTE_HEAP) != 0;
             const auto sr = kiln::limits_util::compute_size(r->game_used + r->requested_add, r->reserved, pol);
             o->admitted = sr.status == kiln::limits_util::SizeStatus::Ok ? 1u : 0u;
-            o->proposed_capacity = sr.capacity;
+            o->proposed_capacity = w.excessive_grant ? r->max_capacity + 1 : sr.capacity;
             if (o->admitted) {
                 o->ticket = w.next_shim_ticket++;
                 w.active_shim_tickets.insert(o->ticket);
@@ -545,10 +546,12 @@ void fresh() {
           "e8 28 1f 6f 00 48 89 83 30 11 00 00 48 c7 83 38 11 00 00 10 00 00 00");
 }
 
-void start_runtime() {
+void start_runtime(uint32_t max_sounds = 0, uint32_t max_curves = 0) {
     RuntimeStart rs{};
     rs.api = &g_api;
     rs.owner = 9;
+    rs.max_sounds_override = max_sounds;
+    rs.max_curves_override = max_curves;
     rs.on_retract_sounds = &on_retract_sounds;
     rs.on_retract_curves = &on_retract_curves;
     start(rs);
@@ -1032,6 +1035,14 @@ void test_missing_limits_foreign_forget_and_write_fail() {
               w.patches == 0 && w.gpu_hooks == 0 && w.oa_hooks == 0 && w.init_hooks == 0 &&
               w.active_shim_tickets.empty(),
           "kiln.internal.limits prepare() refusal on sounds & curves leaves stock with zero patches, hooks, or tickets");
+
+    fresh();
+    w.simulate_active_writer = w.excessive_grant = true;
+    start_runtime(32, 32);
+    auto excess = request_room(req);
+    check(!excess.sounds_ok && !excess.curves_ok && w.patches == 0 && !w.init_hooks &&
+              w.active_shim_tickets.empty() && w.cancelled_shim_tickets.size() == 2,
+          "grants above the effective maximum are cancelled before installing guards");
 
     // Partial refusal: vfx.curves prepare() admitted, vfx.curve.bytes prepare() refused -> cancels curves ticket,
     // writes zero curve patches and installs zero curve hooks (while independent vfx.sounds still succeeds)!
