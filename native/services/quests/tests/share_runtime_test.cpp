@@ -65,6 +65,7 @@ void native_pack_ready() {}
 bool native_pack_boot() { return false; }
 std::string native_pack_manifest() { return {}; }
 bool native_pack_resolve(const std::string&, uint32_t*) { return false; }
+std::unordered_map<uint32_t, std::string> native_pack_knowledge_owners() { return {}; }
 KilnResult flame_status(KilnFlameStatus*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult flame_set(KilnOwner, uint32_t, uint64_t*) { return KILN_ERR_UNAVAILABLE; }
 KilnResult flame_result(uint64_t, KilnFlameResult*) { return KILN_ERR_UNAVAILABLE; }

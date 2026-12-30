@@ -1362,11 +1362,6 @@ PackOut compile_pack(const std::vector<ModInput>& mods, const GameData& game, bo
     }
     // the tracked items' rows (never an error), against the table just built: only the mods built here have objects in it
     if (with_auto) auto_item_rows(game, out.res_knowledge.data(), out.res_knowledge.size(), auto_layer_input(mods).auto_items, &out);
-    uint32_t cw = 0, cp = 0;
-    // the recipes' and items' objects hold a state only for the ones a player looked at: not counted against the game's reservation
-    if (knowledge_counts(out.res_knowledge.data(), out.res_knowledge.size(), &cw, &cp) && (cw > kReservedWorld || cp - auto_objects > kReservedPlayer))
-        out.warnings.push_back("the game reserves its knowledge maps for " + std::to_string(kReservedWorld) + " world and " + std::to_string(kReservedPlayer) +
-                               " player entries; there are now " + std::to_string(cw) + " and " + std::to_string(cp) + " objects (untested beyond that)");
     if (!out.quests.empty()) {
         if (!read_required(game, kGuidJournal, kTypeJournal, &p, &n, &err)) return fail(err, true);
         if (!rebuild_journal(p, n, out.quests, &out.res_journal, &err)) return fail(err);

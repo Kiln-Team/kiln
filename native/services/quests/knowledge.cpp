@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "knowledge_internal.h"
+#include "knowledge_pressure.h"
 #include "questbuild.h"
 #include "share_core.h"
 #include "../../core/src/owners_internal.h"
@@ -1288,6 +1289,52 @@ struct Shadow {
 };
 Shadow g_world_sh;
 std::array<Shadow, 64> g_block_sh;
+kiln::knowledge_pressure::Tracker g_live_pressure;  // tick thread only
+
+// Warns once per threshold crossing when live world (6,050) or player (11,000) maps approach or reach capacity,
+// naming the mods contributing the most live entries. Static definition counts alone never trigger this.
+void check_live_knowledge_pressure(uintptr_t reg) {
+    if (!reg) return;
+    namespace kp = kiln::knowledge_pressure;
+    bool have_owners = false;
+    std::unordered_map<uint32_t, std::string> owners;
+    auto get_owners = [&]() -> const std::unordered_map<uint32_t, std::string>& {
+        if (!have_owners) {
+            owners = native_pack_knowledge_owners();
+            have_owners = true;
+        }
+        return owners;
+    };
+    auto warn_map = [&](bool is_world, uint32_t slot, uintptr_t map_base, uint32_t cnt, uint32_t cap, kp::Level lvl) {
+        std::vector<uint32_t> live_ids;
+        live_ids.reserve(std::min<uint32_t>(cnt, 65536u));
+        const bool ok = map_each(map_base, [&](uint32_t id, uint64_t st) {
+            if (static_cast<uint32_t>(st)) live_ids.push_back(id);
+        });
+        kp::Attribution attr;
+        if (ok) attr = kp::attribute_live_ids(live_ids, get_owners());
+        else attr.other_total = cnt;
+        KW("%s", kp::format_warning(is_world, slot, cnt, cap, lvl, attr).c_str());
+    };
+
+    uint32_t wcnt = 0;
+    kp::Level wlvl = kp::Level::Ok;
+    if (rd(reg + L.world_map + L.block_count, &wcnt) && g_live_pressure.should_warn_world(wcnt, &wlvl))
+        warn_map(true, 0, reg + L.world_map, wcnt, kp::kWorldReserved, wlvl);
+
+    const uint32_t nb = std::min<uint32_t>(block_count(reg), static_cast<uint32_t>(kp::kMaxPlayers));
+    for (uint32_t i = 0; i < nb; ++i) {
+        const uintptr_t b = player_block(reg, i + 1);
+        if (!b) {
+            g_live_pressure.note_player_gone(i);
+            continue;
+        }
+        uint32_t pcnt = 0;
+        kp::Level plvl = kp::Level::Ok;
+        if (rd(b + L.block_count, &pcnt) && g_live_pressure.should_warn_player(i, pcnt, &plvl))
+            warn_map(false, i + 1, b, pcnt, kp::kPlayerReserved, plvl);
+    }
+}
 
 bool fill_shadow(uintptr_t base, uintptr_t version_at, Shadow& sh) {
     sh.v.clear();
@@ -1310,6 +1357,7 @@ void baseline_world(uintptr_t reg) {
     }
     KI("first knowledge update of this world at step %llu: world map %u entries (the save's knowledge, the change "
        "events' baseline)", static_cast<unsigned long long>(g_step.load()), cnt);
+    check_live_knowledge_pressure(reg);
 }
 
 // The change list of one map this step -> events (g_mu held by the caller for emit)
@@ -1712,6 +1760,7 @@ void setup_world() {
     g_world_ok = true;
     g_world_sh = Shadow{};
     for (auto& s : g_block_sh) s = Shadow{};
+    g_live_pressure.reset();
     for (auto& r : g_rec_seen) r.store(false, std::memory_order_release);
     for (auto& v : g_rec_mark_ver) v.store(0, std::memory_order_relaxed);
     for (auto& v : g_idle_rec_ver) v.store(0, std::memory_order_relaxed);
@@ -1725,6 +1774,7 @@ void setup_world() {
        static_cast<unsigned long long>(L.data_resource), knowledge_resource_origin(res).c_str());
     if (!g_w.journal) KW("singleton g38_journal::JournalRegistry not found: no journal");
     if (!g_w.npcreg) KW("singleton NpcRegistry not found: no NPC roster");
+    check_live_knowledge_pressure(reg);
 }
 
 void world_reset() {
@@ -1752,6 +1802,7 @@ void world_reset() {
     std::lock_guard lock(g_mu);
     g_world_sh = Shadow{};
     for (auto& s : g_block_sh) s = Shadow{};
+    g_live_pressure.reset();
     for (auto& q : g_pending) {
         Done d;
         d.res.size = sizeof d.res;
@@ -1948,7 +1999,10 @@ void KILN_CALL on_pre(const KilnTickInfo* tick, void*) {
     g_step = tick->step;
     if (!g_know_ok) return;
     setup_world();
-    if (g_world_ok && tick->step % 300 == 0) read_settings_file(false);  // only re-reads when the file changed
+    if (g_world_ok && tick->step % 300 == 0) {
+        read_settings_file(false);  // only re-reads when the file changed
+        check_live_knowledge_pressure(g_w.reg);
+    }
 }
 
 bool call_done(KilnKnowledgeDoneFn cb, const KilnKnowledgeResult* r, void* user) {

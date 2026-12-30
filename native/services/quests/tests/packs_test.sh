@@ -81,4 +81,12 @@ ${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initiali
 ASAN_OPTIONS=detect_leaks=0 "$out/item_knowledge_room_test"
 }
 par item_knowledge_room t_item_knowledge_room
+t_knowledge_pressure() {
+# Live-count knowledge map pressure warnings (knowledge_pressure.h) + no static-definition warning + mod owner attribution
+${CXX:-g++} -std=c++20 -O1 -g -pthread -Wall -Wextra -Wno-missing-field-initializers -fsanitize=address,undefined \
+  -I"$here/.." -I"$here/../../../third_party" \
+  "$here/knowledge_pressure_test.cpp" "$here/../bootpack.cpp" "$here/../questpack.cpp" "$here/../bodypack.cpp" "$here/../motionclose.cpp" "$here/../motionpack.cpp" "$here/../questbuild.cpp" -o "$out/knowledge_pressure_test"
+ASAN_OPTIONS=detect_leaks=0 "$out/knowledge_pressure_test"
+}
+par knowledge_pressure t_knowledge_pressure
 par_wait

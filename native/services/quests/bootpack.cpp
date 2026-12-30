@@ -321,6 +321,11 @@ Result build(const std::vector<ModInput>& mods, const Backend& backend) {
                         fingerprint(pack.res_knowledge.data(), pack.res_knowledge.size())};
                 }
                 out.applied.push_back(std::move(applied));
+                for (const KnowledgeDef& d : pack.knowledge) {
+                    const size_t colon = d.name.find(':');
+                    const std::string owner = colon != std::string::npos ? d.name.substr(0, colon) : mod.id;
+                    if (!owner.empty()) out.knowledge_owners.emplace_back(d.id, owner);
+                }
                 if (mod.authored_body) admitted_inputs[mod.id] = *input;
                 if (mod.auto_layer) {
                     out.manifest["autoKnowledge"] = pack.manifest.value("autoKnowledge", ojson::object());

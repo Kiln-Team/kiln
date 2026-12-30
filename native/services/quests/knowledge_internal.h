@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -93,6 +94,7 @@ void native_pack_ready();     // on_ready: the resource service may be up alread
 bool native_pack_boot();      // on_ready, first: a boot profile (chapter 08) registers the prepare with kiln.boot
 std::string native_pack_manifest();
 bool native_pack_resolve(const std::string& lower_name, uint32_t* id);  // "<mod>:<name>" (lower case)
+std::unordered_map<uint32_t, std::string> native_pack_knowledge_owners();  // added knowledge id -> owning mod id
 
 // The Mother Flame's level (flame.cpp): the service functions and the program's registration (on_ready).
 KilnResult KILN_CALL flame_status(KilnFlameStatus* out);

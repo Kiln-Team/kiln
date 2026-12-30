@@ -95,6 +95,7 @@ std::mutex g_mu;
 bool g_built = false;
 std::string g_manifest = "{\"mods\":[],\"errors\":[]}";
 std::unordered_map<std::string, uint32_t> g_names;  // "<mod>:<name>" (lower case) -> knowledge id
+std::unordered_map<uint32_t, std::string> g_id_owners;  // mod-added knowledge id -> owning mod id
 const KilnAssetsApi* A = nullptr;
 // The shared tables and templates are the bytes beneath with values changed in place and the new data appended past them
 // (questbuild.cpp: rebuild_knowledge, rebuild_map, compact_knowledge's retained prefix, grow_array, edit_template): they keep
@@ -1102,6 +1103,8 @@ void build_per_mod(const std::vector<qb::ModInput>& mods, const qb::GameData& ga
     g_pack_applied = std::move(result.applied);
     g_served = built(result.manifest["mods"]);
     g_names.clear();
+    g_id_owners.clear();
+    for (const auto& [id, owner] : result.knowledge_owners) g_id_owners.emplace(id, owner);
     for (const auto& mod : result.manifest["mods"]) {
         if (!mod.value("ok", false)) {
             if (required && left_out && required->count(mod.value("id", ""))) {
@@ -1278,6 +1281,11 @@ void build_locked(const std::vector<qb::ModInput>* prepared = nullptr, const std
     if (!whole.empty()) whole_stop(stop, whole, built(manifest_mods));
     else g_served = built(manifest_mods);
     // names for Knowledge.Resolve: "<mod>:<name>"
+    g_id_owners.clear();
+    for (const qb::KnowledgeDef& d : p.knowledge) {
+        const size_t colon = d.name.find(':');
+        if (colon != std::string::npos && colon > 0) g_id_owners.emplace(d.id, d.name.substr(0, colon));
+    }
     for (const auto& m : p.manifest["mods"]) {
         if (!m.value("ok", false)) continue;
         const std::string mod = m.value("id", "");
@@ -1448,6 +1456,7 @@ void KILN_CALL destroy_boot(const void* p) {
     const auto clear_built = [&] {
         g_built = false;
         g_names.clear();
+        g_id_owners.clear();
         g_served.clear();
         g_template_names.clear();
         g_manifest = g_pack_failure.set
@@ -1605,6 +1614,11 @@ bool native_pack_resolve(const std::string& lower_name, uint32_t* id) {
     if (it == g_names.end()) return false;
     *id = it->second;
     return true;
+}
+
+std::unordered_map<uint32_t, std::string> native_pack_knowledge_owners() {
+    std::lock_guard lock(g_mu);
+    return g_id_owners;
 }
 
 }  // namespace kiln::knowledge
