@@ -43,7 +43,7 @@ namespace DocSnippets.docs_modding_building_input_2
         public async Task Run()
         {
 #line 83 "docs/kiln/modding/building-input.md"
-if (!BuildMaterials.Available) { Log.Info(Capabilities.Why(BuildMaterials.Capability)); return; }
+if (!BuildMaterials.Available || !BuildingInput.Available) return;   // Capabilities.Why(BuildMaterials.Capability) says why
 BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
 var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
 if (!r.Ok) Log.Info(r.Reason!);

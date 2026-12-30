@@ -41,7 +41,7 @@ public enum BuildShapeKind : uint
 /// waits for the game. Not checked in a real game yet: tell us what you see.</para>
 /// </remarks>
 /// <example><code>
-/// if (!BuildMaterials.Available) { Log.Info(Capabilities.Why(BuildMaterials.Capability)); return; }
+/// if (!BuildMaterials.Available || !BuildingInput.Available) return;  // Capabilities.Why(BuildMaterials.Capability) says why
 /// BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
 /// var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
 /// </code></example>

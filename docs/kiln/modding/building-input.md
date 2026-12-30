@@ -80,7 +80,7 @@ every other building shape, and one for roofs. `BuildMaterials` (Kiln.Client, cl
 them, also ones the player doesn't have. The menu and the wheel should then show them, and `Select` should keep them.
 
 ```csharp
-if (!BuildMaterials.Available) { Log.Info(Capabilities.Why(BuildMaterials.Capability)); return; }
+if (!BuildMaterials.Available || !BuildingInput.Available) return;   // Capabilities.Why(BuildMaterials.Capability) says why
 BuildMaterials.Add(BuildShapeKind.Wall, palmWoodBlock);
 var r = BuildingInput.Select(wallShape, slot: 0, material: palmWoodBlock);
 if (!r.Ok) Log.Info(r.Reason!);
