@@ -106,6 +106,8 @@ ACTIVE_WRITERS = {
     "recipes.workshop.*",
     "recipes.unlocked.*",
     "recipes.workshops",
+    "ui.difficulty.steps",
+    "ui.altar.rows",
 }
 
 

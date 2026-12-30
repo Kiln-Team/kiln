@@ -384,9 +384,13 @@ inline constexpr CatalogueValidation validate_catalogue(const LimitDescriptor* l
                 d.decision == Decision::Extend3 || d.decision == Decision::Extend4)
                 return {false, CatalogueError::GrowableClassE, i};
         }
-        // Only the extenders of the finished batches (1 and 2) may be active writers (no callable future placeholders).
+        // Only the finished extenders (batches 1 and 2, plus implemented batch 3 writers) may be active writers
+        // (no callable future placeholders).
+        const bool active_extend3 = d.decision == Decision::Extend3 &&
+                                    (detail::sv_eq(d.key, "ui.difficulty.steps") || detail::sv_eq(d.key, "ui.altar.rows"));
         if ((d.flags & DescActiveWriter) != 0 &&
-            ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2) || d.binding == BindingMethod::None))
+            ((d.decision != Decision::Extend1 && d.decision != Decision::Extend2 && !active_extend3) ||
+             d.binding == BindingMethod::None))
             return {false, CatalogueError::InactivePlaceholder, i};
         if ((d.load_num == 0) != (d.load_den == 0) || d.load_num > d.load_den)
             return {false, CatalogueError::InvalidLoadRule, i};
