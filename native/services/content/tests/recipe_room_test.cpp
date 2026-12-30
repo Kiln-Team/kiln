@@ -210,6 +210,8 @@ struct SyntheticImage final : public Code {
         consts["content/ui.unlocked_unread"] = kStockUiUnread;
         consts["content/ui.unlocked_max"] = kStockUiMax;
         consts["content/ui.map_init_req"] = kStockMapRequest;
+        consts["content/ui.recipe_state_init_req"] = kStockUiRecipeMapMax;
+        consts["content/ui.recipe_seen_init_req"] = kStockUiRecipeMapMax;
 
         // UiPlayDataInitMapsSite
         {
@@ -220,6 +222,19 @@ struct SyntheticImage final : public Code {
             push_u32(b, kStockMapRequest);
             b.insert(b.end(), {0xE8, 0x00, 0x00, 0x00, 0x00});
             emit("content/UiPlayDataInitMapsSite", b, &cur);
+        }
+        // UiPlayDataInitRecipeStateSite (+0x23d0 / G38UiPlayData+0x21e0) and RecipeSeenSite (+0x2378 / +0x2188)
+        {
+            std::vector<uint8_t> b = {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0xD0, 0x23, 0x00, 0x00, 0x45, 0x33, 0xC9, 0x41, 0xB8};
+            push_u32(b, kStockUiRecipeMapMax);
+            b.insert(b.end(), {0xE8, 0x00, 0x00, 0x00, 0x00});
+            emit("content/UiPlayDataInitRecipeStateSite", b, &cur);
+        }
+        {
+            std::vector<uint8_t> b = {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0x78, 0x23, 0x00, 0x00, 0x45, 0x33, 0xC9, 0x41, 0xB8};
+            push_u32(b, kStockUiRecipeMapMax);
+            b.insert(b.end(), {0xE8, 0x00, 0x00, 0x00, 0x00});
+            emit("content/UiPlayDataInitRecipeSeenSite", b, &cur);
         }
         emit("content/UnlockedRecipeUpdateDone",
              {0x4c, 0x8b, 0xa4, 0x24, 0x98, 1, 0, 0, 0x4c, 0x8b, 0xb4, 0x24, 0x90, 1, 0, 0}, &cur);
@@ -801,16 +816,21 @@ void test_transaction_server_and_client_and_every_rollback_prefix() {
             // Clean probe detects zero foreign sites
             const ForeignProbe fp = probe_live_code(img, is_client);
             check(fp.ws_resolved && !fp.ws_foreign && fp.map_resolved && !fp.map_foreign, "clean ws/map probe");
-            if (is_client) check(fp.ui_resolved && !fp.ui_foreign, "clean client ui probe");
+            if (is_client) {
+                check(fp.ui_resolved && !fp.ui_foreign && fp.ui_recipe_maps_resolved && !fp.ui_recipe_maps_foreign,
+                      "clean client ui and ui recipe maps probe");
+            }
 
             PlanInput pi{};
             pi.is_client = is_client;
             pi.census.worst_list_demand = 513;
             pi.census.game_workshops = 47;
             pi.census.mod_workshops = 18;  // 65 workshops -> expands BOTH lists (N=578) AND map init (128)!
+            pi.census.unique_recipe_ids = 2701;  // client also enables both 2,700 UI recipe maps!
             const PlanResult plan = compute_plan(pi);
-            check(plan.status == PlanStatus::Expand && plan.patch_lists && plan.patch_map_init,
-                  "combined list + map plan");
+            check(plan.status == PlanStatus::Expand && plan.patch_lists && plan.patch_map_init &&
+                      plan.enable_ui_recipe_maps_growth == is_client,
+                  "combined list + map + client UI recipe maps plan");
 
             // Allocate a synthetic hand list address within +-2 GB of kBase (8-byte aligned)
             const uintptr_t hand_buf = SyntheticImage::kBase + 0x100000u;
@@ -836,7 +856,7 @@ void test_transaction_server_and_client_and_every_rollback_prefix() {
             // Full apply succeeds as ONE PatchGroup
             TransactionState tx{};
             const PatchOutcome ok = apply_transaction(img, plan, is_client, hand_buf, false, &tx);
-            const size_t expected_sites = is_client ? (1 + 4 + 19 + 61) : (1 + 19);  // 85 client, 20 server
+            const size_t expected_sites = is_client ? (1 + 4 + 2 + 19 + 61) : (1 + 19);  // 87 client, 20 server
             check(ok.status == PatchStatus::Installed && ok.site_count == expected_sites,
                   "full transaction installs every site");
 
@@ -889,7 +909,8 @@ void test_transaction_server_and_client_and_every_rollback_prefix() {
     }
 
     for (const char* anchor : {"content/WorkshopMapInitSite", "content/WorkshopMapMigrateStrideSite",
-                               "content/UnlockedRecipeUpdateDone", "content/UiExtKnowledgeCount0Site"}) {
+                               "content/UnlockedRecipeUpdateDone", "content/UiExtKnowledgeCount0Site",
+                               "content/UiPlayDataInitRecipeStateSite", "content/UiPlayDataInitRecipeSeenSite"}) {
         SyntheticImage img(true);
         img.mem.at(img.syms.at(anchor) - SyntheticImage::kBase) ^= 1;
         check(!probe_live_code(img, true).stock(true) && !img.apply_calls,
@@ -917,6 +938,134 @@ void test_transaction_server_and_client_and_every_rollback_prefix() {
         const PatchOutcome po = apply_transaction(img, plan, true, SyntheticImage::kBase + 0x100000u, false, &tx);
         check(po.status == PatchStatus::Foreign && img.mem == before,
               "apply_transaction refuses foreign code without writing a byte");
+    }
+}
+
+void test_ui_recipe_state_and_seen_maps_boundaries_and_both_or_neither() {
+    auto plan_recipes = [](uint64_t distinct_recipes, bool is_client) {
+        PlanInput in{};
+        in.is_client = is_client;
+        in.census.unique_recipe_ids = distinct_recipes;
+        in.census.game_workshops = 47;
+        in.census.worst_list_demand = 250;
+        return compute_plan(in);
+    };
+
+    // Server never touches the two client-only UI recipe maps at any recipe count.
+    for (uint64_t n : {2699ull, 2700ull, 2701ull, 4096ull, 4097ull, 6000ull}) {
+        const PlanResult srv = plan_recipes(n, false);
+        check(srv.status == PlanStatus::Stock && !srv.enable_ui_recipe_maps_growth && !srv.patch_lists &&
+                  !srv.patch_map_init && srv.estimated_extra_bytes == 0,
+              "server leaves client UI recipe maps untouched");
+    }
+
+    // Client: 2,699 and 2,700 stay Stock with zero bytes changed.
+    for (uint64_t n : {2570ull, 2699ull, 2700ull}) {
+        const PlanResult p = plan_recipes(n, true);
+        check(p.status == PlanStatus::Stock && !p.enable_ui_recipe_maps_growth && p.estimated_extra_bytes == 0 &&
+                  p.ui_recipe_map_admissible == 2700,
+              "client <= 2,700 recipes keeps UI recipe maps stock");
+    }
+
+    // Client: 2,701 and 2,759 (observed player starts) grow into the 8,192 stock buckets at zero extra memory.
+    for (uint64_t n : {2701ull, 2759ull, 3640ull}) {
+        const PlanResult p = plan_recipes(n, true);
+        check(p.status == PlanStatus::Expand && p.enable_ui_recipe_maps_growth && !p.patch_lists && !p.patch_map_init &&
+                  !p.enable_ui_map_growth && p.ui_recipe_map_admissible == 4096 && p.estimated_extra_bytes == 0,
+              "client 2,701..3,640 enables both maps with 4,096 admissible and 0 extra bytes");
+    }
+
+    // Client: 4,096 fits 8,192 stock buckets (0 extra bytes), while 4,097 and 6,000 rehash 8,192 -> 32,768 (+276,480 B).
+    {
+        const PlanResult p4096 = plan_recipes(4096, true);
+        check(p4096.status == PlanStatus::Expand && p4096.enable_ui_recipe_maps_growth &&
+                  p4096.ui_recipe_map_admissible == 8192 && p4096.estimated_extra_bytes == 0,
+              "client 4,096 recipes plans 8,192 admissible with 0 extra bytes");
+        for (uint64_t n : {4097ull, 6000ull}) {
+            const PlanResult p = plan_recipes(n, true);
+            check(p.status == PlanStatus::Expand && p.enable_ui_recipe_maps_growth && !p.patch_lists &&
+                      !p.patch_map_init && p.ui_recipe_map_admissible == 8192 &&
+                      p.estimated_extra_bytes == 276480u,
+                  "client 4,097 / 6,000 recipes budgets 8,192 -> 32,768 bucket rehash");
+        }
+    }
+
+    // Standalone install when workshops and lists fit (even if other dimensions are unqualified): writes ONLY 2 sites.
+    {
+        PlanInput in{};
+        in.is_client = true;
+        in.ws_qualified = false;
+        in.ui_qualified = false;
+        in.map_qualified = false;
+        in.ui_recipe_maps_qualified = true;
+        in.census.unique_recipe_ids = 2701;
+        in.census.game_workshops = 47;
+        in.census.worst_list_demand = 250;
+        const PlanResult plan = compute_plan(in);
+        check(plan.status == PlanStatus::Expand && plan.enable_ui_recipe_maps_growth && !plan.patch_lists &&
+                  !plan.patch_map_init,
+              "standalone UI recipe map plan succeeds without workshop/list qualification");
+
+        SyntheticImage img(true);
+        const auto stock = img.mem;
+        TransactionState tx{};
+        const PatchOutcome ok = apply_transaction(img, plan, true, 0, false, &tx);
+        check(ok.status == PatchStatus::Installed && ok.site_count == 2,
+              "standalone UI recipe maps patches exactly 2 sites");
+        const size_t st_off = img.syms["content/UiPlayDataInitRecipeStateSite"] - SyntheticImage::kBase + 10;
+        const size_t sn_off = img.syms["content/UiPlayDataInitRecipeSeenSite"] - SyntheticImage::kBase + 10;
+        const uint8_t mov_r9b_1[3] = {0x41, 0xB1, 0x01};
+        check(std::memcmp(img.mem.data() + st_off, mov_r9b_1, 3) == 0 &&
+                  std::memcmp(img.mem.data() + sn_off, mov_r9b_1, 3) == 0,
+              "both +0x21e0 and +0x2188 flipped from xor r9d,r9d to mov r9b, 1");
+        check(restore_transaction(img, tx) && img.mem == stock, "standalone UI recipe maps restores bit-for-bit");
+
+        // Both or neither: failure on site 2 rolls back site 1 completely.
+        img.apply_calls = 0;
+        img.fail_apply_at = 1;
+        TransactionState ftx{};
+        const PatchOutcome fail2 = apply_transaction(img, plan, true, 0, false, &ftx);
+        check(fail2.status == PatchStatus::WriteFailed && fail2.failed_index == 1 && img.mem == stock,
+              "write failure on second UI recipe map restores first bit-for-bit");
+        img.fail_apply_at = -1;
+
+        // Foreign 2,700 immediate on either site refuses both with zero writes.
+        for (const char* nm : {"content/UiPlayDataInitRecipeStateSite", "content/UiPlayDataInitRecipeSeenSite"}) {
+            const size_t req_off = img.syms[nm] - SyntheticImage::kBase + 15;
+            img.mem[req_off] ^= 1;
+            const auto fp = probe_live_code(img, true);
+            check(fp.ui_recipe_maps_resolved && fp.ui_recipe_maps_foreign && !fp.stock(true),
+                  "foreign 2,700 immediate detected by probe_live_code");
+            const auto before = img.mem;
+            TransactionState ftx2{};
+            const PatchOutcome fpo = apply_transaction(img, plan, true, 0, false, &ftx2);
+            check(fpo.status == PatchStatus::Foreign && img.mem == before,
+                  "foreign 2,700 immediate refuses both sites without writing");
+            img.mem[req_off] ^= 1;
+        }
+
+        // Missing either symbol refuses both with zero writes.
+        for (const char* nm : {"content/UiPlayDataInitRecipeStateSite", "content/UiPlayDataInitRecipeSeenSite"}) {
+            const uintptr_t saved = img.syms[nm];
+            img.syms.erase(nm);
+            TransactionState mtx{};
+            const PatchOutcome mpo = apply_transaction(img, plan, true, 0, false, &mtx);
+            check(mpo.status == PatchStatus::Differs && img.mem == stock,
+                  "missing either UI recipe map symbol refuses both");
+            img.syms[nm] = saved;
+        }
+    }
+
+    // Unqualified content.recipe_ui_state_maps refuses > 2,700 cleanly.
+    {
+        PlanInput in{};
+        in.is_client = true;
+        in.ui_recipe_maps_qualified = false;
+        in.census.unique_recipe_ids = 2701;
+        in.census.game_workshops = 47;
+        const PlanResult p = compute_plan(in);
+        check(p.status == PlanStatus::Unqualified && !p.enable_ui_recipe_maps_growth,
+              "unqualified UI recipe maps stays stock and reports Unqualified");
     }
 }
 
@@ -1292,26 +1441,32 @@ void test_image(bool client) {
     }
     const auto stock = img.mem;
     const auto fp = probe_live_code(img, client);
-    check(fp.ws_resolved && fp.map_resolved && (!client || fp.ui_resolved) &&
-          !fp.ws_foreign && !fp.map_foreign && !fp.ui_foreign, "live code agrees with stock");
-    for (const bool lists : {false, true}) for (const bool maps : {false, true}) {
+    check(fp.ws_resolved && fp.map_resolved && (!client || (fp.ui_resolved && fp.ui_recipe_maps_resolved)) &&
+          !fp.ws_foreign && !fp.map_foreign && (!client || (!fp.ui_foreign && !fp.ui_recipe_maps_foreign)),
+          "live code agrees with stock");
+    for (const bool lists : {false, true}) for (const bool maps : {false, true})
+    for (const bool recipe_maps : {false, true}) {
+        if (!client && recipe_maps) continue;
         PlanInput in{};
         in.is_client = client;
         in.census.worst_list_demand = lists ? 513 : 512;
         in.census.game_workshops = maps ? 65 : 64;
+        in.census.unique_recipe_ids = recipe_maps ? 2701 : 2700;
         const auto plan = compute_plan(in);
         TransactionState tx;
         const auto po = apply_transaction(img, plan, client, SyntheticImage::kBase + 0x4000000, false, &tx);
         const size_t n = (maps ? (client ? 5 : 1) : 0) + (lists ? (client ? 80 : 19) : 0) +
-                         (client && lists && !maps ? 2 : 0);
+                         (client && lists && !maps ? 2 : 0) + (client && recipe_maps ? 2 : 0);
         if (!n) {
             check(po.status == PatchStatus::NothingToDo && img.mem == stock, "stock unchanged");
             continue;
         }
         if (po.status != PatchStatus::Installed) std::cerr << "transaction refused at " << po.what << '\n';
         check(po.status == PatchStatus::Installed && po.site_count == n, "archived layout installed");
-        check(verify_rehash_matches_sizes(img, plan.layout.ws_sizes()), "archived rehash agrees");
-        if (lists && maps) {
+        if (lists || maps) {
+            check(verify_rehash_matches_sizes(img, plan.layout.ws_sizes()), "archived rehash agrees");
+        }
+        if (lists && maps && (!client || recipe_maps)) {
             for (const auto& site : tx.sites) std::cout << (site.address - SyntheticImage::kBase) << ' ';
         }
         check(restore_transaction(img, tx) && img.mem == stock, "archived layout restored");
@@ -1331,6 +1486,7 @@ int main(int argc, char** argv) {
     test_plan_boundaries_511_512_513_and_63_64_65();
     test_foreign_loader_and_client_ui_proof();
     test_transaction_server_and_client_and_every_rollback_prefix();
+    test_ui_recipe_state_and_seen_maps_boundaries_and_both_or_neither();
     test_adjacent_buckets_with_guard_canaries_and_hand_mirror();
     test_workshop_map_95_96_97_and_forced_rehash();
     test_recipe_admission_and_no_partial_publication();

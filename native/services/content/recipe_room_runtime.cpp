@@ -34,8 +34,12 @@ constexpr char kFeatWs[] = "content.recipe_lists";
 constexpr char kQualWs[] = "qualified/content.recipe_lists";
 constexpr char kFeatUi[] = "content.recipe_ui_lists";
 constexpr char kQualUi[] = "qualified/content.recipe_ui_lists";
+constexpr char kFeatUiRecipeMaps[] = "content.recipe_ui_state_maps";
+constexpr char kQualUiRecipeMaps[] = "qualified/content.recipe_ui_state_maps";
 
 constexpr char kKeyWorkshops[] = "recipes.workshops";
+constexpr char kKeyUiRecipeState[] = "recipes.ui.state";
+constexpr char kKeyUiRecipeSeen[] = "recipes.ui.seen";
 
 KilnStr ks(const char* s) { return KilnStr{s, std::strlen(s)}; }
 KilnStr ks(const std::string& s) { return KilnStr{s.data(), s.size()}; }
@@ -114,6 +118,7 @@ bool g_is_client = false;
 bool g_map_qualified = false;
 bool g_ws_qualified = false;
 bool g_ui_qualified = false;
+bool g_ui_recipe_maps_qualified = false;
 
 uintptr_t g_rehash_rva = 0, g_release_rva = 0;
 uintptr_t g_uru_done_rva = 0;
@@ -383,6 +388,7 @@ void plan_and_apply_before_load() {
     input.ws_qualified = g_ws_qualified;
     input.ui_qualified = g_ui_qualified;
     input.map_qualified = g_map_qualified;
+    input.ui_recipe_maps_qualified = g_ui_recipe_maps_qualified;
     try {
         std::vector<RecipeEntry> recipes;
         std::vector<WorkshopInfo> workshops;
@@ -400,12 +406,23 @@ void plan_and_apply_before_load() {
     PlanResult plan = compute_plan(input);
     LiveCode code(api, owner);
     if (plan.status == PlanStatus::Expand) {
-        // A change to an adjacent dimension invalidates the whole layout, including map-only plans.
+        // A change to any adjacent dimension invalidates the whole layout; also require every needed dimension
+        // to resolve cleanly at its stock bytes before writing anything.
         const auto fp = probe_live_code(code, is_client);
-        uint8_t start[16]{};
-        const auto loader = rl::loader(api);
-        if (!fp.stock(is_client) || !loader || !code.read_bytes(loader, start, sizeof start) ||
-            !rl::own_start(start, sizeof start)) {
+        const bool need_core = plan.patch_lists || plan.patch_map_init || plan.enable_ui_map_growth;
+        const bool any_foreign = fp.ws_foreign || fp.map_foreign ||
+                                 (is_client && (fp.ui_foreign || fp.ui_recipe_maps_foreign));
+        bool ok = !any_foreign;
+        if (ok && need_core) {
+            uint8_t start[16]{};
+            const auto loader = rl::loader(api);
+            ok = fp.ws_resolved && fp.map_resolved && (!is_client || fp.ui_resolved) &&
+                 loader && code.read_bytes(loader, start, sizeof start) && rl::own_start(start, sizeof start);
+        }
+        if (ok && plan.enable_ui_recipe_maps_growth) {
+            ok = fp.ui_recipe_maps_resolved;
+        }
+        if (!ok) {
             plan = {};
             plan.status = PlanStatus::Foreign;
             plan.reason = "could not verify the complete original recipe layout";
@@ -426,6 +443,12 @@ void plan_and_apply_before_load() {
         add_peak(workshop_limit_key(census.max_workshop_id), census.workshops, census.max_workshop_id);
     if (is_client && (!census.ui_lists.empty() || plan.patch_lists))
         add_peak(ui_limit_key(census.max_ui_key.family, census.max_ui_key.workshop_id), census.ui_lists, census.max_ui_key);
+    if (is_client) {
+        rows.push_back({kKeyUiRecipeState, kStockUiRecipeMapMax, plan.ui_recipe_map_admissible,
+                        census.game_recipe_ids, census.mod_recipe_ids, census.recipe_contributors});
+        rows.push_back({kKeyUiRecipeSeen, kStockUiRecipeMapMax, plan.ui_recipe_map_admissible,
+                        census.game_recipe_ids, census.mod_recipe_ids, census.recipe_contributors});
+    }
 
     auto observe_stock = [&](uint32_t refusal, const std::string& reason, bool known) {
         if (!lim || !lim->observe) return;
@@ -582,10 +605,11 @@ void plan_and_apply_before_load() {
     observe_stock(KILN_LIMIT_REFUSAL_NONE, plan.reason, true);
 
     LOGI("recipe room: expanded recipe tables in one transaction (%zu code site(s)): list N=%u (stock %u, ws stride %u B%s), "
-         "workshop map %llu buckets (stock %llu), est +%llu B",
+         "workshop map %llu buckets (stock %llu)%s, est +%llu B",
          po.site_count, plan.layout.max_entries, kStockListMax, plan.layout.ws_stride,
          is_client ? (", ui stride " + std::to_string(plan.layout.ui_stride) + " B").c_str() : "",
          static_cast<unsigned long long>(plan.map_buckets), static_cast<unsigned long long>(kStockMapBuckets),
+         plan.enable_ui_recipe_maps_growth ? ", UI recipe state/seen maps growable" : "",
          static_cast<unsigned long long>(plan.estimated_extra_bytes));
 }
 
@@ -698,6 +722,7 @@ void boot(const KilnApi* api, KilnOwner owner) {
     g_map_qualified = has_feat(kFeatMap) && has_feat(kQualMap);
     g_ws_qualified = has_feat(kFeatWs) && has_feat(kQualWs);
     g_ui_qualified = g_is_client && has_feat(kFeatUi) && has_feat(kQualUi);
+    g_ui_recipe_maps_qualified = g_is_client && has_feat(kFeatUiRecipeMaps) && has_feat(kQualUiRecipeMaps);
 
     LiveCode code(api, owner);
     (void)code.symbol("content/WorkshopMapRehash", &g_rehash_rva);

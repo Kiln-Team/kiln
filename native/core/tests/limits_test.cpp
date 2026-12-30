@@ -125,7 +125,8 @@ void test_catalogue_validation() {
         "building.materials.0", "building.materials.walls", "building.preview", "building.selector.0",
         "content.items", "content.recipes", "creator.options", "impact.heap.bytes", "knowledge.items",
         "knowledge.triggers", "knowledge.world", "map.display.markers", "map.menu.altars", "map.tombstones",
-        "recipes.unlocked.0.42", "recipes.workshop.42", "recipes.workshops", "render.clusters", "render.decals",
+        "recipes.ui.seen", "recipes.ui.state", "recipes.unlocked.0.42", "recipes.workshop.42", "recipes.workshops",
+        "render.clusters", "render.decals",
         "render.feedback", "render.fog.tiles", "render.material.pbr", "render.material.grid", "render.models",
         "render.stream.hashes", "render.stream.shapes", "render.texture.records", "render.view.queues",
         "save.knowledge", "ui.altar.borders", "ui.altar.rows", "ui.crafting.tabs", "ui.dialog.texts",
@@ -160,7 +161,8 @@ void test_catalogue_validation() {
         if ((kLimitDescriptors[i].flags & DescActiveWriter) != 0) active.emplace(kLimitDescriptors[i].key);
     check(active == std::set<std::string>{"vfx.mesh.bytes", "animation.pose.bytes", "body.gradients", "creator.options",
                                           "world.callbacks", "vfx.curves", "vfx.curve.bytes", "vfx.sounds",
-                                          "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops"},
+                                          "recipes.workshop.*", "recipes.unlocked.*", "recipes.workshops",
+                                          "recipes.ui.state", "recipes.ui.seen"},
           "only the finished writers of batches 1 and 2 have DescActiveWriter");
 
     // Negative compile/runtime catalogue validation tests.

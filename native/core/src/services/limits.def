@@ -1662,3 +1662,16 @@ KILN_LIMIT(248, "kiln.cook.shader_bytes", "Shader validation and cook workers",
     "vfx", "shader_size_and_cook_worker_budget", Unsampled, "vfx_cook_shader_validation", "policy:vfx.cook.shader", "",
     1048576ULL, 0ULL, 1ULL, 1048576ULL, 0, 0, DescUnsampled,
     "", "", "shader", -1LL, "")
+
+// ---- Additional client recipe UI maps found after the initial 248-row register (rows 249..250) ----
+KILN_LIMIT(249, "recipes.ui.state", "UI recipe state map",
+    Client, Process, Process, Recipes, 5, ClassB | ClassC, Extend2, GrowOwnedStorage,
+    "content", "distinct_recipe_id_in_ui_state", Live, "recipe_ui_census", "sigdb:content/UiPlayDataInitRecipeStateSite", "content.recipe_ui_state_maps",
+    2700ULL, 0ULL, 1ULL, 16777216ULL, 1, 2, DescActiveWriter | DescPow2,
+    "", "recipes.ui.seen", "recipe", 2570LL, "clean client lowest observed 2,570 / 2,700")
+
+KILN_LIMIT(250, "recipes.ui.seen", "UI recipe unlock tracker",
+    Client, Process, Process, Recipes, 6, ClassB | ClassC, Extend2, GrowOwnedStorage,
+    "content", "distinct_recipe_id_in_ui_seen", Live, "recipe_ui_census", "sigdb:content/UiPlayDataInitRecipeSeenSite", "content.recipe_ui_state_maps",
+    2700ULL, 0ULL, 1ULL, 16777216ULL, 1, 2, DescActiveWriter | DescPow2,
+    "", "recipes.ui.state", "recipe", 2570LL, "clean client lowest observed 2,570 / 2,700")

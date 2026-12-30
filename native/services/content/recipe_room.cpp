@@ -89,6 +89,69 @@ bool check_ui_constants(Code& code, const char** missing) {
     return true;
 }
 
+bool check_ui_recipe_map_constants(Code& code, const char** missing) {
+    int64_t state_req = 0, seen_req = 0;
+    if (!code.constant("content/ui.recipe_state_init_req", &state_req) ||
+        state_req != static_cast<int64_t>(kStockUiRecipeMapMax)) {
+        if (missing) *missing = "content/ui.recipe_state_init_req";
+        return false;
+    }
+    if (!code.constant("content/ui.recipe_seen_init_req", &seen_req) ||
+        seen_req != static_cast<int64_t>(kStockUiRecipeMapMax)) {
+        if (missing) *missing = "content/ui.recipe_seen_init_req";
+        return false;
+    }
+    return true;
+}
+
+// Appends the client UiPlayDataInit recipe state (+0x23d0 / G38UiPlayData+0x21e0) and recipe unlock-seen
+// (+0x2378 / G38UiPlayData+0x2188) growth-enable sites (both or neither).
+bool collect_ui_recipe_map_sites(Code& code, std::vector<PatchSite>* out, bool* out_foreign_req,
+                                 const char** missing) {
+    if (out_foreign_req) *out_foreign_req = false;
+    uintptr_t state_site = 0, seen_site = 0;
+    if (!code.symbol("content/UiPlayDataInitRecipeStateSite", &state_site) || !state_site) {
+        if (missing) *missing = "content/UiPlayDataInitRecipeStateSite";
+        return false;
+    }
+    if (!code.symbol("content/UiPlayDataInitRecipeSeenSite", &seen_site) || !seen_site) {
+        if (missing) *missing = "content/UiPlayDataInitRecipeSeenSite";
+        return false;
+    }
+    // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, on all 7 clients
+    if (!matches_bytes(code, state_site, {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0xD0, 0x23, 0x00, 0x00}) ||
+        // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, mov r8d + call
+        !matches_bytes(code, state_site + 13, {0x41, 0xB8}) || !matches_bytes(code, state_site + 19, {0xE8})) {
+        if (missing) *missing = "content/UiPlayDataInitRecipeStateSite instructions";
+        return false;
+    }
+    // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite, on all 7 clients
+    if (!matches_bytes(code, seen_site, {0x48, 0x8B, 0x17, 0x48, 0x8D, 0x8F, 0x78, 0x23, 0x00, 0x00}) ||
+        // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite, mov r8d + call
+        !matches_bytes(code, seen_site + 13, {0x41, 0xB8}) || !matches_bytes(code, seen_site + 19, {0xE8})) {
+        if (missing) *missing = "content/UiPlayDataInitRecipeSeenSite instructions";
+        return false;
+    }
+    uint32_t state_req = 0, seen_req = 0;
+    // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, mov r8d imm32 at +15
+    if (!code.read_bytes(state_site + 15, &state_req, sizeof state_req) ||
+        // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite, mov r8d imm32 at +15
+        !code.read_bytes(seen_site + 15, &seen_req, sizeof seen_req)) {
+        if (missing) *missing = "ui recipe map init request unreadable";
+        return false;
+    }
+    if (state_req != kStockUiRecipeMapMax || seen_req != kStockUiRecipeMapMax) {
+        if (out_foreign_req) *out_foreign_req = true;
+    }
+    // kiln-game-value: sigdb content/UiPlayDataInitRecipeStateSite, xor r9d,r9d (growth OFF)
+    static constexpr uint8_t kXorR9d[3] = {0x45, 0x33, 0xC9};
+    // kiln-game-value: sigdb content/UiPlayDataInitRecipeSeenSite, mov r9b, 1 (growth ON)
+    static constexpr uint8_t kMovR9b1[3] = {0x41, 0xB1, 0x01};
+    out->push_back(PatchSite::bytes("ui recipe state grow on", state_site + 10, kXorR9d, kMovR9b1, 3));
+    out->push_back(PatchSite::bytes("ui recipe seen grow on", seen_site + 10, kXorR9d, kMovR9b1, 3));
+    return true;
+}
+
 // Appends the workshop-map initial request site (mov r8d, 0x40 inside RecipeFinishLoading).
 bool collect_ws_map_init_site(Code& code, uint32_t target_req, std::vector<PatchSite>* out, const char** missing) {
     uintptr_t site = 0;
@@ -538,7 +601,14 @@ CensusSummary compute_census(const std::vector<RecipeEntry>& recipes,
     std::set<uint32_t> seen_station_ws;
 
     for (const RecipeEntry& r : recipes) {
-        if (!seen_recipe_ids.insert(r.recipe_id).second) {
+        if (seen_recipe_ids.insert(r.recipe_id).second) {
+            if (r.from_game) {
+                ++out.game_recipe_ids;
+            } else {
+                ++out.mod_recipe_ids;
+                if (!r.mod.empty()) ++out.recipe_contributors[r.mod];
+            }
+        } else {
             ++out.duplicate_recipe_appends;
         }
         // Row 9: RecipeFinishLoading appends every RecipeInfo* to workshops_map[workshop_id]
@@ -632,12 +702,14 @@ PlanResult compute_plan(const PlanInput& in) {
     const uint64_t ws_demand = in.census.total_workshops();
     const uint64_t ui_map_demand = in.is_client ? in.census.max_ui_map_workshops() : 0;
     const uint64_t map_demand = std::max(ws_demand, ui_map_demand);
+    const uint64_t recipe_demand = in.census.unique_recipe_ids;
 
     const bool need_list_grow = list_demand > kStockListMax;
     const bool need_map_grow = map_demand > kStockMapRequest;
+    const bool need_recipe_maps_grow = in.is_client && recipe_demand > kStockUiRecipeMapMax;
 
     // Foreign loader detection: never overwrite another mod's code edits!
-    if (in.foreign_ws || (in.is_client && in.foreign_ui)) {
+    if (in.foreign_ws || (in.is_client && (in.foreign_ui || in.foreign_ui_recipe_maps))) {
         r.status = PlanStatus::Foreign;
         if (in.foreign_ws && rl::fits(in.foreign_ws_sizes) && in.foreign_ws_sizes.max > kStockListMax) {
             if (!in.is_client || in.foreign_ui_verified) {
@@ -649,13 +721,15 @@ PlanResult compute_plan(const PlanInput& in) {
             }
         } else {
             r.reason = in.foreign_ws ? "workshop list code operands were already modified by another loader"
-                                     : "client UI unlocked-list code operands were already modified by another loader";
+                       : in.foreign_ui_recipe_maps
+                           ? "client UI recipe map initializer was already modified by another loader"
+                           : "client UI unlocked-list code operands were already modified by another loader";
         }
         return r;
     }
 
     // Clean game or mods fitting stock: zero patches, zero hooks, zero extra memory!
-    if (!need_list_grow && !need_map_grow) {
+    if (!need_list_grow && !need_map_grow && !need_recipe_maps_grow) {
         r.status = PlanStatus::Stock;
         return r;
     }
@@ -679,6 +753,11 @@ PlanResult compute_plan(const PlanInput& in) {
     if (need_map_grow && in.is_client && !in.ui_qualified) {
         r.status = PlanStatus::Unqualified;
         r.reason = "content.recipe_ui_lists is not qualified for client UI map growth on this build";
+        return r;
+    }
+    if (need_recipe_maps_grow && !in.ui_recipe_maps_qualified) {
+        r.status = PlanStatus::Unqualified;
+        r.reason = "content.recipe_ui_state_maps is not qualified on this build";
         return r;
     }
 
@@ -762,11 +841,59 @@ PlanResult compute_plan(const PlanInput& in) {
         trimmed = trimmed || hsr.trimmed_headroom;
     }
 
+    // 3. Size client UI recipe state (+0x21e0) and unlock-seen (+0x2188) growable maps.
+    //    Stock already allocates 8,192 buckets (4,096 half-load); growth past 4,096 rehashes 4x below 0x20000 then 2x.
+    uint64_t chosen_recipe_buckets = kStockUiRecipeMapBuckets;
+    uint64_t chosen_recipe_admissible = kStockUiRecipeMapMax;
+    uint64_t extra_recipe_map_bytes = 0;
+    if (need_recipe_maps_grow) {
+        SizePolicy rp{};
+        rp.stock = kStockUiRecipeMapMax;
+        rp.floor = kStockUiRecipeMapMax;
+        rp.max_representable = kMaxUiRecipeMapMax;
+        rp.quantum = 1;
+        rp.changed = true;
+        rp.double_on_grow = false;
+
+        HashMapRule rule{};
+        rule.load_num = 1;
+        rule.load_den = 2;
+        rule.request_is_half_buckets = true;
+
+        const HashSizeResult hsr = compute_hash_size(recipe_demand, 0, rp, rule, kMaxUiRecipeMapMax * 2u);
+        if (hsr.status == SizeStatus::Overflow) {
+            r.status = PlanStatus::Overflow;
+            r.reason = "UI recipe map demand overflowed 64-bit arithmetic";
+            return r;
+        }
+        if (hsr.status != SizeStatus::Ok) {
+            r.status = PlanStatus::ExceedsMax;
+            r.reason = "distinct recipe count " + std::to_string(recipe_demand) + " exceeds UI recipe map maximum " +
+                       std::to_string(kMaxUiRecipeMapMax);
+            return r;
+        }
+        chosen_recipe_buckets = hsr.buckets;
+        chosen_recipe_admissible = hsr.admissible;
+        trimmed = trimmed || hsr.trimmed_headroom;
+
+        uint64_t live_buckets = kStockUiRecipeMapBuckets;
+        while (live_buckets / 2u < recipe_demand && live_buckets < kMaxUiRecipeMapMax * 2u) {
+            // kiln-game-value: kept: client find_or_insert grows 4x below 0x20000 buckets, then 2x (7 archived clients)
+            live_buckets = live_buckets < 0x20000u ? live_buckets * 4u : live_buckets * 2u;
+        }
+        if (live_buckets > kStockUiRecipeMapBuckets) {
+            const uint64_t added = live_buckets - kStockUiRecipeMapBuckets;
+            // Both maps combined: (4B key + 1B val + 1/8B bit) + (4B key + 2B val + 1/8B bit) = 11.25 B/bucket.
+            extra_recipe_map_bytes = added * 11u + added / 4u;
+        }
+    }
+
     // Each factor is bounded by kMaxMapBuckets and the u16 list ceiling. Include empty
     // buckets and both UI maps. Only a list expansion allocates a separate hand buffer.
     auto bytes = [&] {
         return chosen_buckets * chosen_layout.ws_stride +
-               (in.is_client ? (2 * chosen_buckets + need_list_grow) * chosen_layout.ui_stride : 0);
+               (in.is_client ? (2 * chosen_buckets + need_list_grow) * chosen_layout.ui_stride : 0) +
+               extra_recipe_map_bytes;
     };
     const auto over_budget = [&] { return in.memory_budget_bytes && bytes() > in.memory_budget_bytes; };
     if (over_budget() && need_map_grow) {
@@ -797,9 +924,12 @@ PlanResult compute_plan(const PlanInput& in) {
     r.map_buckets = chosen_buckets;
     r.map_admissible = chosen_admissible;
     r.admitted_list_max = chosen_layout.max_entries;
+    r.ui_recipe_map_buckets = chosen_recipe_buckets;
+    r.ui_recipe_map_admissible = chosen_recipe_admissible;
     r.patch_lists = need_list_grow;
     r.patch_map_init = need_map_grow;
     r.enable_ui_map_growth = in.is_client && (need_map_grow || need_list_grow);
+    r.enable_ui_recipe_maps_growth = need_recipe_maps_grow;
     r.trimmed_headroom = trimmed;
     r.estimated_extra_bytes = total_bytes > stock_bytes ? (total_bytes - stock_bytes) : 0u;
     return r;
@@ -831,6 +961,13 @@ ForeignProbe probe_live_code(Code& code, bool is_client) {
                                                    0x4c, 0x8b, 0xb4, 0x24, 0x90, 0x01, 0x00, 0x00});
         sites.push_back(bound);
         p.ui_foreign = p.ui_resolved && PatchGroup::any_foreign(code, sites.data(), sites.size());
+
+        sites.clear();
+        bool req_foreign = false;
+        p.ui_recipe_maps_resolved = check_ui_recipe_map_constants(code, &miss) &&
+                                    collect_ui_recipe_map_sites(code, &sites, &req_foreign, &miss);
+        p.ui_recipe_maps_foreign =
+            p.ui_recipe_maps_resolved && (req_foreign || PatchGroup::any_foreign(code, sites.data(), sites.size()));
     }
     return p;
 }
@@ -838,7 +975,8 @@ ForeignProbe probe_live_code(Code& code, bool is_client) {
 PatchOutcome apply_transaction(Code& code, const PlanResult& plan, bool is_client, uintptr_t hand_list_buf,
                                bool already_started, TransactionState* out_state) {
     if (already_started) return {PatchStatus::Late, 0, 0, "recipe tables already constructed"};
-    if (plan.status != PlanStatus::Expand || (!plan.patch_lists && !plan.patch_map_init && !plan.enable_ui_map_growth)) {
+    if (plan.status != PlanStatus::Expand ||
+        (!plan.patch_lists && !plan.patch_map_init && !plan.enable_ui_map_growth && !plan.enable_ui_recipe_maps_growth)) {
         return {PatchStatus::NothingToDo, 0, 0, nullptr};
     }
     if (!plan.layout.valid()) return {PatchStatus::InvalidPlan, 0, 0, "invalid list layout"};
@@ -852,8 +990,13 @@ PatchOutcome apply_transaction(Code& code, const PlanResult& plan, bool is_clien
     }
 
     const char* missing = nullptr;
-    if (!check_ws_constants(code, &missing)) return {PatchStatus::Differs, 0, 0, missing};
+    if ((plan.patch_lists || plan.patch_map_init) && !check_ws_constants(code, &missing)) {
+        return {PatchStatus::Differs, 0, 0, missing};
+    }
     if (is_client && (plan.patch_lists || plan.enable_ui_map_growth) && !check_ui_constants(code, &missing)) {
+        return {PatchStatus::Differs, 0, 0, missing};
+    }
+    if (is_client && plan.enable_ui_recipe_maps_growth && !check_ui_recipe_map_constants(code, &missing)) {
         return {PatchStatus::Differs, 0, 0, missing};
     }
 
@@ -869,6 +1012,15 @@ PatchOutcome apply_transaction(Code& code, const PlanResult& plan, bool is_clien
     if (is_client && (plan.enable_ui_map_growth || plan.patch_map_init)) {
         if (!collect_ui_map_init_sites(code, plan.map_request, plan.patch_map_init, &sites, &missing)) {
             return {PatchStatus::Differs, 0, 0, missing};
+        }
+    }
+    if (is_client && plan.enable_ui_recipe_maps_growth) {
+        bool req_foreign = false;
+        if (!collect_ui_recipe_map_sites(code, &sites, &req_foreign, &missing)) {
+            return {PatchStatus::Differs, 0, 0, missing};
+        }
+        if (req_foreign) {
+            return {PatchStatus::Foreign, 0, 0, "ui recipe map init request modified by another loader"};
         }
     }
     if (plan.patch_lists) {
@@ -917,6 +1069,7 @@ PatchOutcome apply_transaction(Code& code, const PlanResult& plan, bool is_clien
         out_state->patch_lists = plan.patch_lists;
         out_state->patch_map_init = plan.patch_map_init;
         out_state->enable_ui_map_growth = plan.enable_ui_map_growth;
+        out_state->enable_ui_recipe_maps_growth = plan.enable_ui_recipe_maps_growth;
         out_state->hand_list_buf = hand_list_buf;
         out_state->sites = std::move(sites);
         out_state->handles = std::move(handles);
@@ -933,6 +1086,7 @@ bool restore_transaction(Code& code, TransactionState& state) {
         state.patch_lists = false;
         state.patch_map_init = false;
         state.enable_ui_map_growth = false;
+        state.enable_ui_recipe_maps_growth = false;
     }
     return ok;
 }

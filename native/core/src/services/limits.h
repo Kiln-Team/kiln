@@ -265,7 +265,7 @@ inline constexpr LimitCensus kLimitCensus[] = {
 
 inline constexpr size_t kLimitCount = sizeof(kLimitDescriptors) / sizeof(kLimitDescriptors[0]);
 static_assert(kLimitCount == sizeof(kLimitCensus) / sizeof(kLimitCensus[0]), "census count matches descriptor count");
-inline constexpr uint16_t kRegisterRowCount = 248;
+inline constexpr uint16_t kRegisterRowCount = 250;
 
 // ---- Build-time (consteval / constexpr) catalogue validation ----
 

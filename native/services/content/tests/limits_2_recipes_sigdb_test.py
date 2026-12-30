@@ -77,6 +77,11 @@ UI_CONSTS = {
     "content/ui.map_init_req": 0x40,
 }
 
+UI_RECIPE_MAP_CONSTS = {
+    "content/ui.recipe_state_init_req": 2700,
+    "content/ui.recipe_seen_init_req": 2700,
+}
+
 WS_STRIDE_SYMS = [
     ("content/WorkshopMapCreateStrideSite", 0),
     ("content/WorkshopLookupSpanStrideSite", 0),
@@ -225,6 +230,9 @@ def exercise_layouts(program, img, syms, side, steam):
     if side == "client":
         check([counts[k] for k in (0x818, 0x800, 0x804, 0x808, 0x810)] == [14, 18, 7, 11, 5],
               f"client {steam}: all UI strides and tail fields {counts}")
+        check(syms["content/UiPlayDataInitRecipeStateSite"]["rva"] + 10 in written and
+              syms["content/UiPlayDataInitRecipeSeenSite"]["rva"] + 10 in written,
+              f"client {steam}: both UI recipe state/seen growth sites written in combined transaction")
         # Independent sweep of 16-bit list length reads and writes. Exclude the two standalone
         # reset stubs (xor eax,eax / mov [rcx+800],ax / ret) and rbp-relative stack locals.
         pattern = re.compile(rb"(?:\x66[\x40-\x47]?[\x39\x3b\x83\x89\xff]|[\x40-\x47]?\x0f\xb7)"
@@ -285,12 +293,27 @@ def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records, la
     if side == "client":
         for k, want in UI_CONSTS.items():
             check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want}")
+        for k, want in UI_RECIPE_MAP_CONSTS.items():
+            check(consts.get(k, {}).get("value") == want, f"{side} {steam}: {k} == {want}")
         # Verify UiPlayDataInitMapsSite Map 1 & Map 2 growth=0 and request=0x40
         ui_init = syms["content/UiPlayDataInitMapsSite"]["rva"]
         check(bytes(img.img[ui_init + 7:ui_init + 10]) == b"\x45\x33\xc9", f"client {steam}: Map 1 stock growth OFF")
         check(bytes(img.img[ui_init + 31:ui_init + 34]) == b"\x45\x33\xc9", f"client {steam}: Map 2 stock growth OFF")
         check(struct.unpack_from("<I", img.img, ui_init + 12)[0] == 0x40, f"client {steam}: Map 1 req=0x40")
         check(struct.unpack_from("<I", img.img, ui_init + 36)[0] == 0x40, f"client {steam}: Map 2 req=0x40")
+
+        # Verify UiPlayDataInitRecipeStateSite (+0x23d0 / +0x21e0) and RecipeSeenSite (+0x2378 / +0x2188):
+        # each names one unique site with mov rdx,[rdi], lea rcx,[rdi+off], xor r9d,r9d, mov r8d,2700, call ctor.
+        st_site = syms["content/UiPlayDataInitRecipeStateSite"]["rva"]
+        sn_site = syms["content/UiPlayDataInitRecipeSeenSite"]["rva"]
+        st_bytes = bytes.fromhex("48 8b 17 48 8d 8f d0 23 00 00 45 33 c9 41 b8 8c 0a 00 00 e8")
+        sn_bytes = bytes.fromhex("48 8b 17 48 8d 8f 78 23 00 00 45 33 c9 41 b8 8c 0a 00 00 e8")
+        check(bytes(img.img[st_site:st_site + 20]) == st_bytes, f"client {steam}: RecipeStateSite bytes exact")
+        check(bytes(img.img[sn_site:sn_site + 20]) == sn_bytes, f"client {steam}: RecipeSeenSite bytes exact")
+        check(bytes(img.text).count(st_bytes) == 1, f"client {steam}: RecipeStateSite unique in .text")
+        check(bytes(img.text).count(sn_bytes) == 1, f"client {steam}: RecipeSeenSite unique in .text")
+        check(syms["content/UiRecipeStateMapCreate"]["rva"] != syms["content/UiRecipeSeenMapCreate"]["rva"],
+              f"client {steam}: state and seen constructors are distinct functions")
 
         # Full .text sweep: ZERO unaccounted imul r64, r64, 0x818!
         expected_ui_imuls = {syms[name]["rva"] + off for name, off in UI_STRIDE_SYMS}
@@ -301,6 +324,12 @@ def verify_build(side, steam, sha, full_doc, sub_doc, feats, compare_records, la
     else:
         check("content.recipe_ui_lists" not in full_doc["features"],
               f"server {steam}: content.recipe_ui_lists explicitly absent on server")
+        check("content.recipe_ui_state_maps" not in full_doc["features"],
+              f"server {steam}: content.recipe_ui_state_maps explicitly absent on server")
+        text_bytes = bytes(img.text)
+        check(bytes.fromhex("48 8b 17 48 8d 8f d0 23 00 00 45 33 c9 41 b8 8c 0a 00 00 e8") not in text_bytes and
+              bytes.fromhex("48 8b 17 48 8d 8f 78 23 00 00 45 33 c9 41 b8 8c 0a 00 00 e8") not in text_bytes,
+              f"server {steam}: UI recipe state/seen init sites absent from server .text")
 
     if layout_test:
         exercise_layouts(layout_test, img, syms, side, steam)
@@ -380,6 +409,51 @@ def run_negative_mutations(side, steam, base_img, base_syms, sub_doc):
         check(f5.get("content.recipe_ui_lists") is False,
               f"client {steam} neg5: spoiled external UI reader fails content.recipe_ui_lists")
 
+        # 6. Spoil UiPlayDataInitRecipeStateSite growth-off opcode -> fails content.recipe_ui_state_maps
+        m6 = clone_img()
+        at = base_syms["content/UiPlayDataInitRecipeStateSite"]["rva"] + 10
+        m6.img[at] ^= 0xFF
+        _, _, f6 = Resolver(m6, sub_doc).run()
+        check(f6.get("content.recipe_ui_state_maps") is False,
+              f"client {steam} neg6: spoiled RecipeStateSite fails content.recipe_ui_state_maps")
+
+        # 7. Spoil UiPlayDataInitRecipeSeenSite growth-off opcode -> fails content.recipe_ui_state_maps
+        m7 = clone_img()
+        at = base_syms["content/UiPlayDataInitRecipeSeenSite"]["rva"] + 10
+        m7.img[at] ^= 0xFF
+        _, _, f7 = Resolver(m7, sub_doc).run()
+        check(f7.get("content.recipe_ui_state_maps") is False,
+              f"client {steam} neg7: spoiled RecipeSeenSite fails content.recipe_ui_state_maps")
+
+        # 8. Corrupt 2,700 immediate in RecipeStateSite -> captured constant disagrees with 2700
+        m8 = clone_img()
+        at = base_syms["content/UiPlayDataInitRecipeStateSite"]["rva"] + 15
+        struct.pack_into("<I", m8.img, at, 3000)
+        _, c8, _ = Resolver(m8, sub_doc).run()
+        check(c8.get("content/ui.recipe_state_init_req", {}).get("value") != 2700,
+              f"client {steam} neg8: corrupt 2,700 request detected")
+
+        # 9. Spoil @content/UiRecipeStateMapCreate.grow branch -> fails content.recipe_ui_state_maps
+        m9 = clone_img()
+        ctor = base_syms["content/UiRecipeStateMapCreate"]["rva"]
+        grow_off = bytes(m9.img[ctor:ctor + 420]).find(bytes.fromhex("45 84 ff 74 0a d1 ed"))
+        check(grow_off >= 0, f"client {steam} neg9: located UiRecipeStateMapCreate allowGrow branch")
+        m9.img[ctor + grow_off] ^= 0xFF
+        _, _, f9 = Resolver(m9, sub_doc).run()
+        check(f9.get("content.recipe_ui_state_maps") is False,
+              f"client {steam} neg9: spoiled constructor allowGrow branch fails content.recipe_ui_state_maps")
+
+        # 10. Inject duplicate UiPlayDataInitRecipeSeenSite bytes into .text -> non-unique fails feature
+        m10 = clone_img()
+        lo, sz = m10.sections[".text"]
+        pad = lo + sz - 64
+        src = base_syms["content/UiPlayDataInitRecipeSeenSite"]["rva"]
+        check(pad > lo and abs(pad - src) > 64, f"client {steam} neg10: valid duplicate injection slot")
+        m10.img[pad:pad + 24] = m10.img[src:src + 24]
+        _, _, f10 = Resolver(m10, sub_doc).run()
+        check(f10.get("content.recipe_ui_state_maps") is False,
+              f"client {steam} neg10: duplicate RecipeSeenSite fails uniquely")
+
     print(f"PASS {side} {steam}: negative mutation tests passed", flush=True)
 
 
@@ -393,7 +467,7 @@ def main():
     srv_full = merged(ROOT / "sigdb/symbols/server.json")
     cli_full = merged(ROOT / "sigdb/symbols/client.json")
     srv_feats = ["content.workshop_map", "content.recipe_lists"]
-    cli_feats = ["content.workshop_map", "content.recipe_lists", "content.recipe_ui_lists"]
+    cli_feats = ["content.workshop_map", "content.recipe_lists", "content.recipe_ui_lists", "content.recipe_ui_state_maps"]
     srv_sub = needed(srv_full, srv_feats)
     cli_sub = needed(cli_full, cli_feats)
 

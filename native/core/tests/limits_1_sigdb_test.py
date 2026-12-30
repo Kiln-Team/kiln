@@ -8,7 +8,7 @@ native/services/content/tests/workshop_list_sigdb_test.py.
 
 Checks:
   1. Static integrity of native/core/src/services/limits.def:
-     - every register row 1..=248 is represented;
+     - every register row 1..=250 is represented;
      - unique keys, acyclic prerequisite/sibling links, non-empty owners/sources;
      - zero growable ClassE rows;
      - only the finished writers of batches 1 and 2 carry DescActiveWriter.
@@ -106,6 +106,8 @@ ACTIVE_WRITERS = {
     "recipes.workshop.*",
     "recipes.unlocked.*",
     "recipes.workshops",
+    "recipes.ui.state",
+    "recipes.ui.seen",
 }
 
 
@@ -219,7 +221,7 @@ def check_catalogue() -> int:
     keys = [e["key"] for e in entries]
     assert len(keys) == len(set(keys)), "duplicate keys in limits.def"
     rows = {e["row"] for e in entries if e["row"] > 0}
-    missing_rows = sorted(set(range(1, 249)) - rows)
+    missing_rows = sorted(set(range(1, 251)) - rows)
     assert not missing_rows, f"limits.def missing register rows: {missing_rows}"
 
     key_set = set(keys)

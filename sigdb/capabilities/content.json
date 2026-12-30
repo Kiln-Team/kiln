@@ -1019,6 +1019,41 @@
       ],
       "note": "LIMITS.md row 10 (recipes.unlocked.*). Zero patches, zero hooks, zero near-memory allocation when mods fit 512. Static verification across all 7 clients; not seen in a running game"
     },
+    "content.recipe_ui_state_maps": {
+      "kind": "sigdb-feature",
+      "sides": [
+        "client"
+      ],
+      "producer": "kiln.content",
+      "class": 4,
+      "confidence": "checked",
+      "inputs": {
+        "capabilities": [
+          "kiln.hooks",
+          "hooks.code_state"
+        ]
+      },
+      "writes": [
+        {
+          "what": "UiPlayDataInit growth-enable flags for the client recipe state map (G38UiPlayData+0x21e0) and recipe unlock-seen tracker (G38UiPlayData+0x2188), both or neither in the recipe-room transaction when distinct recipes exceed 2,700",
+          "via": [
+            "content/UiPlayDataInitRecipeStateSite",
+            "content/UiPlayDataInitRecipeSeenSite"
+          ],
+          "constants": [
+            "content/ui.recipe_state_init_req",
+            "content/ui.recipe_seen_init_req"
+          ],
+          "at": "native/services/content/recipe_room.cpp#apply_transaction"
+        }
+      ],
+      "evidence": [
+        "native/services/content/recipe_room.cpp#apply_transaction",
+        "native/services/content/recipe_room_runtime.cpp#plan_and_apply_before_load",
+        "native/services/content/tests/limits_2_recipes_sigdb_test.py"
+      ],
+      "note": "LIMITS.md rows 249 and 250 (recipes.ui.state and recipes.ui.seen). Zero patches, zero hooks, zero extra memory when distinct recipes fit 2,700. Static verification across all 7 clients; not seen in a running game"
+    },
     "content.references": {
       "kind": "managed-row",
       "sides": [
