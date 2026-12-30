@@ -3,6 +3,7 @@
 // gate: raw-function resolves non-function anchors (tools/BrushQuery, ui/AmmoCycleReturn, ui/AmmoSelectReturn, ui/AmmoItemLookup, ui/AmmoItemMap)
 #include "../presentation_api.h"
 #include "../presentation.h"
+#include "../build_materials.h"
 #include "../material_paging.h"
 #include "../held_observer.h"
 #include "../brush_frame.h"
@@ -124,8 +125,23 @@ void remove_locked(const Registration& value) {
     families.remove(value.owner,value.tool);
     identities.erase(value.tool);
 }
+namespace build_materials {
+void before(kiln::tools::BuildMaterialsFrame& frame, kiln::tools::SelectorGroup* groups, uint8_t current_only) noexcept;
+bool apply(kiln::tools::BuildMaterialsFrame& frame, kiln::tools::SelectorGroup* groups) noexcept;
+bool keep_zero_stock(uint32_t group_index, uint32_t item) noexcept;
+uint32_t extra_count(uint32_t group_index) noexcept;
+void retire(KilnOwner owner);
+bool failed() noexcept;
+bool take_fault_report() noexcept;
+bool available() noexcept;
+void report_left_out();
+void start();
+void stop();
+}  // namespace build_materials
+
 void KILN_CALL owner_retiring(KilnOwner owner,void*) {
     ammo::retire(owner);
+    build_materials::retire(owner);
     std::lock_guard lock(gate);
     for(auto i=registrations.begin();i!=registrations.end();) {
         if(i->second.owner!=owner){++i;continue;}
@@ -206,7 +222,9 @@ void on_lookup_before(gf::tools::terrainConfigLookup::BeforeEvent& ev) {
 // instruction: after the finalizer, on every path to the one ret; rsi still holds the groups). The function's rsp is the
 // same at both sites and pairs them (kiln::MidFrames). presentation_sigdb_test.py checks all of this on the client.
 struct SelectorCall {
-    SelectorCall(SelectorGroup* g,void* a,uint8_t current_only):groups(g),access(a),ammo_frame(g,a,current_only),family(selector_family(a)) {}
+    SelectorCall(SelectorGroup* g,void* a,uint8_t current_only):groups(g),access(a),ammo_frame(g,a,current_only),family(selector_family(a)) {
+        build_materials::before(materials_frame,g,current_only);
+    }
     // A quiet-tick owned observation, sampled once per entry. Never borrow another preview's identity or policy TLS.
     static std::shared_ptr<const Family> selector_family(void* access) {
         auto family=held_family();
@@ -220,10 +238,22 @@ struct SelectorCall {
     SelectorGroup* groups;void* access;
     kt::ToolPolicyScope no_impact_policy{nullptr}; // the game's selector body runs without a tool policy
     ammo::Frame ammo_frame;
+    BuildMaterialsFrame materials_frame;
     std::shared_ptr<const Family> family;
     bool terrain_filtered{};
 };
 thread_local kiln::MidFrames<SelectorCall> selector_calls;
+bool KILN_CALL apply_materials(uintptr_t frame,void* groups) noexcept {
+    auto* call=selector_calls.leave(frame);
+    if(!call||!groups||call->groups!=groups)return false;
+    return build_materials::apply(call->materials_frame,call->groups);
+}
+bool KILN_CALL keep_zero_stock(uint32_t group,uint32_t item) noexcept {
+    return build_materials::keep_zero_stock(group,item);
+}
+uint32_t KILN_CALL extra_material_count(uint32_t group) noexcept {
+    return build_materials::extra_count(group);
+}
 bool KILN_CALL filter_terrain(uintptr_t frame,void* groups) noexcept {
     auto* call=selector_calls.leave(frame);
     if(!call||!groups||call->groups!=groups||!call->family)return false;
@@ -237,7 +267,7 @@ bool KILN_CALL filter_terrain(uintptr_t frame,void* groups) noexcept {
     return true;
 }
 void KILN_CALL enable_paging(bool enabled) noexcept {paging_active.store(enabled,std::memory_order_relaxed);}
-const MaterialPaging material_paging={{sizeof(MaterialPaging),1},&enable_paging,&filter_terrain};
+const MaterialPaging material_paging={{sizeof(MaterialPaging),1},&enable_paging,&filter_terrain,&apply_materials,&keep_zero_stock,&extra_material_count};
 // The first half, before the game's selector body (frame: the function's rsp).
 void selector_enter(SelectorGroup* groups,void* access,uint8_t current_only,uintptr_t frame) noexcept {
     selector_calls.enter(frame,groups,access,current_only);
@@ -248,6 +278,7 @@ void selector_leave(uintptr_t frame,SelectorGroup* groups) noexcept {
     if(!call)return;
     if(call->groups==groups) {
         ammo::after(call->ammo_frame,call->groups,call->access);
+        build_materials::apply(call->materials_frame,call->groups);
         // Blueprint category10 + BuildTool3 + vanilla TerrainMaterials selects group2 before Overgrowth flags.
         // The other six groups (arrows, spells, wall, roof, vanilla Overgrowth, bait) remain untouched.
         if(call->family&&!call->terrain_filtered)filter_terrain(frame,groups);
@@ -486,18 +517,20 @@ void report_caps() {
         const bool wrong_side=client_only&&build.side!=KILN_SIDE_CLIENT;
         const bool ready=enabled&&!wrong_side&&installed;
         const bool ammo_fault=std::strncmp(name,"ui.ammo.",8)==0&&ammo::failed();
+        const bool bm_fault=std::strcmp(name,"client.build_materials")==0&&build_materials::failed();
         const bool unqualified=needs_pres_qual&&!pres_qualified;
-        const std::string conflict=ready||ammo_fault||!online||wrong_side||!enabled||unqualified?std::string():conflict_of(conflict_hook);
-        const bool refused=!ready&&!ammo_fault&&online&&!wrong_side&&enabled&&!unqualified&&conflict.empty()&&refused_of(conflict_hook);
-        const uint32_t reason=ammo_fault?KILN_CAP_REASON_FAULTED:!online?KILN_CAP_REASON_OFFLINE:wrong_side?KILN_CAP_REASON_WRONG_SIDE:!enabled?KILN_CAP_REASON_POLICY:
+        const std::string conflict=ready||ammo_fault||bm_fault||!online||wrong_side||!enabled||unqualified?std::string():conflict_of(conflict_hook);
+        const bool refused=!ready&&!ammo_fault&&!bm_fault&&online&&!wrong_side&&enabled&&!unqualified&&conflict.empty()&&refused_of(conflict_hook);
+        const uint32_t reason=ammo_fault||bm_fault?KILN_CAP_REASON_FAULTED:!online?KILN_CAP_REASON_OFFLINE:wrong_side?KILN_CAP_REASON_WRONG_SIDE:!enabled?KILN_CAP_REASON_POLICY:
             unqualified?KILN_CAP_REASON_POLICY:!conflict.empty()?KILN_CAP_REASON_CONFLICT:refused?KILN_CAP_REASON_FAULTED:KILN_CAP_REASON_SYMBOL_MISSING;
-        const char* why=ammo_fault?"ammunition adapter faulted; native equip of its synthetic rows remains suppressed":ready?"qualified native presentation adapter installed":!online?"no game in this process":wrong_side?"tool presentation is client-only":!enabled?"hooks are disabled by the build policy":unqualified?"this game build is not qualified for tools.presentation":!conflict.empty()?conflict.c_str():refused&&refused_why?refused_why:missing;
+        const char* why=ammo_fault?"ammunition adapter faulted; native equip of its synthetic rows remains suppressed":bm_fault?"build-materials selector adapter faulted while reading or writing a selector group":ready?"qualified native presentation adapter installed":!online?"no game in this process":wrong_side?(std::strcmp(name,"client.build_materials")==0?"a dedicated server has no build menu":"tool presentation is client-only"):!enabled?"hooks are disabled by the build policy":unqualified?"this game build is not qualified for tools.presentation":!conflict.empty()?conflict.c_str():refused&&refused_why?refused_why:missing;
         std::string text(why);
         if(!brush_frames.empty()&&std::strcmp(name,"tools.brush_families")==0)try {text+=brush_frames;} catch(...) {}
         caps->report(parent_owner,{name,std::strlen(name)},ready?KILN_CAP_AVAILABLE:KILN_CAP_UNAVAILABLE,ready?KILN_CAP_REASON_NONE:reason,{text.data(),text.size()});
     };
     report("ui.ammo.list",ammo::available(),"exact selector/finalizer/pick mapping, stable client ECS reader or client item catalog adapter is unavailable");
     report("ui.ammo.pick",ammo::available(),"native pick suppression and backpack-source validation are not qualified or installed");
+    report("client.build_materials",build_materials::available(),"selector taps or group layout are not qualified or installed on this game build","material selector hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_SELECTOR_BUILDER,false);
     report("tools.material_lookup",kiln_tools_hook_installed(KILN_TOOL_HOOK_MATERIAL_LOOKUP),"scoped terrain material lookup symbol or original entry bytes did not qualify","scoped terrain material lookup hook was refused or its owner could not be created",false,KILN_TOOL_HOOK_MATERIAL_LOOKUP,true);
     report("tools.material_picker",online&&build.side==KILN_SIDE_CLIENT&&kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER),"material selector taps or owned held-tool observer mapping is unavailable","material selector hook was refused or its owner could not be created",true,KILN_TOOL_HOOK_SELECTOR_BUILDER,true);
     kiln_tools_material_report(caps,parent_owner,online,enabled,pres_qualified); // tools.material_snapshot (material_runtime.inl)
@@ -520,6 +553,7 @@ constexpr char kBrushSitePatternLegacy[]="0F 29 85 00 01 00 00 E8 ?? ?? ?? ?? 48
 constexpr char kBrushSitePatternExpanded[]="0F 29 85 10 01 00 00 E8 ?? ?? ?? ?? 48 8B 05 ?? ?? ?? ?? 48 8B 88 C8 00 00 00 48 81 C1 30 AC 00 00 E8 ?? ?? ?? ?? 89 85 84 00 00 00";
 constexpr char kBrushQueryPattern[]="4C 89 44 24 18 48 89 54 24 10 55 53 56 41 54 41 55 41 57 48 8D 6C 24 D1 48 81 EC C8 00 00 00";
 #include "../ammo_runtime.inl"
+#include "../build_materials_runtime.inl"
 // tools/MaterialSelector's two halves (selector_enter): the function qualified by its first bytes as the game wrote them,
 // each site by its own instructions, both inside it. The site after the body goes in first, so a call that is inside the
 // body while the taps go in finds no first half at the second site and stays the game's. NEVER entry-hook MaterialSelector!
@@ -749,7 +783,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent,bool 
 
         const bool held_ready=held_observer.start(api,child);
         kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,held_ready&&ammo_client&&install_selector());
-        if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER))ammo::start();
+        if(kiln_tools_hook_installed(KILN_TOOL_HOOK_SELECTOR_BUILDER)){build_materials::start();ammo::start();}
         brush_trace.reset();trace_published={}; // before the frame tap can count
         kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,held_ready&&install_brush_frame());
         if(kiln_tools_hook_installed(KILN_TOOL_HOOK_BRUSH_PICKER)) {
@@ -759,7 +793,7 @@ void kiln_tools_presentation_install(const KilnApi* value,KilnOwner parent,bool 
             else trace_tick_handle=0;
         }
     }
-    if(ammo_client&&!client&&install_selector())ammo::start();
+    if(ammo_client&&!client&&install_selector()){build_materials::start();ammo::start();}
     if(!client) {kiln_tools_report_hook(KILN_TOOL_HOOK_SELECTOR_BUILDER,0);kiln_tools_report_hook(KILN_TOOL_HOOK_BRUSH_PICKER,0);}
     kiln_tools_material_start(lifecycle); // per-player material observations; the tools.material_snapshot row says whether they run
 }
@@ -770,6 +804,7 @@ void kiln_tools_presentation_uninstall() {
     kiln::tools::set_unload_step("presentation:material");
     kiln_tools_material_stop(); // no material publication outlives the families it was read for
     kiln::tools::set_unload_step("presentation:ammo");
+    build_materials::stop();
     ammo::stop();
     kiln::tools::set_unload_step("presentation:unsub");
     brush_frame_sub.reset();
@@ -800,6 +835,7 @@ void kiln_tools_presentation_uninstall() {
 }
 
 const KilnUiAmmoApi* kiln_tools_ammo_api() {return &ammo::table;}
+const KilnBuildMaterialsApi* kiln_tools_build_materials_api() {return &build_materials::table;}
 const kiln::tools::MaterialPaging* kiln::tools::material_paging_api() noexcept { return &material_paging; }
 
 // Per-player material observations (material_snapshot): this file's family registry, api, gate functions and owners.

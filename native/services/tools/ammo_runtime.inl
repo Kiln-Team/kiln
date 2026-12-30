@@ -231,8 +231,8 @@ void publish_trace() {
     catch(...) {}
 }
 void KILN_CALL report_post(const KilnTickInfo*,void*) {
-    if(failed()&&!fault_reported.exchange(true))report_caps();
-    publish_handoffs();publish_keep_reports();publish_trace();
+    if((failed()&&!fault_reported.exchange(true))||build_materials::take_fault_report())report_caps();
+    publish_handoffs();publish_keep_reports();publish_trace();build_materials::report_left_out();
 }
 // The exact ItemRegistry lookup at Ce94470 uses map+0x38; Ce86770 gives these map field offsets. Copy only
 // validated ammunition identities/categories, never a borrowed ItemInfo pointer. Refresh on each new client session.

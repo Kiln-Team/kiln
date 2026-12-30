@@ -124,6 +124,15 @@ done
 # kiln.build: grid_for_session appended at 152 (160 bytes) and KilnBuildGridSpec's layout, as C11 and C++20
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build.h -x c++ /dev/null; n=$((n + 1))
+# kiln.build.materials v1: 32-byte table and shape enum, as C11, C++20, and Windows x64 (clang)
+"$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build_materials.h -x c /dev/null; n=$((n + 1))
+"$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_build_materials.h -x c++ /dev/null; n=$((n + 1))
+if [[ $("$cc" --version) == *clang* ]]; then
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_build_materials.h -x c /dev/null; n=$((n + 1))
+  "$cc" --target=x86_64-pc-windows-msvc -ffreestanding -x c++ -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" \
+      -include services/kiln_build_materials.h -x c++ /dev/null; n=$((n + 1))
+fi
 # kiln.internal.own_bones v1: base 72-byte table plus appended set_player_rest at 72 (80 bytes) and 40-byte KilnOwnBonesRestJoint
 "$cc" -std=c11 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c /dev/null; n=$((n + 1))
 "$cxx" -std=c++20 -Wall -Wextra -Werror -fsyntax-only "${inc[@]}" -include services/kiln_own_bones.h -x c++ /dev/null; n=$((n + 1))

@@ -72,7 +72,9 @@ There is one request slot for the whole client. Ids start at 1, grow by one and 
 **Rules:**
 - A selection is dispatched at once, each block's version stamp written last. Since 0.2.0-dev.33.44 the selected
   shape's material pool decides which single material to set (terrain, wall or roof). If the pool is unknown or
-  unsupported, or the material is zero, only the actionbar slot and item are sent.
+  unsupported, or the material is zero, only the actionbar slot and item are sent. The game keeps only a
+  material its build menu lists; a mod can add to that list ([build-materials.md](build-materials.md), since
+  0.2.0-dev.33.45).
 - PLACE, REMOVE and UNDO are pressed, then released at a later input version. PLACE adds `MainhandAction_Release`.
 - DISMANTLE is held for 1.2 s, with its bits and transform written again at every visit.
 - Wherever the transform is written (the press and the release of a PLACE or a REMOVE, every visit of a DISMANTLE), the
