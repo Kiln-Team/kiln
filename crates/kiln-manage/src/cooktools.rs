@@ -728,6 +728,10 @@ mod tests {
             let p = bin.join(name);
             std::fs::write(&p, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
             std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            // a process that another test starts right now still holds the file open for writing: ETXTBSY until it is on its way
+            while std::process::Command::new(&p).output().is_err_and(|e| e.raw_os_error() == Some(26)) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
             p
         };
         // too old on the path: the error names it and the version that is needed

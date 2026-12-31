@@ -451,6 +451,7 @@ struct ResItem {
     uint64_t over = 0;                     // composed over an item (its `content`) or over kGameCopy; 0: not composed
     bool kiln = false;                     // Kiln's own (owner_generation -1), composed or not
     Changes changes{};                     // whose changes Kiln's own copy holds
+    std::string gate_source_canon{};       // canonical asset id of ctx.source when ctx.via == "gate" (for usedBy index)
 };
 struct BlobItem {
     KilnOwner owner;
@@ -471,7 +472,10 @@ struct BlobItem {
     // along when removed; and what Kiln says and knows about the game's reads of it.
     HashK alias_of{};
     SoundNote* note = nullptr;
-    std::string for_mod{};  // the mod a service's blob is for (store_blob_for), for memory and texture diagnostics
+    std::string for_mod{};             // the mod a service's blob is for (store_blob_for), for memory and texture diagnostics
+    std::string for_asset_canon{};     // canonical id of ctx.for_asset (when non-empty and valid)
+    std::optional<Key> for_res_key{};  // Resource key of ctx.for_asset (when it names a resource)
+    std::string gate_source_canon{};   // canonical id of ctx.source when ctx.via == "gate"
 };
 // A reference another Kiln service declared (kiln_assets.h ref_declare): an asset registry entry of its own (a VFX block, a
 // player state) that may name the asset it is served as.
@@ -480,6 +484,7 @@ struct RefItem {
     std::string id, kind, asset, state, mod, label, source;
     uint64_t sequence;
     uint32_t gen = 0;
+    std::string asset_canon{};  // canonical id of `asset` (when non-empty)
 };
 struct IconItem {
     KilnOwner owner;
@@ -657,7 +662,100 @@ uint64_t g_next_ref = 0;
 std::unordered_map<HashK, SoundNote*, HashKHash> g_sound_notes;
 std::unordered_map<HashK, HashK, HashKHash> g_sound_game_hash;
 std::atomic<uint64_t> g_reg_gen{1};  // the asset registry's generation: moves with every change of a layer (under g_mu)
+std::atomic<uint64_t> g_res_gen{1};  // moves only on non-icon resource layer changes (registration, removal, binding, serving, refusal, owner names)
 void touch() { g_reg_gen.fetch_add(1, std::memory_order_acq_rel); }
+void touch_resources() { g_res_gen.fetch_add(1, std::memory_order_acq_rel); }
+
+// Secondary lookup indices under g_mu so single-entry registry reads and resource_owner queries never walk unrelated
+// blobs, items or references. Marked stale on erase/replace and rebuilt lazily on read; appends update incrementally.
+struct RegIndices {
+    bool blobs_meta_stale = true;
+    std::unordered_map<std::string, std::vector<size_t>> blob_for_asset;
+    std::unordered_map<Key, std::vector<size_t>, KeyHash> blob_for_res;
+    std::unordered_map<std::string, std::vector<size_t>> blob_gate_uses;
+
+    bool blobs_hash_stale = true;
+    std::unordered_map<HashK, std::vector<size_t>, HashKHash> blob_by_hash;
+
+    bool item_gate_stale = true;
+    std::unordered_map<std::string, std::vector<size_t>> item_gate_uses;
+
+    bool refs_stale = true;
+    std::unordered_map<std::string, std::vector<size_t>> ref_by_id;
+    std::unordered_map<std::string, std::vector<size_t>> ref_by_asset;
+};
+RegIndices g_reg_idx;
+
+std::string gate_source_canon_of(const RegCtx& c) {
+    if (c.via != "gate" || c.source.find(':') == std::string::npos || c.source.rfind("file:", 0) == 0) return {};
+    std::string why;
+    const auto of = reg::parse_id(c.source, &why);
+    return of ? reg::canonical(*of) : std::string();
+}
+
+void parse_for_asset(const std::string& for_asset, std::string* out_canon, std::optional<Key>* out_res_key) {
+    out_canon->clear();
+    out_res_key->reset();
+    if (for_asset.empty()) return;
+    std::string why;
+    const auto of = reg::parse_id(for_asset, &why);
+    if (!of) return;
+    *out_canon = reg::canonical(*of);
+    if (of->form == reg::Id::Resource) {
+        Key k{};
+        std::memcpy(k.g, of->guid, 16);
+        k.type = of->type;
+        k.part = of->part;
+        *out_res_key = k;
+    }
+}
+
+void index_blob_meta_locked(size_t i) {
+    const BlobItem& b = g_blobs[i];
+    if (!b.for_asset_canon.empty()) g_reg_idx.blob_for_asset[b.for_asset_canon].push_back(i);
+    if (b.for_res_key) g_reg_idx.blob_for_res[*b.for_res_key].push_back(i);
+    if (!b.gate_source_canon.empty()) g_reg_idx.blob_gate_uses[b.gate_source_canon].push_back(i);
+}
+
+void ensure_blob_meta_idx_locked() {
+    if (!g_reg_idx.blobs_meta_stale) return;
+    g_reg_idx.blob_for_asset.clear();
+    g_reg_idx.blob_for_res.clear();
+    g_reg_idx.blob_gate_uses.clear();
+    for (size_t i = 0; i < g_blobs.size(); ++i) index_blob_meta_locked(i);
+    g_reg_idx.blobs_meta_stale = false;
+}
+
+void ensure_blob_hash_idx_locked() {
+    if (!g_reg_idx.blobs_hash_stale) return;
+    g_reg_idx.blob_by_hash.clear();
+    g_reg_idx.blob_by_hash.reserve(g_blobs.size());
+    for (size_t i = 0; i < g_blobs.size(); ++i) g_reg_idx.blob_by_hash[g_blobs[i].hash].push_back(i);
+    g_reg_idx.blobs_hash_stale = false;
+}
+
+void ensure_item_gate_idx_locked() {
+    if (!g_reg_idx.item_gate_stale) return;
+    g_reg_idx.item_gate_uses.clear();
+    for (size_t i = 0; i < g_items.size(); ++i)
+        if (!g_items[i].gate_source_canon.empty()) g_reg_idx.item_gate_uses[g_items[i].gate_source_canon].push_back(i);
+    g_reg_idx.item_gate_stale = false;
+}
+
+void index_ref_locked(size_t i) {
+    const RefItem& x = g_refs[i];
+    g_reg_idx.ref_by_id[x.id].push_back(i);
+    if (!x.asset_canon.empty()) g_reg_idx.ref_by_asset[x.asset_canon].push_back(i);
+}
+
+void ensure_ref_idx_locked() {
+    if (!g_reg_idx.refs_stale) return;
+    g_reg_idx.ref_by_id.clear();
+    g_reg_idx.ref_by_asset.clear();
+    g_reg_idx.ref_by_id.reserve(g_refs.size());
+    for (size_t i = 0; i < g_refs.size(); ++i) index_ref_locked(i);
+    g_reg_idx.refs_stale = false;
+}
 
 uint32_t g_next_synth = 0;
 uint64_t g_next_resource_registration = 0;
@@ -827,6 +925,7 @@ void bind_resources_locked(uintptr_t S, std::vector<ResourceOmission>* reports) 
 void reindex_locked() {
     g_item_at.clear();
     for (size_t i = 0; i < g_items.size(); ++i) g_item_at[g_items[i].key].push_back(i);
+    if (!g_reg_idx.item_gate_uses.empty()) g_reg_idx.item_gate_stale = true;
 }
 
 // One bound item into a level of the index; `known` (the base, for a delta): what the level adds to.
@@ -1099,6 +1198,7 @@ size_t put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* co
     RegCtx ctx = ctx_now(flags & KILN_ASSET_PUT_PIN ? "pin" : "resource");
     if (!origin.empty()) ctx.mod = origin, ctx.source = ctx.source == "code" ? "kiln" : ctx.source;  // kiln.vfx's cook, for a mod
     if ((flags & KILN_ASSET_PUT_PIN) && ctx.source == "code") ctx.source = "kiln";  // a service's own build (the merged player graph)
+    const std::string gate_src = gate_source_canon_of(ctx);
     touch();
     std::vector<size_t>& at = g_item_at[k];
     for (size_t i : at)
@@ -1119,6 +1219,8 @@ size_t put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* co
             it.bound = false;  // rebind (bytes changed; a new override keeps its handle after bind)
             it.skipped = false, it.skip_why.clear();
             it.ctx = std::move(ctx);
+            if (!it.gate_source_canon.empty() || !gate_src.empty()) g_reg_idx.item_gate_stale = true;
+            it.gate_source_canon = gate_src;
             it.gen = gen;
             if (k.type == kVfxType) g_vfx_held_stale = true;  // it may hold a slot now that it did not, or no longer
             return i;
@@ -1129,9 +1231,12 @@ size_t put_resource_copy_locked(KilnOwner owner, const Key& k, const uint8_t* co
     it.mod = std::move(origin);
     it.registration = it.content = ++g_next_resource_registration;
     it.ctx = std::move(ctx);
+    it.gate_source_canon = gate_src;
     it.gen = gen;
+    const size_t idx = g_items.size();
     g_items.push_back(std::move(it));
-    return g_items.size() - 1;
+    if (!gate_src.empty() && !g_reg_idx.item_gate_stale) g_reg_idx.item_gate_uses[gate_src].push_back(idx);
+    return idx;
 }
 
 // The item a thread's read was of: by its bytes' address, else the same bytes put again meanwhile (the copy is a new one).
@@ -1547,14 +1652,24 @@ KilnResult add_blob_locked(KilnOwner owner, const void* data, size_t len, const 
             b.origin = origin;
             b.sequence = ++g_next_sequence;
             b.ctx = std::move(ctx);
+            parse_for_asset(b.ctx.for_asset, &b.for_asset_canon, &b.for_res_key);
+            b.gate_source_canon = gate_source_canon_of(b.ctx);
+            g_reg_idx.blobs_meta_stale = true;
+            g_reg_idx.blobs_hash_stale = true;
             b.gen = gen;
             b.offset = offset;
             if (out) *out = h;
             return KILN_OK;
         }
     const auto note = g_sound_notes.find(h);
-    g_blobs.push_back({owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {},
-                       note == g_sound_notes.end() ? nullptr : note->second});
+    BlobItem item{owner, h, copy, len, is_override, origin, ++g_next_sequence, std::move(ctx), gen, offset, {},
+                  note == g_sound_notes.end() ? nullptr : note->second};
+    parse_for_asset(item.ctx.for_asset, &item.for_asset_canon, &item.for_res_key);
+    item.gate_source_canon = gate_source_canon_of(item.ctx);
+    const size_t idx = g_blobs.size();
+    g_blobs.push_back(std::move(item));
+    if (!g_reg_idx.blobs_meta_stale) index_blob_meta_locked(idx);
+    if (!g_reg_idx.blobs_hash_stale) g_reg_idx.blob_by_hash[h].push_back(idx);
     if (out) *out = h;
     return KILN_OK;
 }
@@ -1572,19 +1687,28 @@ Reverted revert_owners_locked(const std::vector<KilnOwner>& owners) {
         return n - v.size();
     };
     Reverted r;
+    bool non_icon_res = false;
     r.resources = re(g_items, [&](const ResItem& it) {
         if (!of(it.owner) || g_pinned.count(it.key)) return false;
         if (it.key.type == kVfxType) g_vfx_held_stale = true;
+        if (it.ctx.via != "icon") non_icon_res = true;
         return true;
     });
-    if (r.resources) r.resources += drop_lost_locked();
+    if (r.resources) {
+        const size_t lost = drop_lost_locked();
+        if (lost) non_icon_res = true;
+        r.resources += lost;
+    }
     r.blobs = re(g_blobs, [&](const BlobItem& b) { return of(b.owner); });
     for (auto& i : g_iconv)
         if (of(i.owner)) i.state->store(KILN_ICON_NONE);
     r.icons = re(g_iconv, [&](const IconItem& i) { return of(i.owner); });
     const size_t refs = re(g_refs, [&](const RefItem& x) { return of(x.owner); });
-    if (r.resources || r.blobs || r.icons || refs) touch();
+    if (r.blobs) g_reg_idx.blobs_meta_stale = true, g_reg_idx.blobs_hash_stale = true;
+    if (refs) g_reg_idx.refs_stale = true;
     if (r.resources) reindex_locked(), rebuild_resources_locked();
+    if (non_icon_res) touch_resources();
+    if (r.resources || r.blobs || r.icons || refs) touch();
     if (r.blobs || r.icons) rebuild_content_locked();
     if (r.blobs) catalog_changed(kChangeRevoke);
     if (r.icons) rebuild_icons_locked();
@@ -1884,6 +2008,7 @@ void store_vfx_set_mesh_limit(KilnOwner owner, uint64_t live_bytes, uint64_t gam
     if (S) {
         if (measure && !g_mesh_census.known) g_mesh_census = std::move(measured);
         rebuild_resources_locked();
+        touch_resources();
     }
 }
 void store_vfx_mesh_layers(void(KILN_CALL* fn)(const KilnAssetsMeshLayer* layer, void* user), void* user) {
@@ -1981,6 +2106,7 @@ void store_vfx_set_curve_limit(KilnOwner owner, uint32_t live_curves, uint64_t l
     if (S) {
         if (measure && !g_curve_census.known) g_curve_census = std::move(measured);
         rebuild_resources_locked();
+        touch_resources();
     }
 }
 // Match add_served: choose the last layer of the highest generation before
@@ -2095,6 +2221,7 @@ void store_vfx_set_sound_limit(KilnOwner owner, uint32_t live_sounds, uint32_t g
     if (S) {
         if (measure && !g_sound_census.known) g_sound_census = std::move(measured);
         rebuild_resources_locked();
+        touch_resources();
     }
 }
 void store_vfx_sound_layers(void(KILN_CALL* fn)(const KilnAssetsSoundLayer* layer, void* user), void* user) {
@@ -2307,6 +2434,7 @@ void on_resource_system_ready(uintptr_t S) {
         drain_retired_locked();
         bind_resources_locked(S, &reports);
         rebuild_resources_locked();
+        touch_resources();
         if (!g_items.empty()) LOGI("assets: bound %zu resource(s) to the game", g_items.size());
         for (const ResItem& it : g_items)  // in the order they were first put
             if (const std::vector<size_t>& at = g_item_at[it.key]; at.size() > 1 && &g_items[at.front()] == &it) t_whole.push_back(it.key);
@@ -2477,7 +2605,7 @@ void sounds_of_blob_locked(KilnOwner owner, const HashK& h, uint32_t gen, bool o
         resources = true;
     }
     if (blobs) rebuild_content_locked();
-    if (resources) rebuild_resources_locked();
+    if (resources) rebuild_resources_locked(), touch_resources();
 }
 
 // A new effect that does not fit asks kiln.vfx for the larger table, once, before the game's resources start. The put's
@@ -2588,6 +2716,7 @@ KilnResult store_reject_resource_layer(KilnOwner caller, const KilnAssetKey* key
         touch();
         if (drop_lost_locked(&k)) reindex_locked();
         rebuild_resources_locked();
+        touch_resources();
     }
     return KILN_OK;
 }
@@ -2791,6 +2920,7 @@ static KilnResult resource_put(KilnOwner owner, const KilnAssetKey* key, const v
             t_whole.push_back(k);
         }
     }
+    touch_resources();
     lock.unlock();
     publish_omissions(reports);
     return r;
@@ -2911,6 +3041,7 @@ KilnResult op_resource_remove(KilnOwner owner, const KilnAssetKey* key) {
         reindex_locked();
         if (drop_lost_locked(&k)) reindex_locked();
         rebuild_resources_locked();
+        touch_resources();
     }
     return KILN_OK;
 }
@@ -3225,6 +3356,8 @@ KilnResult op_blob_remove(KilnOwner owner, const KilnContentHash* hash) {
                                  }),
                   g_blobs.end());
     if (g_blobs.size() != n) {
+        g_reg_idx.blobs_meta_stale = true;
+        g_reg_idx.blobs_hash_stale = true;
         touch();
         rebuild_content_locked();
         catalog_changed(kChangeRemove);
@@ -3387,13 +3520,19 @@ KilnResult op_icon_remove(KilnOwner owner, const uint8_t guid[16]) {
     g_iconv.erase(std::remove_if(g_iconv.begin(), g_iconv.end(),
                                  [&](const IconItem& i) { return i.owner == owner && i.guid == g; }),
                   g_iconv.end());
+    bool non_icon_res = false;
     if (!g_pinned.count(k))  // a pinned UI texture key keeps its item (the icon's UI state goes as above)
         g_items.erase(std::remove_if(g_items.begin(), g_items.end(),
-                                     [&](const ResItem& it) { return it.owner == owner && it.key == k; }),
+                                     [&](const ResItem& it) {
+                                         if (it.owner != owner || !(it.key == k)) return false;
+                                         if (it.ctx.via != "icon") non_icon_res = true;
+                                         return true;
+                                     }),
                       g_items.end());
     touch();
     reindex_locked();
     rebuild_resources_locked();
+    if (non_icon_res) touch_resources();
     return KILN_OK;
 }
 
@@ -3457,12 +3596,12 @@ std::vector<reg::Registration> registrations_locked() {
     return out;
 }
 // The registrations one entry is made of (under g_mu): the resource items of its key (g_item_at), the blobs of its hash or
-// registered for it, the Gate overrides that serve its bytes for another asset (its usedBy), and every reference (they are
-// few; a reference names the asset it uses). What a Gate read of one asset needs, without building every entry.
+// registered for it, the Gate overrides that serve its bytes for another asset (its usedBy), and the references that name it
+// (itself when id is a Ref, or its asset when it is usedBy). What a Gate read or registry_entry of one asset needs, without
+// walking unrelated blobs, items or references.
 std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
     std::vector<reg::Registration> out;
     const std::string canon = reg::canonical(id);
-    std::string why;
     if (id.form == reg::Id::Resource) {
         Key k;
         std::memcpy(k.g, id.guid, 16);
@@ -3471,24 +3610,46 @@ std::vector<reg::Registration> registrations_of_locked(const reg::Id& id) {
         if (const auto at = g_item_at.find(k); at != g_item_at.end())
             for (size_t i : at->second) out.push_back(reg_of(g_items[i]));
     }
-    // a Gate override that serves this asset's bytes for another one: a use of it (its usedBy)
-    auto serves_this = [&](const RegCtx& c) {
-        if (c.via != "gate" || c.source.find(':') == std::string::npos || c.source.rfind("file:", 0) == 0) return false;
-        const auto of = reg::parse_id(c.source, &why);
-        return of && reg::canonical(*of) == canon;
-    };
-    for (const BlobItem& b : g_blobs) {
-        bool mine = id.form == reg::Id::Blob && b.hash.size == id.size && b.hash.h0 == id.h0 && b.hash.h1 == id.h1 && b.hash.h2 == id.h2;
-        if (!mine && !b.ctx.for_asset.empty())
-            if (const auto of = reg::parse_id(b.ctx.for_asset, &why)) mine = reg::canonical(*of) == canon;
-        if (mine || serves_this(b.ctx)) out.push_back(reg_of(b));
+    ensure_blob_meta_idx_locked();
+    std::vector<size_t> blob_ids;
+    if (id.form == reg::Id::Blob) {
+        ensure_blob_hash_idx_locked();
+        const HashK h{id.size, id.h0, id.h1, id.h2};
+        if (const auto it = g_reg_idx.blob_by_hash.find(h); it != g_reg_idx.blob_by_hash.end())
+            blob_ids.insert(blob_ids.end(), it->second.begin(), it->second.end());
     }
-    if (id.form == reg::Id::Resource || id.form == reg::Id::Blob)
-        for (const ResItem& it : g_items)
-            if (serves_this(it.ctx) && !(id.form == reg::Id::Resource && it.key.type == id.type && it.key.part == id.part &&
-                                         std::memcmp(it.key.g, id.guid, 16) == 0))
-                out.push_back(reg_of(it));
-    for (const RefItem& x : g_refs) out.push_back(reg_of(x));
+    if (const auto it = g_reg_idx.blob_for_asset.find(canon); it != g_reg_idx.blob_for_asset.end())
+        blob_ids.insert(blob_ids.end(), it->second.begin(), it->second.end());
+    if (const auto it = g_reg_idx.blob_gate_uses.find(canon); it != g_reg_idx.blob_gate_uses.end())
+        blob_ids.insert(blob_ids.end(), it->second.begin(), it->second.end());
+    if (!blob_ids.empty()) {
+        std::sort(blob_ids.begin(), blob_ids.end());
+        blob_ids.erase(std::unique(blob_ids.begin(), blob_ids.end()), blob_ids.end());
+        for (size_t i : blob_ids) out.push_back(reg_of(g_blobs[i]));
+    }
+    if (id.form == reg::Id::Resource || id.form == reg::Id::Blob) {
+        ensure_item_gate_idx_locked();
+        if (const auto it = g_reg_idx.item_gate_uses.find(canon); it != g_reg_idx.item_gate_uses.end())
+            for (size_t i : it->second) {
+                const ResItem& ri = g_items[i];
+                if (!(id.form == reg::Id::Resource && ri.key.type == id.type && ri.key.part == id.part &&
+                      std::memcmp(ri.key.g, id.guid, 16) == 0))
+                    out.push_back(reg_of(ri));
+            }
+    }
+    ensure_ref_idx_locked();
+    std::vector<size_t> ref_ids;
+    if (id.form == reg::Id::Ref && canon.size() > 2) {
+        if (const auto it = g_reg_idx.ref_by_id.find(canon.substr(2)); it != g_reg_idx.ref_by_id.end())
+            ref_ids.insert(ref_ids.end(), it->second.begin(), it->second.end());
+    }
+    if (const auto it = g_reg_idx.ref_by_asset.find(canon); it != g_reg_idx.ref_by_asset.end())
+        ref_ids.insert(ref_ids.end(), it->second.begin(), it->second.end());
+    if (!ref_ids.empty()) {
+        std::sort(ref_ids.begin(), ref_ids.end());
+        ref_ids.erase(std::unique(ref_ids.begin(), ref_ids.end()), ref_ids.end());
+        for (size_t i : ref_ids) out.push_back(reg_of(g_refs[i]));
+    }
     return out;
 }
 reg::Registration reg_of(const ResItem& it) {
@@ -3584,6 +3745,7 @@ std::vector<std::string> blob_owners_now() {
 
 void set_owner_names(OwnerNameFn fn) {
     g_owner_names = fn;
+    touch_resources();
     touch();
 }
 void set_mod_generations(ModGenerationFn fn) { g_mod_generations = fn; }
@@ -3601,6 +3763,160 @@ int owner_generation(KilnOwner owner, const std::string& mod, const RegCtx* ctx)
     return -1;
 }
 uint64_t store_registry_generation() { return g_reg_gen.load(std::memory_order_acquire); }
+uint64_t store_resource_generation() { return g_res_gen.load(std::memory_order_acquire); }
+
+KilnResult store_resource_owner(KilnOwner bypass_owner, const KilnAssetKey& key, uint32_t* out_kind, std::string* out_mod) {
+    if (!out_kind || !out_mod) return KILN_ERR_INVALID_ARGUMENT;
+    *out_kind = KILN_ASSETS_OWNER_UNKNOWN;
+    out_mod->clear();
+    Key k;
+    std::memcpy(k.g, key.guid, 16);
+    k.type = key.type;
+    k.part = key.part;
+
+    struct Copy {
+        KilnOwner owner = 0;
+        uint32_t gen = 0;
+        bool from_resource = true;
+        bool game = false;
+        bool active = true;
+        std::string mod;
+        std::string via;
+    };
+    std::vector<Copy> copies;
+    bool serves_bypass = false;
+    {
+        StoreLock lock;
+        drain_retired_locked();
+        ensure_blob_meta_idx_locked();
+        const auto at = g_item_at.find(k);
+        const auto bt = g_reg_idx.blob_for_res.find(k);
+        if (at == g_item_at.end() && bt == g_reg_idx.blob_for_res.end()) {
+            *out_kind = KILN_ASSETS_OWNER_GAME;
+            return KILN_OK;
+        }
+        const bool pinned = g_pinned.count(k) != 0;
+        if (at != g_item_at.end()) {
+            if (bypass_owner) {
+                const ResView* v = g_res.load(std::memory_order_acquire);
+                const Served* sv = v ? v->key(k) : nullptr;
+                if (sv) {
+                    for (size_t i : at->second)
+                        if (g_items[i].owner == bypass_owner && g_items[i].bytes == sv->data) {
+                            serves_bypass = true;
+                            break;
+                        }
+                }
+            }
+            copies.reserve(at->second.size());
+            for (size_t i : at->second) {
+                const ResItem& it = g_items[i];
+                Copy c;
+                c.owner = it.owner;
+                c.gen = it.gen;
+                c.from_resource = true;
+                c.game = it.bound ? (it.skipped ? !(it.flags & KILN_ASSET_PUT_OVERRIDE) : !it.is_new)
+                                  : (it.flags & KILN_ASSET_PUT_OVERRIDE) != 0;
+                c.active = !it.vfx_refused && !it.skipped;
+                c.mod = !it.mod.empty() ? it.mod : it.ctx.mod;
+                c.via = pinned && (it.ctx.via.empty() || it.ctx.via == "resource") ? std::string("pin") : it.ctx.via;
+                copies.push_back(std::move(c));
+            }
+        }
+        if (bt != g_reg_idx.blob_for_res.end()) {
+            for (size_t i : bt->second) {
+                const BlobItem& b = g_blobs[i];
+                Copy c;
+                c.owner = b.owner;
+                c.gen = b.gen;
+                c.from_resource = false;
+                c.game = false;
+                c.active = true;
+                c.mod = b.ctx.mod;
+                c.via = b.ctx.via;
+                copies.push_back(std::move(c));
+            }
+        }
+    }
+
+    // Resolve owner names outside g_mu (owner_name asks the Gate) and apply registry.cpp's exact layer rules.
+    struct Layer {
+        KilnOwner owner = 0;
+        uint32_t gen = 0;
+        bool from_resource = true;
+        bool active = true;
+        bool served = false;
+        std::string mod;
+        std::string via;
+    };
+    bool game = false;
+    std::vector<Layer> layers;
+    layers.reserve(copies.size());
+    for (const Copy& c : copies) {
+        if (!c.from_resource) {
+            bool has = false;
+            for (const Layer& l : layers) has = has || l.owner == c.owner;
+            if (has) continue;  // an icon's pixels or resized retexture's blob: that owner's layer is there already
+            if (layers.empty()) game = true;  // retexture of a game texture with no resource layer
+        } else {
+            game = game || c.game;
+        }
+        Layer l;
+        l.owner = c.owner;
+        l.gen = c.gen;
+        l.from_resource = c.from_resource;
+        l.active = c.active;
+        l.via = c.via;
+        if (!c.mod.empty()) {
+            l.mod = c.mod;
+        } else {
+            const reg::OwnerName o = owner_name(nullptr, c.owner);
+            l.mod = o.mod;
+        }
+        layers.push_back(std::move(l));
+    }
+    if (layers.empty()) {
+        *out_kind = KILN_ASSETS_OWNER_GAME;
+        return KILN_OK;
+    }
+    Layer* served = nullptr;
+    for (Layer& l : layers)
+        if (l.active && (!served || l.gen >= served->gen)) served = &l;
+    if (served) served->served = true;
+
+    bool have_active = false;
+    bool our_composition = false;
+    uint32_t best_gen = 0;
+    std::string best_mod;
+    for (const Layer& l : layers) {
+        if (!l.active) continue;
+        if (bypass_owner && l.from_resource && l.owner == bypass_owner && l.mod.empty() && l.served &&
+            l.via == "resource" && serves_bypass) {
+            our_composition = true;
+            continue;
+        }
+        if (!have_active || l.gen >= best_gen) {
+            have_active = true;
+            best_gen = l.gen;
+            best_mod = l.mod;
+        }
+    }
+    if (have_active) {
+        if (best_mod.empty()) {
+            *out_kind = KILN_ASSETS_OWNER_UNKNOWN;
+        } else {
+            *out_kind = KILN_ASSETS_OWNER_MOD;
+            *out_mod = std::move(best_mod);
+        }
+        return KILN_OK;
+    }
+    if (our_composition && game) {
+        *out_kind = KILN_ASSETS_OWNER_GAME;
+        return KILN_OK;
+    }
+    *out_kind = KILN_ASSETS_OWNER_UNKNOWN;
+    return KILN_OK;
+}
 std::string store_registry_json() { return reg::report_json(*snapshot()); }
 std::shared_ptr<const reg::Snapshot> store_registry_snapshot() { return snapshot(); }
 // One entry: from the kept build when it is current, else built from that entry's registrations alone (a Gate read on a world's
@@ -3651,8 +3967,14 @@ void store_remove_layer(KilnOwner owner, const KilnAssetKey& key, const std::str
         reindex_locked();
         if (drop_lost_locked(&k)) reindex_locked();
         rebuild_resources_locked();
+        touch_resources();
     }
-    if (g_blobs.size() != nb) rebuild_content_locked(), catalog_changed(kChangeRemove);
+    if (g_blobs.size() != nb) {
+        g_reg_idx.blobs_meta_stale = true;
+        g_reg_idx.blobs_hash_stale = true;
+        rebuild_content_locked();
+        catalog_changed(kChangeRemove);
+    }
     if (g_items.size() != ni || g_blobs.size() != nb) touch();
 }
 
@@ -3670,7 +3992,11 @@ KilnResult op_ref_declare(KilnOwner owner, KilnStr text) {
     if (!id || id->form != reg::Id::Ref) return KILN_ERR_INVALID_ARGUMENT;
     RefItem x{owner, reg::canonical(*id).substr(2), str("kind"), str("asset"), str("state"), str("mod"), str("label"), str("source"), 0};
     if (x.kind.empty()) x.kind = id->kind;
-    if (!x.asset.empty() && !reg::parse_id(x.asset, &why)) return KILN_ERR_INVALID_ARGUMENT;
+    if (!x.asset.empty()) {
+        const auto target = reg::parse_id(x.asset, &why);
+        if (!target) return KILN_ERR_INVALID_ARGUMENT;
+        x.asset_canon = reg::canonical(*target);
+    }
     x.gen = layer_generation(owner, x.mod, nullptr);  // before the store's lock
     StoreLock lock;
     drain_retired_locked();
@@ -3680,9 +4006,12 @@ KilnResult op_ref_declare(KilnOwner owner, KilnStr text) {
     for (RefItem& r : g_refs)
         if (r.owner == owner && r.id == x.id) {
             r = std::move(x);
+            g_reg_idx.refs_stale = true;
             return KILN_OK;
         }
+    const size_t idx = g_refs.size();
     g_refs.push_back(std::move(x));
+    if (!g_reg_idx.refs_stale) index_ref_locked(idx);
     return KILN_OK;
 }
 
@@ -3696,7 +4025,10 @@ KilnResult op_ref_remove(KilnOwner owner, KilnStr text) {
     drain_retired_locked();
     const size_t n = g_refs.size();
     std::erase_if(g_refs, [&](const RefItem& r) { return r.owner == owner && r.id == want; });
-    if (g_refs.size() != n) touch();
+    if (g_refs.size() != n) {
+        g_reg_idx.refs_stale = true;
+        touch();
+    }
     return KILN_OK;
 }
 
