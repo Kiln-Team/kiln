@@ -64,7 +64,7 @@ struct KilnSolidContext
     float4 c3;               // [12..15]
 };
 
-// ---- what a cut function sees (read-only, since 1.1.1; Kiln checks and links it, the game's depth and shadow passes don't call it yet) ----
+// ---- what a cut function sees (read-only, since 1.1.1) -------------------------------------------------------------------------
 // float f(KilnCutContext c), named by KILN_CUT: below 0 there is nothing at this point. It sees what is the same in every pass.
 struct KilnCutContext
 {

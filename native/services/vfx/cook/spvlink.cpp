@@ -1337,6 +1337,8 @@ const LinkKind kCutLink{"cut module", "defines no kiln_solid_cut (define KILN_CU
 // graft's body is about thirty instructions, and a picture read costs a graphics card more than arithmetic does.
 constexpr const char *kPictureName = "kiln_picture(", *kPictureNoFootprint = "kiln_picture(u1;vf2;";
 constexpr uint64_t kPictureCost = 64;
+// kiln_solid_main.hlsl's call of the cut function from the look, there for the sizes of the pictures it reads: empty in the link when it reads none.
+constexpr const char* kAsksName = "kiln_solid_asks(";
 std::vector<Slot> sprite_slots() {
     return {{0, "kiln_hook_spawn(", "kiln_hook_spawn(", "spawn"}, {0, "kiln_hook_update(", "kiln_hook_update(", "update"}, {0, "kiln_hook_draw(", "kiln_hook_draw(", "draw"}};
 }
@@ -1443,18 +1445,33 @@ public:
         }
 
         // what is reachable from the hooks, and its straight-line cost
-        std::vector<uint8_t> reach(h_.funcs.size(), 0);
+        std::vector<uint8_t> reach(h_.funcs.size(), 0), empty(h_.funcs.size(), 0);
         std::function<void(size_t)> mark = [&](size_t i) {
             if (reach[i] || picture[i]) return;
             reach[i] = 1;
+            if (empty[i]) return;
             for (uint32_t c : h_.funcs[i].callees) mark(h_.func_index.at(c));
         };
+        if (kind_.pictures)
+            for (size_t i = 0; i < h_.funcs.size(); ++i) {
+                const auto name = h_.names.find(h_.funcs[i].id);
+                const auto ret = h_.types.find(h_.funcs[i].ret);
+                if (name == h_.names.end() || name->second.rfind(kAsksName, 0) != 0 || ret == h_.types.end() || ret->second.op != OpTypeVoid) continue;
+                mark(i);
+                bool reads = false;
+                for (size_t k = 0; k < h_.funcs.size(); ++k)
+                    if (reach[k])
+                        for (uint32_t c : h_.funcs[k].callees) reads |= picture[h_.func_index.at(c)] != 0;
+                empty[i] = !reads;
+                std::fill(reach.begin(), reach.end(), 0);
+            }
         for (uint32_t id : hook)
             if (id) mark(h_.func_index.at(id));
         std::vector<uint64_t> cost(h_.funcs.size(), 0);
         std::vector<uint8_t> costed(h_.funcs.size(), 0);
         std::function<uint64_t(size_t)> cost_of = [&](size_t i) -> uint64_t {
             if (picture[i]) return kPictureCost;
+            if (empty[i]) return 1;
             if (costed[i]) return cost[i];
             uint64_t c = h_.funcs[i].own;
             for (const Block& b : h_.funcs[i].blocks)
@@ -1476,7 +1493,7 @@ public:
         for (uint32_t id : hook)
             if (id) root = std::max(root, cost_of(h_.func_index.at(id)));
         for (size_t i = 0; i < h_.funcs.size(); ++i)
-            if (reach[i])
+            if (reach[i] && !empty[i])
                 for (const Block& b : h_.funcs[i].blocks)
                     if (b.header) {
                         loops = true;
@@ -1527,7 +1544,12 @@ public:
         // hook functions
         Words functions;
         for (size_t i = 0; i < h_.funcs.size(); ++i)
-            if (reach[i]) {
+            if (reach[i] && empty[i]) {
+                const Function& f = h_.funcs[i];
+                functions.insert(functions.end(), {5u << 16 | OpFunction, mapped(f.ret), mapped(f.id), 0u, mapped(f.type)});
+                for (const Inst& p : f.params) functions.insert(functions.end(), {3u << 16 | OpFunctionParameter, mapped(h_.word(p, 1)), fresh()});
+                functions.insert(functions.end(), {2u << 16 | OpLabel, fresh(), 1u << 16 | OpReturn, 1u << 16 | OpFunctionEnd});
+            } else if (reach[i]) {
                 std::string why2 = emit_function(h_.funcs[i], &functions, &globals);
                 if (!why2.empty()) return why2;
             }

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""One function cuts the same hole in the game's depth, G-buffer and shadow passes, on a real GPU, headless. A proof for
-docs/re/shader-cut-and-pictures.md: the graft is spvgraft.py's, not Kiln's.
+"""A material's KILN_CUT function cuts the same hole in the game's depth, G-buffer and shadow passes, on a real GPU, headless. The shaders are built,
+cooked, linked and grafted by Kiln's own tools (docs/re/shader-cut-and-pictures.md).
 
     python3 tools/vfxcook/tests/cut_gpu.py [--device NAME] [--cost]
 
@@ -10,15 +10,18 @@ vertex shader, fragment shader, pipeline layout and record formats; the mesh (a 
   1. The game's own materials that cut (a sample, with their real albedo), dissolving, half transparent and with vertex alpha: the grafted shaders draw
      them bit for bit as the unchanged ones, in all four depth shaders and the shadow shader.
   2. A cut by UV, by model position and by a picture of the material's own, at several times: the hole is where the function says (worked out again on
-     the CPU), and the depth and the shadow pass agree on every pixel, on the straight and on the bent sheet.
+     the CPU), and the depth and the shadow pass agree on every pixel, on the straight and on the bent sheet. A material's uvScale changes nothing.
+     A cut without an end ends, and one that answers with no number cuts nothing.
   3. The shadow pass's own vertex shader hands on the posed position: without the change to it, a hole by position is somewhere else on a bent model.
-  4. The game's unchanged G-buffer shader after it (depth test Equal) draws the sheet up to the hole's edge and the wall behind it in the hole.
+  4. The G-buffer pass after it (depth test Equal), the game's own shader and the one with Kiln's graft, draws the sheet up to the hole's edge and
+     the wall behind it in the hole. With the graft the game hears that a picture is wanted which only the cut reads.
 A picture is what most of its draws agree on (settled()).
   --cost times the unchanged and the grafted shaders in turns.
 Exit code 0 means every check held.
 """
 import argparse
 import ctypes
+import json
 import math
 import os
 import statistics
@@ -42,37 +45,26 @@ subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=T
 import numpy as np  # noqa: E402
 
 import gpu  # noqa: E402
-import spvgraft  # noqa: E402
 from kfc import material as checks  # noqa: E402
+from test_vfxcook import Mod, cook, png, run  # noqa: E402
 
 SIZE = 512
 D32, R32, BC = 126, 98, {"BC1_RGB_unorm_block": (131, 8), "BC1_RGB_srgb_block": (132, 8), "BC4_unorm_block": (139, 8), "BC5_unorm_block": (141, 16),
                          "BC7_unorm_block": (145, 16), "BC7_srgb_block": (146, 16)}
 GBUFFER = [(43, 4), (64, 4), (41, 4), (98, 4), (78, 4), (9, 1)]
 RENDERER = "renderer/renderer.gpc"
-CUT_HLSL = r"""
-#include "kiln_math.hlsl"
-struct KilnCutContext { float2 uv; float3 modelPosition; float time; float4 c0; };
-float4 kiln_picture_read(uint slot, float2 uv) { return 0.0f; }
-bool burn(KilnCutContext c) { return c.uv.y > 1.0f - c.c0.x * c.time + 0.05f * sin(c.uv.x * 25.0f); }
-bool rings(KilnCutContext c) { return frac(length(c.modelPosition - 0.5f) * c.c0.x - c.time * 0.5f) < 0.4f; }
-bool by_picture(KilnCutContext c) { return kiln_picture_read(2, c.uv * 2.0f + float2(0.0f, c.time * 0.25f)).r > 0.5f; }
-bool kiln_cut_dispatch(uint tag, float2 uv, float3 position, float time)
-{
-    KilnCutContext c;
-    c.uv = uv;
-    c.modelPosition = position;
-    c.time = time;
-    c.c0 = 0.0f;
-    switch (tag) {
-    case 1: c.c0.x = 0.2f; return burn(c);
-    case 2: c.c0.x = 4.0f; return rings(c);
-    case 3: return by_picture(c);
-    default: return false;
-    }
-}
-float4 fs_main(float4 p : TEXCOORD0) : SV_Target { return kiln_cut_dispatch((uint)p.w, p.xy, p.xyz, p.z) ? 1.0f : 0.0f; }
+SHADER = """#include "kiln_solid.hlsl"
+float cut(KilnCutContext c) { %s }
+#define KILN_CUT cut
+#include "kiln_solid_main.hlsl"
 """
+SHADERS_OF = {   # below 0 there is nothing
+    "burn": "return 1.0f - c.c0.x * c.time + 0.05f * sin(c.uv.x * 25.0f) - c.uv.y;",
+    "rings": "return frac(length(c.modelPosition - 0.5f) * c.c0.x - c.time * 0.5f) - 0.4f;",
+    "picture": "return 0.5f - kiln_picture(2u, c.uv * 2.0f + float2(0.0f, c.time * 0.25f)).r;",
+    "no_end": "float x = 0.0f; [loop] while (x > -1.0f) { x += 1.0f; } return -x;",
+    "no_number": "return asfloat(0x7fc00000u + uint(c.time)) - c.uv.y;",
+}
 SHOW_VS = """#version 450
 void main() { gl_Position = vec4(gl_VertexIndex == 1 ? 3.0 : -1.0, gl_VertexIndex == 2 ? 3.0 : -1.0, 0.0, 1.0); }"""
 SHOW_FS = """#version 450
@@ -98,11 +90,32 @@ def glsl(text, stage):
     return (tmp / "s.spv").read_bytes()
 
 
-def cut_module():
-    (tmp / "cut.hlsl").write_text(CUT_HLSL)
-    subprocess.run(["glslangValidator", "-V", "-D", "-Od", "-e", "fs_main", "-S", "frag", "--target-env", "vulkan1.2", f"-I{SHADERS}", str(tmp / "cut.hlsl"),
-                    "-o", str(tmp / "cut.spv")], check=True, capture_output=True)
-    return (tmp / "cut.spv").read_bytes()
+def cooked():
+    """The shaders through Kiln's build and cook: ({material: its 244 bytes}, linked cut module, linked look module)."""
+    mod = tmp / "hooks"
+    (mod / "surfaces").mkdir(parents=True)
+    for n, body in SHADERS_OF.items():
+        (mod / "surfaces" / f"{n}.hlsl").write_text(SHADER % body)
+    built = json.loads(run("surface", "build", "--mod", str(mod), ok=(0,)).stdout)
+    check("Kiln's own check takes the shaders", all(r["ok"] and r["cuts"] for r in built), str([r.get("problem") for r in built if not r["ok"]]))
+    files = {f"s/{n}.spv": (mod / "surfaces" / "build" / f"{n}.spv").read_bytes() for n in SHADERS_OF} | {"p.png": png(8, 8)}
+    kind = {"kind": "cutout", "tint": "#ffffff"}
+    own = {n: {**kind, "shader": f"s/{n}.spv", "shaderConstants": [{"burn": 0.2, "rings": 4.0}.get(n, 0.0)], **({"pictures": ["p.png"] * 3} if n == "picture" else {})}
+           for n in SHADERS_OF}
+    doc = {"whole": kind, **own, "burn scaled": {**own["burn"], "uvScale": [3.0, 0.7]}, "picture scaled": {**own["picture"], "uvScale": [0.3, 5.0]}}
+    (tmp / "gen").mkdir()
+    c = cook(Mod(str(tmp / "gen"), "cut-gpu", None, raw_doc=json.dumps({"format": 1, "materials": {k.replace(" ", "_"): v for k, v in doc.items()}}), files=files), tmp=str(tmp / "gen"))
+    check("Kiln's cook takes the materials", not c.report["errors"] and not c.report["warnings"], str(c.report["errors"] + c.report["warnings"]))
+    records = {m["name"].replace("_", " ") if m["name"].endswith("scaled") else m["name"]: bytes(checks.block_bytes(c.decoded(m["guid"], "keen::RenderMaterialResource")))
+               for m in c.report["materials"]}
+    return records, c.out / "cooked" / "solid_cut.spv", c.out / "cooked" / "solid_surface.spv"
+
+
+def grafted(code, module, what):
+    (tmp / "g.spv").write_bytes(code)
+    r = json.loads(run("surface", "graft", str(tmp / "g.spv"), str(module), "--out", str(tmp / "g.out.spv"), ok=(0, 1)).stdout)
+    check(f"{what}: Kiln's graft", r["verdict"] == "grafted" and "noPictures" not in r, r["why"])
+    return validated((tmp / "g.out.spv").read_bytes(), what)
 
 
 def validated(code, what):
@@ -348,22 +361,23 @@ def settled(kind, pipe, instances, after=None):
 
 
 # ---- the shaders -----------------------------------------------------------------------------------------------------------------------------------
-module = cut_module()
+records, CUT, LOOK = cooked()
 passes = []   # name, kind, vertex shader, vertex shader with the bind position, fragment shader, grafted
 depth_vs = game_shader("Model_Visibility_Discard_GpuCulling2_Instanced", VERT)
 for cut in ("Discard", "HashedAlpha"):
     for route in ("Instanced", "Meshlet"):
         fs = game_shader(f"Model_Visibility_{cut}_GpuCulling2_{route}", FRAG)
-        passes.append((f"depth {cut} {route}", "depth", depth_vs, depth_vs, fs, validated(spvgraft.cut_fragment(fs, module), f"depth {cut} {route}")))
+        passes.append((f"depth {cut} {route}", "depth", depth_vs, depth_vs, fs, grafted(fs, CUT, f"depth {cut} {route}")))
 shadow_vs, shadow_fs = (game_shader("Model_Shadow_Discard_GpuCulling2_Instanced", s) for s in (VERT, FRAG))
-fixed_vs = validated(spvgraft.fix_shadow_position(shadow_vs), "shadow vertex shader")
+fixed_vs = grafted(shadow_vs, CUT, "shadow vertex shader")
 for route, stage in (("Meshlet", "msShaderCode"), ("MeshletEmulation_Instanced", VERT)):
-    validated(spvgraft.fix_shadow_position(game_shader(f"Model_Shadow_Discard_GpuCulling2_{route}", stage)), f"shadow {route} geometry shader")
-passes.append(("shadow", "shadow", shadow_vs, fixed_vs, shadow_fs, validated(spvgraft.cut_fragment(shadow_fs, module), "shadow")))
+    grafted(game_shader(f"Model_Shadow_Discard_GpuCulling2_{route}", stage), CUT, f"shadow {route} geometry shader")
+passes.append(("shadow", "shadow", shadow_vs, fixed_vs, shadow_fs, grafted(shadow_fs, CUT, "shadow")))
 stock = {n: pipeline(k, vs, fs) for n, k, vs, _, fs, _ in passes}
 graft = {n: pipeline(k, vs2, g) for n, k, _, vs2, _, g in passes}
 posed_shadow = pipeline("shadow", shadow_vs, passes[-1][5])
-gbuffer = pipeline("gbuffer", game_shader("Model_GBuffer_GpuCulling2_Instanced", VERT), game_shader("Model_GBuffer_GpuCulling2_Instanced", FRAG), 2, 0)
+gbuffer_vs, gbuffer_fs = (game_shader("Model_GBuffer_GpuCulling2_Instanced", s) for s in (VERT, FRAG))
+gbuffers = {"the game's": pipeline("gbuffer", gbuffer_vs, gbuffer_fs, 2, 0), "Kiln's": pipeline("gbuffer", gbuffer_vs, grafted(gbuffer_fs, LOOK, "G-buffer"), 2, 0)}
 
 # ---- materials: the game's own that cut, then ours ----------------------------------------------------------------------------------------------------
 MATERIAL = gpc.types.get("keen::RenderMaterialResource")["hash"]
@@ -400,23 +414,28 @@ for name, rgb in (("blue", (40, 90, 220)), ("wall", (230, 200, 60))):
     colours[name] = bind_texture(t)
 
 
-def our_block(albedo, tag=0, pictures=()):
-    b = bytearray(244)
-    struct.pack_into("<I", b, 0x14, colours[albedo])
-    struct.pack_into("<4f", b, 0x3C, 1, 1, 1, 1)
-    struct.pack_into("<I", b, 0x98, 255)
-    struct.pack_into("<I", b, 0xF0, 1 << 4 | tag << 18)
-    for at, h in pictures:
-        struct.pack_into("<I", b, at, h)
+WISHES = 1000   # where the picture material's list of wanted size steps begins
+
+
+def our_record(name, colour="blue", tag=None):
+    """The cooked record with this harness's own pictures in it."""
+    b = bytearray(records[name])
+    struct.pack_into("<I", b, 0x14, colours[colour])
+    if name.startswith("picture"):
+        assert struct.unpack_from("<I", b, 0x28)[0] == 0   # picture 2: the second layer's emissive map
+        struct.pack_into("<I", b, 0x28, noise_slot)
+        struct.pack_into("<I", b, 0x68, WISHES)
+    if tag is not None:
+        flags, = struct.unpack_from("<I", b, 0xF0)
+        struct.pack_into("<I", b, 0xF0, flags & ~(0x1FFF << 18) | tag << 18)
     return b
 
 
-CUTS = {"burn": 1, "rings": 2, "picture": 3}
-add_material("wall", our_block("wall"))
-add_material("whole", our_block("blue"))
-add_material("unknown tag", our_block("blue", 77))
-for n, tag in CUTS.items():
-    add_material(n, our_block("blue", tag, [(0x28, noise_slot)] if n == "picture" else ()))   # +0x28: the second layer's emissive map, picture 2
+CUTS = ("burn", "rings", "picture")
+add_material("wall", our_record("whole", "wall"))
+add_material("unknown tag", our_record("whole", tag=77))
+for n in records:
+    add_material(n, our_record(n))
 
 # ---- 1. what isn't ours ---------------------------------------------------------------------------------------------------------------------------
 if not args.cost:
@@ -440,6 +459,7 @@ if not args.cost:
 
 def expected(cut, time, x, y):
     """The function again, in double precision: (hole?, how far from its edge)."""
+    cut = cut.split()[0]
     if cut == "burn":
         d = y - (1.0 - 0.2 * time + 0.05 * np.sin(x * 25.0))
         return d > 0, np.abs(d)
@@ -467,8 +487,8 @@ def sheet_xy(yaw, half=0.75):
 SHEET_Z = 2.0 + 0.5
 part = "the holes"
 if not args.cost:
-    for cut in CUTS:
-        for time in (0.0, 1.3, 2.9):
+    for cut in (*CUTS, "burn scaled", "picture scaled"):
+        for time in (0.0, 1.3, 2.9) if cut in CUTS else (1.3,):
             place(0, cut)
             reference = {}
             for yaw in (0.0, 0.6):
@@ -493,7 +513,19 @@ if not args.cost:
                         check(f"{name}: '{cut}' at t={time}, turned {yaw}: the hole is where the function says", best[0] == 0 and kept,
                               f"{best[0]} wrong of {best[1]} pixels, {int(hole.sum())} in the hole")
                     reference.setdefault(yaw, []).append(hole)
-                check(f"'{cut}' at t={time}, turned {yaw}: all five shaders agree on every pixel", all(np.array_equal(reference[yaw][0], h) for h in reference[yaw]))
+                off = [int((reference[yaw][0] != h).sum()) for h in reference[yaw]]
+                # the shadow pass gets a scaled UV scaled already and divides again: at the very edge the last bit may fall the other way
+                check(f"'{cut}' at t={time}, turned {yaw}: all five shaders agree on every pixel{' but a few at the edge in the shadow' if 'scaled' in cut else ''}",
+                      not any(off[:4]) and off[4] <= (8 if "scaled" in cut else 0), str(off))
+    for cut, nothing in (("no_end", True), ("no_number", False)):
+        place(0, cut)
+        for name, kind, *_ in passes:
+            camera(kind, ortho(), 1.3)
+            got = settled(kind, graft[name], 1)[1]
+            place(0, "whole")
+            full = settled(kind, stock[name], 1)[1]
+            place(0, cut)
+            check(f"{name}: '{cut}' {'ends and leaves nothing' if nothing else 'cuts nothing'}", bool((full != 0).any()) and (not got.any() if nothing else np.array_equal(got, full)))
 
     # ---- 3. the bent sheet, and what the shadow pass sees without the change
     for cut in CUTS:
@@ -514,7 +546,7 @@ if not args.cost:
             check("bent, by position: the unchanged shadow vertex shader puts the hole elsewhere", int((ha != hc).sum()) > 1000)
 
     # ---- 4. what the eye sees
-    for cut in CUTS:
+    for (whose, gbuffer), cut in ((g, c) for g in gbuffers.items() for c in CUTS):
         for bent in (False, True):
             place(0, "wall", at=(-1.5, -1.5, 3.0), scale=4.0)
             place(1, cut, bent=bent)
@@ -530,9 +562,20 @@ if not args.cost:
             seen_colours = {int(k) & 0xFFFFFF for k in np.unique(albedo)}
             is_wall = (albedo & 0xFFFFFF) == (230 | 200 << 8 | 60 << 16)
             is_sheet = (albedo & 0xFFFFFF) == (40 | 90 << 8 | 220 << 16)
-            check(f"'{cut}'{', bent' if bent else ''}: the G-buffer shows the wall in the hole and the sheet around it",
+            check(f"'{cut}'{', bent' if bent else ''}: {whose} G-buffer shader shows the wall in the hole and the sheet around it",
                   bool(hole.any()) and is_wall[hole].all() and is_sheet[sheet & ~hole].all() and is_wall[~sheet & (behind != 0)].all(),
                   f"{int(hole.sum())} pixels of the hole, {int((sheet & ~hole).sum())} of the sheet, {len(seen_colours)} colours")
+    wishes = view["g_textureFeedbackBuffer"]
+    for whose, gbuffer in gbuffers.items():
+        for cut in ("picture", "burn"):
+            wishes[:] = bytes(len(wishes))
+            place(0, cut)
+            for kind in ("depth", "gbuffer"):
+                camera(kind, ortho(), 1.3)
+            draw("depth", graft["depth Discard Instanced"], 1, after=gbuffer)
+            asked = any(bytes(wishes)[4 * WISHES : 4 * WISHES + 64])
+            check(f"'{cut}', {whose} G-buffer shader: the picture only the cut reads is {'' if whose != "the game's" and cut == 'picture' else 'not '}asked for",
+                  asked == (whose != "the game's" and cut == "picture"))
 
 # ---- cost ---------------------------------------------------------------------------------------------------------------------------------------------
 if args.cost:

@@ -149,6 +149,12 @@ float half_of_it(KilnCutContext c) { return c.uv.y - 0.5f; }
 #define KILN_CUT half_of_it
 """ + MAIN
 
+# A cut by the material's third picture, which its look doesn't read.
+CUT_PICTURE = KIT + """
+float worn(KilnCutContext c) { return kiln_picture(2u, c.uv * 2.0f).r - c.c0.x; }
+#define KILN_CUT worn
+""" + MAIN
+
 # What c0.x picks: 1 an endless loop that counts up, 100 + n the bits BITS[n], else an index far out of its array.
 CUT_BITS = (0x7FC00000, 0xFFC00000, 0xFF800001, 0xFF800000, 0x7F800000, 0x80000000, 0x00000000, 0x80000001, 0xBF800000, 0x3F800000)
 CUT_HOSTILE = KIT + """
@@ -273,6 +279,29 @@ def game_shaders():
             others[target] = g.module("renderer/renderer.gpc", pipe["fsShaderCode"])
         _GAME_GBUFFER, _GAME_OTHERS = gb, others
     return _GAME_GBUFFER, _GAME_OTHERS
+
+
+_GAME_MODELS = None
+
+
+def game_model_shaders():
+    """{"pipeline.stage": bytes}: every distinct shader of the pipelines that draw models and building chunks, from KILN_GAME."""
+    global _GAME_MODELS
+    if _GAME_MODELS is None:
+        import gpu
+        g = gpu.GpcLayouts()
+        blob, seen = g.code_blob("renderer/renderer.gpc"), {}
+        for pipe in g.gpc["renderer/renderer.gpc"]["rasterPipelines"]:
+            if not pipe["name"].startswith(("Model_", "PbrModelChunk_")):
+                continue
+            for stage, code in pipe.items():
+                for var in code["variants"] if stage.endswith("ShaderCode") and code else ():
+                    at = var["strippedCode"]["range"]
+                    seen.setdefault(bytes(blob[at["start"]:at["start"] + at["count"]]), f"{pipe['name']}.{stage[:2]}")
+        _GAME_MODELS = {}
+        for code, name in seen.items():
+            _GAME_MODELS[name if name not in _GAME_MODELS else f"{name}.{len(_GAME_MODELS)}"] = code
+    return _GAME_MODELS
 
 
 class SolidProbe:
@@ -901,6 +930,92 @@ class Cuts(unittest.TestCase):
     def test_the_linked_cut_module_passes_spirv_val(self):
         p = subprocess.run(["spirv-val", "--target-env", "vulkan1.2", "--scalar-block-layout", str(self.path)], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_the_graft_goes_into_the_eight_shaders_that_need_it_and_no_other(self):
+        code, got = self.path.read_bytes(), {}
+        for name, shader in game_model_shaders().items():
+            r, out = graft(shader, code)
+            self.assertEqual(r["kind"], "cut", (name, r))
+            if r["verdict"] == "another":   # the other passes, and those of the ground's plants and the building chunks
+                self.assertEqual((r["rc"], out), (1, None), name)
+                continue
+            self.assertEqual((r["verdict"], r["rc"], r["why"]), ("grafted", 0, ""), (name, r))
+            if HAVE_SPIRV_VAL or os.environ.get("KILN_REQUIRE_SPIRV_VAL") == "1":
+                self.assertEqual(r.get("validated"), "spirv-val passed", (name, r))
+            got[name] = r["pass"]
+            was, now = instructions(shader), instructions(out)
+            count = lambda code, op: sum(o == op for o, _ in code)  # noqa: E731
+            fragment = r["pass"] != "shadow geometry"
+            self.assertEqual(count(now, 252) - count(was, 252), fragment, name)                      # one OpKill more, before the one return
+            self.assertEqual({w for o, w in now if o == 17}, {w for o, w in was if o == 17}, name)   # no capability a card might not have
+            self.assertEqual(count(now, 54) > 1, fragment, name)                                     # only those get the cut's functions
+            self.assertFalse(any(w[2] & 2 for o, w in now if o == 54), name)                         # DontInline
+            if not fragment:
+                self.assertEqual(count(now, 169) - count(was, 169), 1, name)
+                self.assertLess(len(now) - len(was), 10, name)                                       # one choice between two positions, nothing else
+        self.assertEqual(sorted(got.values()), ["depth"] * 4 + ["shadow"] + ["shadow geometry"] * 3, got)
+        self.assertTrue(all(("Shadow" in k) == v.startswith("shadow") and ("Discard_GpuCulling2" in k or "HashedAlpha_GpuCulling2" in k) for k, v in got.items()), got)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_shader_of_another_shape_keeps_the_games_own_and_says_why(self):
+        code = self.path.read_bytes()
+        shaders = game_model_shaders()
+        depth, hashed = (shaders[f"Model_Visibility_{k}_GpuCulling2_Instanced.fs"] for k in ("Discard", "HashedAlpha"))
+        shadow = next(v for k, v in shaders.items() if k.startswith("Model_Shadow_Discard_GpuCulling2") and ".fs" in k)
+        posed = next(v for k, v in shaders.items() if k.startswith("Model_Shadow_Discard_GpuCulling2_Instanced.vs"))
+
+        def edited(shader, change):
+            w = list(struct.unpack(f"<{len(shader) // 4}I", shader))
+            out, i, done = w[:5], 5, 0
+            while i < len(w):
+                n = w[i] >> 16
+                new = change(w[i] & 0xFFFF, w[i + 1 : i + n])
+                done += new is not None
+                for op, words in new if new is not None else [(w[i] & 0xFFFF, w[i + 1 : i + n])]:
+                    out += [(len(words) + 1) << 16 | op, *words]
+                i += n
+            self.assertGreater(done, 0)
+            return struct.pack(f"<{len(out)}I", *out)
+
+        moved = lambda op, x: [(op, [x[0], 30, 7])] if op == 71 and x[1:] == [30, 2] else None  # noqa: E731  Location 2 -> 7
+        offset = lambda a, b: lambda op, x: [(op, [*x[:3], b])] if op == 72 and x[2:] == [35, a] else None  # noqa: E731
+        early = lambda op, x: [(op, x), (op, [x[0], 9])] if op == 16 and x[1] == 7 else None  # noqa: E731  EarlyFragmentTests beside OriginUpperLeft
+        for what, shader, change, why in (
+            ("an input elsewhere", depth, moved, "its inputs aren't the ones it had"),
+            ("an input elsewhere, shadow", shadow, moved, "its inputs aren't the ones it had"),
+            ("early depth", depth, early, "it writes its depth before it runs"),
+            ("no time", hashed, offset(0x4C, 0x48), "the pass's constants have no time where it was"),
+            ("no time, shadow", posed, offset(0x4C, 0x48), "the pass's constants have no time where it was"),
+            ("another record", depth, offset(0x3C, 0x38), "the material's record has another layout"),
+            ("another record, shadow", posed, offset(0xF0, 0xEC), "the material's record has another layout"),
+            ("another mesh", posed, offset(0x10, 0x14), "the position from the mesh isn't made as it was"),
+        ):
+            with self.subTest(what):
+                r, out = graft(edited(shader, change), code)
+                self.assertEqual((r["verdict"], r["why"], out, r["rc"]), ("refused", why, None, 1), r)
+        old = struct.pack("<I", 0x00010000)
+        r, out = graft(depth[:4] + old + depth[8:], code)
+        self.assertEqual((r["verdict"], out), ("another", None), r)
+
+    @unittest.skipUnless(os.environ.get("KILN_GAME"), "needs KILN_GAME (a game folder, read only)")
+    def test_a_picture_only_the_cut_reads_is_asked_for_by_the_look(self):
+        """The game loads a picture as fine as its G-buffer pass asks for, so the look runs a cut that reads one, and no other cut."""
+        made = build({"worn": CUT_PICTURE})["worn"]
+        self.assertTrue(made[1]["ok"], made[1])
+        with tempfile.TemporaryDirectory() as t:
+            c = cook(MatMod(t, "pic", {"worn": {"kind": "cutout", "shader": "s.spv", "pictures": ["p.png"] * 3}}, files={"s.spv": made[0], "p.png": png(64, 64)}), tmp=t)
+            self.assertEqual((c.report["errors"], c.report["warnings"]), ([], []))
+            look, cut = ((c.out / "cooked" / n).read_bytes() for n in ("solid_surface.spv", "solid_cut.spv"))
+        shaders = game_model_shaders()
+        gbuffer = next(iter(game_shaders()[0].values()))
+        r, out = graft(gbuffer, look)
+        self.assertEqual((r["verdict"], r["pictures"]), ("grafted", 1), r)
+        r, out = graft(gbuffer, (self.c.out / "cooked" / "solid_surface.spv").read_bytes())
+        self.assertEqual((r["verdict"], r["pictures"]), ("grafted", 0), r)
+        for name in ("Model_Visibility_Discard_GpuCulling2_Instanced.fs", "Model_Visibility_HashedAlpha_GpuCulling2_Meshlet.fs"):
+            r, out = graft(shaders[name], cut)
+            self.assertEqual((r["verdict"], r["pictures"], r.get("noPictures")), ("grafted", 1, None), r)
 
     def test_no_cut_no_module(self):
         with tempfile.TemporaryDirectory() as t:

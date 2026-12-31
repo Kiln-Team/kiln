@@ -42,7 +42,6 @@ subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=T
 import numpy as np  # noqa: E402
 
 import gpu  # noqa: E402
-import spvgraft  # noqa: E402
 from kfc import material as checks  # noqa: E402
 from test_vfxcook import Mod, cook, run  # noqa: E402
 
@@ -318,9 +317,17 @@ VS = [glsl(screen(debug)) for debug in (0, 1)]
 
 
 def debug_kind(code):
-    m = spvgraft.Spv(code)
-    flat_ids = {i[1] for i in m.head if i[0] == 71 and i[2] == 14}
-    return m.located(1) in flat_ids
+    """Whether its second input is a whole number as well (Flat): the debug kind."""
+    w, i, marks = struct.unpack(f"<{len(code) // 4}I", code), 5, {}
+    inputs = set()
+    while i < len(w):
+        n = w[i] >> 16
+        if w[i] & 0xFFFF == 71:                                # OpDecorate
+            marks.setdefault(w[i + 1], {})[w[i + 2]] = w[i + 3 : i + n]
+        elif w[i] & 0xFFFF == 59 and w[i + 3] == 1:            # OpVariable, Input
+            inputs.add(w[i + 2])
+        i += n
+    return any(14 in marks.get(v, {}) for v in inputs if marks.get(v, {}).get(30) == (1,))
 
 
 def analytic(k):

@@ -933,6 +933,25 @@ struct SolidGraftInfo {
 };
 SolidGraftInfo graft_solid_surface(const uint32_t* fs, size_t fs_words, const uint8_t* solid, size_t solid_size, std::vector<uint32_t>* out);
 
+// ---- what a solid material's shader cuts, in the game's depth and shadow passes (since 1.1.1; cook/cut_graft.cpp, docs/re/shader-cut-and-pictures.md)
+enum class CutPass : uint8_t {
+    none,             // another shader
+    depth,            // the fragment shader of a depth pass that discards
+    shadow,           // that of the shadow pass
+    shadow_geometry,  // the shadow pass's vertex or mesh shader for it: hands on the bind position, as the depth pass does
+};
+struct CutGraftInfo {
+    CutPass pass = CutPass::none;
+    bool grafted = false;     // false with a pass: refused, and `why`
+    std::string why;
+    uint32_t functions = 0;
+    uint32_t privates = 0;
+    uint32_t bound = 0;
+    uint32_t pictures = 0;    // as SolidGraftInfo's
+    std::string no_pictures;
+};
+CutGraftInfo graft_cut(const uint32_t* code, size_t words, const uint8_t* cut, size_t cut_size, std::vector<uint32_t>* out);
+
 // ---- what comes out ------------------------------------------------------------------------------------------------------------
 struct ServedBlob {
     ContentHash hash;

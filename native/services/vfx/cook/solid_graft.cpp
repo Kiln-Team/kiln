@@ -94,22 +94,7 @@ private:
         fn_ = &f_.funcs[0];
         if (fn_->id != entry_id_ || !fn_->params.empty() || !f_.is_void(fn_->ret)) return "entry function mismatch";
 
-        // Identify scalar/vector types used by the game shader
-        for (size_t gi : f_.globals) {
-            const RawInst& in = f_.insts[gi];
-            const uint32_t* x = f_.at(gi);
-            if (in.op == OpTypeFloat && in.wc == 3 && x[2] == 32 && !f32_) f32_ = x[1];
-            else if (in.op == OpTypeInt && in.wc == 4 && x[2] == 32 && x[3] == 1 && !i32_) i32_ = x[1];
-            else if (in.op == OpTypeInt && in.wc == 4 && x[2] == 32 && x[3] == 0 && !u32_) u32_ = x[1];
-            else if (in.op == OpTypeBool && in.wc == 2 && !bool_t_) bool_t_ = x[1];
-            else if (in.op == OpTypeVector && in.wc == 4) {
-                if (x[3] == 2 && f_.is_f32(x[2]) && !v2_) v2_ = x[1];
-                else if (x[3] == 3 && f_.is_f32(x[2]) && !v3_) v3_ = x[1];
-                else if (x[3] == 4 && f_.is_f32(x[2]) && !v4_) v4_ = x[1];
-                else if (x[3] == 3 && f_.is_u32(x[2]) && !uv3_) uv3_ = x[1];
-                else if (x[3] == 4 && f_.is_u32(x[2]) && !uv4_) uv4_ = x[1];
-            }
-        }
+        find_types();
         if (!f32_ || !i32_ || !u32_ || !bool_t_ || !v2_ || !v3_ || !v4_ || !uv3_ || !uv4_) return "missing core types";
 
         // Scan global variables for g_rfxMaterials (stride 244), g_instanceData (stride 128), g_constants, and fragment inputs/outputs
@@ -552,53 +537,11 @@ private:
         return "";
     }
 
-    // Whether every way from the start of fs_main to the insertion site passes the instruction that makes `id`.
-    bool reaches_site(uint32_t id) const {
-        const auto it = f_.def_inst.find(id);
-        if (it == f_.def_inst.end() || it->second < fn_->blocks[0].body_begin || it->second >= insert_inst_idx_) return false;
-        size_t from = 0;
-        while (from < fn_->blocks.size() && it->second >= fn_->blocks[from].body_end) ++from;
-        if (from == 0 || from == site_block_idx_) return true;
-        std::unordered_map<uint32_t, size_t> by_label;
-        for (size_t bi = 0; bi < fn_->blocks.size(); ++bi) by_label[fn_->blocks[bi].label] = bi;
-        std::vector<uint8_t> seen(fn_->blocks.size(), 0);
-        std::vector<size_t> todo{0};
-        seen[0] = seen[from] = 1;  // around `from`
-        while (!todo.empty()) {
-            const RawBlock& b = fn_->blocks[todo.back()];
-            todo.pop_back();
-            if (b.body_end == b.body_begin) return false;
-            const RawInst& t = f_.insts[b.body_end - 1];
-            const uint32_t* x = f_.at(b.body_end - 1);
-            const auto go = [&](uint32_t label) {
-                const auto to = by_label.find(label);
-                if (to != by_label.end() && !seen[to->second]) seen[to->second] = 1, todo.push_back(to->second);
-            };
-            if (t.op == OpBranch) go(x[1]);
-            else if (t.op == OpBranchConditional) go(x[2]), go(x[3]);
-            else if (t.op == OpSwitch)
-                for (uint32_t k = 2; k < t.wc; k += 2) go(x[k]);  // the default, then every label after its 32-bit literal
-        }
-        return !seen[site_block_idx_];
-    }
+    bool reaches_site(uint32_t id) const { return on_every_way(*fn_, id, site_block_idx_, insert_inst_idx_); }
 
     // ---- 3. Verify linked solid surface module & find reachable functions from kiln_solid_dispatch
     std::string match_dispatch() {
-        if (s_.version > f_.version) return "solid surface module is a newer SPIR-V than the game shader";
-        for (size_t ci : s_.caps) {
-            const uint32_t cap = s_.at(ci)[1];
-            bool have = false;
-            for (size_t fci : f_.caps) have |= (f_.at(fci)[1] == cap);
-            if (!have) return "solid surface module needs capability " + std::to_string(cap) + ", which the game shader lacks";
-        }
-        for (const RawFunc& fn : s_.funcs) {
-            const auto it = s_.names.find(fn.id);
-            if (it != s_.names.end() && it->second.rfind("kiln_solid_dispatch(", 0) == 0) {
-                if (dispatch_id_) return "two kiln_solid_dispatch in solid surface module (Kiln's bug)";
-                dispatch_id_ = fn.id;
-            }
-        }
-        if (!dispatch_id_) return "no kiln_solid_dispatch in solid surface module (Kiln's bug)";
+        if (std::string why = find_dispatch(&dispatch_id_); !why.empty()) return why;
         const RawFunc& d = s_.funcs[s_.func_by_id.at(dispatch_id_)];
         const RawInst* ft = s_.def(d.type);
         if (!ft || ft->op != OpTypeFunction || ft->wc != 16 || !s_.is_void(s_.w[ft->off + 2]))
@@ -752,35 +695,8 @@ private:
         std::unordered_map<uint32_t, uint32_t> repl;
         for (int k = 0; k < 7; ++k) repl[orig_vals_[k]] = phi_ids[k];
 
-        Words o(f_.w, f_.w + 5);
-        size_t first_global = f_.insts.size();
-        for (size_t i = 0; i < f_.insts.size(); ++i) {
-            const RawInst& in = f_.insts[i];
-            if (in.op == OpEntryPoint) {
-                Words ep(f_.at(i), f_.at(i) + in.wc);
-                ep.insert(ep.end(), privates_.begin(), privates_.end());
-                ep[0] = static_cast<uint32_t>(ep.size()) << 16 | OpEntryPoint;
-                o.insert(o.end(), ep.begin(), ep.end());
-            } else if (is_head_op(in.op)) {
-                o.insert(o.end(), f_.at(i), f_.at(i) + in.wc);
-            } else {
-                first_global = i;
-                break;
-            }
-        }
-        // Carry over NoContraction decorations for remapped solid module IDs
-        for (size_t ai : s_.annotations) {
-            const RawInst& an = s_.insts[ai];
-            const uint32_t* x = s_.at(ai);
-            if (an.op == OpDecorate && an.wc == 3 && x[2] == kDecNoContraction && smap_.count(x[1]))
-                o.insert(o.end(), {3u << 16 | OpDecorate, smap_.at(x[1]), kDecNoContraction});
-        }
-        o.insert(o.end(), new_decorations_.begin(), new_decorations_.end());
-        // Game globals, then new globals
         const size_t fn_start = fn_->def_inst;
-        for (size_t i = first_global; i < fn_start; ++i)
-            o.insert(o.end(), f_.at(i), f_.at(i) + f_.insts[i].wc);
-        o.insert(o.end(), new_globals_.begin(), new_globals_.end());
+        Words o = head_and_globals(fn_start);
 
         // fs_main with entry vars, graft block, and rewritten post-site uses
         for (size_t i = fn_start; i <= fn_->end_inst; ++i) {

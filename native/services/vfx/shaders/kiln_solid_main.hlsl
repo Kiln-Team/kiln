@@ -8,14 +8,21 @@
 #if !defined(KILN_SOLID) && !defined(KILN_CUT)
 #error define KILN_SOLID as your function, void f(inout KilnSolid s, KilnSolidContext c), before including kiln_solid_main.hlsl
 #endif
-#ifdef KILN_SOLID
-void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) { KILN_SOLID(s, c); }
-#else
-void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c) {}
-#endif
 #ifdef KILN_CUT
 float kiln_solid_cut(KilnCutContext c) { return KILN_CUT(c); }
+// The game loads a picture as fine as its G-buffer pass asks for, and the passes that cut can't ask. So the look runs the cut function once
+// for what that reads. Kiln's cook empties this one when it reads no picture (cook/spvlink.cpp, by name).
+void kiln_solid_asks(KilnSolidContext c) { KILN_CUT(kiln_cut_context(c)); }
 #endif
+void kiln_solid_hook(inout KilnSolid s, KilnSolidContext c)
+{
+#ifdef KILN_CUT
+    kiln_solid_asks(c);
+#endif
+#ifdef KILN_SOLID
+    KILN_SOLID(s, c);
+#endif
+}
 
 [numthreads(32, 1, 1)]
 void cs_main()

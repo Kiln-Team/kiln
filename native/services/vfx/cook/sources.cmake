@@ -10,6 +10,7 @@ set(KILN_VFX_COOK_SOURCES
     ${KILN_VFX_COOK_DIR}/shader.cpp
     ${KILN_VFX_COOK_DIR}/spvlink.cpp
     ${KILN_VFX_COOK_DIR}/solid_graft.cpp
+    ${KILN_VFX_COOK_DIR}/cut_graft.cpp
     ${KILN_VFX_COOK_DIR}/define.cpp
     ${KILN_VFX_COOK_DIR}/build.cpp
     ${KILN_VFX_COOK_DIR}/texture.cpp

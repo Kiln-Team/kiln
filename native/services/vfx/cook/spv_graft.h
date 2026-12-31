@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // gate: exempt offline cook (the words of a SPIR-V module handed in, never game memory)
-// What the grafts of Kiln's linked solid modules into the game's fragment shaders share (solid_graft.cpp: kiln_solid_dispatch into
-// Model_GBuffer): a raw SPIR-V reader for shaders with the game's full instruction set, the copy of a module's functions under new ids next
+// What the grafts of Kiln's linked solid modules into the game's shaders share (solid_graft.cpp: kiln_solid_dispatch into Model_GBuffer,
+// cut_graft.cpp: kiln_cut_dispatch into the depth and the shadow pass): a raw SPIR-V reader for shaders with the game's full instruction set, the copy of a module's functions under new ids next
 // to the game's, and the bodies of its picture reads (kiln_picture, docs/re/shader-cut-and-pictures.md 5).
 #pragma once
 #include <algorithm>
@@ -35,8 +35,8 @@ enum : uint32_t {
     OpStore = 62, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpMemberDecorate = 72, OpDecorationGroup = 73,
     OpGroupDecorate = 74, OpGroupMemberDecorate = 75, OpVectorExtractDynamic = 77, OpVectorInsertDynamic = 78, OpVectorShuffle = 79,
     OpCompositeConstruct = 80, OpCompositeExtract = 81, OpCompositeInsert = 82, OpCopyObject = 83, OpSampledImage = 86,
-    OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88, OpConvertFToU = 109, OpConvertSToF = 111, OpBitcast = 124, OpFNegate = 127,
-    OpIAdd = 128, OpFAdd = 129, OpFMul = 133,
+    OpImageSampleImplicitLod = 87, OpImageSampleExplicitLod = 88, OpConvertFToU = 109, OpConvertSToF = 111, OpConvertUToF = 112, OpBitcast = 124, OpFNegate = 127,
+    OpIAdd = 128, OpFAdd = 129, OpFMul = 133, OpFDiv = 136,
     OpVectorTimesScalar = 142, OpDot = 148, OpSelect = 169, OpIEqual = 170, OpINotEqual = 171, OpShiftRightLogical = 194, OpBitwiseAnd = 199,
     OpDPdx = 207, OpDPdy = 208, OpFwidth = 209, OpPhi = 245, OpLoopMerge = 246, OpSelectionMerge = 247, OpLabel = 248, OpBranch = 249, OpBranchConditional = 250,
     OpSwitch = 251, OpKill = 252, OpReturn = 253, OpReturnValue = 254, OpUnreachable = 255, OpNoLine = 317, OpModuleProcessed = 330,
@@ -45,8 +45,8 @@ enum : uint32_t {
 };
 // Storage classes & decorations & GLSL.std.450 opcodes
 constexpr uint32_t kScUniformConstant = 0, kScInput = 1, kScUniform = 2, kScOutput = 3, kScPrivate = 6, kScFunction = 7, kScStorageBuffer = 12;
-constexpr uint32_t kFragment = 4;
-constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecBuiltIn = 11, kDecFlat = 14, kDecLocation = 30, kDecOffset = 35, kDecNoContraction = 42,
+constexpr uint32_t kVertex = 0, kFragment = 4, kMesh = 5365;
+constexpr uint32_t kDecBlock = 2, kDecArrayStride = 6, kDecBuiltIn = 11, kDecFlat = 14, kDecLocation = 30, kDecBinding = 33, kDecSet = 34, kDecOffset = 35, kDecNoContraction = 42,
                    kDecNonUniform = 5300;
 constexpr uint32_t kBuiltInFrontFacing = 17;
 constexpr uint32_t kGlslLog2 = 30, kGlslUMin = 38, kGlslFClamp = 43, kGlslNClamp = 81;
@@ -421,12 +421,60 @@ protected:
     uint32_t f32_ = 0, i32_ = 0, u32_ = 0, bool_t_ = 0, v2_ = 0, v3_ = 0, v4_ = 0, uv3_ = 0, uv4_ = 0;
     std::vector<uint8_t> reach_;  // the module's functions that come along
 
+    void find_types() {
+        for (size_t gi : f_.globals) {
+            const RawInst& in = f_.insts[gi];
+            const uint32_t* x = f_.at(gi);
+            if (in.op == OpTypeFloat && in.wc == 3 && x[2] == 32 && !f32_) f32_ = x[1];
+            else if (in.op == OpTypeInt && in.wc == 4 && x[2] == 32 && x[3] == 1 && !i32_) i32_ = x[1];
+            else if (in.op == OpTypeInt && in.wc == 4 && x[2] == 32 && x[3] == 0 && !u32_) u32_ = x[1];
+            else if (in.op == OpTypeBool && in.wc == 2 && !bool_t_) bool_t_ = x[1];
+            else if (in.op == OpTypeVector && in.wc == 4) {
+                if (x[3] == 2 && f_.is_f32(x[2]) && !v2_) v2_ = x[1];
+                else if (x[3] == 3 && f_.is_f32(x[2]) && !v3_) v3_ = x[1];
+                else if (x[3] == 4 && f_.is_f32(x[2]) && !v4_) v4_ = x[1];
+                else if (x[3] == 3 && f_.is_u32(x[2]) && !uv3_) uv3_ = x[1];
+                else if (x[3] == 4 && f_.is_u32(x[2]) && !uv4_) uv4_ = x[1];
+            }
+        }
+    }
+
+    // Whether every way from the start of the game's function to instruction `before`, in block `to`, passes the instruction that makes `id`.
+    bool on_every_way(const RawFunc& fn, uint32_t id, size_t to, size_t before) const {
+        const auto it = f_.def_inst.find(id);
+        if (it == f_.def_inst.end() || it->second < fn.blocks[0].body_begin || it->second >= before) return false;
+        size_t from = 0;
+        while (from < fn.blocks.size() && it->second >= fn.blocks[from].body_end) ++from;
+        if (from == 0 || from == to) return true;
+        std::unordered_map<uint32_t, size_t> by_label;
+        for (size_t bi = 0; bi < fn.blocks.size(); ++bi) by_label[fn.blocks[bi].label] = bi;
+        std::vector<uint8_t> seen(fn.blocks.size(), 0);
+        std::vector<size_t> todo{0};
+        seen[0] = seen[from] = 1;  // around `from`
+        while (!todo.empty()) {
+            const RawBlock& b = fn.blocks[todo.back()];
+            todo.pop_back();
+            if (b.body_end == b.body_begin) return false;
+            const RawInst& t = f_.insts[b.body_end - 1];
+            const uint32_t* x = f_.at(b.body_end - 1);
+            const auto go = [&](uint32_t label) {
+                const auto next = by_label.find(label);
+                if (next != by_label.end() && !seen[next->second]) seen[next->second] = 1, todo.push_back(next->second);
+            };
+            if (t.op == OpBranch) go(x[1]);
+            else if (t.op == OpBranchConditional) go(x[2]), go(x[3]);
+            else if (t.op == OpSwitch)
+                for (uint32_t k = 2; k < t.wc; k += 2) go(x[k]);  // the default, then every label after its 32-bit literal
+        }
+        return !seen[to];
+    }
+
     // ---- what the grafted shader gets besides the game's own words
     uint32_t next_ = 0;
     std::unordered_map<uint32_t, uint32_t> smap_;
     std::map<std::string, uint32_t> type_table_;
     std::map<std::pair<uint32_t, uint32_t>, uint32_t> const_table_;
-    std::vector<uint32_t> privates_;
+    std::vector<uint32_t> privates_, interface_;  // the entry names both: the module's memory, and what of the game's a graft reads anew
     Words new_globals_;
 
     uint32_t fresh() { return next_++; }
@@ -477,6 +525,23 @@ protected:
     std::map<uint32_t, uint32_t> nulls_;
     Words new_decorations_;
 
+    // The module's entry function, by name, and whether the game's shader can take the module at all.
+    std::string find_dispatch(uint32_t* id) const {
+        if (s_.version > f_.version) return std::string(module_name_) + " is a newer SPIR-V than the game shader";
+        for (size_t ci : s_.caps) {
+            const uint32_t cap = s_.at(ci)[1];
+            if (std::none_of(f_.caps.begin(), f_.caps.end(), [&](size_t fci) { return f_.at(fci)[1] == cap; }))
+                return std::string(module_name_) + " needs capability " + std::to_string(cap) + ", which the game shader lacks";
+        }
+        for (const RawFunc& fn : s_.funcs) {
+            const auto it = s_.names.find(fn.id);
+            if (it == s_.names.end() || it->second.rfind(std::string(dispatch_name_) + "(", 0) != 0) continue;
+            if (*id) return std::string("two ") + dispatch_name_ + " in " + module_name_ + " (Kiln's bug)";
+            *id = fn.id;
+        }
+        return *id ? "" : std::string("no ") + dispatch_name_ + " in " + module_name_ + " (Kiln's bug)";
+    }
+
     // Which functions the module's function `root` reaches.
     std::string reach_from(uint32_t root) {
         reach_.assign(s_.funcs.size(), 0);
@@ -497,9 +562,8 @@ protected:
         return "";
     }
 
-    // The reached functions into `fns` and what they name into new_globals_, under new ids.
-    std::string copy_module(Words* fns) {
-        // Index the game shader's undecorated types & scalar constants for deduplication
+    // The game shader's undecorated types and scalar constants, so that ensure_* finds them.
+    void index_game() {
         for (size_t gi : f_.globals) {
             const RawInst& in = f_.insts[gi];
             const uint32_t* x = f_.at(gi);
@@ -510,6 +574,11 @@ protected:
                 const_table_.emplace(std::make_pair(x[1], x[3]), x[2]);
             }
         }
+    }
+
+    // The reached functions into `fns` and what they name into new_globals_, under new ids.
+    std::string copy_module(Words* fns) {
+        index_game();
         if (s_.glsl) smap_[s_.glsl] = f_.glsl;
 
         // 1. Collect all globals needed by reached solid functions
@@ -642,6 +711,38 @@ protected:
             fns->push_back(1u << 16 | OpFunctionEnd);
         }
         return "";
+    }
+
+    // The grafted shader up to its first function: the game's own words with the entry naming what is new, then the new decorations and globals.
+    Words head_and_globals(size_t first_function) const {
+        Words o(f_.w, f_.w + 5);
+        size_t first_global = f_.insts.size();
+        for (size_t i = 0; i < f_.insts.size(); ++i) {
+            const RawInst& in = f_.insts[i];
+            if (in.op == OpEntryPoint) {
+                Words ep(f_.at(i), f_.at(i) + in.wc);
+                ep.insert(ep.end(), privates_.begin(), privates_.end());
+                ep.insert(ep.end(), interface_.begin(), interface_.end());
+                ep[0] = static_cast<uint32_t>(ep.size()) << 16 | OpEntryPoint;
+                o.insert(o.end(), ep.begin(), ep.end());
+            } else if (is_head_op(in.op)) {
+                o.insert(o.end(), f_.at(i), f_.at(i) + in.wc);
+            } else {
+                first_global = i;
+                break;
+            }
+        }
+        // The module's NoContraction marks go along
+        for (size_t ai : s_.annotations) {
+            const RawInst& an = s_.insts[ai];
+            const uint32_t* x = s_.at(ai);
+            if (an.op == OpDecorate && an.wc == 3 && x[2] == kDecNoContraction && smap_.count(x[1]))
+                o.insert(o.end(), {3u << 16 | OpDecorate, smap_.at(x[1]), kDecNoContraction});
+        }
+        o.insert(o.end(), new_decorations_.begin(), new_decorations_.end());
+        for (size_t i = first_global; i < first_function; ++i) o.insert(o.end(), f_.at(i), f_.at(i) + f_.insts[i].wc);
+        o.insert(o.end(), new_globals_.begin(), new_globals_.end());
+        return o;
     }
 
     // ---- the material's own pictures (kiln_solid.hlsl, since 1.1.1) ----------------------------------------------------------------------
