@@ -236,6 +236,39 @@ public sealed unsafe class ReloadRepliesTests : ModsFixture
         Assert.Empty(d["packs"]!["setApart"]!.AsArray());
     }
 
+    // A template is built once in a process: a component a reloaded mod's definition adds or takes away is in the game from the next
+    // start (becci, 12-31: "no component UpgradeStorage" after a reload, and no word of a restart). The report's rows are as of its
+    // reading, so the reply names them although no data packs applied after the reload.
+    [Fact]
+    public void ThePartsOfAPlacedThingThatWaitForARestartAreNamed()
+    {
+        const string packs = """
+            {"generation": 7, "packs": [], "setApart": [], "restartRequired": [
+              {"mod": "chests", "section": "templates", "name": "chests.crate.prop", "what": "UpgradeStorage", "reason": "RestartRequired: \"removeComponents\" changed after the clone was built"},
+              {"mod": "other", "section": "templates", "name": "other.bench.prop", "what": "base", "reason": "RestartRequired: x"}]}
+            """;
+        var replies = new ReloadReplies();
+        var written = new List<(string Message, JsonNode Data)>();
+        void Add(string mod) => replies.Add("r.result.json", "reload " + mod, new ModOperationResult(true, "reloaded " + mod, [mod]), [mod], now: 0, packsAfter: 7);
+        Add("chests"); Add("bigpack"); Add("nothing-here");
+        for (var step = 0; step <= ReloadReplies.MinSteps; ++step)
+            replies.Step(step, _ => false, () => Report, _ => [], () => packs,
+                (_, _, _, message, data) => written.Add((message, JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(data))!)));
+        Assert.Equal("reloaded chests; registry: 1 edit needs a restart: chests templates[chests.crate.prop].UpgradeStorage (kiln/logs/kiln.log has each reason)",
+            written[0].Message);
+        var registry = written[0].Data["registry"]!;
+        Assert.Equal(1, registry["restartRequired"]!.GetValue<int>());
+        Assert.StartsWith("RestartRequired: \"removeComponents\"", registry["edits"]![0]!["reason"]!.GetValue<string>());
+        Assert.False(written[0].Data["packs"]!["known"]!.GetValue<bool>());
+        Assert.Contains("(kiln/state/registry.json has each reason)", written[1].Message);  // edits of the registry alone: as before
+        Assert.Equal("reloaded nothing-here", written[2].Message);
+        // both kinds: both files
+        var both = ReloadReplies.With(ReloadReplies.Of(Report, ["bigpack"]), [("bigpack", "RestartRequired: x")]);
+        Assert.Contains("(kiln/state/registry.json and kiln/logs/kiln.log have the reasons)", ReloadReplies.Suffix(both));
+        Assert.Empty(ReloadReplies.ClonesOf(null, ["chests"]));
+        Assert.Empty(ReloadReplies.ClonesOf("{not json", ["chests"]));
+    }
+
     // Kiln.Host reads kiln.content's generation (KilnContentStatus.generation, offset 40) and its pack report (report(), the
     // table's 18th function: offset 144) through the table, as it reads reload_pending
     [Fact]
@@ -298,7 +331,7 @@ public sealed unsafe class ReloadRepliesTests : ModsFixture
         Assert.Empty(manager.RegistryRestartNotes(["fresh"]));  // a first load: nothing it had at the start to replace
         var outcome = ReloadReplies.With(ReloadReplies.Of(Report, ["startonly"]), manager.RegistryRestartNotes(["startonly"]));
         Assert.Equal(1, outcome.Total);
-        Assert.Contains("1 edit needs a restart: startonly OnRegistry (GameStart)", ReloadReplies.Suffix(outcome));
+        Assert.Contains("1 edit needs a restart: startonly OnRegistry (GameStart) (kiln/logs/kiln.log has each reason)", ReloadReplies.Suffix(outcome));
         only.Retire(); both.Retire(); loadedFirst.Retire();
     }
 
