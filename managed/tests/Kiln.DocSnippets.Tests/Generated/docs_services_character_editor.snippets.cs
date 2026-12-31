@@ -190,7 +190,7 @@ namespace DocSnippets.docs_services_character_editor_9
     {
         public async Task Run()
         {
-#line 428 "docs/kiln/services/character-editor.md"
+#line 431 "docs/kiln/services/character-editor.md"
 Events.On<CharacterLookChangingEvent>(e =>
 {
     if (e.Source != LookChangeSource.Barber) return;
@@ -207,7 +207,7 @@ namespace DocSnippets.docs_services_character_editor_10
 {
     public sealed partial class Snippet : Mod
     {
-#line 483 "docs/kiln/services/character-editor.md"
+#line 486 "docs/kiln/services/character-editor.md"
 void LogTiles()
 {
     if (!CharacterEditor.PresetTilesAvailable) return;
