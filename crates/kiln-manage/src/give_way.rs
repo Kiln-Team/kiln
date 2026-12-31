@@ -73,55 +73,8 @@ pub(crate) fn try_game_lock(file: &File) -> std::result::Result<(), std::fs::Try
     file.try_lock()
 }
 
-pub(crate) fn try_game_lock_shared(file: &File) -> std::result::Result<(), std::fs::TryLockError> {
-    #[cfg(test)]
-    if NO_GAME_LOCKS.get() {
-        return Err(std::fs::TryLockError::Error(std::io::ErrorKind::Unsupported.into()));
-    }
-    file.try_lock_shared()
-}
-
 pub(crate) fn local_file(place: &Path, ext: &str) -> std::io::Result<File> {
     file(&lock_dir(), place, ext)
-}
-
-/// Canonical per-place lock identity (case-folded on Windows), matching [`file`].
-pub(crate) fn place_key(place: &Path) -> PathBuf {
-    // the same name for a folder that is made meanwhile (the data folder's first use, a package's folder)
-    let mut real = crate::util::lasting_path(place).to_string_lossy().into_owned();
-    if cfg!(windows) {
-        real = real.to_lowercase(); // names ignore case there, also of a folder that is not made yet
-    }
-    PathBuf::from(real)
-}
-
-/// Opens an existing local lock file read-only without creating directories, creating files, or changing permissions.
-pub(crate) fn open_local_readonly(place: &Path, ext: &str) -> Option<File> {
-    use sha2::Digest;
-    let dir = lock_dir();
-    let meta = std::fs::symlink_metadata(&dir).ok()?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        // SAFETY: plain getuid(2).
-        if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != unsafe { libc::getuid() } {
-            return None;
-        }
-    }
-    #[cfg(not(unix))]
-    if meta.file_type().is_symlink() || !meta.is_dir() {
-        return None;
-    }
-    let real = place_key(place).to_string_lossy().into_owned();
-    let key = crate::hash::hex(&sha2::Sha256::digest(real.as_bytes())[..12]);
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_NOFOLLOW);
-    }
-    opts.open(dir.join(format!("{key}.{ext}"))).ok()
 }
 
 /// Only a missing locking facility permits a local fallback. Contention
@@ -142,7 +95,11 @@ pub(crate) fn locking_unsupported(error: &std::io::Error) -> bool {
 
 fn file(dir: &Path, place: &Path, ext: &str) -> std::io::Result<File> {
     use sha2::Digest;
-    let real = place_key(place).to_string_lossy().into_owned();
+    // the same name for a folder that is made meanwhile (the data folder's first use, a package's folder)
+    let mut real = crate::util::lasting_path(place).to_string_lossy().into_owned();
+    if cfg!(windows) {
+        real = real.to_lowercase(); // names ignore case there, also of a folder that is not made yet
+    }
     prepare_lock_dir(dir)?;
     let key = crate::hash::hex(&sha2::Sha256::digest(real.as_bytes())[..12]);
     let mut opts = OpenOptions::new();
