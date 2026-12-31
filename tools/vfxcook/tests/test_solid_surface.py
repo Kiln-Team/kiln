@@ -29,6 +29,7 @@ sys.path.insert(0, str(HERE))
 REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "native" / "services" / "vfx" / "shaders" / "test"))
 
+import hosts  # noqa: E402
 from spvsim import Buffer, Sim, f2u, u2f  # noqa: E402
 from test_material import MatMod, block_fields, decoded  # noqa: E402
 from test_vfxcook import Mod, cook, png, run  # noqa: E402
@@ -240,10 +241,8 @@ def graft(fs, solid_mod):
 def build_composer(exe):
     """solid_compose.cpp: the older patches of the G-buffer shader and the solid graft, in the order kiln.ui applies them."""
     ui, cook_dir = REPO / "native" / "services" / "ui", REPO / "native" / "services" / "vfx" / "cook"
-    subprocess.run(["g++", "-std=c++20", "-O1", f"-I{ui}", f"-I{cook_dir}", f"-I{REPO / 'native' / 'third_party'}",
-                    str(Path(__file__).resolve().parent / "solid_compose.cpp"), str(ui / "mesh_glow_patch.cpp"), str(ui / "subsurface_mark.cpp"),
-                    str(ui / "overlay_patch.cpp"), str(cook_dir / "solid_graft.cpp"), "-o", str(exe)], check=True)
-    return exe
+    return hosts.program(exe, (HERE / "solid_compose.cpp", ui / "mesh_glow_patch.cpp", ui / "subsurface_mark.cpp", ui / "overlay_patch.cpp",
+                               cook_dir / "solid_graft.cpp"), (ui, cook_dir, REPO / "native" / "third_party"))
 
 
 _GAME_GBUFFER = None

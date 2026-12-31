@@ -25,6 +25,7 @@ os.environ["KILN_OUT"] = str(OUT)
 os.environ["__GL_SHADER_DISK_CACHE"] = "0"
 os.environ["MESA_SHADER_CACHE_DISABLE"] = "true"
 
+import hosts  # noqa: E402
 from harness import CHUNKS, COUNTERS, EMITTERS, World  # noqa: E402
 from kfc.spirv import Module  # noqa: E402
 
@@ -35,7 +36,7 @@ BLEND = {"Zero": 0, "One": 1, "SrcColor": 2, "InvSrcColor": 3, "SrcAlpha": 6, "I
 CMP = {"Never": 0, "Less": 1, "Equal": 2, "LessEqual": 3, "Greater": 4, "NotEqual": 5, "GreaterEqual": 6, "Always": 7}
 CULL = {"None": 0, "Front": 1, "Back": 2}
 TIMEOUT_MS = 2000
-LIBRARY = "libvfxgpu.dylib" if sys.platform == "darwin" else "libvfxgpu.so"   # what gpu/build.sh writes
+LIBRARY = hosts.filename("vfxgpu")   # what hosts.build("vfxgpu") writes
 
 
 class Gpu:
@@ -43,7 +44,7 @@ class Gpu:
         try:
             lib = ctypes.CDLL(str(OUT / LIBRARY))
         except OSError as e:
-            print(f"the GPU runner doesn't load: {e}\nBuild it with gpu/build.sh and the same KILN_OUT.", flush=True)
+            print(f"the GPU runner doesn't load: {e}\nBuild it with gpu/build.sh (Windows: test/hosts.py) and the same KILN_OUT.", flush=True)
             sys.exit(4)
         lib.vg_validation_report.argtypes = [ctypes.c_char_p, ctypes.c_int]
         lib.vg_tag.argtypes = [ctypes.c_char_p]

@@ -20,7 +20,6 @@ import json
 import math
 import os
 import struct
-import subprocess
 import sys
 import tempfile
 import zlib
@@ -37,7 +36,8 @@ ap.add_argument("--device", default="NVIDIA")
 args = ap.parse_args()
 
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
-subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
+import hosts  # noqa: E402
+hosts.build("vfxgpu", KILN_OUT)
 
 import gpu  # noqa: E402
 from test_vfxcook import Mod, cook  # noqa: E402

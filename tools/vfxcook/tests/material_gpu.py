@@ -35,7 +35,8 @@ ap.add_argument("--out", help="where PNGs of the G-buffer go; default $KILN_OUT/
 args = ap.parse_args()
 
 KILN_OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-vfx-gpu"))
-subprocess.run([str(SHADERS / "gpu" / "build.sh")], check=True, capture_output=True, env={**os.environ, "KILN_OUT": str(KILN_OUT)})
+import hosts  # noqa: E402
+hosts.build("vfxgpu", KILN_OUT)
 
 import gpu  # noqa: E402
 from gpu import FMT  # noqa: E402

@@ -6,6 +6,8 @@
     python3 native/services/screen/tests/test_gpu.py --device NVIDIA --validate
     python3 native/services/screen/tests/test_gpu.py --device RADV --validate
 
+On Windows vfx/shaders/gpu/windows.py starts it, and it builds the library itself.
+
 Every image that comes out is compared with a reference written here in Python, not with what the shader computes. Failures are real calls that
 return errors, made by a wrapped vkGetDeviceProcAddr. Every wait has a timeout: a timeout or a lost device outside a requested failure ends the
 process with exit code 3. Results go to $KILN_OUT/screen-gpu/<device>/result.json.
@@ -28,6 +30,8 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 SHADERS = HERE.parent / "shaders"
 OUT = Path(os.environ.get("KILN_OUT", Path(tempfile.gettempdir()) / "kiln-screen-gpu"))
+sys.path.insert(0, str(HERE.parents[1] / "vfx" / "shaders" / "test"))
+import hosts  # noqa: E402
 
 UNORM_BGRA, UNORM_RGBA, SRGB_BGRA, SRGB_RGBA, A2B10, FLOAT16 = 44, 37, 50, 43, 64, 97
 CS_SRGB, CS_HDR10, CS_SCRGB = 0, 1000104008, 1000104002
@@ -37,6 +41,7 @@ OOM, DEVICE_LOST, TIMEOUT = -2, -4, 2
 ap = argparse.ArgumentParser()
 ap.add_argument("--device", default="NVIDIA")
 ap.add_argument("--validate", action="store_true", help="under VK_LAYER_KHRONOS_validation with synchronization validation. Stops if the layer is missing")
+ap.add_argument("--no-cost", action="store_true", help="every check, without the timed frames at 1080p, 1440p and 4K at the end")
 ap.add_argument("--bench", action="store_true", help="only the cost: frames back to back without the host's copies, 300 a case, at 1080p, 1440p and 4K")
 args = ap.parse_args()
 
@@ -357,7 +362,7 @@ def test_image(w, h, seed=7, hdr=False):
 
 
 # ---- the runner ----------------------------------------------------------------------------------------------------------------------------------
-lib = ctypes.CDLL(str(OUT / "libscreengpu.so"))
+lib = ctypes.CDLL(str(hosts.library("screengpu", OUT)))
 lib.sg_inject.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
 lib.sg_tag.argtypes = [ctypes.c_char_p]
 lib.sg_validation_report.argtypes = [ctypes.c_char_p, ctypes.c_int]
@@ -1522,7 +1527,7 @@ lib.sg_clear()
 tag("cost")
 lib.sg_new_pass()
 lib.sg_backdrop_budget(1e6)  # timed whatever it costs: at 4K a weak iGPU's blur is over the 3 ms budget and would step aside before the dim is timed
-for w, h_ in ((1920, 1080), (2560, 1440), (3840, 2160)):
+for w, h_ in () if args.no_cost else ((1920, 1080), (2560, 1440), (3840, 2160)):
     s = Screen("B8G8R8A8_UNORM", w, h_)
     image = np.zeros((h_, w, 3)) + 0.4
     idle = []
