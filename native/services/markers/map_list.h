@@ -119,6 +119,18 @@ struct MapKeep {
 // written; nothing kept for this epoch writes nothing and leaves *state Ok.
 uint32_t rewrite_kept(uint8_t* ui, const MapLayout& l, const MapKeep& keep, uint64_t epoch, Appended* last, ListState* state);
 
+// ---- a changed icon (docs/re/map.md, "The layer keeps a slot's icon") ---------------------------------------------------
+// The map looks a slot's icon up only when it rebuilds its marker layer: when a row count changed, or when it is asked to.
+// So the icons of Kiln's rows are remembered with the slots they are in, and the map is asked whenever a client step left
+// others there: a marker set again with another icon, one replaced by another, or game rows that moved Kiln's.
+struct MapIcons {
+    uint64_t base = 0;            // the first of Kiln's slots
+    std::vector<uint32_t> types;  // the icon type in each of them
+    bool due = false;             // the map has to look again and has not been asked yet: the caller clears it
+    // The end of a client SimStep: the list ends with rows[0, n) from slot b on. Returns `due`.
+    bool step(uint64_t b, const MapRow* rows, uint32_t n);
+};
+
 // ---- the game's Remove on a Kiln row (GitHub issue 163) ----------------------------------------------------------------
 // The map's context menu offers the game's own Remove for a custom-pin icon type, also on a Kiln row; the game then reads
 // the pin handle of the entry the right click picked (a pointer into the list's inline storage). Which of the last

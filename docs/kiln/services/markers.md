@@ -153,10 +153,8 @@ var r = Markers.Set(new MarkerSpec("chest3", new WorldPosition(7460.2, 975.6, 47
   not shown. Pick another icon for a named marker.
 - **Changes.** A new `Text`, a move and a removal show at the next client step (60 Hz), together with the icon. The game's
   own markers and the player's own pins keep their names: Kiln writes the text only into its own rows of the map list.
-- **Known issue: a changed icon.** The game's map keeps each of its marker slots' icons until the number of markers
-  changes or the map's filter is used. A marker set again with another `Icon` (or one marker replaced by another in the
-  same step) while the number of map markers stays the same can keep the old icon on an open map until then; its text and
-  position follow at once. Kiln keeps its markers in the same slots while the camera or a followed marker moves.
+- **A changed icon** shows on an open map at the next frame, with its text and position (since 1.0.2). On a game build
+  where `map.markers.refresh` is off, the map keeps the old icon until the number of its markers changes.
 - **Server markers.** `Markers.Send` takes `MarkerMapLabel.NativeTooltip`. A player whose Kiln shows the tooltip (their
   client's `markers.map_text` on, with this version or later) gets the marker; any other player is refused for it
   (`RequiresClient`, counted in `Refused`) and sees nothing of it. Send that player the same key with
@@ -207,10 +205,8 @@ Markers.Set(new MarkerSpec("chest4", new WorldPosition(7460.2, 975.6, 4736.3), "
 - **When it works.** `markers.map_color` is on: on a game client whose `markers.map` is on, on a game build whose pin
   colours Kiln has checked (sigdb feature `markers.map_pin_color`; Steam build 26430625 has it). It never refuses: where it
   is off, map pins stay white, `Rgba` still colours the compass and the world, and kiln.log says once why.
-- **Changes.** A new `Rgba` shows on the map at the next client step (60 Hz). The game's icon-type caveat applies (the
-  known issue under [The map tooltip](#the-map-tooltip-nativetooltip)): a slot keeps the icon type it had when the
-  map last counted its markers, so a marker set again from another icon type to a custom-pin type can show without its
-  colour until then; a new colour on the same icon type shows at once.
+- **Changes.** A new `Rgba` shows on the map at the next client step (60 Hz), also when the marker gets another icon
+  with it.
 - **Server markers.** `Markers.Send` already carries `Rgba`; nothing changes on the wire. Each player's own Kiln picks
   the colour (their client's `markers.map_color`); a player whose Kiln is older sees the white pin of before. A dedicated
   server's own `markers.map_color` row is `WrongSide`, as `markers.map`.

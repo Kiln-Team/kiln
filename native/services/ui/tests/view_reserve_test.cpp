@@ -360,6 +360,17 @@ void shortages() {
     CHECK(!t.reserve.joins());
     t.game.tasks.put<uint32_t>(0xe0, 8);
     CHECK(t.reserve.open().ticket);  // free again: nothing remembered the shortage
+
+    // a hosted world as it was measured: 29 queues in use, 34 with a second view. The game's own 32 are two short, the 48 a
+    // request makes carry it
+    Start hosted;
+    hosted.world();
+    hosted.game.tasks.put<uint32_t>(0xe0, 29);
+    CHECK(hosted.read().queues == 48 && hosted.read().state == KILN_RENDER_VIEWS_READY && hosted.reserve.open().ticket);
+    Start stock;
+    stock.world();
+    stock.game.tasks.put<uint32_t>(0xf0, 32), stock.game.tasks.put<uint32_t>(0xe0, 29);
+    CHECK(stock.reserve.open().reason == KILN_RENDER_VIEWS_QUEUES && std::strstr(stock.read().detail, "task queues"));
     t.game.tasks.put<uint32_t>(0xe0, 60);
     CHECK(t.read().reason == KILN_RENDER_VIEWS_LAYOUT);  // more in use than there are: not the number it is taken for
 
