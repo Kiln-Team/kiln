@@ -560,7 +560,7 @@ fn a_studio_pack_links_the_mods_whose_copy_is_a_version_of_the_site() {
     let built = studio::build(&maker, &st.dir, None, &mut NoProgress).unwrap();
     assert_eq!(built.index.format, 3);
     let asks = built.index.kiln.clone().unwrap();
-    assert_eq!(asks, format!(">={}-beta", pack::links_floor()));
+    assert_eq!(asks, format!(">={}-beta", pack::links_floor(false)));
     assert!(!pack::kiln_takes(&asks, "0.2.0-dev.33.26"));
     let names: Vec<String> = zip::ZipArchive::new(std::fs::File::open(&built.file).unwrap()).unwrap().file_names().filter_map(std::result::Result::ok).map(|n| n.into_owned()).collect();
     assert!(names.iter().any(|n| n.starts_with("mods/kiln/mine/")), "{names:?}");
