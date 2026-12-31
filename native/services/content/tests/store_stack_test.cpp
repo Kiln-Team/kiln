@@ -8,11 +8,13 @@
 // prepared turns, the slot signature. Compiles the real store.cpp over a made-up memory, as registry_store_test.cpp does.
 #include <windows.h>
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <random>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -628,6 +630,222 @@ void fold_cache_scope_isolation_and_depth_safety() {
               ", A2 " + std::to_string(cached_a2) + " vs " + std::to_string(uncached_a2) + ")");
     }
 }
+
+// Independent full-store walk used as the yardstick for store_conflicts() over g_multi_slots.
+std::vector<Conflict> full_conflicts_walk() {
+    std::lock_guard lock(store_mutex());
+    std::vector<Conflict> out;
+    for (auto& [addr, s] : g_slots) {
+        if (s.layers.size() < 2) continue;
+        uint8_t scratch[kSlotBytes];
+        fold(s, scratch);
+        size_t top = s.layers.size();
+        while (top > 0 && excluded(s, s.layers[top - 1])) --top;
+        if (top < 2) continue;
+        const Layer& win = s.layers[top - 1];
+        const std::string win_mod = layer_mod(win);
+        std::string field;
+        const Field* f = nullptr;
+        std::string what;
+        for (size_t i = 0; i + 1 < top; ++i) {
+            const Layer& l = s.layers[i];
+            if (excluded(s, l)) continue;
+            if (is_standin_seq(l.seq)) continue;
+            if (l.owner == win.owner || std::memcmp(l.bytes, win.bytes, s.n) == 0) continue;
+            if ((!l.mod.empty() || !win.mod.empty()) && !win_mod.empty() && layer_mod(l) == win_mod) continue;
+            if (what.empty()) what = slot_what(s, &field, &f);
+            out.push_back(Conflict{what, win.source, l.source, layer_value(s, f, win.bytes), layer_value(s, f, l.bytes)});
+        }
+    }
+    return out;
+}
+
+bool conflicts_equal(const std::vector<Conflict>& a, const std::vector<Conflict>& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i].what != b[i].what || a[i].winner != b[i].winner || a[i].loser != b[i].loser ||
+            a[i].winner_value != b[i].winner_value || a[i].loser_value != b[i].loser_value)
+            return false;
+    return true;
+}
+
+void conflicts_random_matches_full_walk() {
+    fresh();
+    constexpr size_t kSlots = 20;
+    constexpr uintptr_t kBase = 0x4000;
+    std::array<uintptr_t, kSlots> addrs{};
+    std::array<uint32_t, kSlots> game_vals{};
+    auto init_mem = [&] {
+        g_mem.clear();
+        for (size_t i = 0; i < kSlots; ++i) {
+            addrs[i] = kBase + i * 8;
+            game_vals[i] = 100 + static_cast<uint32_t>(i * 10);
+            mem(addrs[i], game_vals[i]);
+        }
+    };
+    init_mem();
+    constexpr KilnOwner DEFS = 70, BLOCKS = 71, SYNC = 72;
+    set_owner_label(PACK, "pack alpha");
+    set_owner_label(CODE, "mod alpha");
+    set_owner_label(REG, "registry");
+    set_owner_label(STANDIN, "replay");
+    set_owner_label(DEFS, "gamedata definitions");
+    set_owner_label(BLOCKS, "blocks:beta");
+    set_owner_label(SYNC, "server sync");
+    const std::array<KilnOwner, 7> owners = {STANDIN, PACK, REG, CODE, DEFS, BLOCKS, SYNC};
+
+    auto verify = [&](const std::string& label) {
+        const auto got = store_conflicts();
+        const auto want = full_conflicts_walk();
+        check(got.size() == want.size() && conflicts_equal(got, want),
+              label + ": store_conflicts (" + std::to_string(got.size()) + ") != full walk (" + std::to_string(want.size()) + ")");
+        std::set<uintptr_t> want_multi;
+        uint32_t want_changed = 0;
+        for (const auto& [a, s] : g_slots) {
+            check(s.multi == (s.layers.size() >= 2), label + ": slot.multi flag matches layers.size() >= 2");
+            if (s.layers.size() >= 2) want_multi.insert(a);
+            if (std::memcmp(s.current, s.original, s.n) != 0) ++want_changed;
+        }
+        check(g_multi_slots == want_multi, label + ": g_multi_slots matches scan");
+        check(store_changed() == want_changed, label + ": store_changed matches scan");
+    };
+
+    std::mt19937 rng(0xC04F11C7u);
+    uint32_t ord = 1;
+    bool txn_open = false;
+    uint64_t txn_id = 0;
+    KilnOwner txn_owner = 0;
+    uint64_t saw_conflicts = 0, saw_erased = 0, saw_orig_edit = 0, saw_foreign = 0, saw_rollback = 0;
+
+    for (int step = 0; step < 600; ++step) {
+        const int op = static_cast<int>(rng() % 100);
+        const size_t si = rng() % kSlots;
+        const uintptr_t a = addrs[si];
+        const KilnOwner o = owners[rng() % owners.size()];
+        const uint32_t val = static_cast<uint32_t>((rng() % 5) * 100 + 100);
+
+        if (op < 32) {
+            // Write a plain layer in one of the bands (below or above existing layers).
+            uint64_t seq = next_code_seq();
+            if (o == STANDIN) seq = standin_seq(ord++);
+            else if (o == PACK) seq = kPackSeq + (ord++);
+            else if (o == REG) seq = (rng() % 2) ? registry_seq(ord++) : stack_seq(ord++);
+            else if (o == SYNC) seq = kSyncSeq | (ord++);
+            if (o == DEFS) {
+                LayerModScope scope((rng() % 2) ? "beta" : "gamma");
+                put(o, seq, a, val, "def");
+            } else {
+                put(o, seq, a, val, "plain");
+            }
+        } else if (op < 46) {
+            // Write an evaluated layer (registry band, stack band, or below_only) that depends on the value below.
+            const uint32_t mul = static_cast<uint32_t>(1 + (rng() % 3));
+            const uint64_t seq = (rng() % 2) ? registry_seq(ord++) : stack_seq(ord++);
+            if (rng() % 3 == 0) {
+                store_put_eval_below(PACK, kPackSeq + (ord++), 1, 1, 0, -1, a, 4, eval_of({-1, mul, 9999, false}), "below_only");
+            } else {
+                LayerModScope scope((rng() % 2) ? "beta" : "mod-r");
+                store_put_eval(REG, seq, 1, 1, 0, -1, a, 4, eval_of({-1, mul, 9999, false}), "eval");
+            }
+        } else if (op < 52) {
+            // Prepared batch put (both bands at once).
+            std::vector<PreparedLayer> batch(2);
+            batch[0].addr = a, batch[0].kind = 1, batch[0].id = 1, batch[0].field = 0, batch[0].n = 4;
+            batch[0].seq = registry_seq(ord++), batch[0].eval = std::make_shared<const LayerEval>(eval_of({static_cast<int64_t>(val)}));
+            batch[0].source = "prep-reg", batch[0].mod = "m1";
+            batch[1].addr = addrs[(si + 1) % kSlots], batch[1].kind = 1, batch[1].id = 1, batch[1].field = 0, batch[1].n = 4;
+            batch[1].seq = stack_seq(ord++), batch[1].eval = std::make_shared<const LayerEval>(eval_of({-1, 2, 9999, false}));
+            batch[1].source = "prep-stack", batch[1].mod = "m2";
+            store_put_prepared_many(REG, batch);
+        } else if (op < 64) {
+            // Withdraw one layer, several layers, or one band of REG.
+            if (op < 58) store_drop(o, a);
+            else if (op < 61) store_drop_many(o, {a, addrs[(si + 1) % kSlots]});
+            else store_drop_band_many(REG, {a}, (rng() % 2) != 0);
+        } else if (op < 70) {
+            // An owner goes away completely.
+            store_drop_owner(o);
+            if (txn_open && o == txn_owner) txn_open = false;
+        } else if (op < 80) {
+            // Flush (writes dirty slots and erases slots that returned to rest).
+            const size_t before = g_slots.size();
+            flush();
+            if (g_slots.size() < before) ++saw_erased;
+        } else if (op < 88) {
+            // Original read/changed later via store_edit (under-layer edit or pinned byte) and store_edits_settle.
+            if (op == 87) {
+                store_edits_settle();
+            } else {
+                EditRange r{};
+                r.addr = a, r.n = 4;
+                const bool clear_edit = (rng() % 3 == 0);
+                const bool pin = !clear_edit && (rng() % 2 == 0);
+                r.edited = clear_edit ? 0 : 0x0Fu;
+                r.pinned = pin ? 0x0Fu : 0;
+                const uint32_t g = game_vals[si];
+                const uint32_t under_v = clear_edit ? g : static_cast<uint32_t>(50 + (rng() % 4) * 50);
+                const uint32_t pin_v = static_cast<uint32_t>(700 + (rng() % 3) * 10);
+                std::memcpy(r.game, &g, 4);
+                std::memcpy(r.under, &under_v, 4);
+                std::memcpy(r.pin, &pin_v, 4);
+                uintptr_t failed = 0;
+                store_edit({r}, &failed);
+                ++saw_orig_edit;
+                uint8_t ob[4]{};
+                store_original(a, 4, ob);
+            }
+        } else if (op < 92) {
+            // External writer changes memory under a registry-layered slot, triggering found_foreign on flush.
+            mem(a, 777 + static_cast<uint32_t>(rng() % 5));
+            put(REG, stack_seq(ord++), a, val, "after-foreign");
+            flush();
+            ++saw_foreign;
+        } else if (op < 97) {
+            // Transaction begin / rollback (can recreate erased slots from memory).
+            if (!txn_open) {
+                txn_owner = (rng() % 2) ? CODE : PACK;
+                txn_open = store_txn_begin(txn_owner, &txn_id);
+            } else {
+                store_txn_rollback(txn_id, nullptr, nullptr, nullptr, nullptr);
+                txn_open = false;
+                ++saw_rollback;
+            }
+        } else {
+            // Full store reset (with or without revert).
+            std::string err;
+            store_reset((rng() % 2) != 0, &err);
+            store_edits_forget(kBase, kSlots * 8);
+            init_mem();
+            txn_open = false;
+        }
+
+        const auto cs = store_conflicts();
+        if (!cs.empty()) ++saw_conflicts;
+        verify("step " + std::to_string(step));
+    }
+    check(saw_conflicts > 20 && saw_erased > 5 && saw_orig_edit > 10 && saw_foreign > 5 && saw_rollback > 3,
+          "random sequence exercised all change kinds");
+
+    // Large store: 20,000 single-layer slots + 3 multi-layer slots (2 conflicting, 1 agreeing).
+    fresh();
+    constexpr size_t kBig = 20000;
+    for (size_t i = 0; i < kBig; ++i) {
+        const uintptr_t a = 0x100000 + i * 8;
+        mem(a, 100);
+        put(PACK, kPackSeq, a, 200, "pack");
+    }
+    put(CODE, next_code_seq(), 0x100000 + 10 * 8, 300, "code1");  // conflict 1
+    put(CODE, next_code_seq(), 0x100000 + 5000 * 8, 200, "code2");  // agrees with PACK: no conflict
+    put(CODE, next_code_seq(), 0x100000 + 19000 * 8, 400, "code3");  // conflict 2
+    flush();
+    check(g_slots.size() == kBig && g_multi_slots.size() == 3, "g_multi_slots holds only the 3 multi-layer slots of 20,000");
+    verify("large store before drop");
+    check(store_conflicts().size() == 2, "large store reports exact 2 conflicts");
+    store_drop(CODE, 0x100000 + 10 * 8);
+    flush();
+    check(g_multi_slots.size() == 2 && store_conflicts().size() == 1, "after drop: 2 multi-layer slots, 1 conflict");
+    verify("large store after drop");
+}
 }  // namespace
 
 // bench: the flush's cost per slot with the registry band only (every old mod set) and with a stack-band layer over it (a
@@ -683,6 +901,7 @@ int main(int argc, char** argv) {
         {"flush_single_readback_and_lock_report", flush_single_readback_and_lock_report},
         {"put_plain_below_eval_marks_sibling_evals", put_plain_below_eval_marks_sibling_evals},
         {"fold_cache_scope_isolation_and_depth_safety", fold_cache_scope_isolation_and_depth_safety},
+        {"conflicts_random_matches_full_walk", conflicts_random_matches_full_walk},
     };
     int failed = 0;
     for (auto& [name, fn] : tests) {

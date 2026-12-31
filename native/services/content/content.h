@@ -300,6 +300,7 @@ struct Slot {
     uint8_t original[kSlotBytes] = {};
     uint8_t current[kSlotBytes] = {};
     bool dirty = false;
+    bool multi = false;     // in g_multi_slots (layers.size() >= 2; store_conflicts walks only these)
     bool registry = false;  // a registry layer was on it at the last flush or since (its revert is compared too)
     bool foreign = false;   // another writer wrote it after Kiln's registry layer: registry layers left out for this world
     uint8_t foreign_was[kSlotBytes] = {};  // foreign: what Kiln last wrote there before the other writer (current: its bytes)
