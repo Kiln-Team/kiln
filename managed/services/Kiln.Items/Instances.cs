@@ -923,16 +923,22 @@ internal static unsafe class ItemTracker
     }
 
     // ---- the per-step read ----
+    // The step's own, kept from step to step (only Step uses them, on the tick thread).
+    private static readonly List<Followed> Batch = new();
+    private static ItemsNative.Instance[] _read = [];
+
     private static void Step(ulong step)
     {
-        List<Followed> batch;
+        var batch = Batch;
         lock (Gate)
         {
             if (ByRef.Count == 0) return;
-            batch = Pick();
+            Pick(batch);
         }
         if (batch.Count == 0 || !ItemInstances.On) return;
-        var buf = new ItemsNative.Instance[batch.Count];
+        if (_read.Length < batch.Count) _read = new ItemsNative.Instance[batch.Capacity];
+        var buf = _read.AsSpan(0, batch.Count);
+        buf.Clear();
         for (var i = 0; i < batch.Count; i++) buf[i].Entity = batch[i].Item.Entity.Id.Value;
         var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         try
@@ -976,9 +982,9 @@ internal static unsafe class ItemTracker
 
     // Gate held. This step's reads: the rechecks first (oldest first, at most RechecksPerStep), then the next items of the
     // rotation (Budget of them; 0 = all), never one twice.
-    private static List<Followed> Pick()
+    private static void Pick(List<Followed> batch)
     {
-        var batch = new List<Followed>();
+        batch.Clear();
         for (var i = 0; i < Rechecks.Count && batch.Count < RechecksPerStep; i++) batch.Add(Rechecks[i]);
         var want = Budget <= 0 ? ByRef.Count : Math.Min(Budget, ByRef.Count);
         var taken = 0;
@@ -995,7 +1001,6 @@ internal static unsafe class ItemTracker
             taken++;
             if (!f.Rechecking || batch.IndexOf(f) < 0) batch.Add(f);  // a recheck already in the batch is not read twice
         }
-        return batch;
     }
 
     /// <summary>A fresh read through <see cref="ItemInstances"/> (the store's reads at a save) saw a followed item: its
