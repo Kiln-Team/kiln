@@ -356,7 +356,7 @@ impl Tree {
                     let e = std::io::Error::last_os_error();
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(std::io::Error::new(e.kind(), format!("the cook tool could not be put into a job that ends it with what it starts: {e}")));
+                    return Err(std::io::Error::new(e.kind(), format!("the tool could not be put into a job that ends it with what it starts: {e}")));
                 }
             }
             if let Err(e) = windows_job::resume(child) {
@@ -504,7 +504,7 @@ mod windows_job {
             }
             CloseHandle(snap);
             if resumed == 0 {
-                return Err(std::io::Error::other("the cook tool was started suspended and could not be resumed"));
+                return Err(std::io::Error::other("the tool was started suspended and could not be resumed"));
             }
         }
         Ok(())
@@ -729,7 +729,7 @@ fn cook_folder_held(tools: &CookTools, dir: &Path, opts: &CookOptions, on_line: 
     let _lock = if opts.check {
         None
     } else {
-        let busy = format!("another cook of {} did not end", dir.display());
+        let busy = format!("{} is still being prepared by another program or launcher", dir.display());
         let wait = opts.limits.run.map_or(Duration::from_secs(24 * 3600), |r| r + Duration::from_secs(60));
         let held = match crate::state::lock_cook_folder(dir, Duration::ZERO, stop, &busy) {
             Err(e) if e.code == ErrorCode::Busy => {
