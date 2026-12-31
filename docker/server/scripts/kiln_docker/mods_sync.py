@@ -7,6 +7,7 @@ import base64
 import errno
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -21,6 +22,7 @@ from typing import Any
 
 from .common import (
     copy_tree_no_links,
+    ensure_within,
     env_bool,
     env_str,
     http_download_file,
@@ -984,25 +986,965 @@ def _place_emf(server: Path, src: Path, unit: str, inner: str, tree: bool, recei
         return digest
 
 
-def _place_layout(
-    server_dir: Path,
-    src_path: Path,
-    units: list[tuple[str, str, str]],
-) -> None:
-    """Places a game-folder package's units (`game_layout`) in the server, each where its path in the package says."""
-    is_zip = src_path.is_file()
-    for unit, path, how in units:
-        dst_path = server_dir / _assert_allowed_mod_dest(unit)
-        if how == "tree":
-            if is_zip:
-                extract_zip_safely(src_path, dst_path, strip_prefix=path)
+KEPT_DIR_NAME = "mods-kept"
+KEPT_META_FILE = ".kiln-kept.json"
+KEPT_SF_FILE = ".kiln-sf-settings.json"
+SYNC_STAGE_PREFIX = ".kiln-sync-"
+MAX_SF_EXT_BYTES = 2 * 1024 * 1024
+IGNORED_OS_FILES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
+# Settings-type extensions matching kiln-manage's `engine_mods::is_settings_file` for Greeneye mods.
+SETTINGS_EXTENSIONS = frozenset({
+    "ini", "cfg", "toml", "yaml", "yml", "json", "txt",
+    "dat", "db", "sqlite", "sav", "csv", "log",
+})
+# Top-level mod manifests/files matching kiln-manage's `engine_mods::is_protected_mod_file` (plus kiln.native.json).
+PROTECTED_TOP_FILES = frozenset({
+    "mod.json",
+    "kiln.mod.json",
+    "kiln.native.json",
+    "native.json",
+    "flame.json",
+    "pack.toml",
+    "init.lua",
+    "extended.mod.json",
+    "native-plugin.ini",
+    "xhl-plugin.json",
+    "shroudtopia.json",
+})
+
+
+def is_protected_mod_file(rel: str) -> bool:
+    """Top-level manifests, code under `src/`, Kiln markers/temps, and `.dll.mod` manifests
+    (matches kiln-manage's `engine_mods::is_protected_mod_file`)."""
+    try:
+        norm = safe_rel_path(rel)
+    except ValueError:
+        return True
+    low = norm.lower()
+    parts = low.split("/")
+    return (
+        low.startswith("src/")
+        or any(p.startswith(".kiln-") for p in parts)
+        or low.endswith(".kiln-tmp")
+        or low.endswith(".dll.mod")
+        or (len(parts) == 1 and low in PROTECTED_TOP_FILES)
+    )
+
+
+def is_settings_file(rel: str) -> bool:
+    """Whether `rel` inside a placed mod folder is a settings or runtime-data file (the Greeneye types of
+    kiln-manage's `engine_mods::is_settings_file`, never `is_protected_mod_file`)."""
+    try:
+        norm = safe_rel_path(rel)
+    except ValueError:
+        return False
+    low = norm.lower()
+    if is_protected_mod_file(low):
+        return False
+    name = low.rsplit("/", 1)[-1]
+    stem, dot, ext = name.rpartition(".")
+    return bool(dot and stem and ext in SETTINGS_EXTENSIONS)
+
+
+def _is_ignored_os_file(rel: str) -> bool:
+    base = rel.rsplit("/", 1)[-1]
+    return base in IGNORED_OS_FILES or base.startswith("._")
+
+
+def _is_parked_name(name: str) -> bool:
+    """`name.kept-N`: an earlier kept file parked aside, never restored or overwritten."""
+    base, sep, num = name.rpartition(".kept-")
+    return bool(sep and base and num.isascii() and num.isdigit())
+
+
+def _is_sf_unit(unit: str) -> bool:
+    parts = unit.split("/")
+    return len(parts) == 2 and parts[0] == "mods"
+
+
+def _some_names(names: list[str], limit: int = 4) -> str:
+    if len(names) <= limit:
+        return ", ".join(names)
+    return f"{', '.join(names[:limit])} and {len(names) - limit} more"
+
+
+def _file_count(names: list[str]) -> str:
+    return "1 file" if len(names) == 1 else f"{len(names)} files"
+
+
+def _check_no_symlinks_path(base: Path, target: Path) -> None:
+    """Refuse symlinks on `base` or any component down to `target`, and verify `target` stays inside `base`."""
+    if base.is_symlink():
+        raise ValueError(f"symlinks are not allowed: {base}")
+    rel = target.relative_to(base)
+    cur = base
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"symlinks are not allowed: {cur}")
+    if rel.parts and target.exists():
+        ensure_within(base, target)
+
+
+def _fsync_dir(path: Path) -> None:
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def _open_reg_nofollow(base: Path, path: Path) -> int:
+    _check_no_symlinks_path(base, path)
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(str(path), flags)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"not a regular file: {path}")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def _sha256_file_no_follow(base: Path, path: Path) -> str:
+    fd = _open_reg_nofollow(base, path)
+    h = hashlib.sha256()
+    with os.fdopen(fd, "rb") as handle:
+        while True:
+            chunk = handle.read(256 * 1024)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _read_file_no_follow(base: Path, path: Path, cap: int) -> bytes | None:
+    fd = _open_reg_nofollow(base, path)
+    with os.fdopen(fd, "rb") as handle:
+        data = handle.read(cap + 1)
+    if len(data) > cap:
+        return None
+    return data
+
+
+def _write_bytes_atomic_nofollow(dst_base: Path, dst: Path, data: bytes, mode: int = 0o644) -> None:
+    _check_no_symlinks_path(dst_base, dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _check_no_symlinks_path(dst_base, dst.parent)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".kiln-tmp", dir=str(dst.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(tmp_path, mode)
+        os.replace(tmp_path, dst)
+        _fsync_dir(dst.parent)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+
+
+def _copy_file_atomic_no_follow(src_base: Path, src: Path, dst_base: Path, dst: Path, mode: int = 0o644) -> str:
+    """Copy a regular file without following symlinks, atomically with fsync, returning its SHA-256."""
+    _check_no_symlinks_path(dst_base, dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _check_no_symlinks_path(dst_base, dst.parent)
+    src_fd = _open_reg_nofollow(src_base, src)
+    h = hashlib.sha256()
+    with os.fdopen(src_fd, "rb") as src_handle:
+        dst_fd, tmp_name = tempfile.mkstemp(prefix=f".{dst.name}.", suffix=".kiln-tmp", dir=str(dst.parent))
+        tmp_path = Path(tmp_name)
+        try:
+            with os.fdopen(dst_fd, "wb") as out:
+                while True:
+                    chunk = src_handle.read(256 * 1024)
+                    if not chunk:
+                        break
+                    h.update(chunk)
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            os.chmod(tmp_path, mode)
+            os.replace(tmp_path, dst)
+            _fsync_dir(dst.parent)
+        except BaseException:
+            tmp_path.unlink(missing_ok=True)
+            raise
+    return h.hexdigest()
+
+
+# ---- ShroudForge extended.mod.json settings (shroudforge.rs) ----
+
+
+def _sf_scalar_kind(v: Any) -> str | None:
+    if isinstance(v, bool):
+        return "boolean"
+    if isinstance(v, int):
+        return "integer"
+    if isinstance(v, float):
+        return "number" if math.isfinite(v) else None
+    if isinstance(v, str):
+        return "string"
+    return None
+
+
+def _sf_valid_value(v: Any) -> bool:
+    if isinstance(v, list):
+        return all(_sf_scalar_kind(x) is not None for x in v)
+    return _sf_scalar_kind(v) is not None
+
+
+def _sf_values_equal(a: Any, b: Any) -> bool:
+    if isinstance(a, list) or isinstance(b, list):
+        return (
+            isinstance(a, list)
+            and isinstance(b, list)
+            and len(a) == len(b)
+            and all(_sf_values_equal(x, y) for x, y in zip(a, b))
+        )
+    ka, kb = _sf_scalar_kind(a), _sf_scalar_kind(b)
+    if ka is None or kb is None:
+        return False
+    if ka == "boolean" or kb == "boolean":
+        return ka == kb and a is b
+    if ka in ("integer", "number") and kb in ("integer", "number"):
+        return a == b
+    return ka == kb and a == b
+
+
+def _sf_coerce_scalar(owner_val: Any, new_val: Any) -> tuple[bool, Any]:
+    target = _sf_scalar_kind(new_val)
+    given = _sf_scalar_kind(owner_val)
+    if target is None or given is None:
+        return False, None
+    if target == "boolean":
+        return (True, owner_val) if given == "boolean" else (False, None)
+    if target == "string":
+        return (True, owner_val) if given == "string" else (False, None)
+    if target == "integer":
+        if given == "integer":
+            return True, owner_val
+        if given == "number" and owner_val.is_integer() and abs(owner_val) < 9.0e15:
+            return True, int(owner_val)
+        return False, None
+    if target == "number":
+        if given in ("integer", "number"):
+            return True, float(owner_val)
+        return False, None
+    return False, None
+
+
+def _sf_coerce_same_type(owner_val: Any, new_val: Any) -> tuple[bool, Any]:
+    """Check that `owner_val` matches `new_val`'s ShroudForge setting type and render floats as float."""
+    if isinstance(new_val, list):
+        if not isinstance(owner_val, list):
+            return False, None
+        if not new_val:
+            if all(isinstance(x, str) for x in owner_val):
+                return True, list(owner_val)
+            return False, None
+        elem_sample = new_val[0]
+        elem_kind = _sf_scalar_kind(elem_sample)
+        if elem_kind is None:
+            return False, None
+        if not owner_val and elem_kind != "string":
+            return False, None
+        out: list[Any] = []
+        for item in owner_val:
+            ok, coerced = _sf_coerce_scalar(item, elem_sample)
+            if not ok:
+                return False, None
+            out.append(coerced)
+        return True, out
+    if isinstance(owner_val, list):
+        return False, None
+    return _sf_coerce_scalar(owner_val, new_val)
+
+
+def _sf_snapshot_bytes(data: bytes) -> dict[str, Any] | None:
+    """Extract `{enabled, settings}` from a ShroudForge `extended.mod.json` payload."""
+    try:
+        doc = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+    if not isinstance(doc, dict):
+        return None
+    enabled = doc.get("enabled") if isinstance(doc.get("enabled"), bool) else None
+    settings: dict[str, Any] = {}
+    raw_settings = doc.get("settings")
+    if isinstance(raw_settings, dict):
+        for k, entry in raw_settings.items():
+            if not isinstance(k, str):
+                continue
+            val = entry["value"] if isinstance(entry, dict) and "value" in entry else entry
+            if _sf_valid_value(val):
+                settings[k] = val
+    if enabled is None and not settings:
+        return None
+    snap: dict[str, Any] = {"settings": settings}
+    if enabled is not None:
+        snap["enabled"] = enabled
+    return snap
+
+
+def _sf_snapshot_file(base: Path, path: Path) -> dict[str, Any] | None:
+    if not path.is_file() or path.is_symlink():
+        return None
+    data = _read_file_no_follow(base, path, MAX_SF_EXT_BYTES)
+    return _sf_snapshot_bytes(data) if data is not None else None
+
+
+def _sf_changed_overrides(cur: dict[str, Any] | None, placed: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The ShroudForge switch (`enabled`) and setting values the owner changed relative to `placed`
+    (or all of `cur` when `placed` is unknown)."""
+    if not isinstance(cur, dict):
+        return None
+    placed_enabled = placed.get("enabled") if isinstance(placed, dict) and isinstance(placed.get("enabled"), bool) else None
+    placed_settings = placed.get("settings") if isinstance(placed, dict) and isinstance(placed.get("settings"), dict) else None
+    out: dict[str, Any] = {}
+    if isinstance(cur.get("enabled"), bool):
+        if placed_enabled is None or cur["enabled"] is not placed_enabled:
+            out["enabled"] = cur["enabled"]
+    changed_settings: dict[str, Any] = {}
+    cur_settings = cur.get("settings")
+    if isinstance(cur_settings, dict):
+        for k, v in cur_settings.items():
+            if not isinstance(k, str) or not _sf_valid_value(v):
+                continue
+            if placed_settings is None or k not in placed_settings or not _sf_values_equal(v, placed_settings[k]):
+                changed_settings[k] = v
+    if changed_settings:
+        out["settings"] = changed_settings
+    return out if out else None
+
+
+def _sf_apply_overrides(stage_dir: Path, ext_path: Path, overrides: dict[str, Any]) -> tuple[bool, bool]:
+    """Merge kept ShroudForge `enabled` and `settings` values into the new version's `extended.mod.json`.
+    Returns `(handled, modified)`: `handled` is True when a valid `extended.mod.json` existed in the new version."""
+    if not ext_path.is_file() or ext_path.is_symlink():
+        return False, False
+    raw = _read_file_no_follow(stage_dir, ext_path, MAX_SF_EXT_BYTES)
+    if raw is None:
+        return False, False
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return False, False
+    if not isinstance(doc, dict):
+        return False, False
+
+    modified = False
+    ov_enabled = overrides.get("enabled")
+    if isinstance(ov_enabled, bool) and isinstance(doc.get("enabled"), bool) and doc["enabled"] is not ov_enabled:
+        doc["enabled"] = ov_enabled
+        modified = True
+
+    ov_settings = overrides.get("settings")
+    doc_settings = doc.get("settings")
+    if isinstance(ov_settings, dict) and isinstance(doc_settings, dict):
+        for key, owner_val in ov_settings.items():
+            if key not in doc_settings:
+                continue
+            entry = doc_settings[key]
+            if isinstance(entry, dict) and "value" in entry:
+                ok, coerced = _sf_coerce_same_type(owner_val, entry["value"])
+                if ok and not _sf_values_equal(entry["value"], coerced):
+                    entry["value"] = coerced
+                    modified = True
             else:
-                copy_tree_no_links(src_path / path, dst_path)
-        elif is_zip:
-            with zipfile.ZipFile(src_path, "r") as zf:
-                _write_package_file(dst_path, zf.read(path))
+                ok, coerced = _sf_coerce_same_type(owner_val, entry)
+                if ok and not _sf_values_equal(entry, coerced):
+                    doc_settings[key] = coerced
+                    modified = True
+
+    if modified:
+        payload = (json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
+        if len(payload) > MAX_SF_EXT_BYTES:
+            raise ValueError(f"{ext_path.name} exceeds {MAX_SF_EXT_BYTES} bytes")
+        _write_bytes_atomic_nofollow(stage_dir, ext_path, payload, mode=0o644)
+    return True, modified
+
+
+# ---- Placed file inventory, keeping owner files, restoring, and atomic folder swap ----
+
+
+def _placed_from_dir(
+    folder: Path,
+    unit: str,
+    skip_dot_dirs: bool = False,
+) -> tuple[dict[str, str | None], dict[str, Any] | None]:
+    """Build `{rel: sha256_for_settings_else_None}` (and ShroudForge defaults if `mods/<id>`) from a directory."""
+    refuse_symlinks_tree(folder)
+    files: dict[str, str | None] = {}
+    sf_defaults: dict[str, Any] | None = None
+    sf_unit = _is_sf_unit(unit)
+    for dirpath, dirnames, filenames in os.walk(folder, followlinks=False):
+        if skip_dot_dirs:
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         else:
-            _write_package_file(dst_path, (src_path / path).read_bytes())
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith(".kiln-"))
+        rel_dir = Path(dirpath).relative_to(folder)
+        for fname in sorted(filenames):
+            rel = (rel_dir / fname).as_posix() if rel_dir != Path(".") else fname
+            if _is_ignored_os_file(rel):
+                continue
+            rel = safe_rel_path(rel)
+            p = Path(dirpath) / fname
+            if p.is_symlink() or not stat.S_ISREG(os.lstat(p).st_mode):
+                raise ValueError(f"not a regular file: {p}")
+            files[rel] = _sha256_file_no_follow(folder, p) if is_settings_file(rel) else None
+            if sf_unit and rel == "extended.mod.json":
+                sf_defaults = _sf_snapshot_file(folder, p)
+    return files, sf_defaults
+
+
+def _placed_from_zip(
+    zip_path: Path,
+    strip_prefix: str,
+    unit: str,
+) -> tuple[dict[str, str | None], dict[str, Any] | None]:
+    """Build `{rel: sha256_for_settings_else_None}` (and ShroudForge defaults if `mods/<id>`) from a zip source."""
+    entries = inspect_zip_entries(zip_path)
+    prefix = f"{strip_prefix.rstrip('/')}/" if strip_prefix else ""
+    files: dict[str, str | None] = {}
+    sf_defaults: dict[str, Any] | None = None
+    sf_unit = _is_sf_unit(unit)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info, rel in entries:
+            if prefix:
+                if not rel.startswith(prefix):
+                    continue
+                rel_out = rel[len(prefix):]
+            else:
+                rel_out = rel
+            if not rel_out:
+                continue
+            rel_out = safe_rel_path(rel_out)
+            if _is_ignored_os_file(rel_out):
+                continue
+            if is_settings_file(rel_out):
+                h = hashlib.sha256()
+                copied = 0
+                with zf.open(info, "r") as src:
+                    while True:
+                        chunk = src.read(256 * 1024)
+                        if not chunk:
+                            break
+                        copied += len(chunk)
+                        if copied > MAX_ZIP_FILE:
+                            raise ValueError(f"{zip_path.name}: actual extracted bytes exceed limit")
+                        h.update(chunk)
+                files[rel_out] = h.hexdigest()
+            else:
+                files[rel_out] = None
+            if sf_unit and rel_out == "extended.mod.json" and info.file_size <= MAX_SF_EXT_BYTES:
+                with zf.open(info, "r") as src:
+                    raw = src.read(MAX_SF_EXT_BYTES + 1)
+                if len(raw) <= MAX_SF_EXT_BYTES:
+                    sf_defaults = _sf_snapshot_bytes(raw)
+    return files, sf_defaults
+
+
+def _placed_from_source(
+    src_path: Path,
+    inner: str,
+    unit: str,
+) -> tuple[dict[str, str | None], dict[str, Any] | None]:
+    if src_path.is_file():
+        return _placed_from_zip(src_path, inner, unit)
+    return _placed_from_dir(src_path / inner if inner else src_path, unit, skip_dot_dirs=True)
+
+
+def _collect_owner_files(
+    server_dir: Path,
+    dst: Path,
+    placed_list: dict[str, str | None] | None,
+    sf_unit: bool,
+) -> list[str]:
+    """Files inside placed folder `dst` that belong to the owner:
+    - with a list: every file not in the list, and every settings-type file whose bytes differ from the list;
+    - without a list: every settings-type file.
+    Refuses symlinks and non-regular files."""
+    _check_no_symlinks_path(server_dir, dst)
+    owner: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(dst, followlinks=False):
+        dp = Path(dirpath)
+        for name in list(dirnames) + list(filenames):
+            p = dp / name
+            if p.is_symlink():
+                raise ValueError(f"symlinks are not allowed in placed mod folder: {p}")
+            ensure_within(dst, p)
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith(".kiln-"))
+        rel_dir = dp.relative_to(dst)
+        for fname in sorted(filenames):
+            rel = (rel_dir / fname).as_posix() if rel_dir != Path(".") else fname
+            if _is_ignored_os_file(rel):
+                continue
+            parts = rel.split("/")
+            if any(part.startswith(".kiln-") for part in parts) or rel.endswith(".kiln-tmp"):
+                continue
+            rel = safe_rel_path(rel)
+            p = dp / fname
+            if not stat.S_ISREG(os.lstat(p).st_mode):
+                raise ValueError(f"not a regular file in placed mod folder: {p}")
+            if sf_unit and rel == "extended.mod.json":
+                continue
+            if placed_list is not None:
+                if rel not in placed_list:
+                    owner.append(rel)
+                elif is_settings_file(rel):
+                    if _sha256_file_no_follow(server_dir, p) != placed_list.get(rel):
+                        owner.append(rel)
+            elif is_settings_file(rel):
+                owner.append(rel)
+    return owner
+
+
+def _park_kept(kept_root: Path, path: Path) -> Path:
+    """Park an existing kept file/dir as `<name>.kept-N` so nothing earlier is ever overwritten."""
+    _check_no_symlinks_path(kept_root, path)
+    name = path.name
+    for n in range(1, 1001):
+        backup = path.with_name(f"{name}.kept-{n}")
+        if backup.is_symlink():
+            raise ValueError(f"symlinks are not allowed: {backup}")
+        if not os.path.lexists(backup):
+            os.rename(path, backup)
+            _fsync_dir(path.parent)
+            return backup
+    raise ValueError(f"too many parked copies of {path.name}; refusing to overwrite")
+
+
+def _ensure_kept_parent(kept_root: Path, kept_unit_dir: Path, rel: str) -> list[str]:
+    """Create parent directories for `rel` inside `kept_unit_dir`, parking any conflicting regular file."""
+    _check_no_symlinks_path(kept_root, kept_unit_dir)
+    kept_unit_dir.mkdir(parents=True, exist_ok=True)
+    parked_notes: list[str] = []
+    cur = kept_unit_dir
+    for part in rel.split("/")[:-1]:
+        cur = cur / part
+        _check_no_symlinks_path(kept_root, cur)
+        if cur.is_file():
+            parked = _park_kept(kept_root, cur)
+            parked_notes.append(f"{cur.relative_to(kept_unit_dir).as_posix()} as {parked.relative_to(kept_unit_dir).as_posix()}")
+        cur.mkdir(exist_ok=True)
+    return parked_notes
+
+
+def _prepare_kept_dst(
+    kept_root: Path,
+    kept_unit_dir: Path,
+    rel: str,
+    src_sha: str,
+) -> tuple[Path, bool, list[str]]:
+    """Prepare `kept_unit_dir / rel` for writing bytes of `src_sha`: park differing earlier kept entries as `.kept-N`.
+    Returns `(dst, needs_write, parked_notes)`."""
+    parked_notes = _ensure_kept_parent(kept_root, kept_unit_dir, rel)
+    dst = kept_unit_dir / rel
+    _check_no_symlinks_path(kept_root, dst)
+    if os.path.lexists(dst):
+        if dst.is_dir():
+            parked = _park_kept(kept_root, dst)
+            parked_notes.append(f"{rel} as {parked.relative_to(kept_unit_dir).as_posix()}")
+        elif dst.is_file():
+            if _sha256_file_no_follow(kept_root, dst) == src_sha:
+                return dst, False, parked_notes
+            parked = _park_kept(kept_root, dst)
+            parked_notes.append(f"{rel} as {parked.relative_to(kept_unit_dir).as_posix()}")
+        else:
+            raise ValueError(f"cannot keep over non-regular entry: {dst}")
+    return dst, True, parked_notes
+
+
+def _keep_one_file(
+    src_base: Path,
+    src: Path,
+    kept_root: Path,
+    kept_unit_dir: Path,
+    rel: str,
+) -> tuple[str, bool, list[str]]:
+    """Copy `src` into `kept_unit_dir / rel` durably; park differing earlier kept bytes as `.kept-N`."""
+    src_sha = _sha256_file_no_follow(src_base, src)
+    dst, needs_write, parked_notes = _prepare_kept_dst(kept_root, kept_unit_dir, rel, src_sha)
+    if not needs_write:
+        return src_sha, False, parked_notes
+    written_sha = _copy_file_atomic_no_follow(src_base, src, kept_root, dst)
+    return written_sha, True, parked_notes
+
+
+def _keep_one_bytes(
+    data: bytes,
+    kept_root: Path,
+    kept_unit_dir: Path,
+    rel: str,
+) -> tuple[str, bool, list[str]]:
+    """Write `data` into `kept_unit_dir / rel` durably; park differing earlier kept bytes as `.kept-N`."""
+    src_sha = sha256_bytes(data)
+    dst, needs_write, parked_notes = _prepare_kept_dst(kept_root, kept_unit_dir, rel, src_sha)
+    if not needs_write:
+        return src_sha, False, parked_notes
+    _write_bytes_atomic_nofollow(kept_root, dst, data, mode=0o644)
+    return src_sha, True, parked_notes
+
+
+def _read_kept_meta(state_dir: Path, kept_unit_dir: Path) -> set[str]:
+    meta_path = kept_unit_dir / KEPT_META_FILE
+    if not os.path.lexists(meta_path):
+        return set()
+    raw = _read_file_no_follow(state_dir, meta_path, MAX_MANIFEST_READ)
+    if raw is None:
+        return set()
+    try:
+        doc = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        return set()
+    items = doc.get("uncertain") if isinstance(doc, dict) else None
+    if not isinstance(items, list):
+        return set()
+    out: set[str] = set()
+    for item in items:
+        if isinstance(item, str):
+            try:
+                out.add(safe_rel_path(item))
+            except ValueError:
+                continue
+    return out
+
+
+def _write_kept_meta(state_dir: Path, kept_unit_dir: Path, uncertain: set[str]) -> None:
+    meta_path = kept_unit_dir / KEPT_META_FILE
+    _check_no_symlinks_path(state_dir, meta_path)
+    kept_uncertain = sorted(
+        r for r in uncertain
+        if not (kept_unit_dir / r).is_symlink() and (kept_unit_dir / r).is_file()
+    )
+    if not kept_uncertain:
+        if os.path.lexists(meta_path):
+            meta_path.unlink()
+            _fsync_dir(kept_unit_dir)
+        return
+    payload = (json.dumps({"format": 1, "uncertain": kept_uncertain}, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+    _write_bytes_atomic_nofollow(state_dir, meta_path, payload, mode=0o644)
+
+
+def _keep_unit_owner_files(
+    server_dir: Path,
+    state_dir: Path,
+    unit: str,
+    placed_list: dict[str, str | None] | None,
+    sf_defaults: dict[str, Any] | None,
+) -> tuple[list[str], list[str]]:
+    """Copy owner files (and changed ShroudForge settings) of placed folder `unit` to `<state_dir>/mods-kept/<unit>/`.
+    Returns `(kept_names, parked_notes)`. Raises on any error without modifying the server folder."""
+    norm_unit = _assert_allowed_mod_dest(unit)
+    dst = server_dir / norm_unit
+    _check_no_symlinks_path(server_dir, dst)
+    if not dst.is_dir():
+        return [], []
+
+    sf_unit = _is_sf_unit(norm_unit)
+    owner_files = _collect_owner_files(server_dir, dst, placed_list, sf_unit)
+    sf_overrides: dict[str, Any] | None = None
+    if sf_unit and os.path.lexists(dst / "extended.mod.json"):
+        cur_sf = _sf_snapshot_file(server_dir, dst / "extended.mod.json")
+        sf_overrides = _sf_changed_overrides(cur_sf, sf_defaults)
+
+    if not owner_files and sf_overrides is None:
+        return [], []
+
+    kept_root = state_dir / KEPT_DIR_NAME
+    kept_unit_dir = kept_root / norm_unit
+    _check_no_symlinks_path(state_dir, kept_root)
+    _check_no_symlinks_path(state_dir, kept_unit_dir)
+    kept_unit_dir.mkdir(parents=True, exist_ok=True)
+
+    from_list = placed_list is not None
+    uncertain = _read_kept_meta(state_dir, kept_unit_dir)
+    kept_names: list[str] = []
+    parked_notes: list[str] = []
+
+    for rel in owner_files:
+        _sha, wrote, parked = _keep_one_file(server_dir, dst / rel, kept_root, kept_unit_dir, rel)
+        kept_names.append(rel)
+        parked_notes.extend(parked)
+        if from_list:
+            uncertain.discard(rel)
+        elif wrote:
+            uncertain.add(rel)
+
+    if sf_overrides is not None:
+        sf_bytes = (json.dumps(sf_overrides, indent=2, ensure_ascii=False, sort_keys=True, allow_nan=False) + "\n").encode("utf-8")
+        _sha, _wrote, parked = _keep_one_bytes(sf_bytes, kept_root, kept_unit_dir, KEPT_SF_FILE)
+        kept_names.append("extended.mod.json")
+        parked_notes.extend(parked)
+
+    _write_kept_meta(state_dir, kept_unit_dir, uncertain)
+    _fsync_dir(kept_unit_dir)
+    return kept_names, parked_notes
+
+
+def _restore_kept_to_staged(
+    state_dir: Path,
+    stage_dir: Path,
+    new_dir: Path,
+    unit: str,
+) -> dict[str, Any]:
+    """Copy kept owner files from `<state_dir>/mods-kept/<unit>/` into staged `new_dir`.
+    Does not delete anything from `mods-kept` yet (`_finalize_kept_after_place` does that after the swap)."""
+    norm_unit = _assert_allowed_mod_dest(unit)
+    kept_root = state_dir / KEPT_DIR_NAME
+    kept_unit_dir = kept_root / norm_unit
+    plan: dict[str, Any] = {
+        "restored": [],          # list[(rel, sha256)] copied into new_dir
+        "identical": [],         # list[(rel, sha256)] already byte-identical in new_dir
+        "aside": [],             # list[rel] left in mods-kept because new version ships its own
+        "sf_prune_sha": None,    # sha256 of KEPT_SF_FILE to prune once swapped
+        "sf_modified": False,    # whether extended.mod.json was actually changed
+    }
+    if not os.path.lexists(kept_unit_dir):
+        return plan
+    _check_no_symlinks_path(state_dir, kept_unit_dir)
+    if not kept_unit_dir.is_dir():
+        return plan
+
+    uncertain = _read_kept_meta(state_dir, kept_unit_dir)
+    kept_files: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(kept_unit_dir, followlinks=False):
+        dp = Path(dirpath)
+        for name in list(dirnames) + list(filenames):
+            p = dp / name
+            if p.is_symlink():
+                raise ValueError(f"symlinks are not allowed in kept files: {p}")
+            ensure_within(kept_unit_dir, p)
+        dirnames[:] = sorted(d for d in dirnames if not _is_parked_name(d) and not d.startswith(".kiln-"))
+        rel_dir = dp.relative_to(kept_unit_dir)
+        for fname in sorted(filenames):
+            if _is_parked_name(fname) or fname.startswith(".kiln-") or fname.endswith(".kiln-tmp"):
+                continue
+            rel = (rel_dir / fname).as_posix() if rel_dir != Path(".") else fname
+            rel = safe_rel_path(rel)
+            p = dp / fname
+            if not stat.S_ISREG(os.lstat(p).st_mode):
+                raise ValueError(f"not a regular file in kept files: {p}")
+            kept_files.append(rel)
+
+    for rel in kept_files:
+        src = kept_unit_dir / rel
+        to = new_dir / rel
+        parts = rel.split("/")
+        blocked = any((new_dir / "/".join(parts[:i])).is_file() for i in range(1, len(parts)))
+        if blocked or to.is_dir():
+            plan["aside"].append(rel)
+            continue
+        if to.is_file():
+            kept_sha = _sha256_file_no_follow(state_dir, src)
+            new_sha = _sha256_file_no_follow(stage_dir, to)
+            if is_settings_file(rel) and rel not in uncertain:
+                copied_sha = _copy_file_atomic_no_follow(state_dir, src, stage_dir, to)
+                plan["restored"].append((rel, copied_sha))
+            elif kept_sha == new_sha:
+                plan["identical"].append((rel, kept_sha))
+            else:
+                plan["aside"].append(rel)
+            continue
+        copied_sha = _copy_file_atomic_no_follow(state_dir, src, stage_dir, to)
+        plan["restored"].append((rel, copied_sha))
+
+    sf_path = kept_unit_dir / KEPT_SF_FILE
+    if _is_sf_unit(norm_unit) and os.path.lexists(sf_path):
+        _check_no_symlinks_path(state_dir, sf_path)
+        sf_raw = _read_file_no_follow(state_dir, sf_path, MAX_SF_EXT_BYTES)
+        if sf_raw is not None:
+            try:
+                overrides = json.loads(sf_raw.decode("utf-8-sig"))
+            except (UnicodeDecodeError, ValueError):
+                overrides = None
+            if isinstance(overrides, dict):
+                handled, modified = _sf_apply_overrides(stage_dir, new_dir / "extended.mod.json", overrides)
+                if handled:
+                    plan["sf_prune_sha"] = sha256_bytes(sf_raw)
+                    plan["sf_modified"] = modified
+
+    return plan
+
+
+def _prune_empty_kept(kept_unit_dir: Path, kept_root: Path) -> None:
+    """Remove empty directories inside `kept_unit_dir`, then empty parents up to and including `kept_root`."""
+    if not kept_unit_dir.is_dir() or kept_unit_dir.is_symlink():
+        return
+    for dirpath, _dirnames, _filenames in os.walk(kept_unit_dir, topdown=False, followlinks=False):
+        p = Path(dirpath)
+        if p.is_symlink():
+            continue
+        try:
+            p.rmdir()
+        except OSError:
+            pass
+    cur = kept_unit_dir.parent
+    while cur == kept_root or kept_root in cur.parents:
+        try:
+            cur.rmdir()
+        except OSError:
+            break
+        if cur == kept_root:
+            break
+        cur = cur.parent
+
+
+def _finalize_kept_after_place(
+    server_dir: Path,
+    state_dir: Path,
+    unit: str,
+    plan: dict[str, Any],
+) -> None:
+    """Remove restored files from `<state_dir>/mods-kept/<unit>/` only after proving the server copy holds them."""
+    norm_unit = _assert_allowed_mod_dest(unit)
+    kept_root = state_dir / KEPT_DIR_NAME
+    kept_unit_dir = kept_root / norm_unit
+    if not kept_unit_dir.is_dir() or kept_unit_dir.is_symlink():
+        return
+    dst = server_dir / norm_unit
+    uncertain = _read_kept_meta(state_dir, kept_unit_dir)
+    changed_meta = False
+
+    for rel, expected_sha in plan["restored"] + plan["identical"]:
+        kept_file = kept_unit_dir / rel
+        placed_file = dst / rel
+        if not (kept_file.is_file() and not kept_file.is_symlink() and placed_file.is_file() and not placed_file.is_symlink()):
+            continue
+        if (
+            _sha256_file_no_follow(server_dir, placed_file) == expected_sha
+            and _sha256_file_no_follow(state_dir, kept_file) == expected_sha
+        ):
+            kept_file.unlink()
+            if rel in uncertain:
+                uncertain.discard(rel)
+                changed_meta = True
+
+    sf_prune_sha = plan.get("sf_prune_sha")
+    if isinstance(sf_prune_sha, str):
+        sf_path = kept_unit_dir / KEPT_SF_FILE
+        if sf_path.is_file() and not sf_path.is_symlink():
+            if _sha256_file_no_follow(state_dir, sf_path) == sf_prune_sha:
+                sf_path.unlink()
+
+    if changed_meta or os.path.lexists(kept_unit_dir / KEPT_META_FILE):
+        _write_kept_meta(state_dir, kept_unit_dir, uncertain)
+    _prune_empty_kept(kept_unit_dir, kept_root)
+
+
+def _clean_stale_staging(server_dir: Path) -> None:
+    """Remove `.kiln-sync-*` staging directories left in mod roots by an interrupted sync."""
+    for root in ALLOWED_MOD_ROOTS:
+        parent = server_dir / root.rstrip("/")
+        if parent.is_symlink() or not parent.is_dir():
+            continue
+        try:
+            _check_no_symlinks_path(server_dir, parent)
+        except ValueError:
+            continue
+        for child in list(parent.iterdir()):
+            if child.name.startswith(SYNC_STAGE_PREFIX) and child.is_dir() and not child.is_symlink():
+                shutil.rmtree(child, ignore_errors=True)
+
+
+def _place_file_unit(server_dir: Path, src_path: Path, unit: str, inner: str | None) -> None:
+    dst_path = server_dir / _assert_allowed_mod_dest(unit)
+    _check_no_symlinks_path(server_dir, dst_path)
+    if inner is None:
+        write_bytes_atomic(dst_path, src_path.read_bytes(), mode=0o644)
+    elif src_path.is_file():
+        with zipfile.ZipFile(src_path, "r") as zf:
+            _write_package_file(dst_path, zf.read(inner))
+    else:
+        _write_package_file(dst_path, (src_path / inner).read_bytes())
+
+
+def _place_folder_unit(
+    server_dir: Path,
+    state_dir: Path,
+    src_path: Path,
+    unit: str,
+    inner: str,
+    prev_placed: dict[str, str | None] | None,
+    prev_sf_defaults: dict[str, Any] | None,
+) -> tuple[dict[str, str | None], dict[str, Any] | None]:
+    """Stage a folder unit beside its destination, keep owner files from any existing copy, restore kept files into
+    staging, swap into place by rename, then prune restored files from `mods-kept`."""
+    norm_unit = _assert_allowed_mod_dest(unit)
+    dst = server_dir / norm_unit
+    _check_no_symlinks_path(server_dir, dst)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _check_no_symlinks_path(server_dir, dst.parent)
+
+    stage_dir = dst.parent / f"{SYNC_STAGE_PREFIX}{secrets.token_hex(6)}"
+    stage_dir.mkdir(mode=0o755)
+    new_dir = stage_dir / "new"
+    old_dir = stage_dir / "old"
+    moved_old = False
+    try:
+        if src_path.is_file():
+            extract_zip_safely(src_path, new_dir, strip_prefix=inner)
+        else:
+            copy_tree_no_links(src_path / inner if inner else src_path, new_dir)
+        placed_files, sf_defaults = _placed_from_dir(new_dir, norm_unit, skip_dot_dirs=False)
+
+        parked_notes: list[str] = []
+        if dst.is_dir():
+            _, parked_notes = _keep_unit_owner_files(server_dir, state_dir, norm_unit, prev_placed, prev_sf_defaults)
+
+        restore_plan = _restore_kept_to_staged(state_dir, stage_dir, new_dir, norm_unit)
+        _fsync_dir(stage_dir)
+
+        had_dst = os.path.lexists(dst)
+        if had_dst:
+            os.rename(dst, old_dir)
+            moved_old = True
+            try:
+                os.rename(new_dir, dst)
+            except BaseException:
+                try:
+                    if not os.path.lexists(dst) and os.path.lexists(old_dir):
+                        os.rename(old_dir, dst)
+                        moved_old = False
+                except OSError as rb_exc:
+                    log_warn(f"{norm_unit}: could not move old folder back from {old_dir}: {rb_exc}")
+                raise
+            moved_old = False
+        else:
+            os.rename(new_dir, dst)
+        _fsync_dir(dst.parent)
+    finally:
+        if not moved_old:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+
+    _finalize_kept_after_place(server_dir, state_dir, norm_unit, restore_plan)
+
+    kept_unit_dir = state_dir / KEPT_DIR_NAME / norm_unit
+    restored_names = [rel for rel, _ in restore_plan["restored"]]
+    if restore_plan["sf_modified"]:
+        restored_names.append("extended.mod.json")
+    aside_names = list(restore_plan["aside"])
+    log_parts: list[str] = []
+    if restored_names:
+        log_parts.append(f"put back {_file_count(restored_names)} ({_some_names(restored_names)}) from {kept_unit_dir}")
+    if aside_names:
+        log_parts.append(f"kept {_file_count(aside_names)} ({_some_names(aside_names)}) in {kept_unit_dir} (new version ships its own)")
+    if parked_notes:
+        log_parts.append(f"parked earlier {_some_names(parked_notes)} in {kept_unit_dir}")
+    if log_parts:
+        log_info(f"{norm_unit}: {'; '.join(log_parts)}")
+
+    return placed_files, sf_defaults
 
 
 def _source_plan(src_path: Path, explicit_root: str | None) -> tuple[str, Any]:
@@ -1074,6 +2016,37 @@ def _plan_units(plan: tuple[str, Any]) -> list[str]:
     return []
 
 
+def _load_placed_files(prev_doc: Any) -> dict[str, dict[str, str | None]]:
+    raw = prev_doc.get("placedFiles") if isinstance(prev_doc, dict) else None
+    out: dict[str, dict[str, str | None]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for unit, mapping in raw.items():
+        if not isinstance(unit, str) or not isinstance(mapping, dict):
+            continue
+        clean: dict[str, str | None] = {}
+        valid = True
+        for k, v in mapping.items():
+            if not isinstance(k, str) or (v is not None and not isinstance(v, str)):
+                valid = False
+                break
+            clean[k] = v
+        if valid:
+            out[unit] = clean
+    return out
+
+
+def _load_sf_defaults(prev_doc: Any) -> dict[str, dict[str, Any]]:
+    raw = prev_doc.get("sfDefaults") if isinstance(prev_doc, dict) else None
+    out: dict[str, dict[str, Any]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for unit, snap in raw.items():
+        if isinstance(unit, str) and isinstance(snap, dict):
+            out[unit] = snap
+    return out
+
+
 def sync_mods_directory(
     server_dir: Path,
     mods_dir: Path,
@@ -1085,56 +2058,135 @@ def sync_mods_directory(
 
     A source becomes one unit in the server, or several: a game-folder package (`game_layout`, Greeneye's "Universal"
     zips) places each of its mod folders where its path says (its manifest entry lists them in `destRels`). The
-    manifest also keeps `sourcesSig` (`mods_signature`, taken before the sources are read) for `mods_in_sync`."""
+    manifest also keeps `placedFiles` per non-EMF folder unit (for preserving owner files across updates, disable and
+    removal) and `sourcesSig` (`mods_signature`, taken before the sources are read) for `mods_in_sync`."""
     manifest_path = state_dir / "mods-sync-manifest.json"
     prev_doc = read_json_optional(manifest_path) or {}
     prev_entries: dict[str, dict[str, Any]] = prev_doc.get("entries", {}) if isinstance(prev_doc, dict) else {}
     if not isinstance(prev_entries, dict):
         prev_entries = {}
+    prev_placed_files = _load_placed_files(prev_doc)
+    prev_sf_defaults = _load_sf_defaults(prev_doc)
     protected = protected_dests or set()
     sources_sig = mods_signature(mods_dir, protected)
     receipts = {u: h for row in prev_entries.values() if isinstance(row, dict) and isinstance(row.get("emfCopies"), dict)
                 for u, h in row["emfCopies"].items() if u in _entry_dests(row)}
 
-    def remove_unit(rel_dst: str, why: str) -> bool:
-        try:
-            _assert_allowed_mod_dest(rel_dst)
-        except ValueError:
-            return False
-        target = server_dir / rel_dst
-        if rel_dst.startswith("emf/mods/"):
-            try:
-                _emf_target(server_dir, rel_dst, receipts)
-            except (ValueError, OSError) as exc:
-                log_warn(f"Keeping {rel_dst}: {exc}")
-                return False
-        if target.is_dir() and not target.is_symlink():
-            shutil.rmtree(target)
-        elif target.is_file() or target.is_symlink():
-            target.unlink()
-        else:
-            return False
-        log_info(f"Removed {rel_dst} ({why})")
-        return True
+    _clean_stale_staging(server_dir)
 
     if mods_dir.exists():
         refuse_symlinks_tree(mods_dir)
 
     new_entries: dict[str, dict[str, Any]] = {}
+    new_placed_files: dict[str, dict[str, str | None]] = {}
+    new_sf_defaults: dict[str, dict[str, Any]] = {}
     synced: list[str] = []
     skipped: list[str] = []
     left_out_all: list[str] = []
     keep_emf: set[str] = set()
+    keep_failed: set[str] = set()
     deferred: set[str] = set()
+
+    def carry_prev_unit_meta(unit: str) -> None:
+        if unit in prev_placed_files and unit not in new_placed_files:
+            new_placed_files[unit] = prev_placed_files[unit]
+        if unit in prev_sf_defaults and unit not in new_sf_defaults:
+            new_sf_defaults[unit] = prev_sf_defaults[unit]
+
+    def preserve_prev_entry(src: str, units_only: set[str] | None = None) -> None:
+        old = prev_entries.get(src)
+        if not isinstance(old, dict):
+            return
+        dests = _entry_dests(old)
+        if units_only is not None:
+            dests = [u for u in dests if u in units_only]
+        if not dests:
+            return
+        if src not in new_entries:
+            entry = _manifest_entry(str(old.get("fingerprint") or ""), dests)
+            if isinstance(old.get("emfCopies"), dict):
+                emf = {u: h for u, h in old["emfCopies"].items() if u in dests}
+                if emf:
+                    entry["emfCopies"] = emf
+            new_entries[src] = entry
+        for u in dests:
+            carry_prev_unit_meta(u)
+
+    def remove_unit(rel_dst: str, why: str) -> bool:
+        try:
+            norm_dst = _assert_allowed_mod_dest(rel_dst)
+        except ValueError:
+            return False
+        target = server_dir / norm_dst
+        if norm_dst.startswith("emf/mods/"):
+            try:
+                _emf_target(server_dir, norm_dst, receipts)
+            except (ValueError, OSError) as exc:
+                log_warn(f"Keeping {norm_dst}: {exc}")
+                return False
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target)
+            elif target.is_file() or target.is_symlink():
+                target.unlink()
+            else:
+                return False
+            log_info(f"Removed {norm_dst} ({why})")
+            return True
+
+        if target.is_symlink():
+            try:
+                _check_no_symlinks_path(server_dir, target.parent)
+                target.unlink()
+            except (ValueError, OSError) as exc:
+                log_warn(f"Keeping {norm_dst}: {exc}")
+                return False
+            log_info(f"Removed {norm_dst} ({why})")
+            return True
+        if target.is_file():
+            try:
+                _check_no_symlinks_path(server_dir, target)
+                target.unlink()
+            except (ValueError, OSError) as exc:
+                log_warn(f"Keeping {norm_dst}: {exc}")
+                return False
+            log_info(f"Removed {norm_dst} ({why})")
+            return True
+        if not target.is_dir():
+            return False
+
+        kept_unit_dir = state_dir / KEPT_DIR_NAME / norm_dst
+        try:
+            kept_names, parked_notes = _keep_unit_owner_files(
+                server_dir, state_dir, norm_dst, prev_placed_files.get(norm_dst), prev_sf_defaults.get(norm_dst)
+            )
+        except Exception as exc:
+            log_warn(f"Skipping removal of {norm_dst}: could not keep owner files in {kept_unit_dir} ({exc}); leaving old folder in place")
+            skipped.append(f"{norm_dst}: could not keep owner files: {exc}")
+            keep_failed.add(norm_dst)
+            return False
+
+        parked_rm = target.parent / f"{SYNC_STAGE_PREFIX}rm-{secrets.token_hex(6)}"
+        os.rename(target, parked_rm)
+        shutil.rmtree(parked_rm, ignore_errors=True)
+        if kept_names or parked_notes:
+            parts: list[str] = []
+            if kept_names:
+                parts.append(f"kept {_file_count(kept_names)} ({_some_names(kept_names)}) in {kept_unit_dir}")
+            if parked_notes:
+                parts.append(f"parked earlier {_some_names(parked_notes)} in {kept_unit_dir}")
+            log_info(f"{norm_dst}: {'; '.join(parts)}")
+        log_info(f"Removed {norm_dst} ({why})")
+        return True
 
     def defer(src: str) -> None:
         if src in prev_entries:
-            new_entries[src] = prev_entries[src]
+            preserve_prev_entry(src)
         if src not in deferred:
             deferred.add(src)
             skipped.append(f"{src}: EMF changes wait for the server to stop")
 
     for rel_src, src_path, explicit_root in (mod_sources(mods_dir) if mods_dir.exists() else []):
+        planned_units: list[str] = []
         try:
             plan = _source_plan(src_path, explicit_root)
             kind, what = plan
@@ -1143,13 +2195,14 @@ def sync_mods_directory(
                 if what == GREENEYE_LOADER_WHY or what.startswith(CLIENT_ONLY_WHY):
                     log_info(f"Not installing {rel_src}: {what}")
                 continue
+            planned_units = _plan_units(plan)
             fp = _folder_fingerprint(src_path) if src_path.is_dir() else sha256_file(src_path)
             prev = prev_entries.get(rel_src)
-            if running and any(u.startswith("emf/mods/") for u in _plan_units(plan) + _entry_dests(prev)):
+            if running and any(u.startswith("emf/mods/") for u in planned_units + _entry_dests(prev)):
                 # Keep the whole source together, including the old receipt for a later update/removal.
-                if (isinstance(prev, dict) and prev.get("fingerprint") == fp and _plan_units(plan) == _entry_dests(prev)
+                if (isinstance(prev, dict) and prev.get("fingerprint") == fp and planned_units == _entry_dests(prev)
                         and all((server_dir / u).exists() for u in _entry_dests(prev))):
-                    new_entries[rel_src] = prev
+                    preserve_prev_entry(rel_src)
                 else:
                     defer(rel_src)
                 continue
@@ -1158,8 +2211,18 @@ def sync_mods_directory(
                 dests = [(u, how == "tree") for u, _p, how in units]
                 if _placed(server_dir, prev, fp, dests):
                     new_entries[rel_src] = prev
+                    for u, inner, how in units:
+                        if how == "tree" and not u.startswith("emf/mods/"):
+                            if u in prev_placed_files:
+                                carry_prev_unit_meta(u)
+                            else:
+                                files_map, sf_def = _placed_from_source(src_path, inner, u)
+                                new_placed_files[u] = files_map
+                                if sf_def is not None:
+                                    new_sf_defaults[u] = sf_def
                     continue
                 placed = []
+                failed_in_layout = []
                 copies = {}
                 for u, inner, how in units:
                     if u.startswith("emf/mods/"):
@@ -1174,45 +2237,86 @@ def sync_mods_directory(
                             keep_emf.add(u)
                             left_out.append(f"{u} ({exc})")
                             continue
+                    elif how == "tree":
+                        try:
+                            files_map, sf_def = _place_folder_unit(
+                                server_dir,
+                                state_dir,
+                                src_path,
+                                u,
+                                inner,
+                                prev_placed_files.get(u),
+                                prev_sf_defaults.get(u),
+                            )
+                        except Exception as exc:
+                            if (server_dir / u).is_dir() and not (server_dir / u).is_symlink():
+                                keep_failed.add(u)
+                                failed_in_layout.append(u)
+                            log_warn(f"Skipping {u} from {rel_src!r}: {exc}")
+                            skipped.append(f"{rel_src}: {u}: {exc}")
+                            continue
+                        new_placed_files[u] = files_map
+                        if sf_def is not None:
+                            new_sf_defaults[u] = sf_def
                     else:
-                        _place_layout(server_dir, src_path, [(u, inner, how)])
+                        _place_file_unit(server_dir, src_path, u, inner)
                     placed.append(u)
                     synced.append(u)
-                log_info(f"{rel_src}: a package laid out as the game folder; installed {', '.join(placed)}")
+                if placed:
+                    log_info(f"{rel_src}: a package laid out as the game folder; installed {', '.join(placed)}")
                 for note in left_out:
                     log_info(f"{rel_src}: left out {note}")
                 left_out_all.extend(f"{rel_src}: {note}" for note in left_out)
                 if placed:
-                    new_entries[rel_src] = _manifest_entry(fp, placed)
+                    entry_dests = placed + [u for u in failed_in_layout if u not in placed]
+                    entry_fp = "" if failed_in_layout else fp
+                    new_entries[rel_src] = _manifest_entry(entry_fp, entry_dests)
                     if copies:
                         new_entries[rel_src]["emfCopies"] = copies
                 continue
-            unit = _plan_units(plan)[0]
+            unit = planned_units[0]
             tree = kind in ("zip", "dir")
             if _placed(server_dir, prev, fp, [(unit, tree)]):
                 new_entries[rel_src] = prev
+                if tree and not unit.startswith("emf/mods/"):
+                    if unit in prev_placed_files:
+                        carry_prev_unit_meta(unit)
+                    else:
+                        inner = what[1] if kind == "zip" else ""
+                        files_map, sf_def = _placed_from_source(src_path, inner, unit)
+                        new_placed_files[unit] = files_map
+                        if sf_def is not None:
+                            new_sf_defaults[unit] = sf_def
                 continue
-            dst_path = server_dir / unit
             if unit.startswith("emf/mods/"):
                 digest = _place_emf(server_dir, src_path, unit, what[1] if kind == "zip" else "", tree, receipts)
                 new_entries[rel_src] = {**_manifest_entry(fp, [unit]), "emfCopies": {unit: digest}}
                 synced.append(unit)
                 continue
             if kind == "file":
-                inner = what[1]
-                if inner is None:  # a .kiln checked already (_source_plan), or a .dll
-                    write_bytes_atomic(dst_path, src_path.read_bytes(), mode=0o644)
-                else:
-                    with zipfile.ZipFile(src_path, "r") as zf:
-                        _write_package_file(dst_path, zf.read(inner))
-            elif kind == "zip":
-                extract_zip_safely(src_path, dst_path, strip_prefix=what[1])
+                _place_file_unit(server_dir, src_path, unit, what[1])
             else:
-                copy_tree_no_links(src_path, dst_path)
+                inner = what[1] if kind == "zip" else ""
+                files_map, sf_def = _place_folder_unit(
+                    server_dir,
+                    state_dir,
+                    src_path,
+                    unit,
+                    inner,
+                    prev_placed_files.get(unit),
+                    prev_sf_defaults.get(unit),
+                )
+                new_placed_files[unit] = files_map
+                if sf_def is not None:
+                    new_sf_defaults[unit] = sf_def
             new_entries[rel_src] = _manifest_entry(fp, [unit])
             synced.append(unit)
         except Exception as exc:
-            keep_emf.update(u for u in _entry_dests(prev_entries.get(rel_src)) if u.startswith("emf/mods/"))
+            for u in _entry_dests(prev_entries.get(rel_src)) + planned_units:
+                if u.startswith("emf/mods/"):
+                    keep_emf.add(u)
+                elif (server_dir / u).is_dir() and not (server_dir / u).is_symlink():
+                    keep_failed.add(u)
             log_warn(f"Skipping mod {rel_src!r}: {exc}")
             skipped.append(f"{rel_src}: {exc}")
 
@@ -1220,16 +2324,34 @@ def sync_mods_directory(
         for src, old in prev_entries.items():
             if src not in new_entries and any(u.startswith("emf/mods/") for u in _entry_dests(old)):
                 defer(src)
+
     active_dests = {d for v in new_entries.values() for d in _entry_dests(v)}
     removed = []
     for old_entry in prev_entries.values():
         for old_dst in _entry_dests(old_entry):
-            if old_dst in active_dests or old_dst in protected or old_dst in removed or old_dst in keep_emf:
+            if old_dst in active_dests or old_dst in protected or old_dst in removed or old_dst in keep_emf or old_dst in keep_failed:
                 continue
             if remove_unit(old_dst, f"no longer from {mods_dir}"):
                 removed.append(old_dst)
 
-    write_json_atomic(manifest_path, {"format": 1, "entries": new_entries, "sourcesSig": sources_sig, "pendingEmf": bool(deferred)})
+    if keep_failed:
+        for old_src, old_entry in prev_entries.items():
+            kept_for_src = {u for u in _entry_dests(old_entry) if u in keep_failed}
+            if kept_for_src:
+                preserve_prev_entry(old_src, kept_for_src)
+        for u in keep_failed:
+            carry_prev_unit_meta(u)
+
+    manifest_doc: dict[str, Any] = {
+        "format": 1,
+        "entries": new_entries,
+        "placedFiles": new_placed_files,
+        "sourcesSig": sources_sig,
+        "pendingEmf": bool(deferred),
+    }
+    if new_sf_defaults:
+        manifest_doc["sfDefaults"] = new_sf_defaults
+    write_json_atomic(manifest_path, manifest_doc)
     return {"synced": synced, "removed": removed, "skipped": skipped, "leftOut": left_out_all}
 
 
@@ -1241,22 +2363,31 @@ def mods_in_sync(
     running: bool = False,
 ) -> bool:
     """Whether the last mods sync is still current, cheaply: /data/mods unchanged since (`mods_signature`, as the
-    manifest keeps it) and every unit the manifest lists still in the server. Nothing is read but names and sizes."""
+    manifest keeps it), every unit the manifest lists still in the server, and every non-EMF folder unit already has
+    its `placedFiles` list. Nothing is read but names and sizes."""
     protected = protected_dests or set()
     doc = read_json_optional(state_dir / "mods-sync-manifest.json") or {}
     entries = doc.get("entries") if isinstance(doc, dict) else None
-    return (
+    if not (
         isinstance(doc, dict)
         and isinstance(entries, dict)
         and (running or not doc.get("pendingEmf"))
         and doc.get("sourcesSig") == mods_signature(mods_dir, protected)
-        and all(
-            (server_dir / d).exists()
-            for entry in entries.values()
-            for d in _entry_dests(entry)
-            if d not in protected
-        )
-    )
+    ):
+        return False
+    placed_files = doc.get("placedFiles")
+    if not isinstance(placed_files, dict):
+        placed_files = {}
+    for entry in entries.values():
+        for d in _entry_dests(entry):
+            if d in protected:
+                continue
+            p = server_dir / d
+            if not p.exists():
+                return False
+            if p.is_dir() and not p.is_symlink() and not d.startswith("emf/mods/") and d not in placed_files:
+                return False
+    return True
 
 
 def parse_crucible_target(text: str) -> tuple[str, str] | None:
