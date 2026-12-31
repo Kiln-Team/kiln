@@ -5,6 +5,7 @@ channels = ["dev"]
 headline = "A Docker server should keep your mods' settings, sharing says which file is too large, and the pause menu should look like the game's own again."
 summary  = "Kiln, the framework for Enshrouded mods, a repair patch: a Docker server should keep your mods' settings, a pack that is too large to share says which file is too large, and the pause menu should look like the game's own again."
 hold     = ""
+unchecked = "The full check ran on the commit that was built, and 972 of its 974 steps are green. The other two were each looked at by hand. The test of compiled looks needs a finished kiln, and is green with this release's own. One timing test failed once on a rented machine and was green when repeated. The long tests of the nightly run had no run of their own for this patch."
 
 [nexus]
 banner = "Kiln 0.2.0-dev.33.47, a repair patch: a Docker server should keep your mods' settings, a pack that is too large to share says which file is too large, and the pause menu should look like the game's own again."
