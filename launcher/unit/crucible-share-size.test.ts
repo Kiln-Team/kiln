@@ -59,9 +59,9 @@ test("a file over the anonymous limit names the file and its size; without detai
     code: "refused",
     message: "raw",
     detail: { shareLimit: "link", bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } },
-  }, true)).toBe("Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.");
+  }, true)).toBe("Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file.");
   expect(crucibleError(refused("link"), true))
-    .toBe("This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 5.0 GB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.");
+    .toBe("This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 5.0 GB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file.");
   // malformed detail.file or a non-anonymous limit falls back to the pack/file text
   expect(crucibleError({ code: "refused", message: "raw", detail: { shareLimit: "signIn", bytes: 600 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "", bytes: 300 * 2 ** 20 } } }, true))
     .toBe("Without signing in, Crucible takes packs up to 512 MB with files up to 256 MB. This pack is 600 MB. Sign in with Discord to share it, or save it as a file.");

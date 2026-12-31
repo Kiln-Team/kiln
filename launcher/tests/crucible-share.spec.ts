@@ -176,8 +176,8 @@ for (const signedIn of [false, true]) for (const withFile of [false, true]) {
       ? { shareLimit: "link", bytes: 496 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20, file: { name: "Big Textures 1.2.0", bytes: 300 * 2 ** 20 } }
       : { shareLimit: "link", bytes: 600 * 2 ** 20, limitBytes: 512 * 2 ** 20, fileLimitBytes: 256 * 2 ** 20 };
     const text = withFile
-      ? "Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has."
-      : "This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 600 MB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.";
+      ? "Big Textures 1.2.0 is 300 MB. This link was made without signing in, so it takes files up to 256 MB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file."
+      : "This link was made without signing in, so it takes packs up to 512 MB with files up to 256 MB. This pack is 600 MB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file.";
     await page.evaluate((d) => (window as unknown as { __kilnMock: { planCommand: (cmd: string, plan: unknown) => void } }).__kilnMock
       .planCommand("crucible_share", { error: { code: "refused", message: "raw", detail: d } }), detail);
     await page.getByTestId("crucible-share").click();

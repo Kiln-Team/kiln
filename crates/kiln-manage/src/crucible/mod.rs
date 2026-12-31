@@ -360,8 +360,8 @@ fn over_limit(why: &str, bytes: u64, limit: u64, oversized: Option<(&str, u64)>)
     let message = match (why, oversized) {
         ("signIn", Some((name, n))) => format!("{name} is {}. Without signing in, Crucible takes files up to {file} MB. Sign in with Discord to share it, or save it as a file.", crate::util::human_size(n)),
         ("signIn", None) => format!("Without signing in, Crucible takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in with Discord to share it, or save it as a file."),
-        ("link", Some((name, n))) => format!("{name} is {}. This link was made without signing in, so it takes files up to {file} MB. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has.", crate::util::human_size(n)),
-        ("link", None) => format!("This link was made without signing in, so it takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. Sign in to make a new link for this profile, or save it as a file. Your friends will need the new link; the old one keeps the version it has."),
+        ("link", Some((name, n))) => format!("{name} is {}. This link was made without signing in, so it takes files up to {file} MB. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file.", crate::util::human_size(n)),
+        ("link", None) => format!("This link was made without signing in, so it takes packs up to {pack} MB with files up to {file} MB. This pack is {size}. A new link with your Discord account takes more. Your friends need that new link; the old one keeps the version it has. You can also save the pack as a file."),
         ("file", _) => format!("One file in this pack is {size}. Crucible takes files up to {most}. Save the pack as a file and send it yourself, or share a smaller one."),
         _ => format!("This pack is {size}. Crucible takes packs up to {most}. Save it as a file and send it yourself, or share a smaller one."),
     };
