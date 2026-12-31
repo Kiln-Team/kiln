@@ -6,7 +6,7 @@ Internal: the game's symbols, registers and types behind every entry, for Kiln's
 
 Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.
 
-- Version: 0.1.68, stable
+- Version: 0.1.69, stable
 - C ABI service: `kiln.gate.functions` (`native/core/abi/services/kiln_gate_functions.h`)
 - C++20 typed bindings: per-area headers `native/core/abi/game_functions/<area>.g.h` or umbrella `native/core/abi/game_functions.g.h` (`namespace kiln::gate::functions`)
 
@@ -591,7 +591,7 @@ Canonical registry of game functions and mid-function taps exposed through kiln.
 | `combat.changeAttributeValue` | Combat: Change Attribute Value | both | jobWorker | internal | taps only | `combat.attr_heals` | `combat/AttrChangeRecord` | attrChangeRecord |
 | `rules.cursorFlags` | Rules: Cursor Flags | both | jobWorker | service | taps only | `-` | `rules/CursorFlags` | cursorFlagsStored, cursorFlagsOccupied, altarPlacementFinal |
 | `rules.altarCursorMain` | Rules: Altar Cursor Main | both | jobWorker | service | taps only | `rules.active_altar_placement` | `rules/AltarCursorMain` | altarPlacementCapture |
-| `rules.altarRemovalCheck` | Rules: Altar Removal Check | both | jobWorker | service | taps only | `rules.active_altar_removal` | `rules/AltarRemovalLayout` | altarRemovalInhibitor |
+| `rules.altarRemovalCheck` | Rules: Altar Removal Check | both | jobWorker | service | taps only | `rules.active_altar_removal` | `rules/AltarRemovalLayout` | altarRemovalInhibitor, altarRemovalBuildArea |
 | `rules.serverCursorNoPrediction` | Rules: Server Cursor No Prediction | both | jobWorker | internal | taps only | `-` | `rules/CursorReported` | cursorReported, zoneFlag |
 | `rules.playerCanTriggerGlider` | Rules: Player Can Trigger Glider | both | jobWorker | internal | taps only | `rules.no_glider` | `rules/GliderAllowed` | gliderAllowed |
 | `rules.gravityApplyVelocityActor` | Rules: Gravity Apply Velocity Actor | both | jobWorker | internal | taps only | `-` | `rules/GlideGravity` | glideGravity, flightGravity, fallLimit |
@@ -6958,7 +6958,7 @@ Scope anchor for AltarCursorMain (main placement bounds check called by rules/Cu
 
 ### `rules.altarRemovalCheck`
 
-Scope anchor for Shared altar removal inhibitor check mid-function tap(s).
+Scope anchor for shared removal build-area and inhibitor check mid-function tap(s).
 
 - Stable id: `0x0036020b`
 - Symbol: `rules/AltarRemovalLayout` (both, jobWorker, win64)
@@ -6969,6 +6969,7 @@ Scope anchor for Shared altar removal inhibitor check mid-function tap(s).
 | Tap | Symbol | Mode | Checked | Capability | Reads | Writes |
 |---|---|---|---|---|---|---|
 | `altarRemovalInhibitor` | `rules/AltarRemovalInhibitor` | observe (mutates memory) | no | `rules.active_altar_removal` | stackPtr:opaquePtr (rsp), cursorCtx:opaquePtr (rdi), candidateTarget:constOpaquePtr (rsi) | - |
+| `altarRemovalBuildArea` | `rules/AltarRemovalBuildArea` | modify | no | `rules.active_altar_removal` | inBuildArea:u8 (al), cursorCtx:opaquePtr (rdi), candidateTarget:constOpaquePtr (rsi) | inBuildArea:u8 (al) |
 
 ### `rules.serverCursorNoPrediction`
 

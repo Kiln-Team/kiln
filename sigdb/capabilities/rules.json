@@ -1975,6 +1975,11 @@
       },
       "hooks": [
         {
+          "symbol": "rules/AltarRemovalBuildArea",
+          "mode": "steer",
+          "at": "native/services/rules/cursor.cpp#hk_altar_removal_build_area"
+        },
+        {
           "symbol": "rules/AltarRemovalInhibitor",
           "mode": "steer",
           "at": "native/services/rules/cursor.cpp#hk_altar_removal"
@@ -1982,7 +1987,21 @@
       ],
       "writes": [
         {
-          "what": "the inhibitor result byte for an eligible removal target with a point inside one active altar",
+          "what": "the BuildAreaIntersects answer (al) forced true for an eligible removal target when the player has BuildOutsideBases",
+          "via": [
+            "rules/AltarRemovalBuildArea",
+            "items/ItemRegistryFind"
+          ],
+          "constants": [
+            "rules/altar.removal_registry",
+            "rules/altar.removal_item",
+            "rules/altar.removal_handle",
+            "rules/altar.removal_kind"
+          ],
+          "at": "native/services/rules/cursor.cpp#removal_build_area"
+        },
+        {
+          "what": "the inhibitor result byte for an eligible removal target when the player has IgnoreNoBuildZones, or IgnoreActiveAltarRemovalInhibitors with a point inside one active altar",
           "via": [
             "rules/AltarRemovalInhibitor",
             "items/ItemRegistryFind"
@@ -2006,10 +2025,13 @@
         }
       ],
       "api": [
+        "PlayerRules.BuildOutsideBases",
+        "PlayerRules.IgnoreNoBuildZones",
         "PlayerRules.IgnoreActiveAltarRemovalInhibitors",
         "RulesStatus.ActiveAltarRemoval"
       ],
       "evidence": [
+        "native/services/rules/cursor.cpp#removal_build_area",
         "native/services/rules/cursor.cpp#removal",
         "native/services/rules/cursor.cpp#install_altar"
       ],

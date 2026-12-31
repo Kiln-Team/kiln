@@ -3,7 +3,7 @@
   "registrySchema": 1,
   "registry": "gameFunctions",
   "typeName": "GameFunctions",
-  "version": "0.1.68",
+  "version": "0.1.69",
   "stability": "stable",
   "kind": "function",
   "doc": "Canonical registry of game functions and mid-function taps exposed through kiln.gate.functions. Every cataloged function carries its sigdb symbol, process side, thread expectation, stability tier, allowed entry modes, Win64 parameter signature, and declared mid-function register taps.",
@@ -22021,7 +22021,7 @@
       "stability": "service",
       "modes": [],
       "capability": "rules.active_altar_removal",
-      "doc": "Scope anchor for Shared altar removal inhibitor check mid-function tap(s).",
+      "doc": "Scope anchor for shared removal build-area and inhibitor check mid-function tap(s).",
       "params": [],
       "returns": "void",
       "taps": [
@@ -22047,8 +22047,39 @@
               "type": "constOpaquePtr"
             }
           ],
-          "notes": "No register is modified, but clears inhibitor result byte in stack memory at *reinterpret_cast<uint8_t*>(rsp + removal_result) = 0 when a prop/voxel removal lies inside an active altar.",
+          "notes": "No register is modified, but clears inhibitor result byte in stack memory at *reinterpret_cast<uint8_t*>(rsp + removal_result) = 0 for an eligible prop/voxel removal target when player rules carry IgnoreNoBuildZones, or IgnoreActiveAltarRemovalInhibitors inside an active altar.",
           "mutatesMemory": true
+        },
+        {
+          "name": "altarRemovalBuildArea",
+          "symbol": "rules/AltarRemovalBuildArea",
+          "mode": "modify",
+          "checked": false,
+          "reads": [
+            {
+              "name": "inBuildArea",
+              "reg": "al",
+              "type": "u8"
+            },
+            {
+              "name": "cursorCtx",
+              "reg": "rdi",
+              "type": "opaquePtr"
+            },
+            {
+              "name": "candidateTarget",
+              "reg": "rsi",
+              "type": "constOpaquePtr"
+            }
+          ],
+          "writes": [
+            {
+              "name": "inBuildArea",
+              "reg": "al",
+              "type": "u8"
+            }
+          ],
+          "notes": "Sets al = 1 after BuildAreaIntersects returns 0 for an eligible prop/voxel removal target when player rules carry BuildOutsideBases."
         }
       ]
     },

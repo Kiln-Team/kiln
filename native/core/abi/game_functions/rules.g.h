@@ -1871,6 +1871,99 @@ struct tap_altarRemovalInhibitor {
     }
 };
 
+struct tap_altarRemovalBuildArea {
+    static constexpr const char* kName = "altarRemovalBuildArea";
+    static constexpr uint32_t kTapIndex = 1u;
+    static constexpr const char* kSymbol = "rules/AltarRemovalBuildArea";
+    static constexpr uint32_t kMode = KILN_GF_TAP_MODIFY;
+    static constexpr bool kChecked = false;
+    static constexpr bool kMutatesMemory = false;
+    static constexpr uint64_t kReadMask = KILN_GF_REG_RAX | KILN_GF_REG_RDI | KILN_GF_REG_RSI;
+    static constexpr uint64_t kWriteMask = KILN_GF_REG_RAX;
+
+    static bool is_resolved(const KilnGateFunctionsApi* api = bound()) noexcept {
+        return kiln::gate::functions::is_tap_resolved(kStableId, kTapIndex, api);
+    }
+    static uintptr_t address(const KilnGateFunctionsApi* api = bound()) noexcept {
+        return kiln::gate::functions::tap_address_of(kStableId, kTapIndex, api);
+    }
+
+    struct Event {
+        uint8_t const inBuildArea;
+        void* const cursorCtx;
+        const void* const candidateTarget;
+        const uintptr_t caller;
+        static Event from_regs_(const KilnRegisters* kiln_regs_, uintptr_t kiln_caller_) noexcept {
+            (void)kiln_regs_;
+            return Event{kiln::gate::functions::detail::read_gpr<uint8_t, 1>(kiln_regs_->rax), kiln::gate::functions::detail::read_gpr<void*, 8>(kiln_regs_->rdi), kiln::gate::functions::detail::read_gpr<const void*, 8>(kiln_regs_->rsi), kiln_caller_};
+        }
+    };
+
+    template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, const Event&> && detail::disabled_callback<OnDisabled>
+    static Subscription observe(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return detail::subscribe_tap_impl<const Event, false>(api, owner, kStableId, kTapIndex, KILN_GF_TAP_OBSERVE, kChecked, priority, flags, detail::resolve_label(label, "rules.altarRemovalCheck.altarRemovalBuildArea", 45u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+    }
+    template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, const Event&> && detail::disabled_callback<OnDisabled>
+    static Subscription observe(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return observe(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+    }
+    template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), const Event&> && detail::disabled_callback<OnDisabled>
+    static Subscription observe(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return detail::subscribe_tap_nttp_impl<const Event, false, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, kTapIndex, KILN_GF_TAP_OBSERVE, kChecked, priority, flags, detail::resolve_label(label, "rules.altarRemovalCheck.altarRemovalBuildArea", 45u), std::forward<OnDisabled>(on_disabled));
+    }
+    template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), const Event&> && detail::disabled_callback<OnDisabled>
+    static Subscription observe(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return observe<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
+    }
+
+    struct ModifyEvent {
+        void* const cursorCtx;
+        const void* const candidateTarget;
+        uint8_t inBuildArea;
+        const uintptr_t caller;
+        ModifyEvent(const KilnRegisters* kiln_regs_, uintptr_t kiln_caller_) noexcept
+            : cursorCtx(kiln::gate::functions::detail::read_gpr<void*, 8>(kiln_regs_->rdi)), candidateTarget(kiln::gate::functions::detail::read_gpr<const void*, 8>(kiln_regs_->rsi)), inBuildArea(kiln::gate::functions::detail::read_gpr<uint8_t, 1>(kiln_regs_->rax)), caller(kiln_caller_), orig_inBuildArea_(inBuildArea) {
+            (void)kiln_regs_;
+        }
+        static ModifyEvent from_regs_(const KilnRegisters* kiln_regs_, uintptr_t kiln_caller_) noexcept {
+            return ModifyEvent(kiln_regs_, kiln_caller_);
+        }
+        void flush_(KilnRegisters* kiln_regs_) const noexcept {
+            (void)kiln_regs_;
+            if (kiln::gate::functions::detail::value_changed(inBuildArea, orig_inBuildArea_)) {
+                kiln::gate::functions::detail::write_gpr<1>(kiln_regs_->rax, inBuildArea);
+            }
+        }
+
+    private:
+        uint8_t orig_inBuildArea_;
+    };
+
+    template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, ModifyEvent&> && detail::disabled_callback<OnDisabled>
+    static Subscription modify(const KilnGateFunctionsApi* api, KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return detail::subscribe_tap_impl<ModifyEvent, true>(api, owner, kStableId, kTapIndex, KILN_GF_TAP_MODIFY, kChecked, priority, flags, detail::resolve_label(label, "rules.altarRemovalCheck.altarRemovalBuildArea", 45u), std::forward<Fn>(cb), std::forward<OnDisabled>(on_disabled));
+    }
+    template <typename Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<Fn&, ModifyEvent&> && detail::disabled_callback<OnDisabled>
+    static Subscription modify(KilnOwner owner, Fn&& cb, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return modify(bound(), owner, std::forward<Fn>(cb), priority, flags, label, std::forward<OnDisabled>(on_disabled));
+    }
+    template <auto Fn, typename OnDisabled = std::nullptr_t, detail::api_ptr ApiPtr = const KilnGateFunctionsApi*> requires std::invocable<decltype(Fn), ModifyEvent&> && detail::disabled_callback<OnDisabled>
+    static Subscription modify(ApiPtr api, KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return detail::subscribe_tap_nttp_impl<ModifyEvent, true, Fn>(static_cast<const KilnGateFunctionsApi*>(api), owner, kStableId, kTapIndex, KILN_GF_TAP_MODIFY, kChecked, priority, flags, detail::resolve_label(label, "rules.altarRemovalCheck.altarRemovalBuildArea", 45u), std::forward<OnDisabled>(on_disabled));
+    }
+    template <auto Fn, typename OnDisabled = std::nullptr_t> requires std::invocable<decltype(Fn), ModifyEvent&> && detail::disabled_callback<OnDisabled>
+    static Subscription modify(KilnOwner owner, int32_t priority = 0, uint32_t flags = 0, const char* label = nullptr, OnDisabled&& on_disabled = nullptr) {
+        return modify<Fn>(bound(), owner, priority, flags, label, std::forward<OnDisabled>(on_disabled));
+    }
+
+    static KilnResult trigger_for_test(const KilnGateFunctionsApi* api, KilnRegisters& regs, uintptr_t caller = 0) noexcept {
+        return detail::trigger_tap_test_impl(api, kStableId, kTapIndex, regs, caller);
+    }
+    static KilnResult trigger_for_test(KilnRegisters& regs, uintptr_t caller = 0) noexcept {
+        return trigger_for_test(bound(), regs, caller);
+    }
+};
+
 }  // namespace rules::altarRemovalCheck
 
 namespace rules::serverCursorNoPrediction {

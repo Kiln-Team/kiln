@@ -3545,6 +3545,7 @@ inline constexpr TapDesc kTaps_Rules_AltarCursorMain[] = {
 
 inline constexpr TapDesc kTaps_Rules_AltarRemovalCheck[] = {
     {"altarRemovalInhibitor", "rules/AltarRemovalInhibitor", "rules.active_altar_removal", KILN_GF_TAP_OBSERVE, false, KILN_GF_REG_RSP | KILN_GF_REG_RDI | KILN_GF_REG_RSI, 0ull},
+    {"altarRemovalBuildArea", "rules/AltarRemovalBuildArea", "rules.active_altar_removal", KILN_GF_TAP_MODIFY, false, KILN_GF_REG_RAX | KILN_GF_REG_RDI | KILN_GF_REG_RSI, KILN_GF_REG_RAX},
 };
 
 inline constexpr TapDesc kTaps_Rules_ServerCursorNoPrediction[] = {
@@ -4864,7 +4865,7 @@ inline constexpr FuncDesc kFunctions[] = {
     {"combat.changeAttributeValue", "Combat: Change Attribute Value", "combat/AttrChangeRecord", "combat.attr_heals", 0x00360208u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Combat_ChangeAttributeValue, 1u},
     {"rules.cursorFlags", "Rules: Cursor Flags", "rules/CursorFlags", "", 0x00360209u, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_CursorFlags, 3u},
     {"rules.altarCursorMain", "Rules: Altar Cursor Main", "rules/AltarCursorMain", "rules.active_altar_placement", 0x0036020au, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_AltarCursorMain, 1u},
-    {"rules.altarRemovalCheck", "Rules: Altar Removal Check", "rules/AltarRemovalLayout", "rules.active_altar_removal", 0x0036020bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_AltarRemovalCheck, 1u},
+    {"rules.altarRemovalCheck", "Rules: Altar Removal Check", "rules/AltarRemovalLayout", "rules.active_altar_removal", 0x0036020bu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_SERVICE, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_AltarRemovalCheck, 2u},
     {"rules.serverCursorNoPrediction", "Rules: Server Cursor No Prediction", "rules/CursorReported", "", 0x0036020cu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_ServerCursorNoPrediction, 2u},
     {"rules.playerCanTriggerGlider", "Rules: Player Can Trigger Glider", "rules/GliderAllowed", "rules.no_glider", 0x0036020du, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_PlayerCanTriggerGlider, 1u},
     {"rules.gravityApplyVelocityActor", "Rules: Gravity Apply Velocity Actor", "rules/GlideGravity", "", 0x0036020eu, KILN_GF_SIDE_BOTH, KILN_GF_THREAD_JOB_WORKER, KILN_GF_STABILITY_INTERNAL, 0u, 0u, 0u, KILN_SIG_VOID, 0u, false, kTaps_Rules_GravityApplyVelocityActor, 3u},

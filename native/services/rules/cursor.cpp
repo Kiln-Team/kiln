@@ -55,6 +55,7 @@ using OccupiedTap = gf::rules::cursorFlags::tap_cursorFlagsOccupied;
 using FinalTap = gf::rules::cursorFlags::tap_altarPlacementFinal;
 using CaptureTap = gf::rules::altarCursorMain::tap_altarPlacementCapture;
 using ReportedTap = gf::rules::serverCursorNoPrediction::tap_cursorReported;
+using BuildAreaTap = gf::rules::altarRemovalCheck::tap_altarRemovalBuildArea;
 using RemovalTap = gf::rules::altarRemovalCheck::tap_altarRemovalInhibitor;
 
 struct Subs {
@@ -63,6 +64,7 @@ struct Subs {
     gf::Subscription reported;
     gf::Subscription altar_capture;
     gf::Subscription altar_final;
+    gf::Subscription altar_removal_build_area;
     gf::Subscription altar_removal;
 };
 Subs& g_subs = *new Subs();
@@ -225,6 +227,45 @@ void hk_altar_final(const FinalTap::Event& ev) {
     __except (EXCEPTION_EXECUTE_HANDLER) { g_faults.fetch_add(1, std::memory_order_relaxed); }
 }
 
+bool valid_removal_target(const uint8_t* target, uint8_t* out_type, uint32_t* out_item_id) {
+    if (!read<uint64_t>(target + g_altar.target_handle)) return false;
+    const auto type = target[g_altar.target_kind];
+    const auto item_id = read<uint32_t>(target + g_altar.target_item);
+    if (type > 1 || !item_id) return false;
+    *out_type = type;
+    *out_item_id = item_id;
+    return true;
+}
+
+bool eligible_removal_item(const uint8_t* ctx, uint8_t type, uint32_t item_id) {
+    void* registry = read<void*>(ctx + g_altar.registry_offset);
+    if (!registry) return false;
+    const auto found = gf::content::itemRegistryFind::call(g_owner, item_id, registry);
+    if (found.status == KILN_GF_ERR_FAULTED) {
+        g_faults.fetch_add(1, std::memory_order_relaxed);
+        return false;
+    }
+    const auto item = kind_of(found.ok() ? static_cast<const uint8_t*>(found.value) : nullptr);
+    return (type == 0 && item == ItemKind::Prop) || (type == 1 && item == ItemKind::Voxel);
+}
+
+void removal_build_area(BuildAreaTap::ModifyEvent& ev) {
+    if (ev.inBuildArea || !ev.cursorCtx || !ev.candidateTarget) return;
+    KilnRulesPlayer s;
+    auto* ctx = static_cast<uint8_t*>(ev.cursorCtx);
+    if (!kiln_rules_bridge::cursor_rules(ctx, &s) || !(s.flags & KILN_RULES_BUILD_OUTSIDE_BASES)) return;
+    uint8_t type = 0;
+    uint32_t item_id = 0;
+    if (!valid_removal_target(static_cast<const uint8_t*>(ev.candidateTarget), &type, &item_id)) return;
+    if (eligible_removal_item(ctx, type, item_id)) ev.inBuildArea = 1;
+}
+
+void hk_altar_removal_build_area(BuildAreaTap::ModifyEvent& ev) {
+    if (!kiln_rules_bridge::any_altar_rules()) return;
+    __try { removal_build_area(ev); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { g_faults.fetch_add(1, std::memory_order_relaxed); }
+}
+
 void removal(const RemovalTap::Event& ev) {
     const auto rsp = reinterpret_cast<uintptr_t>(ev.stackPtr);
     if (!rsp || !ev.cursorCtx || !ev.candidateTarget) return;
@@ -232,24 +273,20 @@ void removal(const RemovalTap::Event& ev) {
     if (!*result) return;
     KilnRulesPlayer s;
     auto* ctx = static_cast<uint8_t*>(ev.cursorCtx);
-    if (!kiln_rules_bridge::cursor_rules(ctx, &s) || !(s.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL)) return;
+    if (!kiln_rules_bridge::cursor_rules(ctx, &s)) return;
+    const bool ignore_no_build = (s.flags & KILN_RULES_IGNORE_NO_BUILD_ZONES) != 0;
+    const bool ignore_altar = (s.flags & KILN_RULES_IGNORE_ACTIVE_ALTAR_REMOVAL) != 0;
+    if (!ignore_no_build && !ignore_altar) return;
     const auto* target = static_cast<const uint8_t*>(ev.candidateTarget);
-    if (!read<uint64_t>(target + g_altar.target_handle)) return;
-    const auto type = target[g_altar.target_kind];
-    const auto item_id = read<uint32_t>(target + g_altar.target_item);
-    if (type > 1 || !item_id) return;
-    const auto point = read<std::array<int64_t, 3>>(target + g_altar.target_point);
-    const altar::Bounds bounds{{point[0], point[1], point[2]}, {point[0], point[1], point[2]}};
-    if (coverage(read<const uint8_t*>(ctx + g_altar.removal_zones_offset), bounds) != altar::Coverage::Inside) return;
-    void* registry = read<void*>(ctx + g_altar.registry_offset);
-    if (!registry) return;
-    const auto found = gf::content::itemRegistryFind::call(g_owner, item_id, registry);
-    if (found.status == KILN_GF_ERR_FAULTED) {
-        g_faults.fetch_add(1, std::memory_order_relaxed);
-        return;
+    uint8_t type = 0;
+    uint32_t item_id = 0;
+    if (!valid_removal_target(target, &type, &item_id)) return;
+    if (!ignore_no_build) {
+        const auto point = read<std::array<int64_t, 3>>(target + g_altar.target_point);
+        const altar::Bounds bounds{{point[0], point[1], point[2]}, {point[0], point[1], point[2]}};
+        if (coverage(read<const uint8_t*>(ctx + g_altar.removal_zones_offset), bounds) != altar::Coverage::Inside) return;
     }
-    const auto item = kind_of(found.ok() ? static_cast<const uint8_t*>(found.value) : nullptr);
-    if ((type == 0 && item == ItemKind::Prop) || (type == 1 && item == ItemKind::Voxel)) *result = 0;
+    if (eligible_removal_item(ctx, type, item_id)) *result = 0;
 }
 
 void hk_altar_removal(const RemovalTap::Event& ev) {
@@ -400,6 +437,7 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
     g_owner = owner;
     g_subs.altar_capture.reset();
     g_subs.altar_final.reset();
+    g_subs.altar_removal_build_area.reset();
     g_subs.altar_removal.reset();
     auto sym = [api](const char* n, uintptr_t* out) { return api->symbol(KilnStr{n, std::strlen(n)}, out) == KILN_OK && *out; };
     auto cst = [api](const char* n, int64_t* out) { return api->constant(KilnStr{n, std::strlen(n)}, out) == KILN_OK; };
@@ -476,7 +514,7 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         g_altar.caller_stack = outer_locals + 4 * sizeof(uintptr_t);
         hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_PLACEMENT;
     }
-    if (feature("rules.active_altar_removal") && RemovalTap::is_resolved() &&
+    if (feature("rules.active_altar_removal") && RemovalTap::is_resolved() && BuildAreaTap::is_resolved() &&
         gf::content::itemRegistryFind::is_resolved() && cst("rules/altar.removal_zones", &g_altar.removal_zones_offset) &&
         g_altar.removal_zones_offset > 0 && cst("rules/altar.removal_registry", &g_altar.registry_offset) &&
         g_altar.registry_offset > 0 && cst("rules/altar.removal_item", &g_altar.target_item) && g_altar.target_item > 0 &&
@@ -485,7 +523,18 @@ uint32_t install_altar(const KilnApi* api, KilnOwner owner, const KilnTypesApi* 
         cst("rules/altar.removal_kind", &g_altar.target_kind) && g_altar.target_kind > 0 &&
         cst("rules/altar.removal_result", &g_altar.removal_result) && g_altar.removal_result > 0) {
         g_subs.altar_removal = RemovalTap::observe(owner, &hk_altar_removal, 0, 0, "rules/AltarRemovalInhibitor");
-        if (g_subs.altar_removal) hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL;
+        if (g_subs.altar_removal)
+            g_subs.altar_removal_build_area =
+                BuildAreaTap::modify(owner, &hk_altar_removal_build_area, 0, 0, "rules/AltarRemovalBuildArea");
+        if (g_subs.altar_removal && g_subs.altar_removal_build_area) {
+            hooks |= KILN_RULES_HOOK_ACTIVE_ALTAR_REMOVAL;
+        } else {
+            kiln_rules_bridge::log(KILN_LOG_ERROR, g_subs.altar_removal
+                ? "hooking the removal check's build-area test (rules/AltarRemovalBuildArea) failed: ActiveAltarRemoval stays off"
+                : "hooking the removal check's inhibitor test (rules/AltarRemovalInhibitor) failed: ActiveAltarRemoval stays off");
+            g_subs.altar_removal.reset();
+            g_subs.altar_removal_build_area.reset();
+        }
     }
     return hooks;
 }
