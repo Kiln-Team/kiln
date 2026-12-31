@@ -433,6 +433,10 @@ fn an_update_of_the_same_size_and_time_is_no_longer_current() {
     let mut files = mod_files("1.0.0");
     let size = write(&files);
     let (inp, _, _) = build(&s, Some(&s.game));
+    // Touching the package's mtime alone leaves its central-directory hash and size unchanged -> still current.
+    let later = time + std::time::Duration::from_secs(3600);
+    std::fs::File::options().write(true).open(&at).unwrap().set_modified(later).unwrap();
+    assert!(modded::current(&inp, &s.art), "same .kiln content with a new mtime stays current");
     replace(&mut files, "content/items.json", "Race Token", "Race Medal");
     assert_eq!(write(&files), size);
     assert!(!modded::current(&inp, &s.art), "another content of the same size and time");

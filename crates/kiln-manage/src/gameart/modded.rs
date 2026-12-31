@@ -912,16 +912,7 @@ pub fn collect_inputs(dirs: &crate::paths::DataDirs, game: Option<&crate::game::
     inp
 }
 
-fn stat_line(p: &Path) -> Option<String> {
-    let m = std::fs::metadata(p).ok()?;
-    let t = m.modified().ok().map(crate::util::unix).unwrap_or(0);
-    Some(format!("{}|{}|{}\n", p.display(), m.len(), t))
-}
-
-/// What a package's directory says of its entries: another package of the same size and time is another line.
-fn package_line(p: &Path) -> String {
-    crate::mod_package::directory_hash(p).map(|h| format!("package {h}\n")).unwrap_or_default()
-}
+use super::modded_fp;
 
 fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     let mut v: Vec<PathBuf> = std::fs::read_dir(dir.join(sub))
@@ -935,7 +926,8 @@ fn files_of(dir: &Path, sub: &str, ext: &str) -> Vec<PathBuf> {
     v
 }
 
-/// A cheap fingerprint of everything the overlay depends on (paths, sizes, mtimes; the editor art's build).
+/// A content-based fingerprint of everything the overlay depends on (cached file content hashes, export JSON without
+/// its `"written"` stamp, `.kiln` package central-directory hashes, and the editor art's build).
 pub fn fingerprint(inp: &ModdedInputs, editor_dest: &Path) -> String {
     fingerprint_with_source(inp, super::read_source(editor_dest).as_ref())
 }
@@ -947,7 +939,7 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
         s.push_str(&format!("art {} {}\n", src.extracted, src.game.as_ref().map(|g| g.kfc_version.as_str()).unwrap_or_default()));
     }
     if let Some(ci) = &inp.character_index {
-        s.push_str(&stat_line(ci).unwrap_or_default());
+        s.push_str(&modded_fp::content_line(ci).unwrap_or_default());
     }
     if let Some(active) = &inp.active_mods {
         for m in active {
@@ -955,39 +947,39 @@ pub fn fingerprint_with_source(inp: &ModdedInputs, art_source: Option<&super::So
         }
     }
     for e in &inp.exports {
-        s.push_str(&stat_line(e).unwrap_or_default());
+        s.push_str(&modded_fp::export_line(e).unwrap_or_default());
     }
     for f in super::modded_looks::fingerprint_lines(&look_sources(inp), inp.game.as_ref().map(|g| g.path.as_path()), inp.data.as_deref()) {
-        s.push_str(&stat_line(&f).unwrap_or_default());
+        let line = if is_package(&f) { modded_fp::package_line(&f) } else { modded_fp::content_line(&f) };
+        s.push_str(&line.unwrap_or_default());
     }
     for p in &inp.problems {
         s.push_str(&format!("problem {p}\n"));
     }
     for m in &inp.looks {
         s.push_str(&format!("looks {} {}\n", m.id, m.dir.display()));
-        let f = if is_package(&m.dir) { m.dir.clone() } else { m.dir.join("kiln.mod.json") };
-        s.push_str(&stat_line(&f).unwrap_or_default());
         if is_package(&m.dir) {
-            s.push_str(&package_line(&m.dir));
+            s.push_str(&modded_fp::package_line(&m.dir).unwrap_or_default());
+        } else {
+            s.push_str(&modded_fp::content_line(&m.dir.join("kiln.mod.json")).unwrap_or_default());
         }
     }
     for m in &inp.mods {
         s.push_str(&format!("mod {} {}\n", m.id, m.dir.display()));
         if is_package(&m.dir) {
-            // whatever is in it, a package changes as one file
-            s.push_str(&stat_line(&m.dir).unwrap_or_default());
-            s.push_str(&package_line(&m.dir));
+            // whatever is in it, a package changes as one file (central-directory hash + size, never hashed whole)
+            s.push_str(&modded_fp::package_line(&m.dir).unwrap_or_default());
             continue;
         }
         for f in files_of(&m.dir, "content", "json") {
-            s.push_str(&stat_line(&f).unwrap_or_default());
+            s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
         }
         for f in [m.dir.join("assets/assets.json"), m.dir.join("kiln.mod.json")] {
-            s.push_str(&stat_line(&f).unwrap_or_default());
+            s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
         }
         for sub in ["icons", "assets", "content"] {
             for f in files_of(&m.dir, sub, "png") {
-                s.push_str(&stat_line(&f).unwrap_or_default());
+                s.push_str(&modded_fp::content_line(&f).unwrap_or_default());
             }
         }
     }
@@ -2523,6 +2515,98 @@ mod tests {
         assert!(current(&inp, &art));
         assert!(current_with(&inp, Some(&info), art_src.as_ref()));
         assert!(!current_with(&inp, None, art_src.as_ref()));
+
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn fingerprint_follows_content_not_mtime_strips_written_stamp_and_caches_hashes() {
+        let root = tmp("fp-content");
+        let art = root.join("editor-assets");
+        std::fs::create_dir_all(art.join("icons")).unwrap();
+        let game_dir = root.join("game");
+        let mod_dir = game_dir.join("kiln/mods/steady");
+        std::fs::create_dir_all(mod_dir.join("content")).unwrap();
+        std::fs::write(mod_dir.join("kiln.mod.json"), r#"{"id": "steady", "version": "1.0.0"}"#).unwrap();
+        let pack_file = mod_dir.join("content/items.json");
+        let pack_body = r#"{"items":{"add":[{"guid":"7b7c5f14-2a9c-4b7e-9a3f-10e2bb6e12c9","name":"Kiln_Steady","base":"Material_T1_Resin"}]}}"#;
+        std::fs::write(&pack_file, pack_body).unwrap();
+        let report_file = game_dir.join("kiln/data/blocks/steady.json");
+        std::fs::create_dir_all(report_file.parent().unwrap()).unwrap();
+        let report_body = r#"{"format":1,"mod":"steady","blocks":{},"programs":{},"errors":[],"warnings":[]}"#;
+        std::fs::write(&report_file, report_body).unwrap();
+        let export_file = game_dir.join("kiln/state/content-definitions.json");
+        std::fs::create_dir_all(export_file.parent().unwrap()).unwrap();
+        let defs = r#"[{"kind":"item","guid":"7d3e9b52-1c84-4f0a-a6d7-5e2b8c9f1a03","id":"0x1","name":"Kiln_Steady_Code","base":"Material_T1_Resin","definition":{"name":"Kiln_Steady_Code"}}]"#;
+        std::fs::write(&export_file, format!("{{\"format\": 1, \"written\": \"2026-12-31T12:00:00Z\", \"definitions\": {defs}}}\n")).unwrap();
+
+        let game = crate::game::GameInstall {
+            id: "fp-game".into(),
+            kind: crate::game::GameKind::Client,
+            app_id: 1203620,
+            path: game_dir.clone(),
+            exe: "enshrouded.exe".into(),
+            library: None,
+            build_id: None,
+            exe_sha256: None,
+            platform: if cfg!(windows) { crate::game::Platform::Windows } else { crate::game::Platform::Proton },
+            prefix: None,
+            steam_flavor: None,
+            path_mode: crate::game::PathMode::Copy,
+            source: "manual".into(),
+        };
+        let inp = ModdedInputs {
+            exports: vec![export_file.clone()],
+            mods: vec![ModSource { id: "steady".into(), dir: mod_dir.clone(), origin: "game".into() }],
+            game: Some(game),
+            ..Default::default()
+        };
+
+        let _info = build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        assert!(current(&inp, &art));
+
+        // 1. Repeated poll with unchanged stats hits the in-memory hash cache without re-reading files.
+        let before_report = modded_fp::compute_count_for(&report_file);
+        let before_pack = modded_fp::compute_count_for(&pack_file);
+        let before_export = modded_fp::compute_count_for(&export_file);
+        assert!(current(&inp, &art));
+        assert_eq!(modded_fp::compute_count_for(&report_file), before_report, "unchanged report must not be re-hashed");
+        assert_eq!(modded_fp::compute_count_for(&pack_file), before_pack, "unchanged pack must not be re-hashed");
+        assert_eq!(modded_fp::compute_count_for(&export_file), before_export, "unchanged export must not be re-hashed");
+
+        // 2. Same content with a newer mtime (e.g. game rewriting an identical block report or pack) -> still current.
+        let later = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_000);
+        for p in [&report_file, &pack_file] {
+            std::fs::File::options().write(true).open(p).unwrap().set_modified(later).unwrap();
+        }
+        assert!(current(&inp, &art), "same content with a new mtime must not trigger work");
+        assert_eq!(modded_fp::compute_count_for(&report_file), before_report + 1, "touched report must be re-hashed once");
+        assert_eq!(modded_fp::compute_count_for(&pack_file), before_pack + 1, "touched pack must be re-hashed once");
+        assert_eq!(modded_fp::compute_count_for(&export_file), before_export, "untouched export must stay cached");
+        assert!(current(&inp, &art));
+        assert_eq!(modded_fp::compute_count_for(&report_file), before_report + 1, "subsequent poll must hit cache again");
+        assert_eq!(modded_fp::compute_count_for(&pack_file), before_pack + 1, "subsequent poll must hit cache again");
+
+        // 3. Changing only the `"written"` stamp in content-definitions.json (even to a different length) -> still current.
+        let later2 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_123);
+        std::fs::write(&export_file, format!("{{\"format\": 1, \"written\": \"2027-01-01T00:00:00.123456Z\", \"definitions\": {defs}}}\n")).unwrap();
+        std::fs::File::options().write(true).open(&export_file).unwrap().set_modified(later2).unwrap();
+        assert!(current(&inp, &art), "a changed `written` stamp alone must not trigger work");
+
+        // 4. Changing real content in the export -> stale!
+        let defs2 = r#"[{"kind":"item","guid":"7d3e9b52-1c84-4f0a-a6d7-5e2b8c9f1a03","id":"0x1","name":"Kiln_Steady_Code","base":"Material_T1_Resin","definition":{"name":"Kiln_Steady_Renamed"}}]"#;
+        let later3 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_234);
+        std::fs::write(&export_file, format!("{{\"format\": 1, \"written\": \"2027-01-01T00:00:00.123456Z\", \"definitions\": {defs2}}}\n")).unwrap();
+        std::fs::File::options().write(true).open(&export_file).unwrap().set_modified(later3).unwrap();
+        assert!(!current(&inp, &art), "changed export content must invalidate");
+
+        // Rebuild on new export, then verify changing real content in a block report invalidates too.
+        build(&inp, &art, &mut crate::task::NoProgress).unwrap();
+        assert!(current(&inp, &art));
+        let later4 = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_800_000_345);
+        std::fs::write(&report_file, r#"{"format":1,"mod":"steady","blocks":{"x":{"bodyLook":"hair"}},"programs":{},"errors":[],"warnings":[]}"#).unwrap();
+        std::fs::File::options().write(true).open(&report_file).unwrap().set_modified(later4).unwrap();
+        assert!(!current(&inp, &art), "changed report content must invalidate");
 
         std::fs::remove_dir_all(&root).unwrap();
     }
