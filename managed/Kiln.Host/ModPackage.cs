@@ -281,7 +281,7 @@ internal sealed class ModPackage
         var end = _bytes.Length - 22;
         for (; end >= Math.Max(0, _bytes.Length - 22 - ushort.MaxValue); end--)
             if (U32(end) == 0x06054b50 && end + 22 + U16(end + 20) == _bytes.Length) break;
-        if (end < 0 || end < _bytes.Length - 22 - ushort.MaxValue) throw Bad("missing end record");
+        if (end < 0 || end < _bytes.Length - 22 - ushort.MaxValue) throw Bad("this file is incomplete or damaged, download it again");
         if (U16(end + 4) != 0 || U16(end + 6) != 0) throw Bad("split archive");
         long count = U16(end + 10), size = U32(end + 12), at = U32(end + 16), directoryEnd = end;
         if ((count == ushort.MaxValue && end >= 20 && U32(end - 20) == 0x07064b50) || size == uint.MaxValue || at == uint.MaxValue)

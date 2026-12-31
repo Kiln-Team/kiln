@@ -193,7 +193,7 @@ public sealed class PackageMemoryTests : ModsFixture
     {
         var path = Path.Combine(ModsDir, "none.kiln");
         File.WriteAllBytes(path, []);
-        Assert.Equal("invalid .kiln zip: missing end record", Assert.Throws<InvalidDataException>(() => ModPackage.Read(path)).Message);
+        Assert.Equal("invalid .kiln zip: this file is incomplete or damaged, download it again", Assert.Throws<InvalidDataException>(() => ModPackage.Read(path)).Message);
     }
 
     [Fact]
