@@ -698,15 +698,16 @@ pub(crate) struct Reader {
     files: std::collections::BTreeMap<String, u64>,
     /// Each name by its folded form ([`crate::modpack::pack::fold_name`]; the checks let no two share one).
     folded: std::collections::HashMap<String, String>,
-    /// What it has read so far, in bytes (at most [`Reader::MAX_READ`]).
+    /// What it has read so far and may read in all, in bytes.
     spent: u64,
+    budget: u64,
 }
 
 #[cfg(feature = "zip")]
 impl Reader {
-    /// The editor and artwork previews read entries one at a time (shrinking pictures before writing), so live memory
-    /// stays bounded while packages up to ~10 GB can be read through. Installation, copying and cooking do not use this reader.
-    const MAX_READ: u64 = 16 << 30;
+    /// What is read of one package in all, unless [`Reader::reading`] says more: a package may inflate to a thousand times
+    /// its size, and most callers keep what they read.
+    const MAX_READ: u64 = 1 << 30;
 
     /// `stop`: as [`archive_until`] asks it.
     pub(crate) fn open(path: &Path, stop: &dyn Fn() -> bool) -> Result<Reader> {
@@ -724,7 +725,14 @@ impl Reader {
             }
         }
         handle.borrow_mut().file = None;
-        Ok(Reader { zip, handle, files, folded, spent: 0 })
+        Ok(Reader { zip, handle, files, folded, spent: 0, budget: Self::MAX_READ })
+    }
+
+    /// For a caller that lets go of each entry before it reads the next (gameart::mod_tree: the pictures and models of mods
+    /// of up to about 10 GB): `budget` bytes in all instead of [`Reader::MAX_READ`].
+    pub(crate) fn reading(mut self, budget: u64) -> Reader {
+        self.budget = budget;
+        self
     }
 
     pub(crate) fn files(&self) -> &std::collections::BTreeMap<String, u64> {
@@ -753,8 +761,8 @@ impl Reader {
         let entry = self.zip.by_name(name).map_err(zip_error)?;
         let size = entry.size();
         if size > max { return Err(Error::invalid(format!("larger than {} MB", (max >> 20).max(1)))); }
-        if self.spent.saturating_add(size) > Self::MAX_READ {
-            return Err(Error::invalid(format!("Kiln reads at most {} MB of one package here", Self::MAX_READ >> 20)));
+        if self.spent.saturating_add(size) > self.budget {
+            return Err(Error::invalid(format!("Kiln reads at most {} MB of one package here", self.budget >> 20)));
         }
         let mut bytes = Vec::new();
         // to its end, which checks the CRC
@@ -1793,7 +1801,12 @@ mod reader_tests {
         let mut r = Reader::open(&at, &|| false).unwrap();
         r.spent = Reader::MAX_READ - 1500;
         assert_eq!(r.read("a.bin", 4096).unwrap().len(), 1000);
-        assert!(r.read("a.bin", 4096).unwrap_err().message.contains(&format!("at most {} MB", Reader::MAX_READ >> 20)));
+        assert!(r.read("a.bin", 4096).unwrap_err().message.contains("at most 1024 MB"));
+        // the Editor's art goes on, to an end of its own
+        let mut r = r.reading(16 << 30);
+        assert_eq!(r.read("a.bin", 4096).unwrap().len(), 1000);
+        r.spent = 16 << 30;
+        assert!(r.read("a.bin", 4096).unwrap_err().message.contains("at most 16384 MB"));
     }
 
     #[test]

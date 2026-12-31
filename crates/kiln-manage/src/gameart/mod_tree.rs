@@ -14,6 +14,10 @@ use std::rc::Rc;
 /// The largest kiln.mod.json looked at before a package is opened.
 const MAX_MANIFEST: u64 = 4 << 20;
 
+/// The most read of one package for one overlay: one entry at a time, so this bounds the time and not the memory. Mods
+/// come up to about 10 GB, and a picture two materials use may be read twice.
+const MAX_READ: u64 = 16 << 30;
+
 /// Whether the mod at `path` is a packaged one.
 pub(super) fn is_package(path: &Path) -> bool {
     crate::mod_package::is_package(path) && !path.is_dir()
@@ -85,7 +89,7 @@ impl ModTree {
             return Ok(ModTree::Folder { dir: path.to_path_buf(), root: std::fs::canonicalize(path).ok() });
         }
         match Reader::open(path, stop) {
-            Ok(reader) => Ok(ModTree::Package { path: path.to_path_buf(), reader: RefCell::new(reader) }),
+            Ok(reader) => Ok(ModTree::Package { path: path.to_path_buf(), reader: RefCell::new(reader.reading(MAX_READ)) }),
             Err(e) => Err(format!(
                 "{}: Kiln could not read this packaged mod, so the Editor shows nothing from it ({}). Install the mod again.",
                 path.display(),
