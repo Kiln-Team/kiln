@@ -354,6 +354,16 @@ class Versions(Case):
         self.assertEqual(self.versions("since 1.1: `Fresh.Go2`"), [])
         self.assertEqual(self.versions("a mod's 1.0.0 file with `Fresh.Go2`"), [])
 
+    def test_a_plain_mark_from_1_0_on_may_be_the_mod_api(self):
+        # mod API 1.0.0 came to everyone with 1.0.4, mod API 1.1.0 with 1.1.2: the pages say "since 1.0.0" and "since 1.1.0"
+        self.repo.ledger(LEDGER_ROWS + [("Kiln.Stable", "1.0.4", "1.0.0"), ("static Kiln.Stable.Go() -> void", "1.0.4", "1.0.0"),
+                                        ("static Kiln.Stable.New() -> void", "1.1.2", "1.1.0")])
+        self.repo.write("managed/Kiln.Api/PublicAPI.Shipped.txt", API + "Kiln.Stable\nstatic Kiln.Stable.Go() -> void\nstatic Kiln.Stable.New() -> void\n")
+        for right in ("since 1.0.0: `Stable.Go`", "since 1.0: `Stable.Go`", "since 1.1.0: `Stable.New`", "since 1.0.4: `Stable.Go`"):
+            self.assertEqual(self.versions(right), [], right)
+        self.assertEqual(self.versions("since 1.0.0: `Stable.New`"), [("Stable.New", 1)])
+        self.assertEqual(self.versions("since 1.0.0-dev.9: `Stable.Go`"), [("Stable.Go", 1)])
+
     def test_a_nested_type_claim(self):
         self.assertEqual(self.versions("dev.27+ `Ui.Inventory`"), [])                  # no row of its own: nothing to compare
 
